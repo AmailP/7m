@@ -19,10 +19,23 @@ Version 0.1.0 is built for macOS on Apple silicon and for Linux (x86_64 and aarc
 
 ### macOS
 
-1. Open `7m-0.1.0-macos-arm64.dmg` and drag **7m** to Applications.
-2. The app is not signed with an Apple developer ID, so the first start is blocked.
-   Right-click (or Control-click) 7m in Applications, choose **Open**, then **Open** again.
-   Or, in a terminal: `xattr -dr com.apple.quarantine /Applications/7m.app`.
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask baol/tap/7m
+```
+
+Or by hand: open `7m-0.1.0-macos-arm64.dmg` and drag **7m** to Applications.
+
+Either way, the app is not signed with an Apple developer ID, so macOS blocks the first
+start. Allow it once, in a terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/7m.app
+```
+
+or try to open 7m, then go to System Settings > Privacy & Security and choose
+**Open Anyway**.
 
 ### Linux
 
