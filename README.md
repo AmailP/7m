@@ -6,9 +6,12 @@ is simulated rather than scripted: RK4 at 1 kHz, a flexible spaceframe chassis (
 link suspension, Magic Formula tyres with enveloping contact, and an engine, clutch,
 gearbox and limited-slip differential. Every slide comes out of the physics.
 
-![Chase view](docs/img/chase.png)
+![Mid-drift on opposite lock, with the telemetry panel open](docs/img/drift.png)
 
-![Telemetry panel](docs/img/telemetry.png)
+A 30° power slide held on the throttle at 36 km/h. The telemetry panel (F3) shades the
+time the rear has been sliding; the tyre marks and the SLIDE tag come from the same data.
+
+![Chase view](docs/img/chase.png)
 
 ## Download and first run
 

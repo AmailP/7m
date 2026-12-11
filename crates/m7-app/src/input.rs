@@ -40,7 +40,7 @@ pub(crate) fn gather_input(
     mut exit: MessageWriter<AppExit>,
 ) {
     if flags.autodrive {
-        raw.0 = autodrive(&sim.0);
+        raw.0 = autodrive(&mut sim.0);
         return;
     }
     // While a drawer text field has the keyboard, keys type text instead of driving.
@@ -188,17 +188,38 @@ pub(crate) fn gather_input(
     }
 }
 
-/// Scripted driving for `--autodrive` (demo / screenshots): pull away, then hold a
-/// throttle-on circle so there is sliding, smoke and skid marks to look at.
-fn autodrive(sim: &crate::sim::Sim) -> RawInput {
+/// Scripted driving for `--autodrive` (demo / screenshots): pull away, take second, turn
+/// in and hold a power slide on the throttle with opposite lock. Inputs go in directly,
+/// like a steering wheel and pedals (no shaping, no aids).
+fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
+    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    if gear == 1 && speed > 8.0 {
+        sim.queue_shift(true);
+    }
     let t = sim.car.telemetry();
     let time = sim.ticks as f64 * crate::sim::DT;
-    let mut r = RawInput::default();
-    if time < 2.5 {
-        r.throttle = 1.0;
+    let mut r = RawInput { direct_steer: true, direct_pedals: true, ..Default::default() };
+    // Rear slip angle, signed so that a slide in a right-hand turn is positive.
+    let slide = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha).to_degrees();
+    // Slide rate (deg/s) from the previous call, so opposite lock leads the slide.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PREV: AtomicU64 = AtomicU64::new(0);
+    static RATE: AtomicU64 = AtomicU64::new(0);
+    let prev = f64::from_bits(PREV.swap(slide.to_bits(), Ordering::Relaxed));
+    static TICK: AtomicU64 = AtomicU64::new(0);
+    let dticks = sim.ticks.saturating_sub(TICK.swap(sim.ticks, Ordering::Relaxed)).max(1);
+    let raw_rate = ((slide - prev) / (dticks as f64 * crate::sim::DT)).clamp(-200.0, 200.0);
+    let rate = f64::from_bits(RATE.load(Ordering::Relaxed)) * 0.8 + raw_rate * 0.2;
+    RATE.store(rate.to_bits(), Ordering::Relaxed);
+    if time < 2.4 {
+        r.throttle = if t.speed < 8.5 { 0.7 } else { 0.1 };
     } else {
-        r.steer = 1.0;
-        r.throttle = if t.speed > 9.0 { 0.6 } else { 1.0 };
+        let lead = slide + 0.25 * rate;
+        r.steer = (0.75 - 0.055 * (lead - 4.0).max(0.0)).clamp(-0.9, 0.75);
+        r.throttle = (0.55 + 0.04 * (26.0 - lead)).clamp(0.2, 1.0);
+    }
+    if std::env::var_os("M7_TRACE").is_some() && sim.ticks % 100 == 0 {
+        eprintln!("auto t={time:.1} v={:.0}km/h g{} slide={slide:.0} steer={:.2} thr={:.2}", t.speed * 3.6, t.gear, r.steer, r.throttle);
     }
     r
 }
