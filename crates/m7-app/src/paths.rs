@@ -1,0 +1,205 @@
+//! Where the user's files live: `controls.json` (controller bindings), `setups/*.json`
+//! (saved setups) and `telemetry.csv` (the last drive).
+//!
+//! - `M7_HOME` set: everything under that folder.
+//! - macOS: `~/Library/Application Support/7m/`.
+//! - Linux and other Unix: `$XDG_CONFIG_HOME/7m` (default `~/.config/7m`) for
+//!   `controls.json`, `$XDG_DATA_HOME/7m` (default `~/.local/share/7m`) for `setups/` and
+//!   `telemetry.csv`.
+//! - Windows: `%APPDATA%\7m`.
+//!
+//! Folders are created on demand by whoever writes into them. Unit tests always resolve to
+//! a private temporary folder.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+pub const APP_DIR: &str = "7m";
+pub const HOME_ENV: &str = "M7_HOME";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dirs {
+    /// Holds `controls.json`.
+    pub config: PathBuf,
+    /// Holds `setups/` and `telemetry.csv`.
+    pub data: PathBuf,
+}
+
+fn non_empty(v: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    v.filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
+/// XDG base directory: the variable if it is an absolute path, else `$HOME/<fallback>`.
+fn xdg(var: Option<std::ffi::OsString>, home: &Path, fallback: &str) -> PathBuf {
+    match non_empty(var) {
+        Some(p) if p.is_absolute() => p,
+        _ => home.join(fallback),
+    }
+}
+
+/// Resolve from explicit inputs (`os` as in `std::env::consts::OS`); pure, for the tests.
+pub fn resolve(
+    os: &str,
+    m7_home: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    xdg_config: Option<std::ffi::OsString>,
+    xdg_data: Option<std::ffi::OsString>,
+    appdata: Option<std::ffi::OsString>,
+) -> Dirs {
+    if let Some(h) = non_empty(m7_home) {
+        return Dirs { config: h.clone(), data: h };
+    }
+    let home = non_empty(home).unwrap_or_else(|| PathBuf::from("."));
+    match os {
+        "macos" => {
+            let d = home.join("Library").join("Application Support").join(APP_DIR);
+            Dirs { config: d.clone(), data: d }
+        }
+        "windows" => {
+            let d = non_empty(appdata).unwrap_or(home).join(APP_DIR);
+            Dirs { config: d.clone(), data: d }
+        }
+        _ => Dirs {
+            config: xdg(xdg_config, &home, ".config").join(APP_DIR),
+            data: xdg(xdg_data, &home, ".local/share").join(APP_DIR),
+        },
+    }
+}
+
+fn from_env() -> Dirs {
+    #[cfg(test)]
+    {
+        let d = std::env::temp_dir().join(format!("m7-unit-tests-{}", std::process::id()));
+        return Dirs { config: d.clone(), data: d };
+    }
+    #[allow(unreachable_code)]
+    {
+        let v = std::env::var_os;
+        resolve(
+            std::env::consts::OS,
+            v(HOME_ENV),
+            v("HOME").or_else(|| v("USERPROFILE")),
+            v("XDG_CONFIG_HOME"),
+            v("XDG_DATA_HOME"),
+            v("APPDATA"),
+        )
+    }
+}
+
+/// The folders for this run (resolved once).
+pub fn dirs() -> &'static Dirs {
+    static DIRS: OnceLock<Dirs> = OnceLock::new();
+    DIRS.get_or_init(from_env)
+}
+
+pub fn controls_file() -> PathBuf {
+    dirs().config.join("controls.json")
+}
+
+pub fn setups_dir() -> PathBuf {
+    dirs().data.join("setups")
+}
+
+pub fn telemetry_file() -> PathBuf {
+    dirs().data.join("telemetry.csv")
+}
+
+/// One-time courtesy for players of pre-release builds: if `config` has no
+/// `controls.json` yet and `legacy` (the old file in the working directory) exists, copy
+/// it over. The old file is left where it is. Returns whether a copy was made.
+pub fn migrate_controls(legacy: &Path, config: &Path) -> std::io::Result<bool> {
+    let target = config.join("controls.json");
+    if target.exists() || !legacy.is_file() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(config)?;
+    std::fs::copy(legacy, &target)?;
+    Ok(true)
+}
+
+/// Startup: make sure the folders exist and migrate `./controls.json` if needed.
+pub fn prepare() {
+    let d = dirs();
+    for p in [&d.config, &d.data] {
+        if let Err(e) = std::fs::create_dir_all(p) {
+            eprintln!("7m: cannot create {}: {e}", p.display());
+        }
+    }
+    match migrate_controls(Path::new("controls.json"), &d.config) {
+        Ok(true) => eprintln!("7m: copied ./controls.json to {}", controls_file().display()),
+        Ok(false) => {}
+        Err(e) => eprintln!("7m: could not copy ./controls.json to {}: {e}", d.config.display()),
+    }
+}
+
+/// Human summary for the drawer and the log.
+pub fn describe() -> String {
+    let d = dirs();
+    if d.config == d.data {
+        format!("{}", d.data.display())
+    } else {
+        format!("controls: {}\nsetups, telemetry: {}", d.config.display(), d.data.display())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    fn s(x: &str) -> Option<OsString> {
+        Some(OsString::from(x))
+    }
+
+    #[test]
+    fn platform_locations() {
+        let m = resolve("macos", None, s("/Users/a"), None, None, None);
+        assert_eq!(m.config, PathBuf::from("/Users/a/Library/Application Support/7m"));
+        assert_eq!(m.data, m.config);
+
+        let l = resolve("linux", None, s("/home/a"), None, None, None);
+        assert_eq!(l.config, PathBuf::from("/home/a/.config/7m"));
+        assert_eq!(l.data, PathBuf::from("/home/a/.local/share/7m"));
+
+        let x = resolve("linux", None, s("/home/a"), s("/cfg"), s("/dat"), None);
+        assert_eq!(x.config, PathBuf::from("/cfg/7m"));
+        assert_eq!(x.data, PathBuf::from("/dat/7m"));
+        // Relative XDG values are invalid per the spec and ignored; empty means unset.
+        let r = resolve("linux", None, s("/home/a"), s("rel"), s(""), None);
+        assert_eq!(r, l);
+
+        let o = resolve("linux", s("/tmp/m7"), s("/home/a"), s("/cfg"), None, None);
+        assert_eq!(o.config, PathBuf::from("/tmp/m7"));
+        assert_eq!(o.data, PathBuf::from("/tmp/m7"));
+        let o = resolve("macos", s("/tmp/m7"), s("/Users/a"), None, None, None);
+        assert_eq!(o.data, PathBuf::from("/tmp/m7"));
+    }
+
+    #[test]
+    fn unit_tests_never_use_the_real_folders() {
+        let d = dirs();
+        assert!(d.config.starts_with(std::env::temp_dir()));
+        assert!(d.data.starts_with(std::env::temp_dir()));
+    }
+
+    #[test]
+    fn controls_migration_copies_once_and_keeps_the_original() {
+        let root = std::env::temp_dir().join(format!("m7-migrate-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let legacy = root.join("old_controls.json");
+        let config = root.join("config");
+        // No legacy file: nothing happens.
+        assert!(!migrate_controls(&legacy, &config).unwrap());
+        assert!(!config.exists());
+        std::fs::write(&legacy, "{\"version\": 1}").unwrap();
+        assert!(migrate_controls(&legacy, &config).unwrap());
+        assert_eq!(std::fs::read_to_string(config.join("controls.json")).unwrap(), "{\"version\": 1}");
+        assert!(legacy.exists());
+        // Already there: never overwritten.
+        std::fs::write(&legacy, "{\"version\": 2}").unwrap();
+        assert!(!migrate_controls(&legacy, &config).unwrap());
+        assert_eq!(std::fs::read_to_string(config.join("controls.json")).unwrap(), "{\"version\": 1}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

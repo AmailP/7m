@@ -1,0 +1,107 @@
+# Release packages: Linux AppImages and the macOS dmg.
+#
+# Runs ONLY for a version tag (v*) or when started by hand. It never runs on ordinary
+# pushes, pull requests or a schedule: Actions minutes are paid, and macOS minutes cost
+# about ten times Linux ones. Expected cost per run: about 15 min Linux x86-64, 15 min
+# Linux ARM and 15 min macOS.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    name: AppImage (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04 keeps the glibc floor at 2.35.
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config file \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: appimagetool
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          sha256sum "$RUNNER_TEMP/appimagetool"
+      - name: Build and package
+        env:
+          M7_NATIVE: "1"
+          APPIMAGETOOL_ARGS: --appimage-extract-and-run
+        run: APPIMAGETOOL="$RUNNER_TEMP/appimagetool" scripts/package-linux.sh ${{ matrix.arch }}
+      - name: Self-test
+        run: target/release/7m --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/linux-${{ matrix.arch }}/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: dmg (Apple Silicon)
+    runs-on: macos-14
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build and package
+        run: scripts/package-macos.sh
+      - name: Self-test
+        run: dist/7m.app/Contents/MacOS/7m --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd packages
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "7m $GITHUB_REF_NAME" --generate-notes ./*

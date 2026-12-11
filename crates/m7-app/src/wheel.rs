@@ -1,0 +1,1023 @@
+//! Steering wheels, pedals and any other controller bound through raw gamepad events.
+//!
+//! Wheels report their axes and buttons differently per OS and driver (on Linux the G29's
+//! hid-lg4ff driver gives ABS_X wheel, ABS_Y clutch, ABS_Z throttle, ABS_RZ brake with the
+//! pedals resting at one end, and buttons gilrs does not know, which arrive as `Other(n)`).
+//! So nothing here guesses from axis names: the Controller tab of the setup drawer captures
+//! the axis that moves most (or the next button) for each function, with its rest and full
+//! positions, and the bindings are saved per device name in `controls.json` (see `paths`).
+//!
+//! A bound wheel bypasses all input shaping: wheel angle maps 1:1 to steering (scaled by
+//! the wheel range over the rotation for full lock), pedals map linearly (brake with an
+//! optional gamma), clutch pedal straight to `Controls::clutch`.
+
+use bevy::input::gamepad::{GamepadAxis, GamepadButton, GamepadConnection, GamepadConnectionEvent, RawGamepadAxisChangedEvent, RawGamepadButtonChangedEvent};
+use bevy::prelude::*;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// A raw input element of a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    Axis(GamepadAxis),
+    Button(GamepadButton),
+}
+
+impl Source {
+    /// Stable text form for the bindings file, e.g. `axis:LeftZ`, `button:Other(65828)`.
+    pub fn key(&self) -> String {
+        match self {
+            Source::Axis(a) => format!("axis:{a:?}"),
+            Source::Button(b) => format!("button:{b:?}"),
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Source> {
+        let (kind, name) = s.split_once(':')?;
+        let other = name.strip_prefix("Other(").and_then(|x| x.strip_suffix(')')).and_then(|x| x.parse::<u32>().ok());
+        match kind {
+            "axis" => match other {
+                Some(n) => Some(Source::Axis(GamepadAxis::Other(n))),
+                None => GamepadAxis::all().into_iter().find(|a| format!("{a:?}") == name).map(Source::Axis),
+            },
+            "button" => match other {
+                Some(n) => Some(Source::Button(GamepadButton::Other(n))),
+                None => GamepadButton::all().into_iter().find(|b| format!("{b:?}") == name).map(Source::Button),
+            },
+            _ => None,
+        }
+    }
+
+    /// Short label for the UI; Linux evdev codes are decoded (`Other(65828)` = key 0x124).
+    pub fn label(&self) -> String {
+        let other = |n: u32, kind: &str| {
+            let (ty, code) = (n >> 16, n & 0xffff);
+            if ty > 0 && ty < 0x20 { format!("{kind} 0x{code:03x}") } else { format!("{kind} #{n}") }
+        };
+        match self {
+            Source::Axis(GamepadAxis::Other(n)) => other(*n, "axis"),
+            Source::Button(GamepadButton::Other(n)) => other(*n, "btn"),
+            Source::Axis(a) => format!("{a:?}"),
+            Source::Button(b) => format!("{b:?}"),
+        }
+    }
+
+    fn is_button(&self) -> bool {
+        matches!(self, Source::Button(_))
+    }
+}
+
+/// Driving functions a device can bind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Func {
+    Steer,
+    Throttle,
+    Brake,
+    Clutch,
+    ShiftUp,
+    ShiftDown,
+    Handbrake,
+    Reset,
+    Camera,
+}
+
+pub const NFUNC: usize = 9;
+
+impl Func {
+    pub const ALL: [Func; NFUNC] =
+        [Func::Steer, Func::Throttle, Func::Brake, Func::Clutch, Func::ShiftUp, Func::ShiftDown, Func::Handbrake, Func::Reset, Func::Camera];
+
+    pub fn idx(self) -> usize {
+        Func::ALL.iter().position(|f| *f == self).unwrap()
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Func::Steer => "steer",
+            Func::Throttle => "throttle",
+            Func::Brake => "brake",
+            Func::Clutch => "clutch",
+            Func::ShiftUp => "shift_up",
+            Func::ShiftDown => "shift_down",
+            Func::Handbrake => "handbrake",
+            Func::Reset => "reset",
+            Func::Camera => "camera",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Func::Steer => "Steering",
+            Func::Throttle => "Throttle",
+            Func::Brake => "Brake",
+            Func::Clutch => "Clutch",
+            Func::ShiftUp => "Shift up",
+            Func::ShiftDown => "Shift down",
+            Func::Handbrake => "Handbrake",
+            Func::Reset => "Reset car",
+            Func::Camera => "Camera",
+        }
+    }
+
+    /// Analogue functions capture an axis with its range; the others the next button.
+    pub fn analog(self) -> bool {
+        matches!(self, Func::Steer | Func::Throttle | Func::Brake | Func::Clutch)
+    }
+
+    /// Steering is two-sided (−1..1 around the rest position); everything else 0..1.
+    pub fn bipolar(self) -> bool {
+        self == Func::Steer
+    }
+
+    pub fn prompt(self) -> &'static str {
+        match self {
+            Func::Steer => "Centre the wheel, turn it fully RIGHT, then back to centre.",
+            Func::Throttle | Func::Brake | Func::Clutch => "Release the pedal, press it fully, then release.",
+            _ => "Press the button (or pedal / lever) for this function.",
+        }
+    }
+}
+
+/// How one function reads one source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Binding {
+    pub source: Source,
+    /// Raw value at rest (pedal released, wheel centred).
+    pub rest: f32,
+    /// Raw value fully pressed (steering: turned fully right).
+    pub full: f32,
+    pub invert: bool,
+    /// Fraction of travel ignored at rest (pedals also at the full end).
+    pub deadzone: f32,
+    /// Guessed profile: take the rest position from the first value seen (pedals that
+    /// rest at either end of their range), then clear.
+    pub auto_rest: bool,
+}
+
+impl Binding {
+    pub fn new(source: Source, rest: f32, full: f32, func: Func) -> Binding {
+        let deadzone = if func.analog() && !func.bipolar() { 0.02 } else { 0.0 };
+        Binding { source, rest, full, invert: false, deadzone, auto_rest: false }
+    }
+
+    /// Normalised position: 0..1 from rest to full, or −1..1 when `bipolar` (positive
+    /// towards `full`). `raw` is `None` until the source has reported (released).
+    pub fn value(&self, raw: Option<f32>, bipolar: bool) -> f32 {
+        let Some(v) = raw else { return 0.0 };
+        let span = self.full - self.rest;
+        if span.abs() < 1e-3 || !v.is_finite() {
+            return 0.0;
+        }
+        let n = (v - self.rest) / span;
+        let dz = self.deadzone.clamp(0.0, 0.45);
+        if bipolar {
+            let n = n.clamp(-1.0, 1.0);
+            let n = if self.invert { -n } else { n };
+            n.signum() * ((n.abs() - dz) / (1.0 - dz)).max(0.0)
+        } else {
+            let n = n.clamp(0.0, 1.0);
+            let n = if self.invert { 1.0 - n } else { n };
+            ((n - dz) / (1.0 - 2.0 * dz)).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Resolve `auto_rest` from the first value: a pedal at rest sits at one end.
+    fn learn_rest(&mut self, v: f32) {
+        if !self.auto_rest {
+            return;
+        }
+        self.auto_rest = false;
+        if self.source.is_button() {
+            self.rest = 0.0;
+            self.full = 1.0;
+        } else if v.abs() > 0.5 {
+            self.rest = v.signum();
+            self.full = -self.rest;
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({"source": self.source.key(), "rest": self.rest, "full": self.full, "invert": self.invert,
+               "deadzone": self.deadzone, "auto_rest": self.auto_rest})
+    }
+
+    fn from_json(v: &Value) -> Option<Binding> {
+        let f = |k: &str, d: f32| v.get(k).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(d);
+        Some(Binding {
+            source: Source::parse(v.get("source")?.as_str()?)?,
+            rest: f("rest", 0.0),
+            full: f("full", 1.0),
+            invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false),
+            deadzone: f("deadzone", 0.0),
+            auto_rest: v.get("auto_rest").and_then(|x| x.as_bool()).unwrap_or(false),
+        })
+    }
+}
+
+/// Bindings of one device model (keyed by device name).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Profile {
+    pub binds: [Option<Binding>; NFUNC],
+    /// Built-in guess, not saved until edited.
+    pub guessed: bool,
+}
+
+impl Profile {
+    pub fn get(&self, f: Func) -> Option<&Binding> {
+        self.binds[f.idx()].as_ref()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.binds.iter().all(|b| b.is_none())
+    }
+
+    /// Bind `f`, unbinding the same source from any other function.
+    pub fn set(&mut self, f: Func, b: Binding) {
+        for slot in self.binds.iter_mut() {
+            if slot.is_some_and(|x| x.source == b.source) {
+                *slot = None;
+            }
+        }
+        self.binds[f.idx()] = Some(b);
+        self.guessed = false;
+    }
+
+    fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        for f in Func::ALL {
+            if let Some(b) = self.get(f) {
+                m.insert(f.key().into(), b.to_json());
+            }
+        }
+        Value::Object(m)
+    }
+
+    fn from_json(v: &Value) -> Profile {
+        let mut p = Profile::default();
+        for f in Func::ALL {
+            p.binds[f.idx()] = v.get(f.key()).and_then(Binding::from_json);
+        }
+        p
+    }
+}
+
+/// Built-in best guess for a Logitech G29 / Driving Force on Linux (hid-lg4ff, no SDL
+/// mapping in gilrs): ABS_X wheel, ABS_Y clutch, ABS_Z throttle, ABS_RZ brake (pedal rest
+/// ends learnt from the first value), joystick buttons 0x120.. by their usual order:
+/// 4 right paddle, 5 left paddle, 0 cross, 8 share, 9 options. The wizard is the real path.
+pub fn default_profile(name: &str) -> Option<Profile> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let lower = name.to_lowercase();
+    if !(lower.contains("g29") || lower.contains("driving force")) {
+        return None;
+    }
+    let key = |code: u32| Source::Button(GamepadButton::Other((1 << 16) | code));
+    let mut p = Profile::default();
+    let pedal = |s: GamepadAxis, f: Func| Binding { auto_rest: true, ..Binding::new(Source::Axis(s), 1.0, -1.0, f) };
+    p.binds[Func::Steer.idx()] = Some(Binding::new(Source::Axis(GamepadAxis::LeftStickX), 0.0, 1.0, Func::Steer));
+    p.binds[Func::Throttle.idx()] = Some(pedal(GamepadAxis::LeftZ, Func::Throttle));
+    p.binds[Func::Brake.idx()] = Some(pedal(GamepadAxis::RightZ, Func::Brake));
+    p.binds[Func::Clutch.idx()] = Some(pedal(GamepadAxis::LeftStickY, Func::Clutch));
+    p.binds[Func::ShiftUp.idx()] = Some(Binding::new(key(0x124), 0.0, 1.0, Func::ShiftUp));
+    p.binds[Func::ShiftDown.idx()] = Some(Binding::new(key(0x125), 0.0, 1.0, Func::ShiftDown));
+    p.binds[Func::Handbrake.idx()] = Some(Binding::new(key(0x120), 0.0, 1.0, Func::Handbrake));
+    p.binds[Func::Reset.idx()] = Some(Binding::new(key(0x128), 0.0, 1.0, Func::Reset));
+    p.binds[Func::Camera.idx()] = Some(Binding::new(key(0x129), 0.0, 1.0, Func::Camera));
+    p.guessed = true;
+    Some(p)
+}
+
+/// Wheel settings (saved with the bindings).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelSettings {
+    /// Hardware rotation range of the wheel, lock to lock [deg] (G29: 900).
+    pub range_deg: f32,
+    /// Wheel rotation for the car's full lock, lock to lock [deg] (this car: ~1.7 turns).
+    pub lock_deg: f32,
+    /// Brake pedal curve exponent (1 = linear).
+    pub brake_gamma: f32,
+}
+
+impl Default for WheelSettings {
+    fn default() -> Self {
+        WheelSettings { range_deg: 900.0, lock_deg: 612.0, brake_gamma: 1.0 }
+    }
+}
+
+/// Wheel position (−1..1 of half the hardware range) to steering fraction, 1:1 in angle:
+/// `axis * range / lock`, clamped at full lock.
+pub fn wheel_to_steer(axis: f32, s: &WheelSettings) -> f64 {
+    (axis as f64 * s.range_deg as f64 / (s.lock_deg as f64).max(1.0)).clamp(-1.0, 1.0)
+}
+
+/// A connected (or previously seen) device and the raw values it has reported.
+#[derive(Clone, Debug)]
+pub struct Device {
+    pub entity: Entity,
+    pub name: String,
+    pub connected: bool,
+    /// Last raw value per source, in order of first report.
+    pub values: Vec<(Source, f32)>,
+    /// Time of the last deliberate input (button press or clear axis movement) [s].
+    pub last_input: f64,
+}
+
+impl Device {
+    pub fn value(&self, s: Source) -> Option<f32> {
+        self.values.iter().find(|(x, _)| *x == s).map(|(_, v)| *v)
+    }
+}
+
+/// An armed "bind" button: watches every source of every device until one is chosen.
+#[derive(Clone, Debug)]
+pub struct Capture {
+    pub func: Func,
+    pub started: f64,
+    /// Values known when the capture was armed (rest positions).
+    baseline: Vec<(Entity, Source, f32)>,
+    /// Per source: rest, value at the largest excursion, the excursion.
+    track: Vec<(Entity, Source, f32, f32, f32)>,
+}
+
+/// Smallest excursion (raw units, axes span −1..1) that counts as "moved" for an axis.
+const MIN_AXIS_MOVE: f32 = 0.3;
+const CAPTURE_TIMEOUT: f64 = 20.0;
+
+/// Result of feeding a capture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CaptureDone {
+    Bound(Entity, Binding),
+}
+
+impl Capture {
+    pub fn new(func: Func, devices: &[Device], now: f64) -> Capture {
+        let baseline = devices.iter().flat_map(|d| d.values.iter().map(move |(s, v)| (d.entity, *s, *v))).collect();
+        Capture { func, started: now, baseline, track: Vec::new() }
+    }
+
+    /// Rest position of a source that never reported before the capture: buttons rest at
+    /// 0, axes at the end (pedals) or centre nearest the first value.
+    fn guess_rest(s: Source, first: f32) -> f32 {
+        if s.is_button() {
+            0.0
+        } else if first > 0.5 {
+            1.0
+        } else if first < -0.5 {
+            -1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Feed one raw value; returns the binding once the gesture is complete.
+    pub fn feed(&mut self, e: Entity, s: Source, v: f32) -> Option<CaptureDone> {
+        let i = match self.track.iter().position(|t| t.0 == e && t.1 == s) {
+            Some(i) => i,
+            None => {
+                let rest = self.baseline.iter().find(|b| b.0 == e && b.1 == s).map(|b| b.2).unwrap_or_else(|| Self::guess_rest(s, v));
+                self.track.push((e, s, rest, rest, 0.0));
+                self.track.len() - 1
+            }
+        };
+        let t = &mut self.track[i];
+        let mv = (v - t.2).abs();
+        if mv > t.4 {
+            t.3 = v;
+            t.4 = mv;
+        }
+        let (rest, peak, peak_mv) = (t.2, t.3, t.4);
+        let min_move = if s.is_button() { 0.5 } else { MIN_AXIS_MOVE };
+        if !self.func.analog() {
+            // Digital: the first button press (or an axis pushed past half range).
+            let thresh = if s.is_button() { 0.5 } else { 1.0 };
+            if mv >= thresh {
+                return Some(CaptureDone::Bound(e, Binding::new(s, rest, v, self.func)));
+            }
+            return None;
+        }
+        // Analogue: done when the source that moved most is released again.
+        let best = self.track.iter().enumerate().max_by(|a, b| a.1 .4.total_cmp(&b.1 .4)).map(|x| x.0)?;
+        if best == i && peak_mv >= min_move && mv < 0.35 * peak_mv {
+            return Some(CaptureDone::Bound(e, Binding::new(s, rest, peak, self.func)));
+        }
+        None
+    }
+
+    /// The source moving most so far (for the UI).
+    pub fn leading(&self) -> Option<(Entity, Source, f32)> {
+        self.track.iter().max_by(|a, b| a.4.total_cmp(&b.4)).filter(|t| t.4 > 0.05).map(|t| (t.0, t.1, t.4))
+    }
+}
+
+/// Inputs from bound devices this frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WheelInput {
+    pub steer: Option<f64>,
+    pub throttle: Option<f64>,
+    pub brake: Option<f64>,
+    pub clutch: Option<f64>,
+    /// Digital functions held / pressed this frame (edge), indexed by `Func::idx`.
+    pub held: [bool; NFUNC],
+    pub pressed: [bool; NFUNC],
+    /// Name of the device providing steering or pedals.
+    pub device: Option<String>,
+}
+
+#[derive(Resource)]
+pub struct WheelState {
+    pub devices: Vec<Device>,
+    pub profiles: BTreeMap<String, Profile>,
+    pub settings: WheelSettings,
+    pub capture: Option<Capture>,
+    pub path: PathBuf,
+    /// Unsaved change since this time.
+    pub dirty_at: Option<f64>,
+    /// `--pad-debug`: log connections, raw axis changes and buttons.
+    pub debug: bool,
+    /// Device whose raw values the Controller tab shows.
+    pub ui_device: Option<Entity>,
+    /// Last wizard message (text, error).
+    pub message: Option<(String, bool)>,
+    /// Active input device for the HUD.
+    pub active: String,
+    /// Force-feedback settings per wheel ("046d:c24f"), saved with the bindings.
+    pub ffb: BTreeMap<String, crate::ffb::FfbSettings>,
+    /// HUD suffix (" FFB on" / " FFB off", empty without an FFB wheel).
+    pub ffb_label: String,
+    prev_held: [bool; NFUNC],
+    debug_logged: Vec<(Entity, Source, f32)>,
+}
+
+impl Default for WheelState {
+    fn default() -> Self {
+        WheelState {
+            devices: Vec::new(),
+            profiles: BTreeMap::new(),
+            settings: WheelSettings::default(),
+            capture: None,
+            path: crate::paths::controls_file(),
+            dirty_at: None,
+            debug: false,
+            ui_device: None,
+            message: None,
+            active: "keyboard".into(),
+            ffb: BTreeMap::new(),
+            ffb_label: String::new(),
+            prev_held: [false; NFUNC],
+            debug_logged: Vec::new(),
+        }
+    }
+}
+
+impl WheelState {
+    /// Load `path` (missing file = no bindings yet).
+    pub fn load(path: PathBuf) -> WheelState {
+        let mut w = WheelState { path, ..Default::default() };
+        match std::fs::read_to_string(&w.path) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(v) => w.apply_json(&v),
+                Err(e) => warn!("{}: {e}; ignoring it", w.path.display()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => warn!("{}: {e}", w.path.display()),
+        }
+        w
+    }
+
+    fn apply_json(&mut self, v: &Value) {
+        if let Some(s) = v.get("settings") {
+            let d = WheelSettings::default();
+            let f = |k: &str, d: f32| s.get(k).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(d);
+            self.settings = WheelSettings {
+                range_deg: f("wheel_range_deg", d.range_deg),
+                lock_deg: f("full_lock_rotation_deg", d.lock_deg),
+                brake_gamma: f("brake_gamma", d.brake_gamma),
+            };
+        }
+        if let Some(m) = v.get("ffb").and_then(|d| d.as_object()) {
+            for (k, x) in m {
+                self.ffb.insert(k.clone(), crate::ffb::FfbSettings::from_json(x));
+            }
+        }
+        if let Some(devs) = v.get("devices").and_then(|d| d.as_object()) {
+            for (name, p) in devs {
+                self.profiles.insert(name.clone(), Profile::from_json(p));
+            }
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let mut devs = Map::new();
+        for (name, p) in &self.profiles {
+            if !p.guessed {
+                devs.insert(name.clone(), p.to_json());
+            }
+        }
+        json!({
+            "version": 1,
+            "settings": {
+                "wheel_range_deg": self.settings.range_deg,
+                "full_lock_rotation_deg": self.settings.lock_deg,
+                "brake_gamma": self.settings.brake_gamma,
+            },
+            "devices": devs,
+            "ffb": self.ffb.iter().map(|(k, f)| (k.clone(), f.to_json())).collect::<Map<String, Value>>(),
+        })
+    }
+
+    pub fn save(&mut self) -> Result<(), String> {
+        self.dirty_at = None;
+        // Keep anything else in the file (other tools' keys); replace only ours.
+        let mut root = std::fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        if let Value::Object(ours) = self.to_json() {
+            root.extend(ours);
+        }
+        let text = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
+        if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(&self.path, text + "\n").map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    pub fn mark_dirty(&mut self, now: f64) {
+        self.dirty_at = Some(now);
+    }
+
+    pub fn device(&self, e: Entity) -> Option<&Device> {
+        self.devices.iter().find(|d| d.entity == e)
+    }
+
+    /// Profile for a device name: saved, else the built-in guess (added on connect).
+    pub fn profile(&self, name: &str) -> Option<&Profile> {
+        self.profiles.get(name).filter(|p| !p.is_empty())
+    }
+
+    /// Whether a connected device has bindings (it is then not used as a plain gamepad).
+    pub fn is_bound(&self, e: Entity) -> bool {
+        self.device(e).is_some_and(|d| d.connected && self.profile(&d.name).is_some())
+    }
+
+    /// Which unbound gamepad plays the "pad" role: the one used most recently, and never a
+    /// device named like a wheel while a real pad is there (an unbound wheel would
+    /// otherwise steal the role from the pad).
+    pub fn pick_pad(&self, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
+        let wheel_like = |e: Entity| {
+            self.device(e).is_some_and(|d| {
+                let n = d.name.to_lowercase();
+                ["wheel", "racing", "driving force", "g29", "g92", "t300", "t150", "fanatec"].iter().any(|k| n.contains(k))
+            })
+        };
+        let last = |e: Entity| self.device(e).map(|d| d.last_input).unwrap_or(-1.0);
+        candidates.filter(|e| !self.is_bound(*e)).max_by(|a, b| (!wheel_like(*a), last(*a)).partial_cmp(&(!wheel_like(*b), last(*b))).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    pub fn connect(&mut self, e: Entity, name: &str, vendor: Option<u16>, product: Option<u16>) {
+        if self.debug {
+            info!("pad-debug: connected {e}: \"{name}\" vendor {:04x?} product {:04x?}", vendor, product);
+        }
+        match self.devices.iter_mut().find(|d| d.entity == e) {
+            Some(d) => {
+                d.connected = true;
+                d.name = name.to_string();
+            }
+            None => self.devices.push(Device { entity: e, name: name.to_string(), connected: true, values: Vec::new(), last_input: -1.0 }),
+        }
+        if !self.profiles.contains_key(name) {
+            if let Some(p) = default_profile(name) {
+                info!("controller \"{name}\": using the built-in G29 guess (rebind in the drawer's Controller tab, F2)");
+                self.profiles.insert(name.to_string(), p);
+            }
+        } else {
+            info!("controller \"{name}\": bindings loaded from {}", self.path.display());
+        }
+        if self.ui_device.is_none() {
+            self.ui_device = Some(e);
+        }
+    }
+
+    pub fn disconnect(&mut self, e: Entity) {
+        if let Some(d) = self.devices.iter_mut().find(|d| d.entity == e) {
+            d.connected = false;
+            if self.debug {
+                info!("pad-debug: disconnected {e}: \"{}\"", d.name);
+            }
+        }
+    }
+
+    /// One raw value from a device: store it, feed an armed capture, learn guessed rests.
+    pub fn raw(&mut self, e: Entity, s: Source, v: f32, now: f64) {
+        let Some(d) = self.devices.iter_mut().find(|d| d.entity == e) else { return };
+        let first = d.value(s).is_none();
+        let moved = match d.value(s) {
+            _ if s.is_button() => v > 0.5,
+            Some(old) => (v - old).abs() > 0.05,
+            None => false,
+        };
+        if moved {
+            d.last_input = now;
+        }
+        match d.values.iter_mut().find(|(x, _)| *x == s) {
+            Some(slot) => slot.1 = v,
+            None => d.values.push((s, v)),
+        }
+        let name = d.name.clone();
+        if self.debug {
+            let last = self.debug_logged.iter_mut().find(|x| x.0 == e && x.1 == s);
+            let log = match (&s, last) {
+                (Source::Button(_), _) => true,
+                (_, Some(l)) if (v - l.2).abs() <= 0.1 => false,
+                (_, Some(l)) => {
+                    l.2 = v;
+                    true
+                }
+                (_, None) => {
+                    self.debug_logged.push((e, s, v));
+                    true
+                }
+            };
+            if log {
+                info!("pad-debug: \"{name}\" {} [{}] = {v:+.3}", s.label(), s.key());
+            }
+        }
+        if first {
+            if let Some(p) = self.profiles.get_mut(&name) {
+                for b in p.binds.iter_mut().flatten() {
+                    if b.source == s {
+                        b.learn_rest(v);
+                    }
+                }
+            }
+        }
+        if let Some(cap) = self.capture.as_mut() {
+            if let Some(CaptureDone::Bound(dev, b)) = cap.feed(e, s, v) {
+                let func = cap.func;
+                self.capture = None;
+                self.bind(dev, func, b, now);
+            }
+        }
+    }
+
+    pub fn bind(&mut self, dev: Entity, func: Func, b: Binding, now: f64) {
+        let Some(name) = self.device(dev).map(|d| d.name.clone()) else { return };
+        let p = self.profiles.entry(name.clone()).or_default();
+        p.set(func, b);
+        let range = if func.analog() { format!(" ({:+.2} -> {:+.2})", b.rest, b.full) } else { String::new() };
+        self.message = Some((format!("{}: {} on {}{range}", func.title(), b.source.label(), name), false));
+        info!("controller \"{name}\": {} bound to {} [{}]{range}", func.key(), b.source.label(), b.source.key());
+        self.ui_device = Some(dev);
+        self.mark_dirty(now);
+    }
+
+    pub fn unbind(&mut self, dev: Entity, func: Func, now: f64) {
+        let Some(name) = self.device(dev).map(|d| d.name.clone()) else { return };
+        if let Some(p) = self.profiles.get_mut(&name) {
+            p.binds[func.idx()] = None;
+            p.guessed = false;
+        }
+        self.mark_dirty(now);
+    }
+
+    pub fn start_capture(&mut self, func: Func, now: f64) {
+        self.capture = Some(Capture::new(func, &self.devices, now));
+        self.message = Some((format!("{}: {}", func.title(), func.prompt()), false));
+    }
+
+    /// Time out an armed capture; save pending changes after a short rest.
+    pub fn housekeeping(&mut self, now: f64) {
+        if self.capture.as_ref().is_some_and(|c| now - c.started > CAPTURE_TIMEOUT) {
+            self.capture = None;
+            self.message = Some(("bind timed out: nothing moved enough".into(), true));
+        }
+        if self.dirty_at.is_some_and(|t| now - t > 0.5) {
+            match self.save() {
+                Ok(()) => info!("controller bindings saved to {}", self.path.display()),
+                Err(e) => {
+                    warn!("saving controller bindings: {e}");
+                    self.message = Some((format!("save failed: {e}"), true));
+                }
+            }
+        }
+    }
+
+    /// Read every bound function from the connected devices (first device binding a
+    /// function wins). Nothing is reported while a bind capture is armed.
+    pub fn poll(&mut self) -> WheelInput {
+        let mut out = WheelInput::default();
+        if self.capture.is_some() {
+            self.prev_held = [false; NFUNC];
+            return out;
+        }
+        for f in Func::ALL {
+            let found = self.devices.iter().filter(|d| d.connected).find_map(|d| {
+                let b = self.profile(&d.name)?.get(f)?;
+                Some((d, b.value(d.value(b.source), f.bipolar())))
+            });
+            let Some((dev, v)) = found else { continue };
+            match f {
+                Func::Steer => out.steer = Some(wheel_to_steer(v, &self.settings)),
+                Func::Throttle => out.throttle = Some(v as f64),
+                Func::Brake => out.brake = Some((v as f64).powf(self.settings.brake_gamma.clamp(0.2, 5.0) as f64)),
+                Func::Clutch => out.clutch = Some(v as f64),
+                _ => out.held[f.idx()] = v > 0.5,
+            }
+            if f.analog() && out.device.is_none() {
+                out.device = Some(dev.name.clone());
+            }
+        }
+        for i in 0..NFUNC {
+            out.pressed[i] = out.held[i] && !self.prev_held[i];
+        }
+        self.prev_held = out.held;
+        out
+    }
+}
+
+pub struct WheelPlugin {
+    pub debug: bool,
+    /// `--demo-wheel`: a simulated bound wheel (layout checks without hardware; nothing is
+    /// saved unless edited).
+    pub demo: bool,
+}
+
+impl Plugin for WheelPlugin {
+    fn build(&self, app: &mut App) {
+        let mut w = WheelState::load(crate::paths::controls_file());
+        w.debug = self.debug;
+        if self.demo {
+            let e = Entity::from_raw_u32(1_000_000).expect("valid index");
+            let name = "Demo Wheel (simulated)";
+            w.connect(e, name, None, None);
+            let mut p = Profile::default();
+            let ax = |n: u32| Source::Axis(GamepadAxis::Other((3 << 16) | n));
+            let key = |n: u32| Source::Button(GamepadButton::Other((1 << 16) | n));
+            p.binds[Func::Steer.idx()] = Some(Binding::new(ax(0), 0.0, 1.0, Func::Steer));
+            p.binds[Func::Throttle.idx()] = Some(Binding::new(ax(2), 1.0, -1.0, Func::Throttle));
+            p.binds[Func::Brake.idx()] = Some(Binding::new(ax(5), 1.0, -1.0, Func::Brake));
+            p.binds[Func::ShiftUp.idx()] = Some(Binding::new(key(0x124), 0.0, 1.0, Func::ShiftUp));
+            p.binds[Func::ShiftDown.idx()] = Some(Binding::new(key(0x125), 0.0, 1.0, Func::ShiftDown));
+            p.guessed = true;
+            w.profiles.insert(name.into(), p);
+            for (s, v) in [(ax(0), 0.08), (ax(1), -1.0), (ax(2), 0.2), (ax(5), 1.0), (key(0x120), 1.0)] {
+                w.raw(e, s, v, 0.0);
+            }
+        }
+        app.insert_resource(w);
+    }
+}
+
+/// Raw device events → `WheelState` (runs before the input gathering).
+pub fn track_raw(
+    mut w: ResMut<WheelState>,
+    mut conn: MessageReader<GamepadConnectionEvent>,
+    mut axes: MessageReader<RawGamepadAxisChangedEvent>,
+    mut buttons: MessageReader<RawGamepadButtonChangedEvent>,
+    time: Res<Time>,
+) {
+    let now = time.elapsed_secs_f64();
+    for c in conn.read() {
+        match &c.connection {
+            GamepadConnection::Connected { name, vendor_id, product_id } => w.connect(c.gamepad, name, *vendor_id, *product_id),
+            GamepadConnection::Disconnected => w.disconnect(c.gamepad),
+        }
+    }
+    for a in axes.read() {
+        w.raw(a.gamepad, Source::Axis(a.axis), a.value, now);
+    }
+    for b in buttons.read() {
+        w.raw(b.gamepad, Source::Button(b.button), b.value, now);
+    }
+    w.housekeeping(now);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(w: &mut WheelState, n: u32, name: &str) -> Entity {
+        let e = Entity::from_raw_u32(n).unwrap();
+        w.connect(e, name, None, None);
+        e
+    }
+
+    #[test]
+    fn source_text_round_trip() {
+        for s in [
+            Source::Axis(GamepadAxis::LeftZ),
+            Source::Axis(GamepadAxis::Other(196613)),
+            Source::Button(GamepadButton::South),
+            Source::Button(GamepadButton::Other(65828)),
+        ] {
+            assert_eq!(Source::parse(&s.key()), Some(s), "{}", s.key());
+        }
+        assert_eq!(Source::Button(GamepadButton::Other(65828)).label(), "btn 0x124");
+        assert_eq!(Source::parse("axis:Nope"), None);
+    }
+
+    #[test]
+    fn normalisation_range_invert_deadzone() {
+        // Pedal resting at +1, pressed towards −1 (hid-lg4ff style).
+        let mut b = Binding::new(Source::Axis(GamepadAxis::LeftZ), 1.0, -1.0, Func::Throttle);
+        b.deadzone = 0.0;
+        assert_eq!(b.value(None, false), 0.0, "never reported = released");
+        assert_eq!(b.value(Some(1.0), false), 0.0);
+        assert!((b.value(Some(0.0), false) - 0.5).abs() < 1e-6);
+        assert_eq!(b.value(Some(-1.0), false), 1.0);
+        assert_eq!(b.value(Some(1.2), false), 0.0, "clamped beyond rest");
+        b.invert = true;
+        assert_eq!(b.value(Some(-1.0), false), 0.0);
+        assert_eq!(b.value(Some(1.0), false), 1.0);
+        b.invert = false;
+        // Deadzone at both ends of a pedal.
+        b.deadzone = 0.05;
+        assert_eq!(b.value(Some(0.95), false), 0.0, "2.5 % pressed is inside the deadzone");
+        assert_eq!(b.value(Some(-0.95), false), 1.0, "97.5 % pressed reads full");
+        assert!((b.value(Some(0.0), false) - 0.5).abs() < 1e-6);
+        // Steering: centred at 0.02, full right at 1.0; symmetric, deadzone around centre.
+        let mut s = Binding::new(Source::Axis(GamepadAxis::LeftStickX), 0.0, 1.0, Func::Steer);
+        assert_eq!(s.value(Some(-0.5), true), -0.5);
+        assert_eq!(s.value(Some(-1.5), true), -1.0);
+        s.invert = true;
+        assert_eq!(s.value(Some(0.25), true), -0.25);
+        s.invert = false;
+        s.deadzone = 0.1;
+        assert_eq!(s.value(Some(0.05), true), 0.0);
+        assert!((s.value(Some(0.55), true) - 0.5).abs() < 1e-6);
+        // Degenerate range reads zero.
+        assert_eq!(Binding::new(Source::Axis(GamepadAxis::LeftZ), 0.3, 0.3, Func::Brake).value(Some(1.0), false), 0.0);
+    }
+
+    #[test]
+    fn capture_pedal_resting_at_end() {
+        let mut w = WheelState { path: std::env::temp_dir().join("m7-unused.json"), ..Default::default() };
+        let e = dev(&mut w, 7, "Some Wheel");
+        // Wheel jitter already known; the brake pedal has never reported (rests at +1).
+        w.raw(e, Source::Axis(GamepadAxis::LeftStickX), 0.01, 0.0);
+        w.start_capture(Func::Brake, 1.0);
+        w.raw(e, Source::Axis(GamepadAxis::LeftStickX), 0.05, 1.1); // small wheel nudge
+        for v in [0.97, 0.6, 0.0, -0.7, -0.98, -0.99, -0.5, 0.3, 0.8] {
+            w.raw(e, Source::Axis(GamepadAxis::RightZ), v, 1.2);
+        }
+        assert!(w.capture.is_none(), "released: capture finished");
+        let b = *w.profile("Some Wheel").unwrap().get(Func::Brake).unwrap();
+        assert_eq!(b.source, Source::Axis(GamepadAxis::RightZ));
+        assert_eq!((b.rest, b.full), (1.0, -0.99));
+        assert!(b.deadzone > 0.0);
+        assert!(w.dirty_at.is_some());
+        // Reads 0 at rest, 1 fully pressed.
+        assert_eq!(b.value(Some(1.0), false), 0.0);
+        assert_eq!(b.value(Some(-0.99), false), 1.0);
+    }
+
+    #[test]
+    fn capture_steering_and_button_and_timeout() {
+        let mut w = WheelState { path: std::env::temp_dir().join("m7-unused.json"), ..Default::default() };
+        let e = dev(&mut w, 3, "Wheel");
+        let x = Source::Axis(GamepadAxis::Other(196608));
+        w.raw(e, x, -0.01, 0.0);
+        w.start_capture(Func::Steer, 0.5);
+        for v in [0.1, 0.4, 0.9, 1.0, 0.7, 0.2] {
+            w.raw(e, x, v, 0.6);
+        }
+        assert!(w.capture.is_none());
+        let s = *w.profile("Wheel").unwrap().get(Func::Steer).unwrap();
+        assert_eq!((s.source, s.rest, s.full), (x, -0.01, 1.0));
+        // Digital: next button press, even an unknown evdev code.
+        w.start_capture(Func::ShiftUp, 1.0);
+        let paddle = Source::Button(GamepadButton::Other(65828));
+        w.raw(e, Source::Axis(GamepadAxis::Other(196608)), 0.1, 1.1); // no
+        assert!(w.capture.is_some());
+        w.raw(e, paddle, 1.0, 1.2);
+        assert!(w.capture.is_none());
+        assert_eq!(w.profile("Wheel").unwrap().get(Func::ShiftUp).unwrap().source, paddle);
+        // Same source rebound to another function moves there.
+        w.start_capture(Func::Camera, 2.0);
+        w.raw(e, paddle, 0.0, 2.1);
+        w.raw(e, paddle, 1.0, 2.2);
+        let p = w.profile("Wheel").unwrap();
+        assert!(p.get(Func::ShiftUp).is_none() && p.get(Func::Camera).is_some());
+        // Nothing moves: times out.
+        w.start_capture(Func::Clutch, 3.0);
+        w.raw(e, x, 0.0, 3.1);
+        w.dirty_at = None;
+        w.housekeeping(3.0 + CAPTURE_TIMEOUT + 0.1);
+        assert!(w.capture.is_none() && w.message.as_ref().unwrap().1);
+    }
+
+    #[test]
+    fn profile_save_load_round_trip() {
+        let path = std::env::temp_dir().join(format!("m7-controls-test-{}.json", std::process::id()));
+        let mut w = WheelState { path: path.clone(), ..Default::default() };
+        w.settings = WheelSettings { range_deg: 1080.0, lock_deg: 540.0, brake_gamma: 1.6 };
+        let e = dev(&mut w, 1, "Fancy Wheel \"Pro\"");
+        let mut b = Binding::new(Source::Axis(GamepadAxis::Other(196610)), 1.0, -0.98, Func::Throttle);
+        b.invert = true;
+        b.deadzone = 0.07;
+        w.bind(e, Func::Throttle, b, 0.0);
+        w.bind(e, Func::ShiftDown, Binding::new(Source::Button(GamepadButton::Other(65829)), 0.0, 1.0, Func::ShiftDown), 0.0);
+        // A guessed profile is not saved.
+        w.profiles.insert("Guess".into(), Profile { guessed: true, ..Profile::default() });
+        w.ffb.insert("046d:c24f".into(), crate::ffb::FfbSettings { confirmed: true, enabled: true, invert: true, ..Default::default() });
+        // Foreign keys in the file survive a save.
+        std::fs::write(&path, r#"{"other_tool": {"x": 1}, "version": 1}"#).unwrap();
+        w.save().unwrap();
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["other_tool"]["x"], 1);
+        let l = WheelState::load(path.clone());
+        assert_eq!(l.ffb, w.ffb);
+        assert_eq!(l.settings, w.settings);
+        assert_eq!(l.profiles.get("Fancy Wheel \"Pro\""), w.profiles.get("Fancy Wheel \"Pro\""));
+        assert!(!l.profiles.contains_key("Guess"));
+        // Missing / broken files load as empty.
+        std::fs::write(&path, "{ not json").unwrap();
+        assert!(WheelState::load(path.clone()).profiles.is_empty());
+        let _ = std::fs::remove_file(&path);
+        assert!(WheelState::load(path).profiles.is_empty());
+    }
+
+    #[test]
+    fn pad_role_prefers_real_pad_and_recent_use() {
+        let mut w = WheelState::default();
+        let g = dev(&mut w, 1, "G29 Driving Force Racing Wheel");
+        let x = dev(&mut w, 2, "Xbox Series Controller");
+        let y = dev(&mut w, 3, "Other Pad");
+        assert_eq!(w.pick_pad([g, x].into_iter()), Some(x), "unbound wheel never steals the pad role");
+        assert_eq!(w.pick_pad([g].into_iter()), Some(g), "but works as a pad when alone");
+        w.raw(y, Source::Button(GamepadButton::South), 1.0, 5.0);
+        assert_eq!(w.pick_pad([g, x, y].into_iter()), Some(y), "most recently used pad");
+        w.bind(y, Func::Steer, Binding::new(Source::Axis(GamepadAxis::LeftStickX), 0.0, 1.0, Func::Steer), 6.0);
+        assert_eq!(w.pick_pad([g, x, y].into_iter()), Some(x), "bound devices are not pads");
+    }
+
+    #[test]
+    fn wheel_angle_to_steer() {
+        let s = WheelSettings::default();
+        // 900° wheel, 612° lock to lock: full lock at 306° = 0.68 of the axis.
+        assert_eq!(wheel_to_steer(0.0, &s), 0.0);
+        assert!((wheel_to_steer(0.34, &s) - 0.5).abs() < 1e-6);
+        assert_eq!(wheel_to_steer(0.68, &s), 1.0);
+        assert_eq!(wheel_to_steer(-1.0, &s), -1.0);
+        // 1:1 in angle: 90° of wheel = 90/306 of lock.
+        assert!((wheel_to_steer(90.0 / 450.0, &s) - 90.0 / 306.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn poll_maps_bound_functions_and_edges() {
+        let mut w = WheelState { path: std::env::temp_dir().join("m7-unused.json"), ..Default::default() };
+        w.settings.brake_gamma = 2.0;
+        let e = dev(&mut w, 9, "W");
+        let ax = |a| Source::Axis(a);
+        w.bind(e, Func::Steer, Binding::new(ax(GamepadAxis::LeftStickX), 0.0, 1.0, Func::Steer), 0.0);
+        let mut brk = Binding::new(ax(GamepadAxis::RightZ), 1.0, -1.0, Func::Brake);
+        brk.deadzone = 0.0;
+        w.bind(e, Func::Brake, brk, 0.0);
+        w.bind(e, Func::ShiftUp, Binding::new(Source::Button(GamepadButton::Other(65828)), 0.0, 1.0, Func::ShiftUp), 0.0);
+        w.raw(e, ax(GamepadAxis::LeftStickX), 0.34, 0.0);
+        w.raw(e, ax(GamepadAxis::RightZ), 0.0, 0.0);
+        w.raw(e, Source::Button(GamepadButton::Other(65828)), 1.0, 0.0);
+        let i = w.poll();
+        assert!((i.steer.unwrap() - 0.5).abs() < 1e-6);
+        assert!((i.brake.unwrap() - 0.25).abs() < 1e-6, "half pedal, gamma 2");
+        assert_eq!(i.throttle, None);
+        assert!(i.pressed[Func::ShiftUp.idx()] && i.held[Func::ShiftUp.idx()]);
+        assert_eq!(i.device.as_deref(), Some("W"));
+        assert!(!w.poll().pressed[Func::ShiftUp.idx()], "edge only once");
+        assert!(w.is_bound(e));
+        w.disconnect(e);
+        assert!(!w.is_bound(e) && w.poll().steer.is_none());
+    }
+
+    #[test]
+    fn guessed_profile_learns_pedal_rest() {
+        let mut p = default_profile("Logitech G29 Driving Force Racing Wheel");
+        if !cfg!(target_os = "linux") {
+            assert!(p.is_none());
+            // Exercise the same logic with the Linux profile built by hand.
+            let mut b = Binding { auto_rest: true, ..Binding::new(Source::Axis(GamepadAxis::LeftZ), 1.0, -1.0, Func::Throttle) };
+            b.learn_rest(-0.99);
+            assert_eq!((b.rest, b.full, b.auto_rest), (-1.0, 1.0, false));
+            p = Some(Profile::default());
+        }
+        let mut w = WheelState::default();
+        w.profiles.insert("G".into(), {
+            let mut q = p.unwrap();
+            q.binds[Func::Clutch.idx()] =
+                Some(Binding { auto_rest: true, ..Binding::new(Source::Axis(GamepadAxis::LeftStickY), 1.0, -1.0, Func::Clutch) });
+            q
+        });
+        let e = dev(&mut w, 2, "G");
+        // Clutch rests at −1 (Y reversed by gilrs): learnt from the first report.
+        w.raw(e, Source::Axis(GamepadAxis::LeftStickY), -1.0, 0.0);
+        let c = *w.profile("G").unwrap().get(Func::Clutch).unwrap();
+        assert_eq!((c.rest, c.full, c.auto_rest), (-1.0, 1.0, false));
+        assert_eq!(w.poll().clutch, Some(0.0));
+        w.raw(e, Source::Axis(GamepadAxis::LeftStickY), 1.0, 0.0);
+        assert_eq!(w.poll().clutch, Some(1.0));
+    }
+}

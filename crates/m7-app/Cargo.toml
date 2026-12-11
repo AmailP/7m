@@ -1,0 +1,25 @@
+[package]
+name = "m7-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "7m: Parking Lot Drift, a low-fi parking-lot drift game with sim-level vehicle physics"
+default-run = "7m"
+
+[[bin]]
+name = "7m"
+path = "src/main.rs"
+
+[dependencies]
+bevy = "0.20.1"
+m7-physics = { path = "../m7-physics" }
+serde_json = "1"
+# Force feedback: raw HID output reports to Logitech wheels (macOS IOKit, shared open; Linux hidraw).
+hidapi = { version = "2.6", features = ["macos-shared-device"] }
+bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
+# Telemetry plots (egui_plot 0.37 is the release built on egui 0.36, which bevy_egui 0.43 uses).
+egui_plot = "=0.37.0"
+# Window icon (Linux / Windows; macOS takes it from the app bundle). Both are already in
+# Bevy's dependency tree.
+png = "0.18"
+winit = { version = "0.30", default-features = false }

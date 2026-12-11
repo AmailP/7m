@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "7m": {
+      "command": "cargo",
+      "args": ["run", "-q", "--release", "-p", "m7-mcp"]
+    }
+  }
+}

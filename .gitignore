@@ -1,0 +1,14 @@
+/target/
+/dist/
+.DS_Store
+
+# Files a development run may leave in the working directory (older builds kept user
+# files here; current builds use the per-user folder, see README "Where your files live").
+telemetry.csv
+controls.json
+/setups/
+
+# Scratch output
+*.log
+/out*.png
+/scratch/

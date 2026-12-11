@@ -1,0 +1,9 @@
+[package]
+name = "m7-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sim-level vehicle physics for a lightweight open-wheel roadster: FEM spaceframe, linkage suspension, Pacejka tyres, RK4."
+
+[dependencies]
+nalgebra = "0.35"

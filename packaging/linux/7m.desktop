@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=7m: Parking Lot Drift
+GenericName=Driving game
+Comment=Low-fi parking-lot drift game with sim-level physics
+Exec=7m
+Icon=7m
+Categories=Game;Simulation;
+Terminal=false
