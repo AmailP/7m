@@ -73,6 +73,7 @@ mod scenery_view;
 mod selftest;
 mod shaping;
 mod sim;
+mod snapshot;
 mod store;
 mod stream;
 mod structures_view;
@@ -231,12 +232,7 @@ fn shot_list_driver(
             };
             cam.top_height = if shot[2] == "high" { 260.0 } else { 45.0 };
             cam.snap();
-            let look: Vec<f64> = shot[3]
-                .split(',')
-                .filter_map(|x| x.trim().parse().ok())
-                .collect();
-            cam.fixed = (shot[2] == "look" && look.len() == 6)
-                .then(|| ([look[0], look[1], look[2]], [look[3], look[4], look[5]]));
+            cam.fixed = shot_look(&shot);
             if shot[2] == "look" && cam.fixed.is_none() {
                 warn!("shot {}: look needs EX,EY,EZ,TX,TY,TZ", shot[0]);
             }
@@ -296,6 +292,29 @@ fn shot_list_driver(
             }
         }
     }
+}
+
+/// One `--shots` line: `[OUT, AT, CAMERA, extra or "-"]` (`None`: a comment or too short).
+fn shot_line(l: &str) -> Option<[String; 4]> {
+    let w: Vec<&str> = l.split_whitespace().collect();
+    (w.len() >= 3 && !l.starts_with('#')).then(|| {
+        [
+            w[0].to_string(),
+            w[1].to_string(),
+            w[2].to_string(),
+            w.get(3).unwrap_or(&"-").to_string(),
+        ]
+    })
+}
+
+/// A `look` shot's (world eye, world target).
+fn shot_look(shot: &[String; 4]) -> Option<([f64; 3], [f64; 3])> {
+    let look: Vec<f64> = shot[3]
+        .split(',')
+        .filter_map(|x| x.trim().parse().ok())
+        .collect();
+    (shot[2] == "look" && look.len() == 6)
+        .then(|| ([look[0], look[1], look[2]], [look[3], look[4], look[5]]))
 }
 
 fn arg_value(args: &[String], name: &str) -> Option<String> {
@@ -455,6 +474,8 @@ fn run(args: Vec<String>) {
             // The web build draws into the page's canvas and follows its size.
             canvas: cfg!(target_arch = "wasm32").then(|| "#m7-canvas".to_string()),
             fit_canvas_to_parent: cfg!(target_arch = "wasm32"),
+            // (A test run of the screenshot key, `snapshot`, stays off screen.)
+            visible: std::env::var_os("M7_SNAPSHOT_AT_FRAME").is_none(),
             present_mode: if bench.is_some() && !args.iter().any(|a| a == "--bench-vsync") {
                 PresentMode::AutoNoVsync
             } else {
@@ -505,6 +526,7 @@ fn run(args: Vec<String>) {
         input::InputPlugin,
         audio::EngineAudioPlugin,
         drawer::DrawerPlugin,
+        snapshot::SnapshotPlugin,
         ffb::FfbPlugin {
             enabled: screenshot.is_none()
                 && bench.is_none()
@@ -703,17 +725,7 @@ fn run(args: Vec<String>) {
         let shots: Vec<[String; 4]> = std::fs::read_to_string(&file)
             .unwrap_or_default()
             .lines()
-            .filter_map(|l| {
-                let w: Vec<&str> = l.split_whitespace().collect();
-                (w.len() >= 3 && !l.starts_with('#')).then(|| {
-                    [
-                        w[0].to_string(),
-                        w[1].to_string(),
-                        w[2].to_string(),
-                        w.get(3).unwrap_or(&"-").to_string(),
-                    ]
-                })
-            })
+            .filter_map(shot_line)
             .collect();
         let image = Image::new_target_texture(
             width,

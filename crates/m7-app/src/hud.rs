@@ -89,6 +89,8 @@ P               pause + replay: Space play, Left/Right frame, [ ] slides, Up/Dow
 F3              telemetry plots (click/drag a plot to scrub; drag the top edge to resize)
 Tab             setup drawer (mouse; also the edge handle)
 F2              controller setup (bind a wheel / pedals)
+K / F12         screenshot + where the view is (screenshots/ folder;
+                location line copied to paste in a chat)
 H / F1          this help
 Esc             quit
 Kerbs: islands are raised 100-120 mm with square kerbs (dropped kerb at
@@ -597,7 +599,10 @@ fn spawn_hud(mut commands: Commands) {
         .with_children(|p| {
             // (No quitting from a browser tab.)
             let help = if cfg!(target_arch = "wasm32") {
-                HELP.replace("Esc             quit\n", "")
+                HELP.replace("Esc             quit\n", "").replace(
+                    "K / F12         screenshot + where the view is (screenshots/ folder;\n                location line copied",
+                    "K               where the view is (location line copied",
+                )
             } else {
                 HELP.to_string()
             };

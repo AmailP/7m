@@ -79,6 +79,7 @@ Press H or F1 in the game for the same list.
 | F3 | telemetry panel |
 | Tab | setup drawer (also the SETUP handle on the right edge) |
 | F2 | controller setup (bind a steering wheel and pedals) |
+| K or F12 | screenshot with location: saves the picture and a `.txt` saying where the view is (scene and its file, car, camera, a `--shots` line that redraws it) to `screenshots/` in the user data folder, and copies a one-line location to the clipboard to paste in a chat (web: the line only) |
 | H / F1 | help overlay |
 | Esc | quit |
 
@@ -663,6 +664,7 @@ above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another f
 | graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
+| screenshots (K, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 
 Set `M7_HOME=/some/folder` to keep all of them in one folder instead. `7m --help` prints
 the folders in use. Folders are created when needed. If you ran a pre-release build that
