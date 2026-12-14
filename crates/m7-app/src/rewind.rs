@@ -3,9 +3,11 @@
 //! suspension link end points) plus the telemetry channels the panel plots and the driver
 //! inputs. Plain Rust on Bevy's math types (no ECS); the Bevy side lives in `telemetry`.
 //!
-//! Wheel poses and link end points are stored in the chassis frame, quantised to i16
-//! (0.1 mm, unit quaternions to 1/32767), which keeps one frame at about 460 bytes and the
-//! whole 5 minutes at about 8 MB.
+//! The chassis position is stored in world coordinates (f64), so recorded frames survive
+//! moves of the render origin unchanged: the car shown is placed at (world - origin) at
+//! the time it is drawn, exactly like the live car. Wheel poses and link end points are
+//! stored in the chassis frame, quantised to i16 (0.1 mm, unit quaternions to 1/32767),
+//! which keeps one frame at about 500 bytes and the whole 5 minutes at about 9 MB.
 
 use bevy::math::{Quat, Vec3};
 use std::collections::VecDeque;
@@ -55,7 +57,12 @@ pub mod ch {
     pub const TWIST: usize = 33; // frame twist, deg
     pub const UNDERBODY: usize = 34; // underbody ground force, N
     pub const CONTACT: usize = 35; // 1 while touching a kerb / wall
-    pub const NCH: usize = 36;
+                                   // Road scene (NaN on the lot): road index, station along it [m], offset from its centre
+                                   // line [m, positive right]. The position itself is the frame's chassis pose.
+    pub const ROAD: usize = 36;
+    pub const STATION: usize = 37;
+    pub const OFFSET: usize = 38;
+    pub const NCH: usize = 39;
 }
 pub use ch::NCH;
 
@@ -76,7 +83,8 @@ pub struct Frame {
     pub gap: bool,
     /// Rear sliding (the HUD's "SLIDE" condition).
     pub sliding: bool,
-    pub chassis_p: [f32; 3],
+    /// Chassis position in world coordinates.
+    pub chassis_w: [f64; 3],
     pub chassis_q: [f32; 4],
     /// World velocity of the CG [m/s] (chase camera).
     pub vel: [f32; 3],
@@ -100,12 +108,29 @@ fn qrot(q: Quat) -> [i16; 4] {
     [f(q.x), f(q.y), f(q.z), f(q.w)]
 }
 fn drot(v: [i16; 4]) -> Quat {
-    Quat::from_xyzw(v[0] as f32 / QQ, v[1] as f32 / QQ, v[2] as f32 / QQ, v[3] as f32 / QQ).normalize()
+    Quat::from_xyzw(
+        v[0] as f32 / QQ,
+        v[1] as f32 / QQ,
+        v[2] as f32 / QQ,
+        v[3] as f32 / QQ,
+    )
+    .normalize()
 }
 
 impl Frame {
-    /// Pack a frame from world-space poses.
-    pub fn new(t: f64, chassis: Pose, vel: Vec3, wheels: [Pose; 4], links: &[(Vec3, Vec3)], ch: [f32; NCH], sliding: bool) -> Frame {
+    /// Pack a frame from render-space poses (`chassis`, `wheels`, `links`, all relative to
+    /// the same origin) and the chassis' world position.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        t: f64,
+        chassis: Pose,
+        world: [f64; 3],
+        vel: Vec3,
+        wheels: [Pose; 4],
+        links: &[(Vec3, Vec3)],
+        ch: [f32; NCH],
+        sliding: bool,
+    ) -> Frame {
         let inv = chassis.q.inverse();
         let rel = |p: Vec3| inv * (p - chassis.p);
         let wheels = wheels.map(|w| {
@@ -122,7 +147,7 @@ impl Frame {
             t,
             gap: false,
             sliding,
-            chassis_p: chassis.p.to_array(),
+            chassis_w: world,
             chassis_q: chassis.q.normalize().to_array(),
             vel: vel.to_array(),
             wheels,
@@ -131,15 +156,27 @@ impl Frame {
         }
     }
 
-    pub fn chassis(&self) -> Pose {
-        Pose { p: Vec3::from_array(self.chassis_p), q: Quat::from_array(self.chassis_q) }
+    /// The chassis pose in render space for the render origin `o` (world x, z).
+    pub fn chassis(&self, o: [f64; 2]) -> Pose {
+        Pose {
+            p: render(self.chassis_w, o),
+            q: Quat::from_array(self.chassis_q),
+        }
     }
 }
 
-/// The car as drawn at one instant (interpolated), in world space.
+/// World point to render space for origin `o` (the same arithmetic as
+/// `origin::to_render`).
+pub fn render(w: [f64; 3], o: [f64; 2]) -> Vec3 {
+    Vec3::new((w[0] - o[0]) as f32, w[1] as f32, (w[2] - o[1]) as f32)
+}
+
+/// The car as drawn at one instant (interpolated), in render space; `world` is the
+/// chassis position in world coordinates.
 #[derive(Clone, Debug)]
 pub struct View {
     pub chassis: Pose,
+    pub world: [f64; 3],
     pub vel: Vec3,
     pub wheels: [Pose; 4],
     pub links: [(Vec3, Vec3); NLINK],
@@ -161,11 +198,17 @@ pub fn lerp_angle_deg(a: f32, b: f32, s: f32) -> f32 {
     (x + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// Mix two frames: `s` = 0 gives `a`, 1 gives `b`.
-pub fn mix(a: &Frame, b: &Frame, s: f32) -> View {
+/// Mix two frames: `s` = 0 gives `a`, 1 gives `b`; in render space for origin `o`.
+pub fn mix(a: &Frame, b: &Frame, s: f32, o: [f64; 2]) -> View {
     let s = s.clamp(0.0, 1.0);
-    let (ca, cb) = (a.chassis(), b.chassis());
-    let chassis = Pose { p: ca.p.lerp(cb.p, s), q: slerp(ca.q, cb.q, s) };
+    let (ca, cb) = (a.chassis(o), b.chassis(o));
+    // Interpolated in world coordinates (f64), then made relative to the origin.
+    let world: [f64; 3] =
+        std::array::from_fn(|k| a.chassis_w[k] + (b.chassis_w[k] - a.chassis_w[k]) * s as f64);
+    let chassis = Pose {
+        p: render(world, o),
+        q: slerp(ca.q, cb.q, s),
+    };
     let to_world = |p: Vec3| chassis.p + chassis.q * p;
     let wheels: [Pose; 4] = std::array::from_fn(|i| {
         let (wa, wb) = (&a.wheels[i], &b.wheels[i]);
@@ -173,7 +216,10 @@ pub fn mix(a: &Frame, b: &Frame, s: f32) -> View {
         let pb = dpos([wb[0], wb[1], wb[2]]);
         let qa = drot([wa[3], wa[4], wa[5], wa[6]]);
         let qb = drot([wb[3], wb[4], wb[5], wb[6]]);
-        Pose { p: to_world(pa.lerp(pb, s)), q: (chassis.q * slerp(qa, qb, s)).normalize() }
+        Pose {
+            p: to_world(pa.lerp(pb, s)),
+            q: (chassis.q * slerp(qa, qb, s)).normalize(),
+        }
     });
     let links: [(Vec3, Vec3); NLINK] = std::array::from_fn(|k| {
         let la = dpos(a.links[2 * k]).lerp(dpos(b.links[2 * k]), s);
@@ -183,7 +229,7 @@ pub fn mix(a: &Frame, b: &Frame, s: f32) -> View {
     let mut chs = [0f32; NCH];
     for i in 0..NCH {
         chs[i] = match i {
-            ch::GEAR | ch::CONTACT => {
+            ch::GEAR | ch::CONTACT | ch::ROAD => {
                 if s < 0.5 {
                     a.ch[i]
                 } else {
@@ -196,6 +242,7 @@ pub fn mix(a: &Frame, b: &Frame, s: f32) -> View {
     }
     View {
         chassis,
+        world,
         vel: Vec3::from_array(a.vel).lerp(Vec3::from_array(b.vel), s),
         wheels,
         links,
@@ -243,7 +290,9 @@ impl Ring {
 
     /// Whether a frame at `t` would be kept (time moved on by at least `MIN_SPACING`).
     pub fn wants(&self, t: f64) -> bool {
-        self.frames.back().is_none_or(|f| t >= f.t + MIN_SPACING || t < f.t)
+        self.frames
+            .back()
+            .is_none_or(|f| t >= f.t + MIN_SPACING || t < f.t)
     }
 
     /// Append a frame (dropped when it is too soon after the last). Time going backwards
@@ -257,8 +306,11 @@ impl Ring {
             }
         }
         if let Some(last) = self.frames.back() {
-            let jump = (Vec3::from_array(f.chassis_p) - Vec3::from_array(last.chassis_p)).length();
-            if self.break_next || !(jump <= JUMP_M) {
+            let jump = (0..3)
+                .map(|k| (f.chassis_w[k] - last.chassis_w[k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            if self.break_next || !(jump <= JUMP_M as f64) {
                 f.gap = true;
             }
         }
@@ -277,7 +329,9 @@ impl Ring {
         }
         self.frames.push_back(f);
         let newest = self.frames.back().map(|f| f.t).unwrap_or(0.0);
-        while self.frames.len() > MAX_FRAMES || self.frames.front().is_some_and(|f| f.t < newest - SECONDS) {
+        while self.frames.len() > MAX_FRAMES
+            || self.frames.front().is_some_and(|f| f.t < newest - SECONDS)
+        {
             self.frames.pop_front();
         }
         if let Some(first) = self.frames.front() {
@@ -301,17 +355,18 @@ impl Ring {
         Some(n.saturating_sub(1))
     }
 
-    /// The car at time `t`: interpolated between the frames around it, except across a
-    /// gap (then the earlier frame is held until the later one starts).
-    pub fn view_at(&self, t: f64) -> Option<View> {
+    /// The car at time `t` in render space for origin `o`: interpolated between the
+    /// frames around it, except across a gap (then the earlier frame is held until the
+    /// later one starts).
+    pub fn view_at(&self, t: f64, o: [f64; 2]) -> Option<View> {
         let i = self.index_at(t)?;
         let a = &self.frames[i];
         match self.frames.get(i + 1) {
             Some(b) if !b.gap && t > a.t => {
                 let s = ((t - a.t) / (b.t - a.t).max(1e-9)) as f32;
-                Some(mix(a, b, s))
+                Some(mix(a, b, s, o))
             }
-            _ => Some(mix(a, a, 0.0)),
+            _ => Some(mix(a, a, 0.0, o)),
         }
     }
 
@@ -336,7 +391,11 @@ impl Ring {
         if dir > 0 {
             self.slides.iter().find(|r| r.0 > t + EPS).map(|r| r.0)
         } else {
-            self.slides.iter().rev().find(|r| r.0 < t - EPS).map(|r| r.0)
+            self.slides
+                .iter()
+                .rev()
+                .find(|r| r.0 < t - EPS)
+                .map(|r| r.0)
         }
     }
 }
@@ -355,7 +414,11 @@ pub struct Playhead {
 
 impl Default for Playhead {
     fn default() -> Self {
-        Playhead { t: 0.0, playing: false, speed_idx: SPEEDS.len() - 1 }
+        Playhead {
+            t: 0.0,
+            playing: false,
+            speed_idx: SPEEDS.len() - 1,
+        }
     }
 }
 
@@ -371,7 +434,11 @@ impl Playhead {
     }
     /// Move to `t`, clamped to [t0, t1].
     pub fn seek(&mut self, t: f64, t0: f64, t1: f64) {
-        self.t = if t.is_finite() { t.clamp(t0, t1.max(t0)) } else { t1 };
+        self.t = if t.is_finite() {
+            t.clamp(t0, t1.max(t0))
+        } else {
+            t1
+        };
     }
     /// Play / pause; playing from the very end restarts at the start.
     pub fn toggle(&mut self, t0: f64, t1: f64) {
@@ -397,31 +464,66 @@ impl Playhead {
 mod tests {
     use super::*;
 
+    const O: [f64; 2] = [0.0, 0.0];
+
     fn frame(t: f64, x: f32, sliding: bool) -> Frame {
-        let chassis = Pose { p: Vec3::new(x, 0.3, 0.0), q: Quat::from_rotation_y(0.0) };
-        let w = Pose { p: Vec3::new(x + 1.0, 0.27, 0.7), q: Quat::IDENTITY };
+        let chassis = Pose {
+            p: Vec3::new(x, 0.3, 0.0),
+            q: Quat::from_rotation_y(0.0),
+        };
+        let w = Pose {
+            p: Vec3::new(x + 1.0, 0.27, 0.7),
+            q: Quat::IDENTITY,
+        };
         let mut c = [0f32; NCH];
         c[ch::SPEED] = x;
-        Frame::new(t, chassis, Vec3::X, [w; 4], &[(Vec3::new(x, 0.2, 0.3), Vec3::new(x + 0.5, 0.25, 0.6)); NLINK], c, sliding)
+        Frame::new(
+            t,
+            chassis,
+            [x as f64, 0.3, 0.0],
+            Vec3::X,
+            [w; 4],
+            &[(Vec3::new(x, 0.2, 0.3), Vec3::new(x + 0.5, 0.25, 0.6)); NLINK],
+            c,
+            sliding,
+        )
     }
 
     #[test]
     fn frame_is_compact_and_round_trips() {
-        assert!(std::mem::size_of::<Frame>() <= 480, "{}", std::mem::size_of::<Frame>());
-        let chassis = Pose { p: Vec3::new(10.0, 0.3, -4.0), q: Quat::from_rotation_y(2.0) * Quat::from_rotation_x(0.05) };
+        assert!(
+            std::mem::size_of::<Frame>() <= 496,
+            "{}",
+            std::mem::size_of::<Frame>()
+        );
+        let chassis = Pose {
+            p: Vec3::new(10.0, 0.3, -4.0),
+            q: Quat::from_rotation_y(2.0) * Quat::from_rotation_x(0.05),
+        };
         let wq = chassis.q * Quat::from_rotation_y(0.3) * Quat::from_rotation_z(1.2);
         let wp = chassis.p + chassis.q * Vec3::new(1.2, -0.03, 0.72);
-        let f = Frame::new(1.0, chassis, Vec3::ZERO, [Pose { p: wp, q: wq }; 4], &[(wp, chassis.p); NLINK], [0.0; NCH], false);
-        let v = mix(&f, &f, 0.0);
+        let f = Frame::new(
+            1.0,
+            chassis,
+            [10.0, 0.3, -4.0],
+            Vec3::ZERO,
+            [Pose { p: wp, q: wq }; 4],
+            &[(wp, chassis.p); NLINK],
+            [0.0; NCH],
+            false,
+        );
+        let v = mix(&f, &f, 0.0, [0.0, 0.0]);
         assert!((v.wheels[2].p - wp).length() < 5e-4);
         assert!(v.wheels[2].q.angle_between(wq) < 1e-3);
-        assert!((v.links[17].0 - wp).length() < 5e-4 && (v.links[17].1 - chassis.p).length() < 5e-4);
+        assert!(
+            (v.links[17].0 - wp).length() < 5e-4 && (v.links[17].1 - chassis.p).length() < 5e-4
+        );
     }
 
     #[test]
     fn ring_spacing_capacity_and_time_mapping() {
         let mut r = Ring::default();
-        assert!(r.index_at(1.0).is_none() && r.view_at(1.0).is_none());
+        assert!(r.index_at(1.0).is_none() && r.view_at(1.0, O).is_none());
         assert!(r.push(frame(0.0, 0.0, false)));
         // Too soon (120 fps) is skipped; 60 fps kept.
         assert!(!r.push(frame(1.0 / 120.0, 0.0, false)));
@@ -451,15 +553,15 @@ mod tests {
         let mut r = Ring::default();
         r.push(frame(0.0, 0.0, false));
         r.push(frame(0.1, 1.0, false));
-        let v = r.view_at(0.025).unwrap();
+        let v = r.view_at(0.025, O).unwrap();
         assert!((v.chassis.p.x - 0.25).abs() < 1e-5);
         assert!((v.ch[ch::SPEED] - 0.25).abs() < 1e-5);
         assert!((v.wheels[0].p.x - 1.25).abs() < 1e-3);
         // A teleport (> 3 m) is a gap: hold the earlier frame, no blend across.
         r.push(frame(0.2, 50.0, false));
         assert!(r.frames()[2].gap);
-        assert!((r.view_at(0.19).unwrap().chassis.p.x - 1.0).abs() < 1e-5);
-        assert!((r.view_at(0.2).unwrap().chassis.p.x - 50.0).abs() < 1e-5);
+        assert!((r.view_at(0.19, O).unwrap().chassis.p.x - 1.0).abs() < 1e-5);
+        assert!((r.view_at(0.2, O).unwrap().chassis.p.x - 50.0).abs() < 1e-5);
         // An explicit gap (reset in place) as well.
         r.mark_gap();
         r.push(frame(0.3, 50.5, false));
@@ -467,8 +569,8 @@ mod tests {
         r.push(frame(0.4, 51.0, false));
         assert!(!r.frames()[4].gap);
         // Clamped outside the buffer.
-        assert!((r.view_at(-1.0).unwrap().chassis.p.x - 0.0).abs() < 1e-5);
-        assert!((r.view_at(9.0).unwrap().chassis.p.x - 51.0).abs() < 1e-5);
+        assert!((r.view_at(-1.0, O).unwrap().chassis.p.x - 0.0).abs() < 1e-5);
+        assert!((r.view_at(9.0, O).unwrap().chassis.p.x - 51.0).abs() < 1e-5);
     }
 
     #[test]
@@ -492,15 +594,21 @@ mod tests {
         fb.ch[ch::BETA] = -178.0;
         fa.chassis_q = a.to_array();
         fb.chassis_q = (-b).to_array();
-        let v = mix(&fa, &fb, 0.5);
+        let v = mix(&fa, &fb, 0.5, O);
         assert!((v.ch[ch::BETA].abs() - 180.0).abs() < 1e-3);
-        assert!(v.chassis.q.angle_between(Quat::from_rotation_y(std::f32::consts::PI)) < 1e-3);
+        assert!(
+            v.chassis
+                .q
+                .angle_between(Quat::from_rotation_y(std::f32::consts::PI))
+                < 1e-3
+        );
     }
 
     #[test]
     fn slide_ranges() {
         let mut r = Ring::default();
-        let pattern = |k: usize| (60..120).contains(&k) || (125..130).contains(&k) || (300..330).contains(&k);
+        let pattern =
+            |k: usize| (60..120).contains(&k) || (125..130).contains(&k) || (300..330).contains(&k);
         for k in 0..400 {
             r.push(frame(k as f64 / 60.0, 0.0, pattern(k)));
         }
@@ -551,16 +659,28 @@ mod tests {
     fn playhead() {
         let (t0, t1) = (10.0, 20.0);
         for (idx, speed) in SPEEDS.iter().enumerate() {
-            let mut p = Playhead { t: 12.0, playing: true, speed_idx: idx };
+            let mut p = Playhead {
+                t: 12.0,
+                playing: true,
+                speed_idx: idx,
+            };
             p.advance(1.0, t0, t1);
-            assert!((p.t - (12.0 + speed)).abs() < 1e-9, "speed {speed}: {}", p.t);
+            assert!(
+                (p.t - (12.0 + speed)).abs() < 1e-9,
+                "speed {speed}: {}",
+                p.t
+            );
             // Paused: does not move.
             p.playing = false;
             p.advance(1.0, t0, t1);
             assert!((p.t - (12.0 + speed)).abs() < 1e-9);
         }
         // Runs into the end: clamps and stops.
-        let mut p = Playhead { t: 19.9, playing: true, speed_idx: 2 };
+        let mut p = Playhead {
+            t: 19.9,
+            playing: true,
+            speed_idx: 2,
+        };
         p.advance(1.0, t0, t1);
         assert_eq!((p.t, p.playing), (20.0, false));
         // Play from the end restarts at the start.
@@ -586,5 +706,114 @@ mod tests {
         p.slower();
         p.slower();
         assert_eq!(p.speed(), 0.25);
+    }
+
+    /// Record a drive far from the world origin across several render-origin rebases,
+    /// then scrub back before them: the replayed chassis is at (world - origin) of the
+    /// current origin to the bit, interpolated frames too, and so are the skid marks
+    /// (rebuilt for the new origin). The old bookkeeping (render-space f32 positions
+    /// shifted at each rebase) is measured for comparison.
+    #[test]
+    fn replay_and_skids_across_rebase() {
+        use crate::origin::{snapped, REBASE_AT};
+        use bevy::math::DVec3;
+        let mut r = Ring::default();
+        let mut o = snapped(15_000.0, -2_000.0);
+        let mut old: Vec<Vec3> = Vec::new();
+        let mut worlds: Vec<[f64; 3]> = Vec::new();
+        let mut skids: crate::effects::SkidQuads = Default::default();
+        let mut rebases = 0;
+        let mut before_first = None;
+        for k in 0..(60 * 90) {
+            let t = k as f64 / 60.0;
+            // 50 m/s on a curve, far from the world origin, odd fractions everywhere.
+            let a = t * 0.05;
+            let w = [
+                15_000.123_456_7 + 1000.0 * a.sin() * 2.0,
+                12.345_678 + 0.1 * a,
+                -2_000.765_432_1 + 1000.0 * (1.0 - a.cos()),
+            ];
+            if (w[0] - o[0]).abs().max((w[2] - o[1]).abs()) >= REBASE_AT {
+                let n = snapped(w[0], w[2]);
+                let d = Vec3::new((o[0] - n[0]) as f32, 0.0, (o[1] - n[1]) as f32);
+                for p in &mut old {
+                    *p += d;
+                }
+                o = n;
+                rebases += 1;
+                if before_first.is_none() {
+                    before_first = Some(t - 1.0);
+                }
+            }
+            let q = Quat::from_rotation_y(a as f32);
+            let chassis = Pose { p: render(w, o), q };
+            let wheel = Pose {
+                p: chassis.p + q * Vec3::new(1.3, -0.2, 0.75),
+                q,
+            };
+            r.push(Frame::new(
+                t,
+                chassis,
+                w,
+                Vec3::X,
+                [wheel; 4],
+                &[(wheel.p, chassis.p); NLINK],
+                [0.0; NCH],
+                false,
+            ));
+            old.push(render(w, o));
+            worlds.push(w);
+            if k % 30 == 0 {
+                let c = DVec3::from_array(w);
+                let s = DVec3::new(0.1, 0.0, 0.0);
+                skids.push_back(([c - s, c + s, c + s + DVec3::Z, c - s + DVec3::Z], 0.5));
+            }
+        }
+        assert!(rebases >= 3, "{rebases} rebases");
+        // Every recorded frame, replayed now (the cursor scrubbed back over the rebases).
+        let mut old_err = 0f32;
+        for (k, f) in r.frames().iter().enumerate() {
+            let v = r.view_at(f.t, o).unwrap();
+            let want = render(worlds[k], o);
+            assert_eq!(
+                v.chassis.p.to_array().map(f32::to_bits),
+                want.to_array().map(f32::to_bits),
+                "frame {k}"
+            );
+            assert_eq!(v.world, worlds[k]);
+            let wheel_w = want + v.chassis.q * Vec3::new(1.3, -0.2, 0.75);
+            assert!((v.wheels[0].p - wheel_w).length() < 5e-4);
+            old_err = old_err.max((old[k] - want).abs().max_element());
+        }
+        // Between frames: the f64 interpolation, then (world - origin).
+        let t0 = before_first.unwrap();
+        let i = r.index_at(t0).unwrap();
+        let (fa, fb) = (&r.frames()[i], &r.frames()[i + 1]);
+        let tm = 0.5 * (fa.t + fb.t);
+        let wm: [f64; 3] =
+            std::array::from_fn(|j| fa.chassis_w[j] + (fb.chassis_w[j] - fa.chassis_w[j]) * 0.5);
+        let v = r.view_at(tm, o).unwrap();
+        assert_eq!(
+            v.chassis.p.to_array().map(f32::to_bits),
+            render(wm, o).to_array().map(f32::to_bits)
+        );
+        // Skid marks laid before and after the rebases, drawn for the current origin and
+        // for an origin that moves again.
+        for oo in [o, [o[0] + 256.0, o[1] - 512.0]] {
+            let b = crate::effects::skid_builder(&skids, oo);
+            let mut got: Vec<[u32; 3]> = b.pos.iter().map(|p| p.map(f32::to_bits)).collect();
+            let mut want: Vec<[u32; 3]> = Vec::new();
+            for (q, _) in &skids {
+                for (a, b, c) in [(0, 1, 2), (0, 2, 3)] {
+                    for j in [a, b, c] {
+                        want.push(render(q[j].to_array(), oo).to_array().map(f32::to_bits));
+                    }
+                }
+            }
+            got.sort();
+            want.sort();
+            assert_eq!(got, want);
+        }
+        eprintln!("replay across {rebases} rebases: {} frames, chassis exact to the bit; the old f32 shifting was off by up to {:.1e} m", r.frames().len(), old_err);
     }
 }

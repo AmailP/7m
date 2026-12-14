@@ -1,0 +1,3525 @@
+//! Period parked vehicles as static props, low-poly and flat-shaded like the roadster
+//! (`car_view`): a small rear-engined city car and a forward-control van of the 1950s/60s,
+//! a 1970s mid-size three-box saloon, a mid-1980s small three-door hatchback and an
+//! small boxy two-door sports saloon.
+//!
+//! Built in code from cross-sections lofted along the length (the same `MeshBuilder` the
+//! rest of the game uses, colours per vertex). Local frame as the car's chassis: X forward,
+//! Y up, Z right, ground at Y = 0, origin in the middle of the footprint; metres.
+//!
+//! Each vehicle is two meshes: the painted body (wheels, lamps, bumpers included) and the
+//! dark glass (glossier material), so a parked vehicle costs two draw calls.
+
+use crate::layout::{Obstacle, ObstacleGrid, ObstacleKind, Shape};
+use crate::meshes::MeshBuilder;
+use bevy::prelude::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VehicleKind {
+    /// Small rear-engined city car.
+    CityCar,
+    /// Forward-control van.
+    Van,
+    /// 1970s mid-size three-box four-door saloon, front engine, rear drive.
+    Saloon,
+    /// Mid-1980s small three-door city hatchback with a cut-off tail.
+    Hatchback,
+    /// Small boxy two-door sports saloon.
+    SportSaloon,
+}
+
+impl VehicleKind {
+    pub const ALL: [VehicleKind; 5] = [
+        VehicleKind::CityCar,
+        VehicleKind::Van,
+        VehicleKind::Saloon,
+        VehicleKind::Hatchback,
+        VehicleKind::SportSaloon,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            VehicleKind::CityCar => "city_car",
+            VehicleKind::Van => "van",
+            VehicleKind::Saloon => "saloon",
+            VehicleKind::Hatchback => "hatchback",
+            VehicleKind::SportSaloon => "sport_saloon",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<VehicleKind> {
+        VehicleKind::ALL.into_iter().find(|k| k.name() == s.trim())
+    }
+
+    /// Overall size in the local frame [m]: length (X), height (Y), width (Z); bumpers and
+    /// wheels included.
+    pub fn dims(self) -> Vec3 {
+        let s = spec(self);
+        Vec3::new(s.length, s.height, s.width)
+    }
+
+    /// Front and rear axle positions along the length (local X, from the footprint's
+    /// centre) and the track (the mean of front and rear) [m]: where the wheels touch the
+    /// ground.
+    pub fn axles(self) -> (f32, f32, f32) {
+        let s = spec(self);
+        let [xf, xr] = s.axle_x();
+        (xf, xr, 0.5 * (s.track[0] + s.track[1]))
+    }
+}
+
+/// A vehicle's period figures [m]: the mesh, the collider, the wheel contacts, the `low`
+/// boxes and the kerbside slots all derive from these (and a drivable model can later).
+/// Width is the body's without mirrors, height at the roof, unladen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VehicleSpec {
+    pub length: f32,
+    pub width: f32,
+    pub height: f32,
+    pub wheelbase: f32,
+    /// Front and rear track (tyre centre to tyre centre).
+    pub track: [f32; 2],
+    pub tyre_diameter: f32,
+    pub tyre_section: f32,
+    /// Front and rear overhang (bumper to axle).
+    pub overhang: [f32; 2],
+    pub ground_clearance: f32,
+}
+
+impl VehicleSpec {
+    /// Height of the wheel centres above the ground (the tyre's rolling radius unladen).
+    pub fn axle_height(&self) -> f32 {
+        0.5 * self.tyre_diameter
+    }
+
+    /// Front and rear axle positions along the length (local X from the footprint's
+    /// centre).
+    pub fn axle_x(&self) -> [f32; 2] {
+        let xf = 0.5 * self.length - self.overhang[0];
+        [xf, xf - self.wheelbase]
+    }
+
+    /// The wheel centres in the local frame: front left, front right, rear left, rear
+    /// right (left is -Z).
+    pub fn wheel_centres(&self) -> [Vec3; 4] {
+        let [xf, xr] = self.axle_x();
+        let (y, [tf, tr]) = (self.axle_height(), self.track);
+        [
+            Vec3::new(xf, y, -0.5 * tf),
+            Vec3::new(xf, y, 0.5 * tf),
+            Vec3::new(xr, y, -0.5 * tr),
+            Vec3::new(xr, y, 0.5 * tr),
+        ]
+    }
+}
+
+/// The period figures of each kind.
+pub fn spec(kind: VehicleKind) -> VehicleSpec {
+    let v = |length,
+             width,
+             height,
+             wheelbase,
+             track,
+             tyre_diameter,
+             tyre_section,
+             front: f32,
+             ground_clearance| VehicleSpec {
+        length,
+        width,
+        height,
+        wheelbase,
+        track,
+        tyre_diameter,
+        tyre_section,
+        overhang: [front, length - wheelbase - front],
+        ground_clearance,
+    };
+    match kind {
+        VehicleKind::CityCar => v(
+            2.97,
+            1.32,
+            1.32,
+            1.84,
+            [1.12, 1.13],
+            0.50,
+            0.125,
+            0.50,
+            0.13,
+        ),
+        VehicleKind::Van => v(4.28, 1.72, 1.94, 2.40, [1.37, 1.36], 0.67, 0.15, 1.00, 0.24),
+        VehicleKind::Saloon => v(
+            4.27,
+            1.70,
+            1.36,
+            2.58,
+            [1.42, 1.42],
+            0.59,
+            0.165,
+            0.76,
+            0.14,
+        ),
+        VehicleKind::Hatchback => v(
+            3.39,
+            1.51,
+            1.43,
+            2.16,
+            [1.28, 1.28],
+            0.55,
+            0.135,
+            0.66,
+            0.14,
+        ),
+        VehicleKind::SportSaloon => v(
+            3.86,
+            1.59,
+            1.42,
+            2.45,
+            [1.31, 1.31],
+            0.56,
+            0.145,
+            0.62,
+            0.14,
+        ),
+    }
+}
+
+/// Period body colours (sRGB), selectable by index (wraps) or name. The van wears the
+/// colour below its white upper half. The first `CLASSIC_COLOURS` are the 1950s/60s
+/// pastels the city car and the van are painted in; the later cars take any.
+pub const PALETTE: [(&str, [f32; 4]); 16] = [
+    ("pastel_blue", [0.55, 0.70, 0.82, 1.0]),
+    ("ivory", [0.93, 0.89, 0.76, 1.0]),
+    ("red", [0.72, 0.13, 0.12, 1.0]),
+    ("mint", [0.56, 0.78, 0.64, 1.0]),
+    ("yellow", [0.95, 0.80, 0.35, 1.0]),
+    ("sea_blue", [0.22, 0.42, 0.58, 1.0]),
+    ("mustard", [0.78, 0.60, 0.16, 1.0]),
+    ("bronze", [0.45, 0.30, 0.18, 1.0]),
+    ("white", [0.90, 0.90, 0.88, 1.0]),
+    ("dark_green", [0.13, 0.30, 0.20, 1.0]),
+    ("orange", [0.88, 0.42, 0.10, 1.0]),
+    ("leaf_green", [0.36, 0.62, 0.14, 1.0]),
+    ("orange_red", [0.86, 0.26, 0.10, 1.0]),
+    ("anthracite", [0.11, 0.11, 0.12, 1.0]),
+    ("beige", [0.70, 0.64, 0.52, 1.0]),
+    ("burgundy", [0.46, 0.09, 0.20, 1.0]),
+];
+
+/// How many of `PALETTE`'s first colours suit the 1950s/60s city car and van.
+pub const CLASSIC_COLOURS: usize = 6;
+
+/// A palette index from a number or a colour name.
+pub fn palette_index(s: &str) -> Option<usize> {
+    let s = s.trim();
+    s.parse::<usize>()
+        .ok()
+        .map(|i| i % PALETTE.len())
+        .or_else(|| PALETTE.iter().position(|(n, _)| *n == s))
+}
+
+/// Whether a vehicle of `kind` in palette colour `colour` has a black textured roof
+/// covering (about half the saloons: the odd colour indices).
+pub fn vinyl_roof(kind: VehicleKind, colour: usize) -> bool {
+    kind == VehicleKind::Saloon && (colour % PALETTE.len()) % 2 == 1
+}
+
+/// The city car's variants by palette colour index: (a dark fabric sunroof, a tubular
+/// guard looping up in front of the nose instead of the bright trim bar across it, a band
+/// of cooling slots on the ledge under the rear window). Each about half of the parked
+/// city cars, independently.
+pub fn city_variant(colour: usize) -> (bool, bool, bool) {
+    let c = colour % PALETTE.len();
+    (c % 2 == 0, matches!(c % 6, 0 | 1 | 5), c % 4 >= 2)
+}
+
+/// The two meshes of a vehicle, before upload.
+pub struct VehicleMesh {
+    pub body: MeshBuilder,
+    pub glass: MeshBuilder,
+}
+
+impl VehicleMesh {
+    pub fn triangles(&self) -> usize {
+        (self.body.pos.len() + self.glass.pos.len()) / 3
+    }
+}
+
+/// Build a vehicle in its local frame.
+pub fn build(kind: VehicleKind, colour: usize) -> VehicleMesh {
+    let paint = PALETTE[colour % PALETTE.len()].1;
+    let mut vm = VehicleMesh {
+        body: MeshBuilder::new(),
+        glass: MeshBuilder::new(),
+    };
+    vm.glass.colour = GLASS;
+    match kind {
+        VehicleKind::CityCar => {
+            let (fabric, guard, slots) = city_variant(colour);
+            city_car(&mut vm, paint, fabric, guard, slots)
+        }
+        VehicleKind::Van => van(&mut vm, paint),
+        VehicleKind::Saloon => saloon(&mut vm, paint, vinyl_roof(kind, colour)),
+        VehicleKind::Hatchback => hatchback(&mut vm, paint, colour),
+        VehicleKind::SportSaloon => sport_saloon(&mut vm, paint),
+    }
+    vm
+}
+
+/// The two boxes that stand for a vehicle on the `low` preset (body up to the waist,
+/// cabin above it), from its spec: centre and half extents in the local frame, colour.
+pub fn low_boxes(kind: VehicleKind, colour: usize) -> [(Vec3, Vec3, [f32; 4]); 2] {
+    let sp = spec(kind);
+    let paint = PALETTE[colour % PALETTE.len()].1;
+    let dark = [0.16, 0.18, 0.21, 1.0];
+    // Waist height, the cabin's front and back (local X), its half width as a share of
+    // the body's, its colour.
+    let (waist, [c0, c1], narrow, top) = match kind {
+        VehicleKind::CityCar => (0.85, [0.62, -0.86], 0.76, dark),
+        VehicleKind::Van => (1.15, [2.0, -2.0], 0.95, [0.92, 0.91, 0.87, 1.0]),
+        VehicleKind::Saloon => (0.875, [0.60, -1.10], 0.80, dark),
+        VehicleKind::Hatchback => (0.90, [0.45, -1.62], 0.84, dark),
+        VehicleKind::SportSaloon => (0.86, [0.70, -1.00], 0.86, dark),
+    };
+    let (y0, hw) = (sp.ground_clearance, 0.5 * sp.width);
+    [
+        (
+            Vec3::new(0.0, 0.5 * (y0 + waist), 0.0),
+            Vec3::new(0.5 * sp.length, 0.5 * (waist - y0), hw),
+            paint,
+        ),
+        (
+            Vec3::new(0.5 * (c0 + c1), 0.5 * (waist + sp.height), 0.0),
+            Vec3::new(0.5 * (c0 - c1), 0.5 * (sp.height - waist), hw * narrow),
+            top,
+        ),
+    ]
+}
+
+/// A static, non-driven prop: the vehicle at `transform` (render space; the root follows
+/// the floating origin). Returns the root entity. Collision is separate: see [`obstacle`].
+pub fn spawn_vehicle(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    kind: VehicleKind,
+    colour: usize,
+    transform: Transform,
+) -> Entity {
+    let vm = build(kind, colour);
+    info!(
+        "vehicle {}: {} triangles, 2 draw calls",
+        kind.name(),
+        vm.triangles()
+    );
+    let paint = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.5,
+        ..default()
+    });
+    let glass = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.12,
+        reflectance: 0.7,
+        ..default()
+    });
+    let (body, glass_mesh) = (meshes.add(vm.body.build()), meshes.add(vm.glass.build()));
+    commands
+        .spawn((
+            Name::new(kind.name()),
+            transform,
+            Visibility::default(),
+            crate::origin::Rebased,
+        ))
+        .with_children(|p| {
+            p.spawn((Mesh3d(body), MeshMaterial3d(paint)));
+            p.spawn((Mesh3d(glass_mesh), MeshMaterial3d(glass)));
+        })
+        .id()
+}
+
+/// The collider of a vehicle parked at world `c` = [x, z] with its nose at `yaw` (radians
+/// about Y, 0 = +X), in the layout's terms: a parked-car obstacle shaped as a capsule
+/// along the length (round ends of the vehicle's half width), right for any heading
+/// (`Shape::Aabb` only fits a heading along an axis).
+pub fn obstacle(kind: VehicleKind, c: [f64; 2], yaw: f64) -> Obstacle {
+    let d = kind.dims();
+    let r = 0.5 * d.z as f64;
+    let half = (0.5 * d.x as f64 - r).max(0.0);
+    let (fx, fz) = (yaw.cos(), -yaw.sin());
+    Obstacle {
+        shape: Shape::Segment {
+            a: [c[0] - fx * half, c[1] - fz * half],
+            b: [c[0] + fx * half, c[1] + fz * half],
+            r,
+            y: crate::layout::UNBOUNDED,
+        },
+        kind: ObstacleKind::ParkedCar,
+    }
+}
+
+// ---- `--show-vehicle KIND[,COLOUR]` ----------------------------------------------------
+
+#[derive(Resource, Clone, Copy)]
+struct ShowSpec {
+    kind: VehicleKind,
+    colour: usize,
+}
+
+/// `KIND[,COLOUR]` with KIND `city_car`, `van`, `saloon`, `hatchback` or `sport_saloon` and COLOUR a palette index or name.
+pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
+    let mut it = spec.split(',');
+    let name = it.next().unwrap_or("");
+    let kind = VehicleKind::parse(name).ok_or_else(|| {
+        format!("unknown vehicle '{name}' (city_car, van, saloon, hatchback or sport_saloon)")
+    })?;
+    let colour = match it.next() {
+        Some(c) => palette_index(c).ok_or_else(|| format!("unknown colour '{c}'"))?,
+        None => 0,
+    };
+    Ok((kind, colour))
+}
+
+/// Place the vehicle 4 m to the right of the car's start, facing the same way, and in the
+/// orbit camera turn round it instead of the car (close-up screenshots: `--orbit` then sets
+/// the angles and distance about the shown vehicle, with the car alongside for scale).
+pub fn install_show(app: &mut App, spec: &str) {
+    match parse_show(spec) {
+        Ok((kind, colour)) => {
+            app.insert_resource(ShowSpec { kind, colour })
+                .add_systems(Startup, show_vehicle)
+                .add_systems(Update, focus_on_shown.after(crate::Stage::Camera));
+        }
+        Err(e) => warn!("--show-vehicle: {e}"),
+    }
+}
+
+/// The shown vehicle's root entity.
+#[derive(Resource)]
+struct ShownVehicle(Entity);
+
+fn show_vehicle(
+    spec: Res<ShowSpec>,
+    mut sim: ResMut<crate::SimRes>,
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let pose = sim.0.car.chassis_pose();
+    let p = pose.translation.vector;
+    let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
+    let yaw = (-f.z).atan2(f.x);
+    let (x, z) = (p.x + 4.0 * yaw.sin(), p.z + 4.0 * yaw.cos());
+    let h = sim.0.terrain.height(x, z);
+    let t = Transform::from_translation(crate::origin::to_render(x, h, z))
+        .with_rotation(Quat::from_rotation_y(yaw as f32));
+    let e = spawn_vehicle(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        spec.kind,
+        spec.colour,
+        t,
+    );
+    commands.insert_resource(ShownVehicle(e));
+    let layout = &mut sim.0.layout;
+    layout.obstacles.push(obstacle(spec.kind, [x, z], yaw));
+    if layout.grid.is_some() {
+        layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
+    }
+}
+
+/// Orbit camera: keep the view the camera system chose round the car, moved so it looks at
+/// the middle of the shown vehicle.
+fn focus_on_shown(
+    shown: Option<Res<ShownVehicle>>,
+    st: Res<crate::camera::CamState>,
+    sim: Res<crate::SimRes>,
+    roots: Query<&Transform, Without<crate::camera::MainCamera>>,
+    mut cam: Query<&mut Transform, With<crate::camera::MainCamera>>,
+) {
+    let Some(shown) = shown else { return };
+    if st.mode != crate::camera::CamMode::Orbit {
+        return;
+    }
+    let (Ok(v), Ok(mut cam)) = (roots.get(shown.0), cam.single_mut()) else {
+        return;
+    };
+    let car =
+        crate::car_view::iso_to_transform(&sim.0.car.chassis_pose()).translation + Vec3::Y * 0.5;
+    let target = v.translation + Vec3::Y * 0.6;
+    cam.translation += target - car;
+}
+
+// ---- Shared colours ------------------------------------------------------------------
+const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
+const TYRE: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
+const DARK: [f32; 4] = [0.10, 0.10, 0.11, 1.0];
+const CHROME: [f32; 4] = [0.88, 0.89, 0.92, 1.0];
+const LAMP: [f32; 4] = [1.0, 0.98, 0.85, 1.0];
+const AMBER: [f32; 4] = [1.0, 0.62, 0.12, 1.0];
+const RED: [f32; 4] = [0.80, 0.08, 0.06, 1.0];
+const PLATE: [f32; 4] = [0.90, 0.90, 0.86, 1.0];
+const WHITE: [f32; 4] = [0.94, 0.93, 0.89, 1.0];
+
+fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
+    [c[0] * k, c[1] * k, c[2] * k, c[3]]
+}
+
+// ---- Cross-section loft ----------------------------------------------------------------
+
+/// One cross-section of a body at `x`: heights of the underside, the widest point (also
+/// the two-tone split), the window sill and the top, with half widths there, the corner
+/// radii at the bottom and the roof edge, a crown on the centre line, and `soft`: how far
+/// (0..1) the extra shoulder point just above the widest one eases the waist crease in
+/// (0 = a hard crease; that strip is then left out).
+#[derive(Clone, Copy, Debug)]
+struct Sec {
+    x: f32,
+    yb: f32,
+    ysplit: f32,
+    ybelt: f32,
+    ytop: f32,
+    hwb: f32,
+    hw: f32,
+    hwbelt: f32,
+    hwt: f32,
+    cb: f32,
+    ct: f32,
+    crown: f32,
+    soft: f32,
+}
+
+impl Sec {
+    fn lerp(a: &Sec, b: &Sec, t: f32) -> Sec {
+        let l = |p: f32, q: f32| p + (q - p) * t;
+        Sec {
+            x: l(a.x, b.x),
+            yb: l(a.yb, b.yb),
+            ysplit: l(a.ysplit, b.ysplit),
+            ybelt: l(a.ybelt, b.ybelt),
+            ytop: l(a.ytop, b.ytop),
+            hwb: l(a.hwb, b.hwb),
+            hw: l(a.hw, b.hw),
+            hwbelt: l(a.hwbelt, b.hwbelt),
+            hwt: l(a.hwt, b.hwt),
+            cb: l(a.cb, b.cb),
+            ct: l(a.ct, b.ct),
+            crown: l(a.crown, b.crown),
+            soft: l(a.soft, b.soft),
+        }
+    }
+}
+
+/// What a strip of the section ring is (right side bottom → top, then the left side).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Band {
+    /// Bottom corner.
+    Under,
+    /// Underside to the widest point.
+    Lower,
+    /// Widest point to the window sill.
+    Upper,
+    /// Window sill to the roof edge (side windows).
+    Green,
+    /// Roof edge rounding, outer half (pillars, rails).
+    Edge,
+    /// Roof edge rounding, inner half (wraps the screens round).
+    Rim,
+    /// Across the top (roof, bonnet, screens, lids).
+    Top,
+    /// Flat underside (not drawn).
+    Bottom,
+}
+
+const RING: usize = 17;
+/// Index of the crown point (top centre) in a ring.
+const CROWN: usize = RING / 2;
+/// Index of the window-sill point (right side) in a ring.
+const BELT: usize = 4;
+const BANDS: [Band; RING] = [
+    Band::Under,
+    Band::Lower,
+    Band::Upper,
+    Band::Upper,
+    Band::Green,
+    Band::Edge,
+    Band::Rim,
+    Band::Top,
+    Band::Top,
+    Band::Rim,
+    Band::Edge,
+    Band::Green,
+    Band::Upper,
+    Band::Upper,
+    Band::Lower,
+    Band::Under,
+    Band::Bottom,
+];
+
+/// The ring of a section: R1..R8 up the right side (+Z), the crown point, L8..L1 down the
+/// left. Heights are clamped so the points stay in order on low sections (nose, tail).
+fn ring(s: &Sec) -> [Vec3; RING] {
+    let ct = s.ct.min((s.ytop - s.yb) * 0.3).min(s.hwt * 0.5);
+    let ybelt = s.ybelt.min(s.ytop - ct - 0.004);
+    let ysplit = s.ysplit.min(ybelt - 0.004);
+    let cb = s.cb.min((ysplit - s.yb) * 0.6).max(0.003);
+    // Shoulder: a third of the way up to the sill, a little in from the widest point.
+    let ysh = ysplit + s.soft * 0.4 * (ybelt - ysplit);
+    let hwsh = s.hw - s.soft * (0.12 * (s.hw - s.hwbelt) + 0.004);
+    let r = [
+        (s.yb, s.hwb - cb),
+        (s.yb + cb, s.hwb),
+        (ysplit, s.hw),
+        (ysh, hwsh),
+        (ybelt, s.hwbelt),
+        (s.ytop - ct, s.hwt),
+        (s.ytop - 0.293 * ct, s.hwt - 0.293 * ct),
+        (s.ytop, s.hwt - ct),
+    ];
+    let mut out = [Vec3::ZERO; RING];
+    for (i, (y, z)) in r.iter().enumerate() {
+        out[i] = Vec3::new(s.x, *y, *z);
+        out[RING - 1 - i] = Vec3::new(s.x, *y, -*z);
+    }
+    out[CROWN] = Vec3::new(s.x, s.ytop + s.crown, 0.0);
+    out
+}
+
+#[derive(Clone, Copy)]
+enum Fill {
+    Paint([f32; 4]),
+    Glass,
+    Skip,
+}
+
+fn put(vm: &mut VehicleMesh, f: Fill) -> Option<&mut MeshBuilder> {
+    match f {
+        Fill::Paint(c) => {
+            vm.body.colour = c;
+            Some(&mut vm.body)
+        }
+        Fill::Glass => Some(&mut vm.glass),
+        Fill::Skip => None,
+    }
+}
+
+/// A body: key sections (front to back, x decreasing) interpolated linearly, with wheel
+/// arches cut into the underside: (axle x, arch radius, wheel centre height).
+struct Body {
+    keys: Vec<Sec>,
+    arches: Vec<(f32, f32, f32)>,
+}
+
+impl Body {
+    fn at(&self, x: f32) -> Sec {
+        let k = &self.keys;
+        let mut s = if x >= k[0].x {
+            k[0]
+        } else if x <= k[k.len() - 1].x {
+            k[k.len() - 1]
+        } else {
+            let i = k
+                .windows(2)
+                .position(|w| x <= w[0].x && x >= w[1].x)
+                .unwrap_or(0);
+            let t = (k[i].x - x) / (k[i].x - k[i + 1].x).max(1e-6);
+            Sec::lerp(&k[i], &k[i + 1], t)
+        };
+        s.x = x;
+        for &(xc, ra, rw) in &self.arches {
+            let dx = x - xc;
+            if dx.abs() <= ra {
+                s.yb = s.yb.max(rw + (ra * ra - dx * dx).max(0.0).sqrt());
+            }
+        }
+        s
+    }
+
+    /// Sections at the keys, the arch samples and the `extra` stations (window edges).
+    fn sections(&self, extra: &[f32]) -> Vec<Sec> {
+        let mut xs: Vec<f32> = self
+            .keys
+            .iter()
+            .map(|k| k.x)
+            .chain(extra.iter().copied())
+            .collect();
+        for &(xc, ra, _) in &self.arches {
+            for f in [-1.0, -0.62, 0.0, 0.62, 1.0] {
+                xs.push(xc + f * ra);
+            }
+        }
+        xs.sort_by(|a, b| b.total_cmp(a));
+        xs.dedup_by(|a, b| (*a - *b).abs() < 0.012);
+        xs.into_iter().map(|x| self.at(x)).collect()
+    }
+
+    /// Loft the sections; `fill(band, x, y)` picks paint or glass per strip; the end caps
+    /// take `front` / `rear`.
+    fn loft(
+        &self,
+        vm: &mut VehicleMesh,
+        extra: &[f32],
+        fill: &dyn Fn(Band, f32, f32) -> Fill,
+        front: Fill,
+        rear: Fill,
+    ) {
+        let secs = self.sections(extra);
+        let rings: Vec<[Vec3; RING]> = secs.iter().map(ring).collect();
+        for w in rings.windows(2) {
+            let (r0, r1) = (&w[0], &w[1]);
+            let xm = 0.5 * (r0[0].x + r1[0].x);
+            for i in 0..RING {
+                let j = (i + 1) % RING;
+                if r0[i] == r0[j] && r1[i] == r1[j] {
+                    continue; // collapsed strip (no shoulder)
+                }
+                let ym = 0.25 * (r0[i].y + r0[j].y + r1[i].y + r1[j].y);
+                if let Some(b) = put(vm, fill(BANDS[i], xm, ym)) {
+                    b.quad(r0[i], r0[j], r1[j], r1[i], None);
+                }
+            }
+        }
+        for (r, f, is_front) in [
+            (&rings[0], front, true),
+            (&rings[rings.len() - 1], rear, false),
+        ] {
+            let c = r.iter().copied().sum::<Vec3>() / RING as f32;
+            if let Some(b) = put(vm, f) {
+                for i in 0..RING {
+                    let j = (i + 1) % RING;
+                    if is_front {
+                        b.tri(c, r[j], r[i], None);
+                    } else {
+                        b.tri(c, r[i], r[j], None);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A point on the top strip at (x, z).
+    fn top_pt(&self, x: f32, z: f32) -> Vec3 {
+        let r = ring(&self.at(x));
+        let (e, t) = (r[CROWN - 1], r[CROWN]);
+        let u = (z.abs() / e.z.max(1e-3)).min(1.0);
+        Vec3::new(x, t.y + (e.y - t.y) * u, z)
+    }
+
+    /// A point on the body side at (x, y), side +1 right / -1 left.
+    fn side_pt(&self, x: f32, y: f32, side: f32) -> Vec3 {
+        let r = ring(&self.at(x));
+        for i in 0..CROWN - 1 {
+            let (a, b) = (r[i], r[i + 1]);
+            if y >= a.y && y <= b.y {
+                let t = (y - a.y) / (b.y - a.y).max(1e-5);
+                return Vec3::new(x, y, (a.z + (b.z - a.z) * t) * side);
+            }
+        }
+        let z = if y < r[0].y { r[0].z } else { r[CROWN - 1].z };
+        Vec3::new(x, y, z * side)
+    }
+
+    /// The first point on the body, coming from the front (or the back, `dir` -1), at
+    /// height y and lateral z (for lamps on a rounded nose or tail).
+    fn end_pt(&self, y: f32, z: f32, dir: f32) -> Vec3 {
+        let (x0, x1) = (self.keys[0].x, self.keys[self.keys.len() - 1].x);
+        let (start, end) = if dir > 0.0 { (x0, x1) } else { (x1, x0) };
+        let n = ((start - end).abs() / 0.004) as usize;
+        for k in 0..=n {
+            let x = start + (end - start) * k as f32 / n as f32;
+            let s = self.at(x);
+            if y >= s.yb && y <= s.ytop + s.crown && self.side_pt(x, y, 1.0).z >= z.abs() {
+                return Vec3::new(x, y, z);
+            }
+        }
+        Vec3::new(start, y, z)
+    }
+}
+
+/// Thin painted line along surface points `pts`, lifted a little along `out`.
+fn line(b: &mut MeshBuilder, pts: &[Vec3], out: Vec3, w: f32) {
+    line_lifted(b, pts, out, w, 0.004);
+}
+
+/// [`line`] lifted by `lift` (over coarse curved surfaces, where the chords dip in).
+fn line_lifted(b: &mut MeshBuilder, pts: &[Vec3], out: Vec3, w: f32, lift: f32) {
+    let out = out.normalize();
+    for p in pts.windows(2) {
+        let d = (p[1] - p[0]).normalize_or_zero();
+        let s = d.cross(out).normalize_or_zero() * (0.5 * w);
+        let o = out * lift;
+        b.quad(
+            p[0] + o - s,
+            p[1] + o - s,
+            p[1] + o + s,
+            p[0] + o + s,
+            Some(p[0] - out),
+        );
+    }
+}
+
+/// Flat polygon (convex) lifted along `out`, fanned from its centroid.
+fn patch(b: &mut MeshBuilder, pts: &[Vec3], out: Vec3, lift: f32) {
+    let o = out.normalize() * lift;
+    let c = pts.iter().copied().sum::<Vec3>() / pts.len() as f32 + o;
+    for i in 0..pts.len() {
+        let j = (i + 1) % pts.len();
+        b.tri(c, pts[i] + o, pts[j] + o, Some(c - out));
+    }
+}
+
+/// Fan of surface points `pts` round the point `c` (already on or above the surface), each
+/// point lifted by `lift` along `out` (curved glass that follows a curved body).
+fn surface_fan(b: &mut MeshBuilder, pts: &[Vec3], c: Vec3, out: Vec3, lift: f32) {
+    let o = out.normalize() * lift;
+    for i in 0..pts.len() {
+        let j = (i + 1) % pts.len();
+        b.tri(c, pts[i] + o, pts[j] + o, Some(c - out));
+    }
+}
+
+/// Round lamp of `segs` sides: chrome rim (open at the back) and a lens disc, facing `dir`.
+fn lamp(b: &mut MeshBuilder, c: Vec3, dir: Vec3, r: f32, lens: [f32; 4], rim: bool, segs: usize) {
+    lamp_rimmed(b, c, dir, r, lens, if rim { 1.18 } else { 0.0 }, segs);
+}
+
+/// [`lamp`] with the bright rim's outer radius `rim_k` times the lens radius (0: no rim).
+fn lamp_rimmed(
+    b: &mut MeshBuilder,
+    c: Vec3,
+    dir: Vec3,
+    r: f32,
+    lens: [f32; 4],
+    rim_k: f32,
+    segs: usize,
+) {
+    let rim = rim_k > 0.0;
+    let dir = dir.normalize();
+    let helper = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+    let u = dir.cross(helper).normalize();
+    let v = dir.cross(u).normalize();
+    let pt = |k: usize, rr: f32, d: f32| {
+        let t = (k as f32 + 0.5) / segs as f32 * std::f32::consts::TAU;
+        c + (u * t.cos() + v * t.sin()) * rr + dir * d
+    };
+    let rr = if rim { r * rim_k } else { r };
+    if rim {
+        b.colour = CHROME;
+        for k in 0..segs {
+            let j = (k + 1) % segs;
+            b.quad(
+                pt(k, rr, -0.05),
+                pt(j, rr, -0.05),
+                pt(j, rr, 0.03),
+                pt(k, rr, 0.03),
+                Some(c - dir * 0.01),
+            );
+            b.quad(
+                pt(k, rr, 0.03),
+                pt(j, rr, 0.03),
+                pt(j, r, 0.035),
+                pt(k, r, 0.035),
+                Some(c - dir * 0.2),
+            );
+        }
+    }
+    b.colour = lens;
+    let tip = c + dir * if rim { 0.045 } else { 0.012 };
+    let d = if rim { 0.035 } else { 0.0 };
+    for k in 0..segs {
+        let j = (k + 1) % segs;
+        b.tri(tip, pt(k, r, d), pt(j, r, d), Some(c - dir));
+    }
+}
+
+/// Wheel at `c` (axle along Z), outer face towards `side` (+1 right): tyre tread, outer
+/// sidewall, painted disc, hub cap (radius `hub_k` of the disc's, `hub_h` proud); the inner
+/// face is one dark disc; `segs` sides.
+fn wheel(
+    b: &mut MeshBuilder,
+    c: Vec3,
+    side: f32,
+    r: f32,
+    width: f32,
+    r_rim: f32,
+    rim: [f32; 4],
+    (hub_k, hub_h): (f32, f32),
+    segs: usize,
+) {
+    let hw = width * 0.5;
+    let ring = |rr: f32, z: f32| -> Vec<Vec3> {
+        (0..segs)
+            .map(|k| {
+                let a = (k as f32 + 0.5) / segs as f32 * std::f32::consts::TAU;
+                c + Vec3::new(rr * a.cos(), rr * a.sin(), z)
+            })
+            .collect()
+    };
+    let (o_out, o_in) = (ring(r, side * hw), ring(r, -side * hw));
+    let rim_r = ring(r_rim, side * (hw - 0.012));
+    let axis_out = c + Vec3::Z * side * 2.0;
+    let axis_in = c - Vec3::Z * side * 2.0;
+    b.colour = TYRE;
+    for k in 0..segs {
+        let j = (k + 1) % segs;
+        b.quad(o_out[k], o_out[j], o_in[j], o_in[k], Some(c));
+        b.quad(o_out[k], o_out[j], rim_r[j], rim_r[k], Some(axis_in));
+        b.tri(c - Vec3::Z * side * hw, o_in[k], o_in[j], Some(axis_out));
+    }
+    // Painted disc and a hub cap.
+    let face = c + Vec3::Z * side * (hw - 0.012);
+    b.colour = rim;
+    for k in 0..segs {
+        let j = (k + 1) % segs;
+        b.tri(face, rim_r[k], rim_r[j], Some(axis_in));
+    }
+    b.colour = CHROME;
+    let hub = ring(r_rim * hub_k, side * (hw - 0.008));
+    let apex = c + Vec3::Z * side * (hw + hub_h);
+    for k in 0..segs {
+        let j = (k + 1) % segs;
+        b.tri(apex, hub[k], hub[j], Some(axis_in));
+    }
+}
+
+/// Bumper bar: a square-section polyline.
+fn bumper(b: &mut MeshBuilder, pts: &[Vec3], h: f32, colour: [f32; 4]) {
+    b.colour = colour;
+    for p in pts.windows(2) {
+        b.prism(p[0], p[1], h);
+    }
+}
+
+/// Dark box filling a wheel arch so the body never shows its inside.
+fn wheel_well(b: &mut MeshBuilder, x: f32, ra: f32, y0: f32, y1: f32, hz: f32) {
+    b.colour = DARK;
+    b.cuboid(
+        Vec3::new(x, 0.5 * (y0 + y1), 0.0),
+        Vec3::new(ra * 0.95, 0.5 * (y1 - y0), hz),
+        Quat::IDENTITY,
+    );
+}
+
+fn in_any(x: f32, zones: &[(f32, f32)]) -> bool {
+    zones.iter().any(|&(a, b)| x <= a.max(b) && x >= a.min(b))
+}
+
+/// Smooth (area-weighted, welded by position) normals over the triangles in `range` of `b`:
+/// each corner takes the mean of the faces round it that are within `crease_deg` of its
+/// own face, so real creases stay sharp and the rest shades as one soft surface.
+fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>, crease_deg: f32) {
+    use std::collections::HashMap;
+    let key = |p: [f32; 3]| {
+        (
+            (p[0] * 2e3).round() as i32,
+            (p[1] * 2e3).round() as i32,
+            (p[2] * 2e3).round() as i32,
+        )
+    };
+    let tris: Vec<usize> = range.step_by(3).collect();
+    let face: Vec<Vec3> = tris
+        .iter()
+        .map(|&t| {
+            let [a, bb, c] = [b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from);
+            let n = (bb - a).cross(c - a);
+            // Area-weighted, oriented as stored.
+            if n.dot(Vec3::from(b.nor[t])) < 0.0 {
+                -n
+            } else {
+                n
+            }
+        })
+        .collect();
+    let mut at: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
+    for (f, &t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            at.entry(key(b.pos[t + k])).or_default().push(f);
+        }
+    }
+    let cos_max = crease_deg.to_radians().cos();
+    for (f, &t) in tris.iter().enumerate() {
+        let own = face[f].normalize_or_zero();
+        for k in 0..3 {
+            let mut n = Vec3::ZERO;
+            for &g in &at[&key(b.pos[t + k])] {
+                if face[g].normalize_or_zero().dot(own) >= cos_max {
+                    n += face[g];
+                }
+            }
+            if let Some(n) = n.try_normalize() {
+                b.nor[t + k] = n.into();
+            }
+        }
+    }
+}
+
+/// A short rounded chrome overrider standing up from `base`, `h` tall: a smooth-shaded
+/// six-sided post.
+fn overrider(b: &mut MeshBuilder, base: Vec3, h: f32) {
+    b.colour = CHROME;
+    let n0 = b.pos.len();
+    let r = 0.016;
+    let ring = |y: f32, k: usize| {
+        let t = k as f32 / 6.0 * std::f32::consts::TAU;
+        base + Vec3::new(r * t.cos(), y, r * t.sin())
+    };
+    let top = base + Vec3::Y * (h + 0.4 * r);
+    for k in 0..6 {
+        let j = (k + 1) % 6;
+        b.quad(ring(0.0, k), ring(0.0, j), ring(h, j), ring(h, k), Some(base + Vec3::Y * 0.5 * h));
+        b.tri(top, ring(h, k), ring(h, j), Some(base));
+    }
+    let n1 = b.pos.len();
+    smooth_normals(b, n0..n1, 70.0);
+}
+
+// ---- Small rear-engined city car ---------------------------------------------------------
+//
+// The city car is fitted to a set of orthographic drawings (side, plan, front and rear at
+// one scale), digitised to metres in the local frame with the wheel centres as datum. The
+// tables below are the curves read off them: each a list of (x, value) knots from the tail
+// to the nose, joined by monotone cubics (`city_curve`).
+
+/// Top profile on the centre line: nose face, front lid, screen, roof, rear window, engine
+/// lid, tail (heights above the ground).
+const CITY_YT: &[(f32, f32)] = &[
+    (-1.425, 0.45), (-1.4, 0.502), (-1.375, 0.553), (-1.345, 0.615), (-1.31, 0.644),
+    (-1.27, 0.688), (-1.2, 0.766), (-1.12, 0.854), (-1.05, 0.932), (-0.95, 1.051),
+    (-0.85, 1.16), (-0.8, 1.215), (-0.7, 1.255), (-0.6, 1.282), (-0.45, 1.303),
+    (-0.3, 1.311), (-0.15, 1.318), (0.0, 1.318), (0.15, 1.31), (0.25, 1.301), (0.35, 1.285),
+    (0.4, 1.258), (0.46, 1.215), (0.55, 1.12), (0.65, 1.015), (0.745, 0.915), (0.76, 0.905),
+    (0.85, 0.884), (0.95, 0.869), (1.05, 0.853), (1.15, 0.826), (1.2, 0.807), (1.25, 0.782),
+    (1.3, 0.74), (1.32, 0.722), (1.34, 0.7), (1.36, 0.66), (1.38, 0.58), (1.395, 0.5),
+    (1.405, 0.44), (1.412, 0.39),
+];
+/// Plan: half width at the widest height.
+const CITY_HW: &[(f32, f32)] = &[
+    (-1.425, 0.27), (-1.415, 0.335), (-1.4, 0.385), (-1.375, 0.435), (-1.34, 0.485),
+    (-1.3, 0.525), (-1.25, 0.56), (-1.2, 0.59), (-1.15, 0.615), (-1.1, 0.635),
+    (-1.05, 0.649), (-0.9, 0.654), (-0.6, 0.657), (-0.3, 0.662), (0.0, 0.662), (0.3, 0.658),
+    (0.6, 0.652), (0.9, 0.653), (1.1, 0.645), (1.2, 0.635), (1.25, 0.6), (1.31, 0.54),
+    (1.35, 0.51), (1.385, 0.47), (1.4, 0.4), (1.412, 0.3),
+];
+/// Lower edge of the body side (sills, the valances under the nose and the tail).
+const CITY_YF: &[(f32, f32)] = &[
+    (-1.425, 0.3), (-1.4, 0.28), (-1.35, 0.246), (-1.25, 0.206), (-1.1, 0.194),
+    (-0.55, 0.187), (0.7, 0.187), (0.75, 0.2), (1.24, 0.235), (1.33, 0.25), (1.38, 0.262),
+    (1.412, 0.3),
+];
+/// Height of the widest point.
+const CITY_YW: &[(f32, f32)] = &[
+    (-1.425, 0.38), (-1.38, 0.42), (-1.3, 0.5), (-1.15, 0.6), (0.0, 0.6), (0.3, 0.56),
+    (1.15, 0.5), (1.3, 0.46), (1.38, 0.4), (1.412, 0.34),
+];
+/// Height of the window sill (cabin) or of the wing crest (nose, tail).
+const CITY_YB: &[(f32, f32)] = &[
+    (-1.425, 0.42), (-1.4, 0.46), (-1.345, 0.56), (-1.31, 0.6), (-1.25, 0.66),
+    (-1.2, 0.715), (-1.15, 0.765), (-1.1, 0.8), (-1.05, 0.83), (-0.95, 0.85), (0.6, 0.85),
+    (0.75, 0.845), (1.0, 0.8), (1.2, 0.75), (1.3, 0.7), (1.34, 0.655), (1.36, 0.61),
+    (1.38, 0.53), (1.395, 0.46), (1.405, 0.41), (1.412, 0.36),
+];
+/// Half width at the window sill / wing crest.
+const CITY_HB: &[(f32, f32)] = &[
+    (-1.425, 0.24), (-1.415, 0.305), (-1.4, 0.35), (-1.375, 0.395), (-1.34, 0.44),
+    (-1.3, 0.475), (-1.25, 0.51), (-1.2, 0.54), (-1.1, 0.565), (-0.95, 0.574), (0.0, 0.578),
+    (0.75, 0.574), (1.0, 0.56), (1.2, 0.53), (1.25, 0.51), (1.31, 0.48), (1.35, 0.46),
+    (1.385, 0.42), (1.4, 0.35), (1.412, 0.25),
+];
+/// Height of the side glass above the sill (0 ahead of the screen and behind the cabin).
+const CITY_G: &[(f32, f32)] = &[
+    (-1.425, 0.0), (-1.06, 0.0), (-1.02, 0.045), (-0.95, 0.12), (-0.85, 0.21), (-0.8, 0.25),
+    (-0.75, 0.275), (-0.65, 0.31), (-0.5, 0.335), (-0.3, 0.345), (0.36, 0.345),
+    (0.46, 0.325), (0.55, 0.235), (0.65, 0.125), (0.745, 0.015), (0.76, 0.0), (1.412, 0.0),
+];
+/// Half width at the roof edge (top of the side glass).
+const CITY_HE: &[(f32, f32)] = &[
+    (-1.425, 0.57), (-1.06, 0.57), (-1.02, 0.555), (-0.95, 0.54), (-0.8, 0.513),
+    (-0.65, 0.509), (-0.3, 0.511), (0.36, 0.511), (0.46, 0.52), (0.55, 0.535),
+    (0.65, 0.555), (0.745, 0.575), (1.412, 0.575),
+];
+/// Exponent of the superellipse rounding the top (roof, lids) into the sides.
+const CITY_N: &[(f32, f32)] = &[
+    (-1.425, 3.5), (-1.25, 3.5), (-1.0, 3.2), (-0.75, 3.0), (0.45, 3.0), (0.75, 2.5),
+    (1.0, 2.3), (1.3, 2.6), (1.412, 3.0),
+];
+/// The underside between the wheels on the centre line (the lowest point of the car).
+const CITY_BELLY: &[(f32, f32)] = &[
+    (-0.3, 0.187),
+    (-0.2, 0.15),
+    (-0.1, 0.15),
+    (0.1, 0.165),
+    (0.34, 0.187),
+];
+/// The loft's stations, nose to tail: close together where the shape turns (the ends, the
+/// wheel arches), the screen and roof-panel edges among them.
+const CITY_STATIONS: [f32; 37] = [
+    1.412, 1.38, 1.355, 1.32, 1.275, 1.254, 1.1714, 1.0502, 0.9198, 0.7986, 0.745, 0.695,
+    0.48, 0.41, 0.34, 0.2, 0.03, -0.14, -0.3, -0.42, -0.575, -0.596, -0.675, -0.745, -0.805,
+    -0.9, -0.985, -1.05, -1.115, -1.135, -1.19, -1.25, -1.31, -1.345, -1.385, -1.41, -1.425,
+];
+
+/// Monotone cubic (Fritsch-Carlson) through `knots` (x ascending), held at the ends.
+fn city_curve(knots: &[(f32, f32)], x: f32) -> f32 {
+    let n = knots.len();
+    let x = x.clamp(knots[0].0, knots[n - 1].0);
+    let i = knots.partition_point(|k| k.0 < x).clamp(1, n - 1) - 1;
+    let h = |j: usize| knots[j + 1].0 - knots[j].0;
+    let d = |j: usize| (knots[j + 1].1 - knots[j].1) / h(j);
+    let m = |j: usize| {
+        if j == 0 {
+            d(0)
+        } else if j == n - 1 {
+            d(n - 2)
+        } else {
+            let (d0, d1) = (d(j - 1), d(j));
+            if d0 * d1 <= 0.0 {
+                0.0
+            } else {
+                let (w1, w2) = (2.0 * h(j) + h(j - 1), h(j) + 2.0 * h(j - 1));
+                (w1 + w2) / (w1 / d0 + w2 / d1)
+            }
+        }
+    };
+    let t = (x - knots[i].0) / h(i);
+    let (t2, t3) = (t * t, t * t * t);
+    (2.0 * t3 - 3.0 * t2 + 1.0) * knots[i].1
+        + (t3 - 2.0 * t2 + t) * h(i) * m(i)
+        + (-2.0 * t3 + 3.0 * t2) * knots[i + 1].1
+        + (t3 - t2) * h(i) * m(i + 1)
+}
+
+/// One section of the city car at `x` (see the tables): floor edge height `yf`; the widest
+/// point `hw` at `yw`; the window sill or wing crest `hb` at `yb`; the roof edge `he` at
+/// `ye` (the same point as the sill where there is no cabin); the top on the centre line
+/// `yt`; the top's rounding exponent `n`.
+#[derive(Clone, Copy, Debug)]
+struct CitySec {
+    yf: f32,
+    hw: f32,
+    yw: f32,
+    yb: f32,
+    hb: f32,
+    ye: f32,
+    he: f32,
+    yt: f32,
+    n: f32,
+}
+
+/// Points per side of a section, bottom to top: the floor edge, one round the sill, the
+/// widest point, two up the shoulder, the window sill, the roof edge, three round the roof
+/// corner. A ring is the floor centre, the right side up, the crown, the left side down.
+const CITY_SIDE: usize = 10;
+const CITY_RING: usize = 2 * CITY_SIDE + 2;
+const CITY_CROWN: usize = CITY_SIDE + 1;
+/// Ring indices (right side) of the floor edge, the widest point, the roof edge.
+const CITY_F: usize = 1;
+const CITY_W: usize = 3;
+const CITY_E: usize = 7;
+
+/// Band of a ring segment (from point i to i + 1), the same on both sides: 0 the floor,
+/// 1 and 2 the lower body, 3..=5 the shoulder, 6 the side glass / pillars, 7 the roof rail
+/// (screen pillar), 8 the roof's corner, 9 and 10 the top.
+fn city_band(i: usize) -> usize {
+    if i <= CITY_SIDE {
+        i
+    } else {
+        2 * CITY_SIDE + 1 - i
+    }
+}
+
+/// The city car's body: the tables as a surface, and the two wheel arches (axle x, radius,
+/// centre height).
+struct CityBody {
+    arches: [(f32, f32, f32); 2],
+}
+
+impl CityBody {
+    fn nose(&self) -> f32 {
+        CITY_YT[CITY_YT.len() - 1].0
+    }
+
+    fn tail(&self) -> f32 {
+        CITY_YT[0].0
+    }
+
+    fn at(&self, x: f32) -> CitySec {
+        let c = |k: &[(f32, f32)]| city_curve(k, x);
+        let (yb, hb) = (c(CITY_YB), c(CITY_HB));
+        let g = c(CITY_G).max(0.0);
+        // The roof edge leaves the sill line smoothly where the glass starts.
+        let k = (g / 0.05).min(1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        CitySec {
+            yf: c(CITY_YF),
+            hw: c(CITY_HW),
+            yw: c(CITY_YW),
+            yb,
+            hb,
+            ye: yb + g,
+            he: hb + (c(CITY_HE) - hb) * k,
+            yt: c(CITY_YT),
+            n: c(CITY_N),
+        }
+    }
+
+    /// Height of the arch opening at `x` (0 outside the arches).
+    fn arch_y(&self, x: f32) -> f32 {
+        let mut y: f32 = 0.0;
+        for &(xc, ra, rw) in &self.arches {
+            let dx = x - xc;
+            if dx.abs() < ra - 1e-4 {
+                y = y.max(rw + (ra * ra - dx * dx).sqrt());
+            }
+        }
+        y
+    }
+
+    /// The ring at `x`, the lower points lifted to the arch line over the wheels.
+    fn ring(&self, x: f32) -> [Vec3; CITY_RING] {
+        self.ring_at(x, true)
+    }
+
+    /// Outward normals of the surface at the ring's points at `x`, from the tables rather
+    /// than from the facets (so the metal shades as one taut skin whatever the mesh): the
+    /// section's tangent crossed with the lengthwise one, the arch cuts ignored. The flank
+    /// between the sill and the widest point is flat and gets its own normal at both ends.
+    fn normals(&self, x: f32) -> [Vec3; CITY_RING] {
+        let e = 0.01;
+        let r = self.ring_at(x, false);
+        let ra = self.ring_at((x + e).min(self.nose()), false);
+        let rb = self.ring_at((x - e).max(self.tail()), false);
+        let mut n = [Vec3::Y; CITY_RING];
+        for i in 0..CITY_RING {
+            let mut t = r[(i + 1) % CITY_RING] - r[(i + CITY_RING - 1) % CITY_RING];
+            let flank = if i == CITY_W - 1 || i == CITY_W {
+                r[CITY_W] - r[CITY_W - 1]
+            } else if i == CITY_RING - CITY_W || i == CITY_RING - CITY_W + 1 {
+                r[CITY_RING - CITY_W + 1] - r[CITY_RING - CITY_W]
+            } else {
+                Vec3::ZERO
+            };
+            if flank.length() > 1e-4 {
+                t = flank;
+            }
+            if let Some(v) = (ra[i] - rb[i]).cross(t).try_normalize() {
+                n[i] = v;
+            }
+        }
+        n
+    }
+
+    /// The ring at `x`; `lift` raises the lower points to the arch line over the wheels.
+    fn ring_at(&self, x: f32, lift: bool) -> [Vec3; CITY_RING] {
+        let s = self.at(x);
+        let mut side = [(0.0f32, 0.0f32); CITY_SIDE];
+        // The sill turned under below bumper height, then dead upright to the widest
+        // point: a flat flank.
+        side[0] = (s.hw - 0.05, s.yf);
+        side[1] = (s.hw, (s.yf + 0.03).max(0.30).min(s.yw - 0.02));
+        side[2] = (s.hw, s.yw);
+        // The shoulder: a tight turn at the widest point, then leaning in nearly straight
+        // to the sill.
+        let yc = s.yw + 0.2 * (s.yb - s.yw);
+        for (k, t) in [0.45f32, 0.75].into_iter().enumerate() {
+            side[3 + k] = (
+                s.hw - (s.hw - s.hb) * t * t,
+                s.yw * (1.0 - t) * (1.0 - t) + 2.0 * t * (1.0 - t) * yc + t * t * s.yb,
+            );
+        }
+        side[5] = (s.hb, s.yb);
+        side[6] = (s.he, s.ye);
+        for (k, f) in [0.93f32, 0.80, 0.45].into_iter().enumerate() {
+            side[7 + k] = (
+                s.he * f,
+                s.ye + (s.yt - s.ye) * (1.0 - f.powf(s.n)).powf(1.0 / s.n),
+            );
+        }
+        let ya = if lift { self.arch_y(x) } else { 0.0 };
+        let mut r = [Vec3::ZERO; CITY_RING];
+        for (k, &(z, y)) in side.iter().enumerate() {
+            let y = if k < CITY_W { y.max(ya) } else { y };
+            r[1 + k] = Vec3::new(x, y, z);
+            r[CITY_RING - 1 - k] = Vec3::new(x, y, -z);
+        }
+        let belly = (CITY_BELLY[0].0..CITY_BELLY[CITY_BELLY.len() - 1].0).contains(&x);
+        let floor = if belly {
+            city_curve(CITY_BELLY, x)
+        } else {
+            r[CITY_F].y
+        };
+        r[0] = Vec3::new(x, floor.min(r[CITY_F].y), 0.0);
+        r[CITY_CROWN] = Vec3::new(x, s.yt, 0.0);
+        r
+    }
+
+    /// A point on the right (+1) or left (-1) side at height `y` (sill to roof corner).
+    fn side_pt(&self, x: f32, y: f32, side: f32) -> Vec3 {
+        let r = self.ring(x);
+        for i in CITY_F..CITY_SIDE {
+            let (a, b) = (r[i], r[i + 1]);
+            if y >= a.y && y <= b.y && b.y - a.y > 1e-5 {
+                let t = (y - a.y) / (b.y - a.y);
+                return Vec3::new(x, y, (a.z + (b.z - a.z) * t) * side);
+            }
+        }
+        let z = if y < r[CITY_F].y {
+            r[CITY_F].z
+        } else {
+            r[CITY_SIDE].z
+        };
+        Vec3::new(x, y, z * side)
+    }
+
+    /// A point on the top at lateral `z` (between the roof edges).
+    fn top_pt(&self, x: f32, z: f32) -> Vec3 {
+        let r = self.ring(x);
+        let az = z.abs();
+        for i in (CITY_E..CITY_CROWN).rev() {
+            let (a, b) = (r[i + 1], r[i]);
+            if az >= a.z && az <= b.z && b.z - a.z > 1e-5 {
+                let t = (az - a.z) / (b.z - a.z);
+                return Vec3::new(x, a.y + (b.y - a.y) * t, z);
+            }
+        }
+        Vec3::new(x, r[CITY_E].y, z)
+    }
+
+    /// Whether (y, |z|) lies inside the section at `x`.
+    fn inside(&self, x: f32, y: f32, z: f32) -> bool {
+        let r = self.ring(x);
+        let p = Vec2::new(z.abs(), y);
+        let mut inside = false;
+        for i in 0..=CITY_CROWN {
+            let (a, b) = (r[i], r[(i + 1) % (CITY_CROWN + 1)]);
+            let (a, b) = (Vec2::new(a.z, a.y), Vec2::new(b.z, b.y));
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+
+    /// The first point on the body at (y, z) coming from the front (`dir` 1) or the back.
+    fn end_pt(&self, y: f32, z: f32, dir: f32) -> Vec3 {
+        let x0 = if dir > 0.0 { self.nose() } else { self.tail() };
+        let mut x = x0;
+        while x.abs() > 0.3 {
+            if self.inside(x, y, z) {
+                return Vec3::new(x, y, z);
+            }
+            x -= dir * 0.002;
+        }
+        Vec3::new(x0, y, z)
+    }
+
+    /// Outward normal of the surface near a point at the front or back (finite differences
+    /// on `end_pt`).
+    fn end_normal(&self, y: f32, z: f32, dir: f32) -> Vec3 {
+        let e = 0.03;
+        let py = self.end_pt(y + e, z, dir) - self.end_pt(y - e, z, dir);
+        let pz = self.end_pt(y, z + e, dir) - self.end_pt(y, z - e, dir);
+        let n = py.cross(pz).normalize_or_zero();
+        if n.x * dir < 0.0 {
+            -n
+        } else {
+            n
+        }
+    }
+}
+
+/// The city car's arch radii, front (the wheels steer) and rear.
+const CITY_ARCH: [f32; 2] = [0.29, 0.28];
+
+fn city_body() -> CityBody {
+    let sp = spec(VehicleKind::CityCar);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    CityBody {
+        arches: [(xf, CITY_ARCH[0], rw), (xr, CITY_ARCH[1], rw)],
+    }
+}
+
+/// A tapered pod standing on the body at `p`: the outline `prof` (in the plane of `w` and
+/// `u`) swept along `a` from depth and scale `from` to `to`, closed at the outer face; the
+/// edge `open` (from that point to the next) left out where another pod adjoins.
+#[allow(clippy::too_many_arguments)]
+fn city_pod(
+    b: &mut MeshBuilder,
+    p: Vec3,
+    [a, w, u]: [Vec3; 3],
+    prof: &[(f32, f32)],
+    from: (f32, f32),
+    to: (f32, f32),
+    open: Option<usize>,
+) {
+    let ring = |(d, k): (f32, f32)| -> Vec<Vec3> {
+        prof.iter().map(|&(x, y)| p + a * d + (w * x + u * y) * k).collect()
+    };
+    let (r0, r1) = (ring(from), ring(to));
+    let c = r0.iter().chain(&r1).copied().sum::<Vec3>() / (2 * prof.len()) as f32;
+    for i in 0..prof.len() {
+        let j = (i + 1) % prof.len();
+        if open != Some(i) {
+            b.quad(r0[i], r0[j], r1[j], r1[i], Some(c));
+        }
+    }
+    for k in 1..prof.len() - 1 {
+        b.tri(r1[0], r1[k], r1[k + 1], Some(c));
+    }
+}
+
+/// A slim bright bumper blade swept along the plan line `pts` (its middle), `h` its half
+/// height and `t` its half thickness: flat face outwards, the top and bottom edges rounded
+/// off, open at the back, the ends closed; smooth round the bends.
+fn city_bumper(b: &mut MeshBuilder, pts: &[Vec3], h: f32, t: f32) {
+    b.colour = CHROME;
+    let n0 = b.pos.len();
+    let n = pts.len();
+    let section = [
+        (-t, -0.6 * h),
+        (0.2 * t, -h),
+        (t, -0.5 * h),
+        (t, 0.5 * h),
+        (0.2 * t, h),
+        (-t, 0.6 * h),
+    ];
+    let rings: Vec<[Vec3; 6]> = (0..n)
+        .map(|i| {
+            let d = pts[(i + 1).min(n - 1)] - pts[i.saturating_sub(1)];
+            let mut o = Vec3::new(-d.z, 0.0, d.x).normalize_or_zero();
+            if o.dot(Vec3::new(pts[i].x, 0.0, pts[i].z)) < 0.0 {
+                o = -o;
+            }
+            section.map(|(a, y)| pts[i] + o * a + Vec3::Y * y)
+        })
+        .collect();
+    for (w, p) in rings.windows(2).zip(pts.windows(2)) {
+        let mid = 0.5 * (p[0] + p[1]);
+        for k in 0..5 {
+            b.quad(w[0][k], w[0][k + 1], w[1][k + 1], w[1][k], Some(mid));
+        }
+    }
+    for (r, inner) in [(&rings[0], pts[1]), (&rings[n - 1], pts[n - 2])] {
+        for k in 1..5 {
+            b.tri(r[0], r[k], r[k + 1], Some(inner));
+        }
+    }
+    let n1 = b.pos.len();
+    smooth_normals(b, n0..n1, 50.0);
+}
+
+/// 2.97 × 1.32 × 1.32 m, wheelbase 1.84 m, 12-inch wheels (125-section tyres, 0.50 m),
+/// track 1.12 / 1.13 m, fitted to orthographic drawings (the tables above; the test
+/// `city_car_matches_the_drawings` holds it to them). A few friendly round volumes: the
+/// body a soft tub, nearly straight-sided in plan with both ends blunt and round-cornered,
+/// its sides rolling in over a soft shoulder to the window line; on it a tall cabin dome
+/// with a raked screen, a long gently arched roof and a back falling in one line over the
+/// rear wheels, through the rear window and the short engine lid, to a tail that leans
+/// forward; the front lid low and convex between the screen and an upright, slightly
+/// leaning nose. The wheels sit right at the corners in round arches. The face: two round
+/// lamps in bright rims, small round indicators below, a bright trim bar with a plain
+/// badge plate; slim wrapped bumpers front and rear with two short overriders each. One
+/// wide door each side with a quarter-light, a rear side window swept down with the roof;
+/// a wide rear window, two louvre panels on the engine lid, tall amber-over-red tail lamps
+/// at the corners, a blank black plate under a small bright lamp housing. Variants by
+/// colour index (`city_variant`): a dark fabric roof panel or a body-colour roof, the
+/// trim bar or a tubular guard looping up in front of the nose, with or without a band of
+/// slots under the rear window.
+fn city_car(
+    vm: &mut VehicleMesh,
+    paint: [f32; 4],
+    fabric_roof: bool,
+    guard_loop: bool,
+    slot_band: bool,
+) {
+    let sp = spec(VehicleKind::CityCar);
+    let body = city_body();
+
+    // Openings along the length, each (front, back): stations of the loft.
+    let screen = (0.745, 0.48);
+    let roof_panel = (0.34, -0.42);
+    let belly = (CITY_BELLY[CITY_BELLY.len() - 1].0, CITY_BELLY[0].0);
+    let within = |x: f32, (a, b): (f32, f32)| x <= a && x >= b;
+
+    let roof_colour = if fabric_roof { FABRIC } else { paint };
+    let rings: Vec<[Vec3; CITY_RING]> = CITY_STATIONS.iter().map(|&x| body.ring(x)).collect();
+    let norms: Vec<[Vec3; CITY_RING]> = CITY_STATIONS.iter().map(|&x| body.normals(x)).collect();
+    for (w, g) in rings.windows(2).zip(norms.windows(2)) {
+        let (r0, r1) = (&w[0], &w[1]);
+        let (g0, g1) = (&g[0], &g[1]);
+        let xm = 0.5 * (r0[0].x + r1[0].x);
+        let (ya0, ya1) = (body.arch_y(r0[0].x), body.arch_y(r1[0].x));
+        let arch = ya0 > 0.0 || ya1 > 0.0;
+        // Lower points lifted to the arch line in both rings: one flat strip (the wing's
+        // edge turned in over the wheel).
+        let lifted =
+            |i: usize| ya0 > 0.0 && ya1 > 0.0 && r0[i].y <= ya0 + 1e-5 && r1[i].y <= ya1 + 1e-5;
+        // Segments of the ring to draw: (from, to, band, a lifted flat strip).
+        let m = (CITY_F..=CITY_W)
+            .take_while(|&k| lifted(k))
+            .last()
+            .unwrap_or(CITY_F);
+        let l = |k: usize| CITY_RING - k;
+        let mut segs = vec![(0, CITY_F, 0, false), (l(CITY_F), 0, 0, false)];
+        if m > CITY_F {
+            segs.extend([(CITY_F, m, 1, true), (l(m), l(CITY_F), 1, true)]);
+        }
+        for i in m..CITY_CROWN {
+            segs.extend([(i, i + 1, city_band(i), false), (l(i + 1), l(i), city_band(i), false)]);
+        }
+        for (i, j, band, soffit) in segs {
+            let fill = match band {
+                // The floor is unseen but under the ends, and where the underside hangs
+                // below the sills.
+                0 if arch => Fill::Skip,
+                0 if within(xm, belly) => Fill::Paint(shade(DARK, 0.8)),
+                0 if within(xm, (1.28, -1.13)) => Fill::Skip,
+                0 => Fill::Paint(shade(paint, 0.7)),
+                _ if soffit => Fill::Paint(shade(paint, 0.85)),
+                8..=10 if within(xm, screen) => Fill::Glass,
+                9 | 10 if within(xm, roof_panel) => Fill::Paint(roof_colour),
+                _ => Fill::Paint(paint),
+            };
+            // Inside of the quad: against its outward direction in the section (the ring
+            // runs up the right side, over the top, down the left).
+            let d = (r0[j] - r0[i]) + (r1[j] - r1[i]);
+            let out = Vec3::new(0.0, -d.z, d.y).normalize_or_zero();
+            let mid = 0.25 * (r0[i] + r0[j] + r1[i] + r1[j]);
+            let inside = if out == Vec3::ZERO {
+                Vec3::new(xm, 0.6, 0.0)
+            } else {
+                mid - out * 0.1
+            };
+            if let Some(b) = put(vm, fill) {
+                // Split along the shorter diagonal (no long slivers across the flow).
+                if r0[i].distance(r1[j]) <= r0[j].distance(r1[i]) {
+                    b.quad(r0[i], r0[j], r1[j], r1[i], Some(inside));
+                } else {
+                    b.quad(r0[j], r1[j], r1[i], r0[i], Some(inside));
+                }
+                // The surface's own normals at the corners; a facet turned well away from
+                // them (the strips turned in over the wheels) stays flat.
+                let corners = [(r0[i], g0[i]), (r0[j], g0[j]), (r1[i], g1[i]), (r1[j], g1[j])];
+                for v in b.pos.len() - 6..b.pos.len() {
+                    let (p, n) = (Vec3::from(b.pos[v]), Vec3::from(b.nor[v]));
+                    if let Some(c) = corners.iter().find(|c| c.0 == p) {
+                        if c.1.dot(n) > 0.64 {
+                            b.nor[v] = c.1.into();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // End caps: a shallow dome on the nose, shaded on from the wings; the tail's is the
+    // flat upright foot of the tail panel behind the bumper.
+    for (r, g, dir) in [
+        (&rings[0], &norms[0], 1.0f32),
+        (&rings[rings.len() - 1], &norms[norms.len() - 1], -1.0),
+    ] {
+        let dome = if dir > 0.0 { 0.008 } else { 0.0 };
+        let c = r.iter().copied().sum::<Vec3>() / CITY_RING as f32 + Vec3::X * dir * dome;
+        vm.body.colour = paint;
+        for i in 0..CITY_RING {
+            let j = (i + 1) % CITY_RING;
+            vm.body.tri(c, r[i], r[j], Some(c - Vec3::X * dir));
+            if dir > 0.0 {
+                let v = vm.body.pos.len() - 3;
+                vm.body.nor[v] = [1.0, 0.0, 0.0];
+                vm.body.nor[v + 1] = (g[i] + Vec3::X).normalize().into();
+                vm.body.nor[v + 2] = (g[j] + Vec3::X).normalize().into();
+            }
+        }
+    }
+
+    // Wheel housings: over each wheel a dark roof from the wing's edge in to a dark plate
+    // behind the tyre, both following the arch.
+    let b = &mut vm.body;
+    b.colour = shade(DARK, 0.7);
+    for (&(xc, ra, _), track) in body.arches.iter().zip(sp.track) {
+        let zin = 0.5 * track - 0.5 * sp.tyre_section - 0.012;
+        let rim: Vec<Vec3> = rings
+            .iter()
+            .filter(|r| (r[0].x - xc).abs() <= ra + 1e-4)
+            .map(|r| r[CITY_F])
+            .collect();
+        let y0 = rim[0].y.min(rim[rim.len() - 1].y);
+        for s in [-1.0f32, 1.0] {
+            let c = Vec3::new(xc, y0, s * zin);
+            for p in rim.windows(2) {
+                let (a, d) = (
+                    Vec3::new(p[0].x, p[0].y, s * p[0].z),
+                    Vec3::new(p[1].x, p[1].y, s * p[1].z),
+                );
+                let (ai, di) = (Vec3::new(a.x, a.y, s * zin), Vec3::new(d.x, d.y, s * zin));
+                b.quad(a, d, di, ai, Some(0.5 * (a + d) + Vec3::Y));
+                b.tri(c, ai, di, Some(c - Vec3::Z * s));
+            }
+        }
+    }
+    let w0 = b.pos.len();
+    for c in sp.wheel_centres() {
+        append_at(b, &wheel_part(VehicleKind::CityCar, paint, c.z.signum()), c);
+    }
+    let w1 = b.pos.len();
+    // Round tyres and hubs: smooth round the tread, hard at the sidewall edge.
+    smooth_normals(b, w0..w1, 50.0);
+    // A slim body-colour lip round each arch.
+    b.colour = shade(paint, 1.1);
+    for &(xc, r, yc) in &body.arches {
+        for s in [-1.0f32, 1.0] {
+            let pts: Vec<Vec3> = (0..=6)
+                .map(|i| {
+                    let a = std::f32::consts::PI * i as f32 / 6.0;
+                    let (x, y) = (xc + (r + 0.010) * a.cos(), yc + (r + 0.010) * a.sin());
+                    body.side_pt(x, y.max(body.at(x).yf + 0.01), s)
+                })
+                .collect();
+            line_lifted(b, &pts, Vec3::Z * s, 0.020, 0.005);
+        }
+    }
+
+    // The face: round lamps in bright rims in the wing fronts, small round indicators
+    // below them, a repeater on each wing's side.
+    for s in [-1.0f32, 1.0] {
+        let (y, z) = (0.59, s * 0.405);
+        let n = body.end_normal(y, z, 1.0);
+        let dir = (n + Vec3::X * 1.5).normalize();
+        let p = body.end_pt(y, z, 1.0);
+        let l0 = b.pos.len();
+        lamp_rimmed(b, p - dir * 0.02, dir, 0.070, LAMP, 1.19, 12);
+        let l1 = b.pos.len();
+        smooth_normals(b, l0..l1, 50.0);
+        let (y, z) = (0.445, s * 0.455);
+        let n = body.end_normal(y, z, 1.0);
+        lamp(
+            b,
+            body.end_pt(y, z, 1.0),
+            (n + Vec3::X).normalize(),
+            0.032,
+            AMBER,
+            false,
+            8,
+        );
+        lamp(
+            b,
+            body.side_pt(1.20, 0.645, s),
+            Vec3::new(0.2, 0.0, s),
+            0.017,
+            AMBER,
+            false,
+            6,
+        );
+    }
+    // Front lid outline: its sides from the screen base forward, converging, and its
+    // rounded leading edge over the nose.
+    b.colour = shade(paint, 0.55);
+    let lid_up = Vec3::new(0.3, 1.0, 0.0);
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [(0.75, 0.56), (1.00, 0.52), (1.20, 0.47), (1.265, 0.44)]
+            .iter()
+            .map(|&(x, z)| body.top_pt(x, s * z))
+            .collect();
+        line_lifted(b, &pts, lid_up, 0.009, 0.005);
+    }
+    // The seam under the lid's leading edge runs straight across the nose and on round
+    // the wings as far as the doors.
+    let seam: Vec<Vec3> = [-0.52f32, -0.40, -0.20, 0.0, 0.20, 0.40, 0.52]
+        .iter()
+        .map(|&z| body.end_pt(0.704, z, 1.0))
+        .collect();
+    line_lifted(b, &seam, Vec3::X, 0.009, 0.005);
+    for s in [-1.0f32, 1.0] {
+        let mut pts = vec![body.end_pt(0.704, s * 0.52, 1.0)];
+        pts.extend([1.27f32, 1.18, 1.0, 0.76].map(|x| body.side_pt(x, 0.703, s)));
+        b.colour = shade(paint, 0.55);
+        line_lifted(b, &pts, Vec3::new(0.4, 0.0, s), 0.009, 0.005);
+    }
+    b.colour = shade(paint, 0.55);
+    for s in [-1.0f32, 1.0] {
+        let pts = [body.top_pt(1.265, s * 0.44), body.end_pt(0.704, s * 0.47, 1.0)];
+        line_lifted(b, &pts, lid_up, 0.009, 0.005);
+    }
+    // Nose: the bright trim bar across it with a small plain badge plate, or the guard loop.
+    b.colour = CHROME;
+    let p = body.end_pt(0.555, 0.0, 1.0);
+    b.cuboid(
+        p + Vec3::X * 0.004,
+        Vec3::new(0.008, 0.032, 0.036),
+        Quat::IDENTITY,
+    );
+    if guard_loop {
+        let x = 0.5 * sp.length - 0.016;
+        let pts = [
+            Vec3::new(x, 0.385, -0.25),
+            Vec3::new(x + 0.004, 0.48, -0.25),
+            Vec3::new(x + 0.004, 0.56, -0.17),
+            Vec3::new(x + 0.004, 0.56, 0.17),
+            Vec3::new(x + 0.004, 0.48, 0.25),
+            Vec3::new(x, 0.385, 0.25),
+        ];
+        bumper(b, &pts, 0.009, CHROME);
+    } else {
+        for s in [-1.0f32, 1.0] {
+            let pts: Vec<Vec3> = [0.03f32, 0.14, 0.25]
+                .iter()
+                .map(|&z| body.end_pt(0.555, s * z, 1.0))
+                .collect();
+            line_lifted(b, &pts, Vec3::X, 0.014, 0.007);
+        }
+    }
+    // Bright screen surround at its base, two wipers.
+    let pts: Vec<Vec3> = [-0.50f32, -0.20, 0.20, 0.50]
+        .iter()
+        .map(|&z| body.top_pt(screen.0, z))
+        .collect();
+    line_lifted(b, &pts, Vec3::new(0.7, 1.0, 0.0), 0.012, 0.006);
+    b.colour = DARK;
+    for z in [-0.30f32, 0.08] {
+        let pts = [body.top_pt(0.725, z), body.top_pt(0.66, z + 0.22)];
+        line_lifted(b, &pts, Vec3::new(0.7, 1.0, 0.0), 0.010, 0.012);
+    }
+
+    // Engine lid: (on some cars) a band of short upright slots on the ledge under the rear
+    // window; two dark louvre panels of horizontal slats at the top of the lid, a small
+    // handle between them; the lid outline, its sides parallel.
+    let lid = Vec3::new(-0.75, 1.0, 0.0);
+    if slot_band {
+        b.colour = DARK;
+        for i in 0..12 {
+            let z = -0.33 + 0.66 / 11.0 * i as f32;
+            line_lifted(
+                b,
+                &[body.top_pt(-1.045, z), body.top_pt(-1.085, z)],
+                lid,
+                0.016,
+                0.005,
+            );
+        }
+    }
+    for s in [-1.0f32, 1.0] {
+        let (xa, xb, za, zb) = (-1.125f32, -1.23f32, 0.125f32, 0.335f32);
+        b.colour = DARK;
+        let q = [
+            body.top_pt(xa, s * za),
+            body.top_pt(xa, s * zb),
+            body.top_pt(xb, s * zb),
+            body.top_pt(xb, s * za),
+        ];
+        patch(b, &q, lid, 0.005);
+        b.colour = shade(paint, 0.85);
+        for i in 0..3 {
+            let x = xa - 0.022 - 0.030 * i as f32;
+            line_lifted(
+                b,
+                &[body.top_pt(x, s * (za + 0.008)), body.top_pt(x, s * (zb - 0.008))],
+                lid,
+                0.010,
+                0.008,
+            );
+        }
+    }
+    b.colour = shade(paint, 0.55);
+    for s in [-1.0f32, 1.0] {
+        let mut pts: Vec<Vec3> = [-1.04f32, -1.29]
+            .iter()
+            .map(|&x| body.top_pt(x, s * 0.41))
+            .collect();
+        pts.push(body.end_pt(0.52, s * 0.405, -1.0));
+        pts.push(body.end_pt(0.42, s * 0.40, -1.0));
+        line_lifted(b, &pts, lid, 0.009, 0.006);
+    }
+    let pts: Vec<Vec3> = [-0.41f32, 0.0, 0.41]
+        .iter()
+        .map(|&z| body.top_pt(-1.04, z))
+        .collect();
+    line_lifted(b, &pts, lid, 0.009, 0.006);
+    b.colour = CHROME;
+    let p = body.top_pt(-1.18, 0.0);
+    b.cuboid(
+        p + lid.normalize() * 0.018,
+        Vec3::new(0.038, 0.009, 0.014),
+        Quat::from_rotation_z(0.84),
+    );
+
+    // Wide rear window with well rounded corners, a bright frame.
+    {
+        let (x0, x1, r) = (-0.815f32, -0.975f32, 0.05f32);
+        let hz = 0.335f32;
+        let mut q = Vec::new();
+        for (cx, cz, a0) in [
+            (x0 - r, hz - r, 0.0f32),
+            (x1 + r, hz - r, 90.0),
+            (x1 + r, -hz + r, 180.0),
+            (x0 - r, -hz + r, 270.0),
+        ] {
+            for k in 0..3 {
+                let a = (a0 + 45.0 * k as f32).to_radians();
+                q.push(body.top_pt(cx + r * a.cos(), cz + r * a.sin()));
+            }
+        }
+        let out = Vec3::new(-0.9, 1.0, 0.0);
+        let c = body.top_pt(0.5 * (x0 + x1), 0.0) + out.normalize() * 0.012;
+        surface_fan(&mut vm.glass, &q, c, out, 0.010);
+        let b = &mut vm.body;
+        b.colour = CHROME;
+        let mut ring_pts = q.clone();
+        ring_pts.push(q[0]);
+        line_lifted(b, &ring_pts, out, 0.014, 0.012);
+    }
+    // Side windows, let into the pillars with bright frames: the door glass, its front
+    // edge raked with the screen pillar, a quarter-light divider; the rear side window,
+    // upright at the front, its top and back swept down with the roof.
+    let door_glass = [
+        (0.535f32, 0.864f32),
+        (0.46, 1.015),
+        (0.385, 1.165),
+        (0.33, 1.19),
+        (0.08, 1.195),
+        (-0.16, 1.19),
+        (-0.205, 1.15),
+        (-0.205, 0.864),
+    ];
+    let rear_glass = [
+        (-0.27f32, 0.866f32),
+        (-0.27, 1.15),
+        (-0.31, 1.19),
+        (-0.45, 1.18),
+        (-0.60, 1.13),
+        (-0.72, 1.04),
+        (-0.80, 0.94),
+        (-0.82, 0.89),
+        (-0.79, 0.866),
+    ];
+    for s in [-1.0f32, 1.0] {
+        let out = Vec3::new(0.0, 0.2, s);
+        let on_side = |&(x, y): &(f32, f32)| {
+            let sec = body.at(x);
+            body.side_pt(x, y.clamp(sec.yb + 0.012, sec.ye - 0.014), s)
+        };
+        for outline in [&door_glass[..], &rear_glass[..]] {
+            let q: Vec<Vec3> = outline.iter().map(on_side).collect();
+            let c = q.iter().copied().sum::<Vec3>() / q.len() as f32 + out.normalize() * 0.004;
+            surface_fan(&mut vm.glass, &q, c, out, 0.004);
+            let b = &mut vm.body;
+            b.colour = CHROME;
+            let mut ring_pts = q.clone();
+            ring_pts.push(q[0]);
+            line_lifted(b, &ring_pts, out, 0.014, 0.007);
+        }
+        let b = &mut vm.body;
+        b.colour = CHROME;
+        line_lifted(
+            b,
+            &[on_side(&(0.245, 0.864)), on_side(&(0.245, 1.19))],
+            out,
+            0.012,
+            0.007,
+        );
+        // A door handle at the door's front edge, a bright sill strip.
+        let p = body.side_pt(0.67, 0.765, s);
+        b.cuboid(
+            p + Vec3::Z * s * 0.008,
+            Vec3::new(0.045, 0.011, 0.008),
+            Quat::IDENTITY,
+        );
+        let pts: Vec<Vec3> = [0.64f32, 0.2, -0.2, -0.53]
+            .iter()
+            .map(|&x| body.side_pt(x, 0.212, s))
+            .collect();
+        line_lifted(b, &pts, Vec3::new(0.0, -0.3, s), 0.020, 0.005);
+        // One wide door: its shut lines, the front one curving back under the door.
+        b.colour = shade(paint, 0.5);
+        let pts: Vec<Vec3> = [
+            (0.745f32, 0.85f32),
+            (0.755, 0.62),
+            (0.75, 0.42),
+            (0.725, 0.29),
+            (0.67, 0.225),
+        ]
+        .iter()
+        .map(|&(x, y)| body.side_pt(x, y, s))
+        .collect();
+        line(b, &pts, Vec3::Z * s, 0.009);
+        let pts: Vec<Vec3> = [0.85f32, 0.62, 0.40, 0.235]
+            .iter()
+            .map(|&y| body.side_pt(-0.262, y, s))
+            .collect();
+        line(b, &pts, Vec3::Z * s, 0.009);
+    }
+    let b = &mut vm.body;
+
+    // The folded fabric roof sits as a low dark roll at the rear edge of the panel.
+    if fabric_roof {
+        let pts: Vec<Vec3> = [-0.41f32, -0.2, 0.0, 0.2, 0.41]
+            .iter()
+            .map(|&z| body.top_pt(roof_panel.1 - 0.02, z))
+            .collect();
+        bumper(b, &pts, 0.014, shade(FABRIC, 0.8));
+    }
+    // A small mirror on the driver's (left) door.
+    let m = body.side_pt(0.56, 0.90, -1.0);
+    b.colour = DARK;
+    b.cuboid(
+        m + Vec3::new(0.0, 0.035, -0.022),
+        Vec3::new(0.012, 0.028, 0.028),
+        Quat::IDENTITY,
+    );
+
+    // Tail lamps: pods standing out of the tail's corners, the only bumps on the metal
+    // there with the lid handle. A bright foot on the body, on it a tall narrow lens with
+    // a rounded top tapering rearwards like a bullet, amber above, red below.
+    for s in [-1.0f32, 1.0] {
+        let (y, z) = (0.505, s * 0.452);
+        let n = body.end_normal(y, z, -1.0);
+        let a = (n + Vec3::new(-1.0, 0.0, 0.25 * s)).normalize();
+        // Upright seen from behind, lying back with the panel seen from the side.
+        let u = Vec3::new(-a.y / a.x, 1.0, 0.0).normalize();
+        let w = a.cross(u).normalize();
+        let p = body.end_pt(y, z, -1.0) - a * 0.012;
+        let (hw, hh) = (0.040f32, 0.098f32);
+        let top = [(1.0f32, 0.0f32), (1.0, 0.5), (0.6, 0.9), (0.0, 1.0), (-0.6, 0.9), (-1.0, 0.5), (-1.0, 0.0)];
+        let foot = [(1.0f32, -1.0f32), (1.0, 0.5), (0.6, 0.9), (0.0, 1.0), (-0.6, 0.9), (-1.0, 0.5), (-1.0, -1.0)];
+        let bottom = [(-1.0f32, 0.0f32), (-1.0, -1.0), (1.0, -1.0), (1.0, 0.0)];
+        let sized = |prof: &[(f32, f32)]| -> Vec<(f32, f32)> {
+            prof.iter().map(|&(x, y)| (x * hw, y * hh)).collect()
+        };
+        let frame = [a, w, u];
+        b.colour = CHROME;
+        city_pod(b, p, frame, &sized(&foot), (0.0, 1.0), (0.022, 1.0), None);
+        let l0 = b.pos.len();
+        b.colour = AMBER;
+        city_pod(b, p, frame, &sized(&top), (0.022, 0.84), (0.062, 0.56), Some(6));
+        b.colour = RED;
+        city_pod(b, p, frame, &sized(&bottom), (0.022, 0.84), (0.062, 0.56), Some(3));
+        let l1 = b.pos.len();
+        smooth_normals(b, l0..l1, 50.0);
+    }
+    // Blank black plate (the old near-square two-row size) low in the middle of the lid,
+    // a small bright lamp housing just above it.
+    let n = body.end_normal(0.52, 0.0, -1.0);
+    let rot = Quat::from_rotation_arc(Vec3::NEG_X, n);
+    b.colour = MATT_BLACK;
+    b.cuboid(
+        body.end_pt(0.52, 0.0, -1.0) + n * 0.006,
+        Vec3::new(0.006, 0.095, 0.135),
+        rot,
+    );
+    b.colour = CHROME;
+    let n = body.end_normal(0.655, 0.0, -1.0);
+    b.cuboid(
+        body.end_pt(0.655, 0.0, -1.0) + n * 0.002,
+        Vec3::new(0.012, 0.016, 0.085),
+        Quat::from_rotation_arc(Vec3::NEG_X, n),
+    );
+
+    // Bumpers: slim bright blades standing off the nose and the tail, wrapped round the
+    // corners, two short overriders each.
+    let (h, t) = (0.035f32, 0.013f32);
+    let xe = 0.5 * sp.length - t;
+    let wrap = |plan: &[(f32, f32)]| -> Vec<Vec3> {
+        let mut pts: Vec<Vec3> = plan.iter().map(|&(x, z)| Vec3::new(x, 0.35, -z)).collect();
+        pts.extend(plan.iter().rev().skip(1).map(|&(x, z)| Vec3::new(x, 0.35, z)));
+        pts
+    };
+    let front = [
+        (1.30f32, 0.615f32),
+        (1.37, 0.570),
+        (1.42, 0.50),
+        (xe - 0.022, 0.36),
+        (xe - 0.005, 0.19),
+        (xe, 0.0),
+    ];
+    city_bumper(b, &wrap(&front), h, t);
+    let rear = [
+        (-1.215f32, 0.612f32),
+        (-1.28, 0.595),
+        (-1.35, 0.545),
+        (-1.41, 0.46),
+        (-xe + 0.025, 0.33),
+        (-xe + 0.006, 0.17),
+        (-xe, 0.0),
+    ];
+    city_bumper(b, &wrap(&rear), h, t);
+    for (x, z) in [(xe - 0.006, 0.21f32), (-xe + 0.007, 0.20)] {
+        for s in [-1.0f32, 1.0] {
+            overrider(b, Vec3::new(x, 0.35 - 0.045, s * z), 0.085);
+        }
+    }
+}
+
+// ---- Forward-control van ---------------------------------------------------------------
+
+/// 4.28 × 1.72 × 1.94 m, wheelbase 2.40 m, 15-inch wheels (0.67 m), track 1.365 m, the
+/// cab over the front axle (overhangs 1.00 / 0.88 m), waist at 1.02 m, sills at 1.15 m. Flat
+/// rounded front with the V sweep, split windscreen, round lamps, a row of side windows,
+/// white upper / coloured lower, louvred intakes on the rear quarters, engine lid at the
+/// back.
+fn van(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::Van);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = 0.39;
+    let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, ct: f32| Sec {
+        x,
+        yb,
+        ysplit: 1.02,
+        ybelt: 1.15,
+        ytop,
+        hwb: hw - 0.03,
+        hw,
+        hwbelt: hw - 0.01,
+        hwt,
+        cb: 0.06,
+        ct,
+        crown: 0.01,
+        soft: 0.0,
+    };
+    let body = Body {
+        keys: vec![
+            k(2.090, 0.32, 1.16, 0.74, 0.70, 0.05),
+            k(2.060, 0.27, 1.20, 0.82, 0.77, 0.06),
+            k(2.000, 0.24, 1.23, 0.848, 0.79, 0.06),
+            k(1.870, 0.24, 1.79, 0.848, 0.79, 0.12),
+            k(1.760, 0.24, 1.915, 0.848, 0.79, 0.14),
+            k(1.600, 0.24, 1.93, 0.848, 0.79, 0.14),
+            k(-1.700, 0.24, 1.93, 0.848, 0.79, 0.14),
+            k(-1.880, 0.24, 1.88, 0.848, 0.79, 0.14),
+            k(-1.990, 0.24, 1.70, 0.848, 0.79, 0.12),
+            k(-2.040, 0.27, 1.30, 0.83, 0.78, 0.06),
+            k(-2.100, 0.32, 1.18, 0.74, 0.70, 0.05),
+        ],
+        arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    };
+    let side_windows = [(1.82, 1.00), (0.80, 0.02), (-0.10, -0.80), (-0.90, -1.32)];
+    let screen = [(2.0, 1.87)];
+    let rear_window = [(-1.99, -2.04)];
+    let lower = paint;
+    let under = shade(paint, 0.55);
+    let fill = move |band: Band, x: f32, _y: f32| match band {
+        Band::Top if in_any(x, &screen) || in_any(x, &rear_window) => Fill::Glass,
+        Band::Lower => Fill::Paint(lower),
+        Band::Under => Fill::Paint(under),
+        Band::Bottom => Fill::Skip,
+        _ => Fill::Paint(WHITE),
+    };
+    body.loft(vm, &[], &fill, Fill::Paint(lower), Fill::Paint(lower));
+
+    // Side windows: glass panes with cut corners on the flat sides.
+    for s in [-1.0f32, 1.0] {
+        for (x0, x1) in side_windows {
+            let (y0, y1, c) = (1.19, 1.70, 0.05);
+            let q: Vec<Vec3> = [
+                (x1, y0 + c),
+                (x1 + c, y0),
+                (x0 - c, y0),
+                (x0, y0 + c),
+                (x0, y1 - c),
+                (x0 - c, y1),
+                (x1 + c, y1),
+                (x1, y1 - c),
+            ]
+            .iter()
+            .map(|&(x, y)| body.side_pt(x, y, s))
+            .collect();
+            patch(&mut vm.glass, &q, Vec3::Z * s, 0.004);
+        }
+    }
+
+    let b = &mut vm.body;
+    wheels_and_wells(b, VehicleKind::Van, paint, ra, 0.22);
+
+    // The V: white above a V from the front corners (at the two-tone line) down to the
+    // middle of the front panel.
+    let front = ring(&body.at(2.09));
+    let tip = Vec3::new(2.09, 0.66, 0.0);
+    b.colour = WHITE;
+    for s in [-1.0f32, 1.0] {
+        let mut pts = vec![tip];
+        pts.extend((2..CROWN + 1).map(|i| front[if s > 0.0 { i } else { RING - 1 - i }]));
+        pts.dedup();
+        patch(b, &pts, Vec3::X, 0.004);
+    }
+    // Split windscreen: the centre bar.
+    let (p0, p1) = (ring(&body.at(2.0))[CROWN], ring(&body.at(1.87))[CROWN]);
+    let n = (p1 - p0).cross(Vec3::Z).normalize();
+    let n = if n.x < 0.0 { -n } else { n };
+    b.colour = WHITE;
+    b.prism(p0 + n * 0.01, p1 + n * 0.01, 0.022);
+
+    // Peak: the roof front overhangs the split screen a little.
+    let peak_base = ring(&body.at(1.80));
+    let fwd = Vec3::new(0.13, -0.035, 0.0);
+    b.colour = WHITE;
+    for i in BELT + 1..RING - BELT - 2 {
+        let (a, c) = (peak_base[i], peak_base[i + 1]);
+        // Deepest in the middle, running out at the corners.
+        let taper = |p: Vec3| fwd * (1.0 - 0.7 * (p.z / 0.8).powi(2)).max(0.2);
+        let (a2, c2) = (a + taper(a), c + taper(c));
+        let (a3, c3) = (
+            a + Vec3::new(0.0, -0.06, 0.0),
+            c + Vec3::new(0.0, -0.06, 0.0),
+        );
+        b.quad(a, c, c2, a2, None);
+        b.quad(a2, c2, c3, a3, None);
+    }
+    // Headlamps low on the front corners, indicators (rimmed, amber) above them.
+    for s in [-1.0f32, 1.0] {
+        lamp(
+            b,
+            Vec3::new(2.09, 0.86, s * 0.57),
+            Vec3::X,
+            0.085,
+            LAMP,
+            true,
+            10,
+        );
+        let p = body.end_pt(1.10, s * 0.62, 1.0);
+        lamp(b, p, Vec3::new(1.0, 0.0, s * 0.25), 0.04, AMBER, true, 8);
+    }
+
+    // Doors: cab doors both sides, double cargo doors on the right.
+    b.colour = shade(WHITE, 0.55);
+    for s in [-1.0f32, 1.0] {
+        // (the cab door over the front wheel: its rear edge from the arch up)
+        let mut xs = vec![(1.92, 0.27), (0.92, 0.74)];
+        if s > 0.0 {
+            xs.extend([(0.86, 0.74), (0.40, 0.27), (-0.06, 0.27)]);
+        }
+        for (x, y0) in xs {
+            let pts: Vec<Vec3> = [y0, 0.70f32.max(y0 + 0.02), 1.02, 1.15]
+                .iter()
+                .map(|&y| body.side_pt(x, y, s))
+                .collect();
+            line(b, &pts, Vec3::Z * s, 0.010);
+        }
+    }
+    b.colour = CHROME;
+    for s in [-1.0f32, 1.0] {
+        let p = body.side_pt(1.00, 1.08, s);
+        b.cuboid(
+            p + Vec3::Z * s * 0.003,
+            Vec3::new(0.05, 0.012, 0.010),
+            Quat::IDENTITY,
+        );
+    }
+
+    // Louvred air intakes on the upper rear quarters.
+    b.colour = DARK;
+    for s in [-1.0f32, 1.0] {
+        for i in 0..7 {
+            let x = -1.42 - 0.042 * i as f32;
+            let (a, c) = (body.side_pt(x, 1.40, s), body.side_pt(x - 0.03, 1.62, s));
+            let (a2, c2) = (
+                body.side_pt(x - 0.018, 1.40, s),
+                body.side_pt(x - 0.048, 1.62, s),
+            );
+            patch(b, &[a, a2, c2, c], Vec3::Z * s, 0.004);
+        }
+    }
+
+    // Back: white above the two-tone line, engine lid outline, tail lamps, plate.
+    let xb = -2.10;
+    let back = ring(&body.at(xb));
+    b.colour = WHITE;
+    let mut upper: Vec<Vec3> = (2..RING - 2).map(|i| back[i]).collect();
+    upper.dedup();
+    patch(b, &upper, -Vec3::X, 0.004);
+    b.colour = shade(paint, 0.6);
+    let corners = [
+        Vec3::new(xb, 0.50, -0.46),
+        Vec3::new(xb, 0.50, 0.46),
+        Vec3::new(xb, 0.98, 0.46),
+        Vec3::new(xb, 0.98, -0.46),
+        Vec3::new(xb, 0.50, -0.46),
+    ];
+    line(b, &corners, -Vec3::X, 0.012);
+    b.colour = CHROME;
+    b.cuboid(
+        Vec3::new(xb - 0.012, 0.90, 0.0),
+        Vec3::new(0.012, 0.015, 0.06),
+        Quat::IDENTITY,
+    );
+    for s in [-1.0f32, 1.0] {
+        lamp(
+            b,
+            Vec3::new(xb, 1.00, s * 0.62),
+            -Vec3::X,
+            0.045,
+            RED,
+            true,
+            8,
+        );
+    }
+    b.colour = PLATE;
+    b.cuboid(
+        Vec3::new(xb - 0.006, 0.62, 0.0),
+        Vec3::new(0.006, 0.055, 0.16),
+        Quat::IDENTITY,
+    );
+
+    // Simple painted bumpers.
+    let grey = [0.78, 0.79, 0.80, 1.0];
+    for x in [2.14f32, -2.14] {
+        let h = 0.04;
+        let xe = x - x.signum() * h;
+        let xc = x - x.signum() * 0.16;
+        bumper(
+            b,
+            &[
+                Vec3::new(xc, 0.44, -0.82),
+                Vec3::new(xe, 0.44, -0.70),
+                Vec3::new(xe, 0.44, 0.70),
+                Vec3::new(xc, 0.44, 0.82),
+            ],
+            h,
+            grey,
+        );
+    }
+}
+
+// ---- Shared pieces of the later cars -----------------------------------------------------
+
+const SATIN_BLACK: [f32; 4] = [0.055, 0.055, 0.06, 1.0];
+const MATT_BLACK: [f32; 4] = [0.075, 0.075, 0.08, 1.0];
+const FABRIC: [f32; 4] = [0.17, 0.17, 0.18, 1.0];
+/// The hatchback's satin-black tail panel (a shade lighter than the glass in it).
+const TAILGATE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
+
+/// Disc radius and colour of a kind's wheels.
+fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
+    match kind {
+        VehicleKind::CityCar => (0.15, [0.90, 0.88, 0.80, 1.0]),
+        VehicleKind::Van => (0.19, shade(paint, 0.85)),
+        VehicleKind::Saloon => (0.17, shade(paint, 0.85)),
+        VehicleKind::Hatchback => (0.165, [0.80, 0.80, 0.78, 1.0]),
+        VehicleKind::SportSaloon => (0.17, [0.82, 0.82, 0.80, 1.0]),
+    }
+}
+
+/// One wheel of a vehicle as its own part, in its own frame: centred on the axle at the
+/// origin, axle along Z, the outer face towards `side` (+1 right, -1 left); `paint` the
+/// body colour (the discs of some kinds take it). The props merge the four into the body
+/// at `VehicleSpec::wheel_centres` (`build`); a driven vehicle can spawn them as entities
+/// of their own.
+pub fn wheel_part(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
+    let sp = spec(kind);
+    let (r_rim, rim) = wheel_style(kind, paint);
+    let mut b = MeshBuilder::new();
+    let hub = if kind == VehicleKind::CityCar {
+        (0.40, 0.014)
+    } else {
+        (0.62, 0.025)
+    };
+    wheel(
+        &mut b,
+        Vec3::ZERO,
+        side,
+        sp.axle_height(),
+        sp.tyre_section,
+        r_rim,
+        rim,
+        hub,
+        // The city car's tyres are rounder (its shell is smooth shaded).
+        if kind == VehicleKind::CityCar { 14 } else { 10 },
+    );
+    if kind == VehicleKind::SportSaloon {
+        // Four-spoke look: a darker cross on the pale disc.
+        b.colour = shade(rim, 0.55);
+        let c = Vec3::Z * side * (0.5 * sp.tyre_section - 0.006);
+        for a in [0.0f32, std::f32::consts::FRAC_PI_2] {
+            b.cuboid(
+                c,
+                Vec3::new(0.9 * r_rim, 0.014, 0.004),
+                Quat::from_rotation_z(a + 0.4),
+            );
+        }
+    }
+    b
+}
+
+/// Copy `src` into `dst` moved by `offset`.
+fn append_at(dst: &mut MeshBuilder, src: &MeshBuilder, offset: Vec3) {
+    dst.pos
+        .extend(src.pos.iter().map(|p| (Vec3::from(*p) + offset).to_array()));
+    dst.nor.extend(src.nor.iter().copied());
+    dst.col.extend(src.col.iter().copied());
+}
+
+/// The four wheels (`wheel_part`) at the spec's wheel centres, and dark wells (from `y0`
+/// up) filling the arches of radius `ra` inside them.
+fn wheels_and_wells(b: &mut MeshBuilder, kind: VehicleKind, paint: [f32; 4], ra: f32, y0: f32) {
+    let sp = spec(kind);
+    let [xf, xr] = sp.axle_x();
+    let rw = sp.axle_height();
+    for (x, track) in [(xf, sp.track[0]), (xr, sp.track[1])] {
+        wheel_well(
+            b,
+            x,
+            ra,
+            y0,
+            rw + ra - 0.01,
+            0.5 * track - 0.5 * sp.tyre_section - 0.01,
+        );
+    }
+    for c in sp.wheel_centres() {
+        append_at(b, &wheel_part(kind, paint, c.z.signum()), c);
+    }
+}
+
+/// A bumper bar across an end at `x` (±), height `y`, half size `h`: straight across to
+/// `zt`, wrapping back round the corners to `zc` at `back` m behind the end.
+fn end_bumper(
+    b: &mut MeshBuilder,
+    x: f32,
+    y: f32,
+    h: f32,
+    zt: f32,
+    zc: f32,
+    back: f32,
+    colour: [f32; 4],
+) {
+    let sx = x.signum();
+    let xe = x - sx * h;
+    let (x1, x2) = (xe - sx * 0.35 * back, x - sx * back);
+    let z1 = zt + 0.6 * (zc - zt);
+    let pts = [
+        Vec3::new(x2, y, -zc),
+        Vec3::new(x1, y, -z1),
+        Vec3::new(xe, y, -zt),
+        Vec3::new(xe, y, zt),
+        Vec3::new(x1, y, z1),
+        Vec3::new(x2, y, zc),
+    ];
+    bumper(b, &pts, h, colour);
+}
+
+/// Door cut lines (side, from the sill to the window line) at the stations `xs`.
+fn door_lines(b: &mut MeshBuilder, body: &Body, xs: &[f32], ys: &[f32], colour: [f32; 4]) {
+    b.colour = colour;
+    for s in [-1.0f32, 1.0] {
+        for &x in xs {
+            let pts: Vec<Vec3> = ys.iter().map(|&y| body.side_pt(x, y, s)).collect();
+            line(b, &pts, Vec3::Z * s, 0.010);
+        }
+    }
+}
+
+/// Small chrome door handles at (x, y) on both sides.
+fn handles(b: &mut MeshBuilder, body: &Body, at: &[(f32, f32)]) {
+    b.colour = CHROME;
+    for s in [-1.0f32, 1.0] {
+        for &(x, y) in at {
+            let p = body.side_pt(x, y, s);
+            b.cuboid(
+                p + Vec3::Z * s * 0.008,
+                Vec3::new(0.045, 0.009, 0.009),
+                Quat::IDENTITY,
+            );
+        }
+    }
+}
+
+/// A flat patch on the front (`dir` 1) or back (-1) face following its shape: the quad
+/// from (z0, y0) to (z1, y1), corners found on the body coming from that end.
+fn end_patch(
+    b: &mut MeshBuilder,
+    body: &Body,
+    z0: f32,
+    z1: f32,
+    y0: f32,
+    y1: f32,
+    dir: f32,
+    lift: f32,
+) {
+    let p = |z: f32, y: f32| body.end_pt(y, z, dir);
+    patch(
+        b,
+        &[p(z0, y0), p(z1, y0), p(z1, y1), p(z0, y1)],
+        Vec3::X * dir,
+        lift,
+    );
+}
+
+// ---- 1970s mid-size saloon ------------------------------------------------------------
+
+/// Two-door notchback. 4.27 × 1.70 × 1.36 m, wheelbase 2.58 m, 14-inch wheels (165 section, 0.59 m), track 1.42 m,
+/// overhangs 0.76 / 0.93 m.
+/// Three boxes: a long bonnet whose raised centre widens back to the screen and juts out
+/// above a full-width black grille with a big rectangular lamp at each end and amber
+/// indicators round the wing corners; slim wrapped chrome bumpers; an upright glasshouse
+/// on thin pillars, one long door and a fixed quarter window before a thick
+/// forward-leaning rear pillar; a crisp shoulder line, the hip kicking up over the rear
+/// wheels; a flat boot deck shorter than the bonnet; wide horizontal tail lamps. About
+/// half wear a black textured roof covering (`vinyl_roof`).
+fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
+    let sp = spec(VehicleKind::Saloon);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = 0.335;
+    // A crisp shoulder (hard crease at the widest point) from the wing to the tail.
+    let k = |x: f32, yb: f32, ysplit: f32, ytop: f32, hw: f32, hwt: f32, crown: f32| Sec {
+        x,
+        yb,
+        ysplit,
+        ybelt: 0.875,
+        ytop,
+        hwb: hw - 0.035,
+        hw,
+        hwbelt: hw - 0.03,
+        hwt,
+        cb: 0.08,
+        ct: 0.07,
+        crown,
+        soft: 0.0,
+    };
+    let body = Body {
+        keys: vec![
+            // Nose: the bonnet's raised middle juts out above the grille.
+            k(2.110, 0.42, 0.70, 0.790, 0.30, 0.24, 0.035),
+            k(2.060, 0.40, 0.71, 0.790, 0.70, 0.62, 0.045),
+            k(2.045, 0.17, 0.72, 0.790, 0.80, 0.70, 0.05),
+            k(1.950, 0.14, 0.72, 0.800, 0.835, 0.73, 0.05),
+            k(0.800, 0.14, 0.72, 0.860, 0.830, 0.73, 0.045),
+            // Upright windscreen on thin pillars.
+            k(0.580, 0.14, 0.72, 1.110, 0.830, 0.67, 0.02),
+            k(0.330, 0.14, 0.72, 1.335, 0.830, 0.645, 0.015),
+            k(-0.760, 0.14, 0.73, 1.335, 0.835, 0.645, 0.015),
+            // Rear screen down to a flat boot; the hip kicks up and out over the wheel.
+            k(-1.040, 0.14, 0.78, 1.150, 0.850, 0.67, 0.015),
+            k(-1.330, 0.14, 0.80, 0.935, 0.850, 0.72, 0.02),
+            k(-2.030, 0.17, 0.78, 0.905, 0.840, 0.73, 0.02),
+            k(-2.110, 0.26, 0.74, 0.870, 0.780, 0.68, 0.01),
+        ],
+        arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    };
+    // Two doors: one long door window, then a fixed quarter window; behind it the thick
+    // rear pillar leaning forward along the rear screen.
+    let screen = [(0.80, 0.33)];
+    let rear_window = [(-0.76, -1.33)];
+    let windows = [(0.80, -0.27), (-0.32, -0.80)];
+    let cabin = [(0.80, -1.33)];
+    let roof = [(0.33, -0.76)];
+    let top_colour = if vinyl { MATT_BLACK } else { paint };
+    let under = shade(paint, 0.55);
+    let fill = move |band: Band, x: f32, _y: f32| match band {
+        Band::Green if in_any(x, &windows) => Fill::Glass,
+        Band::Top | Band::Rim if in_any(x, &screen) || in_any(x, &rear_window) => Fill::Glass,
+        Band::Top if in_any(x, &roof) => Fill::Paint(top_colour),
+        Band::Green | Band::Edge | Band::Rim if in_any(x, &cabin) => Fill::Paint(top_colour),
+        Band::Under => Fill::Paint(under),
+        Band::Bottom => Fill::Skip,
+        _ => Fill::Paint(paint),
+    };
+    body.loft(
+        vm,
+        &[-0.27, -0.32, -0.80],
+        &fill,
+        Fill::Paint(paint),
+        Fill::Paint(paint),
+    );
+
+    let b = &mut vm.body;
+    wheels_and_wells(b, VehicleKind::Saloon, paint, ra, 0.12);
+
+    // Full-width matt black grille of thin bars in a thin bright surround, a big
+    // rectangular lamp at each end, tall amber indicators round the wing corners.
+    let (g0, g1) = (0.53f32, 0.75f32);
+    b.colour = MATT_BLACK;
+    let zs = [-0.78f32, -0.60, -0.42, -0.24, 0.0, 0.24, 0.42, 0.60, 0.78];
+    for w in zs.windows(2) {
+        end_patch(b, &body, w[0], w[1], g0, g1, 1.0, 0.02);
+    }
+    b.colour = shade(DARK, 2.2);
+    for y in [0.585f32, 0.64, 0.695] {
+        let bar: Vec<Vec3> = zs.iter().map(|&z| body.end_pt(y, z, 1.0)).collect();
+        line_lifted(b, &bar, Vec3::X, 0.008, 0.026);
+    }
+    b.colour = CHROME;
+    for y in [g0, g1] {
+        let rim: Vec<Vec3> = zs.iter().map(|&z| body.end_pt(y, z, 1.0)).collect();
+        line_lifted(b, &rim, Vec3::X, 0.014, 0.028);
+    }
+    b.colour = LAMP;
+    for s in [-1.0f32, 1.0] {
+        end_patch(b, &body, s * 0.53, s * 0.75, 0.575, 0.705, 1.0, 0.03);
+    }
+    b.colour = AMBER;
+    for s in [-1.0f32, 1.0] {
+        let p = body.end_pt(0.64, s * 0.80, 1.0);
+        b.cuboid(
+            p + Vec3::new(-0.025, 0.0, -s * 0.01),
+            Vec3::new(0.05, 0.10, 0.025),
+            Quat::from_rotation_y(-s * 0.55),
+        );
+    }
+    // Raised centre of the bonnet, widening back from the nose to the screen.
+    b.colour = shade(paint, 0.6);
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [(0.84, 0.40), (1.40, 0.32), (1.95, 0.25), (2.05, 0.22)]
+            .iter()
+            .map(|&(x, z)| body.top_pt(x, s * z))
+            .collect();
+        line_lifted(b, &pts, Vec3::Y, 0.014, 0.008);
+    }
+    // One long door; shoulder line picked out; flat sills.
+    door_lines(
+        b,
+        &body,
+        &[0.78, -0.30],
+        &[0.22, 0.55, 0.72, 0.875],
+        shade(paint, 0.55),
+    );
+    handles(b, &body, &[(-0.16, 0.80)]);
+    b.colour = shade(paint, 0.7);
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [1.95, 0.80, -0.76, -1.33, -2.03]
+            .iter()
+            .map(|&x| {
+                let r = ring(&body.at(x));
+                Vec3::new(x, r[2].y, r[2].z * s)
+            })
+            .collect();
+        line(b, &pts, Vec3::new(0.0, 0.3, s), 0.012);
+    }
+    // Chrome window surrounds (sill and the quarter window's divider), a small mirror.
+    b.colour = CHROME;
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [0.80, -0.80]
+            .iter()
+            .map(|&x| body.side_pt(x, 0.873, s))
+            .collect();
+        line(b, &pts, Vec3::new(0.0, 0.5, s), 0.014);
+        let y1 = ring(&body.at(-0.30))[BELT + 1].y;
+        let q = [
+            body.side_pt(-0.27, 0.875, s),
+            body.side_pt(-0.32, 0.875, s),
+            body.side_pt(-0.32, y1, s),
+            body.side_pt(-0.27, y1, s),
+        ];
+        patch(b, &q, Vec3::new(0.0, 0.3, s), 0.004);
+        let m = body.side_pt(0.70, 0.90, s);
+        b.cuboid(
+            m + Vec3::new(0.0, 0.02, -s * 0.005),
+            Vec3::new(0.035, 0.03, 0.02),
+            Quat::IDENTITY,
+        );
+    }
+
+    // Back: wide horizontal tail lamps (red, amber inboard), plate between them.
+    for s in [-1.0f32, 1.0] {
+        b.colour = RED;
+        let p = body.end_pt(0.72, s * 0.60, -1.0);
+        b.cuboid(
+            p + Vec3::X * 0.01,
+            Vec3::new(0.02, 0.05, 0.17),
+            Quat::IDENTITY,
+        );
+        b.colour = AMBER;
+        let p = body.end_pt(0.72, s * 0.37, -1.0);
+        b.cuboid(
+            p + Vec3::X * 0.01,
+            Vec3::new(0.018, 0.05, 0.06),
+            Quat::IDENTITY,
+        );
+    }
+    b.colour = PLATE;
+    let p = body.end_pt(0.62, 0.0, -1.0);
+    b.cuboid(
+        p + Vec3::new(0.002, 0.0, 0.0),
+        Vec3::new(0.006, 0.055, 0.16),
+        Quat::IDENTITY,
+    );
+
+    // Slim full-width chrome bumpers wrapped round the corners, body-colour valances below.
+    end_bumper(b, 2.135, 0.45, 0.022, 0.70, 0.82, 0.30, CHROME);
+    end_bumper(b, -2.135, 0.45, 0.022, 0.72, 0.82, 0.30, CHROME);
+}
+
+// ---- Mid-1980s small hatchback --------------------------------------------------------
+
+/// The hatchback's variants by palette colour index: (a thin red pinstripe along the front
+/// bumper, amber rather than clear corner indicators, fog lamps low in the front valance).
+fn hatch_variant(colour: usize) -> (bool, bool, bool) {
+    let c = colour % PALETTE.len();
+    (c % 3 == 0, c % 2 == 0, matches!(c % 4, 1 | 2))
+}
+
+/// 3.39 × 1.51 × 1.43 m, wheelbase 2.16 m, 13-inch wheels (135 section, 0.55 m), track
+/// 1.28 m, overhangs 0.66 / 0.57 m. A wedge: a straight bonnet rising about 15 degrees from
+/// its sharp, straight leading edge (0.66 m) to the scuttle (0.88 m), a long windscreen
+/// raked about 52 degrees (a small kink at the scuttle, body-colour pillars, the header
+/// rounding into the roof), a nearly flat roof, flat slab sides with a crease; a level
+/// window line at 0.90 m under a body-colour roof rail, one long door window and a long rear
+/// side window of the same height, a black B pillar, body-colour C pillars; the tail one flat, nearly upright satin-black panel cut off sharply from
+/// the coloured sides: big rear window with one wiper, wide tail lamps, plate panel. The
+/// face: one band across the full width right under the bonnet edge, a bright-edged grille
+/// with a mesh of dark rectangles and a small plain plaque, a near-square lamp each side and
+/// a narrow indicator at each corner; below it a deep black bumper and valance (intake
+/// slots, a blank plate) joined by black sill strips to the rear one; two wipers; black
+/// mirrors both sides; pale disc wheels. Variants by colour index (`hatch_variant`).
+fn hatchback(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
+    let (pinstripe, amber, fogs) = hatch_variant(colour);
+    let sp = spec(VehicleKind::Hatchback);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = 0.31;
+    // The window line level, the waist crease just under it.
+    let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, crown: f32| Sec {
+        x,
+        yb,
+        ysplit: 0.60,
+        ybelt: 0.90,
+        ytop,
+        hwb: hw - 0.025,
+        hw,
+        hwbelt: hw - 0.02,
+        hwt,
+        cb: 0.06,
+        ct: 0.12,
+        crown,
+        soft: 0.0,
+    };
+    let body = Body {
+        keys: vec![
+            // Near-vertical face under the sharp bonnet edge.
+            k(1.672, 0.22, 0.650, 0.725, 0.66, 0.004),
+            k(1.660, 0.20, 0.665, 0.750, 0.69, 0.006),
+            // Straight bonnet rising about 15 degrees to the scuttle.
+            k(0.835, 0.14, 0.880, 0.755, 0.69, 0.014),
+            // Long screen raked about 52 degrees, the header rounding into the roof.
+            k(0.195, 0.14, 1.370, 0.755, 0.63, 0.01),
+            k(0.075, 0.14, 1.420, 0.755, 0.62, 0.01),
+            k(-0.055, 0.14, 1.430, 0.755, 0.615, 0.01),
+            // Nearly flat roof, falling a touch to the tail.
+            k(-1.585, 0.14, 1.390, 0.755, 0.62, 0.008),
+            // Upright tail panel, its top leaning forward a little.
+            k(-1.660, 0.14, 1.370, 0.755, 0.64, 0.006),
+            k(-1.680, 0.15, 0.960, 0.755, 0.67, 0.004),
+            k(-1.695, 0.20, 0.900, 0.755, 0.68, 0.0),
+        ],
+        arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    };
+    let screen = (0.83, 0.20);
+    let rear_window = (-1.66, -1.69);
+    // The black tail band, wrapping a little onto the sides.
+    let tail = (-1.605, -1.70);
+    let windows = [(0.695, -0.325), (-0.385, -1.485)];
+    let b_pillar = (-0.325, -0.385);
+    let under = shade(paint, 0.8);
+    let fill = move |band: Band, x: f32, _y: f32| match band {
+        Band::Green if in_any(x, &windows) => Fill::Glass,
+        Band::Top | Band::Rim if in_any(x, &[screen]) || in_any(x, &[rear_window]) => Fill::Glass,
+        Band::Top | Band::Rim | Band::Edge | Band::Green | Band::Upper if in_any(x, &[tail]) => {
+            Fill::Paint(TAILGATE)
+        }
+        // Black B pillar; body-colour A and C pillars and roof rails.
+        Band::Green if in_any(x, &[b_pillar]) => Fill::Paint(SATIN_BLACK),
+        Band::Under => Fill::Paint(under),
+        Band::Bottom => Fill::Skip,
+        _ => Fill::Paint(paint),
+    };
+    body.loft(
+        vm,
+        &[0.695, 0.20, -0.325, -0.385, -1.485, -1.605],
+        &fill,
+        Fill::Paint(paint),
+        Fill::Paint(TAILGATE),
+    );
+
+    let b = &mut vm.body;
+    wheels_and_wells(b, VehicleKind::Hatchback, paint, ra, 0.12);
+
+    // The face, one band under the bonnet edge: near-square lamps, corner indicators, the
+    // grille (bright surround, a mesh of dark rectangles, a small plain plaque).
+    let (y0, y1) = (0.49, 0.645);
+    for s in [-1.0f32, 1.0] {
+        b.colour = SATIN_BLACK;
+        end_patch(
+            b,
+            &body,
+            s * 0.365,
+            s * 0.66,
+            y0 - 0.008,
+            y1 + 0.008,
+            1.0,
+            0.004,
+        );
+        b.colour = LAMP;
+        end_patch(
+            b,
+            &body,
+            s * 0.375,
+            s * 0.595,
+            y0 + 0.006,
+            y1 - 0.006,
+            1.0,
+            0.007,
+        );
+        b.colour = if amber {
+            AMBER
+        } else {
+            [0.92, 0.92, 0.88, 1.0]
+        };
+        end_patch(
+            b,
+            &body,
+            s * 0.605,
+            s * 0.652,
+            y0 + 0.006,
+            y1 - 0.006,
+            1.0,
+            0.007,
+        );
+    }
+    b.colour = CHROME;
+    end_patch(b, &body, -0.36, 0.36, y0 - 0.004, y1 + 0.004, 1.0, 0.005);
+    b.colour = SATIN_BLACK;
+    end_patch(b, &body, -0.345, 0.345, y0 + 0.008, y1 - 0.008, 1.0, 0.007);
+    let xg = body.end_pt(0.56, 0.0, 1.0).x + 0.009;
+    b.colour = shade(CHROME, 0.7);
+    for y in [0.522, 0.56, 0.598] {
+        line_lifted(
+            b,
+            &[Vec3::new(xg, y, -0.345), Vec3::new(xg, y, 0.345)],
+            Vec3::X,
+            0.006,
+            0.0,
+        );
+    }
+    for i in 0..9 {
+        let z = -0.345 + 0.69 * (i as f32 + 1.0) / 10.0;
+        line_lifted(
+            b,
+            &[Vec3::new(xg, y0 + 0.008, z), Vec3::new(xg, y1 - 0.008, z)],
+            Vec3::X,
+            0.006,
+            0.0,
+        );
+    }
+    b.colour = WHITE;
+    b.cuboid(
+        Vec3::new(xg + 0.002, 0.56, 0.0),
+        Vec3::new(0.004, 0.03, 0.022),
+        Quat::IDENTITY,
+    );
+    // Bonnet: the sharp leading edge, a faint centre crease; black scuttle panel at the screen
+    // base with two wipers parked pointing to the middle.
+    b.colour = shade(paint, 0.6);
+    let pts: Vec<Vec3> = [-0.70f32, 0.0, 0.70]
+        .iter()
+        .map(|&z| body.top_pt(1.65, z))
+        .collect();
+    line_lifted(b, &pts, Vec3::new(0.3, 1.0, 0.0), 0.010, 0.005);
+    b.colour = shade(paint, 1.1);
+    line_lifted(
+        b,
+        &[body.top_pt(1.60, 0.0), body.top_pt(0.90, 0.0)],
+        Vec3::Y,
+        0.02,
+        0.004,
+    );
+    b.colour = SATIN_BLACK;
+    let sc: Vec<Vec3> = [-0.66f32, 0.0, 0.66]
+        .iter()
+        .map(|&z| body.top_pt(0.86, z))
+        .collect();
+    line_lifted(b, &sc, Vec3::new(0.3, 1.0, 0.0), 0.05, 0.006);
+    b.colour = DARK;
+    for s in [-1.0f32, 1.0] {
+        let pts = [body.top_pt(0.80, s * 0.62), body.top_pt(0.77, s * 0.06)];
+        line_lifted(b, &pts, Vec3::new(0.7, 1.0, 0.0), 0.012, 0.012);
+    }
+
+    // One long door, a handle, black mirrors at the A-pillar bases; black sill strips
+    // joining the bumpers with a thin bright rubbing line above them; side repeaters.
+    door_lines(
+        b,
+        &body,
+        &[0.74, -0.355],
+        &[0.28, 0.50, 0.70, 0.90],
+        shade(paint, 0.55),
+    );
+    handles(b, &body, &[(-0.24, 0.86)]);
+    for s in [-1.0f32, 1.0] {
+        b.colour = SATIN_BLACK;
+        let m = body.side_pt(0.76, 0.93, s);
+        b.cuboid(
+            m + Vec3::new(0.0, 0.04, s * 0.01),
+            Vec3::new(0.035, 0.04, 0.025),
+            Quat::IDENTITY,
+        );
+        {
+            let pts: Vec<Vec3> = [xf - ra - 0.01, xr + ra + 0.01]
+                .iter()
+                .map(|&x| body.side_pt(x, 0.205, s))
+                .collect();
+            line(b, &pts, Vec3::Z * s, 0.13);
+        }
+        b.colour = shade(CHROME, 0.8);
+        let pts: Vec<Vec3> = [xf - ra - 0.01, xr + ra + 0.01]
+            .iter()
+            .map(|&x| body.side_pt(x, 0.60, s))
+            .collect();
+        line(b, &pts, Vec3::Z * s, 0.008);
+        lamp(
+            b,
+            body.side_pt(1.30, 0.58, s),
+            Vec3::Z * s,
+            0.018,
+            AMBER,
+            false,
+            6,
+        );
+    }
+
+    // Tail (on the black panel): one wiper on the glass, wide horizontal lamps (red with a
+    // lighter inner segment) from the waist down towards the bumper, the plate between.
+    b.colour = shade(DARK, 2.0);
+    let w = [
+        body.end_pt(1.00, 0.05, -1.0),
+        body.end_pt(1.22, -0.33, -1.0),
+    ];
+    line_lifted(b, &w, -Vec3::X, 0.014, 0.012);
+    let xb = -1.695;
+    for s in [-1.0f32, 1.0] {
+        b.colour = RED;
+        b.cuboid(
+            Vec3::new(xb + 0.006, 0.69, s * 0.585),
+            Vec3::new(0.012, 0.075, 0.13),
+            Quat::IDENTITY,
+        );
+        b.colour = [1.0, 0.55, 0.45, 1.0];
+        b.cuboid(
+            Vec3::new(xb + 0.006, 0.69, s * 0.405),
+            Vec3::new(0.012, 0.075, 0.05),
+            Quat::IDENTITY,
+        );
+    }
+    b.colour = PLATE;
+    b.cuboid(
+        Vec3::new(xb + 0.004, 0.66, 0.0),
+        Vec3::new(0.006, 0.055, 0.16),
+        Quat::IDENTITY,
+    );
+    // Small exhaust at the right under the bumper.
+    b.colour = DARK;
+    b.cuboid(
+        Vec3::new(xb + 0.06, 0.22, 0.42),
+        Vec3::new(0.06, 0.025, 0.025),
+        Quat::IDENTITY,
+    );
+
+    // Deep black bumpers wrapped round to the wheel arches: at the front an upper bar over
+    // a valance with intake slots, a blank plate, fog lamps on some; the rear as before.
+    end_bumper(b, 1.695, 0.425, 0.05, 0.66, 0.70, 0.30, SATIN_BLACK);
+    end_bumper(b, 1.688, 0.29, 0.085, 0.60, 0.665, 0.24, MATT_BLACK);
+    end_bumper(b, -1.695, 0.425, 0.05, 0.66, 0.70, 0.22, SATIN_BLACK);
+    end_bumper(b, -1.688, 0.29, 0.085, 0.60, 0.665, 0.20, MATT_BLACK);
+    let xv = 1.689;
+    if pinstripe {
+        b.colour = RED;
+        line_lifted(
+            b,
+            &[Vec3::new(1.695, 0.41, -0.66), Vec3::new(1.695, 0.41, 0.66)],
+            Vec3::X,
+            0.007,
+            0.002,
+        );
+    }
+    b.colour = DARK;
+    for z in [-0.42f32, -0.21, 0.21, 0.42] {
+        line_lifted(
+            b,
+            &[
+                Vec3::new(xv, 0.345, z - 0.08),
+                Vec3::new(xv, 0.345, z + 0.08),
+            ],
+            Vec3::X,
+            0.022,
+            0.002,
+        );
+    }
+    b.colour = PLATE;
+    b.cuboid(
+        Vec3::new(xv - 0.002, 0.27, 0.0),
+        Vec3::new(0.006, 0.05, 0.2),
+        Quat::IDENTITY,
+    );
+    if fogs {
+        for s in [-1.0f32, 1.0] {
+            b.colour = SATIN_BLACK;
+            b.cuboid(
+                Vec3::new(xv - 0.002, 0.255, s * 0.53),
+                Vec3::new(0.008, 0.035, 0.06),
+                Quat::IDENTITY,
+            );
+            b.colour = LAMP;
+            b.cuboid(
+                Vec3::new(xv + 0.0, 0.255, s * 0.53),
+                Vec3::new(0.008, 0.026, 0.05),
+                Quat::IDENTITY,
+            );
+        }
+    }
+}
+
+// ---- Small boxy two-door sports saloon -----------------------------------------------
+
+/// 3.86 × 1.59 × 1.42 m, wheelbase 2.45 m, 13-inch wheels (145 section, 0.56 m), track
+/// 1.31 m, overhangs 0.62 / 0.79 m. Crisp three boxes of flat panels and sharp edges: flat
+/// bonnet, upright screen, a tall square glasshouse on thin pillars with big windows, one
+/// long door and a big fixed quarter window, near-vertical rear pillar and screen, short
+/// flat boot; a full-width bright mesh grille with a round lamp in a dark surround at
+/// each end, two round driving lamps on the split chrome bumper; a straight waist with one
+/// crease, a black band low on the flanks; pale cross-pattern wheels.
+fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::SportSaloon);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = 0.31;
+    let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, crown: f32| Sec {
+        x,
+        yb,
+        ysplit: 0.66,
+        ybelt: 0.86,
+        ytop,
+        hwb: hw - 0.03,
+        hw,
+        hwbelt: hw - 0.02,
+        hwt,
+        cb: 0.05,
+        ct: 0.035,
+        crown,
+        soft: 0.0,
+    };
+    let body = Body {
+        keys: vec![
+            // Flat front panel; flat bonnet.
+            k(1.900, 0.26, 0.760, 0.765, 0.72, 0.005),
+            k(1.880, 0.16, 0.780, 0.795, 0.75, 0.008),
+            k(0.880, 0.14, 0.830, 0.795, 0.75, 0.01),
+            // Upright screen; tall square glasshouse.
+            k(0.500, 0.14, 1.405, 0.795, 0.68, 0.015),
+            k(-0.880, 0.14, 1.405, 0.795, 0.68, 0.015),
+            // Near-vertical rear screen down to a short flat boot.
+            k(-1.100, 0.14, 0.950, 0.795, 0.74, 0.01),
+            k(-1.890, 0.16, 0.935, 0.795, 0.75, 0.008),
+            k(-1.930, 0.26, 0.900, 0.765, 0.72, 0.005),
+        ],
+        arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    };
+    let screen = [(0.88, 0.50)];
+    let rear_window = [(-0.88, -1.10)];
+    let windows = [(0.88, -0.24), (-0.29, -0.86)];
+    let under = shade(paint, 0.55);
+    let fill = move |band: Band, x: f32, _y: f32| match band {
+        Band::Green if in_any(x, &windows) => Fill::Glass,
+        Band::Top | Band::Rim if in_any(x, &screen) || in_any(x, &rear_window) => Fill::Glass,
+        Band::Under => Fill::Paint(under),
+        Band::Bottom => Fill::Skip,
+        _ => Fill::Paint(paint),
+    };
+    body.loft(
+        vm,
+        &[-0.24, -0.29, -0.86],
+        &fill,
+        Fill::Paint(paint),
+        Fill::Paint(paint),
+    );
+
+    let b = &mut vm.body;
+    wheels_and_wells(b, VehicleKind::SportSaloon, paint, ra, 0.12);
+
+    // Full-width bright mesh grille, a round lamp in a dark surround at each end.
+    let xg = 1.900;
+    b.colour = [0.66, 0.67, 0.69, 1.0];
+    patch(
+        b,
+        &[
+            Vec3::new(xg, 0.54, -0.74),
+            Vec3::new(xg, 0.54, 0.74),
+            Vec3::new(xg, 0.73, 0.74),
+            Vec3::new(xg, 0.73, -0.74),
+        ],
+        Vec3::X,
+        0.004,
+    );
+    b.colour = shade(DARK, 3.0);
+    for y in [0.585f32, 0.635, 0.685] {
+        line_lifted(
+            b,
+            &[Vec3::new(xg, y, -0.74), Vec3::new(xg, y, 0.74)],
+            Vec3::X,
+            0.006,
+            0.006,
+        );
+    }
+    for s in [-1.0f32, 1.0] {
+        let c = Vec3::new(xg, 0.635, s * 0.60);
+        lamp(b, c + Vec3::X * 0.006, Vec3::X, 0.092, DARK, false, 10);
+        lamp(b, c + Vec3::X * 0.012, Vec3::X, 0.068, LAMP, false, 10);
+        // Rectangular indicator round the wing corner beside it.
+        b.colour = AMBER;
+        b.cuboid(
+            Vec3::new(xg - 0.02, 0.635, s * 0.77),
+            Vec3::new(0.03, 0.045, 0.03),
+            Quat::IDENTITY,
+        );
+        // Round driving lamps on the bumper, inboard.
+        b.colour = DARK;
+        b.cuboid(
+            Vec3::new(xg + 0.005, 0.50, s * 0.30),
+            Vec3::new(0.012, 0.04, 0.04),
+            Quat::IDENTITY,
+        );
+        lamp(
+            b,
+            Vec3::new(xg + 0.017, 0.505, s * 0.30),
+            Vec3::X,
+            0.04,
+            LAMP,
+            false,
+            8,
+        );
+    }
+    // Split chrome front bumper: a short quarter bumper each side; slim one at the back.
+    for s in [-1.0f32, 1.0] {
+        let (h, y) = (0.022, 0.45);
+        let xe = 1.93 - h;
+        let pts = [
+            Vec3::new(1.70, y, s * 0.78),
+            Vec3::new(1.86, y, s * 0.76),
+            Vec3::new(xe, y, s * 0.70),
+            Vec3::new(xe, y, s * 0.40),
+        ];
+        bumper(b, &pts, h, CHROME);
+    }
+    end_bumper(b, -1.93, 0.45, 0.022, 0.70, 0.775, 0.20, CHROME);
+
+    // Flat bonnet edges; the door, its handle; the black band low on the flanks.
+    b.colour = shade(paint, 0.6);
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [0.92, 1.86]
+            .iter()
+            .map(|&x| body.top_pt(x, s * 0.70))
+            .collect();
+        line_lifted(b, &pts, Vec3::Y, 0.010, 0.006);
+    }
+    door_lines(
+        b,
+        &body,
+        &[0.86, -0.27],
+        &[0.22, 0.50, 0.66, 0.86],
+        shade(paint, 0.55),
+    );
+    handles(b, &body, &[(-0.14, 0.80)]);
+    b.colour = SATIN_BLACK;
+    for s in [-1.0f32, 1.0] {
+        for (x0, x1) in [
+            (1.86, xf + ra + 0.01),
+            (xf - ra - 0.01, xr + ra + 0.01),
+            (xr - ra - 0.01, -1.87),
+        ] {
+            let pts: Vec<Vec3> = [x0, x1].iter().map(|&x| body.side_pt(x, 0.30, s)).collect();
+            line(b, &pts, Vec3::Z * s, 0.07);
+        }
+    }
+    // Bright frame along the window line, the divider before the quarter window.
+    b.colour = CHROME;
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [0.86, -0.86]
+            .iter()
+            .map(|&x| body.side_pt(x, 0.858, s))
+            .collect();
+        line(b, &pts, Vec3::new(0.0, 0.5, s), 0.012);
+        let y1 = ring(&body.at(-0.27))[BELT + 1].y;
+        let q = [
+            body.side_pt(-0.24, 0.86, s),
+            body.side_pt(-0.29, 0.86, s),
+            body.side_pt(-0.29, y1, s),
+            body.side_pt(-0.24, y1, s),
+        ];
+        patch(b, &q, Vec3::Z * s, 0.004);
+    }
+
+    // Tail: small horizontal lamps, plate.
+    let xb = -1.93;
+    for s in [-1.0f32, 1.0] {
+        b.colour = RED;
+        b.cuboid(
+            Vec3::new(xb + 0.008, 0.74, s * 0.58),
+            Vec3::new(0.012, 0.04, 0.12),
+            Quat::IDENTITY,
+        );
+    }
+    b.colour = PLATE;
+    b.cuboid(
+        Vec3::new(xb + 0.004, 0.62, 0.0),
+        Vec3::new(0.006, 0.05, 0.15),
+        Quat::IDENTITY,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bbox(vm: &VehicleMesh) -> (Vec3, Vec3) {
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        for p in vm.body.pos.iter().chain(vm.glass.pos.iter()) {
+            let v = Vec3::from(*p);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        (lo, hi)
+    }
+
+    #[test]
+    fn vehicles_within_budget_and_size() {
+        for kind in VehicleKind::ALL {
+            for colour in 0..PALETTE.len() {
+                let vm = build(kind, colour);
+                let tris = vm.triangles();
+                let budget = if kind == VehicleKind::CityCar {
+                    3000
+                } else {
+                    1500
+                };
+                assert!(tris <= budget, "{}: {tris} triangles", kind.name());
+                let (lo, hi) = bbox(&vm);
+                let size = hi - lo;
+                let want = kind.dims();
+                for (got, want, axis) in [
+                    (size.x, want.x, "length"),
+                    (size.y, want.y, "height"),
+                    (size.z, want.z, "width"),
+                ] {
+                    assert!(
+                        (got - want).abs() <= 0.02,
+                        "{} {axis}: {got:.3} m, want {want:.3} m ({lo} .. {hi})",
+                        kind.name()
+                    );
+                }
+                assert!(
+                    lo.y.abs() < 0.01,
+                    "{}: stands on the ground ({:.3})",
+                    kind.name(),
+                    lo.y
+                );
+                assert!(
+                    (lo.x + hi.x).abs() < 0.05 && (lo.z + hi.z).abs() < 0.01,
+                    "{}: centred",
+                    kind.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn show_spec_parses() {
+        assert_eq!(parse_show("van").unwrap(), (VehicleKind::Van, 0));
+        assert_eq!(parse_show("city_car,2").unwrap(), (VehicleKind::CityCar, 2));
+        assert_eq!(
+            parse_show("city_car,mint").unwrap(),
+            (VehicleKind::CityCar, 3)
+        );
+        assert_eq!(
+            parse_show("saloon,bronze").unwrap(),
+            (VehicleKind::Saloon, 7)
+        );
+        assert_eq!(
+            parse_show("hatchback").unwrap(),
+            (VehicleKind::Hatchback, 0)
+        );
+        assert_eq!(
+            parse_show("sport_saloon,orange_red").unwrap(),
+            (VehicleKind::SportSaloon, 12)
+        );
+        assert!(parse_show("bus").is_err());
+        assert!(parse_show("van,plaid").is_err());
+    }
+
+    /// Every kind's four tyres touch the ground under the contacts `axles` gives, and the
+    /// later cars keep to their wheelbases.
+    #[test]
+    fn wheels_on_the_ground_at_the_axles() {
+        for kind in VehicleKind::ALL {
+            let vm = build(kind, 0);
+            let (xf, xr, track) = kind.axles();
+            for (x, z) in [
+                (xf, -0.5 * track),
+                (xf, 0.5 * track),
+                (xr, -0.5 * track),
+                (xr, 0.5 * track),
+            ] {
+                let low = vm
+                    .body
+                    .pos
+                    .iter()
+                    .map(|p| Vec3::from(*p))
+                    .filter(|p| (p.x - x).abs() < 0.08 && (p.z - z).abs() < 0.1)
+                    .map(|p| p.y)
+                    .fold(f32::INFINITY, f32::min);
+                assert!(
+                    low.abs() < 0.03,
+                    "{}: tyre at {x:.2},{z:.2} {low:.3} m off the ground",
+                    kind.name()
+                );
+            }
+            let want = match kind {
+                VehicleKind::CityCar => 1.84,
+                VehicleKind::Van => 2.40,
+                VehicleKind::Saloon => 2.58,
+                VehicleKind::Hatchback => 2.16,
+                VehicleKind::SportSaloon => 2.45,
+            };
+            assert!(
+                (xf - xr - want).abs() < 1e-4,
+                "{}: wheelbase {:.3}",
+                kind.name(),
+                xf - xr
+            );
+            assert!(
+                0.5 * track < 0.5 * kind.dims().z,
+                "{}: track inside the body",
+                kind.name()
+            );
+        }
+    }
+
+    /// Period figures per kind: wheelbase, track front / rear, tyre outer diameter and
+    /// section, overhangs front / rear, ground clearance [m].
+    fn spec(kind: VehicleKind) -> (f32, [f32; 2], f32, f32, [f32; 2], f32) {
+        match kind {
+            VehicleKind::CityCar => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
+            VehicleKind::Van => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
+            VehicleKind::Saloon => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
+            VehicleKind::Hatchback => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
+            VehicleKind::SportSaloon => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
+        }
+    }
+
+    /// The modelled vehicles against the period figures: wheelbase and track within 2 cm,
+    /// tyres (measured on the mesh: the tread's top at the axle, its two edges) within
+    /// 1 cm, overhangs and the ground clearance (the body's lowest point between the
+    /// wheels) within 3 cm.
+    #[test]
+    fn vehicles_match_period_figures() {
+        for kind in VehicleKind::ALL {
+            let (wb, tracks, dia, section, overhang, clearance) = spec(kind);
+            let n = kind.name();
+            let (xf, xr, track) = kind.axles();
+            assert!(
+                (xf - xr - wb).abs() <= 0.02,
+                "{n}: wheelbase {:.3}",
+                xf - xr
+            );
+            for (t, got) in tracks.iter().zip(super::spec(kind).track) {
+                assert!(
+                    (got - t).abs() <= 0.02 && (track - t).abs() <= 0.02,
+                    "{n}: track {got:.3} (mean {track:.3}), want {t:.3}"
+                );
+            }
+            let half = 0.5 * kind.dims().x;
+            assert!(
+                (half - xf - overhang[0]).abs() <= 0.03,
+                "{n}: front overhang {:.3}",
+                half - xf
+            );
+            assert!(
+                (half + xr - overhang[1]).abs() <= 0.03,
+                "{n}: rear overhang {:.3}",
+                half + xr
+            );
+            let vm = build(kind, 0);
+            let pts: Vec<Vec3> = vm.body.pos.iter().map(|p| Vec3::from(*p)).collect();
+            let near = |a: f32, b: f32| (a - b).abs() < 2e-3;
+            let tf = super::spec(kind).track[0];
+            let tread: Vec<Vec3> = pts
+                .iter()
+                .copied()
+                .filter(|p| {
+                    near(p.x, xf)
+                        && p.z > 0.0
+                        && p.y > 0.5 * dia
+                        && p.y < dia + 0.05
+                        && (near(p.z, 0.5 * (tf + section)) || near(p.z, 0.5 * (tf - section)))
+                })
+                .collect();
+            let top = tread.iter().map(|p| p.y).fold(0.0f32, f32::max);
+            assert!(
+                (top - dia).abs() <= 0.01,
+                "{n}: tyre diameter {top:.3}, want {dia:.3}"
+            );
+            let (zlo, zhi) = tread
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p.z), hi.max(p.z))
+                });
+            assert!(
+                (zhi - zlo - section).abs() <= 0.01,
+                "{n}: tyre section {:.3}, want {section:.3}",
+                zhi - zlo
+            );
+            let r = 0.5 * dia + 0.07;
+            let low = pts
+                .iter()
+                .filter(|p| (p.x - xf).abs() > r && (p.x - xr).abs() > r)
+                .map(|p| p.y)
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                (low - clearance).abs() <= 0.03,
+                "{n}: ground clearance {low:.3}, want {clearance:.3}"
+            );
+            println!("{n}: wheelbase {:.3} track {track:.3} tyre {top:.3} x {:.3} overhangs {:.3} / {:.3} clearance {low:.3}", xf - xr, zhi - zlo, half - xf, half + xr);
+        }
+    }
+
+    /// Triangle counts per kind (`-- --nocapture`), and the two draw calls: body and glass
+    /// both present.
+    #[test]
+    fn vehicle_triangle_counts() {
+        for kind in VehicleKind::ALL {
+            let vm = build(kind, 0);
+            println!(
+                "{}: {} triangles ({} body, {} glass)",
+                kind.name(),
+                vm.triangles(),
+                vm.body.pos.len() / 3,
+                vm.glass.pos.len() / 3
+            );
+            assert!(!vm.body.pos.is_empty() && !vm.glass.pos.is_empty());
+        }
+        // The city car's variants (fabric roof, guard loop, slot band) by colour index.
+        for c in [0usize, 1, 2, 3] {
+            println!(
+                "city_car colour {c} {:?}: {} triangles",
+                city_variant(c),
+                build(VehicleKind::CityCar, c).triangles()
+            );
+        }
+    }
+
+    /// The city car against the orthographic drawings it is fitted to (values digitised
+    /// from them, metres in the local frame, the wheel centres as datum): the top profile
+    /// along the length, the plan half width along the length, the cabin's section, and
+    /// where the body ends. A long tail, pointed ends, a long nose or a low or narrow cabin
+    /// fail here.
+    #[test]
+    fn city_car_matches_the_drawings() {
+        let body = city_body();
+        let top = |x: f32| body.ring(x).iter().map(|p| p.y).fold(0.0f32, f32::max);
+        let half = |x: f32| body.ring(x).iter().map(|p| p.z).fold(0.0f32, f32::max);
+        // (x, height of the top outline), within 15 mm.
+        let profile = [
+            (1.30, 0.740),
+            (1.20, 0.807),
+            (1.05, 0.853),
+            (0.85, 0.884),
+            (0.65, 1.015),
+            (0.55, 1.120),
+            (0.35, 1.290),
+            (0.00, 1.318),
+            (-0.45, 1.303),
+            (-0.70, 1.255),
+            (-0.85, 1.160),
+            (-0.95, 1.051),
+            (-1.05, 0.932),
+            // (the drawing's outline at -1.15 is 15 mm higher: its louvre cowl)
+            (-1.15, 0.821),
+            (-1.25, 0.707),
+            (-1.385, 0.545),
+        ];
+        println!("city_car profile: x | drawing | model [m]");
+        for (x, want) in profile {
+            let got = top(x);
+            println!("  {x:>6.2} | {want:.3} | {got:.3}");
+            assert!(
+                (got - want).abs() <= 0.015,
+                "city car top profile at x {x}: {got:.3}, drawing {want:.3}"
+            );
+        }
+        // (x, half width in plan), within 12 mm.
+        let plan = [
+            (1.385, 0.470),
+            (1.31, 0.540),
+            (1.25, 0.600),
+            (1.10, 0.645),
+            (0.60, 0.652),
+            (0.00, 0.662),
+            (-0.90, 0.654),
+            (-1.15, 0.615),
+            (-1.25, 0.560),
+            (-1.35, 0.475),
+            (-1.375, 0.430),
+        ];
+        println!("city_car plan: x | drawing | model [m]");
+        for (x, want) in plan {
+            let got = half(x);
+            println!("  {x:>6.2} | {want:.3} | {got:.3}");
+            assert!(
+                (got - want).abs() <= 0.012,
+                "city car half width at x {x}: {got:.3}, drawing {want:.3}"
+            );
+        }
+        // The section seen from the ends (height, half width): the widest of the cabin's
+        // middle and the two axles at each height, within 12 mm.
+        let section = [
+            (0.25, 0.642),
+            (0.45, 0.657),
+            (0.65, 0.646),
+            (0.80, 0.603),
+            (0.90, 0.568),
+            (1.00, 0.548),
+            (1.10, 0.527),
+            (1.18, 0.515),
+        ];
+        let [xf, xr] = super::spec(VehicleKind::CityCar).axle_x();
+        println!("city_car section: y | drawing | model [m]");
+        for (y, want) in section {
+            let got = [0.0, xf, xr]
+                .map(|x| body.side_pt(x, y, 1.0).z)
+                .into_iter()
+                .fold(0.0f32, f32::max);
+            println!("  {y:.2} | {want:.3} | {got:.3}");
+            assert!(
+                (got - want).abs() <= 0.012,
+                "city car section at y {y}: {got:.3}, drawing {want:.3}"
+            );
+        }
+        // The body without its bumpers: 2.84 m of the 2.97 m, the nose 0.43 m ahead of the
+        // front axle and the tail 0.57 m behind the rear one.
+        println!("city_car body: nose {:.3}, tail {:.3}", body.nose(), body.tail());
+        assert!((body.nose() - xf - 0.427).abs() <= 0.015, "nose {}", body.nose());
+        assert!((xr - body.tail() - 0.570).abs() <= 0.015, "tail {}", body.tail());
+        // Straight lines at the back. Seen from behind, the flank is upright from the sill
+        // to the shoulder: the widest outline over the cabin and the rear wings holds one
+        // width from 0.30 m to 0.60 m up, within 3 mm.
+        let flank: Vec<f32> = (0..=6)
+            .map(|k| {
+                let y = 0.30 + 0.05 * k as f32;
+                (0..=36)
+                    .map(|i| body.side_pt(-1.2 + 0.05 * i as f32, y, 1.0).z)
+                    .fold(0.0f32, f32::max)
+            })
+            .collect();
+        let (lo, hi) = flank.iter().fold((f32::MAX, 0.0f32), |(lo, hi), &z| (lo.min(z), hi.max(z)));
+        println!("city_car rear-view flank, 0.30..0.60 m up: {lo:.4}..{hi:.4}");
+        assert!(hi - lo <= 0.003, "flank not upright: {flank:?}");
+        // Seen from the side, the engine lid is one straight slope and the tail panel
+        // under it one straight steep line, a tight radius between: each within 3 mm of
+        // the chord between its ends.
+        for (name, x0, x1) in [("lid", -1.06f32, -1.30f32), ("tail panel", -1.35, -1.42)] {
+            let (a, b) = (Vec2::new(x0, top(x0)), Vec2::new(x1, top(x1)));
+            let d = (b - a).normalize();
+            let sag = (1..10)
+                .map(|k| {
+                    let x = x0 + (x1 - x0) * k as f32 / 10.0;
+                    (Vec2::new(x, top(x)) - a).perp_dot(d).abs()
+                })
+                .fold(0.0f32, f32::max);
+            println!("city_car {name}: {:.1} mm off straight, slope {:.2}", sag * 1e3, d.y / d.x);
+            assert!(sag <= 0.003, "{name} not straight: {sag}");
+        }
+        // The wheels fill round arches: front 0.29 m, rear 0.28 m radius on the axles.
+        for (x, r) in [(xf, 0.29f32), (xr, 0.28)] {
+            let got = body.arch_y(x) - super::spec(VehicleKind::CityCar).axle_height();
+            assert!((got - r).abs() <= 0.01, "arch radius at {x}: {got:.3}");
+        }
+    }
+
+    /// Measuring tool for the city car (no window): with `CITY_DUMP=<dir>` set, writes true
+    /// orthographic silhouettes of the mesh as PGM images at 2 mm per pixel (`side`, `top`,
+    /// `front`; the shell with its wheels only as `*_shell.pgm`, bright trim and dark
+    /// fittings left out, and everything as `*_all.pgm`) and the triangles as raw
+    /// little-endian f32 (`tris.bin`: 9 position and 4 colour values each, body then glass).
+    /// `CITY_DUMP=/tmp/x cargo test --release -p m7-app city_car_silhouettes -- --ignored`
+    #[test]
+    #[ignore]
+    fn city_car_silhouettes() {
+        let Ok(dir) = std::env::var("CITY_DUMP") else {
+            return;
+        };
+        let colour = std::env::var("CITY_COLOUR")
+            .ok()
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(3usize);
+        let vm = build(VehicleKind::CityCar, colour);
+        let mut tris: Vec<([Vec3; 3], [f32; 4])> = Vec::new();
+        for m in [&vm.body, &vm.glass] {
+            for t in (0..m.pos.len()).step_by(3) {
+                tris.push((
+                    [m.pos[t], m.pos[t + 1], m.pos[t + 2]].map(Vec3::from),
+                    m.col[t],
+                ));
+            }
+        }
+        let mut raw = Vec::new();
+        for (p, c) in &tris {
+            for v in p {
+                for f in v.to_array() {
+                    raw.extend(f.to_le_bytes());
+                }
+            }
+            for f in c {
+                raw.extend(f.to_le_bytes());
+            }
+        }
+        std::fs::write(format!("{dir}/tris.bin"), raw).unwrap();
+        const PX: f32 = 500.0;
+        // (name, width m, height m, projection to (u right, v down) in metres).
+        let views: [(&str, f32, f32, fn(Vec3) -> (f32, f32)); 3] = [
+            ("side", 3.2, 1.4, |p| (1.6 - p.x, 1.4 - p.y)),
+            ("top", 3.2, 1.6, |p| (1.6 - p.x, 0.8 - p.z)),
+            ("front", 1.6, 1.4, |p| (0.8 + p.z, 1.4 - p.y)),
+        ];
+        for (name, w, h, proj) in views {
+            for shell in [true, false] {
+                let (w, h) = ((w * PX) as usize, (h * PX) as usize);
+                let mut img = vec![0u8; w * h];
+                for (p, c) in &tris {
+                    if shell && (*c == CHROME || *c == DARK || *c == MATT_BLACK) {
+                        continue;
+                    }
+                    let q = p.map(|v| {
+                        let (u, v) = proj(v);
+                        Vec2::new(u * PX, v * PX)
+                    });
+                    let lo = q[0].min(q[1]).min(q[2]).floor().max(Vec2::ZERO);
+                    let hi = q[0].max(q[1]).max(q[2]).ceil();
+                    let area = (q[1] - q[0]).perp_dot(q[2] - q[0]);
+                    if area.abs() < 1e-9 {
+                        continue;
+                    }
+                    for y in lo.y as usize..(hi.y as usize + 1).min(h) {
+                        for x in lo.x as usize..(hi.x as usize + 1).min(w) {
+                            let s = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                            let e = [
+                                (q[1] - q[0]).perp_dot(s - q[0]) / area,
+                                (q[2] - q[1]).perp_dot(s - q[1]) / area,
+                                (q[0] - q[2]).perp_dot(s - q[2]) / area,
+                            ];
+                            if e.iter().all(|&v| v >= 0.0) {
+                                img[y * w + x] = 255;
+                            }
+                        }
+                    }
+                }
+                let mut out = format!("P5\n{w} {h}\n255\n").into_bytes();
+                out.extend(img);
+                let kind = if shell { "shell" } else { "all" };
+                std::fs::write(format!("{dir}/{name}_{kind}.pgm"), out).unwrap();
+            }
+        }
+        println!("city car: {} triangles written to {dir}", tris.len());
+    }
+
+    #[test]
+    fn collider_covers_the_footprint() {
+        for kind in VehicleKind::ALL {
+            let d = kind.dims();
+            let Shape::Segment { a, b, r, .. } = obstacle(kind, [10.0, -5.0], 0.0).shape else {
+                panic!()
+            };
+            assert!(((b[0] - a[0]) + 2.0 * r - d.x as f64).abs() < 1e-6);
+            assert!((2.0 * r - d.z as f64).abs() < 1e-6);
+        }
+    }
+}

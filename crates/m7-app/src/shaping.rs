@@ -1,5 +1,6 @@
 //! Driver input shaping (app side, not physics): rate-limited, speed-sensitive steering
-//! with self-centring for keyboards, ramped pedals. Runs at the physics rate so it is
+//! with self-centring for keyboards, the stick law for gamepads (a steering angle, with
+//! caster countersteer when the tail slides), ramped pedals. Runs at the physics rate so it is
 //! frame-rate independent and identical in the self-test.
 
 use m7_physics::Controls;
@@ -36,6 +37,9 @@ pub struct InputShaper {
     pub front_alpha: f64,
     /// Road-wheel angle at full lock [deg] for the current rack travel, set by the sim.
     pub full_lock_deg: f64,
+    /// Body-slip rate [rad/s]: yaw rate (positive left) minus the turn rate of the path
+    /// (lateral acceleration / speed), set by the sim; the stick's catch in a slide.
+    pub slip_rate: f64,
     pub steer: f64,
     pub throttle: f64,
     pub brake: f64,
@@ -52,7 +56,17 @@ pub struct InputShaper {
 
 impl Default for InputShaper {
     fn default() -> Self {
-        InputShaper { steer: 0.0, throttle: 0.0, brake: 0.0, handbrake: 0.0, traction_aid: true, throttle_cap: 1.0, front_alpha: 0.0, full_lock_deg: 24.7 }
+        InputShaper {
+            steer: 0.0,
+            throttle: 0.0,
+            brake: 0.0,
+            handbrake: 0.0,
+            traction_aid: true,
+            throttle_cap: 1.0,
+            front_alpha: 0.0,
+            full_lock_deg: 24.7,
+            slip_rate: 0.0,
+        }
     }
 }
 
@@ -67,29 +81,122 @@ fn approach(x: f64, target: f64, up_rate: f64, down_rate: f64, dt: f64) -> f64 {
     }
 }
 
+/// Road-wheel angle at full lock with the default rack [deg] (24.7), from the physics: the
+/// keyboard and stick limits below are road-wheel angles calibrated on it, so a setup with
+/// more lock gets the same angles at speed and its extra lock only where it is used
+/// (parking, opposite lock).
+fn base_lock() -> f64 {
+    static LOCK: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *LOCK.get_or_init(|| {
+        m7_physics::Car::new(m7_physics::CarParams::roadster())
+            .info()
+            .full_lock_deg
+            .abs()
+    })
+}
+
+/// Stick, angle mode: full stick is a little more wheel than the car can use. Measured on
+/// the default car (constant speed, steer ramped slowly; physics test
+/// `steer_angle_at_the_grip_peak`): the cornering grip peaks at 1.19 g at 60-80 km/h falling
+/// to 1.09 g at 190, with the road wheels 4.6 to 6.1 deg beyond the kinematic angle of that
+/// corner (95 % of the grip is reached 2 to 3 deg earlier). So the limit is the kinematic
+/// angle of a STICK_GRIP corner plus a margin [deg]: STICK_MARGIN up to STICK_FAST_FROM
+/// [m/s] (100 km/h), falling linearly to STICK_MARGIN_FAST at STICK_FAST_TO (170 km/h) and
+/// to STICK_MARGIN_TOP at STICK_TOP_V (200 km/h): 11.4 deg at 60 km/h, 7.9 at 100, 5.7 at
+/// 130, 4.3 at 150, 3.2 at 170, 2.5 at 200. The taper is for stability, not grip: with
+/// 6 deg at 170 km/h a full-stick pulse swings back by 26 % of its first yaw peak and
+/// with 4.5 the wider sweep still fails at 170 and 200 (`road_eval::stick_law_damped`,
+/// `stick_pendulum_report`); this taper passes both. So full stick is just past the grip
+/// peak up to about 110 km/h and short of it above (still over 95 % of the grip to about
+/// 170 km/h). (Until 2026-12 the margin fell from 5 deg towards 1.5 with speed, which kept
+/// full stick below the peak from 60 km/h up.)
+pub const STICK_GRIP: f64 = 1.2;
+pub const STICK_MARGIN: f64 = 6.0;
+pub const STICK_MARGIN_FAST: f64 = 2.5;
+pub const STICK_FAST_FROM: f64 = 28.0;
+pub const STICK_FAST_TO: f64 = 47.0;
+pub const STICK_MARGIN_TOP: f64 = 2.0;
+pub const STICK_TOP_V: f64 = 55.5;
+/// Stick, slide mode: front slip angle at full stick [deg].
+pub const STICK_SLIP: f64 = 9.0;
+/// Stick: rate [1/s] at which the road wheels follow the target (the angle mode always; the
+/// slide mode up to `SERVO_V`, and above that speed [m/s] (59 km/h) falling as
+/// (SERVO_V / v)^2.5).
+pub const SERVO_RATE: f64 = 12.0;
+pub const SERVO_V: f64 = 16.5;
+/// Rear slip angle [deg] at which the stick's slide mode (caster countersteer) starts to
+/// fade in, and where it is fully in.
+pub const SLIDE_FROM: f64 = 4.0;
+pub const SLIDE_TO: f64 = 8.0;
+/// The catch: degrees [road-wheel angle; front slip angle in the slide mode] the hands steer
+/// against the car's rotation relative to its path, per rad/s of body-slip rate. Fully in
+/// the slide mode; in the angle mode only at speed, fading in from CATCH_FROM to CATCH_TO
+/// [m/s] (90 to 180 km/h), where the car's own yaw damping is low.
+pub const YAW_CATCH: f64 = 4.0;
+pub const CATCH_FROM: f64 = 25.0;
+pub const CATCH_TO: f64 = 50.0;
+
 impl InputShaper {
-    /// Largest keyboard steering fraction at forward speed `v` [m/s]: full lock when
-    /// parking, ~0.25 at 70 km/h, never below 0.18 so there is always countersteer.
-    pub fn key_steer_limit(v: f64) -> f64 {
-        let v = v.abs();
-        (1.0 / (1.0 + (v / 14.0).powi(2))).max(0.18)
+    /// Servo rate of the stick's slide mode at forward speed `v` [m/s] (along the car) [1/s].
+    ///
+    /// Why it falls with speed (from when the slip law was the whole stick law): it holds the front slip angle where the stick puts
+    /// it, so within its bandwidth the front axle stops resisting yaw and the car yaws on
+    /// the rear axle alone. In the linear bicycle model that mode has a natural frequency
+    /// sqrt(b Cr / Iz), independent of speed (~1.5 Hz here), and a damping rate
+    /// Cr (1/m + b^2/Iz) / v that falls as 1/v; the servo's lag takes damping away on top.
+    /// Keeping the servo slower than the mode at speed leaves the wheel effectively held
+    /// over one yaw swing (close to the fixed-wheel car, which damps it) while the slip angle still
+    /// settles where the stick asks. The model (rear and front axle stiffness and the
+    /// tyres' relaxation fitted to this car's measured yaw responses) gives the fastest rate
+    /// for a damping ratio of 0.5 as about 13 /s at 60 km/h, 5.3 at 80, 3.0 at 100 and
+    /// 1.8 at 120, falling as about v^-2.7; on the simulation 12 (59 km/h / v)^2.5 keeps
+    /// the stick pulse at a damping ratio of 0.74 or more at every speed tested to 200 km/h
+    /// (5.7 /s at 80, 2.1 at 120, 1.0 at 160, 0.6 at 200 km/h), and the old fixed 12 /s
+    /// up to 59 km/h, where it was already well damped.
+    pub fn servo_rate(v: f64) -> f64 {
+        SERVO_RATE * (SERVO_V / v.abs().max(0.1)).powf(2.5).min(1.0)
     }
 
-    /// Largest stick steering fraction at speed `v` [m/s]: the road-wheel angle for a
-    /// 1.05 g corner at this speed plus 5° of front slip angle (just past the tyre's peak),
-    /// plus whatever the tail is already out by so there is always opposite lock available.
-    pub fn stick_steer_limit(v: f64, rear_alpha: f64) -> f64 {
-        const FULL_LOCK: f64 = 24.7; // deg at the road wheels
+    /// Largest keyboard steering fraction at forward speed `v` [m/s] with `lock` [deg] at
+    /// full lock. As a road-wheel angle: the default rack's full lock (24.7 deg) when parking,
+    /// falling as 1/(1 + (v / 14 m/s)^2) (8.4 deg at 70 km/h), never below 4.4 deg so there
+    /// is always countersteer; a rack with more lock adds its extra only at walking pace
+    /// (fading as 1/(1 + (v / 4 m/s)^4): 0.3 of it at 18 km/h, under 1 % from 50 km/h).
+    pub fn key_steer_limit(v: f64, lock: f64) -> f64 {
+        let (lock, base) = (lock.max(5.0), base_lock());
+        let v = v.abs();
+        let frac = (1.0 / (1.0 + (v / 14.0).powi(2))).max(0.18);
+        let extra = (lock - base).max(0.0) / (1.0 + (v / 4.0).powi(4));
+        (frac * (base / lock) + extra / lock).min(1.0)
+    }
+
+    /// Largest stick steering fraction at speed `v` [m/s] with `lock` [deg] at full lock:
+    /// the road-wheel angle for a `STICK_GRIP` corner at this speed plus the margin for the
+    /// tyres' slip (together about the grip peak, see the constants), plus whatever
+    /// the tail is already out by so there is always opposite lock available.
+    pub fn stick_steer_limit(v: f64, rear_alpha: f64, lock: f64) -> f64 {
         const WHEELBASE: f64 = 2.225;
         let v = v.abs().max(3.0);
-        let kinematic = (WHEELBASE * 1.05 * 9.81 / (v * v)).atan().to_degrees();
-        let allowed = kinematic + 5.0 + rear_alpha.abs().to_degrees();
-        (allowed / FULL_LOCK).clamp(0.2, 1.0)
+        let kinematic = (WHEELBASE * STICK_GRIP * 9.81 / (v * v)).atan().to_degrees();
+        let fast = ((v - STICK_FAST_FROM) / (STICK_FAST_TO - STICK_FAST_FROM)).clamp(0.0, 1.0);
+        let top = ((v - STICK_FAST_TO) / (STICK_TOP_V - STICK_FAST_TO)).clamp(0.0, 1.0);
+        let margin = STICK_MARGIN
+            + (STICK_MARGIN_FAST - STICK_MARGIN) * fast
+            + (STICK_MARGIN_TOP - STICK_MARGIN_FAST) * top;
+        let allowed = kinematic + margin + rear_alpha.abs().to_degrees();
+        (allowed / lock.max(5.0)).min(1.0)
     }
 
     /// `rear_slip` is the larger driven-wheel slip ratio (positive = wheelspin).
     /// `rear_alpha` is the mean rear slip angle [rad] (how far the tail is out).
-    pub fn update(&mut self, raw: &RawInput, speed: f64, rear_slip: f64, rear_alpha: f64, dt: f64) -> Controls {
+    pub fn update(
+        &mut self,
+        raw: &RawInput,
+        speed: f64,
+        rear_slip: f64,
+        rear_alpha: f64,
+        dt: f64,
+    ) -> Controls {
         let v = speed.abs();
         if raw.direct_steer {
             // Steering wheel: the driver's hands are the shaping.
@@ -97,44 +204,73 @@ impl InputShaper {
         } else if raw.analog_steer {
             // A thumb-stick has ~1 cm of travel where a steering wheel has 1.3 turns, so
             // full stick maps to the lock a driver would actually use at this speed, not
-            // to full lock. With the aid off the stick is raw full lock.
+            // to full lock. With the aid off the stick is raw full lock and a plain angle.
             // Extra lock only for opposite lock: the tail's slip angle has the sign of the
             // turn, so it widens the limit when the stick points the other way and never
             // lets the driver wind on more lock into a slide.
             let opposite = raw.steer * rear_alpha < 0.0;
             let extra = if opposite { rear_alpha } else { 0.0 };
-            let limit = if self.traction_aid { Self::stick_steer_limit(v, extra) } else { 1.0 };
-            // Stick held: the wheel follows the stick closely, within the limited range.
-            // Stick centred: the hands are open and the wheel is free. The caster turns it to
-            // where the front tyres run straight along their own path (zero front slip angle):
-            // straight ahead in normal driving, opposite lock when the tail is out.
-            let stick = raw.steer.clamp(-1.0, 1.0);
-            // With the aid on and the car moving, the stick does not set the wheel angle
-            // relative to the car: it sets how far the front tyres are turned away from the
-            // path they are travelling on (their slip angle). Centre = wheel free, the caster
-            // lets the fronts trail along their path (straight ahead normally, opposite lock
-            // when the tail is out). Full stick = STICK_SLIP degrees into the turn, just past
-            // the tyre's peak, at any speed and at any drift angle. That is what hands on a
-            // real wheel do by feel, and a thumb-stick cannot.
-            const STICK_SLIP: f64 = 9.0;
             let lock = self.full_lock_deg.max(5.0);
-            let by_slip = (self.steer + (stick * STICK_SLIP - self.front_alpha.to_degrees()) / lock).clamp(-1.0, 1.0);
-            let by_angle = stick * limit;
-            // Below walking pace slip angles mean nothing: plain stick-to-angle there.
-            let w = if self.traction_aid { ((speed - 2.0) / 3.0).clamp(0.0, 1.0) } else { 0.0 };
+            let limit = if self.traction_aid {
+                Self::stick_steer_limit(v, extra, lock)
+            } else {
+                1.0
+            };
+            let stick = raw.steer.clamp(-1.0, 1.0);
+            // Hands on the wheel (the tail not sliding): the stick sets the road-wheel angle,
+            // stick x limit; centred = wheel held straight, so the front axle keeps its yaw
+            // stiffness and damping and the car runs straight hands-off. At speed (fading in
+            // from 90 to 180 km/h, where the car's own yaw damping is low) the hands also
+            // catch the car's rotation relative to its path: YAW_CATCH deg of wheel against
+            // each rad/s of body-slip rate.
+            let gate = if self.traction_aid {
+                ((speed - 2.0) / 3.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let fast = ((v - CATCH_FROM) / (CATCH_TO - CATCH_FROM)).clamp(0.0, 1.0);
+            let by_angle = stick * limit + gate * fast * YAW_CATCH * self.slip_rate / lock;
+            // Tail out (rear slip angle fading in from SLIDE_FROM to SLIDE_TO): the hands go
+            // light and the caster turns the wheel towards the front axle's path (opposite
+            // lock); the stick then sets how far the front tyres point away from that path
+            // (their slip angle, STICK_SLIP at full stick), plus the catch at any speed: the
+            // hands unwind the countersteer as the car rotates back and add to it while the
+            // slide grows (YAW_CATCH deg of front slip per rad/s of body-slip rate), which
+            // stops the swing back from becoming a tank-slapper. The road-wheel angle d [deg]
+            // moves as
+            //     dd/dt = servo_rate(u) * (STICK_SLIP * stick + catch - front slip angle).
+            let catch = YAW_CATCH * self.slip_rate;
+            let by_slip = (self.steer
+                + (stick * STICK_SLIP + catch - self.front_alpha.to_degrees()) / lock)
+                .clamp(-1.0, 1.0);
+            let w = self.slide_weight(speed, rear_alpha);
             let target = w * by_slip + (1.0 - w) * by_angle;
-            // Follow closely (~0.1 s), never faster than quick hands.
-            let step = ((target - self.steer) * 12.0).clamp(-10.0, 10.0) * dt;
+            // The yaw mode's speed is the forward speed along the car (u in the bicycle
+            // model): speed x cos(rear slip angle), so in a drift (tail out 35 deg at
+            // 60 km/h is 49 km/h forward) the servo stays at its low-speed rate.
+            // Stick-to-angle (parking, or the aid off) follows at the low-speed rate.
+            let u = v * rear_alpha.cos().max(0.0);
+            let k = w * Self::servo_rate(u) + (1.0 - w) * SERVO_RATE;
+            let step = ((target - self.steer) * k).clamp(-10.0, 10.0) * dt;
             self.steer = (self.steer + step).clamp(-1.0, 1.0);
         } else {
-            let limit = Self::key_steer_limit(v);
+            // Keyboard: limits and rates are road-wheel angles calibrated on the default
+            // lock, so more lock changes nothing at speed (`key_steer_limit`); the rates are
+            // scaled with the limit so the time to reach it is the same.
+            let lock = self.full_lock_deg.max(5.0);
+            let limit = Self::key_steer_limit(v, lock);
+            let scale = limit / Self::key_steer_limit(v, base_lock());
             let target = raw.steer.clamp(-1.0, 1.0) * limit;
-            // Steering-wheel rate in lock fractions per second, slower at speed.
-            let turn_rate = 2.2 / (1.0 + v / 10.0);
+            // Steering-wheel rate in lock fractions per second (default lock), slower at speed.
+            let turn_rate = scale * 2.2 / (1.0 + v / 10.0);
             // Self-centring is faster than turning in (the caster pulls the wheel back).
-            let centre_rate = 3.5 / (1.0 + v / 25.0);
+            let centre_rate = scale * 3.5 / (1.0 + v / 25.0);
             let towards_centre = target.abs() < self.steer.abs() || target * self.steer < 0.0;
-            let rate = if towards_centre { centre_rate.max(turn_rate) } else { turn_rate };
+            let rate = if towards_centre {
+                centre_rate.max(turn_rate)
+            } else {
+                turn_rate
+            };
             self.steer = approach(self.steer, target, rate, rate, dt);
         }
 
@@ -143,11 +279,10 @@ impl InputShaper {
             self.throttle = raw.throttle.clamp(0.0, 1.0);
             self.brake = raw.brake.clamp(0.0, 1.0);
         } else if raw.analog_pedals {
-            // A trigger has ~8 mm of travel where a throttle pedal has ~50 mm: a progressive
-            // curve gives the first half of the trigger the fine control (half trigger ≈ 30 %
-            // pedal), and the foot takes ~0.15 s to reach the floor.
+            // A trigger has ~8 mm of travel where a throttle pedal has ~50 mm: the progressive
+            // curve is applied where the pad is read (`response`, default half trigger = 24 %
+            // pedal). Here the pedal follows that value with only ~30 ms of smoothing.
             let t = raw.throttle.clamp(0.0, 1.0);
-            // The pedal follows the trigger directly: linear, with only ~30 ms of smoothing.
             let target = t;
             self.throttle = approach(self.throttle, target, 30.0, 40.0, dt);
             self.brake = approach(self.brake, raw.brake.clamp(0.0, 1.0), 20.0, 20.0, dt);
@@ -168,7 +303,13 @@ impl InputShaper {
             // ~0.2 s to the key brake target, quick release.
             self.brake = approach(self.brake, raw.brake.clamp(0.0, 1.0), 1.0 / 0.2, 10.0, dt);
         }
-        self.handbrake = approach(self.handbrake, raw.handbrake.clamp(0.0, 1.0), 10.0, 10.0, dt);
+        self.handbrake = approach(
+            self.handbrake,
+            raw.handbrake.clamp(0.0, 1.0),
+            10.0,
+            10.0,
+            dt,
+        );
 
         Controls {
             steer: self.steer,
@@ -181,8 +322,52 @@ impl InputShaper {
         }
     }
 
+    /// Weight of the stick's slide mode: 0 below SLIDE_FROM deg of rear slip angle, 1 from
+    /// SLIDE_TO (smooth in between); 0 with the aid off and below walking pace, where slip
+    /// angles mean nothing and the stick is a plain steering angle.
+    fn slide_weight(&self, speed: f64, rear_alpha: f64) -> f64 {
+        let ra = ((rear_alpha.abs().to_degrees() - SLIDE_FROM) / (SLIDE_TO - SLIDE_FROM))
+            .clamp(0.0, 1.0);
+        let slide = ra * ra * (3.0 - 2.0 * ra);
+        if self.traction_aid {
+            ((speed - 2.0) / 3.0).clamp(0.0, 1.0) * slide
+        } else {
+            0.0
+        }
+    }
+
+    /// The stick position a thumb that knows the law uses (the drift driver model) to ask
+    /// for the road-wheel lock fraction `target` while the tail is in, and for the front
+    /// slip angle `slip` [deg, positive to the right] while it is out (blended as the law
+    /// blends its two modes).
+    pub fn stick_for(&self, target: f64, slip: f64, speed: f64, rear_alpha: f64) -> f64 {
+        let lock = self.full_lock_deg.max(5.0);
+        let extra = if target * rear_alpha < 0.0 {
+            rear_alpha
+        } else {
+            0.0
+        };
+        let limit = if self.traction_aid {
+            Self::stick_steer_limit(speed.abs(), extra, lock)
+        } else {
+            1.0
+        };
+        let w = self.slide_weight(speed, rear_alpha);
+        ((w * slip / lock + (1.0 - w) * target) / (w * STICK_SLIP / lock + (1.0 - w) * limit))
+            .clamp(-1.0, 1.0)
+    }
+
+    /// Body-slip rate [rad/s] from the yaw rate [rad/s, positive left], the lateral
+    /// acceleration [g, positive to the right as in the telemetry] and the speed [m/s].
+    pub fn slip_rate_of(yaw_rate: f64, lat_g: f64, speed: f64) -> f64 {
+        yaw_rate + lat_g * 9.81 / speed.abs().max(3.0)
+    }
+
     pub fn reset(&mut self) {
-        *self = InputShaper { traction_aid: self.traction_aid, ..InputShaper::default() };
+        *self = InputShaper {
+            traction_aid: self.traction_aid,
+            ..InputShaper::default()
+        };
     }
 }
 
@@ -195,18 +380,132 @@ mod tests {
         let mut s = InputShaper::default();
         assert!(s.traction_aid);
         s.front_alpha = 0.1; // the stick path would steer relative to this
-        // Wheel at 0.4 of lock, full throttle with the rears spinning, 30 % brake, clutch
-        // half down: all reach the physics unchanged in the very first millisecond.
-        let raw = RawInput { steer: 0.4, direct_steer: true, throttle: 1.0, brake: 0.3, direct_pedals: true, clutch: 0.5, ..Default::default() };
+                             // Wheel at 0.4 of lock, full throttle with the rears spinning, 30 % brake, clutch
+                             // half down: all reach the physics unchanged in the very first millisecond.
+        let raw = RawInput {
+            steer: 0.4,
+            direct_steer: true,
+            throttle: 1.0,
+            brake: 0.3,
+            direct_pedals: true,
+            clutch: 0.5,
+            ..Default::default()
+        };
         let c = s.update(&raw, 25.0, 0.5, 0.2, 0.001);
-        assert_eq!((c.steer, c.throttle, c.brake, c.clutch), (0.4, 1.0, 0.3, 0.5));
+        assert_eq!(
+            (c.steer, c.throttle, c.brake, c.clutch),
+            (0.4, 1.0, 0.3, 0.5)
+        );
         assert_eq!(s.throttle_cap, 1.0, "no traction aid");
         // Full lock at speed (the stick and keyboard paths limit it).
         let c = s.update(&RawInput { steer: -1.0, ..raw }, 30.0, 0.0, 0.0, 0.001);
         assert_eq!(c.steer, -1.0);
         // The same values from a stick are shaped.
         let mut p = InputShaper::default();
-        let c = p.update(&RawInput { steer: 0.4, analog_steer: true, throttle: 1.0, analog_pedals: true, ..Default::default() }, 25.0, 0.5, 0.2, 0.001);
+        let c = p.update(
+            &RawInput {
+                steer: 0.4,
+                analog_steer: true,
+                throttle: 1.0,
+                analog_pedals: true,
+                ..Default::default()
+            },
+            25.0,
+            0.5,
+            0.2,
+            0.001,
+        );
         assert!(c.steer.abs() < 0.1 && c.throttle < 0.1 && c.clutch == 0.0);
+    }
+
+    #[test]
+    fn limits_are_road_wheel_angles_and_servo_slows_with_speed() {
+        // The default rack's lock is the one the limits were calibrated on.
+        let lock = m7_physics::Car::new(m7_physics::CarParams::roadster())
+            .info()
+            .full_lock_deg
+            .abs();
+        assert!(
+            (lock - 24.7).abs() < 0.01 && lock == base_lock(),
+            "default lock {lock:.2}"
+        );
+        // A long rack (the drift setup: 90 mm, 48 deg): full lock when parking, the same
+        // road-wheel angles as the default from 50 km/h, keyboard and stick.
+        let long = 48.2;
+        assert_eq!(InputShaper::key_steer_limit(0.0, long), 1.0);
+        for v in [14.0, 20.0, 30.0, 45.0] {
+            let (a, b) = (
+                InputShaper::key_steer_limit(v, long) * long,
+                InputShaper::key_steer_limit(v, lock) * lock,
+            );
+            assert!(
+                (a - b).abs() < 0.01 * b + 0.05,
+                "key at {v}: {a:.2} vs {b:.2} deg"
+            );
+            let (a, b) = (
+                InputShaper::stick_steer_limit(v, 0.0, long) * long,
+                InputShaper::stick_steer_limit(v, 0.0, lock) * lock,
+            );
+            assert!((a - b).abs() < 1e-9, "stick at {v}: {a:.2} vs {b:.2} deg");
+        }
+        // Servo rate: 12 /s to 59 km/h, then (16.5 / v)^2.5.
+        assert_eq!(InputShaper::servo_rate(10.0), SERVO_RATE);
+        assert!((InputShaper::servo_rate(120.0 / 3.6) - 2.06).abs() < 0.02);
+        assert!((InputShaper::servo_rate(160.0 / 3.6) - 1.01).abs() < 0.02);
+    }
+
+    #[test]
+    fn stick_holds_the_wheel_and_countersteers_only_in_a_slide() {
+        let stick = |steer: f64| RawInput {
+            steer,
+            analog_steer: true,
+            ..Default::default()
+        };
+        let run = |s: &mut InputShaper, raw: &RawInput, v: f64, rear_alpha: f64| {
+            for _ in 0..1000 {
+                s.update(raw, v, 0.0, rear_alpha, 0.001);
+            }
+            s.steer
+        };
+        // Tail in: centred = wheel straight whatever the front slip angle (the slip law
+        // used to follow it); held = the limited angle.
+        let mut s = InputShaper {
+            front_alpha: 0.05,
+            steer: 0.1,
+            ..Default::default()
+        };
+        assert!(run(&mut s, &stick(0.0), 25.0, 0.02).abs() < 1e-3);
+        let lim = InputShaper::stick_steer_limit(25.0, 0.0, s.full_lock_deg);
+        assert!((run(&mut s, &stick(1.0), 25.0, 0.02) - lim).abs() < 1e-3);
+        // Tail out 15 deg (a left-hand slide: rear slip angle negative), stick centred: the
+        // wheel turns towards the front axle's path (front slip angle to zero: opposite lock).
+        let mut s = InputShaper::default();
+        for _ in 0..1000 {
+            // A crude front axle: its slip angle is the wheel angle minus its path's angle
+            // (the path 10 deg to the right of the nose).
+            s.front_alpha = (s.steer * s.full_lock_deg - 10.0).to_radians();
+            s.update(&stick(0.0), 12.0, 0.0, -15f64.to_radians(), 0.001);
+        }
+        assert!(
+            (s.steer * s.full_lock_deg - 10.0).abs() < 0.2,
+            "opposite lock {:.2} deg",
+            s.steer * s.full_lock_deg
+        );
+        // The catch: rotating back towards straight (body-slip rate against the slide)
+        // unwinds that countersteer.
+        let held = s.steer;
+        s.slip_rate = -0.5;
+        s.update(&stick(0.0), 12.0, 0.0, -15f64.to_radians(), 0.001);
+        s.front_alpha = (s.steer * s.full_lock_deg - 10.0).to_radians();
+        let mut t = s;
+        run(&mut t, &stick(0.0), 12.0, -15f64.to_radians());
+        assert!(t.steer < held, "{} vs {held}", t.steer);
+        // The drift driver's inverse: the stick it picks gives the target it asked for.
+        let mut s = InputShaper {
+            front_alpha: 0.02,
+            ..Default::default()
+        };
+        let k = s.stick_for(0.08, 0.0, 25.0, 0.02);
+        assert!((run(&mut s, &stick(k), 25.0, 0.02) - 0.08).abs() < 1e-3);
     }
 }

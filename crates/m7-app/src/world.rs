@@ -8,16 +8,272 @@ use crate::meshes::{ball, cylinder, MeshBuilder};
 use crate::SimRes;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
-use m7_physics::{Edge, Feature, Terrain};
+use m7_physics::{Edge, Feature};
 
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(ClearColor(Color::srgb(0.53, 0.79, 0.96)))
-            .insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.85, 1.0), brightness: 350.0, ..default() })
-            .add_systems(Startup, spawn_world)
-            .add_systems(Update, update_cones.in_set(crate::Stage::View));
+        app.insert_resource(ClearColor(if hole_check() > 0 {
+            srgb(HOLE)
+        } else {
+            srgb(HORIZON)
+        }))
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.75, 0.85, 1.0),
+            brightness: 350.0,
+            ..default()
+        })
+        .add_systems(Startup, (spawn_sun, spawn_sky))
+        .add_systems(
+            Update,
+            (sync_world, update_cones)
+                .chain()
+                .in_set(crate::Stage::View),
+        )
+        .add_systems(Update, follow_sky.after(crate::Stage::Camera));
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Sky and haze
+// ---------------------------------------------------------------------------------------
+
+/// Sky at the zenith, part way up, and at the horizon (sRGB): a Mediterranean midday, deep
+/// blue overhead, paler and a little warm towards the horizon. The distance fog has the
+/// horizon's colour, so far terrain and the sea fade into the sky's lowest band.
+pub const ZENITH: [f32; 3] = [0.13, 0.35, 0.78];
+const MID_SKY: [f32; 3] = [0.38, 0.62, 0.92];
+pub const HORIZON: [f32; 3] = [0.80, 0.85, 0.88];
+/// Just above the horizon: a faint warm haze line.
+const HAZE: [f32; 3] = [0.86, 0.87, 0.85];
+
+/// Aerial perspective on a road scene: exponential fog of this density [1/m] (about 2 %
+/// at 400 m, 20 % at 4 km, 80 % at the panorama's 30 km).
+pub const ROAD_FOG_DENSITY: f32 = 5.5e-5;
+
+/// The hole detector (`M7_HOLE_CHECK`): 1 shows every pixel where no geometry is drawn
+/// below the horizon in `HOLE` magenta (the clear colour and the sky dome's skirt under the
+/// horizon), so a look through a house wall, behind a wall or under a deck into nothing is
+/// unmistakable; 2 also draws the scene's back faces in `BACK_FACE` yellow (a one-sided
+/// mesh seen from the wrong side); 3 (diagnosis) keeps every chunk layer its own mesh and
+/// draws its back faces in the layer's colour (`layer_flag`). 0 (default): off.
+pub fn hole_check() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        std::env::var("M7_HOLE_CHECK")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// The hole detector's colours (sRGB): nothing drawn below the horizon, a back face.
+pub const HOLE: [f32; 3] = [1.0, 0.0, 1.0];
+pub const BACK_FACE: [f32; 3] = [1.0, 1.0, 0.0];
+
+/// `M7_HOLE_CHECK=3`: a chunk layer's back-face colour (linear; 0.5 comes out as sRGB 188).
+pub fn layer_flag(layer: u8) -> [f32; 3] {
+    const P: [[f32; 3]; 18] = [
+        [1.0, 0.0, 0.0], // 0 terrain
+        [0.0, 1.0, 0.0], // 1 road surfaces
+        [0.0, 0.0, 1.0], // 2 rails, barriers, railway, minor roads
+        [0.5, 0.5, 1.0], // 3
+        [1.0, 1.0, 0.0], // 4 buildings
+        [0.0, 1.0, 1.0], // 5 walls
+        [0.5, 1.0, 0.5], // 6
+        [1.0, 0.5, 0.0], // 7 junction surfaces
+        [0.5, 1.0, 0.0], // 8 junction paint
+        [1.0, 0.0, 0.5], // 9 structures
+        [0.0, 0.5, 1.0], // 10 scenery
+        [1.0, 0.5, 1.0], // 11
+        [0.5, 0.0, 1.0], // 12 water
+        [1.0, 1.0, 0.5], // 13
+        [0.0, 1.0, 0.5], // 14 masonry
+        [0.5, 0.0, 0.0], // 15
+        [0.0, 0.5, 0.0], // 16
+        [0.0, 0.0, 0.5], // 17
+    ];
+    P[layer as usize % 18]
+}
+
+fn srgb(c: [f32; 3]) -> Color {
+    Color::srgb(c[0], c[1], c[2])
+}
+
+/// Sky colour at elevation sine `y` (below the horizon: the horizon's).
+pub fn sky_colour(y: f32) -> [f32; 3] {
+    let lerp = |a: [f32; 3], b: [f32; 3], t: f32| {
+        [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+        ]
+    };
+    let y = y.clamp(0.0, 1.0);
+    if y < 0.02 {
+        lerp(HORIZON, HAZE, y / 0.02)
+    } else if y < 0.30 {
+        // (Fast off the haze line, easing into the mid sky.)
+        let t = (y - 0.02) / 0.28;
+        lerp(HAZE, MID_SKY, 1.0 - (1.0 - t) * (1.0 - t))
+    } else {
+        let t = (y - 0.30) / 0.70;
+        lerp(MID_SKY, ZENITH, t.powf(0.8))
+    }
+}
+
+/// The sky dome: an unlit, fog-free hemisphere (and a skirt below the horizon in the
+/// horizon's colour) around the camera, vertex coloured by elevation.
+#[derive(Component)]
+struct SkyDome;
+
+/// Radius of the sky dome [m] (inside the camera's far plane, outside the 60 km sea).
+const SKY_R: f32 = 90_000.0;
+
+fn sky_mesh() -> Mesh {
+    // Rings by elevation, dense near the horizon where the colour changes fastest.
+    let elev_deg = [
+        -30.0f32, -2.0, 0.0, 0.6, 1.2, 2.5, 4.0, 6.0, 9.0, 13.0, 18.0, 25.0, 34.0, 45.0, 58.0,
+        72.0, 90.0,
+    ];
+    let segs = 32;
+    let mut b = MeshBuilder::new();
+    let ring = |e: f32| -> (Vec<Vec3>, [f32; 4]) {
+        let (s, c) = e.to_radians().sin_cos();
+        // (the hole detector: the skirt under the horizon in its flag colour)
+        let col = if hole_check() > 0 && e < 0.0 {
+            HOLE
+        } else {
+            sky_colour(s)
+        };
+        (
+            (0..segs)
+                .map(|k| {
+                    let a = k as f32 / segs as f32 * std::f32::consts::TAU;
+                    Vec3::new(c * a.cos(), s, c * a.sin()) * SKY_R
+                })
+                .collect(),
+            [col[0], col[1], col[2], 1.0],
+        )
+    };
+    for w in elev_deg.windows(2) {
+        let ((r0, c0), (r1, c1)) = (ring(w[0]), ring(w[1]));
+        for k in 0..segs {
+            let j = (k + 1) % segs;
+            // Facing inwards (seen from the centre); colours per vertex for a smooth ramp.
+            let n0 = b.pos.len();
+            b.quad(r0[k], r1[k], r1[j], r0[j], Some((r0[k] + r1[j]) * 1.01));
+            for (v, p) in b.pos[n0..].iter().zip(b.col[n0..].iter_mut()) {
+                let up = v[1] / SKY_R;
+                *p = if (up - (w[0].to_radians().sin())).abs()
+                    < (up - (w[1].to_radians().sin())).abs()
+                {
+                    c0
+                } else {
+                    c1
+                };
+            }
+        }
+    }
+    b.build()
+}
+
+fn spawn_sky(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.spawn((
+        SkyDome,
+        Mesh3d(meshes.add(sky_mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        })),
+        Transform::default(),
+        bevy::light::NotShadowCaster,
+        bevy::light::NotShadowReceiver,
+        bevy::camera::visibility::NoFrustumCulling,
+    ));
+}
+
+/// Keep the dome centred on the camera.
+fn follow_sky(
+    cam: Query<&Transform, (With<crate::camera::MainCamera>, Without<SkyDome>)>,
+    mut sky: Query<&mut Transform, With<SkyDome>>,
+) {
+    let Ok(c) = cam.single() else { return };
+    for mut t in &mut sky {
+        t.translation = c.translation;
+    }
+}
+
+/// Everything that belongs to the current scene (despawned on a scene switch).
+#[derive(Component)]
+pub struct WorldEntity;
+
+/// Rebuild the scene's meshes when the sim changes worlds (and on the first frame).
+fn sync_world(
+    mut commands: Commands,
+    sim: Res<SimRes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    old: Query<Entity, With<WorldEntity>>,
+    mut fog: Query<&mut DistanceFog>,
+    mut shown: Local<Option<u32>>,
+) {
+    if *shown == Some(sim.0.scene_gen) {
+        return;
+    }
+    *shown = Some(sim.0.scene_gen);
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let base = match &sim.0.road {
+        Some(road) => {
+            crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
+            // Aerial perspective: next to nothing within a few hundred metres, a clear tint
+            // by 3-5 km, the mountains 15-30 km inland pale silhouettes.
+            FogBase::Exponential(ROAD_FOG_DENSITY)
+        }
+        None => {
+            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials);
+            // (The lot's grass ends 300 m out: it fades into the horizon before that.)
+            FogBase::Linear(160.0, 520.0)
+        }
+    };
+    for mut f in &mut fog {
+        f.color = srgb(HORIZON);
+        f.falloff = base.falloff(0.0);
+    }
+    commands.insert_resource(base);
+}
+
+/// The scene's fog (the top-down camera thins it with its height).
+#[derive(Resource, Clone, Copy)]
+pub enum FogBase {
+    /// Linear from start to end [m].
+    Linear(f32, f32),
+    /// Exponential, density [1/m].
+    Exponential(f32),
+}
+
+impl FogBase {
+    /// The falloff for a camera `lift` metres above the car (the top-down view).
+    pub fn falloff(self, lift: f32) -> FogFalloff {
+        match self {
+            FogBase::Linear(start, end) => FogFalloff::Linear {
+                start: start.max(1.5 * lift),
+                end: end.max(4.0 * lift),
+            },
+            FogBase::Exponential(d) => FogFalloff::Exponential {
+                density: d / (1.0 + lift / 150.0),
+            },
+        }
     }
 }
 
@@ -45,7 +301,13 @@ const CAR_COLOURS: [[f32; 4]; 6] = [
 ];
 
 fn ground_quad(b: &mut MeshBuilder, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
-    b.quad(Vec3::new(x0, y, z0), Vec3::new(x1, y, z0), Vec3::new(x1, y, z1), Vec3::new(x0, y, z1), Some(Vec3::new((x0 + x1) * 0.5, y - 1.0, (z0 + z1) * 0.5)));
+    b.quad(
+        Vec3::new(x0, y, z0),
+        Vec3::new(x1, y, z0),
+        Vec3::new(x1, y, z1),
+        Vec3::new(x0, y, z1),
+        Some(Vec3::new((x0 + x1) * 0.5, y - 1.0, (z0 + z1) * 0.5)),
+    );
 }
 
 /// Painted strip from `a` to `b` (ground XZ), width `w`.
@@ -53,7 +315,13 @@ fn paint_line(b: &mut MeshBuilder, a: Vec2, c: Vec2, w: f32, y: f32) {
     let d = (c - a).normalize_or_zero();
     let n = Vec2::new(-d.y, d.x) * (w * 0.5);
     let p = |v: Vec2| Vec3::new(v.x, y, v.y);
-    b.quad(p(a + n), p(c + n), p(c - n), p(a - n), Some(Vec3::new(a.x, y - 1.0, a.y)));
+    b.quad(
+        p(a + n),
+        p(c + n),
+        p(c - n),
+        p(a - n),
+        Some(Vec3::new(a.x, y - 1.0, a.y)),
+    );
 }
 
 fn arrow(b: &mut MeshBuilder, c: Vec2, yaw: f32, y: f32) {
@@ -65,7 +333,13 @@ fn arrow(b: &mut MeshBuilder, c: Vec2, yaw: f32, y: f32) {
         Vec3::new(q.x, y, q.y)
     };
     let below = Vec3::new(c.x, y - 1.0, c.y);
-    b.quad(p(-2.5, -0.25), p(1.0, -0.25), p(1.0, 0.25), p(-2.5, 0.25), Some(below));
+    b.quad(
+        p(-2.5, -0.25),
+        p(1.0, -0.25),
+        p(1.0, 0.25),
+        p(-2.5, 0.25),
+        Some(below),
+    );
     b.tri(p(1.0, -0.8), p(2.6, 0.0), p(1.0, 0.8), Some(below));
 }
 
@@ -112,7 +386,11 @@ fn light_pole(b: &mut MeshBuilder, c: Vec2, ground: f32, base_r: f32, on_island:
     let top = base + Vec3::Y * 8.0;
     b.prism(top, top + Vec3::new(1.4, 0.2, 0.0), 0.05);
     b.colour = LAMP;
-    b.cuboid(top + Vec3::new(1.6, 0.15, 0.0), Vec3::new(0.45, 0.08, 0.2), Quat::IDENTITY);
+    b.cuboid(
+        top + Vec3::new(1.6, 0.15, 0.0),
+        Vec3::new(0.45, 0.08, 0.2),
+        Quat::IDENTITY,
+    );
 }
 
 /// Local (x, z) of a feature to world XZ (`yaw` turns local x from +X towards −Z).
@@ -140,21 +418,87 @@ fn frustum(b: &mut MeshBuilder, c: Vec2, yaw: f32, bot: [f32; 4], top: [f32; 4],
 /// One raised-ground feature, flat-shaded, with the dimensions of the physics feature.
 fn ground_feature(b: &mut MeshBuilder, kind: GroundKind, f: &Feature) {
     match (kind, *f) {
-        (GroundKind::Island, Feature::Block { x, z, half_x, half_z, yaw, height, .. }) => {
-            let (c, yaw, hx, hz, h) = (Vec2::new(x as f32, z as f32), yaw as f32, half_x as f32, half_z as f32, height as f32);
+        (
+            GroundKind::Island,
+            Feature::Block {
+                x,
+                z,
+                half_x,
+                half_z,
+                yaw,
+                height,
+                ..
+            },
+        ) => {
+            let (c, yaw, hx, hz, h) = (
+                Vec2::new(x as f32, z as f32),
+                yaw as f32,
+                half_x as f32,
+                half_z as f32,
+                height as f32,
+            );
             let kerb = 0.15;
             // Concrete kerb ring with square faces, grass inside.
             b.colour = CONCRETE;
-            frustum(b, c, yaw, [-hx, hx, -hz, -hz + kerb], [-hx, hx, -hz, -hz + kerb], 0.0, h);
-            frustum(b, c, yaw, [-hx, hx, hz - kerb, hz], [-hx, hx, hz - kerb, hz], 0.0, h);
-            frustum(b, c, yaw, [-hx, -hx + kerb, -hz + kerb, hz - kerb], [-hx, -hx + kerb, -hz + kerb, hz - kerb], 0.0, h);
-            frustum(b, c, yaw, [hx - kerb, hx, -hz + kerb, hz - kerb], [hx - kerb, hx, -hz + kerb, hz - kerb], 0.0, h);
+            frustum(
+                b,
+                c,
+                yaw,
+                [-hx, hx, -hz, -hz + kerb],
+                [-hx, hx, -hz, -hz + kerb],
+                0.0,
+                h,
+            );
+            frustum(
+                b,
+                c,
+                yaw,
+                [-hx, hx, hz - kerb, hz],
+                [-hx, hx, hz - kerb, hz],
+                0.0,
+                h,
+            );
+            frustum(
+                b,
+                c,
+                yaw,
+                [-hx, -hx + kerb, -hz + kerb, hz - kerb],
+                [-hx, -hx + kerb, -hz + kerb, hz - kerb],
+                0.0,
+                h,
+            );
+            frustum(
+                b,
+                c,
+                yaw,
+                [hx - kerb, hx, -hz + kerb, hz - kerb],
+                [hx - kerb, hx, -hz + kerb, hz - kerb],
+                0.0,
+                h,
+            );
             b.colour = GRASS;
             let i = [-hx + kerb, hx - kerb, -hz + kerb, hz - kerb];
             frustum(b, c, yaw, i, i, 0.0, h - 0.01);
         }
-        (GroundKind::KerbStrip, Feature::Block { x, z, half_x, half_z, yaw, height, edge }) => {
-            let (c, yaw, hx, hz, h) = (Vec2::new(x as f32, z as f32), yaw as f32, half_x as f32, half_z as f32, height as f32);
+        (
+            GroundKind::KerbStrip,
+            Feature::Block {
+                x,
+                z,
+                half_x,
+                half_z,
+                yaw,
+                height,
+                edge,
+            },
+        ) => {
+            let (c, yaw, hx, hz, h) = (
+                Vec2::new(x as f32, z as f32),
+                yaw as f32,
+                half_x as f32,
+                half_z as f32,
+                height as f32,
+            );
             let w = match edge {
                 Edge::Chamfer { width } => width as f32,
                 Edge::Square { .. } => 0.0,
@@ -167,43 +511,132 @@ fn ground_feature(b: &mut MeshBuilder, kind: GroundKind, f: &Feature) {
                 let t0 = if k == 0 { x0 + w } else { x0 };
                 let t1 = if k == n - 1 { x1 - w } else { x1 };
                 b.colour = if k % 2 == 0 { KERB_R } else { KERB_W };
-                frustum(b, c, yaw, [x0, x1, -hz, hz], [t0, t1, -hz + w, hz - w], 0.0, h);
+                frustum(
+                    b,
+                    c,
+                    yaw,
+                    [x0, x1, -hz, hz],
+                    [t0, t1, -hz + w, hz - w],
+                    0.0,
+                    h,
+                );
             }
         }
-        (GroundKind::Platform, Feature::Block { x, z, half_x, half_z, yaw, height, .. }) => {
-            let (c, yaw, hx, hz, h) = (Vec2::new(x as f32, z as f32), yaw as f32, half_x as f32, half_z as f32, height as f32);
+        (
+            GroundKind::Platform,
+            Feature::Block {
+                x,
+                z,
+                half_x,
+                half_z,
+                yaw,
+                height,
+                ..
+            },
+        ) => {
+            let (c, yaw, hx, hz, h) = (
+                Vec2::new(x as f32, z as f32),
+                yaw as f32,
+                half_x as f32,
+                half_z as f32,
+                height as f32,
+            );
             b.colour = [0.62, 0.60, 0.57, 1.0];
             frustum(b, c, yaw, [-hx, hx, -hz, hz], [-hx, hx, -hz, hz], 0.0, h);
             // Yellow edge lines on top (not on the ramp side).
             b.colour = PAINT_Y;
             let e = 0.12;
-            for r in [[-hx, hx, -hz, -hz + e], [-hx, hx, hz - e, hz], [hx - e, hx, -hz, hz]] {
+            for r in [
+                [-hx, hx, -hz, -hz + e],
+                [-hx, hx, hz - e, hz],
+                [hx - e, hx, -hz, hz],
+            ] {
                 frustum(b, c, yaw, r, r, h, h + 0.004);
             }
         }
-        (GroundKind::DroppedKerb | GroundKind::PlatformRamp, Feature::Ramp { x, z, half_x, half_z, yaw, height }) => {
-            let (c, yaw, hx, hz, h) = (Vec2::new(x as f32, z as f32), yaw as f32, half_x as f32, half_z as f32, height as f32);
-            b.colour = if kind == GroundKind::DroppedKerb { CONCRETE } else { [0.55, 0.53, 0.50, 1.0] };
+        (
+            GroundKind::DroppedKerb | GroundKind::PlatformRamp,
+            Feature::Ramp {
+                x,
+                z,
+                half_x,
+                half_z,
+                yaw,
+                height,
+            },
+        ) => {
+            let (c, yaw, hx, hz, h) = (
+                Vec2::new(x as f32, z as f32),
+                yaw as f32,
+                half_x as f32,
+                half_z as f32,
+                height as f32,
+            );
+            b.colour = if kind == GroundKind::DroppedKerb {
+                CONCRETE
+            } else {
+                [0.55, 0.53, 0.50, 1.0]
+            };
             let p = |lx: f32, y: f32, lz: f32| {
                 let w = to_world(c, yaw, lx, lz);
                 Vec3::new(w.x, y, w.y)
             };
             let inside = p(hx * 0.5, h * 0.25, 0.0);
             // Slope, two side triangles, high end face.
-            b.quad(p(-hx, 0.0, -hz), p(hx, h, -hz), p(hx, h, hz), p(-hx, 0.0, hz), Some(inside));
-            b.tri(p(-hx, 0.0, -hz), p(hx, 0.0, -hz), p(hx, h, -hz), Some(inside));
+            b.quad(
+                p(-hx, 0.0, -hz),
+                p(hx, h, -hz),
+                p(hx, h, hz),
+                p(-hx, 0.0, hz),
+                Some(inside),
+            );
+            b.tri(
+                p(-hx, 0.0, -hz),
+                p(hx, 0.0, -hz),
+                p(hx, h, -hz),
+                Some(inside),
+            );
             b.tri(p(-hx, 0.0, hz), p(hx, 0.0, hz), p(hx, h, hz), Some(inside));
-            b.quad(p(hx, 0.0, -hz), p(hx, h, -hz), p(hx, h, hz), p(hx, 0.0, hz), Some(inside));
+            b.quad(
+                p(hx, 0.0, -hz),
+                p(hx, h, -hz),
+                p(hx, h, hz),
+                p(hx, 0.0, hz),
+                Some(inside),
+            );
         }
-        (GroundKind::SpeedBump, Feature::Bump { x, z, half_x, half_z, yaw, height, side, .. }) => {
+        (
+            GroundKind::SpeedBump,
+            Feature::Bump {
+                x,
+                z,
+                half_x,
+                half_z,
+                yaw,
+                height,
+                side,
+                ..
+            },
+        ) => {
             // Raised-cosine profile, yellow/black chunks across the lane.
-            let (c, yaw, hx, hz, h, side) = (Vec2::new(x as f32, z as f32), yaw as f32, half_x as f32, half_z as f32, height as f32, side as f32);
+            let (c, yaw, hx, hz, h, side) = (
+                Vec2::new(x as f32, z as f32),
+                yaw as f32,
+                half_x as f32,
+                half_z as f32,
+                height as f32,
+                side as f32,
+            );
             let n = ((2.0 * hz) / 0.6).round().max(1.0) as usize;
             let step = 2.0 * hz / n as f32;
             let nx = 10;
             for k in 0..n {
                 let (z0, z1) = (-hz + step * k as f32, -hz + step * (k + 1) as f32);
-                b.colour = if k % 2 == 0 { PAINT_Y } else { [0.08, 0.08, 0.08, 1.0] };
+                b.colour = if k % 2 == 0 {
+                    PAINT_Y
+                } else {
+                    [0.08, 0.08, 0.08, 1.0]
+                };
                 let hgt = |lx: f32, lz: f32| {
                     let along = 0.5 * (1.0 + (std::f32::consts::PI * lx / hx).cos());
                     let across = ((hz - lz.abs()) / side).clamp(0.0, 1.0);
@@ -252,7 +685,12 @@ fn tree(b: &mut MeshBuilder, c: Vec3, h: f32, kind: usize) {
         }
     } else {
         b.colour = [0.30, 0.68, 0.20, 1.0];
-        ball(b, c + Vec3::Y * h * 0.62, h * 0.33, Vec3::new(1.0, 0.85, 1.0));
+        ball(
+            b,
+            c + Vec3::Y * h * 0.62,
+            h * 0.33,
+            Vec3::new(1.0, 0.85, 1.0),
+        );
     }
 }
 
@@ -261,7 +699,11 @@ pub fn cone_mesh() -> Mesh {
     let mut b = MeshBuilder::new();
     // Square rubber base.
     b.colour = [0.08, 0.08, 0.09, 1.0];
-    b.cuboid(Vec3::new(0.0, 0.015, 0.0), Vec3::new(cone_base + 0.02, 0.015, cone_base + 0.02), Quat::IDENTITY);
+    b.cuboid(
+        Vec3::new(0.0, 0.015, 0.0),
+        Vec3::new(cone_base + 0.02, 0.015, cone_base + 0.02),
+        Quat::IDENTITY,
+    );
     // Cone body in three bands (orange / white / orange).
     let segs = 10;
     let ring = |y: f32| -> Vec<Vec3> {
@@ -285,20 +727,31 @@ pub fn cone_mesh() -> Mesh {
     b.build()
 }
 
-fn spawn_world(
-    mut commands: Commands,
-    sim: Res<SimRes>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+fn spawn_lot(
+    commands: &mut Commands,
+    sim: &crate::sim::Sim,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
 ) {
-    let layout: &Layout = &sim.0.layout;
-    let vcol = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.85, ..default() });
+    let layout: &Layout = &sim.layout;
+    let vcol = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.85,
+        ..default()
+    });
     let (hx, hz) = (LOT_HALF_X as f32, LOT_HALF_Z as f32);
 
     // Ground: grass around, asphalt inside.
     let mut g = MeshBuilder::new();
     g.colour = GRASS_OUT;
-    ground_quad(&mut g, -hx - 220.0, -hz - 220.0, hx + 220.0, hz + 220.0, -0.02);
+    ground_quad(
+        &mut g,
+        -hx - 220.0,
+        -hz - 220.0,
+        hx + 220.0,
+        hz + 220.0,
+        -0.02,
+    );
     g.colour = ASPHALT;
     ground_quad(&mut g, -hx, -hz, hx, hz, 0.0);
     // Slightly lighter patches for the bay rows (worn asphalt), for a bit of texture.
@@ -311,32 +764,67 @@ fn spawn_world(
     }
     // Donut circle pad.
     g.colour = [0.36, 0.33, 0.42, 1.0];
-    let cc = Vec2::new(layout.circle_centre[0] as f32, layout.circle_centre[1] as f32);
+    let cc = Vec2::new(
+        layout.circle_centre[0] as f32,
+        layout.circle_centre[1] as f32,
+    );
     let rr = layout.circle_radius as f32 + 6.0;
     for k in 0..32 {
         let a0 = k as f32 / 32.0 * std::f32::consts::TAU;
         let a1 = (k + 1) as f32 / 32.0 * std::f32::consts::TAU;
         let p = |a: f32| Vec3::new(cc.x + rr * a.cos(), 0.001, cc.y + rr * a.sin());
-        g.tri(Vec3::new(cc.x, 0.001, cc.y), p(a0), p(a1), Some(Vec3::new(cc.x, -1.0, cc.y)));
+        g.tri(
+            Vec3::new(cc.x, 0.001, cc.y),
+            p(a0),
+            p(a1),
+            Some(Vec3::new(cc.x, -1.0, cc.y)),
+        );
     }
-    commands.spawn((Mesh3d(meshes.add(g.build())), MeshMaterial3d(vcol.clone())));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(g.build())),
+        MeshMaterial3d(vcol.clone()),
+    ));
 
     // Paint.
     let mut p = MeshBuilder::new();
     p.colour = PAINT;
     for (a, c) in &layout.lines {
-        paint_line(&mut p, Vec2::new(a[0] as f32, a[1] as f32), Vec2::new(c[0] as f32, c[1] as f32), 0.12, 0.004);
+        paint_line(
+            &mut p,
+            Vec2::new(a[0] as f32, a[1] as f32),
+            Vec2::new(c[0] as f32, c[1] as f32),
+            0.12,
+            0.004,
+        );
     }
     for a in &layout.arrows {
-        arrow(&mut p, Vec2::new(a.c[0] as f32, a.c[1] as f32), a.yaw as f32, 0.004);
+        arrow(
+            &mut p,
+            Vec2::new(a.c[0] as f32, a.c[1] as f32),
+            a.yaw as f32,
+            0.004,
+        );
     }
     // Yellow dashed centre line and the circle line.
     p.colour = PAINT_Y;
     let mut x = -70.0f32;
     while x < 85.0 {
         if !(cc.x - rr..cc.x + rr).contains(&x) {
-            paint_line(&mut p, Vec2::new(x, 12.0), Vec2::new(x + 3.0, 12.0), 0.15, 0.004);
-            paint_line(&mut p, Vec2::new(x, -12.0), Vec2::new(x + 3.0, -12.0), 0.15, 0.004);
+            paint_line(
+                &mut p,
+                Vec2::new(x, 12.0),
+                Vec2::new(x + 3.0, 12.0),
+                0.15,
+                0.004,
+            );
+            paint_line(
+                &mut p,
+                Vec2::new(x, -12.0),
+                Vec2::new(x + 3.0, -12.0),
+                0.15,
+                0.004,
+            );
         }
         x += 6.0;
     }
@@ -344,42 +832,82 @@ fn spawn_world(
     for k in 0..48 {
         let a0 = k as f32 / 48.0 * std::f32::consts::TAU;
         let a1 = (k + 1) as f32 / 48.0 * std::f32::consts::TAU;
-        paint_line(&mut p, cc + Vec2::new(a0.cos(), a0.sin()) * r, cc + Vec2::new(a1.cos(), a1.sin()) * r, 0.15, 0.005);
+        paint_line(
+            &mut p,
+            cc + Vec2::new(a0.cos(), a0.sin()) * r,
+            cc + Vec2::new(a1.cos(), a1.sin()) * r,
+            0.15,
+            0.005,
+        );
     }
     // "START" box in yellow is already in the lines; slalom gate marks.
     for c in &layout.cones[..layout.slalom_cones] {
         let v = Vec2::new(c[0] as f32, c[1] as f32);
-        paint_line(&mut p, v - Vec2::new(0.4, 0.0), v + Vec2::new(0.4, 0.0), 0.1, 0.005);
+        paint_line(
+            &mut p,
+            v - Vec2::new(0.4, 0.0),
+            v + Vec2::new(0.4, 0.0),
+            0.1,
+            0.005,
+        );
     }
-    commands.spawn((Mesh3d(meshes.add(p.build())), MeshMaterial3d(vcol.clone())));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(p.build())),
+        MeshMaterial3d(vcol.clone()),
+    ));
 
     // Walls, islands, kerbs, poles, parked cars, trees.
     let mut s = MeshBuilder::new();
     for ob in &layout.obstacles {
         if let (ObstacleKind::Wall, Shape::Aabb { c, half }) = (ob.kind, ob.shape) {
             s.colour = CONCRETE;
-            s.cuboid(Vec3::new(c[0] as f32, 0.3, c[1] as f32), Vec3::new(half[0] as f32, 0.3, half[1] as f32), Quat::IDENTITY);
+            s.cuboid(
+                Vec3::new(c[0] as f32, 0.3, c[1] as f32),
+                Vec3::new(half[0] as f32, 0.3, half[1] as f32),
+                Quat::IDENTITY,
+            );
             // Yellow/black hazard cap.
             s.colour = PAINT_Y;
-            s.cuboid(Vec3::new(c[0] as f32, 0.62, c[1] as f32), Vec3::new(half[0] as f32, 0.02, half[1] as f32), Quat::IDENTITY);
+            s.cuboid(
+                Vec3::new(c[0] as f32, 0.62, c[1] as f32),
+                Vec3::new(half[0] as f32, 0.02, half[1] as f32),
+                Quat::IDENTITY,
+            );
         }
     }
     // Raised ground, drawn from the same feature data the physics uses.
     for g in &layout.ground {
         ground_feature(&mut s, g.kind, &g.feature);
     }
-    let terrain = sim.0.terrain.as_ref();
+    let terrain = sim.terrain.as_ref();
     for p in &layout.shrubs {
         let h = terrain.height(p[0], p[1]) as f32;
         s.colour = [0.2, 0.55, 0.2, 1.0];
-        ball(&mut s, Vec3::new(p[0] as f32, h + 0.3, p[1] as f32), 0.6, Vec3::new(1.0, 0.7, 1.0));
+        ball(
+            &mut s,
+            Vec3::new(p[0] as f32, h + 0.3, p[1] as f32),
+            0.6,
+            Vec3::new(1.0, 0.7, 1.0),
+        );
     }
     for (c, r, on_island) in &layout.poles {
         let h = terrain.height(c[0], c[1]) as f32;
-        light_pole(&mut s, Vec2::new(c[0] as f32, c[1] as f32), h, *r as f32, *on_island);
+        light_pole(
+            &mut s,
+            Vec2::new(c[0] as f32, c[1] as f32),
+            h,
+            *r as f32,
+            *on_island,
+        );
     }
     for pc in &layout.parked {
-        parked_car(&mut s, Vec2::new(pc.c[0] as f32, pc.c[1] as f32), pc.yaw as f32, CAR_COLOURS[pc.colour % CAR_COLOURS.len()]);
+        parked_car(
+            &mut s,
+            Vec2::new(pc.c[0] as f32, pc.c[1] as f32),
+            pc.yaw as f32,
+            CAR_COLOURS[pc.colour % CAR_COLOURS.len()],
+        );
     }
     // Trees outside the walls.
     let mut seed: u32 = 12345;
@@ -399,21 +927,48 @@ fn spawn_world(
         };
         tree(&mut s, pos, 5.0 + rnd() * 6.0, k);
     }
-    commands.spawn((Mesh3d(meshes.add(s.build())), MeshMaterial3d(vcol.clone())));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(s.build())),
+        MeshMaterial3d(vcol.clone()),
+    ));
 
     // Cones.
     let cone = meshes.add(cone_mesh());
-    let cone_mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.5, ..default() });
-    for (i, c) in sim.0.cones.iter().enumerate() {
+    let cone_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.5,
+        ..default()
+    });
+    for (i, c) in sim.cones.iter().enumerate() {
         let p = c.base_position();
-        commands.spawn((ConeVis(i), Mesh3d(cone.clone()), MeshMaterial3d(cone_mat.clone()), Transform::from_xyz(p.x as f32, p.y as f32, p.z as f32)));
+        commands.spawn((
+            WorldEntity,
+            ConeVis(i),
+            Mesh3d(cone.clone()),
+            MeshMaterial3d(cone_mat.clone()),
+            Transform::from_xyz(p.x as f32, p.y as f32, p.z as f32),
+        ));
     }
+}
 
-    // Sun with shadows.
+/// Sun with shadows (shared by every scene).
+fn spawn_sun(mut commands: Commands) {
     commands.spawn((
-        DirectionalLight { illuminance: 9000.0, shadow_maps_enabled: true, color: Color::srgb(1.0, 0.97, 0.9), ..default() },
+        DirectionalLight {
+            illuminance: 9000.0,
+            shadow_maps_enabled: true,
+            color: Color::srgb(1.0, 0.97, 0.9),
+            ..default()
+        },
         Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::new(-0.45, -0.8, 0.35), Vec3::Y),
-        CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 14.0, maximum_distance: 140.0, ..default() }.build(),
+        CascadeShadowConfigBuilder {
+            num_cascades: 3,
+            first_cascade_far_bound: 14.0,
+            maximum_distance: 140.0,
+            ..default()
+        }
+        .build(),
     ));
 }
 

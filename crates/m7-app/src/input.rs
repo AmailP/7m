@@ -13,7 +13,12 @@ pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (crate::wheel::track_raw, gather_input).chain().in_set(crate::Stage::Input));
+        app.add_systems(
+            Update,
+            (crate::wheel::track_raw, gather_input)
+                .chain()
+                .in_set(crate::Stage::Input),
+        );
     }
 }
 
@@ -37,6 +42,8 @@ pub(crate) fn gather_input(
     mut flags: ResMut<UiFlags>,
     audio: Option<ResMut<EngineAudio>>,
     capture: Res<crate::UiCapture>,
+    mut scene_msg: ResMut<crate::control::ControlUi>,
+    time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if flags.autodrive {
@@ -49,53 +56,75 @@ pub(crate) fn gather_input(
     let just = |ks: &[KeyCode]| kb && ks.iter().any(|k| keys.just_pressed(*k));
 
     let mut r = RawInput::default();
-    let key_left = any(&[KeyCode::ArrowLeft, KeyCode::KeyA]);
-    let key_right = any(&[KeyCode::ArrowRight, KeyCode::KeyD]);
-    let key_thr = any(&[KeyCode::ArrowUp, KeyCode::KeyW]);
-    let key_brk = any(&[KeyCode::ArrowDown, KeyCode::KeyS]);
+    // Arrows drive; A and Z (one above the other, by key position) shift. Modifier keys are
+    // not used: Shift/Ctrl with an arrow is an operating-system shortcut on many machines.
+    let key_left = any(&[KeyCode::ArrowLeft]);
+    let key_right = any(&[KeyCode::ArrowRight]);
+    let key_thr = any(&[KeyCode::ArrowUp]);
+    let key_brk = any(&[KeyCode::ArrowDown]);
     r.steer = (key_right as i32 - key_left as i32) as f64;
     r.throttle = if key_thr { 1.0 } else { 0.0 };
     r.brake = if key_brk { KEY_BRAKE } else { 0.0 };
     r.handbrake = if any(&[KeyCode::Space]) { 1.0 } else { 0.0 };
 
-    let mut up = just(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let mut down = just(&[KeyCode::KeyQ, KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let mut up = just(&[KeyCode::KeyA]);
+    let mut down = just(&[KeyCode::KeyZ]);
     let mut reset = just(&[KeyCode::KeyR]);
     let mut cam_next = just(&[KeyCode::KeyC]);
     let mut help = just(&[KeyCode::KeyH, KeyCode::F1]);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
-    let pad_e = wheel.pick_pad(gamepads.iter().map(|(e, _)| e)).filter(|_| wheel.capture.is_none());
+    let pad_e = wheel
+        .pick_pad(gamepads.iter().map(|(e, _)| e))
+        .filter(|_| wheel.capture.is_none());
     let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
-    let mut active = if pad.is_some() { "pad".to_string() } else { "keyboard".to_string() };
+    let mut active = if pad.is_some() {
+        "pad".to_string()
+    } else {
+        "keyboard".to_string()
+    };
+    let mut live_pad = [0.0; 3];
     if let Some(pad) = pad {
         let sx = deadzone(pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0), 0.08);
         let thr = pad.get(GamepadButton::RightTrigger2).unwrap_or(0.0);
         let brk = pad.get(GamepadButton::LeftTrigger2).unwrap_or(0.0);
+        live_pad = [
+            sx as f64,
+            (thr as f64).clamp(0.0, 1.0),
+            (brk as f64).clamp(0.0, 1.0),
+        ];
+        // Response curves (Controller tab; progressive by default: half stick asks for a
+        // quarter, full lock only at the end), before the stick law / pedal smoothing.
+        use crate::response::Control;
+        let resp = wheel.response.gamepad;
         if !key_left && !key_right {
-            // Mild response curve: fine control near centre, full lock at the end.
-            let s = 0.4 * sx + 0.6 * sx * sx * sx;
-            r.steer = s as f64;
+            r.steer = resp.get(Control::Steer).apply_signed(live_pad[0]);
             r.analog_steer = true;
         }
         if !key_thr && !key_brk && (thr > 0.02 || brk > 0.02 || r.analog_steer) {
-            r.throttle = thr as f64;
-            r.brake = brk as f64;
+            r.throttle = resp.get(Control::Throttle).apply(live_pad[1]);
+            r.brake = resp.get(Control::Brake).apply(live_pad[2]);
             r.analog_pedals = true;
         }
         // Xbox layout: B (East) shifts up, A (South) shifts down, X (West) is the handbrake.
         if pad.pressed(GamepadButton::West) {
             r.handbrake = 1.0;
         }
-        up |= pad.just_pressed(GamepadButton::East) || pad.just_pressed(GamepadButton::RightTrigger);
-        down |= pad.just_pressed(GamepadButton::South) || pad.just_pressed(GamepadButton::LeftTrigger);
+        up |=
+            pad.just_pressed(GamepadButton::East) || pad.just_pressed(GamepadButton::RightTrigger);
+        down |=
+            pad.just_pressed(GamepadButton::South) || pad.just_pressed(GamepadButton::LeftTrigger);
         cam_next |= pad.just_pressed(GamepadButton::North);
         reset |= pad.just_pressed(GamepadButton::Select);
         help |= pad.just_pressed(GamepadButton::Start);
     }
 
+    if wheel.live_pad != live_pad {
+        wheel.live_pad = live_pad;
+    }
+
     // Bound wheel / pedals: they win for the functions they bind (keys still override while
-    // held), with no shaping and no aids.
+    // held), with no shaping and no aids (only their response curve, linear by default).
     let wi = wheel.poll();
     if let Some(s) = wi.steer {
         if !key_left && !key_right {
@@ -169,6 +198,17 @@ pub(crate) fn gather_input(
         };
         sim.0.car.set_engine(next);
     }
+    if just(&[KeyCode::KeyN]) && !flags.paused {
+        // Next scene: parking lot -> SS113 -> Tusa-Cefalù (those that are baked).
+        let next = sim.0.scene.next();
+        match sim.0.set_scene(next) {
+            Ok(()) => info!("scene: {}", next.label()),
+            Err(e) => {
+                warn!("{e}");
+                scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
+            }
+        }
+    }
     if just(&[KeyCode::KeyT]) {
         sim.0.shaper.traction_aid = !sim.0.shaper.traction_aid;
     }
@@ -183,22 +223,144 @@ pub(crate) fn gather_input(
             a.muted = !a.muted;
         }
     }
-    if just(&[KeyCode::Escape]) {
+    // (In a browser tab Esc does not end the game: the page would just go blank.)
+    if !cfg!(target_arch = "wasm32") && just(&[KeyCode::Escape]) {
         exit.write(AppExit::Success);
     }
 }
 
+fn scene_msg_now(time: &Time) -> f64 {
+    time.elapsed_secs_f64()
+}
+
+/// Autodrive target speed on a road scene [km/h] (f64 bits; `--bench-speed`).
+static AUTODRIVE_KMH: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x4049_0000_0000_0000);
+
+pub fn set_autodrive_kmh(kmh: f64) {
+    AUTODRIVE_KMH.store(
+        kmh.clamp(5.0, 250.0).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// `--autodrive` on a road scene: follow the right-hand lane centre at about 50 km/h
+/// (pure pursuit on the road samples), slowing for tight bends.
+fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> RawInput {
+    let t = &road.terrain;
+    let tl = *sim.car.telemetry();
+    let pose = sim.car.chassis_pose();
+    let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
+    let yaw = (-f.z).atan2(f.x);
+    let cg = sim.car.cg_position();
+    let mut r = RawInput {
+        direct_steer: true,
+        direct_pedals: true,
+        ..Default::default()
+    };
+    // Follow the main road (road 0).
+    let ri = 0;
+    let Some((s, _, ryaw)) = t.nearest_on(ri, cg.x, cg.z) else {
+        return r;
+    };
+    let dir = if (yaw - ryaw).cos() >= 0.0 { 1.0 } else { -1.0 };
+    let ss = t.samples(ri);
+    let lane = |s: f64| {
+        let i = (s.round().max(0.0) as usize).min(ss.len() - 1);
+        dir * crate::scene::lane_offset(&ss[i]).max(1.5)
+    };
+    let v = tl.speed;
+    let look = (0.9 * v).max(7.0);
+    let (tp, _, _) = t.road_point(ri, s + dir * look, lane(s + dir * look));
+    let fh = [f.x, f.z];
+    let fl = fh[0].hypot(fh[1]).max(1e-9);
+    let fh = [fh[0] / fl, fh[1] / fl];
+    let rel = [tp[0] - cg.x, tp[1] - cg.z];
+    let right = [-fh[1], fh[0]];
+    let alpha = (rel[0] * right[0] + rel[1] * right[1]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
+    let wb = sim.car.params().wheelbase;
+    let delta = (2.0 * wb * alpha.sin() / look).atan();
+    // Road-wheel angle at full lock (rack travel scales the 24.7 deg of the base car).
+    let full = (24.7 * sim.car.params().steering.rack_travel / 0.050).to_radians();
+    r.steer = (delta / full).clamp(-1.0, 1.0);
+    // Target speed: 50 km/h, less where the road ahead bends tightly (lateral 0.6 g).
+    let mut kmax: f64 = 0.0;
+    for k in 0..8 {
+        let sa = s + dir * (5.0 + 6.0 * k as f64);
+        let (_, y0, _) = t.road_point(ri, sa, 0.0);
+        let (_, y1, _) = t.road_point(ri, sa + 3.0, 0.0);
+        let dyaw = ((y1 - y0 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI)
+            / 3.0;
+        kmax = kmax.max(dyaw.abs());
+    }
+    // Stop short of the end barriers.
+    let open: Vec<f64> = [
+        ss.iter()
+            .find(|q| q.flags & m7_scene::format::flags::CLOSED == 0),
+        ss.iter()
+            .rev()
+            .find(|q| q.flags & m7_scene::format::flags::CLOSED == 0),
+    ]
+    .iter()
+    .map(|q| q.map_or(s, |q| q.s))
+    .collect();
+    let to_end = if dir > 0.0 { open[1] - s } else { s - open[0] };
+    let v_end = (2.0 * 4.0 * (to_end - 25.0).max(0.0)).sqrt();
+    let kmh = f64::from_bits(AUTODRIVE_KMH.load(std::sync::atomic::Ordering::Relaxed));
+    let v_set = (kmh / 3.6f64)
+        .min((0.6 * 9.81 / kmax.max(1e-4)).sqrt())
+        .min(v_end);
+    let e = v_set - v;
+    r.throttle = (0.2 + 0.25 * e).clamp(0.0, 1.0);
+    r.brake = (-0.25 * e - 0.2).clamp(0.0, 1.0);
+    // Inside the stopping distance (25 m before the barrier): no throttle at all, brake to
+    // a stop and hold it there (the throttle offset above would otherwise creep on).
+    if v_end <= 0.0 {
+        r.throttle = 0.0;
+        r.brake = r.brake.max(0.6);
+        r.handbrake = if v < 0.5 { 1.0 } else { 0.0 };
+    }
+    // One shift at a time, at most one a second.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_SHIFT: AtomicU64 = AtomicU64::new(0);
+    let gear = tl.gear;
+    let last = LAST_SHIFT.load(Ordering::Relaxed);
+    if sim.ticks.saturating_sub(last) > 1000 || last > sim.ticks {
+        let shift = if gear <= 0 || (tl.rpm > 5500.0 && gear < 5) {
+            Some(true)
+        } else if tl.rpm < 1800.0 && gear > 1 {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(up) = shift {
+            sim.queue_shift(up);
+            LAST_SHIFT.store(sim.ticks, Ordering::Relaxed);
+        }
+    }
+    r
+}
+
 /// Scripted driving for `--autodrive` (demo / screenshots): pull away, take second, turn
 /// in and hold a power slide on the throttle with opposite lock. Inputs go in directly,
-/// like a steering wheel and pedals (no shaping, no aids).
+/// like a steering wheel and pedals (no shaping, no aids). On a road scene: follow the
+/// road instead (`autodrive_road`).
 fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
+    if let Some(road) = sim.road.clone() {
+        return autodrive_road(sim, &road);
+    }
     let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
     if gear == 1 && speed > 8.0 {
         sim.queue_shift(true);
     }
     let t = sim.car.telemetry();
     let time = sim.ticks as f64 * crate::sim::DT;
-    let mut r = RawInput { direct_steer: true, direct_pedals: true, ..Default::default() };
+    let mut r = RawInput {
+        direct_steer: true,
+        direct_pedals: true,
+        ..Default::default()
+    };
     // Rear slip angle, signed so that a slide in a right-hand turn is positive.
     let slide = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha).to_degrees();
     // Slide rate (deg/s) from the previous call, so opposite lock leads the slide.
@@ -207,7 +369,10 @@ fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
     static RATE: AtomicU64 = AtomicU64::new(0);
     let prev = f64::from_bits(PREV.swap(slide.to_bits(), Ordering::Relaxed));
     static TICK: AtomicU64 = AtomicU64::new(0);
-    let dticks = sim.ticks.saturating_sub(TICK.swap(sim.ticks, Ordering::Relaxed)).max(1);
+    let dticks = sim
+        .ticks
+        .saturating_sub(TICK.swap(sim.ticks, Ordering::Relaxed))
+        .max(1);
     let raw_rate = ((slide - prev) / (dticks as f64 * crate::sim::DT)).clamp(-200.0, 200.0);
     let rate = f64::from_bits(RATE.load(Ordering::Relaxed)) * 0.8 + raw_rate * 0.2;
     RATE.store(rate.to_bits(), Ordering::Relaxed);
@@ -219,7 +384,151 @@ fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
         r.throttle = (0.55 + 0.04 * (26.0 - lead)).clamp(0.2, 1.0);
     }
     if std::env::var_os("M7_TRACE").is_some() && sim.ticks % 100 == 0 {
-        eprintln!("auto t={time:.1} v={:.0}km/h g{} slide={slide:.0} steer={:.2} thr={:.2}", t.speed * 3.6, t.gear, r.steer, r.throttle);
+        eprintln!(
+            "auto t={time:.1} v={:.0}km/h g{} slide={slide:.0} steer={:.2} thr={:.2}",
+            t.speed * 3.6,
+            t.gear,
+            r.steer,
+            r.throttle
+        );
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::scene::SceneId;
+
+    #[test]
+    fn pad_curve_is_progressive() {
+        // The gamepad's default response on all three controls.
+        use crate::response::{Control, ResponseSet};
+        let resp = ResponseSet::default().gamepad;
+        for c in Control::ALL {
+            let pad = resp.get(c);
+            assert!((pad.apply_signed(-0.5) + pad.apply(0.5)).abs() < 1e-12);
+            assert_eq!(pad.apply_signed(0.0), 0.0);
+            assert_eq!(pad.apply(0.0), 0.0);
+            assert!((pad.apply(1.0) - 1.0).abs() < 1e-12);
+            assert!((pad.apply(0.5) - 0.2403).abs() < 1e-3);
+            assert!((pad.apply(0.75) - 0.5137).abs() < 1e-3);
+            let mut last = 0.0;
+            for i in 1..=100 {
+                let y = pad.apply(i as f64 / 100.0);
+                assert!(y > last && y <= i as f64 / 100.0 + 1e-12);
+                last = y;
+            }
+        }
+    }
+
+    /// `--autodrive` on the SS113, the whole stretch each way: no wheel leaves the asphalt
+    /// (paint counts), nothing is hit (rails, walls, parapets, kerbs, signs, buildings).
+    /// Skipped without the baked scene.
+    #[test]
+    fn autodrive_both_ways_on_ss113() {
+        autodrive_both_ways(SceneId::Ss113, 400_000, 2800.0);
+    }
+
+    /// The same over the whole 29 km of `tusa-cefalu` (about 35 min of simulated time
+    /// each way; a few minutes of real time):
+    /// `cargo test --release -p m7-app autodrive_both_ways_on_tusa_cefalu -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn autodrive_both_ways_on_tusa_cefalu() {
+        autodrive_both_ways(SceneId::TusaCefalu, 3_500_000, 28_000.0);
+    }
+
+    fn autodrive_both_ways(id: SceneId, max_ticks: usize, min_len: f64) {
+        let mut sim = crate::sim::Sim::new();
+        if let Err(e) = sim.set_scene(id) {
+            eprintln!("{} not baked ({e}): autodrive test skipped", id.key());
+            return;
+        }
+        let t_start = std::time::Instant::now();
+        let road = sim.road.clone().unwrap();
+        let t = road.terrain.clone();
+        let ss = t.samples(0);
+        let open: Vec<f64> = ss
+            .iter()
+            .filter(|q| q.flags & m7_scene::format::flags::CLOSED == 0)
+            .map(|q| q.s)
+            .collect();
+        let (a, b) = (open[0] + 20.0, open[open.len() - 1] - 20.0);
+        for (name, s0, flip) in [("eastbound", a, false), ("westbound", b, true)] {
+            let (p, yaw, _) = t.road_point(0, s0, 0.0);
+            let yaw = if flip {
+                yaw + std::f64::consts::PI
+            } else {
+                yaw
+            };
+            let (p, y, lvl) = sim.road_reset_point(p, yaw).unwrap();
+            sim.teleport_level(p, y, lvl);
+            let (mut peak, mut off, mut lo, mut hi) =
+                (0.0f64, 0usize, f64::INFINITY, f64::NEG_INFINITY);
+            for k in 0..max_ticks {
+                let raw = super::autodrive_road(&mut sim, &road);
+                sim.tick(&raw);
+                assert!(sim.car_is_finite(), "{name}: NaN");
+                if k > 3000 {
+                    if sim.stats.force > peak {
+                        let cg = sim.car.cg_position();
+                        if sim.stats.force > 1.0 && peak <= 1.0 {
+                            eprintln!("  {name}: first contact at ({:.1}, {:.1}, {:.1}) road position {:?}, speed {:.1}", cg.x, cg.y, cg.z, sim.road_position(), sim.car.telemetry().speed);
+                        }
+                        peak = sim.stats.force;
+                    }
+                    for w in &sim.car.telemetry().wheels {
+                        if w.fz > 10.0 {
+                            let (srf, _) =
+                                t.surface_near(w.contact.x, w.contact.z, w.contact.y + 0.3);
+                            if !matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint)
+                            {
+                                off += 1;
+                            }
+                        }
+                    }
+                }
+                let cg = sim.car.cg_position();
+                if let Some((s, _, _)) = t.nearest_on(0, cg.x, cg.z) {
+                    lo = lo.min(s);
+                    hi = hi.max(s);
+                    // The lap ends where autodrive stops for the end barrier.
+                    if (!flip && s > b + 30.0) || (flip && s < a - 30.0) {
+                        panic!("{name}: ran on to s = {s:.0} m (barrier zone)");
+                    }
+                }
+                if k > 20_000 && sim.car.telemetry().speed < 0.05 {
+                    // Stopped: it must hold short of the barrier for 5 s.
+                    let s_stop = t
+                        .nearest_on(0, sim.car.cg_position().x, sim.car.cg_position().z)
+                        .map_or(0.0, |o| o.0);
+                    for _ in 0..5000 {
+                        let raw = super::autodrive_road(&mut sim, &road);
+                        sim.tick(&raw);
+                    }
+                    let s_hold = t
+                        .nearest_on(0, sim.car.cg_position().x, sim.car.cg_position().z)
+                        .map_or(0.0, |o| o.0);
+                    let barrier = if flip { open[0] } else { open[open.len() - 1] };
+                    eprintln!("  {name}: stopped at s {s_stop:.1} m, {:.1} m short of the barrier; after 5 s at {s_hold:.1} m (speed {:.2} m/s)", (barrier - s_stop).abs(), sim.car.telemetry().speed);
+                    assert!(
+                        (s_hold - s_stop).abs() < 0.3,
+                        "{name}: creeps on after stopping ({s_stop:.1} -> {s_hold:.1})"
+                    );
+                    assert!(
+                        (barrier - s_hold).abs() > 5.0,
+                        "{name}: stopped too close to the barrier"
+                    );
+                    break;
+                }
+            }
+            eprintln!("autodrive {name}: covered s {lo:.0} .. {hi:.0} m, peak contact force {peak:.0} N, wheel-ticks off the asphalt {off} ({:.0} s real time so far)", t_start.elapsed().as_secs_f64());
+            assert!(
+                hi - lo > min_len,
+                "{name}: stopped early at {lo:.0} .. {hi:.0}"
+            );
+            assert!(peak < 1.0, "{name}: hit something ({peak:.0} N)");
+            assert_eq!(off, 0, "{name}: wheels off the asphalt");
+        }
+    }
 }

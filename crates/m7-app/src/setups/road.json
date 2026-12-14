@@ -1,0 +1,10 @@
+{
+  "engine": "2.0",
+  "values": {
+    "front.spring_rate": 24000.0,
+    "front.rebound_damping": 3000.0,
+    "rear.rebound_damping": 3000.0,
+    "front.bump_gap": 45.0,
+    "brakes.bias": 0.66
+  }
+}

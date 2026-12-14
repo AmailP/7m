@@ -3,6 +3,7 @@
 
 use crate::meshes::{ball, MeshBuilder};
 use crate::SimRes;
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use std::collections::VecDeque;
 
@@ -10,21 +11,41 @@ pub struct EffectsPlugin;
 
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_effects).add_systems(Update, (skid_marks, smoke).in_set(crate::Stage::View));
+        app.add_systems(Startup, setup_effects)
+            .add_systems(Update, (skid_marks, smoke).in_set(crate::Stage::View));
     }
 }
 
 const MAX_SKID_QUADS: usize = 3000;
-const SKID_Y: f32 = 0.008;
+const SKID_Y: f64 = 0.008;
 const SMOKE_POOL: usize = 160;
 const SMOKE_BUCKETS: usize = 8;
 
+/// Skid quads in world coordinates (f64, so they stay exact wherever the render origin
+/// goes) and their opacity.
+pub(crate) type SkidQuads = VecDeque<([DVec3; 4], f32)>;
+
 #[derive(Resource)]
 struct Skids {
-    quads: VecDeque<([Vec3; 4], f32)>,
-    last: [Option<Vec3>; 4],
+    quads: SkidQuads,
+    last: [Option<DVec3>; 4],
     mesh: Handle<Mesh>,
     dirty: bool,
+    /// Render origin the mesh was built for.
+    origin: [f64; 2],
+}
+
+/// The skid-mark mesh for render origin `o`: every corner at (world - origin), the same
+/// arithmetic as `origin::to_render` (the live car and the replayed one).
+pub(crate) fn skid_builder(quads: &SkidQuads, o: [f64; 2]) -> MeshBuilder {
+    let mut b = MeshBuilder::new();
+    for (q, a) in quads {
+        let q = q.map(|v| crate::rewind::render(v.to_array(), o));
+        b.colour = [0.02, 0.02, 0.02, *a];
+        let below = (q[0] + q[2]) * 0.5 - Vec3::Y;
+        b.quad(q[0], q[1], q[2], q[3], Some(below));
+    }
+    b
 }
 
 #[derive(Component)]
@@ -50,7 +71,11 @@ struct SmokeAssets {
     seed: u32,
 }
 
-fn setup_effects(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+fn setup_effects(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
     let skid_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         alpha_mode: AlphaMode::Blend,
@@ -60,8 +85,19 @@ fn setup_effects(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut m
         ..default()
     });
     let mesh = meshes.add(MeshBuilder::placeholder());
-    commands.spawn((SkidMesh, Mesh3d(mesh.clone()), MeshMaterial3d(skid_mat), Transform::default()));
-    commands.insert_resource(Skids { quads: VecDeque::new(), last: [None; 4], mesh, dirty: false });
+    commands.spawn((
+        SkidMesh,
+        Mesh3d(mesh.clone()),
+        MeshMaterial3d(skid_mat),
+        Transform::default(),
+    ));
+    commands.insert_resource(Skids {
+        quads: VecDeque::new(),
+        last: [None; 4],
+        mesh,
+        dirty: false,
+        origin: [0.0; 2],
+    });
 
     let mut b = MeshBuilder::new();
     ball(&mut b, Vec3::ZERO, 1.0, Vec3::ONE);
@@ -85,25 +121,59 @@ fn setup_effects(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut m
             Transform::from_scale(Vec3::splat(0.01)),
             Visibility::Hidden,
             bevy::light::NotShadowCaster,
+            crate::origin::Rebased,
         ));
     }
-    commands.insert_resource(SmokeAssets { mats, next: 0, emit_acc: [0.0; 4], tread_dt: [0.0; 4], seed: 7 });
+    commands.insert_resource(SmokeAssets {
+        mats,
+        next: 0,
+        emit_acc: [0.0; 4],
+        tread_dt: [0.0; 4],
+        seed: 7,
+    });
 }
 
-fn skid_marks(sim: Res<SimRes>, flags: Res<crate::UiFlags>, mut skids: ResMut<Skids>, mut meshes: ResMut<Assets<Mesh>>) {
-    // Paused / replaying: the live car does not move, nothing new to lay down.
-    if flags.paused {
-        return;
+fn skid_marks(
+    sim: Res<SimRes>,
+    flags: Res<crate::UiFlags>,
+    mut skids: ResMut<Skids>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut scene: Local<u32>,
+) {
+    if *scene != sim.0.scene_gen {
+        // Marks belong to the world they were laid in.
+        *scene = sim.0.scene_gen;
+        skids.quads.clear();
+        skids.last = [None; 4];
+        skids.dirty = true;
     }
-    let t = sim.0.car.telemetry();
+    // Paused / replaying: the live car does not move, nothing new to lay down.
+    if !flags.paused {
+        lay_skids(&sim.0, &mut skids);
+    }
+    // Rebuilt when marks were added or the render origin moved (also while replaying).
+    let o = crate::origin::get();
+    if skids.dirty || skids.origin != o {
+        skids.dirty = false;
+        skids.origin = o;
+        let b = skid_builder(&skids.quads, o);
+        if let Some(mut m) = meshes.get_mut(&skids.mesh) {
+            *m = b.build();
+        }
+    }
+}
+
+fn lay_skids(sim: &crate::sim::Sim, skids: &mut Skids) {
+    let t = sim.car.telemetry();
     let fwd = {
-        let r = sim.0.car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
-        Vec3::new(r.x as f32, 0.0, r.z as f32).normalize_or(Vec3::X)
+        let r = sim.car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
+        DVec3::new(r.x, 0.0, r.z).normalize_or(DVec3::X)
     };
     for i in 0..4 {
         let w = &t.wheels[i];
         // Follow the ground height under the tyre (kerbs, islands, bumps).
-        let p = Vec3::new(w.contact.x as f32, w.terrain_height as f32 + SKID_Y, w.contact.z as f32);
+        // World coordinates; drawn relative to the render origin.
+        let p = DVec3::new(w.contact.x, w.terrain_height + SKID_Y, w.contact.z);
         let marking = w.sliding > 0.3 && w.fz > 300.0 && p.is_finite();
         if !marking {
             skids.last[i] = None;
@@ -118,28 +188,19 @@ fn skid_marks(sim: Res<SimRes>, flags: Res<crate::UiFlags>, mut skids: ResMut<Sk
                     skids.last[i] = Some(p); // teleported
                 } else if len > 0.2 {
                     let dir = if len > 1e-4 { d / len } else { fwd };
-                    let side = Vec3::new(-dir.z, 0.0, dir.x) * if i < 2 { 0.095 } else { 0.108 };
+                    let side = DVec3::new(-dir.z, 0.0, dir.x) * if i < 2 { 0.095 } else { 0.108 };
                     let alpha = (0.25 + 0.55 * w.sliding as f32).min(0.8);
-                    skids.quads.push_back(([l - side, l + side, p + side, p - side], alpha));
-                    if skids.quads.len() > MAX_SKID_QUADS {
+                    skids
+                        .quads
+                        .push_back(([l - side, l + side, p + side, p - side], alpha));
+                    let max = crate::quality::current().skid_quads().min(MAX_SKID_QUADS);
+                    while skids.quads.len() > max {
                         skids.quads.pop_front();
                     }
                     skids.last[i] = Some(p);
                     skids.dirty = true;
                 }
             }
-        }
-    }
-    if skids.dirty {
-        skids.dirty = false;
-        let mut b = MeshBuilder::new();
-        for (q, a) in &skids.quads {
-            b.colour = [0.02, 0.02, 0.02, *a];
-            let below = (q[0] + q[2]) * 0.5 - Vec3::Y;
-            b.quad(q[0], q[1], q[2], q[3], Some(below));
-        }
-        if let Some(mut m) = meshes.get_mut(&skids.mesh) {
-            *m = b.build();
         }
     }
 }
@@ -149,7 +210,12 @@ fn smoke(
     sim: Res<SimRes>,
     flags: Res<crate::UiFlags>,
     mut st: ResMut<SmokeAssets>,
-    mut q: Query<(&mut Puff, &mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut q: Query<(
+        &mut Puff,
+        &mut Transform,
+        &mut Visibility,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
 ) {
     // Paused / replaying: no new puffs (the frozen telemetry would keep emitting) and the
     // existing ones hold still until the physics runs again.
@@ -191,12 +257,17 @@ fn smoke(
             let fwd = sim.0.car.wheel_pose(i).rotation * m7_physics::nalgebra::Vector3::x();
             let fwd = Vec3::new(fwd.x as f32, 0.0, fwd.z as f32);
             let tread = (t.speed as f32 - w.spin_speed as f32 * 0.27).clamp(-6.0, 6.0);
-            emit.push((Vec3::new(w.contact.x as f32, w.terrain_height as f32 + 0.08, w.contact.z as f32), intensity, fwd * tread * 0.25));
+            emit.push((
+                crate::origin::to_render(w.contact.x, w.terrain_height + 0.08, w.contact.z),
+                intensity,
+                fwd * tread * 0.25,
+            ));
         }
     }
 
     // Recycle the oldest puffs for new emissions.
-    let n = q.iter().len();
+    // (The pool holds the most any preset uses; lower presets recycle fewer puffs.)
+    let n = q.iter().len().min(crate::quality::current().smoke());
     if n == 0 {
         return;
     }

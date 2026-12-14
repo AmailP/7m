@@ -1,0 +1,913 @@
+//! Severe impacts: the owner's guard-rail crash on tusa-cefalu replayed on the real scene
+//! (skipped when the scene is not baked), the same kind of hit on flat ground, cars
+//! dropped or rolled onto a rail, wedged in a corner, hitting a rail end, and a seeded
+//! fuzz of random high-energy impacts. Every run must keep the state finite with no
+//! physics fault, every tick's total contact force within what the structure model
+//! allows for the faces in contact (`ContactStats::force_bound`), and the car's
+//! mechanical energy no higher than at the start (plus `E_TOL`). Run with
+//! `cargo test --release -p m7-app impact_ -- --nocapture` to see the numbers.
+
+use crate::crash_tests::{crash, show, Barrier};
+use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
+use crate::scene::SceneId;
+use crate::shaping::RawInput;
+use crate::sim::{Sim, DT};
+use m7_physics::nalgebra::{UnitQuaternion, Vector3};
+use m7_physics::{Car, CarParams, Composite};
+use std::sync::Arc;
+
+const G: f64 = 9.80665;
+/// Allowed rise of the car's mechanical energy over its start value [J]: `Car::energy`
+/// leaves out the springs, tyre carcasses and the suspension's own motion (a few hundred
+/// joules between them), and the contact force is held over each 1 ms step.
+const E_TOL: f64 = 1500.0;
+/// Ceiling on the peak acceleration the contacts alone give the car (total contact force
+/// / mass, 1 kHz) [g]. The structural bound proper is per tick (`force_bound`: each face
+/// in contact at most its crush cap x 1.3 damping x friction); this is the envelope the
+/// fuzz finds (155 g, a 218 km/h hit nose-down into the wall, the front, bottom and a
+/// wheel crushing at once) with some margin. For scale: 1.1 MJ taken out over about 1 m
+/// of crush is 175 g on average.
+const CONTACT_G_MAX: f64 = 200.0;
+/// Total contact force below which the car counts as no longer pushed by an obstacle
+/// (resting against it or sliding past it) [N].
+const PUSH: f64 = 1000.0;
+
+/// What one run did.
+#[derive(Clone, Copy, Debug, Default)]
+struct Run {
+    first_contact_kmh: f64,
+    first_contact_t: f64,
+    peak_force: f64,
+    /// Largest total contact force / `force_bound` over the run (at most 1).
+    force_ratio: f64,
+    /// Peak contact force / mass, and peak CG acceleration from velocity differences
+    /// (all forces: ground, tyres, contacts) [g].
+    contact_g: f64,
+    raw_g: f64,
+    energy_gain: f64,
+    max_tilt_deg: f64,
+    /// Largest tilt within 1 s of the first contact [deg].
+    tilt_after_hit: f64,
+    faults: u32,
+    nan_resets: u32,
+    finite: bool,
+    end_kmh: f64,
+    /// Seconds since the contact force last exceeded `PUSH` at the end of the run.
+    since_contact: f64,
+}
+
+fn tilt_deg(sim: &Sim) -> f64 {
+    (sim.car.chassis_pose().rotation * Vector3::y())
+        .y
+        .clamp(-1.0, 1.0)
+        .acos()
+        .to_degrees()
+}
+
+/// Run `secs` with inputs `raw(tick)`; stop early `quiet` s after the contact ended (when
+/// it has started) or when the car is at rest.
+fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) -> Run {
+    let mut r = Run {
+        finite: true,
+        ..Default::default()
+    };
+    let mass = sim.car.info().total_mass;
+    let e0 = sim.car.energy();
+    let mut v_prev = sim.car.velocity();
+    let mut last_contact: Option<usize> = None;
+    let n = (secs / DT) as usize;
+    let mut i = 0;
+    while i < n {
+        sim.tick(&raw(i));
+        let v = sim.car.velocity();
+        r.raw_g = r.raw_g.max((v - v_prev).norm() / DT / G);
+        v_prev = v;
+        let st = sim.stats;
+        if st.active > 0 {
+            if last_contact.is_none() {
+                r.first_contact_kmh = v.norm() * 3.6;
+                r.first_contact_t = i as f64 * DT;
+            }
+            if st.force > PUSH || last_contact.is_none() {
+                last_contact = Some(i);
+            }
+            r.force_ratio = r.force_ratio.max(st.force / st.force_bound);
+            r.peak_force = r.peak_force.max(st.force);
+            r.contact_g = r.contact_g.max(st.force / mass / G);
+        }
+        let tilt = tilt_deg(sim);
+        r.max_tilt_deg = r.max_tilt_deg.max(tilt);
+        if r.first_contact_kmh > 0.0 && (i as f64 * DT) < r.first_contact_t + 1.0 {
+            r.tilt_after_hit = r.tilt_after_hit.max(tilt);
+        }
+        r.energy_gain = r.energy_gain.max(sim.car.energy() - e0);
+        r.finite &= sim.car_is_finite();
+        i += 1;
+        if sim.faults > 0 || !r.finite {
+            break;
+        }
+        if let Some(l) = last_contact {
+            if (i - l) as f64 * DT > quiet || v.norm() < 0.3 {
+                break;
+            }
+        }
+    }
+    r.faults = sim.faults;
+    r.nan_resets = sim.nan_resets;
+    r.end_kmh = sim.car.velocity().norm() * 3.6;
+    r.since_contact = last_contact.map_or(f64::INFINITY, |l| (i - 1 - l) as f64 * DT);
+    r
+}
+
+/// The checks every run must pass.
+fn check(name: &str, r: &Run) {
+    eprintln!(
+        "{name}: contact at {:.1} km/h | peak force {:.0} kN ({:.3} of bound) | contact {:.1} g, CG raw {:.1} g | tilt max {:.0} deg ({:.0} within 1 s of the hit) | energy gain {:.0} J | end {:.1} km/h, {:.2} s after the last contact | faults {}",
+        r.first_contact_kmh, r.peak_force / 1e3, r.force_ratio, r.contact_g, r.raw_g, r.max_tilt_deg, r.tilt_after_hit, r.energy_gain, r.end_kmh, r.since_contact, r.faults
+    );
+    assert!(r.finite && r.nan_resets == 0, "{name}: non-finite state");
+    assert_eq!(r.faults, 0, "{name}: physics fault");
+    assert!(
+        r.force_ratio <= 1.0 + 1e-9,
+        "{name}: contact force {:.3} x the structure bound",
+        r.force_ratio
+    );
+    assert!(
+        r.contact_g <= CONTACT_G_MAX,
+        "{name}: {:.1} g from the contacts",
+        r.contact_g
+    );
+    assert!(
+        r.energy_gain <= E_TOL,
+        "{name}: energy rose by {:.0} J",
+        r.energy_gain
+    );
+}
+
+/// A sim on flat ground at y = 0 with these obstacles; the car in neutral.
+fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
+    let mut sim = Sim::new();
+    let mut p = CarParams::roadster();
+    p.start_gear = 0;
+    sim.car = Car::new(p);
+    sim.layout = Layout {
+        grid: Some(ObstacleGrid::build(&obstacles)),
+        obstacles,
+        ..Default::default()
+    };
+    sim.terrain = Arc::new(Composite::new(0.0, &[]));
+    sim.car.set_terrain(sim.terrain.clone());
+    sim.cones.clear();
+    sim.teleport([0.0, 0.0], 0.0);
+    sim.stats = Default::default();
+    sim
+}
+
+/// Put the car's chassis origin at `origin` (raised so no part of it is below the
+/// ground) with attitude `rot`, world velocity `v` and world angular velocity `w`.
+fn place(
+    sim: &mut Sim,
+    origin: Vector3<f64>,
+    rot: UnitQuaternion<f64>,
+    v: Vector3<f64>,
+    w: Vector3<f64>,
+) {
+    let low = (0..8)
+        .map(|c| {
+            (rot * Vector3::new(
+                if c & 1 != 0 { 1.72 } else { -1.43 },
+                if c & 2 != 0 { 1.05 } else { 0.0 },
+                if c & 4 != 0 { 0.8 } else { -0.8 },
+            ))
+            .y
+        })
+        .fold(f64::INFINITY, f64::min);
+    let origin = Vector3::new(origin.x, origin.y.max(-low + 0.01), origin.z);
+    sim.car.set_pose(origin, rot);
+    sim.car.set_motion(rot.inverse() * v, rot.inverse() * w);
+}
+
+/// True when the car touches no obstacle as it stands.
+fn clear(sim: &Sim) -> bool {
+    let mut out = Vec::new();
+    crate::contact::static_contacts(&crate::contact::CarKin::of(&sim.car), &sim.layout, &mut out);
+    out.is_empty()
+}
+
+fn rail(a: [f64; 2], b: [f64; 2]) -> Obstacle {
+    Obstacle {
+        shape: Shape::Segment {
+            a,
+            b,
+            r: 0.12,
+            y: RAIL_BEAM,
+        },
+        kind: ObstacleKind::Rail,
+    }
+}
+
+fn concrete(a: [f64; 2], b: [f64; 2]) -> Obstacle {
+    Obstacle {
+        shape: Shape::Segment {
+            a,
+            b,
+            r: 0.35,
+            y: BARRIER_Y,
+        },
+        kind: ObstacleKind::Barrier,
+    }
+}
+
+fn wall(a: [f64; 2], b: [f64; 2]) -> Obstacle {
+    Obstacle {
+        shape: Shape::Segment {
+            a,
+            b,
+            r: 0.2,
+            y: [-0.5, 3.0],
+        },
+        kind: ObstacleKind::Wall,
+    }
+}
+
+fn none(_: usize) -> RawInput {
+    RawInput {
+        direct_pedals: true,
+        direct_steer: true,
+        ..Default::default()
+    }
+}
+
+// ---- The owner's crash on the real road -------------------------------------------------
+
+/// Where the replay starts: the recording at 69.904 s (world x, y, z of the chassis
+/// origin) and 9 ms later (heading), road 0 heading west (station decreasing).
+const OWNER_P0: [f64; 3] = [8209.247, 25.432, 1212.910];
+const OWNER_P1: [f64; 2] = [8208.865, 1212.953];
+
+/// The recorded (shaped) inputs from 69.904 s: brake 0.7 until 70.0 s, steer ramping to
+/// -0.18 (left) by 70.05 s, held to 70.71 s, back to 0 by 70.84 s.
+fn owner_inputs(i: usize, steer_scale: f64) -> RawInput {
+    let tt = 69.904 + i as f64 * DT;
+    let steer = if tt < 70.05 {
+        -0.048 - (tt - 69.904) / (70.05 - 69.904) * (0.18 - 0.048)
+    } else if tt < 70.71 {
+        -0.18
+    } else if tt < 70.84 {
+        -0.18 * (70.84 - tt) / 0.13
+    } else {
+        0.0
+    };
+    RawInput {
+        steer: steer * steer_scale,
+        brake: if tt < 70.0 { 0.7 } else { 0.0 },
+        direct_steer: true,
+        direct_pedals: true,
+        ..Default::default()
+    }
+}
+
+/// The car on road 0 where the recording was at 69.904 s, in 4th gear at `kmh`.
+fn owner_sim(kmh: f64) -> Option<Sim> {
+    let mut sim = Sim::new();
+    if let Err(e) = sim.set_scene(SceneId::TusaCefalu) {
+        eprintln!("tusa-cefalu not baked: skipped ({e})");
+        return None;
+    }
+    let mut p = CarParams::roadster();
+    p.start_gear = 4;
+    sim.car = Car::new(p);
+    sim.car.set_terrain(sim.terrain.clone());
+    let yaw = (-(OWNER_P1[1] - OWNER_P0[2])).atan2(OWNER_P1[0] - OWNER_P0[0]);
+    sim.teleport([OWNER_P0[0], OWNER_P0[2]], yaw);
+    sim.car
+        .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+    Some(sim)
+}
+
+/// The recorded hit: at 145 km/h from s 24472 the car is at 135 km/h at s 24452 (as
+/// recorded) and reaches the left guard rail near s 24436. Before the fix this rolled the
+/// car over the rail, the side / wheel faces crushed past their plateaus into the stiff
+/// backstop (3.3 MN) and the suspension was driven past its linkage limit (the old code
+/// panicked there). Now: redirected along the rail, upright.
+#[test]
+fn impact_owner_rail_crash_tusa_cefalu() {
+    let Some(mut sim) = owner_sim(145.0) else {
+        return;
+    };
+    let r = run(&mut sim, 2.0, 1.0, |i| owner_inputs(i, 1.0));
+    check("owner's hit, s 24436, recorded inputs", &r);
+    let (_, s, d) = sim.road_position().unwrap();
+    eprintln!(
+        "  first contact {:.2} s after the start; end at s {s:.1} d {d:+.2}, {:.1} km/h",
+        r.first_contact_t, r.end_kmh
+    );
+    assert!(
+        r.first_contact_kmh > 120.0 && r.first_contact_kmh < 140.0,
+        "contact at {:.1} km/h",
+        r.first_contact_kmh
+    );
+    assert!(
+        r.tilt_after_hit < 30.0,
+        "rolled {:.0} deg in the second after the hit",
+        r.tilt_after_hit
+    );
+    assert!(r.peak_force < 300e3, "peak {:.0} kN", r.peak_force / 1e3);
+}
+
+/// Around the recorded hit: speeds 135-160 km/h and steering 0.8-1.2 x the recorded,
+/// 3 s each (the car goes on wherever it goes: along the rail, across the road, up the
+/// bank on the other side).
+#[test]
+fn impact_owner_rail_crash_variants() {
+    if owner_sim(145.0).is_none() {
+        return;
+    }
+    let mut worst = (0.0f64, String::new());
+    for kmh in [135.0, 140.0, 150.0, 155.0, 160.0] {
+        for k in [0.8, 0.9, 1.0, 1.1, 1.2] {
+            let mut sim = owner_sim(kmh).unwrap();
+            let r = run(&mut sim, 3.0, 3.0, |i| owner_inputs(i, k));
+            let name = format!("owner's hit at {kmh} km/h, steer x{k}");
+            check(&name, &r);
+            if r.peak_force > worst.0 {
+                worst = (r.peak_force, name);
+            }
+        }
+    }
+    eprintln!(
+        "worst peak contact force {:.0} kN: {}",
+        worst.0 / 1e3,
+        worst.1
+    );
+}
+
+// ---- The same kind of hit on flat ground ---------------------------------------------
+
+/// A guard rail hit at 20-30 deg and 100-160 km/h on flat ground (the owner's was ~18
+/// deg at 127 km/h): redirected, not rolled over the rail.
+#[test]
+fn impact_rail_20_to_30deg_100_to_160kmh() {
+    for kmh in [100.0, 130.0, 160.0] {
+        for angle in [20.0, 25.0, 30.0] {
+            let r = crash(Barrier::GuardRail, kmh, angle);
+            let name = format!("rail {angle} deg {kmh} km/h");
+            show(&name, &r);
+            assert_eq!(r.faults, 0, "{name}");
+            assert!(
+                r.force_ratio <= 1.0 + 1e-9,
+                "{name}: force {:.3} of bound",
+                r.force_ratio
+            );
+            assert!(
+                r.energy_gain <= E_TOL,
+                "{name}: energy +{:.0} J",
+                r.energy_gain
+            );
+            // Rolls (up to 26 deg at 160 km/h, 25 deg) but does not roll over.
+            assert!(
+                r.max_tilt_deg < 40.0,
+                "{name}: tilted {:.0} deg",
+                r.max_tilt_deg
+            );
+            assert!(r.max_force_kn < 300.0, "{name}: {:.0} kN", r.max_force_kn);
+            assert!(r.exit_angle_deg > -5.0, "{name}: went through the rail");
+        }
+    }
+}
+
+// ---- Dropped onto, rolled onto, wedged, rail end ---------------------------------------
+
+/// A rail along X at z = 0 and a concrete wall parallel to it 1.4 m away (narrower than
+/// the car's 1.6 m), a corner of two concrete barriers at 60 deg, a rail ending at x = 60.
+fn yard() -> Vec<Obstacle> {
+    vec![
+        rail([-60.0, 0.0], [60.0, 0.0]),
+        concrete([-60.0, 1.4 + 0.12 + 0.35], [0.0, 1.4 + 0.12 + 0.35]),
+        concrete([100.0, -20.0], [130.0, -20.0]),
+        concrete([100.0, -20.0], [100.0 + 30.0 * 0.5, -20.0 + 30.0 * 0.866]),
+    ]
+}
+
+fn yaw_q(yaw: f64) -> UnitQuaternion<f64> {
+    UnitQuaternion::from_axis_angle(&Vector3::y_axis(), yaw)
+}
+
+fn roll_q(roll: f64) -> UnitQuaternion<f64> {
+    UnitQuaternion::from_axis_angle(&Vector3::x_axis(), roll)
+}
+
+#[test]
+fn impact_dropped_rolled_wedged_and_rail_end() {
+    // (name, origin, attitude, velocity, angular velocity)
+    type Case = (
+        &'static str,
+        Vector3<f64>,
+        UnitQuaternion<f64>,
+        Vector3<f64>,
+        Vector3<f64>,
+    );
+    let cases: Vec<Case> = vec![
+        // Dropped flat from 1 m with the rail under its centre line / across it.
+        (
+            "dropped along the rail",
+            Vector3::new(-20.0, 1.0, 0.0),
+            yaw_q(0.0),
+            Vector3::zeros(),
+            Vector3::zeros(),
+        ),
+        (
+            "dropped across the rail",
+            Vector3::new(-20.0, 1.0, 0.0),
+            yaw_q(1.5708),
+            Vector3::zeros(),
+            Vector3::zeros(),
+        ),
+        // Upside down from 1.5 m across the rail.
+        (
+            "dropped on its roof across the rail",
+            Vector3::new(-30.0, 1.5 + 1.05, 0.0),
+            yaw_q(1.5708) * roll_q(3.1416),
+            Vector3::zeros(),
+            Vector3::zeros(),
+        ),
+        // On its side, sliding sideways into the rail (roof first, floor first).
+        (
+            "on its side, roof first into the rail",
+            Vector3::new(-40.0, 0.55, -1.6),
+            roll_q(1.5708),
+            Vector3::new(0.0, 0.0, 11.0),
+            Vector3::zeros(),
+        ),
+        (
+            "on its side, floor first into the rail",
+            Vector3::new(-45.0, 0.55, -1.6),
+            roll_q(-1.5708),
+            Vector3::new(0.0, 0.0, 11.0),
+            Vector3::zeros(),
+        ),
+        // Rolled 120 deg and rolling, hitting the rail at 100 km/h, 25 deg.
+        (
+            "rolled 120 deg at 100 km/h into the rail",
+            Vector3::new(-50.0, 0.9, -2.0),
+            yaw_q(-0.436) * roll_q(2.1),
+            Vector3::new(25.2, 0.0, 11.7),
+            Vector3::new(6.0, 0.0, 0.0),
+        ),
+        // Airborne over the rail at 130 km/h, 30 deg, 0.6 m up.
+        (
+            "airborne over the rail",
+            Vector3::new(-50.0, 0.6, -2.5),
+            yaw_q(-0.5236),
+            Vector3::new(31.3, 1.0, 18.1),
+            Vector3::zeros(),
+        ),
+        // Along the rail at 60 km/h into the 1.4 m gap between it and the end of a
+        // concrete wall (the car is 1.6 m wide): wedged between the two.
+        (
+            "wedged between rail and wall",
+            Vector3::new(8.0, 0.0, 0.97),
+            yaw_q(3.1416),
+            Vector3::new(-16.7, 0.0, 0.0),
+            Vector3::zeros(),
+        ),
+        // Nose first into the corner of two barriers at 80 km/h.
+        (
+            "nose into a 60 deg corner",
+            Vector3::new(106.9, 0.0, -16.0),
+            yaw_q(2.618),
+            Vector3::new(-19.2, 0.0, -11.1),
+            Vector3::zeros(),
+        ),
+        // Head-on into the end of the rail, half the car overlapping it.
+        (
+            "rail end head-on at 100 km/h",
+            Vector3::new(66.0, 0.0, 0.3),
+            yaw_q(3.1416),
+            Vector3::new(-27.8, 0.0, 0.0),
+            Vector3::zeros(),
+        ),
+    ];
+    for (name, origin, rot, v, w) in cases {
+        let mut sim = flat_sim(yard());
+        place(&mut sim, origin, rot, v, w);
+        assert!(clear(&sim), "{name}: starts in contact");
+        let r = run(&mut sim, 3.0, 0.5, none);
+        check(name, &r);
+        assert!(
+            r.first_contact_kmh > 0.0 || name.starts_with("airborne"),
+            "{name}: never touched"
+        );
+    }
+}
+
+// ---- Fuzz ------------------------------------------------------------------------------
+
+/// The fuzz course: a guard rail, a concrete barrier, a tall wall, a corner of two
+/// concrete barriers at 60 deg and a short rail (its end), far enough apart.
+fn fuzz_obstacles() -> Vec<Obstacle> {
+    vec![
+        rail([-300.0, 0.0], [-100.0, 0.0]),
+        concrete([-60.0, 0.0], [60.0, 0.0]),
+        wall([100.0, 0.0], [300.0, 0.0]),
+        concrete([400.0, 0.0], [430.0, 0.0]),
+        concrete([400.0, 0.0], [415.0, 26.0]),
+        rail([500.0, 0.0], [560.0, 0.0]),
+    ]
+}
+
+/// Number of fuzz cases, and their random numbers (fixed seed).
+const FUZZ_N: usize = 1000;
+
+fn fuzz_cases() -> Vec<(usize, [f64; 12])> {
+    let mut seed: u64 = 0x5EED_CAFE;
+    let mut rnd = move || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    (0..FUZZ_N)
+        .map(|k| (k, std::array::from_fn(|_| rnd())))
+        .collect()
+}
+
+/// Set fuzz case `u` up on `sim` (built on `fuzz_obstacles`); returns its description.
+fn fuzz_setup(sim: &mut Sim, k: usize, u: &[f64; 12]) -> String {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    // Targets: (point aimed at, mean approach direction [rad, ground plane: (cos, sin) =
+    // (x, z)], spread either side [rad]): the rail, barrier and wall from z < 0 at any
+    // angle, the corner from inside toward its apex, the rail's end from beyond it.
+    let targets: [([f64; 2], f64, f64); 5] = [
+        ([-200.0, 0.0], FRAC_PI_2, 0.45 * PI),
+        ([0.0, 0.0], FRAC_PI_2, 0.45 * PI),
+        ([200.0, 0.0], FRAC_PI_2, 0.45 * PI),
+        ([400.0, 0.0], PI + PI / 6.0, PI / 4.0),
+        ([560.0, 0.0], PI, PI / 4.0),
+    ];
+    let (tgt, base, spread) = targets[(u[0] * targets.len() as f64) as usize % targets.len()];
+    let kmh = 30.0 + 190.0 * u[1];
+    // Heading any way, attitude anything; the end of the rail hit anywhere across the
+    // car's width.
+    let th = base + (2.0 * u[2] - 1.0) * spread;
+    let dir = Vector3::new(th.cos(), 0.0, th.sin());
+    let tgt = if tgt[0] > 500.0 {
+        [tgt[0], tgt[1] + 1.6 * (u[3] - 0.5)]
+    } else {
+        tgt
+    };
+    let dist = 2.5 + 1.5 * u[3];
+    let height = if u[4] < 0.5 { 0.0 } else { 2.0 * u[5] };
+    let start = Vector3::new(tgt[0], 0.0, tgt[1]) - dir * dist + Vector3::new(0.0, height, 0.0);
+    let yaw = u[6] * TAU;
+    let roll = if u[7] < 0.4 { 0.0 } else { (u[8] - 0.5) * TAU };
+    let pitch = (u[9] - 0.5) * if u[7] < 0.4 { 0.2 } else { 1.6 };
+    let rot =
+        yaw_q(yaw) * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), pitch) * roll_q(roll);
+    let v = dir * (kmh / 3.6) + Vector3::new(0.0, 4.0 * (u[10] - 0.5), 0.0);
+    let w = Vector3::new(u[11] - 0.5, u[10] - 0.5, u[2] - 0.5) * 6.0;
+    sim.teleport([0.0, -50.0], 0.0);
+    sim.contact_state = Default::default();
+    sim.faults = 0;
+    // Back off along the path until clear of everything.
+    let mut origin = start;
+    place(sim, origin, rot, v, w);
+    while !clear(sim) {
+        origin -= dir * 0.25;
+        place(sim, origin, rot, v, w);
+    }
+    format!("fuzz #{k}: target {tgt:?} {kmh:.0} km/h, yaw {:.0} roll {:.0} pitch {:.0} deg, {height:.1} m up", yaw.to_degrees(), roll.to_degrees(), pitch.to_degrees())
+}
+
+/// A thousand random high-energy impacts on `fuzz_obstacles`: speeds 30-220 km/h, any
+/// heading, roll and pitch (inverted and airborne included), spinning. Fixed seed.
+#[test]
+fn impact_fuzz_random_high_energy() {
+    const N: usize = FUZZ_N;
+    let cases = fuzz_cases();
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(16);
+    let t0 = std::time::Instant::now();
+    let results: Vec<(usize, String, Run)> = std::thread::scope(|sc| {
+        let chunks: Vec<_> = cases.chunks(cases.len().div_ceil(threads)).collect();
+        let handles: Vec<_> = chunks
+            .into_iter()
+            .map(|chunk| {
+                sc.spawn(move || {
+                    let mut out = Vec::new();
+                    let mut sim = flat_sim(fuzz_obstacles());
+                    for (k, u) in chunk {
+                        let name = fuzz_setup(&mut sim, *k, u);
+                        let r = run(&mut sim, 4.0, 0.3, none);
+                        out.push((*k, name, r));
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    let wall_s = t0.elapsed().as_secs_f64();
+    let (mut worst_f, mut worst_g, mut worst_e, mut touched, mut rest_or_left) =
+        ((0.0f64, 0), (0.0f64, 0), (f64::NEG_INFINITY, 0), 0, 0);
+    for (k, name, r) in &results {
+        assert!(r.finite && r.nan_resets == 0, "{name}: non-finite state");
+        assert_eq!(r.faults, 0, "{name}: physics fault: {r:?}");
+        assert!(
+            r.force_ratio <= 1.0 + 1e-9,
+            "{name}: contact force {:.3} x the structure bound",
+            r.force_ratio
+        );
+        assert!(
+            r.contact_g <= CONTACT_G_MAX,
+            "{name}: {:.1} g from the contacts",
+            r.contact_g
+        );
+        assert!(
+            r.energy_gain <= E_TOL,
+            "{name}: energy rose by {:.0} J",
+            r.energy_gain
+        );
+        if r.first_contact_kmh > 0.0 {
+            touched += 1;
+            // At the end (4 s at most): no longer pushed by the obstacle (left it, or
+            // rests or slides along it), or at rest.
+            assert!(
+                r.end_kmh < 2.0 || r.since_contact > 0.0,
+                "{name}: still pushed at {:.1} km/h",
+                r.end_kmh
+            );
+            rest_or_left += 1;
+        }
+        if r.peak_force > worst_f.0 {
+            worst_f = (r.peak_force, *k);
+        }
+        if r.contact_g > worst_g.0 {
+            worst_g = (r.contact_g, *k);
+        }
+        if r.energy_gain > worst_e.0 {
+            worst_e = (r.energy_gain, *k);
+        }
+    }
+    let name = |k: usize| {
+        results
+            .iter()
+            .find(|r| r.0 == k)
+            .map(|r| r.1.clone())
+            .unwrap_or_default()
+    };
+    eprintln!("fuzz: {N} impacts ({touched} touched something, {rest_or_left} came to rest or left the contact) in {wall_s:.1} s on {threads} threads");
+    eprintln!(
+        "  peak contact force {:.0} kN ({})",
+        worst_f.0 / 1e3,
+        name(worst_f.1)
+    );
+    eprintln!(
+        "  peak contact acceleration {:.1} g ({})",
+        worst_g.0,
+        name(worst_g.1)
+    );
+    eprintln!(
+        "  largest energy rise {:.0} J ({})",
+        worst_e.0,
+        name(worst_e.1)
+    );
+    let raw = results.iter().map(|r| r.2.raw_g).fold(0.0, f64::max);
+    let ratio = results.iter().map(|r| r.2.force_ratio).fold(0.0, f64::max);
+    eprintln!("  peak CG acceleration (all forces, raw 1 kHz) {raw:.1} g; largest force / bound {ratio:.3}");
+    assert!(touched > N / 2, "only {touched} of {N} touched an obstacle");
+}
+
+// ---- Tumbling: hitting roadside walls, and spinning cars landing -----------------------
+
+/// What a tumbling run did: faults, the largest wheel travel |s| (wheel-centre height
+/// in chassis axes, as the telemetry reports it), the largest coil-over compression or
+/// extension past its bump / droop stop's first contact, and the largest frame twist.
+#[derive(Clone, Copy, Debug, Default)]
+struct Tumble {
+    faults: u32,
+    finite: bool,
+    travel: f64,
+    past_stop: f64,
+    twist: f64,
+}
+
+/// Run `secs` with `raw` inputs (or until the car is at rest), tracking `Tumble`.
+fn tumble_run(sim: &mut Sim, secs: f64, raw: RawInput) -> Tumble {
+    let mut r = Tumble {
+        finite: true,
+        ..Default::default()
+    };
+    let p = sim.car.params().clone();
+    for i in 0..(secs / DT) as usize {
+        sim.tick(&raw);
+        let t = sim.car.telemetry();
+        for w in &t.wheels {
+            r.travel = r.travel.max(w.travel.abs());
+        }
+        for (k, d) in t.coil_defl.iter().enumerate() {
+            let co = if k < 2 {
+                &p.front_coilover
+            } else {
+                &p.rear_coilover
+            };
+            r.past_stop = r.past_stop.max(d - co.bump_gap).max(-d - co.droop_gap);
+        }
+        r.twist = r.twist.max(t.frame_twist_deg.abs());
+        r.finite &= sim.car_is_finite();
+        if sim.faults > 0 || !r.finite || (i > 200 && sim.car.velocity().norm() < 0.3) {
+            break;
+        }
+    }
+    r.faults = sim.faults;
+    r
+}
+
+/// On tusa-cefalu with the road setup in 3rd gear: from the lane at station `s0`, aimed
+/// `angle` deg off the road toward its right-hand side (looking along increasing s:
+/// house and retaining walls 5-6 m off the centre line around s 25000) at `kmh`, light
+/// throttle, no steering. `along`: driving the way of increasing s (else against it,
+/// aimed at the same side). None when the scene is not baked.
+fn wall_sim(s0: f64, along: bool, angle: f64, kmh: f64) -> Option<Sim> {
+    let mut sim = Sim::new();
+    if let Err(e) = sim.set_scene(SceneId::TusaCefalu) {
+        eprintln!("tusa-cefalu not baked: skipped ({e})");
+        return None;
+    }
+    let (mut p, _) =
+        crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
+            .unwrap();
+    p.start_gear = 3;
+    sim.car = Car::new(p);
+    sim.car.set_terrain(sim.terrain.clone());
+    let road = sim.road.clone().unwrap();
+    let (q, ry, level) = road
+        .terrain
+        .road_point(0, s0, if along { 1.8 } else { -1.8 });
+    let a = angle.to_radians();
+    sim.teleport_level(
+        q,
+        if along {
+            ry - a
+        } else {
+            ry + std::f64::consts::PI + a
+        },
+        level,
+    );
+    sim.car
+        .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+    Some(sim)
+}
+
+fn throttle(t: f64) -> RawInput {
+    RawInput {
+        throttle: t,
+        direct_pedals: true,
+        direct_steer: true,
+        ..Default::default()
+    }
+}
+
+/// Wheel-travel bound for the checks [m]. The linkages' kinematic limits are at about
+/// +0.35 / -0.27 m (front) and +0.40 / -0.36 m (de Dion) with a rigid frame; travel is
+/// measured in chassis axes, so it also counts the frame's elastic twist (up to ~45 deg
+/// in these runs), which carries the pickups with it. Faulting runs reached 0.50-0.60 m.
+const TRAVEL_MAX: f64 = 0.42;
+/// How far a coil-over may go past its stop's first contact [m]: the stops are stiff and
+/// progressive (0.085 m into the front bump rubber is ~120 kN on the coil-over), the
+/// worst seen 0.085 m; the de Dion's coil-over would go over-centre ~0.16 m past it.
+const PAST_STOP_MAX: f64 = 0.10;
+
+fn tumble_check(name: &str, r: &Tumble) {
+    eprintln!(
+        "{name}: faults {} | travel max {:.3} m | past stop {:.3} m | frame twist {:.1} deg",
+        r.faults, r.travel, r.past_stop, r.twist
+    );
+    assert!(r.finite, "{name}: non-finite state");
+    assert_eq!(r.faults, 0, "{name}: physics fault");
+    assert!(
+        r.travel < TRAVEL_MAX,
+        "{name}: wheel travel {:.3} m",
+        r.travel
+    );
+    assert!(
+        r.past_stop < PAST_STOP_MAX,
+        "{name}: coil-over {:.3} m past its stop",
+        r.past_stop
+    );
+}
+
+/// The owner's tumble near s 25046 (offset 4.1 m): into the roadside walls at 35 deg,
+/// 100-140 km/h in 3rd. Before the fix the car tumbled onto the ground on a few frame
+/// nodes with up to 300 kN, the linear frame twisted 77 deg, and the front right linkage
+/// went past its kinematic limit (travel +0.51..0.58 m, coil-over only 0.11 m in): a
+/// physics fault, frozen.
+#[test]
+fn impact_tumble_into_walls_tusa_cefalu() {
+    for kmh in [100.0, 120.0, 140.0] {
+        let Some(mut sim) = wall_sim(25000.0, true, 35.0, kmh) else {
+            return;
+        };
+        let r = tumble_run(&mut sim, 3.0, throttle(0.3));
+        tumble_check(&format!("walls at s 25000, 35 deg, {kmh} km/h"), &r);
+    }
+}
+
+/// A car spinning at 8 rad/s about an odd axis, falling onto flat ground at an odd
+/// attitude (the state of the owner's fault: tumbling at 8.2 / 5.7 / 5.2 rad/s, 6 m/s
+/// down): wheels, frame nodes, roof land in turn. (These did not fault before the fix
+/// either, even at 9 m/s down: on flat ground the load spreads over more nodes; up to
+/// 43 deg of frame twist, 0.34 m of travel.)
+fn spin_drop(sim: &mut Sim, k: usize) -> String {
+    let (yaw, roll, pitch) = (
+        0.7 * k as f64,
+        0.9 + 1.3 * k as f64,
+        0.4 * (k % 5) as f64 - 0.8,
+    );
+    let rot =
+        yaw_q(yaw) * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), pitch) * roll_q(roll);
+    let ax = Vector3::new(
+        (1.7 * k as f64).sin(),
+        (2.3 * k as f64).cos(),
+        (0.9 * k as f64 + 1.0).sin(),
+    )
+    .normalize();
+    let w = ax * 8.0;
+    let v = Vector3::new(-5.6, -6.0, 4.6 * if k % 2 == 0 { 1.0 } else { -1.0 });
+    sim.teleport([0.0, 0.0], 0.0);
+    sim.faults = 0;
+    place(
+        sim,
+        Vector3::new(0.0, 0.3 + 0.1 * (k % 4) as f64, 0.0),
+        rot,
+        v,
+        w,
+    );
+    format!(
+        "spin drop #{k}: yaw {:.0} roll {:.0} pitch {:.0} deg, w {:.1} {:.1} {:.1} rad/s",
+        yaw.to_degrees() % 360.0,
+        roll.to_degrees() % 360.0,
+        pitch.to_degrees(),
+        w.x,
+        w.y,
+        w.z
+    )
+}
+
+/// The longer sweep: stations 24900-25100 every 25 m, both ways, 10/20/35 deg,
+/// 100/120/140 km/h (162 runs), and 100 spinning drops; about 100 s on one thread.
+/// Before the fix: 26 faults, travel up to 0.60 m, frame twist up to 96 deg, 0.14 m
+/// past a stop; after: 0 faults, 0.38 m, 45 deg, 0.085 m.
+#[test]
+#[ignore]
+fn impact_tumble_sweep() {
+    let t0 = std::time::Instant::now();
+    let mut tot = Tumble {
+        finite: true,
+        ..Default::default()
+    };
+    let mut runs = 0;
+    let mut add = |name: String, r: Tumble| {
+        if r.faults > 0 || r.travel > TRAVEL_MAX || r.past_stop > PAST_STOP_MAX {
+            eprintln!(
+                "{name}: faults {} travel {:.3} past stop {:.3} twist {:.1}",
+                r.faults, r.travel, r.past_stop, r.twist
+            );
+        }
+        tot.faults += r.faults;
+        tot.finite &= r.finite;
+        tot.travel = tot.travel.max(r.travel);
+        tot.past_stop = tot.past_stop.max(r.past_stop);
+        tot.twist = tot.twist.max(r.twist);
+        runs += 1;
+    };
+    if wall_sim(25000.0, true, 0.0, 0.0).is_some() {
+        for s0 in (0..9).map(|k| 24900.0 + 25.0 * k as f64) {
+            for along in [true, false] {
+                for ang in [10.0, 20.0, 35.0] {
+                    for kmh in [100.0, 120.0, 140.0] {
+                        let mut sim = wall_sim(s0, along, ang, kmh).unwrap();
+                        let r = tumble_run(&mut sim, 4.0, throttle(0.3));
+                        add(format!("s {s0} along {along} {ang} deg {kmh} km/h"), r);
+                    }
+                }
+            }
+        }
+    }
+    let mut sim = flat_sim(Vec::new());
+    for k in 0..100 {
+        let name = spin_drop(&mut sim, k);
+        let r = tumble_run(&mut sim, 2.0, none(0));
+        add(name, r);
+    }
+    eprintln!(
+        "tumble sweep: {runs} runs in {:.0} s: faults {} | travel max {:.3} m | past stop max {:.3} m | frame twist max {:.1} deg",
+        t0.elapsed().as_secs_f64(), tot.faults, tot.travel, tot.past_stop, tot.twist
+    );
+    assert!(tot.finite);
+    assert_eq!(tot.faults, 0);
+}

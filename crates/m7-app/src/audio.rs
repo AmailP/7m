@@ -16,7 +16,8 @@ impl Plugin for EngineAudioPlugin {
     fn build(&self, app: &mut App) {
         app.add_audio_source::<EngineSound>()
             .add_audio_source::<TyreSound>()
-            .add_systems(Startup, start).add_systems(Update, feed.in_set(crate::Stage::View));
+            .add_systems(Startup, start)
+            .add_systems(Update, feed.in_set(crate::Stage::View));
     }
 }
 
@@ -63,7 +64,11 @@ impl Iterator for EngineDecoder {
 
     fn next(&mut self) -> Option<f32> {
         if self.counter == 0 {
-            self.target = (load(&self.params.rpm), load(&self.params.load), load(&self.params.volume));
+            self.target = (
+                load(&self.params.rpm),
+                load(&self.params.load),
+                load(&self.params.volume),
+            );
         }
         self.counter = (self.counter + 1) % 64;
         // Smooth parameter changes (no zipper noise).
@@ -78,7 +83,10 @@ impl Iterator for EngineDecoder {
         self.phase = (self.phase + f_crank / self.sample_rate as f32) % 2.0;
         let p = self.phase * std::f32::consts::PI;
         let fire = 2.0 * p; // firing order component (2nd order of the crank)
-        let mut s = 0.55 * (2.0 * fire).sin() + 0.30 * (4.0 * fire).sin() + 0.18 * (6.0 * fire).sin() + 0.15 * p.sin();
+        let mut s = 0.55 * (2.0 * fire).sin()
+            + 0.30 * (4.0 * fire).sin()
+            + 0.18 * (6.0 * fire).sin()
+            + 0.15 * p.sin();
         // Harder edge with load: soft clip.
         let drive = 1.0 + 3.0 * self.load;
         s = (s * drive).tanh() / drive.tanh();
@@ -202,7 +210,11 @@ pub fn axle_voice(wheels: [WheelSlip; 2], v: f32, fz_nom: f32) -> AxleVoice {
         let over = smoothstep(SQUEAL_FROM, SQUEAL_FULL, s);
         // Share of the slip that is wheelspin (driving), not sliding sideways or locking.
         let (a, k) = ((w.alpha / ALPHA_PEAK).abs(), (w.kappa / KAPPA_PEAK).abs());
-        let spin_share = if w.kappa > 0.0 && a + k > 1e-6 { k / (a + k) } else { 0.0 };
+        let spin_share = if w.kappa > 0.0 && a + k > 1e-6 {
+            k / (a + k)
+        } else {
+            0.0
+        };
         let g = 0.5 * load * gate;
         out.scrub += g * onset * (1.0 - 0.6 * over);
         out.squeal += g * over * (1.0 - spin_share);
@@ -286,7 +298,14 @@ struct Voice {
 }
 
 impl Voice {
-    fn new(seed: u32, squeal_hz: f32, scrub_hz: f32, spin_hz: f32, spread: f32, gain: f32) -> Voice {
+    fn new(
+        seed: u32,
+        squeal_hz: f32,
+        scrub_hz: f32,
+        spin_hz: f32,
+        spread: f32,
+        gain: f32,
+    ) -> Voice {
         Voice {
             p: [0.0; 4],
             noise: [Lcg(seed), Lcg(seed.wrapping_mul(7919).wrapping_add(17))],
@@ -347,7 +366,8 @@ impl Voice {
             let s_squeal = self.squeal[c].bp(n, k_sq, 0.05) * 9.0;
             let s_spin = self.spin[c].bp(n, k_sp, 0.3) * 6.0 * (0.35 + 0.65 * chatter);
             // The squeal is a resonant noise band with a pure tone under it (the howl).
-            let sq = (s_squeal + 0.25 * tone * (1.0 + 30.0 * self.wobble).clamp(0.5, 1.5)).clamp(-1.5, 1.5);
+            let sq = (s_squeal + 0.25 * tone * (1.0 + 30.0 * self.wobble).clamp(0.5, 1.5))
+                .clamp(-1.5, 1.5);
             *o = self.gain * (scrub * s_scrub + squeal * sq + spin * s_spin);
         }
         out
@@ -416,7 +436,10 @@ impl Decodable for TyreSound {
             params: self.params.clone(),
             sample_rate: 44_100,
             // Front: higher squeal, centred. Rear: lower, spread across the channels.
-            voices: [Voice::new(12345, 1250.0, 520.0, 700.0, 0.0, 1.0), Voice::new(67891, 820.0, 380.0, 430.0, 0.7, 1.2)],
+            voices: [
+                Voice::new(12345, 1250.0, 520.0, 700.0, 0.0, 1.0),
+                Voice::new(67891, 820.0, 380.0, 430.0, 0.7, 1.2),
+            ],
             targets: [[0.0; 4]; 2],
             vol: 0.0,
             vol_target: 0.0,
@@ -426,13 +449,22 @@ impl Decodable for TyreSound {
     }
 }
 
-fn start(mut commands: Commands, mut assets: ResMut<Assets<EngineSound>>, mut tyres: ResMut<Assets<TyreSound>>) {
+fn start(
+    mut commands: Commands,
+    mut assets: ResMut<Assets<EngineSound>>,
+    mut tyres: ResMut<Assets<TyreSound>>,
+) {
     let params = Arc::new(EngineParams::default());
     store(&params.rpm, 900.0);
     store(&params.volume, 0.0);
-    let h = assets.add(EngineSound { params: params.clone() });
+    let h = assets.add(EngineSound {
+        params: params.clone(),
+    });
     commands.spawn(AudioPlayer(h));
-    commands.insert_resource(EngineAudio { params, muted: false });
+    commands.insert_resource(EngineAudio {
+        params,
+        muted: false,
+    });
     let tp = Arc::new(TyreAudioParams::default());
     let h = tyres.add(TyreSound { params: tp.clone() });
     commands.spawn(AudioPlayer(h));
@@ -448,14 +480,22 @@ fn feed(
 ) {
     use crate::rewind::ch;
     // Paused: silent, except a replay playing at 1x, which sounds like the recorded drive.
-    let replay = if rewind.audible() { rewind.view.as_ref() } else { None };
+    let replay = if rewind.audible() {
+        rewind.view.as_ref()
+    } else {
+        None
+    };
     let silent = audio.muted || (flags.paused && replay.is_none());
     let (rpm, load, v, wheels): (f32, f32, f32, [WheelSlip; 4]) = match replay {
         Some(r) => (
             r.ch[ch::RPM],
             r.ch[ch::THR_ACTUAL],
             r.ch[ch::SPEED_H],
-            std::array::from_fn(|i| WheelSlip { alpha: r.ch[ch::ALPHA + i].to_radians(), kappa: r.ch[ch::KAPPA + i], fz: r.ch[ch::FZ + i] }),
+            std::array::from_fn(|i| WheelSlip {
+                alpha: r.ch[ch::ALPHA + i].to_radians(),
+                kappa: r.ch[ch::KAPPA + i],
+                fz: r.ch[ch::FZ + i],
+            }),
         ),
         None => {
             let t = sim.0.car.telemetry();
@@ -465,7 +505,11 @@ fn feed(
                 t.rpm as f32,
                 t.throttle_actual as f32,
                 (vel.x * vel.x + vel.z * vel.z).sqrt() as f32,
-                std::array::from_fn(|i| WheelSlip { alpha: w[i].alpha as f32, kappa: w[i].kappa as f32, fz: w[i].fz as f32 }),
+                std::array::from_fn(|i| WheelSlip {
+                    alpha: w[i].alpha as f32,
+                    kappa: w[i].kappa as f32,
+                    fz: w[i].fz as f32,
+                }),
             )
         }
     };
@@ -477,7 +521,10 @@ fn feed(
     let fz_nom = (wheels.iter().map(|x| x.fz).sum::<f32>() / 4.0).max(500.0);
     for (a, pair) in [[0, 1], [2, 3]].into_iter().enumerate() {
         let voice = axle_voice([wheels[pair[0]], wheels[pair[1]]], v, fz_nom);
-        for (i, x) in [voice.scrub, voice.squeal, voice.spin, voice.slide].into_iter().enumerate() {
+        for (i, x) in [voice.scrub, voice.squeal, voice.spin, voice.slide]
+            .into_iter()
+            .enumerate()
+        {
             store(&tyre.params.axle[a][i], x);
         }
     }
@@ -492,7 +539,11 @@ mod tests {
         d.to_radians()
     }
     fn both(alpha: f32, kappa: f32) -> [WheelSlip; 2] {
-        [WheelSlip { alpha, kappa, fz: 1500.0 }; 2]
+        [WheelSlip {
+            alpha,
+            kappa,
+            fz: 1500.0,
+        }; 2]
     }
 
     #[test]
@@ -520,9 +571,25 @@ mod tests {
         let v = axle_voice(both(0.0, -0.5), 15.0, 1500.0);
         assert!(v.squeal > 0.9 && v.spin == 0.0, "{v:?}");
         // Load weighting: an unloaded wheel is silent; a light one quieter.
-        let v = axle_voice([WheelSlip { alpha: deg(16.0), kappa: 0.0, fz: 0.0 }; 2], 20.0, 1500.0);
+        let v = axle_voice(
+            [WheelSlip {
+                alpha: deg(16.0),
+                kappa: 0.0,
+                fz: 0.0,
+            }; 2],
+            20.0,
+            1500.0,
+        );
         assert_eq!(v.squeal, 0.0);
-        let light = axle_voice([WheelSlip { alpha: deg(16.0), kappa: 0.0, fz: 600.0 }; 2], 20.0, 1500.0);
+        let light = axle_voice(
+            [WheelSlip {
+                alpha: deg(16.0),
+                kappa: 0.0,
+                fz: 600.0,
+            }; 2],
+            20.0,
+            1500.0,
+        );
         assert!(light.squeal > 0.2 && light.squeal < 0.6, "{light:?}");
         // Monotonic in slip angle above the onset.
         let mut last = 0.0;
@@ -577,7 +644,10 @@ mod tests {
                 let level = rms(tail) / TYRE_VOLUME;
                 levels.push(level);
                 // No clicks: sample-to-sample steps stay small at the onset.
-                let step = l[..2000].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+                let step = l[..2000]
+                    .windows(2)
+                    .map(|w| (w[1] - w[0]).abs())
+                    .fold(0.0, f32::max);
                 assert!(step < 0.1, "comp {comp} axle {axle}: step {step}");
                 if axle == 1 {
                     // Rear is spread across the channels, front is centred.

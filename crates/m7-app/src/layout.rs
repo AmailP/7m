@@ -22,6 +22,130 @@ pub enum Shape {
     Circle { c: [f64; 2], r: f64 },
     /// Axis-aligned box on the ground.
     Aabb { c: [f64; 2], half: [f64; 2] },
+    /// Thick line (guard rail, barrier, wall, building side): points within `r` of the
+    /// segment a-b, between the world heights `y[0]` and `y[1]` (a car piece outside that
+    /// range passes over or under it; `UNBOUNDED` for any height).
+    Segment {
+        a: [f64; 2],
+        b: [f64; 2],
+        r: f64,
+        y: [f64; 2],
+    },
+}
+
+/// Height range of an obstacle that stands at every height.
+pub const UNBOUNDED: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
+
+/// Height range of a W-beam guard rail's beam above the rail's base (its road-side
+/// ground) [m]: 0.31 m deep, top at about 0.8 m (as drawn). The posts below stand
+/// behind the beam on their blockouts and are not a contact of their own.
+pub const RAIL_BEAM: [f64; 2] = [0.45, 0.80];
+/// Height range of a concrete end barrier above its base [m] (some slack below the base
+/// for a base height a little off the car's ground).
+pub const BARRIER_Y: [f64; 2] = [-0.5, 1.3];
+
+/// Broad phase for many obstacles: a uniform grid of `CELL` m cells listing every
+/// obstacle whose bounds, grown by `MARGIN`, overlap the cell (in obstacle order). Every
+/// obstacle the narrow phase could touch with the car origin in a cell is listed in it.
+#[derive(Clone, Debug)]
+pub struct ObstacleGrid {
+    pub x0: f64,
+    pub z0: f64,
+    pub nx: usize,
+    pub nz: usize,
+    start: Vec<u32>,
+    items: Vec<u32>,
+}
+
+impl ObstacleGrid {
+    pub const CELL: f64 = 16.0;
+    /// At least the largest narrow-phase reach beyond an obstacle's own extent (the car
+    /// footprint fits in 2.5 m around its origin; circles use 3 m).
+    pub const MARGIN: f64 = 3.5;
+
+    /// (x0, x1, z0, z1) of an obstacle grown by `MARGIN`.
+    fn bounds(ob: &Obstacle) -> [f64; 4] {
+        let m = Self::MARGIN;
+        match ob.shape {
+            Shape::Circle { c, r } => [c[0] - r - m, c[0] + r + m, c[1] - r - m, c[1] + r + m],
+            Shape::Aabb { c, half } => [
+                c[0] - half[0] - m,
+                c[0] + half[0] + m,
+                c[1] - half[1] - m,
+                c[1] + half[1] + m,
+            ],
+            Shape::Segment { a, b, r, .. } => [
+                a[0].min(b[0]) - r - m,
+                a[0].max(b[0]) + r + m,
+                a[1].min(b[1]) - r - m,
+                a[1].max(b[1]) + r + m,
+            ],
+        }
+    }
+
+    pub fn build(obstacles: &[Obstacle]) -> ObstacleGrid {
+        let bb: Vec<[f64; 4]> = obstacles.iter().map(Self::bounds).collect();
+        let (mut x0, mut x1, mut z0, mut z1) = (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        );
+        for b in &bb {
+            x0 = x0.min(b[0]);
+            x1 = x1.max(b[1]);
+            z0 = z0.min(b[2]);
+            z1 = z1.max(b[3]);
+        }
+        if bb.is_empty() {
+            (x0, x1, z0, z1) = (0.0, 1.0, 0.0, 1.0);
+        }
+        let c = Self::CELL;
+        let nx = (((x1 - x0) / c).floor() as usize + 1).max(1);
+        let nz = (((z1 - z0) / c).floor() as usize + 1).max(1);
+        let mut cells: Vec<Vec<u32>> = vec![Vec::new(); nx * nz];
+        for (i, b) in bb.iter().enumerate() {
+            let (i0, i1) = (
+                ((b[0] - x0) / c).floor() as usize,
+                (((b[1] - x0) / c).floor() as usize).min(nx - 1),
+            );
+            let (k0, k1) = (
+                ((b[2] - z0) / c).floor() as usize,
+                (((b[3] - z0) / c).floor() as usize).min(nz - 1),
+            );
+            for k in k0..=k1 {
+                for ix in i0..=i1 {
+                    cells[k * nx + ix].push(i as u32);
+                }
+            }
+        }
+        let mut start = Vec::with_capacity(nx * nz + 1);
+        let mut items = Vec::new();
+        for cell in cells {
+            start.push(items.len() as u32);
+            items.extend(cell);
+        }
+        start.push(items.len() as u32);
+        ObstacleGrid {
+            x0,
+            z0,
+            nx,
+            nz,
+            start,
+            items,
+        }
+    }
+
+    /// Obstacles that may touch a car whose origin is at (x, z), in obstacle order.
+    pub fn query(&self, x: f64, z: f64) -> &[u32] {
+        let fx = (x - self.x0) / Self::CELL;
+        let fz = (z - self.z0) / Self::CELL;
+        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
+            return &[];
+        }
+        let c = fz as usize * self.nx + fx as usize;
+        &self.items[self.start[c] as usize..self.start[c + 1] as usize]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +155,10 @@ pub enum ObstacleKind {
     /// Shrub on an island (solid, like a pole).
     Shrub,
     ParkedCar,
+    /// Road scene: W-beam guard rail on posts (compliant, see `contact`).
+    Rail,
+    /// Road scene: concrete barrier (New-Jersey profile, end barriers; rigid).
+    Barrier,
 }
 
 /// What a piece of raised ground is (for drawing).
@@ -105,11 +233,16 @@ pub struct Layout {
     pub spawn: ([f64; 2], f64),
     /// Wall thickness and height (for drawing).
     pub wall_thickness: f64,
+    /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
+    pub grid: Option<ObstacleGrid>,
 }
 
 impl Layout {
     pub fn parking_lot() -> Layout {
-        let mut l = Layout { wall_thickness: 0.6, ..Default::default() };
+        let mut l = Layout {
+            wall_thickness: 0.6,
+            ..Default::default()
+        };
         let (hx, hz, t) = (LOT_HALF_X, LOT_HALF_Z, l.wall_thickness);
 
         // Perimeter walls (low concrete).
@@ -119,13 +252,18 @@ impl Layout {
             ([hx + t / 2.0, 0.0], [t / 2.0, hz + t]),
             ([-hx - t / 2.0, 0.0], [t / 2.0, hz + t]),
         ] {
-            l.obstacles.push(Obstacle { shape: Shape::Aabb { c, half }, kind: ObstacleKind::Wall });
+            l.obstacles.push(Obstacle {
+                shape: Shape::Aabb { c, half },
+                kind: ObstacleKind::Wall,
+            });
         }
 
         // Deterministic pseudo-random sequence for parked cars.
         let mut seed: u64 = 0x5EED_CA7E;
         let mut rnd = move || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((seed >> 33) as f64) / ((1u64 << 31) as f64)
         };
 
@@ -152,11 +290,22 @@ impl Layout {
                     let dir = (back - mouth).signum();
                     let zc = mouth + dir * (BAY_DEPTH / 2.0 + 0.1);
                     // Nose into the bay.
-                    let yaw = if dir > 0.0 { -std::f64::consts::FRAC_PI_2 } else { std::f64::consts::FRAC_PI_2 };
+                    let yaw = if dir > 0.0 {
+                        -std::f64::consts::FRAC_PI_2
+                    } else {
+                        std::f64::consts::FRAC_PI_2
+                    };
                     let colour = (rnd() * 6.0) as usize % 6;
-                    l.parked.push(ParkedCar { c: [x + (rnd() - 0.5) * 0.3, zc], yaw, colour });
+                    l.parked.push(ParkedCar {
+                        c: [x + (rnd() - 0.5) * 0.3, zc],
+                        yaw,
+                        colour,
+                    });
                     l.obstacles.push(Obstacle {
-                        shape: Shape::Aabb { c: [x, zc], half: [0.92, 2.12] },
+                        shape: Shape::Aabb {
+                            c: [x, zc],
+                            half: [0.92, 2.12],
+                        },
                         kind: ObstacleKind::ParkedCar,
                     });
                 }
@@ -175,14 +324,28 @@ impl Layout {
             for k in 0..6 {
                 let p = [-50.0 + 20.0 * k as f64, c[1]];
                 l.shrubs.push(p);
-                l.obstacles.push(Obstacle { shape: Shape::Circle { c: p, r: 0.45 }, kind: ObstacleKind::Shrub });
+                l.obstacles.push(Obstacle {
+                    shape: Shape::Circle { c: p, r: 0.45 },
+                    kind: ObstacleKind::Shrub,
+                });
             }
             // Dropped kerb (0.25 m chamfer ramp, 2.4 m wide): east end of the north island,
             // west end of the south island.
-            let (x_end, yaw) = if s > 0.0 { (70.0 + 0.105, std::f64::consts::PI) } else { (-70.0 - 0.105, 0.0) };
+            let (x_end, yaw) = if s > 0.0 {
+                (70.0 + 0.105, std::f64::consts::PI)
+            } else {
+                (-70.0 - 0.105, 0.0)
+            };
             l.ground.push(Ground {
                 kind: GroundKind::DroppedKerb,
-                feature: Feature::Ramp { x: x_end, z: c[1], half_x: 0.155, half_z: 1.2, yaw, height: ISLAND_H },
+                feature: Feature::Ramp {
+                    x: x_end,
+                    z: c[1],
+                    half_x: 0.155,
+                    half_z: 1.2,
+                    yaw,
+                    height: ISLAND_H,
+                },
             });
             // Small square islands (120 mm) at the ends of the central area.
             for x in [-88.0, 88.0] {
@@ -196,24 +359,56 @@ impl Layout {
         for s in [-1.0, 1.0] {
             l.ground.push(Ground {
                 kind: GroundKind::KerbStrip,
-                feature: Feature::Block { x: 21.0, z: s * 10.5, half_x: 7.0, half_z: 0.45, yaw: 0.0, height: 0.045, edge: Edge::Chamfer { width: 0.06 } },
+                feature: Feature::Block {
+                    x: 21.0,
+                    z: s * 10.5,
+                    half_x: 7.0,
+                    half_z: 0.45,
+                    yaw: 0.0,
+                    height: 0.045,
+                    edge: Edge::Chamfer { width: 0.06 },
+                },
             });
         }
         // Speed bumps across the lanes (sine, 60 mm, 0.9 m long, full lane width).
         for (x, zc, hz) in [(-20.0, 48.2, 6.2), (20.0, -48.2, 6.2), (-45.0, -20.3, 8.0)] {
             l.ground.push(Ground {
                 kind: GroundKind::SpeedBump,
-                feature: Feature::Bump { x, z: zc, half_x: 0.45, half_z: hz, yaw: 0.0, height: 0.06, profile: BumpProfile::Sine, side: 0.3 },
+                feature: Feature::Bump {
+                    x,
+                    z: zc,
+                    half_x: 0.45,
+                    half_z: hz,
+                    yaw: 0.0,
+                    height: 0.06,
+                    profile: BumpProfile::Sine,
+                    side: 0.3,
+                },
             });
         }
         // Loading platform (150 mm, square sides) with a 3 m ramp up its west side.
         l.ground.push(Ground {
             kind: GroundKind::Platform,
-            feature: Feature::Block { x: 17.0, z: -6.0, half_x: 5.0, half_z: 3.0, yaw: 0.0, height: 0.15, edge: SQUARE },
+            feature: Feature::Block {
+                x: 17.0,
+                z: -6.0,
+                half_x: 5.0,
+                half_z: 3.0,
+                yaw: 0.0,
+                height: 0.15,
+                edge: SQUARE,
+            },
         });
         l.ground.push(Ground {
             kind: GroundKind::PlatformRamp,
-            feature: Feature::Ramp { x: 10.52, z: -6.0, half_x: 1.5, half_z: 3.0, yaw: 0.0, height: 0.15 },
+            feature: Feature::Ramp {
+                x: 10.52,
+                z: -6.0,
+                half_x: 1.5,
+                half_z: 3.0,
+                yaw: 0.0,
+                height: 0.15,
+            },
         });
         // Free-standing poles (on a concrete bollard base) in the open area.
         for x in [-30.0, 30.0, 75.0] {
@@ -225,13 +420,25 @@ impl Layout {
         // Lane arrows (one-way loop around the lot).
         for k in 0..6 {
             let x = -75.0 + 30.0 * k as f64;
-            l.arrows.push(Arrow { c: [x, 48.0], yaw: std::f64::consts::PI });
-            l.arrows.push(Arrow { c: [x, -48.0], yaw: 0.0 });
+            l.arrows.push(Arrow {
+                c: [x, 48.0],
+                yaw: std::f64::consts::PI,
+            });
+            l.arrows.push(Arrow {
+                c: [x, -48.0],
+                yaw: 0.0,
+            });
         }
         for k in 0..4 {
             let x = -60.0 + 40.0 * k as f64;
-            l.arrows.push(Arrow { c: [x, 26.0], yaw: 0.0 });
-            l.arrows.push(Arrow { c: [x, -26.0], yaw: std::f64::consts::PI });
+            l.arrows.push(Arrow {
+                c: [x, 26.0],
+                yaw: 0.0,
+            });
+            l.arrows.push(Arrow {
+                c: [x, -26.0],
+                yaw: std::f64::consts::PI,
+            });
         }
 
         // Central area markings: start box and a dashed centre line.
@@ -250,7 +457,10 @@ impl Layout {
         l.circle_radius = 10.0;
         for k in 0..16 {
             let a = k as f64 / 16.0 * std::f64::consts::TAU;
-            l.cones.push([l.circle_centre[0] + l.circle_radius * a.cos(), l.circle_centre[1] + l.circle_radius * a.sin()]);
+            l.cones.push([
+                l.circle_centre[0] + l.circle_radius * a.cos(),
+                l.circle_centre[1] + l.circle_radius * a.sin(),
+            ]);
         }
 
         l.spawn = ([-80.0, 0.0], 0.0);
@@ -261,19 +471,131 @@ impl Layout {
         self.islands.push((c, half, h));
         self.ground.push(Ground {
             kind: GroundKind::Island,
-            feature: Feature::Block { x: c[0], z: c[1], half_x: half[0], half_z: half[1], yaw: 0.0, height: h, edge: SQUARE },
+            feature: Feature::Block {
+                x: c[0],
+                z: c[1],
+                half_x: half[0],
+                half_z: half[1],
+                yaw: 0.0,
+                height: h,
+                edge: SQUARE,
+            },
         });
     }
 
     fn add_pole(&mut self, c: [f64; 2], on_island: bool) {
         self.poles.push((c, 0.25, on_island));
-        self.obstacles.push(Obstacle { shape: Shape::Circle { c, r: 0.25 }, kind: ObstacleKind::Pole });
+        self.obstacles.push(Obstacle {
+            shape: Shape::Circle { c, r: 0.25 },
+            kind: ObstacleKind::Pole,
+        });
     }
 
     /// The road surface: flat asphalt at Y = 0 plus every raised feature.
     pub fn terrain(&self) -> Composite {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
         Composite::new(0.0, &f)
+    }
+
+    /// A real-road scene: its guard rails, end barriers, walls and buildings to hit (each
+    /// with the height range it stands in), and its start pose. The ground is the scene's
+    /// own terrain (not `terrain()`).
+    pub fn road(scene: &m7_scene::Scene) -> Layout {
+        use m7_scene::format::{roof, wall};
+        let mut l = Layout::default();
+        // Rails: the beam (`RAIL_BEAM` above their base); barriers `BARRIER_Y`.
+        for (lines, r, range, kind) in [
+            (&scene.rails, 0.12, RAIL_BEAM, ObstacleKind::Rail),
+            (&scene.barriers, 0.35, BARRIER_Y, ObstacleKind::Barrier),
+        ] {
+            for line in lines {
+                for w in line.pts.windows(2) {
+                    let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
+                    if (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-6 {
+                        let y = [
+                            w[0][1].min(w[1][1]) + range[0],
+                            w[0][1].max(w[1][1]) + range[1],
+                        ];
+                        l.obstacles.push(Obstacle {
+                            shape: Shape::Segment { a, b, r, y },
+                            kind,
+                        });
+                    }
+                }
+            }
+        }
+        // Walls: foot to top; a retaining wall's top is level with the ground above it, so
+        // its range ends 0.25 m below the top (a car up there drives past it).
+        for wl in &scene.walls {
+            if wl.kind == wall::KERB || wl.kind == wall::TERRACE {
+                // Pavements and hillside terrace walls are drawn only (see `wall::KERB`,
+                // `wall::TERRACE`).
+                continue;
+            }
+            for i in 0..wl.pts.len().saturating_sub(1) {
+                let (a, b) = (wl.pts[i], wl.pts[i + 1]);
+                if (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6 {
+                    continue;
+                }
+                let lo = wl.foot[i].min(wl.foot[i + 1]);
+                let mut hi = wl.top[i].max(wl.top[i + 1]);
+                if wall::holds_ground(wl.kind) {
+                    hi -= 0.25;
+                }
+                l.obstacles.push(Obstacle {
+                    shape: Shape::Segment {
+                        a,
+                        b,
+                        r: 0.5 * wl.thick,
+                        y: [lo, hi],
+                    },
+                    kind: ObstacleKind::Wall,
+                });
+            }
+        }
+        // Buildings: each side from the foot to the roof top; open shelters: their posts.
+        for bd in &scene.buildings {
+            let y = [bd.foot, bd.floor + bd.height + bd.roof_h];
+            if bd.roof == roof::SHELTER {
+                for p in m7_scene::bake::features::shelter_posts(bd) {
+                    l.obstacles.push(Obstacle {
+                        shape: Shape::Segment {
+                            a: p,
+                            b: p,
+                            r: 0.15,
+                            y,
+                        },
+                        kind: ObstacleKind::Wall,
+                    });
+                }
+                continue;
+            }
+            let n = bd.pts.len();
+            for i in 0..n {
+                let (a, b) = (bd.pts[i], bd.pts[(i + 1) % n]);
+                if (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-6 {
+                    l.obstacles.push(Obstacle {
+                        shape: Shape::Segment { a, b, r: 0.1, y },
+                        kind: ObstacleKind::Wall,
+                    });
+                }
+            }
+        }
+        l.grid = Some(ObstacleGrid::build(&l.obstacles));
+        l.spawn = ([scene.start[0], scene.start[1]], scene.start[2]);
+        l
+    }
+
+    /// The game's layout of a loaded road scene: `road` plus the colliders of its parked
+    /// vehicles (`parking`, `vehicles::obstacle`).
+    pub fn road_scene(road: &crate::scene::RoadScene) -> Layout {
+        let mut l = Layout::road(&road.scene);
+        for p in crate::parking::for_road(road).iter() {
+            l.obstacles
+                .push(crate::vehicles::obstacle(p.kind, p.c, p.yaw));
+        }
+        l.grid = Some(ObstacleGrid::build(&l.obstacles));
+        l
     }
 
     /// True if the ground point is inside the lot walls.
@@ -296,7 +618,10 @@ mod tests {
         assert!((t.height(88.0, 18.0) - SMALL_ISLAND_H).abs() < 1e-9);
         assert!((t.height(-20.0, 48.0) - 0.06).abs() < 1e-6, "bump crest");
         assert!((t.height(17.0, -6.0) - 0.15).abs() < 1e-9, "platform");
-        assert!(t.height(9.5, -6.0) > 0.01 && t.height(9.5, -6.0) < 0.05, "ramp foot");
+        assert!(
+            t.height(9.5, -6.0) > 0.01 && t.height(9.5, -6.0) < 0.05,
+            "ramp foot"
+        );
         // Dropped kerb: half-way up at its middle, island height where it meets the island.
         let h = t.height(70.105, 35.0);
         assert!(h > 0.03 && h < 0.07, "dropped kerb mid {h}");

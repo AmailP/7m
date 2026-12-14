@@ -8,10 +8,11 @@
 //! (at 1x) the sounds then show the snapshot at the cursor; the live car state is never
 //! touched, so resuming continues exactly where the physics stopped.
 //!
-//! The 3D camera's viewport ends at the top of the panel, so the Bevy UI HUD (laid out in
-//! that viewport) sits above it; egui draws on its own overlay camera over the whole window.
+//! The HUD camera's viewport ends at the top of the panel, so the 3D view's image and the
+//! Bevy UI HUD (laid out in that viewport) sit above it; egui draws on its own overlay
+//! camera over the whole window.
 
-use crate::car_view::{iso_to_transform, p3};
+use crate::car_view::iso_to_transform;
 use crate::rewind::{self, ch, Frame, Playhead, Pose, Ring, View, NCH, NLINK};
 use crate::sim::Sim;
 use crate::{RawInputRes, SimRes, UiCapture, UiFlags};
@@ -32,11 +33,31 @@ pub struct TelemetryPlugin {
 
 impl Plugin for TelemetryPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Rewind { panel_open: self.open, window_s: self.window_s, ..default() })
-            .insert_resource(AutoRewind { at: self.rewind_at, frame: 0 })
-            .add_systems(Update, replay_keys.in_set(crate::Stage::Input).after(crate::input::gather_input))
-            .add_systems(Update, record_and_replay.in_set(crate::Stage::Physics).after(crate::step_physics))
-            .add_systems(EguiPrimaryContextPass, telemetry_ui.before(crate::drawer::drawer_ui));
+        app.insert_resource(Rewind {
+            panel_open: self.open,
+            window_s: self.window_s,
+            ..default()
+        })
+        .insert_resource(AutoRewind {
+            at: self.rewind_at,
+            frame: 0,
+        })
+        .add_systems(
+            Update,
+            replay_keys
+                .in_set(crate::Stage::Input)
+                .after(crate::input::gather_input),
+        )
+        .add_systems(
+            Update,
+            record_and_replay
+                .in_set(crate::Stage::Physics)
+                .after(crate::step_physics),
+        )
+        .add_systems(
+            EguiPrimaryContextPass,
+            telemetry_ui.before(crate::drawer::drawer_ui),
+        );
     }
 }
 
@@ -75,8 +96,14 @@ pub struct Rewind {
     user_moved: bool,
     last_cursor: f64,
     last_resets: u32,
+    last_scene: u32,
+    /// The world the buffer was recorded in.
+    pub scene: crate::scene::SceneId,
     hold: f32,
-    links: Vec<(m7_physics::nalgebra::Point3<f64>, m7_physics::nalgebra::Point3<f64>)>,
+    links: Vec<(
+        m7_physics::nalgebra::Point3<f64>,
+        m7_physics::nalgebra::Point3<f64>,
+    )>,
     /// Seek to this many seconds before the end once replay starts (CLI).
     pending_back: Option<f64>,
 }
@@ -99,6 +126,8 @@ impl Default for Rewind {
             user_moved: false,
             last_cursor: 0.0,
             last_resets: 0,
+            last_scene: 0,
+            scene: Default::default(),
             hold: 0.0,
             links: Vec::new(),
             pending_back: None,
@@ -107,6 +136,14 @@ impl Default for Rewind {
 }
 
 impl Rewind {
+    /// The render origin moved: the recorded positions are world coordinates and stay;
+    /// the car shown is placed again for the new origin (exactly, not shifted in f32).
+    pub fn rebased(&mut self) {
+        if self.view.is_some() {
+            self.view = self.ring.view_at(self.head.t, crate::origin::get());
+        }
+    }
+
     /// The car shown instead of the live one (replaying with something recorded).
     pub fn shown(&self) -> Option<&View> {
         if self.active {
@@ -123,11 +160,16 @@ impl Rewind {
 
     /// Cursor position relative to the end of the buffer (the pause point) [s].
     pub fn cursor_rel(&self) -> f64 {
-        self.ring.span().map(|(_, t1)| self.head.t - t1).unwrap_or(0.0)
+        self.ring
+            .span()
+            .map(|(_, t1)| self.head.t - t1)
+            .unwrap_or(0.0)
     }
 
     fn apply(&mut self, act: Act) {
-        let Some((t0, t1)) = self.ring.span() else { return };
+        let Some((t0, t1)) = self.ring.span() else {
+            return;
+        };
         match act {
             Act::Seek(t) => {
                 self.head.seek(t, t0, t1);
@@ -175,20 +217,42 @@ struct AutoRewind {
 // Recording / replay systems
 
 /// One frame of the live car.
-fn capture(sim: &Sim, raw: &crate::shaping::RawInput, links: &mut Vec<(m7_physics::nalgebra::Point3<f64>, m7_physics::nalgebra::Point3<f64>)>) -> Frame {
+fn capture(
+    sim: &Sim,
+    raw: &crate::shaping::RawInput,
+    links: &mut Vec<(
+        m7_physics::nalgebra::Point3<f64>,
+        m7_physics::nalgebra::Point3<f64>,
+    )>,
+) -> Frame {
     let car = &sim.car;
     let t = car.telemetry();
     let pose = car.chassis_pose();
     let tf = iso_to_transform(&pose);
-    let chassis = Pose { p: tf.translation, q: tf.rotation };
+    let chassis = Pose {
+        p: tf.translation,
+        q: tf.rotation,
+    };
+    let world = [
+        pose.translation.vector.x,
+        pose.translation.vector.y,
+        pose.translation.vector.z,
+    ];
     let v = car.velocity();
     let vel = Vec3::new(v.x as f32, v.y as f32, v.z as f32);
     let wheels: [Pose; 4] = std::array::from_fn(|i| {
         let w = iso_to_transform(&car.wheel_pose(i));
-        Pose { p: w.translation, q: w.rotation }
+        Pose {
+            p: w.translation,
+            q: w.rotation,
+        }
     });
     car.links(links);
-    let l: Vec<(Vec3, Vec3)> = links.iter().take(NLINK).map(|(a, b)| (p3(a), p3(b))).collect();
+    let l: Vec<(Vec3, Vec3)> = links
+        .iter()
+        .take(NLINK)
+        .map(|(a, b)| (crate::car_view::wp3(a), crate::car_view::wp3(b)))
+        .collect();
     let vb = pose.rotation.inverse() * v;
     let speed_h = (v.x * v.x + v.z * v.z).sqrt();
     let beta = if (vb.x * vb.x + vb.z * vb.z).sqrt() > 1.0 {
@@ -230,8 +294,21 @@ fn capture(sim: &Sim, raw: &crate::shaping::RawInput, links: &mut Vec<(m7_physic
     x[ch::TWIST] = t.frame_twist_deg as f32;
     x[ch::UNDERBODY] = t.underbody_force as f32;
     x[ch::CONTACT] = if sim.stats.active > 0 { 1.0 } else { 0.0 };
+    let road = sim.road_position();
+    x[ch::ROAD] = road.map_or(f32::NAN, |r| r.0 as f32);
+    x[ch::STATION] = road.map_or(f32::NAN, |r| r.1 as f32);
+    x[ch::OFFSET] = road.map_or(f32::NAN, |r| r.2 as f32);
     let sliding = crate::hud::rear_sliding(crate::ffb::rear_slip(t).0, speed_h as f32);
-    Frame::new(sim.ticks as f64 * crate::sim::DT, chassis, vel, wheels, &l, x, sliding)
+    Frame::new(
+        sim.ticks as f64 * crate::sim::DT,
+        chassis,
+        world,
+        vel,
+        wheels,
+        &l,
+        x,
+        sliding,
+    )
 }
 
 /// Record while live; while paused advance the play head and interpolate the car.
@@ -277,6 +354,12 @@ fn record_and_replay(
     }
 
     if !rw.active {
+        if sim.0.scene_gen != rw.last_scene {
+            // A new world: the old replay would show the car in the wrong place.
+            rw.last_scene = sim.0.scene_gen;
+            rw.scene = sim.0.scene;
+            rw.ring.clear();
+        }
         if sim.0.resets != rw.last_resets {
             rw.last_resets = sim.0.resets;
             rw.ring.mark_gap();
@@ -304,12 +387,17 @@ fn record_and_replay(
     }
     rw.user_moved = false;
     rw.last_cursor = rw.head.t;
-    rw.view = rw.ring.view_at(rw.head.t);
+    rw.view = rw.ring.view_at(rw.head.t, crate::origin::get());
 }
 
 /// F3 toggles the panel; while replaying: Space play / pause, Left / Right one frame
 /// (held: repeats), [ / ] previous / next slide, Up / Down play speed, Home / End.
-fn replay_keys(keys: Res<ButtonInput<KeyCode>>, capture: Res<UiCapture>, time: Res<Time>, mut rw: ResMut<Rewind>) {
+fn replay_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    capture: Res<UiCapture>,
+    time: Res<Time>,
+    mut rw: ResMut<Rewind>,
+) {
     if capture.keyboard {
         return;
     }
@@ -326,12 +414,17 @@ fn replay_keys(keys: Res<ButtonInput<KeyCode>>, capture: Res<UiCapture>, time: R
     let dir = keys.pressed(KeyCode::ArrowRight) as i32 - keys.pressed(KeyCode::ArrowLeft) as i32;
     if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::ArrowLeft) {
         rw.hold = 0.0;
-        acts.push(Act::Step(if keys.just_pressed(KeyCode::ArrowRight) { 1 } else { -1 }));
+        acts.push(Act::Step(if keys.just_pressed(KeyCode::ArrowRight) {
+            1
+        } else {
+            -1
+        }));
     } else if dir != 0 {
         let before = rw.hold;
         rw.hold += time.delta_secs();
         if rw.hold > REPEAT_DELAY {
-            let n = ((rw.hold - REPEAT_DELAY) * REPEAT_HZ) as i32 - ((before - REPEAT_DELAY).max(0.0) * REPEAT_HZ) as i32;
+            let n = ((rw.hold - REPEAT_DELAY) * REPEAT_HZ) as i32
+                - ((before - REPEAT_DELAY).max(0.0) * REPEAT_HZ) as i32;
             for _ in 0..n.min(10) {
                 acts.push(Act::Step(dir));
             }
@@ -365,7 +458,14 @@ fn replay_keys(keys: Res<ButtonInput<KeyCode>>, capture: Res<UiCapture>, time: R
 
 /// Min / max decimation of `get` over frames `[ia, ib)` to about `cols` columns: at most
 /// two points per column, in time order, split into segments at gaps. x = t - `x_ref`.
-pub fn decimate(frames: &std::collections::VecDeque<Frame>, ia: usize, ib: usize, cols: usize, x_ref: f64, get: impl Fn(&[f32; NCH]) -> f32) -> Vec<Vec<[f64; 2]>> {
+pub fn decimate(
+    frames: &std::collections::VecDeque<Frame>,
+    ia: usize,
+    ib: usize,
+    cols: usize,
+    x_ref: f64,
+    get: impl Fn(&[f32; NCH]) -> f32,
+) -> Vec<Vec<[f64; 2]>> {
     let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
     let ib = ib.min(frames.len());
     if ia >= ib {
@@ -408,7 +508,11 @@ pub fn decimate(frames: &std::collections::VecDeque<Frame>, ia: usize, ib: usize
 enum YRange {
     Fixed(f64, f64),
     /// Data range, always including `[lo, hi]`; `sym`: symmetric about zero.
-    Auto { lo: f64, hi: f64, sym: bool },
+    Auto {
+        lo: f64,
+        hi: f64,
+        sym: bool,
+    },
 }
 
 struct Series {
@@ -435,15 +539,49 @@ const C_VIOLET: egui::Color32 = egui::Color32::from_rgb(200, 130, 255);
 const C_CYAN: egui::Color32 = egui::Color32::from_rgb(80, 225, 225);
 const C_GREY: egui::Color32 = egui::Color32::from_rgb(190, 192, 205);
 
-const fn s(name: &'static str, unit: &'static str, colour: egui::Color32, get: fn(&[f32; NCH]) -> f32, decimals: usize) -> Series {
-    Series { name, unit, colour, get, decimals, dashed: false }
+const fn s(
+    name: &'static str,
+    unit: &'static str,
+    colour: egui::Color32,
+    get: fn(&[f32; NCH]) -> f32,
+    decimals: usize,
+) -> Series {
+    Series {
+        name,
+        unit,
+        colour,
+        get,
+        decimals,
+        dashed: false,
+    }
 }
-const fn sd(name: &'static str, unit: &'static str, colour: egui::Color32, get: fn(&[f32; NCH]) -> f32, decimals: usize) -> Series {
-    Series { name, unit, colour, get, decimals, dashed: true }
+const fn sd(
+    name: &'static str,
+    unit: &'static str,
+    colour: egui::Color32,
+    get: fn(&[f32; NCH]) -> f32,
+    decimals: usize,
+) -> Series {
+    Series {
+        name,
+        unit,
+        colour,
+        get,
+        decimals,
+        dashed: true,
+    }
 }
 
 const PLOTS: [PlotSpec; 8] = [
-    PlotSpec { key: "speed", series: &[s("speed", " km/h", C_YEL, |c| c[ch::SPEED], 0)], y: YRange::Auto { lo: 0.0, hi: 40.0, sym: false } },
+    PlotSpec {
+        key: "speed",
+        series: &[s("speed", " km/h", C_YEL, |c| c[ch::SPEED], 0)],
+        y: YRange::Auto {
+            lo: 0.0,
+            hi: 40.0,
+            sym: false,
+        },
+    },
     PlotSpec {
         key: "inputs",
         series: &[
@@ -456,25 +594,58 @@ const PLOTS: [PlotSpec; 8] = [
     },
     PlotSpec {
         key: "slip",
-        series: &[s("body slip", " deg", C_ORANGE, |c| c[ch::BETA], 1), s("yaw rate", " deg/s", C_CYAN, |c| c[ch::YAW], 0)],
-        y: YRange::Auto { lo: -20.0, hi: 20.0, sym: true },
+        series: &[
+            s("body slip", " deg", C_ORANGE, |c| c[ch::BETA], 1),
+            s("yaw rate", " deg/s", C_CYAN, |c| c[ch::YAW], 0),
+        ],
+        y: YRange::Auto {
+            lo: -20.0,
+            hi: 20.0,
+            sym: true,
+        },
     },
     PlotSpec {
         key: "alpha",
         series: &[
-            s("front slip angle", " deg", C_BLUE, |c| 0.5 * (c[ch::ALPHA] + c[ch::ALPHA + 1]), 1),
-            s("rear", " deg", C_ORANGE, |c| 0.5 * (c[ch::ALPHA + 2] + c[ch::ALPHA + 3]), 1),
+            s(
+                "front slip angle",
+                " deg",
+                C_BLUE,
+                |c| 0.5 * (c[ch::ALPHA] + c[ch::ALPHA + 1]),
+                1,
+            ),
+            s(
+                "rear",
+                " deg",
+                C_ORANGE,
+                |c| 0.5 * (c[ch::ALPHA + 2] + c[ch::ALPHA + 3]),
+                1,
+            ),
         ],
-        y: YRange::Auto { lo: -10.0, hi: 10.0, sym: true },
+        y: YRange::Auto {
+            lo: -10.0,
+            hi: 10.0,
+            sym: true,
+        },
     },
     PlotSpec {
         key: "kappa",
-        series: &[s("rear slip ratio L", "", C_VIOLET, |c| c[ch::KAPPA + 2], 2), s("R", "", C_CYAN, |c| c[ch::KAPPA + 3], 2)],
-        y: YRange::Auto { lo: -0.3, hi: 0.3, sym: false },
+        series: &[
+            s("rear slip ratio L", "", C_VIOLET, |c| c[ch::KAPPA + 2], 2),
+            s("R", "", C_CYAN, |c| c[ch::KAPPA + 3], 2),
+        ],
+        y: YRange::Auto {
+            lo: -0.3,
+            hi: 0.3,
+            sym: false,
+        },
     },
     PlotSpec {
         key: "g",
-        series: &[s("lat", " g", C_BLUE, |c| c[ch::LAT_G], 2), s("long", " g", C_GREEN, |c| c[ch::LONG_G], 2)],
+        series: &[
+            s("lat", " g", C_BLUE, |c| c[ch::LAT_G], 2),
+            s("long", " g", C_GREEN, |c| c[ch::LONG_G], 2),
+        ],
         y: YRange::Fixed(-1.6, 1.6),
     },
     PlotSpec {
@@ -485,11 +656,18 @@ const PLOTS: [PlotSpec; 8] = [
             s("RL", "", C_ORANGE, |c| c[ch::FZ + 2], 0),
             s("RR", " N", C_YEL, |c| c[ch::FZ + 3], 0),
         ],
-        y: YRange::Auto { lo: 0.0, hi: 4000.0, sym: false },
+        y: YRange::Auto {
+            lo: 0.0,
+            hi: 4000.0,
+            sym: false,
+        },
     },
     PlotSpec {
         key: "rpm",
-        series: &[s("rpm", "", C_ORANGE, |c| c[ch::RPM], 0), sd("gear x1000", "", C_GREY, |c| c[ch::GEAR] * 1000.0, 0)],
+        series: &[
+            s("rpm", "", C_ORANGE, |c| c[ch::RPM], 0),
+            sd("gear x1000", "", C_GREY, |c| c[ch::GEAR] * 1000.0, 0),
+        ],
         y: YRange::Fixed(-1100.0, 8200.0),
     },
 ];
@@ -525,13 +703,33 @@ fn fmt_value(sr: &Series, v: f32) -> String {
     }
     let x = format!("{:.*}", sr.decimals, v);
     // No "-0" / "-0.0".
-    let x = if x.starts_with('-') && x[1..].chars().all(|c| c == '0' || c == '.') { x[1..].to_string() } else { x };
+    let x = if x.starts_with('-') && x[1..].chars().all(|c| c == '0' || c == '.') {
+        x[1..].to_string()
+    } else {
+        x
+    };
     format!("{x}{}", sr.unit)
 }
 
 impl Series {
     fn key_is_gear(&self) -> bool {
         self.name.starts_with("gear")
+    }
+}
+
+/// Where the shown car is: road station and offset on a road scene, else x / z.
+fn place(scene: crate::scene::SceneId, v: &View) -> String {
+    let c = &v.ch;
+    if c[ch::STATION].is_finite() {
+        format!(
+            "{} road {} {:.0} m {:+.1} m",
+            scene.key(),
+            c[ch::ROAD] as i32,
+            c[ch::STATION],
+            c[ch::OFFSET]
+        )
+    } else {
+        format!("{} x {:.0} z {:.0}", scene.key(), v.world[0], v.world[2])
     }
 }
 
@@ -553,7 +751,7 @@ pub(crate) fn telemetry_ui(
     mut rw: ResMut<Rewind>,
     mut flags: ResMut<UiFlags>,
     wheel: Res<crate::wheel::WheelState>,
-    mut cams: Query<&mut Camera, With<crate::camera::MainCamera>>,
+    mut cams: Query<&mut Camera, With<crate::camera::HudCamera>>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
@@ -564,7 +762,10 @@ pub(crate) fn telemetry_ui(
     let mut panel_h = 0.0;
     if rw.panel_open && screen.height() > 300.0 {
         let default_h = (screen.height() * 0.34).clamp(220.0, 330.0);
-        let h = rw.pref_h.unwrap_or(default_h).clamp(170.0, (screen.height() * 0.7).max(170.0));
+        let h = rw
+            .pref_h
+            .unwrap_or(default_h)
+            .clamp(170.0, (screen.height() * 0.7).max(170.0));
         panel_h = h;
         egui::Area::new(egui::Id::new("telemetry_panel"))
             .anchor(egui::Align2::LEFT_BOTTOM, [0.0, 0.0])
@@ -572,11 +773,19 @@ pub(crate) fn telemetry_ui(
             .movable(false)
             .constrain(false)
             .show(&ctx, |ui| {
-                egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 4 }).show(ui, |ui| {
-                    ui.set_width(screen.width() - 16.0);
-                    ui.set_height(h - 4.0);
-                    panel(ui, rw, h, &mut acts, &mut pause, &mut resume);
-                });
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 0,
+                        bottom: 4,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(screen.width() - 16.0);
+                        ui.set_height(h - 4.0);
+                        panel(ui, rw, h, &mut acts, &mut pause, &mut resume);
+                    });
             });
     }
     rw.panel_h = panel_h;
@@ -608,20 +817,38 @@ pub(crate) fn telemetry_ui(
             }
             _ => None,
         };
-        let have = cam.viewport.as_ref().map(|v| (v.physical_position, v.physical_size));
+        let have = cam
+            .viewport
+            .as_ref()
+            .map(|v| (v.physical_position, v.physical_size));
         if have != want {
-            cam.viewport = want.map(|(p, s)| Viewport { physical_position: p, physical_size: s, ..default() });
+            cam.viewport = want.map(|(p, s)| Viewport {
+                physical_position: p,
+                physical_size: s,
+                ..default()
+            });
         }
     }
     Ok(())
 }
 
-fn panel(ui: &mut egui::Ui, rw: &mut Rewind, h: f32, acts: &mut Vec<Act>, pause: &mut Option<Option<f64>>, resume: &mut bool) {
+fn panel(
+    ui: &mut egui::Ui,
+    rw: &mut Rewind,
+    h: f32,
+    acts: &mut Vec<Act>,
+    pause: &mut Option<Option<f64>>,
+    resume: &mut bool,
+) {
     // Resize grip along the top edge.
     let w = ui.available_width();
     let (grip, resp) = ui.allocate_exact_size(egui::vec2(w, 7.0), egui::Sense::drag());
     let hot = resp.hovered() || resp.dragged();
-    ui.painter().rect_filled(egui::Rect::from_center_size(grip.center(), egui::vec2(60.0, 3.0)), 2.0, if hot { C_YEL } else { DIM.gamma_multiply(0.6) });
+    ui.painter().rect_filled(
+        egui::Rect::from_center_size(grip.center(), egui::vec2(60.0, 3.0)),
+        2.0,
+        if hot { C_YEL } else { DIM.gamma_multiply(0.6) },
+    );
     if hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
@@ -638,7 +865,10 @@ fn panel(ui: &mut egui::Ui, rw: &mut Rewind, h: f32, acts: &mut Vec<Act>, pause:
         ui.spacing_mut().item_spacing.x = 5.0;
         ui.label(egui::RichText::new("TELEMETRY").strong().color(C_YEL));
         for wnd in WINDOWS {
-            if ui.selectable_label(rw.window_s == wnd, format!("{wnd:.0} s")).clicked() {
+            if ui
+                .selectable_label(rw.window_s == wnd, format!("{wnd:.0} s"))
+                .clicked()
+            {
                 rw.window_s = wnd;
                 rw.window_end = None;
             }
@@ -646,49 +876,100 @@ fn panel(ui: &mut egui::Ui, rw: &mut Rewind, h: f32, acts: &mut Vec<Act>, pause:
         ui.separator();
         if rw.active {
             ui.label(egui::RichText::new("REPLAY").strong().color(C_RED));
-            if ui.button("[ slide").on_hover_text("previous slide start ([)").clicked() {
+            if ui
+                .button("[ slide")
+                .on_hover_text("previous slide start ([)")
+                .clicked()
+            {
                 acts.push(Act::Slide(-1));
             }
-            if ui.button("< frame").on_hover_text("one frame back (Left)").clicked() {
+            if ui
+                .button("< frame")
+                .on_hover_text("one frame back (Left)")
+                .clicked()
+            {
                 acts.push(Act::Step(-1));
             }
             let play = if rw.head.playing { "pause" } else { "play" };
-            if ui.button(egui::RichText::new(play).strong()).on_hover_text("play / pause (Space)").clicked() {
+            if ui
+                .button(egui::RichText::new(play).strong())
+                .on_hover_text("play / pause (Space)")
+                .clicked()
+            {
                 acts.push(Act::Toggle);
             }
-            if ui.button("frame >").on_hover_text("one frame forward (Right)").clicked() {
+            if ui
+                .button("frame >")
+                .on_hover_text("one frame forward (Right)")
+                .clicked()
+            {
                 acts.push(Act::Step(1));
             }
-            if ui.button("slide ]").on_hover_text("next slide start (])").clicked() {
+            if ui
+                .button("slide ]")
+                .on_hover_text("next slide start (])")
+                .clicked()
+            {
                 acts.push(Act::Slide(1));
             }
             ui.separator();
             for (i, sp) in rewind::SPEEDS.iter().enumerate() {
-                if ui.selectable_label(rw.head.speed_idx == i, format!("{sp}x")).on_hover_text("play speed (Up / Down)").clicked() {
+                if ui
+                    .selectable_label(rw.head.speed_idx == i, format!("{sp}x"))
+                    .on_hover_text("play speed (Up / Down)")
+                    .clicked()
+                {
                     acts.push(Act::Speed(i));
                 }
             }
             ui.separator();
-            ui.label(egui::RichText::new(format!("{:+.2} s", rw.cursor_rel())).monospace().color(egui::Color32::WHITE));
-            if ui.button(egui::RichText::new("resume live (P)").color(C_GREEN)).clicked() {
+            ui.label(
+                egui::RichText::new(format!("{:+.2} s", rw.cursor_rel()))
+                    .monospace()
+                    .color(egui::Color32::WHITE),
+            );
+            if ui
+                .button(egui::RichText::new("resume live (P)").color(C_GREEN))
+                .clicked()
+            {
                 *resume = true;
             }
         } else {
             if ui.button("pause + replay (P)").clicked() {
                 *pause = Some(None);
             }
-            ui.label(egui::RichText::new("click a plot or the timeline to replay from there").color(DIM).small());
+            ui.label(
+                egui::RichText::new("click a plot or the timeline to replay from there")
+                    .color(DIM)
+                    .small(),
+            );
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("close (F3)").clicked() {
                 rw.panel_open = false;
             }
+            if let Some(v) = span.and_then(|(_, t1)| {
+                rw.ring
+                    .view_at(if rw.active { rw.head.t } else { t1 }, crate::origin::get())
+            }) {
+                ui.label(
+                    egui::RichText::new(place(rw.scene, &v))
+                        .color(DIM)
+                        .small()
+                        .monospace(),
+                );
+            }
             if let Some((t0, t1)) = span {
                 let secs = (t1 - t0).max(0.0);
                 ui.label(
-                    egui::RichText::new(format!("{}:{:02} recorded, {:.1} MB", (secs / 60.0) as u32, (secs % 60.0) as u32, rw.ring.bytes() as f64 / 1.0e6))
-                        .color(DIM)
-                        .small(),
+                    egui::RichText::new(format!(
+                        "{}:{:02} recorded, {:.1} MB",
+                        (secs / 60.0) as u32,
+                        (secs % 60.0) as u32,
+                        rw.ring.bytes() as f64 / 1.0e6
+                    ))
+                    .color(DIM)
+                    .small(),
                 );
             }
         });
@@ -718,20 +999,35 @@ fn panel(ui: &mut egui::Ui, rw: &mut Rewind, h: f32, acts: &mut Vec<Act>, pause:
 
     // Timeline over the whole buffer.
     {
-        let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 12.0), egui::Sense::click_and_drag());
+        let (r, resp) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 12.0),
+            egui::Sense::click_and_drag(),
+        );
         let p = ui.painter_at(r);
         p.rect_filled(r, 3.0, egui::Color32::from_rgb(34, 37, 52));
         let len = (t1 - t0).max(1e-6);
         let x_of = |t: f64| r.left() + ((t - t0) / len) as f32 * r.width();
         for (a, b) in rw.ring.slides() {
             let (xa, xb) = (x_of(*a), x_of(*b).max(x_of(*a) + 1.5));
-            p.rect_filled(egui::Rect::from_x_y_ranges(xa..=xb, r.y_range()), 0.0, C_ORANGE.gamma_multiply(0.8));
+            p.rect_filled(
+                egui::Rect::from_x_y_ranges(xa..=xb, r.y_range()),
+                0.0,
+                C_ORANGE.gamma_multiply(0.8),
+            );
         }
         let wr = egui::Rect::from_x_y_ranges(x_of(start.max(t0))..=x_of(end), r.y_range());
-        p.rect_stroke(wr, 2.0, egui::Stroke::new(1.0, egui::Color32::from_gray(200)), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            wr,
+            2.0,
+            egui::Stroke::new(1.0, egui::Color32::from_gray(200)),
+            egui::StrokeKind::Inside,
+        );
         if let Some(c) = cursor {
             let x = x_of(c);
-            p.line_segment([egui::pos2(x, r.top()), egui::pos2(x, r.bottom())], egui::Stroke::new(2.0, CURSOR));
+            p.line_segment(
+                [egui::pos2(x, r.top()), egui::pos2(x, r.bottom())],
+                egui::Stroke::new(2.0, CURSOR),
+            );
         }
         if let Some(pos) = resp.interact_pointer_pos() {
             if resp.is_pointer_button_down_on() || resp.clicked() {
@@ -751,15 +1047,31 @@ fn panel(ui: &mut egui::Ui, rw: &mut Rewind, h: f32, acts: &mut Vec<Act>, pause:
     // Plots: 2 columns x 4 rows sharing one time axis (x = seconds before the end).
     let frames = rw.ring.frames();
     let ia = rw.ring.index_at(start).unwrap_or(0);
-    let ib = rw.ring.index_at(end).map(|i| i + 2).unwrap_or(0).min(frames.len());
+    let ib = rw
+        .ring
+        .index_at(end)
+        .map(|i| i + 2)
+        .unwrap_or(0)
+        .min(frames.len());
     let readout_t = rw.hover_t.or(cursor).unwrap_or(t1);
-    let readout = rw.ring.view_at(readout_t).map(|v| v.ch);
+    let readout = rw
+        .ring
+        .view_at(readout_t, crate::origin::get())
+        .map(|v| v.ch);
     let gap = 6.0;
     let avail = ui.available_size();
     let col_w = ((avail.x - gap) / 2.0).floor();
     let rows = 4;
-    let row_h = ((avail.y - gap * (rows as f32 - 1.0)) / rows as f32).floor().max(24.0);
-    let slides: Vec<(f64, f64)> = rw.ring.slides().iter().filter(|r| r.1 >= start && r.0 <= end).copied().collect();
+    let row_h = ((avail.y - gap * (rows as f32 - 1.0)) / rows as f32)
+        .floor()
+        .max(24.0);
+    let slides: Vec<(f64, f64)> = rw
+        .ring
+        .slides()
+        .iter()
+        .filter(|r| r.1 >= start && r.0 <= end)
+        .copied()
+        .collect();
     let mut hover = None;
     let mut press = None;
     ui.horizontal_top(|ui| {
@@ -817,7 +1129,11 @@ struct PlotCtx<'a> {
 /// the time pressed (with whether the press just started).
 fn plot(ui: &mut egui::Ui, spec: &PlotSpec, c: &PlotCtx) -> (Option<f64>, Option<(f64, bool)>) {
     let cols = (c.size.x as usize).max(16);
-    let segs: Vec<Vec<Vec<[f64; 2]>>> = spec.series.iter().map(|sr| decimate(c.frames, c.ia, c.ib, cols, c.x_ref, sr.get)).collect();
+    let segs: Vec<Vec<Vec<[f64; 2]>>> = spec
+        .series
+        .iter()
+        .map(|sr| decimate(c.frames, c.ia, c.ib, cols, c.x_ref, sr.get))
+        .collect();
     let (ya, yb) = y_bounds(spec, &segs);
     let (xa, xb) = c.x_range;
     // Time grid: labelled every 2 / 5 / 10 s for the 10 / 30 / 60 s windows.
@@ -860,14 +1176,23 @@ fn plot(ui: &mut egui::Ui, spec: &PlotSpec, c: &PlotCtx) -> (Option<f64>, Option
             pui.set_plot_bounds_x(xa..=xb);
             pui.set_plot_bounds_y(ya..=yb);
             for (a, b) in c.slides {
-                pui.span(Span::new("", (a - c.x_ref)..=(b - c.x_ref + 1.0 / 60.0)).fill(SLIDE_FILL));
+                pui.span(
+                    Span::new("", (a - c.x_ref)..=(b - c.x_ref + 1.0 / 60.0)).fill(SLIDE_FILL),
+                );
             }
             if ya < 0.0 && yb > 0.0 {
-                pui.hline(egui_plot::HLine::new("", 0.0).color(egui::Color32::from_gray(90)).width(1.0));
+                pui.hline(
+                    egui_plot::HLine::new("", 0.0)
+                        .color(egui::Color32::from_gray(90))
+                        .width(1.0),
+                );
             }
             for (sr, ss) in spec.series.iter().zip(segs) {
                 for seg in ss {
-                    let mut l = Line::new(sr.name, seg).color(sr.colour).width(1.4).allow_hover(false);
+                    let mut l = Line::new(sr.name, seg)
+                        .color(sr.colour)
+                        .width(1.4)
+                        .allow_hover(false);
                     if sr.dashed {
                         l = l.style(LineStyle::Dashed { length: 6.0 });
                     }
@@ -875,10 +1200,20 @@ fn plot(ui: &mut egui::Ui, spec: &PlotSpec, c: &PlotCtx) -> (Option<f64>, Option
                 }
             }
             if let Some(h) = c.hover {
-                pui.vline(VLine::new("", h).color(egui::Color32::from_gray(150)).width(1.0).allow_hover(false));
+                pui.vline(
+                    VLine::new("", h)
+                        .color(egui::Color32::from_gray(150))
+                        .width(1.0)
+                        .allow_hover(false),
+                );
             }
             if let Some(x) = c.cursor {
-                pui.vline(VLine::new("", x).color(CURSOR).width(1.6).allow_hover(false));
+                pui.vline(
+                    VLine::new("", x)
+                        .color(CURSOR)
+                        .width(1.6)
+                        .allow_hover(false),
+                );
             }
         });
     // Legend with the values at the readout time, top-left inside the plot.
@@ -891,12 +1226,19 @@ fn plot(ui: &mut egui::Ui, spec: &PlotSpec, c: &PlotCtx) -> (Option<f64>, Option
         .series
         .iter()
         .map(|sr| {
-            let v = c.readout.map(|r| fmt_value(sr, (sr.get)(r))).unwrap_or_default();
+            let v = c
+                .readout
+                .map(|r| fmt_value(sr, (sr.get)(r)))
+                .unwrap_or_default();
             painter.layout_no_wrap(format!("{} {}", sr.name, v), font.clone(), sr.colour)
         })
         .collect();
     let total: f32 = galleys.iter().map(|g| g.size().x + 10.0).sum();
-    painter.rect_filled(egui::Rect::from_min_size(egui::pos2(x - 3.0, y - 1.0), egui::vec2(total, 15.0)), 3.0, egui::Color32::from_black_alpha(215));
+    painter.rect_filled(
+        egui::Rect::from_min_size(egui::pos2(x - 3.0, y - 1.0), egui::vec2(total, 15.0)),
+        3.0,
+        egui::Color32::from_black_alpha(215),
+    );
     for g in galleys {
         let w = g.size().x;
         painter.galley(egui::pos2(x, y), g, egui::Color32::WHITE);
@@ -907,7 +1249,8 @@ fn plot(ui: &mut egui::Ui, spec: &PlotSpec, c: &PlotCtx) -> (Option<f64>, Option
     let to_t = |p: egui::Pos2| resp.transform.value_from_position(p).x + c.x_ref;
     let hover = r.hover_pos().filter(|p| frame.contains(*p)).map(to_t);
     let press = if r.is_pointer_button_down_on() || r.clicked() {
-        r.interact_pointer_pos().map(|p| (to_t(p), r.drag_started() || r.clicked()))
+        r.interact_pointer_pos()
+            .map(|p| (to_t(p), r.drag_started() || r.clicked()))
     } else {
         None
     };
@@ -921,42 +1264,71 @@ fn inputs_overlay(ctx: &egui::Context, v: &View, panel_h: f32, lock_deg: f32) {
     let steer = v.ch[ch::STEER];
     let half = lock_deg.max(90.0) * 0.5;
     egui::Area::new(egui::Id::new("replay_inputs"))
-        .anchor(egui::Align2::LEFT_BOTTOM, [HUD_TACHO_RIGHT + 10.0, -(panel_h + 16.0)])
+        .anchor(
+            egui::Align2::LEFT_BOTTOM,
+            [HUD_TACHO_RIGHT + 10.0, -(panel_h + 16.0)],
+        )
         .order(egui::Order::Middle)
         .interactable(false)
         .show(ctx, |ui| {
-            egui::Frame::new().fill(egui::Color32::from_rgba_premultiplied(12, 14, 23, 210)).corner_radius(10.0).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-                    let p = ui.painter_at(r.expand(2.0));
-                    let c = r.center();
-                    let rad = 27.0;
-                    let at = |deg: f32, k: f32| {
-                        let a = deg.to_radians();
-                        c + egui::vec2(a.sin(), -a.cos()) * rad * k
-                    };
-                    let ang = raw_steer * half;
-                    p.circle_stroke(c, rad, egui::Stroke::new(5.0, egui::Color32::from_gray(40)));
-                    p.circle_stroke(c, rad, egui::Stroke::new(2.0, egui::Color32::from_gray(170)));
-                    for d in [90.0, 180.0, 270.0] {
-                        p.line_segment([c, at(ang + d, 0.92)], egui::Stroke::new(3.0, egui::Color32::from_gray(150)));
-                    }
-                    p.circle_filled(c, 6.0, egui::Color32::from_gray(60));
-                    // Top mark: driver input; blue tick: steering sent to the rack.
-                    p.line_segment([at(ang, 0.78), at(ang, 1.18)], egui::Stroke::new(4.0, C_YEL));
-                    p.line_segment([at(steer * half, 1.08), at(steer * half, 1.3)], egui::Stroke::new(2.5, C_BLUE));
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(egui::RichText::new("REPLAYED INPUT").small().color(DIM));
-                        ui.label(egui::RichText::new(format!("wheel {:+.0} deg", ang)).monospace().color(C_YEL));
-                        bar(ui, "thr", v.ch[ch::RAW_THR], C_GREEN);
-                        bar(ui, "brk", v.ch[ch::RAW_BRK], C_RED);
-                        if v.ch[ch::RAW_HB] > 0.05 {
-                            ui.label(egui::RichText::new("handbrake").small().color(C_ORANGE));
+            egui::Frame::new()
+                .fill(egui::Color32::from_rgba_premultiplied(12, 14, 23, 210))
+                .corner_radius(10.0)
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
+                        let p = ui.painter_at(r.expand(2.0));
+                        let c = r.center();
+                        let rad = 27.0;
+                        let at = |deg: f32, k: f32| {
+                            let a = deg.to_radians();
+                            c + egui::vec2(a.sin(), -a.cos()) * rad * k
+                        };
+                        let ang = raw_steer * half;
+                        p.circle_stroke(
+                            c,
+                            rad,
+                            egui::Stroke::new(5.0, egui::Color32::from_gray(40)),
+                        );
+                        p.circle_stroke(
+                            c,
+                            rad,
+                            egui::Stroke::new(2.0, egui::Color32::from_gray(170)),
+                        );
+                        for d in [90.0, 180.0, 270.0] {
+                            p.line_segment(
+                                [c, at(ang + d, 0.92)],
+                                egui::Stroke::new(3.0, egui::Color32::from_gray(150)),
+                            );
                         }
+                        p.circle_filled(c, 6.0, egui::Color32::from_gray(60));
+                        // Top mark: driver input; blue tick: steering sent to the rack.
+                        p.line_segment(
+                            [at(ang, 0.78), at(ang, 1.18)],
+                            egui::Stroke::new(4.0, C_YEL),
+                        );
+                        p.line_segment(
+                            [at(steer * half, 1.08), at(steer * half, 1.3)],
+                            egui::Stroke::new(2.5, C_BLUE),
+                        );
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(egui::RichText::new("REPLAYED INPUT").small().color(DIM));
+                            ui.label(
+                                egui::RichText::new(format!("wheel {:+.0} deg", ang))
+                                    .monospace()
+                                    .color(C_YEL),
+                            );
+                            bar(ui, "thr", v.ch[ch::RAW_THR], C_GREEN);
+                            bar(ui, "brk", v.ch[ch::RAW_BRK], C_RED);
+                            if v.ch[ch::RAW_HB] > 0.05 {
+                                ui.label(egui::RichText::new("handbrake").small().color(C_ORANGE));
+                            }
+                        });
                     });
                 });
-            });
         });
 }
 
@@ -966,7 +1338,8 @@ fn bar(ui: &mut egui::Ui, label: &str, v: f32, colour: egui::Color32) {
         let (r, _) = ui.allocate_exact_size(egui::vec2(80.0, 9.0), egui::Sense::hover());
         let p = ui.painter();
         p.rect_filled(r, 2.0, egui::Color32::from_rgb(38, 40, 56));
-        let f = egui::Rect::from_min_size(r.min, egui::vec2(r.width() * v.clamp(0.0, 1.0), r.height()));
+        let f =
+            egui::Rect::from_min_size(r.min, egui::vec2(r.width() * v.clamp(0.0, 1.0), r.height()));
         p.rect_filled(f, 2.0, colour);
         ui.label(egui::RichText::new(format!("{:.2}", v)).small().monospace());
     });
@@ -984,8 +1357,20 @@ mod tests {
             }
             let mut c = [0f32; NCH];
             c[ch::SPEED] = if k % 2 == 0 { k as f32 } else { -(k as f32) };
-            let p = Pose { p: Vec3::ZERO, q: Quat::IDENTITY };
-            r.push(Frame::new(k as f64 / 60.0, p, Vec3::ZERO, [p; 4], &[], c, false));
+            let p = Pose {
+                p: Vec3::ZERO,
+                q: Quat::IDENTITY,
+            };
+            r.push(Frame::new(
+                k as f64 / 60.0,
+                p,
+                [0.0; 3],
+                Vec3::ZERO,
+                [p; 4],
+                &[],
+                c,
+                false,
+            ));
         }
         r
     }
@@ -1002,7 +1387,10 @@ mod tests {
         assert_eq!((max, min), (3598.0, -3599.0));
         assert!(pts.windows(2).all(|w| w[1][0] >= w[0][0]), "time order");
         // Few frames: all of them.
-        assert_eq!(decimate(r.frames(), 10, 20, 400, 0.0, |c| c[ch::SPEED])[0].len(), 10);
+        assert_eq!(
+            decimate(r.frames(), 10, 20, 400, 0.0, |c| c[ch::SPEED])[0].len(),
+            10
+        );
         // A gap splits the line.
         let r = ring(600, Some(300));
         let segs = decimate(r.frames(), 0, 600, 100, 0.0, |c| c[ch::SPEED]);

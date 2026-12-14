@@ -2,11 +2,12 @@
 //! ticks. Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
 use crate::cones::Cone;
-use crate::contact::{static_contacts, CarKin, ContactForce};
+use crate::contact::{resolve, CarKin, ContactForce, ContactState};
 use crate::layout::Layout;
+use crate::scene::{RoadScene, SceneId};
 use crate::shaping::{InputShaper, RawInput};
 use m7_physics::nalgebra::{Point3, Vector3};
-use m7_physics::{Car, CarParams, Composite, Controls, Terrain};
+use m7_physics::{Car, CarParams, Controls, Terrain};
 use std::sync::Arc;
 
 /// Fixed physics tick [s].
@@ -21,15 +22,35 @@ pub struct ContactStats {
     pub active: usize,
     /// Largest total static contact force seen since the last `clear` [N].
     pub peak_force: f64,
-    /// Deepest static penetration since the last `clear` [m].
+    /// Deepest elastic penetration (beyond crush and rail deflection) since the last
+    /// `clear` [m].
     pub peak_depth: f64,
+    /// Largest permanent crush of a car piece face / deflection of a guard rail at a
+    /// contact since the last `clear` [m].
+    pub peak_crush: f64,
+    pub peak_deflection: f64,
+    /// Total static contact force in the last tick [N].
+    pub force: f64,
+    /// Largest per-tick total since the last `advance` began [N] (one value per rendered
+    /// frame for the recorders, so short impacts are not missed between frames).
+    pub frame_peak: f64,
+    /// What the structure model allows in the last tick: the sum of
+    /// `contact::face_force_bound` over the car piece faces in contact [N]; `force` never
+    /// exceeds it.
+    pub force_bound: f64,
 }
 
 pub struct Sim {
     pub car: Car,
     pub layout: Layout,
-    /// Road surface built from `layout.ground` (also handed to the car).
-    pub terrain: Arc<Composite>,
+    /// Ground under the car (also handed to the car): the lot's `layout.terrain()`, or the
+    /// road scene's terrain.
+    pub terrain: Arc<dyn Terrain>,
+    /// Which world this is, and the road scene's data when it is one.
+    pub scene: SceneId,
+    pub road: Option<Arc<RoadScene>>,
+    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
+    pub scene_gen: u32,
     pub cones: Vec<Cone>,
     pub shaper: InputShaper,
     /// Controls sent to the physics in the last tick.
@@ -41,7 +62,14 @@ pub struct Sim {
     pub ticks: u64,
     /// Number of times the car state went non-finite and was reset (should stay 0).
     pub nan_resets: u32,
+    /// Physics faults (steps the car model refused, see `m7_physics::Fault`) since start:
+    /// should stay 0. While `fault` is set the car is frozen at its last good state until
+    /// it is reset (R / Backspace).
+    pub faults: u32,
+    pub fault: Option<String>,
     contacts: Vec<ContactForce>,
+    /// Car crush and guard-rail deflection (`contact::resolve`).
+    pub contact_state: ContactState,
     cone_forces: Vec<(Vector3<f64>, Point3<f64>)>,
     /// Physics-time accumulator for the windowed app.
     accumulator: f64,
@@ -59,17 +87,27 @@ pub struct Sim {
 /// Low-pass cutoff for the force-feedback signals [Hz].
 pub const FFB_CUTOFF_HZ: f64 = 35.0;
 
+/// Distance kept from an end barrier when the car is put back on the road [m].
+const RESET_CLEAR: f64 = 8.0;
+
 impl Sim {
     pub fn new() -> Sim {
         let layout = Layout::parking_lot();
-        let terrain = Arc::new(layout.terrain());
-        let cones = layout.cones.iter().map(|&c| Cone::new(c, terrain.height(c[0], c[1]))).collect();
+        let terrain: Arc<dyn Terrain> = Arc::new(layout.terrain());
+        let cones = layout
+            .cones
+            .iter()
+            .map(|&c| Cone::new(c, terrain.height(c[0], c[1])))
+            .collect();
         let mut car = Car::new(CarParams::roadster());
         car.set_terrain(terrain.clone());
         let mut sim = Sim {
             car,
             layout,
             terrain,
+            scene: SceneId::Lot,
+            road: None,
+            scene_gen: 0,
             cones,
             shaper: InputShaper::default(),
             controls: Controls::default(),
@@ -78,7 +116,10 @@ impl Sim {
             stats: ContactStats::default(),
             ticks: 0,
             nan_resets: 0,
+            faults: 0,
+            fault: None,
             contacts: Vec::new(),
+            contact_state: ContactState::default(),
             cone_forces: Vec::new(),
             accumulator: 0.0,
             log: None,
@@ -98,22 +139,240 @@ impl Sim {
         }
     }
 
+    /// Switch worlds. The car goes to the new scene's start; cones exist on the lot only.
+    /// On error (road scene not baked) nothing changes.
+    pub fn set_scene(&mut self, id: SceneId) -> Result<(), String> {
+        match id {
+            SceneId::Lot => {
+                self.layout = Layout::parking_lot();
+                self.terrain = Arc::new(self.layout.terrain());
+                self.road = None;
+            }
+            SceneId::Ss113 | SceneId::TusaCefalu | SceneId::TusaVillage => {
+                let road = crate::scene::road(id)?;
+                self.layout = Layout::road_scene(&road);
+                self.terrain = road.terrain.clone();
+                self.road = Some(road);
+            }
+        }
+        self.scene = id;
+        // New obstacles: no rail is bent yet.
+        self.contact_state = ContactState::default();
+        self.scene_gen = self.scene_gen.wrapping_add(1);
+        self.car.set_terrain(self.terrain.clone());
+        self.reset_cones();
+        self.reset_to_start();
+        Ok(())
+    }
+
     pub fn reset_to_start(&mut self) {
         let (p, yaw) = self.layout.spawn;
         self.teleport(p, yaw);
     }
 
-    /// Put the car back on its wheels where it is, same heading, stopped.
+    /// Put the car back on its wheels where it is, same heading, stopped. On a road scene:
+    /// at the nearest road point instead, in the right-hand lane for the direction the car
+    /// was facing (on that road's own level: a bridge deck, a tunnel floor).
     pub fn reset_in_place(&mut self) {
         let pose = self.car.chassis_pose();
         let fwd = pose.rotation * Vector3::x();
         let yaw = (-fwd.z).atan2(fwd.x);
         let p = [pose.translation.x, pose.translation.z];
+        if let Some((q, y, level)) = self.road_reset_point(p, yaw) {
+            self.teleport_level(q, y, level);
+            return;
+        }
         self.teleport(p, yaw);
     }
 
+    /// Nearest right-hand lane point, heading and the height of that road's own level there
+    /// on the road scene (None on the lot).
+    pub fn road_reset_point(&self, p: [f64; 2], yaw: f64) -> Option<([f64; 2], f64, f64)> {
+        let road = self.road.as_ref()?;
+        let t = &road.terrain;
+        let (ri, s, _, ryaw) = t.nearest_section(p[0], p[1])?;
+        // Same way as the road or against it?
+        let along = (yaw - ryaw).cos() >= 0.0;
+        // Keep clear of the end barriers: a car put down at the barrier would start inside it.
+        let ss = t.samples(ri);
+        let closed = m7_scene::format::flags::CLOSED;
+        let lo = ss.iter().find(|q| q.flags & closed == 0).map_or(s, |q| q.s);
+        let hi = ss
+            .iter()
+            .rev()
+            .find(|q| q.flags & closed == 0)
+            .map_or(s, |q| q.s);
+        let s = if hi - lo > 2.0 * RESET_CLEAR {
+            s.clamp(lo + RESET_CLEAR, hi - RESET_CLEAR)
+        } else {
+            s
+        };
+        let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
+        // A narrow street has room for one car only: its middle.
+        // (offset to the right of the road's direction; the middle of the asphalt).
+        let mid = 0.5 * (smp.hw[1] - smp.hw[0]);
+        let total = smp.hw[0] + smp.hw[1];
+        let d = if ri == 0 || smp.kerb == [0.0; 2] && smp.hw[0] == smp.hw[1] {
+            if along {
+                crate::scene::lane_offset(smp)
+            } else {
+                -m7_scene::bake::lane_offset_left(smp)
+            }
+        } else {
+            mid + if total < 5.2 {
+                0.0
+            } else if along {
+                (0.25 * total).min(1.3)
+            } else {
+                -(0.25 * total).min(1.3)
+            }
+        };
+        let (q, ry, level) = t.road_point(ri, s, d);
+        Some((q, if along { ry } else { ry + std::f64::consts::PI }, level))
+    }
+
+    /// On a road scene: put the car on the route (road 0) at a station [m] or at the route
+    /// On a road scene: where the car is along road 0 and what lies ahead in the direction
+    /// it faces: "km 12.3 | 8.6 km to Cefalù | next Finale 1.2 km". The far end is the
+    /// last town (else any place) along the route that way.
+    pub fn route_readout(&self) -> Option<String> {
+        let road = self.road.as_ref()?;
+        let t = &road.terrain;
+        let cg = self.car.cg_position();
+        let (s, _, ryaw) = t.nearest_on(0, cg.x, cg.z)?;
+        let f = self.car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
+        let yaw = (-f.z).atan2(f.x);
+        let dir = if (yaw - ryaw).cos() >= 0.0 { 1.0 } else { -1.0 };
+        let mut out = format!("km {:.1}", s / 1000.0);
+        // Off the route on a named street of a village: its name first.
+        if let Some((ri, _, d, _)) = t.nearest_section(cg.x, cg.z) {
+            let r = &road.scene.roads[ri];
+            if ri != 0
+                && r.kind == m7_scene::format::RoadKind::Street
+                && d.abs() < 8.0
+                && !r.name.is_empty()
+                && !r.name.ends_with(" street")
+            {
+                out = format!("{} | {out}", r.name);
+            }
+        }
+        let places = &road.scene.places;
+        let ahead = |p: &&m7_scene::format::Place| (p.s - s) * dir > 30.0;
+        let towns = places.iter().filter(|p| p.kind == "town").filter(ahead);
+        let end = towns
+            .max_by(|a, b| (a.s * dir).total_cmp(&(b.s * dir)))
+            .or_else(|| {
+                places
+                    .iter()
+                    .filter(ahead)
+                    .max_by(|a, b| (a.s * dir).total_cmp(&(b.s * dir)))
+            });
+        if let Some(e) = end {
+            out += &format!(" | {:.1} km to {}", (e.s - s).abs() / 1000.0, e.name);
+        }
+        if let Some(n) = places
+            .iter()
+            .filter(ahead)
+            .min_by(|a, b| (a.s - s).abs().total_cmp(&(b.s - s).abs()))
+        {
+            if end.is_none_or(|e| e.name != n.name) {
+                out += &format!(" | next {} {:.1} km", n.name, (n.s - s).abs() / 1000.0);
+            }
+        }
+        Some(out)
+    }
+
+    /// point nearest a named place (case-insensitive prefix; - and _ read as spaces), right-hand lane, facing west
+    /// (decreasing station). Returns what was done.
+    pub fn place_at(&mut self, what: &str) -> Result<String, String> {
+        let road = self.road.clone().ok_or("not on a road scene")?;
+        let t = &road.terrain;
+        let want = what.trim();
+        let (s, label) = match want.parse::<f64>() {
+            Ok(s) if s.is_finite() => (s, format!("station {s:.0} m")),
+            _ => {
+                // "castel-di-tusa" and "castel_di_tusa" name the same place as "Castel di Tusa"
+                let norm = |n: &str| n.to_lowercase().replace(['-', '_'], " ");
+                let low = norm(want);
+                let p = road
+                    .scene
+                    .places
+                    .iter()
+                    .find(|p| norm(&p.name) == low)
+                    .or_else(|| {
+                        road.scene
+                            .places
+                            .iter()
+                            .find(|p| norm(&p.name).starts_with(&low))
+                    })
+                    .ok_or_else(|| {
+                        format!(
+                            "no place '{want}' on this road (known: {})",
+                            road.scene
+                                .places
+                                .iter()
+                                .map(|p| p.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    })?;
+                // A place with its own start pose (off road 0: the camping's lane).
+                if let Some([x, z, yaw]) = p.start {
+                    let label = format!("{} (at {x:.0}, {z:.0})", p.name);
+                    self.teleport([x, z], yaw);
+                    return Ok(label);
+                }
+                (p.s, format!("{} (station {:.0} m)", p.name, p.s))
+            }
+        };
+        let ss = t.samples(0);
+        let closed = m7_scene::format::flags::CLOSED;
+        let lo = ss
+            .iter()
+            .find(|q| q.flags & closed == 0)
+            .map_or(0.0, |q| q.s);
+        let hi = ss
+            .iter()
+            .rev()
+            .find(|q| q.flags & closed == 0)
+            .map_or(0.0, |q| q.s);
+        let s = s.clamp(lo + RESET_CLEAR, hi - RESET_CLEAR);
+        let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
+        let d = -m7_scene::bake::lane_offset_left(smp);
+        let (q, ry, level) = t.road_point(0, s, d);
+        self.teleport_level(q, ry + std::f64::consts::PI, level);
+        Ok(format!("{label}, facing west"))
+    }
+
+    /// Place the car at (x, z) facing `yaw`, stopped. On a road scene it goes onto the level
+    /// of the nearest road when it is on or next to that road's formation (the floor in a
+    /// tunnel, not the hill above it), else onto the top level.
     pub fn teleport(&mut self, p: [f64; 2], yaw: f64) {
-        self.car.reset(Vector3::new(p[0], 0.0, p[1]), yaw);
+        let level = self
+            .road
+            .as_ref()
+            .and_then(|r| {
+                let t = &r.terrain;
+                let (ri, s, d, _) = t.nearest_section(p[0], p[1])?;
+                let smp =
+                    &t.samples(ri)[(s.round().max(0.0) as usize).min(t.samples(ri).len() - 1)];
+                let edge = if d < 0.0 { smp.hw[0] } else { smp.hw[1] } + smp.verge;
+                (d.abs() <= edge + 2.0).then(|| t.design_y(ri, s, d.clamp(-edge, edge)))
+            })
+            .unwrap_or(f64::INFINITY);
+        self.teleport_level(p, yaw, level);
+    }
+
+    /// `teleport` onto the terrain level nearest `level` (world Y).
+    pub fn teleport_level(&mut self, p: [f64; 2], yaw: f64, level: f64) {
+        // Road scenes are not flat: drop the car from a little higher so no wheel starts
+        // below a sloping surface.
+        let lift = if self.road.is_some() { 0.12 } else { 0.0 };
+        self.car
+            .reset_near(Vector3::new(p[0], lift, p[1]), yaw, level);
+        // A fresh car: no crush (bent rails stay bent), no fault.
+        self.contact_state.reset_car();
+        self.fault = None;
         self.shaper.reset();
         self.pending_up = 0;
         self.pending_down = 0;
@@ -135,20 +394,68 @@ impl Sim {
 
     /// Put all cones back where they started.
     pub fn reset_cones(&mut self) {
-        self.cones = self.layout.cones.iter().map(|&c| Cone::new(c, self.terrain.height(c[0], c[1]))).collect();
+        self.cones = self
+            .layout
+            .cones
+            .iter()
+            .map(|&c| Cone::new(c, self.terrain.height(c[0], c[1])))
+            .collect();
     }
 
     pub fn car_is_finite(&self) -> bool {
         self.car.state().iter().all(|v| v.is_finite())
     }
 
-    /// Advance one fixed tick.
+    /// The contacts applied in the last tick.
+    pub fn contacts_debug(&self) -> &[ContactForce] {
+        &self.contacts
+    }
+
+    /// The on-screen message while the car is frozen by a physics fault.
+    pub fn fault_message(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+
+    /// A step the physics refused (or a non-finite state): the car stays frozen at its
+    /// last good state; the message goes on screen and the state to stderr once, with
+    /// enough to set the situation up again.
+    fn on_fault(&mut self, why: String) {
+        self.faults += 1;
+        self.fault = Some(format!("physics fault ({why}) - press R to reset"));
+        let pose = self.car.chassis_pose();
+        let q = pose.rotation.quaternion();
+        let v = self.car.velocity();
+        let w = self.car.angular_velocity();
+        let cg = self.car.cg_position();
+        let mut msg = format!(
+            "PHYSICS FAULT at tick {} (car time {:.3} s): {why}\n  scene {:?} road position {:?}\n  CG {:.4} {:.4} {:.4}  chassis origin {:.4} {:.4} {:.4}\n  orientation (w, i, j, k) {:.6} {:.6} {:.6} {:.6}  up {:?}\n  velocity (world) {:.4} {:.4} {:.4} m/s  angular velocity (chassis) {:.4} {:.4} {:.4} rad/s\n  gear {}  wheel travel {:?}\n  contacts last tick: {} totalling {:.1} kN",
+            self.ticks, self.car.time(), self.scene, self.road_position(), cg.x, cg.y, cg.z, pose.translation.x, pose.translation.y, pose.translation.z,
+            q.w, q.i, q.j, q.k, (pose.rotation * Vector3::y()).as_slice(), v.x, v.y, v.z, w.x, w.y, w.z, self.car.gear(),
+            self.car.telemetry().wheels.map(|t| t.travel), self.contacts.len(), self.stats.force / 1e3
+        );
+        for c in &self.contacts {
+            msg += &format!("\n    at {:.3} {:.3} {:.3} force {:.1} {:.1} {:.1} kN depth {:.3} crush {:.3} deflection {:.3}", c.point.x, c.point.y, c.point.z, c.force.x / 1e3, c.force.y / 1e3, c.force.z / 1e3, c.depth, c.crush, c.deflection);
+        }
+        msg += &format!(
+            "\n  crush per piece (front, rear, right, left, top, bottom) {:?}",
+            self.contact_state.crush
+        );
+        eprintln!("{msg}");
+    }
+
+    /// Advance one fixed tick. Frozen (nothing moves) while a physics fault stands.
     pub fn tick(&mut self, raw: &RawInput) {
+        if self.fault.is_some() {
+            self.stats.active = 0;
+            self.stats.force = 0.0;
+            return;
+        }
         let t = self.car.telemetry();
         let rear_slip = t.wheels[2].kappa.max(t.wheels[3].kappa);
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
         self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
-        self.shaper.full_lock_deg = 24.7 * self.car.params().steering.rack_travel / 0.050;
+        self.shaper.full_lock_deg = self.car.info().full_lock_deg.abs();
+        self.shaper.slip_rate = InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed);
         let mut c = self.shaper.update(raw, t.speed, rear_slip, rear_alpha, DT);
         // Edge-triggered shifts: true for exactly one physics call each.
         if self.pending_up > 0 {
@@ -162,15 +469,31 @@ impl Sim {
         let kin = CarKin::of(&self.car);
 
         // Static world contacts.
-        static_contacts(&kin, &self.layout, &mut self.contacts);
+        resolve(
+            &kin,
+            &self.layout,
+            &mut self.contact_state,
+            &mut self.contacts,
+        );
         let mut total = Vector3::zeros();
         for cf in &self.contacts {
             self.car.add_external_force(cf.force, cf.point);
             total += cf.force;
             self.stats.peak_depth = self.stats.peak_depth.max(cf.depth);
+            self.stats.peak_crush = self.stats.peak_crush.max(cf.crush);
+            self.stats.peak_deflection = self.stats.peak_deflection.max(cf.deflection);
         }
         self.stats.active = self.contacts.len();
-        self.stats.peak_force = self.stats.peak_force.max(total.norm());
+        let mut faces: Vec<(u8, u8)> = self.contacts.iter().map(|c| (c.piece, c.face)).collect();
+        faces.sort_unstable();
+        faces.dedup();
+        self.stats.force_bound = faces
+            .iter()
+            .map(|&(p, f)| crate::contact::face_force_bound(p as usize, f as usize))
+            .sum();
+        self.stats.force = total.norm();
+        self.stats.peak_force = self.stats.peak_force.max(self.stats.force);
+        self.stats.frame_peak = self.stats.frame_peak.max(self.stats.force);
 
         // Cones (they also push back on the car).
         self.cone_forces.clear();
@@ -195,10 +518,14 @@ impl Sim {
             }
         }
 
-        if !self.car_is_finite() {
-            // Should never happen; keep the app alive and count it (the self-test fails on it).
+        if let Some(f) = self.car.fault() {
+            self.on_fault(f.to_string());
+        } else if !self.car_is_finite() {
+            // The physics refuses non-finite steps, so this should never happen; keep the
+            // app alive and count it (the self-test fails on it).
             self.nan_resets += 1;
             self.reset_to_start();
+            self.on_fault("non-finite state; car put back at the start".into());
         }
         for (i, cone) in self.cones.iter_mut().enumerate() {
             if !cone.is_finite() {
@@ -217,12 +544,17 @@ impl Sim {
         let speed = (v.x * v.x + v.z * v.z).sqrt();
         let beta = if speed > 1.0 {
             let b = v.z.atan2(v.x.abs()).to_degrees();
-            if v.x < 0.0 { (180.0 - b.abs()) * b.signum() } else { b }
+            if v.x < 0.0 {
+                (180.0 - b.abs()) * b.signum()
+            } else {
+                b
+            }
         } else {
             0.0
         };
         let w = &t.wheels;
         let d = f64::to_degrees;
+        let road = self.road_position();
         let vals: [f64; crate::drivelog::NCH] = [
             self.ticks as f64 * DT,
             t.speed * 3.6,
@@ -238,21 +570,50 @@ impl Sim {
             t.long_g,
             d(t.yaw_rate),
             beta,
-            w[0].fz, w[1].fz, w[2].fz, w[3].fz,
-            w[0].kappa, w[1].kappa, w[2].kappa, w[3].kappa,
-            d(w[0].alpha), d(w[1].alpha), d(w[2].alpha), d(w[3].alpha),
-            w[0].sliding, w[1].sliding, w[2].sliding, w[3].sliding,
-            d(w[0].camber), d(w[1].camber), d(w[2].camber), d(w[3].camber),
+            w[0].fz,
+            w[1].fz,
+            w[2].fz,
+            w[3].fz,
+            w[0].kappa,
+            w[1].kappa,
+            w[2].kappa,
+            w[3].kappa,
+            d(w[0].alpha),
+            d(w[1].alpha),
+            d(w[2].alpha),
+            d(w[3].alpha),
+            w[0].sliding,
+            w[1].sliding,
+            w[2].sliding,
+            w[3].sliding,
+            d(w[0].camber),
+            d(w[1].camber),
+            d(w[2].camber),
+            d(w[3].camber),
             t.frame_twist_deg,
             t.lsd_torque,
             pose.translation.x,
             pose.translation.z,
+            pose.translation.y,
+            road.map_or(f64::NAN, |r| r.0 as f64),
+            road.map_or(f64::NAN, |r| r.1),
+            road.map_or(f64::NAN, |r| r.2),
+            self.stats.force,
         ];
         vals.map(|x| x as f32)
     }
 
+    /// Where the CG is on the road scene: (road, station s [m], lateral offset d from the
+    /// centre line [m], positive to the right looking along s). None on the lot.
+    pub fn road_position(&self) -> Option<(usize, f64, f64)> {
+        let p = self.car.cg_position();
+        let (ri, s, d, _) = self.road.as_ref()?.terrain.nearest_section(p.x, p.z)?;
+        Some((ri, s, d))
+    }
+
     /// Advance by real elapsed time `dt` using the accumulator. Returns ticks run.
     pub fn advance(&mut self, dt: f64, raw: &RawInput) -> u32 {
+        self.stats.frame_peak = 0.0;
         self.accumulator += dt.min(MAX_CATCH_UP);
         let mut n = 0;
         while self.accumulator >= DT {
@@ -264,3 +625,69 @@ impl Sim {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lot -> SS113 -> lot. Without the baked scene the switch must fail cleanly and leave
+    /// the lot as it was.
+    #[test]
+    fn scene_switch_round_trip() {
+        let mut sim = Sim::new();
+        let cones = sim.cones.len();
+        assert!(cones > 0);
+        match sim.set_scene(SceneId::Ss113) {
+            Err(e) => {
+                assert!(e.contains("not baked") || e.contains("m7scene"), "{e}");
+                assert_eq!(sim.scene, SceneId::Lot);
+                assert_eq!(sim.cones.len(), cones);
+                eprintln!("SS113 scene not baked: switch test reduced to the error path");
+            }
+            Ok(()) => {
+                assert_eq!(sim.scene, SceneId::Ss113);
+                assert!(sim.cones.is_empty(), "no cones on the road");
+                assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
+                // Drive off from the start: 3 s of throttle, the car stays finite and on
+                // the asphalt of the main road.
+                let raw = RawInput {
+                    throttle: 0.6,
+                    ..Default::default()
+                };
+                let t0 = std::time::Instant::now();
+                for _ in 0..3000 {
+                    sim.tick(&raw);
+                }
+                let road_rate = 3000.0 / t0.elapsed().as_secs_f64();
+                assert!(sim.car_is_finite());
+                assert_eq!(sim.nan_resets, 0);
+                let p = sim.car.cg_position();
+                let (surface, _) = sim
+                    .road
+                    .as_ref()
+                    .unwrap()
+                    .terrain
+                    .surface_near(p.x, p.z, p.y);
+                assert!(
+                    matches!(
+                        surface,
+                        m7_scene::Surface::Asphalt | m7_scene::Surface::Paint
+                    ),
+                    "{surface:?} at {p:?}"
+                );
+                assert!(sim.car.telemetry().speed > 5.0);
+                // Reset in place puts it back in a lane.
+                sim.reset_in_place();
+                assert!(sim.car_is_finite());
+                sim.set_scene(SceneId::Lot).unwrap();
+                assert_eq!(sim.cones.len(), cones);
+                let t0 = std::time::Instant::now();
+                for _ in 0..3000 {
+                    sim.tick(&raw);
+                }
+                let lot_rate = 3000.0 / t0.elapsed().as_secs_f64();
+                eprintln!("full sim ticks/s (car + contacts), first 3 s from the start: SS113 {road_rate:.0}, lot {lot_rate:.0}");
+                assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
+            }
+        }
+    }
+}

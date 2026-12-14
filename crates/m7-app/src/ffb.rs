@@ -16,7 +16,9 @@
 
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use bevy::platform::time::Instant;
+#[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
+use std::time::Duration;
 
 pub const LOGITECH: u16 = 0x046d;
 
@@ -86,7 +88,16 @@ pub struct FfbSettings {
 
 impl Default for FfbSettings {
     fn default() -> Self {
-        FfbSettings { enabled: false, confirmed: false, strength: 0.5, gain: 0.15, damping: 0.03, min_force: 0.0, invert: false, slide_rumble: 0.12 }
+        FfbSettings {
+            enabled: false,
+            confirmed: false,
+            strength: 0.5,
+            gain: 0.15,
+            damping: 0.03,
+            min_force: 0.0,
+            invert: false,
+            slide_rumble: 0.12,
+        }
     }
 }
 
@@ -99,7 +110,12 @@ impl FfbSettings {
 
     pub fn from_json(v: &Value) -> FfbSettings {
         let d = FfbSettings::default();
-        let f = |k: &str, d: f32| v.get(k).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(d);
+        let f = |k: &str, d: f32| {
+            v.get(k)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(d)
+        };
         let b = |k: &str, d: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
         let confirmed = b("confirmed", d.confirmed);
         FfbSettings {
@@ -186,7 +202,10 @@ const RUMBLE_AMP_RATE: f32 = 1.5;
 /// Mean slip angle [rad] and mean slip ratio of the rear axle.
 pub fn rear_slip(t: &m7_physics::Telemetry) -> (f32, f32) {
     let w = &t.wheels;
-    (0.5 * (w[2].alpha + w[3].alpha) as f32, 0.5 * (w[2].kappa + w[3].kappa) as f32)
+    (
+        0.5 * (w[2].alpha + w[3].alpha) as f32,
+        0.5 * (w[2].kappa + w[3].kappa) as f32,
+    )
 }
 
 /// Rear slide -> (amplitude, frequency [Hz]) of the rumble. `speed` is the car's
@@ -196,10 +215,12 @@ pub fn slide_rumble(rear_alpha: f32, rear_kappa: f32, speed: f32, setting: f32) 
     if !(rear_alpha.is_finite() && rear_kappa.is_finite() && speed.is_finite()) {
         return (0.0, RUMBLE_HZ.0);
     }
-    let a = (rear_alpha.abs().to_degrees() - REAR_SLIDE_DEG) / (REAR_SLIDE_FULL_DEG - REAR_SLIDE_DEG);
+    let a =
+        (rear_alpha.abs().to_degrees() - REAR_SLIDE_DEG) / (REAR_SLIDE_FULL_DEG - REAR_SLIDE_DEG);
     let k = (rear_kappa.abs() - REAR_KAPPA_FROM) / (REAR_KAPPA_FULL - REAR_KAPPA_FROM);
     let x = a.max(k).clamp(0.0, 1.0);
-    let gate = ((speed.abs() - RUMBLE_SPEED_FROM) / (RUMBLE_SPEED_FULL - RUMBLE_SPEED_FROM)).clamp(0.0, 1.0);
+    let gate = ((speed.abs() - RUMBLE_SPEED_FROM) / (RUMBLE_SPEED_FULL - RUMBLE_SPEED_FROM))
+        .clamp(0.0, 1.0);
     // sqrt: clearly there soon after the onset, then growing more slowly.
     let amp = setting.clamp(0.0, RUMBLE_MAX) * x.sqrt() * gate;
     (amp, RUMBLE_HZ.0 + (RUMBLE_HZ.1 - RUMBLE_HZ.0) * x)
@@ -214,10 +235,18 @@ pub struct Rumble {
 
 impl Rumble {
     pub fn step(&mut self, dt: f32, amp: f32, hz: f32) -> f32 {
-        let amp = if amp.is_finite() { amp.clamp(0.0, RUMBLE_MAX) } else { 0.0 };
+        let amp = if amp.is_finite() {
+            amp.clamp(0.0, RUMBLE_MAX)
+        } else {
+            0.0
+        };
         let max = RUMBLE_AMP_RATE * dt;
         self.amp += (amp - self.amp).clamp(-max, max);
-        let hz = if hz.is_finite() { hz.clamp(1.0, 100.0) } else { RUMBLE_HZ.0 };
+        let hz = if hz.is_finite() {
+            hz.clamp(1.0, 100.0)
+        } else {
+            RUMBLE_HZ.0
+        };
         self.phase = (self.phase + hz * dt).fract();
         if self.amp <= 0.0 {
             self.phase = 0.0;
@@ -373,7 +402,10 @@ impl Ffb {
             status: Mutex::new(Status::default()),
         });
         let s2 = shared.clone();
-        let thread = std::thread::Builder::new().name("ffb".into()).spawn(move || writer(s2)).ok();
+        let thread = std::thread::Builder::new()
+            .name("ffb".into())
+            .spawn(move || writer(s2))
+            .ok();
         Ffb { shared, thread }
     }
 
@@ -385,7 +417,11 @@ impl Ffb {
     }
 
     pub fn status(&self) -> Status {
-        self.shared.status.lock().map(|s| s.clone()).unwrap_or_default()
+        self.shared
+            .status
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
     }
 
     pub fn shutdown(&mut self) {
@@ -404,6 +440,7 @@ impl Drop for Ffb {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Open {
     dev: hidapi::HidDevice,
     range: RangeCmd,
@@ -412,6 +449,7 @@ struct Open {
     last: Option<[u8; 7]>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn write(dev: &hidapi::HidDevice, r: &[u8; 7]) -> Result<usize, String> {
     // No report id on this device: hidapi wants 0x00 first and strips it.
     let mut buf = [0u8; 8];
@@ -420,7 +458,10 @@ fn write(dev: &hidapi::HidDevice, r: &[u8; 7]) -> Result<usize, String> {
 }
 
 /// First supported Logitech wheel: (device, key, description, range command).
-fn open_wheel(api: &mut hidapi::HidApi) -> Result<(hidapi::HidDevice, String, String, RangeCmd), String> {
+#[cfg(not(target_arch = "wasm32"))]
+fn open_wheel(
+    api: &mut hidapi::HidApi,
+) -> Result<(hidapi::HidDevice, String, String, RangeCmd), String> {
     api.refresh_devices().map_err(|e| e.to_string())?;
     let mut seen = Vec::new();
     // A wheel exposes several HID collections (on macOS the G29 has two vendor-page ones
@@ -434,7 +475,11 @@ fn open_wheel(api: &mut hidapi::HidApi) -> Result<(hidapi::HidDevice, String, St
         }
         seen.push(format!("{:04x}:{:04x}", d.vendor_id(), d.product_id()));
         if let Some((name, range)) = supported(d.vendor_id(), d.product_id()) {
-            let desc = format!("{name} ({}, {})", device_key(d.vendor_id(), d.product_id()), d.product_string().unwrap_or("?"));
+            let desc = format!(
+                "{name} ({}, {})",
+                device_key(d.vendor_id(), d.product_id()),
+                d.product_string().unwrap_or("?")
+            );
             return match d.open_device(api) {
                 Ok(dev) => Ok((dev, device_key(d.vendor_id(), d.product_id()), desc, range)),
                 Err(e) => Err(format!("found {desc} but could not open it: {e}")),
@@ -444,10 +489,14 @@ fn open_wheel(api: &mut hidapi::HidApi) -> Result<(hidapi::HidDevice, String, St
     if seen.is_empty() {
         Err("no Logitech HID device found".into())
     } else {
-        Err(format!("no supported Logitech wheel (seen {})", seen.join(", ")))
+        Err(format!(
+            "no supported Logitech wheel (seen {})",
+            seen.join(", ")
+        ))
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn writer(sh: Arc<Shared>) {
     let mut api: Option<hidapi::HidApi> = None;
     let mut open: Option<Open> = None;
@@ -482,7 +531,9 @@ fn writer(sh: Arc<Shared>) {
                 match hidapi::HidApi::new() {
                     Ok(a) => api = Some(a),
                     Err(e) => {
-                        let msg = format!("FFB: HID unavailable: {e}; carrying on without force feedback");
+                        let msg = format!(
+                            "FFB: HID unavailable: {e}; carrying on without force feedback"
+                        );
                         if msg != logged {
                             bevy::log::warn!("{msg}");
                             logged = msg;
@@ -499,11 +550,19 @@ fn writer(sh: Arc<Shared>) {
                             s.device = Some((key.clone(), desc.clone()));
                             s.last_error = None;
                         });
-                        open = Some(Open { dev, range, sent_range: None, spring_off: None, last: None });
+                        open = Some(Open {
+                            dev,
+                            range,
+                            sent_range: None,
+                            spring_off: None,
+                            last: None,
+                        });
                         out = OutputStage::default();
                     }
                     Err(e) => {
-                        let msg = format!("FFB: {e}; carrying on without force feedback (retrying every 2 s)");
+                        let msg = format!(
+                            "FFB: {e}; carrying on without force feedback (retrying every 2 s)"
+                        );
                         if msg != logged {
                             bevy::log::info!("{msg}");
                             logged = msg;
@@ -522,7 +581,14 @@ fn writer(sh: Arc<Shared>) {
             // Spring off while our FFB is on (or testing), firmware spring otherwise.
             let want_off = cmd.enabled || cmd.test.is_some();
             if result.is_ok() && o.spring_off != Some(want_off) {
-                result = write(&o.dev, if want_off { &AUTOCENTRE_OFF } else { &AUTOCENTRE_ON });
+                result = write(
+                    &o.dev,
+                    if want_off {
+                        &AUTOCENTRE_OFF
+                    } else {
+                        &AUTOCENTRE_ON
+                    },
+                );
                 o.spring_off = Some(want_off);
             }
             let fresh = (now - cmd.stamp).as_secs_f32() < WATCHDOG_S;
@@ -538,7 +604,10 @@ fn writer(sh: Arc<Shared>) {
                     let base = out.step(dt, cmd.target, on);
                     if on {
                         // Ramps in with the steering force after enabling / a reset.
-                        with_rumble(base, rumble.step(dt, cmd.rumble_amp * out.ramp, cmd.rumble_hz))
+                        with_rumble(
+                            base,
+                            rumble.step(dt, cmd.rumble_amp * out.ramp, cmd.rumble_hz),
+                        )
                     } else {
                         rumble = Rumble::default();
                         base
@@ -575,6 +644,7 @@ fn writer(sh: Arc<Shared>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// `--ffb-test`: list Logitech HID devices, open the wheel, play the direction pulses at
 /// 20 %, stop, restore the spring. Returns success.
 pub fn cli_test(invert: bool) -> bool {
@@ -594,7 +664,11 @@ pub fn cli_test(invert: bool) -> bool {
             d.interface_number(),
             d.usage_page(),
             d.usage(),
-            if supported(d.vendor_id(), d.product_id()).is_some() { " (supported)" } else { "" }
+            if supported(d.vendor_id(), d.product_id()).is_some() {
+                " (supported)"
+            } else {
+                ""
+            }
         );
     }
     let (dev, _, desc, _) = match open_wheel(&mut api) {
@@ -633,8 +707,24 @@ pub fn cli_test(invert: bool) -> bool {
     }
     send("stop", &STOP);
     send("autocentre on", &AUTOCENTRE_ON);
-    println!("ffb-test: {}", if ok { "done: did the wheel pull left, then right?" } else { "writes failed" });
+    println!(
+        "ffb-test: {}",
+        if ok {
+            "done: did the wheel pull left, then right?"
+        } else {
+            "writes failed"
+        }
+    );
     ok
+}
+
+/// The web build: no HID access, so no writer and no wheel test.
+#[cfg(target_arch = "wasm32")]
+fn writer(_sh: Arc<Shared>) {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn cli_test(_invert: bool) -> bool {
+    false
 }
 
 /// Frame side: the writer handle and the calibration state.
@@ -670,7 +760,14 @@ pub struct FfbPlugin {
 impl bevy::prelude::Plugin for FfbPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
         use bevy::prelude::*;
-        let mut res = FfbRes { ffb: if self.enabled { Some(Ffb::start()) } else { None }, ..Default::default() };
+        let mut res = FfbRes {
+            ffb: if self.enabled {
+                Some(Ffb::start())
+            } else {
+                None
+            },
+            ..Default::default()
+        };
         if self.demo && !self.enabled {
             res.demo = true;
             res.status.device = Some(("demo".into(), "Demo FFB wheel (no device)".into()));
@@ -716,7 +813,12 @@ fn ffb_system(
         .devices
         .iter()
         .filter(|d| d.connected)
-        .find_map(|d| wheel.profile(&d.name).and_then(|p| p.get(crate::wheel::Func::Steer)).map(|b| b.invert))
+        .find_map(|d| {
+            wheel
+                .profile(&d.name)
+                .and_then(|p| p.get(crate::wheel::Func::Steer))
+                .map(|b| b.invert)
+        })
         .unwrap_or(false);
     if sim.resets != res.last_resets {
         res.last_resets = sim.resets;
@@ -733,8 +835,12 @@ fn ffb_system(
     let mut target = target_force(&input, &set);
     let vel = sim.car.velocity();
     let (rear_alpha, rear_kappa) = rear_slip(sim.car.telemetry());
-    let (rumble_amp, rumble_hz) =
-        slide_rumble(rear_alpha, rear_kappa, (vel.x * vel.x + vel.z * vel.z).sqrt() as f32, set.slide_rumble);
+    let (rumble_amp, rumble_hz) = slide_rumble(
+        rear_alpha,
+        rear_kappa,
+        (vel.x * vel.x + vel.z * vel.z).sqrt() as f32,
+        set.slide_rumble,
+    );
     if flip {
         target = -target;
     }
@@ -764,7 +870,10 @@ fn ffb_system(
     }
 }
 
-fn ffb_on_exit(mut exit: bevy::prelude::MessageReader<bevy::app::AppExit>, mut res: bevy::prelude::ResMut<FfbRes>) {
+fn ffb_on_exit(
+    mut exit: bevy::prelude::MessageReader<bevy::app::AppExit>,
+    mut res: bevy::prelude::ResMut<FfbRes>,
+) {
     if exit.read().next().is_some() {
         if let Some(mut f) = res.ffb.take() {
             f.shutdown();
@@ -803,23 +912,89 @@ mod tests {
         assert_eq!(soft_clip(-0.6), -0.6);
         assert!(soft_clip(0.9) > 0.8 && soft_clip(0.9) < 0.9);
         assert!(soft_clip(10.0) <= 1.0 && soft_clip(10.0) > 0.99);
-        assert!(soft_clip(1.5) > soft_clip(1.2), "still rising near the limit");
-        let s = FfbSettings { strength: 1.0, gain: 0.3, damping: 0.0, ..Default::default() };
-        let at = |nm: f32| target_force(&FfbInput { torque_nm: nm, speed: 15.0, ..Default::default() }, &s);
+        assert!(
+            soft_clip(1.5) > soft_clip(1.2),
+            "still rising near the limit"
+        );
+        let s = FfbSettings {
+            strength: 1.0,
+            gain: 0.3,
+            damping: 0.0,
+            ..Default::default()
+        };
+        let at = |nm: f32| {
+            target_force(
+                &FfbInput {
+                    torque_nm: nm,
+                    speed: 15.0,
+                    ..Default::default()
+                },
+                &s,
+            )
+        };
         // Aligning torque: car steered right -> torque negative -> wheel pulled left.
-        assert!((at(-2.1) + 0.3).abs() < 1e-6, "2.1 Nm * 0.3 gain = 0.3 of the motor");
-        assert!(at(4.0) > 0.0, "a reversed torque (tail out) pulls the other way");
+        assert!(
+            (at(-2.1) + 0.3).abs() < 1e-6,
+            "2.1 Nm * 0.3 gain = 0.3 of the motor"
+        );
+        assert!(
+            at(4.0) > 0.0,
+            "a reversed torque (tail out) pulls the other way"
+        );
         assert!(at(100.0) <= HARD_CAP && at(-100.0) >= -HARD_CAP);
-        let half = target_force(&FfbInput { torque_nm: -2.1, speed: 15.0, ..Default::default() }, &FfbSettings { strength: 0.5, gain: 0.3, damping: 0.0, ..Default::default() });
+        let half = target_force(
+            &FfbInput {
+                torque_nm: -2.1,
+                speed: 15.0,
+                ..Default::default()
+            },
+            &FfbSettings {
+                strength: 0.5,
+                gain: 0.3,
+                damping: 0.0,
+                ..Default::default()
+            },
+        );
         assert!((half + 0.15).abs() < 1e-6);
         // Damping opposes the wheel's motion.
-        let d = target_force(&FfbInput { speed: 15.0, wheel_rate: 2.0, ..Default::default() }, &FfbSettings { strength: 1.0, damping: 0.05, ..Default::default() });
+        let d = target_force(
+            &FfbInput {
+                speed: 15.0,
+                wheel_rate: 2.0,
+                ..Default::default()
+            },
+            &FfbSettings {
+                strength: 1.0,
+                damping: 0.05,
+                ..Default::default()
+            },
+        );
         assert!((d + 0.1).abs() < 1e-6);
         // Parked: gentle centring, no raw torque noise.
-        let p = target_force(&FfbInput { torque_nm: 30.0, speed: 0.0, steer: 0.5, ..Default::default() }, &s);
+        let p = target_force(
+            &FfbInput {
+                torque_nm: 30.0,
+                speed: 0.0,
+                steer: 0.5,
+                ..Default::default()
+            },
+            &s,
+        );
         assert!(p < 0.0 && p > -0.1);
         // Min force lifts small forces past the deadband.
-        let m = target_force(&FfbInput { torque_nm: 0.07, speed: 15.0, ..Default::default() }, &FfbSettings { strength: 1.0, damping: 0.0, min_force: 0.05, ..Default::default() });
+        let m = target_force(
+            &FfbInput {
+                torque_nm: 0.07,
+                speed: 15.0,
+                ..Default::default()
+            },
+            &FfbSettings {
+                strength: 1.0,
+                damping: 0.0,
+                min_force: 0.05,
+                ..Default::default()
+            },
+        );
         assert!(m > 0.05 && m < 0.07);
     }
 
@@ -846,7 +1021,10 @@ mod tests {
         let after = o.step(dt, 0.8, true);
         assert!(after > 0.0 && after < 0.01);
         // Hard cap.
-        let mut o = OutputStage { force: 0.0, ramp: 1.0 };
+        let mut o = OutputStage {
+            force: 0.0,
+            ramp: 1.0,
+        };
         for _ in 0..1000 {
             o.step(dt, 5.0, true);
         }
@@ -863,14 +1041,32 @@ mod tests {
 
     #[test]
     fn settings_json_round_trip() {
-        let s = FfbSettings { enabled: true, confirmed: true, strength: 0.7, gain: 0.45, damping: 0.1, min_force: 0.04, invert: true, slide_rumble: 0.2 };
+        let s = FfbSettings {
+            enabled: true,
+            confirmed: true,
+            strength: 0.7,
+            gain: 0.45,
+            damping: 0.1,
+            min_force: 0.04,
+            invert: true,
+            slide_rumble: 0.2,
+        };
         assert_eq!(FfbSettings::from_json(&s.to_json()), s);
         // Files from before the slide rumble existed get the default; out of range is clamped.
         let old = json!({"enabled": true, "confirmed": true, "strength": 0.7, "gain": 0.45, "damping": 0.1, "min_force": 0.04, "invert": true});
-        assert_eq!(FfbSettings::from_json(&old).slide_rumble, FfbSettings::default().slide_rumble);
+        assert_eq!(
+            FfbSettings::from_json(&old).slide_rumble,
+            FfbSettings::default().slide_rumble
+        );
         assert!((FfbSettings::default().slide_rumble - 0.12).abs() < 1e-6);
-        assert_eq!(FfbSettings::from_json(&json!({"slide_rumble": 5.0})).slide_rumble, RUMBLE_MAX);
-        assert_eq!(FfbSettings::from_json(&json!({"slide_rumble": 0.0})).slide_rumble, 0.0);
+        assert_eq!(
+            FfbSettings::from_json(&json!({"slide_rumble": 5.0})).slide_rumble,
+            RUMBLE_MAX
+        );
+        assert_eq!(
+            FfbSettings::from_json(&json!({"slide_rumble": 0.0})).slide_rumble,
+            0.0
+        );
         // Enabled without confirmation is not honoured.
         let v = json!({"enabled": true, "confirmed": false});
         assert!(!FfbSettings::from_json(&v).enabled);
@@ -933,7 +1129,10 @@ mod tests {
         let mut r = Rumble::default();
         r.step(dt, 0.3, 30.0);
         assert!(r.amp <= RUMBLE_AMP_RATE * dt + 1e-6);
-        let mut r = Rumble { phase: 0.0, amp: 0.12 };
+        let mut r = Rumble {
+            phase: 0.0,
+            amp: 0.12,
+        };
         for _ in 0..100 {
             r.step(dt, 0.0, 30.0);
         }

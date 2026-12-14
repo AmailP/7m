@@ -7,6 +7,8 @@
 //!   `controls.json`, `$XDG_DATA_HOME/7m` (default `~/.local/share/7m`) for `setups/` and
 //!   `telemetry.csv`.
 //! - Windows: `%APPDATA%\7m`.
+//! - The web build: the browser's `localStorage`, one entry per file keyed `7m/<file>`
+//!   (see `store`).
 //!
 //! Folders are created on demand by whoever writes into them. Unit tests always resolve to
 //! a private temporary folder.
@@ -47,17 +49,29 @@ pub fn resolve(
     appdata: Option<std::ffi::OsString>,
 ) -> Dirs {
     if let Some(h) = non_empty(m7_home) {
-        return Dirs { config: h.clone(), data: h };
+        return Dirs {
+            config: h.clone(),
+            data: h,
+        };
     }
     let home = non_empty(home).unwrap_or_else(|| PathBuf::from("."));
     match os {
         "macos" => {
-            let d = home.join("Library").join("Application Support").join(APP_DIR);
-            Dirs { config: d.clone(), data: d }
+            let d = home
+                .join("Library")
+                .join("Application Support")
+                .join(APP_DIR);
+            Dirs {
+                config: d.clone(),
+                data: d,
+            }
         }
         "windows" => {
             let d = non_empty(appdata).unwrap_or(home).join(APP_DIR);
-            Dirs { config: d.clone(), data: d }
+            Dirs {
+                config: d.clone(),
+                data: d,
+            }
         }
         _ => Dirs {
             config: xdg(xdg_config, &home, ".config").join(APP_DIR),
@@ -70,7 +84,18 @@ fn from_env() -> Dirs {
     #[cfg(test)]
     {
         let d = std::env::temp_dir().join(format!("m7-unit-tests-{}", std::process::id()));
-        return Dirs { config: d.clone(), data: d };
+        return Dirs {
+            config: d.clone(),
+            data: d,
+        };
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let d = PathBuf::from(APP_DIR);
+        return Dirs {
+            config: d.clone(),
+            data: d,
+        };
     }
     #[allow(unreachable_code)]
     {
@@ -119,6 +144,9 @@ pub fn migrate_controls(legacy: &Path, config: &Path) -> std::io::Result<bool> {
 
 /// Startup: make sure the folders exist and migrate `./controls.json` if needed.
 pub fn prepare() {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let d = dirs();
     for p in [&d.config, &d.data] {
         if let Err(e) = std::fs::create_dir_all(p) {
@@ -126,19 +154,32 @@ pub fn prepare() {
         }
     }
     match migrate_controls(Path::new("controls.json"), &d.config) {
-        Ok(true) => eprintln!("7m: copied ./controls.json to {}", controls_file().display()),
+        Ok(true) => eprintln!(
+            "7m: copied ./controls.json to {}",
+            controls_file().display()
+        ),
         Ok(false) => {}
-        Err(e) => eprintln!("7m: could not copy ./controls.json to {}: {e}", d.config.display()),
+        Err(e) => eprintln!(
+            "7m: could not copy ./controls.json to {}: {e}",
+            d.config.display()
+        ),
     }
 }
 
 /// Human summary for the drawer and the log.
 pub fn describe() -> String {
     let d = dirs();
+    if cfg!(target_arch = "wasm32") {
+        return format!("browser storage ({}/...)", d.data.display());
+    }
     if d.config == d.data {
         format!("{}", d.data.display())
     } else {
-        format!("controls: {}\nsetups, telemetry: {}", d.config.display(), d.data.display())
+        format!(
+            "controls: {}\nsetups, telemetry: {}",
+            d.config.display(),
+            d.data.display()
+        )
     }
 }
 
@@ -154,7 +195,10 @@ mod tests {
     #[test]
     fn platform_locations() {
         let m = resolve("macos", None, s("/Users/a"), None, None, None);
-        assert_eq!(m.config, PathBuf::from("/Users/a/Library/Application Support/7m"));
+        assert_eq!(
+            m.config,
+            PathBuf::from("/Users/a/Library/Application Support/7m")
+        );
         assert_eq!(m.data, m.config);
 
         let l = resolve("linux", None, s("/home/a"), None, None, None);
@@ -194,12 +238,18 @@ mod tests {
         assert!(!config.exists());
         std::fs::write(&legacy, "{\"version\": 1}").unwrap();
         assert!(migrate_controls(&legacy, &config).unwrap());
-        assert_eq!(std::fs::read_to_string(config.join("controls.json")).unwrap(), "{\"version\": 1}");
+        assert_eq!(
+            std::fs::read_to_string(config.join("controls.json")).unwrap(),
+            "{\"version\": 1}"
+        );
         assert!(legacy.exists());
         // Already there: never overwritten.
         std::fs::write(&legacy, "{\"version\": 2}").unwrap();
         assert!(!migrate_controls(&legacy, &config).unwrap());
-        assert_eq!(std::fs::read_to_string(config.join("controls.json")).unwrap(), "{\"version\": 1}");
+        assert_eq!(
+            std::fs::read_to_string(config.join("controls.json")).unwrap(),
+            "{\"version\": 1}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
