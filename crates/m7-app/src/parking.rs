@@ -472,7 +472,12 @@ impl<'a> Ctx<'a> {
                     }
                 }
             }
-            if host.is_none_or(|h| h == ROW) && t.cover_at(p[0], p[1]) != Cover::Paved {
+            // (a row on paved ground: the paving of a square counts, whatever the
+            // orthophoto's colour under it)
+            if host.is_none_or(|h| h == ROW)
+                && t.cover_at(p[0], p[1]) != Cover::Paved
+                && !(host == Some(ROW) && matches!(t.surface(p[0], p[1]).0, Surface::Asphalt | Surface::Stone | Surface::Paint))
+            {
                 return None;
             }
         }

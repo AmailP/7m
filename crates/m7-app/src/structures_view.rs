@@ -64,9 +64,9 @@ fn at(p: P2, n: P2, tng: P2, d: f64, a: f64) -> P2 {
 pub(crate) const STATION_REACH: f64 = 85.0;
 
 /// A railway station building (the baker gives `building=train_station` a hipped roof and
-/// the stations' ochre: `bake::features::STATION`).
+/// the stations' ochre: `bake::features::STATION`; Castel di Tusa's is cream).
 pub(crate) fn is_station(b: &m7_scene::format::Building) -> bool {
-    b.wall_rgb == [222, 176, 100] && b.roof == m7_scene::format::roof::HIP
+    matches!(b.wall_rgb, [222, 176, 100] | [236, 226, 198]) && b.roof == m7_scene::format::roof::HIP
 }
 
 /// Mean of a footprint's points.

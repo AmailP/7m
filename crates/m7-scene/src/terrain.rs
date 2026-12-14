@@ -675,6 +675,9 @@ pub struct SceneTerrain {
     start: Vec<u32>,
     items: Vec<(u16, u32)>,
     cell_patch: Vec<u16>,
+    /// The patch a cell held before `cell_patch` took it (two patches' rectangles in one
+    /// index cell): looked at where the other does not reach.
+    cell_patch2: Vec<u16>,
     rough: Roughness,
     rough_scale: AtomicU64,
     near: SampleIndex,
@@ -905,7 +908,9 @@ impl SceneTerrain {
             .map(|p| {
                 let x1 = p.x0 + p.cell * (p.nx - 1) as f64;
                 let z1 = p.z0 + p.cell * (p.nz - 1) as f64;
-                let isl = islands.iter().enumerate().filter(|(_, i)| i.bb[0] >= p.x0 && i.bb[1] <= x1 && i.bb[2] >= p.z0 && i.bb[3] <= z1).map(|(k, _)| k).collect();
+                // (every island reaching into the patch's rectangle: one across the border
+                // of two patches is raised in both, each over its own part)
+                let isl = islands.iter().enumerate().filter(|(_, i)| i.bb[0] <= x1 && i.bb[1] >= p.x0 && i.bb[2] <= z1 && i.bb[3] >= p.z0).map(|(k, _)| k).collect();
                 PatchRt { p: p.clone(), islands: isl }
             })
             .collect();
@@ -1039,6 +1044,7 @@ impl SceneTerrain {
         }
         start.push(items.len() as u32);
         let mut cell_patch = vec![NO_PATCH; inx * inz];
+        let mut cell_patch2 = vec![NO_PATCH; inx * inz];
         for (pi, p) in patches.iter().enumerate() {
             let p = &p.p;
             let i0 = ((p.x0 - lo[0]) / icell).floor().max(0.0) as usize;
@@ -1047,7 +1053,11 @@ impl SceneTerrain {
             let k1 = (((p.z0 + p.cell * (p.nz - 1) as f64 - lo[1]) / icell).floor() as usize).min(inz - 1);
             for iz in k0..=k1 {
                 for ix in i0..=i1 {
-                    cell_patch[iz * inx + ix] = pi as u16;
+                    let c = iz * inx + ix;
+                    if cell_patch[c] != NO_PATCH {
+                        cell_patch2[c] = cell_patch[c];
+                    }
+                    cell_patch[c] = pi as u16;
                 }
             }
         }
@@ -1073,6 +1083,7 @@ impl SceneTerrain {
             start,
             items,
             cell_patch,
+            cell_patch2,
             rough: Roughness::new(&scene.rough, &spans),
             rough_scale: AtomicU64::new(1.0f64.to_bits()),
             near: SampleIndex::new(&roads),
@@ -2092,7 +2103,13 @@ impl SceneTerrain {
         if k > 0.0 && sdf < ROUGH_EDGE {
             h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * self.rough.texture(x, z);
         }
-        for &ii in &pr.islands {
+        h + self.island_kerb(pi, x, z)
+    }
+
+    /// The rise of patch `pi`'s raised islands at (x, z) (their kerbs).
+    fn island_kerb(&self, pi: usize, x: f64, z: f64) -> f64 {
+        let mut h = 0.0;
+        for &ii in &self.patches[pi].islands {
             let isl = &self.islands[ii];
             if isl.kerb > 0.0 {
                 if let Some(u) = isl.inset(x, z) {
@@ -2107,12 +2124,12 @@ impl SceneTerrain {
 
     #[inline]
     fn patch_at(&self, c: usize, x: f64, z: f64) -> Option<usize> {
-        let pi = self.cell_patch[c];
-        if pi != NO_PATCH && self.patches[pi as usize].p.contains(x, z) {
-            Some(pi as usize)
-        } else {
-            None
-        }
+        // (an island or a kerb across the border of two patches: each part from the patch
+        // whose rectangle holds it)
+        [self.cell_patch[c], self.cell_patch2[c]]
+            .into_iter()
+            .find(|&pi| pi != NO_PATCH && self.patches[pi as usize].p.contains(x, z))
+            .map(|pi| pi as usize)
     }
 
     /// The base level (ground and roads, no decks or tunnel floors) and the hits.
@@ -2133,8 +2150,10 @@ impl SceneTerrain {
             if ins >= p.blend {
                 hp
             } else {
+                // (an island reaching into the patch's border keeps its whole kerb there)
+                let k = self.island_kerb(pi, x, z);
                 let hq = self.procedural(x, z, hits);
-                hq + (hp - hq) * smoothstep(ins / p.blend)
+                hq + (hp - k - hq) * smoothstep(ins / p.blend) + k
             }
         } else {
             self.procedural(x, z, hits)
@@ -2586,13 +2605,14 @@ impl SceneTerrain {
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
             let sdf = p.sample(&p.sdf, x, z);
-            if p.inset(x, z) >= 0.5 * p.blend {
-                for &ii in &self.patches[pi].islands {
-                    let isl = &self.islands[ii];
-                    if isl.kerb > 0.0 && isl.inset(x, z).is_some_and(|u| u > 0.0) {
-                        return (Surface::Island, None);
-                    }
+            // (the islands' tops reach into the patch's border, as their kerbs do)
+            for &ii in &self.patches[pi].islands {
+                let isl = &self.islands[ii];
+                if isl.kerb > 0.0 && isl.inset(x, z).is_some_and(|u| u > 0.0) {
+                    return (Surface::Island, None);
                 }
+            }
+            if p.inset(x, z) >= 0.5 * p.blend {
                 let on = hits.iter().flatten().find(|h| Self::in_formation(h)).copied();
                 return if sdf <= 0.0 {
                     (match on.map(|h| h.lat.surf) { Some(surf::STONE) => Surface::Stone, Some(surf::GRAVEL) => Surface::Ground(Cover::Gravel), _ => Surface::Asphalt }, on)

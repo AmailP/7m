@@ -67,6 +67,8 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         }
         if w.kind == wall::KERB {
             kerb_mesh(tiles, w);
+        } else if w.kind == wall::RAILING {
+            railing_mesh(tiles, w);
         } else {
             wall_mesh(tiles, t, w);
             // (every wall that holds ground, terraces too: the earth up to its top; on `low`
@@ -131,6 +133,7 @@ pub(crate) fn building_mesh(
         roof::ROCK => rock(bld, b, k),
         roof::KEEP => keep(bld, b),
         roof::BASTION => bastion(bld, b),
+        roof::OCTAGON => octagon_tower(bld, b),
         // (drawn in the far field, from every distance: `stream::far_builder`)
         roof::PYRAMID | roof::SCULPTURE => {}
         roof::RESTAURANT => {
@@ -1697,6 +1700,41 @@ fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
 
 /// A kerbed pavement: paving slab between kerbstone strips along both long edges, its
 /// faces down to the foot, end faces.
+/// A metal railing (`wall::RAILING`): square posts about every 2 m and two flat rails,
+/// the top one at `top`, the other halfway down to `foot`; open between them.
+fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
+    const METAL: [f32; 4] = [0.20, 0.22, 0.21, 1.0];
+    let n = w.pts.len();
+    for i in 0..n.saturating_sub(1) {
+        let (a, b) = (w.pts[i], w.pts[i + 1]);
+        let l = dist(a, b);
+        if l < 1e-6 {
+            continue;
+        }
+        let bld = tiles.at(a[0], a[1], LAYER_WALLS);
+        bld.colour = METAL;
+        let rot = Quat::from_rotation_y(-((b[1] - a[1]).atan2(b[0] - a[0])) as f32);
+        let y = |f: f64, v: &[f64]| v[i] + f * (v[i + 1] - v[i]);
+        let posts = (l / 2.0).ceil().max(1.0) as usize;
+        for k in 0..=posts {
+            if k == posts && i + 2 < n {
+                continue;
+            }
+            let f = k as f64 / posts as f64;
+            let p = lerp2(a, b, f);
+            let (y0, y1) = (y(f, &w.foot), y(f, &w.top));
+            bld.cuboid(v3(p[0], 0.5 * (y0 + y1), p[1]), Vec3::new(0.03, (0.5 * (y1 - y0)) as f32, 0.03), rot);
+        }
+        for r in [0.0, 0.5] {
+            let m = lerp2(a, b, 0.5);
+            let (y0, y1) = (y(0.5, &w.foot), y(0.5, &w.top));
+            let yr = y1 - r * (y1 - y0) - 0.03;
+            let slope = Quat::from_rotation_z(((y(1.0, &w.top) - y(0.0, &w.top)) / l).atan() as f32);
+            bld.cuboid(v3(m[0], yr, m[1]), Vec3::new((0.5 * l) as f32 + 0.02, 0.03, 0.02), rot * slope);
+        }
+    }
+}
+
 fn kerb_mesh(tiles: &mut Tiles, w: &Wall) {
     const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
     const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
@@ -2388,6 +2426,51 @@ fn keep(bld: &mut MeshBuilder, b: &Building) {
         let m = [a[0] + (u + 0.5 * w) * d[0] - 0.4 * o[0], a[1] + (u + 0.5 * w) * d[1] - 0.4 * o[1]];
         let rot = Quat::from_rotation_y(-(d[1].atan2(d[0])) as f32);
         bld.cuboid(v3(m[0], top + 0.5 * h as f64, m[1]), Vec3::new(0.5 * w as f32, 0.5 * h, 0.4), rot);
+    }
+}
+
+/// A tall brick tower on a polygonal footprint (`roof::OCTAGON`): a sandstone base
+/// storey from the foot up to 4.2 m above it, brick above to the eaves (`floor + height`),
+/// a row of shuttered windows on every face for each 3 m storey above the base, and a
+/// hipped tile roof (`roof_h`) from eaves overhanging 0.5 m to a point over the centroid.
+fn octagon_tower(bld: &mut MeshBuilder, b: &Building) {
+    const SANDSTONE: [f32; 4] = [0.80, 0.70, 0.53, 1.0];
+    const SHUTTER: [f32; 4] = [0.22, 0.40, 0.28, 1.0];
+    let brick = rgb(b.wall_rgb);
+    let top = b.floor + b.height;
+    let base = (b.foot + 0.3 + 4.2).min(top - 3.0);
+    let n = b.pts.len();
+    let c2 = centroid(&b.pts);
+    let inside = v3(c2[0], 0.5 * (b.floor + top), c2[1]);
+    for i in 0..n {
+        let (a, c) = (b.pts[i], b.pts[(i + 1) % n]);
+        bld.colour = shade(SANDSTONE, 0.93 + 0.05 * (i % 2) as f32);
+        bld.quad(v3(a[0], b.foot - SKIRT_DEPTH, a[1]), v3(c[0], b.foot - SKIRT_DEPTH, c[1]), v3(c[0], base, c[1]), v3(a[0], base, a[1]), Some(inside));
+        bld.colour = shade(brick, 0.92 + 0.07 * (i % 2) as f32);
+        bld.quad(v3(a[0], base, a[1]), v3(c[0], base, c[1]), v3(c[0], top, c[1]), v3(a[0], top, a[1]), Some(inside));
+        let len = dist(a, c);
+        let mut y = base + 0.9;
+        while y + 1.6 < top {
+            bld.colour = SHUTTER;
+            opening(bld, a, c, 0.5 * len, y, y + 1.4, (0.22 * len).min(0.55), inside);
+            y += 3.0;
+        }
+    }
+    // Roof: eaves 0.5 m out (outward from the centroid), up to the apex.
+    let apex = v3(c2[0], top + b.roof_h.max(0.5), c2[1]);
+    let eave = |p: P2| {
+        let (dx, dz) = (p[0] - c2[0], p[1] - c2[1]);
+        let r = dx.hypot(dz).max(1e-6);
+        [p[0] + 0.5 * dx / r, p[1] + 0.5 * dz / r]
+    };
+    let under = v3(c2[0], top - 3.0, c2[1]);
+    for i in 0..n {
+        let (a, c) = (eave(b.pts[i]), eave(b.pts[(i + 1) % n]));
+        bld.colour = shade(rgb(b.roof_rgb), 0.88 + 0.08 * (i % 2) as f32);
+        bld.tri(v3(a[0], top - 0.15, a[1]), v3(c[0], top - 0.15, c[1]), apex, Some(under));
+        bld.colour = shade(brick, 0.7);
+        let (pa, pc) = (b.pts[i], b.pts[(i + 1) % n]);
+        bld.quad(v3(pa[0], top, pa[1]), v3(pc[0], top, pc[1]), v3(c[0], top - 0.15, c[1]), v3(a[0], top - 0.15, a[1]), Some(apex + Vec3::Y * 2.0));
     }
 }
 

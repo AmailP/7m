@@ -526,6 +526,11 @@ pub mod roof {
     /// A seafront restaurant: a hipped tile roof (`roof_h`), a row of balconied windows
     /// upstairs and big doors below on the footprint's first edge, a lean-to canopy along it.
     pub const RESTAURANT: u8 = 11;
+    /// A tall brick tower on a polygonal (octagonal) footprint: a sandstone base storey,
+    /// rows of shuttered windows above, a hipped tile roof `roof_h` high rising from all
+    /// sides to a point over the centroid, its eaves overhanging. (A game that does not
+    /// know it draws it as a flat-roofed house.)
+    pub const OCTAGON: u8 = 12;
 }
 
 /// A wall: free-standing, retaining (holding up the ground on one side) or a bridge
@@ -561,6 +566,9 @@ pub mod wall {
     /// A timber boardwalk's plank deck across a beach (`thick` wide, its top at `top`), or
     /// one of its rail posts: a free wall in every respect but its timber colour.
     pub const BOARDWALK: u8 = 8;
+    /// A metal railing (posts and rails, open between them) along `pts` from `foot` to
+    /// `top`, e.g. on a retaining wall's top: a free wall in every respect but its look.
+    pub const RAILING: u8 = 9;
 
     /// Whether a wall of kind `k` holds up the ground behind it (`RETAINING`, `RAIL`).
     pub fn holds_ground(k: u8) -> bool {

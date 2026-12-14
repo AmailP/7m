@@ -875,7 +875,10 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                     held[c] = (if sd.hi() { sd.high } else { sd.low }, sd.fade);
                 }
             }
-            if hi > lo {
+            // (not on a cell between two ribbons that are not joined, or at levels apart:
+            // there is a bank or a wall between them, no join to level out, and levelling it
+            // out tilted the streets either side of it sideways)
+            if hi > lo && !split[c] {
                 spread[c] = hi - lo;
             }
         }
@@ -886,7 +889,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             for k in 0..nz {
                 for i in 0..nx {
                     let c = k * nx + i;
-                    if !ribbon_cell[c] || main_cell[c] {
+                    if !ribbon_cell[c] || main_cell[c] || split[c] {
                         continue;
                     }
                     for cc in [(i + 1 < nx).then(|| c + 1), (k + 1 < nz).then(|| c + nx)].into_iter().flatten() {
@@ -897,7 +900,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                             }
                         }
                         let d = (pv[c] - pv[cc]).abs();
-                        if ribbon_cell[cc] && !main_cell[cc] && d > JUMP * CELL {
+                        if ribbon_cell[cc] && !main_cell[cc] && !split[cc] && d > JUMP * CELL {
                             spread[c] = spread[c].max(d);
                             spread[cc] = spread[cc].max(d);
                         }

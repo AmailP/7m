@@ -1427,6 +1427,13 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.push(rep);
     }
     walls.extend(osm_walls);
+    let mut station_lamps = Vec::new();
+    if lm.is_some() {
+        let (rail, lamps, rep) = landmarks::station_terrace(&walls);
+        walls.extend(rail);
+        station_lamps = lamps;
+        report.push(rep);
+    }
     let chm = dsm.map(|d| features::Chm {
         dtm: dem,
         dsm: d,
@@ -1446,6 +1453,28 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     if let Some(lm) = lm {
         report.extend(landmarks::buildings(lm, &t, &mut buildings));
         report.extend(landmarks::cover(lm, &mut scene.cover, &t));
+    }
+    // The digitised squares are paved, whatever the orthophoto's colour of the moment
+    // (cars parked, sand blown over, bare earth): their 4 m cover cells whose centres lie
+    // inside them (no shrubs from the lidar on them; parking on them).
+    {
+        let cg = &mut scene.cover;
+        let mut paved = 0;
+        for sq in &squares {
+            let b = sq.bbox();
+            let (i0, i1) = (((b[0] - cg.x0) / cg.cell).floor().max(0.0) as usize, ((b[1] - cg.x0) / cg.cell).ceil().max(0.0) as usize);
+            let (k0, k1) = (((b[2] - cg.z0) / cg.cell).floor().max(0.0) as usize, ((b[3] - cg.z0) / cg.cell).ceil().max(0.0) as usize);
+            for k in k0..k1.min(cg.nz) {
+                for i in i0..i1.min(cg.nx) {
+                    let c = [cg.x0 + (i as f64 + 0.5) * cg.cell, cg.z0 + (k as f64 + 0.5) * cg.cell];
+                    if sq.contains(c) && !matches!(cg.class(i, k), Some(Cover::Sea | Cover::Paved) | None) {
+                        cg.set(i, k, Cover::Paved);
+                        paved += 1;
+                    }
+                }
+            }
+        }
+        report.push(format!("squares: {paved} cover cells paved"));
     }
     let (mut trees, rep) = features::trees(&t, &scene.cover, &ways, near_pts, 260.0, &avoid, &buildings, &walls, chm.as_ref());
     report.extend(rep);
@@ -1489,6 +1518,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     if let Some(lm) = lm {
         report.extend(landmarks::conifers(lm, &t, &mut trees, &buildings, &scene.railway));
+        report.push(landmarks::station_palm(&t, &mut trees));
     }
     scene.buildings = buildings;
     walls.extend(portal_walls);
@@ -1599,11 +1629,39 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             let (lamps, rep) = landmarks::seafront_lamps(lm, &t);
             report.push(rep);
             scene.props.extend(lamps);
+            scene.props.extend(std::mem::take(&mut station_lamps));
         }
         if let Some(lm) = lm {
             let (hatch, rep) = landmarks::seafront_hatch(lm);
             report.push(rep);
             scene.paint.extend(hatch);
+        }
+        // The nose-in rows' bays are marked: a white line 5 m long across the row between
+        // each two 2.5 m bays (the bays as the game parks them: from 1.25 m along).
+        let mut bays = 0;
+        for row in &feats.nose_in_rows {
+            let mut carry = 0.0;
+            for w in row.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let l = line::dist(a, b);
+                let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+                let mut s = carry;
+                while s <= l {
+                    let c = [a[0] + s * u[0], a[1] + s * u[1]];
+                    let ends = [[c[0] - 2.4 * u[1], c[1] + 2.4 * u[0]], [c[0] + 2.4 * u[1], c[1] - 2.4 * u[0]]];
+                    // (not over a street's carriageway beside the row)
+                    let on_street = [ends[0], c, ends[1]].iter().any(|p| t.hits(p[0], p[1]).into_iter().flatten().any(|h| h.d.abs() < h.lat.asphalt(h.d)));
+                    if !on_street {
+                        scene.paint.push(crate::format::Paint { pts: ends.to_vec(), width: 0.12, dash: [0.0, 0.0], kind: crate::format::paint::LINE });
+                        bays += 1;
+                    }
+                    s += 2.5;
+                }
+                carry = s - l;
+            }
+        }
+        if bays > 0 {
+            report.push(format!("nose-in rows: {bays} bay lines"));
         }
         let (zebras, rep) = features::zebras(&nodes, &ways, &t);
         report.extend(rep);

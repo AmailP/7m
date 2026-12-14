@@ -780,6 +780,8 @@ pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> V
     if pyr == 0 {
         rep.push("pyramid: OSM's footprint not found".to_string());
     }
+    // --- Castel di Tusa station (owner's photos; lidar 2008; orthophoto 2019).
+    let late = station_buildings(t, out, &mut rep);
     // Existing buildings under the new ones are replaced, in their slots (the buildings
     // after them keep their indices, which seed their details).
     let n_add = add.len();
@@ -797,7 +799,110 @@ pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> V
     }
     rep.push(format!("landmarks: {} buildings and rocks added, {} existing buildings replaced", n_add, gone.len()));
     out.extend(add);
+    // (the station's after them all: no other building's slot moves)
+    out.extend(late);
     rep
+}
+
+/// The part of the convex polygon `pts` between `x0` and `x1` (counter-clockwise kept).
+fn clip_x(pts: &[P2], x0: f64, x1: f64) -> Vec<P2> {
+    let mut poly = pts.to_vec();
+    for (bound, keep_hi) in [(x0, true), (x1, false)] {
+        let inside = |p: P2| if keep_hi { p[0] >= bound } else { p[0] <= bound };
+        let mut out = Vec::new();
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            if inside(a) {
+                out.push(a);
+            }
+            if inside(a) != inside(b) {
+                let f = (bound - a[0]) / (b[0] - a[0]);
+                out.push([bound, a[1] + f * (b[1] - a[1])]);
+            }
+        }
+        poly = out;
+    }
+    poly
+}
+
+/// The station at Castel di Tusa. The building by the main road at the west end of the
+/// yard (OSM 1088463745, one footprint, drawn as a 24 m row of town fronts till now) is a
+/// brick tower and lower parts: the lidar surface (2 m, flown 2008) reads a 6-9 m plateau
+/// at 24.2-24.4 m round (10738.5, 1416), the orthophoto (2019) a 10-11 m flat roof there,
+/// the rest 20.5 m to its west (kept) and 21.6 m to its east. The owner's photos show the
+/// tower octagonal, brick, on a sandstone base storey, under a hipped tile roof (newer
+/// than the flight; its height here a judgement: 2.5 m over the lidar's top), and the part
+/// east of it two storeys over the yard (its top taken as 15.8 m, against the lidar's). The station
+/// building (OSM 406593751, industrial, left out for a road's verge at its north-east
+/// corner; only a lidar box over its west half till now): 40 x 11 m, eaves 4.6 m and
+/// ridge 6 m over the yard in the lidar, cream walls under a hipped terracotta roof in
+/// the photos (drawn as a station: string course, arched doors, shutters). Returns the
+/// buildings to add after the others (`out` changed in place).
+fn station_buildings(t: &SceneTerrain, out: &mut [Building], rep: &mut Vec<String>) -> Vec<Building> {
+    const SANDSTONE: [u8; 3] = [208, 184, 140];
+    const WHITE: [u8; 3] = [232, 230, 222];
+    const BRICK: [u8; 3] = [176, 100, 70];
+    const TILE: [u8; 3] = [180, 92, 62];
+    const CREAM: [u8; 3] = [236, 226, 198];
+    let mut late = Vec::new();
+    let tower_c = [10738.5, 1416.0];
+    let annex = [[10754.9, 1408.5], [10756.2, 1416.6], [10733.9, 1423.9], [10703.9, 1428.8], [10701.5, 1418.6]];
+    let mut annex = annex.to_vec();
+    ccw(&mut annex);
+    match out.iter().position(|b| line::dist(centroid(&b.pts), centroid(&annex)) < 2.0 && b.pts.len() == annex.len()) {
+        Some(i) => {
+            // The tower: an octagon 10 m across its flats.
+            let r = 5.0 / (std::f64::consts::PI / 8.0).cos();
+            let mut oct: Vec<P2> = (0..8).map(|k| {
+                let a = std::f64::consts::PI / 8.0 + k as f64 * std::f64::consts::PI / 4.0;
+                [tower_c[0] + r * a.cos(), tower_c[1] + r * a.sin()]
+            }).collect();
+            ccw(&mut oct);
+            let mut tower = building(t, oct, 0.0, roof::OCTAGON, 2.5, 0.0, BRICK, TILE);
+            tower.height = 24.3 - tower.floor;
+            // The lower parts, west and east of it (each under 18 m: drawn as one house).
+            let part = |x0: f64, x1: f64, top: f64, wall: [u8; 3]| {
+                let mut b = building(t, clip_x(&annex, x0, x1), 0.0, roof::FLAT, 0.0, 0.0, wall, [196, 190, 178]);
+                b.height = (top - b.floor).max(3.0);
+                b
+            };
+            out[i] = part(10701.0, 10718.0, 20.5, SANDSTONE);
+            late.push(part(10718.0, 10733.6, 20.5, SANDSTONE));
+            late.push(part(10743.4, 10757.0, 15.8, WHITE));
+            rep.push(format!(
+                "station: the building by the main road made an octagonal brick tower (eaves {:.1} m, floor {:.1} m) and three lower parts (tops 20.5 and 15.8 m)",
+                tower.floor + tower.height,
+                tower.floor
+            ));
+            late.push(tower);
+        }
+        None => rep.push("station: the building by the main road not found".to_string()),
+    }
+    // The station building: in place of the lidar box over its west half, or added.
+    let mut fp = vec![[10809.0, 1399.6], [10848.8, 1399.8], [10848.8, 1410.6], [10808.9, 1410.4]];
+    ccw(&mut fp);
+    // (its north-east corner cut back off the verge)
+    let mut cut = 0.0;
+    while cut < 3.0 && fp.iter().any(|p| t.formation_gap(p[0], p[1]) < 0.5) {
+        cut += 0.25;
+        for p in fp.iter_mut().filter(|p| p[0] > 10840.0) {
+            p[0] = 10848.8 - cut;
+        }
+    }
+    if fp.iter().all(|p| t.formation_gap(p[0], p[1]) >= 0.5) {
+        let mut st = building(t, fp.clone(), 0.0, roof::HIP, 1.4, 0.0, CREAM, TILE);
+        let c = centroid(&fp);
+        st.height = (t.ground_at(c[0], c[1]) + 4.6 - st.floor).max(3.0);
+        let box_at = out.iter().position(|b| inside(&fp, centroid(&b.pts)) && b.floor + b.height < 16.0);
+        match box_at {
+            Some(i) => out[i] = st,
+            None => late.push(st),
+        }
+        rep.push(format!("station: the station building 40 x 11 m (its east end cut back {cut:.2} m), cream under a hipped tile roof"));
+    } else {
+        rep.push("station: the station building on a road formation: left out".to_string());
+    }
+    late
 }
 
 /// The ground cover of the landmarks: Torre Selichente's lawn and gravel forecourt, the
@@ -1251,4 +1356,43 @@ pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<P
     }
     let rep = vec![format!("fishing boats: {beached} beached, {n_moored} moored; camping sign: {}", if camping.is_some() { "by the SS113 at its entrance" } else { "none (no place)" })];
     (out, rep)
+}
+
+/// The station yard's retaining wall under the main road (the lot wall through
+/// (10840, 1440)): a railing 1.0 m high on its top along the terrace above (owner's
+/// photos), and three street lamps on the terrace 1.2 m behind it, their arms over the
+/// yard. Returns the railing walls and the lamps.
+pub fn station_terrace(walls: &[Wall]) -> (Vec<Wall>, Vec<Prop>, String) {
+    let Some(w) = walls.iter().find(|w| w.kind == wall::RETAINING && w.pts.len() >= 10 && w.pts.iter().any(|p| line::dist(*p, [10840.0, 1440.2]) < 1.0)) else {
+        return (vec![], vec![], "station terrace: the yard's retaining wall not found".to_string());
+    };
+    let rail = Wall { pts: w.pts.clone(), foot: w.top.clone(), top: w.top.iter().map(|y| y + 1.0).collect(), thick: 0.06, kind: wall::RAILING };
+    let mut lamps = Vec::new();
+    let n = w.pts.len();
+    for target in [10815.0, 10845.0, 10875.0] {
+        let Some(i) = (0..n - 1).find(|&i| w.pts[i][0] <= target && w.pts[i + 1][0] > target) else { continue };
+        let (a, b) = (w.pts[i], w.pts[i + 1]);
+        let f = (target - a[0]) / (b[0] - a[0]);
+        let l = line::dist(a, b);
+        let (dx, dz) = ((b[0] - a[0]) / l, (b[1] - a[1]) / l);
+        // (the yard is north of the wall: its normal there [dz, -dx] when it runs east)
+        let yard = [dz, -dx];
+        let p = [a[0] + f * (b[0] - a[0]) - 1.2 * yard[0], a[1] + f * (b[1] - a[1]) - 1.2 * yard[1]];
+        let y = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+        lamps.push(Prop { kind: prop::LAMP, p: [p[0], y, p[1]], yaw: (-yard[1]).atan2(yard[0]), value: 0.0 });
+    }
+    let msg = format!("station terrace: a railing on the yard wall's top ({} points), {} lamps behind it", rail.pts.len(), lamps.len());
+    (vec![rail], lamps, msg)
+}
+
+/// The palm by the station building's east end (owner's photo; its place from the
+/// photo only, within a few metres).
+pub fn station_palm(t: &SceneTerrain, trees: &mut Vec<Tree>) -> String {
+    let p = [10853.0, 1413.0];
+    if trees.iter().any(|q| ((q.p[0] as f64) - p[0]).hypot((q.p[2] as f64) - p[1]) < 2.0) {
+        return "station: no room for the palm".to_string();
+    }
+    let g = t.ground_at(p[0], p[1]);
+    trees.push(Tree { p: [p[0] as f32, g as f32, p[1] as f32], height: 8.0, kind: 8 });
+    "station: a palm at the station building's east end".to_string()
 }
