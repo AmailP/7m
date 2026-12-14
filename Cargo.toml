@@ -13,6 +13,13 @@ codegen-units = 1
 lto = "thin"
 strip = true
 
+# Same code as release, with symbols kept for a sampling profiler
+# (target/profiling/7m, see tools/profile.sh).
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = false
+
 [profile.test]
 opt-level = 1
 

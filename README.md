@@ -827,6 +827,14 @@ steps per second, nearest-section lookups) only print their figures unless
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 
+### Profiling a drive
+
+`tools/profile.sh build` builds `target/profiling/7m`: the release code with symbols kept.
+Run it and drive as usual; in another terminal `tools/profile.sh sample [seconds]` samples
+the running game (macOS `sample`, Linux `perf`) and writes a call-tree report to
+`target/profiling/reports/`. The drive recording's `frame_ms` / `phys_ms` columns say
+where on the road the slow frames were (see "Telemetry and replay").
+
 ## Graphics quality and frame rate
 
 Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & setups**,
