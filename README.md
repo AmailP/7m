@@ -375,6 +375,41 @@ shows the scene, the kilometre along the route, the distance to the town at the 
 the route ahead and the next place. Without the file the game stays in the parking lot
 and N says how to bake it.
 
+**Getting the scene data.** A clone has the small inputs (`window.json`, `ortho.json`, the
+OpenStreetMap extracts, the feature files and the orthophoto measurements); the elevation
+data is fetched with
+
+```sh
+tools/fetch-data.sh --dry-run all   # what is missing, from where, how big (no network)
+tools/fetch-data.sh all             # or ss113 / tusa-cefalu
+tools/fetch-data.sh --check all     # verify what is on disk (no network)
+```
+
+Every file is listed with its size, SHA-256, source and licence in
+`tools/data-manifest.txt`; the script skips files already there, checks each download
+against the manifest, never deletes anything, and ends with the bake commands.
+
+- Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB, shared by both scenes: downloaded
+  from the public open-data bucket `copernicus-dem-30m` on AWS (no sign-in). Credit:
+  "Contains modified Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and
+  Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA".
+- Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB (`ss113` needs 8 of
+  them, 32.0 MB): CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
+  Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar)". The
+  Ministry offers them only through its interactive download application
+  (https://sim.mase.gov.it/pst/), so they cannot be fetched by the script: download the
+  zips there (the script prints which tiles) and pass them with
+  `--lidar-archive FILE_OR_FOLDER`, or pass an archive of the tiles by URL if the
+  project publishes one. Checksums are verified either way.
+- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (193 tiles,
+  20.1 MB) from the Sicilian regional map service. They have no stated licence: a
+  measuring reference only, never to be committed or redistributed. The bake does not
+  need them (it uses `crates/m7-scene/measurements/<scene>.txt` and gives the same bytes).
+- Never fetched: `dem_2m.tif` (regional model, licence not cleared; only for
+  `--compare-sitr`).
+
+All in all 291.8 MB for both scenes (115.7 MB for `ss113` alone), without orthophotos.
+
 **Baking.** The raw data goes in `data/ss113/` and `data/tusa-cefalu/` (not in the
 repository):
 
