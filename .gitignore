@@ -12,3 +12,25 @@ controls.json
 *.log
 /out*.png
 /scratch/
+
+# Downloaded map data (lidar tiles, OSM extracts, orthophoto crops: large, and the
+# orthophotos may not be redistributed; see README "Real roads")
+/data/*
+!/data/ss113/
+!/data/tusa-cefalu/
+/data/*/*
+# (the small OpenStreetMap extracts and the scene windows are kept: ODbL, a few MB)
+!/data/*/osm.json
+!/data/*/osm_extra.json
+!/data/*/window.json
+!/data/*/ortho.json
+
+# Baked real-road scenes (made from /data; kept out of the repository and the packages)
+/assets/scenes/
+
+# Web build output (web/build.sh)
+/web/dist/
+
+# Local tool settings and personal backups
+/.claude/
+/assets.backup*/

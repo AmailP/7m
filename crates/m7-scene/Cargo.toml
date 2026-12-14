@@ -1,0 +1,22 @@
+[package]
+name = "m7-scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Real-road scenes for 7m: a baker (map data -> one compact .m7scene file) and the runtime terrain over the baked data."
+
+[[bin]]
+name = "m7-bake"
+path = "src/bin/m7-bake.rs"
+
+[dependencies]
+m7-physics = { path = "../m7-physics" }
+serde_json = "1"
+# The per-scene feature files (`features/<scene>.ron`, `bake::feature_file`): both already
+# in Bevy's tree (same versions as Cargo.lock).
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+# JPEG decoding of the reference orthophotos (baker only); `image` is already in Bevy's tree.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Deflate-compressed GeoTIFF tiles (the Copernicus panorama DEM); already in Bevy's tree.
+miniz_oxide = "0.8"

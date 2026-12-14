@@ -1,0 +1,1312 @@
+//! Junctions: wherever ribbons come close, one continuous paved surface baked into a
+//! raster patch (see `format::Patch`), with the islands it encloses and its paint.
+//!
+//! Rules (no per-junction special cases):
+//! - every ribbon's asphalt is paved; the union is closed with a `FILLET` m disc (the
+//!   corner fillets where ribbons meet);
+//! - unpaved areas the paved surface encloses are islands: raised with a kerb where the
+//!   orthophoto shows no road colour there, painted (hatched) otherwise;
+//! - paved height: the ribbons' own design surfaces, blended with weights that fall off
+//!   across each ribbon's asphalt edge (the route weighs four times a link), extended
+//!   smoothly (pull-push) over the fillets and islands; around the paved area the ground
+//!   follows the usual embankment rule from that extended surface;
+//! - paint: each ribbon's lines where they do not lie on another ribbon's asphalt (edge
+//!   lines that do become broken lines, as across a junction mouth), the route's hatched
+//!   median, stop and give-way lines where OSM tags a stop / give-way node, at the point
+//!   where the tagged road's centre line enters the other road's asphalt.
+
+use super::input::{Node, Ortho};
+use super::line;
+use super::line::P2;
+use super::measure::is_road_rgb;
+use crate::format::{flags, paint, Island, Paint, Patch, Wall};
+use crate::terrain::{shoulder, Hit, SceneTerrain, BLEND0, BLEND1, EMBANK_SLOPE, KERB_UP, LINE_W, VERGE_DROP, VERGE_EDGE};
+
+pub const CELL: f64 = 0.5;
+/// Corner fillet radius [m].
+pub const FILLET: f64 = 2.5;
+/// Patch border band where it blends back to the ribbon composition [m].
+pub const BLEND: f64 = 6.0;
+/// Margin around the overlap of ribbons [m].
+pub const MARGIN: f64 = 14.0;
+/// A ribbon's weight in the paved height fades to nothing over this distance before its
+/// ends [m].
+pub const END_FADE: f64 = 12.0;
+/// Kerb height of raised islands [m].
+pub const KERB: f64 = 0.15;
+
+/// Margin round a square's outline in its patch [m] (the blend band and the verge).
+const SQUARE_MARGIN: f64 = BLEND + 3.0;
+/// Over this distance from a street's asphalt a square's own level (the lidar plane)
+/// takes over from the street's surface [m].
+const SQUARE_JOIN: f64 = 5.0;
+/// Two joined ribbons (one a street) whose levels differ by more than this plus a
+/// quarter of the gap between their asphalt edges are not paved across [m].
+const LEVELS_APART: f64 = 0.5;
+/// A rise between neighbouring cells of a street junction steeper than this (rise over
+/// run) is a jump, levelled out (the steepest street is 34 %).
+const JUMP: f64 = 0.5;
+/// A square keeps this far from the asphalt of a street at another level [m].
+const SQUARE_APART: f64 = 4.0;
+/// Paving within this distance of a `LevelWall` keeps its own side's level [m] (fading
+/// out over the next `HOLD_FADE` m); unpaved ground within `HOLD_GAP` m of the wall
+/// takes its side's level too (the strip between a street's edge and the wall).
+const HOLD: f64 = 6.0;
+const HOLD_FADE: f64 = 3.0;
+const HOLD_GAP: f64 = 3.0;
+/// A level wall's hold fades in over this distance from its ends [m].
+const HOLD_END: f64 = 5.0;
+/// A street's edge over a lower square is held by a wall where it stands at least this
+/// far above the square's floor [m] ...
+const LOT_STEP: f64 = 1.0;
+/// ... and the lidar falls at least this share of that from 2 m inside the edge to 3 m
+/// past it (a near-vertical step: the lidar's 1 m raster rounds it off, and the ribbon
+/// may lie a metre off the lidar's step) ...
+const LOT_STEEP: f64 = 0.5;
+/// ... over a run of at least this [m].
+const LOT_RUN: f64 = 6.0;
+
+/// A retaining wall between two paved levels (a street above, a lower street or a car
+/// park below): in a junction patch the paving on either side keeps its own level right
+/// up to the wall (no blend, no slope across it: the step is the wall's face). Per point:
+/// the levels above and below and the horizontal unit vector towards the higher side.
+#[derive(Clone, Debug)]
+pub struct LevelWall {
+    pub pts: Vec<P2>,
+    pub high: Vec<f64>,
+    pub low: Vec<f64>,
+    pub up: Vec<P2>,
+    pub thick: f64,
+}
+
+/// Thickness of a street's wall over a lower square [m]: its face just past the street's
+/// formation, its body wide enough to take the step between the patch's 0.5 m nodes.
+pub const LOT_THICK: f64 = 1.0;
+/// Parapet of a street's wall over a lower level: its top this far above the higher
+/// paving (as `street`'s walls between two streets).
+pub const LOT_PARAPET: f64 = 0.75;
+
+/// Walls along the streets' edges over a lower square (a car park a few metres below a
+/// street, the lidar a near-vertical step between them): a retaining wall `LOT_THICK`
+/// thick just past the street's formation, from the square's floor up to a parapet `LOT_PARAPET` over the
+/// street (wall flags on its samples), where the street's edge stands `LOT_STEP` m or more
+/// above the floor and the lidar falls `LOT_STEEP` of that across the edge, over
+/// `LOT_RUN` m or more; not within 3.5 m of a wall already there (`have`). The floor: the square's
+/// level 5 m past the edge. Returns the walls, their levels and the report.
+pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares: &[Square], have: &[Vec<P2>]) -> (Vec<Wall>, Vec<LevelWall>, String) {
+    let mut walls = Vec::new();
+    let mut levels = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let near_have = |p: P2| have.iter().any(|w| w.windows(2).any(|s| super::features::seg_dist(s[0], s[1], p) < 3.5));
+    for (ri, road) in roads.iter_mut().enumerate() {
+        if !t.is_street(ri) {
+            continue;
+        }
+        let n = road.samples.len();
+        for sd in [-1.0f64, 1.0] {
+            let k = (sd > 0.0) as usize;
+            // Per sample: (wall point, floor, edge level), or None.
+            let want: Vec<Option<(P2, f64, f64, usize)>> = (0..n)
+                .map(|i| {
+                    let q = &road.samples[i];
+                    if q.flags & flags::CLOSED != 0 {
+                        return None;
+                    }
+                    let e = q.hw[k] + q.verge.max(q.kerb[k]);
+                    let at = |u: f64| [q.p[0] + sd * u * q.n[0], q.p[1] + sd * u * q.n[1]];
+                    // (not in a structure; the square reaching the wall)
+                    if t.hits(q.p[0], q.p[1]).iter().flatten().any(|h| h.road == ri && h.gap != u16::MAX) {
+                        return None;
+                    }
+                    // (the square within 6 m: a corner of it may leave a strip of ground)
+                    // (the square below there, not another street through it at this one's
+                    // level)
+                    let ye = t.design_y(ri, q.s, sd * q.hw[k]);
+                    let lot = |u: f64| {
+                        let p = at(e + u);
+                        !t.hits(p[0], p[1]).iter().flatten().any(|h| h.road != ri && h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.asphalt(h.d) + 1.0 && t.design_y(h.road, h.s, h.d) > ye - LOT_STEP)
+                    };
+                    let qi = squares.iter().position(|s| [2.0, 4.0, 6.0].iter().filter(|&&u| s.contains(at(e + u)) && lot(u)).count() >= 2)?;
+                    let wp = at(e + 0.5 * LOT_THICK);
+                    // (not on another road's formation, nor beside a wall already there)
+                    if t.hits(wp[0], wp[1]).iter().flatten().any(|h| h.road != ri && h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.formation(h.d)) || near_have(wp) {
+                        return None;
+                    }
+                    let f5 = at(e + 5.0);
+                    let floor = squares[qi].level(f5).min(t.natural(f5[0], f5[1]) + 0.5);
+                    let step = ye - floor;
+                    let (n0, n3) = (at(e - 2.0), at(e + 3.0));
+                    let fall = t.natural(n0[0], n0[1]) - t.natural(n3[0], n3[1]);
+                    (step >= LOT_STEP && fall >= LOT_STEEP * step).then_some((wp, floor, ye, qi))
+                })
+                .collect();
+            // Runs (gaps of up to 3 samples closed), `LOT_RUN` m or longer.
+            let mut i = 0;
+            while i < n {
+                if want[i].is_none() {
+                    i += 1;
+                    continue;
+                }
+                let mut j = i;
+                let mut last = i;
+                while j < n {
+                    if want[j].is_some() {
+                        last = j;
+                    } else if j - last > 3 {
+                        break;
+                    }
+                    j += 1;
+                }
+                let run: Vec<usize> = (i..=last).filter(|&m| want[m].is_some()).collect();
+                if road.samples[last].s - road.samples[i].s >= LOT_RUN && run.len() >= 3 {
+                    let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
+                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK };
+                    for &m in &run {
+                        let (wp, floor, ye, _) = want[m].unwrap();
+                        let q = &road.samples[m];
+                        w.pts.push(wp);
+                        w.foot.push(floor - 0.3);
+                        w.top.push(ye + LOT_PARAPET);
+                        lw.pts.push(wp);
+                        lw.high.push(ye);
+                        lw.low.push(floor);
+                        lw.up.push([-sd * q.n[0], -sd * q.n[1]]);
+                    }
+                    for m in i..=last {
+                        road.samples[m].flags |= if k == 0 { flags::WALL_LEFT } else { flags::WALL_RIGHT };
+                    }
+                    let (a, b) = (road.samples[i].s, road.samples[last].s);
+                    let qi = want[i].unwrap().3;
+                    names.push(format!("{} s {:.0}-{:.0} over {} ({:.1}-{:.1} m high)", road.name, a, b, squares[qi].name, lw.high.iter().zip(&lw.low).map(|(h, l)| h - l).fold(f64::INFINITY, f64::min), lw.high.iter().zip(&lw.low).map(|(h, l)| h - l).fold(0.0, f64::max)));
+                    walls.push(w);
+                    levels.push(lw);
+                }
+                i = last + 1;
+            }
+        }
+    }
+    let line = format!("streets over lower squares: {} retaining walls{}{}", walls.len(), if names.is_empty() { "" } else { ": " }, names.join("; "));
+    (walls, levels, line)
+}
+
+/// The digitised walls between a square and the higher ground beside it
+/// (`digitised::LotWall`): the higher side and both levels from the lidar 4 m either
+/// side (the lower one the square's own level where the square is there). Returns the
+/// walls, their levels and the report.
+pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::LocalFrame, dem: &dyn Fn(P2) -> f64, squares: &[Square]) -> (Vec<Wall>, Vec<LevelWall>, String) {
+    let mut walls = Vec::new();
+    let mut levels = Vec::new();
+    let mut names = Vec::new();
+    for lw in lot_walls {
+        let pts: Vec<P2> = lw.utm.iter().map(|&u| frame.to_local(u)).collect();
+        let n = pts.len();
+        if n < 2 {
+            continue;
+        }
+        let nrm = |i: usize| {
+            let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(n - 1)]);
+            let l = line::dist(a, b).max(1e-9);
+            [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+        };
+        let at = |i: usize, u: f64| {
+            let m = nrm(i);
+            [pts[i][0] + u * m[0], pts[i][1] + u * m[1]]
+        };
+        let vote: f64 = (0..n).map(|i| dem(at(i, 4.0)) - dem(at(i, -4.0))).sum();
+        let sg = if vote >= 0.0 { 1.0 } else { -1.0 };
+        let mut w = Wall { pts: pts.clone(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
+        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK };
+        for i in 0..n {
+            let (ph, pl) = (at(i, sg * 4.0), at(i, -sg * 4.0));
+            let high = dem(ph);
+            let low = squares.iter().find(|q| q.contains(pl)).map_or(dem(pl), |q| q.level(pl));
+            let m = nrm(i);
+            w.foot.push(low - 0.3);
+            w.top.push(high + LOT_PARAPET);
+            l.high.push(high);
+            l.low.push(low);
+            l.up.push([sg * m[0], sg * m[1]]);
+        }
+        let hmin = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(f64::INFINITY, f64::min);
+        let hmax = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(0.0, f64::max);
+        names.push(format!("{} ({:.0} m, {:.1}-{:.1} m high)", lw.name, line::length(&pts), hmin, hmax));
+        walls.push(w);
+        levels.push(l);
+    }
+    (walls, levels, format!("digitised walls under higher ground: {}", names.join("; ")))
+}
+
+/// Where a point stands by the level walls: abreast of one, within `HOLD + HOLD_FADE`.
+#[derive(Clone, Copy)]
+struct Side {
+    wall: usize,
+    /// Signed distance towards the higher side from the line where the levels part [m]
+    /// (≥ 0: the higher side; see `level_side`).
+    o: f64,
+    high: f64,
+    low: f64,
+    /// Fade-in from the wall's ends (0-1).
+    fade: f64,
+}
+
+impl Side {
+    fn hi(&self) -> bool {
+        self.o >= 0.0
+    }
+    fn mid(&self) -> f64 {
+        0.5 * (self.high + self.low)
+    }
+}
+
+fn level_side(walls: &[LevelWall], p: P2) -> Option<Side> {
+    let mut best: Option<(f64, Side)> = None;
+    for (wi, w) in walls.iter().enumerate() {
+        let total: f64 = w.pts.windows(2).map(|s| line::dist(s[0], s[1])).sum();
+        let mut acc = 0.0;
+        for i in 0..w.pts.len() - 1 {
+            let (a, b) = (w.pts[i], w.pts[i + 1]);
+            let l = line::dist(a, b);
+            if l < 1e-6 {
+                continue;
+            }
+            let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let u = (p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1];
+            // (abreast: a little past each segment's end, so the corners between them leave
+            // no gap)
+            if u >= -0.3 && u <= l + 0.3 {
+                let uu = u.clamp(0.0, l) / l;
+                let up = [w.up[i][0] + (w.up[i + 1][0] - w.up[i][0]) * uu, w.up[i][1] + (w.up[i + 1][1] - w.up[i][1]) * uu];
+                let q = [a[0] + e[0] * u.clamp(0.0, l), a[1] + e[1] * u.clamp(0.0, l)];
+                let dist = (p[0] - q[0]).hypot(p[1] - q[1]);
+                if dist <= HOLD + HOLD_FADE && best.as_ref().is_none_or(|b| dist < b.0) {
+                    let along = acc + u.clamp(0.0, l);
+                    // (The step between the 0.5 m raster's nodes either side of the line
+                    // `o` = 0 falls within the cell across it: that line half a cell behind
+                    // the wall's lower face, so the step stays out of sight behind it; in
+                    // a wall a cell thick or more, its middle.)
+                    let o = (p[0] - q[0]) * up[0] + (p[1] - q[1]) * up[1] - (0.5 * CELL - 0.5 * w.thick).max(0.0);
+                    let (high, low) = (w.high[i] + (w.high[i + 1] - w.high[i]) * uu, w.low[i] + (w.low[i + 1] - w.low[i]) * uu);
+                    // (where the two levels come within `LOT_STEP` of each other the paving
+                    // either side is one surface again)
+                    if high - low >= LOT_STEP {
+                        let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / HOLD_END) * smoothstep((high - low - LOT_STEP) / 0.5) };
+                        best = Some((dist, side));
+                    }
+                }
+            }
+            acc += l;
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// A paved square or car park (see `digitised`): outline and its level, the lidar ground
+/// smoothed (`level`: 1 m raster from `x0`, `z0`, `nx` wide).
+pub struct Square {
+    pub name: String,
+    pub pts: Vec<P2>,
+    pub level: Vec<f64>,
+    pub x0: f64,
+    pub z0: f64,
+    pub nx: usize,
+    /// Outline points along which a parapet stands.
+    pub parapet: Vec<usize>,
+    /// Drawn as asphalt (no paving outline).
+    pub asphalt: bool,
+    /// Drawn in the village pavements' grey (`paint::PAVEMENT`).
+    pub pavement: bool,
+}
+
+impl Square {
+    pub fn bbox(&self) -> [f64; 4] {
+        self.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
+    }
+    /// Signed distance to the outline (negative inside) [m].
+    pub fn signed_distance(&self, p: P2) -> f64 {
+        let n = self.pts.len();
+        let mut d = f64::INFINITY;
+        for i in 0..n {
+            let (a, b) = (self.pts[i], self.pts[(i + 1) % n]);
+            let (ex, ez) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = (ex * ex + ez * ez).max(1e-12);
+            let u = (((p[0] - a[0]) * ex + (p[1] - a[1]) * ez) / l2).clamp(0.0, 1.0);
+            d = d.min((p[0] - a[0] - u * ex).hypot(p[1] - a[1] - u * ez));
+        }
+        if self.contains(p) { -d } else { d }
+    }
+    pub fn contains(&self, p: P2) -> bool {
+        super::features::inside(&self.pts, p)
+    }
+    pub fn level(&self, p: P2) -> f64 {
+        let nz = self.level.len() / self.nx;
+        let fx = (p[0] - self.x0).clamp(0.0, (self.nx - 1) as f64);
+        let fz = (p[1] - self.z0).clamp(0.0, (nz - 1) as f64);
+        let (i, k) = ((fx as usize).min(self.nx - 2), (fz as usize).min(nz - 2));
+        let (u, v) = (fx - i as f64, fz - k as f64);
+        let at = |i: usize, k: usize| self.level[k * self.nx + i];
+        (at(i, k) * (1.0 - u) + at(i + 1, k) * u) * (1.0 - v) + (at(i, k + 1) * (1.0 - u) + at(i + 1, k + 1) * u) * v
+    }
+}
+
+pub struct Junctions {
+    pub patches: Vec<Patch>,
+    pub islands: Vec<Island>,
+    pub paint: Vec<Paint>,
+    pub report: Vec<String>,
+}
+
+fn smoothstep(x: f64) -> f64 {
+    let t = x.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Hits that are on a ribbon's own formation range (not beyond its ends, not in a
+/// structure).
+fn on_ribbon(h: &Hit) -> bool {
+    h.beyond == 0.0 && h.gap == u16::MAX && h.lat.flags & flags::CLOSED == 0
+}
+
+/// A ribbon's design surface at a hit; on a kerbed side the carriageway's own surface
+/// carried across the pavement (the kerb is added separately: `Patch::kerb`).
+fn design(t: &SceneTerrain, h: &Hit) -> f64 {
+    let d = if h.lat.pavement(h.d) > 0.0 { h.d.clamp(-h.lat.hw[0], h.lat.hw[1]) } else { h.d };
+    t.centre_y(h.road, h.seg, h.t) + h.lat.offset(d)
+}
+
+/// Chamfer distance [m] from every cell to the nearest `true` cell.
+fn distance(mask: &[bool], nx: usize, nz: usize) -> Vec<f32> {
+    let big = 1e9f32;
+    let mut d: Vec<f32> = mask.iter().map(|&m| if m { 0.0 } else { big }).collect();
+    let (a, b) = (CELL as f32, (CELL * std::f64::consts::SQRT_2) as f32);
+    for k in 0..nz {
+        for i in 0..nx {
+            let c = k * nx + i;
+            let mut v = d[c];
+            if i > 0 {
+                v = v.min(d[c - 1] + a);
+            }
+            if k > 0 {
+                v = v.min(d[c - nx] + a);
+                if i > 0 {
+                    v = v.min(d[c - nx - 1] + b);
+                }
+                if i + 1 < nx {
+                    v = v.min(d[c - nx + 1] + b);
+                }
+            }
+            d[c] = v;
+        }
+    }
+    for k in (0..nz).rev() {
+        for i in (0..nx).rev() {
+            let c = k * nx + i;
+            let mut v = d[c];
+            if i + 1 < nx {
+                v = v.min(d[c + 1] + a);
+            }
+            if k + 1 < nz {
+                v = v.min(d[c + nx] + a);
+                if i + 1 < nx {
+                    v = v.min(d[c + nx + 1] + b);
+                }
+                if i > 0 {
+                    v = v.min(d[c + nx - 1] + b);
+                }
+            }
+            d[c] = v;
+        }
+    }
+    d
+}
+
+/// Fill the unknown cells (`w == 0`) smoothly from the known ones (pull-push).
+fn pull_push(v: &[f64], w: &[f64], nx: usize, nz: usize) -> Vec<f64> {
+    if nx <= 1 && nz <= 1 {
+        return v.to_vec();
+    }
+    let (cx, cz) = (nx.div_ceil(2), nz.div_ceil(2));
+    let mut cv = vec![0.0; cx * cz];
+    let mut cw = vec![0.0; cx * cz];
+    for k in 0..nz {
+        for i in 0..nx {
+            let c = (k / 2) * cx + i / 2;
+            cv[c] += v[k * nx + i] * w[k * nx + i];
+            cw[c] += w[k * nx + i];
+        }
+    }
+    for c in 0..cv.len() {
+        if cw[c] > 0.0 {
+            cv[c] /= cw[c];
+        }
+        cw[c] = cw[c].min(1.0);
+    }
+    let coarse = pull_push(&cv, &cw, cx, cz);
+    let at = |i: f64, k: f64| {
+        let fi = (i * 0.5 - 0.25).clamp(0.0, (cx - 1) as f64);
+        let fk = (k * 0.5 - 0.25).clamp(0.0, (cz - 1) as f64);
+        let (i0, k0) = (fi as usize, fk as usize);
+        let (i1, k1) = ((i0 + 1).min(cx - 1), (k0 + 1).min(cz - 1));
+        let (u, s) = (fi - i0 as f64, fk - k0 as f64);
+        let r0 = coarse[k0 * cx + i0] * (1.0 - u) + coarse[k0 * cx + i1] * u;
+        let r1 = coarse[k1 * cx + i0] * (1.0 - u) + coarse[k1 * cx + i1] * u;
+        r0 * (1.0 - s) + r1 * s
+    };
+    let mut out = vec![0.0; nx * nz];
+    for k in 0..nz {
+        for i in 0..nx {
+            let c = k * nx + i;
+            let ww = w[c].min(1.0);
+            out[c] = ww * v[c] + (1.0 - ww) * at(i as f64, k as f64);
+        }
+    }
+    out
+}
+
+/// Steepest gradient the paved surface may take where ribbons of different heights meet.
+const MAX_JOIN_GRADE: f64 = 0.08;
+
+/// Separable Gaussian blur of a node field (σ in cells; clamped at the borders).
+pub fn blur_field(v: &[f64], nx: usize, nz: usize, sigma: f64) -> Vec<f64> {
+    blur(v, nx, nz, sigma)
+}
+
+/// Separable Gaussian blur of a node field (σ in cells; clamped at the borders).
+fn blur(v: &[f64], nx: usize, nz: usize, sigma: f64) -> Vec<f64> {
+    if sigma <= 0.0 {
+        return v.to_vec();
+    }
+    let r = (3.0 * sigma).ceil() as isize;
+    let k: Vec<f64> = (-r..=r).map(|j| (-0.5 * (j as f64 / sigma).powi(2)).exp()).collect();
+    let ks: f64 = k.iter().sum();
+    let mut a = vec![0.0; nx * nz];
+    for z in 0..nz {
+        for x in 0..nx {
+            let mut acc = 0.0;
+            for (j, w) in (-r..=r).zip(&k) {
+                let xi = (x as isize + j).clamp(0, nx as isize - 1) as usize;
+                acc += w * v[z * nx + xi];
+            }
+            a[z * nx + x] = acc / ks;
+        }
+    }
+    let mut b = vec![0.0; nx * nz];
+    for z in 0..nz {
+        for x in 0..nx {
+            let mut acc = 0.0;
+            for (j, w) in (-r..=r).zip(&k) {
+                let zi = (z as isize + j).clamp(0, nz as isize - 1) as usize;
+                acc += w * a[zi * nx + x];
+            }
+            b[z * nx + x] = acc / ks;
+        }
+    }
+    b
+}
+
+/// Where ribbons of different design heights overlap (`spread` [m] per cell), the paved
+/// surface is the blended heights smoothed with a Gaussian wide enough that a step of that
+/// size becomes a slope of at most `MAX_JOIN_GRADE` (σ = spread / (grade √(2π))), the
+/// width spread out around the overlap and varied smoothly (levels of a blur pyramid
+/// interpolated); elsewhere the ribbons' own surfaces are kept exactly.
+fn level_out(h: &[f64], spread: &[f64], nx: usize, nz: usize) -> Vec<f64> {
+    let k = 1.0 / (MAX_JOIN_GRADE * (2.0 * std::f64::consts::PI).sqrt());
+    let mut sig: Vec<f64> = spread.iter().map(|&d| (k * d).min(8.0)).collect();
+    if sig.iter().all(|&s| s < 0.05) {
+        return h.to_vec();
+    }
+    // Spread outwards: a cell takes σ from a neighbour less 0.5 per metre (so a σ reaches
+    // 2σ away), two chamfer sweeps.
+    let dec = 0.5 * CELL;
+    let decd = dec * std::f64::consts::SQRT_2;
+    for pass in 0..2 {
+        let order: Vec<usize> = if pass == 0 { (0..nx * nz).collect() } else { (0..nx * nz).rev().collect() };
+        for c in order {
+            let (i, kk) = ((c % nx) as isize, (c / nx) as isize);
+            let mut v = sig[c];
+            for (di, dk, d) in [(-1, 0, dec), (1, 0, dec), (0, -1, dec), (0, 1, dec), (-1, -1, decd), (1, -1, decd), (-1, 1, decd), (1, 1, decd)] {
+                let (a, b) = (i + di, kk + dk);
+                if a >= 0 && b >= 0 && (a as usize) < nx && (b as usize) < nz {
+                    v = v.max(sig[b as usize * nx + a as usize] - d);
+                }
+            }
+            sig[c] = v;
+        }
+    }
+    let sig = blur(&sig, nx, nz, 2.0 / CELL);
+    let levels = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0];
+    let top = sig.iter().fold(0.0f64, |a, &b| a.max(b));
+    let used = levels.iter().position(|&l| l >= top).unwrap_or(levels.len() - 1);
+    let pyr: Vec<Vec<f64>> = levels[..=used].iter().map(|&l| blur(h, nx, nz, l / CELL)).collect();
+    (0..nx * nz)
+        .map(|c| {
+            let s = sig[c].clamp(0.0, levels[used]);
+            let j = levels[..used].iter().rposition(|&l| l <= s).unwrap_or(0);
+            if j >= used {
+                return pyr[used][c];
+            }
+            let u = (s - levels[j]) / (levels[j + 1] - levels[j]);
+            pyr[j][c] + (pyr[j + 1][c] - pyr[j][c]) * u
+        })
+        .collect()
+}
+
+/// Boundary of a pixel component (Moore tracing), as cell centres in order.
+fn trace(mask: &[bool], nx: usize, nz: usize) -> Vec<(usize, usize)> {
+    let at = |i: i64, k: i64| i >= 0 && k >= 0 && (i as usize) < nx && (k as usize) < nz && mask[k as usize * nx + i as usize];
+    let Some(s) = mask.iter().position(|&m| m) else { return vec![] };
+    let start = ((s % nx) as i64, (s / nx) as i64);
+    // Clockwise neighbours starting west.
+    const N: [(i64, i64); 8] = [(-1, 0), (-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1)];
+    let mut out = vec![(start.0 as usize, start.1 as usize)];
+    let mut cur = start;
+    let mut from = 0usize; // direction index we came from (backtrack start)
+    for _ in 0..(4 * nx * nz) {
+        let mut found = None;
+        for j in 0..8 {
+            let dir = (from + j) % 8;
+            let p = (cur.0 + N[dir].0, cur.1 + N[dir].1);
+            if at(p.0, p.1) {
+                found = Some((p, dir));
+                break;
+            }
+        }
+        let Some((p, dir)) = found else { break };
+        if p == start && out.len() > 2 {
+            break;
+        }
+        out.push((p.0 as usize, p.1 as usize));
+        cur = p;
+        from = (dir + 6) % 8;
+    }
+    out
+}
+
+fn smooth_ring(pts: &[P2], passes: usize) -> Vec<P2> {
+    let mut p = pts.to_vec();
+    let n = p.len();
+    for _ in 0..passes {
+        p = (0..n)
+            .map(|i| {
+                let a = p[(i + n - 1) % n];
+                let b = p[i];
+                let c = p[(i + 1) % n];
+                [0.25 * a[0] + 0.5 * b[0] + 0.25 * c[0], 0.25 * a[1] + 0.5 * b[1] + 0.25 * c[1]]
+            })
+            .collect();
+    }
+    // Keep a point every ~0.75 m.
+    let mut out: Vec<P2> = Vec::new();
+    for q in p {
+        if out.last().is_none_or(|l| (l[0] - q[0]).hypot(l[1] - q[1]) >= 0.75) {
+            out.push(q);
+        }
+    }
+    out
+}
+
+/// Areas where two ribbons' formations (plus 2 m) overlap, clustered: one bbox each.
+fn overlaps(t: &SceneTerrain, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square]) -> Vec<[f64; 4]> {
+    // Bridges and tunnels stay out of patches (a patch is one surface; a deck or a bore
+    // floor is a level of its own): no overlap point whose box could reach one.
+    let near_gap = |r: usize, s: f64| t.gaps(r).iter().any(|g| s > g.s[0] - MARGIN - 2.0 && s < g.s[1] + MARGIN + 2.0);
+    let mut pts: Vec<P2> = Vec::new();
+    for r in 0..t.road_count() {
+        for (i, s) in t.samples(r).iter().enumerate() {
+            if i % 2 != 0 || s.flags & flags::CLOSED != 0 || near_gap(r, s.s) {
+                continue;
+            }
+            for d in [-(s.hw[0] + s.verge), 0.0, s.hw[1] + s.verge] {
+                let p = [s.p[0] + d * s.n[0], s.p[1] + d * s.n[1]];
+                let hits = t.hits(p[0], p[1]);
+                if hits.iter().flatten().any(|h| h.road != r && h.beyond == 0.0 && near_gap(h.road, h.s)) {
+                    continue;
+                }
+                let others = hits.into_iter().flatten().filter(|h| h.road != r && on_ribbon(h) && h.d.abs() <= h.lat.formation(h.d) + 2.0 && joined(r, h.road)).count();
+                if others > 0 {
+                    pts.push(p);
+                }
+            }
+        }
+    }
+    // Cluster (single linkage within 2 * MARGIN).
+    let mut boxes: Vec<[f64; 4]> = Vec::new();
+    for p in pts {
+        let b = [p[0] - MARGIN, p[0] + MARGIN, p[1] - MARGIN, p[1] + MARGIN];
+        boxes.push(b);
+    }
+    // Each square with the paved margin round it and the patch's blend band.
+    for sq in squares {
+        let bb = sq.bbox();
+        boxes.push([bb[0] - SQUARE_MARGIN, bb[1] + SQUARE_MARGIN, bb[2] - SQUARE_MARGIN, bb[3] + SQUARE_MARGIN]);
+    }
+    let mut merged = true;
+    while merged {
+        merged = false;
+        let mut i = 0;
+        while i < boxes.len() {
+            let mut j = i + 1;
+            while j < boxes.len() {
+                let (a, b) = (boxes[i], boxes[j]);
+                if a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3] {
+                    boxes[i] = [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].max(b[3])];
+                    boxes.swap_remove(j);
+                    merged = true;
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+    }
+    // Clip each box clear of every bridge and tunnel footprint (+8 m: the patch blends
+    // back over its outer 6 m), keeping the largest remaining part.
+    let mut feet: Vec<[f64; 4]> = Vec::new();
+    for r in 0..t.road_count() {
+        let ss = t.samples(r);
+        for g in t.gaps(r) {
+            let (a, b) = ((g.s[0].max(0.0) as usize).min(ss.len() - 1), (g.s[1].max(0.0).ceil() as usize).min(ss.len() - 1));
+            let mut f = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
+            for q in &ss[a..=b.max(a)] {
+                for d in [-(q.hw[0] + q.verge), q.hw[1] + q.verge] {
+                    let p = [q.p[0] + d * q.n[0], q.p[1] + d * q.n[1]];
+                    f = [f[0].min(p[0]), f[1].max(p[0]), f[2].min(p[1]), f[3].max(p[1])];
+                }
+            }
+            feet.push([f[0] - 8.0, f[1] + 8.0, f[2] - 8.0, f[3] + 8.0]);
+        }
+    }
+    let mut out = Vec::new();
+    'boxes: for mut b in boxes {
+        for f in &feet {
+            if !(b[0] < f[1] && f[0] < b[1] && b[2] < f[3] && f[2] < b[3]) {
+                continue;
+            }
+            let cands = [[b[0], f[0], b[2], b[3]], [f[1], b[1], b[2], b[3]], [b[0], b[1], b[2], f[2]], [b[0], b[1], f[3], b[3]]];
+            let best = cands.iter().filter(|c| c[1] - c[0] > 2.0 * MARGIN && c[3] - c[2] > 2.0 * MARGIN).max_by(|x, y| ((x[1] - x[0]) * (x[3] - x[2])).total_cmp(&((y[1] - y[0]) * (y[3] - y[2]))));
+            match best {
+                Some(c) => b = *c,
+                None => continue 'boxes,
+            }
+        }
+        out.push(b);
+    }
+    out
+}
+
+/// Bake the junction patches over the ribbons of `t` (a terrain without patches).
+/// `blocked(p)`: a building stands at p (the corner fillets of streets, and of any road in a
+/// drivable area, `in_area`, stop at it).
+/// `joined(a, b)`: ribbons a and b meet (share a junction); ribbons that only pass close
+/// share no surface: in a cell only the ribbons joined to the nearest one count, and the
+/// gap between two that are not joined is never paved.
+///
+/// `squares`: paved squares and car parks, each paved (where no building stands) at its own
+/// level, joined to the ribbons' surfaces over `SQUARE_JOIN` m from their asphalt.
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
+pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], blocked: &dyn Fn(P2) -> bool, in_area: &dyn Fn(P2) -> bool, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square], level_walls: &[LevelWall]) -> Junctions {
+    let mut out = Junctions { patches: Vec::new(), islands: Vec::new(), paint: Vec::new(), report: Vec::new() };
+    let mut square_done = vec![false; squares.len()];
+    for bb in overlaps(t, joined, squares) {
+        let x0 = (bb[0] / CELL).floor() * CELL;
+        let z0 = (bb[2] / CELL).floor() * CELL;
+        let nx = ((bb[1] - x0) / CELL).ceil() as usize + 1;
+        let nz = ((bb[3] - z0) / CELL).ceil() as usize + 1;
+        let n = nx * nz;
+        let pos = |c: usize| [x0 + (c % nx) as f64 * CELL, z0 + (c / nx) as f64 * CELL];
+        let mut asphalt = vec![false; n];
+        // Analytic signed distance to the union of the ribbons' asphalt (exact across a
+        // straight edge, approximate where edges meet).
+        let mut ana = vec![f64::INFINITY; n];
+        let mut pv = vec![0.0; n];
+        let mut pw = vec![0.0; n];
+        // Spread of the contributing ribbons' design heights per cell.
+        let mut spread = vec![0.0f64; n];
+        let mut roads_in = std::collections::BTreeSet::new();
+        let mut split = vec![false; n];
+        let mut square_cell = vec![false; n];
+        let mut ribbon_cell = vec![false; n];
+        // (Cells on or beside a main road's asphalt: the jump levelling keeps off them.)
+        let mut main_cell = vec![false; n];
+        // Beside a level wall: which side, and the level that side holds (`own`) with the
+        // hold's weight.
+        let sides: Vec<Option<Side>> = (0..n).map(|c| level_side(level_walls, pos(c))).collect();
+        let mut held: Vec<(f64, f64)> = vec![(0.0, 0.0); n];
+        for c in 0..n {
+            let p = pos(c);
+            let side = sides[c];
+            // (beside a level wall, only the paving on this side of it)
+            let keep = |y: f64| side.is_none_or(|sd| sd.hi() == (y > sd.mid()));
+            let mut sw = 0.0;
+            let mut sh = 0.0;
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            let hits = t.hits(p[0], p[1]);
+            // The ribbon whose asphalt is nearest, and whether one not joined to it is near.
+            let lead = hits.iter().flatten().filter(|h| on_ribbon(h)).min_by(|a, b| (a.d.abs() - a.lat.asphalt(a.d)).total_cmp(&(b.d.abs() - b.lat.asphalt(b.d)))).map(|h| h.road);
+            if let Some(l) = lead {
+                split[c] = hits.iter().flatten().any(|h| on_ribbon(h) && !joined(l, h.road) && h.d.abs() <= h.lat.formation(h.d) + 3.0);
+            }
+            // Joined ribbons near this cell (design height, distance beyond the asphalt,
+            // street): two at levels too far apart for the gap between them are not paved
+            // across (a parallel street lower down, below a bank or retaining wall).
+            let mut near_levels: Vec<(f64, f64, bool)> = Vec::new();
+            for h in hits.into_iter().flatten() {
+                // (a ribbon's own asphalt is always its own: the walls stand past it)
+                if !on_ribbon(&h) || (h.d.abs() > h.lat.asphalt(h.d) && !keep(design(t, &h))) {
+                    continue;
+                }
+                if lead.is_some_and(|l| !joined(l, h.road)) {
+                    ana[c] = ana[c].min(h.d.abs() - h.lat.asphalt(h.d));
+                    continue;
+                }
+                let hw = h.lat.asphalt(h.d);
+                if !t.is_street(h.road) && h.d.abs() <= hw + 2.0 {
+                    main_cell[c] = true;
+                }
+                if h.d.abs() <= hw {
+                    asphalt[c] = true;
+                    roads_in.insert(h.road);
+                }
+                ana[c] = ana[c].min(h.d.abs() - hw);
+                if h.d.abs() - hw < 4.0 {
+                    near_levels.push((design(t, &h), (h.d.abs() - hw).max(0.0), t.is_street(h.road)));
+                }
+                // Falls off across the asphalt edge and over the last `END_FADE` m before
+                // the ribbon's ends (where it merges into another ribbon).
+                let ss = t.samples(h.road);
+                // (A street's dead end, joined to nothing, does not fade.)
+                let open_end = |i: usize| t.is_street(h.road) && ss[i].flags & flags::ATTACHED == 0;
+                let to_end = (if open_end(0) { f64::INFINITY } else { h.s - ss[0].s }).min(if open_end(ss.len() - 1) { f64::INFINITY } else { ss[ss.len() - 1].s - h.s });
+                let w = if h.road == 0 { 4.0 } else { 1.0 } * smoothstep((hw + 1.0 - h.d.abs()) / 2.0) * smoothstep(to_end / END_FADE);
+                if w > 0.0 {
+                    let y = design(t, &h);
+                    sw += w;
+                    sh += w * y;
+                    if w > 0.05 {
+                        lo = lo.min(y);
+                        hi = hi.max(y);
+                    }
+                }
+            }
+            if !asphalt[c] {
+                let apart = near_levels.iter().enumerate().any(|(i, a)| near_levels[i + 1..].iter().any(|b| (a.2 || b.2) && (a.0 - b.0).abs() > LEVELS_APART + 0.25 * (a.1 + b.1)));
+                if apart {
+                    split[c] = true;
+                }
+            }
+            if sw > 0.0 {
+                pv[c] = sh / sw;
+                pw[c] = 1.0;
+                ribbon_cell[c] = true;
+            }
+            // A square: paved; its own level away from the ribbons' asphalt.
+            // (Not beside a street at a different level: there a gap of ground is left, no
+            // fill, where the bank or a retaining wall stands; the square is reached where the
+            // levels meet.)
+            // (Below a level wall the square's floor runs flat up to it: its level there the
+            // wall's lower level, not the lidar's rounded-off foot of the step.)
+            let lot = side.filter(|sd| !sd.hi()).map(|sd| (sd.low, sd.fade * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE))));
+            let sq_level = |q: &Square| lot.map_or(q.level(p), |(l, w)| q.level(p) + (l - q.level(p)) * w);
+            let sq = squares.iter().find(|q| q.contains(p)).filter(|_| !blocked(p)).filter(|q| keep(sq_level(q)));
+            let apart = lot.is_none() && sq.is_some_and(|q| {
+                t.hits(p[0], p[1]).iter().flatten().any(|h| {
+                    let u = h.d.abs() - h.lat.asphalt(h.d);
+                    on_ribbon(h) && u < SQUARE_APART && (design(t, h) - q.level(p)).abs() > 0.4 + 0.25 * u.max(0.0)
+                })
+            });
+            if apart && !ribbon_cell[c] {
+                split[c] = true;
+            }
+            if let Some(sq) = sq.filter(|_| !apart) {
+                asphalt[c] = true;
+                square_cell[c] = true;
+                if sw <= 0.0 {
+                    let u = if ana[c].is_finite() { ana[c] } else { f64::INFINITY };
+                    pv[c] = sq_level(sq);
+                    pw[c] = if lot.is_some() { 1.0 } else if u.is_finite() { smoothstep((u - 1.0) / (SQUARE_JOIN - 1.0)).max(1e-3) } else { 1.0 };
+                }
+            }
+            // The hold: paving keeps this side's own blend; the unpaved strip next to the
+            // wall this side's level.
+            if let Some(sd) = side {
+                let reach = sd.fade * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE));
+                if sw > 0.0 || square_cell[c] {
+                    held[c] = (pv[c], reach);
+                } else if sd.o.abs() < HOLD_GAP {
+                    held[c] = (if sd.hi() { sd.high } else { sd.low }, sd.fade);
+                }
+            }
+            if hi > lo {
+                spread[c] = hi - lo;
+            }
+        }
+        // In a street junction, a jump of the blended height between two cells (a hairpin
+        // whose inside the ribbon's projection reaches from both legs, at different
+        // heights) is levelled out like two ribbons' overlap.
+        if roads_in.iter().any(|&r| t.is_street(r)) {
+            for k in 0..nz {
+                for i in 0..nx {
+                    let c = k * nx + i;
+                    if !ribbon_cell[c] || main_cell[c] {
+                        continue;
+                    }
+                    for cc in [(i + 1 < nx).then(|| c + 1), (k + 1 < nz).then(|| c + nx)].into_iter().flatten() {
+                        // (not across a level wall: that step is the wall's)
+                        if let (Some(a), Some(b)) = (sides[c], sides[cc]) {
+                            if a.wall == b.wall && a.hi() != b.hi() {
+                                continue;
+                            }
+                        }
+                        let d = (pv[c] - pv[cc]).abs();
+                        if ribbon_cell[cc] && !main_cell[cc] && d > JUMP * CELL {
+                            spread[c] = spread[c].max(d);
+                            spread[cc] = spread[cc].max(d);
+                        }
+                    }
+                }
+            }
+        }
+        // Closing: dilate by FILLET, erode by FILLET.
+        let d_in = distance(&asphalt, nx, nz);
+        let dil: Vec<bool> = d_in.iter().map(|&d| (d as f64) <= FILLET).collect();
+        let not_dil: Vec<bool> = dil.iter().map(|&b| !b).collect();
+        let d_out = distance(&not_dil, nx, nz);
+        let mut paved: Vec<bool> = (0..n)
+            .map(|c| {
+                dil[c] && (d_out[c] as f64) > FILLET && (asphalt[c] || ((!blocked(pos(c)) || (!in_area(pos(c)) && !t.hits(pos(c)[0], pos(c)[1]).iter().flatten().any(|h| t.is_street(h.road)))) && !split[c]))
+            })
+            .collect();
+        for c in 0..n {
+            paved[c] |= asphalt[c];
+            // Near the patch's own border the closing sees no ground beyond the grid and
+            // fills the ribbon's edge outwards (a jog of up to 1.5 m where the ribbon
+            // leaves the patch): there the paved area is the ribbons' asphalt only.
+            let (i, k) = (c % nx, c / nx);
+            let edge = i.min(k).min(nx - 1 - i).min(nz - 1 - k) as f64 * CELL;
+            if edge < FILLET + 2.0 * CELL {
+                paved[c] = asphalt[c];
+            }
+        }
+        // Islands: unpaved components not touching the border.
+        let mut comp = vec![usize::MAX; n];
+        let mut isl_masks: Vec<(Vec<usize>, bool)> = Vec::new();
+        for c0 in 0..n {
+            if paved[c0] || comp[c0] != usize::MAX {
+                continue;
+            }
+            let id = isl_masks.len();
+            let mut stack = vec![c0];
+            comp[c0] = id;
+            let mut cells = Vec::new();
+            let mut border = false;
+            while let Some(c) = stack.pop() {
+                cells.push(c);
+                let (i, k) = (c % nx, c / nx);
+                if i == 0 || k == 0 || i + 1 == nx || k + 1 == nz {
+                    border = true;
+                }
+                let mut push = |cc: usize| {
+                    if !paved[cc] && comp[cc] == usize::MAX {
+                        comp[cc] = id;
+                        stack.push(cc);
+                    }
+                };
+                if i > 0 {
+                    push(c - 1);
+                }
+                if i + 1 < nx {
+                    push(c + 1);
+                }
+                if k > 0 {
+                    push(c - nx);
+                }
+                if k + 1 < nz {
+                    push(c + nx);
+                }
+            }
+            isl_masks.push((cells, border));
+        }
+        let mut n_raised = 0;
+        let mut n_painted = 0;
+        let mut islands_here: Vec<(Vec<usize>, bool)> = Vec::new();
+        for (cells, border) in isl_masks {
+            if border {
+                continue;
+            }
+            let area = cells.len() as f64 * CELL * CELL;
+            if area < 3.0 {
+                for &c in &cells {
+                    paved[c] = true;
+                }
+                continue;
+            }
+            let (mut road, mut seen) = (0usize, 0usize);
+            for &c in cells.iter().step_by(3) {
+                let p = pos(c);
+                if let Some(rgb) = ortho.rgb(p[0], p[1]) {
+                    seen += 1;
+                    if is_road_rgb(rgb) {
+                        road += 1;
+                    }
+                }
+            }
+            let raised = seen == 0 || (road as f64) < 0.5 * seen as f64;
+            if raised {
+                n_raised += 1;
+            } else {
+                n_painted += 1;
+                for &c in &cells {
+                    paved[c] = true;
+                }
+            }
+            islands_here.push((cells, raised));
+        }
+        // Island outlines.
+        for (cells, raised) in &islands_here {
+            let mut m = vec![false; n];
+            for &c in cells {
+                m[c] = true;
+            }
+            let ring: Vec<P2> = trace(&m, nx, nz).into_iter().map(|(i, k)| [x0 + i as f64 * CELL, z0 + k as f64 * CELL]).collect();
+            if ring.len() < 4 {
+                continue;
+            }
+            let ring = smooth_ring(&ring, 3);
+            if *raised {
+                out.islands.push(Island { pts: ring, kerb: KERB });
+            } else {
+                out.paint.push(Paint { pts: ring, width: 0.0, dash: [0.5, 2.0], kind: paint::HATCH });
+            }
+        }
+        // Heights: paved surface, extended; then the ground around it.
+        let ext = pull_push(&pv, &pw, nx, nz);
+        let mut ext = level_out(&ext, &spread, nx, nz);
+        // Over a square (off the ribbons) the extended surface is smoothed (σ 1.5 m), the
+        // smoothing faded in over a few metres: the pull-push fill between the square's own
+        // level and the streets' is only continuous, not smooth.
+        if square_cell.iter().any(|&q| q) {
+            let m: Vec<f64> = (0..n).map(|c| if square_cell[c] && !ribbon_cell[c] { 1.0 } else { 0.0 }).collect();
+            let q = blur(&m, nx, nz, 1.5 / CELL);
+            for _ in 0..2 {
+                let sm = blur(&ext, nx, nz, 1.5 / CELL);
+                for c in 0..n {
+                    ext[c] += (sm[c] - ext[c]) * q[c];
+                }
+            }
+        }
+        // Beside the level walls each side's own level, whatever the smoothing made of it.
+        for c in 0..n {
+            let (y, a) = held[c];
+            if a > 0.0 {
+                ext[c] += (y - ext[c]) * a;
+            }
+        }
+        let d_paved = distance(&paved, nx, nz);
+        let not_paved: Vec<bool> = paved.iter().map(|&b| !b).collect();
+        let d_unpaved = distance(&not_paved, nx, nz);
+        let in_island: Vec<bool> = {
+            let mut v = vec![false; n];
+            for (cells, raised) in &islands_here {
+                if *raised {
+                    for &c in cells {
+                        v[c] = true;
+                    }
+                }
+            }
+            v
+        };
+        // Kerbed pavements: unpaved cells in a ribbon's pavement band (not islands); the
+        // kerb raster is carried one cell onto the paved side so it is constant across the
+        // kerb face (the face itself comes from the paved-edge distance at run time).
+        let mut kerb = vec![0f32; n];
+        for c in 0..n {
+            if paved[c] || in_island[c] {
+                continue;
+            }
+            let p = pos(c);
+            if t.hits(p[0], p[1]).into_iter().flatten().any(|h| on_ribbon(&h) && h.lat.pavement(h.d) > 0.0 && h.d.abs() > h.lat.asphalt(h.d) - 0.3 && h.d.abs() <= h.lat.asphalt(h.d) + h.lat.pavement(h.d) + 0.25) {
+                kerb[c] = KERB_UP as f32;
+            }
+        }
+        let band = kerb.clone();
+        for k in 0..nz {
+            for i in 0..nx {
+                let c = k * nx + i;
+                if !paved[c] {
+                    continue;
+                }
+                let near = (k.saturating_sub(1)..(k + 2).min(nz)).any(|kk| (i.saturating_sub(1)..(i + 2).min(nx)).any(|ii| band[kk * nx + ii] > 0.0));
+                if near {
+                    kerb[c] = KERB_UP as f32;
+                }
+            }
+        }
+        let mut h = vec![0f32; n];
+        let mut sdf = vec![0f32; n];
+        for c in 0..n {
+            let p = pos(c);
+            let e = ext[c];
+            let u = d_paved[c] as f64;
+            h[c] = if paved[c] || in_island[c] || band[c] > 0.0 {
+                e as f32
+            } else {
+                let base = e - VERGE_DROP * smoothstep(u / VERGE_EDGE);
+                let uu = (u - 1.0).max(0.0);
+                let nat = t.natural(p[0], p[1]);
+                let m = EMBANK_SLOPE * uu;
+                let emb = if m > 1e-9 { base + m * ((nat - base) / m).tanh() } else { base };
+                let g = emb + (nat - emb) * smoothstep((uu - BLEND0) / (BLEND1 - BLEND0));
+                // (the held strip beside a level wall: flat at its side's level)
+                let a = if sides[c].is_some_and(|sd| sd.o.abs() < HOLD_GAP) { held[c].1 } else { 0.0 };
+                (g + (e - g) * a) as f32
+            };
+            sdf[c] = if paved[c] { -(d_unpaved[c] as f32) + 0.5 * CELL as f32 } else { d_paved[c] - 0.5 * CELL as f32 };
+        }
+        // Sub-cell edges: where the paved area is the ribbons' own asphalt (no fillet, no
+        // island next to it) the analytic distance replaces the stepped raster distance;
+        // then a light blur.
+        for c in 0..n {
+            let raster = sdf[c] as f64;
+            if ana[c].is_finite() && (ana[c] - raster).abs() < 0.8 && !in_island[c] {
+                sdf[c] = ana[c] as f32;
+            } else if !in_island[c] && !squares.is_empty() {
+                // (Likewise along a square's outline: the signed distance to the polygon.)
+                let p = pos(c);
+                if let Some(d) = squares.iter().map(|q| q.signed_distance(p)).min_by(|a, b| a.total_cmp(b)) {
+                    if (d - raster).abs() < 0.8 {
+                        sdf[c] = d as f32;
+                    }
+                }
+            }
+        }
+        let mut blur = sdf.clone();
+        for k in 1..nz - 1 {
+            for i in 1..nx - 1 {
+                let c = k * nx + i;
+                let v = |cc: usize| sdf[cc] as f64;
+                let b = (4.0 * v(c) + 2.0 * (v(c - 1) + v(c + 1) + v(c - nx) + v(c + nx)) + v(c - nx - 1) + v(c - nx + 1) + v(c + nx - 1) + v(c + nx + 1)) / 16.0;
+                blur[c] = b as f32;
+            }
+        }
+        let sdf = blur;
+        let mut patch = Patch { x0, z0, cell: CELL, nx, nz, h, sdf, blend: BLEND, kerb };
+        patch.quantise();
+        // The squares in this patch: their outlines (drawn as paving).
+        let (bx1, bz1) = (x0 + CELL * (nx - 1) as f64, z0 + CELL * (nz - 1) as f64);
+        for (qi, sq) in squares.iter().enumerate() {
+            let b = sq.bbox();
+            if !square_done[qi] && b[0] >= x0 && b[1] <= bx1 && b[2] >= z0 && b[3] <= bz1 {
+                square_done[qi] = true;
+                let m2 = (0..n).filter(|&c| square_cell[c] && sq.contains(pos(c))).count() as f64 * CELL * CELL;
+                if !sq.asphalt {
+                    let kind = if sq.pavement { paint::PAVEMENT } else { paint::SQUARE };
+                    out.paint.push(Paint { pts: sq.pts.clone(), width: 0.0, dash: [0.0, 0.0], kind });
+                }
+                out.report.push(format!("square: {} ({:.0} m2 of the patch's paving at its level, the lidar ground {:.2} m at its centre)", sq.name, m2, sq.level([0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])])));
+            }
+        }
+        out.report.push(format!(
+            "junction patch {:.0} x {:.0} m at ({:.0}, {:.0}): {} ribbons, {:.0} m2 paved, {} raised islands, {} painted",
+            CELL * (nx - 1) as f64,
+            CELL * (nz - 1) as f64,
+            x0 + 0.5 * CELL * nx as f64,
+            z0 + 0.5 * CELL * nz as f64,
+            roads_in.len(),
+            paved.iter().filter(|&&b| b).count() as f64 * CELL * CELL,
+            n_raised,
+            n_painted
+        ));
+        let pr = out.patches.len();
+        out.patches.push(patch);
+        paint_lines(t, &out.patches[pr], oneway, &mut out.paint);
+    }
+    stop_lines(t, nodes, oneway, &mut out);
+    out
+}
+
+/// Whether (x, z) lies on the asphalt of a ribbon other than `road`.
+fn on_other(t: &SceneTerrain, road: usize, x: f64, z: f64, margin: f64) -> bool {
+    t.hits(x, z).into_iter().flatten().any(|h| h.road != road && on_ribbon(&h) && h.d.abs() <= h.lat.asphalt(h.d) - margin)
+}
+
+/// As `on_other`, for the route's median (hatching and border lines): one-way ribbons
+/// running along the median (within 15 degrees of this road's direction) do not count.
+/// OSM joins slip roads to the route's centre line, so their ribbons lie in the hatched
+/// median for a while before they turn off; where they turn across it they clip it.
+fn on_other_median(t: &SceneTerrain, road: usize, oneway: &[bool], x: f64, z: f64, margin: f64) -> bool {
+    let own = t.nearest_on(road, x, z).map(|o| o.2);
+    t.hits(x, z).into_iter().flatten().any(|h| {
+        if h.road == road || !on_ribbon(&h) || h.d.abs() > h.lat.asphalt(h.d) - margin {
+            return false;
+        }
+        if oneway[h.road] {
+            if let (Some(a), Some(b)) = (own, t.nearest_on(h.road, x, z).map(|o| o.2)) {
+                let d = (a - b).rem_euclid(std::f64::consts::PI);
+                if d.min(std::f64::consts::PI - d) < 15f64.to_radians() {
+                    return false;
+                }
+            }
+        }
+        true
+    })
+}
+
+/// The ribbons' own lines inside a patch, clipped by the other ribbons.
+fn paint_lines(t: &SceneTerrain, p: &Patch, oneway: &[bool], out: &mut Vec<Paint>) {
+    let paved = |x: f64, z: f64| p.sample(&p.sdf, x, z) < -0.05;
+    for r in 0..t.road_count() {
+        let ss = t.samples(r);
+        let s_end = ss[ss.len() - 1].s;
+        // (lateral offset as a function of the cross-section, style: 0 edge, 1 centre, 2 median border)
+        type Off = fn(&crate::terrain::Lateral, f64) -> f64;
+        let lines: [(Off, u8); 4] = [
+            (|l, _| -(l.hw[0] - shoulder(l.hw[0])), 0),
+            (|l, _| l.hw[1] - shoulder(l.hw[1]), 0),
+            (|_, _| 0.0, 1),
+            (|l, _| l.median, 2),
+        ];
+        for (k, (off, style)) in lines.iter().enumerate() {
+            for side in if *style == 2 { vec![-1.0, 1.0] } else { vec![1.0] } {
+                // Runs of (points, dashed) inside the patch.
+                let mut run: Vec<P2> = Vec::new();
+                let mut run_kind: Option<[f64; 2]> = None;
+                let flush = |run: &mut Vec<P2>, kind: Option<[f64; 2]>, out: &mut Vec<Paint>| {
+                    if run.len() >= 2 {
+                        if let Some(dash) = kind {
+                            let width = if dash[0] > 0.0 && dash[1] > DASH_GAP_EDGE { 0.3 } else { LINE_W };
+                            out.push(Paint { pts: std::mem::take(run), width, dash, kind: paint::LINE });
+                        }
+                    }
+                    run.clear();
+                };
+                let mut s = ss[0].s;
+                while s <= s_end {
+                    let (seg, tt) = t.seg_at(r, s);
+                    let lat = t.lateral(r, seg, tt);
+                    let mut d = side * off(&lat, s);
+                    let mut want: Option<[f64; 2]> = None;
+                    let closed = lat.flags & flags::CLOSED != 0;
+                    let in_gap = t.gaps(r).iter().any(|g| s > g.s[0] && s < g.s[1]);
+                    let ok_style = match style {
+                        0 => lat.flags & if k == 0 { flags::NO_EDGE_LEFT } else { flags::NO_EDGE_RIGHT } == 0,
+                        1 => lat.median <= 0.05 && lat.flags & flags::NO_CENTRE == 0 && !oneway[r],
+                        _ => lat.median > 0.05,
+                    };
+                    if *style == 2 {
+                        d = side * lat.median;
+                    }
+                    let q = t.point(r, seg, tt, d);
+                    if p.contains(q[0], q[1]) && p.inset(q[0], q[1]) >= 0.0 && !closed && !in_gap && ok_style && paved(q[0], q[1]) {
+                        let other = if *style == 2 { on_other_median(t, r, oneway, q[0], q[1], 0.3) } else { on_other(t, r, q[0], q[1], 0.3) };
+                        want = match (style, other) {
+                            (0, true) => Some([1.0, 2.0]),
+                            (0, false) => Some([0.0, 0.0]),
+                            (1, false) => Some(if lat.flags & flags::SOLID_CENTRE != 0 { [0.0, 0.0] } else { [crate::terrain::DASH, crate::terrain::DASH_PERIOD] }),
+                            (2, false) => Some([0.0, 0.0]),
+                            _ => None,
+                        };
+                    }
+                    if want != run_kind {
+                        flush(&mut run, run_kind, out);
+                        run_kind = want;
+                    }
+                    if want.is_some() {
+                        run.push(q);
+                    }
+                    s += 0.5;
+                }
+                flush(&mut run, run_kind, out);
+            }
+        }
+        // The hatched median as a band, clipped like the centre line.
+        let mut run: Vec<P2> = Vec::new();
+        let mut width = 0.0f64;
+        let mut s = ss[0].s;
+        while s <= s_end + 0.5 {
+            let (seg, tt) = t.seg_at(r, s.min(s_end));
+            let lat = t.lateral(r, seg, tt);
+            let q = t.point(r, seg, tt, 0.0);
+            let keep = s <= s_end && lat.median > 0.3 && p.contains(q[0], q[1]) && p.inset(q[0], q[1]) >= 0.0 && !on_other_median(t, r, oneway, q[0], q[1], 0.3);
+            if keep {
+                run.push(q);
+                width = width.max(2.0 * lat.median - 0.2);
+            } else if run.len() >= 2 {
+                out.push(Paint { pts: std::mem::take(&mut run), width, dash: [0.5, 2.0], kind: paint::HATCH });
+                width = 0.0;
+            } else {
+                run.clear();
+            }
+            s += 0.5;
+        }
+    }
+}
+
+/// Gap of the broken edge line across a junction mouth (1 m line, 1 m gap... drawn as
+/// 1 m every 2 m).
+const DASH_GAP_EDGE: f64 = 1.5;
+
+/// Stop and give-way lines at OSM stop / give-way nodes.
+fn stop_lines(t: &SceneTerrain, nodes: &[Node], oneway: &[bool], out: &mut Junctions) {
+    let mut n_stop = 0;
+    let mut n_give = 0;
+    for nd in nodes {
+        let kind = match nd.tag("highway") {
+            Some("stop") => paint::STOP,
+            Some("give_way") => paint::GIVE_WAY,
+            _ => continue,
+        };
+        let p = nd.p;
+        // The ribbon the node is on (not the route: the route has priority).
+        let Some(h) = t.hits(p[0], p[1]).into_iter().flatten().filter(|h| h.road != 0 && on_ribbon(h) && h.d.abs() <= h.lat.asphalt(h.d) + 1.0).min_by(|a, b| a.d.abs().total_cmp(&b.d.abs())) else {
+            out.report.push(format!("{} node at ({:.0}, {:.0}): not on a modelled ribbon, no line", if kind == paint::STOP { "stop" } else { "give-way" }, p[0], p[1]));
+            continue;
+        };
+        let r = h.road;
+        let ss = t.samples(r);
+        let s_end = ss[ss.len() - 1].s;
+        // Travel direction: one-way ribbons run in travel direction; on two-way ones the
+        // OSM `direction` tag, else towards the nearer end.
+        let dir = match nd.tag("direction") {
+            Some("backward") => -1.0,
+            Some("forward") => 1.0,
+            _ => {
+                if oneway[r] || h.s > 0.5 * s_end {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+        };
+        let mut s = h.s;
+        let mut found = None;
+        while (0.0..=s_end).contains(&s) && (s - h.s).abs() < 80.0 {
+            let q = t.road_point(r, s, 0.0).0;
+            if on_other(t, r, q[0], q[1], 0.0) {
+                found = Some(s - dir * 0.6);
+                break;
+            }
+            s += dir * 0.25;
+        }
+        let Some(sl) = found else { continue };
+        let (seg, tt) = t.seg_at(r, sl);
+        let lat = t.lateral(r, seg, tt);
+        let (a, b) = if oneway[r] {
+            (-lat.hw[0] + 0.3, lat.hw[1] - 0.3)
+        } else if dir > 0.0 {
+            (0.15, lat.hw[1] - 0.3)
+        } else {
+            (-lat.hw[0] + 0.3, -0.15)
+        };
+        // Across the lane; for give-way the triangles point at the driver.
+        let (pa, pb) = (t.point(r, seg, tt, a), t.point(r, seg, tt, b));
+        let pts = if dir > 0.0 { vec![pb, pa] } else { vec![pa, pb] };
+        if kind == paint::STOP {
+            out.paint.push(Paint { pts, width: 0.5, dash: [0.0, 0.0], kind });
+            n_stop += 1;
+        } else {
+            out.paint.push(Paint { pts, width: 0.6, dash: [0.5, 0.8], kind });
+            n_give += 1;
+        }
+    }
+    out.report.push(format!("stop lines: {n_stop}, give-way lines: {n_give} (at OSM stop / give-way nodes on modelled ribbons)"));
+}
