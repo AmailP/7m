@@ -15,7 +15,7 @@ pub mod suspension;
 pub mod terrain;
 pub mod tyre;
 
-pub use car::{Car, CarInfo, Controls, Telemetry, WheelTelemetry, STATE_LEN};
+pub use car::{Car, CarInfo, Controls, Fault, Telemetry, WheelTelemetry, STATE_LEN};
 pub use frame::{Tube, TubeKind};
 pub use params::CarParams;
 pub use terrain::{BumpProfile, Composite, Edge, Feature, Flat, Terrain};

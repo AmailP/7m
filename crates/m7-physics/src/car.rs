@@ -121,6 +121,9 @@ pub struct Telemetry {
     pub lsd_torque: f64,
     /// Mean front road-wheel steer angle relative to the chassis [rad], positive left.
     pub road_wheel_angle: f64,
+    /// Coil-over compression from its design length [m], positive = bump, per unit (FL,
+    /// FR, RL, RR). The bump rubber touches at `bump_gap`, the droop stop at `-droop_gap`.
+    pub coil_defl: [f64; 4],
 }
 
 /// Static data derived at construction (for reports and tests).
@@ -191,6 +194,10 @@ struct Cache {
 
 #[derive(Clone, Copy, Debug)]
 struct Inputs {
+    /// Permanent set of each wheel's suspension after a load above `RIM_MAX` [m].
+    collapse: [f64; 4],
+    /// Permanent crush of each body contact point after a load above `UNDER_MAX` [m].
+    under_set: [f64; MAX_UNDER],
     rack_cmd: f64,
     throttle: f64,
     brake: f64,
@@ -213,6 +220,40 @@ const UNDER_K: f64 = 3.0e5;
 const UNDER_C: f64 = 3.0e3;
 const UNDER_MU: f64 = 0.5;
 const UNDER_V0: f64 = 0.05;
+/// Largest normal force one body contact point passes into the frame [N]: the crush
+/// strength of a frame node (tube junction, sump) bearing on the ground. A harder hit
+/// crushes the node, a permanent set (`Car::under_set`) that is not given back, as the
+/// rim's `RIM_MAX`. Without it a tumbling car landing on a few nodes put 300 kN into the
+/// linear modal frame: 77 deg of frame twist, the suspension pickups carried with it
+/// and the linkage driven past its kinematic limit with the coil-overs barely moved.
+const UNDER_MAX: f64 = 20.0e3;
+
+/// Tyre deflection at which the carcass bottoms out and the rim bears [m] (about 85% of
+/// the 185/55R13 section height), and the rim's contact stiffness [N/m] and damping
+/// [N s/m] (a steel rim flange crushing on asphalt).
+const RIM_PEN: f64 = 0.085;
+const RIM_K: f64 = 1.0e6;
+const RIM_C: f64 = 3.0e3;
+/// Sliding friction of the rim on the ground.
+const RIM_MU: f64 = 0.5;
+/// Largest force the rim passes to the suspension [N] (with the tyre's own, at most
+/// about 70 kN on a wheel, 45 times its static load): a harder hit bends the
+/// suspension (wishbones, upright, de Dion tube), a permanent set (`Car::collapse`)
+/// that is not given back. Without it the linear frame and linkage took hundreds of
+/// kN on one wheel (a car rolled onto a wheel at 185 km/h: 260 kN, 69 deg of frame
+/// twist) and were driven to the linkage's kinematic limit.
+const RIM_MAX: f64 = 50.0e3;
+
+/// Camber [deg] over which the tread model hands over to sidewall sliding (see eval),
+/// and the regularisation speed of that sliding friction [m/s].
+const SIDE_GAMMA_DEG: [f64; 2] = [35.0, 55.0];
+const SIDE_V0: f64 = 0.1;
+
+/// Weight of sidewall sliding at camber `gamma` [rad]: 0 up to 35 deg, 1 from 55 deg.
+fn side_weight(gamma: f64) -> f64 {
+    let t = ((gamma.abs().to_degrees() - SIDE_GAMMA_DEG[0]) / (SIDE_GAMMA_DEG[1] - SIDE_GAMMA_DEG[0])).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// Radial elements of the enveloping tyre contact, per lateral station.
 const N_EL: usize = 21;
@@ -223,8 +264,9 @@ const N_ST: usize = 3;
 /// Samples of the flat-ground radial-element force curve.
 const ENV_N: usize = 400;
 const ENV_STEP: f64 = 0.0005;
-/// Underbody contact points (frame nodes plus small offsets).
-const MAX_UNDER: usize = 20;
+/// Body contact points against the ground (frame nodes plus small offsets): the
+/// underbody, and the upper frame for a car on its side or roof.
+const MAX_UNDER: usize = 40;
 
 /// Flat-ground force of one station's radial elements vs deflection (unit element
 /// stiffness), used to map an enveloped force back to an equivalent deflection.
@@ -305,9 +347,18 @@ struct Model {
 }
 
 /// Diagnostics shared by all evaluations of one call.
-#[derive(Default)]
 struct EvalOut {
     tele: Telemetry,
+    /// Rim penetration per wheel beyond bottoming, before the wheel's collapse [m].
+    rim_pen: [f64; 4],
+    /// Ground penetration per body contact point, before its crush [m].
+    under_pen: [f64; MAX_UNDER],
+}
+
+impl Default for EvalOut {
+    fn default() -> Self {
+        EvalOut { tele: Telemetry::default(), rim_pen: [0.0; 4], under_pen: [0.0; MAX_UNDER] }
+    }
 }
 
 impl Model {
@@ -318,7 +369,7 @@ impl Model {
         let t = &*self.terrain;
         let g = |s: f64| {
             let q = hub + u * s;
-            q.y - t.height(q.x, q.z)
+            q.y - t.height_near(q.x, q.z, q.y)
         };
         let g_hi = g(r);
         if g_hi >= 0.0 {
@@ -387,7 +438,7 @@ impl Model {
                     psi[j] = -d;
                 }
                 None => {
-                    let g0 = hub.y - self.terrain.height(hub.x, hub.z);
+                    let g0 = hub.y - self.terrain.height_near(hub.x, hub.z, hub.y);
                     let mut f = Vector3::zeros();
                     for i in 0..N_EL {
                         let u = d * env.cos[i] + ef * env.sin[i];
@@ -502,8 +553,14 @@ impl Model {
         (kins, ends, ppos, pvel)
     }
 
+    /// State derivative. Err (and `dx` zeroed) where the model has no answer: a
+    /// non-finite state, a linkage beyond its kinematic limit, a singular force balance.
     #[allow(clippy::too_many_lines)]
-    fn eval(&self, x: &State, inp: &Inputs, cache: &mut Cache, dx: &mut State, out: Option<&mut EvalOut>) {
+    fn eval(&self, x: &State, inp: &Inputs, cache: &mut Cache, dx: &mut State, out: Option<&mut EvalOut>) -> Result<(), Fault> {
+        if !x.iter().all(|v| v.is_finite()) || !inp.ext_force.iter().chain(inp.ext_moment.iter()).all(|v| v.is_finite()) {
+            dx.fill(0.0);
+            return Err(Fault::NonFinite);
+        }
         let p = &self.p;
         let g = p.gravity;
         let pos = Vector3::new(x[P], x[P + 1], x[P + 2]);
@@ -517,6 +574,10 @@ impl Model {
 
         let rack = self.rack_motion(x, inp);
         let (kins, ends, ppos, pvel) = self.kinematics(x, rack, cache);
+        if let Some(a) = (0..3).find(|&a| !kins[a].ok) {
+            dx.fill(0.0);
+            return Err(Fault::Linkage(a));
+        }
 
         // Chassis wrench accumulators (about sprung CG, chassis axes) and pickup forces.
         let mut fc = g_c * self.m_s;
@@ -546,6 +607,7 @@ impl Model {
         let mut dex = [0.0; 4];
         let mut dey = [0.0; 4];
         let mut wt = [crate::car::WheelTelemetry::default(); 4];
+        let mut rim_pen = [0.0; 4];
         for w in 0..4 {
             let wd = &self.wheels[w];
             let k = &kins[wd.asm];
@@ -578,28 +640,48 @@ impl Model {
                 pg = ct.point;
                 let pen = ct.pen;
                 let v_p = v_cw + w_abs_w.cross(&(pg - c_w));
+                // The carcass bottoms out (rim on the ground through the sidewall) at
+                // RIM_PEN; deeper, the rim itself bears, as a stiff sliding contact.
+                let pen_t = pen.min(RIM_PEN);
+                let mut f_rim = 0.0;
                 if pen > 0.0 {
-                    fz = (tyre.k_radial * pen - tyre.c_radial * v_p.dot(&n)).max(0.0);
+                    fz = (tyre.k_radial * pen_t - tyre.c_radial * v_p.dot(&n)).max(0.0);
+                    rim_pen[w] = (pen - RIM_PEN).max(0.0);
+                    let pr = rim_pen[w] - inp.collapse[w];
+                    if pr > 0.0 {
+                        f_rim = (RIM_K * pr - RIM_C * v_p.dot(&n)).clamp(0.0, RIM_MAX);
+                    }
                 }
                 let f = a_w.cross(&n).normalize();
                 let l = f.cross(&n);
                 let vx = v_p.dot(&f);
                 let vy = v_p.dot(&l);
-                let r_e = tyre.radius - pen.max(0.0) / 3.0;
+                let r_e = tyre.radius - pen_t.max(0.0) / 3.0;
                 let vsx = vx - spin * r_e;
                 let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
-                let mu = self.terrain.mu_scale(pg.x, pg.z);
+                let mu = self.terrain.mu_near(pg.x, pg.z, pg.y);
                 let o = tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu });
-                dex[w] = o.dex;
-                dey[w] = o.dey;
+                // A wheel tilted far over (car on its side or roof) bears on its sidewall
+                // and rim, where the tread model does not hold (its camber thrust and
+                // aligning moment, the latter then nearly about the wheel's own axis,
+                // would spin the wheel up out of nothing). There the tread forces fade
+                // out into plain sliding friction against the hub's motion at the
+                // contact point, which does no work on the wheel spin.
+                let side = side_weight(gamma);
+                let vt = v_p - n * v_p.dot(&n);
+                let f_slide = -vt * ((mu * side * fz + RIM_MU * f_rim) / (vt.norm_squared() + SIDE_V0 * SIDE_V0).sqrt());
+                dex[w] = (1.0 - side) * o.dex - side * tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
+                dey[w] = (1.0 - side) * o.dey - side * tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
                 kappa = o.kappa;
                 alpha = o.alpha;
                 // Rolling resistance is a Coulomb moment: solved below as a saturated
                 // constraint torque together with the brakes (capacity f_rr Fz r_e).
                 rr_cap[w] = tyre.rolling_resistance * fz * r_e;
-                f_w = f * o.fx + l * o.fy + n * fz;
-                m_w = n * o.mz;
-                t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_w) + m_w));
+                let f_tread = (f * o.fx + l * o.fy) * (1.0 - side);
+                m_w = n * (o.mz * (1.0 - side));
+                t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_tread) + m_w));
+                f_w = f_tread + f_slide + n * (fz + f_rim);
+                fz += f_rim;
                 wt[w].fx = o.fx;
                 wt[w].fy = o.fy;
                 wt[w].camber = wd.side * gamma;
@@ -609,7 +691,7 @@ impl Model {
                 dey[w] = -tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
             }
             wt[w].normal = normal;
-            wt[w].terrain_height = self.terrain.height(c_w.x, c_w.z);
+            wt[w].terrain_height = self.terrain.height_near(c_w.x, c_w.z, c_w.y);
             tyre_f_c[w] = rot_t * f_w;
             tyre_m_c[w] = rot_t * m_w;
             tyre_p_c[w] = rot_t * (pg - pos) + r_cg;
@@ -730,16 +812,22 @@ impl Model {
 
         // ---- Underbody contact: frame nodes as penalty points against the terrain -------
         let mut under_fn = 0.0;
-        for &(idx, off) in &self.under[..self.n_under] {
+        let mut under_pen = [0.0; MAX_UNDER];
+        for (i, &(idx, off)) in self.under[..self.n_under].iter().enumerate() {
             let rc = ppos[idx] + off;
             let pw = pos + rot * (rc - r_cg);
-            let h = self.terrain.height(pw.x, pw.z);
+            let h = self.terrain.height_near(pw.x, pw.z, pw.y);
             let pen = h - pw.y;
             if pen <= 0.0 {
                 continue;
             }
+            under_pen[i] = pen;
+            let pen = pen - inp.under_set[i];
+            if pen <= 0.0 {
+                continue;
+            }
             let vw = vel + rot * (om.cross(&(rc - r_cg)) + pvel[idx]);
-            let f_n = (UNDER_K * pen - UNDER_C * vw.y).max(0.0);
+            let f_n = (UNDER_K * pen - UNDER_C * vw.y).clamp(0.0, UNDER_MAX);
             let vh = Vector3::new(vw.x, 0.0, vw.z);
             let ft = -vh * (UNDER_MU * f_n / (vh.norm_squared() + UNDER_V0 * UNDER_V0).sqrt());
             let f_world = Vector3::new(ft.x, f_n, ft.z);
@@ -778,7 +866,11 @@ impl Model {
             let def = &self.asm[a];
             let k = &kins[a];
             let motion = ChassisMotion { omega: om, r_cg: k.pose.p - r_cg };
-            dyns[a] = assembly_dynamics(def, k, &ends[a], &motion, &asm_w[a]);
+            let Some(d) = assembly_dynamics(def, k, &ends[a], &motion, &asm_w[a]) else {
+                dx.fill(0.0);
+                return Err(Fault::Singular);
+            };
+            dyns[a] = d;
             for l in 0..def.n_links {
                 let u = k.u[l];
                 let m = (ends[a].pos[l] - r_cg).cross(&u);
@@ -792,7 +884,10 @@ impl Model {
         mcm.fixed_view_mut::<3, 3>(3, 3).copy_from(&self.i_s);
         let gyro = om.cross(&(self.i_s * om));
         let rhs = Vector6::new(fc.x, fc.y, fc.z, mc.x - gyro.x, mc.y - gyro.y, mc.z - gyro.z) + g_l0;
-        let acc = (mcm - g_l1).lu().solve(&rhs).expect("chassis equation singular");
+        let Some(acc) = (mcm - g_l1).lu().solve(&rhs) else {
+            dx.fill(0.0);
+            return Err(Fault::Singular);
+        };
         let a_cg = Vector3::new(acc[0], acc[1], acc[2]);
         let alpha = Vector3::new(acc[3], acc[4], acc[5]);
 
@@ -852,6 +947,8 @@ impl Model {
         }
 
         if let Some(o) = out {
+            o.rim_pen = rim_pen;
+            o.under_pen = under_pen;
             let t = &mut o.tele;
             let spec = (a_cg - g_c) / g;
             t.speed = (rot_t * vel).x;
@@ -881,7 +978,37 @@ impl Model {
                 (-f.z).atan2(f.x)
             };
             t.road_wheel_angle = 0.5 * (head(&wheel_axis_c[0]) + head(&wheel_axis_c[1]));
-            let _ = coil_len;
+            for (i, sp) in self.springs.iter().enumerate() {
+                t.coil_defl[i] = sp.design_length - coil_len[i];
+            }
+        }
+        if !dx.iter().all(|v| v.is_finite()) {
+            dx.fill(0.0);
+            return Err(Fault::NonFinite);
+        }
+        Ok(())
+    }
+}
+
+/// Why `Car::step` refused a step. The car keeps the state it had before that step and
+/// stays frozen there (further steps do nothing) until it is reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// A suspension linkage has no regular pose (travel beyond its kinematic limit);
+    /// assembly 0 front left, 1 front right, 2 rear.
+    Linkage(usize),
+    /// A singular force balance (assembly or chassis equation).
+    Singular,
+    /// A non-finite value in the state, the applied forces or the state derivative.
+    NonFinite,
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fault::Linkage(a) => write!(f, "suspension linkage {} beyond its kinematic limit", ["front left", "front right", "rear"][(*a).min(2)]),
+            Fault::Singular => write!(f, "singular force balance"),
+            Fault::NonFinite => write!(f, "non-finite state"),
         }
     }
 }
@@ -899,6 +1026,14 @@ pub struct Car {
     rest: State,
     rest_cache: Cache,
     info: CarInfo,
+    /// Set when a step was refused (see `Fault`); cleared by a reset.
+    fault: Option<Fault>,
+    /// Permanent set of each wheel's suspension from overloads through the rim [m]
+    /// (see `RIM_MAX`); cleared when the car is reset.
+    collapse: [f64; 4],
+    /// Permanent crush of each body contact point from ground loads above `UNDER_MAX`
+    /// [m]; cleared when the car is reset.
+    under_set: [f64; MAX_UNDER],
 }
 
 impl Car {
@@ -1153,13 +1288,16 @@ impl Car {
             full_lock_deg,
         };
 
-        // Underbody contact points: lowest frame nodes (bottom rails, nose, diff mounts) and
-        // the sump/bellhousing, which hangs about 35 mm below the bottom rails.
+        // Body contact points: lowest frame nodes (bottom rails, nose, diff mounts) and the
+        // sump/bellhousing, which hangs about 35 mm below the bottom rails; and the upper
+        // frame (front and scuttle tops, cockpit top rails, roll hoop, rear tops), on which
+        // a car on its side or roof rests (without them it would sink to its wheels).
         let mut under = [(0usize, Vector3::zeros()); MAX_UNDER];
         let mut n_under = 0;
         for (name, dy) in [
             ("NB", 0.0), ("LF", 0.0), ("EB", 0.0), ("SB", 0.0), ("CB", 0.0), ("BB", 0.0), ("AB", 0.0),
             ("TF", -0.035), ("MB", 0.0), ("D1", -0.04),
+            ("CT", 0.0), ("SH", 0.0), ("ST", 0.0), ("CU", 0.0), ("BT", 0.0), ("HT", 0.0), ("QT", 0.0), ("ZT", 0.0),
         ] {
             for right in [false, true] {
                 under[n_under] = (flex.add(&frame, node(&side_name(name, right))), Vector3::new(0.0, dy, 0.0));
@@ -1209,6 +1347,9 @@ impl Car {
             rest: [0.0; STATE_LEN],
             rest_cache: cache,
             info,
+            fault: None,
+            collapse: [0.0; 4],
+            under_set: [0.0; MAX_UNDER],
         };
         let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
         let dt = car.model.p.max_step;
@@ -1253,6 +1394,8 @@ impl Car {
             blip_ratio,
             ext_force: self.ext_force,
             ext_moment: self.ext_moment,
+            collapse: self.collapse,
+            under_set: self.under_set,
         }
     }
 
@@ -1261,14 +1404,21 @@ impl Car {
         let mut dx = [0.0; STATE_LEN];
         let mut out = EvalOut::default();
         let mut cache = self.cache;
-        self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out));
+        let _ = self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out));
         self.telemetry = out.tele;
         self.telemetry.time = self.time;
         self.telemetry.gear = self.gearbox.gear;
     }
 
-    /// Advance by `dt` seconds (subdivided into steps no longer than `max_step`).
+    /// Advance by `dt` seconds (subdivided into steps no longer than `max_step`). A step
+    /// the model cannot take (see `Fault`) is refused: the state stays as it was before it,
+    /// `fault()` says why, and the car stays frozen until it is reset. Never panics.
     pub fn step(&mut self, dt: f64, c: &Controls) {
+        if self.fault.is_some() {
+            self.ext_force = Vector3::zeros();
+            self.ext_moment = Vector3::zeros();
+            return;
+        }
         if c.shift_up {
             self.gearbox.shift(&self.model.p.driveline, true);
         }
@@ -1279,20 +1429,42 @@ impl Car {
         let h = dt / n as f64;
         for _ in 0..n {
             let inp = self.inputs(c);
+            let (x0, cache0) = (self.x, self.cache);
             let Car { model, x, cache, telemetry, .. } = self;
             let mut first = true;
             let mut out = EvalOut::default();
+            let mut fault = None;
             rk4_step(x, h, |s, d| {
-                if first {
+                let r = if first {
                     first = false;
-                    model.eval(s, &inp, cache, d, Some(&mut out));
+                    model.eval(s, &inp, cache, d, Some(&mut out))
                 } else {
-                    model.eval(s, &inp, cache, d, None);
+                    model.eval(s, &inp, cache, d, None)
+                };
+                if let Err(f) = r {
+                    fault = fault.or(Some(f));
                 }
             });
+            if fault.is_none() && !self.x.iter().all(|v| v.is_finite()) {
+                fault = Some(Fault::NonFinite);
+            }
+            if let Some(f) = fault {
+                self.x = x0;
+                self.cache = cache0;
+                self.fault = Some(f);
+                break;
+            }
             *telemetry = out.tele;
             telemetry.time = self.time;
             telemetry.gear = self.gearbox.gear;
+            // A wheel loaded through its rim beyond RIM_MAX has bent its suspension: the
+            // excess deflection is permanent (dissipated, not given back).
+            for w in 0..4 {
+                self.collapse[w] = self.collapse[w].max(out.rim_pen[w] - RIM_MAX / RIM_K);
+            }
+            for (set, pen) in self.under_set.iter_mut().zip(out.under_pen) {
+                *set = set.max(pen - UNDER_MAX / UNDER_K);
+            }
             // Renormalise the quaternion; wrap spin angles.
             let qn = (self.x[Q..Q + 4].iter().map(|v| v * v).sum::<f64>()).sqrt();
             for i in 0..4 {
@@ -1313,13 +1485,19 @@ impl Car {
     /// Place the settled car with its chassis origin at `pos` (x, z on the ground; y is an
     /// offset above the settled height) and heading `yaw` [rad] about world Y.
     pub fn reset(&mut self, pos: Vector3<f64>, yaw: f64) {
+        self.reset_near(pos, yaw, f64::INFINITY);
+    }
+
+    /// `reset` onto the terrain level nearest `level` (world Y; see `Terrain::height_near`),
+    /// e.g. the road in a tunnel rather than the hill above it.
+    pub fn reset_near(&mut self, pos: Vector3<f64>, yaw: f64, level: f64) {
         let rest = self.rest;
         let q0 = UnitQuaternion::from_quaternion(Quaternion::new(rest[Q], rest[Q + 1], rest[Q + 2], rest[Q + 3]));
         let cg0 = Vector3::new(rest[P], rest[P + 1], rest[P + 2]);
         let origin0 = cg0 - q0 * self.model.r_cg;
         let qy = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), yaw);
         let q = qy * q0;
-        let ground = self.model.terrain.height(pos.x, pos.z);
+        let ground = self.model.terrain.height_near(pos.x, pos.z, level);
         let origin = Vector3::new(pos.x, origin0.y + pos.y + ground, pos.z);
         let cg = origin + q * self.model.r_cg;
         self.x = rest;
@@ -1333,6 +1511,9 @@ impl Car {
             self.x[k] = 0.0;
         }
         self.cache = self.rest_cache;
+        self.fault = None;
+        self.collapse = [0.0; 4];
+        self.under_set = [0.0; MAX_UNDER];
         self.gearbox = Gearbox::new(self.model.p.start_gear);
         self.ext_force = Vector3::zeros();
         self.ext_moment = Vector3::zeros();
@@ -1496,22 +1677,9 @@ impl Car {
         self.x[ENG]
     }
 
-    /// Swap in a new parameter set while driving. Parameters read every step (tyres,
-    /// damper and bump-stop rates, ARB, engine, driveline/LSD, brakes, aero, steering) are
-    /// swapped in place. Anything else (geometry, masses, springs and perches, cross weight,
-    /// frame, alignment) rebuilds the model as `Car::new` does (FEM, modes, linkages,
-    /// perches; ~100 ms) and carries the motion over: pose, velocities, wheel and engine
-    /// speeds, gear and clutch latch, time; suspension, carcass and modal states are kept as
-    /// deviations from the new rest state. On error the car is left unchanged.
-    pub fn apply_params(&mut self, p: CarParams) -> Result<(), String> {
-        let dbg = format!("{p:?}");
-        if dbg.contains("NaN") || dbg.contains("inf") {
-            return Err("parameters contain a non-finite number".into());
-        }
-        if p.max_step <= 0.0 || p.gravity <= 0.0 {
-            return Err("max_step and gravity must be positive".into());
-        }
-        // Cheap path: only fields that the per-step evaluation reads directly changed.
+    /// Whether applying `p` needs a full rebuild of the model (false: only fields that the
+    /// per-step evaluation reads directly differ from the current set-up).
+    pub fn needs_rebuild(&self, p: &CarParams) -> bool {
         let mut probe = p.clone();
         let old = &self.model.p;
         probe.tyre_front = old.tyre_front.clone();
@@ -1532,7 +1700,26 @@ impl Car {
         }
         probe.start_gear = old.start_gear;
         probe.settle_time = old.settle_time;
-        if format!("{probe:?}") == format!("{old:?}") {
+        format!("{probe:?}") != format!("{old:?}")
+    }
+
+    /// Swap in a new parameter set while driving. Parameters read every step (tyres,
+    /// damper and bump-stop rates, ARB, engine, driveline/LSD, brakes, aero, steering) are
+    /// swapped in place. Anything else (geometry, masses, springs and perches, cross weight,
+    /// frame, alignment) rebuilds the model as `Car::new` does (FEM, modes, linkages,
+    /// perches; ~100 ms) and carries the motion over: pose, velocities, wheel and engine
+    /// speeds, gear and clutch latch, time; suspension, carcass and modal states are kept as
+    /// deviations from the new rest state. On error the car is left unchanged.
+    pub fn apply_params(&mut self, p: CarParams) -> Result<(), String> {
+        let dbg = format!("{p:?}");
+        if dbg.contains("NaN") || dbg.contains("inf") {
+            return Err("parameters contain a non-finite number".into());
+        }
+        if p.max_step <= 0.0 || p.gravity <= 0.0 {
+            return Err("max_step and gravity must be positive".into());
+        }
+        // Cheap path: only fields that the per-step evaluation reads directly changed.
+        if !self.needs_rebuild(&p) {
             let saved = std::mem::replace(&mut self.model.p, p);
             if self.check_finite() {
                 self.step_inputs_telemetry();
@@ -1599,8 +1786,7 @@ impl Car {
         let inp = self.inputs(&Controls::default());
         let mut dx = [0.0; STATE_LEN];
         let mut cache = self.cache;
-        self.model.eval(&self.x, &inp, &mut cache, &mut dx, None);
-        dx.iter().all(|v| v.is_finite())
+        self.model.eval(&self.x, &inp, &mut cache, &mut dx, None).is_ok()
     }
 
     /// Replace the road surface (default: flat at Y = 0). Takes effect from the next step.
@@ -1644,5 +1830,101 @@ impl Car {
     /// Raw state vector (for diagnostics).
     pub fn state(&self) -> &[f64; STATE_LEN] {
         &self.x
+    }
+
+    /// Put the chassis frame origin at `origin` (world) with attitude `rot`, keeping the
+    /// rest of the state (test scenarios: a car on its side or roof, airborne; set the
+    /// motion after with `set_motion`). Clears a fault.
+    pub fn set_pose(&mut self, origin: Vector3<f64>, rot: UnitQuaternion<f64>) {
+        let cg = origin + rot * self.model.r_cg;
+        self.x[P..P + 3].copy_from_slice(cg.as_slice());
+        let q = rot.quaternion();
+        (self.x[Q], self.x[Q + 1], self.x[Q + 2], self.x[Q + 3]) = (q.w, q.i, q.j, q.k);
+        self.fault = None;
+        self.step_inputs_telemetry();
+    }
+
+    /// Mechanical energy of the car [J]: kinetic energy of the sprung mass, of the
+    /// unsprung assemblies (at their current pose, with their own motion) and of the
+    /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
+    /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
+    /// (energy balance checks).
+    pub fn energy(&self) -> f64 {
+        let m = &self.model;
+        let g = m.p.gravity;
+        let q = self.quat();
+        let v = Vector3::new(self.x[V], self.x[V + 1], self.x[V + 2]);
+        let om = Vector3::new(self.x[W], self.x[W + 1], self.x[W + 2]);
+        let cg = Vector3::new(self.x[P], self.x[P + 1], self.x[P + 2]);
+        let mut e = 0.5 * m.m_s * v.norm_squared() + 0.5 * om.dot(&(m.i_s * om)) + m.m_s * g * cg.y;
+        let (k, _, _) = self.current_kinematics();
+        for (a, k) in m.asm.iter().zip(&k) {
+            let r = k.pose.p - m.r_cg;
+            let va = v + q * (om.cross(&r) + k.v);
+            let wa = om + k.w;
+            e += 0.5 * a.mass * va.norm_squared() + 0.5 * wa.dot(&(a.inertia_at(k) * wa)) + a.mass * g * (cg + q * r).y;
+        }
+        for (w, wd) in m.wheels.iter().enumerate() {
+            e += 0.5 * wd.inertia * self.x[SPIN + w].powi(2);
+        }
+        e
+    }
+
+    /// Why the last step was refused, if it was (the car is frozen until reset).
+    pub fn fault(&self) -> Option<Fault> {
+        self.fault
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every wheel must be stopped by its coil-over's droop stop well before the linkage
+    /// reaches its kinematic limit, where the wheel-height coordinate is singular and the
+    /// pose solve has no solution (a car that crossed it integrated to NaN: rolled off a
+    /// bridge, a tyre loaded with the car on its side pulled the de Dion to that limit).
+    /// Criterion: quasi-static work the stop absorbs between first contact and the limit
+    /// exceeds the whole car's kinetic energy at 12 m/s. With the former linear droop
+    /// stop it was ~10 kJ per wheel.
+    #[test]
+    fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
+        let car = Car::new(CarParams::roadster());
+        let m = &car.model;
+        let x = [0.0; STATE_LEN];
+        let mut cache = car.cache;
+        let (kins0, ends, ppos, _) = m.kinematics(&x, (0.0, 0.0, 0.0), &mut cache);
+        let mass = m.m_s + m.asm.iter().map(|a| a.mass).sum::<f64>();
+        let energy = 0.5 * mass * 12.0 * 12.0;
+        for (i, sp) in m.springs.iter().enumerate() {
+            let def = &m.asm[sp.asm];
+            let j = if sp.asm == 2 { i - 2 } else { 0 };
+            let det0 = kins0[sp.asm].jac.determinant();
+            let mut pose = cache.poses[sp.asm];
+            let coil = |k: &Kinematics| ((k.pose.p + k.rot * sp.body) - ppos[sp.pickup]).norm();
+            let (mut work, mut len_prev, mut f_prev) = (0.0, sp.design_length, 0.0);
+            let mut limit = None;
+            for n in 1..1000 {
+                let mut s = [0.0; 2];
+                s[j] = -0.001 * n as f64;
+                let k = def.kinematics(&ends[sp.asm], &s, &[0.0; 2], &mut pose);
+                if !k.ok || k.jac.determinant() * det0 < 0.0 {
+                    limit = Some(-s[j]);
+                    break;
+                }
+                let len = coil(&k);
+                let f = (-m.coilover(sp.front).force(sp.free_length, sp.design_length, len, 0.0)).max(0.0);
+                work += 0.5 * (f + f_prev) * (len - len_prev);
+                len_prev = len;
+                f_prev = f;
+            }
+            let limit = limit.expect("no kinematic limit found within 1 m of droop");
+            assert!(
+                work > energy,
+                "spring {i}: droop stop absorbs {:.1} kJ before the linkage limit at {limit:.3} m droop, car KE at 12 m/s is {:.1} kJ",
+                work / 1e3,
+                energy / 1e3
+            );
+        }
     }
 }

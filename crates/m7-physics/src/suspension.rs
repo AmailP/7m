@@ -97,6 +97,9 @@ pub struct Kinematics {
     pub w: Vector3<f64>,
     /// Newton iterations used.
     pub iterations: usize,
+    /// False when the linkage has no regular pose at these coordinates (see `solve_pose`)
+    /// or its Jacobian is singular there; `jac_inv` and the velocities are then zero.
+    pub ok: bool,
 }
 
 impl AssemblyDef {
@@ -134,29 +137,43 @@ impl AssemblyDef {
         (jac, res)
     }
 
-    /// Newton-solve the pose for coordinates `s`, warm-started from `pose`.
-    pub fn solve_pose(&self, ends: &ChassisEnds, s: &[f64; MAX_COORDS], pose: &mut Pose) -> usize {
+    /// Newton-solve the pose for coordinates `s`, warm-started from `pose`. Returns the
+    /// iterations used, or None when the linkage has no pose there (singular Jacobian, no
+    /// convergence in 30 iterations, or a non-finite input): travel beyond the linkage's
+    /// kinematic limit. `pose` is then left at the last iterate.
+    pub fn solve_pose(&self, ends: &ChassisEnds, s: &[f64; MAX_COORDS], pose: &mut Pose) -> Option<usize> {
         let mut it = 0;
+        let mut converged = false;
         while it < 30 {
             let rot = pose.q.to_rotation_matrix().into_inner();
             let (jac, mut res) = self.rows(&pose.p, &rot, ends);
             for j in 0..self.n_coords {
                 res[self.n_links + j] -= self.wheel_y0[j] + s[j];
             }
-            if res.amax() < 1e-13 {
+            if !res.iter().all(|v| v.is_finite()) {
                 break;
             }
-            let delta = match jac.lu().solve(&(-res)) {
-                Some(d) => d,
-                None => break,
-            };
+            if res.amax() < 1e-13 {
+                converged = true;
+                break;
+            }
+            let Some(delta) = jac.lu().solve(&(-res)).filter(|d| d.iter().all(|v| v.is_finite())) else { break };
             pose.p += Vector3::new(delta[0], delta[1], delta[2]);
             let dq = UnitQuaternion::from_scaled_axis(Vector3::new(delta[3], delta[4], delta[5]));
             pose.q = dq * pose.q;
             it += 1;
         }
         pose.q.renormalize();
-        it
+        if !converged {
+            // Round-off can keep the residual just above 1e-13 at a regular pose.
+            let rot = pose.q.to_rotation_matrix().into_inner();
+            let (_, mut res) = self.rows(&pose.p, &rot, ends);
+            for j in 0..self.n_coords {
+                res[self.n_links + j] -= self.wheel_y0[j] + s[j];
+            }
+            converged = res.iter().all(|v| v.is_finite()) && res.amax() < 1e-9;
+        }
+        converged.then_some(it)
     }
 
     /// Full position + velocity kinematics. `sdot` generalised velocities.
@@ -167,10 +184,13 @@ impl AssemblyDef {
         sdot: &[f64; MAX_COORDS],
         pose: &mut Pose,
     ) -> Kinematics {
-        let iterations = self.solve_pose(ends, s, pose);
+        let solved = self.solve_pose(ends, s, pose);
+        let iterations = solved.unwrap_or(30);
         let rot = pose.q.to_rotation_matrix().into_inner();
         let (jac, _) = self.rows(&pose.p, &rot, ends);
-        let jac_inv = jac.try_inverse().expect("suspension linkage is singular");
+        let inv = if solved.is_some() { jac.try_inverse().filter(|m| m.iter().all(|v| v.is_finite())) } else { None };
+        let ok = inv.is_some();
+        let jac_inv = inv.unwrap_or_else(Matrix6::zeros);
         let mut rhs = Vector6::zeros();
         let mut r = [Vector3::zeros(); MAX_LINKS];
         let mut u = [Vector3::zeros(); MAX_LINKS];
@@ -194,7 +214,7 @@ impl AssemblyDef {
         for k in 0..self.n_links {
             ddot[k] = v + w.cross(&r[k]) - ends.vel[k];
         }
-        Kinematics { pose: *pose, rot, r, u, len, ddot, rw, jac, jac_inv, v, w, iterations }
+        Kinematics { pose: *pose, rot, r, u, len, ddot, rw, jac, jac_inv, v, w, iterations, ok }
     }
 
     /// Twist (v, ω) of the assembly per unit rate of each generalised coordinate.
@@ -231,14 +251,15 @@ pub struct ChassisMotion {
 }
 
 /// Newton–Euler balance of the assembly. `wrench` is the applied wrench (force, moment
-/// about the assembly CG, chassis axes) excluding link forces and inertia.
+/// about the assembly CG, chassis axes) excluding link forces and inertia. None when the
+/// balance is singular (a linkage at its kinematic limit).
 pub fn assembly_dynamics(
     def: &AssemblyDef,
     k: &Kinematics,
     ends: &ChassisEnds,
     motion: &ChassisMotion,
     wrench: &Vector6<f64>,
-) -> AssemblyDynamics {
+) -> Option<AssemblyDynamics> {
     let nl = def.n_links;
     // Bias of the relative acceleration constraint rows (velocity-product terms).
     let mut b = Vector6::zeros();
@@ -281,9 +302,9 @@ pub fn assembly_dynamics(
     t.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-rx));
     let lu = a.lu();
     let rhs0 = wrench - m * (h + pb);
-    let x0 = lu.solve(&rhs0).expect("assembly force solve singular");
-    let x1 = lu.solve(&(-(m * t))).expect("assembly force solve singular");
-    AssemblyDynamics { x0, x1 }
+    let x0 = lu.solve(&rhs0)?;
+    let x1 = lu.solve(&(-(m * t)))?;
+    Some(AssemblyDynamics { x0, x1 })
 }
 
 /// Static solve at rest: unknowns = link forces + one force per spring (compression
@@ -414,7 +435,7 @@ mod tests {
         for (def, ends) in [front(), rear()] {
             let mut pose = def.design_pose();
             let it = def.solve_pose(&ends, &[0.0; 2], &mut pose);
-            assert_eq!(it, 0);
+            assert_eq!(it, Some(0));
             let s = [0.03, -0.02];
             let k = def.kinematics(&ends, &s, &[0.0; 2], &mut pose);
             for j in 0..def.n_coords {
@@ -443,8 +464,8 @@ mod tests {
                 sm[j] -= h;
                 let mut pp = pose;
                 let mut pm = pose;
-                def.solve_pose(&ends, &sp, &mut pp);
-                def.solve_pose(&ends, &sm, &mut pm);
+                def.solve_pose(&ends, &sp, &mut pp).unwrap();
+                def.solve_pose(&ends, &sm, &mut pm).unwrap();
                 let dp = (pp.p - pm.p) / (2.0 * h);
                 let dr = (pp.q * pm.q.inverse()).scaled_axis() / (2.0 * h);
                 for c in 0..3 {
@@ -465,7 +486,7 @@ mod tests {
             let k = def.kinematics(&ends, &s0, &[0.0; 2], &mut pose);
             let w = Vector6::new(120.0, 1500.0, -300.0, 40.0, -25.0, 60.0);
             let motion = ChassisMotion { omega: Vector3::zeros(), r_cg: Vector3::zeros() };
-            let dynm = assembly_dynamics(&def, &k, &ends, &motion, &w);
+            let dynm = assembly_dynamics(&def, &k, &ends, &motion, &w).unwrap();
             let tw = def.coordinate_twists(&k);
             let mut m = Matrix6::zeros();
             m.fixed_view_mut::<3, 3>(0, 0).copy_from(&(Matrix3::identity() * def.mass));
@@ -508,7 +529,7 @@ mod tests {
             let i = def.inertia_at(&k);
             let mom = i * alpha;
             let w = Vector6::new(def.mass * lin.x, def.mass * lin.y, def.mass * lin.z, mom.x, mom.y, mom.z);
-            let d = assembly_dynamics(&def, &k, &ends, &motion, &w);
+            let d = assembly_dynamics(&def, &k, &ends, &motion, &w).unwrap();
             let x = d.x0 + d.x1 * ac;
             assert!(x.amax() < 1e-8, "x {x}");
         }

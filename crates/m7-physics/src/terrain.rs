@@ -20,6 +20,16 @@ pub trait Terrain: Send + Sync {
     fn flat_region(&self, _x0: f64, _x1: f64, _z0: f64, _z1: f64) -> Option<f64> {
         None
     }
+    /// Surface height at (x, z) for a point at height `y`: on a terrain with several levels
+    /// (a bridge deck over a valley, a tunnel under a hill) the level that point belongs to.
+    /// The default (one level) ignores `y`; `height` must equal `height_near(x, z, +inf)`.
+    fn height_near(&self, x: f64, z: f64, _y: f64) -> f64 {
+        self.height(x, z)
+    }
+    /// `mu_scale` on the level `height_near` picks.
+    fn mu_near(&self, x: f64, z: f64, _y: f64) -> f64 {
+        self.mu_scale(x, z)
+    }
 }
 
 /// A horizontal plane.
