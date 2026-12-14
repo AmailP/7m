@@ -30,6 +30,9 @@ Cargo workspace:
   Bevy, no I/O, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
+- `crates/m7-scene`: real-road scenes. The baker `m7-bake` (raw map data -> one
+  `.m7scene` file) and `SceneTerrain`, the `Terrain` the car drives on there. Depends
+  on `m7-physics` (for the trait) and, for the baker only, a JPEG decoder.
 - `crates/m7-mcp`: stdio MCP server that relays setup-tuning tools to a running game over
   its local control channel (opened only with `--control`).
 
@@ -118,7 +121,33 @@ stays well posed down to standstill.
 
 Vertical contact is an enveloping model: radial elements across the tread and around the
 contact patch sample the terrain height field, so kerbs, bumps and drop-offs load the tyre
-progressively. Underbody points give a penalty contact (the HUD shows SCRAPE).
+progressively. Underbody points give a penalty contact (the HUD shows SCRAPE); the upper
+frame nodes (scuttle, cockpit and rear top rails, roll hoop) do too, so a car on its side
+or roof rests on its frame.
+
+Out of the tread model's range (both added after a crash recording ended in NaN):
+- *Sidewall.* From 35 to 55 degrees of camber (a car on its side or roof) the tread
+  forces fade into plain sliding friction against the hub's motion at the contact point,
+  which does no work on the wheel spin. The tread model's camber thrust and aligning
+  moment (then nearly about the wheel's own axis) spun a wheel lying on the ground up to
+  500 rad/s from nothing.
+- *Rim.* The carcass bottoms out at 85 mm deflection; deeper, the rim bears as a stiff
+  (1e6 N/m) sliding contact (friction 0.5). The rim passes at most 50 kN to the
+  suspension (about 70 kN with the tyre, 45 times the static wheel load): a harder hit
+  bends the suspension, a permanent set kept until the car is reset. Before, a car rolled
+  onto one wheel at 185 km/h put 260 kN through it (69 degrees of frame twist in the
+  linear frame model) and drove the linkage to its kinematic limit.
+- *Body on the ground.* Each underbody / upper-frame contact point passes at most 20 kN
+  normal force into the frame (the crush strength of a tube node or the sump); a harder
+  hit crushes that point, a permanent set kept until the car is reset (as the rim's).
+  Before, a car tumbling over roadside walls at 100-140 km/h landed on a few frame nodes
+  with up to 300 kN; the linear frame twisted up to 96 degrees and carried the suspension
+  pickups with it, so wheel travel (measured in chassis axes) reached 0.5-0.6 m and the
+  linkage went past its kinematic limit (a physics fault) while the coil-overs were only
+  a few cm into their stops. The stops were not the cause: they hold the coil-over
+  within 0.09 m of first contact in those crashes. (The de Dion's coil-over goes over
+  centre at about +0.25 m of rigid-frame bump, ~0.16 m past its bump stop's first contact,
+  beyond which the stop would push the axle further; not reached in any test.)
 
 ### 5. Engine and driveline (`engine`, `driveline`)
 
@@ -135,6 +164,15 @@ progressively. Underbody points give a penalty contact (the HUD shows SCRAPE).
 One flat state vector, classic RK4, fixed step 1 ms. Quaternion renormalised after each
 step. `Car::step` is the only mutator. The app runs the physics in a fixed-timestep
 accumulator at 1 kHz independent of the frame rate.
+
+`Car::step` never panics. A step the model has no answer for (a non-finite state or
+external force, a suspension linkage beyond its kinematic limit, where its pose solve has
+no solution or its Jacobian is singular, a singular force balance) is refused: the state
+stays as it was before it, `Car::fault()` says why and the car stays frozen until it is
+reset. The app then shows "physics fault (...) - press R to reset", logs the last good
+state once to stderr (position, velocity, attitude, wheel travel, contacts, crush) and
+counts it (`Sim::faults`; the selftest and every crash test require 0). This is a safety
+net: no known case reaches it.
 
 ## Tests
 
@@ -166,6 +204,1064 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - HUD: tacho, speed, gear, g-g dot, tyre-load bars, frame twist, pedal bars, SLIDE and
   SCRAPE tags, help overlay.
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
-  rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback.
+  rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
+  gamepad stick (aids on) is a speed-limited road-wheel angle, centred = wheels straight;
+  when the rear slip angle passes 4-8 deg it blends to caster countersteer (the stick then
+  sets the front slip angle, 9 deg at full stick), and the hands catch the body-slip rate
+  (4 deg per rad/s, in a slide always, otherwise fading in from 90 to 180 km/h); see
+  `InputShaper::update` and the README, "Gamepad".
 - Setup drawer (egui), telemetry plots with a 5-minute replay, the drive recorder
-  (`telemetry.csv`), and the optional control channel for `m7-mcp`.
+  (`telemetry.csv`; position, scene, road station / offset and contact force appended
+  after the physics columns, read by `7m --where`), and the optional control channel for
+  `m7-mcp`.
+- Setups: user files in the setups folder, plus built-in ones embedded in the binary
+  (`src/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
+  front spring, less rebound damping, more front brake bias) was chosen with a headless
+  evaluation on the SS113 (`road_eval.rs`: ride CV and bump-stop time, downhill braking
+  and lock order, bend limit speeds, step steer, lift-off, apex throttle, brake-and-turn,
+  verge, the whole route); `road_setup_beats_default_on_the_road` keeps it ahead of the
+  default. A real-road scene loaded on the default setup shows a one-line hint, never
+  an automatic switch.
+
+### Performance (`bench.rs`, `quality.rs`)
+
+- **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)
+  reports frame-time statistics, the main thread's CPU per frame split into physics,
+  streaming, HUD and the rest (`bench::timer` around those systems, the rest between
+  `First` and `Last`), and what was drawn: triangles and mesh entities of the main pass
+  (the camera's `VisibleEntities`) and of the shadow cascades (the sun's
+  `CascadesVisibleEntities`), each mesh's triangle count taken when it is added. Bench
+  runs keep updating at full rate when the window is not focused.
+- **Findings on the development machine** (a laptop with an 18-core CPU
+  and a unified-memory GPU, 3200x1800 physical pixels, 4x MSAA, December 2026): every scene ran at 500-570 fps before any change, with 1 % lows of
+  300-440 fps and no frame over 7 ms, also while streaming at 150 km/h. The main thread
+  needs 1.3-1.6 ms per frame (physics 0.2 ms at 500 fps, about 1.7 ms at 60 fps since it
+  ticks at 1 kHz; streaming 0.01 ms). Switching features off one at a time: shadows
+  +23 % fps, chunk detail +12 %, MSAA, HUD and a quarter of the pixels within noise: on
+  this machine the frame is CPU-bound in Bevy's own per-entity work (visibility, extraction,
+  draw submission), which scales with the number of mesh entities in the main pass and
+  the three shadow cascades (about 1050 in Castel di Tusa). The drops below 60 fps seen in
+  a recorded drive (`drive19_road.csv`: 28 s at 45-60 fps between 120 fps stretches, frame
+  times in multiples of the 120 Hz refresh up to 50 ms, near Castel di Tusa) match Bevy's
+  default throttling of an unfocused window (at most 60 updates a second, woken early by
+  device events) while a wheel kept driving; the game now runs continuously when
+  unfocused. (Not proven: the recording does not say which window had the focus.)
+- **What changed.** Chunk layers are merged on the worker into draw groups that share
+  material, visibility range and shadow casting (`stream::layer_group`: ground, road,
+  structures, trees, buildings and walls, props, lights): about 5 meshes per chunk instead
+  of up to 13. The ground (terrain, junction surfaces, paint, water) and the lamps no
+  longer cast shadows (the sun is 55 degrees up: terrain almost never shadows terrain,
+  and flat surfaces cast nothing visible); the road surface still casts on `high` (bridge
+  decks). This cut the shadow triangles in Castel di Tusa from 5.7 M to 1.8 M and the
+  mesh draws from about 1050 to 600 at the unchanged `high` look. Chunk meshes keep no
+  CPU copy (`RenderAssetUsages::RENDER_WORLD`). The presets (`quality::Preset`) set MSAA,
+  the shadow cascades, the load radius (`stream::Plan::load` / `unload`), the visibility
+  ranges (`Preset::range`), `low`'s lighter chunk geometry (`road_view::LOW_GEOMETRY`; a
+  change re-streams the scene), the render scale (`Preset::pixel_cap`) and the smoke /
+  skid-mark counts.
+- **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
+  main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
+  ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
+  and the rest trees, buildings and structures. `LOW_GEOMETRY` changes only drawn meshes
+  (the physics surface and the scene are untouched): terrain at 2 m only in the 32 m
+  pieces a road or street runs through (`piece_res`; 4 m, or 8 m where that stays within
+  25 cm, within 20 m of one; 8, 16, 32 m beyond), no terrain triangles whose corners lie
+  1 m or more inside a formation or paving, no skirts on piece edges inside a chunk whose
+  neighbour is no coarser; junction surfaces every third raster node (1.5 m); the road
+  ribbon over two samples where the cross-section, the surface and the level do not
+  change; 3-sided trunks and 2-ring crowns; windows without shutters; flat wall tops; the
+  far field's 64 m cells only within 3 km and 1 km cells beyond; the load radius 400 m and
+  explicit ranges (trees 200 m, buildings and walls 350 m, props 80 m). Castel di Tusa at
+  `low`: 268 k at worst; Cefalù about 214 k; the open road 150-250 k.
+- **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
+  the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
+  (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
+  filtering). The HUD has its own 2D camera (`HudCamera`, the default UI camera, whose
+  viewport ends above the telemetry panel), so it and egui stay at the window's
+  resolution. Without a cap, or with the view within it, `fit_view` points the 3D camera
+  straight at the window (or the screenshot image) in the HUD's viewport, as before,
+  saving the extra pass. The cameras on one target share one MSAA setting (a mismatch
+  left the 3D view blank in screenshots); target and size changes mark the camera changed
+  before Bevy's camera update so its depth buffer follows in the same frame. Nothing
+  projects through the window size: the camera's aspect comes from its target.
+- **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
+  25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
+  500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,
+  chunk meshes spawned and their triangles, far-mesh swaps, preset changes, origin
+  moves) showed: in a village crawl and at speed the slow frames are almost all single
+  missed refreshes (16.8 / 25 ms) with 1.5-3.5 ms of main thread and no streaming in the
+  frame or the two before; the parking lot, which streams nothing, had more of them
+  (up to 105 ms) while other programs kept the machine at a load average of 9-13. So
+  they come from presentation and the rest of the machine, not from the game's own
+  work; the game's own spikes were a preset switch (48-58 ms: the re-stream and the new
+  MSAA pipelines) and the first frames after loading. The old governor read the 1 % low
+  of 3 s windows, which one 50 ms frame drags under 55 fps: it now judges the 90th
+  percentile of 10 s windows, leaves out frames with streaming, a preset change, an
+  unfocused or resized window, and stops at `medium` on a `high` adapter unless the
+  median is under 60 fps. Chunk spawns are also capped at 100 k triangles a frame
+  (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
+  (`graphics.json` is written only by the drawer row).
+- **Budgets.** `low` is meant for a 2016 laptop with integrated graphics at 1280x720:
+  150 mesh draws, 300 k triangles, no shadow pass, 1280x720 shaded pixels, 6 ms of main
+  thread. `low_quality_budget` (no window, `LOW_GEOMETRY` for its own thread) builds the
+  chunks the chase camera sees (60 degrees vertical at 16:9) from every named place and
+  every 2 km, both ways, counts every draw group whole once any of its chunk is in view,
+  adds 20 k for the far field, and asserts at most 150 draws and 300 k triangles (worst
+  293 k near Castel di Tusa; the bench there draws 268 k at most). Not done: indexed
+  meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
+  skid-mark updates by segment (the measurements showed no hitch or CPU cost there that
+  needed them).
+
+## Real-road scenes (`m7-scene`)
+
+The road scenes (`ss113`, 3 km; `tusa-cefalu`, 29 km) are baked offline into one
+versioned binary file each (magic `M7SCENE`, format v3, little-endian, FNV-1a checksum
+trailer): a 2 m height grid stored sparsely in 256 m tiles (u16 cm; only tiles within
+500 m of a road, building or minor road; a 16 m far field everywhere else), a 4 m
+ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
+junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,
+railway, minor roads, trees, scenery, places, a 60 m panorama height field, the
+roughness spec, start pose and attribution. The game reads only this file. The only
+per-scene input besides the data is `bake/spec.rs` (route number, extent: half length
+around the origin or two end points; start: the origin or a point and a direction;
+reach of the side roads).
+
+- **Frame.** ETRS89 / UTM 33N shifted to the scene origin: X = easting − E0 (east),
+  Y = height above sea level, Z = −(northing − N0) (south). Same handedness and axes as
+  the lot (X east, Z south). Grid convergence (≈ 0.5°) and the UTM scale factor are
+  ignored.
+- **Terrain input (`mosaic.rs`, `bake/input.rs`).** MASE / PST lidar tiles (DTM bare
+  earth and DSM first return, 0.00002° WGS84 pixels, PixelIsPoint, −9999 no data) are
+  read as one mosaic (any number of tiles on a common lattice; a missing tile is no
+  data). Their pixels are a nearest-neighbour copy of a 2 m UTM 33 grid (columns
+  repeated about every 8th pixel east–west, rows skipped about every 10th north–south):
+  `Mosaic::lattice` finds that grid's phase from runs of equal neighbours, and
+  `reconstruct` recovers its node values (skipped rows by cubic interpolation along the
+  column); the scene grid is laid on those nodes. Without such a lattice the mosaic is
+  sampled bicubically (bilinear next to no data). The regional SITR model is only a
+  comparison input (`--compare-sitr`). nDSM = DSM − DTM feeds bridges, buildings and
+  vegetation.
+- **Network (`bake/network.rs`).** OSM ways split at shared vertices form a graph. The
+  route: the ways with the route's `ref`, the two ends farthest apart, the shortest path
+  each way allowed by `oneway`; the centre line is the midpoint of the two directions
+  where they run apart (dual carriageway, median from their separation). Links and side
+  roads (motorway … tertiary and `*_link`) connected to the route are followed up to a
+  path distance (260 m; a barrier there, moved to 10 m before the far end of a tunnel or
+  bridge it falls in) and joined into ribbons at nodes where nothing else meets, or along
+  the same OSM way. Priority: route, then two-way before one-way, more lanes, longer.
+- **Ribbon.** The OSM line is resampled at 1 m and smoothed with a "twicing" Gaussian
+  (σ 8 m route, 3 m links; keeps circles and straights, removes the polyline corners).
+  Each section carries centre (x, z), right normal, height and gradient, asphalt half
+  widths, verge, crown, crossfall plane, median half width and flags (markings, closed,
+  retaining wall left / right, attached end). Between sections the surface is the ruled
+  quad `C(t) + d N(t)` (inverted in closed form, located through an 8 m cell index that
+  stores a starting segment per pass of a road through the cell, up to 8, the nearer pass
+  winning at lookup: with one per road, the ground between a hairpin's two legs took the
+  embankment of the leg nearer each cell's centre, in faces of up to 5 m along the cell
+  lines at the route's hairpin at km 1); the centre height is a
+  cubic Hermite (C1), the cross-section a smooth crown (rounded |d|), the superelevation
+  plane, and a 4 cm drop from the asphalt edge to the verge over 0.4 m.
+- **Profile.** Median of five terrain samples across the road; inside OSM tunnels and
+  bridges a straight line between their ends; morphological closing (60 m) to fill dips;
+  a 10 % gradient cap; twicing Gaussian σ 12 m, then σ 4 m. The closing extends the
+  line past its ends by point reflection (a truncated window would flatten a sloping
+  road's last 30 m). Inside OSM tunnels and bridges of the route, too, a straight line
+  between the ends. A link's profile is pinned to the surfaces of the ribbons before it
+  wherever it runs on their formation, and up to 3 m past an earlier ribbon's end (where
+  the two continue each other at a fork; without that their own ground fits met up to
+  2.5 m apart at the shared node); the correction is interpolated between those points,
+  faded over 40 m beyond. A closed ring (a roundabout drawn as one way) gets a periodic
+  profile and its pins are interpolated around the ring (no step where its ends meet).
+- **Composition (base level).** The highest-priority road whose formation (asphalt +
+  verge) contains the point gives the surface; embankments are applied in reverse
+  priority as `edge + m tanh((ground − edge)/m)` with `m` = 0.65 × distance from the
+  formation edge (slope at most 1:1.5; 40 × behind a retaining wall and at a tunnel
+  portal: near vertical), fading into the natural ground between 14 and 24 m (less on the
+  inside of tight bends). Where formations of several (non-street) ribbons overlap at
+  heights less than 0.8 m apart (`shared_plane`: lanes fanning out beside a node or a
+  deck), the surface is their blend, each weighing in over 3 m inside its formation edge
+  and over 4 m before its ends, faded out from 0.4 to 0.8 m away from the blend (a ribbon
+  passing over or under has no say); on the route's asphalt the route alone. A
+  higher-priority ribbon's embankment over such an overlap is eased in over 3 m past its
+  edge. Before, the first formation's surface alone met the next at each formation edge
+  in steps: around km 11.6 (deck group of roads 25, 26, 29, 44) 676 paved steps over 3 cm
+  per 0.25 m (209 over 3 cm against the local grade, up to 0.096 m, e.g. 0.085 m at
+  (-2896.5, 540.0)), now 4 over 3 cm against the grade (0.05 m, inside patch 23 at
+  (-2895.0, 533.6)). The ribbons draw this surface too (`road_view::road_y`; their
+  markings likewise), each marking piece only where its ribbon owns the surface, a quad
+  left to another ribbon only if that one owns its centre and all four corners (by the
+  centre alone, slivers of ground showed between overlapping ribbons). A verge within
+  1 m of another lane's formation at its height is a paved gore; a group deck's abutment
+  top is asphalt 6 cm under the deck level across the deck's width (between members
+  diverging beyond the end line it showed as pale concrete wedges).
+- **Junctions (`bake/junction.rs`).** Where formations of different ribbons come within
+  2 m of each other, a 0.5 m raster patch over the area (+14 m) replaces the composition,
+  blended back over its outer 6 m. Paved = union of the ribbons' asphalt, closed with a
+  2.5 m disc (fillets). Enclosed unpaved components are islands: kerbed (0.15 m, analytic
+  polygon at run time, so the kerb face is sharp) where the orthophoto shows no asphalt
+  colour, hatched paint otherwise. Paved height = weighted mean of the ribbons' design
+  surfaces (weight falls off over 2 m across each asphalt edge and over the last 12 m
+  before a ribbon's end; the route weighs 4×), extended over fillets and islands by
+  pull-push. Where the contributing ribbons' design heights differ by Δ (short town
+  streets pinned between roads at different heights), that surface is smoothed with a
+  Gaussian of σ = Δ / (0.08 √(2π)) (up to 8 m: a step Δ becomes a slope of at most 8 %),
+  spread to 2σ around the overlap and varied smoothly (a blur pyramid at 0.5-8 m,
+  interpolated); elsewhere the design surfaces are kept exactly. Around it the
+  embankment rule from that surface. The signed
+  distance to the paved edge is stored too (analytic near the ribbons' straight edges,
+  raster elsewhere, blurred). Paint: each ribbon's lines where they do not lie on another
+  ribbon's asphalt (edge lines that do become broken lines), the median hatching, stop
+  and give-way lines at tagged OSM nodes where the tagged ribbon's centre enters the
+  other road's asphalt.
+- **Group deck crossfall (`structures::cross_hold`).** Where the plane fitted through a
+  deck group's members falls more than 5 % across the group's axis, the two outer members'
+  profiles are moved towards each other by up to 0.2 m over their decks (to 4.5 %), eased
+  back over 30 m or to their ends (finished 16 m short of an end where 10 m of ease are
+  left: a ribbon still lifted inside the junction patch levelling its end met the patch's
+  surface in kinks of up to 0.13 m), before the plane is fitted. At km 11.6 the members'
+  heights at mid-deck were 9.94 (road 25), 10.31 (44), 10.55 (29), 10.84 m (26), 7.4 %
+  over 12.2 m; now 10.12, 10.35, 10.50, 10.67 m (road 25 +0.2 m eased over 13 m towards
+  patch 23, road 26 -0.2 m over 18 m to its end at the node), 4.5 %; the node plane beside
+  it falls 3.0 % (was 5.2 %); steps over 3 cm against the grade per 0.25 m in the deck
+  cluster: none (was 1).
+- **Nodes next to a structure (`structures::match_nodes`).** Patches keep clear of bridges
+  and tunnels, so where three or more ribbons end within 18 m of a structure end no patch
+  levels their meeting. There the sections of the meeting ribbons and of the ribbons
+  passing within 12 m are blended into one plane (least squares through their surfaces
+  within 7 m of the node, the structure's own ribbons weighing 4x): all of it within 7 m,
+  eased back to each ribbon's own surface by 16 m; a structure's ribbon is left alone within
+  3 m of its structure. On Tusa - Cefalu one node, (-2891.0, 534.3) at km 11.6 (roads 26,
+  29, 32, 35, 36, 42, 44; plane 5.2 % fall): before, the ribbons' own crossfalls met there in
+  steps of 0.1 m per 0.25 m in the physics and 0.19 m per metre at patch 23's edge, and the
+  drawn ribbons showed the steps as grey facets and slivers. The app draws no repair tint
+  where a ribbon's surface is shared (within 15 m of its structures, on another ribbon's
+  formation, in a patch: drawn at the ribbon's own design height it floated over or sank
+  under the surface drawn there), no skirt under a formation edge lying on another
+  ribbon's formation, and a group member's ribbon runs 3 cm onto its group deck (it
+  stopped 2 cm short of the end line, and the abutment's top showed through as a light
+  line across the road).
+- **Levels (bridges, tunnels).** A bridge or tunnel cuts its ribbon's formation: the
+  base level there is the real ground (valley, hill; with the end cones of the formation
+  as abutment / portal faces), and the ribbon's surface within the structure's half
+  widths is a level of its own. The base is kept at least 1.2 m below a deck and at least
+  bore height + 0.5 m above a tunnel floor (vertical abutment and portal faces). The
+  drawn terrain keeps that too beside the bore: every terrain vertex between a road
+  tunnel's portals within 3.5 m beyond its walls (`road_view::BORE_BAND`) stands at least
+  0.5 m over the crown (`Portals::over_bore` in `terrain_y`); a triangle from the raised
+  ground over a shallow bore to a low vertex beside it had cut through the vault's upper
+  corner, hill through the roof seen from inside (test `no_terrain_in_tunnel_bores`).
+  `height(x, z)` is the top level; `height_near(x, z, y)` the highest level not more
+  than 0.6 m above `y`, else the lowest; the car queries every contact point with its own
+  height, so on a deck it stays on the deck, off the deck's edge it falls to the valley,
+  in the bore it drives on the floor under the hill. Parapets and bore walls are wall
+  obstacles. Detection: OSM `bridge` / `tunnel` tags; with a surface model, deck evidence
+  along the profile: at two or more of five offsets across the asphalt the DTM is more
+  than 1.5 m below the road while the first-return surface is within −0.6..+1.0 m of it;
+  runs (gaps up to 4 m closed) of 6 m or more are bridges (piers ≤ 25 m apart), 2–5 m
+  culverts; a dip without a deck is fill. Without a surface model: a profile more than
+  2 m above the ground for 8 m or more is a bridge, a shorter dip over 1 m or a waterway
+  crossing a culvert (the road stays on its embankment). The deck height: on the route as
+  on the links, the profile runs straight over each OSM bridge, from where the bare earth
+  meets the first returns again (each OSM end moved out by up to 25 m while the DSM still
+  shows the deck above the DTM; the DTM sags under a deck's last metres), so the deck is
+  at the height the lidar sees it, not run down into the valley; the structure's ends then
+  follow the deck evidence (trimmed by up to 20 m where the road is still on the ground,
+  extended by up to 25 m). Motorway viaducts run straight between their ends, an end over
+  a valley (a way forking mid-viaduct) taking the DSM's deck height. **Ground under the
+  decks** (`ground::under_decks`, before anything samples the grid): per deck station the
+  ground in a band 6–30 m beyond the footprint (+4 m) is read on both sides; where both
+  medians lie more than 2 m below the deck's underside (a valley, not an embankment),
+  footprint nodes whose DTM is within 2.2 m of the deck top and whose DSM is within 1 m of
+  the DTM (the bare-earth filter kept the deck) are removed, grown by one node, and filled
+  harmonically (Gauss-Seidel, 400 sweeps, never raised) from the ground around them. Where
+  an OSM waterway crosses a deck, its bed under the deck (footprint + 6 m) is made
+  monotone (the lowest ground within the bed half width, never rising downstream, from
+  80 m upstream) and carved flat 1–4 m either side of the line with 1 : 1 banks. River
+  and stream beds are the `Gravel` cover class (dry: the torrents carry water only after
+  rain; OSM `intermittent` is reported, not drawn differently): within 30 m of a river,
+  10 m of a stream, where the ground is at most 1.5 / 0.8 m above the bed and the
+  orthophoto shows bare ground (bright, not green), plus the flat bed itself.
+- **Retaining walls.** Where the bare-earth ground 2.5 m beyond the formation edge is
+  1.5 m or more above the road edge and rises at least 0.75 per metre between 0.5 and
+  2.5 m (a 2 m model smears a vertical face to about that), over 8 m or more (gaps up to
+  5 m closed): a wall at the formation edge, its top level with the ground behind it.
+  The wall goes on where its cut is still held (`terrain::wall_weights`,
+  `SceneTerrain::taper_walls`, baked with the other walls): through gaps of up to 12 m
+  between two walls (`WALL_BRIDGE`: a vertical cut, no slot of eased ground between two
+  wall ends), and for `WALL_TAPER` = 10 m past each end, its top stepping down linearly
+  to the verge (trimmed where under 0.3 m stands); the cut there is vertical up to the
+  wall's share of it and takes the open slope above, so no end face stands proud of the
+  ground and no vertical face of ground runs up the hill from a wall's end.
+  Abrupt faces of shaped ground beside the route (`steep::route_faces`, after the walls
+  above): where the ground off every formation, patch and deck falls more than 3 m per
+  metre between points 1 m apart along road 0 (and the lidar's own ground does not), the
+  faces on a 0.5 m lattice within 12 m are grouped by place and by the direction they fall,
+  and each group gets a retaining wall along its middle line, top 0.1 m over the high
+  ground, foot 0.3 m under the low, carried on past either end while 0.4 m or more stands
+  (its top following the high ground down: tapered ends). Not within 12 m of a tunnel's
+  ends, not along walls already there, and a face falling along the road (a fin across the
+  slope) only at a bridge's end reaching the formation or carrying on a wall that holds
+  ground (a portal's, wing or abutment wall). On Tusa - Cefalu 10 walls (243 m), among them
+  the fill cut off at the deck over the railway's portal at km 24.4 (8147, 1223), its 7 m
+  face to the cutting floor now a wall along the cutting top and round the corner to the
+  abutment, and one wall each along the line between the km 1 hairpin's legs. Of the 21
+  faces the scan found beside road 0, 8 are left not held by a wall: the two road
+  tunnels' portal cuts (4, meant), a gully at km 12.76, and single ones at km 9.33, 12.46
+  and 12.61. Drops at the formation's edge (second pass of `route_faces`): where the
+  ground falls `EDGE_DROP` = 2.5 m or more over 1.5 m somewhere in the first 5 m past
+  road 0's formation edge, the lidar's own ground falling less than half that, a wall
+  stands at the top of the steepest fall along every run of 4 m or more (stations 1 m
+  apart), top 0.1 m over the ground above, foot 0.3 m under the low, carried on while
+  0.4 m stands; not near tunnel or bridge ends nor along walls already there. 11 walls
+  (221 m), among them km 12.61 (-1898, 459) beside the railway cutting. km 9.33 is the
+  4.8 m step at the far end of the level-crossing yard 23 m off the road, held by the
+  9.5 m wall at (-4897, 154) from the route side; km 12.46 is the lidar's own rock cut
+  above a long wall (both left).
+- **Buildings and vegetation from the lidar (`bake/features.rs`).** OSM footprints
+  without a height tag take it from the nDSM above the floor inside the footprint (1 m
+  grid, 1 m inset): the top is its 90th percentile; a 90th − 10th spread under 0.4 m
+  (over 60 m²) or a flat roof tag gives a flat roof at the top, else a pitched roof
+  rising spread / 0.8 (0.5–3 m). Raised blobs within 150 m of the route (nDSM > 2.5 m,
+  40–600 m², short side ≥ 4 m, at least 60 % of the bounding rectangle, at least 35 % of
+  the cells planar: second differences of the DSM under 0.35 m) that are clear of roads, rails, decks and OSM
+  buildings become flat or gabled boxes. Trees: local maxima of the canopy height
+  (> 3 m, at least 3 neighbours above half height) with the crown from the height;
+  shrubs: one per 3 × 3 cell block at 0.7–3 m; the species from the OSM land cover;
+  none on formations, rails, decks or viaducts. Without a surface model the old cover
+  scatter is used.
+- **Roughness (`rough.rs`).** ISO 8608 displacement PSD `Gd(n) = Gd0 (n / 0.1)^-2`,
+  Gd0 = 32e-6 m³ (the class A/B boundary; IRI 2.6 m/km on the golden quarter car): long waves
+  0.01–0.2 cycles/m per road on two wheel tracks at ±0.9 m (seeded sums of sinusoids in
+  s, partly coherent between the tracks), short waves 0.2–2 cycles/m as a 128 m periodic
+  2D texture (FFT, 0.125 m), repair patches (6 per km, 2–15 m long, ±2–5 mm, 0.2 m edge
+  ramps). It fades out 0.3 m past the asphalt edge; junction patches
+  get the texture only. A global scale (`set_roughness`, `--road-roughness`) applies to
+  physics and rendering alike.
+- **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, verge 0.6, kerb and island
+  0.5, grass and scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3.
+  `flat_region` stays `None` (nothing is flat), so every tyre uses the enveloping contact.
+- **Speed.** A lookup locates the point on every road in its cell (closed-form quad
+  inversion, cross-section cached in the hit); cells with one road and no patch take a
+  fast path, and inside a patch's core the raster alone answers. About 30-60 ns per
+  height query; 10-12 k physics steps per second on the road (one core, release build).
+- **Rendering.** Terrain in 32 m chunks at 2 / 4 / 8 / 16 m by distance from the road
+  (at most 4 m in pieces within 6 m of the railway, not on `low`: at 8-16 m the lattice
+  stood over the ballast or left it floating) from the base level, skirts against cracks
+  (3 m, deeper where a coarser neighbour's edge runs more than 2.5 m off the finer
+  piece's vertices: `skirt_depth`, test `resolution_borders_are_closed`; on `low` also on
+  an edge whose coarser line runs more than 0.25 m over a finer neighbour's vertices), vertices under a formation pulled down,
+  triangles cut away at tunnel portals; the roads as their own 1 m quads at their own
+  level with painted strips 12 mm above; junction patches as 0.5 m cells cut along the
+  paved edge; structures, islands, paint and scenery as separate meshes; everything cut
+  into 128 m tiles for culling; a sea plane at 0 m.
+- **Ground colours and hillsides (`road_view::ground_colour`, `hillside_detail`,
+  `hill_cover`).** Per face (near) or vertex (far), the land cover's colour; green covers
+  (grass, scrub, orchard, wood) on slopes are pulled toward a darker olive-and-scrub green
+  (`HILL_GREEN`, full from about 30 % slope, none on flat ground, so the fields and the
+  coastal strip by the road stay lighter); steep ground toward bare rock, high ground a
+  little drier. Near terrain only: 46 m value-noise patches of dry ochre ground and darker
+  scrub, and on 15-45 % slopes (where a 70 m noise picks them) terracing as vertex colour,
+  a pale dry-stone band every 3.6 m of height (the share of the face's height range inside
+  a band, so faces of any size show the same mean tint without aliasing; the far field
+  takes the patches and that mean tint, so the near / far seam keeps its colour). Run-time
+  hillside vegetation (not on `low`): a 6 m lattice, one jittered candidate per cell on
+  green covers with a 12-100 % slope (kept with orchard 0.8, scrub 0.85, wood 0.45, grass
+  0.45 times a slope ramp), grey-green olive crowns in loose rows (12 triangles) or dark
+  scrub cushions (10), on the drawn terrain surface; none within 3 m of a formation, below
+  1.5 m above the sea, within 2.5 m of a building, 3.5 m of a minor road or the railway,
+  or under a deck. They go into the tree layer (no extra draws). Beach (`Sand`) is
+  grey-beige pebble, `Rock` cover and the rock masses (islets, breakwater boulders) dark
+  grey.
+- **Closed buildings and walls in the ground (`scenery_view::building_mesh`,
+  `wall_bottom`).** A house's foundation skirt reaches `SKIRT_DEPTH` = 0.6 m under the
+  lowest ground along its walls (sampled every metre at run time; the baked foot, from the
+  footprint's cells, lay up to 0.4 m above it on steep slopes, and the skirt went only
+  0.3 m under the foot: a slot under the downhill wall). A wall's faces go 0.3 m under its
+  foot or under the lowest level beside either face along each segment (ground, formation
+  or deck, sampled every metre), at most 1.5 m deeper than the foot (on uneven ground the
+  faces had ended over the ground between the baked points: 30 k of 108 k sampled wall
+  points stood over the ground beside them). The end faces also go 0.3 m under the
+  lowest level 0.3 m past the end (`end_ground`: a wall ending at a drop left a slot under
+  its end). Behind every wall that holds ground (retaining, railway abutment and terrace
+  walls; on `low` only the village street walls, as before, for its triangle budget:
+  299 k of 300 k at km 26) an earth strip runs from the wall's top at its back face to the
+  ground `BACKFILL` = 2.4 m behind, 5 cm under it (`backfill`, `wall_backfill`): where the
+  wall stands over the ground behind (about 10 k points of 369 walls more than 0.6 m)
+  the retained earth now reaches the coping instead of leaving a slot showing the wall's
+  back or nothing; where the ground bends away under the strip's straight outer edge by
+  more than 0.1 m it is drawn in 1.5 m (or 0.5 m) pieces (not on `low`), its edge on the
+  lowest ground within 0.3 m; a segment holding no ground (sampled every metre) gets none. The strip never crosses paving: every 0.5 m along the wall it reaches only as far back
+  as no road or junction formation, deck, building or kerb wall lies under it (`Paving`,
+  walked out in 0.1 m steps, eroded by its neighbours), so it ends at the paving's edge;
+  where under `MIN_ROOM` = 0.3 m is free it is not drawn (the paving meets the wall's
+  back face). The coping has an underside (seen from below past a wall standing over a
+  street). Test `walls_stand_in_the_ground` also asserts no strip vertex lies over
+  paving. Free walls, parapets and headwalls hold no ground and are closed solids
+  (both faces, coping, end faces). Tests `buildings_are_closed` (rays from inside every
+  roofed building, tower and rock, full and `low` geometry, in 41 directions all meet the
+  mesh and the face met first faces outward, counted only if two origins 1-2 cm away
+  agree: a ray grazing a corner slips between faces numerically; the skirt 0.5 m under
+  the ground) and `walls_stand_in_the_ground` (the faces 0.3 m into the ground beside
+  them; wherever a wall holds ground, the earth 2 m behind 0.5 m or more over its open
+  side, the drawn earth meets the back of its top within 5 cm and does not stand more
+  than 0.15 m over the ground at the strip's outer edge).
+- **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
+  view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
+  place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
+  or 2 storeys taller (0.2 / 0.55 / 0.25, about one on average; drawn only: footprints,
+  floors and colliders stay as baked), and their walls over 12 m long split every 6-10 m
+  into house fronts of their own colour (cream, ochre, pale yellow, white, an occasional
+  pink) with a pilaster at each party wall.
+- **Long blocks (`scenery_view::long_block`; every town).** A building with a house roof
+  over 18 m along its longest side's direction (not a station) is drawn as a row of fronts
+  cut across that direction every 6-10 m: each front its own facade colour from the town
+  palette (neighbours clearly different), its eaves 0, 0.4 or 0.8 m above the block's, and
+  on a flat-roofed block 30-70 % of the fronts under a terracotta gable along the block
+  (the rest a flat roof tinted towards terracotta); party walls are plain, seen only above
+  a lower neighbour. A cut that crosses a concave block more than twice splits the slice
+  into separate pieces (`clip_parts`: the crossings sorted along the cut pair up as the
+  stretches inside; Sutherland-Hodgman had joined the pieces by walls in the air along
+  the cut), each its own front. A party wall is drawn only where its front stands over
+  the neighbour across the cut, from the neighbour's roof line up to its own (both roof
+  lines piecewise linear between their breaks; a triangle where they cross), facing out
+  of its front; no roof overhang, eave or coping over a party wall (`offset_edges`:
+  per-edge offsets; an overhang stood 0.35 m over the lower neighbour with no underside,
+  a yellow sliver; the flat roofs' coping is mitred and ends on the party wall's line).
+  `buildings_are_closed` allows no failure (59 houses failed before). On `low` (same triangles) the whole block takes one palette colour
+  and a flat roof the terracotta tint. Drawn only: footprints, floors and colliders stay
+  as baked.
+- **Markings where carriageways overlap.** Outside the junction patches (beside a node,
+  on and off a shared group deck, e.g. km 11.6) a ribbon's section whose carriageway
+  overlaps another ribbon's asphalt within 0.8 m of its height
+  (`SceneTerrain::on_other_asphalt`; on a structure its level within the asphalt), widened
+  by 2 m along the ribbon, draws no centre, lane or median line and only those edge-line
+  pieces not lying on another ribbon's asphalt (the outer edge of the union); markings
+  resume where the ribbon is alone. Those edge pieces (0.5 m, per side) are decided by one
+  table per ribbon (`SceneTerrain::edge_paint`, made on first use): a piece is shown where
+  its middle lies on no other ribbon's asphalt at its height and no other ribbon owns the
+  surface there; then breaks under 2 m between shown pieces are closed and shown runs under
+  3 m between hidden ones (or a hidden run and the ribbon's end) dropped (where two ribbons
+  run side by side their edges cross and part again: isolated stubs of edge line and short
+  breaks in the outer edge, e.g. along the deck parapet at km 11.6). Drawn and felt alike. The baked junction paint's lane and edge lines are
+  likewise left out, in 0.5 m pieces, where two or more ribbons' asphalt holds them
+  (`SceneTerrain::asphalt_ribbons`). The ribbon rule is one predicate in `m7-scene`
+  (`SceneTerrain::junction_sections`, made per road on first use, and `paint_hidden`):
+  the renderer leaves those markings out and the surface query reports asphalt, not
+  `Surface::Paint`, there (test `hidden_markings_are_not_felt`). The baked junction paint
+  (patch lines) was never felt as paint (only zebra bars are), so it needs no rule there.
+- **Gore islands.** A plain verge beside another ribbon's formation is split exactly
+  where the surface turns from verge to paved gore (`SceneTerrain::gore_half_plane`: the
+  other ribbon's formation edge pushed out by `GORE_GAP`, a straight line locally),
+  instead of each quad taking its centre's colour (0.5-1 m stair steps at km 11.6); the
+  unpaved rest of a verge facing the other ribbon, a junction patch's verge there and a
+  group deck's off-asphalt cells there are drawn in flat-ground grass (`gore_grass`), so
+  the island between diverging ribbons reads as grass edged by the asphalt. So is
+  anything unpaved on an island enclosed by paving (`SceneTerrain::enclosed_by_paving`:
+  within reach of two ribbons or in a patch, asphalt within 40 m in all 8 directions):
+  ribbon verges whichever way they face, patch verge cells (the patch's 0.5 m raster
+  showed as a stepped tan band at the km 11.6 island's corner), deck cells and the ground
+  itself; and no skirt hangs under a formation edge there (it showed as a thin dark line
+  in the grass). A lone 0.5 m
+  deck cell off the asphalt by its centre alone (at most one corner off) is drawn as
+  asphalt. Where an island runs out between two ribbons whose formations overlap (paved
+  gore) or onto a group deck (the deck's paved strip between two members), it is drawn as
+  grass right to the point where the two asphalt edges meet (`SceneTerrain::island_wedge`:
+  off every carriageway, between two ribbons at one height, enclosed by paving): ribbon
+  verge quads, deck cells and the abutment's top behind the end line are cut exactly along
+  the carriageways' edges (`SceneTerrain::asphalt_edges`), asphalt on them, grass off them
+  (at km 11.6 the paved gore's ragged end, the deck's asphalt cells and the abutment's
+  asphalt top cut a grey notch with a pale fleck into the island's tip). No skirt hangs
+  under a formation edge within 1.5 m of another ribbon's formation (at the island's north
+  corner, where the give-way sign stands, it showed as a thin dark line along the grass's
+  edge). Drawn only: the tyres still feel the paved gore as asphalt. Debug: `M7_HIDE_LAYERS=1,7` leaves out those mesh layers
+  (0 terrain, 1 ribbons, 7 junction patches, 9 structures, ...); `M7_LAYER_TINT=1` tints
+  each layer instead (terrain red, ribbons blue, junctions yellow, structures green, walls
+  magenta, masonry cyan, buildings orange), keeping the shading.
+- **No grass on paving (December 2026).** In the village the island rule above took any
+  unpaved spot with asphalt within 40 m all round for an island: two grass patches in
+  the piazza's asphalt (x 10489 z 1457), a grass strip over half a street, a grass tongue
+  on the shoulder beside the main road (x 10600 z 1445), grass wedges in junction mouths.
+  `enclosed_by_paving` now needs two distinct ribbons that are not streets (no patch-only
+  alternative; the km 11.6 island lies between open roads). What is left of the paving's
+  gaps is drawn paved: a raster hole of a junction patch (a component of nodes off the
+  paving but within 1 m of it, not touching the patch's border, `fill_holes`), and a
+  hole or seam under 3 m across between paved surfaces at about their height
+  (`SceneTerrain::paving_hole`: rendering only; the ground, ribbon verge and patch verge
+  there take the asphalt's colour, no gore grass). A square's paving is not drawn in a
+  seam under 4 m between streets' asphalt (the pale rectangle mid-piazza), and its line
+  against a street's asphalt crosses each cell where the street's edge does (interpolated
+  on the cell sides; at their midpoints it ran in cell-sized steps, a saw-tooth along a
+  street crossing the piazza at x 10812 z 1425). Gore pieces of a ribbon's verge whose
+  middle the surface has as asphalt are asphalt, the island wedge's fan is coloured per
+  triangle. Test `no_grass_on_paving`: no grass-coloured face of terrain, ribbons,
+  patches or structures 0.1 m or more inside paving (asphalt, paint, setts, pavement,
+  junction paving, or `paving_hole`) at or above it, in every chunk a road runs through
+  (the gore islands' wedge and raised islands' planted tops excepted).
+- **Ground strip and verge edge.** Beside an open formation edge (no wall, retaining
+  hold, bore, deck or junction patch) the ribbon draws a 1 m ground strip (`STRIP`) from
+  the formation edge out at the ground's height along the road, and the skirt hangs from
+  its outer edge; the terrain is pulled under it (`edge_pull`): a terrain vertex at
+  distance e inside the drawn edge goes to at most Y_edge - m e - 0.15 m, m the steepest
+  secant slope of the ground over the next 3 m beyond the edge (0..2), at most 1.2 m
+  deeper than that (deeper bared a group deck's abutment backs at km 11.6), so the 2-16 m
+  terrain triangles spanning the edge cross it below it (their chords rose above a
+  verge on a rising slope: saw-tooth verges, a ragged asphalt edge with spikes, road100
+  and road68). The same for a junction patch's verge contour (1 m, 2 m with a kerbed
+  pavement; outward along the distance field's gradient: lumps over the patch's edge,
+  road97, road70). The strip is not drawn on `low` (triangle budget): the pull then goes to
+  the formation edge. The patch's distance field is smoothed three
+  times (shallow-angle contours stepped by two to four cells).
+- **Contacts.** Guard rails, barriers, walls (retaining, free-standing, parapets, bores)
+  and buildings are `Shape::Segment` obstacles with a height range in the app's contact
+  (`contact::resolve`; a 16 m grid for the broad phase). Rails span the W-beam, 0.45-0.80
+  m above the road (`layout::RAIL_BEAM`; was -0.5..+1.0 m), concrete barriers -0.5..+1.3
+  m. Kinds: scene rails are `Rail` (compliant), scene barriers `Barrier`, walls and
+  buildings `Wall` (rigid); the lot's poles, shrubs, parked cars and perimeter walls use
+  the same law (boxes as their four sides, poles as points, all of unbounded height).
+  Trees are not obstacles.
+  - *Geometry* (world coordinates, any attitude). Each car piece is a box in the chassis
+    frame (`CAR_PIECES` footprint, `PIECE_Y` height: body 0.10-0.85 m, wheel corners
+    0-0.58 m). The part of a box inside an obstacle's height range is projected on the
+    ground and tested against the obstacle there: the normal is the obstacle's face
+    (horizontal) and the force acts at the height where the two overlap. A piece whose box
+    centre is above the top of a line obstacle bears on its top edges instead: the face of
+    the box that looked down when the contact started, its depth the deepest point of the
+    top edges inside the box, along that face's normal. Faces: front, rear, sides, top,
+    bottom (a push within 50 degrees of the car's axis loads front / rear).
+    Before (the cause of the tusa-cefalu crash): the contact was solved in the chassis
+    plane, with the obstacle's points projected along the chassis Y axis, and the force
+    applied 0.27-0.32 m up, below the CG (0.37 m), against a rail that reached from 0.5 m
+    below to 1.0 m above the road. A rail hit rolled the car (a tripping moment the real
+    beam, above this car's CG, does not give), and once the car was on its side the
+    projection put the rail deep inside its footprint: the crush ran past the plateaus
+    into the 5e6 N/m backstop (2-7 MN, -115 g), the suspension was driven past its
+    linkage limit and the step went NaN.
+  - *Force law.* Each contact is a car piece face (`CAR_PIECES`, faces front / rear /
+    sides) in series with the obstacle: overlap of the undeformed shapes = permanent car
+    crush + permanent rail deflection + elastic part; normal force = stiffness x elastic
+    part (car 1e7 N/m, in series with 3e6 N/m on a rail). Crush and rail deflection are
+    elastic-plastic: they grow while the force would exceed their plateau, so loading
+    follows the plateau and unloading drops along the stiff elastic line (the crush
+    energy is gone; rebound 5-15 % of the impact speed). Crush faces and rail nodes are
+    solved together each tick (Gauss-Seidel, monotone 1-D bisections). Damping only on
+    the elastic part (2e3 N s/m, at most +30 %); sliding friction 0.4 on steel (rails,
+    poles, parked cars), 0.5 on concrete.
+  - *Car crush* (light spaceframe car, 640 kg), plateau knots, then a 5e6 N/m backstop
+    up to a cap where the load path gives way (front 400 kN, rear 300, sides 200, top
+    160, bottom 220, wheel corners 150; beyond it the face deforms at the cap):
+    body front 70 kN, 160 kN at 0.6 m, 250 kN at 1.1 m (nose, frame bay, engine,
+    bulkhead: 70 kJ in 0.6 m, 170 kJ in 1.1 m); rear 60 / 120 @ 0.5 / 200 @ 0.9; sides
+    35 / 60 @ 0.25 / 120 @ 0.45; wheel corners (wishbones bend, wheel driven into the
+    frame) 25 / 43 @ 0.3 / 93 @ 0.8; top (roll hoop, scuttle hoop) 30 / 60 @ 0.25 / 100 @
+    0.5; bottom (floor on the lower rails) 40 / 80 @ 0.15 / 140 @ 0.3. Crush is per piece
+    and face, kept until the car is reset. The solve ends with every face at or below
+    its plateau, so the total contact force is at most the sum, over the faces in
+    contact, of cap x 1.3 (damping) x sqrt(1 + 0.5^2) (friction) (`face_force_bound`,
+    `ContactStats::force_bound`); the crash tests assert it every tick.
+  - *Passivity.* A face's normal force gives back no more work than it took from the
+    car: each face keeps an account of the work its normal force absorbed (power at the
+    start of the tick), never more than the elastic energy it stores now, and where the
+    force would do more work than that this tick it (and its friction) is scaled down.
+    This matters where the geometry is approximate (a box sliding over an edge, a
+    contact that appears already deep): there the depth does not follow the car's motion
+    and the force pumped energy in (a fuzz case gained 2 MJ, one 73 kJ). It also takes
+    out some rebound: glancing rail hits now leave along the rail rather than at a few
+    degrees off it.
+  - *W-beam rail* per contact: 20 kN (posts turn in the soil), 60 kN at 0.45 m, 90 kN
+    at 0.9 m (post bending, beam tension), then 2e6 N/m (taut on flattened posts: about
+    1 m at most). Deflection is kept at 0.5 m nodes per rail segment for the drive in
+    that scene; a dent spreads along the beam with a slope of at most 0.2, across joints
+    into the next segments.
+  - *Geometry.* A contact keeps the side of the line and the car face it was made on
+    while it lasts (a deep crush does not flip to the far face); a new contact on the next
+    segment of a polyline takes the side of the one in progress; segment ends where the
+    polyline goes on within 30 degrees are not ends (no snag at joints); one contact per
+    car corner where two segments meet.
+  - *Checks* (`crash_tests`, CFC 60 peak of the CG deceleration, raw 1 kHz and 10 ms
+    mean reported too): rail 10 deg 90 km/h 7.8 g, leaves along the rail at 80 km/h;
+    rail 25 deg 87 km/h 14 g, 0.17 m rail deflection, slides along it at 53 km/h;
+    concrete head-on 50 km/h 34 g, 0.44 m crush; concrete 80 deg 94 km/h 59 g, 0.89 m
+    crush; worst of a 10-90 deg sweep 61 g (the old rigid penalty contact gave 97-220 g
+    there). `impact_tests`: the recorded tusa-cefalu hit replayed on the scene (129 km/h,
+    about 18 deg, into the left rail: 244 kN peak, 39 g, 11 deg of roll, redirected;
+    the recording reached 2.99 MN and NaN) and 25 variants of it (135-160 km/h); rail
+    hits at 20-30 deg and 100-160 km/h on flat ground (no roll-over, at most 32 deg of
+    roll); cars dropped onto a rail flat or on the roof, slid into it on their side,
+    rolled into it at 100 km/h, flying over it, wedged between it and a wall, nose
+    first into a corner, head-on into its end; and a fuzz of 1000 random impacts (30-220
+    km/h, any attitude, airborne or not; rail, barrier, wall, a corner, a rail end).
+    All: finite, no fault, the force within the bound every tick, no more than 200 g
+    from the contacts (the fuzz peak is 155 g, a 218 km/h nose-down hit into the wall),
+    mechanical energy (`Car::energy`) never above its start (within 1.5 kJ; the fuzz
+    worst is 2 J), and the car out of contact (or pushed with under 1 kN) or at rest at
+    the end. Tumbling (`impact_tumble_*`): the owner's tumble over the roadside walls near
+    tusa-cefalu s 25046 (road setup, 3rd gear, 35 deg at 100-140 km/h; it faulted
+    before the body-contact crush limit), and an ignored sweep of 162 wall hits around it
+    (s 24900-25100, both ways, 10-35 deg, 100-140 km/h) plus 100 cars spinning at 8
+    rad/s dropped onto flat ground: no fault, wheel travel under 0.42 m (in chassis axes,
+    frame twist included; the worst 0.38 m), coil-overs at most 0.10 m past their stops'
+    first contact (worst 0.085 m). Before: 26 faults, travel up to 0.60 m.
+
+
+### Drivable areas (village streets)
+
+`bake::network::links` takes the spec's areas (`network::AreaShape`): street-class ways
+inside them, and the ones sharing a node with those, become links; edges inside an area
+cost nothing in the route-distance Dijkstra, so their streets are not cut at the reach,
+and a street leaving the area ends at its next junction or the reach. `bake::street`
+builds each one: a tighter profile (`PROFILE_STREET`, grades up to 35 %, vertical
+curves no tighter than 25 m), pinned to the ribbons before it; widths per metre from
+the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against
+the OSM footprints (rays and outline points each side, 10 cm clearance plus a 25 cm
+verge), the inner side limited to 0.7 of the bend radius so a ruled quad never folds;
+kerbed pavements where 0.9-1.8 m are left to a facade within 4 m. The cross-section
+(`terrain::Lateral`) adds the kerb (`KERB_UP` 0.12 m over a `KERB_CHAMFER` 3 cm
+smoothstep) beyond the asphalt on a kerbed side, the junction raster carries a kerb
+layer added outside the paved edge, and `Surface::Stone` / `Surface::Pavement` give the
+grip. In the cell index a street may appear once per pass through a cell (loops,
+hairpins; a pass is a run of consecutive samples, so a loop that comes back near
+itself keeps both); the nearer pass wins. A street's formation ignores a higher-priority
+road's embankment beside it (its own plane wins). Format v4: per sample `kerb[2]` and
+`surf`, per patch an optional kerb raster (cm); v3 files are still read.
+
+Streets sharing an OSM node with an earlier ribbon are pinned to its height there, so a
+junction patch is level with every street in it. After the street widths, a deficit pass
+keeps both halves at 2.2 m together (the outer side of a bend gives first, then the verge
+down to 5 cm). `street::fit_route` narrows the route's verge (to 0.25 m) and, if needed,
+its half widths (to 3 m) where they run into footprints inside a drivable area, eased
+only near the changes so the route elsewhere is unchanged to the bit.
+`features::seat_buildings` (before the junction patches) cuts the ground under each
+footprint in the area and in a 6.5 m strip to its street down to the street edge (at most
+4 m), so no bank stands between pavement and facade. Footprints that clash with a
+carriageway are trimmed (corner points moved to the formation edge, at most 3 m and 40 %
+of the area) or skipped and reported with id, centre and reason. Railway decks over a
+street take their clearance from the lidar (median DSM minus street, 2.2-8 m), else OSM
+`maxheight` + 0.1 m, else 3 m. Each deck is one straight slab between the way's ends,
+with parapets. The lidar classes these decks as ground, so `ground::rail_underpasses`
+lowers the nodes in a 3.5 m corridor along the street under each deck to the street's
+level, and `ground::shape_embankment` reshapes the railway embankment for 30 m either
+side of each deck as a clean bank (crest = median across the track, 1:1 down to the
+median ground 11-15 m off it, raised at most 0.8 m, faded out over 3 m across and 8 m
+along). Measured for Castel di Tusa (rail level = lidar along the track either side of
+the deck; street = DTM beside the deck; clearance = rail - street - 0.9 m deck):
+way 199397118 (Via San Giovanni Bosco) rail 7.64 m, street 2.70 m, 4.04 m, built 4.5 m
+from the DSM over the street; way 244696198 rail 8.66, street 5.00, 2.76 m, built 2.6 m;
+way 1088476803 (OSM maxheight 2.8 m) rail 8.05, street 4.34, 2.80 m, built 3.0 m;
+way 1454244886 rail 8.65, street 4.54, 3.21 m, built 3.1 m. No clearance is a guess any
+more. Its abutments are retaining walls on
+both street edges up to the deck's underside, continued as wing walls (up to 12 m) while
+the embankment stands 1 m or more over the edge; no other retaining wall is placed
+there. A village retaining wall that ends within 12 m of a house standing 4 m or less
+from the road runs on to it and turns in to the footprint. In the gaps under 6 m between two seated houses (up to
+18 m from a road's edge) the ground takes the lower of their road levels.
+
+Ground beside streets: outside every formation the embankments of the non-street roads
+are applied in priority order, then each street's on top, weighted by distance against
+every other road's edge (`u_other^4 / (u_street^4 + u_other^4)`, a distance stretched to
+infinity where its embankment fades out), so every edge meets its own road and the
+ground between two roads at different heights is continuous (before, a route's fill
+slope a few metres away stood over a street's edge). A wall is built between a street
+and an earlier road it passes without meeting wherever their edges differ by more than
+0.3 m and by more than the gap (steeper than 45 degrees), at the lower one's edge. In a
+drivable area the retaining-wall pass runs on every ribbon (the route too) with closer
+limits (10 m from road ends, 3 m from other formations), walls every cut of 1.5 m at
+2.5 m from the edge whatever the ground's slope beyond, and fills where the ground falls
+away (the street's fill face is then vertical, the wall's top a 1 m parapet). The terrain
+mesh lowers its vertices within 2.1 m of such a wall on the high side to the low side's
+level, so the triangles across the step rise behind the wall instead of poking out as
+shards. In the cell index a street's passes are the local minima (3 m prominence) of the
+distance to the cell's centre, and a walk stuck between two segments (past where the
+sections of a tight bend cross) looks 15 segments either way. Behind a retaining wall
+near a street the scenery draws an earth strip at the wall's top from its back face over
+that 2.1 m (`scenery_view::wall_backfill`), so the lowered mesh is never seen past a wall's
+end (this was the dark "arch" beside the Via Nazario Sauro deck). Railway abutments are
+backed by ground cut to a 1:1 bank from their tops (and raised to them on the bank side).
+
+Features OpenStreetMap lacks (`bake/digitised.rs`, data in the scene's feature file
+`crates/m7-scene/features/<scene>.ron`, a hand-made spec: outlines measured
+on the orthophoto and the lidar, which are only a reference and never copied into the
+scene): squares and car parks (`junction::Square`; the level is the lidar ground on a
+1 m raster, 5x5 median, Gaussian 2 m; their cells join the junction raster as asphalt,
+eased into the adjacent street over 5 m, smoothed over the square and drawn in a lighter
+paving colour, paint kind `SQUARE`; a square cell within 4 m of a ribbon at a different
+level is left out, and a cell between two ribbons whose levels differ by more than
+0.5 m is not paved across), the seafront car park's parapet (0.6 m) at the beach edge
+and the harbour jetty (a 4.5 m solid mole, top 2.9-2.0 m). Terraces (`bake/terraces.rs`):
+risers of 1-4 m between two treads in the lidar ground (riser steeper than 1:2, treads
+flatter than 1:3, 10 m or longer, not on a road bank, a building, the railway bank or
+asphalt in the orthophoto) seed dry-stone walls (a run of 4 m or more), each followed
+along its riser in 1 m steps from both ends, snapped to the steepest point within 1.5 m
+downhill, as far as the riser runs (it stops where the slope falls under 0.35, the drop
+under 0.8 m or over 5 m, at a building, a street, a patch, a formation, another wall or a
+turn over 35 degrees per step) and kept when 12 m or longer: contour-following walls, 50
+of them, 3.7 km, round the village; solid within 10 m of a street and drawn only farther
+away (wall kind `TERRACE`); the benches are planted as the
+village's photos show them, olive and citrus groves (`terraces::groves`): on a 2 m raster
+of the lidar ground a bench is a cell whose fall over 2 m is under 0.25 and over 8 m
+above 0.2 (a flat step in a slope), not within 3 m of a street or a building, off the
+paving, the patches and the formations; benches of 60 m2 or more get trees on a 6 m grid
+with a hashed +-0.5 m jitter (regular rows), at least 3.5 m from any other tree, where the orthophoto (if it
+covers the spot) is green or dark rather than asphalt, roof or bare ground: citrus (tree
+kind 7, dark green, 2.6-3.4 m) within 30 m of a house, olive (kind 6, grey-green, low and
+round, 3.2-4.6 m) elsewhere; each terrace wall's tread gets two rows along the wall's
+line, every 5 m, 2.5 m and 6 m uphill of it. In Castel di Tusa: 1158 olive and 219 citrus
+trees on 290 benches.
+Risers on road banks (asphalt beside them in the orthophoto, or within 6 m of a
+formation) are not terraces.
+
+The railway (`bake/railway.rs`). The main-line tracks of OSM (`railway=rail`, no
+`service` tag) are chained end to end into lines (the route's line and the Tusa station
+loop), sampled every 2 m, smoothed over 10 m, and their curves eased to 250 m radius or
+more over 40 m chords (the track moves up to 4.9 m off the OSM line; the smallest radius
+left is 265 m). Each line gets a design profile through the ground under its ground
+stretches (bridges, tunnels and the 8 m under road decks have none): the long trend of
+the ground, its gradient clamped to 0.96 % and its slope smoothed by two 100 m box
+filters (vertical curves over 5200 m radius), fitted in four rounds to the ground's
+long-wave misfit. The decks the village's streets pass under are held: each deck's
+samples are levelled to their mean and the profile passes through them by a
+raised-cosine correction 350 m either side (0.12 m at most left over); the decks are then
+re-levelled to the track (up to 1.22 m, the abutment walls' tops with them). A second
+track within 12 m of a longer one takes its level (the station loop), ramped between.
+The fine ground is shaped to the formation: level for 3 m either side of the centre, then
+1:1.5 cut or fill slopes back to the natural ground, out to 25 m (the last 3 m blended),
+blended out from 6 m to 2 m beyond a road's formation, not within 4 m of a bridge end,
+and up to the face of a tunnel portal (no hill on the track in front of it); 58,000 nodes on the Tusa - Cefalu route, cuts up to 6.1 m, fills up to 10.8 m.
+Beside the track a road's embankment fades out before the railway's formation (at the
+track's lateral distance less 3.5 m, at least 6 m past the road's formation, eased along
+the road at 0.5 m per metre; only where the track runs within 32 degrees of the road's
+direction, or where it ends beside the road at a portal): the road and the railway each keep their own level, at runtime from the
+scene's railway lines. Within 40 m of a tunnel portal, where that fade would reach over the
+track abreast of the road, the road is held instead by a vertical masonry retaining wall at
+its formation edge (`Lateral::hold`, walls from `SceneTerrain::portal_walls`, none where
+road and track lie level): the track's approach and the portal's arch stay clear at
+formation level (10 walls, 88 m on the Tusa - Cefalu route, among them beside the portals
+at (-1884, 448), (-1609, 419), (3821, 257) and (8164, 1220); 2 on the SS113 route).
+At each portal the cutting reaches the face: between the wing walls (5 m either side of
+the centre) from 7 m in front of the headwall to 2.5 m behind its face (under its 3 m deep
+top) the ground model, and a junction patch's surface off its paving, is at most the
+formation, so the arch stands open at formation level across its width (on both routes
+the ground at the face is within 0.1 m of the formation at every portal; off a road's
+formation). The drawn headwalls (railway: `structures_view::portal_scenery`, road
+tunnels: `portal`) keep their full height only over the arch and a 1 m frame beside it
+(`PORTAL_PIER`), and over the opening come down to the arch ring (1 m round the vault)
+where the ground beside is lower; beyond, past a 0.3 m chamfer, the top is 0.3 m over the
+higher ground just off the wall's front and back, so on a hillside the wall steps down with
+the slope instead of standing as a slab over the falling ground (test
+`portals_follow_the_ground`: on every portal the top beyond the frame within 1.5 m of the
+ground beside it, and the walls near them likewise; worst 0.70 m). Masonry wing walls (`railway::portal_wings`, scene retaining walls) hold the
+hill either side where it stands at least 0.8 m above the formation (30 on the Tusa -
+Cefalu route, 176 m; 8 on the SS113 route). Where a track crosses a road's asphalt at
+grade (more than 35 degrees to it, away from bridges) it is a level crossing: the profile
+is held there with the rails' tops (formation + 0.6 m) flush with the road, whose own
+surface is unchanged - three on the SS113 west of Castel di Tusa, all OSM nodes shared by
+the road and the track, the lidar showing both at one level: (-886, 365), (-2930, 493),
+(-4914, 154). At run time (`SceneTerrain::crossings`) the ground off the asphalt there is
+kept at most 2 cm under the rails' tops within 3 m of the track (rising 1:2 beyond, and
+past the crossing's ends 6 m beyond the asphalt), so nothing stands over the rails; the
+app draws dark flangeways inside the rails, and on each approach, on the traffic's right,
+a St Andrew's cross on a post and a raised red-and-white half barrier, with a small
+relay cabin beside the track (drawn only, not solid). Station loops and sidings (OSM
+`service=siding|yard`) are drawn as tracks too, at the main track's level where they run
+within reach of it; a second track's bridge lying within 7 m of the first one's widens
+that deck (Via Filippo Juvara, (-10602, -1485)). Stations (`building=train_station`: two storeys, ochre, hipped tile roof; drawn with a
+white string course and surrounds, three round-arched dark doors on each long side) get a
+0.3 m platform with a pale edge along the nearest track on the building's side (about
+150 m) and portal gantries every 54 m spanning all tracks there instead of masts within
+85 m of the building. Palms (tree kind 8) stand on the SS113's sea side through Castel di
+Tusa (22) and by each station (4). Under the bridges the lidar ground model often runs on as a bump (the
+deck's smear in the filtered ground): under a bridge drawn as one (1.5 m or more over
+the ground somewhere), the ground within 4 m of its centre line is taken down to the
+mean of the ground 8 m either side of the deck (the stream bed or road that passes
+under), blended out over 3 m: under (13484, 1572) the stream bed lies 2.8 m below the
+arch's soffit, under (12956, 1514) 3.3 m below the girders, Via Filippo Juvara under
+(-10600, -1486) 3.8 m.
+The track is continuous at its only join (the Tusa station loop meets the main line at
+both switches within 4 cm, at the same level), and the masts stand 2.4 m off the centre,
+on the bridge decks (3 m half width), none in the tunnels. Structures: every OSM bridge stretch not already built over a
+street is a railway bridge by its length and height, a steel plate girder deck under
+15 m (scenery kind `RAIL_GIRDER`: girders under the deck's edges, stone abutments), a
+concrete viaduct over 150 m and 15 m high (none here), a masonry arch viaduct otherwise
+(`RAIL_ARCH`: warm reddish-brown masonry spandrels with a lighter stone coping over round arches about 10 m apart on piers, a solid
+wall where the deck is too low for an arch; a bridge under 24 m gets one arch up to 12 m
+wide over the lowest ground, the stream bed); a mapped bridge less than 1.5 m over the
+ground model (a culvert: two, at (-11347, -1385) and (-11893, -1410)) is not drawn - 13 bridges, among them the five-arch
+viaduct behind the fishing beach (56 m) and the 154 m arch viaduct east of the village;
+every tunnel end inside the area gets a portal (24). Drawn: ballast bank, concrete
+sleepers every 0.6 m (to 350 m), rails, masts every 50 m with the contact wire. Skirts
+hang from the bank's foot on both sides to 1 m under the lowest ground beside it (0.6-4
+m; none where the ground lies more than 3 m under it: a bridge; none on `low`), so no
+daylight shows under the ballast where the terrain lattice dips between its nodes; plate girders are
+webs 6 cm thick with a bottom flange (two faces on one plane showed one's back). The test
+`rail_profile_is_smooth_and_on_formation` checks the drawn track: gradient at most
+1.2 %, vertical radius 3000 m or more (50 m chords), horizontal radius 250 m or more (40 m
+chords) and the ground under the track's centre within 0.3 m of the formation at 98 % of
+the checks away from bridges, portals and roads (13 of 1556 are not, at tunnel mouths).
+
+Landmarks (`bake/landmarks.rs`, their points in the feature file's `landmarks`, digitised
+from orthophoto crops with the lidar's heights over the ground drawn on them, Tusa - Cefalu only): Torre Selichente, the square
+stone tower (9 m, 12 m high) drawn as a coastal watchtower (roof kind `TOWER`: honey limestone, battered lower third, a door and two small high openings, a parapet on corbels with merlons, flat roof) where the lidar shows a 14 m peak and the orthophoto its
+square roof, 9.9 m west of the owner's point, with its low plastered annex under a tiled roof, the lawn, a gravel forecourt and a
+gravel drive (a made-up street, `torre_lane` in `crates/m7-scene/features/tusa-cefalu.ron`: no track down the 40-50 % slope
+shows in the data) leaving the SS113 at an OSM node east of the tower and running west
+below it over the railway's tunnel and down to the yard; Camping Lo Scoglio's
+caravans (some with awnings or a parked car) and tents on the pitches between the beach and the SS113, jittered off their rows, its
+access lane (the OSM service way 1160644880, built as a street though outside the village
+areas: `Spec::streets`, profile cut and filled to at most 12 % plus 2 % where it is
+pinned to the SS113, 14 % in the bake) from the SS113 at (8413, 1197) down along the
+pitches, its gravel continuation, and a brown name sign beside the SS113 12 m east of the
+mouth, the board across the road, lettered on both faces (prop `NAME_SIGN`); the
+castle on the headland's tip, a 17 m ruined tower in an outer bastion (4.5 m, no roof)
+joined to the old enclosure walls; nine rock islets off the tip and a breakwater of 12
+boulders (roof kind `ROCK`: irregular peaked low-poly masses) at the fishing beach's west end; 15 beached and 7 moored fishing boats (prop
+`BOAT`: not solid); umbrella pines and cypresses on the headland's slope. Both are places
+(HUD, `--at torre`, `--at camping`): Torre Selichente's station set east of the way in so
+the west-facing start has the drive 70 m ahead; the camping has its own start pose
+(`Place::start`, an optional section after the roughness in the scene file, so files
+without it still read): on its lane above the pitches, facing down to them. Gravel
+streets (OSM `surface=gravel|compacted|...`, ribbon surface class `surf::GRAVEL`) are the
+ground cover's gravel to the car and drawn in its colour. The sea over a seabed less than 3 m down is drawn
+in a lighter, greener band (its own layer over the sea plane).
+
+Squares' outlines are drawn smooth: near an outline the patch's distance field is the
+signed distance to the polygon (where it is within 0.8 m of the raster's), and the line
+between a square's paving and a street's asphalt is decided at the raster nodes and
+follows the cell diagonals. The village tour drives the old centre in legs between its
+dead ends (Via Alesa, Via Messina, the castle, Via Turrisi at Via Medici); the lower arm of
+Via Turrisi and the Via Medici / Via Turrisi V are hairpins driven, with their turns, by
+the street drives (both ways).
+
+Hairpins tighter than the car's turning circle stay as they are: they are real (the
+lidar and the orthophoto agree). The loop street's turnaround round its planted island
+is paved to the orthophoto's asphalt (a digitised square, `turning area at the end of
+the residential street loop`, 207 m2 east and north of the island's tip); the others
+(Via Tusa twice, Via Turrisi, Via Messina) are driven the way a driver does it, in a
+multi-point turn: the village test driver (`m7-app` `village.rs`) predicts each wheel's
+contact on the paving and the body's clearance to walls, buildings and posts along the
+arc it is about to drive; where pure pursuit has no free steering it stops and plans a
+sequence of reversing and forward arcs
+to a pose from which the path is free again, drives each at walking pace and replans
+when the car ends a leg more than 0.2 m or 5 degrees off the plan (or a leg makes no
+headway for 4 s: a step or a slope it does not climb at walking pace). The plan is a
+hybrid A* over the car's poses (the rear axle on a 0.15 m lattice, heading in 5 degree
+bins): 0.5 m arcs forwards and backwards at full lock, half lock and straight, each
+checked with the body's outline against walls, buildings and posts (0.15 m) and the
+wheels against the paving's edge; cost the length (reversing 1.2 times), 2 m per change
+of direction; time-boxed to 0.8 s; the older beam search is the fallback. The tightest
+turn, Via Tusa downhill round the end of the wall at (9896, 1291) (about 160 degrees in
+a 3.0-3.5 m lane), takes five reversing legs. Shaped ground (an embankment's, not the
+lidar's) left steeper than 60 degrees within 10 m of a village street gets a retaining
+wall along the face (`bake/steep.rs`, tops in 1 m lifts), and two village retaining
+walls whose ends face each other across up to 25 m of high ground beside a street are
+joined (the corner of a junction cut into the hill, e.g. Via Padre Pio's start); only
+beside the streets of the village areas and the spec's named streets (steps of one face
+at one station share a wall, faces one beyond the other get one each) and never within 6 m of a main road's asphalt
+(its own walls leave their gaps for the drives off it). In a street junction, where the
+blend of the ribbons' design heights rises more than 0.5 m per metre between neighbouring
+cells, the patch smooths it over that distance (`junction::JUMP`), except on and within
+2 m of a main road's asphalt, whose surface stays as designed.
+
+### Parked vehicles (`parking.rs`, `vehicles.rs`)
+
+The real-road scenes get static parked vehicles without a scene change: `parking::place`
+derives them from the baked scene once per scene (`for_road`, cached; about 80 ms for
+`tusa-cefalu`), with every random choice drawn from a hash of the scene's name and the
+position, so the result does not depend on the order chunks are built in.
+
+- *Where.* (1) Every village street, each side walked on its own: at each step a chance
+  (0.45) to try a vehicle, back-to-back gaps of 0.8-2.3 m after one, 2-11 m steps
+  otherwise. (2) The main road between each place's outermost town signs, where a building
+  stands within 35 m (chance 0.5 in the town, 0.4 in a village, 0.2 in a hamlet; 6-32 m
+  steps). (3) Paved ground cover (squares, quays, car parks) in built-up places: about 5 %
+  of its 4 m cells are tried, the vehicle along the nearest wall or building edge (at least
+  7 m long, within 6 m) 0.55 m off it, at most 4 within 300 m of each other. (4) Lay-bys of
+  the open main road: the first spot with room in 150 m, then 600-1300 m on.
+- *Kerbside geometry.* The outer side `KERB_GAP` (0.3 m) inside the formation edge
+  (asphalt + verge or kerbed pavement), checked over the vehicle's length plus 1 m. The
+  inner side must stay outside the driven lane: on roads with painted edges outside the
+  edge line (+0.15 m), on a street outside the band the street drives use (the lane's
+  offset from the asphalt's middle, `0.25 w` up to 1.3 m on streets 5.2 m and wider, plus
+  1.25 m for the car's half width and margin); the carriageway left beside it at least
+  3.0 m one-way / 5.0 m two-way; not within a structure (bridge, tunnel) or 15 m of one, no
+  tight bend (0.2 rad over the length plus 12 m on a street, 0.3 on a road). Noses with the
+  traffic on their side (right-hand traffic; a one-way street's direction), 15 % (10 %)
+  the other way, ±3 degrees of yaw jitter; the first kind tried is drawn from `KIND_TRY` (van 0.24, saloon 0.26, sports saloon
+  0.17, hatchback 0.21, city car 0.12) and gives way to shorter kinds where it does not
+  fit (`fallbacks`); a longer vehicle keeps a city car's rear end and reaches forward; all
+  four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
+  `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
+  parts merged for the props), collider, `axles`, `low_boxes` and slot length are derived.
+- *Never.* Within 12 m of a junction node (a road's end on another road's formation);
+  within 6 m beyond the half width of a railway bridge, viaduct or portal (scenery), 7 m of
+  the railway, 15 m of a level crossing's box, 4 m of a minor road or 10 m of its ends
+  (entrances); on a structure level; on another road's formation or within 1 m of it (side
+  road mouths), and from a square within 4 m of any road; within 0.25 m (plus the item's
+  radius) of a wall of any kind (kerbed pavement slabs and terraces included), a building
+  edge, a shelter post, a guard rail or barrier, a tree (0.8 m, bushes and reeds 1.2 m), a
+  sign (0.5 m) or a boat (3.5 m), or inside a building; within 0.5 m of another vehicle.
+- *Ground.* The heights of the four wheel contacts (`VehicleKind::axles`) on the physics
+  surface give a plane: the vehicle stands on it (pitch and roll with the grade and
+  crossfall, half on a kerb where a pavement is narrow), rejected when the grade along and
+  across together passes `MAX_GRADE` (12 %), when the ground anywhere under the footprint
+  rises 0.14 m above the plane or falls 0.35 m below it, or near the sea.
+- *Drawing.* The chunk builder (`road_view::build_chunk` -> `parking::draw`) appends the
+  vehicles whose centre lies in the chunk, transformed, to two layers that are their own
+  draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
+  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is two boxes (body
+  and cabin, 24 triangles) in the buildings' group instead: no draw call of its own, and
+  the low budget keeps its margin.
+- *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
+  its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the
+  walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
+  the village drives and the tour use it, so a test drive that touched a parked vehicle
+  fails.
+- *Counts (`tusa-cefalu`, 128, 20 of them vans).* Castel di Tusa 76 (62 on the streets,
+  8 on the main road, 4 on squares, 2 in lay-bys); Cefalù 27 (25 on the main road, where
+  its shoulders leave room, 2 on squares); Finale 13 (9 of them on squares); Milianni 5;
+  lay-bys elsewhere 7. `ss113`: 3, in lay-bys (it has no town).
+  `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
+  roads, the layout's walls and buildings and each other, and the count.
+
+### Long routes, panorama, streaming
+
+- **Hole detector (`M7_HOLE_CHECK`, `7m --shots`, examples `hole_shots`, `hole_count`).**
+  `M7_HOLE_CHECK=1` draws nothing-below-the-horizon in magenta: the clear colour and the
+  sky dome's skirt under the horizon, and the sea plane only over cells within 0.5 m of
+  the sea (32 m cells over the scene's grid; under land the plane showed through every
+  hole as water); `=2` also draws every chunk mesh's back faces in yellow (a copy with
+  front faces culled, emissive on black, same visibility range), except the draw groups
+  made of open panels on purpose (`stream::two_sided_by_design`: trees, palms and
+  hillside crowns, props and sleepers, lamps, verge tufts, parked vehicles and glass, and
+  `road_view::LAYER_THIN`: guard rails, the contact wire, level crossing signs, drawn
+  with group 2 otherwise), and the main camera has no tone mapping so the flags come out
+  pure. Two faces on one plane facing opposite ways (the plate girders' webs were drawn
+  so) flag too: the back one wins the depth test. `7m --shots FILE` takes many
+  screenshots in one run (lines `OUT AT CAMERA [YAW,PITCH,DIST]`, CAMERA `chase`, `top`,
+  `high`, `orbit` or `left` / `right` of the car's heading, or `look EX,EY,EZ,TX,TY,TZ`: a
+  fixed camera at a world eye looking at a world target, no easing, the car (placed at AT
+  for the streaming) hidden; every shot re-places the chase camera without easing (it had
+  lagged behind from the previous shot, often inside a hill); each waits for the streamed
+  scene, then `--frames`; no HUD). `hole_shots SCENE OUTDIR` writes the survey with `look`
+  cameras only, placed from scene data, so every run takes the same pictures: every eye
+  at least 1.2 m over the ground, road or deck under it, not inside the hill (the ground
+  over it unless in a tunnel bore), no lattice vertex 2 m away above it, outside every
+  building, wall, scenery deck (and the column under arch viaducts) and the railway's
+  clearance, and the first 3 m towards the target clear; failing that, eyes turned about
+  the target, higher, nearer or farther are tried in a fixed order (23 railway shots in
+  cuttings have none and are left out). It covers the route every 150 m (chase, and 10 m
+  either side at 1.5 m over the ground), overviews every 300 m (25 m over the road, the
+  hillsides 120 m off), the other roads every 150 m, the town's streets every 40 m,
+  every structure's ends from both sides, the railway every 100 m from both sides (9 m
+  off, 1.5 m over the ground, looking at the bed) and every scenery deck (viaducts, rail
+  girder, arch and street decks) at its middle and ends from both sides (15 m off, from
+  the ground under it) and from a road passing beneath: 1763 shots. `hole_count DIR`
+  counts the flagged pixels per image, worst first, marking images more than half yellow
+  as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
+  `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
+  its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
+  red, road green, railway / rails / minor roads blue, buildings yellow, walls cyan,
+  junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
+  names the layer it came from.
+  Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow
+  799,041 -> 188,573): the eaves fascia of a sloped gable end rose to the ridge's
+  height on its high side (`house`), a triangle seen from behind over 1,755 roofs (test
+  `buildings_show_no_backs`); the railway portal's barrel outside had its points built
+  with height and depth swapped, a 9 m slab on end behind 92 portals (the "spikes" beside
+  the road at km 12.6; test `portals_follow_the_ground` now also keeps everything behind
+  a headwall under the barrel's crown); viaducts had no end faces (`viaduct`); the
+  railway's skirts stopped a whole segment short of a deck, the far skirt's back showing
+  through the gap: they now run to 5 cm from the deck's reach, closed there by a cross
+  wall (`road_view::railway`); terrain triangles over a shallow road tunnel cut through
+  its vault (below). Second pass: the earth strip behind a tall wall whose ground falls
+  away behind it (a railway deck's abutment) showed its underside past the wall's end
+  (now closed by an end face into the ground, `wall_backfill`); where a deck's end runs
+  at a skew to the track the skirt's outer line reached the deck before the bed did and
+  that whole skirt was left out, the far one showing its back (now shortened to 5 cm from
+  the deck, `rail_skirt`); the cross wall where the skirts stop is a 0.1 m slab (deck93,
+  rail0, road95). The three 9 m2 faces `buildings_show_no_backs` left on long block 521
+  are its foundation skirt, seen only along rays that leave the footprint under the
+  ground (the space under the floor): the test no longer counts a back seen from under
+  the ground, and allows 60 m2, 80 buildings, 4 m2 on one (now 48 m2 on 64, at most 2.5).
+
+- **Route across ref gaps (`network::bridge_gaps`).** The route's ways are those with
+  its `ref`; where the chain breaks (an unnumbered bridge, a town through-road), a greedy
+  walk from each loose end follows ways of the same highway class, at every node the one
+  with the smallest change of heading (a roundabout ring is followed to the exit closest
+  to straight on), until it reaches another piece of the ref; the walked ways join the
+  graph and the two ends farthest apart along it (or the nodes nearest the spec's two end
+  points) give the route. Each bridged gap is reported. OSM bridge / tunnel tags along the
+  route are transferred to stations by projecting the tagged ways on the fitted line.
+- **Spatial indexes.** Bake: `SegIndex` (hash grid of polyline segments) for
+  nearest-segment queries; the ortho tiles and the coastline (sea side by block signs)
+  are indexed too. Run time: `SampleIndex`, 32 m cells of open road samples searched in
+  growing rings, for `nearest_on` / `nearest_section` (the HUD, autodrive, `--where`,
+  resets); the per-contact surface lookup was already O(1) (8 m cell index).
+- **Lidar holes.** Land pixels without lidar are filled with the Copernicus height plus
+  the lidar - Copernicus difference relaxed in from the hole's rim (Jacobi), so the fill
+  meets the lidar without a step; without Copernicus, by relaxation alone.
+- **Panorama (`bake/panorama.rs`).** Copernicus GLO-30 tiles (deflate with the
+  floating-point predictor, PixelIsPoint) are read for the scene's bounding box +-32 km
+  and shifted by the median lidar - Copernicus difference over land (-0.44 m for
+  tusa-cefalu, -0.38 m for ss113; the canopy bias of a surface model is not removed). The
+  baked panorama is a 60 m height field: inside the lidar grid the lidar (mean of 5
+  samples), outside Copernicus, blended over 600 m.
+- **Streaming (`m7-app/src/stream.rs`).** 256 m chunks, built by 3 worker threads (every
+  generator filtered to items anchored in the chunk, vertices relative to the chunk's
+  corner), at most 6 in flight, nearest first, spawned at most 3 per frame; loaded within
+  900 m of the car (requests ordered by distance from the point 4 s ahead), dropped
+  beyond 1150 m. A chunk's terrain is made of 32 m pieces on the absolute 32 m grid, so it
+  tiles the chunk's square exactly (inside the grid snapped in to 64 m). The far field is
+  one mesh around the car (64 m cells to 5 km, 256 m cells to 32 km, aligned to the chunk
+  grid) rebuilt on a worker when the set of shown chunks changes, with exactly those
+  chunks cut out; a far cell next to a cut-out copies the chunk terrain's edge vertices
+  (same positions and height function, fanned from the cell centre: no T-junction, no
+  step) and hangs a 20 m skirt under it. Far vertex colours come from the near terrain's
+  palette (land cover blended between cells, averaged over the vertex footprint, slope
+  and height), and both use one material. A new chunk becomes visible, and a dropped one
+  disappears, in the same frame as the far mesh with the matching hole, so near and far
+  never overlap or leave a gap (`stream::Plan`; tests in `stream_tests.rs` check the
+  coverage, the seam heights and 200 km/h streaming with measured build times). Heights: the scene grid inside it, the panorama outside, land lowered by
+  d^2 / 2R (R = 6371 km / (1 - 0.13), refraction) but never below the sea plane, which is
+  flat (+-60 km). Fog: exponential, density 5.5e-5 per metre (about 2 % at 400 m, 20 % at
+  4 km, 80 % at 30 km), in the sky's horizon colour; the parking lot keeps linear fog
+  (160 to 520 m) in the same colour. The top-down camera thins it with its height.
+- **Sky (`m7-app/src/world.rs`).** An unlit, fog-free dome (90 km radius, 17 rings dense
+  near the horizon, 32 segments, one draw) centred on the camera every frame, vertex
+  coloured by elevation: pale and a little warm at the horizon (a faint warm haze line
+  in the first degree), mid blue at about 17 degrees, deep blue at the zenith. The clear
+  colour and the fog are the horizon colour, so the far field, the sea and the dome meet
+  without a seam on every preset.
+- **Masonry, verges, asphalt (`scenery_view::masonry`, `road_view::verge_detail`).** On
+  `medium` and `high` the open faces of retaining, free, terrace and parapet walls are
+  coursed masonry built at mesh time: courses 0.42-0.58 m, blocks about 1.5 m with
+  staggered, slightly wandering joints, three nearby stone tones and a little brightness
+  jitter, all from a hash of the wall, course and block (the same on every build); a
+  greyer top course under the coping and darker damp stone over the lowest 0.9 m (vertex
+  colours). They are their own layer (`LAYER_MASONRY`, visibility 220 m, no shadow); the
+  plain face 2 cm behind them casts the shadow and shows beyond. A retaining wall's earth
+  side stays plain. The terrain behind every retaining wall (not only village street
+  walls) is pulled down to its foot within `WALL_REACH` and covered by the backfill strip,
+  so no 2 m terrain triangle rises in front of a face; on `low` only the village walls do
+  this, as before. Beside every road with room (no bridge, tunnel, wall, kerb, junction,
+  paved ground or beach) `verge_detail` adds view-only dry grass tufts (five two-sided
+  blades, lit with upward normals), small shrubs under 0.4 m and, on the main road where
+  there is no guard rail, white delineator posts every 50 m with red / white reflectors;
+  layer `LAYER_VERGE` (visibility 160 m, no shadow, none on `low`). Like the signs and
+  milestones they are not contacts. The asphalt gets resurfacing stretches (about half
+  the 40-90 m stretches 4-8 % darker or lighter) and a faint darker band down each lane's
+  middle, by vertex colour only.
+- **Camera clearance (`camera::unblocked`).** The orbit camera checks the line from the
+  car to its position every 0.2 m against the terrain (`height_near`) and the scene's
+  walls and buildings (the contact obstacle grid); if blocked it is raised in 7 degree
+  steps until 60 % of the distance is clear, else pulled in to the clearest line. The
+  chase camera is only pulled in (its eased state is untouched). In a screenshot run the
+  mouse does not move the camera.
+- **Render origin (`m7-app/src/origin.rs`).** Physics stays in f64 world coordinates.
+  Everything drawn is relative to a render origin (x, z) that moves, in 256 m steps,
+  when the car is 1024 m from it; in that frame all rebased root entities (chunks, far
+  field, sea, smoke) and the chase camera's state are shifted by the same exact amount.
+  The replay buffer's chassis positions and the skid marks are kept in world coordinates
+  (f64) and placed at (world - origin) when drawn (the skid mesh is rebuilt, the replayed
+  car re-derived), so scrubbing back across a rebase shows them exactly where the live
+  car was. Car, links, telemetry and replay go through `origin::to_render`. Static
+  geometry is f32 world coordinates made chunk-relative: quantised to f32 world steps (at
+  most 2 mm at 16 km).
