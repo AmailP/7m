@@ -2250,6 +2250,20 @@ impl SceneTerrain {
         (h.beyond == 0.0 && h.lat.flags & flags::CLOSED == 0 && h.d.abs() <= h.lat.asphalt(h.d)).then(|| self.plane(h, x, z))
     }
 
+    /// Fills the caches that are otherwise built at the first query (junction sections,
+    /// edge paint, island lookup grids), so that no physics tick or frame pays for them.
+    /// The game calls it once after loading a scene; the baker does not need it.
+    pub fn warm(&self) {
+        for ri in 0..self.roads.len() {
+            self.edge_paint(ri);
+        }
+        for isl in &self.islands {
+            if isl.pts.len() >= ISLAND_GRID_FROM {
+                isl.grid.get_or_init(|| isl.build_grid());
+            }
+        }
+    }
+
     /// Whether (x, z) lies on the asphalt of another (non-street, open) ribbon than `ri`
     /// within 0.8 m of the height of `ri`'s own asphalt there (lanes overlapping beside a
     /// node or on a shared deck; a ribbon passing over or under does not count). Rendering

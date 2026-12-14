@@ -120,7 +120,16 @@ pub fn sidecar(scene_file: &Path) -> PathBuf {
 /// Reads a scene file's parking sidecar (None when there is none or it does not parse).
 pub fn read_sidecar(scene_file: &Path) -> Option<ParkingRows> {
     let text = std::fs::read_to_string(sidecar(scene_file)).ok()?;
-    serde_json::from_str(&text).ok()
+    let mut rows: ParkingRows = serde_json::from_str(&text).ok()?;
+    // (A hand-edited file: a row needs two distinct points or more, all finite.)
+    let good = |r: &Vec<P2>| {
+        r.len() >= 2
+            && r.iter().all(|p| p[0].is_finite() && p[1].is_finite())
+            && r.windows(2).all(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) > 1e-6)
+    };
+    rows.parallel.retain(good);
+    rows.nose_in.retain(good);
+    Some(rows)
 }
 
 /// Writes a scene file's parking sidecar.

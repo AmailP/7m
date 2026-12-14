@@ -112,6 +112,7 @@ pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
             let scene = Scene::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let t1 = t0.elapsed().as_secs_f64();
             let terrain = Arc::new(SceneTerrain::new(&scene));
+        terrain.warm();
             eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
             Ok(Arc::new(RoadScene { scene, terrain, path: path.clone() }))
         })
@@ -151,6 +152,7 @@ pub mod web_bytes {
         drop(bytes);
         let t1 = t0.elapsed().as_secs_f64();
         let terrain = Arc::new(SceneTerrain::new(&scene));
+        terrain.warm();
         bevy::log::info!("scene {}: read in {:.2} s, physics surface built in {:.2} s", id.key(), t1, t0.elapsed().as_secs_f64() - t1);
         Ok(Arc::new(RoadScene { scene, terrain, path }))
     }
