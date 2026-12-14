@@ -17,6 +17,7 @@ pub mod landmarks;
 pub mod line;
 pub mod measure;
 pub mod network;
+pub mod ocache;
 pub mod panorama;
 pub mod railway;
 pub mod region;
@@ -500,6 +501,8 @@ pub struct Options<'a> {
     pub reference: Option<&'a Path>,
     /// The scene's feature file (`feature_file`) instead of `features/<scene>.ron`.
     pub features: Option<&'a Path>,
+    /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
+    pub ortho: ocache::CacheOptions,
 }
 
 pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, String> {
@@ -544,7 +547,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let (dem, dsm, tiles) = (&lidar.dtm, lidar.dsm.as_ref(), &lidar.tiles);
     prog("reading the orthophotos");
-    let ortho = input::Ortho::load(dir, &frame, &m)?;
+    let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, spec.name, o.region.as_ref().map(|r| r.bbox), &o.ortho)?;
+    eprintln!("m7-bake: {ortho_note}");
     let mut report = Vec::new();
     if let Some(r) = &o.region {
         report.push(format!(
@@ -1620,6 +1624,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         "terrain stored at 2 m in {kept} of {all} tiles of 256 m (within 500 m of a road, building or minor road), elsewhere a 16 m far field; land cover likewise at 4 m / 32 m"
     ));
     scene.notes = report.clone();
+    // (where the orthophoto measurements came from: not in the scene's notes, the same
+    // scene either way)
+    report.push(ortho_note);
+    report.extend(ortho.finish()?);
     prog("round trip through the file format");
     // Normalise through the file format so the baker's checks see exactly what the game loads.
     let scene = Scene::from_bytes(&scene.to_bytes())?;

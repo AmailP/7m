@@ -18,7 +18,6 @@
 use super::input::{Node, Ortho};
 use super::line;
 use super::line::P2;
-use super::measure::is_road_rgb;
 use crate::format::{flags, paint, Island, Paint, Patch, Wall};
 use crate::terrain::{shoulder, Hit, SceneTerrain, BLEND0, BLEND1, EMBANK_SLOPE, KERB_UP, LINE_W, VERGE_DROP, VERGE_EDGE};
 
@@ -940,17 +939,8 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 }
                 continue;
             }
-            let (mut road, mut seen) = (0usize, 0usize);
-            for &c in cells.iter().step_by(3) {
-                let p = pos(c);
-                if let Some(rgb) = ortho.rgb(p[0], p[1]) {
-                    seen += 1;
-                    if is_road_rgb(rgb) {
-                        road += 1;
-                    }
-                }
-            }
-            let raised = seen == 0 || (road as f64) < 0.5 * seen as f64;
+            let probe: Vec<P2> = cells.iter().step_by(3).map(|&c| pos(c)).collect();
+            let raised = !ortho.mostly_road(&probe);
             if raised {
                 n_raised += 1;
             } else {

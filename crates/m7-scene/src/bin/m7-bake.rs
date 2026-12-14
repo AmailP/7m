@@ -13,6 +13,13 @@
 //! `--lidar DIR` takes the lidar tiles from `DIR/dtm` and
 //! `DIR/dsm_first` instead of the folders `window.json` names. `--views DIR` also writes
 //! orthophoto views with the baked road edges, guard rails and railway drawn on top.
+//! Orthophoto measurements (`bake::ocache`): with the tiles in `DATA_DIR/ortho` they are
+//! taken on them and checked against the cache `crates/m7-scene/measurements/NAME.txt`
+//! (`--ortho-cache FILE` for another); `--write-ortho-cache` (re)writes the cache (with
+//! `--region`, the region's own section); without the tiles, or with `--no-ortho`, they come
+//! from the cache, and `--ortho-cache-nearest` lets a value missing from it be the nearest
+//! cached one within 3 m, else no photo (an approximate bake, reported; without it the bake
+//! fails, naming the value).
 //! `--compare-sitr` (comparison only) also compares the lidar terrain model with the old
 //! regional model `dem_2m.tif` if it is in the data folder (with `--views`, also a map of
 //! the differences).
@@ -20,7 +27,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene ss113|tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else ss113)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)");
+        println!("usage: m7-bake [--scene ss113|tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else ss113)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
@@ -57,7 +64,7 @@ fn main() {
     let pos: Vec<&String> = args
         .iter()
         .enumerate()
-        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features")))
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache")))
         .map(|(_, a)| a)
         .collect();
     let by_dir = pos.first().and_then(|d| std::path::Path::new(d.as_str()).file_name()).and_then(|n| m7_scene::bake::spec::by_name(&n.to_string_lossy()));
@@ -105,7 +112,23 @@ fn main() {
         })
     });
     let features = opt("--features").map(std::path::PathBuf::from);
-    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref() };
+    let flag = |k: &str| args.iter().any(|a| a == k);
+    if flag("--write-ortho-cache") && flag("--no-ortho") {
+        eprintln!("m7-bake: --write-ortho-cache measures on the orthophoto tiles; --no-ortho bakes without them: give one");
+        std::process::exit(2);
+    }
+    let ortho = m7_scene::bake::ocache::CacheOptions {
+        mode: if flag("--write-ortho-cache") {
+            m7_scene::bake::ocache::Mode::Write
+        } else if flag("--no-ortho") {
+            m7_scene::bake::ocache::Mode::CacheOnly
+        } else {
+            m7_scene::bake::ocache::Mode::Auto
+        },
+        nearest: flag("--ortho-cache-nearest"),
+        path: opt("--ortho-cache").map(std::path::PathBuf::from),
+    };
+    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho };
     let baked = match m7_scene::bake::bake_with_options(&dir, spec, &options) {
         Ok(b) => b,
         Err(e) => {

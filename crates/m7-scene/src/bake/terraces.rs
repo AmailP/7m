@@ -80,7 +80,7 @@ pub fn build(t: &SceneTerrain, dem: &Dem, ortho: &Ortho, bbox: [f64; 4], buildin
                 continue;
             }
             // (A road's cut or bank, mapped or not: asphalt on a tread in the orthophoto.)
-            if [up_p, dn_p, [p[0] + 6.0 * down[0], p[1] + 6.0 * down[1]]].iter().any(|q| ortho.rgb(q[0], q[1]).is_some_and(super::measure::is_road_rgb)) {
+            if ortho.any_road(&[up_p, dn_p, [p[0] + 6.0 * down[0], p[1] + 6.0 * down[1]]]) {
                 continue;
             }
             riser[k * w + i] = Some(down);
@@ -295,15 +295,7 @@ fn groves(out: &mut Terraces, t: &SceneTerrain, dem: &Dem, ortho: &Ortho, ik: [u
     let h = (((ik[3] - ik[2]) as f64 * dem.cell) / c) as usize;
     let fall = |x: f64, z: f64, e: f64| ((dem.sample(x + e, z) - dem.sample(x - e, z)) / (2.0 * e)).hypot((dem.sample(x, z + e) - dem.sample(x, z - e)) / (2.0 * e));
     // Vegetation in the orthophoto (or no orthophoto there): not bare ground, roofs, paving.
-    let vegetation = |p: P2| match ortho.rgb(p[0], p[1]) {
-        None => true,
-        Some(q) => {
-            let (r, g, b) = (q[0], q[1], q[2]);
-            let lum = (r + g + b) / 3.0;
-            let green = g + 8.0 >= r && g > b + 4.0;
-            !super::measure::is_road_rgb(q) && !(r > g + 25.0 && r > 110.0) && (green || lum < 95.0)
-        }
-    };
+    let vegetation = |p: P2| ortho.vegetation(p);
     let walls_poly: Vec<Vec<P2>> = out.walls.iter().map(|w| w.pts.clone()).collect();
     let bench_ok = |p: P2| {
         t.ground_at(p[0], p[1]) > 3.0

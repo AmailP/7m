@@ -3,7 +3,6 @@
 
 use super::input::{Dem, Ortho};
 use super::line::{self, P2};
-use super::measure;
 use crate::format::{flags, RoadSample};
 
 /// Horizontal smoothing of the centre line ("twicing" Gaussian sigma) [m].
@@ -182,7 +181,7 @@ pub fn profile_opts(dem: &Dem, pts: &[P2], normals: &[P2], max_grade: f64, spans
 pub fn ortho_widths(ortho: &Ortho, pts: &[P2], normals: &[P2]) -> Vec<f64> {
     let mut w = vec![f64::NAN; pts.len()];
     for i in (0..pts.len()).step_by(2) {
-        let (l, r) = measure::ortho_edges(ortho, pts[i], normals[i]);
+        let (l, r) = ortho.asphalt_edges(pts[i], normals[i]);
         w[i] = l + r;
     }
     w

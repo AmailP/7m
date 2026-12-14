@@ -257,59 +257,52 @@ pub fn cover(grid: &Grid, sea: &[bool], ortho: &Ortho, cell: f64) -> CoverGrid {
                 let gz = (grid.sample(x, z + e) - grid.sample(x, z - e)) / (2.0 * e);
                 gx.hypot(gz)
             };
-            // Mean orthophoto colour over the cell.
-            let mut acc = [0.0; 3];
-            let mut n = 0;
-            for a in [-0.33, 0.0, 0.33] {
-                for b in [-0.33, 0.0, 0.33] {
-                    if let Some(rgb) = ortho.rgb(x + a * cell, z + b * cell) {
-                        for q in 0..3 {
-                            acc[q] += rgb[q];
-                        }
-                        n += 1;
-                    }
-                }
-            }
-            let class = if n >= 5 {
-                let (r, g, b) = (acc[0] / n as f64, acc[1] / n as f64, acc[2] / n as f64);
-                let lum = (r + g + b) / 3.0;
-                let sat = r.max(g).max(b) - r.min(g).min(b);
-                if b > g + 4.0 && b > r + 8.0 && lum < 140.0 && h < 3.0 {
-                    Cover::Sea
-                } else if lum > 165.0 && h < 8.0 {
-                    Cover::Sand
-                } else if lum > 150.0 && sat < 16.0 {
-                    Cover::Paved
-                } else if lum > 150.0 {
-                    if slope > 0.8 { Cover::Rock } else { Cover::Grass }
-                } else if g >= r - 2.0 && lum < 78.0 {
-                    Cover::Trees
-                } else if g >= r - 6.0 && lum < 115.0 {
-                    Cover::Scrub
-                } else if slope > 1.0 {
-                    Cover::Rock
-                } else {
-                    Cover::Grass
-                }
-            } else if slope > 1.1 {
-                Cover::Rock
-            } else if h < 4.0 {
-                Cover::Sand
-            } else {
-                // Unphotographed hills: scrub with patches of trees and dry grass.
-                let v = ((x * 0.013).sin() * (z * 0.017).cos() + (x * 0.031 + z * 0.023).sin() * 0.5) * 0.7;
-                if v > 0.35 {
-                    Cover::Trees
-                } else if v < -0.45 {
-                    Cover::Grass
-                } else {
-                    Cover::Scrub
-                }
-            };
+            // The orthophoto colour over the cell (`measure::cover_code`).
+            let code = ortho.cover_code([grid.x0, grid.z0, cell], [nx, nz], [i, k], [x, z]);
+            let class = cover_class(code, h, slope, x, z);
             c[k * nx + i] = class as u8;
         }
     }
     CoverGrid::dense(grid.x0, grid.z0, cell, nx, nz, c)
+}
+
+/// A land cell's class from its orthophoto colour code (`measure::cover_code`), height and
+/// slope at its centre (x, z).
+fn cover_class(code: u8, h: f64, slope: f64, x: f64, z: f64) -> Cover {
+    if code != super::measure::COVER_NO_PHOTO {
+        let (water, sand, rest) = (code & 1 != 0, code & 2 != 0, code >> 2);
+        if water && h < 3.0 {
+            Cover::Sea
+        } else if sand && h < 8.0 {
+            Cover::Sand
+        } else if rest == 0 {
+            Cover::Paved
+        } else if rest == 1 {
+            if slope > 0.8 { Cover::Rock } else { Cover::Grass }
+        } else if rest == 2 {
+            Cover::Trees
+        } else if rest == 3 {
+            Cover::Scrub
+        } else if slope > 1.0 {
+            Cover::Rock
+        } else {
+            Cover::Grass
+        }
+    } else if slope > 1.1 {
+        Cover::Rock
+    } else if h < 4.0 {
+        Cover::Sand
+    } else {
+        // Unphotographed hills: scrub with patches of trees and dry grass.
+        let v = ((x * 0.013).sin() * (z * 0.017).cos() + (x * 0.031 + z * 0.023).sin() * 0.5) * 0.7;
+        if v > 0.35 {
+            Cover::Trees
+        } else if v < -0.45 {
+            Cover::Grass
+        } else {
+            Cover::Scrub
+        }
+    }
 }
 
 /// Mark cover cells along polylines (railway ballast, minor roads).
@@ -927,10 +920,7 @@ pub fn river_beds(cg: &mut CoverGrid, grid: &Grid, water: &[Water], ortho: &Orth
                     }
                     let flat = d <= w0 + 0.5 * cg.cell;
                     let low = grid.sample(q[0], q[1]) <= bed + band;
-                    let bare = ortho.rgb(q[0], q[1]).is_none_or(|c| {
-                        let lum = (c[0] + c[1] + c[2]) / 3.0;
-                        lum > 125.0 && c[1] < c[0] + 4.0
-                    });
+                    let bare = ortho.bare_bed(q);
                     if flat || (low && bare) {
                         cg.set(i, k, Cover::Gravel);
                         n += 1;

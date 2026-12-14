@@ -26,7 +26,9 @@ derive from it under the same licence.
 
 - Copernicus Sentinel-2 imagery (2025), to check the colours of the ground, the sea and
   the hills: contains modified Copernicus Sentinel data 2025.
-- AGEA orthophotos (2019), to measure road widths, ground cover and junction islands.
+- AGEA orthophotos (2019, 20 cm, via the Sicilian regional map service), to measure road
+  widths, ground cover and junction islands. The measurements (no imagery) are kept in
+  `crates/m7-scene/measurements/`.
 - Photographs and films of the places, to judge shapes and colours.
 
 Landmarks, houses and vegetation are simplified low-poly models made for the game; they

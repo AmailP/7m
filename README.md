@@ -392,9 +392,16 @@ repository):
   do no harm: the baker reads only those touching the window, 4 of each here).
 - `osm.json`: OpenStreetMap ways and nodes (Overpass JSON with geometry; an optional
   `osm_extra.json` adds more).
-- `ortho/*.jpg`: orthophoto tiles (AGEA 2019, via the regional map service), used only as
-  a measuring reference for road widths, the ground cover and the junction islands; they
-  are not copied into the scene or distributed.
+- `ortho/*.jpg` (optional): orthophoto tiles (AGEA 2019, via the regional map service),
+  used only as a measuring reference for road widths, the ground cover, the junction
+  islands, river beds and terraces; they are not copied into the scene or distributed.
+  What the bake measures on them is kept in the repository in
+  `crates/m7-scene/measurements/<scene>.txt` (measurements only, no pixels: per road
+  cross-section the asphalt's extent in 0.2 m steps, per 4 m cell a colour class, per
+  probe point or island a yes or no), so a bake without the tiles gives the same bytes.
+  With the tiles a bake checks its measurements against that file and reports how many
+  differ; `--write-ortho-cache` rewrites it (with `--region`, the region's own section)
+  and `--no-ortho` bakes from it even with the tiles there.
 - `dem_2m.tif` (optional): the regional SITR 2 m model, used only for
   `m7-bake --compare-sitr` (a comparison report); it does not go into the scene.
 - `data/panorama/copernicus/` (shared by both scenes; the `panorama` key of

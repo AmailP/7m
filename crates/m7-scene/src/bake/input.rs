@@ -321,8 +321,12 @@ pub fn read_sitr(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Dem, St
     Ok(Dem { x0: c[0], z0: c[1], cell: px, nx: r.width, nz: r.height, h })
 }
 
+/// The orthophoto measurements a bake uses (from the tiles, or from the measurement cache
+/// without them): see `ocache`.
+pub use super::ocache::Ortho;
+
 /// The orthophoto tiles as one sampler in the local frame (RGB 0..255).
-pub struct Ortho {
+pub struct OrthoTiles {
     tiles: Vec<([f64; 4], u32, u32, Vec<u8>)>,
     px: f64,
     /// Tiles overlapping each ORTHO_CELL square.
@@ -331,8 +335,8 @@ pub struct Ortho {
 
 const ORTHO_CELL: f64 = 200.0;
 
-impl Ortho {
-    pub fn load(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Ortho, String> {
+impl OrthoTiles {
+    pub fn load(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<OrthoTiles, String> {
         let mut tiles = Vec::new();
         for (f, bb) in &m.tiles {
             let p = dir.join(f);
@@ -352,7 +356,7 @@ impl Ortho {
                 }
             }
         }
-        Ok(Ortho { tiles, px: m.ortho_px, index })
+        Ok(OrthoTiles { tiles, px: m.ortho_px, index })
     }
 
     /// Bilinear RGB at local (x, z), None outside the tiles.
