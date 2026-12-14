@@ -320,7 +320,10 @@ start; see "Where your files live"). The last columns say where the car was: `x`
 the road `road` (index), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N). Older recordings without these columns still replay.
+N). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+`phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
+a slow spot can be found by position afterwards. Older recordings without these columns
+still replay.
 
 `7m --where [file.csv]` lists where a recorded drive (default: the last one) left the
 asphalt and what it hit:

@@ -820,7 +820,8 @@ fn step_physics(
     let dt = time.delta_secs_f64();
     // The drive recorder only logs live driving (not while paused / replaying).
     if !flags.paused {
-        record_row(&mut recorder, &sim.0, &raw.0);
+        let cost = [dt * 1e3, recorder.phys_ms, recorder.phys_ticks as f64];
+        record_row(&mut recorder, &sim.0, &raw.0, cost);
     }
     *log_timer += dt;
     if *log_timer >= 5.0 {
@@ -835,11 +836,14 @@ fn step_physics(
             t.gear
         );
     }
+    let t0 = bevy::platform::time::Instant::now();
     let ticks = if flags.paused {
         0
     } else {
         sim.0.advance(dt, &raw.0)
     };
+    recorder.phys_ms = t0.elapsed().as_secs_f64() * 1e3;
+    recorder.phys_ticks = ticks as u32;
     if dt > 0.0 {
         let k = (dt / 0.5).min(1.0);
         rate.fps += (1.0 / dt - rate.fps) * k;
@@ -909,6 +913,10 @@ struct Recorder {
     /// Sim time and raw steering of the last row written.
     last_t: Option<f64>,
     last_steer: f64,
+    /// Wall time and tick count of the last physics advance (the frame the next row
+    /// describes).
+    phys_ms: f64,
+    phys_ticks: u32,
     /// Most recent idle row not written.
     pending: Option<String>,
 }
@@ -945,13 +953,17 @@ fn recorder_keep(idle: bool, t: f64, last_t: Option<f64>) -> bool {
     }
 }
 
-/// The recorder's header line (the position columns appended last).
+/// Frame cost columns, appended last: the frame's wall time, and the wall time and tick
+/// count of the physics advance in it (empty in rows built without a frame).
+const FRAME_COST_HEADER: &str = "frame_ms,phys_ms,phys_ticks";
+
+/// The recorder's header line (the position columns, then the frame cost, appended last).
 fn csv_header() -> String {
     format!(
         "t,raw_steer,raw_thr,raw_brk,raw_hb,analog,steer,thr,brk,hb,gear,rpm,speed_kmh,vx,vz,yaw_rate,\
          long_g,lat_g,thr_actual,eng_torque,clutch_slip,clutch_torque,rack,\
          fz_fl,fz_fr,fz_rl,fz_rr,k_fl,k_fr,k_rl,k_rr,a_fl,a_fr,a_rl,a_rr,s_fl,s_fr,s_rl,s_rr,\
-         fx_rl,fx_rr,fy_fl,fy_fr,fy_rl,fy_rr,w_rl,w_rr,{}",
+         fx_rl,fx_rr,fy_fl,fy_fr,fy_rl,fy_rr,w_rl,w_rr,{},{FRAME_COST_HEADER}",
         incidents::HEADER
     )
 }
@@ -1005,7 +1017,7 @@ fn csv_row(sim: &Sim, raw: &RawInput) -> String {
     row
 }
 
-fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput) {
+fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
     use std::io::Write;
     if rec.out.is_none() {
         let path = paths::telemetry_file();
@@ -1036,7 +1048,13 @@ fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput) {
     if rec.last_t == Some(time) {
         return;
     }
-    let row = csv_row(sim, raw);
+    let row = format!(
+        "{},{:.2},{:.2},{:.0}",
+        csv_row(sim, raw),
+        cost[0],
+        cost[1],
+        cost[2]
+    );
     if !recorder_keep(idle, time, rec.last_t) {
         rec.pending = Some(row);
         return;
