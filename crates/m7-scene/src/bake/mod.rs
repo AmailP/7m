@@ -1139,19 +1139,23 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             walls.extend(structures::group_walls(&gd, &|p, y| t.level_height(p[0], p[1], y + 0.3)));
         }
     }
-    // Streets over a lower square: a wall at the step (as between two streets), and the
-    // digitised walls between a square and the higher ground beside it; in the junction
-    // patches each side keeps its own level up to them (`junction::LevelWall`).
+    // The digitised walls between a square and the higher ground beside it (they replace
+    // the walls generated along them: one wall in one line), and streets over a lower
+    // square: a wall at the step (as between two streets); in the junction patches each
+    // side keeps its own level up to them (`junction::LevelWall`).
     let squares = digitised_squares(&feats, &frame, dem);
     let mut level_walls: Vec<junction::LevelWall> = Vec::new();
     {
         let t = SceneTerrain::new(&scene);
-        let have: Vec<Vec<P2>> = walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind)).map(|w| w.pts.clone()).collect();
-        let (w, lw, line) = junction::square_walls(&t, &mut scene.roads, &squares, &have);
+        let (w, lw, line) = junction::lot_walls(&feats.lot_walls, &frame, &t, &mut scene.roads, &|p| dem.sample(p[0], p[1]), &squares);
+        let along = |p: P2| w.iter().any(|d| d.pts.windows(2).any(|sg| features::seg_dist(sg[0], sg[1], p) < 3.0));
+        let before = walls.len();
+        walls.retain(|g| !(crate::format::wall::holds_ground(g.kind) && g.pts.iter().all(|&p| along(p))));
+        report.push(format!("{line} (replacing {} generated walls along them)", before - walls.len()));
         walls.extend(w);
         level_walls.extend(lw);
-        report.push(line);
-        let (w, lw, line) = junction::lot_walls(&feats.lot_walls, &frame, &|p| dem.sample(p[0], p[1]), &squares);
+        let have: Vec<Vec<P2>> = walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind)).map(|w| w.pts.clone()).collect();
+        let (w, lw, line) = junction::square_walls(&t, &mut scene.roads, &squares, &have);
         walls.extend(w);
         level_walls.extend(lw);
         report.push(line);
@@ -1179,7 +1183,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             Some(lm) => landmarks::seafront_gardens(lm, &mut scene.islands),
             None => landmarks::NO_SEAFRONT_GARDENS.to_string(),
         });
-        scene.paint = j.paint;
+        // (no hatching across a wall between two levels: the gore of a ramp leaving the
+        // road above lies under its wall)
+        let on_wall = |p: &P2| level_walls.iter().any(|w| w.pts.windows(2).any(|sg| features::seg_dist(sg[0], sg[1], *p) < 0.5 * junction::LOT_THICK + 0.5));
+        scene.paint = j.paint.into_iter().filter(|p| p.kind != crate::format::paint::HATCH || !p.pts.iter().any(on_wall)).collect();
     }
 
     prog("rails, barriers, railway, minor roads");

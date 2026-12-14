@@ -54,10 +54,14 @@ const HOLD: f64 = 6.0;
 const HOLD_FADE: f64 = 3.0;
 const HOLD_GAP: f64 = 3.0;
 /// A level wall's hold fades in over this distance from its ends [m].
-const HOLD_END: f64 = 5.0;
+const HOLD_END: f64 = 10.0;
 /// A street's edge over a lower square is held by a wall where it stands at least this
 /// far above the square's floor [m] ...
 const LOT_STEP: f64 = 1.0;
+/// A digitised wall's hold acts from this step up [m]: along a ramp beside it, from the
+/// ramp's top, where the two levels part (from `LOT_STEP` the hold came in late, the
+/// ramp below it blurred up to the road above, and caught up in a few metres).
+const LOT_WALL_STEP: f64 = 0.25;
 /// ... and the lidar falls at least this share of that from 2 m inside the edge to 3 m
 /// past it (a near-vertical step: the lidar's 1 m raster rounds it off, and the ribbon
 /// may lie a metre off the lidar's step) ...
@@ -76,6 +80,9 @@ pub struct LevelWall {
     pub low: Vec<f64>,
     pub up: Vec<P2>,
     pub thick: f64,
+    /// The least step between the two levels the hold acts on [m] (below it the paving
+    /// either side is one surface).
+    pub step: f64,
 }
 
 /// Thickness of a street's wall over a lower square [m]: its face just past the street's
@@ -159,7 +166,7 @@ pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares
                 let run: Vec<usize> = (i..=last).filter(|&m| want[m].is_some()).collect();
                 if road.samples[last].s - road.samples[i].s >= LOT_RUN && run.len() >= 3 {
                     let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
-                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK };
+                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_STEP };
                     for &m in &run {
                         let (wp, floor, ye, _) = want[m].unwrap();
                         let q = &road.samples[m];
@@ -189,10 +196,19 @@ pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares
 }
 
 /// The digitised walls between a square and the higher ground beside it
-/// (`digitised::LotWall`): the higher side and both levels from the lidar 4 m either
-/// side (the lower one the square's own level where the square is there). Returns the
-/// walls, their levels and the report.
-pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::LocalFrame, dem: &dyn Fn(P2) -> f64, squares: &[Square]) -> (Vec<Wall>, Vec<LevelWall>, String) {
+/// (`digitised::LotWall`): the higher side and both levels 4 m either side, a street's
+/// design where a street's asphalt is there (the road above, a ramp below), else the
+/// square's own level (below), else the lidar. A street's edge along the wall gets its
+/// wall flag (no embankment out from it). Returns the walls, their levels and the report.
+pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::LocalFrame, t: &SceneTerrain, roads: &mut [crate::format::Road], dem: &dyn Fn(P2) -> f64, squares: &[Square]) -> (Vec<Wall>, Vec<LevelWall>, String) {
+    let street_y = |p: P2| {
+        t.hits(p[0], p[1])
+            .iter()
+            .flatten()
+            .filter(|h| t.is_street(h.road) && h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.asphalt(h.d))
+            .min_by(|a, b| a.d.abs().total_cmp(&b.d.abs()))
+            .map(|h| t.design_y(h.road, h.s, h.d))
+    };
     let mut walls = Vec::new();
     let mut levels = Vec::new();
     let mut names = Vec::new();
@@ -214,11 +230,11 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
         let vote: f64 = (0..n).map(|i| dem(at(i, 4.0)) - dem(at(i, -4.0))).sum();
         let sg = if vote >= 0.0 { 1.0 } else { -1.0 };
         let mut w = Wall { pts: pts.clone(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
-        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK };
+        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_WALL_STEP };
         for i in 0..n {
             let (ph, pl) = (at(i, sg * 4.0), at(i, -sg * 4.0));
-            let high = dem(ph);
-            let low = squares.iter().find(|q| q.contains(pl)).map_or(dem(pl), |q| q.level(pl));
+            let high = street_y(ph).unwrap_or_else(|| dem(ph));
+            let low = street_y(pl).or_else(|| squares.iter().find(|q| q.contains(pl)).map(|q| q.level(pl))).unwrap_or_else(|| dem(pl));
             let m = nrm(i);
             w.foot.push(low - 0.3);
             w.top.push(high + LOT_PARAPET);
@@ -229,6 +245,20 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
         let hmin = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(f64::INFINITY, f64::min);
         let hmax = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(0.0, f64::max);
         names.push(format!("{} ({:.0} m, {:.1}-{:.1} m high)", lw.name, line::length(&pts), hmin, hmax));
+        for (ri, road) in roads.iter_mut().enumerate() {
+            if !t.is_street(ri) {
+                continue;
+            }
+            for q in road.samples.iter_mut() {
+                for k in 0..2 {
+                    let u = (q.hw[k] + q.verge.max(q.kerb[k]) + 0.5 * LOT_THICK) * if k == 0 { -1.0 } else { 1.0 };
+                    let e = [q.p[0] + u * q.n[0], q.p[1] + u * q.n[1]];
+                    if pts.windows(2).any(|sg| super::features::seg_dist(sg[0], sg[1], e) < 0.75) {
+                        q.flags |= if k == 0 { flags::WALL_LEFT } else { flags::WALL_RIGHT };
+                    }
+                }
+            }
+        }
         walls.push(w);
         levels.push(l);
     }
@@ -261,6 +291,9 @@ fn level_side(walls: &[LevelWall], p: P2) -> Option<Side> {
     let mut best: Option<(f64, Side)> = None;
     for (wi, w) in walls.iter().enumerate() {
         let total: f64 = w.pts.windows(2).map(|s| line::dist(s[0], s[1])).sum();
+        // The nearest point of the line (at a bend between two segments, the outside of
+        // the bend included); abreast of the line only up to a little past its own ends.
+        let mut near: Option<(f64, usize, f64, f64)> = None;
         let mut acc = 0.0;
         for i in 0..w.pts.len() - 1 {
             let (a, b) = (w.pts[i], w.pts[i + 1]);
@@ -268,32 +301,35 @@ fn level_side(walls: &[LevelWall], p: P2) -> Option<Side> {
             if l < 1e-6 {
                 continue;
             }
-            let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-            let u = (p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1];
-            // (abreast: a little past each segment's end, so the corners between them leave
-            // no gap)
-            if u >= -0.3 && u <= l + 0.3 {
-                let uu = u.clamp(0.0, l) / l;
-                let up = [w.up[i][0] + (w.up[i + 1][0] - w.up[i][0]) * uu, w.up[i][1] + (w.up[i + 1][1] - w.up[i][1]) * uu];
-                let q = [a[0] + e[0] * u.clamp(0.0, l), a[1] + e[1] * u.clamp(0.0, l)];
-                let dist = (p[0] - q[0]).hypot(p[1] - q[1]);
-                if dist <= HOLD + HOLD_FADE && best.as_ref().is_none_or(|b| dist < b.0) {
-                    let along = acc + u.clamp(0.0, l);
-                    // (The step between the 0.5 m raster's nodes either side of the line
-                    // `o` = 0 falls within the cell across it: that line half a cell behind
-                    // the wall's lower face, so the step stays out of sight behind it; in
-                    // a wall a cell thick or more, its middle.)
-                    let o = (p[0] - q[0]) * up[0] + (p[1] - q[1]) * up[1] - (0.5 * CELL - 0.5 * w.thick).max(0.0);
-                    let (high, low) = (w.high[i] + (w.high[i + 1] - w.high[i]) * uu, w.low[i] + (w.low[i + 1] - w.low[i]) * uu);
-                    // (where the two levels come within `LOT_STEP` of each other the paving
-                    // either side is one surface again)
-                    if high - low >= LOT_STEP {
-                        let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / HOLD_END) * smoothstep((high - low - LOT_STEP) / 0.5) };
-                        best = Some((dist, side));
-                    }
-                }
+            let u = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l;
+            let uc = u.clamp(0.0, l);
+            let dist = (p[0] - a[0] - (b[0] - a[0]) * uc / l).hypot(p[1] - a[1] - (b[1] - a[1]) * uc / l);
+            if near.is_none_or(|n| dist < n.0) {
+                near = Some((dist, i, u, acc));
             }
             acc += l;
+        }
+        let Some((dist, i, u, acc)) = near else { continue };
+        let (a, b) = (w.pts[i], w.pts[i + 1]);
+        let l = line::dist(a, b);
+        if (i == 0 && u < -0.3) || (i + 2 == w.pts.len() && u > l + 0.3) || dist > HOLD + HOLD_FADE || best.as_ref().is_some_and(|b| dist >= b.0) {
+            continue;
+        }
+        let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let uu = u.clamp(0.0, l) / l;
+        let up = [w.up[i][0] + (w.up[i + 1][0] - w.up[i][0]) * uu, w.up[i][1] + (w.up[i + 1][1] - w.up[i][1]) * uu];
+        let q = [a[0] + e[0] * u.clamp(0.0, l), a[1] + e[1] * u.clamp(0.0, l)];
+        let along = acc + u.clamp(0.0, l);
+        // (The step between the 0.5 m raster's nodes either side of the line `o` = 0 falls
+        // within the cell across it: that line half a cell behind the wall's lower face, so
+        // the step stays out of sight behind it; in a wall a cell thick or more, its middle.)
+        let o = (p[0] - q[0]) * up[0] + (p[1] - q[1]) * up[1] - (0.5 * CELL - 0.5 * w.thick).max(0.0);
+        let (high, low) = (w.high[i] + (w.high[i + 1] - w.high[i]) * uu, w.low[i] + (w.low[i + 1] - w.low[i]) * uu);
+        // (where the two levels come within the wall's `step` of each other the paving
+        // either side is one surface again)
+        if high - low >= w.step {
+            let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / HOLD_END) * smoothstep((high - low - w.step) / 0.5) };
+            best = Some((dist, side));
         }
     }
     best.map(|b| b.1)
@@ -734,8 +770,11 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
         for c in 0..n {
             let p = pos(c);
             let side = sides[c];
-            // (beside a level wall, only the paving on this side of it)
+            // (beside a level wall, only the paving on this side of it; the other side's
+            // weighed out by the hold's own weight, so the surface stays continuous where
+            // the hold fades: at the wall's ends and away from it)
             let keep = |y: f64| side.is_none_or(|sd| sd.hi() == (y > sd.mid()));
+            let other = side.map_or(0.0, |sd| sd.fade * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE)));
             let mut sw = 0.0;
             let mut sh = 0.0;
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -751,7 +790,8 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             let mut near_levels: Vec<(f64, f64, bool)> = Vec::new();
             for h in hits.into_iter().flatten() {
                 // (a ribbon's own asphalt is always its own: the walls stand past it)
-                if !on_ribbon(&h) || (h.d.abs() > h.lat.asphalt(h.d) && !keep(design(t, &h))) {
+                let kf = if h.d.abs() > h.lat.asphalt(h.d) && !keep(design(t, &h)) { 1.0 - other } else { 1.0 };
+                if !on_ribbon(&h) || kf <= 1e-3 {
                     continue;
                 }
                 if lead.is_some_and(|l| !joined(l, h.road)) {
@@ -776,7 +816,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 // (A street's dead end, joined to nothing, does not fade.)
                 let open_end = |i: usize| t.is_street(h.road) && ss[i].flags & flags::ATTACHED == 0;
                 let to_end = (if open_end(0) { f64::INFINITY } else { h.s - ss[0].s }).min(if open_end(ss.len() - 1) { f64::INFINITY } else { ss[ss.len() - 1].s - h.s });
-                let w = if h.road == 0 { 4.0 } else { 1.0 } * smoothstep((hw + 1.0 - h.d.abs()) / 2.0) * smoothstep(to_end / END_FADE);
+                let w = kf * if h.road == 0 { 4.0 } else { 1.0 } * smoothstep((hw + 1.0 - h.d.abs()) / 2.0) * smoothstep(to_end / END_FADE);
                 if w > 0.0 {
                     let y = design(t, &h);
                     sw += w;

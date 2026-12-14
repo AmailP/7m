@@ -33,12 +33,13 @@ Features(
             parapet: [1, 2, 3, 4, 5, 6, 7],
         ),
         // Car park beside the railway viaduct north of the station street, around the
-        // service lane through it: asphalt, rows of cars along the viaduct; 3-4 m below
-        // Via Cesare Battisti (retaining wall on the south-west side, kept clear by 1 m).
-        // Lidar ground 2.4-3.0 m.
+        // service lane through it: asphalt (drawn in the streets' tone, no bands where
+        // they cross it), rows of cars along the viaduct; 3-4 m below Via Cesare Battisti
+        // (its retaining wall in `lot_walls`). Lidar ground 2.4-3.0 m.
         Square(
             name: "car park by the railway viaduct",
             utm: [(434271.8, 4207104.5), (434281.8, 4207106.5), (434311.8, 4207069.5), (434307.8, 4207062.5), (434294.8, 4207064.5), (434271.8, 4207092.5)],
+            asphalt: true,
         ),
         // Cobbled parking square off the service street through the lower village, south of
         // Via Littorio (grey setts, cars in two rows).
@@ -100,6 +101,14 @@ Features(
         ),
     ],
     lot_walls: [
+        // The car park by the railway viaduct (sette ponti): one stone wall in one line
+        // along Via Cesare Battisti's edge, from the top of the ramp (the service street
+        // down into the car park, low there) straight on past the car park's north-east
+        // corner (the lidar's 2-4 m step all the way).
+        LotWall(
+            name: "car park by the railway viaduct, under Via Cesare Battisti",
+            utm: [(434268.6, 4207106.2), (434270.4, 4207103.8), (434272.2, 4207101.4), (434274.0, 4207099.0), (434276.0, 4207096.7), (434278.0, 4207094.4), (434280.1, 4207092.3), (434281.8, 4207089.8), (434283.6, 4207087.4), (434285.4, 4207085.0), (434287.2, 4207082.6), (434289.1, 4207080.2), (434291.0, 4207077.9), (434292.8, 4207075.6), (434294.7, 4207073.2), (434296.5, 4207070.8), (434298.3, 4207068.4), (434300.0, 4207066.0), (434303.5, 4207061.0), (434305.9, 4207057.8)],
+        ),
         // The station forecourt's south side: the retaining wall under the main road's
         // terrace (stone, 3-4.5 m; the lidar's step 1424.8-1444 m south of the origin,
         // its foot 7.9-10.5 m, its top 11.8-12.8 m), lower at both ends where the lane
