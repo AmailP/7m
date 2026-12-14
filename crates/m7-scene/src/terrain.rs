@@ -378,6 +378,8 @@ struct RoadRt {
     /// between the two common end lines, whatever station its projection has (a member's
     /// own end, square to it, is skewed against them).
     group_ends: Vec<Option<([f64; 2], [f64; 2], f64, f64)>>,
+    /// The gaps with `group_ends` set, ascending (what a lookup outside every gap scans).
+    grouped: Vec<u32>,
 }
 
 /// A point located on a road: segment, quad parameter, distance along, lateral offset,
@@ -894,7 +896,7 @@ impl SceneTerrain {
                 let in_gap = |q: &RoadSample| gaps.iter().any(|g| q.s > g.s[0] - 1.0 && q.s < g.s[1] + 1.0);
                 wall_weights(ss, &|i| ss[i].flags & flags::CLOSED == 0 && !in_gap(&ss[i]))
             };
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], gaps, gap_end, reach, street });
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         let patches: Vec<PatchRt> = scene
@@ -1105,6 +1107,9 @@ impl SceneTerrain {
                     }
                 }
             }
+        }
+        for r in t.roads.iter_mut() {
+            r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
         }
         t.xings = t.find_crossings(scene);
         t
@@ -1487,8 +1492,9 @@ impl SceneTerrain {
                 if r.group_ends[g].as_ref().is_some_and(|e| !between(e)) {
                     gi = None;
                 }
-            } else if r.group_ends.iter().any(|e| e.is_some()) {
-                gi = (0..r.gaps.len()).find(|&g| r.group_ends[g].as_ref().is_some_and(|e| s > r.gaps[g].s[0] - GROUP_SKEW && s < r.gaps[g].s[1] + GROUP_SKEW && between(e)));
+            } else if !r.grouped.is_empty() {
+                // (the first such gap in index order, as a scan of all the gaps would find)
+                gi = r.grouped.iter().map(|&g| g as usize).find(|&g| r.group_ends[g].as_ref().is_some_and(|e| s > r.gaps[g].s[0] - GROUP_SKEW && s < r.gaps[g].s[1] + GROUP_SKEW && between(e)));
             }
             if let Some(g) = gi {
                 let gp = &r.gaps[g];
