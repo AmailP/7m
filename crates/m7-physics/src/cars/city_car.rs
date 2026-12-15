@@ -14,43 +14,51 @@
 //! entry (period factory figures as listed there); **parts** = a parts supplier's
 //! catalogue entry; **listing** = a sale or auction listing quoting the factory figures
 //! (weak); **review** = a later magazine review of a period car (weak for numbers);
-//! **forum** = an enthusiasts' forum quoting a period road test (weak); **owner** = the
-//! owner's recollection, not checked against a published source; **derived** = computed
-//! here from other figures (the formula is at the value); **estimate** = estimated from
-//! geometry, component masses or physics; **assumed** = no source found, a typical value
-//! for the kind of part, flagged.
+//! **forum** = an enthusiasts' forum quoting a period road test (weak); **workshop
+//! (relayed)** = workshop-manual figures relayed by a reviewer of this model, not seen
+//! here; **derived** = computed here from other figures (the formula is at the value);
+//! **estimate** = estimated from geometry, component masses or physics, the basis at
+//! the value; **assumed** = no source found, a typical value for the kind of part,
+//! flagged.
 //!
 //! | figure | value | source |
 //! |---|---|---|
-//! | length, width, height | 2970, 1320, 1325 mm | database (owner agrees) |
-//! | wheelbase | 1840 mm | database, owner |
+//! | length, width, height | 2970, 1320, 1325 mm | database |
+//! | wheelbase | 1840 mm | database |
 //! | track front / rear | 1121 / 1135 mm | database |
 //! | ground clearance | 130 mm | database |
-//! | tyres | 125 R 12 (radial, SR); cross-ply of the same size as the alternative | database (125-12), owner (SR) |
-//! | tyre pressures | 1.2 bar front, 1.8 bar rear | assumed (no figure found; the rear higher for the rear-heavy load) |
-//! | tyre radial rate | 71 kN/m front, 106 kN/m rear | derived (the hatchback's 145 R13 rate scaled by pressure and √(width × diameter)) |
-//! | kerb mass | 500 kg (taken without driver) | owner; databases list 470-520 kg |
+//! | tyres | 125-12; which construction the 1965-72 cars left the factory on is unclear (parts suppliers list a 125 R 12 radial as original; early cars may have had cross-plies): both sets kept, the radial fitted | database (size), parts (radial) |
+//! | tyre pressures | 1.2 bar front, 1.6 bar rear | workshop (relayed: 1.1-1.25 front, 1.6 rear) |
+//! | tyre forces | own estimates for a narrow period 125-12, see `radial_tyre`, `cross_ply_tyre` | estimate |
+//! | kerb mass | 520 kg DIN (without driver) | database |
 //! | weight distribution | from the component masses below | estimate (no published figure found) |
-//! | engine | 499.5 cc twin (67.4 × 70 mm), 18 CV DIN (13.2 kW) at 4600 rpm | database, listing; bore and stroke owner, consistent with the displacement |
-//! | peak torque | 31 Nm at 3500 rpm | database (31 Nm, no speed given); the speed assumed |
-//! | torque curve between the peaks | smooth estimate through the two published points | estimate |
-//! | crank, firing | 360 deg crank (both pistons rise together), one firing per revolution | owner, general knowledge of this engine type |
-//! | gear ratios 1-4 | 3.700, 2.067, 1.300, 0.875; reverse 5.14 | owner (no published table found) |
-//! | final drive | 5.125 (8/41) | parts |
+//! | engine | 499.5 cc twin, 18 CV DIN (13.2 kW) at 4600 rpm, net at the flywheel with fan and dynamo | database, listing |
+//! | bore × stroke | 67.4 × 70 mm | assumed (general knowledge of this engine, not checked; consistent with 499.5 cc) |
+//! | peak torque | 31 Nm; its speed 3500 rpm | database (31 Nm, no speed given); speed assumed |
+//! | torque curve beyond the two published points | estimate, basis at `engine` | estimate |
+//! | rev limit | none fitted; valve float from about 5000 rpm | assumed (no factory maximum found) |
+//! | crank, firing | 360 deg crank (both pistons rise together), one firing per revolution | assumed (general knowledge of this engine type, not checked) |
+//! | crank rotation sense | clockwise seen from the timing end | assumed |
+//! | gear ratios 1-4 | 3.700, 2.067, 1.300, 0.875 (4th also listed as 0.872) | listing; workshop (relayed) |
+//! | reverse | 5.14 | unsourced (flagged) |
+//! | final drive | 5.125 (8/41) | parts; workshop (relayed) |
 //! | gearbox | four speeds, no synchromesh (double declutching on every change) | database, review |
-//! | top speed | 95 km/h | database, listing |
+//! | transmission efficiency | 0.87 | estimate (textbook 0.86-0.88: every gear indirect, a bevel, joints, churning) |
+//! | top speed | over 95 km/h | database, listing |
 //! | 0-80 km/h | 28.6 s (unclear whether measured) | database; a forum's period road test of the earlier car: 0-50 mph in 31 s |
 //! | turning circle | 8.6 m | database |
 //! | steering | worm-type box (the database says worm and roller), 2.5 turns lock to lock | database, turns assumed |
-//! | drums | 170 mm diameter all round; wheel cylinders 3/4 in front, 5/8 in rear | owner (diameter), assumed (cylinders) |
+//! | drums | 170 mm diameter, shoes 170 × 31 mm, all round | workshop (relayed) |
+//! | wheel and master cylinders, pedal ratio, shoe factor | see `brake_hw` | assumed |
 //! | front leaf | 3 leaves 45 × 4.5 mm, mounts 400 mm apart | assumed (sized for a usual static stress, see `LEAF_*`) |
 //! | rear coil | 11 mm wire, 101 mm outside, 6 active coils | assumed (no data found) |
 //! | dampers | see the values | assumed |
 //! | body torsional stiffness | about 3500 Nm/deg | assumed (no figure found; a small 1950s-60s unibody with an opening fabric roof) |
-//! | drag | Cd 0.38 | database (encyclopaedia's list of drag coefficients, for the original car) |
-//! | frontal area | 1.30 m² | estimate (1320 × 1195 mm above the ground clearance, 82 % filled) |
+//! | drag coefficient | 0.46 | estimate (no measurement found for this car; the published 0.38 has no measurement behind it; period small cars with upright screens, drip rails and exposed wheels measured 0.45-0.48) |
+//! | frontal area | 1.44 m² | estimate (sections of the front view, see `FRONTAL_AREA`) |
+//! | rolling resistance | 0.016 radial at 1.6 bar, varying with pressure | estimate (narrow 12 inch tyres at low pressure 0.015-0.018) |
 //! | suspension geometry | from the dimensions above and the layout | estimate |
-//! | semi-trailing arm sweep | 25 deg to the transverse axis | assumed (inside the 15-30 deg of production semi-trailing arms) |
+//! | semi-trailing arm sweep | 25 deg to the transverse axis, axis level | assumed (no drawing found; inside the 15-30 deg of production semi-trailing arms) |
 //!
 //! Every coordinate below is in the chassis frame (X forward, Y up, Z right; origin on
 //! the ground, mid-wheelbase, centreline); right-hand points are mirrored.
@@ -68,20 +76,25 @@ use nalgebra::Vector3;
 pub const WHEELBASE: f64 = 1.840;
 pub const TRACK_FRONT: f64 = 1.121;
 pub const TRACK_REAR: f64 = 1.135;
-/// Kerb mass [kg] (owner; databases 470-520) and the driver.
-pub const KERB_MASS: f64 = 500.0;
+/// Kerb mass [kg] (database, DIN) and the driver.
+pub const KERB_MASS: f64 = 520.0;
 pub const DRIVER_MASS: f64 = 75.0;
 
 /// Unloaded tyre radius, 125 R 12 (82 series): (12 × 25.4 + 2 × 0.82 × 125) / 2 mm.
 pub const TYRE_RADIUS: f64 = 0.2549;
 /// Section width [m].
 pub const TYRE_WIDTH: f64 = 0.125;
-/// Inflation pressures [bar] (assumed).
+/// Inflation pressures [bar] (workshop figures, relayed: 1.1-1.25 front, 1.6 rear).
 pub const PRESSURE_FRONT: f64 = 1.2;
-pub const PRESSURE_REAR: f64 = 1.8;
-/// Radial rate of the front tyre [N/m]: the hatchback's 145/80 R13 rate (120 kN/m at 1.8
-/// bar, derived there from its loaded radius) scaled by pressure and by √(section width ×
-/// outside diameter), the carcass-size dependence of a radial's vertical rate (estimate).
+pub const PRESSURE_REAR: f64 = 1.6;
+/// Reference pressure of the tyre data below [bar].
+pub const PRESSURE_REF: f64 = 1.6;
+/// Radial rate of a tyre at `pressure` [N/m]: the hatchback's 145/80 R13 rate (120 kN/m at
+/// 1.8 bar, derived there from its loaded radius) scaled by pressure (proportional:
+/// the air carries nearly all of a tyre's vertical load; the carcass's own share, left
+/// out, makes the rate fall a little less than this at low pressure) and by √(section
+/// width × outside diameter), the carcass-size dependence of a radial's vertical rate
+/// (estimate). Used for both constructions.
 pub fn k_radial(pressure: f64) -> f64 {
     let ref_k = crate::cars::hatchback_4x4::K_RADIAL_FRONT;
     let ref_size = 0.145 * 2.0 * crate::cars::hatchback_4x4::TYRE_RADIUS;
@@ -161,15 +174,24 @@ pub const PEAK_POWER_RPM: f64 = 4600.0;
 pub const PEAK_TORQUE_NM: f64 = 31.0;
 pub const PEAK_TORQUE_RPM: f64 = 3500.0;
 
-/// Period figures used by the tests.
+/// Period figures used by the tests ("over 95 km/h").
 pub const TOP_SPEED_KMH: f64 = 95.0;
+
+/// Frontal area [m²] (estimate from the front view's sections, no drawing measured):
+/// body below the waist 1.25 m mean width × 0.77 m (130 to 900 mm), glasshouse 1.07 m
+/// mean width × 0.425 m (tumblehome to the 1325 mm roof), the front tyres below the body
+/// 2 × 0.125 × 0.13 m: 1.44 m², 0.82 of width × height (the usual 0.80-0.85 for cars).
+pub const FRONTAL_AREA: f64 = 1.25 * 0.77 + 1.07 * 0.425 + 2.0 * 0.125 * 0.13;
+/// Drag coefficient (estimate, see the module table).
+pub const DRAG_COEFFICIENT: f64 = 0.46;
 pub const TURNING_CIRCLE: f64 = 8.6;
 
 /// A set of tyres the car can wear (both 125-12 on the steel rims). One `TyreParams` per
-/// axle for dry tarmac (the rear at its higher pressure).
+/// axle for dry tarmac, at that axle's pressure. Which construction the 1965-72 cars left
+/// the factory on is not settled (see the module table); the radial is fitted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TyreSet {
-    /// 125 R 12 steel-belted radial (SR), the owner's fitment.
+    /// 125 R 12 radial (SR), listed by parts suppliers as original.
     Radial,
     /// A period 125-12 cross-ply (bias-ply).
     CrossPly,
@@ -185,12 +207,18 @@ impl TyreSet {
         }
     }
 
+    /// Front and rear tyres at the factory pressures.
     pub fn tyres(self) -> (TyreParams, TyreParams) {
+        self.tyres_at(PRESSURE_FRONT, PRESSURE_REAR)
+    }
+
+    /// Front and rear tyres at the given pressures [bar].
+    pub fn tyres_at(self, front: f64, rear: f64) -> (TyreParams, TyreParams) {
         let f = match self {
             TyreSet::Radial => radial_tyre,
             TyreSet::CrossPly => cross_ply_tyre,
         };
-        (f(k_radial(PRESSURE_FRONT)), f(k_radial(PRESSURE_REAR)))
+        (f(front), f(rear))
     }
 }
 
@@ -202,17 +230,22 @@ pub fn params() -> CarParams {
     params_with_tyres(FITTED_TYRES)
 }
 
-/// The city car on the given tyre set.
+/// The city car on the given tyre set at the factory pressures.
 pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
-    let (tyre_front, tyre_rear) = tyres.tyres();
+    params_with(tyres, PRESSURE_FRONT, PRESSURE_REAR)
+}
+
+/// The city car on the given tyre set at the given pressures [bar].
+pub fn params_with(tyres: TyreSet, p_front: f64, p_rear: f64) -> CarParams {
+    let (tyre_front, tyre_rear) = tyres.tyres_at(p_front, p_rear);
     let v = Vector3::new;
     let xf = WHEELBASE / 2.0;
     let xr = -WHEELBASE / 2.0;
     // Design wheel-centre heights: the unloaded radius less the static corner load over
-    // the tyre's radial rate (front about 1.15 kN / 71 kN/m, rear about 1.67 kN / 106
-    // kN/m; the rest test checks the loads).
-    let wc_f = TYRE_RADIUS - 0.0162;
-    let wc_r = TYRE_RADIUS - 0.0158;
+    // the tyre's radial rate at the factory pressures (front about 1.23 kN / 70 kN/m,
+    // rear about 1.97 kN / 93 kN/m; the rest test checks the loads and ride height).
+    let wc_f = TYRE_RADIUS - 0.0176;
+    let wc_r = TYRE_RADIUS - 0.0212;
     let a = LOWER_JOINT.z - LEAF_MOUNT;
     let (k_h, k_c) = leaf_rates(LEAF_COUNT, LEAF_WIDTH, LEAF_THICKNESS, a, LEAF_MOUNT);
     CarParams {
@@ -316,8 +349,8 @@ pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
         engine: engine(),
         drive: DriveLayout {
             // Longitudinal engine behind the axle, its timing end facing rearwards: turning
-            // clockwise seen from that end (the usual sense; assumed), the crank's
-            // rotation vector points forwards.
+            // clockwise seen from that end (the usual sense; assumed, not found), the
+            // crank's rotation vector points forwards.
             crank_axis: Vector3::x(),
             engine_mounts: ["EM_r", "EM_l", "EC", "TX_r", "TX_l"].map(String::from).to_vec(),
             driven_axle: 1,
@@ -329,7 +362,7 @@ pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
         brakes: brakes(),
         aero: Aero {
             rho: 1.225,
-            cda: 0.38 * 1.30,
+            cda: DRAG_COEFFICIENT * FRONTAL_AREA,
             // No lift data: small lift on both axles (assumed).
             cla_front: 0.04,
             cla_rear: 0.08,
@@ -355,11 +388,16 @@ pub fn engine() -> EngineParams {
     EngineParams {
         id: "0.5",
         name: "499.5 cc twin / 18 CV",
-        // Full-load torque [Nm]. Two published points: 31 Nm peak (its speed, 3500 rpm,
-        // assumed) and 27.5 Nm at 4600 rpm (13.24 kW peak power / speed). The curve
-        // through them is an estimate: the usual shape of a small two-valve engine with a
-        // small carburettor, flat around the torque peak and falling faster above the
-        // power peak, placed so that power peaks at 4600 rpm.
+        // Full-load torque [Nm], net at the flywheel as the DIN rating is (cooling fan and
+        // dynamo driven: nothing is subtracted for them again). Two published points: 31
+        // Nm peak (its speed, 3500 rpm, assumed) and 27.5 Nm at 4600 rpm (13.24 kW peak
+        // power / speed); power peaks at 4600 rpm. Between and beyond them an estimate:
+        // flat around the torque peak; above the power peak a small pushrod twin with one
+        // small carburettor and mild valve timing loses breathing fast (volumetric
+        // efficiency falling with the inlet's flow limit), torque falling about 13 % per
+        // 500 rpm (power 95 % of peak at 5000 rpm, 80 % at 5500): the usual fall of
+        // period small pushrod engines' published curves beyond their power peak, not this
+        // engine's (none found).
         wot: vec![
             (0.0, 16.0),    // estimate
             (500.0, 20.0),  // estimate
@@ -369,11 +407,11 @@ pub fn engine() -> EngineParams {
             (2500.0, 29.8), // estimate
             (3000.0, 30.6), // estimate
             (3500.0, 31.0), // published peak
-            (4000.0, 30.0), // estimate
+            (4000.0, 30.2), // estimate
             (4600.0, 27.5), // published peak power
-            (5000.0, 25.0), // estimate
-            (5500.0, 20.5), // estimate
-            (6000.0, 15.0), // estimate
+            (5000.0, 24.0), // estimate (95 % of peak power)
+            (5500.0, 18.5), // estimate (80 %)
+            (6000.0, 12.0), // estimate
         ],
         // The roadster's closed-throttle friction and pumping scaled by displacement (the
         // same motoring mean effective pressure: about 1.8 bar at 4600 rpm, a usual value
@@ -387,10 +425,12 @@ pub fn engine() -> EngineParams {
         idle_base: 0.14,
         idle_gain: 0.6,
         idle_max: 0.40,
-        // No limiter on the real engine and no published maximum speed: fuel cut at
-        // 5300 rpm stands for the driver's limit (assumed).
-        limiter_rpm: 5300.0,
-        limiter_band: 100.0,
+        // No limiter on the real engine and no factory maximum speed found. Its limit is
+        // valve float, assumed from about 5000 rpm (soft valve springs of a low-revving
+        // pushrod engine): modelled as the torque fading to nothing between 5000 and
+        // 5500 rpm (the fuel-cut ramp used as a fade), not a sharp cut.
+        limiter_rpm: 5000.0,
+        limiter_band: 500.0,
         manifold_tau: 0.05,
         throttle_flow_k: 0.5,
         // Vertical twin, 360 deg crank: both pistons rise together and the cylinders
@@ -407,13 +447,15 @@ pub const FIRING_TWIN_360: [f64; 2] = [0.0, 360.0];
 /// data found): input side 0.006 kg m² (clutch disc about 160 mm and 1 kg, input shaft,
 /// layshaft cluster and the free gears referred to the input); drag 0.25 Nm plus 0.0015
 /// Nm per rad/s (bearings and oil, a warm box); dogs entering 20 deg gaps over 25 ms of
-/// sleeve travel: tolerance 14 rad/s (133 rpm) at the dogs; dog-face friction 0.1 at 35
-/// mm radius under a 150 N push at the sleeve (about 50 N at the knob through the lever):
-/// 0.53 Nm while grinding; a push lasts 0.4 s; the clutch pedal moves in 0.2 s.
+/// sleeve travel: tolerance 14 rad/s (133 rpm) at the dogs; 6 dogs per sleeve (grind
+/// intensity); the grinding placeholder: dog-face friction 0.1 at 35 mm radius under a
+/// 150 N push at the sleeve (about 50 N at the knob through the lever), 0.53 Nm; a push
+/// lasts 0.4 s; the clutch pedal moves in 0.2 s; the assist gives a change up after 4 s.
 pub fn crash_box() -> CrashBox {
     CrashBox {
         input_inertia: 0.006,
         input_drag: [0.25, 0.0015],
+        dogs: 6.0,
         dog_gap_deg: 20.0,
         dog_travel_time: 0.025,
         dog_mu: 0.10,
@@ -422,20 +464,23 @@ pub fn crash_box() -> CrashBox {
         push_time: 0.4,
         assist: true,
         pedal_time: 0.2,
+        change_timeout: 4.0,
     }
 }
 
 pub fn driveline() -> DrivelineParams {
     DrivelineParams {
-        // Owner's figures (no published table found).
+        // A sale listing and workshop figures relayed by a reviewer (4th also listed as
+        // 0.872). Reverse unsourced (flagged).
         ratios: vec![3.700, 2.067, 1.300, 0.875],
         reverse: 5.14,
-        // 8/41 crown wheel and pinion (parts catalogue).
+        // 8/41 crown wheel and pinion (parts catalogue; workshop, relayed).
         final_drive: 41.0 / 8.0,
-        // All gears indirect (no direct drive in a transaxle); spur gears and a bevel
-        // final drive (estimate).
-        efficiency_indirect: 0.90,
-        efficiency_direct: 0.90,
+        // Every gear indirect (two meshes; no direct drive in a transaxle), a bevel final
+        // drive, the half shafts' joints and oil churning: 0.87, inside the textbook
+        // 0.86-0.88 for such a driveline (estimate).
+        efficiency_indirect: 0.87,
+        efficiency_direct: 0.87,
         direct_gear: None,
         spin_loss: 0.02,
         // About twice the engine's peak torque (assumed).
@@ -469,8 +514,8 @@ pub fn driveline() -> DrivelineParams {
     }
 }
 
-/// Brake hardware: drums of 170 mm diameter on all four wheels (owner); the rest assumed
-/// and flagged.
+/// Brake hardware: drums of 170 mm diameter with 170 × 31 mm shoes on all four wheels
+/// (workshop figures, relayed); the hydraulics and the shoe factor assumed and flagged.
 pub mod brake_hw {
     /// Pedal force at full pedal [N]: a hard stop, unassisted (assumed).
     pub const PEDAL_FORCE: f64 = 500.0;
@@ -481,8 +526,17 @@ pub mod brake_hw {
     /// Wheel cylinder bores [m]: 3/4 in front, 5/8 in rear (assumed).
     pub const FRONT_CYLINDER: f64 = 0.01905;
     pub const REAR_CYLINDER: f64 = 0.015875;
-    /// Drum radius [m].
+    /// Drum radius [m] (170 mm diameter) and shoe width [m] (31 mm).
     pub const DRUM_RADIUS: f64 = 0.085;
+    pub const SHOE_WIDTH: f64 = 0.031;
+    /// Lining arc per shoe [deg] (assumed, the usual 100-120 for small simplex drums).
+    pub const LINING_ARC_DEG: f64 = 110.0;
+    /// Mean lining pressure at a given drum torque [Pa], torque = μ p (w r θ) r per shoe
+    /// summed over two shoes (a check that the torques are within what a lining carries,
+    /// about 1-2 MPa in a hard stop), lining μ 0.38.
+    pub fn lining_pressure(torque: f64) -> f64 {
+        torque / (0.38 * SHOE_WIDTH * DRUM_RADIUS * DRUM_RADIUS * LINING_ARC_DEG.to_radians() * 2.0)
+    }
     /// Brake factor of a leading-trailing shoe drum at lining mu 0.38 (drum torque over
     /// shoe actuating force times drum radius), about 2.0 (textbook value; assumed).
     pub const SHOE_FACTOR: f64 = 2.0;
@@ -510,24 +564,72 @@ pub fn brakes() -> BrakeParams {
     BrakeParams { front_max: brake_hw::front_torque(), rear_max: brake_hw::rear_torque(), handbrake_max: 250.0, handbrake_axle: 1 }
 }
 
-/// Period steel-belted radial, 125 R 12, with the radial rate `k_radial`. No force data
-/// found for this size; the curve is the hatchback's period road radial (145/80 R13, see
-/// `hatchback_4x4::road_tyre`: same construction and era, its basis stated there) at this
-/// tyre's size: the same cornering coefficient (0.20 per degree at the nominal load), peak
-/// friction, shape and slip stiffness per unit load; a nominal load of 2000 N (near the
-/// car's mean corner load and below the size's rated load); relaxation lengths of about
-/// twice the radius (0.50 m) laterally and 0.20 m longitudinally; rolling resistance
-/// 0.013. Pressure's effect on the cornering stiffness is left out (assumed the same front
-/// and rear).
-pub fn radial_tyre(k_radial: f64) -> TyreParams {
-    let base = crate::cars::hatchback_4x4::road_tyre(k_radial);
-    let fz0 = 2000.0;
-    let c_alpha = 0.20f64.to_degrees() * fz0;
+/// Cornering stiffness factor of a tyre at `pressure` against the reference pressure
+/// (assumed relation): C_α ∝ (p / p_ref)^n, with n = 0.4 for the radial and 0.5 for the
+/// cross-ply over 1.0-2.0 bar. Lower pressure lets the carcass and sidewall deflect
+/// more under side load; car tyres at low pressure lose roughly 4-5 % of cornering
+/// stiffness per 10 % of pressure, cross-plies (whose casing carries more of the side
+/// load through the air) more than radials. The order of the published effect, not a
+/// measurement of these tyres. Peak friction is taken as independent of pressure.
+pub fn cornering_pressure_factor(pressure: f64, exponent: f64) -> f64 {
+    (pressure / PRESSURE_REF).powf(exponent)
+}
+
+/// Rolling resistance at `pressure` from its value at the reference pressure: f ∝ p^-0.4,
+/// the pressure exponent of the usual empirical rolling-resistance law for car tyres
+/// (estimate).
+pub fn rolling_resistance_at(f_ref: f64, pressure: f64) -> f64 {
+    f_ref * (pressure / PRESSURE_REF).powf(-0.4)
+}
+
+/// Period 125 R 12 radial at `pressure` [bar]. No force data was found for this size; the
+/// values are estimates on its own basis, not copied from a larger tyre:
+/// - reference load 2650 N: load index 62 (265 kg), the usual rating for a 125 R 12 of
+///   the period (assumed, not checked on a tyre). The car's static loads, 1.2-2.0 kN,
+///   are 45-75 % of it;
+/// - peak friction 0.88 lateral, 0.92 longitudinal at the reference load on dry tarmac:
+///   a narrow, hard-compound period radial (a reviewer's estimate of 0.85-0.90, taken at
+///   the middle; no measurement found); load sensitivity −0.10 per unit of load above
+///   the reference: 0.94 at 900 N, 0.85 at 3500 N;
+/// - cornering coefficient 0.17 per degree of the reference load at 1.6 bar (narrow
+///   period radials about 0.15-0.20), its peak against load at 1.7 times the reference;
+///   scaled by pressure (`cornering_pressure_factor`, exponent 0.4);
+/// - shape factor 1.40 and curvature −1.5. With this stiffness and friction the lateral
+///   peak falls at about 9.5 degrees at the reference load: the peak angle is set by the
+///   friction over the stiffness, about 0.88 / 0.17 = 5.2 degrees times 1.8-2.2 for Magic
+///   Formula shapes in the usual ranges. A peak at 6-8 degrees (a reviewer's estimate)
+///   would need a cornering coefficient of 0.22-0.28 per degree, stiffer than a narrow
+///   tyre at 1.2-1.6 bar is expected to be; the friction and the stiffness are kept and
+///   the peak angle is what follows;
+/// - longitudinal slip stiffness 16 per unit slip of load, the hatchback's period
+///   radial's combined-slip and transient forms, relaxation lengths 0.45 m lateral and
+///   0.20 m longitudinal (about 1.8 times the radius, the usual ratio);
+/// - rolling resistance 0.016 at 1.6 bar (narrow 12 inch tyres at low pressure
+///   0.015-0.018), varying with pressure (`rolling_resistance_at`);
+/// - radial rate `k_radial(pressure)`.
+pub fn radial_tyre(pressure: f64) -> TyreParams {
+    let base = crate::cars::hatchback_4x4::road_tyre(k_radial(pressure));
+    let fz0 = 2650.0;
+    let ky2 = 1.7;
+    let coef = 0.17 * cornering_pressure_factor(pressure, 0.4);
+    let c_alpha = coef.to_degrees() * fz0;
     TyreParams {
         radius: TYRE_RADIUS,
         fz0,
-        carcass_ky: c_alpha / 0.50,
-        carcass_kx: base.kx * fz0 / 0.20,
+        cx: 1.40,
+        mux: 0.92,
+        mux_load: -0.10,
+        ex: -1.0,
+        kx: 16.0,
+        cy: 1.40,
+        muy: 0.88,
+        muy_load: -0.10,
+        ey: -1.5,
+        ky1: coef.to_degrees() / (2.0 * (1.0f64 / ky2).atan()).sin(),
+        ky2,
+        rolling_resistance: rolling_resistance_at(0.016, pressure),
+        carcass_ky: c_alpha / 0.45,
+        carcass_kx: 16.0 * fz0 / 0.20,
         carcass_dx: 900.0,
         carcass_dy: 400.0,
         width: 0.100,
@@ -535,32 +637,35 @@ pub fn radial_tyre(k_radial: f64) -> TyreParams {
     }
 }
 
-/// Period cross-ply (bias-ply) 125-12, with the radial rate `k_radial` (the same at the
-/// same pressure: assumed). No force data found; the differences from the radial above
-/// are those typical of bias-ply against radial tyres of the period, taken from the
-/// middle of their usual ranges (assumed):
-/// - cornering coefficient 0.14 per degree (bias-ply about 0.12-0.16, radial 0.17-0.23);
-///   longitudinal slip stiffness 13 per unit slip of load (radial 18);
-/// - peak friction about 5 % lower (1.00 / 0.95): the tread squirms more;
-/// - with the lower stiffness, a later peak and a gentler fall-off; shape factor 1.35
-///   (radial 1.40) as for the hatchback's softer M+S tyres;
-/// - more camber thrust per degree (bias-ply tyres about 1.5 times a radial's);
-/// - relaxation lengths 0.75 m lateral and 0.25 m longitudinal (softer tread and belt);
-/// - rolling resistance 0.016 (more hysteresis in the crossed plies).
-pub fn cross_ply_tyre(k_radial: f64) -> TyreParams {
-    let r = radial_tyre(k_radial);
-    let c_alpha = 0.14f64.to_degrees() * r.fz0;
+/// Period cross-ply (bias-ply) 125-12 at `pressure` [bar], the same radial rate at the
+/// same pressure (assumed). No force data found; estimates on the same basis as the
+/// radial, with the differences typical of bias-ply tyres (assumed):
+/// - peak friction 0.80 lateral, 0.85 longitudinal at the reference load (a reviewer's
+///   estimate of about 0.80; the tread squirms more), the same load sensitivity;
+/// - cornering coefficient 0.13 per degree at 1.6 bar (bias-ply about 0.11-0.15), more
+///   sensitive to pressure (exponent 0.5); slip stiffness 12;
+/// - shape factor 1.35 for a gentler fall-off; the lateral peak follows at about 14
+///   degrees (the reviewer's estimate of about 9 degrees would need 0.20 per degree,
+///   radial-like stiffness);
+/// - more camber thrust (about 1.5 times a radial's); relaxation lengths 0.70 m lateral
+///   and 0.25 m longitudinal; rolling resistance 0.019 at 1.6 bar (more hysteresis in the
+///   crossed plies).
+pub fn cross_ply_tyre(pressure: f64) -> TyreParams {
+    let r = radial_tyre(pressure);
+    let coef = 0.13 * cornering_pressure_factor(pressure, 0.5);
+    let c_alpha = coef.to_degrees() * r.fz0;
     TyreParams {
         cx: 1.35,
-        mux: 1.00,
-        kx: 13.0,
+        mux: 0.85,
+        kx: 12.0,
         cy: 1.35,
-        muy: 0.95,
-        ky1: 0.14f64.to_degrees() / (2.0 * (1.0f64 / r.ky2).atan()).sin(),
+        muy: 0.80,
+        ey: -1.0,
+        ky1: coef.to_degrees() / (2.0 * (1.0f64 / r.ky2).atan()).sin(),
         camber_thrust: 1.5 * r.camber_thrust,
-        rolling_resistance: 0.016,
-        carcass_ky: c_alpha / 0.75,
-        carcass_kx: 13.0 * r.fz0 / 0.25,
+        rolling_resistance: rolling_resistance_at(0.019, pressure),
+        carcass_ky: c_alpha / 0.70,
+        carcass_kx: 12.0 * r.fz0 / 0.25,
         ..r
     }
 }
@@ -791,9 +896,9 @@ pub fn frame() -> FrameDef {
     // is not: set so that the car's mass is the kerb mass plus the driver (calibration
     // item).
     for (n, kg) in [
-        ("FB", 6.0), ("FT", 7.0), ("FR", 7.0), ("FD", 5.0), ("WF", 6.0), ("BB", 10.0), ("BT", 10.0), ("SB", 10.0),
-        ("SR", 10.0), ("TM", 7.0), ("TF", 7.0), ("AP", 5.0), ("BP", 5.0), ("CP", 5.0), ("WA", 8.0), ("SP", 5.0),
-        ("EL", 7.0), ("RT", 5.0), ("RB", 5.0), ("XR", 5.0),
+        ("FB", 7.1), ("FT", 8.1), ("FR", 8.1), ("FD", 6.1), ("WF", 7.1), ("BB", 11.1), ("BT", 11.1), ("SB", 11.1),
+        ("SR", 11.1), ("TM", 8.1), ("TF", 8.1), ("AP", 6.1), ("BP", 6.1), ("CP", 6.1), ("WA", 9.1), ("SP", 6.1),
+        ("EL", 8.1), ("RT", 6.1), ("RB", 6.1), ("XR", 6.1),
     ] {
         f.mass_sym(n, kg, "body shell (non-structural share)");
     }

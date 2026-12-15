@@ -140,6 +140,11 @@ pub struct Telemetry {
     pub gearbox_input_rpm: f64,
     pub grind_rpm: f64,
     pub grind_torque: f64,
+    /// Gearbox without synchromesh: grind intensity, dog-tip impacts per second (for
+    /// sound), and the shift assist's last refusal (`ShiftRefusal::code`: 0 none, 1
+    /// over-rev, 2 wrong direction, 3 timeout).
+    pub grind_rate: f64,
+    pub shift_refusal: i32,
 }
 
 /// Static data derived at construction (for reports and tests).
@@ -1808,6 +1813,8 @@ impl Car {
         self.telemetry.gearbox_input_rpm = self.gearbox.input_omega / RPM_TO_RADS;
         self.telemetry.grind_rpm = self.gearbox.grind_speed / RPM_TO_RADS;
         self.telemetry.grind_torque = self.gearbox.grind_torque;
+        self.telemetry.grind_rate = self.gearbox.grind_rate;
+        self.telemetry.shift_refusal = self.gearbox.refusal.code();
     }
 
     /// The gearbox state (gear, change in progress, input shaft of a box without
@@ -1998,7 +2005,9 @@ impl Car {
 
     /// Select neutral at once, from any gear or mid-change.
     pub fn shift_neutral(&mut self) {
-        self.gearbox.neutral();
+        // With synchromesh plain neutral (as before); without, the lever held in neutral
+        // remembering the gear it came from.
+        self.gearbox.lever_neutral(&self.model.p.driveline);
     }
 
     /// Sprung-CG velocity, world [m/s].
