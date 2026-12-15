@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch and verify the source data a fresh clone needs to bake the real-road scenes
-# (see README "Real roads", "Getting the scene data"). Every file is listed, with its size, sha256,
+# (see docs/real-roads.md, "Getting the scene data"). Every file is listed, with its size, sha256,
 # source and licence, in tools/data-manifest.txt.
 #
 #   tools/fetch-data.sh [options] ss113|tusa-cefalu|all
@@ -157,7 +157,7 @@ EOF
     cat <<EOF
 Without the orthophoto tiles the bake takes the orthophoto measurements from
 crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The game also finds
-scenes in \$M7_SCENES/ or scenes/ in the user folder (see README "Where your files live").
+scenes in \$M7_SCENES/ or scenes/ in the user folder (see docs/manual.md, "Where your files live").
 EOF
 }
 

@@ -870,9 +870,18 @@ fn setups_tab(
             {
                 model.edit(sim, idx, (t.get)(&def), false, now);
             }
+            // Name on the first line, values on the second: a long name and its values
+            // do not fit on one line of the drawer's width.
             let unit = if t.unit == "-" { "" } else { t.unit };
-            ui.label(egui::RichText::new(format!("{} / {}", t.group.title(), t.label)).size(12.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("{} / {}", t.group.title(), t.label))
+                            .size(12.0),
+                    )
+                    .truncate(),
+                );
                 ui.label(
                     egui::RichText::new(format!(
                         "{} -> {} {unit}",
@@ -885,6 +894,7 @@ fn setups_tab(
                 );
             });
         });
+        ui.add_space(2.0);
     }
     if !any {
         ui.label(

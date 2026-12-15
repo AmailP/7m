@@ -1,0 +1,392 @@
+# 7m player's guide
+
+The in-game help (H, F1 or the gamepad's Start) lists every key. This guide covers
+what the help has no room for. Building, testing and the developer tools are in
+[developing.md](developing.md); the real-road scenes and their data in
+[real-roads.md](real-roads.md).
+
+## The HUD
+
+- Bottom left, as on the car's dash: the speedometer (0-240 km/h, with the speed in figures
+  at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300) with the gear
+  in its centre.
+- Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
+  and the steering.
+- Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
+  coloured green to red by how much each tyre slides, with the frame's twist.
+- Top line: engine, camera, flex, body, input device and aids, and tags while they apply:
+  **SLIDE** (the rear axle slides, above 15 km/h), **CONTACT** (the car touches an
+  obstacle), **SCRAPE** (the underbody touches the ground), **PAUSED**. Top right: frame
+  rate and physics rate; on a road scene also the kilometre along the route and the next
+  place.
+
+## Controls
+
+### Keyboard
+
+The keyboard goes through input shaping: steering speed depends on road speed and the
+wheel self-centres, pedals ramp. With aids on (T), the throttle key backs off when the
+rears spin up.
+
+### Gamepad
+
+The stick and both triggers have a progressive response by default: half travel gives
+about a quarter (24 %), three quarters about half (51 %), and the full value comes only at
+the end of the travel. That holds with aids on or off. Each of steering, throttle and brake
+can be changed in the Controller tab (F2), **Response**, like the curves tool of a photo
+editor: **max** is the output at full travel (0.10 to 1.00; on the stick it limits the
+request, so with aids on the largest road-wheel angle asked for at that speed, with aids off the lock) and
+**curve** the shape, from 0 (linear) through 0.50 (the default) to 1 (strongly
+progressive). A small plot shows the curve against the straight line, with a dot at the
+current stick or trigger position, and the read-out gives the output at half and three
+quarters of the travel. The output is `max x ((1 + k)^x - 1) / k` with `k = 100^curve - 1`
+(x the travel 0..1, steering mirrored about the centre):
+
+| curve | k | half travel | three quarters |
+| --- | --- | --- | --- |
+| 0 | 0 | 50 % | 75 % |
+| 0.25 | 2.2 | 36 % | 63 % |
+| 0.50 | 9 | 24 % | 51 % |
+| 0.75 | 31 | 15 % | 40 % |
+| 1 | 99 | 9 % | 31 % |
+
+The keyboard is not affected. **reset to defaults** brings the controller back to curve
+0.50 and max 1.00.
+
+With aids on (T) the stick is a steering angle, like hands on a wheel: centred holds the
+front wheels straight, and full stick is a little more wheel than the car can use at the
+current speed: the road-wheel angle for a 1.2 g corner plus 6 deg for the tyres' slip up to
+100 km/h, the 6 falling to 2.5 at 170 km/h and 2 at 200 so that a full-stick flick does not
+set the car swinging (full lock up to about 25 km/h, 11 deg at 60 km/h, 8 at 100, 6 at 130,
+3 at 170; just past the grip peak up to about 110 km/h, short of it above), reached in about
+0.1 s. Hands off, the car therefore runs straight and its
+front axle keeps damping its yaw. Two things change that, both what a driver's hands do:
+
+- When the tail slides (rear slip angle past 4 deg, fully from 8 deg) the hands go light
+  and the caster turns the wheels towards the front axle's path: opposite lock by itself.
+  The stick then sets how far the front tyres point away from that path (their slip
+  angle; full stick is 9 deg into the turn), so a held stick still asks for a corner or a
+  drift angle at any slip. The extra lock for this is always there (the limit grows by
+  the tail's slip angle when the stick points against the slide).
+- The hands catch the car's rotation relative to its path (the body-slip rate): 4 deg of
+  steering against each rad/s of it. In a slide that unwinds the countersteer as the car
+  swings back, so a slide is caught without a tank-slapper; in normal driving it acts
+  only at speed (fading in from 90 to 180 km/h), where the car's own yaw damping is low.
+
+As a formula, with `w` the slide weight (0 below 4 deg of rear slip angle, 1 from 8 deg),
+`c = 4 deg x body-slip rate` and `a` the front slip angle, the road wheels move at
+`rate x (target - angle)` towards `target = (1 - w) x (stick x limit + c x fast) +
+w x (angle + 9 deg x stick + c - a)`, where `fast` fades from 0 at 90 km/h to 1 at
+180 km/h and `rate` is 12 /s, in a slide `12 x (59 km/h / forward speed)^2.5` above
+59 km/h (forward speed is along the car, so in a drift it stays near 12 /s). Below
+walking pace the stick is a plain steering angle. With aids off the stick is a raw
+steering angle up to full lock. Keyboard keys keep working while a gamepad is connected.
+
+The keyboard and stick limits are road-wheel angles, so a setup with a longer steering
+rack (more lock) gets the same steering on the keyboard and the stick at speed and its
+extra lock only when parking or for opposite lock.
+
+### Steering wheel and pedals
+
+Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
+axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
+shift up, shift down, handbrake, reset, camera. After **bind**, move the control: for an
+axis the one that moves most is taken with its rest and full positions (release, press
+fully, release; for steering: centre, turn fully right, back to centre), so pedals that
+rest at either end and inverted axes just work. For a button, the next press is taken.
+Each binding has an invert toggle and a deadzone. On Linux, a device whose name contains
+"G29" or "Driving Force" starts with a built-in guess you can rebind.
+
+A wheel has no input shaping and no aids: the wheel angle maps 1:1 to the car's steering
+("wheel range" 900 deg and "rotation for full lock" 612 deg by default, about 1.7 turns
+lock to lock), the pedals are linear (optional brake gamma), and the clutch pedal drives
+the clutch directly (the automatic clutch still works with the pedal up). The
+**Response** section (see [Gamepad](#gamepad)) edits the bound wheel and pedals while they are
+connected (it says which device it edits, and the gamepad stays selectable); for them it
+starts linear with max 1.00, and stays so unless you change it. The curve applies to the
+steering fraction of full lock and to each pedal after the brake gamma.
+
+Bindings, wheel settings, force feedback and response curves are saved in `controls.json`
+(see [Where your files live](#where-your-files-live)) half a second after a change. Response curves are under
+`"response"`: `{"gamepad": {"steer": {"max": 1.0, "curve": 0.5}, "throttle": {...},
+"brake": {...}}, "devices": {"<device name>": {...}}}`. A file without that key loads with
+the defaults; any keys the game does not know are kept.
+
+Force feedback works with Logitech wheels that speak the classic Logitech protocol: G29,
+G27, G25, Driving Force GT and Driving Force Pro (G920 and G923 use a different protocol
+and are not supported). The force is the simulated steering torque from the tie rods,
+plus a small vibration while the rear axle slides ("slide rumble"). To turn it on:
+Controller tab, **Force feedback**, **Test direction**. The wheel pulls a little left,
+then right; answer **felt left then right** or **reversed**. Until confirmed it stays
+off. Strength, torque gain, damping, minimum force and slide rumble are saved per wheel.
+The force is zeroed while paused, during a reset, when the window loses focus and if the
+frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
+it is replugged.
+
+### Screenshots and notes
+
+After K or F12 the game holds still on that frame in note mode: click the picture to drop a
+numbered pin and type a note next to it (Enter keeps it; click a pin to edit it; an empty
+note removes the pin), Esc when done (or K again). Nothing is lost: the drive (or the
+replay) goes on exactly where it was. With at least one note, the picture, a copy with the
+pins and their texts, and a `.txt` (the screenshot's, plus each note with its pixel and the
+ground point under it: where the camera ray meets the terrain, buildings and walls not
+counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
+data folder when there is no Desktop); a toast says where. The web build copies the notes
+with the location line instead.
+
+## Setup drawer
+
+Tab opens the setup drawer while you drive. It has one tab per group (Tyres F, Tyres R,
+Springs & dampers, Roll & alignment, Differential, Brakes, Aero & steering, Driveline,
+Frame) plus **Engine & setups** and **Controller**. Each row has a slider, fine - / +
+buttons and a reset (R); values that differ from the default are yellow. Rows tagged
+`rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
+let go. **Engine & setups** switches the engine, resets the whole setup, saves and loads
+named setups, and shows where your files are, with a button that opens the setups folder.
+It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
+
+### Setups
+
+The default setup is tuned for the parking lot. Two setups are built in, each a few
+changes on top of the default:
+
+- **road**, for the real roads, which are bumpier and faster;
+- **drift**, for holding long drifts in the parking lot.
+
+Load one from **Engine & setups** in the setup drawer (built-ins are tagged `built-in`),
+over MCP (`load_setup`, name `road` or `drift`), or at start with `7m --setup road` or
+`7m --setup drift`. A saved setup of yours with the same name takes its place. When you
+start on a real road with the default setup, a short note says `road` is available; the
+game never switches setup by itself.
+
+Both are simulation results: they were checked headlessly against the default (the
+tests and evaluators named below), not driven by a person.
+
+**road** changes five values:
+
+| Value | Default | road | Why |
+| --- | --- | --- | --- |
+| Front spring rate | 21000 N/m | 24000 N/m | the front no longer reaches its bump stops over the road's dips (2.1 % of the time on the test stretch with the default, 0.0 % now) |
+| Front bump-stop gap | 40 mm | 45 mm | the same, with margin: the result no longer hangs on the exact spring rate |
+| Front rebound damping | 3800 N s/m | 3000 N s/m | wheels drop back into dips faster, so the tyre load varies less (front damping ratio in rebound 1.01 to 0.75) |
+| Rear rebound damping | 3300 N s/m | 3000 N s/m | the same at the rear, kept near 0.65 of critical (0.73 to 0.66) so the body still settles without a bounce |
+| Brake bias (front) | 0.62 | 0.66 | under hard braking the fronts lock before the rears (lowest locking pedal front 0.55, rear 0.70; default 0.65 and 0.60), so the car stays straight; keyboard braking on the 6.5 % downhill peaks at 0.4 deg of body slip (default 0.8) |
+
+How it was checked: `road_eval.rs` drives the default and `road` over fixed stretches of
+the `tusa-cefalu` scene through the game's own simulation loop (ride at 100-170 km/h, a
+crest, a viaduct, a bumpy bendy stretch, braking 150 to 60 km/h downhill, cornering limits,
+lift-off and keyboard provocations, a verge) and on level asphalt (heave and pitch kicks,
+steering steps, pulses and lane changes at 80, 120 and 160 km/h). `road` keeps the
+cornering speeds of the default (S-bend 93 km/h, sweeper 120 km/h), its body settles a
+pitch kick with 5 % overshoot and a heave kick with none, and a 10 % change to any of its
+values (brake bias 0.02) changes none of the results.
+
+A weave at speed with a gamepad stick (about 1.5 Hz, worse the faster you go) was not the
+setup but the stick law. It used to set the front slip angle everywhere, stick centred
+meaning "zero front slip": the front wheels trailed along their path, the front axle gave
+no yaw stiffness or damping, and the car swung on its rear axle alone. Slowing that law
+down at speed helped on the level but not on the real road, where the owner's drive (21)
+showed a growing swing hands-off at 100 km/h and a tank-slapper after a slide. The stick
+is now a steering angle with caster countersteer only when the tail slides (see
+[Gamepad](#gamepad)). Measured on the `road` setup (full-stick pulse, then hands off, on the
+straights at 14450 and 1950 and on level asphalt; `stick_pendulum_report` in
+`road_eval.rs`): the swing back at 80-100 km/h fell from 20-27 % of the first peak to
+under 6 %, nothing grows or spins from 30 to 200 km/h, after a stick tap at full throttle
+in 1st the car settles straight (largest yaw rate 1 deg/s, it used to keep turning at
+12-14), a 15 deg slide at 80 km/h with the stick centred is caught without a swing (it
+used to spin), and a half-stick step reaches 90 % of its lateral g in 0.26 / 0.36 s at
+50 / 100 km/h (0.35 / 0.42 before). `stick_law_damped` checks it on `road` and `drift`.
+
+**drift** changes two values:
+
+| Value | Default | drift | Why |
+| --- | --- | --- | --- |
+| Rack travel (lock) | 50 mm (24.7 deg) | 90 mm (48.2 deg) | a 30-35 deg drift needs about as much opposite lock; with the default the steering runs out and the drift cannot be held at all |
+| Front caster adjust | 0 deg | +3 deg | more self-centring and camber gain at lock: with the extra lock alone the held drift swings 25-37 deg and runs wide (124 m mean radius on a 20 m target); with the caster too, 28-37 deg and 56 m |
+
+On a wheel the steering is also quicker: the same wheel movement turns the front wheels
+almost twice as far. The keyboard and the stick give the same road-wheel angles as on
+the default at speed. The diff, springs, dampers, brakes and tyres are the
+default's; the tyre grip coefficients are untouched.
+
+How it was checked: `drift_eval.rs` drives the default and `drift` on level asphalt (2.0
+engine) with a driver model that reacts 0.25 s after a slide it did not start, controls a
+drift it is driving with a 0.15 s delay, turns the hand wheel at most 700 deg/s and acts
+only through the controls. Results for `drift` (the default fails all of the holds):
+
+| Test | drift | default |
+| --- | --- | --- |
+| power-over in 2nd (50 km/h, 20 m circle), hands fixed: 5 to 30 deg of body slip | 2.4 s | never reaches 30 deg |
+| the same with the driver: a drift that lasts, no spin | yes, 17-34 deg | no (5 deg) |
+| handbrake entry at 60 / 80 km/h (3rd): rotates past 30 deg, no spin | yes / yes | yes / spins |
+| drift held 8 s on the 20 m circle in 2nd (25-50 deg, mean 30-45) | 28-37 deg at 55 km/h, 79 % of lock | spins |
+| fixed throttle positions that hold it | 0.50 to 1.00 | none |
+| gentle lift from the drift | straight in 0.85 s, no snap back | - |
+
+What it does not do, measured: a power-over in 1st from a tight 10 m circle at 30 km/h
+only spins the inside rear wheel (the near-open diff); holding a drift in 3rd (70 km/h, 35 m
+circle) and the figure-of-eight switch both spin the car with this driver model; the held
+drift in 2nd runs on the rev limiter and drifts out to a wider circle than the one aimed
+for. A 10 % smaller rack travel or caster (both values sit at the top of their range)
+changes none of the results above. All of this is with the driver on a wheel: driving
+through the gamepad stick law instead (`drift_stick_report`), the same driver model starts
+slides on the handbrake (mean 19-23 deg at 60 / 80 km/h, never past straight the other
+way) but does not hold a drift on the stick: in the hold it straightens up to about 5 deg
+instead of holding 30-45 (with the stick law before this one it spun), its gentle lift
+straightens the car, and its power-over does not start.
+
+## Telemetry and replay
+
+F3 opens the telemetry panel at the bottom of the window (drag its top edge to resize).
+It plots the last 10, 30 or 60 s: speed; throttle, brake and steering; body slip angle and
+yaw rate; front and rear slip angles; rear slip ratios; lateral and longitudinal g; the
+four wheel loads; rpm and gear. Rear slides are shaded orange.
+
+The last 5 minutes are kept in memory. P pauses the physics and turns the panel into a
+timeline: click or drag on a plot to scrub, and the car, cameras and HUD show that instant.
+
+Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
+start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
+`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `ss113`), and on
+the road `road` (index), `station` (distance along that road, m) and `offset` (from its
+centre line, m, positive to the right looking along the station; empty on the lot), then
+`contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
+N). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+`phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
+a slow spot can be found by position afterwards. Older recordings without these columns
+still replay.
+
+`7m --where [file.csv]` lists where a recorded drive (default: the last one) left the
+asphalt and what it hit:
+
+```
+off-road excursions: 1 (a wheel or the car's centre off the asphalt)
+      time  road    station  side      offset      edge     speed  time off   furthest  worst
+     6.5 s     0     1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
+impacts: 1 (recorded contact force with rails, barriers, walls)
+      time  road    station  side      offset     speed   contact  peak force  peak g  speed lost
+     6.5 s     0     1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
+```
+
+An excursion is located where a wheel (a point half a track width from the centre of
+gravity, across the road) first reached verge or open ground; `edge` is the asphalt half
+width on that side, `furthest` the largest offset reached, `worst` whether the whole car
+went off. Impacts come from the recorded contact force (recordings without it: a jolt
+above 2 g). On the parking lot only impacts are listed, by position.
+
+## Not spinning
+
+- Listen to the tyres. They are silent in normal driving; a broadband scrub means you are
+  nearing the limit, a squeal means you are past it. The rear tyres sound lower than the
+  fronts, so you can hear which end is going.
+- Watch the HUD: **SLIDE** appears when the rear axle slides (above 15 km/h). That is the
+  moment to unwind the steering and ease the throttle, not to lift abruptly.
+- With force feedback on, the wheel rumbles when the rear lets go, and the steering torque
+  tells you what the front tyres are doing.
+- Be gentle with the throttle in first gear. The 1.6 l engine (E) is more forgiving.
+- The input aids (T, on by default) help on keyboard and gamepad. A wheel never has aids.
+
+## Graphics quality and frame rate
+
+Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & setups**,
+"Graphics quality") or for one run with `7m --quality low|medium|high|auto`:
+
+| | low | medium | high |
+| --- | --- | --- | --- |
+| MSAA | off | 2x | 4x |
+| sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 2048 px, 140 m |
+| 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
+| road scene loaded around the car | 400 m | 700 m | 900 m |
+| trees / buildings and walls / props drawn out to | 200 / 350 / 80 m | 455 / 770 / 245 m | 650 / 1100 / 350 m |
+| masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
+| scene geometry | lighter (below) | full | full |
+| smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
+
+The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
+window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.
+When the window is within the cap (and always on `high`) the view is drawn straight into
+the window as before.
+
+`low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
+terrain at 2 m only in the 32 m pieces a road or street runs through, coarser beyond, and
+none under the asphalt and the paving; village streets and squares on a 1.5 m grid instead
+of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
+crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
+copings; plain wall faces and bare verges; the distant landscape
+in coarser cells beyond 3 km.
+
+`high` is the game's original look. `auto` (the default) picks a preset from the graphics
+adapter on first start (discrete GPUs and the unified-memory GPUs of recent Macs: `high`;
+other integrated and software renderers: `low`; anything else: `medium`) and then steps down by itself, with a toast,
+when one frame in ten is slower than 55 fps in two 10 s stretches running (isolated
+hitches, frames in which scenery was loaded or the preset changed, and time with the
+window unfocused or resized do not count); on an adapter that picked `high` it stops at
+`medium` unless the median frame itself is slower than 60 fps. It tries one step up
+again after two quiet minutes (at most twice per preset). Its steps last for the session
+only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. The
+choice is saved in `graphics.json` beside `controls.json`. The game keeps its full frame
+rate when another window has the focus (a wheel still drives it).
+
+`7m --bench [S]` measures the frame rate: vsync off, the car on autodrive, and once the
+scene around it has loaded and 3 s have passed, S seconds (default 30) are timed. It
+prints mean fps, the 1 % low (the slowest 1 % of frames, averaged), the worst frame, the
+50/95/99th percentile frame times, the main thread's CPU time per frame (physics,
+streaming, HUD, the rest), the triangles and mesh draws of the main pass and of the
+shadow cascades, the shaded pixels, and the `low` budget table; with `--quality low` it
+exits with code 2 when a budget is exceeded. Options: `--bench-speed KMH` (autodrive
+speed on a road scene, default 50), `--bench-off msaa,shadows,hud,detail` (switch a
+feature off to see what it costs), `--bench-stress` (burns twice the main thread's time
+again every frame: a CPU three times slower), `--bench-load MS` with `--bench-load-for S`
+and `--bench-gov-up S` (an artificial load to watch the governor step down and back up),
+`--bench-switch S:PRESET,...` (pick a preset at S seconds, as the drawer row does),
+`--bench-vsync` (with vsync: the report then counts frames over 16.7, 25 and 50 ms and
+puts each down to a cause), `--bench-trace FILE` (every frame's time and what streaming
+did in it),
+`--bench-label TEXT`, `--bench-out FILE` (appends one tab-separated line). For example:
+
+```sh
+7m --bench 30 --scene tusa-cefalu --at Castel --bench-speed 40 --quality low --size 1280x720
+```
+
+The low end (a 2016 laptop with integrated graphics, 1280x720) is **checked against
+budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
+most 150 mesh draws, 300 k triangles, 1280x720 shaded pixels without MSAA, no shadow pass
+and 6 ms of main-thread CPU. On the fast machine `low` meets all of them on every
+benchmark run (Castel di Tusa's village is the heaviest place, about 265 k triangles at
+worst), and `low_quality_budget` checks the triangles and draws headlessly at every named
+place and every 2 km along the `tusa-cefalu` road, both ways. If you have such a machine,
+`7m --bench` on it and an issue with the printed report would help.
+
+The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game
+adds no compute passes, textures or texture arrays (all colour is in the vertices).
+
+## Where your files live
+
+| | macOS | Linux |
+| --- | --- | --- |
+| controller bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| saved setups (`setups/*.json`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
+| screenshots (K, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
+
+Set `M7_HOME=/some/folder` to keep all of them in one folder instead. `7m --help` prints
+the folders in use. Folders are created when needed. If you ran a pre-release build that
+kept `controls.json` in the working directory, it is copied over once on first start (the
+old file is left alone).
+
+## Status and known limits
+
+This is 0.2: the first release with a real road and a Windows build.
+
+- Force feedback has been tested with one wheel, on macOS only.
+- The Linux release builds are made on Ubuntu 22.04 (glibc 2.35 or newer needed) and
+  pass the self-test there. Neither has been play-tested on a Linux desktop (window,
+  sound, gamepad, wheel). Wayland and X11 are both enabled.
+- The Windows release build runs the self-test on a GitHub Windows machine (the self-test
+  drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
+  beside the game, and `7m.exe` has no icon yet.
+- macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
+- One car, one parking lot and one real road (plus the SS113 scene if you bake it yourself), no sound
+  settings beyond the M key.

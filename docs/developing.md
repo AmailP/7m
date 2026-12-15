@@ -1,0 +1,155 @@
+# Developing 7m
+
+## Building from source
+
+Install Rust with [rustup](https://rustup.rs), then:
+
+```sh
+cargo build --release          # target/release/7m and target/release/m7-mcp
+./target/release/7m
+```
+
+On Linux, install the development packages first:
+
+```sh
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libasound2-dev libudev-dev \
+    libwayland-dev libxkbcommon-dev libx11-dev mesa-vulkan-drivers
+# Fedora
+sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
+    wayland-devel libxkbcommon-devel libX11-devel mesa-vulkan-drivers
+```
+
+Packages:
+
+- `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
+  (ad-hoc signed) and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line
+  tools.
+- `scripts/package-linux.sh x86_64|aarch64`: builds in a Debian bookworm container
+  (Docker) and assembles `dist/linux-<arch>/7m.AppDir`. With `APPIMAGETOOL` pointing at an
+  `appimagetool` binary it also makes the AppImage; the script never downloads it.
+  `M7_NATIVE=1` builds on the Linux machine itself, without Docker.
+- `scripts/package-windows.sh`: makes `dist/7m-<version>-windows-x86_64.zip`. On Windows
+  (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
+  (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
+  cannot be run or tested there.
+- All three scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
+- Release packages are built by `.github/workflows/release.yml`. It runs only for a
+  version tag (`v*`) or when started by hand, and leaves a draft release with both
+  AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
+  self-test on Windows.
+- The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
+  assets/icon-1024.png 1024`.
+
+## Workspace and tools
+
+Workspace:
+
+- `crates/m7-physics`: the vehicle model, a plain library (nalgebra only, no Bevy, no I/O).
+- `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
+- `crates/m7-mcp`: an MCP server for live setup tuning.
+- `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
+  drives on (see [real-roads.md](real-roads.md)).
+
+Design notes: [design.md](design.md).
+
+Command-line options of `7m` (`7m --help` lists the main ones):
+
+| Option | Effect |
+| --- | --- |
+| `--control` | open the live-tuning control channel on `127.0.0.1:47777` (closed by default) |
+| `--control-port N` | the same on port N |
+| `--no-ffb` | no force feedback (no access to the wheel's HID device) |
+| `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
+| `--pad-debug` | log controller connections, raw axis changes and buttons |
+| `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
+| `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
+| `--size WxH` | window size (default 1600x900) |
+| `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
+| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE` |
+| `--scene lot\|ss113\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
+| `--at x,z,yaw_deg` | start the car somewhere else (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
+| `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west |
+| `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
+| `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
+| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`) |
+| `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
+| `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
+| `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay` |
+| `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
+| `--version`, `--help` | |
+
+Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
+output).
+
+## Live tuning with an MCP client
+
+The game can take setup commands from an AI assistant while you drive:
+
+1. Start the game with the control channel open: `7m --control` (from source:
+   `cargo run -p m7-app --release -- --control`). It listens on `127.0.0.1` only.
+2. Register `m7-mcp` with your MCP client. This repository's `.mcp.json` does that for
+   Claude Code (server name `7m`, run through cargo); for the installed app point the
+   client at the `m7-mcp` binary (inside `7m.app/Contents/MacOS/` on macOS,
+   `usr/bin/` in the AppDir). `M7_CONTROL_PORT` selects another port.
+3. Drive, then ask the assistant to look at the drive and change the setup. Every change
+   appears on screen for a few seconds and moves the drawer's sliders; a green **MCP**
+   badge shows while a client is connected.
+
+| Tool | What it does |
+| --- | --- |
+| `drive_summary` | numeric analysis of the last N seconds (spins, wheelspin, lock-ups, balance, lift-off, g, speeds) |
+| `car_status` | live snapshot: gear, speed, inputs, g, per-wheel load / slip / camber, position (scene, road station and offset) |
+| `telemetry_trace` | raw 100 Hz rows for chosen channels |
+| `list_tunables` | setup parameters with value, default, unit, range, description |
+| `set_tunables` | change several values at once (validated, all or nothing) |
+| `reset_setup` | back to the default setup (keeps the engine unless told) |
+| `set_engine` | `"2.0"` or `"1.6"` |
+| `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
+| `reset_car` | reset in place, or back to the start with `to_start` |
+
+The MCP server only talks to the game over TCP; it reads and writes no files itself.
+
+## Tests and physics tools
+
+```sh
+cargo test --release --workspace      # unit, physics and drivability tests
+./target/release/7m --selftest        # headless end-to-end check
+cargo run -p m7-physics --release --example report     # handling metrics
+```
+
+The tests do not depend on the machine's speed or load: the throughput checks (physics
+steps per second, nearest-section lookups) only print their figures unless
+`M7_PERF_ASSERT=1` is set, and the chunk-streaming tests use modelled build times.
+
+More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
+`hsearch`, ...) print handling metrics and search setup spaces.
+
+## Profiling a drive
+
+`tools/profile.sh build` builds `target/profiling/7m`: the release code with symbols kept.
+Run it and drive as usual; in another terminal `tools/profile.sh sample [seconds]` samples
+the running game (macOS `sample`, Linux `perf`) and writes a call-tree report to
+`target/profiling/reports/`. The drive recording's `frame_ms` / `phys_ms` columns say
+where on the road the slow frames were (see [the guide](manual.md#telemetry-and-replay)).
+
+## Web build
+
+A browser version (WebGL2; the parking lot and the SS113 scene, keyboard and gamepad, no
+force feedback) is built by hand with a script, not in CI:
+
+    rustup target add wasm32-unknown-unknown
+    cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked
+    web/build.sh
+    python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
+
+`web/dist/` holds the page, the JS and wasm, and `assets/scenes/ss113.m7scene` (copied from
+`$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh` leaves it out,
+`SCENES="ss113 tusa-cefalu"` adds more). wasm-opt is used when it is installed
+(`WASM_OPT=0` skips it). Serve the folder from any static web server.
+
+Options go in the address: `?scene=ss113` (default: the parking lot), `?quality=low|medium|high`
+(default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
+Settings, controller bindings and saved setups are kept in the browser's local storage
+(keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.

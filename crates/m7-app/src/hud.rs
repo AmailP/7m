@@ -1,6 +1,6 @@
-//! HUD in Bevy UI: tacho with redline, speed, gear, g-g dot, tyre-load bars tinted by
+//! HUD in Bevy UI: speedometer and rev counter (twin dials, with the gear), g-g dot, tyre-load bars tinted by
 //! slip, frame twist, pedal and steering bars, status line, FPS / physics-rate readout and
-//! a toggleable key-help overlay.
+//! the live-tuning toasts and the replay tag (the key help is `help`).
 
 use crate::camera::CamState;
 use crate::car_view::ViewSettings;
@@ -58,56 +58,12 @@ struct FpsText;
 #[derive(Component)]
 struct StatusText;
 #[derive(Component)]
-struct HelpOverlay;
-#[derive(Component)]
 struct ToastText;
 #[derive(Component)]
 struct McpText;
 #[derive(Component)]
 struct ReplayTag;
 
-pub const HELP: &str = "\
-CONTROLS
-Up              throttle
-Down            brake
-Left / Right    steer
-Space           handbrake
-A               shift up
-E               engine: 2.0 l (180 bhp) / 1.6 l (135 bhp)
-Z               shift down (1 -> N -> R)
-R               reset car in place (road: nearest lane)
-Backspace       back to start, reset cones
-N               scene: parking lot / SS113 (real road, if baked)
-C               camera: chase / cockpit / orbit / top-down
-mouse drag, wheel  orbit camera
-F               frame flex exaggeration x1 / x20 / x100
-B               body: solid / translucent / frame only
-T               input aids on/off (keys: throttle foot;
-                pad: stick steers relative to the car's path)
-M               engine sound on/off
-P               pause + replay: Space play, Left/Right frame, [ ] slides, Up/Down speed
-F3              telemetry plots (click/drag a plot to scrub; drag the top edge to resize)
-Tab             setup drawer (mouse; also the edge handle)
-F2              controller setup (bind a wheel / pedals)
-K / F12         screenshot + where the view is (screenshots/ folder;
-                location line copied to paste in a chat), then notes:
-                click the picture to pin one, Esc when done (saved
-                with the picture to 7m-notes on the Desktop)
-H / F1          this help
-Esc             quit
-Kerbs: islands are raised 100-120 mm with square kerbs (dropped kerb at
-one end of each long island); red/white strips and speed bumps are low.
-Gamepad: left stick steer, RT throttle, LT brake,
-B shift up, A shift down (also RB/LB), X handbrake,
-Y camera, Back reset
-Wheel + pedals: bind them in the Controller tab (F2); 1:1 steering, no aids
-Road scenes (SS113, tusa-cefalu): (c) OpenStreetMap contributors (ODbL);
-Terrain: Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale
-Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified);
-Contains modified Copernicus DEM data, (c) DLR e.V. 2010-2014 and (c) Airbus
-Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union
-and ESA; colours checked against Copernicus Sentinel data 2025.
-The scene files are offered under the ODbL 1.0 (SCENE-LICENCE.md)";
 
 fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
     (
@@ -134,7 +90,7 @@ fn dial_spoke(
             position_type: PositionType::Absolute,
             width: percent(100),
             height: px(thick),
-            top: Val::Px(90.0 - thick * 0.5),
+            top: Val::Px((DIAL - 6.0) * 0.5 - thick * 0.5),
             left: px(0),
             ..default()
         },
@@ -157,11 +113,114 @@ fn rpm_angle(rpm: f32) -> f32 {
     -45.0 + 270.0 * (rpm / TACHO_MAX).clamp(0.0, 1.0)
 }
 
+/// Speedometer full scale [km/h].
+const SPEEDO_MAX: f32 = 240.0;
+
+fn speed_angle(kmh: f32) -> f32 {
+    -45.0 + 270.0 * (kmh / SPEEDO_MAX).clamp(0.0, 1.0)
+}
+
+/// Gauge diameter [px], rim included (3 px each side).
+const DIAL: f32 = 180.0;
+
+/// One round gauge in the classic style: black face, light rim, white ticks and numbers
+/// on a 270 deg sweep, a red sector from `red_from`. Returns the face, for the needle and
+/// the read-outs.
+#[allow(clippy::too_many_arguments)]
+fn gauge(
+    p: &mut ChildSpawnerCommands,
+    max: f32,
+    minor: f32,
+    major: f32,
+    number: impl Fn(f32) -> String,
+    red_from: Option<f32>,
+    unit: &str,
+    marker: impl Component,
+) -> Entity {
+    let white = Color::srgb(0.95, 0.95, 0.97);
+    let dim = Color::srgb(0.7, 0.72, 0.8);
+    let angle = |v: f32| -45.0 + 270.0 * (v / max).clamp(0.0, 1.0);
+    let mut face = p.spawn((
+        Node {
+            width: px(DIAL),
+            height: px(DIAL),
+            border: UiRect::all(px(3)),
+            border_radius: BorderRadius::MAX,
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.035, 0.037, 0.05)),
+        BorderColor::all(Color::srgb(0.62, 0.64, 0.70)),
+    ));
+    face.with_children(|d| {
+        if let Some(red) = red_from {
+            let mut r = red;
+            while r <= max {
+                dial_spoke(d, angle(r), 12.0, 5.0, Color::srgb(0.95, 0.15, 0.1));
+                r += max / 80.0;
+            }
+        }
+        let n = (max / minor).round() as i32;
+        for k in 0..=n {
+            let v = k as f32 * minor;
+            let is_major = (v / major).fract().abs() < 1e-3;
+            let col = if red_from.is_some_and(|r| v >= r) { Color::srgb(1.0, 0.3, 0.2) } else { white };
+            dial_spoke(
+                d,
+                angle(v),
+                if is_major { 10.0 } else { 6.0 },
+                if is_major { 3.0 } else { 2.0 },
+                col,
+            );
+        }
+        // Numbers on a ring inside the ticks.
+        let m = (max / major).round() as i32;
+        for k in 0..=m {
+            let v = k as f32 * major;
+            let label = number(v);
+            let a = angle(v).to_radians();
+            // Angle measured clockwise from 9 o'clock (the face is 174 px inside the rim).
+            let (x, y) = (87.0 - 60.0 * a.cos(), 87.0 - 60.0 * a.sin());
+            let w = 8.4 * label.len() as f32;
+            d.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(x - w * 0.5),
+                    top: px(y - 9.0),
+                    ..default()
+                },
+                text(&label, 14.0, white),
+            ));
+        }
+        // Unit, under the hub.
+        d.spawn(Node {
+            position_type: PositionType::Absolute,
+            top: px(54),
+            width: percent(100),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|t| {
+            t.spawn(text(unit, 11.0, dim));
+        });
+    });
+    let id = face.id();
+    p.commands().entity(id).insert(marker);
+    id
+}
+
+#[derive(Component)]
+struct Tacho;
+#[derive(Component)]
+struct Speedo;
+#[derive(Component)]
+struct SpeedNeedle;
+
 fn spawn_hud(mut commands: Commands) {
     let white = Color::srgb(0.95, 0.95, 0.97);
     let dim = Color::srgb(0.7, 0.72, 0.8);
+    let needle_col = Color::srgb(1.0, 0.55, 0.05);
 
-    // Bottom-left: tacho + speed + gear.
+    // Bottom-left: speedometer and rev counter side by side, as on the car's dash.
     commands
         .spawn((
             Node {
@@ -169,7 +228,7 @@ fn spawn_hud(mut commands: Commands) {
                 left: px(16),
                 bottom: px(16),
                 padding: UiRect::all(px(10)),
-                column_gap: px(14),
+                column_gap: px(10),
                 align_items: AlignItems::Center,
                 border_radius: BorderRadius::all(px(12)),
                 ..default()
@@ -177,84 +236,48 @@ fn spawn_hud(mut commands: Commands) {
             BackgroundColor(PANEL),
         ))
         .with_children(|p| {
-            p.spawn((
-                Node {
-                    width: px(180),
-                    height: px(180),
-                    border_radius: BorderRadius::MAX,
+            let speedo = gauge(p, SPEEDO_MAX, 10.0, 40.0, |v| format!("{v:.0}"), None, "km/h", Speedo);
+            p.commands().entity(speedo).with_children(|d| {
+                let n = dial_spoke(d, speed_angle(0.0), 48.0, 4.0, needle_col);
+                d.commands().entity(n).insert(SpeedNeedle);
+                // Digital read-out at the bottom of the face.
+                d.spawn(Node {
+                    position_type: PositionType::Absolute,
+                    top: px(122),
+                    width: percent(100),
+                    justify_content: JustifyContent::Center,
                     ..default()
-                },
-                BackgroundColor(Color::srgb(0.10, 0.11, 0.16)),
-            ))
-            .with_children(|d| {
-                // Red zone ticks first (under the others).
-                let mut r = REDLINE;
-                while r <= TACHO_MAX {
-                    dial_spoke(d, rpm_angle(r), 12.0, 5.0, Color::srgb(0.95, 0.15, 0.1));
-                    r += 100.0;
-                }
-                for k in 0..=16 {
-                    let rpm = k as f32 * 500.0;
-                    let major = k % 2 == 0;
-                    let col = if rpm >= REDLINE {
-                        Color::srgb(1.0, 0.3, 0.2)
-                    } else {
-                        white
-                    };
-                    dial_spoke(
-                        d,
-                        rpm_angle(rpm),
-                        if major { 10.0 } else { 6.0 },
-                        if major { 3.0 } else { 2.0 },
-                        col,
-                    );
-                }
-                // Numbers 0..8 (x1000) placed on a ring.
-                for k in 0..=8 {
-                    let a = (rpm_angle(k as f32 * 1000.0) - 0.0).to_radians();
-                    // Angle measured clockwise from 9 o'clock.
-                    let (x, y) = (90.0 - 62.0 * a.cos(), 90.0 - 62.0 * a.sin());
-                    d.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: px(x - 5.0),
-                            top: px(y - 9.0),
-                            ..default()
-                        },
-                        text(&format!("{k}"), 14.0, dim),
-                    ));
-                }
-                let needle = dial_spoke(d, rpm_angle(0.0), 48.0, 4.0, Color::srgb(1.0, 0.55, 0.05));
-                d.commands().entity(needle).insert(Needle);
-                d.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(76),
-                        top: px(70),
-                        ..default()
-                    },
-                    text("1", 36.0, Color::srgb(1.0, 0.85, 0.2)),
-                    GearText,
-                ));
-                d.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(62),
-                        top: px(128),
-                        ..default()
-                    },
-                    text("0 rpm", 13.0, dim),
-                    RpmText,
-                ));
+                })
+                .with_children(|t| {
+                    t.spawn((text("0", 22.0, white), SpeedText));
+                });
             });
-            p.spawn(Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|c| {
-                c.spawn((text("0", 46.0, white), SpeedText));
-                c.spawn(text("km/h", 14.0, dim));
+            let tacho = gauge(
+                p,
+                TACHO_MAX,
+                500.0,
+                1000.0,
+                |v| format!("{:.0}", v / 1000.0),
+                Some(REDLINE),
+                "rpm x1000",
+                Tacho,
+            );
+            p.commands().entity(tacho).with_children(|d| {
+                let n = dial_spoke(d, rpm_angle(0.0), 48.0, 4.0, needle_col);
+                d.commands().entity(n).insert(Needle);
+                // Gear in the middle of the bottom gap, rpm under it.
+                d.spawn(Node {
+                    position_type: PositionType::Absolute,
+                    top: px(112),
+                    width: percent(100),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|t| {
+                    t.spawn((text("1", 28.0, Color::srgb(1.0, 0.85, 0.2)), GearText));
+                    t.spawn((text("0 rpm", 11.0, dim), RpmText));
+                });
             });
         });
 
@@ -584,32 +607,6 @@ fn spawn_hud(mut commands: Commands) {
                 });
             });
         });
-    // Help overlay.
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(16),
-                top: px(34),
-                padding: UiRect::all(px(12)),
-                border_radius: BorderRadius::all(px(10)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-            HelpOverlay,
-        ))
-        .with_children(|p| {
-            // (No quitting from a browser tab.)
-            let help = if cfg!(target_arch = "wasm32") {
-                HELP.replace("Esc             quit\n", "").replace(
-                    "K / F12         screenshot + where the view is (screenshots/ folder;\n                location line copied to paste in a chat), then notes:\n                click the picture to pin one, Esc when done (saved\n                with the picture to 7m-notes on the Desktop)",
-                    "K               where the view is (location line copied\n                to paste in a chat), then notes: click the picture\n                to pin one, Esc when done (copied with the line)",
-                )
-            } else {
-                HELP.to_string()
-            };
-            p.spawn(text(&help, 14.0, Color::srgb(0.95, 0.95, 0.97)));
-        });
 }
 
 fn slip_colour(s: f32) -> Color {
@@ -716,7 +713,8 @@ fn update_hud(
     cam: Res<CamState>,
     wheel: Res<crate::wheel::WheelState>,
     rewind: Res<crate::telemetry::Rewind>,
-    mut q_needle: Query<&mut UiTransform, With<Needle>>,
+    mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
+    mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
         Query<&mut Text, With<GearText>>,
         Query<&mut Text, With<SpeedText>>,
@@ -731,7 +729,6 @@ fn update_hud(
         Query<(&TyreBar, &mut Node, &mut BackgroundColor)>,
         Query<(&PedalBar, &mut Node)>,
         Query<&mut Node, With<SteerBar>>,
-        Query<&mut Node, With<HelpOverlay>>,
         Query<(&mut Node, &Children), With<ReplayTag>>,
     )>,
 ) {
@@ -743,6 +740,9 @@ fn update_hud(
     };
     for mut tr in &mut q_needle {
         tr.rotation = Rot2::degrees(rpm_angle(v.rpm));
+    }
+    for mut tr in &mut q_speed_needle {
+        tr.rotation = Rot2::degrees(speed_angle(v.speed_kmh));
     }
     let gear = match v.gear {
         -1 => "R".to_string(),
@@ -829,13 +829,6 @@ fn update_hud(
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
-    for mut n in &mut q_nodes.p4() {
-        n.display = if flags.help {
-            Display::Flex
-        } else {
-            Display::None
-        };
-    }
     let tag = rewind.active.then(|| {
         replay_tag(
             rewind.cursor_rel(),
@@ -844,7 +837,7 @@ fn update_hud(
         )
     });
     let mut tag_child = None;
-    for (mut n, children) in &mut q_nodes.p5() {
+    for (mut n, children) in &mut q_nodes.p4() {
         n.display = if tag.is_some() {
             Display::Flex
         } else {

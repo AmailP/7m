@@ -2297,7 +2297,7 @@ pub fn road_setup() -> CarParams {
 }
 
 /// The criteria `road` was chosen for, against the default (`d`, `wd`): the failures.
-/// The tolerances leave room for small physics changes (see README, "Setups").
+/// The tolerances leave room for small physics changes (see docs/manual.md, "Setups").
 pub fn road_checks(d: &Metrics, r: &Metrics, wd: &Wobble, wr: &Wobble) -> Vec<String> {
     let mut fail = Vec::new();
     let mut check = |ok: bool, what: String| {
@@ -2465,7 +2465,7 @@ fn road_setup_beats_default_on_the_road() {
 }
 
 /// Knife-edge check: each value `road` changes moved by -10 % and +10 % (brake bias:
-/// +-0.02, see README), the checks re-run on every variant.
+/// +-0.02, see docs/manual.md), the checks re-run on every variant.
 #[test]
 #[ignore]
 fn road_setup_knife_edge() {

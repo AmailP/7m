@@ -109,7 +109,7 @@ pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
             let cands = candidates(&file);
             let Some(path) = cands.iter().find(|p| p.is_file()) else {
                 return Err(format!(
-                    "{} scene not baked ({file} not found). Bake it from the map data with `cargo run --release -p m7-scene --bin m7-bake -- --scene {}` (see README, \"Real roads\")",
+                    "{} scene not baked ({file} not found). Bake it from the map data with `cargo run --release -p m7-scene --bin m7-bake -- --scene {}` (see docs/real-roads.md)",
                     id.key(),
                     id.key()
                 ));
