@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
+  and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
+  and the screenshot with notes from K to I (F12 still works). R, Backspace, N, C, B, F, P
+  and T are unchanged.
+- The keyboard can be remapped: the setup drawer's new **Keyboard** tab lists every action
+  with its one or two keys; click a slot and press a key. A key that another action has is
+  taken only after a confirming click, the driving controls always keep a key, H, F1,
+  Tab, Esc and the F keys stay fixed, and **Reset to defaults** brings the layout back.
+  Saved in `controls.json` under `"keyboard"` (files without it get the defaults). The help
+  screen, the HUD and the telemetry panel show the keys as bound.
+
 ## 0.2.1
 
 - Gamepad: the stick turns the steering wheel no faster than hands can (800 deg/s of steering wheel, about 0.4 s from straight to full lock), with the input aids on or off.

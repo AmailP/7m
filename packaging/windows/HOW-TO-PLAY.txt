@@ -11,19 +11,20 @@ START
   next to the game: that is normal, leave it open.
 
 DRIVE
-  Up / Down       throttle / brake
-  Left / Right    steer
-  A / Z           shift up / down
+  Up / Down       throttle / brake (or W / S)
+  Left / Right    steer (or A / D)
+  K / M           shift up / down (or E / Q)
   Space           handbrake
   R               put the car back on the road
   C               change camera
   H               all keys
   Esc             quit
+  Keys can be changed: press Tab, open the Keyboard tab.
   A gamepad or a steering wheel also works (F2 sets up a wheel).
   If it runs slowly: press Tab and pick a lower quality.
 
 LEAVE A NOTE
-  See something wrong or something you like? Press K.
+  See something wrong or something you like? Press I.
   The game freezes. Click the spot in the picture, type a few words,
   press Enter. Add as many notes as you want. Press Esc to go on driving.
   The game says where the notes were saved (a folder called 7m-notes,

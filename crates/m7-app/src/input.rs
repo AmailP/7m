@@ -4,6 +4,7 @@
 use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
+use crate::keymap::Action;
 use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::{RawInputRes, SimRes, UiFlags};
 use bevy::app::AppExit;
@@ -61,28 +62,38 @@ pub(crate) fn gather_input(
         raw.0 = autodrive(&mut sim.0);
         return;
     }
-    // While a drawer text field has the keyboard, keys type text instead of driving.
+    // While a drawer text field has the keyboard (or the Keyboard tab is waiting for a key),
+    // keys type text instead of driving.
     let kb = !capture.keyboard;
-    let any = |ks: &[KeyCode]| kb && ks.iter().any(|k| keys.pressed(*k));
-    let just = |ks: &[KeyCode]| kb && ks.iter().any(|k| keys.just_pressed(*k));
+    let km = wheel.keys.clone();
+    let held = |a: Action| kb && km.pressed(&keys, a);
+    // Paused (replaying): the replay's own keys (Space, arrows, brackets, Home, End) work
+    // the replay only, so a one-shot action that shares one of them holds still; Pause is
+    // the exception (and the replay then leaves its key alone, see `telemetry`).
+    let paused = flags.paused;
+    // (Pause always fires, so it can end the replay whatever its key.)
+    let just = |a: Action| {
+        kb && km.just_pressed(&keys, a, |k| crate::keymap::skip_while_paused(paused, a, k))
+    };
+    let fixed = |ks: &[KeyCode]| kb && ks.iter().any(|k| keys.just_pressed(*k));
 
     let mut r = RawInput::default();
-    // Arrows drive; A and Z (one above the other, by key position) shift. Modifier keys are
-    // not used: Shift/Ctrl with an arrow is an operating-system shortcut on many machines.
-    let key_left = any(&[KeyCode::ArrowLeft]);
-    let key_right = any(&[KeyCode::ArrowRight]);
-    let key_thr = any(&[KeyCode::ArrowUp]);
-    let key_brk = any(&[KeyCode::ArrowDown]);
+    // The bound keys (Keyboard tab; by default the arrows and W A S D) drive.
+    let key_left = held(Action::SteerLeft);
+    let key_right = held(Action::SteerRight);
+    let key_thr = held(Action::Throttle);
+    let key_brk = held(Action::Brake);
     r.steer = (key_right as i32 - key_left as i32) as f64;
     r.throttle = if key_thr { 1.0 } else { 0.0 };
     r.brake = if key_brk { KEY_BRAKE } else { 0.0 };
-    r.handbrake = if any(&[KeyCode::Space]) { 1.0 } else { 0.0 };
+    r.handbrake = if held(Action::Handbrake) { 1.0 } else { 0.0 };
 
-    let mut up = just(&[KeyCode::KeyA]);
-    let mut down = just(&[KeyCode::KeyZ]);
-    let mut reset = just(&[KeyCode::KeyR]);
-    let mut cam_next = just(&[KeyCode::KeyC]);
-    let mut help = just(&[KeyCode::KeyH, KeyCode::F1]);
+    let mut up = just(Action::ShiftUp);
+    let mut down = just(Action::ShiftDown);
+    let mut reset = just(Action::Reset);
+    let mut cam_next = just(Action::Camera);
+    // (Fixed keys.)
+    let mut help = fixed(&[KeyCode::KeyH, KeyCode::F1]);
     let mut neutral = false;
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
@@ -202,20 +213,20 @@ pub(crate) fn gather_input(
     if reset {
         sim.0.reset_in_place();
     }
-    if just(&[KeyCode::Backspace]) && !flags.paused {
+    if just(Action::Restart) && !flags.paused {
         sim.0.reset_to_start();
         sim.0.reset_cones();
     }
     if cam_next {
         cam.mode = cam.mode.next();
     }
-    if just(&[KeyCode::KeyF]) {
+    if just(Action::Flex) {
         view.flex_idx = (view.flex_idx + 1) % FLEX_STEPS.len();
     }
-    if just(&[KeyCode::KeyB]) {
+    if just(Action::Body) {
         view.body_mode = view.body_mode.next();
     }
-    if just(&[KeyCode::KeyE]) {
+    if just(Action::Engine) {
         // Engine swap: 2.0 l <-> 1.6 l.
         use m7_physics::engine::EngineParams;
         let next = if sim.0.car.params().engine.id == "2.0" {
@@ -225,7 +236,7 @@ pub(crate) fn gather_input(
         };
         sim.0.car.set_engine(next);
     }
-    if just(&[KeyCode::KeyN]) && !flags.paused {
+    if just(Action::NextScene) && !flags.paused {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
         let next = sim.0.scene.next();
         match sim.0.set_scene(next) {
@@ -236,22 +247,22 @@ pub(crate) fn gather_input(
             }
         }
     }
-    if just(&[KeyCode::KeyT]) {
+    if just(Action::Aids) {
         sim.0.shaper.traction_aid = !sim.0.shaper.traction_aid;
     }
     if help {
         flags.help = !flags.help;
     }
-    if just(&[KeyCode::KeyP]) {
+    if just(Action::Pause) {
         flags.paused = !flags.paused;
     }
-    if just(&[KeyCode::KeyM]) {
+    if just(Action::Mute) {
         if let Some(mut a) = audio {
             a.muted = !a.muted;
         }
     }
     // (In a browser tab Esc does not end the game: the page would just go blank.)
-    if !cfg!(target_arch = "wasm32") && just(&[KeyCode::Escape]) {
+    if !cfg!(target_arch = "wasm32") && fixed(&[KeyCode::Escape]) {
         exit.write(AppExit::Success);
     }
 }

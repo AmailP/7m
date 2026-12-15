@@ -1,6 +1,7 @@
 //! Setup drawer: an egui side drawer on the right edge (Tab or the edge handle) where the
 //! driver sees and tunes every parameter of the tunables registry, grouped in tabs, plus an
-//! Engine / Setups tab. Changes go through the same single apply path as the MCP control
+//! Engine / Setups tab, the Controller tab (wheel, pedals, curves) and the Keyboard tab
+//! (key bindings, `keymap`). Changes go through the same single apply path as the MCP control
 //! channel (`control::apply_changes` -> `Sim::apply_params`).
 //!
 //! The non-visual part (`DrawerModel`: step/format helpers, pending/debounced rebuild
@@ -8,6 +9,7 @@
 //! headless `Sim`.
 
 use crate::control::{self, ControlUi, Ctx};
+use crate::keymap::{self, Action, KeyMap, Outcome};
 use crate::sim::Sim;
 use crate::tuning::{self, Group, Tunable};
 use crate::wheel::{Func, Source, WheelState};
@@ -123,6 +125,7 @@ pub enum Tab {
     Group(Group),
     Setups,
     Controller,
+    Keyboard,
 }
 
 impl Tab {
@@ -130,6 +133,7 @@ impl Tab {
         let mut v: Vec<Tab> = Group::ALL.iter().map(|g| Tab::Group(*g)).collect();
         v.push(Tab::Setups);
         v.push(Tab::Controller);
+        v.push(Tab::Keyboard);
         v
     }
 
@@ -138,6 +142,7 @@ impl Tab {
             Tab::Group(g) => g.key(),
             Tab::Setups => "setups",
             Tab::Controller => "controller",
+            Tab::Keyboard => "keyboard",
         }
     }
 
@@ -146,6 +151,7 @@ impl Tab {
             Tab::Group(g) => g.title(),
             Tab::Setups => "Engine & setups",
             Tab::Controller => "Controller",
+            Tab::Keyboard => "Keyboard",
         }
     }
 
@@ -178,6 +184,115 @@ pub struct DrawerModel {
     pub setups: Vec<String>,
     setups_loaded: bool,
     pub setups_dir: PathBuf,
+    /// The Keyboard tab's key capture.
+    pub kb: KeyEdit,
+}
+
+/// The Keyboard tab: a slot waiting for a key, a takeover waiting for its click, the
+/// latest message.
+#[derive(Default, Debug)]
+pub struct KeyEdit {
+    /// (action, slot) waiting for a key press.
+    pub capture: Option<(Action, usize)>,
+    /// (action, slot, key, the action that has the key): bind after a confirming click.
+    pub confirm: Option<(Action, usize, KeyCode, Action)>,
+    /// (text, is_error)
+    pub message: Option<(String, bool)>,
+}
+
+impl KeyEdit {
+    /// Arm a slot: the next key pressed goes there.
+    pub fn start(&mut self, a: Action, slot: usize) {
+        self.capture = Some((a, slot));
+        self.confirm = None;
+        self.message = Some((format!("{}: press a key (Esc cancels)", a.title()), false));
+    }
+
+    pub fn cancel(&mut self) {
+        self.capture = None;
+        self.confirm = None;
+        self.message = None;
+    }
+
+    /// A key pressed while a slot is armed. Esc cancels; a fixed key is refused and the
+    /// slot stays armed; a key of another action asks for the confirming click. Returns
+    /// whether `map` changed.
+    pub fn key(&mut self, map: &mut KeyMap, k: KeyCode) -> bool {
+        let Some((a, slot)) = self.capture else {
+            return false;
+        };
+        if k == KeyCode::Escape {
+            self.capture = None;
+            self.message = Some(("cancelled".into(), false));
+            return false;
+        }
+        let before = map.clone();
+        match map.assign(a, slot, k) {
+            Ok(Outcome::Bound) => {
+                self.capture = None;
+                self.message = Some((Self::bound_note(map, a, k), false));
+                *map != before
+            }
+            Ok(Outcome::Conflict(o)) => {
+                self.capture = None;
+                self.confirm = Some((a, slot, k, o));
+                self.message = Some((
+                    format!(
+                        "{} is bound to {}: click \"take it\" to move it to {}",
+                        keymap::text_label(k),
+                        o.title(),
+                        a.title()
+                    ),
+                    true,
+                ));
+                false
+            }
+            Err(r) => {
+                // (Fixed or unnamed: the slot waits for another key. The last key of a
+                // driving action: nothing to wait for.)
+                if matches!(r, keymap::Refusal::LastKey(_)) {
+                    self.capture = None;
+                }
+                self.message = Some((r.message(), true));
+                false
+            }
+        }
+    }
+
+    /// The confirming click: the key moves from the other action.
+    pub fn take_it(&mut self, map: &mut KeyMap) -> bool {
+        let Some((a, slot, k, o)) = self.confirm.take() else {
+            return false;
+        };
+        match map.take_over(a, slot, k) {
+            Ok(()) => {
+                let note = Self::bound_note(map, a, k);
+                let left = if map.count(o) == 0 {
+                    format!("; {} has no key now", o.title())
+                } else {
+                    String::new()
+                };
+                self.message = Some((format!("{note}{left}"), false));
+                true
+            }
+            Err(r) => {
+                self.message = Some((r.message(), true));
+                false
+            }
+        }
+    }
+
+    fn bound_note(map: &KeyMap, a: Action, k: KeyCode) -> String {
+        let mut s = format!("{}: {}", a.title(), map.label(a));
+        // (Held driving keys do nothing while replaying anyway.)
+        if keymap::is_replay_key(k) && !a.driving() && a != Action::Handbrake {
+            s += &format!(
+                " ({} works the replay while replaying, not this)",
+                keymap::text_label(k)
+            );
+        }
+        s
+    }
 }
 
 impl Default for DrawerModel {
@@ -195,6 +310,7 @@ impl Default for DrawerModel {
             setups: Vec::new(),
             setups_loaded: false,
             setups_dir: control::default_setups_dir(),
+            kb: KeyEdit::default(),
         }
     }
 }
@@ -419,8 +535,21 @@ pub(crate) fn drawer_ui(
         *styled = true;
     }
     let now = time.elapsed_secs_f64();
+    // The Keyboard tab waiting for a key: the next key pressed is the one (fixed keys are
+    // refused there, Esc cancels), and no game key acts on it (`UiCapture`).
+    if model.kb.capture.is_some() && (!model.open || model.tab != Tab::Keyboard) {
+        model.kb.cancel();
+    }
+    let capturing = model.kb.capture.is_some();
+    if capturing && !flags.frozen {
+        if let Some(k) = keys.get_just_pressed().next().copied() {
+            if model.kb.key(&mut wheel.keys, k) {
+                wheel.mark_dirty(now);
+            }
+        }
+    }
     // (Note mode has the keys.)
-    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen;
+    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing;
     if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
@@ -513,7 +642,7 @@ pub(crate) fn drawer_ui(
         }
     }
     cap.pointer = ctx.is_pointer_over_egui() || ctx.egui_is_using_pointer();
-    cap.keyboard = ctx.egui_wants_keyboard_input();
+    cap.keyboard = ctx.egui_wants_keyboard_input() || model.kb.capture.is_some();
     Ok(())
 }
 
@@ -551,6 +680,7 @@ fn drawer_contents(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("close (Tab)").clicked() {
                 model.open = false;
+                model.kb.cancel();
             }
         });
     });
@@ -563,6 +693,7 @@ fn drawer_contents(
                     t.group == g && control::differs(t, sim.car.params(), &CarParams::roadster())
                 }),
                 Tab::Setups | Tab::Controller => false,
+                Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
             if changed {
@@ -571,6 +702,7 @@ fn drawer_contents(
             if ui.selectable_label(model.tab == tab, text).clicked() {
                 model.tab = tab;
                 model.selected = None;
+                model.kb.cancel();
                 if tab == Tab::Setups {
                     model.refresh_setups();
                 }
@@ -616,10 +748,28 @@ fn drawer_contents(
                     controller_tab(ui, wheel, ffb, sim, now);
                 });
         }
+        Tab::Keyboard => {
+            egui::ScrollArea::vertical()
+                .id_salt("keyboard")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    keyboard_tab(ui, &mut model.kb, wheel, now);
+                });
+        }
     }
     ui.separator();
     // Description of the hovered / selected row, or the latest message.
-    let desc = if model.tab == Tab::Controller {
+    let desc = if model.tab == Tab::Keyboard {
+        match &model.kb.message {
+            Some((m, err)) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
+            None => egui::RichText::new(format!(
+                "Click a key slot, then press the key; x removes the last key of a row. Keys go by their place on the keyboard (US letters shown). Saved in {}.",
+                wheel.path.display()
+            ))
+            .color(DIM),
+        }
+    } else if model.tab == Tab::Controller {
         match (&wheel.capture, &wheel.message) {
             (Some(c), _) => egui::RichText::new(format!("{}: {}", c.func.title(), c.func.prompt())).color(YELLOW),
             (None, Some((m, err))) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
@@ -717,7 +867,7 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, now: f64) {
     ui.label(egui::RichText::new(format!("setups: {}", model.setups_dir.display())).small());
     ui.label(
         egui::RichText::new(format!(
-            "controller bindings: {}",
+            "controller and key bindings: {}",
             crate::paths::controls_file().display()
         ))
         .small(),
@@ -1181,6 +1331,192 @@ fn controller_tab(
     });
 }
 
+/// The Keyboard tab: every action with its one or two keys as keycaps, in the help
+/// screen's groups. Click a slot and press a key; x removes the row's last key.
+fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f64) {
+    let small = |t: String| egui::RichText::new(t).size(12.0);
+    ui.label(
+        small("Up to two keys per action. Fixed: H and F1 (help), Tab (drawer), the F keys, Esc. While replaying, Space, the arrows, [ ], Home and End work the replay.".into())
+            .color(DIM),
+    );
+    let mut changed = false;
+    for (title, actions) in keymap::GROUPS {
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(title).color(DIM));
+        for &a in actions {
+            ui.horizontal(|ui| {
+                // (Left-aligned in a fixed column, so the key slots line up.)
+                ui.allocate_ui_with_layout(
+                    egui::vec2(150.0, 20.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(150.0);
+                        ui.add(egui::Label::new(small(a.title().into()).color(TEXT)).truncate());
+                    },
+                );
+                for slot in 0..keymap::SLOTS {
+                    let key = w.keys.binds[a.idx()][slot];
+                    // (A second slot is offered once the first has a key.)
+                    if slot == 1 && key.is_none() && w.keys.binds[a.idx()][0].is_none() {
+                        continue;
+                    }
+                    let armed = kb.capture == Some((a, slot));
+                    let r = key_slot(ui, key, armed);
+                    let r = match key {
+                        Some(k) => r.on_hover_text(format!(
+                            "{} ({}): click, then press another key",
+                            keymap::text_label(k),
+                            keymap::key_name(k).unwrap_or_default()
+                        )),
+                        None => r.on_hover_text("click, then press a key"),
+                    };
+                    if r.clicked() {
+                        if armed {
+                            kb.cancel();
+                        } else {
+                            kb.start(a, slot);
+                        }
+                    }
+                }
+                let n = w.keys.count(a);
+                if n > 0 {
+                    let last = n - 1;
+                    let ok = !(a.driving() && n == 1);
+                    let b = ui.add_enabled(ok, egui::Button::new(small("x".into())).fill(WIDGET));
+                    let b = if ok {
+                        b.on_hover_text(format!(
+                            "remove {}",
+                            w.keys.binds[a.idx()][last]
+                                .map(keymap::text_label)
+                                .unwrap_or_default()
+                        ))
+                    } else {
+                        b.on_disabled_hover_text("a driving control keeps at least one key")
+                    };
+                    if b.clicked() {
+                        match w.keys.clear(a, last) {
+                            Ok(()) => {
+                                changed = true;
+                                kb.message =
+                                    Some((format!("{}: {}", a.title(), w.keys.label(a)), false));
+                            }
+                            Err(r) => kb.message = Some((r.message(), true)),
+                        }
+                    }
+                }
+            });
+            // A takeover waiting for its click, under its row.
+            if let Some((ca, _, k, o)) = kb.confirm {
+                if ca == a {
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        ui.label(
+                            small(format!("{} is {}'s key.", keymap::text_label(k), o.title()))
+                                .color(YELLOW),
+                        );
+                        if ui
+                            .add(
+                                egui::Button::new(small("take it".into()).color(ACCENT))
+                                    .fill(WIDGET),
+                            )
+                            .clicked()
+                        {
+                            changed |= kb.take_it(&mut w.keys);
+                        }
+                        if ui.small_button("cancel").clicked() {
+                            kb.cancel();
+                        }
+                    });
+                }
+            }
+        }
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let at_default = w.keys.is_default();
+        if ui
+            .add_enabled(
+                !at_default,
+                egui::Button::new(small("Reset to defaults".into())).fill(WIDGET),
+            )
+            .clicked()
+        {
+            w.keys = KeyMap::default();
+            kb.cancel();
+            kb.message = Some(("keys back to the defaults".into(), false));
+            changed = true;
+        }
+        if at_default {
+            ui.label(small("default keys".into()).color(DIM));
+        }
+    });
+    if changed {
+        w.mark_dirty(now);
+    }
+}
+
+/// One key slot of the Keyboard tab: the key as a keycap, "+" when empty, "press a key"
+/// while armed.
+fn key_slot(ui: &mut egui::Ui, key: Option<KeyCode>, armed: bool) -> egui::Response {
+    let size = egui::vec2(78.0, 20.0);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    let p = ui.painter();
+    let hot = r.hovered();
+    if armed {
+        p.rect(
+            rect,
+            4.0,
+            ACCENT.gamma_multiply(0.25),
+            egui::Stroke::new(1.5, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "press a key",
+            egui::FontId::proportional(11.5),
+            ACCENT,
+        );
+        return r;
+    }
+    match key {
+        Some(k) => {
+            let label = keymap::cap_label(k);
+            let w = crate::help::keycap_width(ui, &label).clamp(20.0, size.x);
+            let cap = egui::Rect::from_center_size(rect.center(), egui::vec2(w, 19.0));
+            let edge = if hot {
+                ACCENT
+            } else {
+                egui::Color32::from_rgb(92, 98, 128)
+            };
+            crate::help::paint_keycap(p, cap, &label, edge);
+        }
+        None => {
+            p.rect_stroke(
+                rect.shrink(1.0),
+                4.0,
+                egui::Stroke::new(
+                    1.0,
+                    if hot {
+                        ACCENT
+                    } else {
+                        egui::Color32::from_rgb(70, 74, 96)
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "+",
+                egui::FontId::proportional(13.0),
+                if hot { ACCENT } else { DIM },
+            );
+        }
+    }
+    r
+}
+
 /// Response curves of the device in use (plain gamepad or bound wheel / pedals): `max` and
 /// `curve` per control, a curve plot with the live input, and the half / three-quarter values.
 fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
@@ -1484,7 +1820,8 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 2);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 3);
+        assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
     }
 
     #[test]
@@ -1518,6 +1855,66 @@ mod tests {
             assert!(nudge(t, d, true) > d || d >= t.max, "{}", t.name);
             assert!(nudge(t, d, false) < d || d <= t.min, "{}", t.name);
         }
+    }
+
+    #[test]
+    fn keyboard_capture_flow() {
+        use bevy::prelude::KeyCode as K;
+        let mut kb = KeyEdit::default();
+        let mut m = KeyMap::default();
+        // Nothing armed: keys are ignored.
+        assert!(!kb.key(&mut m, K::KeyX));
+        // Esc cancels and binds nothing.
+        kb.start(Action::Camera, 1);
+        assert!(!kb.key(&mut m, K::Escape));
+        assert!(kb.capture.is_none());
+        assert_eq!(m, KeyMap::default());
+        // A fixed key is refused with a message; the slot still waits.
+        kb.start(Action::Camera, 1);
+        for k in [K::KeyH, K::F1, K::F3, K::F12, K::Tab] {
+            assert!(!kb.key(&mut m, k));
+            assert!(kb
+                .message
+                .as_ref()
+                .is_some_and(|x| x.1 && x.0.contains("fixed")));
+            assert_eq!(kb.capture, Some((Action::Camera, 1)));
+        }
+        // A free key binds.
+        assert!(kb.key(&mut m, K::KeyG));
+        assert_eq!(
+            m.keys(Action::Camera).collect::<Vec<_>>(),
+            [K::KeyC, K::KeyG]
+        );
+        assert!(kb.capture.is_none());
+        // Another action's key: says whose, waits for the click.
+        kb.start(Action::Camera, 1);
+        assert!(!kb.key(&mut m, K::KeyB));
+        assert_eq!(kb.confirm, Some((Action::Camera, 1, K::KeyB, Action::Body)));
+        assert!(kb
+            .message
+            .as_ref()
+            .is_some_and(|x| x.0.contains("body view")));
+        assert_eq!(m.keys(Action::Body).collect::<Vec<_>>(), [K::KeyB]);
+        assert!(kb.take_it(&mut m));
+        assert_eq!(
+            m.keys(Action::Camera).collect::<Vec<_>>(),
+            [K::KeyC, K::KeyB]
+        );
+        assert_eq!(m.count(Action::Body), 0);
+        assert!(kb
+            .message
+            .as_ref()
+            .is_some_and(|x| x.0.contains("no key now")));
+        // The last key of a driving control cannot be taken.
+        m.clear(Action::Brake, 1).unwrap();
+        kb.start(Action::Pause, 0);
+        assert!(!kb.key(&mut m, K::ArrowDown));
+        assert!(kb.capture.is_none() && kb.confirm.is_none());
+        assert_eq!(m.keys(Action::Brake).collect::<Vec<_>>(), [K::ArrowDown]);
+        // A replay key on a one-shot action: bound, with a word about replaying.
+        kb.start(Action::Pause, 1);
+        assert!(kb.key(&mut m, K::Home));
+        assert!(kb.message.as_ref().is_some_and(|x| x.0.contains("replay")));
     }
 
     fn idx(name: &str) -> usize {

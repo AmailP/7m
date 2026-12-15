@@ -1,8 +1,9 @@
-//! Note mode, after every K / F12 screenshot (`snapshot`): the game holds still on the
-//! frame just saved, a thin bar at the top says "click to add a note, Esc when done", and
+//! Note mode, after every screenshot (the screenshot key or F12, `snapshot`): the game
+//! holds still on the frame just saved, a thin bar at the top says "click to add a note, Esc when done", and
 //! a left click on the picture drops a numbered pin with a small text box next to it
 //! (Enter keeps the note; a click on a pin edits it; an empty note deletes the pin and the
-//! others renumber; Esc closes an open box, else ends note mode, as does K or F12).
+//! others renumber; Esc closes an open box, else ends note mode, as does the screenshot
+//! key or F12).
 //! While it lasts, no game key does anything (the keys type into the note).
 //!
 //! Holding still: `UiFlags::frozen` stops the physics, the drive recorder, the replay
@@ -773,6 +774,7 @@ pub(crate) fn notes_ui(
     mut contexts: EguiContexts,
     mut nm: ResMut<NoteMode>,
     mut cap: ResMut<UiCapture>,
+    (kb, wheel): (Res<ButtonInput<KeyCode>>, Res<crate::wheel::WheelState>),
 ) -> Result {
     let nm = &mut *nm;
     if !matches!(nm.phase, Phase::Active | Phase::Capture) {
@@ -797,13 +799,18 @@ pub(crate) fn notes_ui(
     nm.ui_frames += 1;
     // (Keys of the frame that started note mode do not count.)
     let keys = nm.ui_frames > 1;
-    let (esc, k, f12) = ctx.input(|i| {
+    let (esc, f12) = ctx.input(|i| {
         (
             keys && i.key_pressed(egui::Key::Escape),
-            keys && i.key_pressed(egui::Key::K),
             keys && i.key_pressed(egui::Key::F12),
         )
     });
+    // The screenshot key by its position, as bound in the Keyboard tab (egui would give
+    // the letter of the keyboard layout).
+    let k = keys
+        && wheel
+            .keys
+            .just_pressed(&kb, crate::keymap::Action::Screenshot, |_| false);
     egui::Area::new(egui::Id::new("note_mode"))
         .order(egui::Order::Debug)
         .fixed_pos(screen.min)

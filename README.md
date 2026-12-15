@@ -65,8 +65,9 @@ log opens next to the game window.
 
 ## Playing
 
-Press **H** in the game for every key. Keyboard, gamepad and steering wheel with pedals
-all work.
+Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) to shift
+up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
+(Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
 ![The help screen](docs/img/help.png)
 
