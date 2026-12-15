@@ -49,8 +49,15 @@ pub const CHANNELS: [&str; NCH] = [
     "lsd_torque",
     "x",
     "z",
+    "y",
+    // Road scene: road index, station along it [m], offset from its centre line [m,
+    // positive right]; NaN (null in JSON) on the lot. Static contact force [N].
+    "road",
+    "station",
+    "offset",
+    "contact_n",
 ];
-pub const NCH: usize = 38;
+pub const NCH: usize = 43;
 
 // Channel indices used by the analysis.
 const T: usize = 0;
@@ -105,9 +112,15 @@ impl DriveLog {
 
     /// Samples of the last `seconds` (oldest first).
     fn window(&self, seconds: f64) -> Vec<&Sample> {
-        let Some(last) = self.samples.back() else { return Vec::new() };
+        let Some(last) = self.samples.back() else {
+            return Vec::new();
+        };
         let t0 = last[T] as f64 - seconds;
-        let start = self.samples.iter().position(|s| s[T] as f64 >= t0 - 1e-6).unwrap_or(0);
+        let start = self
+            .samples
+            .iter()
+            .position(|s| s[T] as f64 >= t0 - 1e-6)
+            .unwrap_or(0);
         self.samples.range(start..).collect()
     }
 
@@ -117,11 +130,19 @@ impl DriveLog {
         for c in channels {
             match CHANNELS.iter().position(|n| n == c) {
                 Some(i) => idx.push(i),
-                None => return Err(format!("unknown channel '{c}'; channels: {}", CHANNELS.join(", "))),
+                None => {
+                    return Err(format!(
+                        "unknown channel '{c}'; channels: {}",
+                        CHANNELS.join(", ")
+                    ))
+                }
             }
         }
         if idx.is_empty() {
-            return Err(format!("no channels given; channels: {}", CHANNELS.join(", ")));
+            return Err(format!(
+                "no channels given; channels: {}",
+                CHANNELS.join(", ")
+            ));
         }
         let w = self.window(seconds);
         let step = ((1.0 / (hz * SAMPLE_DT)).round() as usize).max(1);
@@ -132,7 +153,11 @@ impl DriveLog {
                 .iter()
                 .map(|&i| {
                     // Time is reported relative to now (negative = seconds ago).
-                    let v = if i == T { (s[T] - now) as f64 } else { s[i] as f64 };
+                    let v = if i == T {
+                        (s[T] - now) as f64
+                    } else {
+                        s[i] as f64
+                    };
                     json!(r(v, 3))
                 })
                 .collect();
@@ -159,7 +184,8 @@ impl DriveLog {
         let mut distance = 0.0;
         let (mut vmin, mut vmax, mut vsum) = (f64::MAX, f64::MIN, 0.0);
         let mut gears: std::collections::BTreeMap<i32, f64> = Default::default();
-        let (mut thr_on, mut thr_full, mut steer_abs, mut steer_big, mut steer_max) = (0.0, 0.0, 0.0, 0.0, 0.0f64);
+        let (mut thr_on, mut thr_full, mut steer_abs, mut steer_big, mut steer_max) =
+            (0.0, 0.0, 0.0, 0.0, 0.0f64);
         let (mut lat_max, mut acc_max, mut brake_max) = (0.0f64, 0.0f64, 0.0f64);
         let (mut beta_sum, mut beta_n, mut beta_max) = (0.0, 0.0, 0.0f64);
         for s in &w {
@@ -208,7 +234,10 @@ impl DriveLog {
                 let thr_mean = pre.iter().map(|p| p[THR] as f64).sum::<f64>() / pre.len() as f64;
                 let thr_max = pre.iter().map(|p| p[THR] as f64).fold(0.0, f64::max);
                 let thr_min = pre.iter().map(|p| p[THR] as f64).fold(1.0, f64::min);
-                let lat = pre.iter().map(|p| (p[LAT] as f64).abs()).fold(0.0, f64::max);
+                let lat = pre
+                    .iter()
+                    .map(|p| (p[LAT] as f64).abs())
+                    .fold(0.0, f64::max);
                 let brk = pre.iter().map(|p| p[BRK] as f64).fold(0.0, f64::max);
                 let hb = pre.iter().map(|p| p[HB] as f64).fold(0.0, f64::max);
                 let first_spin = pre.iter().find_map(|p| {
@@ -305,7 +334,11 @@ impl DriveLog {
         // Balance in steady cornering: mean |front slip angle| − mean |rear slip angle|.
         let (mut bal_sum, mut bal_n) = (0.0, 0.0);
         for s in &w {
-            if (s[LAT] as f64).abs() > 0.4 && (s[LONG] as f64).abs() < 0.15 && s[SPEED] > 15.0 && s[BETA].abs() < 15.0 {
+            if (s[LAT] as f64).abs() > 0.4
+                && (s[LONG] as f64).abs() < 0.15
+                && s[SPEED] > 15.0
+                && s[BETA].abs() < 15.0
+            {
                 let af = 0.5 * (s[ALPHA].abs() + s[ALPHA + 1].abs()) as f64;
                 let ar = 0.5 * (s[ALPHA + 2].abs() + s[ALPHA + 3].abs()) as f64;
                 bal_sum += af - ar;
@@ -322,11 +355,18 @@ impl DriveLog {
         while i < w.len() {
             let s = w[i];
             let j0 = back(i, 0.3);
-            if s[THR] < 0.15 && (s[LAT] as f64).abs() > 0.4 && s[SPEED] > 15.0 && w[j0..i].iter().any(|p| p[THR] > 0.5) {
+            if s[THR] < 0.15
+                && (s[LAT] as f64).abs() > 0.4
+                && s[SPEED] > 15.0
+                && w[j0..i].iter().any(|p| p[THR] > 0.5)
+            {
                 n_lifts += 1;
                 let end = (i + (1.0 / dt) as usize).min(w.len() - 1);
                 let b0 = s[BETA].abs() as f64;
-                let bmax = w[i..=end].iter().map(|p| p[BETA].abs() as f64).fold(0.0, f64::max);
+                let bmax = w[i..=end]
+                    .iter()
+                    .map(|p| p[BETA].abs() as f64)
+                    .fold(0.0, f64::max);
                 let grew = bmax - b0 > 5.0;
                 if grew {
                     n_lift_slip += 1;

@@ -1,0 +1,389 @@
+//! Raw inputs of a bake: the manifest (`window.json`), OpenStreetMap ways (Overpass JSON with
+//! geometry), the terrain and surface models (the national lidar: geographic GeoTIFF tiles,
+//! resampled onto the scene's 2 m grid) and the reference orthophoto tiles (JPEG).
+
+use crate::geo::{utm_to_latlon, LocalFrame};
+use crate::mosaic::Mosaic;
+use crate::tiff;
+use std::path::Path;
+
+pub struct Manifest {
+    pub zone: u32,
+    pub origin_utm: [f64; 2],
+    pub origin_latlon: [f64; 2],
+    /// [xmin, ymin, xmax, ymax] UTM.
+    pub bbox: [f64; 4],
+    pub tiles: Vec<(String, [f64; 4])>,
+    pub ortho_px: f64,
+    /// Terrain grid cell [m].
+    pub cell: f64,
+    /// Folders (relative to the data folder) of the bare-earth terrain model tiles and of
+    /// the first-return surface model tiles.
+    pub dtm_dir: String,
+    pub dsm_dir: String,
+    /// Folder of the Copernicus DEM tiles for the panorama (relative to the data folder).
+    pub pano_dir: String,
+}
+
+fn arr(v: &serde_json::Value, n: usize, what: &str) -> Result<Vec<f64>, String> {
+    let a = v.as_array().ok_or(format!("window.json: {what} is not an array"))?;
+    let out: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
+    if out.len() != n {
+        return Err(format!("window.json: {what} needs {n} numbers"));
+    }
+    Ok(out)
+}
+
+pub fn read_manifest(dir: &Path) -> Result<Manifest, String> {
+    let p = dir.join("window.json");
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    let crs = v["crs"].as_str().unwrap_or("");
+    let zone = crs.strip_prefix("EPSG:258").and_then(|z| z.parse::<u32>().ok()).ok_or(format!("window.json: unsupported crs '{crs}' (need EPSG:258zz, ETRS89 / UTM)"))?;
+    let o = arr(&v["origin_utm"], 2, "origin_utm")?;
+    let ll = arr(&v["origin_latlon"], 2, "origin_latlon")?;
+    let bb = arr(&v["bbox"], 4, "bbox")?;
+    let mut tiles = Vec::new();
+    if let Some(ts) = v["ortho"]["tiles"].as_array() {
+        for t in ts {
+            let f = t["file"].as_str().ok_or("window.json: tile without file")?;
+            let b = arr(&t["bbox"], 4, "tile bbox")?;
+            tiles.push((f.to_string(), [b[0], b[1], b[2], b[3]]));
+        }
+    }
+    tiles.sort_by(|a, b| a.0.cmp(&b.0));
+    let ortho_px = v["ortho"]["px"].as_f64().unwrap_or(0.4);
+    let cell = v["terrain"]["cell"].as_f64().or(v["dem_px"].as_f64()).unwrap_or(2.0);
+    let dtm_dir = v["terrain"]["dtm"].as_str().unwrap_or("mase/dtm").to_string();
+    let dsm_dir = v["terrain"]["dsm"].as_str().unwrap_or("mase/dsm_first").to_string();
+    let pano_dir = v["panorama"].as_str().unwrap_or("../panorama/copernicus").to_string();
+    Ok(Manifest { zone, origin_utm: [o[0], o[1]], origin_latlon: [ll[0], ll[1]], bbox: [bb[0], bb[1], bb[2], bb[3]], tiles, ortho_px, cell, dtm_dir, dsm_dir, pano_dir })
+}
+
+/// An OSM way projected to the local frame.
+#[derive(Clone, Debug)]
+pub struct Way {
+    pub id: u64,
+    pub tags: Vec<(String, String)>,
+    pub pts: Vec<[f64; 2]>,
+}
+
+impl Way {
+    pub fn tag(&self, k: &str) -> Option<&str> {
+        self.tags.iter().find(|t| t.0 == k).map(|t| t.1.as_str())
+    }
+}
+
+/// An OSM node (with tags) projected to the local frame.
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub id: u64,
+    pub tags: Vec<(String, String)>,
+    pub p: [f64; 2],
+}
+
+impl Node {
+    pub fn tag(&self, k: &str) -> Option<&str> {
+        self.tags.iter().find(|t| t.0 == k).map(|t| t.1.as_str())
+    }
+}
+
+fn tags_of(e: &serde_json::Value) -> Vec<(String, String)> {
+    let mut tags: Vec<(String, String)> =
+        e["tags"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
+    tags.sort();
+    tags
+}
+
+/// The OSM data of a scene: `osm.json` (roads, railway, coastline) and, if present,
+/// `osm_extra.json` (buildings, bridges, tunnels, waterways, land use, walls, tagged
+/// nodes). Both are Overpass JSON with `out tags geom`. Ways in both files are kept once.
+pub fn read_osm_all(dir: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), String> {
+    let mut ways = Vec::new();
+    let mut nodes = Vec::new();
+    for (file, required) in [("osm.json", true), ("osm_extra.json", false)] {
+        let p = dir.join(file);
+        if !required && !p.exists() {
+            continue;
+        }
+        let (w, n) = read_osm_file(&p, frame)?;
+        ways.extend(w);
+        nodes.extend(n);
+    }
+    ways.sort_by_key(|w| w.id);
+    ways.dedup_by_key(|w| w.id);
+    nodes.sort_by_key(|n| n.id);
+    nodes.dedup_by_key(|n| n.id);
+    Ok((ways, nodes))
+}
+
+pub fn read_osm(dir: &Path, frame: &LocalFrame) -> Result<Vec<Way>, String> {
+    Ok(read_osm_all(dir, frame)?.0)
+}
+
+fn read_osm_file(p: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), String> {
+    let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut ways = Vec::new();
+    let mut nodes = Vec::new();
+    for e in v["elements"].as_array().ok_or(format!("{}: no elements", p.display()))? {
+        if e["type"] == "node" {
+            if let (Some(id), Some(lat), Some(lon)) = (e["id"].as_u64(), e["lat"].as_f64(), e["lon"].as_f64()) {
+                nodes.push(Node { id, tags: tags_of(e), p: frame.latlon_to_local(lat, lon) });
+            }
+            continue;
+        }
+        if e["type"] != "way" {
+            continue;
+        }
+        let id = e["id"].as_u64().unwrap_or(0);
+        let tags = tags_of(e);
+        let pts: Vec<[f64; 2]> = e["geometry"]
+            .as_array()
+            .map(|g| {
+                g.iter()
+                    .filter_map(|q| Some(frame.latlon_to_local(q["lat"].as_f64()?, q["lon"].as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if pts.len() >= 2 {
+            ways.push(Way { id, tags, pts });
+        }
+    }
+    Ok((ways, nodes))
+}
+
+/// The DEM as a local-frame grid of pixel-centre samples (NaN = no data).
+pub struct Dem {
+    pub x0: f64,
+    pub z0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub nz: usize,
+    pub h: Vec<f64>,
+}
+
+impl Dem {
+    pub fn at(&self, i: usize, k: usize) -> f64 {
+        self.h[k * self.nx + i]
+    }
+
+    /// Bilinear sample ignoring missing data (NaN if all four are missing).
+    pub fn sample(&self, x: f64, z: f64) -> f64 {
+        let fx = ((x - self.x0) / self.cell).clamp(0.0, (self.nx - 1) as f64 - 1e-9);
+        let fz = ((z - self.z0) / self.cell).clamp(0.0, (self.nz - 1) as f64 - 1e-9);
+        let (i, k) = (fx as usize, fz as usize);
+        let (u, v) = (fx - i as f64, fz - k as f64);
+        let mut acc = 0.0;
+        let mut w = 0.0;
+        for (di, dk, ww) in [(0, 0, (1.0 - u) * (1.0 - v)), (1, 0, u * (1.0 - v)), (0, 1, (1.0 - u) * v), (1, 1, u * v)] {
+            let h = self.at(i + di, k + dk);
+            if h.is_finite() && ww > 0.0 {
+                acc += h * ww;
+                w += ww;
+            }
+        }
+        if w > 1e-9 {
+            acc / w
+        } else {
+            f64::NAN
+        }
+    }
+}
+
+/// The window's grid: pixel centres every `m.cell` metres inside the bbox, row 0 at the
+/// north edge (local z grows southwards).
+fn window_grid(frame: &LocalFrame, m: &Manifest) -> (f64, f64, usize, usize) {
+    let c = m.cell;
+    let nx = ((m.bbox[2] - m.bbox[0]) / c).floor() as usize;
+    let nz = ((m.bbox[3] - m.bbox[1]) / c).floor() as usize;
+    let p = frame.to_local([m.bbox[0] + 0.5 * c, m.bbox[3] - 0.5 * c]);
+    (p[0], p[1], nx, nz)
+}
+
+/// Latitude / longitude bounds of the window (with a 100 m margin).
+fn window_bounds(m: &Manifest) -> [f64; 4] {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for e in [m.bbox[0] - 100.0, m.bbox[2] + 100.0] {
+        for n in [m.bbox[1] - 100.0, m.bbox[3] + 100.0] {
+            let ll = utm_to_latlon(e, n, m.zone);
+            b = [b[0].min(ll[1]), b[1].min(ll[0]), b[2].max(ll[1]), b[3].max(ll[0])];
+        }
+    }
+    b
+}
+
+/// Resample a geographic mosaic onto a local grid (bicubic; NaN = no data).
+pub fn resample(mosaic: &Mosaic, frame: &LocalFrame, x0: f64, z0: f64, cell: f64, nx: usize, nz: usize) -> Dem {
+    let mut h = vec![f64::NAN; nx * nz];
+    for k in 0..nz {
+        for i in 0..nx {
+            let u = frame.to_utm([x0 + i as f64 * cell, z0 + k as f64 * cell]);
+            let ll = utm_to_latlon(u[0], u[1], frame.zone);
+            h[k * nx + i] = mosaic.sample(ll[0], ll[1]);
+        }
+    }
+    Dem { x0, z0, cell, nx, nz, h }
+}
+
+/// The lidar models of the window on one local grid.
+pub struct Lidar {
+    /// Bare-earth terrain model.
+    pub dtm: Dem,
+    /// First-return surface model (ground, vegetation, buildings, bridge decks), if its
+    /// tiles are there.
+    pub dsm: Option<Dem>,
+    pub tiles: Vec<String>,
+    /// How the tiles were brought onto the grid.
+    pub note: String,
+}
+
+fn utm_grid_to_dem(g: &crate::mosaic::UtmGrid, frame: &LocalFrame) -> Dem {
+    let p = frame.to_local([g.e0, g.n0]);
+    Dem { x0: p[0], z0: p[1], cell: g.cell, nx: g.nx, nz: g.nz, h: g.h.clone() }
+}
+
+/// The national lidar models of the window. The distributed tiles are geographic pixels
+/// made by nearest-neighbour resampling of a UTM grid (`m.cell` m); when that is detected
+/// (see `Mosaic::lattice`) the grid's own nodes are recovered and the scene's grid is
+/// that grid (its nodes within the window bbox); otherwise the tiles are resampled
+/// bicubically onto the window's grid.
+pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    let bounds = Some(window_bounds(m));
+    let dtm_m = Mosaic::load(&dir.join(&m.dtm_dir), bounds)?;
+    let mut tiles = dtm_m.files.clone();
+    let dsm_path = dir.join(&m.dsm_dir);
+    let dsm_m = if dsm_path.is_dir() { Some(Mosaic::load(&dsm_path, bounds)?) } else { None };
+    if let Some(s) = &dsm_m {
+        tiles.extend(s.files.iter().cloned());
+    }
+    let ub = [m.bbox[0], m.bbox[1], m.bbox[2], m.bbox[3]];
+    match dtm_m.lattice(m.zone, m.cell) {
+        Some((phase, rate)) => {
+            let g = dtm_m.reconstruct(m.zone, phase, m.cell, ub);
+            let dtm = utm_grid_to_dem(&g, frame);
+            let mut note = format!(
+                "terrain model: nearest-neighbour copy of a {} m UTM grid detected (nodes at E = {:.2}, N = {:.2} mod {} m; {:.0} % of same-node pixel pairs equal); {} nodes recovered, {} skipped rows filled along the columns",
+                m.cell,
+                phase[0],
+                phase[1],
+                m.cell,
+                100.0 * rate,
+                g.h.iter().filter(|v| v.is_finite()).count() - g.filled,
+                g.filled
+            );
+            let dsm = dsm_m.as_ref().map(|s| match s.lattice(m.zone, m.cell) {
+                Some((p2, _)) if (p2[0] - phase[0]).abs() < 0.05 && (p2[1] - phase[1]).abs() < 0.05 => {
+                    let sg = s.reconstruct(m.zone, phase, m.cell, ub);
+                    note += &format!("; surface model: same grid, {} skipped rows filled", sg.filled);
+                    utm_grid_to_dem(&sg, frame)
+                }
+                other => {
+                    note += &format!("; surface model: {:?}, resampled bicubically", other.map(|o| o.0));
+                    resample(s, frame, dtm.x0, dtm.z0, dtm.cell, dtm.nx, dtm.nz)
+                }
+            });
+            Ok(Lidar { dtm, dsm, tiles, note })
+        }
+        None => {
+            let (x0, z0, nx, nz) = window_grid(frame, m);
+            let dtm = resample(&dtm_m, frame, x0, z0, m.cell, nx, nz);
+            let dsm = dsm_m.as_ref().map(|s| resample(s, frame, x0, z0, m.cell, nx, nz));
+            Ok(Lidar { dtm, dsm, tiles, note: "tiles resampled bicubically onto the window grid".into() })
+        }
+    }
+}
+
+/// COMPARISON INPUT ONLY (not used to bake): the regional 2 m terrain model `dem_2m.tif`
+/// (ETRS89 / UTM, PixelIsArea), if present, on its own grid.
+pub fn read_sitr(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Dem, String> {
+    let p = dir.join("dem_2m.tif");
+    let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let r = tiff::read_f32(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+    let px = r.pixel.map_or(2.0, |p| p[0]);
+    let origin = r.origin.unwrap_or([m.bbox[0], m.bbox[3]]);
+    let nodata = r.nodata.unwrap_or(-9999.0);
+    // Pixel (i, j) centre: E = ox + (i + 0.5) px, N = oy - (j + 0.5) px. Row 0 is north, so
+    // local z (south) increases with j.
+    let c = frame.to_local([origin[0] + 0.5 * px, origin[1] - 0.5 * px]);
+    let h = r
+        .data
+        .iter()
+        .map(|&v| {
+            let v = v as f64;
+            if !v.is_finite() || v > 1e30 || v < -100.0 || v == nodata {
+                f64::NAN
+            } else {
+                v
+            }
+        })
+        .collect();
+    Ok(Dem { x0: c[0], z0: c[1], cell: px, nx: r.width, nz: r.height, h })
+}
+
+/// The orthophoto measurements a bake uses (from the tiles, or from the measurement cache
+/// without them): see `ocache`.
+pub use super::ocache::Ortho;
+
+/// The orthophoto tiles as one sampler in the local frame (RGB 0..255).
+pub struct OrthoTiles {
+    tiles: Vec<([f64; 4], u32, u32, Vec<u8>)>,
+    px: f64,
+    /// Tiles overlapping each ORTHO_CELL square.
+    index: std::collections::HashMap<(i64, i64), Vec<usize>>,
+}
+
+const ORTHO_CELL: f64 = 200.0;
+
+impl OrthoTiles {
+    pub fn load(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<OrthoTiles, String> {
+        let mut tiles = Vec::new();
+        for (f, bb) in &m.tiles {
+            let p = dir.join(f);
+            let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(|e| format!("{}: {e}", p.display()))?.to_rgb8();
+            let (w, h) = img.dimensions();
+            // Local bbox [x0, x1, z0, z1]: top-left is (xmin, ymax).
+            let a = frame.to_local([bb[0], bb[3]]);
+            let b = frame.to_local([bb[2], bb[1]]);
+            tiles.push(([a[0], b[0], a[1], b[1]], w, h, img.into_raw()));
+        }
+        let mut index: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        for (ti, (bb, ..)) in tiles.iter().enumerate() {
+            for i in (bb[0] / ORTHO_CELL).floor() as i64..=(bb[1] / ORTHO_CELL).floor() as i64 {
+                for k in (bb[2] / ORTHO_CELL).floor() as i64..=(bb[3] / ORTHO_CELL).floor() as i64 {
+                    index.entry((i, k)).or_default().push(ti);
+                }
+            }
+        }
+        Ok(OrthoTiles { tiles, px: m.ortho_px, index })
+    }
+
+    /// Bilinear RGB at local (x, z), None outside the tiles.
+    pub fn rgb(&self, x: f64, z: f64) -> Option<[f64; 3]> {
+        let cands = self.index.get(&((x / ORTHO_CELL).floor() as i64, (z / ORTHO_CELL).floor() as i64))?;
+        for &ti in cands {
+            let (bb, w, h, data) = &self.tiles[ti];
+            if x < bb[0] || x >= bb[1] || z < bb[2] || z >= bb[3] {
+                continue;
+            }
+            let fx = ((x - bb[0]) / self.px - 0.5).clamp(0.0, *w as f64 - 1.001);
+            let fz = ((z - bb[2]) / self.px - 0.5).clamp(0.0, *h as f64 - 1.001);
+            let (i, k) = (fx as usize, fz as usize);
+            let (u, v) = (fx - i as f64, fz - k as f64);
+            let px = |i: usize, k: usize, c: usize| data[(k * *w as usize + i) * 3 + c] as f64;
+            let mut out = [0.0; 3];
+            for (c, o) in out.iter_mut().enumerate() {
+                let top = px(i, k, c) * (1.0 - u) + px(i + 1, k, c) * u;
+                let bot = px(i, k + 1, c) * (1.0 - u) + px(i + 1, k + 1, c) * u;
+                *o = top * (1.0 - v) + bot * v;
+            }
+            return Some(out);
+        }
+        None
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+}

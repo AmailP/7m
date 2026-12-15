@@ -11,8 +11,10 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_hud)
-            .add_systems(Update, (update_hud, update_control_hud).in_set(crate::Stage::Hud));
+        app.add_systems(Startup, spawn_hud).add_systems(
+            Update,
+            (update_hud, update_control_hud).in_set(crate::Stage::Hud),
+        );
     }
 }
 
@@ -66,15 +68,16 @@ struct ReplayTag;
 
 pub const HELP: &str = "\
 CONTROLS
-W / Up          throttle
-S / Down        brake
-A D / Left Right  steer
+Up              throttle
+Down            brake
+Left / Right    steer
 Space           handbrake
-Shift           shift up
+A               shift up
 E               engine: 2.0 l (180 bhp) / 1.6 l (135 bhp)
-Q / Ctrl        shift down (1 -> N -> R)
-R               reset car in place
+Z               shift down (1 -> N -> R)
+R               reset car in place (road: nearest lane)
 Backspace       back to start, reset cones
+N               scene: parking lot / SS113 (real road, if baked)
 C               camera: chase / cockpit / orbit / top-down
 mouse drag, wheel  orbit camera
 F               frame flex exaggeration x1 / x20 / x100
@@ -86,6 +89,10 @@ P               pause + replay: Space play, Left/Right frame, [ ] slides, Up/Dow
 F3              telemetry plots (click/drag a plot to scrub; drag the top edge to resize)
 Tab             setup drawer (mouse; also the edge handle)
 F2              controller setup (bind a wheel / pedals)
+K / F12         screenshot + where the view is (screenshots/ folder;
+                location line copied to paste in a chat), then notes:
+                click the picture to pin one, Esc when done (saved
+                with the picture to 7m-notes on the Desktop)
 H / F1          this help
 Esc             quit
 Kerbs: islands are raised 100-120 mm with square kerbs (dropped kerb at
@@ -93,15 +100,35 @@ one end of each long island); red/white strips and speed bumps are low.
 Gamepad: left stick steer, RT throttle, LT brake,
 B shift up, A shift down (also RB/LB), X handbrake,
 Y camera, Back reset
-Wheel + pedals: bind them in the Controller tab (F2); 1:1 steering, no aids";
+Wheel + pedals: bind them in the Controller tab (F2); 1:1 steering, no aids
+Road scenes (SS113, tusa-cefalu): (c) OpenStreetMap contributors (ODbL);
+Terrain: Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale
+Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified);
+Contains modified Copernicus DEM data, (c) DLR e.V. 2010-2014 and (c) Airbus
+Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union
+and ESA; colours checked against Copernicus Sentinel data 2025.
+The scene files are offered under the ODbL 1.0 (SCENE-LICENCE.md)";
 
 fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
-    (Text::new(s), TextFont { font_size: size.into(), ..default() }, TextColor(colour))
+    (
+        Text::new(s),
+        TextFont {
+            font_size: size.into(),
+            ..default()
+        },
+        TextColor(colour),
+    )
 }
 
 /// A full-width bar through the dial centre, rotated; the coloured child sits at its left
 /// end, so rotating the bar moves the mark around the dial.
-fn dial_spoke(p: &mut ChildSpawnerCommands, angle_deg: f32, len_pct: f32, thick: f32, colour: Color) -> Entity {
+fn dial_spoke(
+    p: &mut ChildSpawnerCommands,
+    angle_deg: f32,
+    len_pct: f32,
+    thick: f32,
+    colour: Color,
+) -> Entity {
     p.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -114,7 +141,14 @@ fn dial_spoke(p: &mut ChildSpawnerCommands, angle_deg: f32, len_pct: f32, thick:
         UiTransform::from_rotation(Rot2::degrees(angle_deg)),
     ))
     .with_children(|c| {
-        c.spawn((Node { width: percent(len_pct), height: percent(100), ..default() }, BackgroundColor(colour)));
+        c.spawn((
+            Node {
+                width: percent(len_pct),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(colour),
+        ));
     })
     .id()
 }
@@ -144,7 +178,12 @@ fn spawn_hud(mut commands: Commands) {
         ))
         .with_children(|p| {
             p.spawn((
-                Node { width: px(180), height: px(180), border_radius: BorderRadius::MAX, ..default() },
+                Node {
+                    width: px(180),
+                    height: px(180),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
                 BackgroundColor(Color::srgb(0.10, 0.11, 0.16)),
             ))
             .with_children(|d| {
@@ -157,8 +196,18 @@ fn spawn_hud(mut commands: Commands) {
                 for k in 0..=16 {
                     let rpm = k as f32 * 500.0;
                     let major = k % 2 == 0;
-                    let col = if rpm >= REDLINE { Color::srgb(1.0, 0.3, 0.2) } else { white };
-                    dial_spoke(d, rpm_angle(rpm), if major { 10.0 } else { 6.0 }, if major { 3.0 } else { 2.0 }, col);
+                    let col = if rpm >= REDLINE {
+                        Color::srgb(1.0, 0.3, 0.2)
+                    } else {
+                        white
+                    };
+                    dial_spoke(
+                        d,
+                        rpm_angle(rpm),
+                        if major { 10.0 } else { 6.0 },
+                        if major { 3.0 } else { 2.0 },
+                        col,
+                    );
                 }
                 // Numbers 0..8 (x1000) placed on a ring.
                 for k in 0..=8 {
@@ -166,28 +215,47 @@ fn spawn_hud(mut commands: Commands) {
                     // Angle measured clockwise from 9 o'clock.
                     let (x, y) = (90.0 - 62.0 * a.cos(), 90.0 - 62.0 * a.sin());
                     d.spawn((
-                        Node { position_type: PositionType::Absolute, left: px(x - 5.0), top: px(y - 9.0), ..default() },
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(x - 5.0),
+                            top: px(y - 9.0),
+                            ..default()
+                        },
                         text(&format!("{k}"), 14.0, dim),
                     ));
                 }
                 let needle = dial_spoke(d, rpm_angle(0.0), 48.0, 4.0, Color::srgb(1.0, 0.55, 0.05));
                 d.commands().entity(needle).insert(Needle);
                 d.spawn((
-                    Node { position_type: PositionType::Absolute, left: px(76), top: px(70), ..default() },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(76),
+                        top: px(70),
+                        ..default()
+                    },
                     text("1", 36.0, Color::srgb(1.0, 0.85, 0.2)),
                     GearText,
                 ));
                 d.spawn((
-                    Node { position_type: PositionType::Absolute, left: px(62), top: px(128), ..default() },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(62),
+                        top: px(128),
+                        ..default()
+                    },
                     text("0 rpm", 13.0, dim),
                     RpmText,
                 ));
             });
-            p.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() })
-                .with_children(|c| {
-                    c.spawn((text("0", 46.0, white), SpeedText));
-                    c.spawn(text("km/h", 14.0, dim));
-                });
+            p.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|c| {
+                c.spawn((text("0", 46.0, white), SpeedText));
+                c.spawn(text("km/h", 14.0, dim));
+            });
         });
 
     // Bottom-centre: pedals and steering.
@@ -208,41 +276,90 @@ fn spawn_hud(mut commands: Commands) {
             BackgroundColor(PANEL),
         ))
         .with_children(|p| {
-            p.spawn(Node { height: px(90), column_gap: px(14), justify_content: JustifyContent::Center, ..default() })
-                .with_children(|row| {
-                    for (kind, col, label) in [
-                        (PedalBar::Throttle, Color::srgb(0.2, 0.9, 0.3), "THR"),
-                        (PedalBar::Brake, Color::srgb(0.95, 0.2, 0.15), "BRK"),
-                        (PedalBar::Handbrake, Color::srgb(1.0, 0.6, 0.1), "HB"),
-                    ] {
-                        row.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(2), ..default() })
-                            .with_children(|col_node| {
-                                col_node
-                                    .spawn((
-                                        Node { width: px(22), height: px(70), justify_content: JustifyContent::FlexEnd, flex_direction: FlexDirection::Column, ..default() },
-                                        BackgroundColor(Color::srgb(0.15, 0.16, 0.22)),
-                                    ))
-                                    .with_children(|bar| {
-                                        bar.spawn((Node { width: percent(100), height: percent(0), ..default() }, BackgroundColor(col), kind));
-                                    });
-                                col_node.spawn(text(label, 11.0, Color::srgb(0.7, 0.72, 0.8)));
+            p.spawn(Node {
+                height: px(90),
+                column_gap: px(14),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                for (kind, col, label) in [
+                    (PedalBar::Throttle, Color::srgb(0.2, 0.9, 0.3), "THR"),
+                    (PedalBar::Brake, Color::srgb(0.95, 0.2, 0.15), "BRK"),
+                    (PedalBar::Handbrake, Color::srgb(1.0, 0.6, 0.1), "HB"),
+                ] {
+                    row.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: px(2),
+                        ..default()
+                    })
+                    .with_children(|col_node| {
+                        col_node
+                            .spawn((
+                                Node {
+                                    width: px(22),
+                                    height: px(70),
+                                    justify_content: JustifyContent::FlexEnd,
+                                    flex_direction: FlexDirection::Column,
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.15, 0.16, 0.22)),
+                            ))
+                            .with_children(|bar| {
+                                bar.spawn((
+                                    Node {
+                                        width: percent(100),
+                                        height: percent(0),
+                                        ..default()
+                                    },
+                                    BackgroundColor(col),
+                                    kind,
+                                ));
                             });
-                    }
-                });
+                        col_node.spawn(text(label, 11.0, Color::srgb(0.7, 0.72, 0.8)));
+                    });
+                }
+            });
             // Steering bar: centre marker and a fill from the centre.
-            p.spawn((Node { width: percent(100), height: px(12), ..default() }, BackgroundColor(Color::srgb(0.15, 0.16, 0.22))))
-                .with_children(|b| {
-                    b.spawn((
-                        Node { position_type: PositionType::Absolute, left: percent(50), width: percent(0), height: percent(100), ..default() },
-                        BackgroundColor(Color::srgb(0.3, 0.7, 1.0)),
-                        SteerBar,
-                    ));
-                    b.spawn((
-                        Node { position_type: PositionType::Absolute, left: percent(50), width: px(2), height: percent(100), ..default() },
-                        BackgroundColor(Color::WHITE),
-                    ));
-                });
-            p.spawn((text("steer", 11.0, Color::srgb(0.7, 0.72, 0.8)), Node { align_self: AlignSelf::Center, ..default() }));
+            p.spawn((
+                Node {
+                    width: percent(100),
+                    height: px(12),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.15, 0.16, 0.22)),
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(50),
+                        width: percent(0),
+                        height: percent(100),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.3, 0.7, 1.0)),
+                    SteerBar,
+                ));
+                b.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: percent(50),
+                        width: px(2),
+                        height: percent(100),
+                        ..default()
+                    },
+                    BackgroundColor(Color::WHITE),
+                ));
+            });
+            p.spawn((
+                text("steer", 11.0, Color::srgb(0.7, 0.72, 0.8)),
+                Node {
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+            ));
         });
 
     // Bottom-right: g-g diagram, tyre loads, frame twist.
@@ -261,102 +378,210 @@ fn spawn_hud(mut commands: Commands) {
         ))
         .with_children(|p| {
             // g-g: ±1.5 g, rings at 0.5 / 1.0 g.
-            p.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(4), ..default() })
-                .with_children(|c| {
-                    c.spawn((Node { width: px(130), height: px(130), ..default() }, BackgroundColor(Color::srgb(0.10, 0.11, 0.16))))
-                        .with_children(|g| {
-                            for (r, a) in [(1.0 / 1.5, 0.5), (0.5 / 1.5, 0.3)] {
-                                let size = 130.0 * r;
-                                g.spawn((
+            p.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(4),
+                ..default()
+            })
+            .with_children(|c| {
+                c.spawn((
+                    Node {
+                        width: px(130),
+                        height: px(130),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.10, 0.11, 0.16)),
+                ))
+                .with_children(|g| {
+                    for (r, a) in [(1.0 / 1.5, 0.5), (0.5 / 1.5, 0.3)] {
+                        let size = 130.0 * r;
+                        g.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: px(65.0 - size * 0.5),
+                                top: px(65.0 - size * 0.5),
+                                width: px(size),
+                                height: px(size),
+                                border: UiRect::all(px(1)),
+                                border_radius: BorderRadius::MAX,
+                                ..default()
+                            },
+                            BorderColor::all(Color::srgba(0.8, 0.85, 1.0, a)),
+                        ));
+                    }
+                    g.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(64),
+                            top: px(0),
+                            width: px(1),
+                            height: percent(100),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.25)),
+                    ));
+                    g.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: px(64),
+                            left: px(0),
+                            height: px(1),
+                            width: percent(100),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.25)),
+                    ));
+                    g.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(59),
+                            top: px(59),
+                            width: px(12),
+                            height: px(12),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(1.0, 0.85, 0.1)),
+                        GgDot,
+                    ));
+                });
+                c.spawn(text("g-g  (accel up, right = right)", 11.0, dim));
+            });
+            // Tyre loads in car layout.
+            p.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|c| {
+                for row in [[0usize, 1], [2, 3]] {
+                    c.spawn(Node {
+                        column_gap: px(16),
+                        ..default()
+                    })
+                    .with_children(|r| {
+                        for i in row {
+                            r.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            })
+                            .with_children(|cell| {
+                                cell.spawn((
                                     Node {
-                                        position_type: PositionType::Absolute,
-                                        left: px(65.0 - size * 0.5),
-                                        top: px(65.0 - size * 0.5),
-                                        width: px(size),
-                                        height: px(size),
-                                        border: UiRect::all(px(1)),
-                                        border_radius: BorderRadius::MAX,
+                                        width: px(20),
+                                        height: px(46),
+                                        justify_content: JustifyContent::FlexEnd,
+                                        flex_direction: FlexDirection::Column,
                                         ..default()
                                     },
-                                    BorderColor::all(Color::srgba(0.8, 0.85, 1.0, a)),
-                                ));
-                            }
-                            g.spawn((Node { position_type: PositionType::Absolute, left: px(64), top: px(0), width: px(1), height: percent(100), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.25))));
-                            g.spawn((Node { position_type: PositionType::Absolute, top: px(64), left: px(0), height: px(1), width: percent(100), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.25))));
-                            g.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(59), top: px(59), width: px(12), height: px(12), border_radius: BorderRadius::MAX, ..default() },
-                                BackgroundColor(Color::srgb(1.0, 0.85, 0.1)),
-                                GgDot,
-                            ));
-                        });
-                    c.spawn(text("g-g  (accel up, right = right)", 11.0, dim));
-                });
-            // Tyre loads in car layout.
-            p.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(4), align_items: AlignItems::Center, ..default() })
-                .with_children(|c| {
-                    for row in [[0usize, 1], [2, 3]] {
-                        c.spawn(Node { column_gap: px(16), ..default() }).with_children(|r| {
-                            for i in row {
-                                r.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() })
-                                    .with_children(|cell| {
-                                        cell.spawn((
-                                            Node { width: px(20), height: px(46), justify_content: JustifyContent::FlexEnd, flex_direction: FlexDirection::Column, ..default() },
-                                            BackgroundColor(Color::srgb(0.15, 0.16, 0.22)),
-                                        ))
-                                        .with_children(|bar| {
-                                            bar.spawn((Node { width: percent(100), height: percent(30), ..default() }, BackgroundColor(Color::srgb(0.2, 0.9, 0.3)), TyreBar(i)));
-                                        });
-                                        cell.spawn(text(["FL", "FR", "RL", "RR"][i], 11.0, dim));
-                                    });
-                            }
-                        });
-                    }
-                    c.spawn((text("twist 0.00 deg", 13.0, white), TwistText));
-                });
-        });
-
-    // Top-right: FPS / physics rate.
-    commands.spawn((
-        Node { position_type: PositionType::Absolute, right: px(12), top: px(8), ..default() },
-        text("fps", 14.0, Color::srgb(0.1, 0.12, 0.2)),
-        FpsText,
-    ));
-    // Top-centre: status line.
-    commands.spawn((
-        Node { position_type: PositionType::Absolute, left: px(12), top: px(8), ..default() },
-        text("", 14.0, Color::srgb(0.1, 0.12, 0.2)),
-        StatusText,
-    ));
-    // Live-tuning toasts (top centre) and the MCP client indicator (top right).
-    commands
-        .spawn(Node { position_type: PositionType::Absolute, top: px(34), width: percent(100), justify_content: JustifyContent::Center, ..default() })
-        .with_children(|p| {
-            p.spawn((
-                Node { padding: UiRect::axes(px(12), px(6)), border_radius: BorderRadius::all(px(8)), display: Display::None, ..default() },
-                BackgroundColor(PANEL),
-                ToastText,
-            ))
-            .with_children(|t| {
-                t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
+                                    BackgroundColor(Color::srgb(0.15, 0.16, 0.22)),
+                                ))
+                                .with_children(|bar| {
+                                    bar.spawn((
+                                        Node {
+                                            width: percent(100),
+                                            height: percent(30),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgb(0.2, 0.9, 0.3)),
+                                        TyreBar(i),
+                                    ));
+                                });
+                                cell.spawn(text(["FL", "FR", "RL", "RR"][i], 11.0, dim));
+                            });
+                        }
+                    });
+                }
+                c.spawn((text("twist 0.00 deg", 13.0, white), TwistText));
             });
         });
-    commands.spawn((
-        Node { position_type: PositionType::Absolute, right: px(12), top: px(28), padding: UiRect::axes(px(6), px(2)), border_radius: BorderRadius::all(px(4)), display: Display::None, ..default() },
-        BackgroundColor(Color::srgb(0.15, 0.55, 0.25)),
-        McpText,
-        children![text("MCP", 12.0, Color::WHITE)],
-    ));
-    // Replay tag (top centre, below the toasts).
+
+    // The top bar is one column in the normal flow, so nothing in it can overlap whatever
+    // the window width: the status line (left, wrapping if it must), the fps / physics
+    // and road block (right, below it), the toasts (centred, below both), the MCP tag and
+    // the replay tag.
     commands
-        .spawn(Node { position_type: PositionType::Absolute, top: px(64), width: percent(100), justify_content: JustifyContent::Center, ..default() })
-        .with_children(|p| {
-            p.spawn((
-                Node { padding: UiRect::axes(px(14), px(5)), border_radius: BorderRadius::all(px(6)), display: Display::None, ..default() },
-                BackgroundColor(Color::srgba(0.75, 0.08, 0.06, 0.88)),
-                ReplayTag,
-            ))
-            .with_children(|t| {
-                t.spawn(text("REPLAY", 20.0, Color::WHITE));
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: px(8),
+            left: px(12),
+            right: px(12),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4),
+            ..default()
+        })
+        .with_children(|bar| {
+            bar.spawn((
+                Node {
+                    align_self: AlignSelf::FlexStart,
+                    ..default()
+                },
+                text("", 14.0, Color::srgb(0.1, 0.12, 0.2)),
+                StatusText,
+            ));
+            bar.spawn((
+                Node {
+                    align_self: AlignSelf::FlexEnd,
+                    ..default()
+                },
+                text("fps", 14.0, Color::srgb(0.1, 0.12, 0.2)),
+                TextLayout::justify(Justify::Right),
+                FpsText,
+            ));
+            bar.spawn(Node {
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|p| {
+                p.spawn((
+                    Node {
+                        padding: UiRect::axes(px(12), px(6)),
+                        border_radius: BorderRadius::all(px(8)),
+                        display: Display::None,
+                        ..default()
+                    },
+                    BackgroundColor(PANEL),
+                    ToastText,
+                ))
+                .with_children(|t| {
+                    t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
+                });
+            });
+            bar.spawn((
+                Node {
+                    align_self: AlignSelf::FlexEnd,
+                    padding: UiRect::axes(px(6), px(2)),
+                    border_radius: BorderRadius::all(px(4)),
+                    display: Display::None,
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.15, 0.55, 0.25)),
+                McpText,
+                children![text("MCP", 12.0, Color::WHITE)],
+            ));
+            bar.spawn(Node {
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|p| {
+                p.spawn((
+                    Node {
+                        padding: UiRect::axes(px(14), px(5)),
+                        border_radius: BorderRadius::all(px(6)),
+                        display: Display::None,
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.75, 0.08, 0.06, 0.88)),
+                    ReplayTag,
+                ))
+                .with_children(|t| {
+                    t.spawn(text("REPLAY", 20.0, Color::WHITE));
+                });
             });
         });
     // Help overlay.
@@ -374,7 +599,16 @@ fn spawn_hud(mut commands: Commands) {
             HelpOverlay,
         ))
         .with_children(|p| {
-            p.spawn(text(HELP, 14.0, Color::srgb(0.95, 0.95, 0.97)));
+            // (No quitting from a browser tab.)
+            let help = if cfg!(target_arch = "wasm32") {
+                HELP.replace("Esc             quit\n", "").replace(
+                    "K / F12         screenshot + where the view is (screenshots/ folder;\n                location line copied to paste in a chat), then notes:\n                click the picture to pin one, Esc when done (saved\n                with the picture to 7m-notes on the Desktop)",
+                    "K               where the view is (location line copied\n                to paste in a chat), then notes: click the picture\n                to pin one, Esc when done (copied with the line)",
+                )
+            } else {
+                HELP.to_string()
+            };
+            p.spawn(text(&help, 14.0, Color::srgb(0.95, 0.95, 0.97)));
         });
 }
 
@@ -460,8 +694,17 @@ impl Shown {
 pub fn replay_tag(rel_s: f64, speed: f64, playing: bool) -> String {
     let t = format!("{:.1}", rel_s.abs());
     let sign = if rel_s < -0.05 { "-" } else { "" };
-    let sp = if speed < 0.3 { "0.25" } else if speed < 0.6 { "0.5" } else { "1" };
-    format!("REPLAY  {sign}{t} s  {sp}x{}", if playing { "" } else { "  paused" })
+    let sp = if speed < 0.3 {
+        "0.25"
+    } else if speed < 0.6 {
+        "0.5"
+    } else {
+        "1"
+    };
+    format!(
+        "REPLAY  {sign}{t} s  {sp}x{}",
+        if playing { "" } else { "  paused" }
+    )
 }
 
 #[allow(clippy::type_complexity)]
@@ -492,6 +735,7 @@ fn update_hud(
         Query<(&mut Node, &Children), With<ReplayTag>>,
     )>,
 ) {
+    let _t = crate::bench::timer(crate::bench::Slot::Hud);
     let s = &sim.0;
     let v = match rewind.shown() {
         Some(r) => Shown::replay(r),
@@ -518,7 +762,23 @@ fn update_hud(
         x.0 = format!("frame twist {:+.3} deg", v.twist);
     }
     for mut x in &mut q_text.p4() {
-        x.0 = format!("{:.0} fps | physics {:.0} Hz ({:.2}x real time)", rate.fps, rate.hz, rate.hz / 1000.0);
+        x.0 = format!(
+            "{:.0} fps | physics {:.0} Hz ({:.2}x real time)",
+            rate.fps,
+            rate.hz,
+            rate.hz / 1000.0
+        );
+        // Road scenes: the scene, where the car is and what lies ahead (the HUD font has
+        // ASCII only).
+        if let Some(r) = s.route_readout() {
+            // (Cut short with an ellipsis so it stays on one line in a narrow window.)
+            let mut line = format!("{} | {}", ascii(s.scene.key()), ascii(&r));
+            if line.len() > 72 {
+                line.truncate(69);
+                line.push_str("...");
+            }
+            x.0 = format!("{}\n{line}", x.0);
+        }
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
@@ -528,9 +788,19 @@ fn update_hud(
             view.exaggeration(),
             view.body_mode.label(),
             format!("{}{}", wheel.active, wheel.ffb_label),
-            if wheel.active.starts_with("wheel") { "n/a" } else if s.shaper.traction_aid { "on" } else { "off" },
+            if wheel.active.starts_with("wheel") {
+                "n/a"
+            } else if s.shaper.traction_aid {
+                "on"
+            } else {
+                "off"
+            },
             // Paused = replaying: the REPLAY tag says it.
-            if flags.paused && !rewind.active { " | PAUSED" } else { "" },
+            if flags.paused && !rewind.active {
+                " | PAUSED"
+            } else {
+                ""
+            },
             if v.contact { " | CONTACT" } else { "" },
             if v.scrape { " | SCRAPE" } else { "" },
             if v.slide { " | SLIDE" } else { "" },
@@ -560,12 +830,26 @@ fn update_hud(
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
     for mut n in &mut q_nodes.p4() {
-        n.display = if flags.help { Display::Flex } else { Display::None };
+        n.display = if flags.help {
+            Display::Flex
+        } else {
+            Display::None
+        };
     }
-    let tag = rewind.active.then(|| replay_tag(rewind.cursor_rel(), rewind.head.speed(), rewind.head.playing));
+    let tag = rewind.active.then(|| {
+        replay_tag(
+            rewind.cursor_rel(),
+            rewind.head.speed(),
+            rewind.head.playing,
+        )
+    });
     let mut tag_child = None;
     for (mut n, children) in &mut q_nodes.p5() {
-        n.display = if tag.is_some() { Display::Flex } else { Display::None };
+        n.display = if tag.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
         tag_child = children.first().copied();
     }
     if let (Some(tag), Some(c)) = (tag, tag_child) {
@@ -579,13 +863,25 @@ fn update_hud(
 
 fn update_control_hud(
     ui: Res<crate::control::ControlUi>,
+    sim: Res<SimRes>,
     mut q_toast: Query<(&mut Node, &Children), (With<ToastText>, Without<McpText>)>,
     mut q_mcp: Query<&mut Node, (With<McpText>, Without<ToastText>)>,
     mut q_text: Query<&mut Text>,
 ) {
+    let _t = crate::bench::timer(crate::bench::Slot::Hud);
     for (mut node, children) in &mut q_toast {
-        node.display = if ui.toasts.is_empty() { Display::None } else { Display::Flex };
-        let msg = ui.toasts.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join("\n");
+        // A physics fault stays on screen until the car is reset.
+        let fault = sim.0.fault_message();
+        node.display = if ui.toasts.is_empty() && fault.is_none() {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        let msg = fault
+            .into_iter()
+            .chain(ui.toasts.iter().map(|(m, _)| m.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n");
         for c in children.iter() {
             if let Ok(mut t) = q_text.get_mut(c) {
                 if t.0 != msg {
@@ -595,7 +891,11 @@ fn update_control_hud(
         }
     }
     for mut node in &mut q_mcp {
-        node.display = if ui.clients > 0 { Display::Flex } else { Display::None };
+        node.display = if ui.clients > 0 {
+            Display::Flex
+        } else {
+            Display::None
+        };
     }
 }
 
@@ -619,4 +919,22 @@ mod tests {
         assert_eq!(replay_tag(0.0, 1.0, false), "REPLAY  0.0 s  1x  paused");
         assert_eq!(replay_tag(-2.0, 0.25, true), "REPLAY  -2.0 s  0.25x");
     }
+}
+
+/// Latin letters without their accents (the HUD font is ASCII only); other characters
+/// become '-'.
+fn ascii(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' => 'a',
+            'è' | 'é' | 'ê' => 'e',
+            'ì' | 'í' | 'î' => 'i',
+            'ò' | 'ó' | 'ô' => 'o',
+            'ù' | 'ú' | 'û' => 'u',
+            'À' | 'Á' => 'A',
+            'È' | 'É' => 'E',
+            c if c.is_ascii() => c,
+            _ => '-',
+        })
+        .collect()
 }

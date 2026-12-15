@@ -1,0 +1,214 @@
+// Hand-placed features of the Tusa - Cefalu scene, read by the baker (`m7-bake`, module
+// `bake::feature_file`) and, for the parking rows, by the game. Edit, re-bake, look:
+// see README.md, "Editing the map".
+//
+// Format: RON (Rusty Object Notation): `Name(field: value, ...)` for a record, `[a, b]` for
+// a list, `(x, z)` for a point, `//` for a comment. Unknown or missing fields are errors.
+//
+// Coordinates:
+//   - `squares`, `jetties`, `lot_walls`: ETRS89 / UTM 33N (easting, northing) [m], 0.1 m.
+//   - `landmarks`, `parking_rows`, `nose_in_rows`: the scene's local frame (x, z) [m]:
+//     x = easting - 424250.79 (east), z = 4208385.46 - northing (south). The game's
+//     `--at X,Z` and the region bake's `--region X0,Z0,X1,Z1` use the same frame.
+Features(
+    squares: [
+        // Turning area at the end of the residential street loop (round its planted median
+        // island): the asphalt carries on 10-13 m east of the island's tip, wider than the
+        // mapped loop's ribbon (the car turns there, not round the tip itself); bounded by
+        // a planter to the east, the garden wall to the south and the parked cars and
+        // houses to the north; with the north arm of the loop beside the island's tip (its
+        // asphalt reaches 2 m past the mapped ribbon) and the kerb line at the island's
+        // west end.
+        Square(
+            name: "turning area at the end of the residential street loop",
+            utm: [(434764.3, 4206940.7), (434770.3, 4206941.1), (434776.8, 4206941.0), (434780.3, 4206939.0), (434780.8, 4206930.5), (434782.8, 4206926.0), (434777.8, 4206923.5), (434770.8, 4206924.0), (434770.3, 4206938.9), (434759.8, 4206937.6), (434759.4, 4206936.3), (434757.4, 4206936.3), (434757.3, 4206939.1)],
+        ),
+        // Seafront north of the loop at the end of Via Cesare Battisti: light asphalt with
+        // a row of parked cars along the houses, beach shingle (darker, with umbrellas) to
+        // the east. Lidar ground 3.3 m at the houses falling to 1.7 m at the beach edge.
+        Square(
+            name: "seafront car park, Via Cesare Battisti",
+            utm: [(434237.3, 4207251.5), (434259.3, 4207251.5), (434258.3, 4207259.0), (434254.3, 4207266.0), (434247.3, 4207274.0), (434242.3, 4207281.5), (434239.3, 4207287.0), (434236.8, 4207291.5), (434235.3, 4207291.5), (434235.3, 4207279.5), (434237.3, 4207277.5)],
+            // The edge above the beach (the beach 0.5-1.2 m lower, lidar).
+            parapet: [1, 2, 3, 4, 5, 6, 7],
+        ),
+        // Car park beside the railway viaduct north of the station street, around the
+        // service lane through it: asphalt (drawn in the streets' tone, no bands where
+        // they cross it), rows of cars along the viaduct; 3-4 m below Via Cesare Battisti
+        // (its retaining wall in `lot_walls`). Lidar ground 2.4-3.0 m.
+        Square(
+            name: "car park by the railway viaduct",
+            utm: [(434271.8, 4207104.5), (434281.8, 4207106.5), (434311.8, 4207069.5), (434307.8, 4207062.5), (434294.8, 4207064.5), (434271.8, 4207092.5)],
+            asphalt: true,
+        ),
+        // Cobbled parking square off the service street through the lower village, south of
+        // Via Littorio (grey setts, cars in two rows): paved in setts.
+        Square(
+            name: "parking square by Via Littorio",
+            utm: [(434219.8, 4207127.5), (434235.8, 4207117.5), (434251.8, 4207104.5), (434256.8, 4207095.5), (434247.8, 4207092.5), (434234.8, 4207101.5), (434224.8, 4207111.5), (434216.8, 4207119.5)],
+            setts: true,
+        ),
+        // Paved bay inside the bend at the east end of Via Nazario Sauro (asphalt, walled
+        // on the beach side, motorcycles parked).
+        Square(
+            name: "bay at the bend of Via Nazario Sauro",
+            utm: [(434734.8, 4207036.5), (434747.8, 4207036.5), (434749.8, 4207013.5), (434736.8, 4207011.5)],
+        ),
+        // Viale Europa Unita (the seafront east of the station): asphalt from the footpath
+        // along the low seawall to the street (a hatched band beside the carriageway), and
+        // a parking row on the land side; all at the street's level, no kerb.
+        Square(
+            name: "seafront apron, Viale Europa Unita (sea side)",
+            utm: [(434770.8, 4207042.3), (434785.8, 4207046.9), (434799.8, 4207052.7), (434825.8, 4207056.0), (434850.8, 4207059.2), (434868.8, 4207061.5), (434890.8, 4207063.7), (434910.8, 4207065.7), (434934.8, 4207068.2), (434934.8, 4207059.3), (434910.8, 4207058.1), (434890.8, 4207057.0), (434868.8, 4207054.9), (434850.8, 4207052.4), (434825.8, 4207048.9), (434799.8, 4207045.2), (434785.8, 4207043.1), (434770.8, 4207040.8)],
+            parapet: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+            asphalt: true,
+        ),
+        Square(
+            name: "seafront parking row, Viale Europa Unita (land side)",
+            utm: [(434770.8, 4207036.4), (434785.8, 4207038.6), (434799.8, 4207040.7), (434825.8, 4207044.5), (434850.8, 4207048.0), (434868.8, 4207050.5), (434890.8, 4207052.6), (434910.8, 4207053.7), (434934.8, 4207054.9), (434934.8, 4207051.9), (434910.8, 4207050.6), (434890.8, 4207049.6), (434868.8, 4207047.5), (434850.8, 4207045.0), (434825.8, 4207041.5), (434799.8, 4207037.7), (434785.8, 4207035.6), (434770.8, 4207033.4)],
+            asphalt: true,
+        ),
+        // Its footway behind the parking row, 2 m wide (the gardens beyond it up to the house
+        // fronts, `landmarks::seafront_gardens`).
+        Square(
+            name: "seafront pavement, Viale Europa Unita (land side)",
+            utm: [(434770.8, 4207033.4), (434785.8, 4207035.6), (434799.8, 4207037.7), (434825.8, 4207041.5), (434850.8, 4207045.0), (434868.8, 4207047.5), (434890.8, 4207049.6), (434910.8, 4207050.6), (434934.8, 4207051.9), (434934.8, 4207049.9), (434910.8, 4207048.6), (434890.8, 4207047.6), (434868.8, 4207045.4), (434850.8, 4207042.9), (434825.8, 4207039.4), (434799.8, 4207035.7), (434785.8, 4207033.6), (434770.8, 4207031.3)],
+            pavement: true,
+        ),
+        // Station yard south of the tracks, round the station building; the south edge at the
+        // foot of the bank up to the main road (lidar ground rising 40 % beyond it). Paved in
+        // grey stone setts with white parking lines (owner's photo of the forecourt).
+        // (The car park by the railway viaduct and the other squares: no evidence of setts.)
+        // (Left out: the parking strip south of the foot of Via Torrazza, which the
+        // orthophoto suggests: the lidar ground there rises 1-2 m above the street with a
+        // 25-30 % bank and trees on its west half, so no flat paved area to model.)
+        Square(
+            name: "station yard",
+            setts: true,
+            // (its south edge the foot of the retaining wall under the main road: `lot_walls`)
+            utm: [(435045.8, 4206972.5), (435100.8, 4206972.5), (435100.8, 4206983.5), (435155.8, 4206985.5), (435155.8, 4206973.5), (435159.8, 4206964.0), (435155.8, 4206961.0), (435150.8, 4206958.2), (435145.8, 4206955.4), (435140.8, 4206953.0), (435135.8, 4206950.9), (435130.8, 4206948.6), (435125.8, 4206945.6), (435120.8, 4206943.4), (435112.8, 4206942.4), (435105.8, 4206943.0), (435100.8, 4206944.0), (435095.8, 4206945.0), (435090.8, 4206946.2), (435085.8, 4206947.2), (435080.8, 4206948.2), (435075.8, 4206949.6), (435070.8, 4206951.3), (435065.8, 4206953.0), (435060.8, 4206955.1), (435055.8, 4206957.6), (435050.8, 4206959.6), (435046.8, 4206962.0)],
+        ),
+    ],
+    jetties: [
+        // The jetty at the south end of the fishing beach: the lidar ground shows a ridge
+        // 4-5 m wide, its top 2.7-2.9 m, from the beach out to the water line (easting
+        // 434307); the orthophoto shows it continuing as a rock breakwater to the
+        // north-east (no lidar ground over the water: its top taken as 2.0 m).
+        Jetty(
+            name: "jetty and breakwater, fishing beach",
+            // (the concrete jetty on the beach only: the rock breakwater beyond it is a row
+            // of pale boulders, `landmarks::buildings`)
+            utm: [(434282.8, 4207156.5), (434306.8, 4207158.5)],
+            top: [2.9, 2.8],
+            width: 4.5,
+        ),
+    ],
+    lot_walls: [
+        // The car park by the railway viaduct (sette ponti): one stone wall in one line
+        // along Via Cesare Battisti's edge, from the top of the ramp (the service street
+        // down into the car park, low there) straight on past the car park's north-east
+        // corner (the lidar's 2-4 m step all the way).
+        LotWall(
+            name: "car park by the railway viaduct, under Via Cesare Battisti",
+            utm: [(434268.6, 4207106.2), (434270.4, 4207103.8), (434272.2, 4207101.4), (434274.0, 4207099.0), (434276.0, 4207096.7), (434278.0, 4207094.4), (434280.1, 4207092.3), (434281.8, 4207089.8), (434283.6, 4207087.4), (434285.4, 4207085.0), (434287.2, 4207082.6), (434289.1, 4207080.2), (434291.0, 4207077.9), (434292.8, 4207075.6), (434294.7, 4207073.2), (434296.5, 4207070.8), (434298.3, 4207068.4), (434300.0, 4207066.0), (434303.5, 4207061.0), (434305.9, 4207057.8)],
+        ),
+        // Via Tusa's first 14 m beside the main road: it climbs away at 20-25 % while the
+        // main road falls, their asphalt 0.4-6 m apart (the ribbons). A narrow retaining
+        // edge between them from 5 m in (closer to the mouth there is no room: a car turning
+        // in touched it), so Via Tusa keeps its own level across (the blend with the main
+        // road tilted it up to 19 % across); a kerb's rise over Via Tusa.
+        LotWall(
+            name: "Via Tusa's edge over the main road",
+            utm: [(434147.6, 4207113.0), (434147.9, 4207112.1), (434148.0, 4207111.3), (434148.2, 4207110.3), (434148.6, 4207108.4), (434149.0, 4207106.4), (434149.4, 4207104.4)],
+            thick: Some(0.4),
+            parapet: Some(0.15),
+            hold_end: Some(3.0),
+        ),
+        // The station forecourt's south side: the retaining wall under the main road's
+        // terrace (stone, 3-4.5 m; the lidar's step 1424.8-1444 m south of the origin,
+        // its foot 7.9-10.5 m, its top 11.8-12.8 m), lower at both ends where the lane
+        // and the forecourt road climb to the main road.
+        // Behind it a level paved terrace beside the main road, the wall's top flush with it
+        // and a railing along its edge (owner's photos): no parapet.
+        LotWall(
+            name: "station forecourt, under the main road",
+            terrace: true,
+            utm: [(435046.8, 4206960.7), (435050.8, 4206958.7), (435055.8, 4206956.7), (435060.8, 4206954.2), (435065.8, 4206952.1), (435070.8, 4206950.4), (435075.8, 4206948.7), (435080.8, 4206947.3), (435085.8, 4206946.3), (435090.8, 4206945.3), (435095.8, 4206944.1), (435100.8, 4206943.1), (435105.8, 4206942.1), (435112.8, 4206941.5), (435120.8, 4206942.5), (435125.8, 4206944.7), (435130.8, 4206947.7), (435135.8, 4206950.0), (435140.8, 4206952.1), (435145.8, 4206954.5), (435150.8, 4206957.3), (435155.8, 4206960.1), (435160.8, 4206962.7)],
+        ),
+    ],
+
+    // The landmarks along the route (`bake::landmarks`; the code that builds them from these
+    // points still holds their shapes and sizes).
+    landmarks: Some(Landmarks(
+        // Torre Selichente: the owner's point (lat 38.014615, lon 14.209285) and the tower as
+        // the lidar and the orthophoto place it (a 14 m nDSM peak, the square roof).
+        torre_owner: (6339.8, 653.9),
+        torre: (6330.5, 650.5),
+        // Camping Lo Scoglio (lat 38.010027, lon 14.230416).
+        camping: (8190.5, 1178.5),
+        // Where the camping's access lane (an OSM way built as a street, `Spec::streets`) leaves
+        // the SS113, and a point on it above the pitches.
+        camping_mouth: (8412.6, 1196.9),
+        // A point on the camping's lane above the pitches, and one on its first metres off the SS113.
+        camping_lane: (8266.0, 1182.0),
+        camping_mouth_out: (8406.0, 1185.0),
+        // The seawall along Viale Europa Unita (OSM way 244696292).
+        seawall: [(10500.7, 1346.2), (10527.0, 1341.5), (10548.6, 1332.4), (10617.8, 1323.6), (10691.9, 1316.1), (10726.2, 1311.4), (10755.5, 1304.4), (10792.2, 1289.5), (10811.7, 1280.1), (10834.0, 1278.5), (10846.5, 1277.6), (10861.1, 1279.8), (10877.6, 1281.4)],
+        // The riverbed sculpture's centre (the Tusa's gravel bed beside the motorway viaduct: the
+        // published position 37.998949 N, 14.271272 E, 15 m west of it and 40 m seaward of the
+        // northern deck's edge as aerial imagery shows its shadow).
+        sculpture: (11752.5, 2450.0),
+        // The corner cafe's footprint centre (Viale Europa Unita at the side street to the station).
+        cafe: (10672.0, 1345.0),
+        // Viale Europa Unita's carriageway (OSM way 391593076, east to west).
+        europa: [(10691.0, 1328.0), (10633.0, 1331.0), (10616.0, 1333.0), (10559.0, 1341.0), (10499.0, 1350.0)],
+        // The steel pyramid on the hill east of the village ("38 Parallelo", OSM's triangular
+        // footprint near here): 30 m to its apex.
+        pyramid: (12416.0, 2348.0),
+        // Torre Selichente's drive (no OSM way; not read off the data: the orthophoto shows no
+        // track down the 40-50 % slope between the SS113 and the tower): a gravel lane leaving the
+        // SS113 at an OSM node of it east of the tower, running west below the road over the
+        // railway's tunnel and down to the tower's yard. Built as a street (`Spec::streets`'
+        // rules: grade at most `network::NAMED_MAX_GRADE`, the ground cut and filled).
+        torre_lane: [(6352.1, 714.1), (6340.0, 703.0), (6322.0, 694.0), (6305.0, 688.0), (6296.0, 679.0), (6294.0, 670.0), (6299.0, 663.0), (6310.0, 660.0), (6320.0, 660.0)],
+        // The id of that lane's made-up way (above every OSM id in use).
+        torre_way: 9000000000001,
+        // The fishing beach below the castle (OSM's "Lampare" beach outline).
+        lampare: [(10000.5, 1107.7), (9991.5, 1098.0), (9987.2, 1098.2), (9969.0, 1086.1), (9950.9, 1079.1), (9945.4, 1075.2), (9943.6, 1065.3), (9953.3, 1063.0), (9961.5, 1063.0), (9971.2, 1065.3), (9981.7, 1067.7), (10010.9, 1072.4), (10025.2, 1071.8), (10036.0, 1065.7), (10033.6, 1069.1), (10032.5, 1073.6), (10035.5, 1074.3), (10035.1, 1077.7), (10039.0, 1078.6), (10041.7, 1078.8), (10044.7, 1080.4), (10034.4, 1101.1), (10032.3, 1125.3), (10042.8, 1168.6), (10059.8, 1210.7), (10057.4, 1213.3), (10033.7, 1219.5), (10022.3, 1146.8)],
+        // The village's stretch of the SS113 (x range) for its palms.
+        village_x: (9700.0, 10750.0),
+        // The bank between the fishing beach and the west end of the arch viaduct (east of the
+        // track, falling to the beach), and its bounding box (x0, x1, z0, z1).
+        bank: [(10022.0, 1250.0), (10036.0, 1252.0), (10040.0, 1268.0), (10036.0, 1278.0), (10030.0, 1272.0), (10026.0, 1262.0)],
+        bank_box: (10020.0, 10042.0, 1248.0, 1280.0),
+        // White gazebos on the sand beside the seafront kiosks (centres; 3.6 m square).
+        gazebos: [(10716.0, 1299.0), (10741.0, 1293.0), (10766.0, 1285.0)],
+        // The rock breakwater off the fishing beach's jetty: from the jetty's end out to the
+        // north-east (a row of pale boulders about every 2.8 m).
+        breakwater: ((10056.0, 1227.0), (10088.0, 1205.0)),
+        // Fishing boats beached in rows on the sand: (row start, row end, the way up the
+        // beach their bows point), one about every 4.5 m.
+        beached_rows: [
+            ((10040.0, 1296.0), (10092.0, 1300.0), (0.0, 1.0)),
+            ((9972.0, 1082.0), (10000.0, 1090.0), (0.3, 1.0)),
+        ],
+        // Boats moored in the bay off the fishing beach (the orthophoto's boats).
+        moored_boats: [(9990.0, 1040.0), (10004.0, 1052.0), (10018.0, 1036.0), (10030.0, 1058.0), (10046.0, 1044.0), (9978.0, 1058.0), (10060.0, 1060.0), (10012.0, 1022.0)],
+    )),
+
+    // Marked parking rows (read by the game, `parking.rs` step 3b): the centreline of the
+    // row (x, z), vehicles along it nose to tail, about three spots in four taken. The land
+    // side of the seafront street east of the station at Castel di Tusa (the asphalt strip
+    // "seafront parking row" above).
+    parking_rows: [
+        [(10520.0, 1350.75), (10535.0, 1348.55), (10549.0, 1346.45), (10575.0, 1342.65), (10600.0, 1339.15), (10618.0, 1336.65), (10640.0, 1334.55), (10660.0, 1333.45), (10684.0, 1332.25)],
+    ],
+    // Nose-in parking rows (`parking.rs` step 3c): the line of the vehicles' centres (x, z);
+    // they stand square to it, side by side, about three bays in four taken. The foot of the
+    // retaining wall of the station forecourt at Castel di Tusa. Its first bay, at the foot
+    // of the stairs up the wall (`landmarks::station_stairs`), is left out: the row starts
+    // one bay (2.5 m) further along its first leg, the bays after it in their places.
+    nose_in_rows: [
+        [(10808.445, 1427.2), (10811.3, 1428.6), (10816.1, 1430.6), (10821.0, 1432.3), (10825.9, 1433.9), (10830.7, 1435.3), (10835.6, 1436.3), (10840.6, 1437.3), (10845.6, 1438.5), (10850.6, 1439.5), (10855.4, 1440.4), (10861.9, 1441.0)],
+    ],
+)

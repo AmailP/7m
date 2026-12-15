@@ -1,0 +1,632 @@
+//! K (or F12): a screenshot with its location. Saves the window as the player sees it to
+//! `screenshots/shot-YYYYMMDD-HHMMSS.png` in the user data folder (`paths`), a `.txt` next
+//! to it saying exactly where the view was (scene and its file, car, camera, quality, a
+//! `--shots` line that redraws the view offscreen) and copies a one-line summary to the
+//! clipboard. Then the game holds still on that frame in note mode (`notes`): clicks on
+//! the picture add numbered notes; leaving it (Esc, K or F12) with notes writes the clean
+//! picture, one with the pins and a `.txt` with the notes and where each pixel meets the
+//! ground to the `7m-notes` folder (on the Desktop, or `$M7_HOME/7m-notes`) and says so
+//! in a toast; without notes only the toast. Works while driving, paused and in replay.
+//! The web build has no files: it copies the line (with the notes) and shows the toast.
+//!
+//! `M7_SNAPSHOT_AT_FRAME=N` takes one at frame N of an offscreen run (`--screenshot` /
+//! `--shots`; once the streamed scene has settled), for testing without a key press;
+//! `M7_SNAPSHOT_NOTES` adds notes to it (see `notes`).
+
+use crate::camera::{CamState, MainCamera};
+use crate::{SimRes, UiCapture};
+use bevy::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+pub struct SnapshotPlugin;
+
+impl Plugin for SnapshotPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, snapshot_system.after(crate::Stage::Camera))
+            .add_plugins(crate::notes::NotesPlugin);
+    }
+}
+
+/// Everything the sidecar and the clipboard line say about one shot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    /// Local date and time, `YYYYMMDD-HHMMSS` (the file stem without `shot-`).
+    pub stamp: String,
+    /// Local date and time for people, with the UTC offset.
+    pub taken: String,
+    /// The picture's file name.
+    pub png: String,
+    pub scene: String,
+    /// (path, size [bytes], modified) of the baked scene file; `None` in the parking lot.
+    pub scene_file: Option<(String, u64, String)>,
+    pub version: String,
+    /// Station along the route [m] and the HUD's road line (road scenes).
+    pub station: Option<f64>,
+    pub road: Option<String>,
+    /// Car (chassis) position, world x east, y up, z south [m], and heading [deg].
+    pub car: [f64; 4],
+    pub cam_mode: String,
+    pub eye: [f64; 3],
+    pub target: [f64; 3],
+    pub fov_deg: f64,
+    pub quality: String,
+    pub fps: f64,
+    pub hz: f64,
+    /// Replay cursor [s before the pause point] when replaying.
+    pub replay: Option<f64>,
+    /// Window size (logical pixels), for `--size`.
+    pub size: [u32; 2],
+}
+
+fn f2(v: f64) -> String {
+    format!("{v:.2}")
+}
+
+fn xyz(v: [f64; 3]) -> String {
+    format!("{},{},{}", f2(v[0]), f2(v[1]), f2(v[2]))
+}
+
+// (The web build uses the clipboard line only.)
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+impl Record {
+    /// The car for `--shots` AT: `X,Z,YAW,free` (no snapping to a lane).
+    fn at(&self) -> String {
+        format!(
+            "{},{},{},free",
+            f2(self.car[0]),
+            f2(self.car[2]),
+            f2(self.car[3])
+        )
+    }
+
+    /// One `--shots` line that redraws this view offscreen (3D view only, the car hidden).
+    pub fn shots_line(&self) -> String {
+        let out = self.png.replace(".png", "-repro.png");
+        format!(
+            "{out} {} look {},{}",
+            self.at(),
+            xyz(self.eye),
+            xyz(self.target)
+        )
+    }
+
+    /// The same view from the chase camera behind the car (car shown).
+    pub fn chase_line(&self) -> String {
+        let out = self.png.replace(".png", "-chase.png");
+        format!("{out} {} chase", self.at())
+    }
+
+    /// A shell command that writes the `--shots` file and runs it.
+    pub fn command(&self) -> String {
+        let file = self.png.replace(".png", ".shots");
+        format!(
+            "echo '{}' > {file} && 7m --scene {} --size {}x{} --shots {file}",
+            self.shots_line(),
+            self.scene,
+            self.size[0],
+            self.size[1]
+        )
+    }
+
+    /// The compact line for the clipboard (pasted into a chat).
+    pub fn clip_line(&self) -> String {
+        format!(
+            "7m shot {} car {},{},{} cam {}>{} file {}",
+            self.scene,
+            f2(self.car[0]),
+            f2(self.car[2]),
+            f2(self.car[3]),
+            xyz(self.eye),
+            xyz(self.target),
+            self.png
+        )
+    }
+
+    /// The `.txt` next to the picture: one `key: value` per line.
+    pub fn sidecar(&self) -> String {
+        let mut l: Vec<(&str, String)> = vec![
+            ("picture", self.png.clone()),
+            ("taken", self.taken.clone()),
+            ("version", self.version.clone()),
+            ("scene", self.scene.clone()),
+        ];
+        match &self.scene_file {
+            Some((path, size, modified)) => {
+                l.push(("scene file", path.clone()));
+                l.push(("scene file bytes", size.to_string()));
+                l.push(("scene file modified", modified.clone()));
+            }
+            None => l.push(("scene file", "none (built in)".into())),
+        }
+        if let Some(s) = self.station {
+            l.push(("road km", format!("{:.3}", s / 1000.0)));
+        }
+        if let Some(r) = &self.road {
+            l.push(("road", r.clone()));
+        }
+        l.push((
+            "car x y z",
+            format!(
+                "{} {} {}",
+                f2(self.car[0]),
+                f2(self.car[1]),
+                f2(self.car[2])
+            ),
+        ));
+        l.push(("car yaw deg", f2(self.car[3])));
+        l.push((
+            "replay",
+            match self.replay {
+                Some(t) => format!("yes, {t:.2} s from the pause point"),
+                None => "no (live)".into(),
+            },
+        ));
+        l.push(("camera", self.cam_mode.clone()));
+        l.push(("camera eye", xyz(self.eye)));
+        l.push(("camera target", xyz(self.target)));
+        l.push(("field of view deg", format!("{:.0}", self.fov_deg)));
+        l.push(("window", format!("{}x{}", self.size[0], self.size[1])));
+        l.push(("quality", self.quality.clone()));
+        l.push(("fps", format!("{:.0}", self.fps)));
+        l.push(("physics hz", format!("{:.0}", self.hz)));
+        l.push(("shots line", self.shots_line()));
+        l.push(("shots line chase", self.chase_line()));
+        l.push(("command", self.command()));
+        l.push((
+            "note",
+            "the --shots look camera has a 62 deg field of view, no HUD, and hides the car".into(),
+        ));
+        l.push(("clipboard", self.clip_line()));
+        let mut s = String::new();
+        for (k, v) in l {
+            s += &format!("{k}: {v}\n");
+        }
+        s
+    }
+}
+
+/// The views the notes need: the HUD camera (its viewport is the 3D view's place on the
+/// picture) and the egui camera (its target is the whole picture).
+type ViewCams<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Camera, Has<crate::camera::HudCamera>),
+    Or<(
+        With<crate::camera::HudCamera>,
+        With<bevy_egui::PrimaryEguiContext>,
+    )>,
+>;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn snapshot_system(
+    mut commands: Commands,
+    (keys, capture): (Res<ButtonInput<KeyCode>>, Res<UiCapture>),
+    sim: Res<SimRes>,
+    (cam, rate, gfx): (
+        Res<CamState>,
+        Res<crate::PhysRate>,
+        Res<crate::quality::Graphics>,
+    ),
+    rewind: Res<crate::telemetry::Rewind>,
+    q_cam: Query<(&Transform, &Projection), With<MainCamera>>,
+    views: ViewCams,
+    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (offscreen, streamer): (
+        Option<Res<crate::camera::OffscreenTarget>>,
+        Option<Res<crate::stream::Streamer>>,
+    ),
+    clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+    mut notes: ResMut<crate::notes::NoteMode>,
+    mut frame: Local<u32>,
+    mut test_done: Local<bool>,
+) {
+    *frame += 1;
+    // (In note mode K and F12 belong to the notes: `UiCapture` has the keyboard.)
+    let pressed = !capture.keyboard
+        && notes.idle()
+        && (keys.just_pressed(KeyCode::KeyK) || keys.just_pressed(KeyCode::F12));
+    // The test hook: at frame N, or as soon after it as the streamed scene has settled.
+    let test = offscreen.is_some()
+        && !*test_done
+        && notes.idle()
+        && std::env::var("M7_SNAPSHOT_AT_FRAME")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .is_some_and(|n| *frame >= n)
+        && (streamer.as_ref().is_none_or(|s| s.settled()) || *frame > 2000);
+    if !pressed && !test {
+        return;
+    }
+    *test_done |= test;
+    let Ok((tf, proj)) = q_cam.single() else {
+        return;
+    };
+    let s = &sim.0;
+    // The car as shown: the replayed one while replaying, else the live one.
+    let (pos, rot) = match rewind.shown() {
+        Some(v) => (v.world, v.chassis.q),
+        None => {
+            let p = s.car.chassis_pose();
+            let q = p.rotation;
+            let t = p.translation.vector;
+            (
+                [t.x, t.y, t.z],
+                Quat::from_xyzw(q.i as f32, q.j as f32, q.k as f32, q.w as f32),
+            )
+        }
+    };
+    let f = rot * Vec3::X;
+    let yaw = (-f.z as f64).atan2(f.x as f64).to_degrees();
+    let eye = crate::origin::to_world(tf.translation);
+    // 30 m ahead; straight down (top-down) nudged towards the view's up so a camera with
+    // a world-up of +Y (the `--shots` look camera) keeps the same heading.
+    let fwd = tf.forward().as_vec3();
+    let mut tgt = tf.translation + fwd * 30.0;
+    if fwd.y.abs() > 0.99 {
+        tgt += tf.up().as_vec3() * 0.3;
+    }
+    let target = crate::origin::to_world(tgt);
+    let fov_deg = match proj {
+        Projection::Perspective(p) => p.fov.to_degrees() as f64,
+        _ => 0.0,
+    };
+    let road = s.road.as_ref();
+    let station = road
+        .and_then(|r| r.terrain.nearest_on(0, pos[0], pos[2]))
+        .map(|(st, _, _)| st);
+    let size = window
+        .single()
+        .map(|w| [w.width().round() as u32, w.height().round() as u32])
+        .unwrap_or([1600, 900]);
+    let (stamp, taken) = now_stamp();
+    let mut rec = Record {
+        png: format!("shot-{stamp}.png"),
+        stamp,
+        taken,
+        scene: s.scene.key().to_string(),
+        scene_file: road.map(|r| scene_file_info(&r.path)),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        station,
+        road: if rewind.active {
+            None
+        } else {
+            s.route_readout()
+        },
+        car: [pos[0], pos[1], pos[2], yaw],
+        cam_mode: if cam.fixed.is_some() {
+            "fixed (--shots look)".into()
+        } else {
+            cam.mode.label().to_string()
+        },
+        eye,
+        target,
+        fov_deg,
+        quality: gfx.label(),
+        fps: rate.fps,
+        hz: rate.hz,
+        replay: rewind.active.then(|| rewind.cursor_rel()),
+        size,
+    };
+    let captured = Arc::new(AtomicBool::new(false));
+    let saved = save(&mut commands, &mut rec, offscreen.as_deref(), &captured);
+    if saved.is_none() {
+        rec.png = "none".into();
+    }
+    let copied = clipboard.is_some_and(|mut c| c.set_text(rec.clip_line()).is_ok());
+    info!("snapshot: {}", rec.clip_line());
+    let msg = match (&saved, copied) {
+        (Some(name), true) => format!("screenshot saved: {name}, location copied"),
+        (Some(name), false) => format!("screenshot saved: {name} (location in its .txt)"),
+        (None, true) => "location copied".to_string(),
+        (None, false) => format!("location: {}", rec.clip_line()),
+    };
+    // Note mode: the 3D view as it is now, for the notes' ground points.
+    let (mut pic, mut rect) = ([size[0] as f64, size[1] as f64], None);
+    for (c, hud) in &views {
+        if let Some(t) = c.physical_target_size() {
+            if !hud {
+                pic = [t.x as f64, t.y as f64];
+            } else if rect.is_none() {
+                rect = Some(match &c.viewport {
+                    Some(v) => [
+                        v.physical_position.x as f64,
+                        v.physical_position.y as f64,
+                        v.physical_size.x as f64,
+                        v.physical_size.y as f64,
+                    ],
+                    None => [0.0, 0.0, t.x as f64, t.y as f64],
+                });
+            }
+        }
+    }
+    let (fov_y, aspect) = match proj {
+        Projection::Perspective(p) => (p.fov as f64, p.aspect_ratio as f64),
+        _ => (60f64.to_radians(), pic[0] / pic[1].max(1.0)),
+    };
+    let r = tf.rotation;
+    let view = crate::notes::View {
+        eye,
+        rot: bevy::math::DQuat::from_xyzw(r.x as f64, r.y as f64, r.z as f64, r.w as f64)
+            .normalize(),
+        fov_y,
+        aspect,
+        rect: rect.unwrap_or([0.0, 0.0, pic[0], pic[1]]),
+        size: [pic[0].round() as u32, pic[1].round() as u32],
+    };
+    if saved.is_none() {
+        // (Nothing to wait for.)
+        captured.store(true, Ordering::SeqCst);
+    }
+    let clean = saved.map(|name| shots_dir().join(name));
+    notes.begin(
+        crate::notes::Shot {
+            rec,
+            view,
+            road: s.road.clone(),
+            clean,
+            toast: msg,
+        },
+        captured,
+        test,
+    );
+}
+
+/// Native: the picture and the sidecar in `screenshots/` (a free name: `-2`, `-3` if two
+/// are taken within a second). Returns the picture's file name.
+#[cfg(not(target_arch = "wasm32"))]
+fn save(
+    commands: &mut Commands,
+    rec: &mut Record,
+    offscreen: Option<&crate::camera::OffscreenTarget>,
+    captured: &Arc<AtomicBool>,
+) -> Option<String> {
+    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+    let dir = shots_dir();
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        warn!("snapshot: cannot create {}: {e}", dir.display());
+        return None;
+    }
+    let mut n = 1;
+    while dir.join(&rec.png).exists() || dir.join(rec.png.replace(".png", ".txt")).exists() {
+        n += 1;
+        rec.png = format!("shot-{}-{n}.png", rec.stamp);
+    }
+    let png = dir.join(&rec.png);
+    let txt = png.with_extension("txt");
+    if let Err(e) = std::fs::write(&txt, rec.sidecar()) {
+        warn!("snapshot: cannot write {}: {e}", txt.display());
+        return None;
+    }
+    // (An offscreen run has its picture in an image, not the window.)
+    let shot = match offscreen {
+        Some(o) => Screenshot::image(o.0.clone()),
+        None => Screenshot::primary_window(),
+    };
+    let flag = captured.clone();
+    commands
+        .spawn(shot)
+        .observe(save_to_disk(png.clone()))
+        .observe(move |_: On<ScreenshotCaptured>| flag.store(true, Ordering::SeqCst));
+    info!("snapshot: {} and {}", png.display(), txt.display());
+    Some(rec.png.clone())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn save(
+    _: &mut Commands,
+    _: &mut Record,
+    _: Option<&crate::camera::OffscreenTarget>,
+    _: &Arc<AtomicBool>,
+) -> Option<String> {
+    None
+}
+
+/// The screenshots' folder in the user data folder.
+fn shots_dir() -> std::path::PathBuf {
+    crate::paths::dirs().data.join("screenshots")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scene_file_info(path: &std::path::Path) -> (String, u64, String) {
+    let meta = std::fs::metadata(path).ok();
+    let modified = meta
+        .as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| local_time(d.as_secs() as i64).1)
+        .unwrap_or_else(|| "unknown".into());
+    (
+        path.display().to_string(),
+        meta.map(|m| m.len()).unwrap_or(0),
+        modified,
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn scene_file_info(path: &std::path::Path) -> (String, u64, String) {
+    (path.display().to_string(), 0, "unknown".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn now_stamp() -> (String, String) {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    local_time(secs)
+}
+
+/// (No wall clock in the web build: `SystemTime` is not available there.)
+#[cfg(target_arch = "wasm32")]
+fn now_stamp() -> (String, String) {
+    ("web".into(), "unknown".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Unix time [s] to local (`YYYYMMDD-HHMMSS`, `YYYY-MM-DD HH:MM:SS +HH:MM`).
+pub fn local_time(secs: i64) -> (String, String) {
+    format_time(secs, utc_offset(secs))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Unix time [s] at a UTC offset [s] to (`YYYYMMDD-HHMMSS`, `YYYY-MM-DD HH:MM:SS +HH:MM`).
+pub fn format_time(secs: i64, offset: i64) -> (String, String) {
+    let t = secs + offset;
+    let (days, sod) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // Civil date from days since 1970-01-01 (proleptic Gregorian).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let (hh, mm, ss) = (sod / 3600, sod / 60 % 60, sod % 60);
+    let sign = if offset < 0 { '-' } else { '+' };
+    let oa = offset.abs();
+    (
+        format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}"),
+        format!(
+            "{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02} {sign}{:02}:{:02}",
+            oa / 3600,
+            oa / 60 % 60
+        ),
+    )
+}
+
+/// The local UTC offset [s] at `secs`, from the C library (`localtime_r`).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn utc_offset(secs: i64) -> i64 {
+    use std::ffi::{c_char, c_int, c_long};
+    // `struct tm` on these systems: nine ints, `tm_gmtoff`, `tm_zone` (spare room after).
+    #[repr(C)]
+    struct Tm {
+        _fields: [c_int; 9],
+        gmtoff: c_long,
+        _zone: *const c_char,
+        _spare: [u64; 8],
+    }
+    extern "C" {
+        fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
+    }
+    if std::mem::size_of::<c_long>() != 8 {
+        return 0;
+    }
+    let mut tm = Tm {
+        _fields: [0; 9],
+        gmtoff: 0,
+        _zone: std::ptr::null(),
+        _spare: [0; 8],
+    };
+    // SAFETY: `localtime_r` is reentrant and writes one `struct tm` into `tm`, which is at
+    // least that large; `secs` is a valid 64-bit `time_t` (64-bit targets only, checked
+    // above).
+    let r = unsafe { localtime_r(&secs, &mut tm) };
+    if r.is_null() {
+        0
+    } else {
+        tm.gmtoff as i64
+    }
+}
+
+/// Elsewhere: UTC (the offset in the sidecar says so).
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_arch = "wasm32")))]
+fn utc_offset(_secs: i64) -> i64 {
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec() -> Record {
+        Record {
+            stamp: "20261214-153012".into(),
+            taken: "2026-12-14 15:30:12 +01:00".into(),
+            png: "shot-20261214-153012.png".into(),
+            scene: "tusa-cefalu".into(),
+            scene_file: Some(("assets/scenes/tusa-cefalu.m7scene".into(), 1234, "x".into())),
+            version: "0.1.0".into(),
+            station: Some(12_345.6),
+            road: Some("km 12.3".into()),
+            car: [-1234.567, 12.3, 456.789, 101.25],
+            cam_mode: "chase".into(),
+            eye: [-1240.0, 14.5, 460.0],
+            target: [-1215.5, 12.25, 442.75],
+            fov_deg: 62.0,
+            quality: "high (auto)".into(),
+            fps: 60.0,
+            hz: 1000.0,
+            replay: None,
+            size: [1600, 900],
+        }
+    }
+
+    #[test]
+    fn lines() {
+        let r = rec();
+        assert_eq!(
+            r.shots_line(),
+            "shot-20261214-153012-repro.png -1234.57,456.79,101.25,free look \
+             -1240.00,14.50,460.00,-1215.50,12.25,442.75"
+        );
+        assert_eq!(
+            r.clip_line(),
+            "7m shot tusa-cefalu car -1234.57,456.79,101.25 cam \
+             -1240.00,14.50,460.00>-1215.50,12.25,442.75 file shot-20261214-153012.png"
+        );
+        let s = r.sidecar();
+        for want in [
+            "scene: tusa-cefalu\n",
+            "scene file bytes: 1234\n",
+            "road km: 12.346\n",
+            "car x y z: -1234.57 12.30 456.79\n",
+            "car yaw deg: 101.25\n",
+            "camera target: -1215.50,12.25,442.75\n",
+            "command: echo 'shot-20261214-153012-repro.png ",
+            "7m --scene tusa-cefalu --size 1600x900 --shots shot-20261214-153012.shots\n",
+        ] {
+            assert!(s.contains(want), "{want:?} not in\n{s}");
+        }
+        // One `key: value` per line.
+        assert!(s.lines().all(|l| l.split_once(": ").is_some()));
+    }
+
+    /// The emitted line goes through the `--shots` parser to the same car, eye and target.
+    #[test]
+    fn shots_round_trip() {
+        let r = rec();
+        let shot = crate::shot_line(&r.shots_line()).expect("parses");
+        assert_eq!(shot[0], "shot-20261214-153012-repro.png");
+        assert_eq!(shot[2], "look");
+        let (e, t) = crate::shot_look(&shot).expect("look");
+        for i in 0..3 {
+            assert!((e[i] - r.eye[i]).abs() < 0.006, "eye {e:?}");
+            assert!((t[i] - r.target[i]).abs() < 0.006, "target {t:?}");
+        }
+        let at: Vec<f64> = shot[1].split(',').filter_map(|x| x.parse().ok()).collect();
+        assert!(shot[1].ends_with(",free"));
+        assert!((at[0] - r.car[0]).abs() < 0.006 && (at[1] - r.car[2]).abs() < 0.006);
+        assert!((at[2] - r.car[3]).abs() < 0.006);
+        let chase = crate::shot_line(&r.chase_line()).expect("parses");
+        assert_eq!(chase[2], "chase");
+    }
+
+    #[test]
+    fn time_format() {
+        // 2026-12-14 14:30:12 UTC
+        let t = 1_797_258_612;
+        assert_eq!(
+            format_time(t, 3600),
+            (
+                "20261214-153012".to_string(),
+                "2026-12-14 15:30:12 +01:00".to_string()
+            )
+        );
+        assert_eq!(format_time(0, -5 * 3600).0, "19691231-190000");
+        assert_eq!(format_time(951_782_400, 0).0, "20000229-000000");
+    }
+}

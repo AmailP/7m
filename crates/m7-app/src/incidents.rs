@@ -1,0 +1,601 @@
+//! `7m --where [FILE]`: where on the road each off-road excursion and each impact of a
+//! recorded drive (`telemetry.csv`) happened. Columns are found by name, so the reader
+//! does not depend on the column order; the position columns (appended to the drive
+//! recorder's row, see [`HEADER`]) are required.
+//!
+//! Off-road: the car's centre, or a point half a track width either side of it across
+//! the road, on verge or open ground (`SceneTerrain::surface`). Impacts: the recorded
+//! static contact force (guard rails, barriers, walls); recordings without it fall back to
+//! a spike in the horizontal acceleration.
+
+use crate::scene::SceneId;
+use m7_scene::{SceneTerrain, Surface};
+
+/// Columns appended to the drive recorder's row: CG position [m], scene id (`lot`,
+/// `ss113`), on a road scene the road index, station along it [m] and offset from its
+/// centre line [m, positive right] (empty on the lot), and the largest static contact
+/// force since the previous row [N].
+pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n";
+
+/// The appended fields for one row (same order as [`HEADER`]).
+pub fn fields(
+    p: [f64; 3],
+    scene: SceneId,
+    road: Option<(usize, f64, f64)>,
+    contact_n: f64,
+) -> String {
+    let road = road
+        .map(|(r, s, d)| format!("{r},{s:.2},{d:.3}"))
+        .unwrap_or_else(|| ",,".into());
+    format!(
+        "{:.3},{:.3},{:.3},{},{road},{contact_n:.0}",
+        p[0],
+        p[1],
+        p[2],
+        scene.key()
+    )
+}
+
+/// Half the track: wheel centre lines either side of the CG [m] (`contact::CAR_PIECES`).
+const HALF_TRACK: f64 = 0.67;
+/// Contact force above which the car is touching something [N].
+const IMPACT_N: f64 = 100.0;
+/// Without a contact column: horizontal acceleration counted as an impact [g] (above
+/// what the tyres can give).
+const IMPACT_G: f64 = 2.0;
+/// Events closer together than this merge into one [s].
+const MERGE_S: f64 = 0.3;
+/// A position jump larger than this between rows (reset, teleport) splits events [m].
+const JUMP_M: f64 = 3.0;
+
+/// One recorded row (the columns this tool uses).
+#[derive(Clone, Debug, Default)]
+pub struct Row {
+    pub t: f64,
+    pub speed_kmh: f64,
+    pub long_g: f64,
+    pub lat_g: f64,
+    pub x: f64,
+    pub z: f64,
+    pub road: Option<usize>,
+    /// Station and offset (NaN off a road).
+    pub s: f64,
+    pub d: f64,
+    pub contact_n: Option<f64>,
+}
+
+pub struct Recording {
+    pub scene: Option<SceneId>,
+    pub rows: Vec<Row>,
+    /// The recording has the contact force column.
+    pub contact: bool,
+}
+
+/// The scene a recording was made in (`None`: no scene column, an older recording).
+pub fn scene_of(text: &str) -> Option<SceneId> {
+    let mut lines = text.lines();
+    let i = lines.next()?.split(',').position(|c| c.trim() == "scene")?;
+    SceneId::parse(lines.next()?.split(',').nth(i)?.trim())
+}
+
+pub fn parse(text: &str) -> Result<Recording, String> {
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines
+        .next()
+        .ok_or("empty recording")?
+        .split(',')
+        .map(str::trim)
+        .collect();
+    let col = |n: &str| head.iter().position(|c| *c == n);
+    let need = |n: &str| col(n).ok_or_else(|| format!("no '{n}' column"));
+    let (Some(ix), Some(iz)) = (col("x"), col("z")) else {
+        return Err(
+            "no position columns: recorded by an older 7m; drive again to record one".into(),
+        );
+    };
+    let (it, iv, ilg, ilat) = (
+        need("t")?,
+        need("speed_kmh")?,
+        need("long_g")?,
+        need("lat_g")?,
+    );
+    let (iscene, iroad, is, id, ic) = (
+        col("scene"),
+        col("road"),
+        col("station"),
+        col("offset"),
+        col("contact_n"),
+    );
+    let mut rec = Recording {
+        scene: None,
+        rows: Vec::new(),
+        contact: ic.is_some(),
+    };
+    for line in lines {
+        let c: Vec<&str> = line.split(',').map(str::trim).collect();
+        let f = |i: Option<usize>| i.and_then(|i| c.get(i)).and_then(|v| v.parse::<f64>().ok());
+        let (Some(t), Some(x), Some(z)) = (f(Some(it)), f(Some(ix)), f(Some(iz))) else {
+            continue;
+        };
+        if rec.scene.is_none() {
+            rec.scene = iscene
+                .and_then(|i| c.get(i))
+                .and_then(|v| SceneId::parse(v));
+        }
+        rec.rows.push(Row {
+            t,
+            speed_kmh: f(Some(iv)).unwrap_or(0.0),
+            long_g: f(Some(ilg)).unwrap_or(0.0),
+            lat_g: f(Some(ilat)).unwrap_or(0.0),
+            x,
+            z,
+            road: f(iroad).map(|r| r as usize),
+            s: f(is).unwrap_or(f64::NAN),
+            d: f(id).unwrap_or(f64::NAN),
+            contact_n: f(ic),
+        });
+    }
+    Ok(rec)
+}
+
+/// Runs of rows whose severity is `Some`: (first, last, row of the largest severity), with
+/// runs less than [`MERGE_S`] apart merged and split at position jumps.
+pub fn runs(rows: &[Row], sev: &[Option<f64>]) -> Vec<(usize, usize, usize)> {
+    let jump = |a: &Row, b: &Row| (a.x - b.x).hypot(a.z - b.z) > JUMP_M;
+    let mut out: Vec<(usize, usize, usize)> = Vec::new();
+    let mut best = f64::MIN;
+    for (i, v) in sev.iter().enumerate() {
+        let Some(v) = *v else { continue };
+        match out.last_mut() {
+            Some(e)
+                if rows[i].t - rows[e.1].t <= MERGE_S
+                    && !rows[e.1..=i].windows(2).any(|w| jump(&w[0], &w[1])) =>
+            {
+                e.1 = i;
+                if v > best {
+                    best = v;
+                    e.2 = i;
+                }
+            }
+            _ => {
+                out.push((i, i, i));
+                best = v;
+            }
+        }
+    }
+    out
+}
+
+/// One excursion or impact, as printed.
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub t: f64,
+    pub duration: f64,
+    pub road: Option<usize>,
+    pub s: f64,
+    pub d: f64,
+    pub x: f64,
+    pub z: f64,
+    pub speed_kmh: f64,
+    /// Excursion: the car's centre left the road (not only a wheel), and the largest
+    /// offset on the same road [m, signed]. Impact: unused.
+    pub centre: bool,
+    pub worst_d: f64,
+    /// Impact: peak contact force [N] (NaN without the contact column), peak horizontal
+    /// acceleration [g], speed lost [km/h].
+    pub force: f64,
+    pub g: f64,
+    pub speed_loss: f64,
+}
+
+/// The event of run `a..=b`, located at row `at`.
+fn event(rows: &[Row], a: usize, b: usize, at: usize) -> Event {
+    // Duration: until the first row after the run (the car is back), else the last row.
+    let end = rows.get(b + 1).map_or(rows[b].t, |r| r.t);
+    let tail = rows[a..].iter().take_while(|r| r.t <= rows[b].t + MERGE_S);
+    let r = &rows[at];
+    Event {
+        t: rows[a].t,
+        duration: end - rows[a].t,
+        road: r.road,
+        s: r.s,
+        d: r.d,
+        x: r.x,
+        z: r.z,
+        speed_kmh: rows[a].speed_kmh.abs(),
+        centre: false,
+        worst_d: r.d,
+        force: rows[a..=b]
+            .iter()
+            .filter_map(|r| r.contact_n)
+            .fold(f64::NAN, f64::max),
+        g: rows[a..=b]
+            .iter()
+            .map(|r| r.long_g.hypot(r.lat_g))
+            .fold(0.0, f64::max),
+        speed_loss: rows[a].speed_kmh.abs()
+            - tail.map(|r| r.speed_kmh.abs()).fold(f64::MAX, f64::min),
+    }
+}
+
+/// Off-road excursions; `off` says whether a row is off the asphalt (`Some(true)`: the
+/// car's centre, `Some(false)`: a wheel only). Located where the car left the road.
+pub fn excursions(rows: &[Row], off: impl Fn(&Row) -> Option<bool>) -> Vec<Event> {
+    let flags: Vec<Option<bool>> = rows.iter().map(off).collect();
+    let sev: Vec<Option<f64>> = flags.iter().map(|f| f.map(|_| 1.0)).collect();
+    runs(rows, &sev)
+        .into_iter()
+        .map(|(a, b, _)| Event {
+            centre: flags[a..=b].contains(&Some(true)),
+            worst_d: rows[a..=b]
+                .iter()
+                .filter(|r| r.road == rows[a].road && r.d.is_finite())
+                .map(|r| r.d)
+                .fold(f64::NAN, |m, d| {
+                    if m.is_nan() || d.abs() > m.abs() {
+                        d
+                    } else {
+                        m
+                    }
+                }),
+            ..event(rows, a, b, a)
+        })
+        .collect()
+}
+
+/// Impacts, located where the contact began: from the contact force, or without that
+/// column from the acceleration.
+pub fn impacts(rec: &Recording) -> Vec<Event> {
+    let sev: Vec<Option<f64>> = rec
+        .rows
+        .iter()
+        .map(|r| match rec.contact {
+            true => r.contact_n.filter(|c| *c > IMPACT_N),
+            false => Some(r.long_g.hypot(r.lat_g)).filter(|g| *g > IMPACT_G),
+        })
+        .collect();
+    runs(&rec.rows, &sev)
+        .into_iter()
+        .map(|(a, b, _)| event(&rec.rows, a, b, a))
+        .collect()
+}
+
+/// Off the asphalt at this row? Checks the centre and a wheel either side across the road.
+fn off_road(t: &SceneTerrain, r: &Row) -> Option<bool> {
+    let ri = r.road.filter(|&ri| ri < t.road_count())?;
+    let ss = t.samples(ri);
+    let n = ss[ss.partition_point(|q| q.s < r.s).min(ss.len() - 1)].n;
+    // On the car's own level (a tunnel floor, not the hill above it): the road's level there.
+    let y = if r.s.is_finite() && r.d.is_finite() {
+        t.road_point(ri, r.s, r.d).2 + 0.3
+    } else {
+        f64::INFINITY
+    };
+    let off = |k: f64| {
+        !matches!(
+            t.surface_near(r.x + k * n[0], r.z + k * n[1], y).0,
+            Surface::Asphalt | Surface::Paint
+        )
+    };
+    let centre = off(0.0);
+    (centre || off(-HALF_TRACK) || off(HALF_TRACK)).then_some(centre)
+}
+
+fn side(d: f64) -> &'static str {
+    if !d.is_finite() {
+        "-"
+    } else if d < 0.0 {
+        "left"
+    } else {
+        "right"
+    }
+}
+
+const PLACE_HEAD: &str = "      time  road    station  side      offset";
+
+/// Time and place of an event (columns of [`PLACE_HEAD`]).
+fn place(e: &Event) -> String {
+    match e.road {
+        Some(r) if e.s.is_finite() => format!(
+            "{:8.1} s  {r:>4}  {:7.0} m  {:<5}  {:+8.2} m",
+            e.t,
+            e.s,
+            side(e.d),
+            e.d
+        ),
+        _ => format!("{:8.1} s  x {:7.1} m  z {:7.1} m{:>9}", e.t, e.x, e.z, ""),
+    }
+}
+
+/// Print where the excursions and impacts of a recording happened. Returns false on error.
+pub fn run(path: &str) -> bool {
+    let rec = match std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|t| parse(&t))
+    {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("7m --where {path}: {e}");
+            return false;
+        }
+    };
+    let rows = &rec.rows;
+    let span = rows.last().map_or(0.0, |r| r.t) - rows.first().map_or(0.0, |r| r.t);
+    let scene = rec.scene.unwrap_or_default();
+    println!(
+        "{path}: {}, {:.1} s, {} rows",
+        scene.label(),
+        span,
+        rows.len()
+    );
+
+    let terrain = match scene {
+        SceneId::Lot => None,
+        SceneId::Ss113 | SceneId::TusaCefalu | SceneId::TusaVillage => match crate::scene::road(scene) {
+            Ok(s) => Some(s.terrain.clone()),
+            Err(e) => {
+                println!("(off-road check skipped: {e})");
+                None
+            }
+        },
+    };
+    if let Some(t) = &terrain {
+        let ex = excursions(rows, |r| off_road(t, r));
+        println!(
+            "\noff-road excursions: {} (a wheel or the car's centre off the asphalt)",
+            ex.len()
+        );
+        if !ex.is_empty() {
+            println!(
+                "{PLACE_HEAD}  {:>8}  {:>8}  {:>8}  {:>9}  worst",
+                "edge", "speed", "time off", "furthest"
+            );
+        }
+        for e in &ex {
+            let edge = e
+                .road
+                .filter(|&r| r < t.road_count() && e.s.is_finite())
+                .map_or(f64::NAN, |r| {
+                    let ss = t.samples(r);
+                    ss[ss.partition_point(|q| q.s < e.s).min(ss.len() - 1)].hw
+                        [usize::from(e.d >= 0.0)]
+                });
+            println!(
+                "{}  {:6.1} m  {:3.0} km/h  {:6.2} s  {:+7.2} m  {}",
+                place(e),
+                edge,
+                e.speed_kmh,
+                e.duration,
+                e.worst_d,
+                if e.centre { "car off" } else { "wheels off" }
+            );
+        }
+    } else if scene == SceneId::Lot {
+        println!("\nparking lot: no road, so no off-road check");
+    }
+
+    let im = impacts(&rec);
+    println!(
+        "\nimpacts: {} ({})",
+        im.len(),
+        if rec.contact {
+            "recorded contact force with rails, barriers, walls"
+        } else {
+            "no contact column: horizontal acceleration above 2 g"
+        }
+    );
+    if !im.is_empty() {
+        println!(
+            "{PLACE_HEAD}  {:>8}  {:>8}  {:>10}  {:>6}  {:>10}",
+            "speed", "contact", "peak force", "peak g", "speed lost"
+        );
+    }
+    for e in &im {
+        let force = if e.force.is_finite() {
+            format!("{:.1} kN", e.force / 1000.0)
+        } else {
+            "-".into()
+        };
+        println!(
+            "{}  {:3.0} km/h  {:6.2} s  {:>10}  {:6.1}  {:5.0} km/h",
+            place(e),
+            e.speed_kmh,
+            e.duration,
+            force,
+            e.g,
+            e.speed_loss.max(0.0)
+        );
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OLD_HEADER: &str = "t,raw_steer,raw_thr,raw_brk,raw_hb,analog,steer,thr,brk,hb,gear,rpm,speed_kmh,vx,vz,yaw_rate,\
+        long_g,lat_g,thr_actual,eng_torque,clutch_slip,clutch_torque,rack,fz_fl,fz_fr,fz_rl,fz_rr,k_fl,k_fr,k_rl,k_rr,\
+        a_fl,a_fr,a_rl,a_rr,s_fl,s_fr,s_rl,s_rr,fx_rl,fx_rr,fy_fl,fy_fr,fy_rl,fy_rr,w_rl,w_rr";
+
+    /// An old-format row with `t`, speed and g set (47 columns).
+    fn old_row(t: f64, kmh: f64, long_g: f64) -> String {
+        let mut c = vec!["0".to_string(); 47];
+        c[0] = format!("{t:.3}");
+        c[10] = "2".into();
+        c[12] = format!("{kmh:.2}");
+        c[16] = format!("{long_g:.3}");
+        c.join(",")
+    }
+
+    #[test]
+    fn csv_round_trip_and_old_format() {
+        let mut text = format!("{OLD_HEADER},{HEADER}\n");
+        text += &format!(
+            "{},{}\n",
+            old_row(1.0, 80.0, 0.1),
+            fields(
+                [10.0, 2.5, -4.0],
+                SceneId::Ss113,
+                Some((1, 1234.5, -2.25)),
+                0.0
+            )
+        );
+        text += &format!(
+            "{},{}\n",
+            old_row(1.02, 79.0, -3.0),
+            fields([10.5, 2.5, -4.0], SceneId::Ss113, None, 51234.0)
+        );
+        assert_eq!(scene_of(&text), Some(SceneId::Ss113));
+        let rec = parse(&text).unwrap();
+        assert_eq!(rec.scene, Some(SceneId::Ss113));
+        assert!(rec.contact);
+        assert_eq!(rec.rows.len(), 2);
+        let r = &rec.rows[0];
+        assert_eq!(
+            (r.t, r.speed_kmh, r.x, r.z, r.road),
+            (1.0, 80.0, 10.0, -4.0, Some(1))
+        );
+        assert_eq!((r.s, r.d, r.contact_n), (1234.5, -2.25, Some(0.0)));
+        let r = &rec.rows[1];
+        assert!(r.road.is_none() && r.s.is_nan() && r.d.is_nan());
+        assert_eq!((r.long_g, r.contact_n), (-3.0, Some(51234.0)));
+        let lot = fields([1.0, 0.0, 2.0], SceneId::Lot, None, 0.0);
+        assert_eq!(lot, "1.000,0.000,2.000,lot,,,,0");
+
+        // An older recording: no position, no scene; a clear error, and replay still reads
+        // its first columns.
+        let old = format!("{OLD_HEADER}\n{}\n", old_row(0.5, 10.0, 0.0));
+        assert_eq!(scene_of(&old), None);
+        assert!(parse(&old).err().unwrap().contains("older"));
+    }
+
+    fn trace(d: impl Fn(f64) -> f64, contact: impl Fn(f64) -> f64) -> Vec<Row> {
+        (0..600)
+            .map(|k| {
+                let t = k as f64 / 60.0;
+                Row {
+                    t,
+                    speed_kmh: 90.0 - t,
+                    x: 25.0 * t,
+                    s: 100.0 + 25.0 * t,
+                    d: d(t),
+                    road: Some(0),
+                    contact_n: Some(contact(t)),
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn excursions_on_a_synthetic_trace() {
+        // Asphalt edge at 3.5 m; drifts right to 5 m between 2 and 3 s (centre off above
+        // 4.2 m), dips left past the edge for 0.2 s at 7 s, with a 0.1 s flicker back on the
+        // road inside the first one (merged).
+        let d = |t: f64| {
+            if (2.0..3.0).contains(&t) && !(2.5..2.6).contains(&t) {
+                3.6 + 1.4 * (1.0 - (2.0 * (t - 2.5)).abs())
+            } else if (7.0..7.2).contains(&t) {
+                -3.8
+            } else {
+                0.5
+            }
+        };
+        let rows = trace(d, |_| 0.0);
+        let off = |r: &Row| (r.d.abs() > 3.5).then_some(r.d.abs() > 4.2);
+        let ex = excursions(&rows, off);
+        assert_eq!(ex.len(), 2, "{ex:?}");
+        let e = &ex[0];
+        assert!(
+            (e.t - 2.0).abs() < 0.02 && (e.duration - 1.0).abs() < 0.03,
+            "{e:?}"
+        );
+        assert!(
+            e.centre
+                && side(e.d) == "right"
+                && (e.d - 3.6).abs() < 0.1
+                && (e.worst_d - 5.0).abs() < 0.1,
+            "{e:?}"
+        );
+        assert!(
+            (e.s - 150.0).abs() < 1.0 && (e.speed_kmh - 88.0).abs() < 0.1,
+            "{e:?}"
+        );
+        let e = &ex[1];
+        assert!(
+            !e.centre
+                && side(e.d) == "left"
+                && e.worst_d == -3.8
+                && (e.duration - 0.2).abs() < 0.03,
+            "{e:?}"
+        );
+        assert!(impacts(&Recording {
+            scene: Some(SceneId::Ss113),
+            rows,
+            contact: true
+        })
+        .is_empty());
+
+        // A position jump (reset) splits an excursion.
+        let mut rows = trace(|t| if t > 1.0 && t < 2.0 { 4.0 } else { 0.0 }, |_| 0.0);
+        for r in &mut rows[90..] {
+            r.x += 50.0;
+        }
+        assert_eq!(excursions(&rows, off).len(), 2);
+    }
+
+    #[test]
+    fn impacts_from_contact_force_or_g() {
+        // A rail hit at 4 s: 0.15 s of contact at 60 kN, the car slowing 20 km/h.
+        let mut rows = trace(
+            |_| 4.4,
+            |t| {
+                if (4.0..4.15).contains(&t) {
+                    60_000.0
+                } else {
+                    0.0
+                }
+            },
+        );
+        for r in rows.iter_mut().filter(|r| r.t > 4.1) {
+            r.speed_kmh -= 20.0;
+        }
+        rows[244].lat_g = 3.5;
+        let rec = Recording {
+            scene: Some(SceneId::Ss113),
+            rows: rows.clone(),
+            contact: true,
+        };
+        let im = impacts(&rec);
+        assert_eq!(im.len(), 1, "{im:?}");
+        let e = &im[0];
+        assert!(
+            (e.t - 4.0).abs() < 0.02 && (e.duration - 0.15).abs() < 0.03,
+            "{e:?}"
+        );
+        assert!(
+            e.force == 60_000.0 && (e.g - 3.5).abs() < 1e-9 && (e.speed_loss - 20.0).abs() < 1.0,
+            "{e:?}"
+        );
+        assert_eq!((side(e.d), e.road), ("right", Some(0)));
+        // Without the contact column: the g spike.
+        let rows = rows
+            .into_iter()
+            .map(|r| Row {
+                contact_n: None,
+                ..r
+            })
+            .collect();
+        let im = impacts(&Recording {
+            contact: false,
+            rows,
+            ..rec
+        });
+        assert_eq!(im.len(), 1);
+        assert!(
+            im[0].force.is_nan() && (im[0].t - 244.0 / 60.0).abs() < 1e-9,
+            "{:?}",
+            im[0]
+        );
+    }
+}

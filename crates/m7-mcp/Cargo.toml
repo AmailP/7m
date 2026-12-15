@@ -3,7 +3,7 @@ name = "m7-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "MCP server (stdio) relaying live setup-tuning tools to a running 7m: Parking Lot Drift (started with --control)"
+description = "MCP server (stdio) relaying live setup-tuning tools to a running 7m (started with --control)"
 
 [dependencies]
 serde_json = "1"

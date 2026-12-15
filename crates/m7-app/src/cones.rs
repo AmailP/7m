@@ -3,9 +3,9 @@
 //! equal and opposite force through `add_external_force`.
 
 use crate::contact::{rect_closest, CarKin, CAR_PIECES};
-use m7_physics::Terrain;
 use crate::layout::{LOT_HALF_X, LOT_HALF_Z};
 use m7_physics::nalgebra::{Matrix3, Point3, Quaternion, UnitQuaternion, Vector3};
+use m7_physics::Terrain;
 
 pub const CONE_HEIGHT: f64 = 0.50;
 pub const CONE_BASE: f64 = 0.17; // base half width / rim radius
@@ -72,16 +72,29 @@ impl Cone {
     /// Lowest point of the cone above ground (negative means sunk).
     pub fn min_height(&self) -> f64 {
         let base = self.base_position();
-        sample_points().iter().map(|p| (base + self.q * p).y).fold(f64::INFINITY, f64::min)
+        sample_points()
+            .iter()
+            .map(|p| (base + self.q * p).y)
+            .fold(f64::INFINITY, f64::min)
     }
 
     pub fn is_finite(&self) -> bool {
-        self.x.iter().chain(self.v.iter()).chain(self.w.iter()).all(|v| v.is_finite())
+        self.x
+            .iter()
+            .chain(self.v.iter())
+            .chain(self.w.iter())
+            .all(|v| v.is_finite())
             && self.q.coords.iter().all(|v| v.is_finite())
     }
 
     /// Advance by `dt`. Returns contact forces on the car (world force, world point).
-    pub fn step(&mut self, dt: f64, car: &CarKin, terrain: &dyn Terrain, car_forces: &mut Vec<(Vector3<f64>, Point3<f64>)>) {
+    pub fn step(
+        &mut self,
+        dt: f64,
+        car: &CarKin,
+        terrain: &dyn Terrain,
+        car_forces: &mut Vec<(Vector3<f64>, Point3<f64>)>,
+    ) {
         // Wake up when the car is near.
         let car_pos = car.pose.translation.vector;
         let near = (car_pos.x - self.x.x).hypot(car_pos.z - self.x.z) < 2.8;
@@ -106,7 +119,11 @@ impl Cone {
                 let fn_ = (K_GROUND * (h - p.y) - C_GROUND * vp.y).max(0.0);
                 let vt = Vector3::new(vp.x, 0.0, vp.z);
                 let vt_len = vt.norm();
-                let ft = if vt_len > 1e-9 { -vt / vt_len * (MU_GROUND * fn_).min(CT_GROUND * vt_len) } else { Vector3::zeros() };
+                let ft = if vt_len > 1e-9 {
+                    -vt / vt_len * (MU_GROUND * fn_).min(CT_GROUND * vt_len)
+                } else {
+                    Vector3::zeros()
+                };
                 let f = Vector3::new(ft.x, fn_, ft.z);
                 force += f;
                 torque += r.cross(&f);
@@ -130,7 +147,11 @@ impl Cone {
                     let mut vt = rel - n * vn;
                     vt.y = 0.0; // the car's sides are vertical: no vertical friction
                     let vt_len = vt.norm();
-                    let ft = if vt_len > 1e-9 { -vt / vt_len * (MU_CAR * fn_).min(C_CAR * vt_len) } else { Vector3::zeros() };
+                    let ft = if vt_len > 1e-9 {
+                        -vt / vt_len * (MU_CAR * fn_).min(C_CAR * vt_len)
+                    } else {
+                        Vector3::zeros()
+                    };
                     // A bumper hit lifts the cone a little as well (sloped nose / tyre).
                     let f = n * fn_ + ft + Vector3::new(0.0, 0.15 * fn_, 0.0);
                     // Act slightly above the CoM: the base friction does the tipping, and the

@@ -15,7 +15,10 @@ pub struct MeshBuilder {
 
 impl MeshBuilder {
     pub fn new() -> Self {
-        MeshBuilder { colour: [1.0; 4], ..Default::default() }
+        MeshBuilder {
+            colour: [1.0; 4],
+            ..Default::default()
+        }
     }
 
     /// Triangle; if `outside` is given the winding is flipped so the normal points away
@@ -48,7 +51,8 @@ impl MeshBuilder {
 
     /// Axis-aligned box with centre and half extents, optionally rotated.
     pub fn cuboid(&mut self, centre: Vec3, half: Vec3, rot: Quat) {
-        let p = |x: f32, y: f32, z: f32| centre + rot * Vec3::new(x * half.x, y * half.y, z * half.z);
+        let p =
+            |x: f32, y: f32, z: f32| centre + rot * Vec3::new(x * half.x, y * half.y, z * half.z);
         let c = [
             p(-1., -1., -1.),
             p(1., -1., -1.),
@@ -59,7 +63,14 @@ impl MeshBuilder {
             p(1., 1., 1.),
             p(-1., 1., 1.),
         ];
-        for f in [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [3, 2, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5]] {
+        for f in [
+            [0, 1, 2, 3],
+            [4, 5, 6, 7],
+            [0, 1, 5, 4],
+            [3, 2, 6, 7],
+            [0, 3, 7, 4],
+            [1, 2, 6, 5],
+        ] {
             self.quad(c[f[0]], c[f[1]], c[f[2]], c[f[3]], Some(centre));
         }
     }
@@ -98,7 +109,10 @@ impl MeshBuilder {
                 self.quad(r0[i], r1[i], r1[j], r0[j], Some(c));
             }
         }
-        let caps = [(cap_start, 0usize, 1usize), (cap_end, rings.len() - 1, rings.len() - 2)];
+        let caps = [
+            (cap_start, 0usize, 1usize),
+            (cap_end, rings.len() - 1, rings.len() - 2),
+        ];
         for (on, idx, nb) in caps {
             if !on {
                 continue;
@@ -118,7 +132,12 @@ impl MeshBuilder {
     /// A tiny triangle far below the ground: a valid stand-in for meshes filled later.
     pub fn placeholder() -> Mesh {
         let mut b = MeshBuilder::new();
-        b.tri(Vec3::new(0.0, -50.0, 0.0), Vec3::new(0.01, -50.0, 0.0), Vec3::new(0.0, -50.0, 0.01), None);
+        b.tri(
+            Vec3::new(0.0, -50.0, 0.0),
+            Vec3::new(0.01, -50.0, 0.0),
+            Vec3::new(0.0, -50.0, 0.01),
+            None,
+        );
         b.build()
     }
 
@@ -132,10 +151,13 @@ impl MeshBuilder {
                 [l.red, l.green, l.blue, l.alpha]
             })
             .collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
     }
 }
 
@@ -209,7 +231,16 @@ pub fn ball(b: &mut MeshBuilder, c: Vec3, r: f32, scale: Vec3) {
 }
 
 /// Arc mudguard appended to `b`: around an axis parallel to Z through `centre`.
-pub fn arc_into(b: &mut MeshBuilder, centre: Vec3, r: f32, w: f32, t: f32, a0: f32, a1: f32, segs: usize) {
+pub fn arc_into(
+    b: &mut MeshBuilder,
+    centre: Vec3,
+    r: f32,
+    w: f32,
+    t: f32,
+    a0: f32,
+    a1: f32,
+    segs: usize,
+) {
     let pt = |a: f32, rr: f32, z: f32| centre + Vec3::new(rr * a.cos(), rr * a.sin(), z);
     let hz = w * 0.5;
     for k in 0..segs {
@@ -219,9 +250,33 @@ pub fn arc_into(b: &mut MeshBuilder, centre: Vec3, r: f32, w: f32, t: f32, a0: f
         let (ro, ri) = (r + t, r);
         let far = pt(um, r * 4.0, 0.0);
         let mid = pt(um, r + 0.5 * t, 0.0);
-        b.quad(pt(u0, ro, -hz), pt(u1, ro, -hz), pt(u1, ro, hz), pt(u0, ro, hz), Some(centre));
-        b.quad(pt(u0, ri, -hz), pt(u1, ri, -hz), pt(u1, ri, hz), pt(u0, ri, hz), Some(far));
-        b.quad(pt(u0, ri, hz), pt(u1, ri, hz), pt(u1, ro, hz), pt(u0, ro, hz), Some(mid - Vec3::Z));
-        b.quad(pt(u0, ri, -hz), pt(u1, ri, -hz), pt(u1, ro, -hz), pt(u0, ro, -hz), Some(mid + Vec3::Z));
+        b.quad(
+            pt(u0, ro, -hz),
+            pt(u1, ro, -hz),
+            pt(u1, ro, hz),
+            pt(u0, ro, hz),
+            Some(centre),
+        );
+        b.quad(
+            pt(u0, ri, -hz),
+            pt(u1, ri, -hz),
+            pt(u1, ri, hz),
+            pt(u0, ri, hz),
+            Some(far),
+        );
+        b.quad(
+            pt(u0, ri, hz),
+            pt(u1, ri, hz),
+            pt(u1, ro, hz),
+            pt(u0, ro, hz),
+            Some(mid - Vec3::Z),
+        );
+        b.quad(
+            pt(u0, ri, -hz),
+            pt(u1, ri, -hz),
+            pt(u1, ro, -hz),
+            pt(u0, ro, -hz),
+            Some(mid + Vec3::Z),
+        );
     }
 }

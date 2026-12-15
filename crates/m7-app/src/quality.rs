@@ -1,0 +1,607 @@
+//! Graphics quality: the presets `low`, `medium` and `high`, chosen with `--quality`, in the
+//! setup drawer ("Engine & setups" tab) or automatically (`auto`, the default).
+//!
+//! `auto` picks a preset from the graphics adapter on start (discrete GPUs and the
+//! unified-memory GPUs of recent Macs, which report as integrated on Metal with no PCI
+//! vendor id -> `high`; other integrated and software renderers -> `low`; unknown ->
+//! `medium`), then a frame-time governor steps it down only when the game cannot hold
+//! 60 fps: one frame in ten slower than 55 fps (60 less a margin for the jitter of a 60 Hz
+//! display) in two 10 s windows in a row. It tries one step up again after a quiet while
+//! (two minutes with nine frames in ten at 58 fps or better), at most twice per preset.
+//! Single slow frames never count. A toast says when it
+//! changes. Choosing a preset by hand turns the governor off. The choice is saved in
+//! `graphics.json` next to `controls.json` (`--quality` applies to one run only; `--bench`
+//! and `--screenshot` never read or write the file).
+//!
+//! What a preset sets (`high` is the game's original look):
+//!
+//! | | low | medium | high |
+//! |---|---|---|---|
+//! | MSAA | off | 2x | 4x |
+//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 2048, 140 m |
+//! | streamed chunks loaded within | 500 m | 700 m | 900 m |
+//! | detail ranges (trees, buildings, props) | x 0.45 | x 0.7 | x 1 |
+//! | masonry wall faces, verge grass and posts | none | x 0.7 | 220 m, 160 m |
+//! | smoke puffs / skid quads | 40 / 800 | 100 / 2000 | 160 / 3000 |
+//!
+//! On every preset the ground (terrain, junction surfaces, paint, water) casts no shadow;
+//! the road surface casts (bridge decks) only on `high`.
+
+use bevy::light::CascadeShadowConfigBuilder;
+use bevy::prelude::*;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Preset {
+    Low = 0,
+    Medium = 1,
+    High = 2,
+}
+
+/// Sun shadow settings of a preset.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub cascades: usize,
+    pub size: usize,
+    pub first: f32,
+    pub distance: f32,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 3] = [Preset::Low, Preset::Medium, Preset::High];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Low => "low",
+            Preset::Medium => "medium",
+            Preset::High => "high",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Preset> {
+        Preset::ALL
+            .into_iter()
+            .find(|p| p.name() == s.trim().to_lowercase())
+    }
+
+    fn from_u8(v: u8) -> Preset {
+        match v {
+            0 => Preset::Low,
+            1 => Preset::Medium,
+            _ => Preset::High,
+        }
+    }
+
+    pub fn down(self) -> Option<Preset> {
+        match self {
+            Preset::High => Some(Preset::Medium),
+            Preset::Medium => Some(Preset::Low),
+            Preset::Low => None,
+        }
+    }
+
+    pub fn up(self) -> Option<Preset> {
+        match self {
+            Preset::Low => Some(Preset::Medium),
+            Preset::Medium => Some(Preset::High),
+            Preset::High => None,
+        }
+    }
+
+    pub fn msaa(self) -> Msaa {
+        match self {
+            Preset::Low => Msaa::Off,
+            // (WebGL2 offers 4x only: the web build has no 2x step.)
+            Preset::Medium if cfg!(target_arch = "wasm32") => Msaa::Off,
+            Preset::Medium => Msaa::Sample2,
+            Preset::High => Msaa::Sample4,
+        }
+    }
+
+    pub fn shadow(self) -> Option<Shadow> {
+        match self {
+            Preset::Low => None,
+            Preset::Medium => Some(Shadow {
+                cascades: 2,
+                size: 1024,
+                first: 18.0,
+                distance: 100.0,
+            }),
+            Preset::High => Some(Shadow {
+                cascades: 3,
+                size: 2048,
+                first: 14.0,
+                distance: 140.0,
+            }),
+        }
+    }
+
+    /// Streamed chunks: loaded within, dropped beyond [m].
+    pub fn radii(self) -> (f64, f64) {
+        match self {
+            Preset::Low => (350.0, 550.0),
+            Preset::Medium => (700.0, 900.0),
+            Preset::High => (crate::stream::LOAD, crate::stream::UNLOAD),
+        }
+    }
+
+    /// The most pixels the 3D view is drawn at (`low` 1280x720, `medium` 1920x1080, `high`
+    /// the window's own); scaled up under the full-resolution HUD.
+    pub fn pixel_cap(self) -> Option<u64> {
+        match self {
+            Preset::Low => Some(1280 * 720),
+            Preset::Medium => Some(1920 * 1080),
+            Preset::High => None,
+        }
+    }
+
+    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`).
+    pub fn range(self, group: u8) -> Option<f32> {
+        let r = crate::road_view::layer_range(group)?;
+        Some(match self {
+            Preset::High => r,
+            Preset::Medium => r * 0.7,
+            // Trees 200 m, buildings and walls 350 m, props 80 m.
+            Preset::Low => match group {
+                3 => 200.0,
+                6 => 80.0,
+                _ => 350.0,
+            },
+        })
+    }
+
+    pub fn smoke(self) -> usize {
+        match self {
+            Preset::Low => 40,
+            Preset::Medium => 100,
+            Preset::High => 160,
+        }
+    }
+
+    pub fn skid_quads(self) -> usize {
+        match self {
+            Preset::Low => 800,
+            Preset::Medium => 2000,
+            Preset::High => 3000,
+        }
+    }
+
+    /// Lighter chunk geometry (`road_view::LOW_GEOMETRY`).
+    pub fn coarse_terrain(self) -> bool {
+        self == Preset::Low
+    }
+
+    /// Whether the road surface casts shadows (bridge decks over the ground below).
+    pub fn road_casts(self) -> bool {
+        self == Preset::High
+    }
+}
+
+/// The preset in force, for code outside the ECS (streaming, effects).
+static CURRENT: AtomicU8 = AtomicU8::new(Preset::High as u8);
+
+pub fn current() -> Preset {
+    Preset::from_u8(CURRENT.load(Ordering::Relaxed))
+}
+
+/// The automatic first choice from the adapter: device type, backend and PCI vendor id.
+pub fn pick(device: &str, backend: &str, vendor: u32) -> Preset {
+    // (A recent Mac's GPU shares the memory like an integrated one but is much faster;
+    // Metal reports it with vendor id 0, older Macs' integrated GPUs with a PCI id.)
+    let unified_mac = backend == "Metal" && vendor == 0;
+    match device {
+        "DiscreteGpu" => Preset::High,
+        "IntegratedGpu" if unified_mac => Preset::High,
+        "IntegratedGpu" | "Cpu" | "VirtualGpu" => Preset::Low,
+        _ => Preset::Medium,
+    }
+}
+
+/// A governor decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Down,
+    Up,
+}
+
+/// Frame-time governor (pure: fed frame times, answers with a step). It judges 10 s
+/// windows by their 90th-percentile frame time, so isolated hitches (a chunk upload, a
+/// missed refresh, another program taking the CPU for a moment) never count: only when
+/// one frame in ten is slower than 55 fps in two windows running does it step down.
+/// Frames marked `skip` (streaming spawned or swapped meshes, a preset was applied, the
+/// window is unfocused or was resized) are left out.
+#[derive(Clone, Debug, Default)]
+pub struct Governor {
+    window: Vec<f32>,
+    window_t: f64,
+    slow_windows: u32,
+    good_s: f64,
+    /// Up-steps tried per preset (index = preset), capped so it cannot oscillate.
+    tries_up: [u8; 3],
+    /// No decision before this time [s] (after a change or a long frame).
+    hold_until: f64,
+    /// Median frame time of the last judged window [ms].
+    pub median_ms: f32,
+}
+
+/// Window length [s] and thresholds (90th-percentile frame rate) of the governor.
+pub const GOV_WINDOW: f64 = 10.0;
+pub const GOV_SLOW_FPS: f64 = 55.0;
+pub const GOV_GOOD_FPS: f64 = 58.0;
+pub const GOV_UP_AFTER: f64 = 120.0;
+
+/// `--bench`: count frames of an unfocused window too (bench windows often are).
+pub static BENCH_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Presets applied so far (`--bench`'s frame trace, the governor's skipped frames).
+pub static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// Good time before a step up [s] (`GOV_UP_AFTER`; `--bench-gov-up S` shortens it to check
+/// the step up in a short run), as f64 bits.
+pub static UP_AFTER: AtomicU64 = AtomicU64::new(GOV_UP_AFTER.to_bits());
+
+impl Governor {
+    /// One frame of `ms` at app time `now` [s] while on `preset`.
+    pub fn push(&mut self, ms: f32, now: f64, preset: Preset, skip: bool) -> Option<Step> {
+        // Loading pauses and the like say nothing about the steady frame rate.
+        if ms > 250.0 {
+            self.hold_until = now + 2.0;
+            self.window.clear();
+            self.window_t = now;
+            return None;
+        }
+        if now < self.hold_until {
+            self.window_t = now;
+            return None;
+        }
+        if !skip {
+            self.window.push(ms);
+        }
+        if now - self.window_t < GOV_WINDOW {
+            return None;
+        }
+        let span = now - self.window_t;
+        self.window_t = now;
+        let mut w = std::mem::take(&mut self.window);
+        // (Mostly skipped frames: no verdict.)
+        if (w.len() as f64) < 0.5 * span * 30.0 {
+            return None;
+        }
+        w.sort_by(|a, b| a.total_cmp(b));
+        self.median_ms = w[w.len() / 2];
+        let p90 = w[(w.len() * 9 / 10).min(w.len() - 1)] as f64;
+        let fps90 = 1000.0 / p90;
+        if fps90 < GOV_SLOW_FPS {
+            self.slow_windows += 1;
+            self.good_s = 0.0;
+            if self.slow_windows >= 2 && preset.down().is_some() {
+                self.slow_windows = 0;
+                self.hold_until = now + 5.0;
+                return Some(Step::Down);
+            }
+        } else {
+            self.slow_windows = 0;
+            if fps90 >= GOV_GOOD_FPS {
+                self.good_s += span;
+            } else {
+                self.good_s = 0.0;
+            }
+            if self.good_s >= f64::from_bits(UP_AFTER.load(Ordering::Relaxed))
+                && preset.up().is_some()
+                && self.tries_up[preset as usize] < 2
+            {
+                self.tries_up[preset as usize] += 1;
+                self.good_s = 0.0;
+                self.hold_until = now + 5.0;
+                return Some(Step::Up);
+            }
+        }
+        None
+    }
+}
+
+#[derive(Resource)]
+pub struct Graphics {
+    pub preset: Preset,
+    /// What the adapter detection picked (auto).
+    pub picked: Option<Preset>,
+    /// The governor may change the preset.
+    pub auto: bool,
+    /// Save changes made in the drawer to `graphics.json`.
+    pub persist: bool,
+    /// Pick the preset from the adapter on the first frame.
+    pub detect: bool,
+    gov: Governor,
+    applied: Option<Preset>,
+}
+
+impl Graphics {
+    pub fn label(&self) -> String {
+        format!(
+            "{}{}",
+            self.preset.name(),
+            if self.auto { " (auto)" } else { "" }
+        )
+    }
+
+    /// The drawer: set a preset by hand (`None`: auto).
+    pub fn choose(&mut self, p: Option<Preset>) {
+        match p {
+            Some(p) => {
+                self.preset = p;
+                self.auto = false;
+                self.detect = false;
+            }
+            None => {
+                self.auto = true;
+                self.detect = true;
+                self.gov = Governor::default();
+            }
+        }
+        if self.persist {
+            save(if self.auto {
+                "auto"
+            } else {
+                self.preset.name()
+            });
+        }
+    }
+}
+
+fn file() -> std::path::PathBuf {
+    crate::paths::dirs().config.join("graphics.json")
+}
+
+fn load_saved() -> Option<String> {
+    let text = crate::store::read_to_string(&file()).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v["quality"].as_str().map(str::to_string)
+}
+
+fn save(q: &str) {
+    let path = file();
+    if let Some(d) = path.parent() {
+        let _ = crate::store::create_dir_all(d);
+    }
+    if let Err(e) = crate::store::write(
+        &path,
+        &(serde_json::json!({ "quality": q }).to_string() + "\n"),
+    ) {
+        warn!("cannot save {}: {e}", path.display());
+    }
+}
+
+/// The settings for this run: `--quality` (this run only), else the saved choice (not for
+/// `--bench` / `--screenshot`), else auto.
+pub fn from_args(args: &[String], tool_run: bool, screenshot: bool) -> Graphics {
+    let arg = args
+        .iter()
+        .position(|a| a == "--quality")
+        .and_then(|i| args.get(i + 1).cloned());
+    let saved = if tool_run { None } else { load_saved() };
+    let want = arg.clone().or(saved).unwrap_or_else(|| "auto".into());
+    let fixed = Preset::parse(&want);
+    if fixed.is_none() && want != "auto" {
+        warn!("--quality must be low, medium, high or auto; using auto");
+    }
+    Graphics {
+        preset: fixed.unwrap_or(Preset::High),
+        // Screenshots are single takes: no governor.
+        auto: fixed.is_none() && !screenshot,
+        persist: arg.is_none() && !tool_run,
+        detect: fixed.is_none(),
+        gov: Governor::default(),
+        applied: None,
+        picked: None,
+    }
+}
+
+pub struct QualityPlugin(pub std::sync::Mutex<Option<Graphics>>);
+
+impl Plugin for QualityPlugin {
+    fn build(&self, app: &mut App) {
+        let g = self.0.lock().unwrap().take().expect("quality settings");
+        CURRENT.store(g.preset as u8, Ordering::Relaxed);
+        app.insert_resource(g)
+            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn govern(
+    time: Res<Time<Real>>,
+    mut g: ResMut<Graphics>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    mut ui: ResMut<crate::control::ControlUi>,
+    windows: Query<&Window>,
+    mut resized: MessageReader<bevy::window::WindowResized>,
+    mut seen: Local<(u64, u64, u32)>,
+) {
+    let now = time.elapsed_secs_f64();
+    if g.detect {
+        g.detect = false;
+        if let Some(a) = adapter {
+            let p = pick(
+                &format!("{:?}", a.device_type),
+                &format!("{:?}", a.backend),
+                a.vendor,
+            );
+            info!(
+                "graphics: {} ({:?}, {:?}) -> quality {}",
+                a.name,
+                a.device_type,
+                a.backend,
+                p.name()
+            );
+            g.preset = p;
+            g.picked = Some(p);
+        }
+    }
+    // Frames that say nothing about the steady rate: streaming spawned or swapped meshes
+    // (this frame or the two before: rendering lags the main thread), a preset was
+    // applied, the window is unfocused or was resized.
+    let act = crate::stream::ACTIVITY.load(Ordering::Relaxed);
+    let chg = CHANGES.load(Ordering::Relaxed);
+    let busy = act != seen.0 || chg != seen.1;
+    *seen = (act, chg, if busy { 3 } else { seen.2.saturating_sub(1) });
+    let unfocused = !BENCH_FOCUS.load(Ordering::Relaxed) && windows.iter().any(|w| !w.focused);
+    let skip = seen.2 > 0 || unfocused || resized.read().count() > 0;
+    if !g.auto {
+        return;
+    }
+    let ms = time.delta_secs() * 1e3;
+    let preset = g.preset;
+    if let Some(step) = g.gov.push(ms, now, preset, skip) {
+        let next = match step {
+            Step::Down => preset.down(),
+            Step::Up => preset.up(),
+        };
+        // Not below `medium` on an adapter that picked `high` while half the frames still
+        // make 60 fps (the slow tenth is then hitches, which `low` does not cure).
+        let floor = g.picked == Some(Preset::High)
+            && step == Step::Down
+            && preset == Preset::Medium
+            && g.gov.median_ms < 1000.0 / 60.0;
+        if floor {
+            info!(
+                "graphics quality stays medium (median {:.1} ms: the slow frames are hitches)",
+                g.gov.median_ms
+            );
+        } else if let Some(p) = next {
+            g.preset = p;
+            let msg = format!("graphics quality {} -> {} (auto)", preset.name(), p.name());
+            info!("{msg}");
+            ui.toasts.push((msg, now + 4.0));
+        }
+    }
+}
+
+/// Make the world match the preset (on start and whenever it changes).
+#[allow(clippy::too_many_arguments)]
+fn apply(
+    mut commands: Commands,
+    mut g: ResMut<Graphics>,
+    cams: Query<Entity, With<crate::camera::MainCamera>>,
+    mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
+    mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
+    chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
+) {
+    let p = g.preset;
+    if g.applied == Some(p) {
+        return;
+    }
+    let Ok(cam) = cams.single() else { return };
+    if suns.is_empty() {
+        return;
+    }
+    CURRENT.store(p as u8, Ordering::Relaxed);
+    CHANGES.fetch_add(1, Ordering::Relaxed);
+    commands.entity(cam).insert(p.msaa());
+    for (e, mut sun) in &mut suns {
+        match p.shadow() {
+            Some(s) => {
+                sun.shadow_maps_enabled = true;
+                shadow_map.size = s.size;
+                commands.entity(e).insert(
+                    CascadeShadowConfigBuilder {
+                        // (WebGL2 has one cascade)
+                        num_cascades: if cfg!(target_arch = "wasm32") { 1 } else { s.cascades },
+                        first_cascade_far_bound: s.first,
+                        maximum_distance: s.distance,
+                        ..default()
+                    }
+                    .build(),
+                );
+            }
+            None => sun.shadow_maps_enabled = false,
+        }
+    }
+    for (e, grp) in &chunks {
+        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
+    }
+    g.applied = Some(p);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_pick() {
+        assert_eq!(pick("IntegratedGpu", "Vulkan", 0x8086), Preset::Low);
+        assert_eq!(pick("IntegratedGpu", "Metal", 0x8086), Preset::Low);
+        assert_eq!(pick("IntegratedGpu", "Metal", 0), Preset::High);
+        assert_eq!(pick("DiscreteGpu", "Vulkan", 0x1002), Preset::High);
+        assert_eq!(pick("Cpu", "Vulkan", 0x10005), Preset::Low);
+        assert_eq!(pick("Other", "Gl", 0), Preset::Medium);
+    }
+
+    fn feed(g: &mut Governor, t: &mut f64, secs: f64, ms: f32, p: Preset) -> Vec<Step> {
+        let mut out = Vec::new();
+        let end = *t + secs;
+        while *t < end {
+            *t += ms as f64 / 1000.0;
+            out.extend(g.push(ms, *t, p, false));
+        }
+        out
+    }
+
+    #[test]
+    fn governor_steps_down_under_load_and_back_up_once_it_is_gone() {
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        // Smooth 60 fps: nothing happens.
+        assert!(feed(&mut g, &mut t, 30.0, 16.6, Preset::High).is_empty());
+        // 40 fps: one step down after two slow windows.
+        let s = feed(&mut g, &mut t, 25.0, 25.0, Preset::High);
+        assert_eq!(s, vec![Step::Down]);
+        // Load gone: up again only after two quiet minutes.
+        assert!(feed(&mut g, &mut t, 100.0, 16.6, Preset::Medium).is_empty());
+        let s = feed(&mut g, &mut t, 40.0, 16.6, Preset::Medium);
+        assert_eq!(s, vec![Step::Up]);
+        // A single loading hitch is ignored.
+        assert!(feed(&mut g, &mut t, 0.5, 400.0, Preset::High).is_empty());
+        assert!(feed(&mut g, &mut t, 10.0, 16.6, Preset::High).is_empty());
+    }
+
+    #[test]
+    fn governor_ignores_isolated_hitches() {
+        // 120 Hz with a 50 ms frame every second and a 90 ms one every 5 s (what a busy
+        // machine's present stalls look like): never a step.
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        let mut n = 0u64;
+        while t < 300.0 {
+            n += 1;
+            let ms = if n % 600 == 0 {
+                90.0
+            } else if n % 120 == 0 {
+                50.0
+            } else {
+                8.33
+            };
+            t += ms as f64 / 1000.0;
+            assert_eq!(g.push(ms, t, Preset::High, false), None, "at {t:.1} s");
+        }
+        // Skipped frames do not count even when slow.
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        while t < 60.0 {
+            t += 0.04;
+            assert_eq!(g.push(40.0, t, Preset::High, true), None);
+        }
+    }
+
+    #[test]
+    fn governor_does_not_oscillate() {
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        let mut ups = 0;
+        for _ in 0..10 {
+            let s = feed(&mut g, &mut t, 25.0, 25.0, Preset::High);
+            assert!(s.iter().all(|s| *s == Step::Down));
+            ups += feed(&mut g, &mut t, 130.0, 16.6, Preset::Medium).len();
+        }
+        assert!(ups <= 2, "{ups}");
+    }
+}

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7m</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111214; color: #c9ccd1;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #m7-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  #m7-loading { position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1.2em; background: #111214; padding: 2em; }
+  #m7-loading[hidden] { display: none; }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; color: #eceef1; letter-spacing: .02em; }
+  #m7-status { font-family: ui-monospace, Menlo, Consolas, monospace; color: #e6e8eb; min-height: 1.5em;
+    text-align: center; max-width: 60em; overflow-wrap: anywhere; }
+  .keys { color: #9aa0a8; text-align: center; }
+  .credits { max-width: 52em; font-size: 12px; color: #80868f; text-align: center; }
+  a { color: #a9b4c4; }
+</style>
+</head>
+<body>
+<canvas id="m7-canvas" tabindex="0"></canvas>
+<div id="m7-loading">
+  <h1>7m</h1>
+  <div id="m7-status">loading the game...</div>
+  <div class="keys">
+    arrows drive, Space handbrake, A / Z shift, R reset, C camera, H help, Tab setup drawer<br>
+    a gamepad works too (press a button once it is connected)<br>
+    <a href="?">parking lot</a> &middot; <a href="?scene=ss113">SS113 (real road, 7.5 MB)</a>
+    &middot; quality: <a href="?quality=low">low</a> / <a href="?quality=medium">medium</a> /
+    <a href="?quality=high">high</a> (default auto)
+  </div>
+  <div class="credits">
+    Road scenes (SS113, tusa-cefalu): &copy; OpenStreetMap contributors (ODbL);
+    Terrain: Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale Nazionale,
+    Piano Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified);
+    Contains modified Copernicus DEM data, &copy; DLR e.V. 2010-2014 and &copy; Airbus
+    Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union
+    and ESA; colours checked against Copernicus Sentinel data 2025.
+    The scene files are offered under the ODbL 1.0 (SCENE-LICENCE.md).
+  </div>
+</div>
+<script>
+  // Browsers start audio suspended until the page is used: keep the game's audio contexts
+  // and resume them on the first key or click.
+  (function () {
+    const Base = window.AudioContext || window.webkitAudioContext;
+    if (!Base) return;
+    const contexts = [];
+    class Tracked extends Base {
+      constructor(...a) { super(...a); contexts.push(this); }
+    }
+    window.AudioContext = Tracked;
+    window.webkitAudioContext = Tracked;
+    const resume = () => contexts.forEach((c) => c.state === "suspended" && c.resume());
+    ["pointerdown", "keydown", "touchend"].forEach((e) =>
+      window.addEventListener(e, resume, { capture: true }));
+  })();
+  // Keys go to the game: keep the canvas focused.
+  const canvas = document.getElementById("m7-canvas");
+  canvas.addEventListener("pointerdown", () => canvas.focus());
+  window.addEventListener("load", () => canvas.focus());
+  if (!document.createElement("canvas").getContext("webgl2")) {
+    document.getElementById("m7-status").textContent =
+      "this browser has no WebGL2, which the game needs";
+  }
+</script>
+<script type="module">
+  import init from "./7m.js";
+  init().catch((e) => {
+    document.getElementById("m7-loading").hidden = false;
+    document.getElementById("m7-status").textContent = "the game could not start: " + e;
+    console.error(e);
+  });
+</script>
+</body>
+</html>

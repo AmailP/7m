@@ -1,0 +1,198 @@
+//! `m7-bake [--scene NAME] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region R] [--features FILE] [--lidar DIR] [--views DIR]`
+//!
+//! Bake a scene (`ss113`, the default, or `tusa-cefalu`; see `bake::spec`) from its raw
+//! data folder (default `data/NAME`) into one `.m7scene` file (default
+//! `assets/scenes/NAME.m7scene`; given a folder, `NAME.m7scene` in it). `--region R` bakes
+//! only a box of the scene (`bake::region`): R is a preset of the spec (`village` for
+//! tusa-cefalu) or `X0,Z0,X1,Z1` in scene metres; the result is written under the region's
+//! own scene name (`tusa-village`), never the full scene's. Its railway takes its level from
+//! the full scene baked before (`--reference FILE`, default `NAME.m7scene` beside the output
+//! or in `assets/scenes`). The hand-placed features come from the scene's feature file
+//! (`--features FILE`, default `crates/m7-scene/features/NAME.ron`, `bake::feature_file`);
+//! its parking rows are written beside the scene (`NAME.parking.json`) for the game.
+//! `--lidar DIR` takes the lidar tiles from `DIR/dtm` and
+//! `DIR/dsm_first` instead of the folders `window.json` names. `--views DIR` also writes
+//! orthophoto views with the baked road edges, guard rails and railway drawn on top.
+//! Orthophoto measurements (`bake::ocache`): with the tiles in `DATA_DIR/ortho` they are
+//! taken on them and checked against the cache `crates/m7-scene/measurements/NAME.txt`
+//! (`--ortho-cache FILE` for another); `--write-ortho-cache` (re)writes the cache (with
+//! `--region`, the region's own section); without the tiles, or with `--no-ortho`, they come
+//! from the cache, and `--ortho-cache-nearest` lets a value missing from it be the nearest
+//! cached one within 3 m, else no photo (an approximate bake, reported; without it the bake
+//! fails, naming the value).
+//! `--compare-sitr` (comparison only) also compares the lidar terrain model with the old
+//! regional model `dem_2m.tif` if it is in the data folder (with `--views`, also a map of
+//! the differences).
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("usage: m7-bake [--scene ss113|tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else ss113)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
+        return;
+    }
+    let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
+    if let Some(f) = opt("--info") {
+        match m7_scene::format::Scene::load(std::path::Path::new(&f)) {
+            Ok(s) => {
+                let g = &s.grid;
+                println!("{}: {} ({})", f, s.name, s.title);
+                println!("start {:?}, origin utm {:?} latlon {:?}", s.start, s.origin_utm, s.origin_latlon);
+                println!("terrain lattice {} x {} nodes at {} m, {} of {} tiles of {} m present; far field {} x {} at {} m", g.nx, g.nz, g.cell, g.tile_count(), g.tx * g.tz, g.tile as f64 * g.cell, g.far.nx, g.far.nz, g.far.cell);
+                println!("roads {}, samples {}, trees {}, buildings {}, structures {}, patches {}, props {}, places {}", s.roads.len(), s.roads.iter().map(|r| r.samples.len()).sum::<usize>(), s.trees.len(), s.buildings.len(), s.structures.len(), s.patches.len(), s.props.len(), s.places.len());
+                for p in &s.places {
+                    println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
+                }
+            }
+            Err(e) => eprintln!("m7-bake: {e}"),
+        }
+        return;
+    }
+    if let Some(f) = opt("--views-of") {
+        // Views of a baked scene file (with the data folder given first).
+        let s = m7_scene::format::Scene::load(std::path::Path::new(&f)).unwrap_or_else(|e| panic!("{e}"));
+        let dir = std::path::PathBuf::from(args.first().cloned().unwrap_or_default());
+        let vdir = std::path::PathBuf::from(opt("--views").unwrap_or_else(|| "views".into()));
+        let _ = std::fs::create_dir_all(&vdir);
+        match m7_scene::bake::debug_views(&dir, &s, &vdir) {
+            Ok(files) => files.iter().for_each(|f| println!("view: {}", f.display())),
+            Err(e) => eprintln!("m7-bake: views: {e}"),
+        }
+        return;
+    }
+    let views = opt("--views");
+    let lidar = opt("--lidar").map(std::path::PathBuf::from);
+    let pos: Vec<&String> = args
+        .iter()
+        .enumerate()
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache")))
+        .map(|(_, a)| a)
+        .collect();
+    let by_dir = pos.first().and_then(|d| std::path::Path::new(d.as_str()).file_name()).and_then(|n| m7_scene::bake::spec::by_name(&n.to_string_lossy()));
+    let spec = match opt("--scene") {
+        Some(n) => match m7_scene::bake::spec::by_name(&n) {
+            Some(s) => s,
+            None => {
+                eprintln!("m7-bake: unknown scene '{n}' (known: {})", m7_scene::bake::spec::ALL.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
+                std::process::exit(2);
+            }
+        },
+        None => by_dir.unwrap_or(&m7_scene::bake::spec::SS113),
+    };
+    let region = match opt("--region").map(|r| m7_scene::bake::region::parse(&r, spec)) {
+        None => None,
+        Some(Ok(r)) => Some(r),
+        Some(Err(e)) => {
+            eprintln!("m7-bake: {e}");
+            std::process::exit(2);
+        }
+    };
+    let name = region.as_ref().map_or(spec.name, |r| r.name.as_str());
+    let dir = pos.first().map(|s| std::path::PathBuf::from(s.as_str())).unwrap_or_else(|| std::path::PathBuf::from("data").join(spec.name));
+    let out = match pos.get(1) {
+        Some(s) if s.ends_with('/') || std::path::Path::new(s.as_str()).is_dir() => std::path::PathBuf::from(s.as_str()).join(format!("{name}.m7scene")),
+        Some(s) => std::path::PathBuf::from(s.as_str()),
+        None => std::path::PathBuf::from("assets/scenes").join(format!("{name}.m7scene")),
+    };
+    // (a region bake is never written where the full scene's file would be)
+    if region.is_some() && out.file_name().and_then(|f| f.to_str()) != Some(&format!("{name}.m7scene")) {
+        eprintln!("m7-bake: a region bake is written as {name}.m7scene (give a folder, or that file name), not {}", out.display());
+        std::process::exit(2);
+    }
+    match &region {
+        Some(r) => println!("baking {} (region x {:.0}..{:.0}, z {:.0}..{:.0} of {}) from {}", name, r.bbox[0], r.bbox[2], r.bbox[1], r.bbox[3], spec.name, dir.display()),
+        None => println!("baking {} from {}", spec.name, dir.display()),
+    }
+    let t0 = std::time::Instant::now();
+    // (a region bake's reference: `--reference FILE`, else the full scene's file beside the
+    // output, else in assets/scenes)
+    let reference = region.as_ref().and_then(|_| {
+        opt("--reference").map(std::path::PathBuf::from).or_else(|| {
+            let file = format!("{}.m7scene", spec.name);
+            [out.parent().map(|p| p.join(&file)), Some(std::path::PathBuf::from("assets/scenes").join(&file))].into_iter().flatten().find(|p| p.is_file())
+        })
+    });
+    let features = opt("--features").map(std::path::PathBuf::from);
+    let flag = |k: &str| args.iter().any(|a| a == k);
+    if flag("--write-ortho-cache") && flag("--no-ortho") {
+        eprintln!("m7-bake: --write-ortho-cache measures on the orthophoto tiles; --no-ortho bakes without them: give one");
+        std::process::exit(2);
+    }
+    let ortho = m7_scene::bake::ocache::CacheOptions {
+        mode: if flag("--write-ortho-cache") {
+            m7_scene::bake::ocache::Mode::Write
+        } else if flag("--no-ortho") {
+            m7_scene::bake::ocache::Mode::CacheOnly
+        } else {
+            m7_scene::bake::ocache::Mode::Auto
+        },
+        nearest: flag("--ortho-cache-nearest"),
+        path: opt("--ortho-cache").map(std::path::PathBuf::from),
+    };
+    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho };
+    let baked = match m7_scene::bake::bake_with_options(&dir, spec, &options) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("m7-bake: {e}");
+            std::process::exit(1);
+        }
+    };
+    for l in &baked.report {
+        println!("{l}");
+    }
+    let bytes = baked.scene.to_bytes();
+    if let Some(parent) = out.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = std::fs::write(&out, &bytes) {
+        eprintln!("m7-bake: {}: {e}", out.display());
+        std::process::exit(1);
+    }
+    // The parking rows beside the scene, for the game (`feature_file::sidecar`).
+    match m7_scene::bake::feature_file::for_bake(spec.name, features.as_deref()) {
+        Ok((f, _)) if !f.parking_rows.is_empty() || !f.nose_in_rows.is_empty() => match m7_scene::bake::feature_file::write_sidecar(&out, &f.parking()) {
+            Ok(p) => println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), f.parking_rows.len(), f.nose_in_rows.len()),
+            Err(e) => {
+                eprintln!("m7-bake: {e}");
+                std::process::exit(1);
+            }
+        },
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("m7-bake: {e}");
+            std::process::exit(1);
+        }
+    }
+    println!(
+        "wrote {} ({:.2} MB, fnv1a {:016x}) in {:.1} s",
+        out.display(),
+        bytes.len() as f64 / 1e6,
+        m7_scene::format::fnv1a(&bytes),
+        t0.elapsed().as_secs_f64()
+    );
+    if args.iter().any(|a| a == "--compare-sitr") {
+        match m7_scene::bake::compare::compare_sitr(&dir, &baked.scene) {
+            Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
+            Err(e) => eprintln!("m7-bake: compare: {e}"),
+        }
+        if let Some(v) = &views {
+            let p = std::path::PathBuf::from(v).join("diff_mase_minus_sitr.jpg");
+            let _ = std::fs::create_dir_all(v);
+            match m7_scene::bake::compare::diff_map(&dir, &p) {
+                Ok(()) => println!("view: {}", p.display()),
+                Err(e) => eprintln!("m7-bake: compare: {e}"),
+            }
+        }
+    }
+    if let Some(v) = views {
+        let vdir = std::path::PathBuf::from(v);
+        let _ = std::fs::create_dir_all(&vdir);
+        match m7_scene::bake::debug_views(&dir, &baked.scene, &vdir) {
+            Ok(files) => {
+                for f in files {
+                    println!("view: {}", f.display());
+                }
+            }
+            Err(e) => eprintln!("m7-bake: views: {e}"),
+        }
+    }
+}

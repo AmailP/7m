@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- The game is now called just "7m" (it was "7m: Parking Lot Drift").
+- Windows package: one-click launchers for the road and the parking lot, a short how-to, and "Send my notes", which packs the notes folder into one zip to send.
+- Real road: 29 km of the SS113 coast road from Castel di Tusa to Cefalù, baked from open
+  map and lidar data and streamed while driving, with Castel di Tusa's streets, station
+  and car parks drivable. The scene is inside every package (credits: `SCENE-LICENCE.md`).
+- Windows build (64-bit, zip).
+- Graphics quality presets (`--quality low|medium|high|auto`) with a frame-rate governor,
+  and `--bench`.
+- Parked vehicles in the villages, screenshot key (K or F12) that records where the view is.
+- Notes on screenshots: after K the game holds still; click the picture to pin numbered notes,
+  saved with the picture, a pinned copy and the ground point of each note to `7m-notes` on
+  the Desktop.
+- Web build (experimental).
+
 ## 0.1.0 (2026-12-11)
 
 First public release.

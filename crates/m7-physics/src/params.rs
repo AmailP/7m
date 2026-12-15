@@ -71,7 +71,8 @@ pub struct CoilOver {
     /// Compression from design length before the bump rubber touches [m], and its rate.
     pub bump_gap: f64,
     pub bump_rate: f64,
-    /// Extension from design length before the droop stop [m], and its rate.
+    /// Extension from design length before the droop stop [m], and its initial rate
+    /// (progressive: doubles after 10 mm, like the bump rubber).
     pub droop_gap: f64,
     pub droop_rate: f64,
     /// Spring perch adjustment [m]: lengthens the spring's free length from the value that
@@ -92,7 +93,11 @@ impl CoilOver {
         }
         let x = len - (design_length + self.droop_gap);
         if x > 0.0 {
-            f -= self.droop_rate * x;
+            // Progressive top-out stop, same law as the bump rubber. A linear stop could be
+            // pulled (e.g. by a tyre loaded with the car on its side) far enough to drive the
+            // linkage to its kinematic limit (de Dion ~0.36 m droop, front ~0.26 m), where
+            // the wheel-height coordinate is singular and the pose solve has no solution.
+            f -= self.droop_rate * x * (1.0 + x / 0.010);
         }
         f
     }

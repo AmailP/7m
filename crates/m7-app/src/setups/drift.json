@@ -1,0 +1,7 @@
+{
+  "engine": "2.0",
+  "values": {
+    "steering.rack_travel": 90.0,
+    "front.caster_adjust_deg": 3.0
+  }
+}

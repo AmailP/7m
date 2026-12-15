@@ -1,0 +1,335 @@
+{
+ "crs": "EPSG:25833",
+ "origin_utm": [
+  431293.6538457444,
+  4207369.167255735
+ ],
+ "origin_latlon": [
+  38.01140267284455,
+  14.21732850623671
+ ],
+ "bbox": [
+  429292,
+  4206764,
+  433320,
+  4208098
+ ],
+ "dem_px": 2.0,
+ "ortho_px": 0.5,
+ "ortho": {
+  "service": "ortofoto/ortofoto_2019_20cm_sicilia",
+  "px": 0.4,
+  "tile_px": [
+   1000,
+   500
+  ],
+  "tile_m": [
+   400,
+   200
+  ],
+  "coverage": "only tiles within ~80 m of the SS113",
+  "tiles": [
+   {
+    "file": "ortho/r00_c00.jpg",
+    "bbox": [
+     429292,
+     4207898,
+     429692,
+     4208098
+    ]
+   },
+   {
+    "file": "ortho/r01_c00.jpg",
+    "bbox": [
+     429292,
+     4207698,
+     429692,
+     4207898
+    ]
+   },
+   {
+    "file": "ortho/r02_c00.jpg",
+    "bbox": [
+     429292,
+     4207498,
+     429692,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r01_c01.jpg",
+    "bbox": [
+     429692,
+     4207698,
+     430092,
+     4207898
+    ]
+   },
+   {
+    "file": "ortho/r02_c01.jpg",
+    "bbox": [
+     429692,
+     4207498,
+     430092,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r01_c02.jpg",
+    "bbox": [
+     430092,
+     4207698,
+     430492,
+     4207898
+    ]
+   },
+   {
+    "file": "ortho/r02_c02.jpg",
+    "bbox": [
+     430092,
+     4207498,
+     430492,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r01_c03.jpg",
+    "bbox": [
+     430492,
+     4207698,
+     430892,
+     4207898
+    ]
+   },
+   {
+    "file": "ortho/r02_c03.jpg",
+    "bbox": [
+     430492,
+     4207498,
+     430892,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r03_c03.jpg",
+    "bbox": [
+     430492,
+     4207298,
+     430892,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r01_c04.jpg",
+    "bbox": [
+     430892,
+     4207698,
+     431292,
+     4207898
+    ]
+   },
+   {
+    "file": "ortho/r02_c04.jpg",
+    "bbox": [
+     430892,
+     4207498,
+     431292,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r03_c04.jpg",
+    "bbox": [
+     430892,
+     4207298,
+     431292,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r04_c04.jpg",
+    "bbox": [
+     430892,
+     4207098,
+     431292,
+     4207298
+    ]
+   },
+   {
+    "file": "ortho/r02_c05.jpg",
+    "bbox": [
+     431292,
+     4207498,
+     431692,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r03_c05.jpg",
+    "bbox": [
+     431292,
+     4207298,
+     431692,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r04_c05.jpg",
+    "bbox": [
+     431292,
+     4207098,
+     431692,
+     4207298
+    ]
+   },
+   {
+    "file": "ortho/r02_c06.jpg",
+    "bbox": [
+     431692,
+     4207498,
+     432092,
+     4207698
+    ]
+   },
+   {
+    "file": "ortho/r03_c06.jpg",
+    "bbox": [
+     431692,
+     4207298,
+     432092,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r04_c06.jpg",
+    "bbox": [
+     431692,
+     4207098,
+     432092,
+     4207298
+    ]
+   },
+   {
+    "file": "ortho/r03_c07.jpg",
+    "bbox": [
+     432092,
+     4207298,
+     432492,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r04_c07.jpg",
+    "bbox": [
+     432092,
+     4207098,
+     432492,
+     4207298
+    ]
+   },
+   {
+    "file": "ortho/r05_c07.jpg",
+    "bbox": [
+     432092,
+     4206898,
+     432492,
+     4207098
+    ]
+   },
+   {
+    "file": "ortho/r04_c08.jpg",
+    "bbox": [
+     432492,
+     4207098,
+     432892,
+     4207298
+    ]
+   },
+   {
+    "file": "ortho/r05_c08.jpg",
+    "bbox": [
+     432492,
+     4206898,
+     432892,
+     4207098
+    ]
+   },
+   {
+    "file": "ortho/r03_c09.jpg",
+    "bbox": [
+     432892,
+     4207298,
+     433292,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r04_c09.jpg",
+    "bbox": [
+     432892,
+     4207098,
+     433292,
+     4207298
+    ]
+   },
+   {
+    "file": "ortho/r05_c09.jpg",
+    "bbox": [
+     432892,
+     4206898,
+     433292,
+     4207098
+    ]
+   },
+   {
+    "file": "ortho/r03_c10.jpg",
+    "bbox": [
+     433292,
+     4207298,
+     433692,
+     4207498
+    ]
+   },
+   {
+    "file": "ortho/r04_c10.jpg",
+    "bbox": [
+     433292,
+     4207098,
+     433692,
+     4207298
+    ]
+   }
+  ],
+  "note": "AGEA orthophoto 2019 via the regional map service; used only as a measuring reference (road widths, ground cover, islands); not distributed"
+ },
+ "dem": {
+  "file": "dem_2m.tif",
+  "service": "modelli_digitali/mdt_2013",
+  "px": 2.0,
+  "size": [
+   2014,
+   667
+  ],
+  "format": "tiled uncompressed little-endian float32 TIFF, 128x128 tiles (tags 322-325), row 0 = north edge",
+  "nodata": "sea is a huge value (>1e30); treat anything < -100 or > 5000 as no data",
+  "note": "COMPARISON ONLY (m7-bake --compare-sitr); not used to bake. Licence not stated."
+ },
+ "osm": {
+  "file": "osm.json",
+  "note": "Overpass JSON: ways with tags and lat/lon geometry; highway, railway and coastline within 2.5 km"
+ },
+ "source": "Terrain: Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0 (see 'terrain'). Roads etc.: OpenStreetMap contributors, ODbL. Orthophoto (AGEA): measuring reference only.",
+ "terrain": {
+  "dtm": "mase/dtm",
+  "dsm": "mase/dsm_first",
+  "cell": 2.0,
+  "provider": "Ministero dell'Ambiente e della Sicurezza Energetica (MASE), Geoportale Nazionale",
+  "product": "Piano Straordinario di Telerilevamento (PST) lidar, flown 2008: DTM (bare earth) and DSM first return, 2 m",
+  "service": "Download Banca Dati PST, https://gn.mase.gov.it/portale/distribuzione-dati-pst",
+  "licence": "CC BY 4.0 (attribution required)",
+  "tiles": "sicilia_140_C<lat*100 4 digits><lon*100 4 digits>_0202_DTM.tiff / _DSMFirst.tiff: SW corner of a 0.02 x 0.02 deg tile, 1000 x 1000 float32 px of 0.00002 deg, WGS84 lon/lat, PixelIsPoint, -9999 = no data",
+  "format_note": "the geographic pixels are a nearest-neighbour copy of a 2 m UTM 33 grid; the baker detects that grid and uses its nodes",
+  "vertical": "orthometric (assumed; about 0.56 m below the regional SITR model, see m7-bake --compare-sitr)",
+  "attribution": "Terrain: Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0"
+ }
+}

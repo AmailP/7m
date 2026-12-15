@@ -151,45 +151,313 @@ fn build() -> Vec<Tunable> {
     let mut v = Vec::new();
 
     // ---- Tyres (Pacejka-style, per axle) ----------------------------------------------
-    tyre!(v, "Lateral grip (mu y)", "grip_lat", "-", 0.8, 2.2, "Peak lateral friction coefficient at nominal load (muy). Main grip level of the axle.", muy);
-    tyre!(v, "Longitudinal grip (mu x)", "grip_long", "-", 0.8, 2.2, "Peak longitudinal friction coefficient at nominal load (mux): traction and braking grip.", mux);
+    tyre!(
+        v,
+        "Lateral grip (mu y)",
+        "grip_lat",
+        "-",
+        0.8,
+        2.2,
+        "Peak lateral friction coefficient at nominal load (muy). Main grip level of the axle.",
+        muy
+    );
+    tyre!(
+        v,
+        "Longitudinal grip (mu x)",
+        "grip_long",
+        "-",
+        0.8,
+        2.2,
+        "Peak longitudinal friction coefficient at nominal load (mux): traction and braking grip.",
+        mux
+    );
     tyre!(v, "Load sensitivity, lat", "load_sens_lat", "-", -0.5, 0.1, "Change of lateral friction per unit load above nominal (negative: grip falls with load, so load transfer costs grip).", muy_load);
-    tyre!(v, "Load sensitivity, long", "load_sens_long", "-", -0.5, 0.1, "Change of longitudinal friction per unit load above nominal.", mux_load);
-    tyre!(v, "Nominal load", "nominal_load", "N", 800.0, 3500.0, "Nominal (reference) tyre load for the friction and stiffness laws.", fz0);
+    tyre!(
+        v,
+        "Load sensitivity, long",
+        "load_sens_long",
+        "-",
+        -0.5,
+        0.1,
+        "Change of longitudinal friction per unit load above nominal.",
+        mux_load
+    );
+    tyre!(
+        v,
+        "Nominal load",
+        "nominal_load",
+        "N",
+        800.0,
+        3500.0,
+        "Nominal (reference) tyre load for the friction and stiffness laws.",
+        fz0
+    );
     tyre!(v, "Cornering stiffness", "cornering_stiffness", "1/rad", 5.0, 60.0, "Peak cornering stiffness / nominal load (pKy1). Higher = sharper response, peak at smaller slip angle.", ky1);
-    tyre!(v, "Cornering stiffness peak load", "cornering_stiffness_load", "-", 0.5, 4.0, "Load (as multiple of nominal) at which cornering stiffness peaks (pKy2).", ky2);
+    tyre!(
+        v,
+        "Cornering stiffness peak load",
+        "cornering_stiffness_load",
+        "-",
+        0.5,
+        4.0,
+        "Load (as multiple of nominal) at which cornering stiffness peaks (pKy2).",
+        ky2
+    );
     tyre!(v, "Slip stiffness", "slip_stiffness", "-", 5.0, 60.0, "Longitudinal slip stiffness / load (pKx1). Higher = traction peaks at a smaller slip ratio.", kx);
-    tyre!(v, "Slip stiffness load exp.", "slip_stiffness_load", "-", -1.0, 1.0, "Exponential load dependence of the slip stiffness (pKx3).", kx_load);
-    tyre!(v, "Shape C, lat", "shape_lat", "-", 1.0, 2.0, "Lateral Magic Formula shape factor C: larger = sharper peak and more drop-off past it.", cy);
-    tyre!(v, "Shape C, long", "shape_long", "-", 1.0, 2.0, "Longitudinal shape factor C: larger = sharper peak and more drop-off past it.", cx);
+    tyre!(
+        v,
+        "Slip stiffness load exp.",
+        "slip_stiffness_load",
+        "-",
+        -1.0,
+        1.0,
+        "Exponential load dependence of the slip stiffness (pKx3).",
+        kx_load
+    );
+    tyre!(
+        v,
+        "Shape C, lat",
+        "shape_lat",
+        "-",
+        1.0,
+        2.0,
+        "Lateral Magic Formula shape factor C: larger = sharper peak and more drop-off past it.",
+        cy
+    );
+    tyre!(
+        v,
+        "Shape C, long",
+        "shape_long",
+        "-",
+        1.0,
+        2.0,
+        "Longitudinal shape factor C: larger = sharper peak and more drop-off past it.",
+        cx
+    );
     tyre!(v, "Fall-off E, lat", "falloff_lat", "-", -3.0, 0.9, "Lateral curvature factor E (sliding fall-off): lower/negative = force holds up after the peak, higher = falls away (snappier).", ey);
-    tyre!(v, "Fall-off E, long", "falloff_long", "-", -3.0, 0.9, "Longitudinal curvature factor E (sliding fall-off after the traction peak).", ex);
-    tyre!(v, "Camber thrust", "camber_thrust", "-", 0.0, 2.0, "Camber thrust per radian of camber, as a fraction of load.", camber_thrust);
-    tyre!(v, "Camber grip loss", "camber_grip_loss", "-", 0.0, 10.0, "Reduction of lateral friction with camber squared (pDy3).", muy_camber);
+    tyre!(
+        v,
+        "Fall-off E, long",
+        "falloff_long",
+        "-",
+        -3.0,
+        0.9,
+        "Longitudinal curvature factor E (sliding fall-off after the traction peak).",
+        ex
+    );
+    tyre!(
+        v,
+        "Camber thrust",
+        "camber_thrust",
+        "-",
+        0.0,
+        2.0,
+        "Camber thrust per radian of camber, as a fraction of load.",
+        camber_thrust
+    );
+    tyre!(
+        v,
+        "Camber grip loss",
+        "camber_grip_loss",
+        "-",
+        0.0,
+        10.0,
+        "Reduction of lateral friction with camber squared (pDy3).",
+        muy_camber
+    );
     tyre!(v, "Combined rBx1", "combined_rbx1", "-", 2.0, 40.0, "Combined slip: how fast longitudinal force falls with slip angle (rBx1). Higher = less traction while cornering.", rbx1);
-    tyre!(v, "Combined rBx2", "combined_rbx2", "-", 2.0, 40.0, "Combined slip: slip-ratio dependence of the above (rBx2).", rbx2);
-    tyre!(v, "Combined rCx1", "combined_rcx1", "-", 0.5, 2.0, "Combined slip shape for longitudinal force (rCx1).", rcx1);
+    tyre!(
+        v,
+        "Combined rBx2",
+        "combined_rbx2",
+        "-",
+        2.0,
+        40.0,
+        "Combined slip: slip-ratio dependence of the above (rBx2).",
+        rbx2
+    );
+    tyre!(
+        v,
+        "Combined rCx1",
+        "combined_rcx1",
+        "-",
+        0.5,
+        2.0,
+        "Combined slip shape for longitudinal force (rCx1).",
+        rcx1
+    );
     tyre!(v, "Combined rBy1", "combined_rby1", "-", 2.0, 40.0, "Combined slip: how fast lateral force falls with slip ratio (rBy1). Higher = wheelspin/locking kills more side grip.", rby1);
-    tyre!(v, "Combined rBy2", "combined_rby2", "-", 2.0, 40.0, "Combined slip: slip-angle dependence of the above (rBy2).", rby2);
-    tyre!(v, "Combined rCy1", "combined_rcy1", "-", 0.5, 2.0, "Combined slip shape for lateral force (rCy1).", rcy1);
-    tyre!(v, "Carcass stiffness, long", "relax_stiffness_long", "N/m", 50e3, 1.5e6, "Carcass longitudinal stiffness (relaxation length = slip stiffness / this).", carcass_kx);
-    tyre!(v, "Carcass stiffness, lat", "relax_stiffness_lat", "N/m", 20e3, 600e3, "Carcass lateral stiffness: lower = longer relaxation length, lazier response to steering.", carcass_ky);
-    tyre!(v, "Carcass damping, long", "relax_damping_long", "N s/m", 100.0, 8000.0, "Carcass longitudinal damping.", carcass_dx);
-    tyre!(v, "Carcass damping, lat", "relax_damping_lat", "N s/m", 100.0, 8000.0, "Carcass lateral damping.", carcass_dy);
-    tyre!(v, "Radial stiffness", "radial_stiffness", "N/m", 100e3, 500e3, "Vertical tyre stiffness (pressure proxy).", k_radial);
-    tyre!(v, "Radial damping", "radial_damping", "N s/m", 50.0, 2000.0, "Vertical tyre damping.", c_radial);
-    tyre!(v, "Pneumatic trail", "trail", "m", 0.0, 0.08, "Pneumatic trail at zero slip (steering feel / aligning torque).", trail0);
-    tyre!(v, "Trail decay", "trail_decay", "-", 1.0, 30.0, "Decay of pneumatic trail with slip angle.", trail_b);
-    tyre!(v, "Rolling resistance", "rolling_resistance", "-", 0.0, 0.05, "Rolling-resistance coefficient.", rolling_resistance);
+    tyre!(
+        v,
+        "Combined rBy2",
+        "combined_rby2",
+        "-",
+        2.0,
+        40.0,
+        "Combined slip: slip-angle dependence of the above (rBy2).",
+        rby2
+    );
+    tyre!(
+        v,
+        "Combined rCy1",
+        "combined_rcy1",
+        "-",
+        0.5,
+        2.0,
+        "Combined slip shape for lateral force (rCy1).",
+        rcy1
+    );
+    tyre!(
+        v,
+        "Carcass stiffness, long",
+        "relax_stiffness_long",
+        "N/m",
+        50e3,
+        1.5e6,
+        "Carcass longitudinal stiffness (relaxation length = slip stiffness / this).",
+        carcass_kx
+    );
+    tyre!(
+        v,
+        "Carcass stiffness, lat",
+        "relax_stiffness_lat",
+        "N/m",
+        20e3,
+        600e3,
+        "Carcass lateral stiffness: lower = longer relaxation length, lazier response to steering.",
+        carcass_ky
+    );
+    tyre!(
+        v,
+        "Carcass damping, long",
+        "relax_damping_long",
+        "N s/m",
+        100.0,
+        8000.0,
+        "Carcass longitudinal damping.",
+        carcass_dx
+    );
+    tyre!(
+        v,
+        "Carcass damping, lat",
+        "relax_damping_lat",
+        "N s/m",
+        100.0,
+        8000.0,
+        "Carcass lateral damping.",
+        carcass_dy
+    );
+    tyre!(
+        v,
+        "Radial stiffness",
+        "radial_stiffness",
+        "N/m",
+        100e3,
+        500e3,
+        "Vertical tyre stiffness (pressure proxy).",
+        k_radial
+    );
+    tyre!(
+        v,
+        "Radial damping",
+        "radial_damping",
+        "N s/m",
+        50.0,
+        2000.0,
+        "Vertical tyre damping.",
+        c_radial
+    );
+    tyre!(
+        v,
+        "Pneumatic trail",
+        "trail",
+        "m",
+        0.0,
+        0.08,
+        "Pneumatic trail at zero slip (steering feel / aligning torque).",
+        trail0
+    );
+    tyre!(
+        v,
+        "Trail decay",
+        "trail_decay",
+        "-",
+        1.0,
+        30.0,
+        "Decay of pneumatic trail with slip angle.",
+        trail_b
+    );
+    tyre!(
+        v,
+        "Rolling resistance",
+        "rolling_resistance",
+        "-",
+        0.0,
+        0.05,
+        "Rolling-resistance coefficient.",
+        rolling_resistance
+    );
 
     // ---- Springs, dampers, stops (front double wishbone, rear de Dion) -----------------
     coil!(v, rebuild, Group::Springs, "spring rate", "spring_rate", "N/m", 8e3, 90e3, "Coil-over spring rate (at the unit, not the wheel). Stiffer end = more load transfer there in roll.", rate);
-    coil!(v, Group::Springs, "bump damping", "bump_damping", "N s/m", 300.0, 10e3, "Damper compression coefficient. More = faster weight transfer onto that end.", bump_damping);
+    coil!(
+        v,
+        Group::Springs,
+        "bump damping",
+        "bump_damping",
+        "N s/m",
+        300.0,
+        10e3,
+        "Damper compression coefficient. More = faster weight transfer onto that end.",
+        bump_damping
+    );
     coil!(v, Group::Springs, "rebound damping", "rebound_damping", "N s/m", 300.0, 15e3, "Damper extension coefficient. More = slower unloading of that end (e.g. rear on lift-off).", rebound_damping);
-    coil!(v, Group::Springs, "bump-stop gap", "bump_gap", "mm", 5.0, 100.0, "Travel from design ride height to the bump rubber.", bump_gap, 1000.0);
-    coil!(v, Group::Springs, "bump-stop rate", "bump_rate", "N/m", 20e3, 600e3, "Bump-rubber rate (progressive).", bump_rate);
-    coil!(v, Group::Springs, "droop-stop gap", "droop_gap", "mm", 5.0, 150.0, "Extension from design ride height to the droop stop (limits inner-wheel lift).", droop_gap, 1000.0);
-    coil!(v, Group::Springs, "droop-stop rate", "droop_rate", "N/m", 20e3, 1e6, "Droop-stop rate.", droop_rate);
+    coil!(
+        v,
+        Group::Springs,
+        "bump-stop gap",
+        "bump_gap",
+        "mm",
+        5.0,
+        100.0,
+        "Travel from design ride height to the bump rubber.",
+        bump_gap,
+        1000.0
+    );
+    coil!(
+        v,
+        Group::Springs,
+        "bump-stop rate",
+        "bump_rate",
+        "N/m",
+        20e3,
+        600e3,
+        "Bump-rubber rate (progressive).",
+        bump_rate
+    );
+    coil!(
+        v,
+        Group::Springs,
+        "droop-stop gap",
+        "droop_gap",
+        "mm",
+        5.0,
+        150.0,
+        "Extension from design ride height to the droop stop (limits inner-wheel lift).",
+        droop_gap,
+        1000.0
+    );
+    coil!(
+        v,
+        Group::Springs,
+        "droop-stop rate",
+        "droop_rate",
+        "N/m",
+        20e3,
+        1e6,
+        "Droop-stop rate.",
+        droop_rate
+    );
 
     coil!(v, rebuild, Group::RollAlignment, "perch offset", "perch_offset", "mm", -30.0, 30.0, "Spring perch adjustment at both corners of that end (positive raises that end: ride height / rake). Geometry change: brief hitch.", perch_offset, 1000.0);
 
@@ -312,7 +580,13 @@ pub fn validate(p: &CarParams) -> Result<(), String> {
     }
     for (i, w) in d.ratios.windows(2).enumerate() {
         if w[1] >= w[0] {
-            return Err(format!("gear ratios must decrease: ratio_{} ({}) >= ratio_{} ({})", i + 2, w[1], i + 1, w[0]));
+            return Err(format!(
+                "gear ratios must decrease: ratio_{} ({}) >= ratio_{} ({})",
+                i + 2,
+                w[1],
+                i + 1,
+                w[0]
+            ));
         }
     }
     Ok(())
@@ -333,7 +607,13 @@ mod tests {
         for t in registry() {
             assert!(seen.insert(t.name), "duplicate tunable {}", t.name);
             assert!(t.name.contains('.'), "{} not dotted", t.name);
-            assert!(t.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_'), "{}", t.name);
+            assert!(
+                t.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_'),
+                "{}",
+                t.name
+            );
             assert!(t.min < t.max, "{} range", t.name);
             assert!(!t.desc.is_empty());
         }
@@ -351,7 +631,11 @@ mod tests {
         let keys: std::collections::HashSet<_> = Group::ALL.iter().map(|g| g.key()).collect();
         assert_eq!(keys.len(), Group::ALL.len());
         for t in registry() {
-            assert!(!t.label.is_empty() && t.label.len() <= 32, "{} label", t.name);
+            assert!(
+                !t.label.is_empty() && t.label.len() <= 32,
+                "{} label",
+                t.name
+            );
         }
     }
 
@@ -374,14 +658,17 @@ mod tests {
             if validate(&p).is_err() {
                 continue;
             }
-            let t0 = std::time::Instant::now();
-            car.apply_params(p).unwrap_or_else(|e| panic!("{}: {e}", t.name));
-            let ms = t0.elapsed().as_secs_f64() * 1e3;
-            if t.rebuild {
-                assert!(ms > 5.0, "{} flagged rebuild but applied in {ms:.2} ms", t.name);
-            } else {
-                assert!(ms < 5.0, "{} not flagged rebuild but took {ms:.1} ms", t.name);
-            }
+            // (The model's own decision, not a timing: deterministic under any load.)
+            assert_eq!(
+                car.needs_rebuild(&p),
+                t.rebuild,
+                "{}: rebuild flag {} but the model says {}",
+                t.name,
+                t.rebuild,
+                car.needs_rebuild(&p)
+            );
+            car.apply_params(p)
+                .unwrap_or_else(|e| panic!("{}: {e}", t.name));
             let mut back = car.params().clone();
             (t.set)(&mut back, d);
             car.apply_params(back).unwrap();
@@ -393,7 +680,14 @@ mod tests {
         let p = CarParams::roadster();
         for t in registry() {
             let v = (t.get)(&p);
-            assert!(v.is_finite() && v >= t.min - 1e-9 && v <= t.max + 1e-9, "{} default {} outside [{}, {}]", t.name, v, t.min, t.max);
+            assert!(
+                v.is_finite() && v >= t.min - 1e-9 && v <= t.max + 1e-9,
+                "{} default {} outside [{}, {}]",
+                t.name,
+                v,
+                t.min,
+                t.max
+            );
         }
         validate(&p).unwrap();
     }
@@ -409,14 +703,30 @@ mod tests {
                 }
                 (t.set)(&mut p, x);
                 let got = (t.get)(&p);
-                assert!((got - x).abs() <= 1e-9 * x.abs().max(1.0), "{}: set {} got {}", t.name, x, got);
+                assert!(
+                    (got - x).abs() <= 1e-9 * x.abs().max(1.0),
+                    "{}: set {} got {}",
+                    t.name,
+                    x,
+                    got
+                );
                 // Other entries are untouched, except the coupled brake pair.
                 let d = CarParams::roadster();
                 for o in registry() {
-                    if o.name == t.name || (o.name.starts_with("brakes.") && t.name.starts_with("brakes.") && o.name != "brakes.handbrake" && t.name != "brakes.handbrake") {
+                    if o.name == t.name
+                        || (o.name.starts_with("brakes.")
+                            && t.name.starts_with("brakes.")
+                            && o.name != "brakes.handbrake"
+                            && t.name != "brakes.handbrake")
+                    {
                         continue;
                     }
-                    assert!(((o.get)(&p) - (o.get)(&d)).abs() < 1e-9, "setting {} changed {}", t.name, o.name);
+                    assert!(
+                        ((o.get)(&p) - (o.get)(&d)).abs() < 1e-9,
+                        "setting {} changed {}",
+                        t.name,
+                        o.name
+                    );
                 }
             }
         }

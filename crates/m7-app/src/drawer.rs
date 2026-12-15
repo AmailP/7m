@@ -14,8 +14,8 @@ use crate::wheel::{Func, Source, WheelState};
 use crate::{SimRes, UiCapture};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
-use serde_json::{json, Value};
 use m7_physics::CarParams;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 /// A rebuild-type change waits this long without further edits before it is applied even
@@ -37,7 +37,9 @@ impl Plugin for DrawerPlugin {
         app.add_plugins(bevy_egui::EguiPlugin::default());
         // egui draws through its own overlay camera (spawned with the 3D camera), so the
         // 3D viewport can shrink above the telemetry panel while egui keeps the window.
-        app.world_mut().resource_mut::<bevy_egui::EguiGlobalSettings>().auto_create_primary_context = false;
+        app.world_mut()
+            .resource_mut::<bevy_egui::EguiGlobalSettings>()
+            .auto_create_primary_context = false;
         app.init_resource::<DrawerModel>()
             .add_systems(EguiPrimaryContextPass, drawer_ui);
     }
@@ -77,7 +79,12 @@ pub fn decimals(t: &Tunable) -> usize {
 /// 0.02 step), so the drawer never hides a set value.
 pub fn format_value(t: &Tunable, v: f64) -> String {
     let d0 = decimals(t);
-    let d = (d0..=d0 + 2).find(|&d| (format!("{:.*}", d, v).parse::<f64>().unwrap_or(v) - v).abs() <= 1e-9 * v.abs().max(1.0)).unwrap_or(d0 + 2);
+    let d = (d0..=d0 + 2)
+        .find(|&d| {
+            (format!("{:.*}", d, v).parse::<f64>().unwrap_or(v) - v).abs()
+                <= 1e-9 * v.abs().max(1.0)
+        })
+        .unwrap_or(d0 + 2);
     let s = format!("{:.*}", d, v);
     if s.starts_with("-0") && s.trim_start_matches(['-', '0', '.']).is_empty() {
         s[1..].to_string()
@@ -100,7 +107,11 @@ pub fn snap(t: &Tunable, v: f64) -> f64 {
 pub fn nudge(t: &Tunable, v: f64, up: bool) -> f64 {
     let s = step(t);
     let k = v / s;
-    let n = if up { (k + 1e-6).floor() + 1.0 } else { (k - 1e-6).ceil() - 1.0 };
+    let n = if up {
+        (k + 1e-6).floor() + 1.0
+    } else {
+        (k - 1e-6).ceil() - 1.0
+    };
     snap(t, n * s)
 }
 
@@ -246,7 +257,11 @@ impl DrawerModel {
             }
         }
         if t.rebuild && dragging {
-            self.pending = Some(Pending { idx, value, last_edit: now });
+            self.pending = Some(Pending {
+                idx,
+                value,
+                last_edit: now,
+            });
         } else {
             self.pending = None;
             self.commit(sim, idx, value, now);
@@ -274,7 +289,12 @@ impl DrawerModel {
                 if (a - b).abs() > 1e-12 * b.abs().max(1.0) {
                     self.flash_until[i] = now + FLASH_SECS;
                     if self.open {
-                        info!("drawer: {} changed outside the drawer: {} -> {}", tuning::registry()[i].name, a, b);
+                        info!(
+                            "drawer: {} changed outside the drawer: {} -> {}",
+                            tuning::registry()[i].name,
+                            a,
+                            b
+                        );
                     }
                 }
             }
@@ -283,31 +303,35 @@ impl DrawerModel {
     }
 
     /// Run a control-channel command (engine, setups) on the simulation.
-    pub fn command(&mut self, sim: &mut Sim, req: Value, now: f64, toasts: &mut Vec<String>) -> Value {
+    pub fn command(
+        &mut self,
+        sim: &mut Sim,
+        req: Value,
+        now: f64,
+        toasts: &mut Vec<String>,
+    ) -> Value {
         self.pending = None;
-        let mut ctx = Ctx { sim, setups_dir: &self.setups_dir, toasts };
+        let mut ctx = Ctx {
+            sim,
+            setups_dir: &self.setups_dir,
+            toasts,
+        };
         let r = control::handle(&mut ctx, &req);
         // Changes made here are ours: do not flash every row after a load / reset.
         self.seen = Self::current(sim.car.params());
         if r["ok"] == false {
-            self.set_message(r["error"].as_str().unwrap_or("error").to_string(), now, true);
+            self.set_message(
+                r["error"].as_str().unwrap_or("error").to_string(),
+                now,
+                true,
+            );
         }
         r
     }
 
+    /// The user's saved setups plus the built-in ones (a user file of the same name wins).
     pub fn refresh_setups(&mut self) {
-        self.setups.clear();
-        if let Ok(rd) = std::fs::read_dir(&self.setups_dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().and_then(|x| x.to_str()) == Some("json") {
-                    if let Some(s) = p.file_stem().and_then(|x| x.to_str()) {
-                        self.setups.push(s.to_string());
-                    }
-                }
-            }
-        }
-        self.setups.sort();
+        self.setups = control::setup_names(&self.setups_dir);
         self.setups_loaded = true;
     }
 }
@@ -327,9 +351,16 @@ const WIDGET: egui::Color32 = egui::Color32::from_rgb(56, 60, 82);
 fn setup_style(ctx: &egui::Context) {
     // The HUD's font (Bevy's default Fira Mono) first, egui's fonts as fallback for symbols.
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("fira".into(), std::sync::Arc::new(egui::FontData::from_static(bevy::text::DEFAULT_FONT_DATA)));
+    fonts.font_data.insert(
+        "fira".into(),
+        std::sync::Arc::new(egui::FontData::from_static(bevy::text::DEFAULT_FONT_DATA)),
+    );
     for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts.families.entry(fam).or_default().insert(0, "fira".into());
+        fonts
+            .families
+            .entry(fam)
+            .or_default()
+            .insert(0, "fira".into());
     }
     ctx.set_fonts(fonts);
 
@@ -356,7 +387,9 @@ fn setup_style(ctx: &egui::Context) {
         (egui::TextStyle::Small, 11.0),
         (egui::TextStyle::Heading, 16.0),
     ] {
-        style.text_styles.insert(ts, egui::FontId::new(size, egui::FontFamily::Proportional));
+        style
+            .text_styles
+            .insert(ts, egui::FontId::new(size, egui::FontFamily::Proportional));
     }
     ctx.set_global_style(style);
 }
@@ -376,6 +409,8 @@ pub(crate) fn drawer_ui(
     time: Res<Time>,
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
+    mut gfx: ResMut<crate::quality::Graphics>,
+    flags: Res<crate::UiFlags>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -384,10 +419,12 @@ pub(crate) fn drawer_ui(
         *styled = true;
     }
     let now = time.elapsed_secs_f64();
-    if keys.just_pressed(KeyCode::Tab) && !ctx.egui_wants_keyboard_input() {
+    // (Note mode has the keys.)
+    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen;
+    if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
-    if keys.just_pressed(KeyCode::F2) && !ctx.egui_wants_keyboard_input() {
+    if keys.just_pressed(KeyCode::F2) && hotkeys {
         if model.open && model.tab == Tab::Controller {
             model.open = false;
         } else {
@@ -423,7 +460,16 @@ pub(crate) fn drawer_ui(
                         ui.set_width(width - 20.0);
                         ui.set_max_width(width - 20.0);
                         ui.set_height(height - 20.0);
-                        drawer_contents(ui, &mut model, &mut sim.0, &mut wheel, &mut ffb, now, &mut toasts);
+                        drawer_contents(
+                            ui,
+                            &mut model,
+                            &mut sim.0,
+                            &mut wheel,
+                            &mut ffb,
+                            &mut gfx,
+                            now,
+                            &mut toasts,
+                        );
                     });
             });
     } else {
@@ -432,12 +478,28 @@ pub(crate) fn drawer_ui(
             .anchor(egui::Align2::RIGHT_CENTER, [0.0, -60.0])
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
-                egui::Frame::new().fill(PANEL).corner_radius(egui::CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }).inner_margin(egui::Margin::symmetric(4, 8)).show(ui, |ui| {
-                    let b = ui.add(egui::Button::new(egui::RichText::new("<\nS\nE\nT\nU\nP").color(YELLOW).size(12.0)).frame(false));
-                    if b.on_hover_text("Setup drawer (Tab)").clicked() {
-                        model.open = true;
-                    }
-                });
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .corner_radius(egui::CornerRadius {
+                        nw: 8,
+                        sw: 8,
+                        ne: 0,
+                        se: 0,
+                    })
+                    .inner_margin(egui::Margin::symmetric(4, 8))
+                    .show(ui, |ui| {
+                        let b = ui.add(
+                            egui::Button::new(
+                                egui::RichText::new("<\nS\nE\nT\nU\nP")
+                                    .color(YELLOW)
+                                    .size(12.0),
+                            )
+                            .frame(false),
+                        );
+                        if b.on_hover_text("Setup drawer (Tab)").clicked() {
+                            model.open = true;
+                        }
+                    });
             });
     }
     for t in toasts {
@@ -461,14 +523,31 @@ fn drawer_contents(
     sim: &mut Sim,
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
+    gfx: &mut crate::quality::Graphics,
     now: f64,
     toasts: &mut Vec<String>,
 ) {
     // Header.
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("SETUP").heading().color(YELLOW).strong());
-        let changed = tuning::registry().iter().filter(|t| control::differs(t, sim.car.params(), &CarParams::roadster())).count();
-        ui.label(egui::RichText::new(format!("{}  |  {} changed", sim.car.params().engine.name, changed)).color(DIM).small());
+        ui.label(
+            egui::RichText::new("SETUP")
+                .heading()
+                .color(YELLOW)
+                .strong(),
+        );
+        let changed = tuning::registry()
+            .iter()
+            .filter(|t| control::differs(t, sim.car.params(), &CarParams::roadster()))
+            .count();
+        ui.label(
+            egui::RichText::new(format!(
+                "{}  |  {} changed",
+                sim.car.params().engine.name,
+                changed
+            ))
+            .color(DIM)
+            .small(),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("close (Tab)").clicked() {
                 model.open = false;
@@ -480,7 +559,9 @@ fn drawer_contents(
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         for tab in Tab::all() {
             let changed = match tab {
-                Tab::Group(g) => tuning::registry().iter().any(|t| t.group == g && control::differs(t, sim.car.params(), &CarParams::roadster())),
+                Tab::Group(g) => tuning::registry().iter().any(|t| {
+                    t.group == g && control::differs(t, sim.car.params(), &CarParams::roadster())
+                }),
                 Tab::Setups | Tab::Controller => false,
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
@@ -503,23 +584,37 @@ fn drawer_contents(
     let body_h = (ui.available_height() - footer_h).max(80.0);
     match model.tab {
         Tab::Group(g) => {
-            egui::ScrollArea::vertical().id_salt(g.key()).max_height(body_h).auto_shrink([false, false]).show(ui, |ui| {
-                for (idx, t) in tuning::registry().iter().enumerate() {
-                    if t.group == g {
-                        row(ui, model, sim, idx, t, now);
+            egui::ScrollArea::vertical()
+                .id_salt(g.key())
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (idx, t) in tuning::registry().iter().enumerate() {
+                        if t.group == g {
+                            row(ui, model, sim, idx, t, now);
+                        }
                     }
-                }
-            });
+                });
         }
         Tab::Setups => {
-            egui::ScrollArea::vertical().id_salt("setups").max_height(body_h).auto_shrink([false, false]).show(ui, |ui| {
-                setups_tab(ui, model, sim, now, toasts);
-            });
+            egui::ScrollArea::vertical()
+                .id_salt("setups")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    graphics_row(ui, gfx);
+                    ui.add_space(6.0);
+                    setups_tab(ui, model, sim, now, toasts);
+                });
         }
         Tab::Controller => {
-            egui::ScrollArea::vertical().id_salt("controller").max_height(body_h).auto_shrink([false, false]).show(ui, |ui| {
-                controller_tab(ui, wheel, ffb, sim, now);
-            });
+            egui::ScrollArea::vertical()
+                .id_salt("controller")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    controller_tab(ui, wheel, ffb, sim, now);
+                });
         }
     }
     ui.separator();
@@ -550,12 +645,23 @@ fn drawer_contents(
     ui.add(egui::Label::new(desc.size(11.5)).wrap());
 }
 
-fn row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, idx: usize, t: &'static Tunable, now: f64) {
+fn row(
+    ui: &mut egui::Ui,
+    model: &mut DrawerModel,
+    sim: &mut Sim,
+    idx: usize,
+    t: &'static Tunable,
+    now: f64,
+) {
     let def = (t.get)(&CarParams::roadster());
     let mut v = model.shown(sim, idx);
     let changed = (v - def).abs() > 1e-9 * def.abs().max(1.0);
     let flash = ((model.flash_until[idx] - now) / FLASH_SECS).clamp(0.0, 1.0) as f32;
-    let fill = if flash > 0.0 { ACCENT.gamma_multiply(0.45 * flash) } else { egui::Color32::TRANSPARENT };
+    let fill = if flash > 0.0 {
+        ACCENT.gamma_multiply(0.45 * flash)
+    } else {
+        egui::Color32::TRANSPARENT
+    };
     let pending = model.pending.is_some_and(|p| p.idx == idx);
     let resp = egui::Frame::new().fill(fill).corner_radius(4.0).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -609,19 +715,72 @@ fn row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, idx: usize, t:
 fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, now: f64) {
     ui.label(egui::RichText::new("Files").color(DIM));
     ui.label(egui::RichText::new(format!("setups: {}", model.setups_dir.display())).small());
-    ui.label(egui::RichText::new(format!("controller bindings: {}", crate::paths::controls_file().display())).small());
-    ui.label(egui::RichText::new(format!("last drive: {}", crate::paths::telemetry_file().display())).small());
-    if ui.small_button("Open setups folder").clicked() {
+    ui.label(
+        egui::RichText::new(format!(
+            "controller bindings: {}",
+            crate::paths::controls_file().display()
+        ))
+        .small(),
+    );
+    ui.label(
+        egui::RichText::new(format!(
+            "last drive: {}",
+            crate::paths::telemetry_file().display()
+        ))
+        .small(),
+    );
+    // (The web build keeps them in browser storage: no folder to open.)
+    if !cfg!(target_arch = "wasm32") && ui.small_button("Open setups folder").clicked() {
         let dir = model.setups_dir.clone();
         let _ = std::fs::create_dir_all(&dir);
-        let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else if cfg!(windows) {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
         if let Err(e) = std::process::Command::new(opener).arg(&dir).spawn() {
             model.set_message(format!("cannot open {}: {e}", dir.display()), now, true);
         }
     }
 }
 
-fn setups_tab(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, now: f64, toasts: &mut Vec<String>) {
+/// Graphics quality: auto or a fixed preset (see `quality`).
+fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
+    use crate::quality::Preset;
+    ui.label(egui::RichText::new("Graphics quality").color(DIM));
+    ui.horizontal(|ui| {
+        let auto = gfx.auto;
+        if ui
+            .selectable_label(auto, format!("auto ({})", gfx.preset.name()))
+            .on_hover_text(
+                "picked from the graphics adapter, lowered when the frame rate stays under 55 fps",
+            )
+            .clicked()
+            && !auto
+        {
+            gfx.choose(None);
+        }
+        for p in Preset::ALL {
+            if ui
+                .selectable_label(!auto && gfx.preset == p, p.name())
+                .clicked()
+                && (auto || gfx.preset != p)
+            {
+                gfx.choose(Some(p));
+            }
+        }
+    });
+}
+
+fn setups_tab(
+    ui: &mut egui::Ui,
+    model: &mut DrawerModel,
+    sim: &mut Sim,
+    now: f64,
+    toasts: &mut Vec<String>,
+) {
     if !model.setups_loaded {
         model.refresh_setups();
     }
@@ -630,31 +789,47 @@ fn setups_tab(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, now: f6
         let cur = control::engine_code(&sim.car.params().engine);
         for (code, text) in [("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")] {
             if ui.selectable_label(cur == code, text).clicked() && cur != code {
-                model.command(sim, json!({"cmd": "set_engine", "engine": code}), now, toasts);
+                model.command(
+                    sim,
+                    json!({"cmd": "set_engine", "engine": code}),
+                    now,
+                    toasts,
+                );
             }
         }
     });
     ui.add_space(6.0);
-    if ui.button("Reset whole setup to default (keeps engine)").clicked() {
+    if ui
+        .button("Reset whole setup to default (keeps engine)")
+        .clicked()
+    {
         model.command(sim, json!({"cmd": "reset_setup"}), now, toasts);
     }
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Save current setup").color(DIM));
     ui.horizontal(|ui| {
-        let te = ui.add(egui::TextEdit::singleline(&mut model.setup_name).hint_text("name: a-z 0-9 _ -").desired_width(220.0));
+        let te = ui.add(
+            egui::TextEdit::singleline(&mut model.setup_name)
+                .hint_text("name: a-z 0-9 _ -")
+                .desired_width(220.0),
+        );
         let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if ui.button("Save").clicked() || enter {
             let name = model.setup_name.trim().to_string();
             let r = model.command(sim, json!({"cmd": "save_setup", "name": name}), now, toasts);
             if r["ok"] == true {
-                model.set_message(format!("saved {}", r["path"].as_str().unwrap_or("")), now, false);
+                model.set_message(
+                    format!("saved {}", r["path"].as_str().unwrap_or("")),
+                    now,
+                    false,
+                );
                 model.refresh_setups();
             }
         }
     });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(format!("Saved setups ({})", model.setups.len())).color(DIM));
+        ui.label(egui::RichText::new(format!("Setups ({})", model.setups.len())).color(DIM));
         if ui.small_button("refresh").clicked() {
             model.refresh_setups();
         }
@@ -671,6 +846,9 @@ fn setups_tab(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, now: f6
                 }
             }
             ui.label(name.as_str());
+            if control::is_builtin_only(&model.setups_dir, &name) {
+                ui.label(egui::RichText::new("built-in").color(DIM).small());
+            }
         });
     }
     ui.add_space(6.0);
@@ -685,27 +863,45 @@ fn setups_tab(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, now: f6
         }
         any = true;
         ui.horizontal(|ui| {
-            if ui.small_button("R").on_hover_text("reset to default").clicked() {
+            if ui
+                .small_button("R")
+                .on_hover_text("reset to default")
+                .clicked()
+            {
                 model.edit(sim, idx, (t.get)(&def), false, now);
             }
             let unit = if t.unit == "-" { "" } else { t.unit };
             ui.label(egui::RichText::new(format!("{} / {}", t.group.title(), t.label)).size(12.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    egui::RichText::new(format!("{} -> {} {unit}", format_value(t, (t.get)(&def)), format_value(t, (t.get)(sim.car.params()))))
-                        .monospace()
-                        .size(12.0)
-                        .color(YELLOW),
+                    egui::RichText::new(format!(
+                        "{} -> {} {unit}",
+                        format_value(t, (t.get)(&def)),
+                        format_value(t, (t.get)(sim.car.params()))
+                    ))
+                    .monospace()
+                    .size(12.0)
+                    .color(YELLOW),
                 );
             });
         });
     }
     if !any {
-        ui.label(egui::RichText::new("nothing: default setup").color(DIM).small());
+        ui.label(
+            egui::RichText::new("nothing: default setup")
+                .color(DIM)
+                .small(),
+        );
     }
 }
 
-fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbRes, sim: &Sim, now: f64) {
+fn controller_tab(
+    ui: &mut egui::Ui,
+    w: &mut WheelState,
+    ffb: &mut crate::ffb::FfbRes,
+    sim: &Sim,
+    now: f64,
+) {
     let small = |t: String| egui::RichText::new(t).size(12.0);
     ui.label(egui::RichText::new("Devices").color(DIM));
     if w.devices.is_empty() {
@@ -727,10 +923,14 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
         if bound && d.connected {
             t = t.color(YELLOW);
         }
-        if ui.selectable_label(w.ui_device == Some(d.entity), t).clicked() {
+        if ui
+            .selectable_label(w.ui_device == Some(d.entity), t)
+            .clicked()
+        {
             w.ui_device = Some(d.entity);
         }
     }
+    response_section(ui, w, now);
     let dev = w.ui_device.and_then(|e| w.device(e).cloned());
     let leading = w.capture.as_ref().and_then(|c| c.leading());
 
@@ -752,12 +952,17 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
                         if hot {
                             name = name.color(ACCENT);
                         }
-                        ui.add_sized([96.0, 16.0], egui::Label::new(name).truncate()).on_hover_text(s.key());
+                        ui.add_sized([96.0, 16.0], egui::Label::new(name).truncate())
+                            .on_hover_text(s.key());
                         let bar = egui::ProgressBar::new(((v + 1.0) / 2.0).clamp(0.0, 1.0))
                             .desired_width(ui.available_width() - 4.0)
                             .desired_height(14.0)
                             .text(egui::RichText::new(format!("{v:+.3}")).size(11.0));
-                        ui.add(bar.fill(if hot { ACCENT } else { egui::Color32::from_rgb(90, 120, 170) }));
+                        ui.add(bar.fill(if hot {
+                            ACCENT
+                        } else {
+                            egui::Color32::from_rgb(90, 120, 170)
+                        }));
                     });
                 }
                 Source::Button(_) => {
@@ -770,20 +975,33 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
         if !any_axis {
             ui.label(small("no axis has moved yet".into()).color(DIM));
         }
-        ui.label(small(format!("pressed: {}", if pressed.is_empty() { "-".to_string() } else { pressed.join(", ") })));
+        ui.label(small(format!(
+            "pressed: {}",
+            if pressed.is_empty() {
+                "-".to_string()
+            } else {
+                pressed.join(", ")
+            }
+        )));
     }
 
     // Bindings of the shown device.
     ui.add_space(6.0);
     let name = dev.as_ref().map(|d| d.name.clone());
-    ui.label(egui::RichText::new(match &name {
-        Some(n) => format!("Bindings: {n}"),
-        None => "Bindings".to_string(),
-    })
-    .color(DIM));
+    ui.label(
+        egui::RichText::new(match &name {
+            Some(n) => format!("Bindings: {n}"),
+            None => "Bindings".to_string(),
+        })
+        .color(DIM),
+    );
     let capturing = w.capture.as_ref().map(|c| c.func);
     for f in Func::ALL {
-        let b = name.as_ref().and_then(|n| w.profile(n)).and_then(|p| p.get(f)).copied();
+        let b = name
+            .as_ref()
+            .and_then(|n| w.profile(n))
+            .and_then(|p| p.get(f))
+            .copied();
         ui.horizontal(|ui| {
             ui.label(small(format!("{:<10}", f.title())).monospace());
             let live = match (&b, &dev) {
@@ -805,10 +1023,30 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
                 Some(b) => b.source.label(),
                 None => "unbound".into(),
             };
-            let col = if b.is_some() { egui::Color32::from_gray(225) } else { DIM };
-            ui.add_sized([110.0, 18.0], egui::Label::new(small(text).monospace().color(col)).truncate())
-                .on_hover_text(b.map(|b| format!("{}  rest {:+.3}  full {:+.3}", b.source.key(), b.rest, b.full)).unwrap_or_default());
-            ui.add_sized([40.0, 18.0], egui::Label::new(small(live).monospace().color(YELLOW)));
+            let col = if b.is_some() {
+                egui::Color32::from_gray(225)
+            } else {
+                DIM
+            };
+            ui.add_sized(
+                [110.0, 18.0],
+                egui::Label::new(small(text).monospace().color(col)).truncate(),
+            )
+            .on_hover_text(
+                b.map(|b| {
+                    format!(
+                        "{}  rest {:+.3}  full {:+.3}",
+                        b.source.key(),
+                        b.rest,
+                        b.full
+                    )
+                })
+                .unwrap_or_default(),
+            );
+            ui.add_sized(
+                [40.0, 18.0],
+                egui::Label::new(small(live).monospace().color(YELLOW)),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if b.is_some() && capturing.is_none() {
                     if let Some(d) = &dev {
@@ -818,11 +1056,20 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
                     }
                 }
                 if capturing == Some(f) {
-                    if ui.add(egui::Button::new(small("cancel".into()).color(ACCENT)).fill(WIDGET)).clicked() {
+                    if ui
+                        .add(egui::Button::new(small("cancel".into()).color(ACCENT)).fill(WIDGET))
+                        .clicked()
+                    {
                         w.capture = None;
                         w.message = None;
                     }
-                } else if ui.add_enabled(capturing.is_none(), egui::Button::new(small("bind".into())).fill(WIDGET)).clicked() {
+                } else if ui
+                    .add_enabled(
+                        capturing.is_none(),
+                        egui::Button::new(small("bind".into())).fill(WIDGET),
+                    )
+                    .clicked()
+                {
                     w.start_capture(f, now);
                 }
             });
@@ -835,7 +1082,9 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
                 let c1 = ui.checkbox(&mut inv, small("invert".into())).changed();
                 ui.label(small("deadzone".into()).color(DIM));
                 ui.spacing_mut().slider_width = 90.0;
-                let c2 = ui.add(egui::Slider::new(&mut dz, 0.0..=0.3).fixed_decimals(2)).changed();
+                let c2 = ui
+                    .add(egui::Slider::new(&mut dz, 0.0..=0.3).fixed_decimals(2))
+                    .changed();
                 if c1 || c2 {
                     if let Some(p) = w.profiles.get_mut(n) {
                         if let Some(x) = p.binds[f.idx()].as_mut() {
@@ -857,15 +1106,26 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
     let mut changed = false;
     ui.spacing_mut().slider_width = 150.0;
     changed |= ui
-        .add(egui::Slider::new(&mut s.range_deg, 180.0..=1080.0).step_by(10.0).suffix(" deg").text(small("wheel range".into())))
-        .on_hover_text("The wheel's hardware rotation, lock to lock, as set in the driver (G29 default 900).")
+        .add(
+            egui::Slider::new(&mut s.range_deg, 180.0..=1080.0)
+                .step_by(10.0)
+                .suffix(" deg")
+                .text(small("wheel range".into())),
+        )
+        .on_hover_text(
+            "The wheel's hardware rotation, lock to lock, as set in the driver (G29 default 900).",
+        )
         .changed();
     changed |= ui
         .add(egui::Slider::new(&mut s.lock_deg, 180.0..=1080.0).step_by(2.0).suffix(" deg").text(small("rotation for full lock".into())))
         .on_hover_text("Wheel rotation, lock to lock, that gives the car's full lock. The car's quick rack is about 1.7 turns (612 deg).")
         .changed();
     changed |= ui
-        .add(egui::Slider::new(&mut s.brake_gamma, 0.5..=3.0).step_by(0.05).text(small("brake gamma".into())))
+        .add(
+            egui::Slider::new(&mut s.brake_gamma, 0.5..=3.0)
+                .step_by(0.05)
+                .text(small("brake gamma".into())),
+        )
         .on_hover_text("Brake pedal curve: 1 linear, above 1 finer control at light pressure.")
         .changed();
     if changed {
@@ -892,6 +1152,150 @@ fn controller_tab(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::F
     });
 }
 
+/// Response curves of the device in use (plain gamepad or bound wheel / pedals): `max` and
+/// `curve` per control, a curve plot with the live input, and the half / three-quarter values.
+fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
+    use crate::response::{Control, ResponseSet, Target};
+    let small = |t: String| egui::RichText::new(t).size(12.0);
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("Response").color(DIM));
+    let target = w.response_target();
+    let devs = w.driving_devices();
+    // Which device is edited (a choice only when a wheel or pedals are bound).
+    let mut pick: Option<Target> = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(small("editing:".into()).color(DIM));
+        if ui
+            .selectable_label(target == Target::Gamepad, small("gamepad".into()))
+            .clicked()
+        {
+            pick = Some(Target::Gamepad);
+        }
+        for n in &devs {
+            let short: String = n.chars().take(30).collect();
+            let t = Target::Device(n.clone());
+            if ui
+                .selectable_label(target == t, small(short).color(YELLOW))
+                .on_hover_text(n.as_str())
+                .clicked()
+            {
+                pick = Some(t);
+            }
+        }
+    });
+    if let Some(p) = pick {
+        w.response_pick = Some(p);
+    }
+    let target = w.response_target();
+    let what = match &target {
+        Target::Gamepad => "stick (steering), RT (throttle), LT (brake)".to_string(),
+        Target::Device(n) => format!("bound device \"{n}\" (linear unless changed)"),
+    };
+    ui.label(
+        small(format!(
+            "Travel (x) to output (y): {what}. The keyboard is not affected."
+        ))
+        .color(DIM),
+    );
+    let mut resp = w.response.get(&target);
+    let mut changed = false;
+    for c in Control::ALL {
+        let live = match &target {
+            Target::Gamepad => Some(w.live_pad[c.idx()].abs()),
+            Target::Device(n) => w.live_wheel[c.idx()]
+                .as_ref()
+                .filter(|(d, _)| d == n)
+                .map(|(_, x)| x.abs()),
+        };
+        let curve = resp.get_mut(c);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            curve_plot(ui, *curve, live.map(|x| x.clamp(0.0, 1.0)));
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(c.title()).size(13.0).color(TEXT));
+                ui.spacing_mut().slider_width = 110.0;
+                let hint = match c {
+                    Control::Steer => "Output at full travel. Steering: the largest request (with aids on the slip angle, aids off the lock).",
+                    _ => "Output at full travel: caps the pedal.",
+                };
+                changed |= ui
+                    .add(egui::Slider::new(&mut curve.max, crate::response::MAX_MIN..=1.0).step_by(0.01).fixed_decimals(2).text(small("max".into())))
+                    .on_hover_text(hint)
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut curve.curve, 0.0..=1.0).step_by(0.01).fixed_decimals(2).text(small("curve".into())))
+                    .on_hover_text("Shape: 0 linear, 0.5 the gamepad default, 1 strongly progressive (gentle over most of the travel, the rest at the end).")
+                    .changed();
+                ui.label(small(format!("half travel = {:.0} %", 100.0 * curve.apply(0.5))).color(YELLOW));
+                ui.label(small(format!("three quarters = {:.0} %", 100.0 * curve.apply(0.75))).color(YELLOW));
+            });
+        });
+    }
+    ui.horizontal(|ui| {
+        let at_default = resp == ResponseSet::default_for(&target);
+        if ui
+            .add_enabled(
+                !at_default,
+                egui::Button::new(small("reset to defaults".into())).fill(WIDGET),
+            )
+            .clicked()
+        {
+            w.response.reset(&target);
+            w.mark_dirty(now);
+            changed = false;
+        }
+        let d = match target {
+            Target::Gamepad => "default: curve 0.50, max 1.00",
+            Target::Device(_) => "default: linear, max 1.00",
+        };
+        ui.label(small(d.into()).color(DIM));
+    });
+    if changed {
+        w.response.set(&target, resp);
+        w.mark_dirty(now);
+    }
+}
+
+/// About 120 x 120 px curves plot: axes 0..1, a faint linear diagonal, the curve, and a dot at
+/// the current travel and output.
+fn curve_plot(ui: &mut egui::Ui, c: crate::response::Curve, live: Option<f64>) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 120.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 3.0, egui::Color32::from_gray(24));
+    let r = rect.shrink(6.0);
+    let at = |x: f64, y: f64| {
+        egui::pos2(
+            r.left() + x as f32 * r.width(),
+            r.bottom() - y as f32 * r.height(),
+        )
+    };
+    let grid = egui::Stroke::new(1.0, egui::Color32::from_gray(44));
+    for i in 1..4 {
+        let t = i as f64 / 4.0;
+        p.line_segment([at(t, 0.0), at(t, 1.0)], grid);
+        p.line_segment([at(0.0, t), at(1.0, t)], grid);
+    }
+    let axis = egui::Stroke::new(1.0, egui::Color32::from_gray(110));
+    p.line_segment([at(0.0, 0.0), at(1.0, 0.0)], axis);
+    p.line_segment([at(0.0, 0.0), at(0.0, 1.0)], axis);
+    p.line_segment(
+        [at(0.0, 0.0), at(1.0, 1.0)],
+        egui::Stroke::new(1.0, egui::Color32::from_gray(70)),
+    );
+    let pts: Vec<egui::Pos2> = (0..=60)
+        .map(|i| i as f64 / 60.0)
+        .map(|x| at(x, c.apply(x)))
+        .collect();
+    p.add(egui::Shape::line(pts, egui::Stroke::new(2.0, ACCENT)));
+    if let Some(x) = live {
+        let q = at(x, c.apply(x));
+        let guide = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 217, 51, 70));
+        p.line_segment([at(x, 0.0), q], guide);
+        p.line_segment([at(0.0, c.apply(x)), q], guide);
+        p.circle_filled(q, 4.0, YELLOW);
+    }
+}
+
 /// Centred bar for a −1..1 value.
 fn centred_bar(ui: &mut egui::Ui, v: f32, width: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 12.0), egui::Sense::hover());
@@ -899,9 +1303,15 @@ fn centred_bar(ui: &mut egui::Ui, v: f32, width: f32) {
     p.rect_filled(rect, 3.0, egui::Color32::from_gray(30));
     let c = rect.center();
     let x = c.x + v.clamp(-1.0, 1.0) * rect.width() / 2.0;
-    let r = egui::Rect::from_min_max(egui::pos2(c.x.min(x), rect.top()), egui::pos2(c.x.max(x), rect.bottom()));
+    let r = egui::Rect::from_min_max(
+        egui::pos2(c.x.min(x), rect.top()),
+        egui::pos2(c.x.max(x), rect.bottom()),
+    );
     p.rect_filled(r, 2.0, ACCENT);
-    p.line_segment([egui::pos2(c.x, rect.top()), egui::pos2(c.x, rect.bottom())], egui::Stroke::new(1.0, DIM));
+    p.line_segment(
+        [egui::pos2(c.x, rect.top()), egui::pos2(c.x, rect.bottom())],
+        egui::Stroke::new(1.0, DIM),
+    );
 }
 
 fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbRes, now: f64) {
@@ -913,51 +1323,95 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         return;
     }
     let Some((key, desc)) = ffb.status.device.clone() else {
-        let why = ffb.status.last_error.clone().unwrap_or_else(|| "looking for a Logitech G29 / G27 / G25 / DFGT / DFP".into());
+        let why = ffb
+            .status
+            .last_error
+            .clone()
+            .unwrap_or_else(|| "looking for a Logitech G29 / G27 / G25 / DFGT / DFP".into());
         ui.label(small(&format!("no FFB wheel: {why}")).color(DIM));
         return;
     };
-    ui.label(small(&format!("{desc}  |  writes {}  errors {}", ffb.status.writes, ffb.status.write_errors)));
+    ui.label(small(&format!(
+        "{desc}  |  writes {}  errors {}",
+        ffb.status.writes, ffb.status.write_errors
+    )));
     let mut s = *w.ffb.entry(key.clone()).or_default();
     let before = s;
     ui.horizontal(|ui| {
-        if ui.add(egui::Button::new(small("Test direction")).fill(WIDGET)).on_hover_text("Plays a small pull LEFT, then RIGHT (0.3 s each, 20 %)").clicked() {
+        if ui
+            .add(egui::Button::new(small("Test direction")).fill(WIDGET))
+            .on_hover_text("Plays a small pull LEFT, then RIGHT (0.3 s each, 20 %)")
+            .clicked()
+        {
             ffb.play_test();
         }
-        ui.add_enabled(s.confirmed, egui::Checkbox::new(&mut s.enabled, small("enabled")))
-            .on_disabled_hover_text("Run the direction test and confirm it first");
+        ui.add_enabled(
+            s.confirmed,
+            egui::Checkbox::new(&mut s.enabled, small("enabled")),
+        )
+        .on_disabled_hover_text("Run the direction test and confirm it first");
         ui.checkbox(&mut s.invert, small("invert"));
     });
     if ffb.awaiting_confirm {
         ui.label(small("Did the wheel pull LEFT, then RIGHT?").color(YELLOW));
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(small("felt left then right")).fill(WIDGET)).clicked() {
+            if ui
+                .add(egui::Button::new(small("felt left then right")).fill(WIDGET))
+                .clicked()
+            {
                 s.confirmed = true;
                 s.enabled = true;
                 ffb.awaiting_confirm = false;
                 w.message = Some(("force feedback on (direction confirmed)".into(), false));
             }
-            if ui.add(egui::Button::new(small("reversed")).fill(WIDGET)).clicked() {
+            if ui
+                .add(egui::Button::new(small("reversed")).fill(WIDGET))
+                .clicked()
+            {
                 s.invert = !s.invert;
                 s.confirmed = false;
                 s.enabled = false;
                 ffb.awaiting_confirm = false;
-                w.message = Some(("direction flipped: press Test direction again to check".into(), false));
+                w.message = Some((
+                    "direction flipped: press Test direction again to check".into(),
+                    false,
+                ));
             }
             if ui.small_button("felt nothing").clicked() {
                 ffb.awaiting_confirm = false;
-                w.message = Some(("no pull felt: check the wheel's power supply and the log (FFB: ...)".into(), true));
+                w.message = Some((
+                    "no pull felt: check the wheel's power supply and the log (FFB: ...)".into(),
+                    true,
+                ));
             }
         });
     } else if !s.confirmed {
         ui.label(small("Off until the direction test is confirmed.").color(DIM));
     }
     ui.spacing_mut().slider_width = 150.0;
-    ui.add(egui::Slider::new(&mut s.strength, 0.0..=1.0).step_by(0.05).fixed_decimals(2).text(small("strength"))).on_hover_text("Overall force, 0-100 %");
+    ui.add(
+        egui::Slider::new(&mut s.strength, 0.0..=1.0)
+            .step_by(0.05)
+            .fixed_decimals(2)
+            .text(small("strength")),
+    )
+    .on_hover_text("Overall force, 0-100 %");
     ui.add(egui::Slider::new(&mut s.gain, 0.05..=1.0).step_by(0.01).fixed_decimals(2).text(small("torque gain")))
         .on_hover_text("Motor force = steering torque [Nm] x gain / 2.1 Nm, then a soft clip. The car's steering torque is several Nm; the G29 gives 2.1.");
-    ui.add(egui::Slider::new(&mut s.damping, 0.0..=0.3).step_by(0.01).fixed_decimals(2).text(small("damping"))).on_hover_text("Resists fast wheel movement");
-    ui.add(egui::Slider::new(&mut s.min_force, 0.0..=0.2).step_by(0.01).fixed_decimals(2).text(small("min force"))).on_hover_text("Motor deadband compensation");
+    ui.add(
+        egui::Slider::new(&mut s.damping, 0.0..=0.3)
+            .step_by(0.01)
+            .fixed_decimals(2)
+            .text(small("damping")),
+    )
+    .on_hover_text("Resists fast wheel movement");
+    ui.add(
+        egui::Slider::new(&mut s.min_force, 0.0..=0.2)
+            .step_by(0.01)
+            .fixed_decimals(2)
+            .text(small("min force")),
+    )
+    .on_hover_text("Motor deadband compensation");
     ui.add(egui::Slider::new(&mut s.slide_rumble, 0.0..=crate::ffb::RUMBLE_MAX).step_by(0.01).fixed_decimals(2).text(small("slide rumble")))
         .on_hover_text(
             "Vibration (25-35 Hz) added to the steering force while the REAR tyres slide: mean rear slip angle over 7 deg, \
@@ -1026,7 +1480,11 @@ mod tests {
         assert_eq!(nudge(f("lsd.preload"), 0.0, false), 0.0);
         for t in tuning::registry() {
             let s = step(t);
-            assert!(s > 0.0 && (t.max - t.min) / s >= 10.0 && (t.max - t.min) / s <= 400.0, "{} step {s}", t.name);
+            assert!(
+                s > 0.0 && (t.max - t.min) / s >= 10.0 && (t.max - t.min) / s <= 400.0,
+                "{} step {s}",
+                t.name
+            );
             let d = (t.get)(&CarParams::roadster());
             assert!(nudge(t, d, true) > d || d >= t.max, "{}", t.name);
             assert!(nudge(t, d, false) < d || d <= t.min, "{}", t.name);
@@ -1034,13 +1492,19 @@ mod tests {
     }
 
     fn idx(name: &str) -> usize {
-        tuning::registry().iter().position(|t| t.name == name).unwrap()
+        tuning::registry()
+            .iter()
+            .position(|t| t.name == name)
+            .unwrap()
     }
 
     #[test]
     fn apply_debounce_flash_and_errors() {
         let mut sim = Sim::new();
-        let mut m = DrawerModel { setups_dir: std::env::temp_dir().join(format!("m7-drawer-test-{}", std::process::id())), ..Default::default() };
+        let mut m = DrawerModel {
+            setups_dir: std::env::temp_dir().join(format!("m7-drawer-test-{}", std::process::id())),
+            ..Default::default()
+        };
         let get = |sim: &Sim, n: &str| (tuning::find(n).unwrap().get)(sim.car.params());
         m.update(&mut sim, 0.0, false);
 
@@ -1070,9 +1534,18 @@ mod tests {
         assert!(m.flash_until.iter().all(|&f| f < 1.05));
 
         // Rejected change (cross-field check): value stays, error shown.
-        m.edit(&mut sim, idx("driveline.launch_bite_rpm"), 3100.0, false, 2.0);
+        m.edit(
+            &mut sim,
+            idx("driveline.launch_bite_rpm"),
+            3100.0,
+            false,
+            2.0,
+        );
         assert_eq!(get(&sim, "driveline.launch_bite_rpm"), 1300.0);
-        assert!(m.message.as_ref().is_some_and(|x| x.2 && x.0.contains("launch")));
+        assert!(m
+            .message
+            .as_ref()
+            .is_some_and(|x| x.2 && x.0.contains("launch")));
 
         // External change (MCP path) flashes its row.
         control::apply_changes(&mut sim, &[("front.arb_rate", 9000.0)]).unwrap();
@@ -1083,16 +1556,39 @@ mod tests {
         // Setup commands: save, reset, load.
         let mut toasts = Vec::new();
         m.setup_name = "drawer_t".into();
-        assert_eq!(m.command(&mut sim, json!({"cmd": "save_setup", "name": "drawer_t"}), 4.0, &mut toasts)["ok"], true);
+        assert_eq!(
+            m.command(
+                &mut sim,
+                json!({"cmd": "save_setup", "name": "drawer_t"}),
+                4.0,
+                &mut toasts
+            )["ok"],
+            true
+        );
         m.refresh_setups();
-        assert_eq!(m.setups, vec!["drawer_t".to_string()]);
+        assert_eq!(
+            m.setups,
+            vec![
+                "drawer_t".to_string(),
+                "drift".to_string(),
+                "road".to_string()
+            ]
+        );
         m.command(&mut sim, json!({"cmd": "reset_setup"}), 4.1, &mut toasts);
         assert_eq!(get(&sim, "front.arb_rate"), 4000.0);
-        m.command(&mut sim, json!({"cmd": "load_setup", "name": "drawer_t"}), 4.2, &mut toasts);
+        m.command(
+            &mut sim,
+            json!({"cmd": "load_setup", "name": "drawer_t"}),
+            4.2,
+            &mut toasts,
+        );
         assert_eq!(get(&sim, "front.arb_rate"), 9000.0);
         assert_eq!(get(&sim, "lsd.preload"), 60.0);
         m.update(&mut sim, 4.3, false);
-        assert!(m.flash_until.iter().all(|&f| f < 4.3), "own load does not flash");
+        assert!(
+            m.flash_until.iter().all(|&f| f < 4.3),
+            "own load does not flash"
+        );
         let _ = std::fs::remove_dir_all(&m.setups_dir);
     }
 }

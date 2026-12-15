@@ -88,7 +88,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "car_status",
-            "description": format!("Live snapshot of the car: engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, and which tunables differ from default. {GUIDE}"),
+            "description": format!("Live snapshot of the car: engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
             "inputSchema": empty,
         },
         {
@@ -100,7 +100,7 @@ fn tools() -> Value {
         },
         {
             "name": "telemetry_trace",
-            "description": "Raw telemetry rows for chosen channels from the in-app log (for looking at one event in detail after drive_summary). Rows are arrays in channel order; t_rel is seconds relative to now (negative). Channels: t, speed_kmh, gear, rpm, throttle, brake, steer, handbrake, raw_throttle, raw_steer, lat_g, long_g, yaw_rate_dps, beta_deg (body slip), fz_fl/fr/rl/rr [N], kappa_fl/fr/rl/rr (slip ratio), alpha_fl/fr/rl/rr_deg, sliding_fl/fr/rl/rr (0..1), camber_fl/fr/rl/rr_deg, twist_deg, lsd_torque [Nm], x, z [m]. Keep seconds x hz small.",
+            "description": "Raw telemetry rows for chosen channels from the in-app log (for looking at one event in detail after drive_summary). Rows are arrays in channel order; t_rel is seconds relative to now (negative). Channels: t, speed_kmh, gear, rpm, throttle, brake, steer, handbrake, raw_throttle, raw_steer, lat_g, long_g, yaw_rate_dps, beta_deg (body slip), fz_fl/fr/rl/rr [N], kappa_fl/fr/rl/rr (slip ratio), alpha_fl/fr/rl/rr_deg, sliding_fl/fr/rl/rr (0..1), camber_fl/fr/rl/rr_deg, twist_deg, lsd_torque [Nm], x, z, y [m], road, station [m], offset [m, from the centre line, positive right; null off a road scene], contact_n [N]. Keep seconds x hz small.",
             "inputSchema": {"type": "object", "properties": {
                 "seconds": {"type": "number", "minimum": 0.1, "maximum": 20, "default": 5},
                 "hz": {"type": "number", "minimum": 1, "maximum": 50, "default": 20},
@@ -144,14 +144,14 @@ fn tools() -> Value {
         },
         {
             "name": "load_setup",
-            "description": "Load a saved setup: starts from the default setup, then applies the saved engine and values.",
+            "description": "Load a saved or built-in setup: starts from the default setup, then applies the saved engine and values. Built-ins: 'road' (for the real-road scenes: rough asphalt, crests, verges, up to ~165 km/h, keyboard friendly) and 'drift' (the default with a longer steering rack for more lock and more caster, for starting and holding a slide on the pad); a saved setup of the same name wins.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"}
             }, "required": ["name"], "additionalProperties": false},
         },
         {
             "name": "list_setups",
-            "description": "Names of the saved setups and the folder they are stored in.",
+            "description": "Names of the saved and built-in setups ('builtin' lists those with no saved file of that name) and the folder saved setups are stored in.",
             "inputSchema": empty,
         },
         {
@@ -248,7 +248,7 @@ fn handle(sim: &mut Sim, msg: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "7m", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": format!("Live setup tuning for the 7m: Parking Lot Drift simulator while the owner drives. {GUIDE}"),
+                "instructions": format!("Live setup tuning for the 7m simulator while the owner drives. {GUIDE}"),
             }))
         }
         "ping" => reply(&id, json!({})),

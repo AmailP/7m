@@ -1,9 +1,9 @@
-# Release packages: Linux AppImages and the macOS dmg.
+# Release packages: Linux AppImages, the macOS dmg and the Windows zip.
 #
 # Runs ONLY for a version tag (v*) or when started by hand. It never runs on ordinary
 # pushes, pull requests or a schedule: Actions minutes are paid, and macOS minutes cost
-# about ten times Linux ones. Expected cost per run: about 15 min Linux x86-64, 15 min
-# Linux ARM and 15 min macOS.
+# about ten times Linux ones and Windows minutes about twice. Expected cost per run: about
+# 15 min Linux x86-64, 15 min Linux ARM, 15 min macOS and 25 min Windows (roughly $1.90).
 name: release
 
 on:
@@ -84,10 +84,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  windows:
+    name: zip (Windows x86-64)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build and package
+        run: scripts/package-windows.sh
+      - name: Self-test
+        run: |
+          cd dist/windows-x86_64/7m-*-windows-x86_64
+          M7_HOME="$RUNNER_TEMP/m7home" ./7m.exe --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:

@@ -1,0 +1,4 @@
+# Scripts and lists are read by bash on every platform, Windows included (Git Bash in the
+# release workflow): always check text out with LF line endings.
+* text=auto eol=lf
+*.m7scene binary

@@ -1,0 +1,115 @@
+//! Per-scene settings: the only scene-specific input of the baker besides the data folder.
+//! Everything else (which ways form the route, the links, junctions, structures, signs)
+//! follows from the data by the rules in the other modules.
+
+pub struct Spec {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub attribution: &'static [&'static str],
+    /// OSM `ref` of the route's ways.
+    pub route_ref: &'static str,
+    /// Where the drivable stretch ends (the end barriers).
+    pub extent: Extent,
+    /// Where the car starts.
+    pub start: Start,
+    /// Road drawn beyond each barrier [m].
+    pub runout: f64,
+    /// Links and side roads joining the route are drivable up to this path distance from
+    /// it (a barrier there; inside a tunnel moved to 10 m before its far portal) [m].
+    pub reach: f64,
+    /// Drivable areas: inside each the whole connected street network is built (see
+    /// [`Area`]).
+    pub areas: &'static [Area],
+    /// OSM ways (by id) built as streets though outside every drivable area, up to the
+    /// reach: a lane leaving the route to a site (the camping's access road).
+    pub streets: &'static [u64],
+    /// The scene name a region bake of this scene is written under (`m7-bake --region`,
+    /// `region::Region`): one the game knows, never the full scene's; None: no region
+    /// bakes.
+    pub region_scene: Option<&'static str>,
+    /// Named regions for `--region NAME`: [x0, z0, x1, z1] in the local frame [m].
+    pub regions: &'static [(&'static str, [f64; 4])],
+}
+
+/// A drivable area: the built-up land (OSM `landuse=residential` polygons) coming within
+/// `radius` of the place, grown by `grow`. Every street (residential, living street,
+/// unclassified, service except driveways and private ones, pedestrian open to vehicles,
+/// and the link classes) inside it that connects to the route is a drivable ribbon, not cut
+/// at the reach; a street leaving it ends at its next junction or `reach` past the edge,
+/// whichever comes first.
+pub struct Area {
+    pub name: &'static str,
+    pub latlon: [f64; 2],
+    pub radius: f64,
+    pub grow: f64,
+}
+
+/// The drivable stretch of the route.
+pub enum Extent {
+    /// This far either side of the data window's origin (along the road) [m].
+    Half(f64),
+    /// Between the route points nearest these two places (latitude, longitude) [deg].
+    Ends([[f64; 2]; 2]),
+}
+
+/// The start position.
+pub enum Start {
+    /// At the route point nearest the window origin, right-hand lane, facing east (increasing station).
+    Origin,
+    /// At the route point nearest this place (latitude, longitude) [deg], right-hand lane,
+    /// facing west (decreasing station) if `west`.
+    Near { latlon: [f64; 2], west: bool },
+}
+
+/// Every scene the baker knows.
+pub const ALL: [&Spec; 2] = [&SS113, &TUSA_CEFALU];
+
+pub fn by_name(name: &str) -> Option<&'static Spec> {
+    ALL.iter().copied().find(|s| s.name == name)
+}
+
+const ATTRIBUTION: &[&str] = &[
+    "Terrain: Ministero dell'Ambiente e della Sicurezza Energetica \u{2014} Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0; resampled, road carved in",
+    "\u{a9} OpenStreetMap contributors (ODbL)",
+    "Colours checked against Copernicus Sentinel-2 imagery: contains modified Copernicus Sentinel data 2025",
+    "This scene file is a database derived from OpenStreetMap, offered under the Open Database License (ODbL) 1.0; see SCENE-LICENCE.md",
+];
+
+/// The SS113 from just east of Castel di Tusa to the western edge of Cefal\u{f9} (~26 km).
+/// The east end is on the coast east of the village (past the Viadotto Tusa, before the
+/// small bridges at lon 14.284); the west end where the road number resumes west of the
+/// town (see the bake report for the exact stations).
+pub const TUSA_CEFALU: Spec = Spec {
+    name: "tusa-cefalu",
+    title: "SS113, Castel di Tusa \u{2013} Cefal\u{f9}",
+    attribution: ATTRIBUTION,
+    route_ref: "SS113",
+    extent: Extent::Ends([[38.0292, 13.9920], [38.0091, 14.2792]]),
+    start: Start::Near { latlon: [38.0083, 14.2524], west: true },
+    runout: 20.0,
+    reach: 260.0,
+    areas: &[Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0 }],
+    // The asphalt lane from the SS113 down to the pitches of Camping Lo Scoglio.
+    streets: &[1160644880],
+    region_scene: Some("tusa-village"),
+    // Castel di Tusa: every street of its drivable area (x 9520..10868, z 1153..1688 in the
+    // full bake), the headland and its islets, the fishing beach, the seafront and the
+    // station.
+    regions: &[("village", [9450.0, 950.0, 11000.0, 1750.0])],
+};
+
+/// SS113 near Tusa, Sicily.
+pub const SS113: Spec = Spec {
+    name: "ss113",
+    title: "SS113, Sicily (coast road near Tusa)",
+    attribution: ATTRIBUTION,
+    route_ref: "SS113",
+    extent: Extent::Half(1500.0),
+    start: Start::Origin,
+    runout: 20.0,
+    reach: 260.0,
+    areas: &[],
+    streets: &[],
+    region_scene: None,
+    regions: &[],
+};
