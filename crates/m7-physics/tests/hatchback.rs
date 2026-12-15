@@ -8,6 +8,7 @@
 //! band and says so.
 
 use m7_physics::cars::hatchback_4x4 as h;
+use m7_physics::cars::hatchback_4x4::TyreSet;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Controls, Terrain};
@@ -15,8 +16,13 @@ use std::sync::Arc;
 
 const DT: f64 = 0.001;
 
+/// The car as built (on its fitted M+S tyres).
 fn car() -> Car {
     Car::new(CarParams::hatchback_4x4())
+}
+
+fn car_on(set: TyreSet) -> Car {
+    Car::new(h::params_with_tyres(set))
 }
 
 /// Roll (positive right side down) and pitch (positive nose up) of the body [rad].
@@ -270,9 +276,10 @@ fn engine_table_matches_the_factory_chart() {
     assert!((pk - 35.5).abs() < 0.5 && (5400.0..=5700.0).contains(&at));
 }
 
-#[test]
-fn acceleration_top_speed_and_gears() {
-    let mut car = car();
+/// 0-100 km/h [s] and top speed [km/h] on a tyre set, printing the gear speeds, and the
+/// drag and rolling-resistance forces and powers at the top speed.
+fn performance(set: TyreSet) -> (f64, f64) {
+    let mut car = car_on(set);
     let mut t100 = None;
     let shifts = drive_flat_out(&mut car, 40.0, 5, |c, t| {
         if t100.is_none() && c.telemetry().speed >= 100.0 / 3.6 {
@@ -281,9 +288,9 @@ fn acceleration_top_speed_and_gears() {
         t100.is_some()
     });
     let t100 = t100.expect("never reached 100 km/h");
-    let p = car.params();
+    let p = car.params().clone();
     let r = h::TYRE_RADIUS - 0.010;
-    println!("gear  ratio  speed at 6000 rpm (kinematic, r = {r:.3} m)  shift: rpm, km/h");
+    println!("{}: gear  ratio  speed at 6000 rpm (kinematic, r = {r:.3} m)  shift: rpm, km/h", set.name());
     for g in 1..=5 {
         let v = 6000.0 * RPM_TO_RADS / p.driveline.overall_ratio(g).unwrap() * r * 3.6;
         let s = shifts.iter().find(|s| s.0 == g);
@@ -295,26 +302,51 @@ fn acceleration_top_speed_and_gears() {
             assert!((-0.10..0.02).contains(&(kmh / vk - 1.0)), "gear {g}: {kmh} vs {vk}");
         }
     }
-    println!("0-100 km/h: {t100:.1} s (period: 18.1 s)");
-    // Period figure ± 12 % (driver, shift timing, test conditions).
-    assert!((t100 / 18.1 - 1.0).abs() < 0.12);
     // Top speed: flat out in 4th and in 5th until steady.
-    let mut best: f64 = 0.0;
+    let mut best: (f64, f64) = (0.0, 0.0);
     for top in [4, 5] {
-        let mut c = car_rolling(top);
+        let mut c = car_rolling(set, top);
         drive_flat_out(&mut c, 90.0, top, |_, _| false);
         let v = c.telemetry().speed * 3.6;
-        println!("top speed in {top}th: {v:.1} km/h at {:.0} rpm", c.telemetry().rpm);
-        best = best.max(v);
+        println!("  top speed in {top}th: {v:.1} km/h at {:.0} rpm", c.telemetry().rpm);
+        if v > best.0 {
+            best = (v, c.telemetry().rpm);
+        }
     }
-    println!("top speed {best:.1} km/h (period: 134-135)");
-    // Period figure ± 5 %.
-    assert!((best / 134.5 - 1.0).abs() < 0.05);
+    // Resistances at the top speed: aerodynamic drag 0.5 rho CdA v² and rolling
+    // resistance f Fz summed over the wheels (lift taken off the weight).
+    let v = best.0 / 3.6;
+    let q = 0.5 * p.aero.rho * v * v;
+    let drag = q * p.aero.cda;
+    let fz = car.info().total_mass * p.gravity - q * (p.aero.cla_front + p.aero.cla_rear);
+    let rr = 0.5 * fz * (p.tyre_front.rolling_resistance + p.tyre_rear.rolling_resistance);
+    println!(
+        "  at {:.1} km/h ({:.0} rpm): drag {:.0} N ({:.1} kW), rolling resistance {:.0} N ({:.1} kW, coefficient {:.3}), total {:.1} kW at the wheels",
+        best.0,
+        best.1,
+        drag,
+        drag * v / 1e3,
+        rr,
+        rr * v / 1e3,
+        p.tyre_front.rolling_resistance,
+        (drag + rr) * v / 1e3
+    );
+    println!("  0-100 km/h {t100:.1} s, top speed {:.1} km/h (period: 18.1 s, 134-135 km/h)", best.0);
+    (t100, best.0)
+}
+
+#[test]
+fn acceleration_top_speed_and_gears() {
+    let (t100, top) = performance(h::FITTED_TYRES);
+    // Period figures (factory M+S tyres): 0-100 km/h ± 12 % (driver, shift timing, test
+    // conditions); top speed ± 5 %.
+    assert!((t100 / 18.1 - 1.0).abs() < 0.12);
+    assert!((top / 134.5 - 1.0).abs() < 0.05);
 }
 
 /// The car at 90 km/h in `gear`.
-fn car_rolling(gear: i32) -> Car {
-    let mut car = car();
+fn car_rolling(set: TyreSet, gear: i32) -> Car {
+    let mut car = car_on(set);
     for _ in 1..gear {
         car.step(DT, &Controls { shift_up: true, ..Default::default() });
         for _ in 0..600 {
@@ -325,13 +357,11 @@ fn car_rolling(gear: i32) -> Car {
     car
 }
 
-#[test]
-fn braking_from_100() {
-    // No period figure found: plausibility band 38-52 m (about 0.75-1.0 g mean on
-    // period radials, no ABS). The driver's best constant pedal and full pedal.
+/// Shortest stop from 100 km/h over constant pedals [m], and its pedal.
+fn braking(set: TyreSet) -> (f64, f64) {
     let mut best = (f64::INFINITY, 0.0);
     for pedal in [0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
-        let mut car = car();
+        let mut car = car_on(set);
         car.shift_neutral();
         car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
@@ -343,19 +373,26 @@ fn braking_from_100() {
             t += DT;
         }
         let d = (car.cg_position() - x0).norm();
-        println!("pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", if locked { ", wheels locked" } else { "" });
+        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", set.name(), if locked { ", wheels locked" } else { "" });
         if d < best.0 {
             best = (d, pedal);
         }
     }
-    println!("best: {:.1} m at pedal {:.1}", best.0, best.1);
-    assert!((38.0..52.0).contains(&best.0));
+    println!("{}: best stop from 100 km/h {:.1} m at pedal {:.1}", set.name(), best.0, best.1);
+    best
+}
+
+#[test]
+fn braking_from_100() {
+    // No period figure found: plausibility band 38-55 m (about 0.7-1.0 g mean, no ABS).
+    let (d, _) = braking(h::FITTED_TYRES);
+    assert!((38.0..55.0).contains(&d));
 }
 
 /// Constant-steer circle with slowly rising speed: (lat g, steer minus Ackermann [rad],
 /// roll [rad]) samples, and the highest steady lateral g.
-fn constant_steer(steer: f64) -> (Vec<(f64, f64, f64)>, f64) {
-    constant_steer_with(car(), steer)
+fn constant_steer(set: TyreSet, steer: f64) -> (Vec<(f64, f64, f64)>, f64) {
+    constant_steer_with(car_on(set), steer)
 }
 
 fn constant_steer_with(mut car: Car, steer: f64) -> (Vec<(f64, f64, f64)>, f64) {
@@ -424,25 +461,32 @@ fn steer_right_turns_right() {
     }
 }
 
-#[test]
-fn steady_state_cornering() {
+/// Understeer gradient [deg/g], roll [deg/g] and limit lateral acceleration [g] on a
+/// tyre set.
+fn cornering(set: TyreSet) -> (f64, f64, f64) {
     // Left turn, 0.15 of lock: a radius of about 25 m at low speed.
-    let (pts, ay_max) = constant_steer(-0.15);
-    println!("lat g, steer less Ackermann deg, roll deg:");
+    let (pts, ay_max) = constant_steer(set, -0.15);
+    println!("{}: lat g, steer less Ackermann deg, roll deg:", set.name());
     for p in pts.iter().step_by(200) {
         println!("  {:.3}  {:+.3}  {:+.3}", p.0, p.1.to_degrees(), p.2.to_degrees());
     }
     let lin: Vec<_> = pts.iter().filter(|p| (0.1..0.4).contains(&p.0)).copied().collect();
     let k = slope(&lin.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>()).to_degrees();
     let roll = slope(&lin.iter().map(|p| (p.0, p.2)).collect::<Vec<_>>()).to_degrees();
-    println!("understeer gradient {k:.2} deg/g (road wheel, 0.1-0.4 g); roll {roll:.2} deg/g; limit lateral {ay_max:.2} g");
+    println!("{}: understeer gradient {k:.2} deg/g (road wheel, 0.1-0.4 g); roll {roll:.2} deg/g; limit lateral {ay_max:.2} g", set.name());
+    (k, roll, ay_max)
+}
+
+#[test]
+fn steady_state_cornering() {
+    let (k, roll, ay_max) = cornering(h::FITTED_TYRES);
     // No period figures found. These bands are a regression guard around the values the
-    // model gives now (understeer 0.75, roll 6.1 deg/g, limit 0.76 g), not a validation:
-    // a change of the parameters that moves them should be deliberate. No compliance
-    // steer is modelled (see docs/design.md), which would add understeer.
-    assert!((0.6..0.9).contains(&k), "understeer {k}");
+    // model gives now on the fitted M+S tyres (understeer 1.17, roll 6.1 deg/g, limit 0.67 g),
+    // not a validation: a change of the parameters that moves them should be deliberate.
+    // No compliance steer is modelled (see docs/design.md), which would add understeer.
+    assert!((1.0..1.35).contains(&k), "understeer {k}");
     assert!((5.6..6.6).contains(&roll), "roll {roll}");
-    assert!((0.72..0.80).contains(&ay_max), "limit {ay_max}");
+    assert!((0.63..0.71).contains(&ay_max), "limit {ay_max}");
 }
 
 /// Undamped natural frequency of the body motion excited by a short force pair (front,
@@ -756,8 +800,8 @@ impl Terrain for Slope {
 /// From rest on a 20 % slope with friction scale 0.3 (wet grass, packed snow), brakes
 /// released and the throttle eased to half over 1.5 s in 1st: distance climbed in 8 s
 /// [m] (negative: rolled back) and the wheel spin speeds at the end [rad/s].
-fn climb(lever: bool) -> (f64, [f64; 4]) {
-    let mut car = car();
+fn climb(set: TyreSet, lever: bool) -> (f64, [f64; 4]) {
+    let mut car = car_on(set);
     car.set_terrain(Arc::new(Slope { grade: 0.2, mu: 0.3 }));
     car.set_transfer(lever);
     let pose = car.chassis_pose();
@@ -778,17 +822,76 @@ fn climb(lever: bool) -> (f64, [f64; 4]) {
 
 #[test]
 fn low_grip_climb_needs_the_lever_in() {
-    let (d_out, w_out) = climb(false);
-    let (d_in, w_in) = climb(true);
-    println!("20 % slope, friction 0.3, from rest, 8 s, half throttle in 1st:");
+    let (d_out, w_out) = climb(h::FITTED_TYRES, false);
+    let (d_in, w_in) = climb(h::FITTED_TYRES, true);
+    println!("{}: 20 % slope, friction 0.3, from rest, 8 s, half throttle in 1st:", h::FITTED_TYRES.name());
     println!("  lever out: {d_out:+.2} m, wheel spin {w_out:.1?} rad/s");
     println!("  lever in:  {d_in:+.2} m, wheel spin {w_in:.1?} rad/s");
     // Lever out: front drive alone cannot hold the car (about 1.6 kN needed up the slope,
     // the open front differential gives twice the lighter front wheel's grip, under
     // 1.2 kN): one front wheel spins and the car rolls back. Lever in: both open
     // differentials each give twice their lighter wheel's grip, enough to climb.
+    // The surface scales the tarmac friction law, so the M+S tyres (peak 0.92 of the
+    // road set's 1.05 longitudinally) have less grip here than road tyres: with the lever
+    // in, the car climbs, slowly, with one rear wheel spinning at half throttle. On real
+    // mud or snow the block tread would do better than a road tread; that needs a
+    // loose-surface tyre model (see docs/design.md).
     assert!(d_out < -1.0, "lever out");
-    assert!(d_in > 3.0, "lever in");
+    assert!(d_in > 1.0, "lever in");
+}
+
+/// The alternative road-pattern set, for comparison: the same manoeuvres, with
+/// regression-guard bands around its current values (0-100 km/h 17.5 s, top speed
+/// 140.6 km/h, 40.9 m from 100 km/h, understeer 0.75 deg/g, limit 0.76 g), not a
+/// validation.
+#[test]
+fn road_tyre_set_for_comparison() {
+    let set = TyreSet::Road;
+    let (t100, top) = performance(set);
+    let (d, _) = braking(set);
+    let (k, roll, ay) = cornering(set);
+    let (d_out, _) = climb(set, false);
+    let (d_in, _) = climb(set, true);
+    println!(
+        "{}: 0-100 {t100:.1} s, top {top:.1} km/h, stop {d:.1} m, understeer {k:.2} deg/g, roll {roll:.2} deg/g, limit {ay:.2} g, climb lever out {d_out:+.2} m, in {d_in:+.2} m",
+        set.name()
+    );
+    assert!((136.0..145.0).contains(&top), "top {top}");
+    assert!((16.5..18.5).contains(&t100), "0-100 {t100}");
+    assert!((38.0..44.0).contains(&d), "stop {d}");
+    assert!((0.6..0.9).contains(&k), "understeer {k}");
+    assert!((0.72..0.80).contains(&ay), "limit {ay}");
+    assert!(d_out < -1.0 && d_in > 3.0, "climb {d_out} {d_in}");
+}
+
+/// The M+S set against the road set on tarmac, as its parameters state: lower peak
+/// friction, lower slip stiffnesses, a later peak and a gentler fall-off, longer
+/// relaxation, more rolling resistance, the same vertical rate.
+#[test]
+fn mud_and_snow_tyres_differ_from_road_tyres_as_stated() {
+    let (m, _) = TyreSet::MudAndSnow.tyres();
+    let (r, _) = TyreSet::Road.tyres();
+    let fz = m.fz0;
+    let (km, am) = m.peak_slips(fz);
+    let (kr, ar) = r.peak_slips(fz);
+    // Fully sliding against the peak: the lateral force at 90 degrees of slip.
+    let slide = |t: &m7_physics::tyre::TyreParams| t.steady(fz, 0.0, 1.5707, 0.0).fy / t.steady(fz, 0.0, t.peak_slips(fz).1, 0.0).fy;
+    let sigma = |t: &m7_physics::tyre::TyreParams| (t.cornering_stiffness(fz) / t.carcass_ky, t.slip_stiffness(fz) / t.carcass_kx);
+    println!("at {fz:.0} N:            M+S      road");
+    println!("  peak mu x / y      {:.2}/{:.2}  {:.2}/{:.2}", m.mu_x(fz), m.mu_y(fz, 0.0), r.mu_x(fz), r.mu_y(fz, 0.0));
+    println!("  C_alpha [/rad Fz]  {:.2}     {:.2}", m.cornering_stiffness(fz) / fz, r.cornering_stiffness(fz) / fz);
+    println!("  C_kappa [Fz]       {:.2}    {:.2}", m.slip_stiffness(fz) / fz, r.slip_stiffness(fz) / fz);
+    println!("  peak slip / angle  {:.3}/{:.1}  {:.3}/{:.1} deg", km, am.to_degrees(), kr, ar.to_degrees());
+    println!("  Fy slide / peak    {:.2}     {:.2}", slide(&m), slide(&r));
+    println!("  relaxation y/x [m] {:.2}/{:.2}  {:.2}/{:.2}", sigma(&m).0, sigma(&m).1, sigma(&r).0, sigma(&r).1);
+    println!("  rolling resistance {:.3}    {:.3}", m.rolling_resistance, r.rolling_resistance);
+    assert!(m.mu_y(fz, 0.0) < r.mu_y(fz, 0.0) && m.mu_x(fz) < r.mu_x(fz));
+    assert!(m.cornering_stiffness(fz) < r.cornering_stiffness(fz) && m.slip_stiffness(fz) < r.slip_stiffness(fz));
+    assert!(am > ar && km > kr);
+    assert!(slide(&m) > slide(&r));
+    assert!(sigma(&m).0 > sigma(&r).0 && sigma(&m).1 > sigma(&r).1);
+    assert!(m.rolling_resistance > r.rolling_resistance);
+    assert_eq!(m.k_radial, r.k_radial);
 }
 
 #[test]

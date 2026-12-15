@@ -140,8 +140,49 @@ pub const CHART_POWER_KW: [(f64, f64); 7] =
     [(2200.0, 14.7), (3000.0, 21.2), (4000.0, 29.0), (4500.0, 31.9), (5000.0, 34.2), (5500.0, 35.5), (5700.0, 35.2)];
 pub const CHART_TORQUE_DANM: [(f64, f64); 6] = [(2000.0, 6.3), (3000.0, 6.9), (3500.0, 6.95), (4000.0, 6.9), (5000.0, 6.4), (5700.0, 5.8)];
 
-/// The hatchback 4x4 with a 75 kg driver, lever out (front drive).
+/// A set of tyres the car can wear (all 145 R13 on the 4.5J rims). A set is one
+/// `TyreParams` per axle for the reference dry tarmac surface; the terrain's friction
+/// scale multiplies its peak and sliding forces. A loose surface (mud, gravel, snow) would
+/// need its own parameters per set, picked by surface; see docs/design.md.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TyreSet {
+    /// Period factory fitment: 145 R13 M+S (mud and snow), block tread.
+    MudAndSnow,
+    /// A road-pattern 145/80 R13 radial of the period.
+    Road,
+}
+
+impl TyreSet {
+    pub const ALL: [TyreSet; 2] = [TyreSet::MudAndSnow, TyreSet::Road];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TyreSet::MudAndSnow => "145 R13 M+S (block tread)",
+            TyreSet::Road => "145/80 R13 road",
+        }
+    }
+
+    /// Front and rear tyres of the set (the rear at its higher pressure).
+    pub fn tyres(self) -> (TyreParams, TyreParams) {
+        let f = match self {
+            TyreSet::MudAndSnow => mud_and_snow_tyre,
+            TyreSet::Road => road_tyre,
+        };
+        (f(K_RADIAL_FRONT), f(K_RADIAL_REAR))
+    }
+}
+
+/// The tyres the car is built with: the factory's M+S fitment.
+pub const FITTED_TYRES: TyreSet = TyreSet::MudAndSnow;
+
+/// The hatchback 4x4 with a 75 kg driver, lever out (front drive), on its fitted tyres.
 pub fn params() -> CarParams {
+    params_with_tyres(FITTED_TYRES)
+}
+
+/// The hatchback 4x4 on the given tyre set.
+pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
+    let (tyre_front, tyre_rear) = tyres.tyres();
     let v = Vector3::new;
     let xf = WHEELBASE / 2.0;
     let xr = -WHEELBASE / 2.0;
@@ -262,8 +303,8 @@ pub fn params() -> CarParams {
         // No anti-roll bar front or rear (secondary source).
         front_arb: 0.0,
         rear_arb: 0.0,
-        tyre_front: tyre(K_RADIAL_FRONT),
-        tyre_rear: tyre(K_RADIAL_REAR),
+        tyre_front,
+        tyre_rear,
         // 145/80 R13: section height 116 mm, the carcass bottoms at about 85 % of it.
         rim: Rim { bottoming: 0.099, k: 1.0e6, c: 3.0e3, mu: 0.5, max: 40.0e3 },
         engine: engine(),
@@ -439,13 +480,15 @@ pub fn brakes() -> BrakeParams {
     BrakeParams { front_max: brake_hw::front_torque(), rear_max: brake_hw::rear_torque(), handbrake_max: 350.0, handbrake_axle: 1 }
 }
 
-/// Period narrow radial, 145/80 R13 on 4.5J rims, with the radial rate `k_radial`. No
-/// measured force data was found: the values are typical of a narrow high-profile radial
-/// of the time (assumed): peak friction about 1.0 on dry tarmac; cornering stiffness 9.5
-/// per rad of load at the nominal load (a cornering coefficient of about 0.17 per degree,
-/// the usual range for 145-155 R13 radials of the period being 0.15-0.18); relaxation
-/// length about 0.6 m; softer carcass than the roadster's semi-slicks.
-pub fn tyre(k_radial: f64) -> TyreParams {
+/// Period road-pattern radial, 145/80 R13 on 4.5J rims, with the radial rate `k_radial`.
+/// No measured force data was found: the values are typical of a narrow high-profile
+/// radial of the time (assumed): peak friction about 1.0 on dry tarmac; cornering
+/// stiffness 9.5 per rad of load at the nominal load (a cornering coefficient of about
+/// 0.17 per degree, the usual range for 145-155 R13 radials of the period being
+/// 0.15-0.18); longitudinal slip stiffness 15 per unit slip of load; relaxation lengths at
+/// the nominal load 0.46 m lateral (cornering stiffness / carcass_ky) and 0.18 m
+/// longitudinal; rolling resistance coefficient 0.013 (passenger radials 0.010-0.013).
+pub fn road_tyre(k_radial: f64) -> TyreParams {
     TyreParams {
         radius: TYRE_RADIUS,
         k_radial,
@@ -481,6 +524,44 @@ pub fn tyre(k_radial: f64) -> TyreParams {
         carcass_dy: 450.0,
         v_low: 0.01,
         width: 0.115,
+    }
+}
+
+/// Period M+S (mud and snow) 145 R13 with a block tread, on tarmac, with the radial rate
+/// `k_radial`. Derived from the road tyre with the changes typical of block-tread M+S
+/// tyres against road tyres of the same size in published comparisons (ranges, not a
+/// measurement of this tyre; assumed):
+/// - peak friction on dry tarmac about 12 % lower (less rubber in contact, block
+///   squirm): 0.92 longitudinal, 0.88 lateral (typical 10-15 %);
+/// - cornering stiffness about 20 % lower and longitudinal slip stiffness about 25 %
+///   lower (the tread blocks' bending compliance in series with the carcass): 7.5 per
+///   rad and 11 per unit slip of load (typical 15-30 %);
+/// - a later, flatter peak and a gentler fall-off: the lower stiffness against the
+///   peak force moves the peak to about 1.2-1.3 times the road tyre's slip, and a
+///   lower shape factor (1.35 against 1.40) keeps more of the peak when fully sliding
+///   (85 % against 81 %; sin(C pi/2));
+/// - the tread's lateral and longitudinal compliance lowers the contact patch's
+///   stiffness to the rim more than the slip stiffness: relaxation lengths 0.53 m lateral
+///   (road 0.46) and 0.19 m longitudinal (road 0.18);
+/// - rolling resistance 0.016 (road 0.013; block treads typically 15-30 % higher from
+///   tread-block hysteresis);
+/// - the same vertical rate: at the same inflation pressure the carcass and the air set
+///   it; the deeper tread adds a few per cent of series compliance at most, inside the
+///   uncertainty of the derived rate, so it is not changed.
+pub fn mud_and_snow_tyre(k_radial: f64) -> TyreParams {
+    let road = road_tyre(k_radial);
+    TyreParams {
+        cx: 1.35,
+        mux: 0.92,
+        kx: 11.0,
+        cy: 1.35,
+        muy: 0.88,
+        // 7.5 fz0 at fz0.
+        ky1: 7.5 / (2.0 * (1.0f64 / 1.7).atan()).sin(),
+        rolling_resistance: 0.016,
+        carcass_kx: 140e3,
+        carcass_ky: 34e3,
+        ..road
     }
 }
 

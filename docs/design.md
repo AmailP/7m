@@ -77,8 +77,28 @@ the rear scaled by pressure), the brake torques from pedal force, master cylinde
 piston, disc radius, wheel cylinder and drum (900 / 310 Nm per wheel at a 500 N pedal),
 and the lower spring seat from the coil's free length.
 
-- Length 3.390 m, wheelbase 2.170 m, track 1.254 m front / 1.258 m rear, tyres 145/80 R13
+- Length 3.390 m, wheelbase 2.170 m, track 1.254 m front / 1.258 m rear, tyres 145 R13
   (radius 0.281 m), ground clearance about 180 mm (sump and differential housing).
+- Tyres: two sets, `TyreSet` in the module, chosen with `params_with_tyres`; `params()`
+  fits `FITTED_TYRES`, the period factory fitment, 145 R13 M+S (mud and snow, block
+  tread). The alternative is a road-pattern 145/80 R13 radial of the period. No force
+  data was found for either: the road set has values typical of a narrow period radial
+  (peak 1.05 / 1.00 longitudinal / lateral, cornering stiffness 9.5 per rad of load,
+  slip stiffness 15, rolling resistance 0.013), and the M+S set is derived from it with
+  the differences that published comparisons of block-tread and road tyres show on
+  tarmac, taken from the middle of their typical ranges, not fitted to any performance
+  figure: peak friction 12 % lower (0.92 / 0.88), cornering stiffness 20 % and slip
+  stiffness 25 % lower (tread blocks bending in series with the carcass), a peak about
+  1.2-1.3 times later in slip and a gentler fall-off (shape factor 1.35 against 1.40:
+  85 % of the peak kept when fully sliding against 81 %), relaxation lengths 0.53 / 0.19
+  m against 0.46 / 0.18 m, rolling resistance 0.016 against 0.013 (block treads 15-30 %
+  higher), and the same vertical rate (at the same pressure the carcass and the air set
+  it; the deeper tread's few per cent of series compliance is inside the uncertainty of
+  the derived rate). On the M+S set the model gives 139 km/h top speed against the
+  period 134-135 (the road set 141): at 139 km/h, drag 692 N (26.7 kW) and rolling
+  resistance 126 N (4.9 kW). The 4 % excess is not tuned away; candidates are the drag
+  area (an estimate), the transmission losses and the engine chart above 5700 rpm
+  (extrapolated).
 - Mass 740 kg kerb (catalogue), 815 kg with a 75 kg driver; front share 56.5 %, sprung
   CG 0.55 m off the ground. Unsprung: front corner 27 kg each, rear axle 68 kg.
 - Transverse 1.0 l four-cylinder: the WOT table is the factory torque and power chart
@@ -257,6 +277,23 @@ peak at 30°, rear clearly stiffer and grippier than the front (all checked by t
 Transient: contact-patch slip states (relaxation-length behaviour at speed) in a form that
 stays well posed down to standstill.
 
+Rolling resistance is a Coulomb moment on each wheel's spin, capacity f Fz r_e (`car.rs`,
+where `rr_cap` is set in the wheel loop), solved as a saturated constraint torque
+together with the brakes, so it stops a wheel exactly and never drives it backwards; on
+the car it acts as a force f Fz at the ground through the tread's longitudinal force.
+The coefficient f is a `TyreParams` field, constant (no speed, pressure or temperature
+dependence) and the same on every surface.
+
+Surfaces: the terrain gives a friction scale that multiplies each tyre's peak and
+sliding forces (`steady_mu`); the slip stiffnesses, the curve's shape and the rolling
+resistance stay those of tarmac. That suits wet or icy tarmac, not a loose surface. Not
+modelled: mud, gravel, sand and snow (tread digging and ploughing, a peak that grows
+with slip, sinkage and the rolling resistance it adds, snow packed in the tread), so the
+hatchback's M+S tyres are worse than its road tyres everywhere in the model, which on a
+real loose surface they would not be. The tyre sets are kept as `TyreParams` per axle
+behind a named set (`TyreSet`), so a loose-surface law can later add per-set parameters
+picked by the terrain's surface kind.
+
 Vertical contact is an enveloping model: radial elements across the tread and around the
 contact patch sample the terrain height field, so kerbs, bumps and drop-offs load the tyre
 progressively. Underbody points give a penalty contact (the HUD shows SCRAPE); the upper
@@ -342,7 +379,10 @@ it), energy (no gain over closed travel cycles without damping, rigid body; stru
 leaf friction only dissipate; the flexing body's energy only printed, see Chassis
 dynamics), the transfer (lever in on a tight dry circle winds up and
 needs more tractive effort; on a 20 % low-grip slope the car climbs lever in and slides
-back lever out) and the step cost against the roadster. The unit test
+back lever out) and the step cost against the roadster. These run on the fitted M+S
+tyres; the same performance, braking, cornering and climb runs on the road set have their
+own regression bands, and a tyre test checks the M+S set differs from the road set in
+the stated directions. The unit test
 `driveline_reaction_torques_close` checks that the engine unit's and final drives'
 reaction torques plus the torques on the crank and the half shafts sum to zero, for the
 front-drive car with the lever out and in (rear final drive in the axle) and the
