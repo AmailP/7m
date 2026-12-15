@@ -114,6 +114,8 @@ pub const SETT_PITCH: [f64; 2] = [0.14, 0.11];
 /// A street's (`RoadKind::Street`) embankment fades out over this distance from its
 /// formation edge [m] (houses stand close).
 pub const STREET_BLEND: f64 = 6.0;
+/// Cell of the finest terrain mesh, its nodes at world multiples of it [m] (`natural`).
+pub const MESH_CELL: f64 = 2.0;
 /// Width over which roughness fades out past the asphalt edge [m].
 const ROUGH_EDGE: f64 = 0.3;
 
@@ -1537,10 +1539,27 @@ impl SceneTerrain {
         self.patches.iter().map(|p| &p.p)
     }
 
-    /// Natural ground (bilinear on the 2 m grid).
+    /// Natural ground as the finest terrain mesh draws it: the 2 m grid (bilinear) taken at
+    /// the nodes of a `MESH_CELL` lattice anchored at world (0, 0), planar over the two
+    /// triangles of each cell (split along its diagonal from (i, k) to (i + 1, k + 1), as
+    /// the game's terrain mesh). The grid's own nodes are not on that lattice, so bilinear
+    /// between them is a different surface (up to a few decimetres on rough ground, metres
+    /// on cliffs): what the tyres felt was not what was drawn.
     #[inline]
     pub fn natural(&self, x: f64, z: f64) -> f64 {
-        self.grid.sample(x, z)
+        let (fx, fz) = (x / MESH_CELL, z / MESH_CELL);
+        let (i, k) = (fx.floor(), fz.floor());
+        let (u, v) = (fx - i, fz - k);
+        let (x0, z0) = (i * MESH_CELL, k * MESH_CELL);
+        let h00 = self.grid.sample(x0, z0);
+        let h11 = self.grid.sample(x0 + MESH_CELL, z0 + MESH_CELL);
+        if u >= v {
+            let h10 = self.grid.sample(x0 + MESH_CELL, z0);
+            h00 + u * (h10 - h00) + v * (h11 - h10)
+        } else {
+            let h01 = self.grid.sample(x0, z0 + MESH_CELL);
+            h00 + v * (h01 - h00) + u * (h11 - h01)
+        }
     }
 
     pub fn cover_at(&self, x: f64, z: f64) -> Cover {
