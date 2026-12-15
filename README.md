@@ -15,7 +15,9 @@ time the rear has been sliding; the tyre marks and the SLIDE tag come from the s
 
 ## Download and first run
 
-Version 0.1.0 is built for macOS on Apple silicon and for Linux (x86_64 and aarch64).
+Version 0.2.0 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
+64-bit Windows. Every package includes the Castel di Tusa to Cefalù road scene (credits
+and licence: `SCENE-LICENCE.md`).
 
 ### macOS
 
@@ -25,7 +27,7 @@ With [Homebrew](https://brew.sh):
 brew install --cask baol/tap/7m
 ```
 
-Or by hand: open `7m-0.1.0-macos-arm64.dmg` and drag **7m** to Applications.
+Or by hand: open `7m-0.2.0-macos-arm64.dmg` and drag **7m** to Applications.
 
 Either way, the app is not signed with an Apple developer ID, so macOS blocks the first
 start. Allow it once, in a terminal:
@@ -39,7 +41,7 @@ or try to open 7m, then go to System Settings > Privacy & Security and choose
 
 ### Linux
 
-1. `chmod +x 7m-0.1.0-linux-x86_64.AppImage` (or `-aarch64`), then run it. A Vulkan
+1. `chmod +x 7m-0.2.0-linux-x86_64.AppImage` (or `-aarch64`), then run it. A Vulkan
    driver for your GPU is needed (Mesa's `mesa-vulkan-drivers` on most distributions).
 2. For a steering wheel with force feedback, install the udev rule once and replug the
    wheel:
@@ -51,6 +53,16 @@ or try to open 7m, then go to System Settings > Privacy & Security and choose
 
    The rule (also inside the AppImage, under `usr/share/doc/7m/`) gives the logged-in
    user access to the wheel's input and hidraw devices.
+
+### Windows
+
+Unzip `7m-0.2.0-windows-x86_64.zip` anywhere and run `7m.exe` from the unzipped folder
+(keep the `assets` folder beside it: the road scene is in there). Windows 10 or 11 with a
+DirectX 12 or Vulkan graphics driver is needed.
+
+The program is not signed, so SmartScreen may show "Windows protected your PC" on the
+first start: choose **More info**, then **Run anyway**. A console window with the game's
+log opens next to the game window.
 
 ## Controls
 
@@ -651,10 +663,13 @@ them under terracotta gables (on `low` one palette colour per block). Where lane
 and the tyres feel paint only where it is drawn; the grass gore between diverging ramps is
 edged by the asphalt.
 
-The baked scene and the raw data are still kept out of the repository (`/data/` and
-`/assets/scenes/` are git-ignored) and out of the release packages (the packaging scripts
-copy only the binaries, icons and documents). The attribution also appears in the game's
-help overlay (H) and in the scene file.
+The baked scenes and the raw data are kept out of the repository (`/data/` and
+`/assets/scenes/` are git-ignored). The baked `tusa-cefalu` scene is published as a
+"scene pack" on the project's GitHub releases page and is inside every release package;
+`packaging/scenes.txt` names the pack and its SHA-256 sums, and `scripts/fetch-scenes.sh`
+downloads it into `assets/scenes/` (it never overwrites a scene you baked yourself). The
+raw lidar and orthophoto data are not published. The attribution also appears in the
+game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
 ### Editing the map
 
@@ -738,9 +753,15 @@ Packages:
   (Docker) and assembles `dist/linux-<arch>/7m.AppDir`. With `APPIMAGETOOL` pointing at an
   `appimagetool` binary it also makes the AppImage; the script never downloads it.
   `M7_NATIVE=1` builds on the Linux machine itself, without Docker.
+- `scripts/package-windows.sh`: makes `dist/7m-<version>-windows-x86_64.zip`. On Windows
+  (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
+  (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
+  cannot be run or tested there.
+- All three scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
-  AppImages, the dmg and their SHA-256 sums.
+  AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
+  self-test on Windows.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
@@ -911,16 +932,17 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 
 ## Status and known limits
 
-This is 0.1, a first public release.
+This is 0.2: the first release with a real road and a Windows build.
 
 - Force feedback has been tested with one wheel, on macOS only.
-- The Linux builds are made in a Debian bookworm container (glibc 2.35 or newer needed).
-  The aarch64 build passes the self-test there; the x86_64 build is cross-compiled and has
-  not been run. Neither has been play-tested on a Linux desktop (window, sound, gamepad,
-  wheel). Wayland and X11 are both enabled.
-- No Windows build.
+- The Linux release builds are made on Ubuntu 22.04 (glibc 2.35 or newer needed) and
+  pass the self-test there. Neither has been play-tested on a Linux desktop (window,
+  sound, gamepad, wheel). Wayland and X11 are both enabled.
+- The Windows release build runs the self-test on a GitHub Windows machine (the self-test
+  drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
+  beside the game, and `7m.exe` has no icon yet.
 - macOS builds are ad-hoc signed, not notarised (see "Download and first run").
-- One car, one parking lot (plus the SS113 scene if you bake it yourself), no sound
+- One car, one parking lot and one real road (plus the SS113 scene if you bake it yourself), no sound
   settings beyond the M key.
 
 ## Licence

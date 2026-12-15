@@ -73,7 +73,9 @@ pub struct RoadScene {
 }
 
 /// Where a baked scene file may be: `$M7_SCENES/`, `./assets/scenes/`, `assets/scenes/`
-/// next to (or above) the executable, and `scenes/` in the user data folder.
+/// next to (or above) the executable, the packaged places (`Resources/scenes/` of the
+/// macOS bundle, `share/7m/scenes/` of the Linux AppDir), and `scenes/` in the user data
+/// folder.
 pub fn candidates(file: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(d) = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()) {
@@ -83,6 +85,10 @@ pub fn candidates(file: &str) -> Vec<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         for dir in exe.ancestors().skip(1).take(5) {
             out.push(dir.join("assets/scenes").join(file));
+        }
+        for dir in exe.ancestors().skip(2).take(1) {
+            out.push(dir.join("Resources/scenes").join(file));
+            out.push(dir.join("share/7m/scenes").join(file));
         }
     }
     out.push(crate::paths::dirs().data.join("scenes").join(file));

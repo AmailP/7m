@@ -90,7 +90,13 @@ cp packaging/linux/7m.desktop "$APPDIR/usr/share/applications/7m.desktop"
 cp assets/icon-256.png "$APPDIR/7m.png"
 cp assets/icon-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/7m.png"
 ln -sf 7m.png "$APPDIR/.DirIcon"
-cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE packaging/linux/70-7m-wheel.rules "$APPDIR/usr/share/doc/7m/"
+cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md packaging/linux/70-7m-wheel.rules "$APPDIR/usr/share/doc/7m/"
+# The scene pack (packaging/scenes.txt), read by the game from usr/share/7m/scenes/.
+scripts/fetch-scenes.sh
+mkdir -p "$APPDIR/usr/share/7m/scenes"
+grep -E '^[0-9a-f]{64}  ' packaging/scenes.txt | while read -r _ name; do
+  cp "assets/scenes/$name" "$APPDIR/usr/share/7m/scenes/"
+done
 rm -f "$OUT/7m" "$OUT/m7-mcp"
 
 if [ -n "$NATIVE" ]; then

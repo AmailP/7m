@@ -46,7 +46,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/7m" "$APP/Contents/MacOS/7m"
 cp "$BIN/m7-mcp" "$APP/Contents/MacOS/m7-mcp"
 cp assets/7m.icns "$APP/Contents/Resources/7m.icns"
-cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE "$APP/Contents/Resources/"
+cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$APP/Contents/Resources/"
+# The scene pack (packaging/scenes.txt), read by the game from Resources/scenes/.
+scripts/fetch-scenes.sh
+mkdir -p "$APP/Contents/Resources/scenes"
+grep -E '^[0-9a-f]{64}  ' packaging/scenes.txt | while read -r _ name; do
+  cp "assets/scenes/$name" "$APP/Contents/Resources/scenes/"
+done
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -3817,7 +3817,7 @@ dependencies = [
 
 [[package]]
 name = "m7-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bevy",
  "bevy_egui",
@@ -3836,21 +3836,21 @@ dependencies = [
 
 [[package]]
 name = "m7-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "m7-physics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nalgebra",
 ]
 
 [[package]]
 name = "m7-scene"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "m7-physics",

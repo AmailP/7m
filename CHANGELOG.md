@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- Real road: 29 km of the SS113 coast road from Castel di Tusa to Cefalù, baked from open
+  map and lidar data and streamed while driving, with Castel di Tusa's streets, station
+  and car parks drivable. The scene is inside every package (credits: `SCENE-LICENCE.md`).
+- Windows build (64-bit, zip).
+- Graphics quality presets (`--quality low|medium|high|auto`) with a frame-rate governor,
+  and `--bench`.
+- Parked vehicles in the villages, screenshot key (K or F12) that records where the view is.
+- Web build (experimental).
+
 ## 0.1.0 (2026-12-11)
 
 First public release.
