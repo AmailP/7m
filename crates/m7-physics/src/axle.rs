@@ -1,27 +1,35 @@
 //! Suspension kinds. Each kind turns its geometry into what the car model is built from:
-//! rigid unsprung assemblies located by pin-ended links ([`AssemblyDef`], solved by the
-//! generic linkage solver in [`crate::suspension`]), the spring/damper units (one per
-//! wheel, between a point on an assembly and a frame node), and the frame nodes that
-//! react an anti-roll bar, if the kind has one. The car model only sees those, so a new
-//! kind plugs in here without touching the stepping code.
+//! rigid unsprung assemblies located by pin-ended links and plane rows ([`AssemblyDef`],
+//! solved by the generic linkage solver in [`crate::suspension`]), the spring and damper
+//! units (each between a point on an assembly and the body: a coil-over or damper to a
+//! frame node, a leaf spring to its eye and shackle), and the frame nodes that react an
+//! anti-roll bar, if the kind has one. The car model only sees those, so a new kind plugs
+//! in here without touching the stepping code.
 //!
 //! Wheels and coordinates: every wheel has one generalised coordinate, the chassis-Y
 //! travel of its centre. An independent kind gives one assembly per wheel (one
 //! coordinate each); a beam axle gives one assembly carrying both wheels (two
 //! coordinates, heave and roll), so `links + coordinates = 6` per assembly.
 //!
-//! Kinds to come, and where they plug in:
-//! * MacPherson strut: one assembly per wheel (upright + strut tube), lower arm (2
-//!   links), tie rod (1 link) and the strut top held on the strut axis (2 rows), 1
-//!   coordinate. Needs one new constraint kind in [`crate::suspension`]: a point held on
-//!   a line (2 rows per constraint instead of 1 per link: residual, Jacobian rows in
-//!   `AssemblyDef::rows`/`kinematics`, the velocity-product bias in
-//!   `assembly_dynamics`). Each row is still a unit force direction acting at a frame
-//!   pickup, so the car's force distribution needs no change.
-//! * Rigid driven axle on leaf springs or links: like [`DeDion`] (one assembly, two
-//!   coordinates), with the final drive in the axle: [`crate::driveline::DiffMount::Axle`]
-//!   puts the drive reaction on the assembly. A leaf spring is located here as links
-//!   (front eye, shackle, a lateral row) plus its spring unit.
+//! Kinds:
+//! * [`DoubleWishbone`]: 5 links, 1 coordinate per corner.
+//! * [`DeDion`]: 4 links, 2 coordinates.
+//! * [`MacPherson`]: one assembly per wheel (hub carrier + strut tube), lower arm (2
+//!   links), tie rod (1 link) and the strut top mount held on the strut axis (2 plane
+//!   rows), 1 coordinate. The top mount takes the strut's side load; the strut's sliding
+//!   friction follows from it (see [`StrutFriction`]).
+//! * [`LeafAxle`]: rigid axle on two longitudinal leaf springs, 4 rows, 2 coordinates.
+//!   Each leaf is its kinematic equivalent: the front half as a link from a point 1/4 of
+//!   the way from the front eye to the seat (the SAE three-link model's front link, 3/4
+//!   of the half length), a lateral plane row at the eyes' height (the leaves' lateral
+//!   stiffness), and a windup row parallel to the leaf links below the seats, which
+//!   keeps the axle's pitch (a rigid stand-in for the leaves' windup stiffness: the axle
+//!   has two coordinates). The leaves' vertical rate is a spring unit with inter-leaf
+//!   Coulomb friction, reacted at the eye and the shackle; the dampers are separate.
+//!   With [`crate::driveline::DiffMount::Axle`] the drive reaction acts on the axle and
+//!   goes into the body through these rows.
+//!
+//! Kinds to come:
 //! * Trailing / semi-trailing arms: one assembly per wheel, the arm's pivot axis as two
 //!   links from its two pivots plus enough links to fix the remaining freedoms, 1
 //!   coordinate.
@@ -76,11 +84,85 @@ pub struct DeDion {
     pub inertia: Vector3<f64>,
 }
 
+/// Sliding friction of a strut. The strut's side load (the force the top mount takes
+/// perpendicular to the strut axis) is carried inside the strut as a couple between the
+/// rod guide and the piston: guide force `F (a + b)/b`, piston force `F a/b`, with `a`
+/// the top mount to rod guide and `b` the rod guide to piston distance (both change with
+/// the stroke). The friction is `mu` times the sum, opposing the sliding speed
+/// (regularised over `v0`, so it only ever dissipates). The damper's own seal drag is in
+/// its damping.
+#[derive(Clone, Debug)]
+pub struct StrutFriction {
+    pub mu: f64,
+    /// Top mount to rod guide and rod guide to piston at design ride height [m].
+    pub top_to_guide: f64,
+    pub guide_to_piston: f64,
+    /// Regularisation speed [m/s].
+    pub v0: f64,
+}
+
+/// MacPherson strut corner (right-hand side given; the left is the mirror image). The
+/// strut tube is rigid with the hub carrier; its axis runs from `strut_lower` through
+/// the top mount (frame node `top_node`), about which it steers.
+#[derive(Clone, Debug)]
+pub struct MacPherson {
+    pub wheel_centre: Vector3<f64>,
+    pub lower_ball_joint: Vector3<f64>,
+    pub tie_rod_outer: Vector3<f64>,
+    /// Frame node names (without side suffix) of the lower arm's inner pivots.
+    pub lower_front_node: String,
+    pub lower_rear_node: String,
+    /// Tie-rod inner end: rack mount node and the joint's offset from it, rack centred.
+    pub rack_node: String,
+    pub tie_rod_inner_offset: Vector3<f64>,
+    /// Strut top mount (frame node) and a second point on the strut axis, on the tube.
+    pub top_node: String,
+    pub strut_lower: Vector3<f64>,
+    /// Lower spring seat on the strut tube: the coil spring and damper act from here to
+    /// the top mount.
+    pub spring_seat: Vector3<f64>,
+    pub friction: StrutFriction,
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
+/// Rigid axle on longitudinal leaf springs, overslung or underslung (right-hand points
+/// given; mirrored where paired). See the module header for the kinematic equivalent.
+#[derive(Clone, Debug)]
+pub struct LeafAxle {
+    pub wheel_centre: Vector3<f64>,
+    /// Centre of the right leaf's seat on the axle (clamp plate).
+    pub seat: Vector3<f64>,
+    /// Frame nodes (without side suffix) of the front eye's hanger and the shackle's
+    /// hanger. The leaf runs from the eye to the shackle through the seat.
+    pub eye_node: String,
+    pub shackle_node: String,
+    /// Centre frame node that takes the windup row, and the windup row's depth below the
+    /// seats [m].
+    pub windup_node: String,
+    pub windup_drop: f64,
+    /// Vertical rate of one leaf at its seat [N/m].
+    pub leaf_rate: f64,
+    /// Inter-leaf (Coulomb) friction as a fraction of the leaf's load, and its
+    /// regularisation speed [m/s].
+    pub interleaf_friction: f64,
+    pub friction_v0: f64,
+    /// Damper: lower mount on the axle and top frame node (base name).
+    pub damper_body: Vector3<f64>,
+    pub damper_node: String,
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
 /// The kinds of suspension an axle can have.
 #[derive(Clone, Debug)]
 pub enum Suspension {
     DoubleWishbone(DoubleWishbone),
     DeDion(DeDion),
+    MacPherson(MacPherson),
+    LeafAxle(LeafAxle),
 }
 
 /// One axle's suspension: its kind and the alignment settings every kind has.
@@ -126,14 +208,35 @@ impl Axle {
         }
     }
 
+    pub fn macpherson(&self) -> Option<&MacPherson> {
+        match &self.suspension {
+            Suspension::MacPherson(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    pub fn leaf_axle(&self) -> Option<&LeafAxle> {
+        match &self.suspension {
+            Suspension::LeafAxle(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// Unsprung mass of the whole axle [kg].
     pub fn unsprung_mass(&self) -> f64 {
         match &self.suspension {
             Suspension::DoubleWishbone(d) => 2.0 * d.mass,
             Suspension::DeDion(d) => d.mass,
+            Suspension::MacPherson(d) => 2.0 * d.mass,
+            Suspension::LeafAxle(d) => d.mass,
         }
     }
 }
+
+/// Vertical lever [m] that sets a leaf spring unit's force direction: the unit acts from
+/// the seat to a point this far above the eye/shackle line, so its force is vertical in
+/// chassis axes to within the frame's flex.
+pub(crate) const LEAF_LEVER: f64 = 1.0;
 
 /// Frame node name on one side ("_r" / "_l" suffix of a mirrored node pair).
 pub(crate) fn side_name(base: &str, right: bool) -> String {
@@ -164,21 +267,53 @@ impl Attach<'_> {
     }
 }
 
+/// A strut's sliding friction as built: its two plane rows, its axis (design, chassis
+/// axes) and the friction data.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StrutBuilt {
+    pub rows: [usize; 2],
+    pub axis: Vector3<f64>,
+    pub mu: f64,
+    pub top_to_guide: f64,
+    pub guide_to_piston: f64,
+    pub v0: f64,
+}
+
 /// An assembly as a kind builds it.
 pub(crate) struct BuiltAssembly {
     pub def: AssemblyDef,
     pub name: &'static str,
     /// Side of each coordinate's wheel (false left, true right).
     pub sides: [bool; MAX_COORDS],
+    pub strut: Option<StrutBuilt>,
 }
 
-/// A spring/damper unit: from `body` (design position on the assembly) to frame node `top`.
+/// Force law of a spring/damper unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum UnitLaw {
+    /// The axle's coil-over (spring, dampers and stops of `CarParams::coilover`).
+    CoilOver,
+    /// Damper only: the axle's `CoilOver` dampers and stops, its spring left out.
+    Damper,
+    /// Leaf spring: linear rate at the seat with inter-leaf Coulomb friction (a fraction
+    /// of the leaf's load, regularised over `v0`).
+    Leaf { rate: f64, friction: f64, v0: f64 },
+}
+
+/// A spring/damper unit: from `body` (design position on the assembly) to the body: frame
+/// node `top`, or (with `second`) the point `(1 − w) top + w second + offset`, the
+/// reaction shared between the two nodes in those proportions, `w` the lever ratio of
+/// `body` between them along chassis X (a leaf between its eye and shackle, `offset` a
+/// vertical lever arm that sets the force direction).
 pub(crate) struct SpringMount {
     /// Index into the axle's assemblies.
     pub assembly: usize,
     pub right: bool,
     pub body: Vector3<f64>,
     pub top: String,
+    pub second: Option<String>,
+    pub offset: Vector3<f64>,
+    pub law: UnitLaw,
 }
 
 fn corner_name(front: bool, right: bool) -> &'static str {
@@ -219,7 +354,7 @@ impl Axle {
                     let body = [lbj, lbj, ubj, ubj, tro];
                     let wc = mirror(fc.wheel_centre, right);
                     let def = build_assembly(&pickups, &body, &[wc], mirror(fc.cg, right), fc.mass, Matrix3::from_diagonal(&fc.inertia));
-                    out.push(BuiltAssembly { def, name: corner_name(front, right), sides: [right, right] });
+                    out.push(BuiltAssembly { def, name: corner_name(front, right), sides: [right, right], strut: None });
                 }
                 out
             }
@@ -239,40 +374,140 @@ impl Axle {
                     rr.mass,
                     Matrix3::from_diagonal(&rr.inertia),
                 );
-                vec![BuiltAssembly { def, name: if front { "front" } else { "rear" }, sides: [false, true] }]
+                vec![BuiltAssembly { def, name: if front { "front" } else { "rear" }, sides: [false, true], strut: None }]
+            }
+            Suspension::MacPherson(fc) => {
+                let mut out = Vec::new();
+                for right in [false, true] {
+                    let mut pk = |base: &str| at.pickup(&side_name(base, right));
+                    let lf = pk(&fc.lower_front_node);
+                    let lr = pk(&fc.lower_rear_node);
+                    let rk = pk(&fc.rack_node);
+                    let tp = pk(&fc.top_node);
+                    let z = Vector3::zeros();
+                    let pickups = [
+                        (lf.0, lf.1, z, false),
+                        (lr.0, lr.1, z, false),
+                        (rk.0, rk.1, mirror(fc.tie_rod_inner_offset, right), front),
+                        (tp.0, tp.1, z, false),
+                        (tp.0, tp.1, z, false),
+                    ];
+                    let lbj = mirror(fc.lower_ball_joint, right);
+                    let tro = mirror(fc.tie_rod_outer, right);
+                    let top = tp.1;
+                    let body = [lbj, lbj, tro, top, top];
+                    let wc = mirror(fc.wheel_centre, right);
+                    let mut def = build_assembly(&pickups, &body, &[wc], mirror(fc.cg, right), fc.mass, Matrix3::from_diagonal(&fc.inertia));
+                    let axis = (top - mirror(fc.strut_lower, right)).normalize();
+                    let n1 = axis.cross(&Vector3::x()).normalize();
+                    let n2 = axis.cross(&n1);
+                    def.set_plane_row(3, top, n1);
+                    def.set_plane_row(4, top, n2);
+                    let f = &fc.friction;
+                    let strut = StrutBuilt {
+                        rows: [3, 4],
+                        axis,
+                        mu: f.mu,
+                        top_to_guide: f.top_to_guide,
+                        guide_to_piston: f.guide_to_piston,
+                        v0: f.v0,
+                    };
+                    out.push(BuiltAssembly { def, name: corner_name(front, right), sides: [right, right], strut: Some(strut) });
+                }
+                out
+            }
+            Suspension::LeafAxle(la) => {
+                let eye = [false, true].map(|r| at.pickup(&side_name(&la.eye_node, r)));
+                let wu = at.pickup(&la.windup_node);
+                // Front link of each leaf: from 1/4 of the way from the eye to the seat.
+                let pivot = |r: bool| {
+                    let s = mirror(la.seat, r);
+                    s + (eye[r as usize].1 - s) * 0.75
+                };
+                let (pl, pr) = (pivot(false), pivot(true));
+                let drop = Vector3::new(0.0, -la.windup_drop, 0.0);
+                let wu_end = Vector3::new(0.5 * (pl.x + pr.x), 0.5 * (pl.y + pr.y), 0.0) + drop;
+                let wu_body = Vector3::new(la.seat.x, la.seat.y, 0.0) + drop;
+                // Lateral row at the right eye's height, at the axle.
+                let lat = Vector3::new(la.seat.x, eye[1].1.y, la.seat.z);
+                let pickups = [
+                    (eye[0].0, eye[0].1, pl - eye[0].1, false),
+                    (eye[1].0, eye[1].1, pr - eye[1].1, false),
+                    (wu.0, wu.1, wu_end - wu.1, false),
+                    (eye[1].0, eye[1].1, lat - eye[1].1, false),
+                ];
+                let body = [mirror(la.seat, false), la.seat, wu_body, lat];
+                let mut def = build_assembly(
+                    &pickups,
+                    &body,
+                    &[mirror(la.wheel_centre, false), la.wheel_centre],
+                    la.cg,
+                    la.mass,
+                    Matrix3::from_diagonal(&la.inertia),
+                );
+                def.set_plane_row(3, lat, Vector3::z());
+                vec![BuiltAssembly { def, name: if front { "front" } else { "rear" }, sides: [false, true], strut: None }]
             }
         }
     }
 
-    /// The spring/damper units, left then right.
-    pub(crate) fn spring_mounts(&self) -> [SpringMount; 2] {
+    /// The spring/damper units: the load-carrying unit of each wheel (left then right),
+    /// then any separate dampers.
+    pub(crate) fn spring_mounts(&self) -> Vec<SpringMount> {
+        let coil = |assembly: usize, right: bool, body: Vector3<f64>, top: String| SpringMount {
+            assembly,
+            right,
+            body,
+            top,
+            second: None,
+            offset: Vector3::zeros(),
+            law: UnitLaw::CoilOver,
+        };
         match &self.suspension {
-            Suspension::DoubleWishbone(fc) => [false, true].map(|right| SpringMount {
-                assembly: right as usize,
-                right,
-                body: mirror(fc.lower_ball_joint, right),
-                top: side_name(&fc.coilover_node, right),
-            }),
-            Suspension::DeDion(rr) => [false, true].map(|right| SpringMount {
-                assembly: 0,
-                right,
-                body: mirror(rr.coilover_body, right),
-                top: side_name(&rr.coilover_node, right),
-            }),
+            Suspension::DoubleWishbone(fc) => [false, true]
+                .map(|right| coil(right as usize, right, mirror(fc.lower_ball_joint, right), side_name(&fc.coilover_node, right)))
+                .into(),
+            Suspension::DeDion(rr) => {
+                [false, true].map(|right| coil(0, right, mirror(rr.coilover_body, right), side_name(&rr.coilover_node, right))).into()
+            }
+            Suspension::MacPherson(fc) => {
+                [false, true].map(|right| coil(right as usize, right, mirror(fc.spring_seat, right), side_name(&fc.top_node, right))).into()
+            }
+            Suspension::LeafAxle(la) => {
+                let law = UnitLaw::Leaf { rate: la.leaf_rate, friction: la.interleaf_friction, v0: la.friction_v0 };
+                let mut v: Vec<SpringMount> = Vec::new();
+                for right in [false, true] {
+                    v.push(SpringMount {
+                        assembly: 0,
+                        right,
+                        body: mirror(la.seat, right),
+                        top: side_name(&la.eye_node, right),
+                        second: Some(side_name(&la.shackle_node, right)),
+                        offset: Vector3::new(0.0, LEAF_LEVER, 0.0),
+                        law,
+                    });
+                }
+                for right in [false, true] {
+                    let mut d = coil(0, right, mirror(la.damper_body, right), side_name(&la.damper_node, right));
+                    d.law = UnitLaw::Damper;
+                    v.push(d);
+                }
+                v
+            }
         }
     }
 
     /// Frame nodes (full names) that react the anti-roll bar's moment, if the kind has a
-    /// bar (double wishbone: at the lower wishbone pivots).
+    /// bar (double wishbone and strut: at the lower arm pivots, where the bar's mounts
+    /// are).
     pub(crate) fn anti_roll_nodes(&self) -> Option<Vec<String>> {
+        let lower = |f: &str, r: &str| {
+            Some(vec![side_name(f, true), side_name(f, false), side_name(r, true), side_name(r, false)])
+        };
         match &self.suspension {
-            Suspension::DoubleWishbone(fc) => Some(vec![
-                side_name(&fc.lower_front_node, true),
-                side_name(&fc.lower_front_node, false),
-                side_name(&fc.lower_rear_node, true),
-                side_name(&fc.lower_rear_node, false),
-            ]),
-            Suspension::DeDion(_) => None,
+            Suspension::DoubleWishbone(fc) => lower(&fc.lower_front_node, &fc.lower_rear_node),
+            Suspension::MacPherson(fc) => lower(&fc.lower_front_node, &fc.lower_rear_node),
+            Suspension::DeDion(_) | Suspension::LeafAxle(_) => None,
         }
     }
 }

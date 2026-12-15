@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, Suspension};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, LeafAxle, MacPherson, StrutFriction, Suspension};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
@@ -53,13 +53,31 @@ impl CoilOver {
         }
         f
     }
+
+    /// The unit's force without its spring (a separate damper with the same damping and
+    /// stops), positive pushing the ends apart.
+    pub fn damper_force(&self, design_length: f64, len: f64, len_rate: f64) -> f64 {
+        let mut f = if len_rate > 0.0 { -self.rebound_damping * len_rate } else { -self.bump_damping * len_rate };
+        let x = (design_length - self.bump_gap) - len;
+        if x > 0.0 {
+            f += self.bump_rate * x * (1.0 + x / 0.010);
+        }
+        let x = len - (design_length + self.droop_gap);
+        if x > 0.0 {
+            f -= self.droop_rate * x * (1.0 + x / 0.010);
+        }
+        f
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct Steering {
     /// Rack displacement at full steering-wheel lock (`steer = ±1`) [m].
     pub rack_travel: f64,
-    /// Rack travel per steering-wheel radian [m/rad] (for steering torque).
+    /// Rack travel per steering-wheel radian [m/rad] (for steering torque). Its sign is
+    /// the steering gear's: positive when the rack moves right (+Z) for a right turn of
+    /// the steering wheel (steering arms ahead of the axle), negative when it moves left
+    /// (arms behind the axle, rack on the bulkhead side).
     pub rack_per_rad: f64,
     /// Driver hands/column lag between commanded and actual rack position [s].
     pub tau: f64,
@@ -171,6 +189,12 @@ impl CarParams {
     /// The lightweight open-wheel roadster (2.0 l engine) with a 75 kg driver.
     pub fn roadster() -> CarParams {
         crate::cars::roadster::params()
+    }
+
+    /// The small 1980s three-door hatchback with part-time four-wheel drive, with a 75 kg
+    /// driver.
+    pub fn hatchback_4x4() -> CarParams {
+        crate::cars::hatchback_4x4::params()
     }
 
     pub fn axle(&self, axle: usize) -> &Axle {

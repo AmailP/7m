@@ -52,9 +52,23 @@ pub struct Transfer {
     /// Final-drive ratio of the coupled axle over that of the driven axle (overall, with
     /// any transfer gearing): the coupled carrier turns at 1/ratio of the driven one.
     pub ratio: f64,
+    /// The coupled final drive's own ratio: input (propeller) shaft speed over its
+    /// carrier speed. The propeller shaft carries the coupled carrier's torque divided by
+    /// it; the transfer gearing between the gearbox output and the propeller shaft
+    /// follows from it and `ratio`.
+    pub final_drive: f64,
     /// Axis of the shaft into the coupled final drive (chassis axes, e.g. a propshaft
     /// along X).
     pub input_axis: Vector3<f64>,
+    /// Rotating inertia of the propeller shaft and the coupled final drive (pinion, crown
+    /// wheel, carrier), referred to the coupled carrier [kg m²]. Lumped half on each of
+    /// the axle's wheels: exact for the two wheels turning together, too much by that
+    /// share when they turn at different speeds.
+    pub shaft_inertia: f64,
+    /// Free-wheeling hubs: with the lever out the wheels are disconnected from the
+    /// coupled final drive. Without them (false) the wheels keep turning the final drive
+    /// and the propeller shaft (their inertia and spin loss act with the lever out too).
+    pub freewheel_hubs: bool,
     /// Lever position when the car is built.
     pub engaged: bool,
 }
@@ -357,6 +371,9 @@ pub struct RotInput {
     /// Engaged rigid transfer to the other axle: (its differential, its final-drive ratio
     /// over the driven axle's, see [`Transfer::ratio`]).
     pub coupled: Option<(DiffKind, f64)>,
+    /// The other axle's final drive turns with its wheels while not coupled (a transfer
+    /// without free-wheeling hubs, lever out): its carrier spin loss acts.
+    pub idle_final: bool,
     pub lsd_preload: f64,
     pub lsd_ramp: f64,
     pub lsd_ramp_coast: f64,
@@ -479,6 +496,9 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
     if let Some((diff, _)) = inp.coupled {
         finals[1] = (cw, diff, 0.5 * (inp.omega[cw[0]] + inp.omega[cw[1]]));
         n_finals = 2;
+    } else if inp.idle_final {
+        finals[1] = (cw, DiffKind::Open, 0.5 * (inp.omega[cw[0]] + inp.omega[cw[1]]));
+        n_finals = 2;
     }
     for &(w, diff, c) in &finals[..n_finals] {
         let spin = inp.spin_loss * c;
@@ -505,7 +525,12 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
                     // Clutch torque on the gearbox is −tc: positive when the engine drives.
                     let ramp = if tc <= 0.0 { inp.lsd_ramp } else { inp.lsd_ramp_coast };
                     let input = if cons[i].kind == Kind::LsdDriven {
-                        ratio * tc
+                        // The driven carrier's input: the gearbox's share less what the
+                        // engaged transfer takes to the other axle.
+                        match coupling_idx {
+                            None => ratio * tc,
+                            Some(c) => ratio * tc - cons[c].lambda,
+                        }
                     } else {
                         coupled_ratio * coupling_idx.map(|c| cons[c].lambda).unwrap_or(0.0)
                     };
@@ -563,7 +588,7 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
     // Half-shaft torque = everything acting on a driven wheel except tyre and brake.
     for (axle, w) in [(inp.driven_axle, dw), (1 - inp.driven_axle, cw)] {
         let driven = axle == inp.driven_axle;
-        if !driven && inp.coupled.is_none() {
+        if !driven && inp.coupled.is_none() && !inp.idle_final {
             continue;
         }
         for k in w {
@@ -597,6 +622,7 @@ mod tests {
             driven_axle: 1,
             diff: DiffKind::ClutchLsd,
             coupled: None,
+            idle_final: false,
             lsd_preload: 40.0,
             lsd_ramp: 0.35,
             lsd_ramp_coast: 0.35,

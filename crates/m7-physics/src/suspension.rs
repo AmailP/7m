@@ -8,10 +8,18 @@
 //!   generalised coordinates (left and right wheel travel, i.e. heave and roll).
 //!
 //! Every constraint row is a unit force direction acting between a chassis pickup and a
-//! point of the assembly. A new constraint kind (a strut: a point held on a line, two
-//! rows) plugs in where a link's rows are formed: the residual and Jacobian in
-//! `AssemblyDef::rows`, the directions and relative velocities in `kinematics`, and the
-//! velocity-product bias in `assembly_dynamics`; `n_links` then counts rows.
+//! point of the assembly. Two kinds of row:
+//!
+//! * a link ([`LinkDef::line`] `None`): a massless pin-ended link of fixed length, one row
+//!   along the link;
+//! * a plane row ([`LineRow`]): the chassis point is held in a plane fixed to the assembly
+//!   (through an assembly point, normal fixed in the assembly). Two plane rows with the
+//!   same point and two normals perpendicular to one axis hold the chassis point on that
+//!   assembly axis: a strut top mount on the strut's axis, free to slide along it and to
+//!   rotate about it (MacPherson). One plane row alone locates the assembly in one
+//!   direction at the chassis point (a leaf axle's lateral location at the eyes).
+//!
+//! `n_links` counts rows of both kinds.
 //!
 //! A generalised coordinate is the chassis-Y displacement of a wheel centre from design.
 //! Every quantity here is in the chassis frame; the assembly pose is the position of its
@@ -39,8 +47,22 @@ pub struct LinkDef {
     pub rack: bool,
     /// Assembly end, relative to the assembly CG at design (chassis axes).
     pub body: Vector3<f64>,
-    /// Link length (from design geometry).
+    /// Link length (from design geometry); unused by a plane row.
     pub length: f64,
+    /// A plane row instead of a link (see the module header).
+    pub line: Option<LineRow>,
+}
+
+/// A plane row: the chassis end (pickup + offset) is held in the plane through the
+/// assembly point `point` with normal `normal` (both fixed in the assembly). Residual
+/// `n·(p + R a − c)`, Jacobian row `[n, (c − p) × n]`: a force along `n` acting at the
+/// chassis point, on the assembly at its coincident point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineRow {
+    /// Assembly point on the plane, relative to the assembly CG at design (chassis axes).
+    pub point: Vector3<f64>,
+    /// Unit plane normal in design orientation (chassis axes).
+    pub normal: Vector3<f64>,
 }
 
 /// A rigid unsprung assembly located by links.
@@ -87,12 +109,15 @@ impl Default for ChassisEnds {
 pub struct Kinematics {
     pub pose: Pose,
     pub rot: Matrix3<f64>,
-    /// Link assembly ends relative to the CG (chassis axes).
+    /// Link assembly ends relative to the CG (chassis axes); for a plane row the assembly
+    /// point coincident with the chassis point.
     pub r: [Vector3<f64>; MAX_LINKS],
-    /// Unit link directions, chassis end → assembly end.
+    /// Unit row directions: link chassis end → assembly end; a plane row's normal.
     pub u: [Vector3<f64>; MAX_LINKS],
+    /// Link lengths (1 for a plane row).
     pub len: [f64; MAX_LINKS],
-    /// Relative velocity of the link vector (assembly end − chassis end).
+    /// Relative velocity of the link vector (assembly end − chassis end); for a plane row
+    /// the velocity of the coincident assembly point relative to the chassis point.
     pub ddot: [Vector3<f64>; MAX_LINKS],
     /// Wheel centres relative to the CG (chassis axes).
     pub rw: [Vector3<f64>; MAX_COORDS],
@@ -140,6 +165,17 @@ impl AssemblyDef {
         let mut res = Vector6::zeros();
         for k in 0..self.n_links {
             let l = &self.links[k];
+            if let Some(ln) = &l.line {
+                let n = rot * ln.normal;
+                let rc = ends.pos[k] - p;
+                let rn = rc.cross(&n);
+                for c in 0..3 {
+                    jac[(k, c)] = n[c];
+                    jac[(k, 3 + c)] = rn[c];
+                }
+                res[k] = n.dot(&(p + rot * ln.point - ends.pos[k]));
+                continue;
+            }
             let r = rot * l.body;
             let d = p + r - ends.pos[k];
             let n = d.norm();
@@ -224,6 +260,14 @@ impl AssemblyDef {
         let mut u = [Vector3::zeros(); MAX_LINKS];
         let mut len = [0.0; MAX_LINKS];
         for k in 0..self.n_links {
+            if let Some(ln) = &self.links[k].line {
+                // Plane row: the assembly point coincident with the chassis point.
+                r[k] = ends.pos[k] - pose.p;
+                u[k] = rot * ln.normal;
+                len[k] = 1.0;
+                rhs[k] = u[k].dot(&ends.vel[k]);
+                continue;
+            }
             r[k] = rot * self.links[k].body;
             let d = pose.p + r[k] - ends.pos[k];
             len[k] = d.norm();
@@ -293,6 +337,16 @@ pub fn assembly_dynamics(
     let mut b = Vector6::zeros();
     for i in 0..nl {
         let u = k.u[i];
+        if let Some(ln) = &def.links[i].line {
+            // e = n·(p + q − c), n and q = R a fixed in the assembly: ë = J·(a, α) +
+            // n·(ω×(ω×q)) − n·c̈ + 2 (ω×n)·(v + ω×q − ċ) + (ω×(ω×n))·(p + q − c).
+            let w = k.w;
+            let q = k.rot * ln.point;
+            let d = k.pose.p + q - ends.pos[i];
+            let dd = k.v + w.cross(&q) - ends.vel[i];
+            b[i] = u.dot(&ends.acc[i]) - u.dot(&w.cross(&w.cross(&q))) - 2.0 * w.cross(&u).dot(&dd) - w.cross(&w.cross(&u)).dot(&d);
+            continue;
+        }
         let centripetal = k.w.cross(&k.w.cross(&k.r[i]));
         let dd = k.ddot[i];
         b[i] = u.dot(&ends.acc[i]) - u.dot(&centripetal) - (dd.norm_squared() - u.dot(&dd).powi(2)) / k.len[i];
@@ -384,10 +438,10 @@ pub fn build_assembly(
     let n_links = pickups.len();
     let n_coords = wheel_centres.len();
     assert_eq!(n_links + n_coords, 6);
-    let mut links = [LinkDef { pickup: 0, offset: Vector3::zeros(), rack: false, body: Vector3::zeros(), length: 0.0 }; MAX_LINKS];
+    let mut links = [LinkDef { pickup: 0, offset: Vector3::zeros(), rack: false, body: Vector3::zeros(), length: 0.0, line: None }; MAX_LINKS];
     for (i, (&(pickup, node_pos, offset, rack), b)) in pickups.iter().zip(body_points).enumerate() {
         let chassis_end = node_pos + offset;
-        links[i] = LinkDef { pickup, offset, rack, body: b - cg, length: (b - chassis_end).norm() };
+        links[i] = LinkDef { pickup, offset, rack, body: b - cg, length: (b - chassis_end).norm(), line: None };
     }
     let mut wheel = [Vector3::zeros(); MAX_COORDS];
     let mut wheel_y0 = [0.0; MAX_COORDS];
@@ -396,6 +450,18 @@ pub fn build_assembly(
         wheel_y0[j] = w.y;
     }
     AssemblyDef { n_links, links, n_coords, wheel, wheel_y0, cg0: cg, mass, inertia }
+}
+
+impl AssemblyDef {
+    /// Turn row `i` into a plane row: its chassis point held in the plane through the
+    /// assembly point `point` (absolute design position) with unit normal `normal`. The
+    /// chassis point must lie in that plane at design.
+    pub fn set_plane_row(&mut self, i: usize, point: Vector3<f64>, normal: Vector3<f64>) {
+        let l = &mut self.links[i];
+        l.line = Some(LineRow { point: point - self.cg0, normal: normal.normalize() });
+        l.body = point - self.cg0;
+        l.length = 0.0;
+    }
 }
 
 #[cfg(test)]
@@ -458,9 +524,97 @@ mod tests {
         (def, ends)
     }
 
+    /// A strut front corner (right side): lower arm (two links), tie rod, and the strut's
+    /// top mount held on the strut axis by two plane rows.
+    fn strut() -> (AssemblyDef, ChassisEnds) {
+        let lf = Vector3::new(1.190, 0.200, 0.280);
+        let lr = Vector3::new(0.930, 0.205, 0.300);
+        let rk = Vector3::new(0.950, 0.345, 0.180);
+        let top = Vector3::new(1.060, 0.640, 0.490);
+        let lbj = Vector3::new(1.085, 0.135, 0.575);
+        let tro = Vector3::new(0.950, 0.300, 0.560);
+        let wc = Vector3::new(1.085, 0.266, 0.627);
+        let low = Vector3::new(1.0767, 0.33, 0.548);
+        let pickups = [
+            (0, lf, Vector3::zeros(), false),
+            (1, lr, Vector3::zeros(), false),
+            (2, rk, Vector3::zeros(), true),
+            (3, top, Vector3::zeros(), false),
+            (3, top, Vector3::zeros(), false),
+        ];
+        let body = [lbj, lbj, tro, top, top];
+        let cg = wc - Vector3::new(0.0, 0.0, 0.02);
+        let mut def = build_assembly(&pickups, &body, &[wc], cg, 27.0, Matrix3::from_diagonal(&Vector3::new(0.8, 0.6, 0.7)));
+        let axis = (top - low).normalize();
+        let n1 = axis.cross(&Vector3::x()).normalize();
+        let n2 = axis.cross(&n1);
+        def.set_plane_row(3, top, n1);
+        def.set_plane_row(4, top, n2);
+        let mut ends = ChassisEnds::default();
+        for (i, p) in pickups.iter().enumerate() {
+            ends.pos[i] = p.1;
+        }
+        (def, ends)
+    }
+
+    /// A leaf-sprung rigid axle: two front-link equivalents, a wind-up link and a lateral
+    /// plane row (both wheels, two coordinates).
+    fn leaf() -> (AssemblyDef, ChassisEnds) {
+        let eye_r = Vector3::new(-0.60, 0.36, 0.50);
+        let eye_l = Vector3::new(-0.60, 0.36, -0.50);
+        let seat_r = Vector3::new(-1.085, 0.33, 0.50);
+        let seat_l = Vector3::new(-1.085, 0.33, -0.50);
+        let piv_r = eye_r + (seat_r - eye_r) * 0.25;
+        let piv_l = eye_l + (seat_l - eye_l) * 0.25;
+        let wu_c = Vector3::new(-0.80, 0.21, 0.0);
+        let wu_b = Vector3::new(-1.085, 0.21, 0.0);
+        let lat = Vector3::new(-1.085, 0.36, 0.0);
+        let wr = Vector3::new(-1.085, 0.266, 0.629);
+        let wl = Vector3::new(-1.085, 0.266, -0.629);
+        let pickups = [
+            (0, eye_r, piv_r - eye_r, false),
+            (1, eye_l, piv_l - eye_l, false),
+            (2, wu_c, Vector3::zeros(), false),
+            (3, lat, Vector3::zeros(), false),
+        ];
+        let body = [seat_r, seat_l, wu_b, lat];
+        let cg = Vector3::new(-1.085, 0.268, -0.035);
+        let mut def = build_assembly(&pickups, &body, &[wl, wr], cg, 68.0, Matrix3::from_diagonal(&Vector3::new(25.0, 26.0, 2.0)));
+        def.set_plane_row(3, lat, Vector3::z());
+        let mut ends = ChassisEnds::default();
+        for (i, p) in pickups.iter().enumerate() {
+            ends.pos[i] = p.1 + p.2;
+        }
+        (def, ends)
+    }
+
+    #[test]
+    fn plane_rows_hold_the_point_on_its_line() {
+        let (def, ends) = strut();
+        let mut pose = def.design_pose();
+        for s in [-0.06, -0.02, 0.03, 0.07] {
+            let k = def.kinematics(&ends, &[s, 0.0], &[0.0; 2], &mut pose);
+            assert!(k.ok);
+            // The top mount's chassis point stays on the strut axis through the moving
+            // body point: its offset from the body point is along the axis.
+            for i in [3, 4] {
+                let ln = def.links[i].line.unwrap();
+                let q = k.pose.p + k.rot * ln.point;
+                let n = k.rot * ln.normal;
+                assert!(n.dot(&(q - ends.pos[i])).abs() < 1e-12);
+            }
+        }
+        let (def, ends) = leaf();
+        let mut pose = def.design_pose();
+        let k = def.kinematics(&ends, &[0.04, -0.03], &[0.0; 2], &mut pose);
+        let ln = def.links[3].line.unwrap();
+        let q = k.pose.p + k.rot * ln.point;
+        assert!((k.rot * ln.normal).dot(&(q - ends.pos[3])).abs() < 1e-12);
+    }
+
     #[test]
     fn pose_solver_recovers_design_and_tracks_travel() {
-        for (def, ends) in [front(), rear()] {
+        for (def, ends) in [front(), rear(), strut(), leaf()] {
             let mut pose = def.design_pose();
             let it = def.solve_pose(&ends, &[0.0; 2], &mut pose);
             assert_eq!(it, Some(0));
@@ -471,7 +625,9 @@ mod tests {
                 assert!((y - def.wheel_y0[j] - s[j]).abs() < 1e-12);
             }
             for i in 0..def.n_links {
-                assert!((k.len[i] - def.links[i].length).abs() < 1e-12);
+                if def.links[i].line.is_none() {
+                    assert!((k.len[i] - def.links[i].length).abs() < 1e-12);
+                }
             }
         }
     }
@@ -479,7 +635,7 @@ mod tests {
     /// The velocity Jacobian must match finite differences of the position solver.
     #[test]
     fn kinematic_jacobian_matches_finite_differences() {
-        for (def, ends) in [front(), rear()] {
+        for (def, ends) in [front(), rear(), strut(), leaf()] {
             let s0 = [0.01, -0.015];
             let mut pose = def.design_pose();
             let k = def.kinematics(&ends, &s0, &[0.0; 2], &mut pose);
@@ -508,7 +664,7 @@ mod tests {
     /// accelerations satisfy twistᵀ (W − M a) = 0 for every coordinate.
     #[test]
     fn force_solve_is_consistent_with_kinematic_jacobian() {
-        for (def, ends) in [front(), rear()] {
+        for (def, ends) in [front(), rear(), strut(), leaf()] {
             let s0 = [0.02, -0.01];
             let mut pose = def.design_pose();
             let k = def.kinematics(&ends, &s0, &[0.0; 2], &mut pose);
@@ -546,7 +702,7 @@ mod tests {
     /// generalised accelerations vanish.
     #[test]
     fn chassis_acceleration_response_is_rigid_following() {
-        for (def, ends) in [front(), rear()] {
+        for (def, ends) in [front(), rear(), strut(), leaf()] {
             let mut pose = def.design_pose();
             let k = def.kinematics(&ends, &[0.01, 0.0], &[0.0; 2], &mut pose);
             let r_cg = def.cg0 - Vector3::new(0.0, 0.40, 0.05);

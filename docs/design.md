@@ -63,6 +63,32 @@ and a loading platform.
 Every value that a driver would adjust is a tunable (setup drawer, control channel);
 `crates/m7-app/src/tuning.rs` lists them with ranges.
 
+## Vehicle data (the hatchback 4x4: `crates/m7-physics/src/cars/hatchback_4x4.rs`)
+
+A small 1980s three-door hatchback with part-time four-wheel drive, `CarParams::
+hatchback_4x4()`. The module header lists every figure with the kind of source it comes
+from (owner's data sheet, factory engine chart, period road test or catalogue data,
+estimate); the app cannot select it yet.
+
+- Length 3.390 m, wheelbase 2.170 m, track 1.254 m front / 1.258 m rear, tyres 145/80 R13
+  (radius 0.281 m), ground clearance about 180 mm (sump and differential housing).
+- Mass 740 kg kerb, 815 kg with a 75 kg driver; front share 56 %. Unsprung: front corner
+  27 kg each, rear axle 68 kg.
+- Transverse 1.0 l four-cylinder: the WOT table is the factory torque and power chart
+  digitised between 2000 and 5700 rpm (about 48 CV, 35.4 kW at 5500 rpm; 69-70 Nm at
+  3500 rpm); outside that range it is extrapolated and marked so. Limiter 6000 rpm.
+- Five-speed 3.909, 2.056, 1.344, 0.978, 0.730; final drive 5.455 (11/60). Front drive with
+  an open differential; a lever couples the rear axle through a take-off beside the
+  gearbox and a three-piece propeller shaft (two sprung centre bearings) to an open rear
+  differential in the axle, with no centre differential and no free-wheeling hubs, so the
+  rear final drive and the shaft always turn with the rear wheels.
+- Front: struts with coil springs, lower arm, rack behind the axle, unassisted, anti-roll
+  bar. Rear: rigid axle on longitudinal leaf springs with separate dampers behind the
+  axle. Front discs, rear drums, no ABS.
+- Body: unibody as a coarse equivalent beam frame (below), torsional stiffness 6200
+  Nm/deg between the axle planes (estimate for a small steel hatchback of the time; no
+  published figure was found).
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
@@ -70,37 +96,50 @@ each; `CarParams::roadster()` is `cars::roadster::params()`). `Car::new` reads o
 description, so a new car needs no change to the stepping code. The parts:
 
 - **Body** (`Body`): a `FrameDef` (nodes, members, panels, lumped masses: the engine's
-  position is its lumped mass), the node pairs between which frame twist is reported, and
-  the body contact points with their stiffness and crush strength. A unibody will come in
-  through the same type as a coarse equivalent beam frame.
+  position is its lumped mass, the node pairs for the torsional-stiffness load case),
+  the node pairs between which frame twist is reported, and the body contact points with
+  their stiffness and crush strength. A unibody comes in through the same type as a
+  coarse equivalent beam frame (see Frame FEM).
 - **Axles** (`Axle`): front and rear each have a `Suspension` kind plus alignment
   (camber, toe, caster adjust). A kind turns its geometry into rigid unsprung assemblies
   located by links for the generic linkage solver, one spring/damper unit per wheel
   (assembly point to frame node), and the frame nodes that react an anti-roll bar if it
   has one. Every wheel has one coordinate, its centre's travel: an independent kind gives
-  one assembly per wheel, a beam axle one assembly with both wheels. Today:
+  one assembly per wheel, a beam axle one assembly with both wheels. The kinds:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
-  the front axle) and `DeDion` (4 links, 2 coordinates). Spring/damper rates and stops
-  (`front_coilover`, `rear_coilover`) and bar rates (`front_arb`, `rear_arb`) are per
-  axle; the kind says where they act.
+  the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
+  links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
+  coordinate) and `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates).
+  Spring/damper rates and stops (`front_coilover`, `rear_coilover`) and bar rates
+  (`front_arb`, `rear_arb`) are per axle; the kind says where they act. A kind may give
+  more units than one per wheel: each unit has a law (coil-over: spring, damper and stops;
+  damper only: damper and stops; leaf: spring rate and inter-leaf friction) and acts
+  between an assembly point and one frame node, or a point weighted between two frame
+  nodes (a leaf between its eye and its shackle).
 - **Drive layout** (`DriveLayout`): crank axis and engine mount nodes; the axle the
   gearbox drives and its final drive (`DiffKind::Open` or `ClutchLsd`, using the
   driveline's `lsd_*` settings; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
   `DiffMount::Axle` for a live axle, whose reaction then acts on the axle assembly); and an
   optional lever-selected `Transfer` that couples the other axle's final drive rigidly
-  (ratio, input-shaft axis, its own final drive; `Car::set_transfer`). The rotational
-  solve handles rear, front and coupled drive; the coupling is an unbounded constraint
-  whose torque is the wind-up. Gear ratios are a list (its length is the number of
-  gears), with an optional direct gear; the handbrake axle, the rim contact (`Rim`) and the
-  body contact limits are data too.
+  (ratio of the two carriers' speeds, input-shaft axis, its own final drive and the
+  ratio of that final drive, the propeller shaft's inertia, whether the other axle has
+  free-wheeling hubs; `Car::set_transfer`). The rotational solve handles rear, front and
+  coupled drive; the coupling is an unbounded constraint whose torque is the wind-up.
+  Gear ratios are a list (its length is the number of gears), with an optional direct
+  gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
+  too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
 
-Where the kinds still to come plug in (all in `axle.rs`, plus the one solver addition):
-a MacPherson strut needs a new constraint kind in `suspension.rs`, a point held on a line
-(two rows instead of a link's one: residual and Jacobian rows in `AssemblyDef::rows` and
-`kinematics`, the velocity bias in `assembly_dynamics`); each row is still a force
-direction at a frame pickup, so `car.rs` is unchanged. A rigid driven axle on leaf
-springs or links is a beam-axle kind like `DeDion` with `DiffMount::Axle`. Trailing and
-semi-trailing arms and a transverse leaf are independent kinds built from links.
+Part-time transfer details. The propeller-shaft torque is the coupled carrier's torque
+divided by the coupled final drive's own ratio (not the driven one's), and the engine unit
+takes the take-off gearing's reaction. Without free-wheeling hubs the coupled final drive
+and the shaft turn with their wheels with the lever out too: their spin loss acts as an
+idle open final drive and their inertia (half the shaft's to each wheel) is added to that
+axle's wheels. The driven axle's limited-slip lock is sized from the torque that actually
+reaches its carrier (gearbox output less what the transfer takes), not the full gearbox
+torque.
+
+Trailing and semi-trailing arms and a transverse leaf would be further independent kinds
+built from links and plane rows.
 
 ## Physics model
 
@@ -120,6 +159,19 @@ semi-trailing arms and a transverse leaf are independent kinds built from links.
   Sprung mass, CG and inertia tensor come from M.
 - Checked by tests: bare frame mass 45–85 kg, torsional stiffness between the axle planes
   1500–6000 Nm/deg, exactly 6 rigid-body modes, symmetry.
+
+A **unibody** (the hatchback) goes through the same code path as a coarse equivalent beam
+frame: about 30 node pairs at the places the loads go in (strut towers, subframe and
+lower-arm pivots, engine mounts, leaf eyes and shackles, damper tops, sills, pillars,
+roof rails, bulkheads), steel beam members standing for the sills, rails, pillars and
+cross members, and equivalent diagonal braces for the floor, bulkhead and roof panels.
+It is not a panel-level model: the sections are sized so that the whole shell has the
+real body's torsional stiffness (6200 Nm/deg, assumed, as above) and its first elastic
+modes sit in the usual range for such a body (about 11-18 Hz), and the lumped masses
+(engine and gearbox, spare wheel in the engine bay, fuel tank ahead of the rear axle,
+driver, the shell's non-structural share) bring the total mass, CG and inertias to the
+car's. Real stiffness and mass, one code path; the stiffness load case's node pairs are
+part of the frame description.
 
 ### 2. Chassis dynamics (`chassis`)
 
@@ -141,6 +193,26 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   Coil-over from the lower wishbone to the frame. The anti-roll bar couples left and right.
 - **Rear de Dion (×1)**: axle tube carrying both rear wheels, located by an A-frame and
   two radius arms; 2 generalised coordinates (heave, roll). Two coil-overs.
+- **Strut front corner (×2)**: the strut and hub are one assembly located by the lower
+  arm (two links), the tie rod, and two *plane rows* that keep the top mount's chassis
+  point on the strut axis. A plane row holds a chassis point in a plane fixed in the
+  assembly (residual n·(p + R a − c), Jacobian [n, (c − p) × n], and its velocity-product
+  bias in the acceleration balance); two rows with normals perpendicular to the strut
+  axis make the point-on-a-line joint. Each row is a force direction at a frame pickup,
+  so the top mount takes the strut's side load. Strut friction: the guide and piston
+  bushes carry the side load (top-mount force times the lever ratios of the guide and
+  piston from the wheel), and a Coulomb friction μ times their sum opposes the sliding
+  speed along the axis, regularised below about 10 mm/s; it is added in a second pass of
+  the assembly solve (one fixed-point step: the side load from the first pass).
+- **Leaf-sprung rigid axle (×1)**: each leaf is replaced by its kinematic equivalent, the
+  usual three-link one reduced to a link from a pivot a quarter of the way from the front
+  eye to the axle seat, plus a wind-up link (the leaf's wind-up stiffness taken as rigid)
+  and a lateral plane row at eye height (the leaves' lateral stiffness): 2 coordinates
+  (heave, roll). The leaf's spring rate acts at the seat towards a point weighted between
+  eye and shackle by the lever ratio (so the eye and the shackle take their shares of the
+  load), and inter-leaf friction adds a Coulomb force proportional to the leaf's load that
+  only ever opposes the motion. The roll centre is at the eyes' height. The final drive
+  sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
 
 Per derivative evaluation and assembly: Newton-solve the pose from the link-length
 constraints (warm-started), get velocities from the same Jacobian, then a Newton–Euler
@@ -227,6 +299,21 @@ platforms), and whole-car behaviour: settling and weight distribution, 0–100 k
 60 s of abusive inputs without NaN, flex changing diagonal load transfer, and a set of
 drivability tests (scripted "pad" and "clumsy" drivers) that require power oversteer to
 be available but progressive and catchable.
+
+`tests/hatchback.rs` checks the hatchback 4x4 against its period figures and plausibility
+bands and prints the numbers (`-- --nocapture`): rest corner loads, ride height and
+ground clearance, the engine table against the factory chart (and power = torque ×
+speed), 0–100 km/h and top speed, speed in each gear at the shift, braking from 100 km/h,
+steady-state cornering (understeer gradient, roll per g, limit), bounce and pitch
+frequencies, the kinematic curves of strut and leaf axle (camber, toe, track change,
+roll centre), energy (no gain over closed travel cycles without damping; strut and leaf
+friction only dissipate), the transfer (lever in on a tight dry circle winds up and
+needs more tractive effort; on a 20 % low-grip slope the car climbs lever in and slides
+back lever out) and the step cost against the roadster. The unit test
+`driveline_reaction_torques_close` checks that the engine unit's and final drives'
+reaction torques plus the torques on the crank and the half shafts sum to zero, for the
+front-drive car with the lever out and in (rear final drive in the axle) and the
+roadster.
 
 `tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up

@@ -78,6 +78,28 @@ pub struct Tunable {
     pub set: fn(&mut CarParams, f64),
 }
 
+/// A gear ratio: reads 0 and ignores writes for a gear the car does not have.
+macro_rules! gear {
+    ($label:expr, $name:expr, $min:expr, $max:expr, $desc:expr, $i:expr) => {
+        Tunable {
+            name: $name,
+            label: $label,
+            group: Group::Driveline,
+            rebuild: false,
+            unit: "-",
+            min: $min,
+            max: $max,
+            desc: $desc,
+            get: |p: &CarParams| p.driveline.ratios.get($i).copied().unwrap_or(0.0),
+            set: |p: &mut CarParams, v: f64| {
+                if let Some(r) = p.driveline.ratios.get_mut($i) {
+                    *r = v;
+                }
+            },
+        }
+    };
+}
+
 /// Entry for a plain f64 field stored in the interface unit.
 macro_rules! f {
     ($group:expr, $label:expr, $name:expr, $unit:expr, $min:expr, $max:expr, $desc:expr, $p:ident => $field:expr) => {
@@ -529,11 +551,11 @@ fn build() -> Vec<Tunable> {
 
     // ---- Driveline ---------------------------------------------------------------------
     v.push(f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive));
-    v.push(f!(Group::Driveline, "1st gear", "driveline.ratio_1", "-", 1.5, 4.5, "1st gear ratio.", p => p.driveline.ratios[0]));
-    v.push(f!(Group::Driveline, "2nd gear", "driveline.ratio_2", "-", 1.0, 3.0, "2nd gear ratio.", p => p.driveline.ratios[1]));
-    v.push(f!(Group::Driveline, "3rd gear", "driveline.ratio_3", "-", 0.8, 2.2, "3rd gear ratio.", p => p.driveline.ratios[2]));
-    v.push(f!(Group::Driveline, "4th gear", "driveline.ratio_4", "-", 0.6, 1.6, "4th gear ratio.", p => p.driveline.ratios[3]));
-    v.push(f!(Group::Driveline, "5th gear", "driveline.ratio_5", "-", 0.5, 1.3, "5th gear ratio.", p => p.driveline.ratios[4]));
+    v.push(gear!("1st gear", "driveline.ratio_1", 1.5, 4.5, "1st gear ratio.", 0));
+    v.push(gear!("2nd gear", "driveline.ratio_2", 1.0, 3.0, "2nd gear ratio.", 1));
+    v.push(gear!("3rd gear", "driveline.ratio_3", 0.8, 2.2, "3rd gear ratio.", 2));
+    v.push(gear!("4th gear", "driveline.ratio_4", 0.6, 1.6, "4th gear ratio.", 3));
+    v.push(gear!("5th gear", "driveline.ratio_5", 0.5, 1.3, "5th gear ratio.", 4));
     v.push(f!(Group::Driveline, "Launch bite rpm", "driveline.launch_bite_rpm", "rpm", 800.0, 4000.0, "Auto-clutch launch: engine speed where the clutch starts to bite.", p => p.driveline.launch_bite_rpm));
     v.push(f!(Group::Driveline, "Launch full rpm", "driveline.launch_full_rpm", "rpm", 1500.0, 7000.0, "Auto-clutch launch: engine speed at full clutch capacity (must exceed bite rpm). Lower = gentler launches.", p => p.driveline.launch_full_rpm));
     v.push(f!(Group::Driveline, "Clutch capacity", "driveline.clutch_capacity", "Nm", 150.0, 800.0, "Clutch torque capacity.", p => p.driveline.clutch_capacity));
