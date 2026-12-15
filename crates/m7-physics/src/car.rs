@@ -185,7 +185,21 @@ struct WheelDef {
     axis: Vector3<f64>,
     front: bool,
     inertia: f64,
+    /// A transfer's propeller shaft and final drive, half on each of the coupled axle's
+    /// wheels (see `Transfer::shaft_inertia`), when they turn with the wheels.
+    shaft: f64,
     peak: (f64, f64),
+}
+
+impl WheelDef {
+    /// Spin inertia with or without the share of the propeller shaft and final drive.
+    fn spin_inertia(&self, shaft_on: bool) -> f64 {
+        if shaft_on && self.shaft > 0.0 {
+            self.inertia + self.shaft
+        } else {
+            self.inertia
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -408,6 +422,12 @@ struct EvalOut {
     reactions: [Vector3<f64>; 3],
     #[cfg_attr(not(test), allow(dead_code))]
     rotating: [Vector3<f64>; 5],
+    /// Input-shaft torques of the driven and the other final drive, and the half-shaft
+    /// torques (scalars, about the axes above).
+    #[cfg_attr(not(test), allow(dead_code))]
+    t_in: [f64; 2],
+    #[cfg_attr(not(test), allow(dead_code))]
+    halfshaft: [f64; 4],
 }
 
 impl Default for EvalOut {
@@ -418,6 +438,8 @@ impl Default for EvalOut {
             under_pen: [0.0; MAX_UNDER],
             reactions: [Vector3::zeros(); 3],
             rotating: [Vector3::zeros(); 5],
+            t_in: [0.0; 2],
+            halfshaft: [0.0; 4],
         }
     }
 }
@@ -799,9 +821,12 @@ impl Model {
         // Lever out without free-wheeling hubs: the other axle's final drive and the
         // propeller shaft still turn with its wheels.
         let idle_final = transfer.is_none() && p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
+        // The shaft turns with the wheels when it is coupled or the hubs are locked.
+        let shaft_on = transfer.is_some() || idle_final;
+        let wi = |w: usize| self.wheels[w].spin_inertia(shaft_on);
         let rot_in = RotInput {
             omega: [w_e, x[SPIN], x[SPIN + 1], x[SPIN + 2], x[SPIN + 3]],
-            inertia: [eng.inertia, self.wheels[0].inertia, self.wheels[1].inertia, self.wheels[2].inertia, self.wheels[3].inertia],
+            inertia: [eng.inertia, wi(0), wi(1), wi(2), wi(3)],
             torque: [t_eng, t_spin[0], t_spin[1], t_spin[2], t_spin[3]],
             ratio: inp.ratio,
             clutch_capacity: clutch_cap,
@@ -875,7 +900,7 @@ impl Model {
             let arm = tyre_p_c[w] - k.pose.p;
             let wa = om + k.w;
             let m = arm.cross(&tyre_f_c[w]) + tyre_m_c[w] - a_c * (t_spin[w] + ro.brake[w])
-                - wa.cross(&a_c) * (wd.inertia * x[SPIN + w]);
+                - wa.cross(&a_c) * (wd.spin_inertia(shaft_on) * x[SPIN + w]);
             let aw = &mut asm_w[wd.asm];
             let f0 = aw.fixed_rows::<3>(0) + tyre_f_c[w];
             let m0 = aw.fixed_rows::<3>(3) + m;
@@ -1117,6 +1142,8 @@ impl Model {
             o.rim_pen = rim_pen;
             o.under_pen = under_pen;
             o.reactions = [t_engine_unit, t_diff[0], t_diff[1]];
+            o.t_in = t_in;
+            o.halfshaft = ro.halfshaft;
             o.rotating[0] = e_crank * (t_eng + ro.clutch);
             for w in 0..4 {
                 o.rotating[w + 1] = wheel_axis_c[w] * ro.halfshaft[w];
@@ -1283,7 +1310,8 @@ impl Car {
                 rot_static,
                 axis: rot_static * -Vector3::z(),
                 front,
-                inertia: if shaft > 0.0 { inertia + shaft } else { inertia },
+                inertia,
+                shaft,
                 peak: tyre.peak_slips(tyre.fz0),
             }
         };
@@ -2113,7 +2141,8 @@ impl Car {
             e += 0.5 * a.mass * va.norm_squared() + 0.5 * wa.dot(&(a.inertia_at(k) * wa)) + a.mass * g * (cg + q * r).y;
         }
         for (w, wd) in m.wheels.iter().enumerate() {
-            e += 0.5 * wd.inertia * self.x[SPIN + w].powi(2);
+            let shaft_on = self.transfer_engaged() || m.p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
+            e += 0.5 * wd.spin_inertia(shaft_on) * self.x[SPIN + w].powi(2);
         }
         e
     }
@@ -2209,13 +2238,13 @@ impl Car {
     /// drive, other final drive) reaction torques and the torques on the crank and the four
     /// half shafts, chassis axes.
     #[cfg(test)]
-    fn drive_reactions(&self, c: &Controls) -> ([Vector3<f64>; 3], [Vector3<f64>; 5]) {
+    fn drive_reactions(&self, c: &Controls) -> EvalOut {
         let inp = self.inputs(c);
         let mut dx = [0.0; STATE_LEN];
         let mut out = EvalOut::default();
         let mut cache = self.cache;
         self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out)).expect("eval");
-        (out.reactions, out.rotating)
+        out
     }
 }
 
@@ -2249,7 +2278,8 @@ mod tests {
                 if step % 500 != 499 {
                     continue;
                 }
-                let (r, rot) = car.drive_reactions(&c);
+                let out = car.drive_reactions(&c);
+                let (r, rot) = (out.reactions, out.rotating);
                 let sum: Vector3<f64> = r.iter().chain(rot.iter()).sum();
                 let scale = r.iter().chain(rot.iter()).map(|v| v.norm()).fold(1.0, f64::max);
                 println!(
@@ -2264,6 +2294,21 @@ mod tests {
                 assert!(sum.norm() < 1e-9 * scale, "{name}: {sum:?}");
                 if lever {
                     assert!(r[2].norm() > 1.0, "rear final drive carries no torque with the lever in");
+                    // The propeller shaft's sense: the power it delivers to the rear final
+                    // drive (its input torque times its speed, final ratio times the
+                    // carrier's) is positive while the rear wheels are driven and covers
+                    // the power the rear half shafts take, the rest being the final
+                    // drive's spin loss. A shaft torque of the wrong sense (in the housing
+                    // reaction and the engine unit alike, which the sum above would not
+                    // see) fails this.
+                    let t = car.model.p.drive.transfer.as_ref().unwrap();
+                    let spin = [2, 3].map(|w| car.x[SPIN + w]);
+                    let p_shaft = out.t_in[1] * t.final_drive * 0.5 * (spin[0] + spin[1]);
+                    let p_wheels = out.halfshaft[2] * spin[0] + out.halfshaft[3] * spin[1];
+                    println!("{name}: propeller shaft {p_shaft:.0} W, rear half shafts {p_wheels:.0} W");
+                    if p_wheels > 100.0 {
+                        assert!(p_shaft >= p_wheels - 1e-6 && p_shaft - p_wheels < 0.1 * p_shaft, "{p_shaft} {p_wheels}");
+                    }
                 }
             }
         }

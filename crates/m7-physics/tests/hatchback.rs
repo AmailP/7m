@@ -63,7 +63,19 @@ fn rest_corner_weights_ride_height_and_clearance() {
     let total: f64 = t.wheels.iter().map(|w| w.fz).sum();
     let front = (t.wheels[0].fz + t.wheels[1].fz) / total;
     println!("mass: total {:.1} kg (kerb 740 + driver 75), sprung {:.1}, unsprung {:.1}", i.total_mass, i.sprung_mass, i.unsprung_mass);
-    println!("CG: x {:.3} y {:.3} z {:.3} m; front share {:.1} %", i.cg.x, i.cg.y, i.cg.z, 100.0 * front);
+    let left = (t.wheels[0].fz + t.wheels[2].fz) / total;
+    println!(
+        "CG (whole car): x {:.3} y {:.3} z {:.3} m; sprung CG height {:.3} m; front share {:.1} %, left share {:.1} %",
+        i.cg.x,
+        i.cg.y,
+        i.cg.z,
+        i.sprung_cg.y,
+        100.0 * front,
+        100.0 * left
+    );
+    // Kerb mass is the catalogue's 740 kg (a secondary source's "about 800 kg, 58/42" is
+    // not used); the front share follows from the masses: 54-58 %.
+    assert!((0.54..0.58).contains(&front), "{front}");
     for (w, name) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
         println!("  {name}: {:.0} N at rest, design {:.0} N, travel {:+.2} mm", t.wheels[w].fz, i.design_loads[w], 1e3 * t.wheels[w].travel);
         // Settles onto the design loads within 1 %.
@@ -71,6 +83,14 @@ fn rest_corner_weights_ride_height_and_clearance() {
     }
     // Mass: the kerb mass plus the driver within 1 %.
     assert!((i.total_mass - 815.0).abs() < 8.0, "{}", i.total_mass);
+    // Tyres: the front wheel centres at rest at the loaded static radius, 262 mm, within
+    // 2 mm (the front tyre's radial rate is derived from it; this checks the loads).
+    for w in 0..4 {
+        let y = car.wheel_pose(w).translation.vector.y;
+        println!("  wheel {w}: centre {:.1} mm off the ground, tyre deflection {:.1} mm", 1e3 * y, 1e3 * (h::TYRE_RADIUS - y));
+    }
+    let yf = 0.5 * (car.wheel_pose(0).translation.vector.y + car.wheel_pose(1).translation.vector.y);
+    assert!((yf - h::LOADED_RADIUS).abs() < 0.002, "{yf}");
     // Ride height: the chassis origin within 5 mm of design (the perches set it).
     let oy = car.chassis_pose().translation.vector.y;
     println!("ride height: chassis origin {:+.1} mm from design", 1e3 * oy);
@@ -99,10 +119,125 @@ fn rest_corner_weights_ride_height_and_clearance() {
     let b = WB - a;
     let di = i.sprung_inertia[(1, 1)] / i.sprung_mass / (a * b);
     println!("inertia: Ixx {:.0}, Iyy (yaw) {:.0}, Izz (pitch) {:.0} kg m², yaw dynamic index {:.2}", i.sprung_inertia[(0, 0)], i.sprung_inertia[(1, 1)], i.sprung_inertia[(2, 2)], di);
+    // Sprung CG height: 0.50-0.58 m (estimate for a small tall hatchback with a driver).
+    assert!((0.50..0.58).contains(&i.sprung_cg.y), "{}", i.sprung_cg.y);
     assert!((0.75..1.15).contains(&di));
 }
 
 const WB: f64 = h::WHEELBASE;
+
+#[test]
+fn springs_dampers_and_brakes_from_hardware() {
+    let car = car();
+    let i = car.info().clone();
+    let p = car.params().clone();
+    let g = 9.81;
+    // Front coil from its wire, diameter and active coils; the implied free length from
+    // the static force at design and the installed length (spring seat to top mount).
+    let k_coil = p.front_coilover.rate;
+    let m7_physics::params::Suspension::MacPherson(mp) = &p.front.suspension else { panic!() };
+    let top = car.frame_nodes()[car.frame_model().def.index("ST_r")].coords;
+    let installed = (mp.spring_seat - top).norm();
+    let free = installed + i.spring_preload[1] / k_coil;
+    println!(
+        "front coil: {:.1} kN/m (secondary source 18.5-21); static force {:.0} N, installed {:.0} mm, free length implied {:.0} mm (secondary source 350 mm)",
+        k_coil / 1e3,
+        i.spring_preload[1],
+        1e3 * installed,
+        1e3 * free
+    );
+    assert!((18.5e3..21.0e3).contains(&k_coil));
+    // The ride height the 350 mm spring would give: within 20 mm of design (the model
+    // sets its perch to the design ride height; this is a consistency check of the data).
+    let off = (h::COIL_FREE_LENGTH - free) * i.motion_ratio[1];
+    println!("  a 350 mm spring would sit the front {:+.0} mm from design ride height (wheel travel)", -1e3 * off);
+    assert!(off.abs() < 0.020);
+    // Rear leaf from its dimensions and the assumed pack; static bending stress.
+    let m7_physics::params::Suspension::LeafAxle(la) = &p.rear.suspension else { panic!() };
+    let w_leaf = i.spring_preload[3];
+    let l_eff = h::LEAF_LENGTH - 2.0 / 3.0 * h::LEAF_CLAMP;
+    let stress = 3.0 * w_leaf * l_eff / (2.0 * h::LEAF_COUNT * h::LEAF_WIDTH * h::LEAF_THICKNESS.powi(2));
+    println!("rear leaf: {:.1} kN/m (secondary source 22-26), static load {:.0} N, static stress {:.0} MPa", la.leaf_rate / 1e3, w_leaf, stress / 1e6);
+    assert!((22.0e3..26.0e3).contains(&la.leaf_rate));
+    assert!((400e6..600e6).contains(&stress));
+    // Ride frequencies with the tyre in series, and damping ratios (bump / rebound) at
+    // the wheel: c MR² / (2 m ω). Rear damper motion ratio from the axle's kinematics.
+    let unsprung = [mp.mass, la.mass / 2.0];
+    let kt = [p.tyre_front.k_radial, p.tyre_rear.k_radial];
+    let base = car.wheel_poses_at([0.0; 4], 0.0).unwrap();
+    let up = car.wheel_poses_at([0.0, 0.0, 0.001, 0.001], 0.0).unwrap();
+    let dt = car.frame_nodes()[car.frame_model().def.index("DT_r")].coords;
+    let moved = |b: &m7_physics::nalgebra::Isometry3<f64>, n: &m7_physics::nalgebra::Isometry3<f64>, x: Vector3<f64>| {
+        n.transform_point(&b.inverse_transform_point(&x.into())).coords
+    };
+    let mr_damper_rear = ((moved(&base[3], &up[3], la.damper_body) - dt).norm() - (la.damper_body - dt).norm()).abs() / 0.001;
+    let mr = [i.motion_ratio[1], mr_damper_rear];
+    for (axle, name) in ["front", "rear"].iter().enumerate() {
+        let co = if axle == 0 { &p.front_coilover } else { &p.rear_coilover };
+        let kw = i.wheel_rate[axle];
+        let k = kw * kt[axle] / (kw + kt[axle]);
+        let m = 0.5 * (i.design_loads[2 * axle] + i.design_loads[2 * axle + 1]) / g - unsprung[axle];
+        let w = (k / m).sqrt();
+        let zb = co.bump_damping * mr[axle].powi(2) / (2.0 * m * w);
+        let zr = co.rebound_damping * mr[axle].powi(2) / (2.0 * m * w);
+        println!(
+            "{name}: wheel rate {:.1} kN/m, with tyre {:.1} kN/m, corner sprung mass {:.0} kg, ride {:.2} Hz; damper motion ratio {:.3}, damping ratio bump {:.2} rebound {:.2} (mean {:.2})",
+            kw / 1e3,
+            k / 1e3,
+            m,
+            w / std::f64::consts::TAU,
+            mr[axle],
+            zb,
+            zr,
+            0.5 * (zb + zr)
+        );
+        // The dampers are the secondary source's estimates; its "0.25-0.30 of critical"
+        // matches the bump ratios (rebound is twice that), checked as 0.18-0.35.
+        assert!((0.18..0.35).contains(&zb));
+    }
+    // Strut friction: the bush loads over the side load at the top mount, over travel
+    // (stroke from the kinematics: the strut's length change).
+    let st = &mp.friction;
+    let lower = mp.strut_lower;
+    println!("strut friction multiplier (guide + piston bush load over top-mount side load):");
+    for k in -4..=3 {
+        let s = 0.02 * k as f64;
+        let w = car.wheel_poses_at([s, s, 0.0, 0.0], 0.0).unwrap();
+        let stroke = (lower - top).norm() - (moved(&base[1], &w[1], lower) - top).norm();
+        let a = st.top_to_guide - stroke;
+        let b = st.guide_to_piston + stroke;
+        let mult = (a + b) / b + a / b;
+        println!("  travel {:+4.0} mm: stroke {:+5.1} mm, guide-piston {:.0} mm, multiplier {:.2}", 1e3 * s, 1e3 * stroke, 1e3 * b, mult);
+        assert!(mult < 7.0);
+    }
+    // Brakes from the hardware: line pressure, torques at full pedal, the rear share.
+    let (pf, pr) = (p.brakes.front_max, p.brakes.rear_max);
+    let share = pr / (pf + pr);
+    println!(
+        "brakes at {:.0} N pedal: {:.0} bar, front {:.0} Nm, rear {:.0} Nm per wheel, rear share {:.1} % (fixed proportion)",
+        h::brake_hw::PEDAL_FORCE,
+        h::brake_hw::line_pressure() / 1e5,
+        pf,
+        pr,
+        100.0 * share
+    );
+    // Cross-check against the secondary source's estimate at about 0.85 g (front 650-750,
+    // rear 300-350 Nm): the torques the tyres can take at 0.85 g with this load transfer.
+    let m = i.total_mass;
+    let h_cg = i.cg.y;
+    let a = 0.85 * g;
+    let fz_front = m * g * (WB / 2.0 + i.cg.x) / WB + m * a * h_cg / WB;
+    let fz_rear = m * g - fz_front;
+    let r = h::LOADED_RADIUS;
+    println!(
+        "  at 0.85 g: front {:.0} Nm, rear {:.0} Nm per wheel needed (with the brakes' fixed share: front {:.0}, rear {:.0})",
+        0.5 * fz_front * 0.85 * r,
+        0.5 * fz_rear * 0.85 * r,
+        0.5 * m * a * r * (1.0 - share),
+        0.5 * m * a * r * share
+    );
+    assert!((800.0..1000.0).contains(&pf) && (250.0..380.0).contains(&pr));
+}
 
 #[test]
 fn engine_table_matches_the_factory_chart() {
@@ -271,6 +406,24 @@ fn slope(pts: &[(f64, f64)]) -> f64 {
     num / den
 }
 
+/// Steering sign: steer +1 (right on the pad) must turn the car right, i.e. a negative
+/// yaw rate (Y up) and a path curving to +Z, for both cars.
+#[test]
+fn steer_right_turns_right() {
+    for (name, p) in [("hatchback 4x4", CarParams::hatchback_4x4()), ("roadster", CarParams::roadster())] {
+        let mut car = Car::new(p);
+        car.set_motion(Vector3::new(8.0, 0.0, 0.0), Vector3::zeros());
+        let z0 = car.cg_position().z;
+        for _ in 0..2000 {
+            car.step(DT, &Controls { steer: 0.3, throttle: 0.2, ..Default::default() });
+        }
+        let dz = car.cg_position().z - z0;
+        let r = car.telemetry().yaw_rate;
+        println!("{name}: steer +0.3 for 2 s at 8 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
+        assert!(r < -0.05 && dz > 1.0, "{name}");
+    }
+}
+
 #[test]
 fn steady_state_cornering() {
     // Left turn, 0.15 of lock: a radius of about 25 m at low speed.
@@ -283,14 +436,13 @@ fn steady_state_cornering() {
     let k = slope(&lin.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>()).to_degrees();
     let roll = slope(&lin.iter().map(|p| (p.0, p.2)).collect::<Vec<_>>()).to_degrees();
     println!("understeer gradient {k:.2} deg/g (road wheel, 0.1-0.4 g); roll {roll:.2} deg/g; limit lateral {ay_max:.2} g");
-    // No period figures found; plausibility bands for a small front-heavy car of the
-    // time on narrow radials: understeer 0.3-8 deg/g (the linear range; the model's
-    // tyres give a low value here, as they do for the roadster with the same procedure,
-    // 0.5 deg/g; the gradient rises to about 4 deg/g towards the limit), roll 3-9 deg/g,
-    // limit 0.70-0.95 g.
-    assert!((0.3..8.0).contains(&k), "understeer {k}");
-    assert!((3.0..9.0).contains(&roll), "roll {roll}");
-    assert!((0.70..0.95).contains(&ay_max), "limit {ay_max}");
+    // No period figures found. These bands are a regression guard around the values the
+    // model gives now (understeer 0.75, roll 6.1 deg/g, limit 0.76 g), not a validation:
+    // a change of the parameters that moves them should be deliberate. No compliance
+    // steer is modelled (see docs/design.md), which would add understeer.
+    assert!((0.6..0.9).contains(&k), "understeer {k}");
+    assert!((5.6..6.6).contains(&roll), "roll {roll}");
+    assert!((0.72..0.80).contains(&ay_max), "limit {ay_max}");
 }
 
 /// Undamped natural frequency of the body motion excited by a short force pair (front,
@@ -338,8 +490,12 @@ fn bounce_and_pitch_frequencies() {
         "bounce {bounce:.2} Hz, pitch {pitch:.2} Hz (undamped); corner ride frequencies front {:.2} rear {:.2} Hz",
         i.ride_freq_hz[0], i.ride_freq_hz[1]
     );
-    // No period figures found; plausibility for a soft small car of the time: 1.0-1.8 Hz.
-    assert!((1.0..1.8).contains(&bounce) && (1.0..2.0).contains(&pitch));
+    // No period figures found. Bounce and pitch follow from the derived coil and leaf
+    // rates: the leaf, sized for a usual static stress, is stiff for its short length
+    // (its static deflection is set by stress and thickness alone, about 60 mm, which is
+    // 2.0 Hz), so the rear is higher than the secondary source's "1.3-1.4 Hz". Band
+    // 1.2-2.2 Hz.
+    assert!((1.2..2.2).contains(&bounce) && (1.0..2.2).contains(&pitch));
 }
 
 /// Contact point (chassis frame) of a wheel pose: wheel centre less the radius along the
@@ -418,7 +574,8 @@ fn suspension_kinematic_curves() {
         }
     }
     // Full lock: road-wheel angles and the kerb-to-kerb turning circle (outer front
-    // wheel's path plus half the tread, 0.115 m wide) against the period 9.7 m.
+    // wheel's path plus half the tread, 0.115 m wide) against the period 9.7 m. A
+    // consistency check only: the rack travel was set from this figure.
     let p = car.params();
     let rack = p.steering.rack_travel * p.steering.rack_per_rad.signum();
     let lock = car.wheel_poses_at([0.0; 4], rack).expect("full lock pose");
@@ -443,6 +600,10 @@ fn suspension_kinematic_curves() {
 /// docs/design.md), so with flex the body's rotation exchanges energy with the modes that
 /// is not accounted for (the roadster shows the same).
 fn conservative(leaf_friction: f64, strut_mu: f64) -> Car {
+    conservative_with(leaf_friction, strut_mu, 0, Vector3::new(0.8, 0.0, 0.5))
+}
+
+fn conservative_with(leaf_friction: f64, strut_mu: f64, n_flex: usize, spin: Vector3<f64>) -> Car {
     let mut p = CarParams::hatchback_4x4();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
@@ -455,7 +616,7 @@ fn conservative(leaf_friction: f64, strut_mu: f64) -> Car {
         l.interleaf_friction = leaf_friction;
     }
     p.modal_damping = 0.0;
-    p.n_flex = 0;
+    p.n_flex = n_flex;
     p.aero.cda = 0.0;
     p.aero.cla_front = 0.0;
     p.aero.cla_rear = 0.0;
@@ -465,7 +626,7 @@ fn conservative(leaf_friction: f64, strut_mu: f64) -> Car {
     // suspension coordinate moves.
     let pose = car.chassis_pose();
     car.set_pose(pose.translation.vector + Vector3::new(0.0, 30.0, 0.0), pose.rotation);
-    car.set_motion(Vector3::zeros(), Vector3::new(0.8, 0.0, 0.5));
+    car.set_motion(Vector3::zeros(), spin);
     car
 }
 
@@ -501,6 +662,31 @@ fn energy_is_conserved_without_damping_and_friction_only_dissipates() {
     }
     println!("with leaf and strut friction: {start:.3} J -> {prev:.3} J");
     assert!(prev < start - 1.0);
+    // Flexing body, no damping: printed only. The energy including the modes' is not an
+    // invariant of this model: the floating-frame body leaves out the inertial coupling
+    // of elastic and rigid motion, and the unsprung assemblies see the pickups' modal
+    // positions and velocities but not their modal accelerations, so a conservation
+    // check would test those documented simplifications, not the code.
+    for spin in [Vector3::zeros(), Vector3::new(0.8, 0.0, 0.5)] {
+        let mut car = conservative_with(0.0, 0.0, 6, spin);
+        // Release from a frame deflected by the suspension's static loads in free fall.
+        let e0 = e(&car);
+        let (mut lo, mut hi) = (e0, e0);
+        for _ in 0..1500 {
+            car.step(DT, &Controls::default());
+            let v = e(&car);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        let swing = car.stored_energy();
+        println!(
+            "flexing body, spin {:.1?} rad/s: energy change {:+.3} J (range {:.3} J; stored {:.1} J)",
+            spin.as_slice(),
+            e(&car) - e0,
+            hi - lo,
+            swing
+        );
+    }
 }
 
 /// Full lock, walking pace on dry tarmac in 1st: (mean clutch torque, mean |transfer

@@ -265,6 +265,14 @@ impl Attach<'_> {
         let n = self.frame.def.index(name);
         (self.flex.add(self.frame, n), self.frame.nodes[n].coords)
     }
+
+    /// A pickup at the weighted mean of frame nodes (full names, weights summing to 1)
+    /// and its undeformed position.
+    pub fn blend(&mut self, nodes: &[(String, f64)]) -> (usize, Vector3<f64>) {
+        let idx: Vec<(usize, f64)> = nodes.iter().map(|(n, w)| (self.frame.def.index(n), *w)).collect();
+        let i = self.flex.add_blend(self.frame, &idx);
+        (i, self.flex.r0[i])
+    }
 }
 
 /// A strut's sliding friction as built: its two plane rows, its axis (design, chassis
@@ -428,13 +436,24 @@ impl Axle {
                 let drop = Vector3::new(0.0, -la.windup_drop, 0.0);
                 let wu_end = Vector3::new(0.5 * (pl.x + pr.x), 0.5 * (pl.y + pr.y), 0.0) + drop;
                 let wu_body = Vector3::new(la.seat.x, la.seat.y, 0.0) + drop;
-                // Lateral row at the right eye's height, at the axle.
-                let lat = Vector3::new(la.seat.x, eye[1].1.y, la.seat.z);
+                // Lateral row at the axle: each leaf takes the side load at its seat to
+                // its front eye and its shackle (whose pin bushes hold it sideways) in
+                // inverse proportion to their distance from the seat, half to each leaf.
+                // The row's chassis point moves with that weighted mean of the four
+                // hangers.
+                let shackle_x = at.frame.nodes[at.frame.def.index(&side_name(&la.shackle_node, true))].x;
+                let w = (eye[1].1.x - la.seat.x) / (eye[1].1.x - shackle_x);
+                let hangers: Vec<(String, f64)> = [false, true]
+                    .into_iter()
+                    .flat_map(|r| [(side_name(&la.eye_node, r), 0.5 * (1.0 - w)), (side_name(&la.shackle_node, r), 0.5 * w)])
+                    .collect();
+                let mid = at.blend(&hangers);
+                let lat = Vector3::new(la.seat.x, mid.1.y, 0.0);
                 let pickups = [
                     (eye[0].0, eye[0].1, pl - eye[0].1, false),
                     (eye[1].0, eye[1].1, pr - eye[1].1, false),
                     (wu.0, wu.1, wu_end - wu.1, false),
-                    (eye[1].0, eye[1].1, lat - eye[1].1, false),
+                    (mid.0, mid.1, lat - mid.1, false),
                 ];
                 let body = [mirror(la.seat, false), la.seat, wu_body, lat];
                 let mut def = build_assembly(

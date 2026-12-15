@@ -13,32 +13,37 @@
 //! factory engine chart supplied by the owner, digitised; **cutaway** = factory cutaway
 //! drawing supplied by the owner (layout only); **database** = a published specification
 //! database (period factory figures as listed there); **forum** = an owners' forum post
-//! quoting a manual (weak); **estimate** = estimated from geometry, component masses or
-//! physics; **assumed** = no source found, a typical value for the kind of part, flagged.
+//! quoting a manual (weak); **secondary** = a secondary-source summary supplied by the
+//! owner (unverified); **derived** = computed here from hardware dimensions (the formula
+//! is at the value); **estimate** = estimated from geometry, component masses or physics;
+//! **assumed** = no source found, a typical value for the kind of part, flagged.
 //!
 //! | figure | value | source |
 //! |---|---|---|
 //! | length, overhangs | 3390 mm, 585 / 635 mm | sheet |
 //! | wheelbase | 2170 mm | sheet |
 //! | width, height | 1485 mm, 1461 mm | sheet |
-//! | track front / rear | 1254 / 1258 mm | sheet |
-//! | tyres | 145 R13 (145/80 R13, radius 281 mm) | sheet, database |
+//! | track front / rear | 1254 / 1258 mm | sheet (secondary gives 1265: the sheet is kept) |
+//! | tyres | 145/80 R13 on 4.5J rims, radius 281 mm unloaded, 262 mm loaded; 1.8 / 2.0 bar | sheet, database, secondary |
+//! | tyre radial rate | 120 kN/m front, 133 kN/m rear | derived (loaded radius at the front corner load; rear by pressure) |
 //! | ground clearance | about 180 mm | owner |
-//! | kerb mass | 740 kg (whether with driver is ambiguous; taken without) | database, owner |
+//! | kerb mass | 740 kg (taken without driver) | database (secondary says about 800 kg, 58/42: not used) |
 //! | engine | 965 cc, 35.5 kW at 5500-5600 rpm, 6.9 daNm at 3500 | chart, database |
-//! | gear ratios 1-5 | 3.909, 2.056, 1.344, 0.978, 0.730 | forum (weak; 5th disputed 0.730/0.78) |
+//! | gear ratios 1-5 | 3.909, 2.056, 1.344, 0.978, 0.780 | secondary, forum (weak) |
 //! | reverse | 3.7 | assumed |
-//! | final drive | 5.455 (60/11) | forum (weak) |
+//! | final drive | 5.455 (60/11) | secondary, forum (weak) |
 //! | rear final drive | 5.455, propeller shaft at gearbox-output speed | assumed (overall ratio front = rear is required by the rigid coupling) |
 //! | top speed, 0-100 km/h | 134-135 km/h, 18.1 s | database |
 //! | fuel tank | 35 l, ahead of the rear axle | database, cutaway |
 //! | turning circle | 9.7 m | database |
 //! | steering | unassisted rack, 3.5 turns lock to lock | cutaway / assumed |
-//! | brakes | front discs, rear drums; torques | cutaway / estimate from wheel loads |
+//! | front suspension | struts, lower arms with compression/tension rods, no anti-roll bar | cutaway, secondary |
+//! | front coil | 9.8 mm wire, 101 mm OD, 350 mm free, 6 active coils: 20.1 kN/m | secondary, derived |
+//! | rear leaf | 715 × 70 mm; 2 leaves × 4.5 mm assumed: 23.5 kN/m | secondary, derived, assumed |
+//! | dampers | 900 / 1800 front, 1100 / 2200 rear N s/m (bump / rebound) | secondary (estimate there) |
+//! | brakes | discs 227 × 10.8 mm, 48 mm piston; drums 185 × 35 mm; torques | secondary, derived (pedal, master cylinder, linings, wheel cylinder assumed) |
 //! | mass distribution, CG height | from the component masses below | estimate |
-//! | spring, leaf and damper rates | soft ride, about 1.3 Hz front / 1.5 Hz rear | assumed |
-//! | front anti-roll bar | present, light | assumed |
-//! | body torsional stiffness | about 6200 Nm/deg | assumed (no period figure found) |
+//! | body torsional stiffness | about 5500 Nm/deg | secondary source's range 4500-6000 (unverified), value in it assumed |
 //! | drag area | Cd 0.42 × 1.80 m² | estimate (no published Cd found for this body) |
 //! | tyre characteristics | period narrow radial | assumed (no measured data found) |
 //! | suspension geometry | from the cutaway's layout and the sheet's dimensions | estimate |
@@ -62,6 +67,72 @@ pub const TRACK_REAR: f64 = 1.258;
 /// Unloaded tyre radius, 145/80 R13: (13 × 25.4 + 2 × 0.80 × 145) / 2 mm.
 pub const TYRE_RADIUS: f64 = 0.2811;
 
+/// Loaded static radius, 262 mm (secondary source, unverified), and the inflation
+/// pressures 1.8 bar front / 2.0 bar rear (same source).
+pub const LOADED_RADIUS: f64 = 0.262;
+pub const PRESSURE_FRONT: f64 = 1.8;
+pub const PRESSURE_REAR: f64 = 2.0;
+/// Mean static front corner load with the driver [N] (from the masses below; the rest
+/// test prints it). The front tyre's radial rate is set from it: it deflects the tyre
+/// from the unloaded to the loaded static radius.
+pub const FRONT_CORNER_LOAD: f64 = 2260.0;
+/// Radial rate of the front tyre [N/m]: 2260 N / 19 mm.
+pub const K_RADIAL_FRONT: f64 = FRONT_CORNER_LOAD / (TYRE_RADIUS - LOADED_RADIUS);
+/// The rear tyre's, scaled by inflation pressure (a radial tyre's vertical rate is
+/// nearly proportional to its inflation pressure; estimate).
+pub const K_RADIAL_REAR: f64 = K_RADIAL_FRONT * PRESSURE_REAR / PRESSURE_FRONT;
+
+/// Shear modulus of spring steel [Pa].
+pub const G_SPRING_STEEL: f64 = 79.3e9;
+/// Young's modulus of spring steel [Pa].
+pub const E_SPRING_STEEL: f64 = 206.0e9;
+
+/// Front coil spring (secondary source, unverified): 9.8 mm wire, 101 mm outside
+/// diameter, 350 mm free length, about 6 active coils.
+pub const COIL_WIRE: f64 = 0.0098;
+pub const COIL_OUTSIDE: f64 = 0.101;
+pub const COIL_FREE_LENGTH: f64 = 0.350;
+pub const COIL_ACTIVE: f64 = 6.0;
+
+/// Rate of a helical compression spring, G d⁴ / (8 D³ n), D the mean coil diameter
+/// [N/m].
+pub fn coil_rate(wire: f64, outside: f64, active: f64) -> f64 {
+    let d_mean = outside - wire;
+    G_SPRING_STEEL * wire.powi(4) / (8.0 * d_mean.powi(3) * active)
+}
+
+/// Rear leaf (secondary source, unverified): 715 mm long (eye to eye), 70 mm wide. Leaf
+/// count and thickness are unknown: two leaves of 4.5 mm (assumed), the thickness that
+/// gives a static bending stress of about 500 MPa at the rear corner's sprung load (a
+/// usual design value for a leaf spring at static load), with a 70 mm centre clamp
+/// (assumed).
+pub const LEAF_LENGTH: f64 = 0.715;
+pub const LEAF_WIDTH: f64 = 0.070;
+pub const LEAF_COUNT: f64 = 2.0;
+pub const LEAF_THICKNESS: f64 = 0.0045;
+pub const LEAF_CLAMP: f64 = 0.070;
+
+/// Vertical rate of a semi-elliptic leaf spring at its seat, loaded at the centre and
+/// simply supported at its eyes, leaves graduated (equal stress): 8 E n b t³ / (3 L³),
+/// L the effective length (the clamp's two thirds are ineffective) [N/m].
+pub fn leaf_rate(length: f64, width: f64, count: f64, thickness: f64, clamp: f64) -> f64 {
+    let l = length - 2.0 / 3.0 * clamp;
+    8.0 * E_SPRING_STEEL * count * width * thickness.powi(3) / (3.0 * l.powi(3))
+}
+
+/// Strut top mount (frame node ST, right side) and the strut's lower point on its axis
+/// (on the hub carrier) [m].
+pub const STRUT_TOP: Vector3<f64> = Vector3::new(1.060, 0.720, 0.470);
+pub const STRUT_LOWER: Vector3<f64> = Vector3::new(1.0767, 0.330, 0.548);
+
+/// The point on the strut axis `d` below the top mount (right side) [m].
+pub fn strut_point(d: f64) -> Vector3<f64> {
+    STRUT_TOP + (STRUT_LOWER - STRUT_TOP).normalize() * d
+}
+
+/// Tie rod inner joint relative to the rack mount node (right side) [m].
+pub const TIE_ROD_INNER_OFFSET: Vector3<f64> = Vector3::new(0.0, 0.016, 0.060);
+
 /// Engine chart points as read off the factory chart (rpm, kW from the power curve, daNm
 /// from the torque curve), for the check of the torque table. Read at the curves' centre
 /// lines; the reading uncertainty is about ±0.3 kW and ±0.1 daNm.
@@ -74,9 +145,10 @@ pub fn params() -> CarParams {
     let v = Vector3::new;
     let xf = WHEELBASE / 2.0;
     let xr = -WHEELBASE / 2.0;
-    // Design wheel-centre height: tyre radius less a static deflection of about 15 mm
-    // (2.3 kN at 150 kN/m).
-    let wc_y = 0.266;
+    // Design wheel-centre heights: the loaded static radius in front; at the rear the
+    // unloaded radius less the rear corner load (about 1.76 kN) over the rear tyre's rate.
+    let wc_f = LOADED_RADIUS;
+    let wc_r = 0.268;
     CarParams {
         max_step: 0.001,
         n_flex: 6,
@@ -90,23 +162,33 @@ pub fn params() -> CarParams {
         track_rear: TRACK_REAR,
         front: Axle {
             suspension: Suspension::MacPherson(MacPherson {
-                wheel_centre: v(xf, wc_y, TRACK_FRONT / 2.0),
-                lower_ball_joint: v(xf, 0.135, 0.575),
+                wheel_centre: v(xf, wc_f, TRACK_FRONT / 2.0),
+                // Lower arm (transverse arm with its compression/tension rod, secondary
+                // source): 0.29 m pivot axis to ball joint, about 7 deg down outboard at
+                // ride height. The ball joint sits 112 mm below the wheel centre, inside
+                // the disc's 113 mm radius; the pivots 185-190 mm off the ground, which
+                // with the sump sets the ground clearance. (The cutaway does not resolve
+                // the arm's angle; estimate.)
+                lower_ball_joint: v(xf, 0.150, 0.575),
                 // Steering arm behind the axle, rack on the bulkhead side.
                 tie_rod_outer: v(0.950, 0.300, 0.560),
                 lower_front_node: "AF".into(),
                 lower_rear_node: "AR".into(),
                 rack_node: "RK".into(),
-                // Inner joint placed for least bump steer (about ±0.3 deg over ±60 mm).
-                tie_rod_inner_offset: v(0.0, 0.045, 0.020),
+                // Inner joint placed for least bump steer (see the kinematics test).
+                tie_rod_inner_offset: TIE_ROD_INNER_OFFSET,
                 top_node: "ST".into(),
                 // On the strut axis, 8 mm outboard of the steering axis (lower ball joint
                 // to top mount): kingpin inclination about 10 deg, caster about 2.5 deg.
-                strut_lower: v(1.0767, 0.330, 0.548),
-                spring_seat: v(1.0694, 0.500, 0.514),
+                strut_lower: STRUT_LOWER,
+                // Lower spring seat on the strut axis, 252 mm below the top mount: the
+                // installed length of the 350 mm free coil under its static load (about
+                // 1970 N / 20.1 kN/m = 98 mm compression).
+                spring_seat: strut_point(0.252),
                 // Assumed: PTFE-lined rod guide and piston band, mu 0.06; guide 200 mm
-                // below the top mount, piston 120 mm below the guide at ride height.
-                friction: StrutFriction { mu: 0.06, top_to_guide: 0.20, guide_to_piston: 0.12, v0: 0.01 },
+                // below the top mount, piston 180 mm below the guide at ride height (the
+                // usual overlap of a strut insert; 100 mm left at full droop).
+                friction: StrutFriction { mu: 0.06, top_to_guide: 0.20, guide_to_piston: 0.18, v0: 0.01 },
                 // Hub carrier and strut tube, hub, disc, wheel and tyre, half the arm,
                 // tie rod and drive shaft (estimate).
                 mass: 27.0,
@@ -119,16 +201,19 @@ pub fn params() -> CarParams {
         },
         rear: Axle {
             suspension: Suspension::LeafAxle(LeafAxle {
-                wheel_centre: v(xr, wc_y, TRACK_REAR / 2.0),
-                // Overslung leaves, seats on top of the axle tube, 1.0 m eye to shackle
-                // (estimate from the cutaway).
+                wheel_centre: v(xr, wc_r, TRACK_REAR / 2.0),
+                // Overslung leaves, seats on top of the axle tube, centred on the 715 mm
+                // leaf (eye ahead, shackle behind; centring assumed).
                 seat: v(xr, 0.330, 0.500),
                 eye_node: "LE".into(),
                 shackle_node: "LS".into(),
                 windup_node: "WU".into(),
                 windup_drop: 0.12,
-                // Assumed: about 1.5 Hz rear ride with the corner masses below.
-                leaf_rate: 15_000.0,
+                // From the leaf's dimensions (see `leaf_rate`): about 23.5 kN/m. The
+                // secondary source's estimate, 22-26 kN/m, agrees; its "1.3-1.4 Hz" does
+                // not follow from it with this car's rear corner mass (the rest test
+                // prints the frequency).
+                leaf_rate: leaf_rate(LEAF_LENGTH, LEAF_WIDTH, LEAF_COUNT, LEAF_THICKNESS, LEAF_CLAMP),
                 // Assumed: multi-leaf spring, inter-leaf friction about 8 % of the load.
                 interleaf_friction: 0.08,
                 friction_v0: 0.01,
@@ -146,34 +231,39 @@ pub fn params() -> CarParams {
             static_toe_in_deg: 0.0,
             caster_adjust_deg: 0.0,
         },
-        // Strut: coil spring and damper (assumed rates: about 1.3 Hz front ride, damping
-        // about a quarter of critical).
+        // Strut: coil spring (rate from its dimensions, `coil_rate`: about 20.1 kN/m; the
+        // secondary source gives 18.5-21 N/mm) and damper (secondary source's estimate,
+        // unverified: 900 bump / 1800 rebound N s/m, at the wheel about 0.22 / 0.44 of
+        // critical with this corner's mass and ride rate; the hardware test prints them).
         front_coilover: CoilOver {
-            rate: 17_000.0,
-            bump_damping: 1_300.0,
-            rebound_damping: 2_600.0,
+            rate: coil_rate(COIL_WIRE, COIL_OUTSIDE, COIL_ACTIVE),
+            bump_damping: 900.0,
+            rebound_damping: 1_800.0,
             bump_gap: 0.060,
             bump_rate: 100_000.0,
             droop_gap: 0.080,
             droop_rate: 300_000.0,
             perch_offset: 0.0,
         },
-        // Rear: the separate dampers and the axle's bump and droop stops (the leaf rate is
-        // in the axle; `rate` is unused).
+        // Rear: the separate dampers (secondary source's estimate, unverified: 1100 bump /
+        // 2200 rebound N s/m, about 0.31 / 0.61 of critical: the light, stiffly sprung rear
+        // corner makes them relatively stronger) and the axle's bump and droop stops (the leaf rate is in the
+        // axle; `rate` is unused).
         rear_coilover: CoilOver {
             rate: 0.0,
             bump_damping: 1_100.0,
-            rebound_damping: 2_300.0,
+            rebound_damping: 2_200.0,
             bump_gap: 0.070,
             bump_rate: 100_000.0,
             droop_gap: 0.090,
             droop_rate: 300_000.0,
             perch_offset: 0.0,
         },
-        front_arb: 5_000.0,
+        // No anti-roll bar front or rear (secondary source).
+        front_arb: 0.0,
         rear_arb: 0.0,
-        tyre_front: tyre(),
-        tyre_rear: tyre(),
+        tyre_front: tyre(K_RADIAL_FRONT),
+        tyre_rear: tyre(K_RADIAL_REAR),
         // 145/80 R13: section height 116 mm, the carcass bottoms at about 85 % of it.
         rim: Rim { bottoming: 0.099, k: 1.0e6, c: 3.0e3, mu: 0.5, max: 40.0e3 },
         engine: engine(),
@@ -210,7 +300,7 @@ pub fn params() -> CarParams {
         // the outer wheel; the near-parallel geometry gives the inner one about 1.5 deg
         // more). 3.5 turns lock to lock (assumed). Arms behind the axle: the rack moves
         // left for a right turn (negative).
-        steering: Steering { rack_travel: 0.058, rack_per_rad: -2.0 * 0.058 / (3.5 * std::f64::consts::TAU), tau: 0.03 },
+        steering: Steering { rack_travel: 0.0585, rack_per_rad: -2.0 * 0.0585 / (3.5 * std::f64::consts::TAU), tau: 0.03 },
         cross_weight: 0.5,
         start_gear: 1,
         settle_time: 3.0,
@@ -261,7 +351,8 @@ pub fn engine() -> EngineParams {
 
 pub fn driveline() -> DrivelineParams {
     DrivelineParams {
-        ratios: vec![3.909, 2.056, 1.344, 0.978, 0.730],
+        // Secondary source (unverified), agreeing with the forum's first four; fifth 0.780.
+        ratios: vec![3.909, 2.056, 1.344, 0.978, 0.780],
         reverse: 3.7,
         final_drive: 5.455,
         // All gears indirect (transverse two-shaft box).
@@ -296,22 +387,68 @@ pub fn driveline() -> DrivelineParams {
     }
 }
 
-pub fn brakes() -> BrakeParams {
-    // Unassisted; full pedal locks the fronts on dry tarmac (about 880 Nm at 1 g with
-    // this load transfer). The rear drums are limited by a pressure regulator (modelled
-    // as a fixed lower maximum). Estimate from wheel loads.
-    BrakeParams { front_max: 950.0, rear_max: 220.0, handbrake_max: 350.0, handbrake_axle: 1 }
+/// Brake hardware (secondary source, unverified): front solid discs 227 × 10.8 mm with
+/// single-piston floating calipers, 48 mm piston; rear drums 185 × 35 mm. The rest is
+/// assumed and flagged.
+pub mod brake_hw {
+    /// Pedal force at full pedal [N]: a hard stop, unassisted (assumed).
+    pub const PEDAL_FORCE: f64 = 500.0;
+    /// Pedal lever ratio (assumed).
+    pub const PEDAL_RATIO: f64 = 4.0;
+    /// Master cylinder bore [m]: 3/4 in (assumed).
+    pub const MASTER_BORE: f64 = 0.01905;
+    /// Front caliper piston [m] (secondary source).
+    pub const FRONT_PISTON: f64 = 0.048;
+    /// Disc outer radius [m] (227 mm disc) and pad radial height (assumed, 40 mm): the
+    /// pad's centre radius is the effective radius.
+    pub const DISC_RADIUS: f64 = 0.1135;
+    pub const PAD_HEIGHT: f64 = 0.040;
+    /// Pad and lining friction coefficient (assumed, a usual organic lining).
+    pub const MU_LINING: f64 = 0.38;
+    /// Rear wheel cylinder bore [m]: 11/16 in (assumed).
+    pub const WHEEL_CYLINDER: f64 = 0.01746;
+    /// Drum radius [m] (185 mm drum).
+    pub const DRUM_RADIUS: f64 = 0.0925;
+    /// Brake factor of a leading-trailing shoe drum at mu 0.38 (drum torque over shoe
+    /// actuating force times drum radius), about 2.0 (assumed; textbook value).
+    pub const SHOE_FACTOR: f64 = 2.0;
+
+    fn area(d: f64) -> f64 {
+        std::f64::consts::PI / 4.0 * d * d
+    }
+    /// Line pressure at full pedal [Pa] (no booster, one pressure front and rear).
+    pub fn line_pressure() -> f64 {
+        PEDAL_FORCE * PEDAL_RATIO / area(MASTER_BORE)
+    }
+    /// Front brake torque per wheel at full pedal [Nm]: two pad faces of a floating
+    /// caliper, 2 mu p A r.
+    pub fn front_torque() -> f64 {
+        2.0 * MU_LINING * line_pressure() * area(FRONT_PISTON) * (DISC_RADIUS - PAD_HEIGHT / 2.0)
+    }
+    /// Rear brake torque per wheel at full pedal [Nm]: shoe factor × p A × drum radius.
+    pub fn rear_torque() -> f64 {
+        SHOE_FACTOR * line_pressure() * area(WHEEL_CYLINDER) * DRUM_RADIUS
+    }
 }
 
-/// Period narrow radial, 145/80 R13 at about 1.8 bar. No measured data was found: the
-/// values are typical of a narrow high-profile radial of the time (assumed): peak
-/// friction about 1.0 on dry tarmac, cornering stiffness about 12 per rad of load,
-/// relaxation length about 0.6 m, softer carcass and lower radial rate than the
-/// roadster's semi-slicks.
-pub fn tyre() -> TyreParams {
+pub fn brakes() -> BrakeParams {
+    // Unassisted, no ABS, full pedal = the pedal force in `brake_hw`: about 900 Nm front,
+    // 310 Nm rear per wheel. The model scales both with the pedal: the rear is a fixed
+    // proportion of the front (no pressure limiting valve modelled). Handbrake on the
+    // rear drums: 350 Nm per wheel (assumed).
+    BrakeParams { front_max: brake_hw::front_torque(), rear_max: brake_hw::rear_torque(), handbrake_max: 350.0, handbrake_axle: 1 }
+}
+
+/// Period narrow radial, 145/80 R13 on 4.5J rims, with the radial rate `k_radial`. No
+/// measured force data was found: the values are typical of a narrow high-profile radial
+/// of the time (assumed): peak friction about 1.0 on dry tarmac; cornering stiffness 9.5
+/// per rad of load at the nominal load (a cornering coefficient of about 0.17 per degree,
+/// the usual range for 145-155 R13 radials of the period being 0.15-0.18); relaxation
+/// length about 0.6 m; softer carcass than the roadster's semi-slicks.
+pub fn tyre(k_radial: f64) -> TyreParams {
     TyreParams {
         radius: TYRE_RADIUS,
-        k_radial: 150e3,
+        k_radial,
         c_radial: 200.0,
         fz0: 2400.0,
         cx: 1.40,
@@ -324,7 +461,8 @@ pub fn tyre() -> TyreParams {
         muy: 1.00,
         muy_load: -0.15,
         ey: 0.10,
-        ky1: 13.7,
+        // Cornering stiffness ky1 fz0 sin(2 atan(fz / (ky2 fz0))): 9.5 fz0 at fz0.
+        ky1: 9.5 / (2.0 * (1.0f64 / 1.7).atan()).sin(),
         ky2: 1.7,
         camber_thrust: 0.70,
         muy_camber: 3.0,
@@ -351,18 +489,18 @@ pub fn tyre() -> TyreParams {
 /// pillars, roof rails, aprons and arches as an equivalent round tube; panels: the
 /// floor, roof, bulkhead, aprons, arches and rear quarters as equivalent steel shear
 /// panels. The sections are calibrated to the torsional stiffness in the header (about
-/// 6200 Nm/deg between the strut tops and the rear spring and damper mounts); they are
+/// 5500 Nm/deg between the strut tops and the rear spring and damper mounts); they are
 /// equivalents, not the drawn sheet-metal profiles, so they carry less than the shell's
 /// mass: the rest is lumped at the nodes (see `frame`).
 pub fn frame_params() -> FrameParams {
     FrameParams {
         steel: Material::STEEL,
         panel_material: Material::STEEL,
-        main_size: 0.055,
-        main_wall: 0.0010,
-        secondary_size: 0.038,
-        secondary_wall: 0.0008,
-        panel_thickness: 0.0003,
+        main_size: 0.050,
+        main_wall: 0.0009,
+        secondary_size: 0.034,
+        secondary_wall: 0.0007,
+        panel_thickness: 0.00018,
     }
 }
 
@@ -373,11 +511,11 @@ pub fn body() -> Body {
         twist_nodes: ["ST".into(), "DT".into()],
         contact: BodyContact {
             // Underbody: sills, front crossmember and rails, floor, rear rails and the
-            // sump (20 mm below the subframe pivots: the lowest sprung point, 180 mm off
-            // the ground); upper body: roof, pillars, strut
-            // towers, arches, on which a car on its side or roof rests.
+            // sump (5 mm below the lower arm's front pivots: the lowest sprung point, 180
+            // mm off the ground); upper body: roof, pillars, strut towers, arches, on
+            // which a car on its side or roof rests.
             points: [
-                ("FB", 0.0), ("AF", -0.020), ("BB", 0.0), ("SB", 0.0), ("SR", 0.0), ("LE", 0.0), ("LS", 0.0), ("RB", 0.0),
+                ("FB", 0.0), ("AF", -0.005), ("BB", 0.0), ("SB", 0.0), ("SR", 0.0), ("LE", 0.0), ("LS", 0.0), ("RB", 0.0),
                 ("FT", 0.0), ("ST", 0.0), ("BT", 0.0), ("AP", 0.0), ("BP", 0.0), ("CP", 0.0), ("RT", 0.0), ("WA", 0.0),
             ]
             .map(|(n, dy)| (n.to_string(), dy))
@@ -401,9 +539,9 @@ pub fn frame() -> FrameDef {
     f.node("FB", 1.600, 0.300, 0.450); // front crossmember / bumper mount
     f.node("FT", 1.600, 0.700, 0.450); // front panel top
     f.node("RL", 1.085, 0.300, 0.420); // front rail under the strut tower
-    f.node("ST", 1.060, 0.720, 0.470); // strut top mount
-    f.node("AF", 1.190, 0.200, 0.280); // lower arm front pivot
-    f.node("AR", 0.930, 0.205, 0.300); // lower arm rear pivot (crossmember)
+    f.node("ST", STRUT_TOP.x, STRUT_TOP.y, STRUT_TOP.z); // strut top mount
+    f.node("AF", 1.190, 0.185, 0.280); // lower arm front pivot
+    f.node("AR", 0.930, 0.190, 0.300); // lower arm rear pivot (crossmember)
     f.node("RK", 0.950, 0.300, 0.180); // steering rack mount
     f.node("EM", 1.200, 0.520, 0.400); // engine / gearbox mount on the rail
     // Bulkhead and A pillars.
@@ -414,34 +552,37 @@ pub fn frame() -> FrameDef {
     f.node("AP", 0.250, 1.400, 0.600); // A pillar top
     f.node("RF", 0.250, 1.461, 0.0); // roof front centre
     // B pillar, rear quarter.
+    f.node("AM", 0.700, 0.600, 0.670); // hinge pillar at the door hinges
     f.node("SB", -0.250, 0.220, 0.700); // sill at the B pillar
+    f.node("BM", -0.250, 0.850, 0.660); // B pillar at the waist (door lock)
     f.node("BP", -0.250, 1.430, 0.620); // B pillar top
     f.node("RM", -0.250, 1.461, 0.0);
     f.node("TM", -0.250, 0.220, 0.0); // floor centre under the seats
     f.node("SR", -0.650, 0.250, 0.680); // sill end, arch front
     f.node("WU", -0.650, 0.240, 0.0); // rear floor crossmember centre
-    f.node("LE", -0.585, 0.360, 0.500); // leaf front eye hanger
+    f.node("LE", -0.7275, 0.360, 0.500); // leaf front eye hanger (715 mm leaf)
     f.node("WA", -1.050, 0.700, 0.620); // rear arch top
     f.node("CP", -1.050, 1.420, 0.600); // C pillar top
     f.node("RR", -1.050, 1.461, 0.0);
     f.node("DT", -1.300, 0.620, 0.470); // rear damper top
-    f.node("LS", -1.585, 0.400, 0.500); // shackle hanger
-    f.node("RC", -1.585, 0.400, 0.0); // rear crossmember centre
+    f.node("LS", -1.4425, 0.400, 0.500); // shackle hanger
+    f.node("RC", -1.4425, 0.400, 0.0); // rear crossmember centre
     f.node("RB", -1.680, 0.380, 0.620); // rear panel bottom
     f.node("RT", -1.600, 1.380, 0.580); // tailgate header
     f.node("RE", -1.600, 1.400, 0.0);
 
     // ---- Members ---------------------------------------------------------------------
-    // Front end.
-    f.tube("FB", "FT", S);
+    // Front end: rails, aprons and the front panel are closed or double-skinned boxes
+    // (main sections), carrying the engine and the strut towers.
+    f.tube("FB", "FT", M);
     f.cross("FB", "FB", M);
     f.cross("FT", "FT", S);
     f.tube("FB", "RL", M);
-    f.tube("FT", "ST", S);
-    f.tube("FT", "EM", S);
-    f.tube("RL", "ST", S);
-    f.tube("RL", "EM", S);
-    f.tube("EM", "ST", S);
+    f.tube("FT", "ST", M);
+    f.tube("FT", "EM", M);
+    f.tube("RL", "ST", M);
+    f.tube("RL", "EM", M);
+    f.tube("EM", "ST", M);
     f.tube("RL", "AF", S);
     f.tube("AF", "AR", M);
     f.tube("FB", "AF", S);
@@ -455,12 +596,13 @@ pub fn frame() -> FrameDef {
     f.tube("ST", "BT", S);
     f.tube("EM", "BT", S);
     // Bulkhead, scuttle, A pillars, windscreen frame.
-    f.tube("BB", "BT", S);
+    f.tube("BB", "AM", S);
+    f.tube("AM", "BT", S);
     f.tube("BT", "SC", S);
     f.tube("BB", "TF", M);
     f.tube("TF", "SC", S);
     f.tube("RK", "BT", S);
-    f.tube("BT", "AP", S);
+    f.tube("BT", "AP", M); // A pillar (closed box)
     f.tube("AP", "RF", S);
     // Roof.
     f.tube("AP", "BP", S);
@@ -475,7 +617,8 @@ pub fn frame() -> FrameDef {
     // Sills, floor, B pillars.
     f.tube("BB", "SB", M);
     f.tube("SB", "SR", M);
-    f.tube("SB", "BP", S);
+    f.tube("SB", "BM", M); // B pillar (closed box)
+    f.tube("BM", "BP", M);
     f.tube("TF", "TM", M);
     f.tube("TM", "WU", M);
     f.tube("SB", "TM", M);
@@ -485,7 +628,7 @@ pub fn frame() -> FrameDef {
     f.tube("LE", "WU", S);
     f.tube("SR", "WA", S);
     f.tube("LE", "WA", S);
-    f.tube("WA", "CP", S);
+    f.tube("WA", "CP", M); // C pillar (closed box)
     f.tube("WA", "DT", S);
     f.tube("LE", "DT", S);
     f.tube("LE", "LS", M);
@@ -515,11 +658,12 @@ pub fn frame() -> FrameDef {
 
     // ---- Lumped masses (kg; estimate) --------------------------------------------------
     // Engine, gearbox with final drive and the rear drive take-off (115 kg): transverse,
-    // the gearbox on the left.
-    f.mass_at("EM_r", 32.0, "engine");
-    f.mass_at("EM_l", 30.0, "gearbox, take-off");
-    f.mass_sym("AF", 23.0, "engine block, sump");
-    f.mass_sym("AR", 30.0, "engine, gearbox (lower)");
+    // the gearbox on the left; its mass centre about 0.41 m off the ground (near the
+    // crank, estimate), split between the mounts on the rails and the subframe.
+    f.mass_at("EM_r", 38.0, "engine");
+    f.mass_at("EM_l", 36.0, "gearbox, take-off");
+    f.mass_sym("AF", 17.0, "engine block, sump");
+    f.mass_sym("AR", 24.0, "engine, gearbox (lower)");
     f.mass_sym("FB", 10.0, "radiator, fan, coolant");
     f.mass_at("FT_l", 12.0, "battery");
     f.mass_sym("ST", 11.0, "spare wheel (engine bay)");
@@ -527,20 +671,31 @@ pub fn frame() -> FrameDef {
     f.mass_sym("FT", 9.0, "bonnet, lights");
     f.mass_sym("RT", 8.0, "tailgate");
     f.mass_sym("RB", 10.0, "tailgate glass, rear bumper, lights");
-    for (n, kg) in [("BB", 9.0), ("SB", 9.0), ("AP", 9.0), ("BP", 9.0)] {
+    // Doors (18 kg each with glass) hang on their hinges and lock.
+    for (n, kg) in [("BB", 4.0), ("SB", 4.0), ("AM", 14.0), ("BM", 14.0)] {
         f.mass_sym(n, kg, "doors and their glass");
     }
     f.mass_sym("BT", 10.0, "windscreen, wipers");
     f.mass_sym("BP", 6.0, "side glass");
     f.mass_sym("SC", 14.0, "dashboard, heater, instruments");
     f.mass_sym("RK", 7.0, "steering column and rack");
-    // Front seats (12 kg each) and the rear bench.
-    f.mass_sym("SB", 12.0, "front seats");
-    f.mass_sym("TM", 12.0, "front seats");
-    f.mass_sym("SR", 6.0, "rear bench");
-    f.mass_sym("WU", 6.0, "rear bench");
-    // Driver (75 kg) on the left: seat between the left sill and the tunnel.
-    for (n, kg) in [("SB_l", 22.0), ("TM", 22.0), ("BB_l", 8.0), ("BP_l", 6.0), ("AP_l", 4.0), ("TF", 6.0), ("SR_l", 7.0)] {
+    // Masses that sit above the floor are split between the floor nodes under them and
+    // the pillar nodes at the waist (0.60-0.85 m) or the rear arch top (0.70 m), so that
+    // their mass centre is at its height. (The pillar tops are avoided: mass there lowers
+    // the greenhouse's sway mode, where a seat actually loads the floor.)
+    // Front seats (12 kg each), mass centre 0.42 m (estimate).
+    f.mass_sym("SB", 8.0, "front seats");
+    f.mass_sym("TM", 8.0, "front seats");
+    f.mass_sym("BM", 8.0, "front seats");
+    // Rear bench (12 kg), mass centre 0.40 m (estimate).
+    f.mass_sym("SR", 4.0, "rear bench");
+    f.mass_sym("WU", 4.0, "rear bench");
+    f.mass_sym("WA", 4.0, "rear bench");
+    // Driver (75 kg) on the left: mass centre about 0.57 m off the ground (seat H-point
+    // about 0.25 m above the floor, the body's mass centre 0.10 m above the H-point with
+    // the legs forward; estimate), about 0.35 m left of the centreline, 0.1 m behind
+    // mid-wheelbase.
+    for (n, kg) in [("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)] {
         f.mass_at(n, kg, "driver");
     }
     // Fuel: 35 l (26 kg) in the tank ahead of the rear axle, plus the empty tank.
@@ -557,9 +712,9 @@ pub fn frame() -> FrameDef {
     // and paint) whose stiffness is in the equivalent sections but whose mass is not:
     // set so that the car's mass is the kerb mass plus the driver (calibration item).
     for (n, kg) in [
-        ("FB", 7.0), ("FT", 8.0), ("RL", 8.0), ("ST", 7.0), ("BB", 10.0), ("BT", 10.0), ("SB", 8.0), ("SR", 8.0),
-        ("TM", 7.0), ("TF", 7.0), ("AP", 6.0), ("BP", 6.0), ("CP", 6.0), ("RT", 6.0), ("RM", 6.0), ("LE", 6.0),
-        ("WA", 6.0), ("DT", 5.0), ("LS", 5.0), ("RB", 5.0),
+        ("FB", 7.0), ("FT", 8.0), ("RL", 10.0), ("ST", 7.0), ("BB", 12.0), ("BT", 12.0), ("SB", 10.0), ("SR", 10.0),
+        ("TM", 8.0), ("TF", 8.0), ("AP", 6.0), ("BP", 6.0), ("CP", 7.0), ("RT", 6.0), ("RM", 6.0), ("LE", 7.0),
+        ("WA", 7.0), ("DT", 5.0), ("LS", 5.0), ("RB", 5.0),
     ] {
         f.mass_sym(n, kg, "body shell (non-structural share)");
     }
