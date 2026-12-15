@@ -524,6 +524,78 @@ fn crash(
 
 /// The hatchback 4x4 on the same lot: launch in front drive and with the lever in, a
 /// slalom, a stop from 60 km/h, the speed bump and the 120 mm kerb, back to the start.
+/// The hatchback's slalom line: a weave through the gates that passes each cone at
+/// `AMP` to alternate sides (the first to the right, +Z), easing in over the wavelength
+/// before the first cone and out over the one after the last, then straight
+/// on along the cones' line. Driven by pure pursuit of a point a speed-dependent distance
+/// ahead on it, with the line's own curvature fed forward (the slow steering lags).
+struct HatchSlalom {
+    /// First and last cone [m along x], half the spacing, the end of the run.
+    x0: f64,
+    x1: f64,
+    half: f64,
+    x_end: f64,
+    z_line: f64,
+}
+
+impl HatchSlalom {
+    /// Offset of the line at the cones [m]: the car's half width and a cone's, and room.
+    const AMP: f64 = 1.45;
+    /// Speed held through it [m/s] (about 0.55 g on the weave; the tyres give about 0.74).
+    const SPEED: f64 = 6.0;
+
+    fn new(cones: &[[f64; 2]]) -> HatchSlalom {
+        let (x0, x1) = (cones[0][0], cones[cones.len() - 1][0]);
+        let half = (x1 - x0) / (cones.len() - 1).max(1) as f64;
+        HatchSlalom {
+            x0,
+            x1,
+            half,
+            x_end: x1 + 4.0 * half,
+            z_line: cones[0][1],
+        }
+    }
+
+    /// The line's offset at `x`.
+    fn z(&self, x: f64) -> f64 {
+        let smooth = |u: f64| {
+            let u = u.clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let env = smooth((x - (self.x0 - 2.0 * self.half)) / (2.0 * self.half))
+            * (1.0 - smooth((x - self.x1) / (2.0 * self.half)));
+        self.z_line + Self::AMP * env * (std::f64::consts::PI * (x - self.x0) / self.half).cos()
+    }
+
+    fn drive(&self, sim: &mut Sim) -> RawInput {
+        let p = pos2(sim);
+        let v = sim.car.telemetry().speed;
+        let pose = sim.car.chassis_pose();
+        // The line's curvature a little ahead (the steering and the tyres lag), plus
+        // corrections for being off the line and for heading across it.
+        let (xa, h) = (p[0] + 0.4 * v, 0.5);
+        let k_line = (self.z(xa + h) - 2.0 * self.z(xa) + self.z(xa - h)) / (h * h);
+        let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
+        let slope = (self.z(p[0] + h) - self.z(p[0] - h)) / (2.0 * h);
+        let e = self.z(p[0]) - p[1];
+        let e_heading = slope.atan() - f.z.atan2(f.x);
+        let k = k_line + 0.5 * e + 0.8 * e_heading;
+        let wb = sim.car.params().wheelbase;
+        let lock = sim.car.info().full_lock_deg.abs().to_radians();
+        // Positive steer = right = +Z; a little extra for the tyres' slip.
+        let steer = (1.2 * (k * wb).atan() / lock).clamp(-1.0, 1.0);
+        let (th, br) = speed_throttle(sim, Self::SPEED);
+        auto_shift(sim, 2);
+        RawInput {
+            steer,
+            throttle: th,
+            brake: br,
+            direct_steer: true,
+            ..Default::default()
+        }
+    }
+}
+
 fn hatch_cases(sim: &mut Sim, ck: &mut Checker) {
     use crate::cars::CarKind;
     let wall = Instant::now();
@@ -582,42 +654,56 @@ fn hatch_cases(sim: &mut Sim, ck: &mut Checker) {
         hk.fail("hatch: the 4x4 lever did not come out".into());
     }
 
-    // Slalom at about 40 km/h, then a stop.
+    // Slalom as a driver would take it: along a smooth weave through the gates at a speed
+    // with margin under the grip of the M+S tyres, then straight on past the platform.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
-    let mut wp: Vec<[f64; 2]> = slalom
-        .iter()
-        .enumerate()
-        .map(|(k, c)| [c[0], if k % 2 == 0 { 2.6 } else { -2.6 }])
-        .collect();
-    wp.push([slalom.last().unwrap()[0] + 12.0, 0.0]);
-    let (mut idx, mut time) = (0, 0.0);
-    let lat0 = hk.max_lat_g;
-    while idx < wp.len() && time < 30.0 {
-        let target = wp[idx];
-        let (th, br) = speed_throttle(sim, 11.0);
-        auto_shift(sim, 3);
-        let raw = RawInput {
-            steer: steer_to(sim, target),
-            throttle: th,
-            brake: br,
-            ..Default::default()
-        };
+    let path = HatchSlalom::new(&slalom);
+    sim.teleport([path.x0 - 25.0, 0.0], 0.0);
+    run_for(sim, &mut hk, "hatch slalom", 0.3, |_| RawInput::default());
+    let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);
+    let trace = std::env::var_os("M7_TRACE").is_some();
+    while pos2(sim)[0] < path.x_end && time < 40.0 {
+        let p = pos2(sim);
+        let raw = path.drive(sim);
         sim.tick(&raw);
         hk.check(sim, "hatch slalom");
         time += DT;
-        if pos2(sim)[0] > target[0] {
-            idx += 1;
+        let t = sim.car.telemetry();
+        if p[0] >= path.x0 - 2.0 * path.half {
+            lat = lat.max(t.lat_g.abs());
+            off = off.max((p[1] - path.z(p[0])).abs());
+        }
+        if p[0] > path.x1 + 2.0 * path.half {
+            z_after = z_after.max(p[1].abs());
+        }
+        if trace && sim.ticks % 400 == 0 {
+            println!(
+                "    hatch slalom t {time:5.1} s  x {:7.2}  z {:6.2}  path {:6.2}  lat {:+.2} g  {:.1} km/h  steer {:+.2}",
+                p[0],
+                p[1],
+                path.z(p[0]),
+                t.lat_g,
+                t.speed * 3.6,
+                raw.steer
+            );
         }
     }
     let hits = sim.cones[..sim.layout.slalom_cones].iter().filter(|c| c.hit).count();
     println!(
-        "  hatchback 4x4 slalom: {} cones in {:.1} s, max lat {:.2} g, cones touched {hits}",
+        "  hatchback 4x4 slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
+         off the line by up to {off:.2} m, {:.2} m off the centre line after the last cone, cones touched {hits}",
         slalom.len(),
+        HatchSlalom::SPEED * 3.6,
         time,
-        hk.max_lat_g.max(lat0)
+        z_after
     );
-    if idx < wp.len() {
-        hk.fail("hatch slalom: did not finish within 30 s".into());
+    if pos2(sim)[0] < path.x_end {
+        hk.fail("hatch slalom: did not finish within 40 s".into());
+    }
+    if hits > 0 || off > 0.6 || z_after > 1.0 {
+        hk.fail(format!(
+            "hatch slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after"
+        ));
     }
 
     // A straight stop from 60 km/h along the inner lane (z = 26 m, eastbound).
@@ -649,7 +735,7 @@ fn hatch_cases(sim: &mut Sim, ck: &mut Checker) {
     }
     let dist = pos2(sim)[0] - x0;
     println!(
-        "  hatchback 4x4 brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (lane: 0)",
+        "  hatchback 4x4 brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (straight ahead: 0)",
         v0 * 3.6,
         {
             let f = sim.car.chassis_pose().rotation * Vector3::x();
