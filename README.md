@@ -10,7 +10,7 @@ limited-slip differential. Every slide comes out of the physics.
 
 ![Mid-drift on opposite lock, with the telemetry panel open (F3)](docs/img/drift.png)
 
-![Castel di Tusa, the village streets](docs/img/village.png)
+![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
 ## Download and first run
 
