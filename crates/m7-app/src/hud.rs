@@ -782,8 +782,9 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{} (E) | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
+            "{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
             s.car.params().engine.name,
+            wheel.keys.hint(crate::keymap::Action::Engine),
             cam.mode.label(),
             view.exaggeration(),
             view.body_mode.label(),
@@ -857,6 +858,7 @@ fn update_hud(
 fn update_control_hud(
     ui: Res<crate::control::ControlUi>,
     sim: Res<SimRes>,
+    wheel: Res<crate::wheel::WheelState>,
     mut q_toast: Query<(&mut Node, &Children), (With<ToastText>, Without<McpText>)>,
     mut q_mcp: Query<&mut Node, (With<McpText>, Without<ToastText>)>,
     mut q_text: Query<&mut Text>,
@@ -864,13 +866,21 @@ fn update_control_hud(
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
     for (mut node, children) in &mut q_toast {
         // A physics fault stays on screen until the car is reset.
-        let fault = sim.0.fault_message();
+        // (With the reset key bound now.)
+        let fault =
+            sim.0
+                .fault_message()
+                .map(|f| match wheel.keys.first(crate::keymap::Action::Reset) {
+                    Some(k) => format!("{f} - press {k} to reset"),
+                    None => format!("{f} - reset the car (gamepad Back)"),
+                });
         node.display = if ui.toasts.is_empty() && fault.is_none() {
             Display::None
         } else {
             Display::Flex
         };
         let msg = fault
+            .as_deref()
             .into_iter()
             .chain(ui.toasts.iter().map(|(m, _)| m.as_str()))
             .collect::<Vec<_>>()

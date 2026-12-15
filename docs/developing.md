@@ -72,7 +72,7 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
-| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`) |
+| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |

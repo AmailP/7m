@@ -251,7 +251,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - HUD: speedometer and rev counter as twin dials with the gear, g-g dot, tyre-load bars,
   frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags. The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
-  the one place the keys are documented.
+  the one place the keys are documented; rows of remappable actions show the keys bound
+  now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls.json`).
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
   rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
   gamepad stick (aids on) is a speed-limited road-wheel angle, centred = wheels straight;

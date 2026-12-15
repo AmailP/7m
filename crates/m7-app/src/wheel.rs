@@ -547,6 +547,8 @@ pub struct WheelState {
     /// Bound-device travel before the response curve per control (steering as a fraction of
     /// full lock), with the device name.
     pub live_wheel: [Option<(String, f64)>; 3],
+    /// Keyboard bindings (the drawer's Keyboard tab), saved under `"keyboard"`.
+    pub keys: crate::keymap::KeyMap,
     prev_held: [bool; NFUNC],
     debug_logged: Vec<(Entity, Source, f32)>,
 }
@@ -570,6 +572,7 @@ impl Default for WheelState {
             response_pick: None,
             live_pad: [0.0; 3],
             live_wheel: Default::default(),
+            keys: Default::default(),
             prev_held: [false; NFUNC],
             debug_logged: Vec::new(),
         }
@@ -627,6 +630,8 @@ impl WheelState {
         if let Some(r) = v.get("response") {
             self.response = crate::response::ResponseSet::from_json(r);
         }
+        // (A missing section or entry: the default keys.)
+        self.keys = crate::keymap::KeyMap::from_json(v.get("keyboard").unwrap_or(&Value::Null));
     }
 
     pub fn to_json(&self) -> Value {
@@ -647,6 +652,7 @@ impl WheelState {
             "devices": devs,
             "ffb": self.ffb.iter().map(|(k, f)| (k.clone(), f.to_json())).collect::<Map<String, Value>>(),
             "response": self.response.to_json(),
+            "keyboard": self.keys.to_json(),
         })
     }
 
@@ -1259,6 +1265,46 @@ mod tests {
         assert!(WheelState::load(path.clone()).profiles.is_empty());
         let _ = std::fs::remove_file(&path);
         assert!(WheelState::load(path).profiles.is_empty());
+    }
+
+    #[test]
+    fn keyboard_in_controls_file() {
+        use crate::keymap::{Action, KeyMap};
+        let path =
+            std::env::temp_dir().join(format!("m7-controls-keys-{}.json", std::process::id()));
+        // A file from before the Keyboard tab: default keys, the rest as it was.
+        let old = r#"{"version": 1, "settings": {"wheel_range_deg": 1080.0}, "devices": {}, "other_tool": [1, 2]}"#;
+        std::fs::write(&path, old).unwrap();
+        let mut w = WheelState::load(path.clone());
+        assert_eq!(w.keys, KeyMap::default());
+        assert_eq!(w.settings.range_deg, 1080.0);
+        // Rebind, save, reload: the keys come back, the other sections are untouched.
+        w.keys
+            .take_over(Action::Camera, 1, KeyCode::ShiftRight)
+            .unwrap();
+        w.keys.clear(Action::ShiftUp, 1).unwrap();
+        w.save().unwrap();
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["other_tool"], json!([1, 2]));
+        assert_eq!(raw["settings"]["wheel_range_deg"], 1080.0);
+        assert_eq!(raw["keyboard"]["camera"], json!(["KeyC", "ShiftRight"]));
+        assert_eq!(raw["keyboard"]["shift_up"], json!(["KeyK"]));
+        let l = WheelState::load(path.clone());
+        assert_eq!(l.keys, w.keys);
+        // A bad entry falls back to that action's defaults only.
+        let mut raw = raw;
+        raw["keyboard"]["camera"] = json!(["NotAKey"]);
+        std::fs::write(&path, raw.to_string()).unwrap();
+        let l = WheelState::load(path.clone());
+        assert_eq!(
+            l.keys.binds[Action::Camera.idx()],
+            Action::Camera.defaults()
+        );
+        assert_eq!(
+            l.keys.keys(Action::ShiftUp).collect::<Vec<_>>(),
+            [KeyCode::KeyK]
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

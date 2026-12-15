@@ -1,7 +1,10 @@
 //! The help overlay (H / F1 / gamepad Start): a centred card over a dimmed view, with the
 //! controls in sections, keys drawn as keycaps. Drawn with egui, in the setup drawer's
-//! look (`drawer::setup_style` sets the fonts and colours on the shared context).
+//! look (`drawer::setup_style` sets the fonts and colours on the shared context). Rows for
+//! remappable actions show the keys bound now (`keymap`, the drawer's Keyboard tab).
 
+use crate::keymap::CAP_UP as UP;
+use crate::keymap::{Action, KeyMap, CAP_DOWN as DOWN, CAP_LEFT as LEFT, CAP_RIGHT as RIGHT};
 use crate::UiFlags;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -27,14 +30,63 @@ pub enum K {
     Or,
     /// A plain word ("drag", "left stick").
     Word(&'static str),
+    /// The keys bound to an action now, as keycaps with "or" between them.
+    Act(Action),
+    /// Two actions side by side (steer left, right): their first keys, "or", their
+    /// second keys.
+    Pair(Action, Action),
 }
-use K::{Cap, Or, Word};
+use K::{Act, Cap, Or, Pair, Word};
 
-// Arrow keys: drawn as triangles (the HUD font has no arrow glyphs).
-const UP: &str = "up";
-const DOWN: &str = "down";
-const LEFT: &str = "left";
-const RIGHT: &str = "right";
+/// One thing in a row's key column, with the bindings filled in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    Cap(String),
+    Or,
+    Word(String),
+}
+
+/// A row's keys with the bindings in `map` (an action without a key shows "unbound").
+pub fn expand(keys: &[K], map: &KeyMap) -> Vec<Item> {
+    let mut out = Vec::new();
+    let caps = |a: Action, out: &mut Vec<Item>| {
+        let v = map.caps(a);
+        if v.is_empty() {
+            out.push(Item::Word("unbound".into()));
+        }
+        for (i, c) in v.into_iter().enumerate() {
+            if i > 0 {
+                out.push(Item::Or);
+            }
+            out.push(Item::Cap(c));
+        }
+    };
+    for k in keys {
+        match *k {
+            Cap(s) => out.push(Item::Cap(s.to_string())),
+            Or => out.push(Item::Or),
+            Word(s) => out.push(Item::Word(s.to_string())),
+            Act(a) => caps(a, &mut out),
+            Pair(a, b) => {
+                let (ka, kb) = (map.caps(a), map.caps(b));
+                if ka.len() == kb.len() && !ka.is_empty() {
+                    for (i, (x, y)) in ka.into_iter().zip(kb).enumerate() {
+                        if i > 0 {
+                            out.push(Item::Or);
+                        }
+                        out.push(Item::Cap(x));
+                        out.push(Item::Cap(y));
+                    }
+                } else {
+                    caps(a, &mut out);
+                    out.push(Item::Word(",".into()));
+                    caps(b, &mut out);
+                }
+            }
+        }
+    }
+    out
+}
 
 /// Where a row applies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,14 +137,15 @@ pub const DRIVE: Section = Section {
     title: "DRIVE",
     note: None,
     rows: &[
-        row(&[Cap(UP)], "throttle"),
-        row(&[Cap(DOWN)], "brake"),
-        row(&[Cap(LEFT), Cap(RIGHT)], "steer"),
-        row(&[Cap("Space")], "handbrake"),
-        row(&[Cap("A")], "shift up"),
-        row(&[Cap("Z")], "shift down  (1, N, R)"),
-        row(&[Cap("E")], "engine  2.0 l / 1.6 l"),
-        row(&[Cap("T")], "input aids on / off"),
+        row(&[Act(Action::Throttle)], "throttle"),
+        row(&[Act(Action::Brake)], "brake"),
+        row(&[Pair(Action::SteerLeft, Action::SteerRight)], "steer"),
+        row(&[Act(Action::Handbrake)], "handbrake"),
+        row(&[Act(Action::ShiftUp)], "shift up"),
+        row(&[Act(Action::ShiftDown)], "shift down  (1, N, R)"),
+        row(&[Act(Action::Neutral)], "neutral"),
+        row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
+        row(&[Act(Action::Aids)], "input aids on / off"),
     ],
 };
 
@@ -100,9 +153,15 @@ pub const CAR: Section = Section {
     title: "CAR & SCENE",
     note: None,
     rows: &[
-        row(&[Cap("R")], "reset the car where it is"),
-        row(&[Cap("Backspace")], "back to the start, reset the cones"),
-        row(&[Cap("N")], "next scene: parking lot / real road"),
+        row(&[Act(Action::Reset)], "reset the car where it is"),
+        row(
+            &[Act(Action::Restart)],
+            "back to the start, reset the cones",
+        ),
+        row(
+            &[Act(Action::NextScene)],
+            "next scene: parking lot / real road",
+        ),
     ],
 };
 
@@ -110,11 +169,14 @@ pub const VIEW: Section = Section {
     title: "VIEW",
     note: None,
     rows: &[
-        row(&[Cap("C")], "camera  chase / cockpit / orbit / top"),
+        row(
+            &[Act(Action::Camera)],
+            "camera  chase / cockpit / orbit / top",
+        ),
         row(&[Word("mouse")], "orbit: drag turns, wheel zooms"),
-        row(&[Cap("F")], "frame flex  x1 / x20 / x100"),
-        row(&[Cap("B")], "body  solid / translucent / frame"),
-        row(&[Cap("M")], "engine sound on / off"),
+        row(&[Act(Action::Flex)], "frame flex  x1 / x20 / x100"),
+        row(&[Act(Action::Body)], "body  solid / translucent / frame"),
+        row(&[Act(Action::Mute)], "engine sound on / off"),
     ],
 };
 
@@ -123,13 +185,16 @@ pub const PANELS: Section = Section {
     note: None,
     rows: &[
         row(&[Cap("F3")], "telemetry plots"),
-        row(&[Cap("Tab")], "setup drawer"),
+        row(&[Cap("Tab")], "setup drawer; Keyboard tab: keys"),
         row(&[Cap("F2")], "controller: wheel, pedals, curves"),
         desktop(
-            &[Cap("K"), Or, Cap("F12")],
+            &[Act(Action::Screenshot), Or, Cap("F12")],
             "screenshot, then pin notes on it",
         ),
-        web(&[Cap("K")], "copy where you are, then pin notes"),
+        web(
+            &[Act(Action::Screenshot)],
+            "copy where you are, then pin notes",
+        ),
         row(&[Cap("H"), Or, Cap("F1")], "this help"),
         desktop(&[Cap("Esc")], "quit"),
     ],
@@ -139,7 +204,7 @@ pub const REPLAY: Section = Section {
     title: "PAUSE & REPLAY",
     note: Some("the last 5 minutes; keys while paused:"),
     rows: &[
-        row(&[Cap("P")], "pause / back to the live car"),
+        row(&[Act(Action::Pause)], "pause / back to the live car"),
         row(&[Cap("Space")], "play / pause the replay"),
         row(&[Cap(LEFT), Cap(RIGHT)], "one frame back / forward"),
         row(&[Cap("["), Cap("]")], "previous / next slide"),
@@ -202,11 +267,15 @@ const EDGE: egui::Color32 = egui::Color32::from_rgb(52, 56, 76);
 const CAP_FILL: egui::Color32 = egui::Color32::from_rgb(38, 42, 60);
 const CAP_EDGE: egui::Color32 = egui::Color32::from_rgb(92, 98, 128);
 
-const COL_W: f32 = 376.0;
-const KEYS_W: f32 = 84.0;
+const COL_W: f32 = 404.0;
+const KEYS_W: f32 = 112.0;
 const ROW_H: f32 = 22.0;
 
-fn help_ui(mut contexts: EguiContexts, flags: Res<UiFlags>) -> Result {
+fn help_ui(
+    mut contexts: EguiContexts,
+    flags: Res<UiFlags>,
+    wheel: Res<crate::wheel::WheelState>,
+) -> Result {
     if !flags.help || flags.frozen {
         return Ok(());
     }
@@ -235,12 +304,12 @@ fn help_ui(mut contexts: EguiContexts, flags: Res<UiFlags>) -> Result {
                     spread: 0,
                     color: egui::Color32::from_black_alpha(140),
                 })
-                .show(ui, |ui| card(ui, screen));
+                .show(ui, |ui| card(ui, screen, &wheel.keys));
         });
     Ok(())
 }
 
-fn card(ui: &mut egui::Ui, screen: egui::Rect) {
+fn card(ui: &mut egui::Ui, screen: egui::Rect, map: &KeyMap) {
     let gap = 28.0;
     let width = 3.0 * COL_W + 2.0 * gap;
     ui.set_width(width.min(screen.width() - 80.0));
@@ -257,7 +326,10 @@ fn card(ui: &mut egui::Ui, screen: egui::Rect) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // (Right to left: the last item comes first.)
             ui.label(egui::RichText::new("to close").size(12.0).color(DIM));
-            keys(ui, &[Cap("Start"), Or, Cap("F1"), Or, Cap("H")]);
+            keys(
+                ui,
+                &expand(&[Cap("Start"), Or, Cap("F1"), Or, Cap("H")], map),
+            );
         });
     });
     ui.add_space(6.0);
@@ -280,7 +352,7 @@ fn card(ui: &mut egui::Ui, screen: egui::Rect) {
                     if i > 0 {
                         ui.add_space(14.0);
                     }
-                    section(ui, s);
+                    section(ui, s, map);
                 }
             });
         }
@@ -310,7 +382,7 @@ fn spaced(s: &str, size: f32, colour: egui::Color32, spacing: f32) -> egui::text
     job
 }
 
-fn section(ui: &mut egui::Ui, s: &Section) {
+fn section(ui: &mut egui::Ui, s: &Section, map: &KeyMap) {
     ui.label(spaced(s.title, 11.5, ACCENT, 2.0));
     if let Some(n) = s.note {
         ui.label(egui::RichText::new(n).size(11.5).color(DIM));
@@ -324,7 +396,7 @@ fn section(ui: &mut egui::Ui, s: &Section) {
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_width(KEYS_W);
-                    keys(ui, r.keys);
+                    keys(ui, &expand(r.keys, map));
                 },
             );
             ui.label(egui::RichText::new(r.what).size(13.5).color(TEXT));
@@ -332,40 +404,46 @@ fn section(ui: &mut egui::Ui, s: &Section) {
     }
 }
 
-fn keys(ui: &mut egui::Ui, ks: &[K]) {
+fn keys(ui: &mut egui::Ui, ks: &[Item]) {
     ui.spacing_mut().item_spacing.x = 4.0;
     for k in ks {
-        match *k {
-            Cap(s) => keycap(ui, s),
-            Or => {
+        match k {
+            Item::Cap(s) => keycap(ui, s),
+            Item::Or => {
                 ui.label(egui::RichText::new("/").size(12.0).color(DIM));
             }
-            Word(s) => {
+            Item::Word(s) => {
                 ui.label(egui::RichText::new(s).size(12.5).color(DIM).italics());
             }
         }
     }
 }
 
-fn keycap(ui: &mut egui::Ui, s: &str) {
-    let arrow = match s {
-        UP => Some(egui::vec2(0.0, -1.0)),
-        DOWN => Some(egui::vec2(0.0, 1.0)),
-        LEFT => Some(egui::vec2(-1.0, 0.0)),
-        RIGHT => Some(egui::vec2(1.0, 0.0)),
-        _ => None,
-    };
+/// The width of a keycap for `s` (arrows: square).
+pub fn keycap_width(ui: &egui::Ui, s: &str) -> f32 {
+    if is_arrow(s) {
+        return 20.0;
+    }
     let galley = ui
         .painter()
         .layout_no_wrap(s.to_string(), egui::FontId::monospace(12.0), TEXT);
-    let w = if arrow.is_some() {
-        0.0
-    } else {
-        galley.size().x + 10.0
-    };
-    let size = egui::vec2(w.max(20.0), 19.0);
+    (galley.size().x + 10.0).max(20.0)
+}
+
+fn is_arrow(s: &str) -> bool {
+    [UP, DOWN, LEFT, RIGHT].contains(&s)
+}
+
+/// One key drawn as a keycap (arrows as triangles).
+pub fn keycap(ui: &mut egui::Ui, s: &str) {
+    let size = egui::vec2(keycap_width(ui, s), 19.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let p = ui.painter();
+    paint_keycap(ui.painter(), rect, s, CAP_EDGE);
+}
+
+/// A keycap in `rect` with an edge colour (the drawer's Keyboard tab draws its key slots
+/// with it).
+pub fn paint_keycap(p: &egui::Painter, rect: egui::Rect, s: &str, edge: egui::Color32) {
     // A darker lower edge, as on a real key.
     p.rect_filled(
         rect.translate(egui::vec2(0.0, 1.5)),
@@ -376,9 +454,16 @@ fn keycap(ui: &mut egui::Ui, s: &str) {
         rect,
         4.0,
         CAP_FILL,
-        egui::Stroke::new(1.0, CAP_EDGE),
+        egui::Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
+    let arrow = match s {
+        UP => Some(egui::vec2(0.0, -1.0)),
+        DOWN => Some(egui::vec2(0.0, 1.0)),
+        LEFT => Some(egui::vec2(-1.0, 0.0)),
+        RIGHT => Some(egui::vec2(1.0, 0.0)),
+        _ => None,
+    };
     match arrow {
         Some(d) => {
             let c = rect.center();
@@ -387,6 +472,7 @@ fn keycap(ui: &mut egui::Ui, s: &str) {
             p.add(egui::Shape::convex_polygon(pts, TEXT, egui::Stroke::NONE));
         }
         None => {
+            let galley = p.layout_no_wrap(s.to_string(), egui::FontId::monospace(12.0), TEXT);
             p.galley(rect.center() - galley.size() * 0.5, galley, TEXT);
         }
     }
@@ -395,6 +481,13 @@ fn keycap(ui: &mut egui::Ui, s: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rows() -> impl Iterator<Item = &'static Row> {
+        COLUMNS
+            .iter()
+            .flat_map(|c| c.iter())
+            .flat_map(|s| s.rows.iter())
+    }
 
     #[test]
     fn sections_are_complete() {
@@ -413,23 +506,79 @@ mod tests {
                 }
             }
         }
+        // Every remappable action has a row.
+        for a in Action::ALL {
+            assert!(
+                rows().any(|r| r.keys.iter().any(|k| match *k {
+                    Act(x) => x == a,
+                    Pair(x, y) => x == a || y == a,
+                    _ => false,
+                })),
+                "{a:?} is not on the help card"
+            );
+        }
     }
 
     #[test]
     fn desktop_rows() {
         // The desktop build lists quitting and the screenshot key, not the web line.
-        let rows: Vec<&Row> = COLUMNS
-            .iter()
-            .flat_map(|c| c.iter())
-            .flat_map(|s| s.rows.iter())
-            .filter(|r| shown(r))
-            .collect();
-        assert!(rows.iter().any(|r| r.what == "quit"));
+        let shown: Vec<&Row> = rows().filter(|r| shown(r)).collect();
+        assert!(shown.iter().any(|r| r.what == "quit"));
         assert_eq!(
-            rows.iter()
-                .filter(|r| r.keys.first() == Some(&Cap("K")))
+            shown
+                .iter()
+                .filter(|r| r.keys.first() == Some(&Act(Action::Screenshot)))
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn rows_follow_the_bindings() {
+        use bevy::prelude::KeyCode;
+        let cap = |s: &str| Item::Cap(s.to_string());
+        let find = |what: &str| rows().find(|r| r.what == what).unwrap().keys;
+        // Defaults.
+        let m = KeyMap::default();
+        assert_eq!(expand(find("throttle"), &m), [cap(UP), Item::Or, cap("W")]);
+        assert_eq!(
+            expand(find("steer"), &m),
+            [cap(LEFT), cap(RIGHT), Item::Or, cap("A"), cap("D")]
+        );
+        assert_eq!(expand(find("shift up"), &m), [cap("K"), Item::Or, cap("E")]);
+        assert_eq!(expand(find("engine  2.0 l / 1.6 l"), &m), [cap("L")]);
+        assert_eq!(expand(find("engine sound on / off"), &m), [cap("V")]);
+        assert_eq!(
+            expand(find("screenshot, then pin notes on it"), &m),
+            [cap("I"), Item::Or, cap("F12")]
+        );
+        // Rebound: the card shows the new keys.
+        let mut m = KeyMap::default();
+        m.take_over(Action::Camera, 0, KeyCode::ShiftRight).unwrap();
+        m.clear(Action::Camera, 1).unwrap();
+        m.clear(Action::SteerRight, 1).unwrap();
+        m.clear(Action::Mute, 0).unwrap();
+        m.take_over(Action::ShiftUp, 0, KeyCode::KeyX).unwrap();
+        assert_eq!(
+            expand(find("camera  chase / cockpit / orbit / top"), &m),
+            [cap("R Shift")]
+        );
+        assert_eq!(
+            expand(find("steer"), &m),
+            [
+                cap(LEFT),
+                Item::Or,
+                cap("A"),
+                Item::Word(",".into()),
+                cap(RIGHT)
+            ]
+        );
+        assert_eq!(
+            expand(find("engine sound on / off"), &m),
+            [Item::Word("unbound".into())]
+        );
+        assert_eq!(expand(find("shift up"), &m), [cap("X"), Item::Or, cap("E")]);
+        // Fixed keys stay as they are.
+        assert_eq!(expand(find("telemetry plots"), &m), [cap("F3")]);
     }
 }

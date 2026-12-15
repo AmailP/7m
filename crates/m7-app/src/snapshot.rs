@@ -1,9 +1,9 @@
-//! K (or F12): a screenshot with its location. Saves the window as the player sees it to
+//! I (the Keyboard tab's screenshot key; F12 too, fixed): a screenshot with its location. Saves the window as the player sees it to
 //! `screenshots/shot-YYYYMMDD-HHMMSS.png` in the user data folder (`paths`), a `.txt` next
 //! to it saying exactly where the view was (scene and its file, car, camera, quality, a
 //! `--shots` line that redraws the view offscreen) and copies a one-line summary to the
 //! clipboard. Then the game holds still on that frame in note mode (`notes`): clicks on
-//! the picture add numbered notes; leaving it (Esc, K or F12) with notes writes the clean
+//! the picture add numbered notes; leaving it (Esc, the screenshot key or F12) with notes writes the clean
 //! picture, one with the pins and a `.txt` with the notes and where each pixel meets the
 //! ground to the `7m-notes` folder (on the Desktop, or `$M7_HOME/7m-notes`) and says so
 //! in a toast; without notes only the toast. Works while driving, paused and in replay.
@@ -208,7 +208,7 @@ pub(crate) fn snapshot_system(
         Res<crate::PhysRate>,
         Res<crate::quality::Graphics>,
     ),
-    rewind: Res<crate::telemetry::Rewind>,
+    (rewind, wheel): (Res<crate::telemetry::Rewind>, Res<crate::wheel::WheelState>),
     q_cam: Query<(&Transform, &Projection), With<MainCamera>>,
     views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -222,10 +222,16 @@ pub(crate) fn snapshot_system(
     mut test_done: Local<bool>,
 ) {
     *frame += 1;
-    // (In note mode K and F12 belong to the notes: `UiCapture` has the keyboard.)
+    // (In note mode the screenshot key and F12 belong to the notes: `UiCapture` has the
+    // keyboard. While replaying, a replay key bound to it works the replay only.)
     let pressed = !capture.keyboard
         && notes.idle()
-        && (keys.just_pressed(KeyCode::KeyK) || keys.just_pressed(KeyCode::F12));
+        && (keys.just_pressed(KeyCode::F12)
+            || wheel
+                .keys
+                .just_pressed(&keys, crate::keymap::Action::Screenshot, |k| {
+                    rewind.active && crate::keymap::is_replay_key(k)
+                }));
     // The test hook: at frame N, or as soon after it as the streamed scene has settled.
     let test = offscreen.is_some()
         && !*test_done
