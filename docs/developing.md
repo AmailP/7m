@@ -67,7 +67,7 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--size WxH` | window size (default 1600x900) |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE` |
-| `--scene lot\|ss113\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
+| `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
 | `--at x,z,yaw_deg` | start the car somewhere else (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
@@ -136,7 +136,7 @@ where on the road the slow frames were (see [the guide](manual.md#telemetry-and-
 
 ## Web build
 
-A browser version (WebGL2; the parking lot and the SS113 scene, keyboard and gamepad, no
+A browser version (WebGL2; the parking lot and the Tusa to Cefalù road, keyboard and gamepad, no
 force feedback) is built by hand with a script, not in CI:
 
     rustup target add wasm32-unknown-unknown
@@ -144,12 +144,11 @@ force feedback) is built by hand with a script, not in CI:
     web/build.sh
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
-`web/dist/` holds the page, the JS and wasm, and `assets/scenes/ss113.m7scene` (copied from
-`$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh` leaves it out,
-`SCENES="ss113 tusa-cefalu"` adds more). wasm-opt is used when it is installed
+`web/dist/` holds the page, the JS and wasm, and `assets/scenes/tusa-cefalu.m7scene` (69 MB, copied from
+`$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh` leaves it out). wasm-opt is used when it is installed
 (`WASM_OPT=0` skips it). Serve the folder from any static web server.
 
-Options go in the address: `?scene=ss113` (default: the parking lot), `?quality=low|medium|high`
+Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?quality=low|medium|high`
 (default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.

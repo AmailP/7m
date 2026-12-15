@@ -300,7 +300,9 @@ mod tests {
         assert!(parse("castle", &spec::TUSA_CEFALU).unwrap_err().contains("village"));
         assert!(parse("1,2,3", &spec::TUSA_CEFALU).is_err());
         assert!(parse("0,0,10,1000", &spec::TUSA_CEFALU).is_err());
-        assert!(parse("village", &spec::SS113).is_err());
+        // A scene without region bakes.
+        let none = spec::Spec { region_scene: None, regions: &[], ..spec::TUSA_CEFALU };
+        assert!(parse("village", &none).is_err());
     }
 
     #[test]

@@ -248,7 +248,7 @@ timeline: click or drag on a plot to scrub, and the car, cameras and HUD show th
 
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
-`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `ss113`), and on
+`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
 the road `road` (index), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
@@ -388,5 +388,5 @@ This is 0.2: the first release with a real road and a Windows build.
   drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
   beside the game, and `7m.exe` has no icon yet.
 - macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
-- One car, one parking lot and one real road (plus the SS113 scene if you bake it yourself), no sound
+- One car, one parking lot and one real road, no sound
   settings beyond the M key.

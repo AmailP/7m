@@ -1,26 +1,42 @@
-//! Drive the physics car along the baked SS113 at about 50 km/h with a path follower
-//! (pure pursuit on the right-hand lane centre). Needs `data/ss113`; skipped without it.
+//! Drive the physics car along 3 km of the baked `tusa-cefalu` scene at about 50 km/h with
+//! a path follower (pure pursuit on the right-hand lane centre). Reads
+//! `assets/scenes/tusa-cefalu.m7scene` (or `$M7_SCENES/`); skipped without it.
 
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::lane_offset;
-use m7_scene::format::flags;
-use m7_scene::SceneTerrain;
+use m7_scene::format::{flags, StructKind};
+use m7_scene::{Scene, SceneTerrain};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 const DT: f64 = 0.001;
 
-fn terrain() -> Option<Arc<SceneTerrain>> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/ss113");
-    if !dir.join("window.json").exists() {
-        eprintln!("data/ss113 not found: drive test skipped");
-        return None;
-    }
-    let scene = m7_scene::bake::bake(&dir).expect("bake").scene;
-    Some(Arc::new(SceneTerrain::new(&scene)))
+fn scene() -> Option<&'static Scene> {
+    static S: OnceLock<Option<Scene>> = OnceLock::new();
+    S.get_or_init(|| {
+        // (`M7_SCENES=DIR`: the scene in DIR instead, as the game reads it.)
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()).map_or_else(|| root.join("assets/scenes"), PathBuf::from).join("tusa-cefalu.m7scene");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("{} not found: drive test skipped", path.display());
+            return None;
+        };
+        Some(Scene::from_bytes(&bytes).expect("read scene"))
+    })
+    .as_ref()
 }
+
+/// A surface of its own for each test (they set the roughness).
+fn terrain() -> Option<Arc<SceneTerrain>> {
+    scene().map(|s| Arc::new(SceneTerrain::new(s)))
+}
+
+/// The 3 km of the route these tests drive: round the junction towards the motorway at
+/// s 23209 (38.0114 N, 14.2173 E), with its slip roads and the one through a short tunnel.
+const STRETCH: [f64; 2] = [21709.0, 24709.0];
+const JUNCTION_S: f64 = 23209.0;
 
 fn heading(car: &Car) -> [f64; 2] {
     let f = car.chassis_pose().rotation * Vector3::x();
@@ -176,11 +192,9 @@ fn drive_from(t: &Arc<SceneTerrain>, ri: usize, s0: f64, s1: f64, kmh: f64, flyi
 }
 
 #[test]
-fn drive_the_whole_stretch_at_50() {
+fn drive_the_stretch_at_50() {
     let Some(t) = terrain() else { return };
-    let ss = t.samples(0);
-    let open: Vec<f64> = ss.iter().filter(|s| s.flags & flags::CLOSED == 0).map(|s| s.s).collect();
-    let (a, b) = (open[0] + 15.0, open[open.len() - 1] - 15.0);
+    let (a, b) = (STRETCH[0] + 15.0, STRETCH[1] - 15.0);
     for (name, s0, s1) in [("eastbound", a, b), ("westbound", b, a)] {
         let r = drive(&t, 0, s0, s1, 50.0);
         println!(
@@ -191,24 +205,30 @@ fn drive_the_whole_stretch_at_50() {
         assert!(r.max_under < 1.0, "underbody touched: {} N", r.max_under);
         assert!(r.vert_g[0] > 0.5 && r.vert_g[1] < 1.6, "vertical g {:?}", r.vert_g);
     }
-    // The side road (road 1) from the junction through the tunnel, up to its barrier.
-    let side_end = t.samples(1).iter().filter(|s| s.flags & flags::CLOSED == 0).map(|s| s.s).fold(0.0, f64::max);
-    let r = drive(&t, 1, 50.0, side_end - 15.0, 40.0);
+    // The slip road through the tunnel at the junction, up to its barrier.
+    let sc = scene().unwrap();
+    let tunnelled = (1..t.road_count()).find(|&ri| {
+        sc.structures.iter().any(|st| st.road as usize == ri && st.kind == StructKind::Tunnel)
+            && t.samples(ri).iter().any(|q| t.nearest_on(0, q.p[0], q.p[1]).is_some_and(|o| (o.0 - JUNCTION_S).abs() < 200.0))
+    });
+    let ri = tunnelled.expect("the slip road through the tunnel at the junction");
+    let side_end = t.samples(ri).iter().filter(|s| s.flags & flags::CLOSED == 0).map(|s| s.s).fold(0.0, f64::max);
+    let r = drive(&t, ri, 50.0, side_end - 15.0, 40.0);
     println!(
-        "side road (road 1, through the tunnel) up: {:.0} m, max deviation {:.2} m, wheel margin {:.2} m, vertical g {:.2} .. {:.2}, underbody {:.0} N",
+        "slip road (road {ri}, through the tunnel) up: {:.0} m, max deviation {:.2} m, wheel margin {:.2} m, vertical g {:.2} .. {:.2}, underbody {:.0} N",
         r.metres, r.max_dev, r.min_margin, r.vert_g[0], r.vert_g[1], r.max_under
     );
     assert!(r.min_margin > 0.0 && r.max_under < 1.0);
 }
 
-/// The longest straight of the SS113 (s 238-432 m, plan radius over 1 km) at 130 km/h,
-/// flying start in fifth gear: ride on the rough surface, and the same on glass.
+/// The straight of the stretch (s 21933-22128, plan radius over 1 km) at 130 km/h, flying
+/// start in fifth gear: ride on the rough surface, and the same on glass.
 #[test]
 fn straight_at_130() {
     let Some(t) = terrain() else { return };
     for k in [1.0, 0.0] {
         t.set_roughness(k);
-        let r = drive_from(&t, 0, 180.0, 430.0, 130.0, true);
+        let r = drive_from(&t, 0, 21875.0, 22125.0, 130.0, true);
         println!(
             "130 km/h, roughness x{k}: {:.0} m, vertical g {:.3} .. {:.3} (rms {:.4}), wheel load variation (std / mean, worst wheel) {:.1} %, max underbody force {:.0} N, smallest wheel margin {:.2} m",
             r.metres, r.vert_g[0], r.vert_g[1], r.vert_rms(), 100.0 * r.load_cv(), r.max_under, r.min_margin
@@ -238,7 +258,7 @@ fn physics_throughput_road_vs_flat() {
         10_000.0 / t0.elapsed().as_secs_f64()
     };
     let ss = t.samples(0);
-    let o = &ss[ss.len() / 2];
+    let o = &ss[JUNCTION_S as usize];
     let (p, yaw, _) = t.road_point(0, o.s, lane_offset(o));
     let road = run(Some(t.clone()), p[0], p[1], yaw);
     let flat = run(None, 0.0, 0.0, 0.0);
@@ -251,7 +271,7 @@ fn physics_throughput_road_vs_flat() {
         acc += t.height(p[0] + 30.0 * f, p[1] + 3.0 * (f * 40.0).sin());
     }
     let ns = t0.elapsed().as_secs_f64() / n as f64 * 1e9;
-    println!("physics steps/s: {road:.0} on the SS113, {flat:.0} on flat default ground; height lookup {ns:.0} ns ({acc:.0})");
+    println!("physics steps/s: {road:.0} on the route, {flat:.0} on flat default ground; height lookup {ns:.0} ns ({acc:.0})");
     // (Asserted only with M7_PERF_ASSERT set, on an idle machine: a timing.)
     if std::env::var_os("M7_PERF_ASSERT").is_some() {
         assert!(road > 1500.0, "under 1.5x real time: {road}");

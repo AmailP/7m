@@ -2,7 +2,7 @@
 use m7_physics::Terrain;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let scene = m7_scene::Scene::load(std::path::Path::new("assets/scenes/ss113.m7scene")).expect("load");
+    let scene = m7_scene::Scene::load(std::path::Path::new("assets/scenes/tusa-cefalu.m7scene")).expect("load");
     let t = m7_scene::SceneTerrain::new(&scene);
     let r: usize = a[1].parse().unwrap();
     let (s0, s1): (f64, f64) = (a[2].parse().unwrap(), a[3].parse().unwrap());

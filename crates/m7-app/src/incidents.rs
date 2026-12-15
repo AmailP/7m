@@ -12,7 +12,7 @@ use crate::scene::SceneId;
 use m7_scene::{SceneTerrain, Surface};
 
 /// Columns appended to the drive recorder's row: CG position [m], scene id (`lot`,
-/// `ss113`), on a road scene the road index, station along it [m] and offset from its
+/// `tusa-cefalu`), on a road scene the road index, station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), and the largest static contact
 /// force since the previous row [N].
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n";
@@ -331,7 +331,7 @@ pub fn run(path: &str) -> bool {
 
     let terrain = match scene {
         SceneId::Lot => None,
-        SceneId::Ss113 | SceneId::TusaCefalu | SceneId::TusaVillage => match crate::scene::road(scene) {
+        SceneId::TusaCefalu | SceneId::TusaVillage => match crate::scene::road(scene) {
             Ok(s) => Some(s.terrain.clone()),
             Err(e) => {
                 println!("(off-road check skipped: {e})");
@@ -435,7 +435,7 @@ mod tests {
             old_row(1.0, 80.0, 0.1),
             fields(
                 [10.0, 2.5, -4.0],
-                SceneId::Ss113,
+                SceneId::TusaCefalu,
                 Some((1, 1234.5, -2.25)),
                 0.0
             )
@@ -443,11 +443,11 @@ mod tests {
         text += &format!(
             "{},{}\n",
             old_row(1.02, 79.0, -3.0),
-            fields([10.5, 2.5, -4.0], SceneId::Ss113, None, 51234.0)
+            fields([10.5, 2.5, -4.0], SceneId::TusaCefalu, None, 51234.0)
         );
-        assert_eq!(scene_of(&text), Some(SceneId::Ss113));
+        assert_eq!(scene_of(&text), Some(SceneId::TusaCefalu));
         let rec = parse(&text).unwrap();
-        assert_eq!(rec.scene, Some(SceneId::Ss113));
+        assert_eq!(rec.scene, Some(SceneId::TusaCefalu));
         assert!(rec.contact);
         assert_eq!(rec.rows.len(), 2);
         let r = &rec.rows[0];
@@ -530,7 +530,7 @@ mod tests {
             "{e:?}"
         );
         assert!(impacts(&Recording {
-            scene: Some(SceneId::Ss113),
+            scene: Some(SceneId::TusaCefalu),
             rows,
             contact: true
         })
@@ -562,7 +562,7 @@ mod tests {
         }
         rows[244].lat_g = 3.5;
         let rec = Recording {
-            scene: Some(SceneId::Ss113),
+            scene: Some(SceneId::TusaCefalu),
             rows: rows.clone(),
             contact: true,
         };

@@ -219,7 +219,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - Setups: user files in the setups folder, plus built-in ones embedded in the binary
   (`src/setups/*.json`; a user file of the same name wins). The built-in `road` (stiffer
   front spring, less rebound damping, more front brake bias) was chosen with a headless
-  evaluation on the SS113 (`road_eval.rs`: ride CV and bump-stop time, downhill braking
+  evaluation on the Tusa - Cefalu road (`road_eval.rs`: ride CV and bump-stop time, downhill braking
   and lock order, bend limit speeds, step steer, lift-off, apex throttle, brake-and-turn,
   verge, the whole route); `road_setup_beats_default_on_the_road` keeps it ahead of the
   default. A real-road scene loaded on the default setup shows a one-line hint, never
@@ -316,11 +316,10 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 
 ## Real-road scenes (`m7-scene`)
 
-The road scenes (`ss113`, 3 km; `tusa-cefalu`, 29 km) are baked offline into one
-versioned binary file each (magic `M7SCENE`, format v3, little-endian, FNV-1a checksum
-trailer): a 2 m height grid stored sparsely in 256 m tiles (u16 cm; only tiles within
-500 m of a road, building or minor road; a 16 m far field everywhere else), a 4 m
-ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
+The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
+(magic `M7SCENE`, format v3, little-endian, FNV-1a checksum trailer): a 2 m height grid
+stored sparsely in 256 m tiles (u16 cm; only tiles within 500 m of a road, building or
+minor road; a 16 m far field everywhere else), a 4 m ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
 junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,
 railway, minor roads, trees, scenery, places, a 60 m panorama height field, the
 roughness spec, start pose and attribution. The game reads only this file. The only
@@ -937,12 +936,12 @@ track abreast of the road, the road is held instead by a vertical masonry retain
 its formation edge (`Lateral::hold`, walls from `SceneTerrain::portal_walls`, none where
 road and track lie level): the track's approach and the portal's arch stay clear at
 formation level (10 walls, 88 m on the Tusa - Cefalu route, among them beside the portals
-at (-1884, 448), (-1609, 419), (3821, 257) and (8164, 1220); 2 on the SS113 route).
+at (-1884, 448), (-1609, 419), (3821, 257) and (8164, 1220)).
 At each portal the cutting reaches the face: between the wing walls (5 m either side of
 the centre) from 7 m in front of the headwall to 2.5 m behind its face (under its 3 m deep
 top) the ground model, and a junction patch's surface off its paving, is at most the
-formation, so the arch stands open at formation level across its width (on both routes
-the ground at the face is within 0.1 m of the formation at every portal; off a road's
+formation, so the arch stands open at formation level across its width (the ground at
+the face is within 0.1 m of the formation at every portal; off a road's
 formation). The drawn headwalls (railway: `structures_view::portal_scenery`, road
 tunnels: `portal`) keep their full height only over the arch and a 1 m frame beside it
 (`PORTAL_PIER`), and over the opening come down to the arch ring (1 m round the vault)
@@ -952,7 +951,7 @@ the slope instead of standing as a slab over the falling ground (test
 `portals_follow_the_ground`: on every portal the top beyond the frame within 1.5 m of the
 ground beside it, and the walls near them likewise; worst 0.70 m). Masonry wing walls (`railway::portal_wings`, scene retaining walls) hold the
 hill either side where it stands at least 0.8 m above the formation (30 on the Tusa -
-Cefalu route, 176 m; 8 on the SS113 route). Where a track crosses a road's asphalt at
+Cefalu route, 176 m). Where a track crosses a road's asphalt at
 grade (more than 35 degrees to it, away from bridges) it is a level crossing: the profile
 is held there with the rails' tops (formation + 0.6 m) flush with the road, whose own
 surface is unchanged - three on the SS113 west of Castel di Tusa, all OSM nodes shared by
@@ -1119,7 +1118,7 @@ position, so the result does not depend on the order chunks are built in.
 - *Counts (`tusa-cefalu`, 128, 20 of them vans).* Castel di Tusa 76 (62 on the streets,
   8 on the main road, 4 on squares, 2 in lay-bys); Cefalù 27 (25 on the main road, where
   its shoulders leave room, 2 on squares); Finale 13 (9 of them on squares); Milianni 5;
-  lay-bys elsewhere 7. `ss113`: 3, in lay-bys (it has no town).
+  lay-bys elsewhere 7.
   `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
   roads, the layout's walls and buildings and each other, and the count.
 
@@ -1203,7 +1202,7 @@ position, so the result does not depend on the order chunks are built in.
 - **Panorama (`bake/panorama.rs`).** Copernicus GLO-30 tiles (deflate with the
   floating-point predictor, PixelIsPoint) are read for the scene's bounding box +-32 km
   and shifted by the median lidar - Copernicus difference over land (-0.44 m for
-  tusa-cefalu, -0.38 m for ss113; the canopy bias of a surface model is not removed). The
+  tusa-cefalu; the canopy bias of a surface model is not removed). The
   baked panorama is a 60 m height field: inside the lidar grid the lidar (mean of 5
   samples), outside Copernicus, blended over 600 m.
 - **Streaming (`m7-app/src/stream.rs`).** 256 m chunks, built by 3 worker threads (every

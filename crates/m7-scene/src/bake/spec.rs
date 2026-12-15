@@ -46,23 +46,19 @@ pub struct Area {
 
 /// The drivable stretch of the route.
 pub enum Extent {
-    /// This far either side of the data window's origin (along the road) [m].
-    Half(f64),
     /// Between the route points nearest these two places (latitude, longitude) [deg].
     Ends([[f64; 2]; 2]),
 }
 
 /// The start position.
 pub enum Start {
-    /// At the route point nearest the window origin, right-hand lane, facing east (increasing station).
-    Origin,
     /// At the route point nearest this place (latitude, longitude) [deg], right-hand lane,
     /// facing west (decreasing station) if `west`.
     Near { latlon: [f64; 2], west: bool },
 }
 
 /// Every scene the baker knows.
-pub const ALL: [&Spec; 2] = [&SS113, &TUSA_CEFALU];
+pub const ALL: [&Spec; 1] = [&TUSA_CEFALU];
 
 pub fn by_name(name: &str) -> Option<&'static Spec> {
     ALL.iter().copied().find(|s| s.name == name)
@@ -96,20 +92,4 @@ pub const TUSA_CEFALU: Spec = Spec {
     // full bake), the headland and its islets, the fishing beach, the seafront and the
     // station.
     regions: &[("village", [9450.0, 950.0, 11000.0, 1750.0])],
-};
-
-/// SS113 near Tusa, Sicily.
-pub const SS113: Spec = Spec {
-    name: "ss113",
-    title: "SS113, Sicily (coast road near Tusa)",
-    attribution: ATTRIBUTION,
-    route_ref: "SS113",
-    extent: Extent::Half(1500.0),
-    start: Start::Origin,
-    runout: 20.0,
-    reach: 260.0,
-    areas: &[],
-    streets: &[],
-    region_scene: None,
-    regions: &[],
 };

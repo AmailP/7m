@@ -1,21 +1,18 @@
 # Real roads
 
-Besides the parking lot there are two real-road scenes on the SS113 on the north coast
+Besides the parking lot there is one real-road scene, on the SS113 on the north coast
 of Sicily:
 
-- `ss113`: about 3 km east of Cefalù (around 38.0114 N, 14.2173 E), with the junction
-  towards the motorway at the start: its slip roads, and the side road through a short
-  tunnel.
 - `tusa-cefalu`: the whole SS113 from Castel di Tusa to Cefalù, 29.0 km between the end
   barriers (the straight-line distance is about 25 km), through Finale, Pollina's coast,
   Sant'Ambrogio and the Cefalù through-road with its tunnel and roundabouts, over the
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
-Each is built from map data by a baker into one file, `assets/scenes/<name>.m7scene`
-(about 7.4 MB and 64 MB); the game only ever reads that file. Start with
-`7m --scene ss113` or `7m --scene tusa-cefalu`, or press N in the game to cycle the
-baked scenes. `--at STATION|TOWN` starts at a station (metres along the route) or at a
+It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
+(about 69 MB); the game only ever reads that file. Start with
+`7m --scene tusa-cefalu`, or press N in the game to switch between the parking lot and
+the road. `--at STATION|TOWN` starts at a station (metres along the route) or at a
 place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
 shows the scene, the kilometre along the route, the distance to the town at the end of
 the route ahead and the next place. Without the file the game stays in the parking lot
@@ -27,7 +24,7 @@ data is fetched with
 
 ```sh
 tools/fetch-data.sh --dry-run all   # what is missing, from where, how big (no network)
-tools/fetch-data.sh all             # or ss113 / tusa-cefalu
+tools/fetch-data.sh all             # or tusa-cefalu
 tools/fetch-data.sh --check all     # verify what is on disk (no network)
 ```
 
@@ -35,29 +32,28 @@ Every file is listed with its size, SHA-256, source and licence in
 `tools/data-manifest.txt`; the script skips files already there, checks each download
 against the manifest, never deletes anything, and ends with the bake commands.
 
-- Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB, shared by both scenes: downloaded
+- Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB: downloaded
   from the public open-data bucket `copernicus-dem-30m` on AWS (no sign-in). Credit:
   "Contains modified Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and
   Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA".
-- Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB (`ss113` needs 8 of
-  them, 32.0 MB): CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
+- Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB: CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
   Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar)". The
   Ministry offers them only through its interactive download application
   (https://sim.mase.gov.it/pst/), so they cannot be fetched by the script: download the
   zips there (the script prints which tiles) and pass them with
   `--lidar-archive FILE_OR_FOLDER`, or pass an archive of the tiles by URL if the
   project publishes one. Checksums are verified either way.
-- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (193 tiles,
-  20.1 MB) from the Sicilian regional map service. They have no stated licence: a
+- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (163 tiles,
+  16.4 MB) from the Sicilian regional map service. They have no stated licence: a
   measuring reference only, never to be committed or redistributed. The bake does not
   need them (it uses `crates/m7-scene/measurements/<scene>.txt` and gives the same bytes).
 - Never fetched: `dem_2m.tif` (regional model, licence not cleared; only for
   `--compare-sitr`).
 
-All in all 291.8 MB for both scenes (115.7 MB for `ss113` alone), without orthophotos.
+All in all 291.8 MB, without orthophotos.
 
-**Baking.** The raw data goes in `data/ss113/` and `data/tusa-cefalu/` (not in the
-repository):
+**Baking.** The raw data goes in `data/tusa-cefalu/` and, for the lidar, `data/ss113/mase/` (the
+folder of a removed early test scene; not in the repository):
 
 - `window.json`: the window, its origin and where the inputs are (see its `terrain`
   section; `tusa-cefalu` reads the lidar tiles from `../ss113/mase/` and needs the tiles
@@ -86,7 +82,7 @@ repository):
   and `--no-ortho` bakes from it even with the tiles there.
 - `dem_2m.tif` (optional): the regional SITR 2 m model, used only for
   `m7-bake --compare-sitr` (a comparison report); it does not go into the scene.
-- `data/panorama/copernicus/` (shared by both scenes; the `panorama` key of
+- `data/panorama/copernicus/` (the `panorama` key of
   `window.json` can point elsewhere): the Copernicus GLO-30 elevation model tiles
   `Copernicus_DSM_COG_10_N{37,38}_00_E0{13,14}_00_DEM.tif` (1 x 1 degree, about 30 m,
   deflate-compressed GeoTIFF, sea = 0). They give the distant scenery (the Madonie and
@@ -101,17 +97,16 @@ with the roads, junctions, embankments and cuttings carved in.
 Then
 
 ```sh
-cargo run --release -p m7-scene --bin m7-bake                         # data/ss113 -> assets/scenes/ss113.m7scene
-cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu  # data/tusa-cefalu -> assets/scenes/tusa-cefalu.m7scene
-cargo run --release -p m7-scene --bin m7-bake -- data/ss113 out.m7scene --views views/
+cargo run --release -p m7-scene --bin m7-bake                         # data/tusa-cefalu -> assets/scenes/tusa-cefalu.m7scene
+cargo run --release -p m7-scene --bin m7-bake -- data/tusa-cefalu out.m7scene --views views/
 cargo run --release -p m7-scene --bin m7-bake -- --info assets/scenes/tusa-cefalu.m7scene
 ```
 
 `--views` writes orthophoto crops with the baked road edges, guard rails and railway on
 top, for checking; `--compare-sitr` adds the lidar vs SITR comparison to the report (and,
-with `--views`, a difference map). The `ss113` bake takes a few seconds, `tusa-cefalu`
+with `--views`, a difference map). The bake takes
 about a minute and 5.2 GB of memory (the lidar of the whole 27 x 5 km window at 2 m);
-both are deterministic (same input, same bytes) and print a progress line per stage and
+it is deterministic (same input, same bytes) and prints a progress line per stage and
 what they found and decided. The game looks for the file in
 `$M7_SCENES/`, `assets/scenes/` in the working directory or next to the executable, and
 `scenes/` in the user folder. The only scene-specific settings (road number, the two end
@@ -166,7 +161,7 @@ each node (straight through roundabouts), until the number resumes.
   hatchbacks and boxy two-door sports saloons, sixteen paint colours, all to realistic
   dimensions) stand at the kerb of the village streets and of the main road through the
   towns, a few on squares and quays along a wall, and single ones in lay-bys of the open
-  road (`tusa-cefalu` 127, densest in Castel di Tusa and Cefalù; a few on `ss113`):
+  road (127, densest in Castel di Tusa and Cefalù):
   placed by the game from the baked data (the same every time), solid like the walls, never
   in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
   ground steeper than 12 %; drawn as two boxes each on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
