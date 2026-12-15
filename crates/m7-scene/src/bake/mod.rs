@@ -1153,7 +1153,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut level_walls: Vec<junction::LevelWall> = Vec::new();
     {
         let t = SceneTerrain::new(&scene);
-        let (w, lw, line) = junction::lot_walls(&feats.lot_walls, &frame, &t, &mut scene.roads, &|p| dem.sample(p[0], p[1]), &squares);
+        let (w, lw, line) = junction::lot_walls(&feats.lot_walls, &frame, &t, &mut scene.roads, &mut scene.grid, &|p| dem.sample(p[0], p[1]), &squares);
         let along = |p: P2| w.iter().any(|d| d.pts.windows(2).any(|sg| features::seg_dist(sg[0], sg[1], p) < 3.0));
         let before = walls.len();
         walls.retain(|g| !(crate::format::wall::holds_ground(g.kind) && g.pts.iter().all(|&p| along(p))));

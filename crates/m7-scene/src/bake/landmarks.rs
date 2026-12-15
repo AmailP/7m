@@ -1406,16 +1406,44 @@ pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<P
 }
 
 /// The station yard's retaining wall under the main road (the lot wall through
-/// (10840, 1440)): a railing 1.0 m high on its top along the terrace above (owner's
-/// photos), and three street lamps on the terrace 1.2 m behind it, their arms over the
+/// (10840, 1440)): a coping course on its top with a railing 1.0 m high on it along the
+/// terrace above, pilasters on its face (owner's photos), and three street lamps on the terrace 1.2 m behind it, their arms over the
 /// yard. Returns the railing walls and the lamps.
 pub fn station_terrace(walls: &[Wall]) -> (Vec<Wall>, Vec<Prop>, String) {
     let Some(w) = walls.iter().find(|w| w.kind == wall::RETAINING && w.pts.len() >= 10 && w.pts.iter().any(|p| line::dist(*p, [10840.0, 1440.2]) < 1.0)) else {
         return (vec![], vec![], "station terrace: the yard's retaining wall not found".to_string());
     };
-    let rail = Wall { pts: w.pts.clone(), foot: w.top.clone(), top: w.top.iter().map(|y| y + 1.0).collect(), thick: 0.06, kind: wall::RAILING };
+    // A coping course on its top, a little proud of both faces and just over the terrace
+    // (owner's photos: a pale course along the top), the railing on it.
+    let coping = Wall { pts: w.pts.clone(), foot: w.top.iter().map(|y| y - COPING_DEEP).collect(), top: w.top.iter().map(|y| y + COPING_UP).collect(), thick: w.thick + 2.0 * COPING_PROUD, kind: wall::PARAPET };
+    let rail = Wall { pts: w.pts.clone(), foot: coping.top.clone(), top: coping.top.iter().map(|y| y + 1.0).collect(), thick: 0.06, kind: wall::RAILING };
     let mut lamps = Vec::new();
     let n = w.pts.len();
+    // Pilasters on its face over the yard every `PILASTER_EVERY` m (photos 42-44: shallow
+    // piers up the face), from the yard's ground to the coping.
+    let mut pilasters = Vec::new();
+    let total = line::length(&w.pts);
+    let count = (total / PILASTER_EVERY).floor() as usize;
+    let mut acc = 0.0;
+    let mut want: Vec<f64> = (1..count.max(1)).map(|k| k as f64 * total / count as f64).collect();
+    want.reverse();
+    for i in 0..n - 1 {
+        let (a, b) = (w.pts[i], w.pts[i + 1]);
+        let l = line::dist(a, b);
+        while want.last().is_some_and(|&u| u <= acc + l) {
+            let u = want.pop().unwrap() - acc;
+            let (dx, dz) = ((b[0] - a[0]) / l, (b[1] - a[1]) / l);
+            let yard = [dz, -dx];
+            let f = u / l;
+            let off = 0.5 * w.thick + 0.5 * PILASTER_PROUD;
+            let c = [a[0] + u * dx + off * yard[0], a[1] + u * dz + off * yard[1]];
+            let half = 0.5 * PILASTER_WIDE;
+            let foot = w.foot[i] + f * (w.foot[i + 1] - w.foot[i]);
+            let top = w.top[i] + f * (w.top[i + 1] - w.top[i]) - COPING_DEEP;
+            pilasters.push(Wall { pts: vec![[c[0] - half * dx, c[1] - half * dz], [c[0] + half * dx, c[1] + half * dz]], foot: vec![foot; 2], top: vec![top; 2], thick: PILASTER_PROUD, kind: wall::FREE });
+        }
+        acc += l;
+    }
     for target in [10815.0, 10845.0, 10875.0] {
         let Some(i) = (0..n - 1).find(|&i| w.pts[i][0] <= target && w.pts[i + 1][0] > target) else { continue };
         let (a, b) = (w.pts[i], w.pts[i + 1]);
@@ -1428,9 +1456,21 @@ pub fn station_terrace(walls: &[Wall]) -> (Vec<Wall>, Vec<Prop>, String) {
         let y = w.top[i] + f * (w.top[i + 1] - w.top[i]);
         lamps.push(Prop { kind: prop::LAMP, p: [p[0], y, p[1]], yaw: (-yard[1]).atan2(yard[0]), value: 0.0 });
     }
-    let msg = format!("station terrace: a railing on the yard wall's top ({} points), {} lamps behind it", rail.pts.len(), lamps.len());
-    (vec![rail], lamps, msg)
+    let msg = format!("station terrace: a coping course and a railing on the yard wall's top ({} points), {} pilasters on its face, {} lamps behind it", rail.pts.len(), pilasters.len(), lamps.len());
+    let mut out = vec![coping, rail];
+    out.extend(pilasters);
+    (out, lamps, msg)
 }
+
+/// The station yard wall's coping: its depth down the faces, its rise over the top and how
+/// far it stands out from each face [m].
+const COPING_DEEP: f64 = 0.25;
+const COPING_UP: f64 = 0.05;
+const COPING_PROUD: f64 = 0.08;
+/// Its pilasters: spacing, width, depth out from the face [m].
+const PILASTER_EVERY: f64 = 7.5;
+const PILASTER_WIDE: f64 = 0.7;
+const PILASTER_PROUD: f64 = 0.2;
 
 /// The palm by the station building's east end (owner's photo; its place from the
 /// photo only, within a few metres).

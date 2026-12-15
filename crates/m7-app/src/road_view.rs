@@ -441,12 +441,44 @@ pub(crate) struct Shared {
     /// at least 4 m fine, 8 m on `low`: coarser, its triangles stood over the ballast or
     /// left it floating).
     rail_pts: std::collections::HashMap<(i32, i32), Vec<[f64; 2]>>,
-    /// Retaining walls, by 8 m cell: (a, b, low a, low b, top a, top b, the range of the
-    /// projection onto a-b kept: not beyond the wall's ends, beside a village street).
+    /// Retaining walls, by 8 m cell (`WallSeg`).
     walls: std::collections::HashMap<(i32, i32), Vec<WallSeg>>,
 }
 
-type WallSeg = ([f64; 2], [f64; 2], f64, f64, f64, f64, [f64; 2], bool);
+/// A retaining wall's segment as the terrain mesh sees it.
+#[derive(Clone, Copy)]
+pub(crate) struct WallSeg {
+    a: [f64; 2],
+    b: [f64; 2],
+    /// The low side's level at a and b (the foot, 0.3 m up) and the top.
+    low: [f64; 2],
+    top: [f64; 2],
+    /// The range of the projection onto a-b kept (not beyond the wall's ends).
+    ends: [f64; 2],
+    /// Beside a village street (`wall_pulls_terrain`).
+    street: bool,
+    /// The high side: +1 along the left normal [-(b-a).z, (b-a).x], -1 the other.
+    high: f64,
+    thick: f64,
+    /// The scene's wall it belongs to.
+    wall: usize,
+}
+
+impl WallSeg {
+    fn normal(&self) -> [f64; 2] {
+        let d = [self.b[0] - self.a[0], self.b[1] - self.a[1]];
+        let l = d[0].hypot(d[1]).max(1e-12);
+        [-d[1] / l, d[0] / l]
+    }
+    /// (projection onto a-b as a fraction, signed distance along the left normal)
+    fn locate(&self, x: f64, z: f64) -> (f64, f64) {
+        let d = [self.b[0] - self.a[0], self.b[1] - self.a[1]];
+        let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+        let u = ((x - self.a[0]) * d[0] + (z - self.a[1]) * d[1]) / l2;
+        let n = self.normal();
+        (u, (x - self.a[0]) * n[0] + (z - self.a[1]) * n[1])
+    }
+}
 
 /// Whether the terrain behind retaining wall `w` is pulled down to its foot (see
 /// `terrain_y`): beside village streets always, elsewhere (the road's own cuttings) only
@@ -458,6 +490,9 @@ pub(crate) fn wall_pulls_terrain(street: bool) -> bool {
 /// How far from a retaining wall terrain vertices on its high side are lowered [m] (a
 /// little over the finest terrain resolution).
 pub(crate) const WALL_REACH: f64 = 2.1;
+/// Beside a village street, how far past a retaining wall's lower face terrain vertices are
+/// lowered to its foot [m] (`terrain_y`).
+const WALL_FACE_REACH: f64 = 0.6;
 
 pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
     let mut road_pts: std::collections::HashMap<(i32, i32), Vec<[f64; 2]>> = Default::default();
@@ -476,10 +511,11 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
     // roads a few metres apart; along the road they hold up its cuttings, where the 2 m
     // terrain would otherwise rise in front of the face in shards.)
     let mut walls: std::collections::HashMap<(i32, i32), Vec<WallSeg>> = Default::default();
-    for w in scene
+    for (wi, w) in scene
         .walls
         .iter()
-        .filter(|w| m7_scene::format::wall::holds_ground(w.kind) && w.pts.len() >= 2)
+        .enumerate()
+        .filter(|(_, w)| m7_scene::format::wall::holds_ground(w.kind) && w.pts.len() >= 2)
     {
         let street = w.pts.iter().any(|p| {
             t.hits(p[0], p[1])
@@ -497,16 +533,29 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
                     f64::INFINITY
                 },
             ];
-            let seg = (
+            // (the high side: where the ground 2.2 m off the line stands higher, summed
+            // along the segment)
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let nr = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+            let m = l.ceil().max(1.0) as usize;
+            let vote: f64 = (0..=m)
+                .map(|j| {
+                    let f = j as f64 / m as f64;
+                    let p = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
+                    t.ground_at(p[0] + 2.2 * nr[0], p[1] + 2.2 * nr[1]) - t.ground_at(p[0] - 2.2 * nr[0], p[1] - 2.2 * nr[1])
+                })
+                .sum();
+            let seg = WallSeg {
                 a,
                 b,
-                w.foot[i] + 0.3,
-                w.foot[i + 1] + 0.3,
-                w.top[i],
-                w.top[i + 1],
+                low: [w.foot[i] + 0.3, w.foot[i + 1] + 0.3],
+                top: [w.top[i], w.top[i + 1]],
                 ends,
                 street,
-            );
+                high: if vote >= 0.0 { 1.0 } else { -1.0 },
+                thick: w.thick,
+                wall: wi,
+            };
             let (c0, c1) = (
                 wall_cell(a[0].min(b[0]) - WALL_REACH, a[1].min(b[1]) - WALL_REACH),
                 wall_cell(a[0].max(b[0]) + WALL_REACH, a[1].max(b[1]) + WALL_REACH),
@@ -1203,25 +1252,34 @@ pub(crate) fn terrain_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
     if crate::junction_view::inside_any(&sh.rects, x, z) && sh.isl.near(x, z, 1.0) {
         h -= 0.5;
     }
-    // Within `WALL_REACH` of a village retaining wall, on its high side: down to the low
-    // side's level (what stands over the wall's top stays over it), so the triangles
-    // across the step rise behind the wall, not in front of it as shards.
+    // Within `WALL_REACH` of a retaining wall: no higher than the low side's level (what
+    // stands over the wall's top stays over it), so the triangles across the step rise
+    // behind the wall, not in front of it as shards. Beside a village street, the low side
+    // only: the high side keeps its ground and the triangles across the wall's line are
+    // cut along it (`wall_cut_tri`), each side at its own level up to the line - nothing
+    // pulled down into folds behind the wall (seen past the earth strip behind the
+    // station's wall). (Elsewhere, by a tunnel's portal, the high side's ground kept up
+    // stood inside the bore.)
     if let Some(segs) = sh.walls.get(&wall_cell(x, z)) {
-        for &(a, b, la, lb, ta, tb, ends, street) in segs {
-            if !wall_pulls_terrain(street) {
+        for w in segs {
+            if !wall_pulls_terrain(w.street) {
                 continue;
             }
-            let d = [b[0] - a[0], b[1] - a[1]];
-            let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-            let u = ((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2;
+            let (u, sd) = w.locate(x, z);
             // (Not past the wall's ends: a pit there, seen from the street.)
-            if u < ends[0] || u > ends[1] {
+            if u < w.ends[0] || u > w.ends[1] || (w.street && sd * w.high > 0.0) {
                 continue;
             }
             let u = u.clamp(0.0, 1.0);
-            let off = (x - a[0] - u * d[0]).hypot(z - a[1] - u * d[1]);
-            if off < WALL_REACH {
-                let (low, top) = (la + u * (lb - la), ta + u * (tb - ta));
+            let d = [w.b[0] - w.a[0], w.b[1] - w.a[1]];
+            let off = (x - w.a[0] - u * d[0]).hypot(z - w.a[1] - u * d[1]);
+            // (beside a village street, where the triangles across the line are cut, only
+            // what the lidar's rounded step leaves just past the wall's face: further out on a
+            // bank rising to the foot, the terrain sunk below the ground beside it left slots
+            // to the sky past the edges of the junction paving)
+            let reach = if w.street { 0.5 * w.thick + WALL_FACE_REACH } else { WALL_REACH };
+            if off < reach {
+                let (low, top) = (w.low[0] + u * (w.low[1] - w.low[0]), w.top[0] + u * (w.top[1] - w.top[0]));
                 if h > low + 0.3 {
                     h = h.min(low + (h - top).max(0.0));
                 }
@@ -1240,6 +1298,95 @@ pub(crate) fn terrain_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
         h = h.max(y);
     }
     h
+}
+
+/// A terrain triangle across a village retaining wall's line (`terrain_y`), cut along it:
+/// the parts either side (each a convex polygon), the points on the line at the low
+/// side's level 0.15 m under it on the low side and at the ground 1 m behind the line
+/// (at most the wall's top) on the high side. `None` where no wall's line crosses it (of
+/// those that do, the segment nearest its middle, within the wall's ends).
+pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Option<(Vec<Vec<Vec3>>, Option<([Vec3; 4], Vec3)>)> {
+    let c = (tri[0] + tri[1] + tri[2]) / 3.0;
+    let segs = sh.walls.get(&wall_cell(c.x as f64, c.z as f64))?;
+    let street: Vec<&WallSeg> = segs.iter().filter(|w| w.street).collect();
+    // (the distance from a segment, along it past its ends too)
+    let dist = |w: &WallSeg, x: f64, z: f64| {
+        let (u, sd) = w.locate(x, z);
+        let l = (w.b[0] - w.a[0]).hypot(w.b[1] - w.a[1]);
+        let along = if u < 0.0 { -u * l } else if u > 1.0 { (u - 1.0) * l } else { 0.0 };
+        sd.abs().hypot(along)
+    };
+    // Per wall: the signed distance from its line (positive on the high side), by the
+    // nearest of its segments - the same at a vertex for every triangle sharing it, so the
+    // cuts of neighbouring triangles meet on their shared edges (cut by each one's own
+    // nearest segment, they parted at a bend of the wall: cracks to the sky).
+    let near = |wall: usize, x: f64, z: f64| street.iter().filter(|w| w.wall == wall).min_by(|a, b| dist(a, x, z).total_cmp(&dist(b, x, z))).copied();
+    let signed = |wall: usize, v: Vec3| {
+        near(wall, v.x as f64, v.z as f64).map(|w| {
+            let (u, sd) = w.locate(v.x as f64, v.z as f64);
+            (sd * w.high, u >= w.ends[0] && u <= w.ends[1])
+        })
+    };
+    // The wall: the nearest to the triangle's middle whose line crosses it, its middle
+    // abreast of it (past the wall's end the step's face below closes the slot).
+    let mut walls: Vec<usize> = street.iter().map(|w| w.wall).collect();
+    walls.sort_unstable();
+    walls.dedup();
+    let (wall, f) = walls
+        .into_iter()
+        .filter_map(|wall| {
+            let s3 = [signed(wall, tri[0])?, signed(wall, tri[1])?, signed(wall, tri[2])?];
+            let f = s3.map(|q| q.0);
+            (signed(wall, c)?.1 && f.iter().any(|&a| a > 1e-6) && f.iter().any(|&a| a < -1e-6)).then(|| (wall, f, dist(near(wall, c.x as f64, c.z as f64).unwrap(), c.x as f64, c.z as f64)))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(w, f, _)| (w, f))?;
+    let mut out = Vec::new();
+    let mut on_line: [Vec<Vec3>; 2] = [Vec::new(), Vec::new()];
+    for sg in [1.0, -1.0] {
+        let high = sg > 0.0;
+        let mut poly = Vec::new();
+        for j in 0..3 {
+            let k = (j + 1) % 3;
+            let (fa, fb) = (sg * f[j], sg * f[k]);
+            if fa >= 0.0 {
+                poly.push(tri[j]);
+            }
+            if (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0) {
+                // (the crossing from the lower-numbered end, the same for both triangles)
+                let (pa, pb, ga, gb) = if (tri[j].x, tri[j].z) < (tri[k].x, tri[k].z) { (tri[j], tri[k], f[j], f[k]) } else { (tri[k], tri[j], f[k], f[j]) };
+                let q = pa.lerp(pb, (ga / (ga - gb)) as f32);
+                let w = near(wall, q.x as f64, q.z as f64)?;
+                let n = w.normal();
+                let (u, _) = w.locate(q.x as f64, q.z as f64);
+                let u = u.clamp(0.0, 1.0);
+                let y = if high {
+                    let top = w.top[0] + u * (w.top[1] - w.top[0]);
+                    t.ground_at(q.x as f64 + w.high * n[0], q.z as f64 + w.high * n[1]).min(top)
+                } else {
+                    w.low[0] + u * (w.low[1] - w.low[0]) - 0.15
+                };
+                poly.push(q.with_y(y as f32));
+                on_line[high as usize].push(q.with_y(y as f32));
+            }
+        }
+        if poly.len() >= 3 {
+            out.push(poly);
+        }
+    }
+    // The step's face along the line, facing the low side: closed where the wall's own
+    // body does not stand, no slot to the sky.
+    let curtain = match (&on_line[0][..], &on_line[1][..]) {
+        ([l0, l1], [h0, h1]) => {
+            let (h0, h1) = if l0.distance_squared(*h0) <= l0.distance_squared(*h1) { (*h0, *h1) } else { (*h1, *h0) };
+            let w = near(wall, c.x as f64, c.z as f64)?;
+            let n = w.normal();
+            let back = (*l0 + *l1) / 2.0 + Vec3::new((w.high * n[0]) as f32, 0.0, (w.high * n[1]) as f32);
+            Some(([*l0, *l1, h1, h0], back))
+        }
+        _ => None,
+    };
+    Some((out, curtain))
 }
 
 /// Terrain mesh: 32 m pieces on the absolute 32 m grid at 2, 4, 8 or 16 m by distance from
@@ -1353,6 +1500,23 @@ pub(crate) fn terrain_mesh(
                             tri[0].y.max(tri[1].y).max(tri[2].y),
                         );
                         b.colour = terrain_colour(t, scene, centre, slope, jit, ylo, yhi);
+                        // (across a village retaining wall's line: cut along it)
+                        if let Some((parts, curtain)) = wall_cut_tri(t, sh, tri) {
+                            for pc in parts {
+                                for e in 1..pc.len() - 1 {
+                                    b.tri(pc[0], pc[e], pc[e + 1], Some(centre - Vec3::Y * 100.0));
+                                }
+                            }
+                            if let Some((q, back)) = curtain {
+                                // (the earth of the step's face, as the skirts')
+                                let keep = b.colour;
+                                b.colour = SKIRT;
+                                b.tri(q[0], q[1], q[2], Some(back));
+                                b.tri(q[0], q[2], q[3], Some(back));
+                                b.colour = keep;
+                            }
+                            continue;
+                        }
                         b.tri(tri[0], tri[1], tri[2], Some(centre - Vec3::Y));
                     }
                 }
@@ -1414,6 +1578,19 @@ pub(crate) fn terrain_mesh(
                         }
                     }
                     let down = Vec3::Y * depth(k, e);
+                    // (across a village retaining wall's line: each part at its side's level
+                    // up to the line, as the cut triangles beside it - else a shard of skirt
+                    // hangs in front of the wall's face)
+                    if let Some((parts, _)) = wall_cut_tri(t, sh, [pa, pb, pb]) {
+                        for pc in parts {
+                            let (lo, hi) = pc.iter().fold((pc[0], pc[0]), |(lo, hi), q| {
+                                let f = |v: Vec3| (v - pa).dot(pb - pa);
+                                (if f(*q) < f(lo) { *q } else { lo }, if f(*q) > f(hi) { *q } else { hi })
+                            });
+                            b.quad(lo, hi, hi - down, lo - down, Some(inside));
+                        }
+                        continue;
+                    }
                     b.quad(pa, pb, pb - down, pa - down, Some(inside));
                 }
             }

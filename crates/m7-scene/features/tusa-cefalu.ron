@@ -109,12 +109,27 @@ Features(
             name: "car park by the railway viaduct, under Via Cesare Battisti",
             utm: [(434268.6, 4207106.2), (434270.4, 4207103.8), (434272.2, 4207101.4), (434274.0, 4207099.0), (434276.0, 4207096.7), (434278.0, 4207094.4), (434280.1, 4207092.3), (434281.8, 4207089.8), (434283.6, 4207087.4), (434285.4, 4207085.0), (434287.2, 4207082.6), (434289.1, 4207080.2), (434291.0, 4207077.9), (434292.8, 4207075.6), (434294.7, 4207073.2), (434296.5, 4207070.8), (434298.3, 4207068.4), (434300.0, 4207066.0), (434303.5, 4207061.0), (434305.9, 4207057.8)],
         ),
+        // Via Tusa's first 14 m beside the main road: it climbs away at 20-25 % while the
+        // main road falls, their asphalt 0.4-6 m apart (the ribbons). A narrow retaining
+        // edge between them from 5 m in (closer to the mouth there is no room: a car turning
+        // in touched it), so Via Tusa keeps its own level across (the blend with the main
+        // road tilted it up to 19 % across); a kerb's rise over Via Tusa.
+        LotWall(
+            name: "Via Tusa's edge over the main road",
+            utm: [(434147.6, 4207113.0), (434147.9, 4207112.1), (434148.0, 4207111.3), (434148.2, 4207110.3), (434148.6, 4207108.4), (434149.0, 4207106.4), (434149.4, 4207104.4)],
+            thick: Some(0.4),
+            parapet: Some(0.15),
+            hold_end: Some(3.0),
+        ),
         // The station forecourt's south side: the retaining wall under the main road's
         // terrace (stone, 3-4.5 m; the lidar's step 1424.8-1444 m south of the origin,
         // its foot 7.9-10.5 m, its top 11.8-12.8 m), lower at both ends where the lane
         // and the forecourt road climb to the main road.
+        // Behind it a level paved terrace beside the main road, the wall's top flush with it
+        // and a railing along its edge (owner's photos): no parapet.
         LotWall(
             name: "station forecourt, under the main road",
+            terrace: true,
             utm: [(435046.8, 4206960.7), (435050.8, 4206958.7), (435055.8, 4206956.7), (435060.8, 4206954.2), (435065.8, 4206952.1), (435070.8, 4206950.4), (435075.8, 4206948.7), (435080.8, 4206947.3), (435085.8, 4206946.3), (435090.8, 4206945.3), (435095.8, 4206944.1), (435100.8, 4206943.1), (435105.8, 4206942.1), (435112.8, 4206941.5), (435120.8, 4206942.5), (435125.8, 4206944.7), (435130.8, 4206947.7), (435135.8, 4206950.0), (435140.8, 4206952.1), (435145.8, 4206954.5), (435150.8, 4206957.3), (435155.8, 4206960.1), (435160.8, 4206962.7)],
         ),
     ],

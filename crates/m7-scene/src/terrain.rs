@@ -601,6 +601,42 @@ mod island_grid_tests {
 struct PatchRt {
     p: Patch,
     islands: Vec<usize>,
+    /// The retaining walls through the patch (`CutWall`).
+    cuts: Vec<CutWall>,
+}
+
+/// Within this distance of a retaining wall's line through a junction patch the patch's
+/// surface is its own side's, read this far out from the line (`SceneTerrain::wall_cut`)
+/// [m]: the patch's 0.5 m raster, smoothed between the two streets' levels, ramps across
+/// the wall's line by up to a metre either side, its cells straddling the line rose in
+/// front of the wall's lower face as jagged shards (to 2.2 m at the dead end of the
+/// service street by Via Medici).
+pub const WALL_CUT: f64 = 1.0;
+/// A wall's cut fades in over this distance from its ends [m] (the surface stays
+/// continuous past them, where the two levels meet).
+const WALL_CUT_END: f64 = 0.5;
+
+/// A retaining wall (`wall::holds_ground`) through a junction patch: its line, the
+/// distance along it at each point, its bounding box grown by `WALL_CUT`.
+struct CutWall {
+    pts: Vec<[f64; 2]>,
+    cum: Vec<f64>,
+    bb: [f64; 4],
+    /// Whether each end is free (no other such wall's end within 0.5 m: walls in one line
+    /// end to end are cut as one, no fade where they meet).
+    free: [bool; 2],
+}
+
+/// Where a point lies by a patch's cut walls: the nearest point of the nearest wall's line,
+/// the unit vector from it out to the point (the side), the distance, the weight of the
+/// cut there (0 to 1: faded in from the wall's ends) and the segment's unit normal.
+#[derive(Clone, Copy, Debug)]
+pub struct WallCut {
+    pub at: [f64; 2],
+    pub out: [f64; 2],
+    pub d: f64,
+    pub w: f64,
+    pub n: [f64; 2],
 }
 
 /// A zebra crossing (`paint::ZEBRA`) as the surface query sees it: bars of `bar` every
@@ -911,7 +947,26 @@ impl SceneTerrain {
                 // (every island reaching into the patch's rectangle: one across the border
                 // of two patches is raised in both, each over its own part)
                 let isl = islands.iter().enumerate().filter(|(_, i)| i.bb[0] <= x1 && i.bb[1] >= p.x0 && i.bb[2] <= z1 && i.bb[3] >= p.z0).map(|(k, _)| k).collect();
-                PatchRt { p: p.clone(), islands: isl }
+                // (the retaining walls through the patch: their whole lines, for the fade
+                // from their own ends)
+                let holding: Vec<&crate::format::Wall> = scene.walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).collect();
+                let ends: Vec<[f64; 2]> = holding.iter().flat_map(|w| [w.pts[0], w.pts[w.pts.len() - 1]]).collect();
+                let cuts = holding
+                    .iter()
+                    .filter_map(|w| {
+                        let bb = w.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q[0]), b[1].max(q[0]), b[2].min(q[1]), b[3].max(q[1])]);
+                        let bb = [bb[0] - WALL_CUT, bb[1] + WALL_CUT, bb[2] - WALL_CUT, bb[3] + WALL_CUT];
+                        (bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0).then(|| {
+                            let mut cum = vec![0.0];
+                            for s in w.pts.windows(2) {
+                                cum.push(cum[cum.len() - 1] + (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]));
+                            }
+                            let free = [w.pts[0], w.pts[w.pts.len() - 1]].map(|e| ends.iter().filter(|q| (q[0] - e[0]).hypot(q[1] - e[1]) < 0.5).count() <= 1);
+                            CutWall { pts: w.pts.clone(), cum, bb, free }
+                        })
+                    })
+                    .collect();
+                PatchRt { p: p.clone(), islands: isl, cuts }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -2086,12 +2141,86 @@ impl SceneTerrain {
         h
     }
 
+    /// Where (x, z) lies by the retaining walls through patch `pi` (`CutWall`): the nearest
+    /// within `WALL_CUT` of its line where the patch's surface either side of it differs by
+    /// 0.15 m or more (the weight rising to 1 by 0.35 m), or `None`. Not on a ribbon's
+    /// asphalt (faded out from 0.2 m outside its edge to 0.3 m inside): the carriageway
+    /// keeps its own surface, which a wall beside it does not cross (where two walls meet
+    /// near a street's edge the nearer one changes, a step along the street).
+    pub fn wall_cut(&self, pi: usize, x: f64, z: f64) -> Option<WallCut> {
+        let pr = &self.patches[pi];
+        let mut best: Option<WallCut> = None;
+        for cw in &pr.cuts {
+            if x < cw.bb[0] || x > cw.bb[1] || z < cw.bb[2] || z > cw.bb[3] {
+                continue;
+            }
+            let n = cw.pts.len();
+            let total = cw.cum[n - 1];
+            for i in 0..n - 1 {
+                let (a, b) = (cw.pts[i], cw.pts[i + 1]);
+                let l = cw.cum[i + 1] - cw.cum[i];
+                if l < 1e-9 {
+                    continue;
+                }
+                let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+                let u = (x - a[0]) * e[0] + (z - a[1]) * e[1];
+                let uc = u.clamp(0.0, l);
+                let c = [a[0] + e[0] * uc, a[1] + e[1] * uc];
+                let d = (x - c[0]).hypot(z - c[1]);
+                if d >= WALL_CUT || best.is_some_and(|bc| d >= bc.d) {
+                    continue;
+                }
+                // (past the wall's own ends: none; inside, faded in from them)
+                if (i == 0 && u < 0.0) || (i + 2 == n && u > l) {
+                    continue;
+                }
+                let along = cw.cum[i] + uc;
+                let nr = [-e[1], e[0]];
+                let out = if d > 1e-9 {
+                    [(x - c[0]) / d, (z - c[1]) / d]
+                } else {
+                    nr
+                };
+                let w = smoothstep(if cw.free[0] { along } else { f64::INFINITY }.min(if cw.free[1] { total - along } else { f64::INFINITY }) / WALL_CUT_END);
+                best = Some(WallCut { at: c, out, d, w, n: nr });
+            }
+        }
+        let mut bc = best?;
+        for h in self.hits(x, z).iter().flatten() {
+            if h.beyond == 0.0 && h.gap == NO_GAP {
+                bc.w *= smoothstep((h.d.abs() - h.lat.asphalt(h.d) + 0.3) / 0.5);
+            }
+        }
+        if bc.w <= 0.0 {
+            return None;
+        }
+        let p = &pr.p;
+        let side = |k: f64| p.sample(&p.h, bc.at[0] + k * WALL_CUT * bc.n[0], bc.at[1] + k * WALL_CUT * bc.n[1]);
+        bc.w *= smoothstep(((side(1.0) - side(-1.0)).abs() - 0.15) / 0.2);
+        (bc.w > 0.0).then_some(bc)
+    }
+
+    /// The patch raster's height at (x, z), by a retaining wall through the patch its own
+    /// side's: read `WALL_CUT` m out from the wall's line (`wall_cut`), so the surface
+    /// meets the wall's face level on both sides (the step is inside the wall).
+    #[inline]
+    fn patch_h(&self, pi: usize, x: f64, z: f64) -> f64 {
+        let p = &self.patches[pi].p;
+        if !self.patches[pi].cuts.is_empty() {
+            if let Some(c) = self.wall_cut(pi, x, z) {
+                let k = c.w * (WALL_CUT - c.d);
+                return p.sample(&p.h, x + k * c.out[0], z + k * c.out[1]);
+            }
+        }
+        p.sample(&p.h, x, z)
+    }
+
     /// Patch surface at (x, z): baked height, kerbs of raised islands, roughness on the
     /// paved area.
     fn patch_height(&self, pi: usize, x: f64, z: f64) -> f64 {
         let pr = &self.patches[pi];
         let p = &pr.p;
-        let mut h = p.sample(&p.h, x, z);
+        let mut h = self.patch_h(pi, x, z);
         let sdf = p.sample(&p.sdf, x, z);
         if sdf > 0.0 && !p.kerb.is_empty() {
             let kb = p.sample(&p.kerb, x, z);

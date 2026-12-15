@@ -161,7 +161,7 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             )
         })
         .collect();
-    for p in t.patches() {
+    for (pi, p) in t.patches().enumerate() {
         if tiles.overlaps(
             [
                 p.x0,
@@ -171,7 +171,7 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             ],
             4.0,
         ) {
-            patch_surface(tiles, t, isl, p, &squares);
+            patch_surface(tiles, t, isl, pi, p, &squares);
         }
     }
     for (pts, bb, kerb) in &isl.v {
@@ -243,6 +243,7 @@ fn patch_surface(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     isl: &Islands,
+    pi: usize,
     p: &Patch,
     squares: &[(&[P2], [f64; 4], bool)],
 ) {
@@ -330,6 +331,16 @@ fn patch_surface(
                 v[c] = Vec3::new(x as f32, hy[idx[c]], z as f32); // world f32 (made chunk-relative later)
             }
             let (cx, cz) = node(i, k);
+            // A retaining wall's line across the cell (`SceneTerrain::wall_cut`): the cell is
+            // cut along it, each side at its own level up to the line (inside the wall), no
+            // face across the step rising in front of the wall's lower face.
+            let cut = {
+                let m = 0.5 * st as f64 * p.cell;
+                t.wall_cut(pi, cx + m, cz + m).and_then(|c| {
+                    let f: [f64; 4] = v.map(|q| (q.x as f64 - c.at[0]) * c.n[0] + (q.z as f64 - c.at[1]) * c.n[1]);
+                    (f.iter().any(|&a| a > 0.0) && f.iter().any(|&a| a < 0.0)).then_some((c, f))
+                })
+            };
             let bld = tiles.at(cx + 0.25, cz + 0.25, LAYER_JUNCTION);
             let jit = hash(cx.floor() as i64, cz.floor() as i64 + 7777);
             let sqv = ij.map(|(a, b)| in_sq(a, b));
@@ -354,7 +365,7 @@ fn patch_surface(
             let n_sq = sq4.iter().filter(|&&q| q).count();
             let asphalt = if n_sq >= 2 { sq_paving } else { street_asphalt };
             let verge = shade(VERGE, 0.95 + 0.1 * jit);
-            if s4.iter().all(|&s| s <= 0.0) {
+            if s4.iter().all(|&s| s <= 0.0) && cut.is_none() {
                 if n_sq == 0 || n_sq == 4 {
                     bld.colour = asphalt;
                     let c = (v[0] + v[2]) / 2.0;
@@ -403,21 +414,60 @@ fn patch_surface(
                 }
                 continue;
             }
-            // Split along the diagonal with the smaller sdf change (follows the contour).
-            let tris = if (s4[0] - s4[2]).abs() <= (s4[1] - s4[3]).abs() {
-                [[0, 1, 2], [0, 2, 3]]
+            // Split along the diagonal with the smaller sdf change (follows the contour); a cut
+            // cell in the two parts either side of the wall's line, fanned.
+            let tris: Vec<Vec<Cv>> = if let Some((c, f)) = cut {
+                let corner = |j: usize| Cv {
+                    p: v[j],
+                    s: s4[j],
+                    edge: false,
+                };
+                let mut out = Vec::new();
+                for sg in [1.0, -1.0] {
+                    let mut poly: Vec<Cv> = Vec::new();
+                    for j in 0..4 {
+                        let jn = (j + 1) % 4;
+                        let (fa, fb) = (sg * f[j], sg * f[jn]);
+                        if fa >= 0.0 {
+                            poly.push(corner(j));
+                        }
+                        if (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0) {
+                            let u = fa / (fa - fb);
+                            let q = v[j].lerp(v[jn], u as f32);
+                            // (on the line: this side's level, just off it)
+                            let (x, z) = (q.x as f64 + sg * 0.01 * c.n[0], q.z as f64 + sg * 0.01 * c.n[1]);
+                            let y = (surface_y(t, isl, x, z) - t.patch_kerb(x, z)) as f32;
+                            poly.push(Cv {
+                                p: Vec3::new(q.x, y, q.z),
+                                s: s4[j] + (s4[jn] - s4[j]) * u,
+                                edge: false,
+                            });
+                        }
+                    }
+                    for e in 1..poly.len().saturating_sub(1) {
+                        out.push(vec![poly[0], poly[e], poly[e + 1]]);
+                    }
+                }
+                out
             } else {
-                [[0, 1, 3], [1, 2, 3]]
-            };
-            for tri in tris {
-                let poly: Vec<Cv> = tri
-                    .iter()
-                    .map(|&j| Cv {
-                        p: v[j],
-                        s: s4[j],
-                        edge: false,
+                let tris = if (s4[0] - s4[2]).abs() <= (s4[1] - s4[3]).abs() {
+                    [[0, 1, 2], [0, 2, 3]]
+                } else {
+                    [[0, 1, 3], [1, 2, 3]]
+                };
+                tris.iter()
+                    .map(|tri| {
+                        tri.iter()
+                            .map(|&j| Cv {
+                                p: v[j],
+                                s: s4[j],
+                                edge: false,
+                            })
+                            .collect()
                     })
-                    .collect();
+                    .collect()
+            };
+            for poly in tris {
                 let p1 = clip_s(&poly, lim, true, true);
                 if p1.len() < 3 {
                     continue;

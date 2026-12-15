@@ -50,4 +50,20 @@ pub struct Jetty {
 pub struct LotWall {
     pub name: String,
     pub utm: Vec<[f64; 2]>,
+    /// The higher side is a level terrace up to the wall's top (a footway beside the road
+    /// above, a railing on the wall): no parapet, the wall's top at the road's edge level
+    /// there, and the ground between the wall and the road's formation made level at it.
+    #[serde(default)]
+    pub terrace: bool,
+    /// Thickness [m] (default `junction::LOT_THICK`): thinner where it parts two streets
+    /// close beside each other.
+    #[serde(default)]
+    pub thick: Option<f64>,
+    /// Its top over the higher side [m] (default `junction::LOT_PARAPET`).
+    #[serde(default)]
+    pub parapet: Option<f64>,
+    /// Its hold on the paving either side fades in over this distance from its ends [m]
+    /// (default `junction::HOLD_END`): shorter for a short wall.
+    #[serde(default)]
+    pub hold_end: Option<f64>,
 }

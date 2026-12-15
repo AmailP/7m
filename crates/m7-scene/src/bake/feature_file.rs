@@ -256,7 +256,7 @@ mod tests {
         let (f, _) = for_bake("tusa-cefalu", None).unwrap();
         assert_eq!(f.squares.len(), 9);
         assert_eq!(f.jetties.len(), 1);
-        assert_eq!(f.lot_walls.len(), 2);
+        assert_eq!(f.lot_walls.len(), 3);
         assert!(f.landmarks.is_some());
         assert_eq!(f.parking_rows.len(), 1);
         assert_eq!(f.nose_in_rows.len(), 1);

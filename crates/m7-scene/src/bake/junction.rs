@@ -83,7 +83,13 @@ pub struct LevelWall {
     /// The least step between the two levels the hold acts on [m] (below it the paving
     /// either side is one surface).
     pub step: f64,
+    /// The hold fades in over this distance from the wall's ends [m] (`HOLD_END`).
+    pub end: f64,
 }
+
+/// How far from a terrace wall's line (`digitised::LotWall::terrace`) the road above is
+/// looked for [m].
+const TERRACE_REACH: f64 = 10.0;
 
 /// Thickness of a street's wall over a lower square [m]: its face just past the street's
 /// formation, its body wide enough to take the step between the patch's 0.5 m nodes.
@@ -166,7 +172,7 @@ pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares
                 let run: Vec<usize> = (i..=last).filter(|&m| want[m].is_some()).collect();
                 if road.samples[last].s - road.samples[i].s >= LOT_RUN && run.len() >= 3 {
                     let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
-                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_STEP };
+                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_STEP, end: HOLD_END };
                     for &m in &run {
                         let (wp, floor, ye, _) = want[m].unwrap();
                         let q = &road.samples[m];
@@ -200,7 +206,7 @@ pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares
 /// design where a street's asphalt is there (the road above, a ramp below), else the
 /// square's own level (below), else the lidar. A street's edge along the wall gets its
 /// wall flag (no embankment out from it). Returns the walls, their levels and the report.
-pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::LocalFrame, t: &SceneTerrain, roads: &mut [crate::format::Road], dem: &dyn Fn(P2) -> f64, squares: &[Square]) -> (Vec<Wall>, Vec<LevelWall>, String) {
+pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::LocalFrame, t: &SceneTerrain, roads: &mut [crate::format::Road], grid: &mut crate::format::Grid, dem: &dyn Fn(P2) -> f64, squares: &[Square]) -> (Vec<Wall>, Vec<LevelWall>, String) {
     let street_y = |p: P2| {
         t.hits(p[0], p[1])
             .iter()
@@ -209,6 +215,24 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
             .min_by(|a, b| a.d.abs().total_cmp(&b.d.abs()))
             .map(|h| t.design_y(h.road, h.s, h.d))
     };
+    // (below the wall, a street running along it: its asphalt edge on the wall's side, so
+    // the floor held flat up to the wall meets that edge - held at the street's crown 4 m
+    // out, the floor stood 7-9 cm over the edge, a trough along it seen as a lighter strip
+    // 1 m out from the arches car park's wall)
+    let road_edge_y = |p: P2, wall: P2, street: bool| {
+        t.hits(p[0], p[1])
+            .iter()
+            .flatten()
+            .filter(|h| (!street || t.is_street(h.road)) && h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.asphalt(h.d))
+            .min_by(|a, b| a.d.abs().total_cmp(&b.d.abs()))
+            .map(|h| {
+                let (dl, dr) = (-h.lat.asphalt(-1.0), h.lat.asphalt(1.0));
+                let (ql, qr) = (t.point(h.road, h.seg, h.t, dl), t.point(h.road, h.seg, h.t, dr));
+                let d = if line::dist(ql, wall) < line::dist(qr, wall) { dl } else { dr };
+                t.design_y(h.road, h.s, d)
+            })
+    };
+    let street_edge_y = |p: P2, wall: P2| road_edge_y(p, wall, true);
     let mut walls = Vec::new();
     let mut levels = Vec::new();
     let mut names = Vec::new();
@@ -229,29 +253,87 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
         };
         let vote: f64 = (0..n).map(|i| dem(at(i, 4.0)) - dem(at(i, -4.0))).sum();
         let sg = if vote >= 0.0 { 1.0 } else { -1.0 };
-        let mut w = Wall { pts: pts.clone(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
-        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_WALL_STEP };
+        let thick = lw.thick.unwrap_or(LOT_THICK);
+        let parapet = if lw.terrace { 0.0 } else { lw.parapet.unwrap_or(LOT_PARAPET) };
+        let mut w = Wall { pts: pts.clone(), foot: Vec::new(), top: Vec::new(), thick, kind: crate::format::wall::RETAINING };
+        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick, step: LOT_WALL_STEP, end: lw.hold_end.unwrap_or(HOLD_END) };
+        // (a terrace: per point the road's formation edge on the higher side, its distance
+        // from the wall's line and the road's surface there, within `TERRACE_REACH`)
+        let edge = |i: usize| {
+            // (from past the wall's higher face; a formation over 1 m above the lower side)
+            let floor = dem(at(i, -sg * 4.0)) + 1.0;
+            (3..=(TERRACE_REACH / 0.25) as usize).map(|j| 0.25 * j as f64).find_map(|u| {
+                let q = at(i, sg * u);
+                let y = t.height_at(q[0], q[1]);
+                (t.formation_gap(q[0], q[1]) < 0.0 && y > floor).then_some((u, y))
+            })
+        };
+        let edges: Vec<Option<(f64, f64)>> = (0..n).map(|i| if lw.terrace { edge(i) } else { None }).collect();
         for i in 0..n {
             let (ph, pl) = (at(i, sg * 4.0), at(i, -sg * 4.0));
-            let high = street_y(ph).unwrap_or_else(|| dem(ph));
-            let low = street_y(pl).or_else(|| squares.iter().find(|q| q.contains(pl)).map(|q| q.level(pl))).unwrap_or_else(|| dem(pl));
+            // (no street 4 m up: a narrow one closer, at its edge on the wall's side)
+            let near_street = || (1..=16).map(|j| 0.25 * j as f64).find_map(|u| street_edge_y(at(i, sg * (0.5 * thick + u)), pts[i]));
+            let high = edges[i].map(|e| e.1).or_else(|| street_y(ph)).or_else(near_street).unwrap_or_else(|| dem(ph));
+            // (a road that is not a street below: its edge too, ahead of the lidar)
+            let low = street_edge_y(pl, pts[i]).or_else(|| squares.iter().find(|q| q.contains(pl)).map(|q| q.level(pl))).or_else(|| road_edge_y(pl, pts[i], false))
+                // (no road or square below: the lidar 4 m out; for a narrow edge, its
+                // thickness given, the ground at its foot - 4 m out, down a bank beside
+                // Via Tusa, sank the terrain by the foot into a pit, a slot to the sky)
+                .unwrap_or_else(|| if lw.thick.is_some() { dem(at(i, -sg * (0.5 * thick + 0.5))) - 0.25 } else { dem(pl) });
             let m = nrm(i);
             w.foot.push(low - 0.3);
-            w.top.push(high + LOT_PARAPET);
+            w.top.push(high + parapet);
             l.high.push(high);
             l.low.push(low);
             l.up.push([sg * m[0], sg * m[1]]);
         }
+        // The terrace: the grid's nodes between the wall's line and the road's formation
+        // edge set to the edge's level (the lidar's ground there dipped up to 0.6 m between
+        // them, folds behind the wall's top).
+        let mut levelled = (0usize, 0.0f64);
+        if lw.terrace {
+            let bb = pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
+            let g = &mut grid.fine;
+            let (cell, gx0, gz0) = (g.cell, g.x0, g.z0);
+            let (i0, i1) = (((bb[0] - TERRACE_REACH - gx0) / cell).floor().max(0.0) as usize, (((bb[1] + TERRACE_REACH - gx0) / cell).ceil().max(0.0) as usize).min(g.nx - 1));
+            let (k0, k1) = (((bb[2] - TERRACE_REACH - gz0) / cell).floor().max(0.0) as usize, (((bb[3] + TERRACE_REACH - gz0) / cell).ceil().max(0.0) as usize).min(g.nz - 1));
+            for k in k0..=k1 {
+                for gi in i0..=i1 {
+                    let p = g.pos(gi, k);
+                    // (abreast of a segment, on the higher side, short of the road's edge)
+                    let hit = (0..n - 1).find_map(|i| {
+                        let (a, b) = (pts[i], pts[i + 1]);
+                        let l = line::dist(a, b).max(1e-9);
+                        let u = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (l * l);
+                        let m = [sg * -(b[1] - a[1]) / l, sg * (b[0] - a[0]) / l];
+                        let o = (p[0] - a[0]) * m[0] + (p[1] - a[1]) * m[1];
+                        let (ea, eb) = (edges[i]?, edges[i + 1]?);
+                        let reach = ea.0 + u * (eb.0 - ea.0);
+                        ((0.0..=1.0).contains(&u) && o > 0.0 && o < reach).then(|| ea.1 + u * (eb.1 - ea.1))
+                    });
+                    let Some(y) = hit else { continue };
+                    let (px, pz) = (p[0], p[1]);
+                    if t.formation_gap(px, pz) < 0.0 {
+                        continue;
+                    }
+                    let old = g.get(gi, k) as f64;
+                    if old.is_finite() {
+                        levelled = (levelled.0 + 1, levelled.1.max((y - old).abs()));
+                        g.set(gi, k, y as f32);
+                    }
+                }
+            }
+        }
         let hmin = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(f64::INFINITY, f64::min);
         let hmax = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(0.0, f64::max);
-        names.push(format!("{} ({:.0} m, {:.1}-{:.1} m high)", lw.name, line::length(&pts), hmin, hmax));
+        names.push(format!("{} ({:.0} m, {:.1}-{:.1} m high{})", lw.name, line::length(&pts), hmin, hmax, if lw.terrace { format!("; a level terrace behind it: {} ground nodes set to the road's edge level, by up to {:.2} m", levelled.0, levelled.1) } else { String::new() }));
         for (ri, road) in roads.iter_mut().enumerate() {
             if !t.is_street(ri) {
                 continue;
             }
             for q in road.samples.iter_mut() {
                 for k in 0..2 {
-                    let u = (q.hw[k] + q.verge.max(q.kerb[k]) + 0.5 * LOT_THICK) * if k == 0 { -1.0 } else { 1.0 };
+                    let u = (q.hw[k] + q.verge.max(q.kerb[k]) + 0.5 * thick) * if k == 0 { -1.0 } else { 1.0 };
                     let e = [q.p[0] + u * q.n[0], q.p[1] + u * q.n[1]];
                     if pts.windows(2).any(|sg| super::features::seg_dist(sg[0], sg[1], e) < 0.75) {
                         q.flags |= if k == 0 { flags::WALL_LEFT } else { flags::WALL_RIGHT };
@@ -328,7 +410,7 @@ fn level_side(walls: &[LevelWall], p: P2) -> Option<Side> {
         // (where the two levels come within the wall's `step` of each other the paving
         // either side is one surface again)
         if high - low >= w.step {
-            let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / HOLD_END) * smoothstep((high - low - w.step) / 0.5) };
+            let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / w.end) * smoothstep((high - low - w.step) / 0.5) };
             best = Some((dist, side));
         }
     }
@@ -809,6 +891,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             let mut sh = 0.0;
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
             let hits = t.hits(p[0], p[1]);
+            let in_square = squares.iter().any(|q| q.contains(p));
             let land = hits.iter().flatten().find_map(|h| landing(t, h));
             // The ribbon whose asphalt is nearest, and whether one not joined to it is near.
             let lead = hits.iter().flatten().filter(|h| on_ribbon(h)).min_by(|a, b| (a.d.abs() - a.lat.asphalt(a.d)).total_cmp(&(b.d.abs() - b.lat.asphalt(b.d)))).map(|h| h.road);
@@ -849,7 +932,9 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 let to_end = (if open_end(0) { f64::INFINITY } else { h.s - ss[0].s }).min(if open_end(ss.len() - 1) { f64::INFINITY } else { ss[ss.len() - 1].s - h.s });
                 let w = kf * if h.road == 0 { 4.0 } else { 1.0 } * smoothstep((hw + 1.0 - h.d.abs()) / 2.0) * smoothstep(to_end / END_FADE);
                 if w > 0.0 {
-                    let y = design(t, &h);
+                    // (on a square past the asphalt: the asphalt's edge carried on, no verge
+                    // drop - a trough 5 cm deep along a street's edge in a car park)
+                    let y = if h.d.abs() > hw && in_square { design(t, &Hit { d: h.d.signum() * hw, ..h }) } else { design(t, &h) };
                     sw += w;
                     sh += w * y;
                     if w > 0.05 {
