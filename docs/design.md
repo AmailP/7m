@@ -1210,7 +1210,10 @@ position, so the result does not depend on the order chunks are built in.
   steps). (3) Paved ground cover (squares, quays, car parks) in built-up places: about 5 %
   of its 4 m cells are tried, the vehicle along the nearest wall or building edge (at least
   7 m long, within 6 m) 0.55 m off it, at most 4 within 300 m of each other. (4) Lay-bys of
-  the open main road: the first spot with room in 150 m, then 600-1300 m on.
+  the open main road: the first spot with room in 150 m, then 600-1300 m on. (5) Last, with
+  random streams of their own so that nothing placed before moves: up to six hatchback
+  4x4s (`FOUR_BY_FOUR_MOST`) in the kerbside room the others left on the streets, then on
+  the main road through the towns, 150 m apart.
 - *Kerbside geometry.* The outer side `KERB_GAP` (0.3 m) inside the formation edge
   (asphalt + verge or kerbed pavement), checked over the vehicle's length plus 1 m. The
   inner side must stay outside the driven lane: on roads with painted edges outside the
@@ -1226,6 +1229,13 @@ position, so the result does not depend on the order chunks are built in.
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
   parts merged for the props), collider, `axles`, `low_boxes` and slot length are derived.
+  `vehicles::build_body` gives a kind's body without its wheels (their centres from
+  `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
+  KIND[,COLOUR[,body]]` stands one beside the car in the lot. The hatchback 4x4
+  (`hatchback_4x4`) shares the hatchback's loft (`hatch_loft`, `hatch_face_lamps`) and was
+  fitted by measurement to a four-view drawing of the later series (wheelbase and tracks
+  from the earlier series' dimension sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
+  145/80 R13 tyres, 0.18 m under the body.
 - *Never.* Within 12 m of a junction node (a road's end on another road's formation);
   within 6 m beyond the half width of a railway bridge, viaduct or portal (scenery), 7 m of
   the railway, 15 m of a level crossing's box, 4 m of a minor road or 10 m of its ends

@@ -714,7 +714,8 @@ fn run(args: Vec<String>) {
         cam.top_height = h.clamp(5.0, 3000.0);
     }
     app.insert_resource(cam);
-    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon[,COLOUR]`: a parked period vehicle 6 m ahead (screenshots).
+    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4[,COLOUR[,body]]`:
+    // a parked period vehicle beside the car (screenshots); `body`: without its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
     }

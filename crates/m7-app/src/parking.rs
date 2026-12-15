@@ -1,6 +1,7 @@
 //! Parked vehicles in the real-road scenes: the period city cars, vans, saloons,
 //! hatchbacks and sports saloons of `vehicles` left at the kerb in the villages and towns, on a few squares and quays, and one at a
-//! time in lay-bys along the open road.
+//! time in lay-bys along the open road; and a few hatchback 4x4s at the kerb of village
+//! streets.
 //!
 //! Placement is a pure function of the baked scene (no scene format change, no rebake):
 //! `place` walks every street and the main road's town stretches (between a place's town
@@ -64,6 +65,7 @@ fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
             VehicleKind::CityCar,
         ],
         VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::CityCar],
+        VehicleKind::Hatchback4x4 => &[VehicleKind::Hatchback4x4],
         VehicleKind::CityCar => &[VehicleKind::CityCar],
     }
 }
@@ -88,6 +90,10 @@ fn rows(scene: &Scene) -> ParkingRows {
 static ROWS: Mutex<Vec<(String, ParkingRows)>> = Mutex::new(Vec::new());
 /// `fits`' host for a vehicle in a marked parking row (not a road index).
 const ROW: usize = usize::MAX - 1;
+/// Most hatchback 4x4s added to a scene (step 5 of `place`).
+const FOUR_BY_FOUR_MOST: usize = 6;
+/// Nearest two of those 4x4s stand to each other [m].
+const FOUR_BY_FOUR_APART: f64 = 150.0;
 /// Most vehicles on squares and quays within 300 m of each other.
 const SQUARE_MAX: usize = 4;
 /// Steepest ground a vehicle is left on (grade along and across combined).
@@ -629,7 +635,22 @@ impl<'a> Ctx<'a> {
         r: &mut impl FnMut() -> f64,
     ) -> Option<f64> {
         let (kind0, colour) = Self::pick(r);
-        let kinds = fallbacks(kind0);
+        self.try_kerb_as(ri, s, side, area, fallbacks(kind0), colour, r)
+    }
+
+    /// `try_kerb` for a vehicle of the first of `kinds` that fits, in palette colour
+    /// `colour`.
+    #[allow(clippy::too_many_arguments)]
+    fn try_kerb_as(
+        &mut self,
+        ri: usize,
+        s: f64,
+        side: f64,
+        area: Area,
+        kinds: &[VehicleKind],
+        colour: usize,
+        r: &mut impl FnMut() -> f64,
+    ) -> Option<f64> {
         let s0 = s;
         let gap = KERB_GAP + (r() - 0.5) * 0.1;
         let flip = r();
@@ -1196,6 +1217,52 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
             s += if parked { 600.0 } else { 150.0 } + r() * 700.0;
         }
     }
+    // 5. A few hatchback 4x4s, the country's own car: added after everything else, each
+    // with a random stream of its own, so no vehicle placed above moves or goes. In the
+    // room the others left: at the kerb of the village streets, then of the main road
+    // through the towns, `FOUR_BY_FOUR_APART` from each other.
+    {
+        let mut done: Vec<[f64; 2]> = Vec::new();
+        let mut runs: Vec<(usize, [f64; 2], Area)> = Vec::new();
+        for (ri, road) in scene.roads.iter().enumerate() {
+            if road.kind == RoadKind::Street {
+                runs.push((ri, [8.0, t.road_length(ri) - 8.0], Area::Street));
+            }
+        }
+        for &(_, range) in &towns {
+            runs.push((0, [range[0] + 10.0, range[1] - 10.0], Area::TownRoad));
+        }
+        for (ri, range, area) in runs {
+            if done.len() >= FOUR_BY_FOUR_MOST {
+                break;
+            }
+            if range[1] - range[0] < 14.0 {
+                continue;
+            }
+            let p0 = t.road_point(ri, range[0], 0.0).0;
+            let mut r = cx.rng(5000, p0[0], p0[1]);
+            let first = if r() < 0.5 { -1.0 } else { 1.0 };
+            let colour = ((r() * PALETTE.len() as f64) as usize).min(PALETTE.len() - 1);
+            let mut s = range[0] + r() * 0.5 * (range[1] - range[0]);
+            'run: while s < range[1] {
+                let p = t.road_point(ri, s, 0.0).0;
+                let near = |q: &[f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]) < FOUR_BY_FOUR_APART;
+                if !done.iter().any(near) {
+                    for side in [first, -first] {
+                        let kinds = [VehicleKind::Hatchback4x4];
+                        if cx
+                            .try_kerb_as(ri, s, side, area, &kinds, colour, &mut r)
+                            .is_some()
+                        {
+                            done.push(p);
+                            break 'run;
+                        }
+                    }
+                }
+                s += 2.0;
+            }
+        }
+    }
     cx.placed
 }
 
@@ -1341,7 +1408,7 @@ mod tests {
     /// building, or overlapping another vehicle; every one standing on its wheels.
     #[test]
     fn parked_vehicles_clear_of_lanes_walls_and_each_other() {
-        for (id, range) in [(SceneId::TusaCefalu, 60..=150usize)] {
+        for (id, range) in [(SceneId::TusaCefalu, 60..=160usize)] {
             let Ok(road) = scene::road(id) else {
                 eprintln!("{} not baked: parked vehicle check skipped", id.key());
                 continue;
