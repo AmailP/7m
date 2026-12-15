@@ -47,6 +47,7 @@ pub(crate) fn gather_input(
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
+    choice: Res<crate::cars::CarChoice>,
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
@@ -95,6 +96,7 @@ pub(crate) fn gather_input(
     // (Fixed keys.)
     let mut help = fixed(&[KeyCode::KeyH, KeyCode::F1]);
     let mut neutral = just(Action::Neutral);
+    let mut lever = just(Action::Transfer);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel
@@ -142,6 +144,8 @@ pub(crate) fn gather_input(
         reset |= pad.just_pressed(GamepadButton::Select);
         help |= pad.just_pressed(GamepadButton::Start);
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
+        // D-pad down: the 4x4 lever (the D-pad has nothing else).
+        lever |= pad.just_pressed(GamepadButton::DPadDown);
         // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
         let ry = pad.get(GamepadAxis::RightStickY).unwrap_or(0.0);
         if !*rstick_held && ry.abs() > 0.6 {
@@ -200,6 +204,11 @@ pub(crate) fn gather_input(
         down = false;
         neutral = false;
         reset = false;
+        lever = false;
+    }
+    if lever {
+        // (A car without a transfer ignores it.)
+        sim.0.toggle_transfer();
     }
     if neutral {
         sim.0.queue_neutral();
@@ -226,8 +235,8 @@ pub(crate) fn gather_input(
     if just(Action::Body) {
         view.body_mode = view.body_mode.next();
     }
-    if just(Action::Engine) {
-        // Engine swap: 2.0 l <-> 1.6 l.
+    if just(Action::Engine) && sim.0.kind.engine_swap() {
+        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the hatchback has one engine).
         use m7_physics::engine::EngineParams;
         let next = if sim.0.car.params().engine.id == "2.0" {
             EngineParams::i4_1600()
@@ -235,6 +244,17 @@ pub(crate) fn gather_input(
             EngineParams::i4_2000()
         };
         sim.0.car.set_engine(next);
+    }
+    if just(Action::Car) && !flags.paused {
+        // Next car, rebuilt at the scene's start; the choice is saved for the next run.
+        let next = sim.0.kind.next();
+        sim.0.set_car(next);
+        info!("car: {}", next.label());
+        if choice.persist {
+            if let Err(e) = crate::cars::save_to(&crate::cars::file(), next) {
+                warn!("{e}");
+            }
+        }
     }
     if just(Action::NextScene) && !flags.paused {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
@@ -318,8 +338,13 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     let alpha = (rel[0] * right[0] + rel[1] * right[1]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
     let wb = sim.car.params().wheelbase;
     let delta = (2.0 * wb * alpha.sin() / look).atan();
-    // Road-wheel angle at full lock (rack travel scales the 24.7 deg of the base car).
-    let full = (24.7 * sim.car.params().steering.rack_travel / 0.050).to_radians();
+    // Road-wheel angle at full lock (rack travel scales the 24.7 deg of the base car;
+    // another car's from its steering geometry).
+    let full = if sim.kind == crate::cars::CarKind::Roadster {
+        (24.7 * sim.car.params().steering.rack_travel / 0.050).to_radians()
+    } else {
+        sim.car.info().full_lock_deg.abs().to_radians()
+    };
     r.steer = (delta / full).clamp(-1.0, 1.0);
     // Target speed: 50 km/h, less where the road ahead bends tightly (lateral 0.6 g).
     let mut kmax: f64 = 0.0;
@@ -364,8 +389,11 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     static LAST_SHIFT: AtomicU64 = AtomicU64::new(0);
     let gear = tl.gear;
     let last = LAST_SHIFT.load(Ordering::Relaxed);
+    // Up at 5500 rpm (500 under a lower limiter), up to the top gear.
+    let up_rpm = 5500f64.min(sim.car.params().engine.limiter_rpm - 500.0);
+    let top = sim.car.params().driveline.ratios.len() as i32;
     if sim.ticks.saturating_sub(last) > 1000 || last > sim.ticks {
-        let shift = if gear <= 0 || (tl.rpm > 5500.0 && gear < 5) {
+        let shift = if gear <= 0 || (tl.rpm > up_rpm && gear < top) {
             Some(true)
         } else if tl.rpm < 1800.0 && gear > 1 {
             Some(false)

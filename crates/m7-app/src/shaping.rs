@@ -41,6 +41,11 @@ pub struct InputShaper {
     pub front_alpha: f64,
     /// Road-wheel angle at full lock [deg] for the current rack travel, set by the sim.
     pub full_lock_deg: f64,
+    /// The car's steering-wheel rotation lock to lock [deg] and wheelbase [m], set by the
+    /// sim (the hands' speed limit is in steering-wheel degrees; the stick's corner is the
+    /// car's own).
+    pub wheel_turn_deg: f64,
+    pub wheelbase: f64,
     /// Body-slip rate [rad/s]: yaw rate (positive left) minus the turn rate of the path
     /// (lateral acceleration / speed), set by the sim; the stick's catch in a slide.
     pub slip_rate: f64,
@@ -91,6 +96,8 @@ impl Default for InputShaper {
             throttle_cap: 1.0,
             front_alpha: 0.0,
             full_lock_deg: 24.7,
+            wheel_turn_deg: WHEEL_TURN,
+            wheelbase: STICK_WHEELBASE,
             slip_rate: 0.0,
             flick: true,
             flick_state: Flick::default(),
@@ -162,6 +169,9 @@ pub const HAND_SPEED: f64 = 800.0;
 /// Steering-wheel rotation for the car's full lock, lock to lock [deg] (about 1.7 turns;
 /// the same figure as the wheel settings' default).
 pub const WHEEL_TURN: f64 = 612.0;
+/// The roadster's wheelbase [m]: the stick's corner (`stick_steer_limit`) unless the sim
+/// sets the car's own (`InputShaper::wheelbase`).
+pub const STICK_WHEELBASE: f64 = 2.225;
 /// Rear slip angle [deg] at which the stick's slide mode (caster countersteer) starts to
 /// fade in, and where it is fully in.
 pub const SLIDE_FROM: f64 = 4.0;
@@ -239,7 +249,12 @@ impl InputShaper {
 
     /// The hands' steering rate in lock fractions per second (`HAND_SPEED`).
     pub fn hand_rate() -> f64 {
-        HAND_SPEED / (WHEEL_TURN / 2.0)
+        Self::hand_rate_for(WHEEL_TURN)
+    }
+
+    /// The same for a steering wheel of `wheel_turn` degrees lock to lock.
+    pub fn hand_rate_for(wheel_turn: f64) -> f64 {
+        HAND_SPEED / (wheel_turn / 2.0)
     }
 
     /// Keyboard steering at forward speed `v` [m/s] with `lock` [deg] at full lock: (limit,
@@ -305,9 +320,13 @@ impl InputShaper {
     /// tyres' slip (together about the grip peak, see the constants), plus whatever
     /// the tail is already out by so there is always opposite lock available.
     pub fn stick_steer_limit(v: f64, rear_alpha: f64, lock: f64) -> f64 {
-        const WHEELBASE: f64 = 2.225;
+        Self::stick_steer_limit_wb(v, rear_alpha, lock, STICK_WHEELBASE)
+    }
+
+    /// `stick_steer_limit` for a car of wheelbase `wheelbase` [m].
+    pub fn stick_steer_limit_wb(v: f64, rear_alpha: f64, lock: f64, wheelbase: f64) -> f64 {
         let v = v.abs().max(3.0);
-        let kinematic = (WHEELBASE * STICK_GRIP * 9.81 / (v * v)).atan().to_degrees();
+        let kinematic = (wheelbase * STICK_GRIP * 9.81 / (v * v)).atan().to_degrees();
         let fast = ((v - STICK_FAST_FROM) / (STICK_FAST_TO - STICK_FAST_FROM)).clamp(0.0, 1.0);
         let top = ((v - STICK_FAST_TO) / (STICK_TOP_V - STICK_FAST_TO)).clamp(0.0, 1.0);
         let margin = STICK_MARGIN
@@ -342,7 +361,7 @@ impl InputShaper {
             let extra = if opposite { rear_alpha } else { 0.0 };
             let lock = self.full_lock_deg.max(5.0);
             let limit = if self.traction_aid {
-                Self::stick_steer_limit(v, extra, lock)
+                Self::stick_steer_limit_wb(v, extra, lock, self.wheelbase)
             } else {
                 1.0
             };
@@ -406,7 +425,7 @@ impl InputShaper {
                 self.flick_state = Flick::default();
             }
             // Hands, not a thumb: the angle mode's share moves no faster than `HAND_SPEED`.
-            let cap = Self::hand_rate() * dt;
+            let cap = Self::hand_rate_for(self.wheel_turn_deg) * dt;
             step = w * step + (1.0 - w) * step.clamp(-cap, cap);
             self.steer = (self.steer + step).clamp(-1.0, 1.0);
         } else {
@@ -496,7 +515,7 @@ impl InputShaper {
             0.0
         };
         let limit = if self.traction_aid {
-            Self::stick_steer_limit(speed.abs(), extra, lock)
+            Self::stick_steer_limit_wb(speed.abs(), extra, lock, self.wheelbase)
         } else {
             1.0
         };
@@ -515,6 +534,8 @@ impl InputShaper {
         *self = InputShaper {
             traction_aid: self.traction_aid,
             flick: self.flick,
+            wheel_turn_deg: self.wheel_turn_deg,
+            wheelbase: self.wheelbase,
             ..InputShaper::default()
         };
     }

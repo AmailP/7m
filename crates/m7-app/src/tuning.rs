@@ -591,6 +591,48 @@ pub fn find(name: &str) -> Option<&'static Tunable> {
     registry().iter().find(|t| t.name == name)
 }
 
+/// Whether a tunable exists on the car with these parameters: the limited-slip settings
+/// only with a limited-slip differential, the caster adjustment only on a double-wishbone
+/// front (shimmed upper ball joint), a spring rate only where the axle has coil springs
+/// (a leaf-sprung axle's rate is in the leaf). The others are on every car.
+pub fn applies(t: &Tunable, p: &CarParams) -> bool {
+    use m7_physics::driveline::DiffKind;
+    use m7_physics::params::Suspension;
+    let lsd = |p: &CarParams| {
+        p.drive.drive.diff == DiffKind::ClutchLsd
+            || p.drive
+                .transfer
+                .as_ref()
+                .is_some_and(|t| t.drive.diff == DiffKind::ClutchLsd)
+    };
+    match t.name {
+        n if n.starts_with("lsd.") => lsd(p),
+        "front.caster_adjust_deg" => matches!(p.front.suspension, Suspension::DoubleWishbone(_)),
+        "front.spring_rate" => !matches!(p.front.suspension, Suspension::LeafAxle(_)),
+        "rear.spring_rate" => !matches!(p.rear.suspension, Suspension::LeafAxle(_)),
+        _ => true,
+    }
+}
+
+/// The tunables of a car (those that `applies` to its parameters), with their registry
+/// index (the drawer's rows).
+pub fn for_car(p: &CarParams) -> impl Iterator<Item = (usize, &'static Tunable)> + '_ {
+    registry()
+        .iter()
+        .enumerate()
+        .filter(move |(_, t)| applies(t, p))
+}
+
+/// A tunable's allowed range on a car: the registry's, except where a car's own default
+/// lies outside it (the small hatchback's clutch).
+pub fn range(t: &Tunable, kind: crate::cars::CarKind) -> (f64, f64) {
+    use crate::cars::CarKind;
+    match (kind, t.name) {
+        (CarKind::Hatchback4x4, "driveline.clutch_capacity") => (60.0, 400.0),
+        _ => (t.min, t.max),
+    }
+}
+
 /// Checks across fields after a set of changes (the per-entry range is checked first).
 pub fn validate(p: &CarParams) -> Result<(), String> {
     let d = &p.driveline;
@@ -712,6 +754,47 @@ mod tests {
             );
         }
         validate(&p).unwrap();
+    }
+
+    /// Each car lists only the tunables it has (the hatchback 4x4: no limited-slip
+    /// settings with its open differentials, no caster shims on its struts, no rear coil
+    /// rate on its leaf springs); every listed default is within its range for that car,
+    /// and every listed tunable changes something on that car's model.
+    #[test]
+    fn tunables_list_per_car() {
+        use crate::cars::CarKind;
+        let names = |k: CarKind| -> Vec<&str> {
+            for_car(&k.params()).map(|(_, t)| t.name).collect()
+        };
+        assert_eq!(names(CarKind::Roadster).len(), registry().len(), "the roadster has them all");
+        let h = names(CarKind::Hatchback4x4);
+        for n in ["lsd.preload", "lsd.ramp_drive", "lsd.ramp_coast", "front.caster_adjust_deg", "rear.spring_rate"] {
+            assert!(!h.contains(&n), "{n} listed on the hatchback 4x4");
+        }
+        for n in ["front.spring_rate", "rear.bump_damping", "front.arb_rate", "driveline.ratio_5", "brakes.bias"] {
+            assert!(h.contains(&n), "{n} missing on the hatchback 4x4");
+        }
+        for k in CarKind::ALL {
+            let p = k.params();
+            validate(&p).unwrap();
+            let mut car = m7_physics::Car::new(p.clone());
+            for (_, t) in for_car(&p) {
+                let (lo, hi) = range(t, k);
+                let v = (t.get)(&p);
+                assert!(v >= lo - 1e-9 && v <= hi + 1e-9, "{k:?} {} default {v} outside [{lo}, {hi}]", t.name);
+                // Within the range, a change reaches the model: either a rebuild or a
+                // per-step field that differs (never a value nothing reads).
+                let mut q = p.clone();
+                let x = if v + 0.1 * (hi - lo) <= hi { v + 0.1 * (hi - lo) } else { v - 0.1 * (hi - lo) };
+                (t.set)(&mut q, if is_integer(t) { x.round() } else { x });
+                if validate(&q).is_err() {
+                    continue;
+                }
+                assert!(((t.get)(&q) - v).abs() > 1e-12, "{k:?} {}", t.name);
+                car.apply_params(q).unwrap_or_else(|e| panic!("{k:?} {}: {e}", t.name));
+                car.apply_params(p.clone()).unwrap();
+            }
+        }
     }
 
     #[test]

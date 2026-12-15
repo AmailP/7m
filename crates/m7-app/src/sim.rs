@@ -1,6 +1,7 @@
 //! The simulation: car physics + input shaping + contacts + cones, advanced in fixed 1 ms
 //! ticks. Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
+use crate::cars::CarKind;
 use crate::cones::Cone;
 use crate::contact::{resolve, CarKin, ContactForce, ContactState};
 use crate::layout::Layout;
@@ -42,6 +43,10 @@ pub struct ContactStats {
 
 pub struct Sim {
     pub car: Car,
+    /// Which car this is (`set_car`).
+    pub kind: CarKind,
+    /// Bumped on every car change (the renderer, HUD, replay buffer and skid marks follow).
+    pub car_gen: u32,
     pub layout: Layout,
     /// Ground under the car (also handed to the car): the lot's `layout.terrain()`, or the
     /// road scene's terrain.
@@ -104,6 +109,8 @@ impl Sim {
         car.set_terrain(terrain.clone());
         let mut sim = Sim {
             car,
+            kind: CarKind::Roadster,
+            car_gen: 0,
             layout,
             terrain,
             scene: SceneId::Lot,
@@ -172,6 +179,32 @@ impl Sim {
         self.reset_cones();
         self.reset_to_start();
         Ok(())
+    }
+
+    /// Switch cars: a new car model of that kind on its default setup, at the current
+    /// scene's start (cones back, rails stay bent). Nothing happens for the same kind.
+    pub fn set_car(&mut self, kind: CarKind) {
+        if kind == self.kind {
+            return;
+        }
+        let mut car = Car::new(kind.params());
+        car.set_terrain(self.terrain.clone());
+        self.car = car;
+        self.kind = kind;
+        self.car_gen = self.car_gen.wrapping_add(1);
+        self.contacts.clear();
+        self.reset_cones();
+        self.reset_to_start();
+    }
+
+    /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
+    /// rear drive is now engaged.
+    pub fn toggle_transfer(&mut self) -> bool {
+        if self.car.params().drive.transfer.is_some() {
+            let on = !self.car.transfer_engaged();
+            self.car.set_transfer(on);
+        }
+        self.car.transfer_engaged()
     }
 
     pub fn reset_to_start(&mut self) {
@@ -466,6 +499,8 @@ impl Sim {
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
         self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
         self.shaper.full_lock_deg = self.car.info().full_lock_deg.abs();
+        self.shaper.wheel_turn_deg = self.kind.wheel_turn_deg(self.car.params());
+        self.shaper.wheelbase = self.car.params().wheelbase;
         self.shaper.slip_rate = InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed);
         let mut c = self.shaper.update(raw, t.speed, rear_slip, rear_alpha, DT);
         if self.pending_neutral {
@@ -481,7 +516,7 @@ impl Sim {
             self.pending_down -= 1;
         }
 
-        let kin = CarKin::of(&self.car);
+        let kin = CarKin::with_shape(&self.car, self.kind.shape());
 
         // Static world contacts.
         resolve(

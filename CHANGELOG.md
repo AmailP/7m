@@ -13,6 +13,15 @@
   Tab, Esc and the F keys stay fixed, and **Reset to defaults** brings the layout back.
   Saved in `controls.json` under `"keyboard"` (files without it get the defaults). The help
   screen, the HUD and the telemetry panel show the keys as bound.
+- A second car to drive: the hatchback 4x4, a small 1980s three-door hatchback (965 cc,
+  48 CV, front drive with part-time four-wheel drive, struts in front, a leaf-sprung rigid
+  axle behind). O switches car (also the **Car** row in the drawer's Engine & setups tab,
+  or `--car roadster|hatchback-4x4`, `?car=` on the web); the choice made in the game is
+  remembered (`car.json`). X (D-pad down on a gamepad) moves its 4x4 lever, shown on the
+  HUD as "4x4 in / out". Its own dials, engine note, chase and left-hand-drive cockpit
+  views, steering (about 3.5 turns lock to lock), contact outline and setups (in a
+  `hatchback-4x4` folder in the setups folder); the drawer and the MCP tools list only
+  the tunables it has. The engine key is the roadster's only.
 
 ## 0.2.1
 

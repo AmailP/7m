@@ -26,6 +26,9 @@ pub struct EngineParams {
     rpm: AtomicU32,
     load: AtomicU32,
     volume: AtomicU32,
+    /// The car's engine note (`cars::EngineVoice`): the 2nd, 4th, 6th and half order
+    /// weights, the hardening with load, the hiss.
+    voice: [AtomicU32; 6],
 }
 
 fn store(a: &AtomicU32, v: f32) {
@@ -57,6 +60,7 @@ pub struct EngineDecoder {
     lp: f32,
     counter: u32,
     target: (f32, f32, f32),
+    voice: [f32; 6],
 }
 
 impl Iterator for EngineDecoder {
@@ -69,6 +73,7 @@ impl Iterator for EngineDecoder {
                 load(&self.params.load),
                 load(&self.params.volume),
             );
+            self.voice = std::array::from_fn(|i| load(&self.params.voice[i]));
         }
         self.counter = (self.counter + 1) % 64;
         // Smooth parameter changes (no zipper noise).
@@ -83,18 +88,19 @@ impl Iterator for EngineDecoder {
         self.phase = (self.phase + f_crank / self.sample_rate as f32) % 2.0;
         let p = self.phase * std::f32::consts::PI;
         let fire = 2.0 * p; // firing order component (2nd order of the crank)
-        let mut s = 0.55 * (2.0 * fire).sin()
-            + 0.30 * (4.0 * fire).sin()
-            + 0.18 * (6.0 * fire).sin()
-            + 0.15 * p.sin();
+        let w = &self.voice;
+        let mut s = w[0] * (2.0 * fire).sin()
+            + w[1] * (4.0 * fire).sin()
+            + w[2] * (6.0 * fire).sin()
+            + w[3] * p.sin();
         // Harder edge with load: soft clip.
-        let drive = 1.0 + 3.0 * self.load;
+        let drive = 1.0 + w[4] * self.load;
         s = (s * drive).tanh() / drive.tanh();
         // Intake/exhaust hiss with throttle.
         self.noise = self.noise.wrapping_mul(1664525).wrapping_add(1013904223);
         let n = (self.noise >> 9) as f32 / (1u32 << 23) as f32 - 1.0;
         self.lp += (n - self.lp) * 0.15;
-        s += self.lp * 0.25 * self.load;
+        s += self.lp * w[5] * self.load;
         Some(s * self.vol * (0.35 + 0.65 * self.load))
     }
 }
@@ -129,6 +135,7 @@ impl Decodable for EngineSound {
             lp: 0.0,
             counter: 0,
             target: (900.0, 0.0, 0.0),
+            voice: [0.0; 6],
         }
     }
 }
@@ -515,7 +522,12 @@ fn feed(
     };
     store(&audio.params.rpm, rpm);
     store(&audio.params.load, load.clamp(0.0, 1.0));
-    let vol = if silent { 0.0 } else { 0.18 };
+    let voice = sim.0.kind.voice();
+    let w = [voice.orders[0], voice.orders[1], voice.orders[2], voice.orders[3], voice.edge, voice.hiss];
+    for (a, x) in audio.params.voice.iter().zip(w) {
+        store(a, x);
+    }
+    let vol = if silent { 0.0 } else { voice.volume };
     store(&audio.params.volume, vol);
 
     let fz_nom = (wheels.iter().map(|x| x.fz).sum::<f32>() / 4.0).max(500.0);

@@ -5,16 +5,65 @@ what the help has no room for. Building, testing and the developer tools are in
 [developing.md](developing.md); the real-road scenes and their data in
 [real-roads.md](real-roads.md).
 
+## Choosing a car
+
+Two cars can be driven:
+
+- the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
+  1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
+- the **hatchback 4x4**: a small 1980s three-door hatchback, steel unibody, a 965 cc
+  four of 48 CV, five gears, front drive with a lever for the rear axle (part-time
+  four-wheel drive, no centre differential, open differentials), struts in front, a
+  leaf-sprung rigid axle behind, an unassisted rack with about 3.5 turns lock to lock.
+  Left-hand drive.
+
+Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
+**Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
+`7m --car roadster` or `7m --car hatchback-4x4` (the web build: `?car=hatchback-4x4`).
+The car is rebuilt at the start of the scene you are in, on its default setup, and the
+replay buffer starts again. The choice made in the game is remembered for the next start
+(`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
+applies to that run only.
+
+What follows the car: the dials (the hatchback's speedometer reads to 160 km/h, its rev
+counter to 7000 rpm, red from 5700), the engine note, the cameras (a taller chase view;
+the cockpit view from the left-hand seat), the steering (the keyboard and stick ask for the
+same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so the
+hatchback's slower rack takes longer from lock to lock), the setup drawer's rows and its
+setups, and the contact outline.
+
+### The 4x4 lever
+
+The hatchback drives its front wheels. X (remappable, **4x4 lever in / out**; on a
+gamepad, D-pad down) moves the lever: in, the rear axle is coupled rigidly to the front
+one, so both turn together and the drive is shared by grip; out, front drive again. The
+HUD's top line shows **4x4 in** or **4x4 out**, and the drawer's car row has the lever
+too. Every car change starts with the lever out. On the roadster the key does nothing.
+
+On dry tarmac keep it out. There is no centre differential, so in a corner the front
+wheels, which run on a wider arc, must turn as fast as the rears: the tyres scrub
+against each other and the drive line winds up. On full lock at a quarter throttle the
+fronts end up braking (about 3 % slip backwards) while the rears push (3 to 9 % forwards):
+the car runs wider, with more slip angle at the front, and is slower round the circle
+(15 km/h after eight seconds against 17 in front drive). Off the lock it hardly matters. It pulls away a little better
+in: 32 km/h after three seconds of full throttle against 29 km/h in front drive (the
+self-test's figures), because the front tyres no longer spin as the weight moves back.
+The lever is meant for gravel, mud, snow and wet grass, where the tyres can slip enough
+to let the wind-up go.
+
 ## The HUD
 
-- Bottom left, as on the car's dash: the speedometer (0-240 km/h, with the speed in figures
-  at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300) with the gear
+- Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
+  the hatchback 4x4, with the speed in figures at the bottom of the dial) and the rev
+  counter (x1000 rpm, red from 7300 on the roadster, 5700 on the hatchback) with the gear
   in its centre.
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
 - Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
   coloured green to red by how much each tyre slides, with the frame's twist.
-- Top line: engine, camera, flex, body, input device and aids, and tags while they apply:
+- Top line: engine (with the engine key on the roadster), the 4x4 lever on the hatchback
+  (**4x4 in** / **4x4 out**, with its key), camera, flex, body, input device and aids, and
+  tags while they apply:
   **SLIDE** (the rear axle slides, above 15 km/h), **CONTACT** (the car touches an
   obstacle), **SCRAPE** (the underbody touches the ground), **PAUSED**. Top right: frame
   rate and physics rate; on a road scene also the kilometre along the route and the next
@@ -42,7 +91,9 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
 | input aids on / off | T |
-| engine 2.0 l / 1.6 l | L |
+| engine 2.0 l / 1.6 l (roadster) | L |
+| 4x4 lever in / out (hatchback 4x4) | X |
+| next car | O |
 | engine sound on / off | V |
 | screenshot with notes | I (F12 too) |
 
@@ -66,7 +117,7 @@ action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...)
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
 "camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
-[...], "screenshot": [...]}`. A file without the section, a missing action or an entry
+[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...]}`. A file without the section, a missing action or an entry
 that does not make sense (an unknown name, a fixed key, more than two keys) gives that
 action its default keys.
 
@@ -206,13 +257,22 @@ with the location line instead.
 
 ## Setup drawer
 
-Tab opens the setup drawer while you drive. It has one tab per group (Tyres F, Tyres R,
-Springs & dampers, Roll & alignment, Differential, Brakes, Aero & steering, Driveline,
-Frame) plus **Engine & setups**, **Controller** and **Keyboard** (see [Keyboard](#keyboard)). Each row has a slider, fine - / +
+Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
+group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
+steering, Driveline, Frame) plus **Engine & setups**, **Controller** and **Keyboard** (see [Keyboard](#keyboard)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
-let go. **Engine & setups** switches the engine, resets the whole setup, saves and loads
-named setups, and shows where your files are, with a button that opens the setups folder.
+let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
+switches the engine (the roadster; the hatchback has one), resets the whole setup, saves
+and loads named setups, and shows where your files are, with a button that opens the
+setups folder.
+
+Each car has only the rows it has. The hatchback 4x4 has no **Differential** tab (its
+differentials are open), no caster shims (its struts have none) and no rear spring rate
+(the rear springs are the leaves); its clutch row goes down to 60 Nm, under its own
+120 Nm. Setups are per car: the roadster's are the files in the setups folder, the
+hatchback's those in its `hatchback-4x4` folder inside it; one car's setup does not load
+on the other. The built-in **road** and **drift** setups are the roadster's.
 It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 ### Setups
@@ -436,7 +496,8 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

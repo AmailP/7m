@@ -145,6 +145,7 @@ pub const DRIVE: Section = Section {
         row(&[Act(Action::ShiftDown)], "shift down  (1, N, R)"),
         row(&[Act(Action::Neutral)], "neutral"),
         row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
+        row(&[Act(Action::Transfer)], "4x4 lever in / out (hatchback)"),
         row(&[Act(Action::Aids)], "input aids on / off"),
     ],
 };
@@ -153,6 +154,7 @@ pub const CAR: Section = Section {
     title: "CAR & SCENE",
     note: None,
     rows: &[
+        row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4"),
         row(&[Act(Action::Reset)], "reset the car where it is"),
         row(
             &[Act(Action::Restart)],
@@ -224,6 +226,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("X")], "handbrake"),
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
+        row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
     ],

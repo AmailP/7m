@@ -257,6 +257,9 @@ pub struct VehicleMesh {
     pub glass: MeshBuilder,
     /// Whether the four wheels are merged into `body` (`build`) or left out (`build_body`).
     pub wheels: bool,
+    /// A rigid rear axle (beam and differential) as a part of its own, in a frame centred
+    /// between the rear wheel centres (`build_driven`); None: merged into `body`.
+    pub axle: Option<MeshBuilder>,
 }
 
 impl VehicleMesh {
@@ -277,26 +280,44 @@ pub fn build_body(kind: VehicleKind, colour: usize) -> VehicleMesh {
     assemble(kind, colour, false)
 }
 
-fn assemble(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
-    let paint = PALETTE[colour % PALETTE.len()].1;
-    let mut vm = VehicleMesh {
+/// Build a driven vehicle's body: as `build_body`, and a rigid rear axle (the hatchback
+/// 4x4's) left out as a part of its own in `VehicleMesh::axle`, to move with the wheels.
+pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
+    let mut vm = new_mesh(false);
+    vm.axle = Some(MeshBuilder::new());
+    fill(&mut vm, kind, colour);
+    vm
+}
+
+fn new_mesh(wheels: bool) -> VehicleMesh {
+    VehicleMesh {
         body: MeshBuilder::new(),
         glass: MeshBuilder::new(),
         wheels,
-    };
+        axle: None,
+    }
+}
+
+fn assemble(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
+    let mut vm = new_mesh(wheels);
+    fill(&mut vm, kind, colour);
+    vm
+}
+
+fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
+    let paint = PALETTE[colour % PALETTE.len()].1;
     vm.glass.colour = GLASS;
     match kind {
         VehicleKind::CityCar => {
             let (fabric, guard, slots) = city_variant(colour);
-            city_car(&mut vm, paint, fabric, guard, slots)
+            city_car(vm, paint, fabric, guard, slots)
         }
-        VehicleKind::Van => van(&mut vm, paint),
-        VehicleKind::Saloon => saloon(&mut vm, paint, vinyl_roof(kind, colour)),
-        VehicleKind::Hatchback => hatchback(&mut vm, paint, colour),
-        VehicleKind::SportSaloon => sport_saloon(&mut vm, paint),
-        VehicleKind::Hatchback4x4 => hatchback_4x4(&mut vm, paint, colour),
+        VehicleKind::Van => van(vm, paint),
+        VehicleKind::Saloon => saloon(vm, paint, vinyl_roof(kind, colour)),
+        VehicleKind::Hatchback => hatchback(vm, paint, colour),
+        VehicleKind::SportSaloon => sport_saloon(vm, paint),
+        VehicleKind::Hatchback4x4 => hatchback_4x4(vm, paint, colour),
     }
-    vm
 }
 
 /// The two boxes that stand for a vehicle on the `low` preset (body up to the waist,
@@ -3362,12 +3383,14 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
     // Under the tail: the rigid axle and its differential (offset to the left), the leaf
     // springs, the propeller shaft, the cross silencer and its tailpipe.
     b.colour = DARK;
-    b.prism(Vec3::new(xr, rw, -0.54), Vec3::new(xr, rw, 0.54), 0.032);
-    b.cuboid(
-        Vec3::new(xr + 0.02, rw - 0.01, -0.09),
-        Vec3::new(0.07, 0.07, 0.075),
-        Quat::from_rotation_z(std::f32::consts::FRAC_PI_4),
-    );
+    match vm.axle.as_mut() {
+        // A driven car's axle moves with its wheels: its own part, centred between them.
+        Some(a) => {
+            a.colour = DARK;
+            hatch_4x4_axle(a, 0.0, 0.0);
+        }
+        None => hatch_4x4_axle(b, xr, rw),
+    }
     for s in [-1.0f32, 1.0] {
         b.prism(
             Vec3::new(xr + 0.52, 0.31, s * 0.50),
@@ -3389,6 +3412,17 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         Vec3::new(xr - 0.22, 0.345, 0.42),
         Vec3::new(-1.68, 0.365, 0.46),
         0.02,
+    );
+}
+
+/// The hatchback 4x4's rigid rear axle: the beam between the hubs and the differential
+/// (offset to the left), centred at (`x`, `y`) on the centreline.
+fn hatch_4x4_axle(b: &mut MeshBuilder, x: f32, y: f32) {
+    b.prism(Vec3::new(x, y, -0.54), Vec3::new(x, y, 0.54), 0.032);
+    b.cuboid(
+        Vec3::new(x + 0.02, y - 0.01, -0.09),
+        Vec3::new(0.07, 0.07, 0.075),
+        Quat::from_rotation_z(std::f32::consts::FRAC_PI_4),
     );
 }
 

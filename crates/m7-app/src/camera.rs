@@ -524,12 +524,14 @@ fn update_camera(
     let car_pos = car.translation;
     let fwd = car.rotation * Vec3::X;
     let flat_fwd = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
+    // Where the cameras sit on this car.
+    let cc = sim.0.kind.camera();
 
     // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
     // steps, entering / leaving replay.
     if !st.initialised || rewind.snap_camera {
         st.chase_dir = chase_target_dir(flat_fwd, Vec3::new(vel.x, 0.0, vel.z));
-        st.chase_pos = car_pos - st.chase_dir * 6.0 + Vec3::Y * 2.1;
+        st.chase_pos = car_pos - st.chase_dir * cc.chase_back + Vec3::Y * cc.chase_up;
         st.initialised = true;
     }
 
@@ -563,14 +565,14 @@ fn update_camera(
             let target = chase_target_dir(flat_fwd, Vec3::new(vel.x, 0.0, vel.z));
             let k_dir = 1.0 - (-dt * 3.0).exp();
             st.chase_dir = ease_dir(st.chase_dir, target, k_dir);
-            let target = car_pos - st.chase_dir * 6.0 + Vec3::Y * 2.1;
+            let target = car_pos - st.chase_dir * cc.chase_back + Vec3::Y * cc.chase_up;
             let k_pos = 1.0 - (-dt * 8.0).exp();
             st.chase_pos = st.chase_pos.lerp(target, k_pos);
             let ground = ground_at(&sim.0, st.chase_pos);
             st.chase_pos.y = st.chase_pos.y.max(ground + 0.4);
             // (The eased position stays as it is; only the view is pulled in past a wall
             // or a bank between it and the car.)
-            let anchor = car_pos + Vec3::Y * 0.7;
+            let anchor = car_pos + Vec3::Y * cc.chase_look;
             let pos = unblocked(&sim.0, anchor, st.chase_pos, f32::NEG_INFINITY);
             // (Pulled in quickly, let out slowly: no flicker when the clear length
             // hovers about a wall's edge.)
@@ -580,12 +582,13 @@ fn update_camera(
             st.chase_pull += (want - st.chase_pull) * (1.0 - (-dt * rate).exp());
             let pos = anchor + (st.chase_pos - anchor) * st.chase_pull;
             *cam = Transform::from_translation(pos)
-                .looking_at(car_pos + Vec3::Y * 0.7 + st.chase_dir * 2.0, Vec3::Y);
+                .looking_at(car_pos + Vec3::Y * cc.chase_look + st.chase_dir * cc.chase_ahead, Vec3::Y);
             62.0
         }
         CamMode::Cockpit => {
-            // Driver's eyes, right-hand seat (+Z), inside the helmet (back faces culled).
-            let eye = car.transform_point(Vec3::new(-0.27, 0.97, 0.24));
+            // Driver's eyes: the roadster's in the right-hand seat (+Z), inside the helmet
+            // (back faces culled); the hatchback's in the left-hand seat.
+            let eye = car.transform_point(Vec3::from_array(cc.eye));
             let look = car.rotation * Quat::from_rotation_z(-0.08);
             *cam = Transform {
                 translation: eye,
@@ -621,7 +624,7 @@ fn update_camera(
     // Keep the chase camera warm while in other modes so switching back is smooth.
     if st.mode != CamMode::Chase {
         st.chase_dir = flat_fwd;
-        st.chase_pos = car_pos - flat_fwd * 6.0 + Vec3::Y * 2.1;
+        st.chase_pos = car_pos - flat_fwd * cc.chase_back + Vec3::Y * cc.chase_up;
     }
 }
 
