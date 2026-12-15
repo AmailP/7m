@@ -1300,12 +1300,21 @@ pub(crate) fn terrain_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
     h
 }
 
+/// The step's face under a cut along a retaining wall's line (`wall_cut_tri`): its four
+/// corners (on the line at the low side's level, then at the high side's) and a point
+/// behind it.
+pub(crate) type Curtain = ([Vec3; 4], Vec3);
+
 /// A terrain triangle across a village retaining wall's line (`terrain_y`), cut along it:
 /// the parts either side (each a convex polygon), the points on the line at the low
 /// side's level 0.15 m under it on the low side and at the ground 1 m behind the line
 /// (at most the wall's top) on the high side. `None` where no wall's line crosses it (of
-/// those that do, the segment nearest its middle, within the wall's ends).
-pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Option<(Vec<Vec<Vec3>>, Option<([Vec3; 4], Vec3)>)> {
+/// those that do, the segment nearest its middle, within the wall's ends). A part that
+/// another wall's line crosses in turn (two walls a metre or two apart, one ending in front
+/// of the other) is cut along that one too, and so on: cut along the nearer wall only, the
+/// part behind it kept the ground behind the farther wall up to the farther wall's line
+/// and stood in front of that wall's face as a pale spike (r8 shot w11lo).
+pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Option<(Vec<Vec<Vec3>>, Vec<Curtain>)> {
     let c = (tri[0] + tri[1] + tri[2]) / 3.0;
     let segs = sh.walls.get(&wall_cell(c.x as f64, c.z as f64))?;
     let street: Vec<&WallSeg> = segs.iter().filter(|w| w.street).collect();
@@ -1327,66 +1336,95 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
             (sd * w.high, u >= w.ends[0] && u <= w.ends[1])
         })
     };
-    // The wall: the nearest to the triangle's middle whose line crosses it, its middle
-    // abreast of it (past the wall's end the step's face below closes the slot).
     let mut walls: Vec<usize> = street.iter().map(|w| w.wall).collect();
     walls.sort_unstable();
     walls.dedup();
-    let (wall, f) = walls
-        .into_iter()
-        .filter_map(|wall| {
-            let s3 = [signed(wall, tri[0])?, signed(wall, tri[1])?, signed(wall, tri[2])?];
-            let f = s3.map(|q| q.0);
-            (signed(wall, c)?.1 && f.iter().any(|&a| a > 1e-6) && f.iter().any(|&a| a < -1e-6)).then(|| (wall, f, dist(near(wall, c.x as f64, c.z as f64).unwrap(), c.x as f64, c.z as f64)))
-        })
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(w, f, _)| (w, f))?;
-    let mut out = Vec::new();
-    let mut on_line: [Vec<Vec3>; 2] = [Vec::new(), Vec::new()];
-    for sg in [1.0, -1.0] {
-        let high = sg > 0.0;
-        let mut poly = Vec::new();
-        for j in 0..3 {
-            let k = (j + 1) % 3;
-            let (fa, fb) = (sg * f[j], sg * f[k]);
-            if fa >= 0.0 {
-                poly.push(tri[j]);
+    // The wall to cut polygon `poly` (middle `m`) along: the nearest to its middle whose
+    // line crosses it, its middle abreast of it (past the wall's end the step's face below
+    // closes the slot), of those not in `done`; with the signed distances of the vertices.
+    let pick = |poly: &[Vec3], m: Vec3, done: &[usize]| {
+        walls
+            .iter()
+            .filter(|w| !done.contains(w))
+            .filter_map(|&wall| {
+                let f: Vec<f64> = poly.iter().map(|&v| signed(wall, v).map(|q| q.0)).collect::<Option<_>>()?;
+                (signed(wall, m)?.1 && f.iter().any(|&a| a > 1e-6) && f.iter().any(|&a| a < -1e-6)).then(|| (wall, f, dist(near(wall, m.x as f64, m.z as f64).unwrap(), m.x as f64, m.z as f64)))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(w, f, _)| (w, f))
+    };
+    // Polygon `poly` (middle `m`) cut along `wall`'s line: the parts and the step's face.
+    let cut = |poly: &[Vec3], m: Vec3, wall: usize, f: &[f64]| -> Option<(Vec<Vec<Vec3>>, Option<Curtain>)> {
+        let n = poly.len();
+        let mut out = Vec::new();
+        let mut on_line: [Vec<Vec3>; 2] = [Vec::new(), Vec::new()];
+        for sg in [1.0, -1.0] {
+            let high = sg > 0.0;
+            let mut part = Vec::new();
+            for j in 0..n {
+                let k = (j + 1) % n;
+                let (fa, fb) = (sg * f[j], sg * f[k]);
+                if fa >= 0.0 {
+                    part.push(poly[j]);
+                }
+                if (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0) {
+                    // (the crossing from the lower-numbered end, the same for both triangles)
+                    let (pa, pb, ga, gb) = if (poly[j].x, poly[j].z) < (poly[k].x, poly[k].z) { (poly[j], poly[k], f[j], f[k]) } else { (poly[k], poly[j], f[k], f[j]) };
+                    let q = pa.lerp(pb, (ga / (ga - gb)) as f32);
+                    let w = near(wall, q.x as f64, q.z as f64)?;
+                    let nr = w.normal();
+                    let (u, _) = w.locate(q.x as f64, q.z as f64);
+                    let u = u.clamp(0.0, 1.0);
+                    let y = if high {
+                        let top = w.top[0] + u * (w.top[1] - w.top[0]);
+                        t.ground_at(q.x as f64 + w.high * nr[0], q.z as f64 + w.high * nr[1]).min(top)
+                    } else {
+                        w.low[0] + u * (w.low[1] - w.low[0]) - 0.15
+                    };
+                    part.push(q.with_y(y as f32));
+                    on_line[high as usize].push(q.with_y(y as f32));
+                }
             }
-            if (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0) {
-                // (the crossing from the lower-numbered end, the same for both triangles)
-                let (pa, pb, ga, gb) = if (tri[j].x, tri[j].z) < (tri[k].x, tri[k].z) { (tri[j], tri[k], f[j], f[k]) } else { (tri[k], tri[j], f[k], f[j]) };
-                let q = pa.lerp(pb, (ga / (ga - gb)) as f32);
-                let w = near(wall, q.x as f64, q.z as f64)?;
-                let n = w.normal();
-                let (u, _) = w.locate(q.x as f64, q.z as f64);
-                let u = u.clamp(0.0, 1.0);
-                let y = if high {
-                    let top = w.top[0] + u * (w.top[1] - w.top[0]);
-                    t.ground_at(q.x as f64 + w.high * n[0], q.z as f64 + w.high * n[1]).min(top)
-                } else {
-                    w.low[0] + u * (w.low[1] - w.low[0]) - 0.15
-                };
-                poly.push(q.with_y(y as f32));
-                on_line[high as usize].push(q.with_y(y as f32));
+            if part.len() >= 3 {
+                out.push(part);
             }
         }
-        if poly.len() >= 3 {
-            out.push(poly);
+        // The step's face along the line, facing the low side: closed where the wall's own
+        // body does not stand, no slot to the sky.
+        let curtain = match (&on_line[0][..], &on_line[1][..]) {
+            ([l0, l1], [h0, h1]) => {
+                let (h0, h1) = if l0.distance_squared(*h0) <= l0.distance_squared(*h1) { (*h0, *h1) } else { (*h1, *h0) };
+                let w = near(wall, m.x as f64, m.z as f64)?;
+                let nr = w.normal();
+                let back = (*l0 + *l1) / 2.0 + Vec3::new((w.high * nr[0]) as f32, 0.0, (w.high * nr[1]) as f32);
+                Some(([*l0, *l1, h1, h0], back))
+            }
+            _ => None,
+        };
+        Some((out, curtain))
+    };
+    let (wall, f) = pick(&tri, c, &[])?;
+    let (parts, curtain) = cut(&tri, c, wall, &f)?;
+    let mut curtains: Vec<Curtain> = curtain.into_iter().collect();
+    // (each part, with the walls it was cut along so far; at most three cuts deep)
+    let mut todo: std::collections::VecDeque<(Vec<Vec3>, Vec<usize>)> = parts.into_iter().map(|p| (p, vec![wall])).collect();
+    let mut out = Vec::new();
+    while let Some((poly, done)) = todo.pop_front() {
+        let m = poly.iter().copied().sum::<Vec3>() / poly.len() as f32;
+        let next = if done.len() < 3 { pick(&poly, m, &done) } else { None };
+        match next.and_then(|(w2, f2)| cut(&poly, m, w2, &f2).map(|r| (w2, r))) {
+            Some((w2, (parts, curtain))) => {
+                curtains.extend(curtain);
+                for p in parts {
+                    let mut d = done.clone();
+                    d.push(w2);
+                    todo.push_back((p, d));
+                }
+            }
+            None => out.push(poly),
         }
     }
-    // The step's face along the line, facing the low side: closed where the wall's own
-    // body does not stand, no slot to the sky.
-    let curtain = match (&on_line[0][..], &on_line[1][..]) {
-        ([l0, l1], [h0, h1]) => {
-            let (h0, h1) = if l0.distance_squared(*h0) <= l0.distance_squared(*h1) { (*h0, *h1) } else { (*h1, *h0) };
-            let w = near(wall, c.x as f64, c.z as f64)?;
-            let n = w.normal();
-            let back = (*l0 + *l1) / 2.0 + Vec3::new((w.high * n[0]) as f32, 0.0, (w.high * n[1]) as f32);
-            Some(([*l0, *l1, h1, h0], back))
-        }
-        _ => None,
-    };
-    Some((out, curtain))
+    Some((out, curtains))
 }
 
 /// Terrain mesh: 32 m pieces on the absolute 32 m grid at 2, 4, 8 or 16 m by distance from
@@ -1507,7 +1545,7 @@ pub(crate) fn terrain_mesh(
                                     b.tri(pc[0], pc[e], pc[e + 1], Some(centre - Vec3::Y * 100.0));
                                 }
                             }
-                            if let Some((q, back)) = curtain {
+                            for (q, back) in curtain {
                                 // (the earth of the step's face, as the skirts')
                                 let keep = b.colour;
                                 b.colour = SKIRT;

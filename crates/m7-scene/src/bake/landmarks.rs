@@ -87,8 +87,12 @@ fn rock_building(t: &SceneTerrain, pts: Vec<P2>, above: f64, shade: u8) -> Build
 /// top reads 28.3-29.2 m over its 9 x 9 m square of the orthophoto (the merlons to 29.6 m,
 /// the crenels' sills a metre lower), its seaward foot about 19.5 m; the keep's flat top
 /// 43.0-43.4 m over 29.5 m ground; the house beside it 41-42 m; the wing 33-35 m.
+///
+/// Colours: rough rubble masonry, a warm brown with a reddish cast and darker than the
+/// house walls, as photographs of the village from the hill and the breakwater show the
+/// ruin (the keep a shade darker than the bastion).
 fn castle_parts(t: &SceneTerrain) -> Vec<Building> {
-    let stone = [178, 156, 120];
+    let stone = [152, 113, 83];
     let mut out = Vec::new();
     // Bastion: 8.6 m square on the tip (the orthophoto's crenellated square, OSM's city wall
     // tracing its east and north faces). Its floor is set low in the shaft (the bare-earth
@@ -101,13 +105,13 @@ fn castle_parts(t: &SceneTerrain) -> Vec<Building> {
     b.height = sill - b.floor;
     out.push(b);
     // Keep: the tall plain tower with the flat top (43.3 m).
-    let mut k = building(t, rect([9930.8, 1145.3], 8.5, 8.5, 0.10), 0.0, roof::KEEP, 0.0, 0.10, [160, 128, 88], [150, 132, 104]);
+    let mut k = building(t, rect([9930.8, 1145.3], 8.5, 8.5, 0.10), 0.0, roof::KEEP, 0.0, 0.10, [140, 102, 74], [150, 132, 104]);
     k.height = 43.3 - k.floor;
     out.push(k);
     // The low tiled wing along the west cliff between them.
     let mut wing = vec![[9919.2, 1135.6], [9925.9, 1110.3], [9931.0, 1111.4], [9925.4, 1136.2]];
     ccw(&mut wing);
-    out.push(building(t, wing, 3.6, roof::GABLE, 1.5, 1.833, [176, 152, 114], [168, 98, 68]));
+    out.push(building(t, wing, 3.6, roof::GABLE, 1.5, 1.833, [154, 118, 88], [168, 98, 68]));
     // The flat-roofed house against the keep's west side (pale, a roof terrace).
     let mut h = building(t, rect([9919.6, 1139.5], 6.0, 12.4, 0.10), 0.0, roof::FLAT, 0.0, 0.0, [218, 204, 164], [186, 176, 156]);
     h.height = 41.4 - h.floor;

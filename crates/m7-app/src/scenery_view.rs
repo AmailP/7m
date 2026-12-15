@@ -39,11 +39,7 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
 pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) {
-    let core_at = scene
-        .places
-        .iter()
-        .find(|p| p.name == CORE_PLACE)
-        .map(|p| p.p);
+    let core = Core::of(scene);
     for (k, b) in scene.buildings.iter().enumerate() {
         if b.pts.len() < 3 {
             continue;
@@ -52,9 +48,9 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         if !tiles.near(c[0], c[1], 0.0) {
             continue;
         }
-        building_mesh(tiles.at(c[0], c[1], LAYER_BUILDINGS), b, k, core_at, t);
+        building_mesh(tiles.at(c[0], c[1], LAYER_BUILDINGS), b, k, core.as_ref(), t);
         if !crate::road_view::low_geometry() {
-            building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core_at);
+            building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at));
         }
     }
     let pav = Paving::new(scene, &|bb| tiles.overlaps(bb, 8.0));
@@ -105,12 +101,12 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
     }
 }
 
-/// Building `k` of the scene as drawn (`core_at`: the village core's place point).
+/// Building `k` of the scene as drawn (`core`: the village core and its old headland).
 pub(crate) fn building_mesh(
     bld: &mut MeshBuilder,
     b: &Building,
     k: usize,
-    core_at: Option<P2>,
+    core: Option<&Core>,
     t: &SceneTerrain,
 ) {
     // (the skirt's foot under the lowest ground along the walls, sampled every metre: the
@@ -139,32 +135,47 @@ pub(crate) fn building_mesh(
         roof::RESTAURANT => {
             let mut hb = b.clone();
             hb.roof = roof::HIP;
-            house(bld, &hb, k, false, None);
+            house(bld, &hb, k, false, None, &TOWN);
         }
         _ => {
             // (drawn only: footprint, floor and the colliders stay as baked)
             let low = crate::road_view::low_geometry();
-            let core = !low && core_at.is_some_and(|p| in_core(b, p));
+            let in_town = !low && core.is_some_and(|c| in_core(b, c.at));
             let mut hb = b.clone();
             // (not the low-lying seafront rows: their lidar heights hold, 2-3 storeys)
-            if core && b.floor >= 9.0 {
+            if in_town && b.floor >= 9.0 {
                 hb.height += core_lift(k);
             }
+            // (the old headland: ochre, tan and buff walls, weathered brown-orange tiles; not
+            // the castle's wing, its walls the castle's dark stone, no house colour)
+            let pal = if core.is_some_and(|c| c.headland(centroid(&b.pts))) && b.wall_rgb[0] >= STONE_DARK {
+                hb.wall_rgb = to_u8(mix(
+                    rgb(b.wall_rgb),
+                    HEADLAND_FACADES[(hash(k as i64, 713) * HEADLAND_FACADES.len() as f32) as usize % HEADLAND_FACADES.len()],
+                    0.85,
+                ));
+                if b.roof != roof::FLAT {
+                    hb.roof_rgb = to_u8(mix(rgb(b.roof_rgb), WEATHERED_TILES, 0.6));
+                }
+                &HEADLAND
+            } else {
+                &TOWN
+            };
             match long_axis(b) {
-                Some(axis) if !low => long_block(bld, &hb, k, axis),
+                Some(axis) if !low => long_block(bld, &hb, k, axis, pal),
                 Some(_) => {
                     // `low`: the same triangles, a town facade colour for the whole block.
                     hb.wall_rgb = to_u8(mix(
-                        rgb(b.wall_rgb),
-                        LONG_FACADES[(hash(k as i64, 711) * 6.0) as usize % 6],
+                        rgb(hb.wall_rgb),
+                        pal.long[(hash(k as i64, 711) * pal.long.len() as f32) as usize % pal.long.len()],
                         0.9,
                     ));
                     if b.roof == roof::FLAT {
-                        hb.roof_rgb = to_u8(mix(rgb(b.roof_rgb), TERRACOTTA, 0.45));
+                        hb.roof_rgb = to_u8(mix(rgb(b.roof_rgb), pal.roof, 0.45));
                     }
-                    house(bld, &hb, k, false, None);
+                    house(bld, &hb, k, false, None, pal);
                 }
-                None => house(bld, &hb, k, core, None),
+                None => house(bld, &hb, k, in_town, None, pal),
             }
         }
     }
@@ -587,6 +598,121 @@ fn core_lift(k: usize) -> f64 {
     }
 }
 
+/// The village core (`CORE_PLACE`) and its old headland: the castle's keep and the
+/// railway that runs along the foot of the headland (from the scene's data).
+pub(crate) struct Core {
+    /// The core's place point.
+    pub(crate) at: P2,
+    /// The castle's keep (`roof::KEEP`, the nearest within 600 m of the place), if any.
+    keep: Option<P2>,
+    /// The railway line passing nearest the place (x, z).
+    rail: Vec<P2>,
+}
+
+/// Within this distance of the keep a house is on the old headland whichever side of the
+/// railway it stands (the houses round the castle rock, over the railway's tunnel) [m].
+const HEADLAND_KEEP_R: f64 = 110.0;
+
+impl Core {
+    pub(crate) fn of(scene: &Scene) -> Option<Core> {
+        let at = scene.places.iter().find(|p| p.name == CORE_PLACE)?.p;
+        let keep = scene
+            .buildings
+            .iter()
+            .filter(|b| b.roof == roof::KEEP && b.pts.len() >= 3)
+            .map(|b| centroid(&b.pts))
+            .filter(|c| dist(*c, at) < 600.0)
+            .min_by(|a, b| dist(*a, at).total_cmp(&dist(*b, at)));
+        let rail = scene
+            .railway
+            .iter()
+            .map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect::<Vec<P2>>())
+            .filter(|l| l.len() >= 2)
+            .min_by(|a, b| {
+                let d = |l: &Vec<P2>| l.iter().map(|q| dist(*q, at)).fold(f64::INFINITY, f64::min);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap_or_default();
+        Some(Core { at, keep, rail })
+    }
+
+    /// Which side of the railway (x, z) lies on (by the nearest segment's line: past the
+    /// line's ends, its end segments run on straight).
+    fn rail_side(&self, p: P2) -> f64 {
+        let near = self.rail.windows(2).min_by(|a, b| {
+            let d = |s: &[P2]| seg_dist2(s[0], s[1], p);
+            d(a).total_cmp(&d(b))
+        });
+        near.map_or(0.0, |s| orient(s[0], s[1], p).signum())
+    }
+
+    /// Whether a house at `c` (its centroid) is on the old headland: near the castle's keep,
+    /// or nearer the keep than the place and on the keep's side of the railway (the dense
+    /// houses between the railway and the point; not the seafront rows east and west, nor
+    /// the newer houses up the slope behind the railway).
+    fn headland(&self, c: P2) -> bool {
+        let Some(k) = self.keep else { return false };
+        dist(c, k) < HEADLAND_KEEP_R
+            || (dist(c, k) < dist(c, self.at) && self.rail.len() >= 2 && self.rail_side(c) == self.rail_side(k))
+    }
+}
+
+/// Squared distance from `p` to segment a-b.
+fn seg_dist2(a: P2, b: P2, p: P2) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+    let u = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+    let q = [a[0] + u * d[0] - p[0], a[1] + u * d[1] - p[1]];
+    q[0] * q[0] + q[1] * q[1]
+}
+
+/// The facade colours a house draws its fronts from and the tiles of its pitched roofs:
+/// `core` for the party-walled rows of a core house, `long` for the fronts of a long block.
+pub(crate) struct Palette {
+    core: &'static [[f32; 4]],
+    long: &'static [[f32; 4]],
+    roof: [f32; 4],
+}
+
+/// The town (every village house but the old headland's).
+const TOWN: Palette = Palette {
+    core: &CORE_FACADES,
+    long: &LONG_FACADES,
+    roof: TERRACOTTA,
+};
+
+/// The old headland round the castle (`Core::headland`).
+const HEADLAND: Palette = Palette {
+    core: &HEADLAND_FACADES,
+    long: &HEADLAND_FACADES,
+    roof: WEATHERED_TILES,
+};
+
+/// Facade colours of the old houses on the headland, as photographs of the village from the
+/// hill and from the breakwater show them: ochre, tan and warm buff, one white and one pale
+/// salmon as the rare exceptions (one pick in ten each), no pink or yellow. Ordered so that
+/// neighbours in the list differ clearly (light and dark alternate).
+const HEADLAND_FACADES: [[f32; 4]; 10] = [
+    [0.80, 0.62, 0.40, 1.0],
+    [0.88, 0.80, 0.66, 1.0],
+    [0.74, 0.62, 0.48, 1.0],
+    [0.86, 0.74, 0.56, 1.0],
+    [0.77, 0.65, 0.50, 1.0],
+    [0.92, 0.90, 0.85, 1.0],
+    [0.83, 0.68, 0.48, 1.0],
+    [0.89, 0.82, 0.70, 1.0],
+    [0.76, 0.60, 0.44, 1.0],
+    [0.88, 0.72, 0.62, 1.0],
+];
+
+/// A wall colour whose red is under this is stone (the castle's), not a house's render
+/// (the baker's house colours all have 214 or more).
+const STONE_DARK: u8 = 180;
+
+/// Pitched roofs of the old headland: the tiles a browner, more weathered orange than the
+/// newer houses' (`TERRACOTTA`).
+const WEATHERED_TILES: [f32; 4] = [0.64, 0.42, 0.29, 1.0];
+
 /// Facade colours of the village houses: cream, ochre, pale yellow, white, an occasional
 /// pink.
 const CORE_FACADES: [[f32; 4]; 6] = [
@@ -655,7 +781,7 @@ fn long_axis(b: &Building) -> Option<P2> {
 /// own facade colour from the town palette, its eaves 0-0.8 m above the block's, and part
 /// of the fronts of a flat-roofed block under a terracotta gable (the rest a tinted flat
 /// roof). Drawn only: footprint, floor and colliders stay as baked.
-fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2) {
+fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palette) {
     let e = extent(&b.pts, d);
     let len = e[1] - e[0];
     let m = (len / (6.0 + 4.0 * hash(k as i64, 707) as f64))
@@ -676,7 +802,8 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2) {
     } else {
         1.0
     };
-    let mut prev = (hash(k as i64, 711) * 6.0) as usize % 6;
+    let nf = pal.long.len();
+    let mut prev = (hash(k as i64, 711) * nf as f32) as usize % nf;
     // (each slice of a concave block may fall apart into separate pieces: each drawn as its
     // own front, closed along its own stretch of the cut - `clip_parts`)
     let mut slices = Vec::new();
@@ -698,8 +825,8 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2) {
         last = j;
         let mut s = b.clone();
         s.pts = poly;
-        prev = (prev + 2 + (hash(seed, 731) * 3.0) as usize) % 6;
-        s.wall_rgb = to_u8(mix(rgb(b.wall_rgb), LONG_FACADES[prev], 0.9));
+        prev = (prev + 2 + (hash(seed, 731) * 3.0) as usize) % nf;
+        s.wall_rgb = to_u8(mix(rgb(b.wall_rgb), pal.long[prev], 0.9));
         s.height += 0.4 * ((hash(seed, 732) * 3.0) as usize).min(2) as f64;
         if hash(seed, 740) < pitched_share {
             let depth = extent(&s.pts, v);
@@ -708,11 +835,11 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2) {
                 s.roof_h = (0.22 * (depth[1] - depth[0])).clamp(1.2, 2.6);
             }
             s.ridge = m7_scene::bake::features::yaw_of(d);
-            s.roof_rgb = to_u8(shade(TERRACOTTA, 0.9 + 0.2 * hash(seed, 741)));
+            s.roof_rgb = to_u8(shade(pal.roof, 0.9 + 0.2 * hash(seed, 741)));
         } else {
             s.roof_rgb = to_u8(mix(
                 rgb(b.roof_rgb),
-                TERRACOTTA,
+                pal.roof,
                 0.25 + 0.3 * hash(seed, 742),
             ));
         }
@@ -732,7 +859,7 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2) {
                 .find(|(j, (_, o))| *j != i && inside_ring(&o.pts, p))
                 .map(|(j, _)| tops[j].clone())
         };
-        house(bld, s, *seed as usize, true, Some((d, &inner, &across)));
+        house(bld, s, *seed as usize, true, Some((d, &inner, &across)), pal);
     }
 }
 
@@ -766,6 +893,7 @@ fn house(
     k: usize,
     core: bool,
     inner: Option<(P2, &[f64], Across)>,
+    pal: &Palette,
 ) {
     let is_inner = |a: P2, c: P2| {
         inner.is_some_and(|(d, cuts, _)| {
@@ -926,9 +1054,9 @@ fn house(
             let wc = if rows > 1 && (row + k as i64) % 3 != 0 {
                 mix(
                     wall_c,
-                    CORE_FACADES[(hash(k as i64 * 31 + i as i64, row + 5)
-                        * CORE_FACADES.len() as f32) as usize
-                        % CORE_FACADES.len()],
+                    pal.core[(hash(k as i64 * 31 + i as i64, row + 5)
+                        * pal.core.len() as f32) as usize
+                        % pal.core.len()],
                     0.75,
                 )
             } else {
@@ -3021,18 +3149,14 @@ mod tests {
             return;
         };
         let (scene, t) = (&road.scene, &road.terrain);
-        let core_at = scene
-            .places
-            .iter()
-            .find(|p| p.name == CORE_PLACE)
-            .map(|p| p.p);
+        let core = Core::of(scene);
         let (mut n, mut area, mut worst) = (0, 0.0, (0.0, 0usize));
         for (k, b) in scene.buildings.iter().enumerate() {
             if b.pts.len() < 3 {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, k, core_at, t);
+            building_mesh(&mut bld, b, k, core.as_ref(), t);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -3095,11 +3219,7 @@ mod tests {
             return;
         };
         let (scene, t) = (&road.scene, &road.terrain);
-        let core_at = scene
-            .places
-            .iter()
-            .find(|p| p.name == CORE_PLACE)
-            .map(|p| p.p);
+        let core = Core::of(scene);
         let mut dirs: Vec<[f64; 3]> = Vec::new();
         for (el, n) in [(0.0f64, 16), (30.0, 16), (60.0, 8)] {
             for k in 0..n {
@@ -3129,7 +3249,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, k, core_at, t);
+                building_mesh(&mut bld, b, k, core.as_ref(), t);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;

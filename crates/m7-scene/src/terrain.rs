@@ -603,6 +603,69 @@ struct PatchRt {
     islands: Vec<usize>,
     /// The retaining walls through the patch (`CutWall`).
     cuts: Vec<CutWall>,
+    /// Broad phase over the cut walls' segments.
+    cut_grid: CutGrid,
+}
+
+/// The segments of a patch's cut walls by `CELL` m cell of the patch's rectangle: each cell
+/// lists (wall, segment) of every segment whose grown box (`CutWall::seg_bb`) overlaps it,
+/// in wall and segment order, so `SceneTerrain::wall_cut` visits the same segments in the
+/// same order as a scan of them all would, less the ones it would skip by their box. (A
+/// long wall through a patch has a hundred segments or more, and the scan of them all at
+/// every height query was most of a physics tick in Via Messina.)
+struct CutGrid {
+    x0: f64,
+    z0: f64,
+    nx: usize,
+    nz: usize,
+    start: Vec<u32>,
+    items: Vec<(u32, u32)>,
+}
+
+impl CutGrid {
+    const CELL: f64 = 4.0;
+
+    fn build(x0: f64, z0: f64, x1: f64, z1: f64, cuts: &[CutWall]) -> CutGrid {
+        let c = Self::CELL;
+        let nx = (((x1 - x0) / c).floor() as usize + 1).max(1);
+        let nz = (((z1 - z0) / c).floor() as usize + 1).max(1);
+        let mut cells: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * nz];
+        for (wi, cw) in cuts.iter().enumerate() {
+            for (si, b) in cw.seg_bb.iter().enumerate() {
+                if b[1] < x0 || b[0] > x1 || b[3] < z0 || b[2] > z1 {
+                    continue;
+                }
+                let ix = |x: f64| (((x - x0) / c).floor().max(0.0) as usize).min(nx - 1);
+                let iz = |z: f64| (((z - z0) / c).floor().max(0.0) as usize).min(nz - 1);
+                for k in iz(b[2])..=iz(b[3]) {
+                    for i in ix(b[0])..=ix(b[1]) {
+                        cells[k * nx + i].push((wi as u32, si as u32));
+                    }
+                }
+            }
+        }
+        let mut start = Vec::with_capacity(nx * nz + 1);
+        let mut items = Vec::new();
+        for cell in cells {
+            start.push(items.len() as u32);
+            items.extend(cell);
+        }
+        start.push(items.len() as u32);
+        CutGrid { x0, z0, nx, nz, start, items }
+    }
+
+    /// The (wall, segment) pairs whose grown box may hold (x, z), or `None` outside the
+    /// grid (then every segment).
+    #[inline]
+    fn query(&self, x: f64, z: f64) -> Option<&[(u32, u32)]> {
+        let fx = (x - self.x0) / Self::CELL;
+        let fz = (z - self.z0) / Self::CELL;
+        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
+            return None;
+        }
+        let c = fz as usize * self.nx + fx as usize;
+        Some(&self.items[self.start[c] as usize..self.start[c + 1] as usize])
+    }
 }
 
 /// Within this distance of a retaining wall's line through a junction patch the patch's
@@ -622,6 +685,9 @@ struct CutWall {
     pts: Vec<[f64; 2]>,
     cum: Vec<f64>,
     bb: [f64; 4],
+    /// Each segment's bounding box grown by `WALL_CUT` (and 1 um; a point outside it is farther than
+    /// `WALL_CUT` from the segment: skipped before the distance is taken).
+    seg_bb: Vec<[f64; 4]>,
     /// Whether each end is free (no other such wall's end within 0.5 m: walls in one line
     /// end to end are cut as one, no fade where they meet).
     free: [bool; 2],
@@ -951,7 +1017,7 @@ impl SceneTerrain {
                 // from their own ends)
                 let holding: Vec<&crate::format::Wall> = scene.walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).collect();
                 let ends: Vec<[f64; 2]> = holding.iter().flat_map(|w| [w.pts[0], w.pts[w.pts.len() - 1]]).collect();
-                let cuts = holding
+                let cuts: Vec<CutWall> = holding
                     .iter()
                     .filter_map(|w| {
                         let bb = w.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q[0]), b[1].max(q[0]), b[2].min(q[1]), b[3].max(q[1])]);
@@ -962,11 +1028,16 @@ impl SceneTerrain {
                                 cum.push(cum[cum.len() - 1] + (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]));
                             }
                             let free = [w.pts[0], w.pts[w.pts.len() - 1]].map(|e| ends.iter().filter(|q| (q[0] - e[0]).hypot(q[1] - e[1]) < 0.5).count() <= 1);
-                            CutWall { pts: w.pts.clone(), cum, bb, free }
+                            // (1 um of slack over `WALL_CUT`: rounding of the nearest point never lets a skipped
+                            // point count)
+                            let e = WALL_CUT + 1e-6;
+                            let seg_bb = w.pts.windows(2).map(|s| [s[0][0].min(s[1][0]) - e, s[0][0].max(s[1][0]) + e, s[0][1].min(s[1][1]) - e, s[0][1].max(s[1][1]) + e]).collect();
+                            CutWall { pts: w.pts.clone(), cum, bb, seg_bb, free }
                         })
                     })
                     .collect();
-                PatchRt { p: p.clone(), islands: isl, cuts }
+                let cut_grid = CutGrid::build(p.x0, p.z0, x1, z1, &cuts);
+                PatchRt { p: p.clone(), islands: isl, cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -2150,40 +2221,52 @@ impl SceneTerrain {
     pub fn wall_cut(&self, pi: usize, x: f64, z: f64) -> Option<WallCut> {
         let pr = &self.patches[pi];
         let mut best: Option<WallCut> = None;
-        for cw in &pr.cuts {
+        let all;
+        let segs: &[(u32, u32)] = match pr.cut_grid.query(x, z) {
+            Some(v) => v,
+            None => {
+                all = pr.cuts.iter().enumerate().flat_map(|(wi, cw)| (0..cw.pts.len() - 1).map(move |i| (wi as u32, i as u32))).collect::<Vec<_>>();
+                &all
+            }
+        };
+        for &(wi, i) in segs {
+            let (cw, i) = (&pr.cuts[wi as usize], i as usize);
             if x < cw.bb[0] || x > cw.bb[1] || z < cw.bb[2] || z > cw.bb[3] {
                 continue;
             }
             let n = cw.pts.len();
             let total = cw.cum[n - 1];
-            for i in 0..n - 1 {
-                let (a, b) = (cw.pts[i], cw.pts[i + 1]);
-                let l = cw.cum[i + 1] - cw.cum[i];
-                if l < 1e-9 {
-                    continue;
-                }
-                let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-                let u = (x - a[0]) * e[0] + (z - a[1]) * e[1];
-                let uc = u.clamp(0.0, l);
-                let c = [a[0] + e[0] * uc, a[1] + e[1] * uc];
-                let d = (x - c[0]).hypot(z - c[1]);
-                if d >= WALL_CUT || best.is_some_and(|bc| d >= bc.d) {
-                    continue;
-                }
-                // (past the wall's own ends: none; inside, faded in from them)
-                if (i == 0 && u < 0.0) || (i + 2 == n && u > l) {
-                    continue;
-                }
-                let along = cw.cum[i] + uc;
-                let nr = [-e[1], e[0]];
-                let out = if d > 1e-9 {
-                    [(x - c[0]) / d, (z - c[1]) / d]
-                } else {
-                    nr
-                };
-                let w = smoothstep(if cw.free[0] { along } else { f64::INFINITY }.min(if cw.free[1] { total - along } else { f64::INFINITY }) / WALL_CUT_END);
-                best = Some(WallCut { at: c, out, d, w, n: nr });
+            // (outside the segment's grown box: farther than `WALL_CUT`, as below)
+            let sb = &cw.seg_bb[i];
+            if x < sb[0] || x > sb[1] || z < sb[2] || z > sb[3] {
+                continue;
             }
+            let (a, b) = (cw.pts[i], cw.pts[i + 1]);
+            let l = cw.cum[i + 1] - cw.cum[i];
+            if l < 1e-9 {
+                continue;
+            }
+            let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let u = (x - a[0]) * e[0] + (z - a[1]) * e[1];
+            let uc = u.clamp(0.0, l);
+            let c = [a[0] + e[0] * uc, a[1] + e[1] * uc];
+            let d = (x - c[0]).hypot(z - c[1]);
+            if d >= WALL_CUT || best.is_some_and(|bc| d >= bc.d) {
+                continue;
+            }
+            // (past the wall's own ends: none; inside, faded in from them)
+            if (i == 0 && u < 0.0) || (i + 2 == n && u > l) {
+                continue;
+            }
+            let along = cw.cum[i] + uc;
+            let nr = [-e[1], e[0]];
+            let out = if d > 1e-9 {
+                [(x - c[0]) / d, (z - c[1]) / d]
+            } else {
+                nr
+            };
+            let w = smoothstep(if cw.free[0] { along } else { f64::INFINITY }.min(if cw.free[1] { total - along } else { f64::INFINITY }) / WALL_CUT_END);
+            best = Some(WallCut { at: c, out, d, w, n: nr });
         }
         let mut bc = best?;
         for h in self.hits(x, z).iter().flatten() {
