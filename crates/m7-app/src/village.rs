@@ -1437,6 +1437,53 @@ fn car_turning_circle_and_clearance() {
     assert!(r > 5.0 && r < 15.0 && l > 5.0 && l < 15.0);
 }
 
+/// The station yard at Castel di Tusa is paved in setts (`paint::SETTS`): the tyres feel
+/// stone on it, and not on the service street's asphalt running across it.
+#[test]
+fn station_yard_setts_are_stone() {
+    let Ok(road) = scene::road(SceneId::TusaCefalu) else {
+        return;
+    };
+    if !road.scene.paint.iter().any(|q| q.kind == m7_scene::format::paint::SETTS) {
+        eprintln!("no squares paved in setts in this scene (baked before format v7): skipped");
+        return;
+    }
+    let t = &road.terrain;
+    let inside = |pts: &[[f64; 2]], p: [f64; 2]| {
+        let mut c = false;
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                c = !c;
+            }
+        }
+        c
+    };
+    let on_setts = |p: [f64; 2]| {
+        road.scene
+            .paint
+            .iter()
+            .any(|q| q.kind == m7_scene::format::paint::SETTS && inside(&q.pts, p))
+    };
+    // A point on the yard, off every street.
+    let yard = [10870.0, 1420.0];
+    assert!(on_setts(yard), "the station yard is not paved in setts");
+    assert_eq!(t.surface(yard[0], yard[1]).0, Surface::Stone, "the yard at {yard:?}");
+    // The service street into the yard (from the main road's verge at (10773, 1426)): on its
+    // centre line 40 m in, inside the yard's outline.
+    let ri = (0..t.road_count())
+        .find(|&r| {
+            let s = t.samples(r);
+            t.is_street(r) && (s[0].p[0] - 10773.0).hypot(s[0].p[1] - 1426.0) < 3.0
+        })
+        .expect("the service street into the station yard");
+    let (p, _, _) = t.road_point(ri, 40.0, 0.0);
+    assert!(on_setts(p), "the street's point {p:?} is not inside the yard's outline");
+    let (sf, h) = t.surface(p[0], p[1]);
+    assert!(h.is_some_and(|h| h.d.abs() <= h.lat.asphalt(h.d)), "{p:?} is not on a street's asphalt");
+    assert_eq!(sf, Surface::Asphalt, "the street at {p:?}");
+}
+
 /// The ramps on the one deck of road bridges side by side at the junction near the
 /// route's km 11.6 (`Scene::bridge_groups`; roads 25, 26 and 29), each driven end to end
 /// both ways at 40 km/h with the game's loop and every obstacle: no contact with a wall, no

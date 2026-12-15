@@ -460,6 +460,8 @@ pub struct Square {
     pub asphalt: bool,
     /// Drawn in the village pavements' grey (`paint::PAVEMENT`).
     pub pavement: bool,
+    /// Paved in stone setts (`paint::SETTS`).
+    pub setts: bool,
 }
 
 impl Square {
@@ -517,6 +519,67 @@ fn design(t: &SceneTerrain, h: &Hit) -> f64 {
     let d = if h.lat.pavement(h.d) > 0.0 { h.d.clamp(-h.lat.hw[0], h.lat.hw[1]) } else { h.d };
     t.centre_y(h.road, h.seg, h.t) + h.lat.offset(d)
 }
+
+/// Two street ribbons, one carrying the other straight on at a node (a street split in two
+/// where a side street joins it): their ends there (road, 0 first / 1 last) and the node.
+struct Through {
+    ends: [(usize, usize); 2],
+    at: P2,
+}
+
+/// The street ribbons whose ends meet (within 0.5 m) with directions over the last
+/// `THROUGH_LOOK` m within 30 degrees of straight on.
+fn through_pairs(t: &SceneTerrain) -> Vec<Through> {
+    let ends: Vec<Option<[(P2, P2); 2]>> = (0..t.road_count())
+        .map(|r| {
+            let ss = t.samples(r);
+            if !t.is_street(r) || ss.len() < 2 {
+                return None;
+            }
+            let out = |e: usize| {
+                let p = ss[e].p;
+                let q = if e == 0 { ss.iter().find(|q| line::dist(q.p, p) >= THROUGH_LOOK) } else { ss.iter().rev().find(|q| line::dist(q.p, p) >= THROUGH_LOOK) };
+                let q = q.unwrap_or(&ss[if e == 0 { ss.len() - 1 } else { 0 }]).p;
+                let l = line::dist(p, q).max(1e-9);
+                (p, [(p[0] - q[0]) / l, (p[1] - q[1]) / l])
+            };
+            Some([out(0), out(ss.len() - 1)])
+        })
+        .collect();
+    let mut v = Vec::new();
+    for a in 0..ends.len() {
+        for b in a + 1..ends.len() {
+            let (Some(ea), Some(eb)) = (ends[a], ends[b]) else { continue };
+            for (i, &(p, u)) in ea.iter().enumerate() {
+                for (j, &(q, w)) in eb.iter().enumerate() {
+                    if line::dist(p, q) < 0.5 && u[0] * w[0] + u[1] * w[1] < -THROUGH_COS {
+                        v.push(Through { ends: [(a, i), (b, j)], at: p });
+                    }
+                }
+            }
+        }
+    }
+    v
+}
+
+/// A street's end is carried on by another's (`through_pairs`) when their directions over
+/// the last `THROUGH_LOOK` m differ by under 30 degrees.
+const THROUGH_LOOK: f64 = 4.0;
+const THROUGH_COS: f64 = 0.866;
+/// A side street's carriageway at a through street is made level across where the levelling
+/// tilted it over this farther from the lidar ground's fall across than its design is (the fall over
+/// +-`THROUGH_PROBE` m from its centre line, over its first `THROUGH_REACH[0]` m from the
+/// node) [1].
+const THROUGH_TILT: f64 = 0.05;
+const THROUGH_PROBE: f64 = 1.5;
+/// The hold (and the through street's carriageway a side street's hold yields to): whole along its first `THROUGH_REACH[0]` m from the node, gone at
+/// `THROUGH_REACH[1]`; whole out to `THROUGH_CORE[0]` m from its centre line, gone at
+/// `THROUGH_CORE[1]` [m].
+const THROUGH_REACH: [f64; 2] = [6.0, 10.0];
+const THROUGH_CORE: [f64; 2] = [1.6, 4.0];
+/// How far past its end at the node a through street's carriageway reaches there (the wedge
+/// beside the node that neither ribbon's own range covers) [m].
+const THROUGH_PAST: f64 = 1.0;
 
 /// Chamfer distance [m] from every cell to the nearest `true` cell.
 fn distance(mask: &[bool], nx: usize, nz: usize) -> Vec<f32> {
@@ -894,12 +957,13 @@ fn overlaps(t: &SceneTerrain, joined: &dyn Fn(usize, usize) -> bool, squares: &[
 /// `squares`: paved squares and car parks, each paved (where no building stands) at its own
 /// level, joined to the ribbons' surfaces over `SQUARE_JOIN` m from their asphalt.
 /// `level_walls`: the walls between two paved levels; `cut_walls`: the lines of the
-/// retaining walls known so far (see the barrier walls' smoothing).
+/// retaining walls known so far (see the barrier walls' smoothing). `ground`: the lidar
+/// ground (see the through streets' hold).
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
-pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], blocked: &dyn Fn(P2) -> bool, in_area: &dyn Fn(P2) -> bool, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square], level_walls: &[LevelWall], cut_walls: &[Vec<P2>]) -> Junctions {
+pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], blocked: &dyn Fn(P2) -> bool, in_area: &dyn Fn(P2) -> bool, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square], level_walls: &[LevelWall], cut_walls: &[Vec<P2>], ground: &dyn Fn(P2) -> f64) -> Junctions {
     let mut out = Junctions { patches: Vec::new(), islands: Vec::new(), paint: Vec::new(), report: Vec::new() };
     let mut square_done = vec![false; squares.len()];
+    let through = through_pairs(t);
     for bb in overlaps(t, joined, squares) {
         let x0 = (bb[0] / CELL).floor() * CELL;
         let z0 = (bb[2] / CELL).floor() * CELL;
@@ -1347,6 +1411,113 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 }
             }
         }
+        // A side street ending at a street carried straight on through the junction by another
+        // ribbon (one street split in two there, `through_pairs`): where the levelling tilted
+        // its own carriageway near the node over `THROUGH_TILT` farther from the lidar
+        // ground's fall across than its design is (Via Littorio's last metres before Via
+        // Messina; where the ground falls across it may follow it), it is made level across
+        // again as its design has it, at the blended height of its centre line (its profile
+        // along is kept), over its first `THROUGH_REACH` m from the node, the hold fading out
+        // past `THROUGH_CORE` m from its centre line, yielding to the through street's
+        // carriageway (left as levelled), and never within two cells of a main road's asphalt
+        // (the main road's surface does not move). The through street itself is not held so:
+        // where a much steeper side street drew the levelling out across it (Via Castello,
+        // tilted 15 % across where Via Turrisi drops off it at a third), levelling it across
+        // leaves the side street a crest at its edge that a car's underbody strikes.
+        let in_patch = |q: P2| q[0] >= x0 && q[0] <= x0 + CELL * (nx - 1) as f64 && q[1] >= z0 && q[1] <= z0 + CELL * (nz - 1) as f64;
+        for th in through.iter().filter(|th| in_patch(th.at)) {
+            let sample = |v: &[f64], q: P2| {
+                let fx = ((q[0] - x0) / CELL).clamp(0.0, (nx - 1) as f64);
+                let fz = ((q[1] - z0) / CELL).clamp(0.0, (nz - 1) as f64);
+                let (i, k) = ((fx as usize).min(nx - 2), (fz as usize).min(nz - 2));
+                let (u, w) = (fx - i as f64, fz - k as f64);
+                let at = |i: usize, k: usize| v[k * nx + i];
+                (at(i, k) * (1.0 - u) + at(i + 1, k) * u) * (1.0 - w) + (at(i, k + 1) * (1.0 - u) + at(i + 1, k + 1) * u) * w
+            };
+            // (the end of ribbon `r` at the node, 0 first / 1 last, if it has one there)
+            let end_at = |r: usize| {
+                let ss = t.samples(r);
+                [0, 1].into_iter().find(|&e| line::dist(ss[if e == 0 { 0 } else { ss.len() - 1 }].p, th.at) < 0.5)
+            };
+            let from_node = |r: usize, e: usize, s: f64| {
+                let ss = t.samples(r);
+                if e == 0 { s - ss[0].s } else { ss[ss.len() - 1].s - s }
+            };
+            // The hold's weight on a hit of a member (its end `e` at the node).
+            let weight = |h: &Hit, e: usize| (1.0 - smoothstep((h.d.abs() - THROUGH_CORE[0]) / (THROUGH_CORE[1] - THROUGH_CORE[0]))) * (1.0 - smoothstep((from_node(h.road, e, h.s) - THROUGH_REACH[0]) / (THROUGH_REACH[1] - THROUGH_REACH[0])));
+            // (`THROUGH_PAST` past the ends for the through street)
+            let usable = |h: &Hit, past: f64| h.beyond <= past && h.gap == u16::MAX && h.lat.flags & flags::CLOSED == 0;
+            // The through street's carriageway per cell, as a hold on it would weigh it (a side
+            // street's hold yields to it). (the hold reaches `THROUGH_REACH[1]` along and `THROUGH_CORE[1]` across: within
+            // this of the node)
+            let near = |c: usize| line::dist(pos(c), th.at) < THROUGH_REACH[1] + THROUGH_CORE[1] + THROUGH_PAST + 2.0;
+            let wt: Vec<f64> = (0..n)
+                .map(|c| {
+                    let p = pos(c);
+                    if !near(c) {
+                        return 0.0;
+                    }
+                    t.hits(p[0], p[1]).iter().flatten().filter(|h| usable(h, THROUGH_PAST)).filter_map(|h| th.ends.iter().find(|(r, _)| *r == h.road).map(|&(_, e)| weight(h, e))).fold(0.0, f64::max)
+                })
+                .collect();
+            let sides: Vec<(usize, usize)> = (0..t.road_count()).filter(|&r| t.is_street(r) && th.ends.iter().all(|&(m, _)| m != r)).filter_map(|r| end_at(r).map(|e| (r, e))).collect();
+            for (r, e) in sides {
+                let mut worst = 0.0f64;
+                {
+                    let ss = t.samples(r);
+                    for k in 0..=THROUGH_REACH[0] as usize {
+                        let s = if e == 0 { ss[0].s + k as f64 } else { ss[ss.len() - 1].s - k as f64 };
+                        let (seg, tt) = t.seg_at(r, s);
+                        let (pm, pp) = (t.point(r, seg, tt, -THROUGH_PROBE), t.point(r, seg, tt, THROUGH_PROBE));
+                        // (only off the through street's carriageway)
+                        let ci = |q: P2| (((q[1] - z0) / CELL).round().clamp(0.0, (nz - 1) as f64) as usize) * nx + (((q[0] - x0) / CELL).round().clamp(0.0, (nx - 1) as f64) as usize);
+                        if !in_patch(pm) || !in_patch(pp) || wt[ci(pm)] > 0.0 || wt[ci(pp)] > 0.0 {
+                            continue;
+                        }
+                        // (how much farther from the lidar ground's fall across the levelling
+                        // put it than its design is: where the ground itself falls across, the
+                        // levelled surface may follow it)
+                        let g = ground(pp) - ground(pm);
+                        let blended = sample(&ext, pp) - sample(&ext, pm);
+                        let designed = t.design_y(r, s, THROUGH_PROBE) - t.design_y(r, s, -THROUGH_PROBE);
+                        worst = worst.max(((blended - g).abs() - (designed - g).abs()) / (2.0 * THROUGH_PROBE));
+                    }
+                }
+                if worst <= THROUGH_TILT {
+                    continue;
+                }
+                let mut moved = 0.0f64;
+                let before = ext.clone();
+                for c in 0..n {
+                    if main_gap[c] <= 2.0 * CELL || !near(c) {
+                        continue;
+                    }
+                    let p = pos(c);
+                    let mut best = (0.0, 0.0);
+                    for h in t.hits(p[0], p[1]).iter().flatten().filter(|h| usable(h, 0.0) && h.road == r) {
+                        let w = weight(h, e) * (1.0 - wt[c]);
+                        if w > best.0 {
+                            // (level across at the blended height of its centre line there)
+                            let (seg, tt) = t.seg_at(h.road, h.s);
+                            let centre = sample(&before, t.point(h.road, seg, tt, 0.0));
+                            best = (w, centre + design(t, h) - t.design_y(h.road, h.s, 0.0));
+                        }
+                    }
+                    if best.0 > 0.0 {
+                        let dy = (best.1 - ext[c]) * best.0;
+                        moved = moved.max(dy.abs());
+                        ext[c] += dy;
+                    }
+                }
+                out.report.push(format!(
+                    "side street at ({:.0}, {:.0}), ribbon {r}: levelled to a fall across {:.0} % farther from the lidar ground's than its design, made level across (moved up to {:.2} m)",
+                    th.at[0],
+                    th.at[1],
+                    100.0 * worst,
+                    moved
+                ));
+            }
+        }
         let d_paved = distance(&paved, nx, nz);
         let not_paved: Vec<bool> = paved.iter().map(|&b| !b).collect();
         let d_unpaved = distance(&not_paved, nx, nz);
@@ -1445,7 +1616,13 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 square_done[qi] = true;
                 let m2 = (0..n).filter(|&c| square_cell[c] && sq.contains(pos(c))).count() as f64 * CELL * CELL;
                 if !sq.asphalt {
-                    let kind = if sq.pavement { paint::PAVEMENT } else { paint::SQUARE };
+                    let kind = if sq.setts {
+                        paint::SETTS
+                    } else if sq.pavement {
+                        paint::PAVEMENT
+                    } else {
+                        paint::SQUARE
+                    };
                     out.paint.push(Paint { pts: sq.pts.clone(), width: 0.0, dash: [0.0, 0.0], kind });
                 }
                 out.report.push(format!("square: {} ({:.0} m2 of the patch's paving at its level, the lidar ground {:.2} m at its centre)", sq.name, m2, sq.level([0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])])));

@@ -26,6 +26,10 @@ pub struct Square {
     /// Drawn in the village pavements' pale grey (a footway, not a piazza's paving).
     #[serde(default)]
     pub pavement: bool,
+    /// Paved in stone setts (`paint::SETTS`): drawn in the setts' grey, and the car's tyres
+    /// feel stone on it where no street's asphalt runs.
+    #[serde(default)]
+    pub setts: bool,
 }
 
 /// A jetty or rock breakwater running out from the shore (a solid wall).

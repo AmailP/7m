@@ -8,7 +8,7 @@
 use crate::lattice::{Dense, Lattice};
 
 pub const MAGIC: &[u8; 8] = b"M7SCENE\0";
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// Land cover of the ground away from the roads (drives friction and colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -474,6 +474,12 @@ pub mod paint {
     /// A paved footway inside a junction patch, drawn like `SQUARE` in the village
     /// pavements' paler grey.
     pub const PAVEMENT: u8 = 6;
+    /// A square or car park paved in stone setts inside a junction patch: the closed
+    /// polygon `pts`, drawn like `SQUARE` but in the stone setts' grey; where no street's
+    /// asphalt runs (`terrain::SQUARE_EDGE`) the surface query reports it as
+    /// `Surface::Stone`. Format v7 (an older game would take it for a paint line, so v7
+    /// files are refused there).
+    pub const SETTS: u8 = 7;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1112,9 +1118,8 @@ impl Scene {
         }
         let mut r = R { b: body, at: 8 };
         let version = r.u32()?;
-        // v3 (no pavements, surface classes or patch kerbs), v4 (no skewed deck ends) and v5
-        // (no bridge groups) are
-        // still read.
+        // v3 (no pavements, surface classes or patch kerbs), v4 (no skewed deck ends), v5 (no
+        // bridge groups) and v6 (no `paint::SETTS`; the same layout) are still read.
         if !(3..=VERSION).contains(&version) {
             return Err(format!("scene file format v{version}, this build reads v3 to v{VERSION}: bake it again"));
         }
@@ -1385,10 +1390,9 @@ impl Scene {
 mod tests {
     use super::*;
 
-    #[test]
-    fn round_trip_and_checksum() {
+    fn sample() -> Scene {
         let h = vec![1.234f32, -3.0, 100.0, 7.5];
-        let s = Scene {
+        Scene {
             name: "t".into(),
             title: "Test".into(),
             attribution: vec!["a".into()],
@@ -1425,7 +1429,10 @@ mod tests {
                 p
             }],
             islands: vec![Island { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], kerb: 0.15 }],
-            paint: vec![Paint { pts: vec![[0.0, 0.0], [1.0, 0.0]], width: 0.5, dash: [1.0, 2.0], kind: paint::STOP }],
+            paint: vec![
+                Paint { pts: vec![[0.0, 0.0], [1.0, 0.0]], width: 0.5, dash: [1.0, 2.0], kind: paint::STOP },
+                Paint { pts: vec![[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]], width: 0.0, dash: [0.0, 0.0], kind: paint::SETTS },
+            ],
             buildings: vec![Building { pts: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], foot: 1.0, floor: 2.0, height: 3.0, roof: roof::GABLE, roof_h: 1.0, ridge: 0.3, wall_rgb: [1, 2, 3], roof_rgb: [4, 5, 6] }],
             walls: vec![Wall { pts: vec![[0.0, 0.0], [1.0, 0.0]], foot: vec![0.0, 0.1], top: vec![1.0, 1.1], thick: 0.3, kind: wall::RETAINING }],
             props: vec![Prop { kind: prop::MILESTONE, p: [1.0, 2.0, 3.0], yaw: 0.5, value: 165.0 }],
@@ -1437,12 +1444,38 @@ mod tests {
             places: vec![Place { name: "Here".into(), kind: "village".into(), s: 12.5, p: [1.0, 2.0], start: None }, Place { name: "There".into(), kind: "camping".into(), s: 20.0, p: [3.0, 4.0], start: Some([5.0, 6.0, 0.5]) }],
             panorama: Dense { x0: -100.0, z0: -50.0, cell: 60.0, nx: 2, nz: 2, h: vec![0.0, 1000.5, 1500.0, -3.0] },
             rough: RoughSpec::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn round_trip_and_checksum() {
+        let s = sample();
         let b = s.to_bytes();
         assert_eq!(Scene::from_bytes(&b).unwrap(), s);
         let mut bad = b.clone();
         bad[30] ^= 1;
         assert!(Scene::from_bytes(&bad).is_err());
         assert!(Scene::from_bytes(&b[..b.len() - 3]).is_err());
+    }
+
+    #[test]
+    fn versions_read_and_refused() {
+        let s = sample();
+        let b = s.to_bytes();
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), VERSION);
+        assert_eq!(VERSION, 7);
+        // (the version re-stamped, the checksum made again)
+        let stamp = |v: u32| {
+            let mut c = b[..b.len() - 8].to_vec();
+            c[8..12].copy_from_slice(&v.to_le_bytes());
+            let h = fnv1a(&c);
+            c.extend_from_slice(&h.to_le_bytes());
+            c
+        };
+        // A v6 file has the same layout (it only lacks `paint::SETTS`): still read.
+        assert_eq!(Scene::from_bytes(&stamp(6)).unwrap(), s);
+        // A newer one is refused, with a message.
+        let e = Scene::from_bytes(&stamp(VERSION + 1)).unwrap_err();
+        assert!(e.contains("bake it again"), "{e}");
     }
 }

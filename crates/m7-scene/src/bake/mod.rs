@@ -1182,7 +1182,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let t = SceneTerrain::new(&scene);
         let fac = &facades;
         let cut_walls: Vec<Vec<P2>> = walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).map(|w| w.pts.clone()).collect();
-        let j = junction::build(&t, &ortho, &nodes, &oneway, &|p| fac.inside(p), &|p| areas.iter().any(|a| a.contains(p)), &|a, b| joined_r[a][b], &squares, &level_walls, &cut_walls);
+        let j = junction::build(&t, &ortho, &nodes, &oneway, &|p| fac.inside(p), &|p| areas.iter().any(|a| a.contains(p)), &|a, b| joined_r[a][b], &squares, &level_walls, &cut_walls, &|p| dem.sample(p[0], p[1]));
         report.extend(j.report);
         scene.patches = j.patches;
         scene.islands = j.islands;
@@ -1437,9 +1437,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut station_lamps = Vec::new();
     if lm.is_some() {
         let (rail, lamps, rep) = landmarks::station_terrace(&walls);
+        let (stairs, rep_stairs) = landmarks::station_stairs(&walls);
         walls.extend(rail);
+        walls.extend(stairs);
         station_lamps = lamps;
         report.push(rep);
+        report.push(rep_stairs);
         let (bw, rep) = landmarks::station_wall(&t);
         walls.extend(bw);
         report.push(rep);
@@ -1807,7 +1810,7 @@ fn digitised_squares(feats: &feature_file::Features, frame: &crate::geo::LocalFr
         .iter()
         .map(|sq| {
             let pts: Vec<line::P2> = sq.utm.iter().map(|&u| frame.to_local(u)).collect();
-            let mut q = junction::Square { name: sq.name.to_string(), pts, level: Vec::new(), x0: 0.0, z0: 0.0, nx: 0, parapet: sq.parapet.to_vec(), asphalt: sq.asphalt, pavement: sq.pavement };
+            let mut q = junction::Square { name: sq.name.to_string(), pts, level: Vec::new(), x0: 0.0, z0: 0.0, nx: 0, parapet: sq.parapet.to_vec(), asphalt: sq.asphalt, pavement: sq.pavement, setts: sq.setts };
             let bb = q.bbox();
             let (x0, z0) = ((bb[0] - 3.0).floor(), (bb[2] - 3.0).floor());
             let nx = (bb[1] + 3.0 - x0).ceil() as usize + 1;

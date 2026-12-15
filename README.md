@@ -620,9 +620,12 @@ minus the street beside the deck, minus a 0.9 m deck: 2.6-4.5 m in Castel di Tus
 ground under them lowered to the street and the embankments beside them shaped as clean
 banks. Features the map lacks are digitised by hand from the orthophoto and the lidar in
 a small spec (`bake/digitised.rs`): squares and car parks (paved at the lidar level,
-lighter paving, joined to the street without a step), the seafront parapet and the
+lighter paving, joined to the street without a step; `setts: true` paves one in stone
+setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the station
+yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
-surfaces and patch kerbs; the game still reads v3 files.
+surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
+refuses a v7 file); the game still reads v3 files.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets

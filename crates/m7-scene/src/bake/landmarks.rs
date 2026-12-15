@@ -1414,7 +1414,7 @@ pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<P
 /// terrace above, pilasters on its face (owner's photos), and three street lamps on the terrace 1.2 m behind it, their arms over the
 /// yard. Returns the railing walls and the lamps.
 pub fn station_terrace(walls: &[Wall]) -> (Vec<Wall>, Vec<Prop>, String) {
-    let Some(w) = walls.iter().find(|w| w.kind == wall::RETAINING && w.pts.len() >= 10 && w.pts.iter().any(|p| line::dist(*p, [10840.0, 1440.2]) < 1.0)) else {
+    let Some(w) = station_wall_of(walls) else {
         return (vec![], vec![], "station terrace: the yard's retaining wall not found".to_string());
     };
     // A coping course on its top, a little proud of both faces and just over the terrace
@@ -1429,7 +1429,9 @@ pub fn station_terrace(walls: &[Wall]) -> (Vec<Wall>, Vec<Prop>, String) {
     let total = line::length(&w.pts);
     let count = (total / PILASTER_EVERY).floor() as usize;
     let mut acc = 0.0;
-    let mut want: Vec<f64> = (1..count.max(1)).map(|k| k as f64 * total / count as f64).collect();
+    // (none behind the stairs at its west end, `station_stairs`)
+    let stairs = stair_run(w);
+    let mut want: Vec<f64> = (1..count.max(1)).map(|k| k as f64 * total / count as f64).filter(|&u| u > stairs + 0.5 * PILASTER_WIDE).collect();
     want.reverse();
     for i in 0..n - 1 {
         let (a, b) = (w.pts[i], w.pts[i + 1]);
@@ -1465,6 +1467,140 @@ pub fn station_terrace(walls: &[Wall]) -> (Vec<Wall>, Vec<Prop>, String) {
     out.extend(pilasters);
     (out, lamps, msg)
 }
+
+/// The flight of steps up the station yard wall's face at its west end (owner's photo 42: a
+/// solid masonry flight against the face rising westward from the yard to a landing, on
+/// to the terrace at the wall's end, a black railing on its open side): from the yard
+/// level at the face's foot, `STAIR_RISE` risers of `STAIR_TREAD` treads, a landing
+/// `STAIR_LANDING` long after `STAIR_FLIGHT1` of the rise, and one `STAIR_TOP` long at the
+/// terrace's level at the wall's end. Drawn as plain stone blocks (`wall::FREE`, one per
+/// tread) and a railing (`wall::RAILING`) 0.9 m over the nosings. Returns them and a line.
+pub fn station_stairs(walls: &[Wall]) -> (Vec<Wall>, String) {
+    let Some(w) = station_wall_of(walls) else {
+        return (vec![], "station stairs: the yard's retaining wall not found".to_string());
+    };
+    let steps = stair_steps(w);
+    let Some(&(_, u_bot, _)) = steps.last() else {
+        return (vec![], "station stairs: no rise".to_string());
+    };
+    let off = 0.5 * w.thick + 0.5 * STAIR_W;
+    let mut out = Vec::new();
+    for &(u0, u1, y) in &steps {
+        let (a, b) = (along_face(w, u0, off), along_face(w, u1, off));
+        let foot = face_foot(w, u0).min(face_foot(w, u1)) - 0.1;
+        out.push(Wall { pts: vec![a, b], foot: vec![foot; 2], top: vec![y; 2], thick: STAIR_W, kind: wall::FREE });
+    }
+    // The railing on the open side, over the nosings: up each flight, level on the landings.
+    let rail_off = 0.5 * w.thick + STAIR_W - 0.05;
+    let mut pts: Vec<(f64, f64)> = Vec::new();
+    for (k, &(u0, u1, y)) in steps.iter().enumerate().rev() {
+        let flat = u1 - u0 > STAIR_TREAD + 1e-6 || k == 0;
+        if pts.is_empty() || flat {
+            pts.push((u1, y));
+        }
+        if flat {
+            pts.push((u0, y));
+        }
+    }
+    pts.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-6);
+    let rail = Wall {
+        pts: pts.iter().map(|&(u, _)| along_face(w, u, rail_off)).collect(),
+        foot: pts.iter().map(|&(_, y)| y).collect(),
+        top: pts.iter().map(|&(_, y)| y + 0.9).collect(),
+        thick: 0.06,
+        kind: wall::RAILING,
+    };
+    out.push(rail);
+    let msg = format!(
+        "station stairs: a flight up the yard wall's face at its west end, {} risers of {:.3} m from the yard ({:.2} m) to the terrace ({:.2} m), {:.1} m along the face, {STAIR_W} m wide (estimated from the photo), a landing and a railing",
+        steps.len(),
+        (steps[0].2 - face_foot(w, u_bot)) / steps.len() as f64,
+        face_foot(w, u_bot),
+        steps[0].2,
+        u_bot
+    );
+    (out, msg)
+}
+
+/// The station yard's retaining wall (the lot wall through (10840, 1440)).
+fn station_wall_of(walls: &[Wall]) -> Option<&Wall> {
+    walls.iter().find(|w| w.kind == wall::RETAINING && w.pts.len() >= 10 && w.pts.iter().any(|p| line::dist(*p, [10840.0, 1440.2]) < 1.0))
+}
+
+/// How far along the station yard wall from its west end the stairs reach [m].
+fn stair_run(w: &Wall) -> f64 {
+    stair_steps(w).last().map_or(0.0, |s| s.1)
+}
+
+/// The stairs' treads and landings from the top: (distance along the wall's line from its
+/// west end where it starts, where it ends further east, its level) [m]. The number of
+/// risers is set by the rise from the yard at the flight's foot, found by a few rounds.
+fn stair_steps(w: &Wall) -> Vec<(f64, f64, f64)> {
+    let west = if w.pts[0][0] <= w.pts[w.pts.len() - 1][0] { 0 } else { w.pts.len() - 1 };
+    if west != 0 {
+        return vec![];
+    }
+    let top = w.top[0];
+    let mut n = 1usize;
+    for _ in 0..4 {
+        let run = STAIR_TOP + STAIR_LANDING + (n - 1) as f64 * STAIR_TREAD;
+        n = ((top - face_foot(w, run)) / STAIR_RISE).round().max(1.0) as usize;
+    }
+    let r = (top - face_foot(w, STAIR_TOP + STAIR_LANDING + (n - 1) as f64 * STAIR_TREAD)) / n as f64;
+    if r <= 0.05 {
+        return vec![];
+    }
+    // (risers above the landing; the landing itself is one tread's level)
+    let upper = n - ((n as f64 * STAIR_FLIGHT1).round() as usize).clamp(1, n - 1);
+    let mut v = vec![(0.0, STAIR_TOP, top)];
+    let mut u = STAIR_TOP;
+    for k in 1..n {
+        let len = if k == upper { STAIR_LANDING } else { STAIR_TREAD };
+        v.push((u, u + len, top - k as f64 * r));
+        u += len;
+    }
+    v
+}
+
+/// The point `off` m out from the station yard wall's line on its yard side, `u` m along it
+/// from its first point.
+fn along_face(w: &Wall, u: f64, off: f64) -> P2 {
+    let (i, f) = seg_along(w, u);
+    let (a, b) = (w.pts[i], w.pts[i + 1]);
+    let l = line::dist(a, b).max(1e-9);
+    let (dx, dz) = ((b[0] - a[0]) / l, (b[1] - a[1]) / l);
+    // (the yard is north of the wall: its normal [dz, -dx] when it runs east)
+    [a[0] + f * (b[0] - a[0]) + off * dz, a[1] + f * (b[1] - a[1]) - off * dx]
+}
+
+/// The station yard wall's foot (the yard's level at its face) `u` m along it.
+fn face_foot(w: &Wall, u: f64) -> f64 {
+    let (i, f) = seg_along(w, u);
+    w.foot[i] + f * (w.foot[i + 1] - w.foot[i])
+}
+
+/// The segment of a wall's line `u` m along it and the fraction along that segment.
+fn seg_along(w: &Wall, u: f64) -> (usize, f64) {
+    let mut acc = 0.0;
+    for i in 0..w.pts.len() - 1 {
+        let l = line::dist(w.pts[i], w.pts[i + 1]);
+        if u <= acc + l || i + 2 == w.pts.len() {
+            return (i, ((u - acc) / l.max(1e-9)).clamp(0.0, 1.0));
+        }
+        acc += l;
+    }
+    (0, 0.0)
+}
+
+/// The station stairs: width (an estimate from the owner's photo 42, not measured), riser
+/// height and tread, the share of the rise below the landing, the landing's and the top
+/// landing's lengths [m].
+const STAIR_W: f64 = 1.2;
+const STAIR_RISE: f64 = 0.17;
+const STAIR_TREAD: f64 = 0.30;
+const STAIR_FLIGHT1: f64 = 0.6;
+const STAIR_LANDING: f64 = 1.2;
+const STAIR_TOP: f64 = 1.0;
 
 /// The station yard wall's coping: its depth down the faces, its rise over the top and how
 /// far it stands out from each face [m].

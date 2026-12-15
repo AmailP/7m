@@ -104,6 +104,10 @@ pub const KERB_CHAMFER: f64 = 0.03;
 /// Friction of stone setts / paving stones and of a pavement top, relative to dry asphalt.
 pub const STONE_MU: f64 = 0.85;
 pub const PAVEMENT_MU: f64 = 0.8;
+/// A square's paving (`paint::SQUARE`, `PAVEMENT`, `SETTS`) starts this far past a street's
+/// asphalt edge [m]: the junction surface is drawn so, and the tyres feel a square paved in
+/// setts as stone from there.
+pub const SQUARE_EDGE: f64 = 0.3;
 /// Sett joints: depth [m] and spacing along / across the street [m].
 pub const SETT_JOINT: f64 = 0.003;
 pub const SETT_PITCH: [f64; 2] = [0.14, 0.11];
@@ -601,6 +605,9 @@ mod island_grid_tests {
 struct PatchRt {
     p: Patch,
     islands: Vec<usize>,
+    /// The squares paved in setts reaching into the patch (`paint::SETTS`): outline and
+    /// bounding box.
+    setts: Vec<(Vec<[f64; 2]>, [f64; 4])>,
     /// The retaining walls through the patch (`CutWall`).
     cuts: Vec<CutWall>,
     /// Broad phase over the cut walls' segments.
@@ -1037,7 +1044,14 @@ impl SceneTerrain {
                     })
                     .collect();
                 let cut_grid = CutGrid::build(p.x0, p.z0, x1, z1, &cuts);
-                PatchRt { p: p.clone(), islands: isl, cuts, cut_grid }
+                let setts = scene
+                    .paint
+                    .iter()
+                    .filter(|q| q.kind == crate::format::paint::SETTS && q.pts.len() >= 3)
+                    .map(|q| (q.pts.clone(), q.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, v| [b[0].min(v[0]), b[1].max(v[0]), b[2].min(v[1]), b[3].max(v[1])])))
+                    .filter(|(_, bb)| bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0)
+                    .collect();
+                PatchRt { p: p.clone(), islands: isl, setts, cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -2827,6 +2841,9 @@ impl SceneTerrain {
             if p.inset(x, z) >= 0.5 * p.blend {
                 let on = hits.iter().flatten().find(|h| Self::in_formation(h)).copied();
                 return if sdf <= 0.0 {
+                    if self.on_setts(pi, x, z, &hits) {
+                        return (Surface::Stone, on);
+                    }
                     (match on.map(|h| h.lat.surf) { Some(surf::STONE) => Surface::Stone, Some(surf::GRAVEL) => Surface::Ground(Cover::Gravel), _ => Surface::Asphalt }, on)
                 } else if !p.kerb.is_empty() && p.sample(&p.kerb, x, z) > 0.5 * KERB_UP {
                     (Surface::Pavement, on)
@@ -2851,6 +2868,15 @@ impl SceneTerrain {
             Some(h) => (self.road_surface(h, x, z), Some(*h)),
             None => (Surface::Ground(self.cover.at(x, z)), None),
         }
+    }
+
+    /// Whether (x, z) on patch `pi` lies on a square paved in setts (`paint::SETTS`) and off
+    /// every street's asphalt (by `SQUARE_EDGE`, as the junction surface draws it).
+    fn on_setts(&self, pi: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> bool {
+        let setts = &self.patches[pi].setts;
+        !setts.is_empty()
+            && setts.iter().any(|(pts, bb)| x >= bb[0] && x <= bb[1] && z >= bb[2] && z <= bb[3] && point_in(pts, x, z))
+            && !hits.iter().flatten().any(|h| h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
     /// The surface kind at (x, z) on the top level.
@@ -2964,6 +2990,19 @@ fn pick(a: f64, b: f64, y: f64) -> f64 {
         (false, true) => b,
         (false, false) => a.min(b),
     }
+}
+
+/// Whether (x, z) lies inside the closed polygon `pts` (even-odd).
+fn point_in(pts: &[[f64; 2]], x: f64, z: f64) -> bool {
+    let n = pts.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        if (a[1] > z) != (b[1] > z) && x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 fn island_rt(i: &Island) -> IslandRt {

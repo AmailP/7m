@@ -42,10 +42,11 @@ Features(
             asphalt: true,
         ),
         // Cobbled parking square off the service street through the lower village, south of
-        // Via Littorio (grey setts, cars in two rows).
+        // Via Littorio (grey setts, cars in two rows): paved in setts.
         Square(
             name: "parking square by Via Littorio",
             utm: [(434219.8, 4207127.5), (434235.8, 4207117.5), (434251.8, 4207104.5), (434256.8, 4207095.5), (434247.8, 4207092.5), (434234.8, 4207101.5), (434224.8, 4207111.5), (434216.8, 4207119.5)],
+            setts: true,
         ),
         // Paved bay inside the bend at the east end of Via Nazario Sauro (asphalt, walled
         // on the beach side, motorcycles parked).
@@ -74,14 +75,16 @@ Features(
             utm: [(434770.8, 4207033.4), (434785.8, 4207035.6), (434799.8, 4207037.7), (434825.8, 4207041.5), (434850.8, 4207045.0), (434868.8, 4207047.5), (434890.8, 4207049.6), (434910.8, 4207050.6), (434934.8, 4207051.9), (434934.8, 4207049.9), (434910.8, 4207048.6), (434890.8, 4207047.6), (434868.8, 4207045.4), (434850.8, 4207042.9), (434825.8, 4207039.4), (434799.8, 4207035.7), (434785.8, 4207033.6), (434770.8, 4207031.3)],
             pavement: true,
         ),
-        // Station goods yard south of the tracks (light concrete and compacted gravel,
-        // lorries and containers), round the goods shed; the south edge at the foot of the
-        // bank up to the main road (lidar ground rising 40 % beyond it).
+        // Station yard south of the tracks, round the station building; the south edge at the
+        // foot of the bank up to the main road (lidar ground rising 40 % beyond it). Paved in
+        // grey stone setts with white parking lines (owner's photo of the forecourt).
+        // (The car park by the railway viaduct and the other squares: no evidence of setts.)
         // (Left out: the parking strip south of the foot of Via Torrazza, which the
         // orthophoto suggests: the lidar ground there rises 1-2 m above the street with a
         // 25-30 % bank and trees on its west half, so no flat paved area to model.)
         Square(
             name: "station yard",
+            setts: true,
             // (its south edge the foot of the retaining wall under the main road: `lot_walls`)
             utm: [(435045.8, 4206972.5), (435100.8, 4206972.5), (435100.8, 4206983.5), (435155.8, 4206985.5), (435155.8, 4206973.5), (435159.8, 4206964.0), (435155.8, 4206961.0), (435150.8, 4206958.2), (435145.8, 4206955.4), (435140.8, 4206953.0), (435135.8, 4206950.9), (435130.8, 4206948.6), (435125.8, 4206945.6), (435120.8, 4206943.4), (435112.8, 4206942.4), (435105.8, 4206943.0), (435100.8, 4206944.0), (435095.8, 4206945.0), (435090.8, 4206946.2), (435085.8, 4206947.2), (435080.8, 4206948.2), (435075.8, 4206949.6), (435070.8, 4206951.3), (435065.8, 4206953.0), (435060.8, 4206955.1), (435055.8, 4206957.6), (435050.8, 4206959.6), (435046.8, 4206962.0)],
         ),
@@ -202,8 +205,10 @@ Features(
     ],
     // Nose-in parking rows (`parking.rs` step 3c): the line of the vehicles' centres (x, z);
     // they stand square to it, side by side, about three bays in four taken. The foot of the
-    // retaining wall of the station forecourt at Castel di Tusa.
+    // retaining wall of the station forecourt at Castel di Tusa. Its first bay, at the foot
+    // of the stairs up the wall (`landmarks::station_stairs`), is left out: the row starts
+    // one bay (2.5 m) further along its first leg, the bays after it in their places.
     nose_in_rows: [
-        [(10806.2, 1426.1), (10811.3, 1428.6), (10816.1, 1430.6), (10821.0, 1432.3), (10825.9, 1433.9), (10830.7, 1435.3), (10835.6, 1436.3), (10840.6, 1437.3), (10845.6, 1438.5), (10850.6, 1439.5), (10855.4, 1440.4), (10861.9, 1441.0)],
+        [(10808.445, 1427.2), (10811.3, 1428.6), (10816.1, 1430.6), (10821.0, 1432.3), (10825.9, 1433.9), (10830.7, 1435.3), (10835.6, 1436.3), (10840.6, 1437.3), (10845.6, 1438.5), (10850.6, 1439.5), (10855.4, 1440.4), (10861.9, 1441.0)],
     ],
 )

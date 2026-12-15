@@ -169,6 +169,9 @@ pub fn parse(text: &str, file: &str) -> Result<Features, String> {
         if s.asphalt && s.pavement {
             return bad("square", &s.name, "pavement", "a square is asphalt or pavement, not both".into());
         }
+        if s.setts && (s.asphalt || s.pavement) {
+            return bad("square", &s.name, "setts", "a square paved in setts is neither asphalt nor pavement".into());
+        }
     }
     for j in &f.jetties {
         if j.utm.len() < 2 {
@@ -286,5 +289,17 @@ mod tests {
         let bad = text.replacen("parapet: [1, 2, 3, 4, 5, 6, 7]", "parapet: [1, 2, 30]", 1);
         let e = parse(&bad, "f.ron").unwrap_err();
         assert!(e.contains("seafront car park, Via Cesare Battisti") && e.contains("parapet") && e.contains("point 30"), "{e}");
+        // Setts on an asphalt square.
+        let bad = text.replacen("asphalt: true,", "asphalt: true,\n            setts: true,", 1);
+        let e = parse(&bad, "f.ron").unwrap_err();
+        assert!(e.contains("setts"), "{e}");
+    }
+
+    #[test]
+    fn the_station_yard_is_paved_in_setts() {
+        let (f, _) = for_bake("tusa-cefalu", None).unwrap();
+        let setts: Vec<&str> = f.squares.iter().filter(|s| s.setts).map(|s| s.name.as_str()).collect();
+        assert!(setts.contains(&"station yard"), "{setts:?}");
+        assert!(!setts.contains(&"car park by the railway viaduct"), "{setts:?}");
     }
 }

@@ -11,7 +11,7 @@ use crate::road_view::{hash, shade, v3, Tiles, ASPHALT, PAINT, VERGE};
 use crate::scenery_view::{area2, centroid, clip, offset, out_normal, triangulate};
 use bevy::prelude::*;
 use m7_scene::format::{paint, Paint, Patch};
-use m7_scene::terrain::KERB_EDGE;
+use m7_scene::terrain::{KERB_EDGE, SQUARE_EDGE};
 use m7_scene::{Scene, SceneTerrain};
 
 /// Junction surface and islands.
@@ -148,16 +148,20 @@ pub(crate) fn inside_any(rects: &[[f64; 4]], x: f64, z: f64) -> bool {
         .any(|r| x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3])
 }
 
+/// A square's outline in a junction patch, its bounding box and its paving
+/// (`paint::SQUARE`, `PAVEMENT` or `SETTS`).
+type SquareOutline<'a> = (&'a [P2], [f64; 4], u8);
+
 pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, isl: &Islands) {
-    let squares: Vec<(&[P2], [f64; 4], bool)> = scene
+    let squares: Vec<SquareOutline> = scene
         .paint
         .iter()
-        .filter(|p| matches!(p.kind, paint::SQUARE | paint::PAVEMENT) && p.pts.len() >= 3)
+        .filter(|p| matches!(p.kind, paint::SQUARE | paint::PAVEMENT | paint::SETTS) && p.pts.len() >= 3)
         .map(|p| {
             (
                 p.pts.as_slice(),
                 crate::road_view::bbox2(p.pts.iter().copied()),
-                p.kind == paint::PAVEMENT,
+                p.kind,
             )
         })
         .collect();
@@ -179,7 +183,11 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             island(tiles, t, isl, pts, *kerb);
         }
     }
-    for p in scene.paint.iter().filter(|p| !matches!(p.kind, paint::SQUARE | paint::PAVEMENT)) {
+    for p in scene
+        .paint
+        .iter()
+        .filter(|p| !matches!(p.kind, paint::SQUARE | paint::PAVEMENT | paint::SETTS))
+    {
         if tiles.overlaps(crate::road_view::bbox2(p.pts.iter().copied()), 4.0) {
             paint_item(tiles, t, isl, p);
         }
@@ -245,7 +253,7 @@ fn patch_surface(
     isl: &Islands,
     pi: usize,
     p: &Patch,
-    squares: &[(&[P2], [f64; 4], bool)],
+    squares: &[SquareOutline],
 ) {
     let (nx, nz) = (p.nx, p.nz);
     let mut hy = vec![f32::NAN; nx * nz];
@@ -259,7 +267,7 @@ fn patch_surface(
         t.hits(x, z)
             .iter()
             .flatten()
-            .any(|h| h.d.abs() <= h.lat.asphalt(h.d) + 0.3)
+            .any(|h| h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     };
     // (nor in a seam between streets' asphalt, under 4 m across: a pale fleck in the middle
     // of a piazza's asphalt where two streets' ribbons left a gap between them)
@@ -281,7 +289,7 @@ fn patch_surface(
         t.hits(x, z)
             .iter()
             .flatten()
-            .map(|h| h.d.abs() - h.lat.asphalt(h.d) - 0.3)
+            .map(|h| h.d.abs() - h.lat.asphalt(h.d) - SQUARE_EDGE)
             .fold(f64::INFINITY, f64::min)
     };
     let mut sqm = vec![f64::NAN; nx * nz];
@@ -345,17 +353,22 @@ fn patch_surface(
             let jit = hash(cx.floor() as i64, cz.floor() as i64 + 7777);
             let sqv = ij.map(|(a, b)| in_sq(a, b));
             let sq4 = sqv.map(|q| q.0);
-            // (a footway's paving in the village pavements' grey)
-            let footway = squares.iter().any(|(q, bb, pave)| {
-                *pave
-                    && cx + 0.5 * p.cell >= bb[0]
-                    && cx + 0.5 * p.cell <= bb[1]
-                    && cz + 0.5 * p.cell >= bb[2]
-                    && cz + 0.5 * p.cell <= bb[3]
-                    && point_in(q, cx + 0.5 * p.cell, cz + 0.5 * p.cell)
-            });
-            let sq_paving = if footway {
+            // (a footway's paving in the village pavements' grey; a square paved in setts in
+            // the stone streets' setts, as `SceneTerrain::surface` has it)
+            let paved_as = |kind: u8| {
+                squares.iter().any(|(q, bb, k)| {
+                    *k == kind
+                        && cx + 0.5 * p.cell >= bb[0]
+                        && cx + 0.5 * p.cell <= bb[1]
+                        && cz + 0.5 * p.cell >= bb[2]
+                        && cz + 0.5 * p.cell <= bb[3]
+                        && point_in(q, cx + 0.5 * p.cell, cz + 0.5 * p.cell)
+                })
+            };
+            let sq_paving = if paved_as(paint::PAVEMENT) {
                 shade(crate::road_view::PAVEMENT, 0.95 + 0.08 * jit)
+            } else if paved_as(paint::SETTS) {
+                shade(crate::road_view::STONE, 0.94 + 0.12 * jit)
             } else {
                 shade(SQUARE_PAVING, 0.95 + 0.1 * jit)
             };
