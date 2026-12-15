@@ -1,7 +1,8 @@
-# 7m: Parking Lot Drift
+# 7m
 
-A low-fi parking-lot drift game with sim-level physics. You get a lightweight open-wheel
-roadster, an empty parking lot full of kerbs, cones and parked cars, and a car model that
+A low-fi driving game with sim-level physics. You get a lightweight open-wheel
+roadster, a real 29 km coast road from Castel di Tusa to Cefalù, an empty parking lot
+full of kerbs, cones and parked cars, and a car model that
 is simulated rather than scripted: RK4 at 1 kHz, a flexible spaceframe chassis (FEM),
 link suspension, Magic Formula tyres with enveloping contact, and an engine, clutch,
 gearbox and limited-slip differential. Every slide comes out of the physics.

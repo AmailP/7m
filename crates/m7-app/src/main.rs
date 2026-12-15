@@ -1,4 +1,4 @@
-//! 7m: Parking Lot Drift. Bevy front end for `m7-physics`.
+//! 7m. Bevy front end for `m7-physics`.
 //!
 //! `7m`                                windowed game
 //! `7m --help` / `7m --version`        usage / version
@@ -332,7 +332,7 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 }
 
 const USAGE: &str = "\
-7m: Parking Lot Drift {VERSION}
+7m {VERSION}
 
 usage: 7m [options]
 
@@ -477,7 +477,7 @@ fn run(args: Vec<String>) {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "7m: Parking Lot Drift".into(),
+            title: "7m".into(),
             resolution: WindowResolution::new(width, height),
             // The web build draws into the page's canvas and follows its size.
             canvas: cfg!(target_arch = "wasm32").then(|| "#m7-canvas".to_string()),

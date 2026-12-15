@@ -59,7 +59,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key><string>7m</string>
-  <key>CFBundleDisplayName</key><string>7m: Parking Lot Drift</string>
+  <key>CFBundleDisplayName</key><string>7m</string>
   <key>CFBundleIdentifier</key><string>io.github.baol.m7</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>

@@ -1,4 +1,4 @@
-# 7m: Parking Lot Drift: design
+# 7m: design
 
 ## Intent
 

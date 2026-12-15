@@ -1,4 +1,4 @@
-# 7m: Parking Lot Drift - give the logged-in user access to supported Logitech wheels.
+# 7m: give the logged-in user access to supported Logitech wheels.
 #
 # Force feedback is written to the wheel's hidraw node; steering and pedals are read from
 # its input (evdev) node. The uaccess tag lets logind grant the user at the seat access;

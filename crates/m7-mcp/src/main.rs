@@ -248,7 +248,7 @@ fn handle(sim: &mut Sim, msg: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "7m", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": format!("Live setup tuning for the 7m: Parking Lot Drift simulator while the owner drives. {GUIDE}"),
+                "instructions": format!("Live setup tuning for the 7m simulator while the owner drives. {GUIDE}"),
             }))
         }
         "ping" => reply(&id, json!({})),
