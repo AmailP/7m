@@ -39,6 +39,20 @@ pub fn shape(x: f64, curve: f64) -> f64 {
     ((x * k.ln_1p()).exp_m1() / k).clamp(0.0, 1.0)
 }
 
+/// Inverse of `shape`: the travel 0..1 that gives `y` (0..1) with this `curve`.
+pub fn unshape(y: f64, curve: f64) -> f64 {
+    let y = if y.is_finite() {
+        y.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let k = curve_k(curve);
+    if k < 1e-9 {
+        return y;
+    }
+    ((y * k).ln_1p() / k.ln_1p()).clamp(0.0, 1.0)
+}
+
 /// Response of one control.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Curve {
@@ -282,6 +296,15 @@ mod tests {
             // Tiny k: still (numerically) linear, no division blow-up.
             assert!((shape(x, 1e-12) - x).abs() < 1e-9);
             assert!((shape(x, 1e-4) - x).abs() < 1e-3);
+        }
+        for c in [0.0, 1e-12, 0.25, 0.5, 1.0] {
+            for i in 0..=20 {
+                let x = i as f64 / 20.0;
+                assert!(
+                    (unshape(shape(x, c), c) - x).abs() < 1e-9,
+                    "curve {c} at {x}"
+                );
+            }
         }
         assert_eq!(shape(f64::NAN, 0.5), 0.0);
         assert_eq!(shape(2.0, 0.5), 1.0);

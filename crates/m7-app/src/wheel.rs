@@ -358,6 +358,8 @@ pub struct WheelSettings {
     pub lock_deg: f32,
     /// Brake pedal curve exponent (1 = linear).
     pub brake_gamma: f32,
+    /// Gamepad: flick steering (`shaping::FLICK_EDGE`), on by default.
+    pub flick_steer: bool,
 }
 
 impl Default for WheelSettings {
@@ -366,6 +368,7 @@ impl Default for WheelSettings {
             range_deg: 900.0,
             lock_deg: 612.0,
             brake_gamma: 1.0,
+            flick_steer: true,
         }
     }
 }
@@ -604,6 +607,10 @@ impl WheelState {
                 range_deg: f("wheel_range_deg", d.range_deg),
                 lock_deg: f("full_lock_rotation_deg", d.lock_deg),
                 brake_gamma: f("brake_gamma", d.brake_gamma),
+                flick_steer: s
+                    .get("flick_steering")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(d.flick_steer),
             };
         }
         if let Some(m) = v.get("ffb").and_then(|d| d.as_object()) {
@@ -635,6 +642,7 @@ impl WheelState {
                 "wheel_range_deg": self.settings.range_deg,
                 "full_lock_rotation_deg": self.settings.lock_deg,
                 "brake_gamma": self.settings.brake_gamma,
+                "flick_steering": self.settings.flick_steer,
             },
             "devices": devs,
             "ffb": self.ffb.iter().map(|(k, f)| (k.clone(), f.to_json())).collect::<Map<String, Value>>(),
@@ -1193,6 +1201,7 @@ mod tests {
             range_deg: 1080.0,
             lock_deg: 540.0,
             brake_gamma: 1.6,
+            flick_steer: false,
         };
         let e = dev(&mut w, 1, "Fancy Wheel \"Pro\"");
         let mut b = Binding::new(
@@ -1263,6 +1272,8 @@ mod tests {
         let mut w = WheelState::load(path.clone());
         assert_eq!(w.response, ResponseSet::default());
         assert_eq!(w.settings.range_deg, 1080.0);
+        // Flick steering: on when the key is absent (files from before it).
+        assert!(w.settings.flick_steer);
         // Edit, save, reload.
         w.response.gamepad.get_mut(Control::Throttle).max = 0.8;
         w.response.gamepad.get_mut(Control::Steer).curve = 0.7;

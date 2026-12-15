@@ -1,7 +1,7 @@
 //! Driver input shaping (app side, not physics): rate-limited, speed-sensitive steering
 //! with self-centring for keyboards, the stick law for gamepads (a steering angle, with
-//! caster countersteer when the tail slides), ramped pedals. Runs at the physics rate so it is
-//! frame-rate independent and identical in the self-test.
+//! caster countersteer when the tail slides, and flick steering), ramped pedals. Runs at the
+//! physics rate so it is frame-rate independent and identical in the self-test.
 
 use m7_physics::Controls;
 
@@ -25,6 +25,10 @@ pub struct RawInput {
     pub direct_pedals: bool,
     /// Clutch pedal 0..1 (1 = pressed), passed straight to the physics; 0 = auto clutch.
     pub clutch: f64,
+    /// Stick: how far the thumb has pushed the stick, −1..1 (after the deadzone, before the
+    /// response curve), for flick steering. `None` (scripts, recordings): taken back from
+    /// `steer` through the gamepad's default response curve.
+    pub stick_travel: Option<f64>,
 }
 
 /// Keyboard brake pedal target. Full pedal locks the rears (intended physics); a digital
@@ -52,6 +56,28 @@ pub struct InputShaper {
     pub traction_aid: bool,
     /// Current throttle ceiling from the traction aid (0..1).
     pub throttle_cap: f64,
+    /// Flick steering on the stick (Controller tab, saved in `controls.json`; on by
+    /// default): a flick turns the wheel at the keyboard's rates instead of jumping to the
+    /// stick's angle. Off: the plain proportional stick.
+    pub flick: bool,
+    /// State of the flick detector (stick path only).
+    pub(crate) flick_state: Flick,
+}
+
+/// Flick detector of the stick path.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Flick {
+    /// Flicking: the angle mode moves at the keyboard's rates.
+    on: bool,
+    /// This flick reached the edge (`FLICK_EDGE`): it stays on until the wheel is back on
+    /// the proportional angle.
+    edge: bool,
+    /// Stick travel low-passed with `STICK_SPEED_TAU` (for its speed).
+    travel_lp: f64,
+    /// Time the stick has been slower than `FLICK_SPEED` [s].
+    slow_for: f64,
+    /// The stick has been at the edge since the tail was last out (not a flick).
+    held_edge: bool,
 }
 
 impl Default for InputShaper {
@@ -66,6 +92,8 @@ impl Default for InputShaper {
             front_alpha: 0.0,
             full_lock_deg: 24.7,
             slip_rate: 0.0,
+            flick: true,
+            flick_state: Flick::default(),
         }
     }
 }
@@ -135,6 +163,35 @@ pub const SLIDE_TO: f64 = 8.0;
 pub const YAW_CATCH: f64 = 4.0;
 pub const CATCH_FROM: f64 = 25.0;
 pub const CATCH_TO: f64 = 50.0;
+/// Flick steering (stick only). Hitting "30 % stick" with a thumb is hard, so players flick
+/// the stick to the edge and back, like tapping a key; with the plain stick law a flick
+/// is a near-full-limit jab however short it is (the servo is 70 % there in 0.1 s). While
+/// the stick flicks, the angle mode's wheel moves towards the same target (stick x the
+/// stick limit, so the stick's speed-dependent limit is kept) at the keyboard's rates
+/// (`key_rates`: turning in at its turn rate, back towards centre at its centring rate),
+/// so a short flick is a small step and a long one a big step.
+///
+/// A flick starts when the raw stick travel (before the response curve) reaches
+/// FLICK_EDGE, or when the stick moves outwards faster than FLICK_SPEED [travel/s] (full
+/// travel in 0.1 s; so the way out to the edge does not jump the wheel). It ends when the
+/// stick is inside FLICK_EDGE and has been slower than FLICK_SPEED for FLICK_SETTLE [s],
+/// and, if it reached the edge, the wheel is back within FLICK_CONVERGED [lock fraction]
+/// of where the proportional law puts it (so letting go returns at the centring rate). A
+/// quick but deliberate move to a middle position is therefore rate-limited only while it
+/// moves (plus FLICK_SETTLE), and a quick move back towards the centre from a held angle
+/// is the plain stick. The stick's speed is |travel − travel low-passed| /
+/// STICK_SPEED_TAU, which is the speed for a steady movement and ignores the steps of a
+/// stick read once per frame.
+///
+/// With the tail out (rear slip angle past SLIDE_FROM, where the slide mode starts; with
+/// the aid on or off) there are no flicks: the stick law is exactly the plain one, so
+/// catching a slide is unchanged, and a stick held at the edge through the slide is not
+/// taken for a flick when the tail comes back.
+pub const FLICK_EDGE: f64 = 0.85;
+pub const FLICK_SPEED: f64 = 10.0;
+pub const FLICK_SETTLE: f64 = 0.03;
+pub const STICK_SPEED_TAU: f64 = 0.02;
+pub const FLICK_CONVERGED: f64 = 0.002;
 
 impl InputShaper {
     /// Servo rate of the stick's slide mode at forward speed `v` [m/s] (along the car) [1/s].
@@ -168,6 +225,64 @@ impl InputShaper {
         let frac = (1.0 / (1.0 + (v / 14.0).powi(2))).max(0.18);
         let extra = (lock - base).max(0.0) / (1.0 + (v / 4.0).powi(4));
         (frac * (base / lock) + extra / lock).min(1.0)
+    }
+
+    /// Keyboard steering at forward speed `v` [m/s] with `lock` [deg] at full lock: (limit,
+    /// turn rate, centring rate), rates in lock fractions per second. Limits and rates are
+    /// road-wheel angles calibrated on the default lock, so more lock changes nothing at
+    /// speed (`key_steer_limit`); the rates are scaled with the limit so the time to reach
+    /// it is the same. Also the stick's rates while it flicks.
+    pub fn key_rates(v: f64, lock: f64) -> (f64, f64, f64) {
+        let limit = Self::key_steer_limit(v, lock);
+        let scale = limit / Self::key_steer_limit(v, base_lock());
+        // Steering-wheel rate in lock fractions per second (default lock), slower at speed.
+        let turn_rate = scale * 2.2 / (1.0 + v / 10.0);
+        // Self-centring is faster than turning in (the caster pulls the wheel back).
+        let centre_rate = scale * 3.5 / (1.0 + v / 25.0);
+        (limit, turn_rate, centre_rate)
+    }
+
+    /// The keyboard's rate from `steer` towards `target`: the centring rate (or the turn
+    /// rate if faster) when the wheel moves back towards or through the centre.
+    fn key_rate(steer: f64, target: f64, turn_rate: f64, centre_rate: f64) -> f64 {
+        let towards_centre = target.abs() < steer.abs() || target * steer < 0.0;
+        if towards_centre {
+            centre_rate.max(turn_rate)
+        } else {
+            turn_rate
+        }
+    }
+
+    /// Flick detector, once per physics step on the stick path: true while the stick
+    /// flicks (`FLICK_EDGE`); `converged`: the wheel is on the proportional law's target;
+    /// `sliding`: the tail is out, which ends a flick and starts none.
+    fn flick_step(&mut self, travel: f64, converged: bool, sliding: bool, dt: f64) -> bool {
+        let f = &mut self.flick_state;
+        f.travel_lp += (travel - f.travel_lp) * (dt / STICK_SPEED_TAU).min(1.0);
+        let moved = travel - f.travel_lp;
+        // Fast outwards only: snapping back towards the centre from a held angle is the
+        // plain stick (a flick's own way back is already a flick).
+        let fast = moved.abs() > FLICK_SPEED * STICK_SPEED_TAU;
+        let outwards = fast && moved * travel > 0.0;
+        let edge = travel.abs() >= FLICK_EDGE;
+        f.slow_for = if fast { 0.0 } else { f.slow_for + dt };
+        if sliding {
+            // Tail out: the plain stick law (the slide mode and its catch exactly as
+            // without flicks). A stick still at the edge from the slide is not a new flick.
+            f.on = false;
+            f.edge = false;
+            f.held_edge = edge;
+            return false;
+        }
+        f.held_edge &= edge;
+        if (edge && !f.held_edge) || outwards {
+            f.on = true;
+            f.edge |= edge;
+        } else if f.on && !edge && f.slow_for >= FLICK_SETTLE && (!f.edge || converged) {
+            f.on = false;
+            f.edge = false;
+        }
+        f.on
     }
 
     /// Largest stick steering fraction at speed `v` [m/s] with `lock` [deg] at full lock:
@@ -251,27 +366,42 @@ impl InputShaper {
             // Stick-to-angle (parking, or the aid off) follows at the low-speed rate.
             let u = v * rear_alpha.cos().max(0.0);
             let k = w * Self::servo_rate(u) + (1.0 - w) * SERVO_RATE;
-            let step = ((target - self.steer) * k).clamp(-10.0, 10.0) * dt;
+            let mut step = ((target - self.steer) * k).clamp(-10.0, 10.0) * dt;
+            if self.flick {
+                // Flick steering (see FLICK_EDGE): with the tail in, the wheel moves towards
+                // the angle mode's target at the keyboard's rates instead of the servo's.
+                // With the tail out (past SLIDE_FROM, where the slide mode starts; also with
+                // the aid off) the law is as above, so catching a slide is exactly as
+                // without flicks.
+                let travel = raw.stick_travel.map_or_else(
+                    || {
+                        crate::response::unshape(stick.abs(), crate::response::PAD_CURVE)
+                            .copysign(stick)
+                    },
+                    |t| t.clamp(-1.0, 1.0),
+                );
+                let converged = (target - self.steer).abs() < FLICK_CONVERGED;
+                let sliding = rear_alpha.abs().to_degrees() > SLIDE_FROM && speed > 2.0;
+                if self.flick_step(travel, converged, sliding, dt) {
+                    let (_, turn_rate, centre_rate) = Self::key_rates(v, lock);
+                    let rate = Self::key_rate(self.steer, by_angle, turn_rate, centre_rate);
+                    step = approach(self.steer, by_angle, rate, rate, dt) - self.steer;
+                }
+            } else {
+                self.flick_state = Flick::default();
+            }
             self.steer = (self.steer + step).clamp(-1.0, 1.0);
         } else {
-            // Keyboard: limits and rates are road-wheel angles calibrated on the default
-            // lock, so more lock changes nothing at speed (`key_steer_limit`); the rates are
-            // scaled with the limit so the time to reach it is the same.
+            // Keyboard (`key_rates`).
             let lock = self.full_lock_deg.max(5.0);
-            let limit = Self::key_steer_limit(v, lock);
-            let scale = limit / Self::key_steer_limit(v, base_lock());
+            let (limit, turn_rate, centre_rate) = Self::key_rates(v, lock);
             let target = raw.steer.clamp(-1.0, 1.0) * limit;
-            // Steering-wheel rate in lock fractions per second (default lock), slower at speed.
-            let turn_rate = scale * 2.2 / (1.0 + v / 10.0);
-            // Self-centring is faster than turning in (the caster pulls the wheel back).
-            let centre_rate = scale * 3.5 / (1.0 + v / 25.0);
-            let towards_centre = target.abs() < self.steer.abs() || target * self.steer < 0.0;
-            let rate = if towards_centre {
-                centre_rate.max(turn_rate)
-            } else {
-                turn_rate
-            };
+            let rate = Self::key_rate(self.steer, target, turn_rate, centre_rate);
             self.steer = approach(self.steer, target, rate, rate, dt);
+        }
+        if !raw.analog_steer || raw.direct_steer {
+            // Not the stick: a flick does not carry over to it.
+            self.flick_state = Flick::default();
         }
 
         if raw.direct_pedals {
@@ -366,6 +496,7 @@ impl InputShaper {
     pub fn reset(&mut self) {
         *self = InputShaper {
             traction_aid: self.traction_aid,
+            flick: self.flick,
             ..InputShaper::default()
         };
     }
@@ -507,5 +638,351 @@ mod tests {
         };
         let k = s.stick_for(0.08, 0.0, 25.0, 0.02);
         assert!((run(&mut s, &stick(k), 25.0, 0.02) - 0.08).abs() < 1e-3);
+    }
+
+    /// The stick law before flick steering, verbatim: the reference for "flick off".
+    fn legacy_stick(s: &mut InputShaper, raw: &RawInput, speed: f64, rear_alpha: f64, dt: f64) {
+        let v = speed.abs();
+        let opposite = raw.steer * rear_alpha < 0.0;
+        let extra = if opposite { rear_alpha } else { 0.0 };
+        let lock = s.full_lock_deg.max(5.0);
+        let limit = if s.traction_aid {
+            InputShaper::stick_steer_limit(v, extra, lock)
+        } else {
+            1.0
+        };
+        let stick = raw.steer.clamp(-1.0, 1.0);
+        let gate = if s.traction_aid {
+            ((speed - 2.0) / 3.0).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let fast = ((v - CATCH_FROM) / (CATCH_TO - CATCH_FROM)).clamp(0.0, 1.0);
+        let by_angle = stick * limit + gate * fast * YAW_CATCH * s.slip_rate / lock;
+        let catch = YAW_CATCH * s.slip_rate;
+        let by_slip = (s.steer + (stick * STICK_SLIP + catch - s.front_alpha.to_degrees()) / lock)
+            .clamp(-1.0, 1.0);
+        let w = s.slide_weight(speed, rear_alpha);
+        let target = w * by_slip + (1.0 - w) * by_angle;
+        let u = v * rear_alpha.cos().max(0.0);
+        let k = w * InputShaper::servo_rate(u) + (1.0 - w) * SERVO_RATE;
+        let step = ((target - s.steer) * k).clamp(-10.0, 10.0) * dt;
+        s.steer = (s.steer + step).clamp(-1.0, 1.0);
+    }
+
+    /// The keyboard law before `key_rates` was factored out, verbatim.
+    fn legacy_key(s: &mut InputShaper, raw: &RawInput, speed: f64, dt: f64) {
+        let v = speed.abs();
+        let lock = s.full_lock_deg.max(5.0);
+        let limit = InputShaper::key_steer_limit(v, lock);
+        let scale = limit / InputShaper::key_steer_limit(v, base_lock());
+        let target = raw.steer.clamp(-1.0, 1.0) * limit;
+        let turn_rate = scale * 2.2 / (1.0 + v / 10.0);
+        let centre_rate = scale * 3.5 / (1.0 + v / 25.0);
+        let towards_centre = target.abs() < s.steer.abs() || target * s.steer < 0.0;
+        let rate = if towards_centre {
+            centre_rate.max(turn_rate)
+        } else {
+            turn_rate
+        };
+        s.steer = approach(s.steer, target, rate, rate, dt);
+    }
+
+    /// A deterministic, busy driving sequence: (stick or key value, speed, rear slip angle,
+    /// front slip angle, body-slip rate) per millisecond, with flicks, holds, slow sweeps,
+    /// slides both ways and speeds from parking to 200 km/h.
+    fn busy(n: usize) -> Vec<(f64, f64, f64, f64, f64)> {
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut rnd = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut stick, mut hold) = (0.0, 0usize);
+        (0..n)
+            .map(|i| {
+                if hold == 0 {
+                    hold = 5 + (rnd() * 300.0) as usize;
+                    stick = match (rnd() * 4.0) as u32 {
+                        0 => 0.0,
+                        1 => {
+                            if rnd() < 0.5 {
+                                1.0
+                            } else {
+                                -1.0
+                            }
+                        }
+                        _ => rnd() * 2.0 - 1.0,
+                    };
+                }
+                hold -= 1;
+                let t = i as f64 * 0.001;
+                let speed = 28.0 + 27.0 * (0.37 * t).sin();
+                let ra = 0.25 * (0.9 * t).sin() * (0.23 * t).cos();
+                (
+                    stick,
+                    speed,
+                    ra,
+                    0.1 * (1.7 * t).sin(),
+                    0.6 * (2.3 * t).cos(),
+                )
+            })
+            .collect()
+    }
+
+    fn stick_raw(steer: f64) -> RawInput {
+        RawInput {
+            steer,
+            analog_steer: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn flick_off_is_the_plain_stick_bit_for_bit() {
+        for aid in [true, false] {
+            let mut s = InputShaper {
+                flick: false,
+                traction_aid: aid,
+                ..Default::default()
+            };
+            let mut r = s;
+            for (k, (x, v, ra, fa, sr)) in busy(60_000).into_iter().enumerate() {
+                s.front_alpha = fa;
+                s.slip_rate = sr;
+                r.front_alpha = fa;
+                r.slip_rate = sr;
+                let raw = RawInput {
+                    stick_travel: Some(x),
+                    ..stick_raw(x)
+                };
+                s.update(&raw, v, 0.0, ra, 0.001);
+                legacy_stick(&mut r, &raw, v, ra, 0.001);
+                assert_eq!(s.steer.to_bits(), r.steer.to_bits(), "aid {aid}, step {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn wheel_and_keyboard_untouched_bit_for_bit() {
+        for flick in [true, false] {
+            // Keyboard: the same as before `key_rates` was factored out.
+            let mut s = InputShaper {
+                flick,
+                ..Default::default()
+            };
+            let mut r = s;
+            for (k, (x, v, ra, fa, sr)) in busy(60_000).into_iter().enumerate() {
+                s.front_alpha = fa;
+                s.slip_rate = sr;
+                let key = x.round();
+                let raw = RawInput {
+                    steer: key,
+                    ..Default::default()
+                };
+                s.update(&raw, v, 0.0, ra, 0.001);
+                legacy_key(&mut r, &raw, v, 0.001);
+                assert_eq!(
+                    s.steer.to_bits(),
+                    r.steer.to_bits(),
+                    "key, flick {flick}, step {k}"
+                );
+            }
+            // Wheel: as is.
+            let mut s = InputShaper {
+                flick,
+                ..Default::default()
+            };
+            for (x, v, ra, _, _) in busy(5_000) {
+                let raw = RawInput {
+                    steer: x,
+                    direct_steer: true,
+                    stick_travel: Some(x),
+                    ..Default::default()
+                };
+                assert_eq!(
+                    s.update(&raw, v, 0.0, ra, 0.001).steer.to_bits(),
+                    x.to_bits()
+                );
+            }
+        }
+    }
+
+    /// Run `raw` for `ms` milliseconds at `v` m/s (tail in); the wheel and whether flicking.
+    fn hold(s: &mut InputShaper, raw: &RawInput, v: f64, ms: usize) -> (f64, bool) {
+        for _ in 0..ms {
+            s.update(raw, v, 0.0, 0.0, 0.001);
+        }
+        (s.steer, s.flick_state.on)
+    }
+
+    fn travel(t: f64) -> RawInput {
+        RawInput {
+            stick_travel: Some(t),
+            ..stick_raw(crate::response::Curve::PAD.apply_signed(t))
+        }
+    }
+
+    #[test]
+    fn flick_enters_at_the_edge_and_steers_at_the_key_rate() {
+        let v = 60.0 / 3.6;
+        let lock = InputShaper::default().full_lock_deg;
+        let (_, turn, centre) = InputShaper::key_rates(v, lock);
+        // A slow push (0.5 travel/s) is proportional until the edge.
+        let mut s = InputShaper::default();
+        let mut off = InputShaper {
+            flick: false,
+            ..Default::default()
+        };
+        for i in 0..=1700 {
+            let raw = travel(i as f64 * 0.0005);
+            s.update(&raw, v, 0.0, 0.0, 0.001);
+            off.update(&raw, v, 0.0, 0.0, 0.001);
+            let t = i as f64 * 0.0005;
+            assert_eq!(s.flick_state.on, t >= FLICK_EDGE, "travel {t}");
+            if t < FLICK_EDGE {
+                assert_eq!(s.steer, off.steer);
+            }
+        }
+        // A 100 ms flick from the centre: the wheel turns at the keyboard's turn rate
+        // (the stick's speed alone starts it), then returns at its centring rate.
+        let mut s = InputShaper::default();
+        let (a, on) = hold(&mut s, &travel(1.0), v, 100);
+        assert!(on && (a - 0.1 * turn).abs() < 1e-9, "{a} vs {}", 0.1 * turn);
+        let (b, on) = hold(&mut s, &travel(0.0), v, 10);
+        assert!(on && (a - b - 0.01 * centre).abs() < 1e-9);
+        // The plain stick would be most of the way to the limit.
+        let mut p = InputShaper {
+            flick: false,
+            ..Default::default()
+        };
+        let (c, _) = hold(&mut p, &travel(1.0), v, 100);
+        let lim = InputShaper::stick_steer_limit(v, 0.0, lock);
+        assert!(
+            c > 0.65 * lim && a < 0.3 * lim,
+            "plain {c}, flick {a}, limit {lim}"
+        );
+    }
+
+    #[test]
+    fn flick_enters_on_fast_motion_and_hands_back_to_the_servo() {
+        let v = 60.0 / 3.6;
+        // Snapped to 60 % travel (not the edge) and held: rate-limited while it moves, then
+        // the plain stick's servo from wherever the wheel is.
+        let mut s = InputShaper::default();
+        let (_, on) = hold(&mut s, &travel(0.6), v, 1);
+        assert!(on, "fast motion starts a flick");
+        let mut n = 1;
+        while s.flick_state.on {
+            hold(&mut s, &travel(0.6), v, 1);
+            n += 1;
+        }
+        // Fast for about STICK_SPEED_TAU ln(0.6 / (FLICK_SPEED STICK_SPEED_TAU)), then FLICK_SETTLE.
+        let expect =
+            STICK_SPEED_TAU * (0.6f64 / (FLICK_SPEED * STICK_SPEED_TAU)).ln() + FLICK_SETTLE;
+        assert!(
+            ((n as f64) * 0.001 - expect).abs() < 0.003,
+            "{n} ms vs {expect}"
+        );
+        let (a, _) = hold(&mut s, &travel(0.6), v, 1000);
+        let mut p = InputShaper {
+            flick: false,
+            ..Default::default()
+        };
+        let (b, _) = hold(&mut p, &travel(0.6), v, 1000);
+        assert!((a - b).abs() < 1e-5, "{a} vs {b}");
+    }
+
+    #[test]
+    fn flick_ends_when_the_wheel_is_back_on_the_stick() {
+        let v = 100.0 / 3.6;
+        let lock = InputShaper::default().full_lock_deg;
+        let (_, turn, centre) = InputShaper::key_rates(v, lock);
+        let mut s = InputShaper::default();
+        hold(&mut s, &travel(1.0), v, 300);
+        let peak = s.steer;
+        assert!((peak - 0.3 * turn).abs() < 1e-9);
+        // Let go: back at the centring rate, flicking until centred (not when the stick
+        // has settled), then the plain stick.
+        let mut t = 0;
+        while s.flick_state.on {
+            hold(&mut s, &travel(0.0), v, 1);
+            t += 1;
+            assert!(t < 1000);
+        }
+        let expect = (peak / centre * 1000.0).ceil() as i32;
+        assert!((t - expect).abs() <= 1, "{t} ms vs {expect}");
+        assert!(s.steer.abs() < FLICK_CONVERGED);
+        // Back to centre, then a slow move: proportional again.
+        let mut p = InputShaper {
+            flick: false,
+            ..Default::default()
+        };
+        hold(&mut s, &travel(0.0), v, 500);
+        hold(&mut p, &travel(0.0), v, 500);
+        for i in 0..500 {
+            let raw = travel(0.4 * i as f64 / 500.0);
+            s.update(&raw, v, 0.0, 0.0, 0.001);
+            p.update(&raw, v, 0.0, 0.0, 0.001);
+            assert!(!s.flick_state.on);
+        }
+        assert!((s.steer - p.steer).abs() < 1e-6);
+        // Held at the edge: the same angle as the plain stick in the end.
+        let (a, _) = hold(&mut s, &travel(1.0), v, 3000);
+        let (b, _) = hold(&mut p, &travel(1.0), v, 3000);
+        assert!((a - b).abs() < 1e-9, "{a} vs {b}");
+    }
+
+    #[test]
+    fn a_slide_is_caught_exactly_as_without_flicks() {
+        // Tail out 15 deg to the right, slowly coming back in (the slide mode fading out
+        // past SLIDE_FROM half way): full stick to opposite lock for 0.3 s, a flick back,
+        // then held at the edge past the end of the slide and let go. Bit for bit the
+        // plain stick, aid on or off: no flick starts or carries on while the tail is out, and a stick
+        // still at the edge from the slide is not a flick when the tail comes back in.
+        // The same with the aid off (no slide mode: the plain stick is a raw angle).
+        let v = 50.0 / 3.6;
+        for aid in [true, false] {
+            let mut s = InputShaper {
+                traction_aid: aid,
+                ..Default::default()
+            };
+            let mut p = InputShaper {
+                flick: false,
+                ..s
+            };
+            for i in 0..3000 {
+                let ra = (15.0 - 0.01 * i as f64).max(0.0).to_radians();
+                let x = match i {
+                    0..300 => -1.0,
+                    300..340 => 1.0,
+                    340..2000 => -1.0,
+                    _ => 0.0,
+                };
+                for q in [&mut s, &mut p] {
+                    q.front_alpha = (q.steer * q.full_lock_deg + 10.0).to_radians() * 0.3;
+                    q.slip_rate = -0.2;
+                    q.update(&travel(x), v, 0.0, ra, 0.001);
+                }
+                assert_eq!(s.steer.to_bits(), p.steer.to_bits(), "aid {aid}, step {i}");
+            }
+        }
+        // The same flick with the tail in is a flick.
+        let mut s = InputShaper::default();
+        assert!(hold(&mut s, &travel(-1.0), v, 10).1);
+    }
+
+    #[test]
+    fn stick_travel_defaults_to_the_pad_curve() {
+        // A script's stick value (after the default curve) gives the same as the travel.
+        let mut a = InputShaper::default();
+        let mut b = InputShaper::default();
+        for (x, v, ra, _, _) in busy(20_000) {
+            let t = travel(x);
+            a.update(&t, v, 0.0, ra, 0.001);
+            b.update(&stick_raw(t.steer), v, 0.0, ra, 0.001);
+            assert!((a.steer - b.steer).abs() < 1e-9);
+        }
     }
 }

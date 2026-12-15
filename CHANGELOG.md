@@ -3,6 +3,12 @@
 ## Unreleased
 
 - Removed the short early test road scene (`ss113`); Tusa to Cefalù is the real-road scene.
+- Gamepad: flick steering, on by default. A quick flick of the stick to the edge now turns
+  the wheels steadily at the keyboard's rate for as long as it lasts and lets them come
+  back like a released key, so a short flick is a small correction instead of a
+  near-full-lock jab; small and slow stick movements stay proportional, and catching a
+  slide is unchanged. A switch in the Controller tab (F2), "flick steering", turns it off
+  (saved in `controls.json`).
 
 ## 0.2.0
 
