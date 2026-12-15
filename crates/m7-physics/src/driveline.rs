@@ -184,6 +184,15 @@ impl Gearbox {
         self.gear = 0;
     }
 
+    /// Straight to neutral from any gear, or from the middle of a change (no cut, no blip).
+    pub fn neutral(&mut self) {
+        self.gear = 0;
+        self.target = 0;
+        self.phase = ShiftPhase::Engaged;
+        self.clutch_locked = false;
+        self.sync_cut = 0.0;
+    }
+
     pub fn update(&mut self, p: &DrivelineParams, dt: f64) {
         if !matches!(self.phase, ShiftPhase::Neutral { .. }) {
             self.sync_cut = (self.sync_cut - dt).max(0.0);
@@ -495,6 +504,29 @@ mod tests {
         let ieff = 0.12 * g * g + 2.0 * 0.75;
         assert!((carrier - 150.0 * g / ieff).abs() / carrier < 1e-6);
         assert!((o.halfshaft[0] - o.halfshaft[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn neutral_from_any_gear_and_mid_change() {
+        let p = DrivelineParams::roadster();
+        for start in [-1, 1, 3, 5] {
+            let mut g = Gearbox::new(start);
+            g.clutch_locked = true;
+            g.neutral();
+            g.update(&p, 0.001);
+            assert_eq!((g.gear, g.target, g.phase), (0, 0, ShiftPhase::Engaged));
+            assert!(!g.clutch_locked);
+            // The next shift up from neutral is first gear.
+            g.shift(&p, true);
+            assert_eq!(g.target, 1);
+        }
+        let mut g = Gearbox::new(2);
+        g.shift(&p, true);
+        g.neutral();
+        for _ in 0..500 {
+            g.update(&p, 0.001);
+        }
+        assert_eq!((g.gear, g.target, g.phase), (0, 0, ShiftPhase::Engaged));
     }
 
     #[test]

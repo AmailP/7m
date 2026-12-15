@@ -45,6 +45,7 @@ pub(crate) fn gather_input(
     mut scene_msg: ResMut<crate::control::ControlUi>,
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
+    mut rstick_held: Local<bool>,
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
@@ -82,6 +83,7 @@ pub(crate) fn gather_input(
     let mut reset = just(&[KeyCode::KeyR]);
     let mut cam_next = just(&[KeyCode::KeyC]);
     let mut help = just(&[KeyCode::KeyH, KeyCode::F1]);
+    let mut neutral = false;
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel
@@ -128,6 +130,16 @@ pub(crate) fn gather_input(
         cam_next |= pad.just_pressed(GamepadButton::North);
         reset |= pad.just_pressed(GamepadButton::Select);
         help |= pad.just_pressed(GamepadButton::Start);
+        neutral |= pad.just_pressed(GamepadButton::RightThumb);
+        // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
+        let ry = pad.get(GamepadAxis::RightStickY).unwrap_or(0.0);
+        if !*rstick_held && ry.abs() > 0.6 {
+            *rstick_held = true;
+            up |= ry > 0.0;
+            down |= ry < 0.0;
+        } else if ry.abs() < 0.3 {
+            *rstick_held = false;
+        }
     }
 
     if wheel.live_pad != live_pad {
@@ -175,7 +187,11 @@ pub(crate) fn gather_input(
     if flags.paused {
         up = false;
         down = false;
+        neutral = false;
         reset = false;
+    }
+    if neutral {
+        sim.0.queue_neutral();
     }
     if up {
         sim.0.queue_shift(true);

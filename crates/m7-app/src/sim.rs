@@ -57,6 +57,7 @@ pub struct Sim {
     pub controls: Controls,
     pending_up: u32,
     pending_down: u32,
+    pending_neutral: bool,
     pub stats: ContactStats,
     /// Ticks simulated since start.
     pub ticks: u64,
@@ -113,6 +114,7 @@ impl Sim {
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,
+            pending_neutral: false,
             stats: ContactStats::default(),
             ticks: 0,
             nan_resets: 0,
@@ -137,6 +139,13 @@ impl Sim {
         } else {
             self.pending_down += 1;
         }
+    }
+
+    /// Neutral on the next tick; drops any shifts still queued.
+    pub fn queue_neutral(&mut self) {
+        self.pending_neutral = true;
+        self.pending_up = 0;
+        self.pending_down = 0;
     }
 
     /// Switch worlds. The car goes to the new scene's start; cones exist on the lot only.
@@ -376,6 +385,7 @@ impl Sim {
         self.shaper.reset();
         self.pending_up = 0;
         self.pending_down = 0;
+        self.pending_neutral = false;
         self.controls = Controls::default();
         self.steer_torque = 0.0;
         self.steer_rate = 0.0;
@@ -457,6 +467,10 @@ impl Sim {
         self.shaper.full_lock_deg = self.car.info().full_lock_deg.abs();
         self.shaper.slip_rate = InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed);
         let mut c = self.shaper.update(raw, t.speed, rear_slip, rear_alpha, DT);
+        if self.pending_neutral {
+            self.pending_neutral = false;
+            self.car.shift_neutral();
+        }
         // Edge-triggered shifts: true for exactly one physics call each.
         if self.pending_up > 0 {
             c.shift_up = true;

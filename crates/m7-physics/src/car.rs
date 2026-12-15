@@ -1652,6 +1652,11 @@ impl Car {
         self.gearbox.gear
     }
 
+    /// Select neutral at once, from any gear or mid-change.
+    pub fn shift_neutral(&mut self) {
+        self.gearbox.neutral();
+    }
+
     /// Sprung-CG velocity, world [m/s].
     pub fn velocity(&self) -> Vector3<f64> {
         Vector3::new(self.x[V], self.x[V + 1], self.x[V + 2])
