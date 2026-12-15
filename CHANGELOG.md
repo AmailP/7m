@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Gamepad: throttle and brake work on pads that Linux reports without a controller mapping,
+  such as an Xbox One S pad on the `xone` driver, whose triggers arrive as Z axes. Before,
+  only steering worked on those pads.
+
 ## 0.2.1
 
 - Gamepad: the stick turns the steering wheel no faster than hands can (800 deg/s of steering wheel, about 0.4 s from straight to full lock), with the input aids on or off.

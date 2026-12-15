@@ -30,8 +30,41 @@ fn deadzone(v: f32, dz: f32) -> f32 {
     }
 }
 
+/// Pads with no SDL mapping on Linux (e.g. an Xbox One S pad on the `gip` driver, bus 06)
+/// get gilrs's fallback layout, where the triggers arrive as the `LeftZ` / `RightZ` axes
+/// (-1 released .. +1 pulled) instead of `LeftTrigger2` / `RightTrigger2`. A Z axis counts
+/// as a trigger once it has been seen resting near -1, so a centred Z axis (a flight
+/// stick's) and the 0 that Bevy reports before the first event never read as half pedal.
+#[derive(Default)]
+pub(crate) struct ZTriggers(Vec<(Entity, [bool; 2])>);
+
+impl ZTriggers {
+    /// Pedal value 0..1 from the Z axis `i` (0 = left, 1 = right) of pad `e`, or 0 while
+    /// that axis has not shown itself to be a trigger.
+    fn value(&mut self, e: Entity, i: usize, z: Option<f32>) -> f32 {
+        let Some(z) = z else { return 0.0 };
+        let idx = match self.0.iter().position(|x| x.0 == e) {
+            Some(idx) => idx,
+            None => {
+                self.0.push((e, [false; 2]));
+                self.0.len() - 1
+            }
+        };
+        let seen = &mut self.0[idx].1[i];
+        if z <= -0.9 {
+            *seen = true;
+        }
+        if *seen {
+            ((z + 1.0) * 0.5).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gather_input(
+    mut ztrig: Local<ZTriggers>,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<(Entity, &Gamepad)>,
     mut wheel: ResMut<crate::wheel::WheelState>,
@@ -87,17 +120,23 @@ pub(crate) fn gather_input(
     let pad_e = wheel
         .pick_pad(gamepads.iter().map(|(e, _)| e))
         .filter(|_| wheel.capture.is_none());
-    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
+    let pad = pad_e.and_then(|e| gamepads.get(e).ok());
     let mut active = if pad.is_some() {
         "pad".to_string()
     } else {
         "keyboard".to_string()
     };
     let mut live_pad = [0.0; 3];
-    if let Some(pad) = pad {
+    if let Some((pad_e, pad)) = pad {
         let sx = deadzone(pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0), 0.08);
-        let thr = pad.get(GamepadButton::RightTrigger2).unwrap_or(0.0);
-        let brk = pad.get(GamepadButton::LeftTrigger2).unwrap_or(0.0);
+        let thr = pad
+            .get(GamepadButton::RightTrigger2)
+            .unwrap_or(0.0)
+            .max(ztrig.value(pad_e, 1, pad.get(GamepadAxis::RightZ)));
+        let brk = pad
+            .get(GamepadButton::LeftTrigger2)
+            .unwrap_or(0.0)
+            .max(ztrig.value(pad_e, 0, pad.get(GamepadAxis::LeftZ)));
         live_pad = [
             sx as f64,
             (thr as f64).clamp(0.0, 1.0),
@@ -535,5 +574,21 @@ mod tests {
             assert!(peak < 1.0, "{name}: hit something ({peak:.0} N)");
             assert_eq!(off, 0, "{name}: wheels off the asphalt");
         }
+    }
+
+    #[test]
+    fn z_axis_becomes_a_trigger_only_after_resting_at_minus_one() {
+        use bevy::prelude::Entity;
+        let e = Entity::from_raw_u32(7).unwrap();
+        let mut z = super::ZTriggers::default();
+        // Bevy's 0 before the first event, or a centred axis: not a pedal.
+        assert_eq!(z.value(e, 1, Some(0.0)), 0.0);
+        assert_eq!(z.value(e, 1, None), 0.0);
+        // Released trigger at -1, then pulled.
+        assert_eq!(z.value(e, 1, Some(-1.0)), 0.0);
+        assert_eq!(z.value(e, 1, Some(0.0)), 0.5);
+        assert_eq!(z.value(e, 1, Some(1.0)), 1.0);
+        // The other axis is tracked on its own.
+        assert_eq!(z.value(e, 0, Some(0.0)), 0.0);
     }
 }
