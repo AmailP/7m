@@ -80,7 +80,9 @@ w x (angle + 9 deg x stick + c - a)`, where `fast` fades from 0 at 90 km/h to 1 
 180 km/h and `rate` is 12 /s, in a slide `12 x (59 km/h / forward speed)^2.5` above
 59 km/h (forward speed is along the car, so in a drift it stays near 12 /s). Below
 walking pace the stick is a plain steering angle. With aids off the stick is a raw
-steering angle up to full lock. Keyboard keys keep working while a gamepad is connected.
+steering angle up to full lock. Either way the stick turns the
+steering wheel no faster than hands can: 800 deg/s of steering wheel, about 0.4 s from
+straight to full lock (in a slide with aids on, the wheel's own self-centring keeps its rate). Keyboard keys keep working while a gamepad is connected.
 
 The keyboard and stick limits are road-wheel angles, so a setup with a longer steering
 rack (more lock) gets the same steering on the keyboard and the stick at speed and its

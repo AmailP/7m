@@ -152,6 +152,16 @@ pub const STICK_SLIP: f64 = 9.0;
 /// (SERVO_V / v)^2.5).
 pub const SERVO_RATE: f64 = 12.0;
 pub const SERVO_V: f64 = 16.5;
+/// Stick: how fast hands can turn the steering wheel [deg/s of steering-wheel angle]. A
+/// thumb-stick moves end to end in a few hundredths of a second; a driver's hands do not.
+/// About 800 deg/s is a quick, skilled correction (emergency manoeuvres measured on real
+/// drivers peak around 700 to 1000 deg/s). Always applied to the stick's angle mode, with
+/// the aid on or off; the slide mode is the caster turning the wheel through light hands
+/// and keeps its own rate.
+pub const HAND_SPEED: f64 = 800.0;
+/// Steering-wheel rotation for the car's full lock, lock to lock [deg] (about 1.7 turns;
+/// the same figure as the wheel settings' default).
+pub const WHEEL_TURN: f64 = 612.0;
 /// Rear slip angle [deg] at which the stick's slide mode (caster countersteer) starts to
 /// fade in, and where it is fully in.
 pub const SLIDE_FROM: f64 = 4.0;
@@ -225,6 +235,11 @@ impl InputShaper {
         let frac = (1.0 / (1.0 + (v / 14.0).powi(2))).max(0.18);
         let extra = (lock - base).max(0.0) / (1.0 + (v / 4.0).powi(4));
         (frac * (base / lock) + extra / lock).min(1.0)
+    }
+
+    /// The hands' steering rate in lock fractions per second (`HAND_SPEED`).
+    pub fn hand_rate() -> f64 {
+        HAND_SPEED / (WHEEL_TURN / 2.0)
     }
 
     /// Keyboard steering at forward speed `v` [m/s] with `lock` [deg] at full lock: (limit,
@@ -390,6 +405,9 @@ impl InputShaper {
             } else {
                 self.flick_state = Flick::default();
             }
+            // Hands, not a thumb: the angle mode's share moves no faster than `HAND_SPEED`.
+            let cap = Self::hand_rate() * dt;
+            step = w * step + (1.0 - w) * step.clamp(-cap, cap);
             self.steer = (self.steer + step).clamp(-1.0, 1.0);
         } else {
             // Keyboard (`key_rates`).
@@ -667,6 +685,8 @@ mod tests {
         let u = v * rear_alpha.cos().max(0.0);
         let k = w * InputShaper::servo_rate(u) + (1.0 - w) * SERVO_RATE;
         let step = ((target - s.steer) * k).clamp(-10.0, 10.0) * dt;
+        let cap = InputShaper::hand_rate() * dt;
+        let step = w * step + (1.0 - w) * step.clamp(-cap, cap);
         s.steer = (s.steer + step).clamp(-1.0, 1.0);
     }
 
@@ -852,7 +872,7 @@ mod tests {
         assert!(on && (a - 0.1 * turn).abs() < 1e-9, "{a} vs {}", 0.1 * turn);
         let (b, on) = hold(&mut s, &travel(0.0), v, 10);
         assert!(on && (a - b - 0.01 * centre).abs() < 1e-9);
-        // The plain stick would be most of the way to the limit.
+        // The plain stick would be over half way to the limit (as far as hands get).
         let mut p = InputShaper {
             flick: false,
             ..Default::default()
@@ -860,7 +880,7 @@ mod tests {
         let (c, _) = hold(&mut p, &travel(1.0), v, 100);
         let lim = InputShaper::stick_steer_limit(v, 0.0, lock);
         assert!(
-            c > 0.65 * lim && a < 0.3 * lim,
+            c > 0.5 * lim && a < 0.3 * lim,
             "plain {c}, flick {a}, limit {lim}"
         );
     }
@@ -985,4 +1005,37 @@ mod tests {
             assert!((a.steer - b.steer).abs() < 1e-9);
         }
     }
+    /// The stick turns the wheel no faster than hands can (`HAND_SPEED`), aid on or off,
+    /// flick steering on or off; a slow stick is not held back.
+    #[test]
+    fn stick_is_limited_to_hand_speed() {
+        for (aid, flick) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut s = InputShaper {
+                traction_aid: aid,
+                flick,
+                ..Default::default()
+            };
+            let mut worst = 0.0f64;
+            for _ in 0..100 {
+                let before = s.steer;
+                s.update(&travel(1.0), 5.0, 0.0, 0.0, 0.001);
+                worst = worst.max((s.steer - before) / 0.001);
+            }
+            assert!(worst <= InputShaper::hand_rate() + 1e-9, "aid {aid} flick {flick}: {worst}");
+            // 0.1 s of full stick is at most 80 deg of steering wheel.
+            assert!(s.steer <= 0.1 * InputShaper::hand_rate() + 1e-9, "{}", s.steer);
+        }
+        // Aid off, plain stick: the limit is what holds it (it was 70 % of full lock in 0.1 s).
+        let mut s = InputShaper {
+            traction_aid: false,
+            flick: false,
+            ..Default::default()
+        };
+        for _ in 0..100 {
+            s.update(&travel(1.0), 5.0, 0.0, 0.0, 0.001);
+        }
+        assert!((s.steer - 0.1 * InputShaper::hand_rate()).abs() < 1e-6, "{}", s.steer);
+        assert!((InputShaper::hand_rate() - 2.614).abs() < 1e-3);
+    }
+
 }
