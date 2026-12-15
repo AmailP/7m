@@ -1,5 +1,5 @@
 //! Region bakes (`m7-bake --region`): a scene covering one box of a scene's frame, baked in
-//! seconds instead of the whole scene's minute, for iterating on the map (see the README,
+//! seconds instead of the whole scene's minute, for iterating on the map (see docs/real-roads.md,
 //! "Editing the map").
 //!
 //! The same pipeline runs on cropped inputs: the terrain model, the orthophotos and the

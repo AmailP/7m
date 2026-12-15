@@ -1,0 +1,344 @@
+# Real roads
+
+Besides the parking lot there are two real-road scenes on the SS113 on the north coast
+of Sicily:
+
+- `ss113`: about 3 km east of Cefalù (around 38.0114 N, 14.2173 E), with the junction
+  towards the motorway at the start: its slip roads, and the side road through a short
+  tunnel.
+- `tusa-cefalu`: the whole SS113 from Castel di Tusa to Cefalù, 29.0 km between the end
+  barriers (the straight-line distance is about 25 km), through Finale, Pollina's coast,
+  Sant'Ambrogio and the Cefalù through-road with its tunnel and roundabouts, over the
+  Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
+  right-hand lane facing west (towards Cefalù).
+
+Each is built from map data by a baker into one file, `assets/scenes/<name>.m7scene`
+(about 7.4 MB and 64 MB); the game only ever reads that file. Start with
+`7m --scene ss113` or `7m --scene tusa-cefalu`, or press N in the game to cycle the
+baked scenes. `--at STATION|TOWN` starts at a station (metres along the route) or at a
+place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
+shows the scene, the kilometre along the route, the distance to the town at the end of
+the route ahead and the next place. Without the file the game stays in the parking lot
+and N says how to bake it.
+
+**Getting the scene data.** A clone has the small inputs (`window.json`, `ortho.json`, the
+OpenStreetMap extracts, the feature files and the orthophoto measurements); the elevation
+data is fetched with
+
+```sh
+tools/fetch-data.sh --dry-run all   # what is missing, from where, how big (no network)
+tools/fetch-data.sh all             # or ss113 / tusa-cefalu
+tools/fetch-data.sh --check all     # verify what is on disk (no network)
+```
+
+Every file is listed with its size, SHA-256, source and licence in
+`tools/data-manifest.txt`; the script skips files already there, checks each download
+against the manifest, never deletes anything, and ends with the bake commands.
+
+- Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB, shared by both scenes: downloaded
+  from the public open-data bucket `copernicus-dem-30m` on AWS (no sign-in). Credit:
+  "Contains modified Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and
+  Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA".
+- Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB (`ss113` needs 8 of
+  them, 32.0 MB): CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
+  Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar)". The
+  Ministry offers them only through its interactive download application
+  (https://sim.mase.gov.it/pst/), so they cannot be fetched by the script: download the
+  zips there (the script prints which tiles) and pass them with
+  `--lidar-archive FILE_OR_FOLDER`, or pass an archive of the tiles by URL if the
+  project publishes one. Checksums are verified either way.
+- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (193 tiles,
+  20.1 MB) from the Sicilian regional map service. They have no stated licence: a
+  measuring reference only, never to be committed or redistributed. The bake does not
+  need them (it uses `crates/m7-scene/measurements/<scene>.txt` and gives the same bytes).
+- Never fetched: `dem_2m.tif` (regional model, licence not cleared; only for
+  `--compare-sitr`).
+
+All in all 291.8 MB for both scenes (115.7 MB for `ss113` alone), without orthophotos.
+
+**Baking.** The raw data goes in `data/ss113/` and `data/tusa-cefalu/` (not in the
+repository):
+
+- `window.json`: the window, its origin and where the inputs are (see its `terrain`
+  section; `tusa-cefalu` reads the lidar tiles from `../ss113/mase/` and needs the tiles
+  covering 13.98-14.30 E, 38.00-38.04 N there).
+- `mase/dtm/*.tiff` and `mase/dsm_first/*.tiff`: the lidar terrain model (bare earth) and
+  surface model (first return) from the Ministry of the Environment's national geoportal
+  (Ministero dell'Ambiente e della Sicurezza Energetica, Geoportale Nazionale; Piano
+  Straordinario di Telerilevamento, flown 2008), downloaded with its "Download Banca Dati
+  PST" service (https://gn.mase.gov.it/portale/distribuzione-dati-pst), 2 m grid. Tiles are
+  named `sicilia_140_C<LAT><LON>_0202_DTM.tiff` / `..._DSMFirst.tiff`, where `<LAT>` and
+  `<LON>` are the tile's south-west corner in hundredths of a degree (`C38001402` = 38.00 N,
+  14.02 E); each covers 0.02 x 0.02 degrees in 1000 x 1000 pixels (WGS84 longitude /
+  latitude, -9999 = no data). Put the tiles that cover the window in the two folders (more
+  do no harm: the baker reads only those touching the window, 4 of each here).
+- `osm.json`: OpenStreetMap ways and nodes (Overpass JSON with geometry; an optional
+  `osm_extra.json` adds more).
+- `ortho/*.jpg` (optional): orthophoto tiles (AGEA 2019, via the regional map service),
+  used only as a measuring reference for road widths, the ground cover, the junction
+  islands, river beds and terraces; they are not copied into the scene or distributed.
+  What the bake measures on them is kept in the repository in
+  `crates/m7-scene/measurements/<scene>.txt` (measurements only, no pixels: per road
+  cross-section the asphalt's extent in 0.2 m steps, per 4 m cell a colour class, per
+  probe point or island a yes or no), so a bake without the tiles gives the same bytes.
+  With the tiles a bake checks its measurements against that file and reports how many
+  differ; `--write-ortho-cache` rewrites it (with `--region`, the region's own section)
+  and `--no-ortho` bakes from it even with the tiles there.
+- `dem_2m.tif` (optional): the regional SITR 2 m model, used only for
+  `m7-bake --compare-sitr` (a comparison report); it does not go into the scene.
+- `data/panorama/copernicus/` (shared by both scenes; the `panorama` key of
+  `window.json` can point elsewhere): the Copernicus GLO-30 elevation model tiles
+  `Copernicus_DSM_COG_10_N{37,38}_00_E0{13,14}_00_DEM.tif` (1 x 1 degree, about 30 m,
+  deflate-compressed GeoTIFF, sea = 0). They give the distant scenery (the Madonie and
+  Nebrodi up to about 1,900 m, the headlands, the Rocca di Cefalù) out to 32 km from the
+  scene, and fill the lidar's holes. Without them the scene has no panorama.
+
+The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m
+UTM grid; the baker finds that grid and uses its nodes, then resamples to the scene's 2 m
+grid (ETRS89 / UTM 33N). The terrain in the scene is modified from the source: resampled,
+with the roads, junctions, embankments and cuttings carved in.
+
+Then
+
+```sh
+cargo run --release -p m7-scene --bin m7-bake                         # data/ss113 -> assets/scenes/ss113.m7scene
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu  # data/tusa-cefalu -> assets/scenes/tusa-cefalu.m7scene
+cargo run --release -p m7-scene --bin m7-bake -- data/ss113 out.m7scene --views views/
+cargo run --release -p m7-scene --bin m7-bake -- --info assets/scenes/tusa-cefalu.m7scene
+```
+
+`--views` writes orthophoto crops with the baked road edges, guard rails and railway on
+top, for checking; `--compare-sitr` adds the lidar vs SITR comparison to the report (and,
+with `--views`, a difference map). The `ss113` bake takes a few seconds, `tusa-cefalu`
+about a minute and 5.2 GB of memory (the lidar of the whole 27 x 5 km window at 2 m);
+both are deterministic (same input, same bytes) and print a progress line per stage and
+what they found and decided. The game looks for the file in
+`$M7_SCENES/`, `assets/scenes/` in the working directory or next to the executable, and
+`scenes/` in the user folder. The only scene-specific settings (road number, the two end
+points or the length, the start, how far the side roads are drivable) are in
+`crates/m7-scene/src/bake/spec.rs`; everything else follows from the data by rules. Where
+the road number has a gap in OSM (an unnumbered bridge or a through-town section), the
+route continues along roads of the same class, taking the smallest change of heading at
+each node (straight through roundabouts), until the number resumes.
+
+**What is in it.**
+
+- *The roads.* The route is the chain of ways with the road number (where the two
+  directions run apart, the midline with a hatched median); each link and side road
+  joining it within 260 m of path is a ribbon of its own (one-way, lanes and names from
+  OSM). Each is a smooth ribbon fitted to the OSM line, with its height profile from the
+  terrain model, widths measured on the orthophoto, 2.5 % crown and up to 7 %
+  superelevation in bends, a gravel verge 4 cm below the asphalt edge, and cuttings and
+  embankments blended into the terrain (near vertical behind retaining walls).
+- *Junctions.* Where ribbons meet, one continuous paved surface (a baked raster: the
+  ribbons' asphalt joined with corner fillets, heights blended between them), the islands
+  it encloses (kerbed where the orthophoto shows no asphalt, hatched otherwise), each
+  ribbon's lines clipped by the others (broken across junction mouths), stop and
+  give-way lines where OSM tags them. The car drives on exactly the surface that is drawn.
+- *Bridges, culverts, tunnels.* Bridges where OSM tags one or the lidar sees a deck: the
+  first-return surface stays at road level while the bare ground drops more than 1.5 m
+  below it, for 6 m or more (2 to 5 m is a culvert): a deck with parapets, piers and
+  abutments over the real valley floor (drive off the deck and you fall to it). The deck
+  is at the height the surface model shows it (the profile runs straight over the bridge
+  from where the road meets the ground); under every deck and motorway viaduct, where the
+  bare-earth model still holds the deck over a valley it is removed and the ground filled
+  in from the valley around it, and a river or stream crossing under it gets a bed that
+  never rises towards the sea. River and stream beds are dry gravel (the torrents here
+  run only after rain). Tunnels where OSM tags one: a bore with lights and portals, the
+  hill on top. The motorway's viaducts and tunnel portals nearby are scenery.
+- *Surface.* A seeded roughness (ISO 8608, at the class A/B boundary, IRI about 2.6 m/km, plus
+  a short-wave texture and repair patches), the same for the physics and the picture;
+  `--road-roughness K` scales it (0 = glass, 1 = as baked). Paint has a little less grip,
+  the verge and the ground less.
+- *Around the road.* Guard rails where the ground drops away, retaining walls where the
+  terrain model shows a near vertical cut face, buildings and walls from OSM (heights from
+  tags, else from the lidar surface model, else defaults; pitched or flat roofs, solid)
+  plus a few clearly rectangular raised roofs the lidar shows that OSM lacks, land cover
+  and trees: trees and shrubs where the lidar canopy height is over 3 m / 0.7 to 3 m, the
+  kind from the OSM land cover (orchards in rows, reeds on wetland), milestones and stop / give-way signs facing their traffic, the
+  coastal railway (a smooth design profile on its own cut-and-fill formation, masonry
+  arch and plate girder bridges, tunnel portals with the road held by a retaining wall
+  where it runs close above a portal's approach, sleepers, masts and wire), landmarks
+  digitised from the orthophoto and lidar (Torre Selichente, Camping Lo Scoglio, the
+  castle tower and bastion, islets, a breakwater, fishing boats), minor roads (drawn
+  only), concrete barriers at the ends of the
+  drivable roads. Parked period vehicles (city cars, vans, 1970s two-door saloons, 1980s three-door
+  hatchbacks and boxy two-door sports saloons, sixteen paint colours, all to realistic
+  dimensions) stand at the kerb of the village streets and of the main road through the
+  towns, a few on squares and quays along a wall, and single ones in lay-bys of the open
+  road (`tusa-cefalu` 127, densest in Castel di Tusa and Cefalù; a few on `ss113`):
+  placed by the game from the baked data (the same every time), solid like the walls, never
+  in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
+  ground steeper than 12 %; drawn as two boxes each on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
+  (stone tones, a grey top course, damp stone at the foot) and the verges have dry grass
+  tufts, small shrubs and white delineator posts every 50 m where there is no guard rail
+  (drawn only, like the signs: the car passes through them). Axes as in the lot: X east, Y up, Z south, metres from the origin in the
+  scene file.
+- *Places.* Towns, villages and hamlets within 1.5 km of the route, Torre Selichente and
+  Camping Lo Scoglio, with their station (HUD readout, `--at`, e.g. `--at torre`,
+  `--at camping`; the camping's start is on its access lane above the pitches). Both have
+  a drivable lane off the SS113: the camping's asphalt lane down along the pitches and
+  Torre Selichente's gravel drive to the tower's forecourt.
+- *Panorama.* Beyond the lidar, the Copernicus model to 32 km: drawn as a low-poly far
+  field (64 m cells to 5 km from the car, 256 m beyond), coloured by land cover inside
+  the scene and by height and slope outside, fading into the horizon haze (exponential
+  distance fog, next to nothing within a few hundred metres) under a gradient sky (deep
+  blue overhead, pale and a little warm at the horizon), a sea plane to the horizon
+  and the earth's curvature approximated (land lowered by d^2 / 2R, R = 6371 km / 0.87
+  for refraction; the sea stays flat). No physics there.
+
+**Streaming.** A road scene is drawn in 256 m chunks built on worker threads within
+900 m of the car (dropped beyond 1150 m) plus the far field, which is rebuilt in the
+background with holes exactly where chunks are shown; trees, buildings and props have
+visibility ranges. Everything is drawn relative to a render origin that follows the car
+(moved in 256 m steps when the car is 1 km from it), so the GPU never sees coordinates
+over a few kilometres even 14 km from the scene origin.
+
+**Limits.** The terrain model is 2 m lidar from 2008: newer earthworks are missing and
+the vegetation is the 2008 canopy (sparser than the 2019 photos in places). Its heights
+sit about 0.5 m below the regional SITR model (no datum shift applied; which one is right
+is not settled). Widths are an orthophoto estimate; road positions are the OpenStreetMap
+lines, not surveyed (in places about 1 to 2 m off the asphalt in the photo). Which spans
+are bridges and which walls retain a cutting is inferred from the lidar (no survey of
+structures); piers are evenly spaced; buildings the lidar finds are boxes from a few
+planar roofs, and many small or tree-covered buildings are missing. Junction lines follow
+simple rules (no lane arrows); zebra crossings only where OSM has a crossing node on a
+modelled road; speed limits are OSM's where tagged, else the general 50 / 90 km/h rule
+at the town limits; pavements are drawn only (the car does not feel their kerb). Cones and
+the lot's obstacles exist only in the lot; the self-test runs in the lot.
+The ground under a deck is the lidar's interpolation there (or a smooth fill where it
+kept the deck), not a survey; river beds are drawn dry wherever the photo shows gravel,
+with no water. `tusa-cefalu` in particular: the clearance under Ponte Arancio is about
+14 m (up to 22 m), Ponte Pollina 7 m and the Viadotto Tusa 8 m (from the lidar deck to
+the valley floor); where ribbons of different heights meet in its town junctions the
+paved surface is smoothed to at most about 8 % between them, and next to the small
+bridges at the Castelbuono junction a patch border still has steps of up to 1 cm per 2 cm
+(the 3 km scene: under 2 mm).
+
+**Attribution and licence.**
+
+- Terrain: Ministero dell'Ambiente e della Sicurezza Energetica — Geoportale Nazionale,
+  Piano Straordinario di Telerilevamento (lidar), CC BY 4.0. Modified: resampled to the
+  scene grid, roads carved in.
+- Roads, railway, coastline, buildings, land cover: © OpenStreetMap contributors (ODbL)
+- Orthophotos (AGEA) were used only as a measuring reference and are not distributed.
+- Panorama and lidar hole filling: "Contains modified Copernicus DEM data, © DLR e.V.
+  2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
+  the European Union and ESA". Modified: resampled to 60 m, shifted by the median
+  lidar - Copernicus difference, blended into the lidar.
+- Colours of the ground, sea and hills were checked against Copernicus Sentinel-2
+  imagery (2025), which is not copied into the scene: "Contains modified Copernicus
+  Sentinel data 2025".
+- The baked scene files (`*.m7scene`) are databases derived from OpenStreetMap and are
+  offered under the Open Database License 1.0, with the credits above; see
+  [SCENE-LICENCE.md](../SCENE-LICENCE.md). The game's code keeps its own licence (see the [README](../README.md#licence)).
+
+## Drivable villages
+
+A scene spec can name drivable areas (`Spec::areas`: a place, a radius and the
+`landuse=residential` polygons there, grown by 25 m). The baker then builds every
+connected street inside them as a ribbon of its own (`RoadKind::Street`: residential,
+service except driveways, unclassified, living streets, pedestrian ways open to vehicles),
+with junction patches where streets meet. Widths come from the OSM `width` tag, else the
+orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,
+moved away from a facade that crowds one side and narrowed (never under 2.2 m) where both
+do. Stone setts (`surface=sett`, `paving_stones`, `cobblestone`) have lower grip (0.85)
+and a joint texture; pavements are 12 cm kerbs (3 cm chamfer) felt by the tyres and the
+same in junction patches. Footways and steps that open onto a street get bollards; short
+street bridges (under 15 m) are built as culverts; railway bridges over the streets are
+drawn as decks with the clearance measured from the lidar (rail level along the track
+minus the street beside the deck, minus a 0.9 m deck: 2.6-4.5 m in Castel di Tusa), the
+ground under them lowered to the street and the embankments beside them shaped as clean
+banks. Features the map lacks are digitised by hand from the orthophoto and the lidar in
+a small spec (`bake/digitised.rs`): squares and car parks (paved at the lidar level,
+lighter paving, joined to the street without a step; `setts: true` paves one in stone
+setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the station
+yard and the parking square by Via Littorio), the seafront parapet and the
+harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
+surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
+refuses a v7 file); the game still reads v3 files.
+
+Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
+deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
+that share an OSM node share one pinned height; junction surfaces have no step over 11 mm.
+No street ribbon enters a building footprint (the carriageway moves away from a facade,
+then narrows, never under 2.2 m); the SS113 through the village is narrowed to the
+facades where it ran into them. Houses are seated: the ground under a footprint, the
+strip to the street and gaps under 6 m between two houses are cut to the street's level.
+The ground beside a street meets its edge (no bank over it, no shard where it passes the
+SS113 at another height); steps between roads and the village's cuts and fills of 1.5 m
+or more stand behind retaining walls. The headless street drives
+(`cargo test --release -p m7-app village_ -- --ignored`: 78 drives, 11.8 km, and a 4.4 km
+tour in six legs: SS113 - harbour - up the hill - lower town - SS113, then the old
+centre: Via Stazione, the service street under the old town, Via Littorio, Via Alesa,
+Via Messina, Via Castello to the castle and Via Turrisi; the car is turned round at each
+dead end) are clean: no contact, no wheel
+off the paving, no underbody contact, every metre of every village street driven (no
+exemptions). Where a hairpin is tighter than the car's turning circle (12.4 m kerb to
+kerb) the test driver turns the way a driver does: it stops, plans a sequence of
+reversing and forward arcs on the scene's paving and obstacles (a hybrid A* over the
+car's poses, 0.15 m and 5 degrees, at full and half lock and straight), drives each at
+walking pace and carries on (Via Tusa twice, Via
+Turrisi, Via Messina); the loop street's turnaround is paved to the orthophoto's
+asphalt. The terraces round the village are long dry-stone walls following the lidar's
+risers along the contours, their benches planted with olive and citrus rows; steep shaped
+faces beside the streets stand behind retaining walls. Looks: terracotta roofs (some
+tan-brown, flat grey only on large blocks), washed walls, grey-brown stone for the castle
+ruin on the headland (no roof, lidar height) and historic buildings, grey-beige pebble
+beach with dark grey rocks at the points, railway overhead masts; the colours were first
+chosen from the orthophoto and lidar. Since then the hillsides along the whole route are
+a darker olive-and-scrub green on slopes (flat fields by the road stay lighter), with dry
+ochre patches, a hint of terracing as pale bands along the contours, and many more olive
+crowns and scrub cushions (not on `low`); the shore-side houses of Castel di Tusa are
+drawn about a storey taller (not on `low`); long blocks in every town read as rows of
+house fronts in cream, ochre, pale yellow, white and pink, with stepped eaves and part of
+them under terracotta gables (on `low` one palette colour per block). Where lanes overlap
+(km 11.6's fan off the shared deck) only the outer edge of the paved union keeps a line,
+and the tyres feel paint only where it is drawn; the grass gore between diverging ramps is
+edged by the asphalt.
+
+The baked scenes and the raw data are kept out of the repository (`/data/` and
+`/assets/scenes/` are git-ignored). The baked `tusa-cefalu` scene is published as a
+"scene pack" on the project's GitHub releases page and is inside every release package;
+`packaging/scenes.txt` names the pack and its SHA-256 sums, and `scripts/fetch-scenes.sh`
+downloads it into `assets/scenes/` (it never overwrites a scene you baked yourself). The
+raw lidar and orthophoto data are not published. The attribution also appears in the
+game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
+
+## Editing the map
+
+The features no map data has (the village squares and car parks, the jetty, the station's
+retaining wall, the landmarks' positions, the parking rows) are plain text in
+`crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
+is commented; the header says which coordinates each list uses (UTM for the digitised
+outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake
+with the file, line and field, for example
+
+```text
+m7-bake: crates/m7-scene/features/tusa-cefalu.ron:99:19, field `width` of "jetty and breakwater, fishing beach": Expected float
+```
+
+The full Tusa - Cefalu bake takes over a minute, so to try an edit bake only a region:
+
+```sh
+# the village of Castel di Tusa (x 9450..11000, z 950..1750) in a few seconds
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village
+# or any box X0,Z0,X1,Z1 in scene metres (written under the same name)
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region 10400,1200,10900,1500
+```
+
+This writes `tusa-village.m7scene` (and its parking rows, `tusa-village.parking.json`)
+into the folder; it never overwrites the full scene. The railway's level comes from the
+full scene baked before (`assets/scenes/tusa-cefalu.m7scene`, or `--reference FILE`).
+Inside the box the result matches the full bake (roads, terrain, buildings, walls,
+props); the far field is cut down to the box plus 400 m, and side roads leaving it end at
+its edge. Then look at it without opening a window:
+
+```sh
+echo "/tmp/seafront.png 10600,1338,0,free look 10650,7,1325,10560,0,1345" > /tmp/shots.txt
+M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shots.txt
+```
+
+(one line per picture: output file, `--at` pose, `look` and eye/target `EX,EY,EZ,TX,TY,TZ`.)
+`7m --scene tusa-village` also drives it. When the edit looks right, bake the full scene as
+above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
