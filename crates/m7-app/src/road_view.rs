@@ -91,6 +91,15 @@ pub(crate) const LAYER_VERGE: u8 = 13;
 /// crossing signs and booms): drawn with layer 2 (`stream::layer_group`); a group of its
 /// own only for the hole detector, which does not flag their back faces.
 pub(crate) const LAYER_THIN: u8 = 17;
+/// Layer (and draw group) of the hillside crowns (`hill_cover`): apart from the trees, as
+/// they follow the terrain mesh's resolution and are rebuilt with it (`build_terrain`).
+pub(crate) const LAYER_HILL: u8 = 18;
+
+/// The draw groups `build_terrain` rebuilds: the terrain with its skirts, the shallow-water
+/// band over it and the hillside crowns on it.
+pub(crate) fn terrain_group(group: u8) -> bool {
+    matches!(group, 0 | LAYER_WATER | LAYER_HILL)
+}
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
@@ -605,7 +614,7 @@ pub const CHUNK: f64 = 256.0;
 /// Layers whose entities get a visibility range (trees, buildings, walls, props).
 pub(crate) fn layer_range(layer: u8) -> Option<f32> {
     match layer {
-        3 => Some(650.0),
+        3 | LAYER_HILL => Some(650.0),
         6 | crate::parking::LAYER_VEHICLES | crate::parking::LAYER_VEHICLE_GLASS => Some(350.0),
         LAYER_VERGE => Some(160.0),
         crate::scenery_view::LAYER_MASONRY => Some(220.0),
@@ -614,20 +623,22 @@ pub(crate) fn layer_range(layer: u8) -> Option<f32> {
     }
 }
 
-/// All meshes of chunk `key` (world [key.0 * CHUNK, +CHUNK) x [key.1 * CHUNK, +CHUNK)):
-/// (layer, mesh with vertices relative to the chunk's corner, triangles).
+/// All meshes of chunk `key` (world [key.0 * CHUNK, +CHUNK) x [key.1 * CHUNK, +CHUNK)),
+/// its terrain pieces in `fine` at 2 m (`FineRadii`): (layer, mesh with vertices relative
+/// to the chunk's corner, triangles).
 pub(crate) fn build_chunk(
     road: &RoadScene,
     sh: &Shared,
     key: (i32, i32),
+    fine: u64,
 ) -> Vec<(u8, Mesh, usize)> {
     let t = road.terrain.as_ref();
     let scene = &road.scene;
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let mut tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
-    terrain_mesh(&mut tiles, t, scene, sh, key);
+    terrain_mesh(&mut tiles, t, scene, sh, key, fine);
     if !low_geometry() {
-        hill_cover(&mut tiles, t, scene, sh, key);
+        hill_cover(&mut tiles, t, scene, sh, key, fine);
     }
     for ri in 0..t.road_count() {
         road_mesh(&mut tiles, t, scene, ri, &sh.rects);
@@ -696,6 +707,31 @@ pub(crate) fn build_chunk(
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t);
     crate::parking::draw(&mut tiles, road);
+    chunk_meshes(tiles, key)
+}
+
+/// The meshes of chunk `key`'s `terrain_group` layers alone, its pieces in `fine` at 2 m:
+/// what `build_chunk` makes of them, to replace them when the car comes near or leaves.
+pub(crate) fn build_terrain(
+    road: &RoadScene,
+    sh: &Shared,
+    key: (i32, i32),
+    fine: u64,
+) -> Vec<(u8, Mesh, usize)> {
+    let t = road.terrain.as_ref();
+    let scene = &road.scene;
+    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    let mut tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
+    terrain_mesh(&mut tiles, t, scene, sh, key, fine);
+    if !low_geometry() {
+        hill_cover(&mut tiles, t, scene, sh, key, fine);
+    }
+    chunk_meshes(tiles, key)
+}
+
+/// A chunk's builders as meshes relative to its corner (layer, mesh, triangles).
+fn chunk_meshes(tiles: Tiles, key: (i32, i32)) -> Vec<(u8, Mesh, usize)> {
+    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
     let mut out = Vec::new();
     // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'
@@ -978,6 +1014,106 @@ pub(crate) fn near_extent(g: &m7_scene::format::Grid) -> [f64; 4] {
     ]
 }
 
+/// Terrain pieces near the car are drawn at 2 m whatever `piece_res` gives them, so that
+/// the ground around the wheels is the one the physics has (`SceneTerrain::natural`: the
+/// 2 m mesh's triangles), not a coarser mesh over it (on hillsides 0.5 m off at 4 m, 1 m at
+/// 8 m, metres on rock). A chunk's terrain is rebuilt (`build_terrain`) when one of its
+/// coarse pieces comes within `near` of the car or one of its 2 m pieces is beyond `far`;
+/// it then has every piece within `fine` at 2 m (`fine_mask`), so the pieces ahead come a
+/// few rows at a time rather than one rebuild each. Distances from the piece's middle [m];
+/// shorter on `low` (its triangle budget).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FineRadii {
+    pub near: f64,
+    pub fine: f64,
+    pub far: f64,
+}
+
+pub(crate) fn fine_radii() -> FineRadii {
+    if low_geometry() {
+        FineRadii {
+            near: 100.0,
+            fine: 140.0,
+            far: 190.0,
+        }
+    } else {
+        FineRadii {
+            near: 160.0,
+            fine: 224.0,
+            far: 288.0,
+        }
+    }
+}
+
+/// Pieces along a chunk's edge; a chunk's piece masks have bit `pz * PIECES + px` for its
+/// piece (px, pz).
+const PIECES: i64 = (CHUNK / PIECE) as i64;
+const _: () = assert!(PIECES * PIECES <= 64);
+
+fn piece_bit(px: i64, pz: i64) -> u64 {
+    1u64 << (pz * PIECES + px)
+}
+
+/// Middle of the piece with bit `i` in chunk `key`'s masks.
+pub(crate) fn piece_mid(key: (i32, i32), i: i64) -> [f64; 2] {
+    let (px, pz) = (i % PIECES, i / PIECES);
+    [
+        key.0 as f64 * CHUNK + (px as f64 + 0.5) * PIECE,
+        key.1 as f64 * CHUNK + (pz as f64 + 0.5) * PIECE,
+    ]
+}
+
+/// The pieces of chunk `key` that `piece_res` draws coarser than 2 m: the ones a fine mask
+/// can change.
+pub(crate) fn coarse_mask(t: &SceneTerrain, sh: &Shared, key: (i32, i32)) -> u64 {
+    let ext = near_extent(t.grid());
+    let (kx0, kz0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    let mut m = 0;
+    for pz in 0..PIECES {
+        for px in 0..PIECES {
+            let (ax, az) = (kx0 + px as f64 * PIECE, kz0 + pz as f64 * PIECE);
+            if ax < ext[0] || ax + PIECE > ext[1] || az < ext[2] || az + PIECE > ext[3] {
+                continue;
+            }
+            if piece_res(t, sh, ax, az) > 2.0 {
+                m |= piece_bit(px, pz);
+            }
+        }
+    }
+    m
+}
+
+/// The pieces of `coarse` (chunk `key`) drawn at 2 m with the car at (x, z): within
+/// `FineRadii::fine`.
+pub(crate) fn fine_mask(key: (i32, i32), coarse: u64, x: f64, z: f64) -> u64 {
+    let r = fine_radii().fine;
+    (0..PIECES * PIECES)
+        .filter(|&i| coarse >> i & 1 == 1)
+        .filter(|&i| {
+            let m = piece_mid(key, i);
+            (m[0] - x).hypot(m[1] - z) < r
+        })
+        .fold(0, |a, i| a | 1 << i)
+}
+
+/// Whether chunk `key`'s terrain built with `fine` (of `coarse`) is to be rebuilt with the
+/// car at (x, z): a coarse piece within `FineRadii::near`, or a 2 m one beyond `far`.
+pub(crate) fn fine_stale(key: (i32, i32), coarse: u64, fine: u64, x: f64, z: f64) -> bool {
+    if coarse == 0 {
+        return false;
+    }
+    let r = fine_radii();
+    (0..PIECES * PIECES).filter(|&i| coarse >> i & 1 == 1).any(|i| {
+        let m = piece_mid(key, i);
+        let d = (m[0] - x).hypot(m[1] - z);
+        if fine >> i & 1 == 1 {
+            d > r.far
+        } else {
+            d < r.near
+        }
+    })
+}
+
 /// `low` quality's lighter chunk geometry (the physics surface is untouched): the terrain
 /// at 2 m only in the 32 m pieces a road or street runs through, 4 m (or 8 m where that
 /// fits) within 20 m of them, 8, 16 and 32 m beyond; terrain triangles 1 m or more inside a road's formation or a paved
@@ -999,6 +1135,15 @@ pub(crate) fn piece_res(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> f64 
         cap
     } else {
         r
+    }
+}
+
+/// `piece_res`, or 2 m for a piece drawn fine near the car (`FineRadii`).
+pub(crate) fn res_in(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64, fine: bool) -> f64 {
+    if fine {
+        2.0
+    } else {
+        piece_res(t, sh, ax, az)
     }
 }
 
@@ -1428,18 +1573,19 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
 }
 
 /// Terrain mesh: 32 m pieces on the absolute 32 m grid at 2, 4, 8 or 16 m by distance from
-/// the nearest road, with skirts against cracks between resolutions; a chunk's pieces
-/// tile its square exactly (within `near_extent`). It shows the ground level (valleys
-/// under bridges, hills over tunnels). Vertices on or next to a road's formation, a
-/// junction's paving or an island are pulled down under the road / junction meshes;
-/// triangles across a tunnel portal's face are left out (the portal's headwall covers the
-/// cut).
+/// the nearest road (the pieces in `fine`, bits as `coarse_mask`'s, at 2 m), with skirts
+/// against cracks between resolutions; a chunk's pieces tile its square exactly (within
+/// `near_extent`). It shows the ground level (valleys under bridges, hills over tunnels).
+/// Vertices on or next to a road's formation, a junction's paving or an island are pulled
+/// down under the road / junction meshes; triangles across a tunnel portal's face are left
+/// out (the portal's headwall covers the cut).
 pub(crate) fn terrain_mesh(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     scene: &m7_scene::Scene,
     sh: &Shared,
     key: (i32, i32),
+    fine: u64,
 ) {
     let ext = near_extent(t.grid());
     let portals = &sh.portals;
@@ -1453,7 +1599,7 @@ pub(crate) fn terrain_mesh(
             }
             let (cx, cz) = ((ax / PIECE) as i64, (az / PIECE) as i64);
             let c = [ax + 0.5 * PIECE, az + 0.5 * PIECE];
-            let res = piece_res(t, sh, ax, az);
+            let res = res_in(t, sh, ax, az, fine & piece_bit(px, pz) != 0);
             let n = (PIECE / res) as usize;
             let hs: Vec<f64> = (0..=n)
                 .flat_map(|k| (0..=n).map(move |i| (i, k)))
@@ -1570,12 +1716,23 @@ pub(crate) fn terrain_mesh(
             // none over a tunnel (they would hang into the bore).
             b.colour = SKIRT;
             let inside = v3(c[0], hs[(n / 2) * (n + 1) + n / 2] + 50.0, c[1]);
-            let nres: [f64; 4] = [(0i64, -1i64), (0, 1), (-1, 0), (1, 0)]
-                .map(|(dx, dz)| piece_res(t, sh, ax + dx as f64 * PIECE, az + dz as f64 * PIECE));
+            // The neighbours' resolutions: in this chunk as built now; in the next chunk
+            // either of its own and 2 m (its fine pieces change apart from this chunk's), the
+            // skirt deep enough for both.
+            let nb = [(0i64, -1i64), (0, 1), (-1, 0), (1, 0)];
+            let nres: [[f64; 2]; 4] = nb.map(|(dx, dz)| {
+                let (qx, qz) = (px + dx, pz + dz);
+                let (bx, bz) = (ax + dx as f64 * PIECE, az + dz as f64 * PIECE);
+                if (0..per).contains(&qx) && (0..per).contains(&qz) {
+                    let r = res_in(t, sh, bx, bz, fine & piece_bit(qx, qz) != 0);
+                    [r, r]
+                } else {
+                    [piece_res(t, sh, bx, bz), 2.0]
+                }
+            });
             // (`low`: none on an edge inside the chunk whose neighbour has the same
             // resolution: nothing to crack there.)
             let need: [bool; 4] = if low_geometry() {
-                let nb = [(0, -1), (0, 1), (-1, 0), (1, 0)];
                 let mut v = [true; 4];
                 for (k, (dx, dz)) in nb.into_iter().enumerate() {
                     let (qx, qz): (i64, i64) = (px + dx, pz + dz);
@@ -1583,14 +1740,22 @@ pub(crate) fn terrain_mesh(
                         || qz < 0
                         || qx >= per
                         || qz >= per
-                        || nres[k] > res
-                        || (nres[k] < res && skirt_gap(t, sh, ax, az, res, nres[k], k) > 0.25);
+                        || nres[k][0] > res
+                        || (nres[k][0] < res
+                            && skirt_gap(t, sh, ax, az, res, nres[k][0], k) > 0.25);
                 }
                 v
             } else {
                 [true; 4]
             };
-            let depth = |k: usize, e: usize| skirt_depth(t, sh, ax, az, res, nres[k], k, e) as f32;
+            let depth = |k: usize, e: usize| {
+                let d = skirt_depth(t, sh, ax, az, res, nres[k][0], k, e);
+                if nres[k][1] == nres[k][0] {
+                    d as f32
+                } else {
+                    d.max(skirt_depth(t, sh, ax, az, res, nres[k][1], k, e)) as f32
+                }
+            };
             for e in 0..n {
                 for (k, (pa, pb)) in [
                     (p(e, 0), p(e + 1, 0)),
@@ -1730,13 +1895,15 @@ const HILL_CELL: f64 = 6.0;
 /// crowns in loose rows (orchards, and grass on terrace-steep slopes) or dark scrub
 /// cushions, 10-12 triangles each, set on the drawn terrain surface. None within 3 m of a
 /// road's formation, on paving, sand, rock or water, within 2.5 m of a building, minor road
-/// or railway. In the tree layer (its draw group and visibility range).
+/// or railway; on the pieces in `fine` (as `terrain_mesh`) set on their 2 m surface. In
+/// `LAYER_HILL` (the trees' visibility range), rebuilt with the terrain.
 fn hill_cover(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     scene: &m7_scene::Scene,
     sh: &Shared,
     key: (i32, i32),
+    fine: u64,
 ) {
     let ext = near_extent(t.grid());
     let (kx0, kz0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
@@ -1781,7 +1948,7 @@ fn hill_cover(
             if ax < ext[0] || ax + PIECE > ext[1] || az < ext[2] || az + PIECE > ext[3] {
                 continue;
             }
-            let res = piece_res(t, sh, ax, az);
+            let res = res_in(t, sh, ax, az, fine & piece_bit(px, pz) != 0);
             // Height of the drawn terrain surface (its triangles, split like `terrain_mesh`).
             let surf = |x: f64, z: f64| -> (f64, f64) {
                 let (fi, fk) = (
@@ -1858,7 +2025,7 @@ fn hill_cover(
                         }
                     }
                     let k = hash(gi * 101 + 7, gk * 53 + 19);
-                    let b = tiles.at(x, z, 3);
+                    let b = tiles.at(x, z, LAYER_HILL);
                     let base = Vec3::new(x as f32, y as f32, z as f32);
                     let twist = k * 3.0;
                     if olive {
@@ -3887,7 +4054,7 @@ mod paving_tests {
                     let Some(&key) = keys.get(j) else { break };
                     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
                     let mut tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
-                    terrain_mesh(&mut tiles, t, scene, &sh, key);
+                    terrain_mesh(&mut tiles, t, scene, &sh, key, 0);
                     for ri in 0..t.road_count() {
                         road_mesh(&mut tiles, t, scene, ri, &sh.rects);
                     }

@@ -13,6 +13,12 @@
   Tab, Esc and the F keys stay fixed, and **Reset to defaults** brings the layout back.
   Saved in `controls.json` under `"keyboard"` (files without it get the defaults). The help
   screen, the HUD and the telemetry panel show the keys as bound.
+- Off the road the car drives on the ground that is drawn. The terrain around the car
+  (160 m, 100 m on `low`) is drawn at its full 2 m detail wherever you are, rebuilt as you
+  drive; away from the roads it was drawn at 4-16 m, up to 0.5-1 m off the ground the
+  wheels felt on hillsides and metres on rock. The wheels now feel the 2 m mesh's own
+  triangles rather than a smooth surface between the height samples (a few decimetres
+  apart on rough ground).
 
 ## 0.2.1
 

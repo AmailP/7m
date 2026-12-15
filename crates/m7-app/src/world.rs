@@ -74,7 +74,7 @@ pub const BACK_FACE: [f32; 3] = [1.0, 1.0, 0.0];
 
 /// `M7_HOLE_CHECK=3`: a chunk layer's back-face colour (linear; 0.5 comes out as sRGB 188).
 pub fn layer_flag(layer: u8) -> [f32; 3] {
-    const P: [[f32; 3]; 18] = [
+    const P: [[f32; 3]; 19] = [
         [1.0, 0.0, 0.0], // 0 terrain
         [0.0, 1.0, 0.0], // 1 road surfaces
         [0.0, 0.0, 1.0], // 2 rails, barriers, railway, minor roads
@@ -93,8 +93,9 @@ pub fn layer_flag(layer: u8) -> [f32; 3] {
         [0.5, 0.0, 0.0], // 15
         [0.0, 0.5, 0.0], // 16
         [0.0, 0.0, 0.5], // 17
+        [0.3, 0.6, 0.2], // 18 hillside crowns
     ];
-    P[layer as usize % 18]
+    P[layer as usize % P.len()]
 }
 
 fn srgb(c: [f32; 3]) -> Color {

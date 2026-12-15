@@ -143,7 +143,7 @@ impl Preset {
             Preset::Medium => r * 0.7,
             // Trees 200 m, buildings and walls 350 m, props 80 m.
             Preset::Low => match group {
-                3 => 200.0,
+                3 | crate::road_view::LAYER_HILL => 200.0,
                 6 => 80.0,
                 _ => 350.0,
             },

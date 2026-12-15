@@ -49,6 +49,8 @@ pub const SPAWN_PER_FRAME: usize = 3;
 /// Triangles of chunk meshes spawned (uploaded) per frame at most, beyond the first chunk.
 pub const SPAWN_TRIS: usize = 100_000;
 pub const MAX_JOBS: usize = 6;
+/// Terrain rebuilds (`road_view::FineRadii`) in flight at most.
+pub const MAX_TERRAIN_JOBS: usize = 3;
 pub const WORKERS: usize = 3;
 const INNER: f64 = 5120.0;
 const INNER_CELL: f64 = 64.0;
@@ -81,9 +83,19 @@ fn event(i: usize, n: u64) {
 pub static SKIP_DETAIL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 enum Job {
+    /// A chunk, its terrain fine around the car at `at`.
     Chunk {
         gen: u32,
         key: Key,
+        at: [f64; 2],
+        road: Arc<RoadScene>,
+        sh: Arc<road_view::Shared>,
+    },
+    /// A chunk's terrain alone with the pieces in `fine` at 2 m.
+    Terrain {
+        gen: u32,
+        key: Key,
+        fine: u64,
         road: Arc<RoadScene>,
         sh: Arc<road_view::Shared>,
     },
@@ -101,6 +113,16 @@ enum Done {
     Chunk {
         gen: u32,
         key: Key,
+        meshes: Vec<(u8, Mesh, usize)>,
+        /// Its pieces drawn coarser than 2 m away from the car, and those built at 2 m.
+        coarse: u64,
+        fine: u64,
+        ms: f64,
+    },
+    Terrain {
+        gen: u32,
+        key: Key,
+        fine: u64,
         meshes: Vec<(u8, Mesh, usize)>,
         ms: f64,
     },
@@ -334,14 +356,106 @@ impl Plan {
 // ---------------------------------------------------------------------------------------
 // Bevy side
 
+/// Build a job (on a worker thread; on the web build, between frames).
+fn run(job: Job) -> Done {
+    let t0 = bevy::platform::time::Instant::now();
+    let ms = || t0.elapsed().as_secs_f64() * 1e3;
+    match job {
+        Job::Chunk {
+            gen,
+            key,
+            at,
+            road,
+            sh,
+        } => {
+            let coarse = road_view::coarse_mask(&road.terrain, &sh, key);
+            let fine = road_view::fine_mask(key, coarse, at[0], at[1]);
+            let meshes = merge_groups(road_view::build_chunk(&road, &sh, key, fine));
+            Done::Chunk {
+                gen,
+                key,
+                meshes,
+                coarse,
+                fine,
+                ms: ms(),
+            }
+        }
+        Job::Terrain {
+            gen,
+            key,
+            fine,
+            road,
+            sh,
+        } => {
+            let meshes = merge_groups(road_view::build_terrain(&road, &sh, key, fine));
+            Done::Terrain {
+                gen,
+                key,
+                fine,
+                meshes,
+                ms: ms(),
+            }
+        }
+        Job::Far {
+            gen,
+            id,
+            centre,
+            holes,
+            road,
+            sh,
+        } => {
+            let (mesh, tris) = far_mesh(&road, &sh, centre, &holes);
+            Done::Far {
+                gen,
+                id,
+                mesh,
+                tris,
+                ms: ms(),
+            }
+        }
+    }
+}
+
 struct Spawned {
     entities: Vec<Entity>,
     tris: usize,
+    /// The entities of its `road_view::terrain_group` meshes (also in `entities`) and
+    /// their triangles: what a terrain rebuild replaces.
+    terrain: Vec<Entity>,
+    terrain_tris: usize,
+    /// Pieces coarser than 2 m away from the car, and those drawn at 2 m now.
+    coarse: u64,
+    fine: u64,
+}
+
+/// A built chunk waiting to be spawned.
+struct Built {
+    meshes: Vec<(u8, Mesh, usize)>,
+    coarse: u64,
+    fine: u64,
+}
+
+/// The chunk meshes' materials.
+#[derive(Default)]
+struct Mats {
+    mat: Option<Handle<StandardMaterial>>,
+    lamp: Option<Handle<StandardMaterial>>,
+    /// Parked vehicles' paint and glass (`parking::LAYER_VEHICLES`, `LAYER_VEHICLE_GLASS`).
+    paint: Option<Handle<StandardMaterial>>,
+    glass: Option<Handle<StandardMaterial>>,
+    /// The shallow-water band: vertex colours with opacity, blended over the sea plane
+    /// (its gloss).
+    water: Option<Handle<StandardMaterial>>,
+    /// The hole detector's back-face materials (`world::hole_check`), by colour.
+    back: HashMap<u8, Handle<StandardMaterial>>,
 }
 
 #[derive(Default)]
 pub struct Stats {
     pub chunks_built: usize,
+    /// Terrain rebuilds (`road_view::FineRadii`) and the longest one [ms].
+    pub terrain_built: usize,
+    pub terrain_ms_max: f64,
     pub build_ms_max: f64,
     pub build_ms_sum: f64,
     pub far_ms_max: f64,
@@ -358,19 +472,12 @@ pub struct Streamer {
     jobs: Sender<Job>,
     done: Mutex<Receiver<Done>>,
     plan: Plan,
-    built: HashMap<Key, Vec<(u8, Mesh, usize)>>,
+    built: HashMap<Key, Built>,
     spawned: HashMap<Key, Spawned>,
+    /// Terrain rebuilds in flight: the fine mask asked for.
+    terrain_pending: HashMap<Key, u64>,
     far: Option<Entity>,
-    mat: Option<Handle<StandardMaterial>>,
-    lamp: Option<Handle<StandardMaterial>>,
-    /// Parked vehicles' paint and glass (`parking::LAYER_VEHICLES`, `LAYER_VEHICLE_GLASS`).
-    paint: Option<Handle<StandardMaterial>>,
-    glass: Option<Handle<StandardMaterial>>,
-    /// The shallow-water band: vertex colours with opacity, blended over the sea plane
-    /// (its gloss).
-    water: Option<Handle<StandardMaterial>>,
-    /// The hole detector's back-face materials (`world::hole_check`), by colour.
-    back: HashMap<u8, Handle<StandardMaterial>>,
+    mats: Mats,
     pub stats: Stats,
     last_log: f64,
 }
@@ -391,36 +498,7 @@ impl Streamer {
                 .spawn(move || loop {
                     let job = { jrx.lock().unwrap().recv() };
                     let Ok(job) = job else { return };
-                    let t0 = std::time::Instant::now();
-                    let out = match job {
-                        Job::Chunk { gen, key, road, sh } => {
-                            let meshes = merge_groups(road_view::build_chunk(&road, &sh, key));
-                            Done::Chunk {
-                                gen,
-                                key,
-                                meshes,
-                                ms: t0.elapsed().as_secs_f64() * 1e3,
-                            }
-                        }
-                        Job::Far {
-                            gen,
-                            id,
-                            centre,
-                            holes,
-                            road,
-                            sh,
-                        } => {
-                            let (mesh, tris) = far_mesh(&road, &sh, centre, &holes);
-                            Done::Far {
-                                gen,
-                                id,
-                                mesh,
-                                tris,
-                                ms: t0.elapsed().as_secs_f64() * 1e3,
-                            }
-                        }
-                    };
-                    if dtx.send(out).is_err() {
+                    if dtx.send(run(job)).is_err() {
                         return;
                     }
                 })
@@ -435,13 +513,9 @@ impl Streamer {
             plan: Plan::default(),
             built: HashMap::new(),
             spawned: HashMap::new(),
+            terrain_pending: HashMap::new(),
             far: None,
-            mat: None,
-            lamp: None,
-            paint: None,
-            glass: None,
-            water: None,
-            back: HashMap::new(),
+            mats: Mats::default(),
             stats: Stats::default(),
             last_log: 0.0,
         }
@@ -566,34 +640,35 @@ fn stream(
         st.plan = Plan::default();
         st.built.clear();
         st.spawned.clear();
+        st.terrain_pending.clear();
         st.far = None;
         st.stats = Stats::default();
-        if st.mat.is_none() {
+        if st.mats.mat.is_none() {
             // One material for the chunks' terrain and the far field (the same shading
             // either side of the seam).
-            st.mat = Some(materials.add(StandardMaterial {
+            st.mats.mat = Some(materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 perceptual_roughness: 0.9,
                 ..default()
             }));
-            st.lamp = Some(materials.add(StandardMaterial {
+            st.mats.lamp = Some(materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 unlit: true,
                 ..default()
             }));
             // (as `vehicles::spawn_vehicle`)
-            st.paint = Some(materials.add(StandardMaterial {
+            st.mats.paint = Some(materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 perceptual_roughness: 0.5,
                 ..default()
             }));
-            st.glass = Some(materials.add(StandardMaterial {
+            st.mats.glass = Some(materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 perceptual_roughness: 0.12,
                 reflectance: 0.7,
                 ..default()
             }));
-            st.water = Some(materials.add(StandardMaterial {
+            st.mats.water = Some(materials.add(StandardMaterial {
                 base_color: Color::WHITE,
                 perceptual_roughness: 0.25,
                 reflectance: 0.3,
@@ -621,15 +696,75 @@ fn stream(
             Done::Chunk {
                 gen,
                 key,
-                meshes: m,
+                meshes,
+                coarse,
+                fine,
                 ms,
             } if gen == st.gen => {
                 st.stats.chunks_built += 1;
                 st.stats.build_ms_max = st.stats.build_ms_max.max(ms);
                 st.stats.build_ms_sum += ms;
                 if st.plan.chunk_done(key, x, z) {
-                    st.built.insert(key, m);
+                    st.built.insert(
+                        key,
+                        Built {
+                            meshes,
+                            coarse,
+                            fine,
+                        },
+                    );
                 }
+            }
+            Done::Terrain {
+                gen,
+                key,
+                fine,
+                meshes: list,
+                ms,
+            } if gen == st.gen => {
+                st.terrain_pending.remove(&key);
+                st.stats.terrain_built += 1;
+                st.stats.terrain_ms_max = st.stats.terrain_ms_max.max(ms);
+                // (a chunk dropped meanwhile: nothing to replace)
+                let Some(old) = st.spawned.get(&key) else { continue };
+                let shown = st.plan.chunks.get(&key).is_some_and(|c| c.shown);
+                let o = crate::origin::get();
+                let pos = Vec3::new(
+                    (key.0 as f64 * CHUNK - o[0]) as f32,
+                    0.0,
+                    (key.1 as f64 * CHUNK - o[1]) as f32,
+                );
+                let gone: Vec<Entity> = old.terrain.clone();
+                let mut ents = Vec::new();
+                let mut tris = 0;
+                for (group, m, nt) in list {
+                    if group > 1 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
+                        continue;
+                    }
+                    event(0, 1);
+                    tris += nt;
+                    ents.extend(spawn_group(
+                        &mut commands,
+                        &mut meshes,
+                        &mut materials,
+                        &mut st.mats,
+                        pos,
+                        group,
+                        m,
+                        shown,
+                    ));
+                    event(1, nt as u64);
+                }
+                for &e in &gone {
+                    commands.entity(e).despawn();
+                }
+                let sp = st.spawned.get_mut(&key).unwrap();
+                sp.entities.retain(|e| !gone.contains(e));
+                sp.entities.extend(&ents);
+                sp.tris = sp.tris - sp.terrain_tris + tris;
+                sp.terrain = ents;
+                sp.terrain_tris = tris;
+                sp.fine = fine;
             }
             Done::Far {
                 gen,
@@ -652,7 +787,7 @@ fn stream(
                         WorldEntity,
                         Rebased,
                         Mesh3d(meshes.add(mesh)),
-                        MeshMaterial3d(st.mat.clone().unwrap()),
+                        MeshMaterial3d(st.mats.mat.clone().unwrap()),
                         Transform::from_translation(Vec3::new(
                             (swap.centre[0] - o[0]) as f32,
                             0.0,
@@ -695,100 +830,53 @@ fn stream(
         let cost = |k: &Key| {
             built
                 .get(k)
-                .map_or(0, |l| l.iter().map(|(_, _, n)| *n).sum())
+                .map_or(0, |b| b.meshes.iter().map(|(_, _, n)| *n).sum())
         };
         st.plan.spawn_batch_within(cost, SPAWN_TRIS)
     };
     for key in batch {
-        let list = st.built.remove(&key).unwrap_or_default();
-        let mut ents = Vec::new();
-        let mut tris = 0;
+        let Some(b) = st.built.remove(&key) else { continue };
+        let mut sp = Spawned {
+            entities: Vec::new(),
+            tris: 0,
+            terrain: Vec::new(),
+            terrain_tris: 0,
+            coarse: b.coarse,
+            fine: b.fine,
+        };
         let pos = Vec3::new(
             (key.0 as f64 * CHUNK - o[0]) as f32,
             0.0,
             (key.1 as f64 * CHUNK - o[1]) as f32,
         );
-        let preset = crate::quality::current();
-        for (group, m, nt) in list {
-            if group > 1 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
+        for (group, m, nt) in b.meshes {
+            if group > 1
+                && group != crate::junction_view::LAYER_JUNCTION
+                && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
+            {
                 continue;
             }
-            tris += nt;
-            // (`M7_HOLE_CHECK=3` keeps every layer its own mesh, `group` is then the layer)
-            let layer = group;
-            let group = layer_group(layer);
-            let mat = match group {
-                crate::structures_view::LAYER_LIGHTS => st.lamp.clone().unwrap(),
-                crate::parking::LAYER_VEHICLES => st.paint.clone().unwrap(),
-                crate::parking::LAYER_VEHICLE_GLASS => st.glass.clone().unwrap(),
-                road_view::LAYER_WATER => st.water.clone().unwrap(),
-                _ => st.mat.clone().unwrap(),
-            };
-            let mh = meshes.add(m);
-            if crate::world::hole_check() >= 2 && !two_sided_by_design(group) {
-                // (the hole detector: the chunk's back faces drawn in its flag colour)
-                let key = if crate::world::hole_check() == 3 {
-                    layer
-                } else {
-                    255
-                };
-                let back = st
-                    .back
-                    .entry(key)
-                    .or_insert_with(|| {
-                        let c = if key == 255 {
-                            crate::world::BACK_FACE
-                        } else {
-                            crate::world::layer_flag(layer)
-                        };
-                        // (emissive on black: the base colour would be multiplied by the vertex colours)
-                        materials.add(StandardMaterial {
-                            base_color: Color::BLACK,
-                            emissive: LinearRgba::rgb(c[0], c[1], c[2]),
-                            perceptual_roughness: 1.0,
-                            reflectance: 0.0,
-                            fog_enabled: false,
-                            cull_mode: Some(bevy::render::render_resource::Face::Front),
-                            ..default()
-                        })
-                    })
-                    .clone();
-                let mut e = commands.spawn((
-                    WorldEntity,
-                    Rebased,
-                    Mesh3d(mh.clone()),
-                    MeshMaterial3d(back),
-                    Transform::from_translation(pos),
-                    Visibility::Hidden,
-                    ChunkGroup(group),
-                ));
-                // (the same visibility range as the chunk's own mesh: else far trees past
-                // their range showed as yellow)
-                style_chunk_entity(&mut e, group, preset);
-                e.insert(bevy::light::NotShadowCaster);
-                ents.push(e.id());
+            let terrain = road_view::terrain_group(layer_group(group));
+            let ents = spawn_group(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                &mut st.mats,
+                pos,
+                group,
+                m,
+                false,
+            );
+            sp.tris += nt;
+            if terrain {
+                sp.terrain.extend(&ents);
+                sp.terrain_tris += nt;
             }
-            let mut e = commands.spawn((
-                WorldEntity,
-                Rebased,
-                Mesh3d(mh),
-                MeshMaterial3d(mat),
-                Transform::from_translation(pos),
-                Visibility::Hidden,
-                ChunkGroup(group),
-            ));
-            style_chunk_entity(&mut e, group, preset);
-            ents.push(e.id());
+            sp.entities.extend(ents);
             event(0, 1);
             event(1, nt as u64);
         }
-        st.spawned.insert(
-            key,
-            Spawned {
-                entities: ents,
-                tris,
-            },
-        );
+        st.spawned.insert(key, sp);
     }
 
     (st.plan.load, st.plan.unload) = crate::quality::current().radii();
@@ -797,6 +885,7 @@ fn stream(
         let _ = st.jobs.send(Job::Chunk {
             gen: st.gen,
             key,
+            at: [x, z],
             road: road.clone(),
             sh: sh.clone(),
         });
@@ -811,6 +900,31 @@ fn stream(
             sh: sh.clone(),
         });
     }
+    // Terrain at 2 m around the car (`road_view::FineRadii`): rebuild the chunks whose
+    // pieces near the car are coarse or whose 2 m pieces are far behind, nearest first.
+    if st.terrain_pending.len() < MAX_TERRAIN_JOBS {
+        let mut stale: Vec<(f64, Key, u64)> = st
+            .spawned
+            .iter()
+            .filter(|(k, _)| !st.terrain_pending.contains_key(k))
+            .filter(|(k, sp)| road_view::fine_stale(**k, sp.coarse, sp.fine, x, z))
+            .map(|(k, sp)| (dist_to(*k, x, z), *k, road_view::fine_mask(*k, sp.coarse, x, z)))
+            .collect();
+        stale.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, key, fine) in stale {
+            if st.terrain_pending.len() >= MAX_TERRAIN_JOBS {
+                break;
+            }
+            st.terrain_pending.insert(key, fine);
+            let _ = st.jobs.send(Job::Terrain {
+                gen: st.gen,
+                key,
+                fine,
+                road: road.clone(),
+                sh: sh.clone(),
+            });
+        }
+    }
 
     let now = time.elapsed_secs_f64();
     if now - st.last_log > 10.0 {
@@ -818,15 +932,105 @@ fn stream(
         let (nc, tris, far) = st.loaded();
         let at = road.terrain.nearest_on(0, x, z).map_or(f64::NAN, |o| o.0);
         info!(
-            "stream: s {at:.0} m, origin {o:?}, {nc} chunks loaded ({tris} triangles) + far field {far} triangles; built {} chunks, {:.1} ms mean / {:.1} ms max; far mesh {:.1} ms max; worst frame {:.1} ms",
+            "stream: s {at:.0} m, origin {o:?}, {nc} chunks loaded ({tris} triangles) + far field {far} triangles; built {} chunks, {:.1} ms mean / {:.1} ms max; {} terrain rebuilds, {:.1} ms max; far mesh {:.1} ms max; worst frame {:.1} ms",
             st.stats.chunks_built,
             st.stats.build_ms_sum / st.stats.chunks_built.max(1) as f64,
             st.stats.build_ms_max,
+            st.stats.terrain_built,
+            st.stats.terrain_ms_max,
             st.stats.far_ms_max,
             st.stats.frame_ms_max,
             o = crate::origin::get()
         );
     }
+}
+
+/// Spawn chunk mesh `m` of draw group `group` (with `M7_HOLE_CHECK=3`, of that layer) at
+/// `pos`, shown or hidden (until the far mesh has the chunk's hole); with the hole
+/// detector on, its back faces too. Returns the entities.
+#[allow(clippy::too_many_arguments)]
+fn spawn_group(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    mats: &mut Mats,
+    pos: Vec3,
+    group: u8,
+    m: Mesh,
+    shown: bool,
+) -> Vec<Entity> {
+    let preset = crate::quality::current();
+    let vis = if shown {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    let mut ents = Vec::new();
+    let layer = group;
+    let group = layer_group(layer);
+    let mat = match group {
+        crate::structures_view::LAYER_LIGHTS => mats.lamp.clone().unwrap(),
+        crate::parking::LAYER_VEHICLES => mats.paint.clone().unwrap(),
+        crate::parking::LAYER_VEHICLE_GLASS => mats.glass.clone().unwrap(),
+        road_view::LAYER_WATER => mats.water.clone().unwrap(),
+        _ => mats.mat.clone().unwrap(),
+    };
+    let mh = meshes.add(m);
+    if crate::world::hole_check() >= 2 && !two_sided_by_design(group) {
+        // (the hole detector: the chunk's back faces drawn in its flag colour)
+        let key = if crate::world::hole_check() == 3 {
+            layer
+        } else {
+            255
+        };
+        let back = mats
+            .back
+            .entry(key)
+            .or_insert_with(|| {
+                let c = if key == 255 {
+                    crate::world::BACK_FACE
+                } else {
+                    crate::world::layer_flag(layer)
+                };
+                // (emissive on black: the base colour would be multiplied by the vertex colours)
+                materials.add(StandardMaterial {
+                    base_color: Color::BLACK,
+                    emissive: LinearRgba::rgb(c[0], c[1], c[2]),
+                    perceptual_roughness: 1.0,
+                    reflectance: 0.0,
+                    fog_enabled: false,
+                    cull_mode: Some(bevy::render::render_resource::Face::Front),
+                    ..default()
+                })
+            })
+            .clone();
+        let mut e = commands.spawn((
+            WorldEntity,
+            Rebased,
+            Mesh3d(mh.clone()),
+            MeshMaterial3d(back),
+            Transform::from_translation(pos),
+            vis,
+            ChunkGroup(group),
+        ));
+        // (the same visibility range as the chunk's own mesh: else far trees past
+        // their range showed as yellow)
+        style_chunk_entity(&mut e, group, preset);
+        e.insert(bevy::light::NotShadowCaster);
+        ents.push(e.id());
+    }
+    let mut e = commands.spawn((
+        WorldEntity,
+        Rebased,
+        Mesh3d(mh),
+        MeshMaterial3d(mat),
+        Transform::from_translation(pos),
+        vis,
+        ChunkGroup(group),
+    ));
+    style_chunk_entity(&mut e, group, preset);
+    ents.push(e.id());
+    ents
 }
 
 // ---------------------------------------------------------------------------------------
@@ -838,15 +1042,18 @@ pub struct ChunkGroup(pub u8);
 
 /// Chunk layers drawn as one mesh: layers that share the material, the visibility range
 /// and whether they cast shadows. The group is named after its first layer.
-/// 0: terrain, junction surfaces and paint (no shadow); 12: the shallow-water band
-/// (alpha-blended over the sea plane, no shadow);
+/// 0: terrain (no shadow); 7: junction surfaces and paint (no shadow); 12: the
+/// shallow-water band (alpha-blended over the sea plane, no shadow); 18: hillside crowns
+/// (the trees' range); the terrain groups (`road_view::terrain_group`) apart from the rest,
+/// as they are rebuilt near the car (`road_view::FineRadii`);
 /// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway, minor
 /// roads, structures, scenery; 3: trees; 4: buildings and walls; 6: props; 11: lights;
 /// 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
     match layer {
-        0 | j::LAYER_JUNCTION | j::LAYER_JPAINT => 0,
+        0 => 0,
+        j::LAYER_JUNCTION | j::LAYER_JPAINT => j::LAYER_JUNCTION,
         1 => 1,
         2 | st::LAYER_STRUCTURES | st::LAYER_SCENERY => 2,
         sc::LAYER_BUILDINGS | sc::LAYER_WALLS => sc::LAYER_BUILDINGS,
@@ -856,13 +1063,13 @@ pub fn layer_group(layer: u8) -> u8 {
 }
 
 /// Draw groups made of open panels on purpose, whose back faces the hole detector does
-/// not flag: trees, palms and hillside crowns (3), props and sleepers (6), lamps (11),
+/// not flag: trees and palms (3), hillside crowns (18), props and sleepers (6), lamps (11),
 /// verge tufts and delineators (13), parked vehicles and their glass (15, 16), guard
 /// rails, the contact wire and level crossing signs (`road_view::LAYER_THIN`).
 pub fn two_sided_by_design(group: u8) -> bool {
     matches!(
         group,
-        3 | 6 | 11 | 13 | 15 | 16 | crate::road_view::LAYER_THIN
+        3 | 6 | 11 | 13 | 15 | 16 | crate::road_view::LAYER_THIN | crate::road_view::LAYER_HILL
     )
 }
 
@@ -911,6 +1118,7 @@ pub fn style_chunk_entity(e: &mut EntityCommands, group: u8, preset: crate::qual
     }
     let casts = match group {
         0
+        | crate::junction_view::LAYER_JUNCTION
         | crate::road_view::LAYER_WATER
         | crate::structures_view::LAYER_LIGHTS
         | crate::road_view::LAYER_VERGE

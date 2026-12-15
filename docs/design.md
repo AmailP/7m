@@ -595,10 +595,17 @@ reach of the side roads).
   height query; 10-12 k physics steps per second on the road (one core, release build).
 - **Rendering.** Terrain in 32 m chunks at 2 / 4 / 8 / 16 m by distance from the road
   (at most 4 m in pieces within 6 m of the railway, not on `low`: at 8-16 m the lattice
-  stood over the ballast or left it floating) from the base level, skirts against cracks
+  stood over the ballast or left it floating) from the base level, and at 2 m within
+  160 m of the car (100 m on `low`; `road_view::FineRadii`), where the physics' natural
+  ground is the 2 m mesh's own triangles (`SceneTerrain::natural`: the grid sampled at the
+  mesh's nodes on the world 2 m lattice, planar over each triangle), so off the road the
+  wheels are on the ground that is drawn (test `fine_terrain_is_the_physics_ground`);
+  skirts against cracks
   (3 m, deeper where a coarser neighbour's edge runs more than 2.5 m off the finer
   piece's vertices: `skirt_depth`, test `resolution_borders_are_closed`; on `low` also on
-  an edge whose coarser line runs more than 0.25 m over a finer neighbour's vertices), vertices under a formation pulled down,
+  an edge whose coarser line runs more than 0.25 m over a finer neighbour's vertices; on a
+  chunk's border deep enough for the neighbour at its own resolution or at 2 m, so chunks
+  are rebuilt apart), vertices under a formation pulled down,
   triangles cut away at tunnel portals; the roads as their own 1 m quads at their own
   level with painted strips 12 mm above; junction patches as 0.5 m cells cut along the
   paved edge; structures, islands, paint and scenery as separate meshes; everything cut
@@ -1258,7 +1265,12 @@ position, so the result does not depend on the order chunks are built in.
   corner), at most 6 in flight, nearest first, spawned at most 3 per frame; loaded within
   900 m of the car (requests ordered by distance from the point 4 s ahead), dropped
   beyond 1150 m. A chunk's terrain is made of 32 m pieces on the absolute 32 m grid, so it
-  tiles the chunk's square exactly (inside the grid snapped in to 64 m). The far field is
+  tiles the chunk's square exactly (inside the grid snapped in to 64 m). Near the car a
+  chunk's terrain, shallow water and hillside crowns (draw groups of their own) are
+  rebuilt with its pieces at 2 m: when a coarse piece comes within 160 m or a 2 m one is
+  beyond 288 m, then every piece within 224 m at 2 m (a few rows at a time; 100 / 140 /
+  190 m on `low`), at most 3 in flight, swapped in the frame they arrive (about 60
+  rebuilds per km, 10 ms each; at 200 km/h no coarse piece comes nearer than 157 m). The far field is
   one mesh around the car (64 m cells to 5 km, 256 m cells to 32 km, aligned to the chunk
   grid) rebuilt on a worker when the set of shown chunks changes, with exactly those
   chunks cut out; a far cell next to a cut-out copies the chunk terrain's edge vertices

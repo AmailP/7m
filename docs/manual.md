@@ -369,6 +369,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | road scene loaded around the car | 400 m | 700 m | 900 m |
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
+| ground drawn at full (2 m) detail around the car | 100 m | 160 m | 160 m |
 | scene geometry | lighter (below) | full | full |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
 
@@ -377,8 +378,14 @@ window; the HUD, the drawer and the telemetry panel stay at the window's full re
 When the window is within the cap (and always on `high`) the view is drawn straight into
 the window as before.
 
+Around the car the ground is drawn at its full 2 m detail, the same surface the wheels
+are on, wherever you drive; further out it is drawn coarser (4 to 16 m away from the
+roads), and the detail follows the car as it moves, so off the road the ground ahead
+settles into its full shape about 160 m before you get there (100 m on `low`).
+
 `low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
-terrain at 2 m only in the 32 m pieces a road or street runs through, coarser beyond, and
+terrain at 2 m only in the 32 m pieces a road or street runs through and around the car,
+coarser beyond, and
 none under the asphalt and the paving; village streets and squares on a 1.5 m grid instead
 of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of

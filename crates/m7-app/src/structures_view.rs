@@ -2605,7 +2605,7 @@ mod tests {
                 for k in keys {
                     let (x0, z0) = (k.0 as f64 * ch, k.1 as f64 * ch);
                     let mut tiles = Tiles::chunk([x0, x0 + ch, z0, z0 + ch]);
-                    crate::road_view::terrain_mesh(&mut tiles, t, scene, &sh, k);
+                    crate::road_view::terrain_mesh(&mut tiles, t, scene, &sh, k, 0);
                     for (_, b) in tiles.into_layers().filter(|((_, _, l), _)| *l == 0) {
                         for c in b.pos.chunks(3) {
                             let v = [Vec3::from(c[0]), Vec3::from(c[1]), Vec3::from(c[2])];

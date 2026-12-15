@@ -169,7 +169,7 @@ fn chunk_terrain_tiles_its_square() {
     for &key in &keys {
         let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
-        road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, key);
+        road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, key, 0);
         let mut b = MeshBuilder::new();
         // (the shallow-water band over the sea is not terrain)
         for (_, m) in tiles
@@ -280,6 +280,12 @@ struct RunStats {
     needed: usize,
     rebases: usize,
     max_queue_wait: f64,
+    /// Terrain rebuilds (`road_view::FineRadii`): measured build times [ms].
+    terrain_ms: Vec<f64>,
+    /// Nearest a piece still drawn coarse came to the car while driving [m] (piece middle),
+    /// and the station then.
+    coarse_near: f64,
+    coarse_at: f64,
 }
 
 /// Drive along road 0 at `speed` (forward or back) with 16.7 ms frames: the plan, a FIFO
@@ -305,10 +311,16 @@ fn run(
     enum J {
         C(Key),
         F(u32, FarCheck),
+        T(Key, u64),
     }
+    // Per chunk requested: its coarse pieces and those built at 2 m; terrain rebuilds in
+    // flight.
+    let mut masks: HashMap<Key, (u64, u64)> = HashMap::new();
+    let mut terrain_pending: BTreeSet<Key> = BTreeSet::new();
     let mut flight: VecDeque<(f64, J)> = VecDeque::new();
     let mut st = RunStats {
         worst_margin: f64::INFINITY,
+        coarse_near: f64::INFINITY,
         ..Default::default()
     };
     let mut origin = [0.0f64; 2];
@@ -374,9 +386,16 @@ fn run(
                 J::C(k) => {
                     plan.chunk_done(k, p[0], p[1]);
                 }
+                J::T(k, fine) => {
+                    terrain_pending.remove(&k);
+                    if let Some(m) = masks.get_mut(&k) {
+                        m.1 = fine;
+                    }
+                }
                 J::F(id, fc) => {
                     if let Some(sw) = plan.far_done(id) {
                         for k in &sw.drop {
+                            masks.remove(k);
                             tr.remove(k);
                             shown_at.remove(k);
                             needed_at.remove(k);
@@ -421,7 +440,10 @@ fn run(
         };
         for k in jobs {
             let t0 = std::time::Instant::now();
-            let m = road_view::build_chunk(road, sh, k);
+            let coarse = road_view::coarse_mask(t, sh, k);
+            let fine = road_view::fine_mask(k, coarse, p[0], p[1]);
+            masks.insert(k, (coarse, fine));
+            let m = road_view::build_chunk(road, sh, k, fine);
             let ms = t0.elapsed().as_secs_f64() * 1e3;
             let verts: usize = m.iter().map(|x| x.1.count_vertices()).sum();
             drop(m);
@@ -434,6 +456,34 @@ fn run(
                 &mut flight,
                 &mut st,
             );
+        }
+        // Terrain rebuilds as `stream` asks for them (of spawned chunks, nearest first).
+        if terrain_pending.len() < MAX_TERRAIN_JOBS {
+            let mut stale: Vec<(f64, Key, u64)> = plan
+                .chunks
+                .keys()
+                .filter(|k| !terrain_pending.contains(k))
+                .filter_map(|k| masks.get(k).map(|m| (k, m)))
+                .filter(|(k, m)| road_view::fine_stale(**k, m.0, m.1, p[0], p[1]))
+                .map(|(k, m)| (dist_to(*k, p[0], p[1]), *k, road_view::fine_mask(*k, m.0, p[0], p[1])))
+                .collect();
+            stale.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for (_, k, fine) in stale {
+                if terrain_pending.len() >= MAX_TERRAIN_JOBS {
+                    break;
+                }
+                terrain_pending.insert(k);
+                let t0 = std::time::Instant::now();
+                let m = road_view::build_terrain(road, sh, k, fine);
+                st.terrain_ms.push(t0.elapsed().as_secs_f64() * 1e3);
+                let verts: usize = m.iter().map(|x| x.1.count_vertices()).sum();
+                enqueue(
+                    chunk_cost_ms(verts) * slow / 1e3,
+                    J::T(k, fine),
+                    &mut flight,
+                    &mut st,
+                );
+            }
         }
         if let Some(f) = far {
             let t0 = std::time::Instant::now();
@@ -530,6 +580,23 @@ fn run(
                     }
                 }
             }
+            // The nearest piece of a shown chunk still drawn coarse.
+            for (k, c) in &plan.chunks {
+                let Some(&(coarse, fine)) = masks.get(k).filter(|_| c.shown) else { continue };
+                for i in 0..64 {
+                    if coarse >> i & 1 == 1 && fine >> i & 1 == 0 {
+                        let m = [
+                            k.0 as f64 * CHUNK + ((i % 8) as f64 + 0.5) * road_view::PIECE,
+                            k.1 as f64 * CHUNK + ((i / 8) as f64 + 0.5) * road_view::PIECE,
+                        ];
+                        let d = (m[0] - p[0]).hypot(m[1] - p[1]);
+                        if d < st.coarse_near {
+                            st.coarse_near = d;
+                            st.coarse_at = s;
+                        }
+                    }
+                }
+            }
             first_drive = false;
             s += if forward { speed * dt } else { -speed * dt };
             if !(0.0..=len).contains(&s) {
@@ -560,7 +627,9 @@ fn pct(v: &[f64], q: f64) -> f64 {
 
 /// 200 km/h along the whole route, both ways, with modelled build times (deterministic;
 /// `M7_STREAM_SLOW=k` scales them): the chunk
-/// under the car and those covering the route 300 m ahead are always shown in time.
+/// under the car and those covering the route 300 m ahead are always shown in time, and
+/// the terrain rebuilds around the car (`road_view::FineRadii`) keep every piece within
+/// `near` of it at 2 m (to half a piece: distances are to the piece's middle).
 #[test]
 fn streaming_keeps_up_at_200_kmh() {
     let Some((road, sh)) = scene() else {
@@ -571,12 +640,18 @@ fn streaming_keeps_up_at_200_kmh() {
     for forward in [true, false] {
         let st = run(road, sh, speed, forward, |_, _| {});
         eprintln!(
-            "200 km/h {}: {} chunks built, {:.1} ms median / {:.1} ms p95 / {:.1} ms max; {} far meshes, {:.1} ms median / {:.1} ms max; longest queue wait {:.0} ms; {} rebases; {} chunks needed, {} late; worst margin {:.2} s ({:.0} m beyond the 300 m look-ahead, car at s {:.0})",
+            "200 km/h {}: {} chunks built, {:.1} ms median / {:.1} ms p95 / {:.1} ms max; {} terrain rebuilds ({:.1} per km), {:.1} ms median / {:.1} ms max; nearest coarse piece {:.0} m (s {:.0}); {} far meshes, {:.1} ms median / {:.1} ms max; longest queue wait {:.0} ms; {} rebases; {} chunks needed, {} late; worst margin {:.2} s ({:.0} m beyond the 300 m look-ahead, car at s {:.0})",
             if forward { "Tusa -> Cefalu" } else { "Cefalu -> Tusa" },
             st.chunk_ms.len(),
             pct(&st.chunk_ms, 0.5),
             pct(&st.chunk_ms, 0.95),
             pct(&st.chunk_ms, 1.0),
+            st.terrain_ms.len(),
+            st.terrain_ms.len() as f64 / (road.terrain.road_length(0) / 1000.0),
+            pct(&st.terrain_ms, 0.5),
+            pct(&st.terrain_ms, 1.0),
+            st.coarse_near,
+            st.coarse_at,
             st.far_ms.len(),
             pct(&st.far_ms, 0.5),
             pct(&st.far_ms, 1.0),
@@ -591,6 +666,14 @@ fn streaming_keeps_up_at_200_kmh() {
         assert!(st.rebases > 10);
         assert_eq!(st.misses, 0, "chunks not shown in time");
         assert!(st.worst_margin > 0.0);
+        assert!(!st.terrain_ms.is_empty(), "no terrain rebuilds");
+        let near = road_view::fine_radii().near;
+        assert!(
+            st.coarse_near > near - 0.5 * road_view::PIECE,
+            "a coarse piece {:.0} m from the car at s {:.0}",
+            st.coarse_near,
+            st.coarse_at
+        );
     }
 }
 
@@ -804,7 +887,7 @@ fn seam_colours_match() {
     let far = far_builder(road, sh, centre, &holes);
     let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
-    road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, key);
+    road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, key, 0);
     let mut near = MeshBuilder::new();
     for (_, m) in tiles
         .into_layers()
@@ -902,7 +985,8 @@ fn low_view_load(
             continue;
         }
         let groups = cache.entry(k).or_insert_with(|| {
-            merge_groups(road_view::build_chunk(road, sh, k))
+            let fine = road_view::fine_mask(k, road_view::coarse_mask(&road.terrain, sh, k), p[0], p[1]);
+            merge_groups(road_view::build_chunk(road, sh, k, fine))
                 .into_iter()
                 .map(|(g, _, n)| (g, n))
                 .collect()
@@ -1040,68 +1124,73 @@ fn resolution_borders_are_closed() {
                     {
                         continue;
                     }
-                    let ra = road_view::piece_res(t, sh, ax, az);
+                    let ra0 = road_view::piece_res(t, sh, ax, az);
                     // (edge 1 of this piece against edge 0 of the one at z + P; edge 3
-                    // against edge 2 of the one at x + P)
+                    // against edge 2 of the one at x + P; each also at 2 m, as near the
+                    // car: `road_view::FineRadii`)
                     for (ka, kb, bx, bz) in [(1usize, 0usize, ax, az + P), (3, 2, ax + P, az)] {
-                        let rb = road_view::piece_res(t, sh, bx, bz);
-                        if ra == rb {
-                            continue;
-                        }
-                        *pairs
-                            .entry(((ra.min(rb)) as u32, (ra.max(rb)) as u32, low))
-                            .or_insert(0usize) += 1;
-                        let (fine, coarse) = if ra < rb {
-                            ((ax, az, ra, ka, rb), (bx, bz, rb, kb, ra))
-                        } else {
-                            ((bx, bz, rb, kb, ra), (ax, az, ra, ka, rb))
-                        };
-                        let at = |k: usize, x0: f64, z0: f64, u: f64| match k {
-                            0 => [x0 + u, z0],
-                            1 => [x0 + u, z0 + P],
-                            2 => [x0, z0 + u],
-                            _ => [x0 + P, z0 + u],
-                        };
-                        let hy = |q: [f64; 2]| road_view::terrain_y(t, sh, q[0], q[1]);
-                        let mut u = 0.0;
-                        while u <= P + 1e-9 {
-                            let hf = hy(at(fine.3, fine.0, fine.1, u));
-                            let c0 = ((u / coarse.2).floor() * coarse.2).min(P - coarse.2);
-                            let f = (u - c0) / coarse.2;
-                            let hc = hy(at(coarse.3, coarse.0, coarse.1, c0))
-                                + f * (hy(at(coarse.3, coarse.0, coarse.1, c0 + coarse.2))
-                                    - hy(at(coarse.3, coarse.0, coarse.1, c0)));
-                            let g = hf - hc;
-                            checked += 1;
-                            let ok = if g > 0.02 {
-                                // (the finer piece's skirt under its segments at u)
-                                let e =
-                                    ((u / fine.2).round() as usize).min((P / fine.2) as usize - 1);
-                                road_view::skirt_depth(
-                                    t, sh, fine.0, fine.1, fine.2, fine.4, fine.3, e,
-                                ) >= g
-                            } else if g < -0.02 && !(low && g > -0.25) {
-                                // (`low` leaves out the coarser piece's skirt where its edge
-                                // runs at most 0.25 m over the finer one's vertices: its
-                                // triangle budget)
-                                let e = ((c0 / coarse.2).round() as usize)
-                                    .min((P / coarse.2) as usize - 1);
-                                road_view::skirt_depth(
-                                    t, sh, coarse.0, coarse.1, coarse.2, coarse.4, coarse.3, e,
-                                ) >= -g
-                            } else {
-                                true
-                            };
-                            if !ok {
-                                open.push((
-                                    low,
-                                    at(fine.3, fine.0, fine.1, u),
-                                    fine.2,
-                                    coarse.2,
-                                    g,
-                                ));
+                        let rb0 = road_view::piece_res(t, sh, bx, bz);
+                        let mut combos = vec![(ra0, rb0), (2.0, rb0), (ra0, 2.0)];
+                        combos.dedup();
+                        for (ra, rb) in combos {
+                            if ra == rb {
+                                continue;
                             }
-                            u += fine.2;
+                            *pairs
+                                .entry(((ra.min(rb)) as u32, (ra.max(rb)) as u32, low))
+                                .or_insert(0usize) += 1;
+                            let (fine, coarse) = if ra < rb {
+                                ((ax, az, ra, ka, rb), (bx, bz, rb, kb, ra))
+                            } else {
+                                ((bx, bz, rb, kb, ra), (ax, az, ra, ka, rb))
+                            };
+                            let at = |k: usize, x0: f64, z0: f64, u: f64| match k {
+                                0 => [x0 + u, z0],
+                                1 => [x0 + u, z0 + P],
+                                2 => [x0, z0 + u],
+                                _ => [x0 + P, z0 + u],
+                            };
+                            let hy = |q: [f64; 2]| road_view::terrain_y(t, sh, q[0], q[1]);
+                            let mut u = 0.0;
+                            while u <= P + 1e-9 {
+                                let hf = hy(at(fine.3, fine.0, fine.1, u));
+                                let c0 = ((u / coarse.2).floor() * coarse.2).min(P - coarse.2);
+                                let f = (u - c0) / coarse.2;
+                                let hc = hy(at(coarse.3, coarse.0, coarse.1, c0))
+                                    + f * (hy(at(coarse.3, coarse.0, coarse.1, c0 + coarse.2))
+                                        - hy(at(coarse.3, coarse.0, coarse.1, c0)));
+                                let g = hf - hc;
+                                checked += 1;
+                                let ok = if g > 0.02 {
+                                    // (the finer piece's skirt under its segments at u)
+                                    let e =
+                                        ((u / fine.2).round() as usize).min((P / fine.2) as usize - 1);
+                                    road_view::skirt_depth(
+                                        t, sh, fine.0, fine.1, fine.2, fine.4, fine.3, e,
+                                    ) >= g
+                                } else if g < -0.02 && !(low && g > -0.25) {
+                                    // (`low` leaves out the coarser piece's skirt where its edge
+                                    // runs at most 0.25 m over the finer one's vertices: its
+                                    // triangle budget)
+                                    let e = ((c0 / coarse.2).round() as usize)
+                                        .min((P / coarse.2) as usize - 1);
+                                    road_view::skirt_depth(
+                                        t, sh, coarse.0, coarse.1, coarse.2, coarse.4, coarse.3, e,
+                                    ) >= -g
+                                } else {
+                                    true
+                                };
+                                if !ok {
+                                    open.push((
+                                        low,
+                                        at(fine.3, fine.0, fine.1, u),
+                                        fine.2,
+                                        coarse.2,
+                                        g,
+                                    ));
+                                }
+                                u += fine.2;
+                            }
                         }
                     }
                 }
@@ -1120,5 +1209,165 @@ fn resolution_borders_are_closed() {
         open.is_empty(),
         "{} border vertices with a gap no skirt covers",
         open.len()
+    );
+}
+
+/// The fine masks as `stream` keeps them (a chunk's built when it loads, rebuilt at once
+/// when stale), every piece coarse, the car driving straight across the chunk grid in 1 m
+/// steps (along x, diagonally, along -z), full and `low` geometry: no piece within `near`
+/// is ever coarse and none beyond `far` at 2 m, a rebuilt chunk is not stale, and the
+/// rebuilds stay few (each brings a batch of rows, not one piece).
+#[test]
+fn fine_masks_follow_the_car() {
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        let r = road_view::fine_radii();
+        for dir in [[1.0, 0.0], [0.6, 0.8], [0.0, -1.0]] {
+            let mut masks: HashMap<Key, u64> = HashMap::new();
+            let (len, mut u, mut rebuilds) = (3000.0, 0.0, 0usize);
+            while u < len {
+                let (x, z) = (100.0 + dir[0] * u, -50.0 + dir[1] * u);
+                let world = [-1e9, 1e9, -1e9, 1e9];
+                for k in wanted_from(world, x, z, r.far + CHUNK, [x, z]) {
+                    let fine = masks
+                        .entry(k)
+                        .or_insert_with(|| road_view::fine_mask(k, u64::MAX, x, z));
+                    if road_view::fine_stale(k, u64::MAX, *fine, x, z) {
+                        *fine = road_view::fine_mask(k, u64::MAX, x, z);
+                        rebuilds += 1;
+                        assert!(!road_view::fine_stale(k, u64::MAX, *fine, x, z));
+                    }
+                    for i in 0..64 {
+                        let m = road_view::piece_mid(k, i);
+                        let d = (m[0] - x).hypot(m[1] - z);
+                        if *fine >> i & 1 == 1 {
+                            assert!(d <= r.far, "{k:?} piece {i} fine at {d:.0} m");
+                        } else {
+                            assert!(d >= r.near, "{k:?} piece {i} coarse at {d:.0} m");
+                        }
+                    }
+                }
+                u += 1.0;
+            }
+            let per_km = rebuilds as f64 / (len / 1000.0);
+            eprintln!(
+                "fine masks ({}), heading {dir:?}: {per_km:.1} terrain rebuilds per km",
+                if low { "low" } else { "full" }
+            );
+            assert!(per_km < 80.0, "{per_km:.1} terrain rebuilds per km");
+        }
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
+}
+
+/// Around the car off the road the drawn terrain is the ground the physics has: inside
+/// every terrain triangle of the pieces well within `near` of car positions 120 m either
+/// side of road 0 every 1.5 km, on natural ground (no road's embankment or cut at the
+/// point or the triangle's corners, no deck, junction or tunnel portal, no corner the mesh
+/// pulls under a retaining wall's top: `terrain_y`), the triangle's height equals
+/// `SceneTerrain::ground_at` to 1 cm. Prints the gap the same pieces have at their
+/// distance-from-road resolution for comparison, and the gap on ground a road shaped
+/// (embankments are not planar over a 2 m triangle; not checked).
+#[test]
+fn fine_terrain_is_the_physics_ground() {
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let near = road_view::fine_radii().near;
+    let sea = t.sea_level();
+    let len = t.road_length(0);
+    let plain = |x: f64, z: f64| (t.ground_at(x, z) - t.natural(x, z)).abs() < 1e-6;
+    // (points, worst gap, gaps over 0.3 m): fine on natural ground, by distance from the
+    // roads on natural ground, fine on shaped ground
+    let mut stats = [(0usize, 0.0f64, 0usize); 3];
+    let mut worst_at = [[0.0f64; 2]; 3];
+    let mut s = 500.0;
+    while s < len {
+        for side in [-1.0, 1.0] {
+            let (c, _, _) = t.road_point(0, s, side * 120.0);
+            for k in wanted_from(grid_box(road), c[0], c[1], near, c) {
+                let coarse = road_view::coarse_mask(t, sh, k);
+                let fine = road_view::fine_mask(k, coarse, c[0], c[1]);
+                for (j, mask) in [fine, 0].into_iter().enumerate() {
+                    let (kx, kz) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+                    let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+                    road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, k, mask);
+                    for ((_, _, l), b) in tiles.into_layers() {
+                        if l != 0 {
+                            continue;
+                        }
+                        for tri in tops(&b) {
+                            // (corners the mesh pulls under a wall's top, a formation's edge
+                            // or over a bore on purpose)
+                            if tri.iter().any(|v| {
+                                (v.y as f64 - t.ground_at(v.x as f64, v.z as f64)).abs() > 1e-3
+                            }) {
+                                continue;
+                            }
+                            let corners_plain =
+                                tri.iter().all(|v| plain(v.x as f64, v.z as f64));
+                            for w in [[1.0 / 3.0; 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]] {
+                                let q = tri[0] * w[0] as f32 + tri[1] * w[1] as f32 + tri[2] * w[2] as f32;
+                                let (x, z) = (q.x as f64, q.z as f64);
+                                if (x - c[0]).hypot(z - c[1]) > near - road_view::PIECE
+                                    || t.level_at(x, z).is_some()
+                                    || t.patch_sdf(x, z).is_some()
+                                    || road_view::near_portal(sh, x, z)
+                                {
+                                    continue;
+                                }
+                                let g = t.ground_at(x, z);
+                                if g < sea - 3.0 {
+                                    continue;
+                                }
+                                let natural = corners_plain && plain(x, z);
+                                let i = match (j, natural) {
+                                    (0, true) => 0,
+                                    (1, true) => 1,
+                                    (0, false) => 2,
+                                    _ => continue,
+                                };
+                                let e = (q.y as f64 - g).abs();
+                                let st = &mut stats[i];
+                                st.0 += 1;
+                                if e > st.1 {
+                                    st.1 = e;
+                                    worst_at[i] = [x, z];
+                                }
+                                if e > 0.3 {
+                                    st.2 += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        s += 1500.0;
+    }
+    for (i, name) in [
+        "natural ground, 2 m near the car",
+        "natural ground, by distance from the roads",
+        "ground shaped by a road, 2 m near the car",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (n, w, big) = stats[i];
+        eprintln!(
+            "drawn terrain vs physics ground, {name}: {n} points, worst {w:.3} m at ({:.0}, {:.0}), {:.3}% over 0.3 m",
+            worst_at[i][0],
+            worst_at[i][1],
+            100.0 * big as f64 / n.max(1) as f64
+        );
+    }
+    assert!(stats[0].0 > 10_000, "too few points checked");
+    assert!(
+        stats[0].1 < 0.01,
+        "drawn terrain {:.3} m off the physics ground at {:?}",
+        stats[0].1,
+        worst_at[0]
     );
 }
