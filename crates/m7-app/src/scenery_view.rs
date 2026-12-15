@@ -595,7 +595,7 @@ const CORE_FACADES: [[f32; 4]; 6] = [
     [0.93, 0.86, 0.60, 1.0],
     [0.93, 0.92, 0.88, 1.0],
     [0.88, 0.80, 0.66, 1.0],
-    [0.88, 0.68, 0.64, 1.0],
+    [0.88, 0.72, 0.64, 1.0],
 ];
 
 /// Facade colours of the fronts of a long block, ordered so that neighbours in the list
@@ -604,12 +604,14 @@ const LONG_FACADES: [[f32; 4]; 6] = [
     [0.94, 0.93, 0.89, 1.0],
     [0.84, 0.62, 0.36, 1.0],
     [0.90, 0.83, 0.68, 1.0],
-    [0.90, 0.64, 0.60, 1.0],
-    [0.95, 0.86, 0.52, 1.0],
+    [0.90, 0.70, 0.63, 1.0],
+    [0.93, 0.85, 0.62, 1.0],
     [0.87, 0.72, 0.50, 1.0],
 ];
 /// Pitched roofs of the fronts of a long block.
-const TERRACOTTA: [f32; 4] = [0.74, 0.40, 0.28, 1.0];
+// (Orange-tan, as the tiled roofs read in photographs of the village from the hill and
+// from the breakwater; the pinks and the yellow of the fronts are pale there too.)
+const TERRACOTTA: [f32; 4] = [0.74, 0.44, 0.27, 1.0];
 
 fn to_u8(c: [f32; 4]) -> [u8; 3] {
     [
