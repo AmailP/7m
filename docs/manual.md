@@ -107,6 +107,12 @@ in the Controller tab (F2), **Gamepad stick**, **flick steering** (saved in
 `controls.json`, the web build in the browser's storage); off, the stick is always the
 plain angle described above.
 
+**Right stick.** Up shifts up, down shifts down, one gear per push: a push counts once the
+stick passes 60 % of its travel, and the next one only after it has come back under 30 %,
+so holding it does not keep shifting. Clicking the stick selects neutral at once, from any
+gear or in the middle of a change; from neutral the next shift up is first, the next shift
+down reverse. Like the other shifts, none of this acts while paused.
+
 ### Steering wheel and pedals
 
 Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw

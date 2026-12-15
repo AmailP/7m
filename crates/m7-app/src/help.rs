@@ -159,6 +159,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("X")], "handbrake"),
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
+        row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
     ],
 };
