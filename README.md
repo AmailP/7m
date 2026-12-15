@@ -69,6 +69,10 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
+Two cars: the roadster, and a small 1980s hatchback 4x4 with a lever for its rear drive
+(X). O switches car, or start with `7m --car hatchback-4x4`; see
+[choosing a car](docs/manual.md#choosing-a-car).
+
 ![The help screen](docs/img/help.png)
 
 ## More

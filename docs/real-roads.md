@@ -158,7 +158,7 @@ each node (straight through roundabouts), until the number resumes.
   castle tower and bastion, islets, a breakwater, fishing boats), minor roads (drawn
   only), concrete barriers at the ends of the
   drivable roads. Parked period vehicles (city cars, vans, 1970s two-door saloons, 1980s three-door
-  hatchbacks and boxy two-door sports saloons, sixteen paint colours, all to realistic
+  hatchbacks, a few of their raised 4x4 sisters, and boxy two-door sports saloons, sixteen paint colours, all to realistic
   dimensions) stand at the kerb of the village streets and of the main road through the
   towns, a few on squares and quays along a wall, and single ones in lay-bys of the open
   road (127, densest in Castel di Tusa and Cefalù):

@@ -9,6 +9,8 @@
 //!                                     render N frames (default 240), save a screenshot, exit
 //!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
 //!                      brakes|aero_steering|driveline|frame|setups|controller|keyboard]
+//! `7m --car roadster|hatchback-4x4`  drive this car this run (default: the one last chosen
+//!                                     in the game, `car.json`; see `cars`)
 //! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
 //!                                     (needs the baked `assets/scenes/<name>.m7scene`)
 //! `7m --road-roughness K`             road surface roughness scale on the real roads (default 1)
@@ -39,6 +41,7 @@ mod audio;
 mod bench;
 mod camera;
 mod car_view;
+mod cars;
 mod cones;
 mod contact;
 mod control;
@@ -341,6 +344,9 @@ usage: 7m [options]
   --control             open the live-tuning control channel on 127.0.0.1:47777
                         (for the m7-mcp server); closed unless asked for
   --control-port N      the same on port N
+  --car NAME            drive this car this run: roadster or hatchback-4x4 (the
+                        default: the car last chosen in the game; saved from the
+                        drawer or the car key)
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
@@ -474,6 +480,10 @@ fn run(args: Vec<String>) {
         screenshot.is_some() || bench.is_some(),
         screenshot.is_some(),
     );
+    // The car: `--car` for this run, else the saved choice (tool runs: the roadster unless
+    // `--car`); a choice made in a tool run is not saved.
+    let tool_run = screenshot.is_some() || bench.is_some();
+    let car_kind = cars::from_args(&args, tool_run);
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -516,6 +526,9 @@ fn run(args: Vec<String>) {
             .chain(),
     )
     .insert_resource(SimRes(Sim::new()))
+    .insert_resource(cars::CarChoice {
+        persist: !tool_run,
+    })
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
@@ -612,6 +625,10 @@ fn run(args: Vec<String>) {
             }
             _ => warn!("--road-roughness needs a number >= 0"),
         }
+    }
+
+    if car_kind != cars::CarKind::Roadster {
+        app.world_mut().resource_mut::<SimRes>().0.set_car(car_kind);
     }
 
     // `--scene lot|tusa-cefalu`.
@@ -714,7 +731,8 @@ fn run(args: Vec<String>) {
         cam.top_height = h.clamp(5.0, 3000.0);
     }
     app.insert_resource(cam);
-    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon[,COLOUR]`: a parked period vehicle 6 m ahead (screenshots).
+    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4[,COLOUR[,body]]`:
+    // a parked period vehicle beside the car (screenshots); `body`: without its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
     }
@@ -1031,7 +1049,8 @@ fn csv_row(sim: &Sim, raw: &RawInput) -> String {
             [p.x, p.y, p.z],
             sim.scene,
             sim.road_position(),
-            sim.stats.frame_peak
+            sim.stats.frame_peak,
+            sim.kind
         )
     );
     row
@@ -1250,7 +1269,13 @@ mod recorder_tests {
         let old = "1.500,0.250,0.800,0.000,0.000,1,0.2,0.8,0,0,3,4000,60";
         let new = format!(
             "{old},1.0,0.5,{}",
-            incidents::fields([1.0, 2.0, 3.0], scene::SceneId::TusaCefalu, None, 0.0)
+            incidents::fields(
+                [1.0, 2.0, 3.0],
+                scene::SceneId::TusaCefalu,
+                None,
+                0.0,
+                cars::CarKind::Roadster
+            )
         );
         for line in [old, new.as_str()] {
             let (t, raw, gear) = replay_row(line).unwrap();

@@ -2,7 +2,7 @@
 //! rate) with penalty contact against the ground and the car footprint. The car gets the
 //! equal and opposite force through `add_external_force`.
 
-use crate::contact::{rect_closest, CarKin, CAR_PIECES};
+use crate::contact::{rect_closest, CarKin};
 use crate::layout::{LOT_HALF_X, LOT_HALF_Z};
 use m7_physics::nalgebra::{Matrix3, Point3, Quaternion, UnitQuaternion, Vector3};
 use m7_physics::Terrain;
@@ -133,7 +133,7 @@ impl Cone {
         // Car contact: the cone is a vertical circle of radius R_CAR against each footprint
         // piece, acting at mid-height of the cone if it is below the car's body top.
         if near && self.x.y < 0.9 {
-            for piece in &CAR_PIECES {
+            for piece in &car.shape.pieces {
                 let lc = car.to_local2([self.x.x, self.x.z], piece.4);
                 let (q, nrm, dist) = rect_closest(piece, lc);
                 let depth = R_CAR - dist;

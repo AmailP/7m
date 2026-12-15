@@ -6,6 +6,7 @@
 //! frames, then sends the reply back. The command handler itself (`handle`) is plain Rust
 //! and runs on a headless `Sim` in the tests.
 
+use crate::cars::CarKind;
 use crate::drivelog::CHANNELS;
 use crate::sim::Sim;
 use crate::tuning::{self, Tunable};
@@ -66,14 +67,8 @@ pub fn engine_code(e: &EngineParams) -> &'static str {
     e.id
 }
 
-fn engine_by_code(code: &str) -> Result<EngineParams, String> {
-    match code {
-        "2.0" => Ok(EngineParams::i4_2000()),
-        "1.6" => Ok(EngineParams::i4_1600()),
-        _ => Err(format!(
-            "unknown engine '{code}': use \"2.0\" (2.0 l / 180 bhp) or \"1.6\" (1.6 l / 135 bhp)"
-        )),
-    }
+fn engine_by_code(kind: CarKind, code: &str) -> Result<EngineParams, String> {
+    kind.engine(code)
 }
 
 fn err(msg: impl Into<String>) -> Value {
@@ -92,18 +87,28 @@ pub fn differs(t: &Tunable, a: &CarParams, b: &CarParams) -> bool {
     (x - y).abs() > 1e-9 * y.abs().max(1.0)
 }
 
-/// Check one change against the registry; returns the tunable and the value.
-fn check_change(name: &str, v: &Value) -> Result<(&'static Tunable, f64), String> {
+/// Check one change against the registry for car `kind` with parameters `p`; returns the
+/// tunable and the value. A tunable the car does not have is refused.
+fn check_change(
+    kind: CarKind,
+    p: &CarParams,
+    name: &str,
+    v: &Value,
+) -> Result<(&'static Tunable, f64), String> {
     let t = tuning::find(name)
         .ok_or_else(|| format!("unknown tunable '{name}' (see list_tunables)"))?;
+    if !tuning::applies(t, p) {
+        return Err(format!(
+            "the {} has no '{name}' (see list_tunables)",
+            kind.label()
+        ));
+    }
     let x = v
         .as_f64()
         .ok_or_else(|| format!("{name}: value must be a number, got {v}"))?;
-    if !x.is_finite() || x < t.min || x > t.max {
-        return Err(format!(
-            "{name}: {x} is outside [{}, {}] {}",
-            t.min, t.max, t.unit
-        ));
+    let (lo, hi) = tuning::range(t, kind);
+    if !x.is_finite() || x < lo || x > hi {
+        return Err(format!("{name}: {x} is outside [{lo}, {hi}] {}", t.unit));
     }
     if tuning::is_integer(t) && x.fract() != 0.0 {
         return Err(format!("{name}: must be an integer, got {x}"));
@@ -124,7 +129,7 @@ pub fn apply_changes(
     let mut p = sim.car.params().clone();
     let mut done = Vec::new();
     for &(name, x) in changes {
-        let (t, x) = check_change(name, &json!(x))?;
+        let (t, x) = check_change(sim.kind, &p, name, &json!(x))?;
         let old = (t.get)(&p);
         (t.set)(&mut p, x);
         done.push((t, old, (t.get)(&p)));
@@ -158,13 +163,13 @@ fn status(sim: &Sim) -> Value {
             })
         })
         .collect();
-    let def = CarParams::roadster();
-    let changed: Vec<&str> = tuning::registry()
-        .iter()
-        .filter(|tn| differs(tn, sim.car.params(), &def))
-        .map(|tn| tn.name)
+    let def = sim.kind.params();
+    let changed: Vec<&str> = tuning::for_car(sim.car.params())
+        .filter(|(_, tn)| differs(tn, sim.car.params(), &def))
+        .map(|(_, tn)| tn.name)
         .collect();
-    json!({
+    let mut v = json!({
+        "car": sim.kind.key(),
         "engine": sim.car.params().engine.name,
         "gear": t.gear,
         "speed_kmh": r(t.speed * 3.6, 1),
@@ -183,7 +188,11 @@ fn status(sim: &Sim) -> Value {
         "setup_changed_from_default": changed,
         "position": position(sim),
         "contact_force_n": r(sim.stats.force, 0),
-    })
+    });
+    if sim.kind.has_transfer() {
+        v["four_wheel_drive"] = json!(sim.car.transfer_engaged());
+    }
+    v
 }
 
 /// Where the car is: scene, CG position, and on a road scene the road, station along it and
@@ -224,20 +233,43 @@ pub const BUILTIN_SETUPS: &[(&str, &str)] = &[
     ("drift", include_str!("setups/drift.json")),
 ];
 
+#[cfg(test)]
 pub fn builtin_setup(name: &str) -> Option<&'static str> {
-    BUILTIN_SETUPS
+    builtin_setup_for(CarKind::Roadster, name)
+}
+
+/// The built-in setups of a car (the roadster's `BUILTIN_SETUPS`; none for the others).
+pub fn builtins(kind: CarKind) -> &'static [(&'static str, &'static str)] {
+    match kind {
+        CarKind::Roadster => BUILTIN_SETUPS,
+        _ => &[],
+    }
+}
+
+pub fn builtin_setup_for(kind: CarKind, name: &str) -> Option<&'static str> {
+    builtins(kind)
         .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, t)| *t)
 }
 
-/// Where setup `name` comes from: the user's file, else a built-in. (JSON text, source).
-fn setup_text(dir: &Path, name: &str) -> Result<(String, &'static str), String> {
+/// A car's setups folder in the setups folder `base`: the roadster's is `base` itself,
+/// another car's its own folder in it (`CarKind::setups_subdir`), so setups are per car.
+pub fn car_setups_dir(base: &Path, kind: CarKind) -> PathBuf {
+    match kind.setups_subdir() {
+        Some(d) => base.join(d),
+        None => base.to_path_buf(),
+    }
+}
+
+/// Where setup `name` of car `kind` comes from: the user's file in the car's folder
+/// `dir`, else a built-in. (JSON text, source).
+fn setup_text(dir: &Path, kind: CarKind, name: &str) -> Result<(String, &'static str), String> {
     valid_setup_name(name)?;
     let path = dir.join(format!("{name}.json"));
     match crate::store::read_to_string(&path) {
         Ok(t) => Ok((t, "user")),
-        Err(e) => match builtin_setup(name) {
+        Err(e) => match builtin_setup_for(kind, name) {
             Some(t) if !crate::store::exists(&path) => Ok((t.to_string(), "built-in")),
             _ => Err(format!(
                 "cannot read setup '{name}' ({}): {e}",
@@ -247,20 +279,45 @@ fn setup_text(dir: &Path, name: &str) -> Result<(String, &'static str), String> 
     }
 }
 
-/// A setup document as full parameters (default setup plus its changes), checked.
+/// A roadster setup document as full parameters (default setup plus its changes), checked.
+#[cfg(test)]
 pub fn setup_from_json(name: &str, text: &str) -> Result<(CarParams, Value), String> {
+    setup_from_json_for(CarKind::Roadster, name, text)
+}
+
+/// A setup document of car `kind` as full parameters (that car's default setup plus the
+/// changes), checked. A document saved for another car (its `"car"`; none = the
+/// roadster) is refused.
+pub fn setup_from_json_for(
+    kind: CarKind,
+    name: &str,
+    text: &str,
+) -> Result<(CarParams, Value), String> {
     let doc: Value =
         serde_json::from_str(text).map_err(|e| format!("setup '{name}' is not valid JSON: {e}"))?;
-    let mut p = CarParams::roadster();
+    let for_car = match doc.get("car").and_then(Value::as_str) {
+        None => CarKind::Roadster,
+        Some(c) => CarKind::parse(c)
+            .ok_or_else(|| format!("setup '{name}': unknown car '{c}'"))?,
+    };
+    if for_car != kind {
+        return Err(format!(
+            "setup '{name}' is for the {}, not the {}",
+            for_car.label(),
+            kind.label()
+        ));
+    }
+    let mut p = kind.params();
     if let Some(code) = doc.get("engine").and_then(Value::as_str) {
-        p.engine = engine_by_code(code)?;
+        p.engine = engine_by_code(kind, code)?;
     }
     if let Some(values) = doc.get("values") {
         let values = values
             .as_object()
             .ok_or_else(|| format!("setup '{name}': 'values' must be an object"))?;
         for (k, v) in values {
-            let (t, x) = check_change(k, v).map_err(|e| format!("setup '{name}': {e}"))?;
+            let (t, x) =
+                check_change(kind, &p, k, v).map_err(|e| format!("setup '{name}': {e}"))?;
             (t.set)(&mut p, x);
         }
     }
@@ -268,9 +325,14 @@ pub fn setup_from_json(name: &str, text: &str) -> Result<(CarParams, Value), Str
     Ok((p, doc))
 }
 
-/// Names of the user's setups in `dir` and the built-ins (sorted, each once).
-pub fn setup_names(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = BUILTIN_SETUPS.iter().map(|(n, _)| n.to_string()).collect();
+/// Names of car `kind`'s setups: the user's in the setups folder `base` (in the car's own
+/// folder, `car_setups_dir`) and its built-ins (sorted, each once).
+pub fn setup_names_for(base: &Path, kind: CarKind) -> Vec<String> {
+    setup_names_in(&car_setups_dir(base, kind), kind)
+}
+
+fn setup_names_in(dir: &Path, kind: CarKind) -> Vec<String> {
+    let mut names: Vec<String> = builtins(kind).iter().map(|(n, _)| n.to_string()).collect();
     for path in crate::store::list(dir) {
         if path.extension().and_then(|x| x.to_str()) == Some("json") {
             if let Some(stem) = path.file_stem().and_then(|x| x.to_str()) {
@@ -283,14 +345,23 @@ pub fn setup_names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Whether `name` is a built-in with no user file of that name in `dir`.
-pub fn is_builtin_only(dir: &Path, name: &str) -> bool {
-    builtin_setup(name).is_some() && !crate::store::exists(&dir.join(format!("{name}.json")))
+/// The same for car `kind`, its folder found in the setups folder `base`.
+pub fn is_builtin_only_for(base: &Path, kind: CarKind, name: &str) -> bool {
+    is_builtin_only_in(&car_setups_dir(base, kind), kind, name)
 }
 
-/// The one-line hint for a road scene driven on the default setup (None otherwise).
+fn is_builtin_only_in(dir: &Path, kind: CarKind, name: &str) -> bool {
+    builtin_setup_for(kind, name).is_some()
+        && !crate::store::exists(&dir.join(format!("{name}.json")))
+}
+
+/// The one-line hint for a road scene driven on the default setup (None otherwise; the
+/// built-in `road` setup is the roadster's).
 pub fn road_setup_hint(sim: &Sim) -> Option<String> {
-    let def = CarParams::roadster();
+    if builtin_setup_for(sim.kind, "road").is_none() {
+        return None;
+    }
+    let def = sim.kind.params();
     let is_default = !tuning::registry()
         .iter()
         .any(|t| differs(t, sim.car.params(), &def));
@@ -317,6 +388,9 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         .get("cmd")
         .and_then(Value::as_str)
         .ok_or("request needs a \"cmd\" string")?;
+    // This car's setups.
+    let kind = ctx.sim.kind;
+    let dir = car_setups_dir(ctx.setups_dir, kind);
     match cmd {
         "status" => Ok(status(ctx.sim)),
 
@@ -346,19 +420,23 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "list_tunables" => {
             let filter = req.get("filter").and_then(Value::as_str).unwrap_or("");
             let p = ctx.sim.car.params();
-            let def = CarParams::roadster();
-            let list: Vec<Value> = tuning::registry()
-                .iter()
-                .filter(|t| t.name.contains(filter))
-                .map(|t| {
+            let def = kind.params();
+            let list: Vec<Value> = tuning::for_car(p)
+                .filter(|(_, t)| t.name.contains(filter))
+                .map(|(_, t)| {
+                    let (min, max) = tuning::range(t, kind);
                     json!({
                         "name": t.name, "label": t.label, "group": t.group.key(), "rebuild": t.rebuild,
                         "value": sig((t.get)(p)), "default": sig((t.get)(&def)),
-                        "unit": t.unit, "min": t.min, "max": t.max, "description": t.desc,
+                        "unit": t.unit, "min": min, "max": max, "description": t.desc,
                     })
                 })
                 .collect();
-            Ok(json!({"engine": p.engine.name, "count": list.len(), "tunables": list}))
+            let mut v = json!({"engine": p.engine.name, "count": list.len(), "tunables": list});
+            if kind != CarKind::Roadster {
+                v["car"] = json!(kind.key());
+            }
+            Ok(v)
         }
 
         "set" => {
@@ -385,10 +463,10 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
 
         "reset_setup" => {
             let engine = match req.get("engine").and_then(Value::as_str) {
-                Some(code) => engine_by_code(code)?,
+                Some(code) => engine_by_code(kind, code)?,
                 None => ctx.sim.car.params().engine.clone(),
             };
-            let mut p = CarParams::roadster();
+            let mut p = kind.params();
             p.engine = engine;
             let kept = apply(ctx, p)?;
             ctx.toasts.push(format!("setup: reset to default ({})", engine_code(&ctx.sim.car.params().engine)));
@@ -397,7 +475,10 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
 
         "set_engine" => {
             let code = str_arg(req, "engine")?;
-            let e = engine_by_code(code)?;
+            if !kind.engine_swap() {
+                return Err(format!("the {} has one engine: no engine swap", kind.label()));
+            }
+            let e = engine_by_code(kind, code)?;
             let old = ctx.sim.car.params().engine.name;
             ctx.sim.car.set_engine(e);
             let new = ctx.sim.car.params().engine.name;
@@ -409,16 +490,21 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             let name = str_arg(req, "name")?;
             valid_setup_name(name)?;
             let p = ctx.sim.car.params();
-            let def = CarParams::roadster();
+            let def = kind.params();
             let mut values = Map::new();
-            for t in tuning::registry() {
+            for (_, t) in tuning::for_car(p) {
                 if differs(t, p, &def) {
                     values.insert(t.name.into(), json!(sig((t.get)(p))));
                 }
             }
-            let doc = json!({"engine": engine_code(&p.engine), "values": values});
-            crate::store::create_dir_all(ctx.setups_dir).map_err(|e| format!("cannot create {}: {e}", ctx.setups_dir.display()))?;
-            let path = ctx.setups_dir.join(format!("{name}.json"));
+            // (A roadster setup is written as before there was a second car: no "car".)
+            let doc = if kind == CarKind::Roadster {
+                json!({"engine": engine_code(&p.engine), "values": values})
+            } else {
+                json!({"car": kind.key(), "engine": engine_code(&p.engine), "values": values})
+            };
+            crate::store::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+            let path = dir.join(format!("{name}.json"));
             let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
             crate::store::write(&path, &text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             ctx.toasts.push(format!("setup saved: {name}"));
@@ -427,8 +513,8 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
 
         "load_setup" => {
             let name = str_arg(req, "name")?;
-            let (text, source) = setup_text(ctx.setups_dir, name)?;
-            let (p, doc) = setup_from_json(name, &text)?;
+            let (text, source) = setup_text(&dir, kind, name)?;
+            let (p, doc) = setup_from_json_for(kind, name, &text)?;
             let n = doc.get("values").and_then(Value::as_object).map_or(0, |m| m.len());
             let kept = apply(ctx, p)?;
             ctx.toasts.push(format!("setup loaded: {name} ({n} changes{})", if source == "built-in" { ", built-in" } else { "" }));
@@ -436,9 +522,9 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         "list_setups" => {
-            let names = setup_names(ctx.setups_dir);
-            let builtin: Vec<&String> = names.iter().filter(|n| is_builtin_only(ctx.setups_dir, n)).collect();
-            Ok(json!({"dir": ctx.setups_dir.display().to_string(), "setups": names, "builtin": builtin}))
+            let names = setup_names_in(&dir, kind);
+            let builtin: Vec<&String> = names.iter().filter(|n| is_builtin_only_in(&dir, kind, n)).collect();
+            Ok(json!({"dir": dir.display().to_string(), "setups": names, "builtin": builtin}))
         }
 
         "reset_car" => {
@@ -892,6 +978,73 @@ mod tests {
                 "default {k} = {got}, expected {x}"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The hatchback 4x4: its own tunables (none of the roadster's limited-slip
+    /// settings; asking for one is refused and changes nothing), no engine swap, its
+    /// setups in its own folder, and a roadster setup is not loaded on it.
+    #[test]
+    fn hatchback_tunables_and_setups_per_car() {
+        let dir = tmpdir("hatch");
+        let mut s = sim();
+        // A roadster setup first, in the setups folder itself.
+        call(&mut s, &dir, json!({"cmd": "set", "changes": {"lsd.preload": 80.0}}));
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "save_setup", "name": "mine"}))["ok"], true);
+        s.set_car(CarKind::Hatchback4x4);
+        assert_eq!(s.kind, CarKind::Hatchback4x4);
+        let v = call(&mut s, &dir, json!({"cmd": "list_tunables"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(v["car"], "hatchback-4x4");
+        let names: Vec<&str> = v["tunables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(!names.iter().any(|n| n.starts_with("lsd.")), "{names:?}");
+        assert!(names.contains(&"front.spring_rate") && !names.contains(&"rear.spring_rate"));
+        assert_eq!(v["count"].as_u64().unwrap() as usize, names.len());
+        assert!(names.len() < tuning::registry().len());
+        let clutch = v["tunables"].as_array().unwrap().iter().find(|t| t["name"] == "driveline.clutch_capacity").unwrap();
+        assert_eq!(clutch["value"], 120.0);
+        assert!(clutch["min"].as_f64().unwrap() <= 120.0, "{clutch}");
+        // Refused cleanly, nothing applied.
+        let arb0 = value_of(&mut s, &dir, "front.arb_rate");
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.arb_rate": 7000.0, "lsd.preload": 80.0}}));
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("hatchback 4x4 has no 'lsd.preload'"), "{v}");
+        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb0);
+        let v = call(&mut s, &dir, json!({"cmd": "set_engine", "engine": "2.0"}));
+        assert_eq!(v["ok"], false, "{v}");
+        assert_eq!(s.car.params().engine.id, "0.97");
+        // Its own setups: none built in; the roadster's are not listed nor loadable.
+        let v = call(&mut s, &dir, json!({"cmd": "list_setups"}));
+        assert_eq!(v["setups"], json!([]), "{v}");
+        assert!(v["dir"].as_str().unwrap().ends_with("hatchback-4x4"), "{v}");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "road"}))["ok"], false);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "mine"}))["ok"], false);
+        // A copied roadster file in its folder is refused by its contents.
+        std::fs::create_dir_all(dir.join("hatchback-4x4")).unwrap();
+        std::fs::copy(dir.join("mine.json"), dir.join("hatchback-4x4/stray.json")).unwrap();
+        let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stray"}));
+        assert!(v["error"].as_str().unwrap().contains("is for the roadster"), "{v}");
+        // Save, reset, load.
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.arb_rate": 7000.0}}))["ok"], true);
+        let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "firm"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(v["setup"]["car"], "hatchback-4x4");
+        assert_eq!(v["setup"]["values"], json!({"front.arb_rate": 7000.0}));
+        assert!(dir.join("hatchback-4x4/firm.json").exists());
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
+        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb0);
+        let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "firm"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), 7000.0);
+        let v = call(&mut s, &dir, json!({"cmd": "status"}));
+        assert_eq!((v["car"].as_str(), v["four_wheel_drive"].as_bool()), (Some("hatchback-4x4"), Some(false)));
+        assert_eq!(v["setup_changed_from_default"], json!(["front.arb_rate"]));
+        assert!(road_setup_hint(&s).is_none());
+        // Back on the roadster: its setups as they were.
+        s.set_car(CarKind::Roadster);
+        let v = call(&mut s, &dir, json!({"cmd": "list_setups"}));
+        assert_eq!(v["setups"], json!(["drift", "mine", "road"]));
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "firm"}))["ok"], false);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

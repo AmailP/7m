@@ -45,6 +45,45 @@ pub const PIECE_Y: [(f64, f64); 5] = [
     (0.0, 0.58),
 ];
 
+/// A car's contact outline: five pieces (the body, then the wheel corners FL, FR, RL, RR)
+/// as rectangles in the chassis frame (`CAR_PIECES`' layout) with their vertical extents
+/// (`PIECE_Y`'s). Every car has the same five pieces, so the crush memory and the plateaus
+/// (`car_plateau`) are shared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarShape {
+    pub pieces: [(f64, f64, f64, f64, f64); 5],
+    pub piece_y: [(f64, f64); 5],
+}
+
+/// The roadster: `CAR_PIECES` and `PIECE_Y`.
+pub const ROADSTER_SHAPE: CarShape = CarShape {
+    pieces: CAR_PIECES,
+    piece_y: PIECE_Y,
+};
+
+/// The hatchback 4x4 (chassis frame: origin mid-wheelbase, the wheelbase 2.17 m, tracks
+/// 1.254 / 1.258 m, 145-section tyres): the body is the whole box from bumper to bumper
+/// (overhangs 0.585 / 0.635 m), the body's width (1.485 m), from the sills (0.18 m off
+/// the ground) to the roof (1.46 m); the wheels sit inside it, so the wheel corners are
+/// only the tyres below the sills (where a low kerb or a step meets them first). Cones
+/// touch the body at its bumper height and the tyres at mid-height.
+pub const HATCH_4X4_SHAPE: CarShape = CarShape {
+    pieces: [
+        (-1.72, 1.67, -0.74, 0.74, 0.40),
+        (0.805, 1.365, -0.70, -0.555, 0.14),
+        (0.805, 1.365, 0.555, 0.70, 0.14),
+        (-1.365, -0.805, -0.70, -0.555, 0.14),
+        (-1.365, -0.805, 0.555, 0.70, 0.14),
+    ],
+    piece_y: [
+        (0.18, 1.40),
+        (0.0, 0.18),
+        (0.0, 0.18),
+        (0.0, 0.18),
+        (0.0, 0.18),
+    ],
+};
+
 /// Elastic (loading and unloading) stiffness of one car piece face [N/m]: the stiff
 /// line a crushed structure springs back along, which sets the rebound (F^2 / 2k: 1 kJ
 /// at 140 kN, 7 kJ at 370 kN; a restitution of 0.1-0.15, as in barrier tests).
@@ -237,16 +276,24 @@ pub struct CarKin {
     pub v: Vector3<f64>,
     /// Angular velocity, world axes.
     pub w: Vector3<f64>,
+    /// The car's outline.
+    pub shape: &'static CarShape,
 }
 
 impl CarKin {
+    /// The roadster's outline (`ROADSTER_SHAPE`).
     pub fn of(car: &Car) -> CarKin {
+        Self::with_shape(car, &ROADSTER_SHAPE)
+    }
+
+    pub fn with_shape(car: &Car, shape: &'static CarShape) -> CarKin {
         let pose = car.chassis_pose();
         CarKin {
             pose,
             cg: car.cg_position(),
             v: car.velocity(),
             w: pose.rotation * car.angular_velocity(),
+            shape,
         }
     }
 
@@ -413,8 +460,8 @@ const BOX_EDGES: [(usize, usize); 12] = [
 
 /// World corners of car piece `pi`'s box.
 fn piece_box(kin: &CarKin, pi: usize) -> [Point3<f64>; 8] {
-    let (x0, x1, z0, z1, _) = CAR_PIECES[pi];
-    let (y0, y1) = PIECE_Y[pi];
+    let (x0, x1, z0, z1, _) = kin.shape.pieces[pi];
+    let (y0, y1) = kin.shape.piece_y[pi];
     std::array::from_fn(|i| {
         kin.to_world(
             if i & 1 != 0 { x1 } else { x0 },

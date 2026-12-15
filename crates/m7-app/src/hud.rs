@@ -13,13 +13,14 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_hud).add_systems(
             Update,
-            (update_hud, update_control_hud).in_set(crate::Stage::Hud),
+            (respawn_dials, update_hud, update_control_hud)
+                .chain()
+                .in_set(crate::Stage::Hud),
         );
     }
 }
 
-const TACHO_MAX: f32 = 8000.0;
-const REDLINE: f32 = 7300.0;
+// (The dials' scales come from the car: `cars::CarKind::dials`.)
 /// Underbody ground force shown as "SCRAPE" [N].
 const SCRAPE_N: f64 = 150.0;
 /// Speed above which a rear slide is shown as "SLIDE" [m/s] (15 km/h).
@@ -109,15 +110,40 @@ fn dial_spoke(
     .id()
 }
 
-fn rpm_angle(rpm: f32) -> f32 {
-    -45.0 + 270.0 * (rpm / TACHO_MAX).clamp(0.0, 1.0)
+fn rpm_angle(rpm: f32, d: &crate::cars::Dials) -> f32 {
+    -45.0 + 270.0 * (rpm / d.tacho_max).clamp(0.0, 1.0)
 }
 
-/// Speedometer full scale [km/h].
-const SPEEDO_MAX: f32 = 240.0;
+fn speed_angle(kmh: f32, d: &crate::cars::Dials) -> f32 {
+    -45.0 + 270.0 * (kmh / d.speedo_max).clamp(0.0, 1.0)
+}
 
-fn speed_angle(kmh: f32) -> f32 {
-    -45.0 + 270.0 * (kmh / SPEEDO_MAX).clamp(0.0, 1.0)
+/// The panel that holds the two dials (respawned for another car's scales).
+#[derive(Component)]
+struct DialPanel;
+
+/// A car change: the dials again with that car's scales.
+fn respawn_dials(
+    mut commands: Commands,
+    sim: Res<SimRes>,
+    mut shown: Local<Option<u32>>,
+    q: Query<Entity, With<DialPanel>>,
+) {
+    let gen = sim.0.car_gen;
+    if *shown == Some(gen) {
+        return;
+    }
+    let first = shown.is_none();
+    *shown = Some(gen);
+    // (The panel is spawned with the start car's dials.)
+    if first && sim.0.kind == crate::cars::CarKind::Roadster {
+        return;
+    }
+    let d = sim.0.kind.dials();
+    for e in &q {
+        commands.entity(e).despawn_related::<Children>();
+        commands.entity(e).with_children(|p| spawn_dials(p, &d));
+    }
 }
 
 /// Gauge diameter [px], rim included (3 px each side).
@@ -216,11 +242,9 @@ struct Speedo;
 struct SpeedNeedle;
 
 fn spawn_hud(mut commands: Commands) {
-    let white = Color::srgb(0.95, 0.95, 0.97);
-    let dim = Color::srgb(0.7, 0.72, 0.8);
-    let needle_col = Color::srgb(1.0, 0.55, 0.05);
-
-    // Bottom-left: speedometer and rev counter side by side, as on the car's dash.
+    // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
+    // roadster's scales; `respawn_dials` changes them with the car).
+    let dials = crate::cars::CarKind::Roadster.dials();
     commands
         .spawn((
             Node {
@@ -234,11 +258,23 @@ fn spawn_hud(mut commands: Commands) {
                 ..default()
             },
             BackgroundColor(PANEL),
+            DialPanel,
         ))
-        .with_children(|p| {
-            let speedo = gauge(p, SPEEDO_MAX, 10.0, 40.0, |v| format!("{v:.0}"), None, "km/h", Speedo);
+        .with_children(|p| spawn_dials(p, &dials));
+    spawn_rest(&mut commands);
+}
+
+/// The speedometer and the rev counter with a car's scales.
+fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
+    let white = Color::srgb(0.95, 0.95, 0.97);
+    let dim = Color::srgb(0.7, 0.72, 0.8);
+    let needle_col = Color::srgb(1.0, 0.55, 0.05);
+    {
+        {
+            let minor = dials.speedo_major / 4.0;
+            let speedo = gauge(p, dials.speedo_max, minor, dials.speedo_major, |v| format!("{v:.0}"), None, "km/h", Speedo);
             p.commands().entity(speedo).with_children(|d| {
-                let n = dial_spoke(d, speed_angle(0.0), 48.0, 4.0, needle_col);
+                let n = dial_spoke(d, speed_angle(0.0, dials), 48.0, 4.0, needle_col);
                 d.commands().entity(n).insert(SpeedNeedle);
                 // Digital read-out at the bottom of the face.
                 d.spawn(Node {
@@ -254,16 +290,16 @@ fn spawn_hud(mut commands: Commands) {
             });
             let tacho = gauge(
                 p,
-                TACHO_MAX,
+                dials.tacho_max,
                 500.0,
                 1000.0,
                 |v| format!("{:.0}", v / 1000.0),
-                Some(REDLINE),
+                Some(dials.redline),
                 "rpm x1000",
                 Tacho,
             );
             p.commands().entity(tacho).with_children(|d| {
-                let n = dial_spoke(d, rpm_angle(0.0), 48.0, 4.0, needle_col);
+                let n = dial_spoke(d, rpm_angle(0.0, dials), 48.0, 4.0, needle_col);
                 d.commands().entity(n).insert(Needle);
                 // Gear in the middle of the bottom gap, rpm under it.
                 d.spawn(Node {
@@ -279,8 +315,13 @@ fn spawn_hud(mut commands: Commands) {
                     t.spawn((text("0 rpm", 11.0, dim), RpmText));
                 });
             });
-        });
+        }
+    }
+}
 
+fn spawn_rest(commands: &mut Commands) {
+    let white = Color::srgb(0.95, 0.95, 0.97);
+    let dim = Color::srgb(0.7, 0.72, 0.8);
     // Bottom-centre: pedals and steering.
     commands
         .spawn((
@@ -738,11 +779,12 @@ fn update_hud(
         Some(r) => Shown::replay(r),
         None => Shown::live(s),
     };
+    let dials = s.kind.dials();
     for mut tr in &mut q_needle {
-        tr.rotation = Rot2::degrees(rpm_angle(v.rpm));
+        tr.rotation = Rot2::degrees(rpm_angle(v.rpm, &dials));
     }
     for mut tr in &mut q_speed_needle {
-        tr.rotation = Rot2::degrees(speed_angle(v.speed_kmh));
+        tr.rotation = Rot2::degrees(speed_angle(v.speed_kmh, &dials));
     }
     let gear = match v.gear {
         -1 => "R".to_string(),
@@ -782,9 +824,23 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
+            "{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
             s.car.params().engine.name,
-            wheel.keys.hint(crate::keymap::Action::Engine),
+            // (The engine key only where there is a swap; the 4x4 lever where there is one.)
+            if s.kind.engine_swap() {
+                wheel.keys.hint(crate::keymap::Action::Engine)
+            } else {
+                String::new()
+            },
+            if s.kind.has_transfer() {
+                format!(
+                    " | 4x4 {}{}",
+                    if s.car.transfer_engaged() { "in" } else { "out" },
+                    wheel.keys.hint(crate::keymap::Action::Transfer)
+                )
+            } else {
+                String::new()
+            },
             cam.mode.label(),
             view.exaggeration(),
             view.body_mode.label(),

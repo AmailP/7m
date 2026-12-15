@@ -36,9 +36,13 @@ pub enum Action {
     Mute,
     Pause,
     Screenshot,
+    /// The 4x4 lever (cars with a part-time transfer).
+    Transfer,
+    /// The next car.
+    Car,
 }
 
-pub const NACT: usize = 19;
+pub const NACT: usize = 21;
 
 /// How the Keyboard tab groups the actions (as the help screen does).
 pub const GROUPS: [(&str, &[Action]); 4] = [
@@ -54,12 +58,13 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
             Action::ShiftDown,
             Action::Neutral,
             Action::Engine,
+            Action::Transfer,
             Action::Aids,
         ],
     ),
     (
         "Car & scene",
-        &[Action::Reset, Action::Restart, Action::NextScene],
+        &[Action::Car, Action::Reset, Action::Restart, Action::NextScene],
     ),
     (
         "View",
@@ -89,6 +94,8 @@ impl Action {
         Action::Mute,
         Action::Pause,
         Action::Screenshot,
+        Action::Transfer,
+        Action::Car,
     ];
 
     pub fn idx(self) -> usize {
@@ -117,6 +124,8 @@ impl Action {
             Action::Mute => "engine_sound",
             Action::Pause => "pause",
             Action::Screenshot => "screenshot",
+            Action::Transfer => "four_wheel_drive",
+            Action::Car => "car",
         }
     }
 
@@ -141,6 +150,8 @@ impl Action {
             Action::Mute => "engine sound on / off",
             Action::Pause => "pause / replay",
             Action::Screenshot => "screenshot + notes",
+            Action::Transfer => "4x4 lever in / out",
+            Action::Car => "next car",
         }
     }
 
@@ -175,6 +186,9 @@ impl Action {
             Action::Mute => (K::KeyV, None),
             Action::Pause => (K::KeyP, None),
             Action::Screenshot => (K::KeyI, None),
+            // X: the lever's cross-country position; O: the other car.
+            Action::Transfer => (K::KeyX, None),
+            Action::Car => (K::KeyO, None),
         };
         [Some(a), b]
     }
@@ -825,6 +839,8 @@ mod tests {
             (Action::Engine, &[K::KeyL]),
             (Action::Mute, &[K::KeyV]),
             (Action::Screenshot, &[K::KeyI]),
+            (Action::Transfer, &[K::KeyX]),
+            (Action::Car, &[K::KeyO]),
         ];
         for (a, ks) in want {
             assert_eq!(m.keys(a).collect::<Vec<_>>(), ks, "{a:?}");

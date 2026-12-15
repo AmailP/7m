@@ -1,7 +1,7 @@
 //! Whole-car model: flat state vector, derivative evaluation, RK4 stepping and the public
 //! API used by the app.
 
-use crate::axle::{side_name, Attach};
+use crate::axle::{side_name, Attach, StrutBuilt, UnitLaw};
 use crate::chassis::{quat_derivative, FlexTable, NodeSet, MAX_FLEX, MAX_PICKUPS};
 use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Gearbox, RotInput};
 use crate::engine::RPM_TO_RADS;
@@ -21,6 +21,8 @@ use nalgebra::{
 
 /// Most unsprung assemblies a car can have (one per wheel).
 pub const MAX_ASM: usize = 4;
+/// Most spring/damper units a car can have.
+const MAX_SPRINGS: usize = 8;
 
 // ---- State layout ----------------------------------------------------------------------
 const P: usize = 0; // sprung CG position, world (3)
@@ -123,6 +125,10 @@ pub struct Telemetry {
     /// LSD locking torque of the driven axle, transferred from its right to its left
     /// wheel [Nm] (positive: left driven harder).
     pub lsd_torque: f64,
+    /// Torque of the engaged part-time transfer on the driven axle's carrier [Nm] (the
+    /// other axle's carrier gets −ratio times it): drive to the other axle is negative,
+    /// wind-up shows as torque at no drive. 0 with the lever out.
+    pub transfer_torque: f64,
     /// Mean front road-wheel steer angle relative to the chassis [rad], positive left.
     pub road_wheel_angle: f64,
     /// Coil-over compression from its design length [m], positive = bump, per unit (FL,
@@ -179,7 +185,21 @@ struct WheelDef {
     axis: Vector3<f64>,
     front: bool,
     inertia: f64,
+    /// A transfer's propeller shaft and final drive, half on each of the coupled axle's
+    /// wheels (see `Transfer::shaft_inertia`), when they turn with the wheels.
+    shaft: f64,
     peak: (f64, f64),
+}
+
+impl WheelDef {
+    /// Spin inertia with or without the share of the propeller shaft and final drive.
+    fn spin_inertia(&self, shaft_on: bool) -> f64 {
+        if shaft_on && self.shaft > 0.0 {
+            self.inertia + self.shaft
+        } else {
+            self.inertia
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -187,10 +207,37 @@ struct SpringInst {
     asm: usize,
     body: Vector3<f64>,
     pickup: usize,
+    /// Second body node and its share of the reaction (a leaf's shackle; see
+    /// `axle::SpringMount`); the unit then acts towards the shared point + `offset`.
+    second: Option<(usize, f64)>,
+    offset: Vector3<f64>,
     free_length: f64,
     design_length: f64,
     /// 0 front, 1 rear: whose spring/damper rates it uses.
     axle: usize,
+    law: UnitLaw,
+}
+
+impl SpringInst {
+    /// Body end of the unit and its velocity (chassis frame).
+    fn top(&self, ppos: &[Vector3<f64>; MAX_PICKUPS], pvel: &[Vector3<f64>; MAX_PICKUPS]) -> (Vector3<f64>, Vector3<f64>) {
+        match self.second {
+            None => (ppos[self.pickup], pvel[self.pickup]),
+            Some((p2, w)) => (
+                ppos[self.pickup] * (1.0 - w) + ppos[p2] * w + self.offset,
+                pvel[self.pickup] * (1.0 - w) + pvel[p2] * w,
+            ),
+        }
+    }
+
+    /// Spring rate of the unit [N/m] (0 for a damper).
+    fn rate(&self, p: &CarParams) -> f64 {
+        match self.law {
+            UnitLaw::CoilOver => p.coilover(self.axle).rate,
+            UnitLaw::Damper => 0.0,
+            UnitLaw::Leaf { rate, .. } => rate,
+        }
+    }
 }
 
 /// Anti-roll bar on an axle: forces at its two wheel centres, the moment reacted by `set`.
@@ -341,8 +388,12 @@ struct Model {
     asm_names: [&'static str; MAX_ASM],
     /// Wheel of each assembly coordinate.
     asm_wheels: [[usize; MAX_COORDS]; MAX_ASM],
-    /// One spring/damper unit per wheel (FL, FR, RL, RR).
-    springs: [SpringInst; 4],
+    /// Spring/damper units: the load-carrying unit of each wheel (FL, FR, RL, RR), then
+    /// separate dampers (first `n_springs` valid).
+    springs: [SpringInst; MAX_SPRINGS],
+    n_springs: usize,
+    /// Strut friction data of each assembly that is a strut.
+    struts: [Option<StrutBuilt>; MAX_ASM],
     wheels: [WheelDef; 4],
     arbs: [Option<ArbInst>; 2],
     engine_set: NodeSet,
@@ -364,11 +415,32 @@ struct EvalOut {
     rim_pen: [f64; 4],
     /// Ground penetration per body contact point, before its crush [m].
     under_pen: [f64; MAX_UNDER],
+    /// Driveline reaction torques (chassis axes): engine unit, the driven final drive's
+    /// housing, the other final drive's housing; and the torques on the rotating parts:
+    /// the crank (combustion + clutch) and each wheel's half shaft.
+    #[cfg_attr(not(test), allow(dead_code))]
+    reactions: [Vector3<f64>; 3],
+    #[cfg_attr(not(test), allow(dead_code))]
+    rotating: [Vector3<f64>; 5],
+    /// Input-shaft torques of the driven and the other final drive, and the half-shaft
+    /// torques (scalars, about the axes above).
+    #[cfg_attr(not(test), allow(dead_code))]
+    t_in: [f64; 2],
+    #[cfg_attr(not(test), allow(dead_code))]
+    halfshaft: [f64; 4],
 }
 
 impl Default for EvalOut {
     fn default() -> Self {
-        EvalOut { tele: Telemetry::default(), rim_pen: [0.0; 4], under_pen: [0.0; MAX_UNDER] }
+        EvalOut {
+            tele: Telemetry::default(),
+            rim_pen: [0.0; 4],
+            under_pen: [0.0; MAX_UNDER],
+            reactions: [Vector3::zeros(); 3],
+            rotating: [Vector3::zeros(); 5],
+            t_in: [0.0; 2],
+            halfshaft: [0.0; 4],
+        }
     }
 }
 
@@ -746,15 +818,22 @@ impl Model {
             }
         });
         let transfer = if inp.transfer { p.drive.transfer.as_ref() } else { None };
+        // Lever out without free-wheeling hubs: the other axle's final drive and the
+        // propeller shaft still turn with its wheels.
+        let idle_final = transfer.is_none() && p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
+        // The shaft turns with the wheels when it is coupled or the hubs are locked.
+        let shaft_on = transfer.is_some() || idle_final;
+        let wi = |w: usize| self.wheels[w].spin_inertia(shaft_on);
         let rot_in = RotInput {
             omega: [w_e, x[SPIN], x[SPIN + 1], x[SPIN + 2], x[SPIN + 3]],
-            inertia: [eng.inertia, self.wheels[0].inertia, self.wheels[1].inertia, self.wheels[2].inertia, self.wheels[3].inertia],
+            inertia: [eng.inertia, wi(0), wi(1), wi(2), wi(3)],
             torque: [t_eng, t_spin[0], t_spin[1], t_spin[2], t_spin[3]],
             ratio: inp.ratio,
             clutch_capacity: clutch_cap,
             driven_axle: self.driven_axle,
             diff: p.drive.drive.diff,
             coupled: transfer.map(|t| (t.drive.diff, t.ratio)),
+            idle_final,
             lsd_preload: dl.lsd_preload,
             lsd_ramp: dl.lsd_ramp,
             lsd_ramp_coast: dl.lsd_ramp_coast,
@@ -775,16 +854,21 @@ impl Model {
         // Input-shaft torques of the driven and the coupled final drive.
         let mut t_in = [inp.gbox_ratio * tau_in, 0.0];
         if let Some(t) = transfer {
-            let tc = ro.coupling / dl.final_drive;
-            t_in[0] += tc;
-            t_in[1] = -tc;
-            t_engine_unit += (t.input_axis - e_crank) * tc;
+            // The take-off adds `coupling` to the driven carrier, through the driven final
+            // drive from the gearbox output; the propeller shaft carries the coupled
+            // carrier's torque (−ratio × coupling) divided by the coupled final drive's own
+            // ratio. The take-off gearing between the two is in the engine unit.
+            let tc_out = ro.coupling / dl.final_drive;
+            let tc_prop = t.ratio * ro.coupling / t.final_drive;
+            t_in[0] += tc_out;
+            t_in[1] = -tc_prop;
+            t_engine_unit += t.input_axis * tc_prop - e_crank * tc_out;
         }
         let mut t_diff = [Vector3::zeros(); 2];
         let mut t_body = t_engine_unit;
         for (i, f) in self.finals.iter().enumerate() {
             let Some(f) = f else { continue };
-            if i == 1 && transfer.is_none() {
+            if i == 1 && transfer.is_none() && !idle_final {
                 continue;
             }
             let (wl, wr) = (2 * f.axle, 2 * f.axle + 1);
@@ -802,7 +886,7 @@ impl Model {
         self.engine_set.distribute(&Vector3::zeros(), &t_engine_unit, &r_cg, &mut node_f);
         for (i, f) in self.finals.iter().enumerate() {
             if let Some(FinalInst { reaction: Reaction::Body(set), .. }) = f {
-                if i == 0 || transfer.is_some() {
+                if i == 0 || transfer.is_some() || idle_final {
                     set.distribute(&Vector3::zeros(), &t_diff[i], &r_cg, &mut node_f);
                 }
             }
@@ -816,7 +900,7 @@ impl Model {
             let arm = tyre_p_c[w] - k.pose.p;
             let wa = om + k.w;
             let m = arm.cross(&tyre_f_c[w]) + tyre_m_c[w] - a_c * (t_spin[w] + ro.brake[w])
-                - wa.cross(&a_c) * (wd.inertia * x[SPIN + w]);
+                - wa.cross(&a_c) * (wd.spin_inertia(shaft_on) * x[SPIN + w]);
             let aw = &mut asm_w[wd.asm];
             let f0 = aw.fixed_rows::<3>(0) + tyre_f_c[w];
             let m0 = aw.fixed_rows::<3>(3) + m;
@@ -832,22 +916,46 @@ impl Model {
                 w[3 + i] += m[i];
             }
         };
-        let mut coil_len = [0.0; 4];
-        for (i, sp) in self.springs.iter().enumerate() {
+        let mut coil_len = [0.0; MAX_SPRINGS];
+        for (i, sp) in self.springs[..self.n_springs].iter().enumerate() {
             let k = &kins[sp.asm];
             let br = k.rot * sp.body;
             let pt = k.pose.p + br;
-            let top = ppos[sp.pickup];
+            let (top, top_v) = sp.top(&ppos, &pvel);
             let d = pt - top;
             let len = d.norm();
             let e = d / len;
-            let ldot = e.dot(&(k.v + k.w.cross(&br) - pvel[sp.pickup]));
-            let f = p.coilover(sp.axle).force(sp.free_length, sp.design_length, len, ldot);
+            let ldot = e.dot(&(k.v + k.w.cross(&br) - top_v));
+            let f = match sp.law {
+                UnitLaw::CoilOver => p.coilover(sp.axle).force(sp.free_length, sp.design_length, len, ldot),
+                UnitLaw::Damper => p.coilover(sp.axle).damper_force(sp.design_length, len, ldot),
+                UnitLaw::Leaf { rate, friction, v0 } => {
+                    // Inter-leaf friction: Coulomb, proportional to the leaf's load,
+                    // regularised over v0 (it only ever opposes the motion).
+                    let fs = rate * (sp.free_length - len);
+                    fs - friction * fs.abs() * ldot / (ldot * ldot + v0 * v0).sqrt()
+                }
+            };
             coil_len[i] = len;
             add_asm(&mut asm_w[sp.asm], e * f, br);
             fc -= e * f;
-            mc += (top - r_cg).cross(&(-e * f));
-            node_f[sp.pickup] -= e * f;
+            match sp.second {
+                None => {
+                    mc += (top - r_cg).cross(&(-e * f));
+                    node_f[sp.pickup] -= e * f;
+                }
+                Some((p2, w)) => {
+                    // The force acts along the line through the virtual top (above the
+                    // weighted point of the two nodes): its moment on the body is taken
+                    // there, so action and reaction share one line (energy conserving);
+                    // the frame nodes get the force split by the lever weights, without
+                    // the small couple of the virtual lever.
+                    let (f1, f2) = (e * (f * (1.0 - w)), e * (f * w));
+                    mc += (top - r_cg).cross(&(-e * f));
+                    node_f[sp.pickup] -= f1;
+                    node_f[p2] -= f2;
+                }
+            }
         }
         // Anti-roll bars: ideal torsion elements on wheel-centre travel difference.
         for arb in self.arbs.iter().flatten() {
@@ -915,35 +1023,68 @@ impl Model {
         mc += em;
 
         // ---- Assembly force solves and the coupled chassis equation --------------------
+        // With struts a second pass adds their sliding friction, from the side loads of
+        // the first (one fixed-point step: the friction is a few per cent of the side
+        // load, so its own effect on the side load is left out).
         let mut dyns = [crate::suspension::AssemblyDynamics { x0: Vector6::zeros(), x1: Matrix6::zeros() }; MAX_ASM];
-        let mut g_l1 = Matrix6::zeros();
-        let mut g_l0 = Vector6::zeros();
-        for a in 0..self.n_asm {
-            let def = &self.asm[a];
-            let k = &kins[a];
-            let motion = ChassisMotion { omega: om, r_cg: k.pose.p - r_cg };
-            let Some(d) = assembly_dynamics(def, k, &ends[a], &motion, &asm_w[a]) else {
+        let n_pass = if self.struts[..self.n_asm].iter().any(|s| s.is_some()) { 2 } else { 1 };
+        let mut acc = Vector6::zeros();
+        for pass in 0..n_pass {
+            if pass == 1 {
+                for a in 0..self.n_asm {
+                    let Some(st) = &self.struts[a] else { continue };
+                    let k = &kins[a];
+                    let xs = dyns[a].x0 + dyns[a].x1 * acc;
+                    let [r0, r1] = st.rows;
+                    let side = (xs[r0] * xs[r0] + xs[r1] * xs[r1]).sqrt();
+                    let axis = k.rot * st.axis;
+                    let top = ends[a].pos[r0];
+                    let rc = top - k.pose.p;
+                    let a0 = self.asm[a].links[r0].line.map(|l| l.point).unwrap_or_default();
+                    // Stroke from design (positive in bump: the tube slides up the rod) and
+                    // sliding speed of the tube relative to the top mount.
+                    let stroke = (k.pose.p + k.rot * a0 - top).dot(&axis);
+                    let vs = (k.v + k.w.cross(&rc) - ends[a].vel[r0]).dot(&axis);
+                    let ga = (st.top_to_guide - stroke).max(0.01);
+                    let gb = (st.guide_to_piston + stroke).max(0.01);
+                    let normal = side * ((ga + gb) / gb + ga / gb);
+                    let ff = axis * (-st.mu * normal * vs / (vs * vs + st.v0 * st.v0).sqrt());
+                    add_asm(&mut asm_w[a], ff, rc);
+                    fc -= ff;
+                    mc += (top - r_cg).cross(&(-ff));
+                    node_f[self.asm[a].links[r0].pickup] -= ff;
+                }
+            }
+            let mut g_l1 = Matrix6::zeros();
+            let mut g_l0 = Vector6::zeros();
+            for a in 0..self.n_asm {
+                let def = &self.asm[a];
+                let k = &kins[a];
+                let motion = ChassisMotion { omega: om, r_cg: k.pose.p - r_cg };
+                let Some(d) = assembly_dynamics(def, k, &ends[a], &motion, &asm_w[a]) else {
+                    dx.fill(0.0);
+                    return Err(Fault::Singular);
+                };
+                dyns[a] = d;
+                for l in 0..def.n_links {
+                    let u = k.u[l];
+                    let m = (ends[a].pos[l] - r_cg).cross(&u);
+                    let gcol = Vector6::new(u.x, u.y, u.z, m.x, m.y, m.z);
+                    g_l0 += gcol * dyns[a].x0[l];
+                    g_l1 += gcol * dyns[a].x1.row(l);
+                }
+            }
+            let mut mcm = Matrix6::zeros();
+            mcm.fixed_view_mut::<3, 3>(0, 0).copy_from(&(Matrix3::identity() * self.m_s));
+            mcm.fixed_view_mut::<3, 3>(3, 3).copy_from(&self.i_s);
+            let gyro = om.cross(&(self.i_s * om));
+            let rhs = Vector6::new(fc.x, fc.y, fc.z, mc.x - gyro.x, mc.y - gyro.y, mc.z - gyro.z) + g_l0;
+            let Some(a) = (mcm - g_l1).lu().solve(&rhs) else {
                 dx.fill(0.0);
                 return Err(Fault::Singular);
             };
-            dyns[a] = d;
-            for l in 0..def.n_links {
-                let u = k.u[l];
-                let m = (ends[a].pos[l] - r_cg).cross(&u);
-                let gcol = Vector6::new(u.x, u.y, u.z, m.x, m.y, m.z);
-                g_l0 += gcol * dyns[a].x0[l];
-                g_l1 += gcol * dyns[a].x1.row(l);
-            }
+            acc = a;
         }
-        let mut mcm = Matrix6::zeros();
-        mcm.fixed_view_mut::<3, 3>(0, 0).copy_from(&(Matrix3::identity() * self.m_s));
-        mcm.fixed_view_mut::<3, 3>(3, 3).copy_from(&self.i_s);
-        let gyro = om.cross(&(self.i_s * om));
-        let rhs = Vector6::new(fc.x, fc.y, fc.z, mc.x - gyro.x, mc.y - gyro.y, mc.z - gyro.z) + g_l0;
-        let Some(acc) = (mcm - g_l1).lu().solve(&rhs) else {
-            dx.fill(0.0);
-            return Err(Fault::Singular);
-        };
         let a_cg = Vector3::new(acc[0], acc[1], acc[2]);
         let alpha = Vector3::new(acc[3], acc[4], acc[5]);
 
@@ -1000,6 +1141,14 @@ impl Model {
         if let Some(o) = out {
             o.rim_pen = rim_pen;
             o.under_pen = under_pen;
+            o.reactions = [t_engine_unit, t_diff[0], t_diff[1]];
+            o.t_in = t_in;
+            o.halfshaft = ro.halfshaft;
+            o.rotating[0] = e_crank * (t_eng + ro.clutch);
+            for w in 0..4 {
+                o.rotating[w + 1] = wheel_axis_c[w] * ro.halfshaft[w];
+            }
+            o.tele.transfer_torque = ro.coupling;
             let t = &mut o.tele;
             let spec = (a_cg - g_c) / g;
             t.speed = (rot_t * vel).x;
@@ -1029,7 +1178,7 @@ impl Model {
                 (-f.z).atan2(f.x)
             };
             t.road_wheel_angle = 0.5 * (head(&wheel_axis_c[0]) + head(&wheel_axis_c[1]));
-            for (i, sp) in self.springs.iter().enumerate() {
+            for (i, sp) in self.springs[..4].iter().enumerate() {
                 t.coil_defl[i] = sp.design_length - coil_len[i];
             }
         }
@@ -1093,6 +1242,11 @@ impl Car {
     /// Build the FEM frame, its modes, the suspension and drivetrain, set the spring
     /// perches for design ride height, and settle the car at rest on the ground.
     pub fn new(params: CarParams) -> Car {
+        assert!(params.drive.driven_axle <= 1, "driven_axle must be 0 (front) or 1 (rear), not {}", params.drive.driven_axle);
+        assert!(params.brakes.handbrake_axle <= 1, "handbrake_axle must be 0 (front) or 1 (rear), not {}", params.brakes.handbrake_axle);
+        if let Some(t) = &params.drive.transfer {
+            assert!(t.ratio > 0.0 && t.final_drive > 0.0 && t.shaft_inertia >= 0.0, "transfer ratios must be positive");
+        }
         let frame = FrameModel::new(params.body.frame.clone(), &params.frame_params, params.n_flex.min(MAX_FLEX), params.flex_cap_hz);
         let mut flex = FlexTable::new(&frame);
         let def = &frame.def;
@@ -1128,6 +1282,7 @@ impl Car {
         // Slots beyond `n_asm` are never used.
         let asm: [AssemblyDef; MAX_ASM] = std::array::from_fn(|a| built[a.min(n_asm - 1)].0.def.clone());
         let asm_names: [&'static str; MAX_ASM] = std::array::from_fn(|a| if a < n_asm { built[a].0.name } else { "" });
+        let struts: [Option<StrutBuilt>; MAX_ASM] = std::array::from_fn(|a| if a < n_asm { built[a].0.strut } else { None });
 
         // Wheels.
         let wheel = |w: usize| {
@@ -1141,6 +1296,13 @@ impl Car {
                 * Rotation3::from_axis_angle(&Vector3::x_axis(), side * camber.to_radians()))
             .into_inner();
             let tyre = if front { &params.tyre_front } else { &params.tyre_rear };
+            // A transfer's propeller shaft and final drive turn with the other axle's
+            // wheels (half each; see `Transfer::shaft_inertia`).
+            let shaft = match &params.drive.transfer {
+                Some(t) if w / 2 != params.drive.driven_axle => 0.5 * t.shaft_inertia,
+                _ => 0.0,
+            };
+            let inertia = if front { params.driveline.wheel_inertia_front } else { params.driveline.wheel_inertia_rear };
             WheelDef {
                 asm: a,
                 coord,
@@ -1148,26 +1310,59 @@ impl Car {
                 rot_static,
                 axis: rot_static * -Vector3::z(),
                 front,
-                inertia: if front { params.driveline.wheel_inertia_front } else { params.driveline.wheel_inertia_rear },
+                inertia,
+                shaft,
                 peak: tyre.peak_slips(tyre.fz0),
             }
         };
         let wheels = [wheel(0), wheel(1), wheel(2), wheel(3)];
 
-        // Spring/damper units, one per wheel in wheel order.
-        let mut spring_list = Vec::new();
+        // Spring/damper units: each wheel's load-carrying unit in wheel order, then the
+        // separate dampers.
+        let mut mains = Vec::new();
+        let mut dampers = Vec::new();
         for axle in 0..2 {
             for m in params.axle(axle).spring_mounts() {
                 let a = axle_first[axle] + m.assembly;
                 let n = node(&m.top);
                 let pickup = flex.add(&frame, n);
-                let design_length = (m.body - frame.nodes[n].coords).norm();
+                let (second, top0) = match &m.second {
+                    None => (None, frame.nodes[n].coords),
+                    Some(name) => {
+                        let n2 = node(name);
+                        let p2 = flex.add(&frame, n2);
+                        let (x1, x2) = (frame.nodes[n].x, frame.nodes[n2].x);
+                        let w = (x1 - m.body.x) / (x1 - x2);
+                        (Some((p2, w)), frame.nodes[n].coords * (1.0 - w) + frame.nodes[n2].coords * w + m.offset)
+                    }
+                };
+                let design_length = (m.body - top0).norm();
                 let w = 2 * axle + m.right as usize;
                 assert_eq!(wheel_at[w].0, a, "spring of wheel {w} not on its assembly");
-                spring_list.push(SpringInst { asm: a, body: m.body - asm[a].cg0, pickup, free_length: design_length, design_length, axle });
+                let inst = SpringInst {
+                    asm: a,
+                    body: m.body - asm[a].cg0,
+                    pickup,
+                    second,
+                    offset: m.offset,
+                    free_length: design_length,
+                    design_length,
+                    axle,
+                    law: m.law,
+                };
+                if m.law == UnitLaw::Damper {
+                    dampers.push(inst);
+                } else {
+                    mains.push((w, inst));
+                }
             }
         }
-        let mut springs: [SpringInst; 4] = std::array::from_fn(|i| spring_list[i]);
+        mains.sort_by_key(|m| m.0);
+        assert!(mains.iter().map(|m| m.0).eq(0..4), "every wheel needs one load-carrying spring unit");
+        let spring_list: Vec<SpringInst> = mains.into_iter().map(|m| m.1).chain(dampers).collect();
+        let n_springs = spring_list.len();
+        assert!(n_springs <= MAX_SPRINGS, "at most {MAX_SPRINGS} spring/damper units");
+        let mut springs: [SpringInst; MAX_SPRINGS] = std::array::from_fn(|i| spring_list[i.min(n_springs - 1)]);
 
         // Reaction node sets: engine unit, final drives, anti-roll bars.
         let set = |names: &[String], flex: &mut FlexTable| {
@@ -1262,12 +1457,12 @@ impl Car {
             let sids: Vec<usize> = (0..4).filter(|&i| springs[i].asm == a).collect();
             let pts: Vec<Vector3<f64>> = sids.iter().map(|&i| springs[i].body).collect();
             let dirs: Vec<Vector3<f64>> =
-                sids.iter().map(|&i| (asm[a].cg0 + springs[i].body - ppos[springs[i].pickup]).normalize()).collect();
+                sids.iter().map(|&i| (asm[a].cg0 + springs[i].body - springs[i].top(&ppos, &pvel).0).normalize()).collect();
             let (_, fs) = static_spring_forces(&asm[a], &k, &pts, &dirs, &wrench);
             let tw = asm[a].coordinate_twists(&k);
             for (j, &i) in sids.iter().enumerate() {
                 let co = params.coilover(springs[i].axle);
-                springs[i].free_length = springs[i].design_length + fs[j] / co.rate + co.perch_offset;
+                springs[i].free_length = springs[i].design_length + fs[j] / springs[i].rate(&params) + co.perch_offset;
                 spring_preload[i] = fs[j];
                 // Motion ratio dL/ds for that wheel's heave (beam axle: both coordinates).
                 let mut twist = Vector6::zeros();
@@ -1306,10 +1501,10 @@ impl Car {
             front_toe_deg[i] = t;
             front_camber_deg[i] = c;
         }
-        let full_lock_deg = -angles(params.steering.rack_travel, 0.0).0;
+        let full_lock_deg = -angles(params.steering.rack_travel * params.steering.rack_per_rad.signum(), 0.0).0;
         let corner_mass = |i: usize, unsprung: f64| design_loads[i] / g - unsprung;
-        let k_wf = params.front_coilover.rate * motion_ratio[0].powi(2);
-        let k_wr = params.rear_coilover.rate * motion_ratio[2].powi(2);
+        let k_wf = springs[0].rate(&params) * motion_ratio[0].powi(2);
+        let k_wr = springs[2].rate(&params) * motion_ratio[2].powi(2);
         // Unsprung mass per wheel: its assembly's share.
         let unsprung = |w: usize| {
             let a = &asm[wheel_at[w].0];
@@ -1371,6 +1566,8 @@ impl Car {
             asm_names,
             asm_wheels,
             springs,
+            n_springs,
+            struts,
             wheels,
             arbs,
             engine_set,
@@ -1438,7 +1635,7 @@ impl Car {
         let gear = gb.gear;
         let blip_ratio = if p.driveline.auto_blip { gb.blip_gear().and_then(|g| p.driveline.overall_ratio(g)) } else { None };
         Inputs {
-            rack_cmd: c.steer.clamp(-1.0, 1.0) * p.steering.rack_travel,
+            rack_cmd: c.steer.clamp(-1.0, 1.0) * p.steering.rack_travel * p.steering.rack_per_rad.signum(),
             throttle: c.throttle.clamp(0.0, 1.0),
             brake: c.brake.clamp(0.0, 1.0),
             handbrake: c.handbrake.clamp(0.0, 1.0),
@@ -1662,7 +1859,8 @@ impl Car {
     /// links in assembly order (front axle first, left before right; the roadster: FL
     /// links (lower front, lower rear, upper front, upper rear, tie rod), FR links, de Dion
     /// links (A-frame left, A-frame right, radius arm left, radius arm right)), then the
-    /// four coil-overs (FL, FR, RL, RR; top first).
+    /// spring/damper units (each wheel's load-carrying unit FL, FR, RL, RR, then separate
+    /// dampers; top first).
     pub fn links(&self, out: &mut Vec<(Point3<f64>, Point3<f64>)>) {
         let (k, e, ppos) = self.current_kinematics();
         let pose = self.chassis_pose();
@@ -1670,13 +1868,21 @@ impl Car {
         for a in 0..self.model.n_asm {
             for l in 0..self.model.asm[a].n_links {
                 let ce = Point3::from(e[a].pos[l]);
-                let be = Point3::from(k[a].pose.p + k[a].r[l]);
+                let be = match &self.model.asm[a].links[l].line {
+                    None => Point3::from(k[a].pose.p + k[a].r[l]),
+                    // A plane row: drawn to its assembly point (a strut: along the strut).
+                    Some(ln) => Point3::from(k[a].pose.p + k[a].rot * ln.point),
+                };
                 out.push((pose * ce, pose * be));
             }
         }
-        for sp in &self.model.springs {
+        for sp in &self.model.springs[..self.model.n_springs] {
             let kin = &k[sp.asm];
-            let top = Point3::from(ppos[sp.pickup]);
+            let top = match sp.second {
+                None => Point3::from(ppos[sp.pickup]),
+                // A leaf: drawn to the point between its eye and shackle.
+                Some((p2, w)) => Point3::from(ppos[sp.pickup] * (1.0 - w) + ppos[p2] * w),
+            };
             let bot = Point3::from(kin.pose.p + kin.rot * sp.body);
             out.push((pose * top, pose * bot));
         }
@@ -1935,7 +2141,8 @@ impl Car {
             e += 0.5 * a.mass * va.norm_squared() + 0.5 * wa.dot(&(a.inertia_at(k) * wa)) + a.mass * g * (cg + q * r).y;
         }
         for (w, wd) in m.wheels.iter().enumerate() {
-            e += 0.5 * wd.inertia * self.x[SPIN + w].powi(2);
+            let shaft_on = self.transfer_engaged() || m.p.drive.transfer.as_ref().is_some_and(|t| !t.freewheel_hubs);
+            e += 0.5 * wd.spin_inertia(shaft_on) * self.x[SPIN + w].powi(2);
         }
         e
     }
@@ -1960,11 +2167,152 @@ impl Car {
     pub fn set_transfer(&mut self, engaged: bool) {
         self.transfer_engaged = engaged;
     }
+
+    /// Wheel poses (chassis frame, undeformed frame) at wheel travels `s` (FL, FR, RL, RR;
+    /// a beam axle's two wheels together) and rack displacement `rack`, as the kinematics
+    /// give them: origin at the wheel centre, axes as in `wheel_pose` without spin. None
+    /// where a linkage has no pose (geometry curves, roll centres).
+    pub fn wheel_poses_at(&self, s: [f64; 4], rack: f64) -> Option<[Isometry3<f64>; 4]> {
+        let m = &self.model;
+        let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
+        let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
+        m.flex.deform(&[0.0; MAX_FLEX], &[0.0; MAX_FLEX], &mut ppos, &mut pvel);
+        let mut out = [Isometry3::identity(); 4];
+        for a in 0..m.n_asm {
+            let e = m.ends(a, &ppos, &pvel, (rack, 0.0, 0.0));
+            let w = m.asm_wheels[a];
+            let sv = [s[w[0]], if m.asm[a].n_coords > 1 { s[w[1]] } else { 0.0 }];
+            let mut pose = m.asm[a].design_pose();
+            let k = m.asm[a].kinematics(&e, &sv, &[0.0; 2], &mut pose);
+            if !k.ok {
+                return None;
+            }
+            for c in 0..m.asm[a].n_coords {
+                let wd = &m.wheels[w[c]];
+                let centre = k.pose.p + k.rw[c];
+                let rot = k.pose.q * UnitQuaternion::from_matrix(&wd.rot_static);
+                out[w[c]] = Isometry3::from_parts(Translation3::from(centre), rot);
+            }
+        }
+        Some(out)
+    }
+
+    /// Energy stored in the suspension and frame [J]: springs (coil, leaf), bump and droop
+    /// stops, anti-roll bars and the frame's elastic modes (strain and modal kinetic
+    /// energy). With `energy` it makes the car's mechanical energy less the tyres'.
+    pub fn stored_energy(&self) -> f64 {
+        let m = &self.model;
+        let p = &m.p;
+        let (k, _, _) = self.current_kinematics();
+        let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
+        let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
+        m.flex.deform(&self.x[MQ..MQ + MAX_FLEX], &self.x[MQD..MQD + MAX_FLEX], &mut ppos, &mut pvel);
+        // Integral of the progressive stop law x k (1 + x / 0.010).
+        let stop = |rate: f64, x: f64| if x > 0.0 { rate * (0.5 * x * x + x * x * x / 0.030) } else { 0.0 };
+        let mut e = 0.0;
+        for sp in &m.springs[..m.n_springs] {
+            let kin = &k[sp.asm];
+            let len = ((kin.pose.p + kin.rot * sp.body) - sp.top(&ppos, &pvel).0).norm();
+            let co = p.coilover(sp.axle);
+            e += match sp.law {
+                UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
+                UnitLaw::Damper => 0.0,
+                UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
+            };
+            if !matches!(sp.law, UnitLaw::Leaf { .. }) {
+                e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
+            }
+        }
+        for arb in m.arbs.iter().flatten() {
+            let d = self.x[S + 2 * arb.axle] - self.x[S + 2 * arb.axle + 1];
+            e += 0.5 * p.arb(arb.axle) * d * d;
+        }
+        for i in 0..m.flex.n_modes {
+            let w = m.flex.omega[i];
+            e += 0.5 * (w * w * self.x[MQ + i].powi(2) + self.x[MQD + i].powi(2));
+        }
+        e
+    }
+
+    /// Driveline reaction check at the current state (tests): (engine unit, driven final
+    /// drive, other final drive) reaction torques and the torques on the crank and the four
+    /// half shafts, chassis axes.
+    #[cfg(test)]
+    fn drive_reactions(&self, c: &Controls) -> EvalOut {
+        let inp = self.inputs(c);
+        let mut dx = [0.0; STATE_LEN];
+        let mut out = EvalOut::default();
+        let mut cache = self.cache;
+        self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out)).expect("eval");
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Driveline reactions close: the torques the engine unit and the final drive
+    /// housings put on the body (or, for a live axle, on the axle) plus the torques on
+    /// the rotating parts (crank: combustion and clutch; each wheel's half shaft) sum to
+    /// zero, as internal torques must (the gear trains between them are massless). Checked
+    /// driving, for the front-drive hatchback with the lever out and in (rear final drive
+    /// in the axle) and for the roadster (final drive on the body). Tolerance 1e-9 Nm
+    /// relative to the largest term.
+    #[test]
+    fn driveline_reaction_torques_close() {
+        let cases: [(&str, CarParams, bool); 3] = [
+            ("hatchback lever out", CarParams::hatchback_4x4(), false),
+            ("hatchback lever in", CarParams::hatchback_4x4(), true),
+            ("roadster", CarParams::roadster(), false),
+        ];
+        for (name, p, lever) in cases {
+            let mut car = Car::new(p);
+            car.set_transfer(lever);
+            if name.starts_with("hatchback") {
+                assert!(matches!(car.model.finals[1], Some(FinalInst { reaction: Reaction::Axle(_), .. })));
+            }
+            let c = Controls { throttle: 0.7, steer: 0.4, ..Default::default() };
+            for step in 0..3000 {
+                car.step(0.001, &c);
+                if step % 500 != 499 {
+                    continue;
+                }
+                let out = car.drive_reactions(&c);
+                let (r, rot) = (out.reactions, out.rotating);
+                let sum: Vector3<f64> = r.iter().chain(rot.iter()).sum();
+                let scale = r.iter().chain(rot.iter()).map(|v| v.norm()).fold(1.0, f64::max);
+                println!(
+                    "{name}: engine unit {:.1?} driven final {:.1?} other final {:.1?} crank {:.1?} sum {:.2e} (largest {:.0} Nm)",
+                    r[0].as_slice(),
+                    r[1].as_slice(),
+                    r[2].as_slice(),
+                    rot[0].as_slice(),
+                    sum.norm(),
+                    scale
+                );
+                assert!(sum.norm() < 1e-9 * scale, "{name}: {sum:?}");
+                if lever {
+                    assert!(r[2].norm() > 1.0, "rear final drive carries no torque with the lever in");
+                    // The propeller shaft's sense: the power it delivers to the rear final
+                    // drive (its input torque times its speed, final ratio times the
+                    // carrier's) is positive while the rear wheels are driven and covers
+                    // the power the rear half shafts take, the rest being the final
+                    // drive's spin loss. A shaft torque of the wrong sense (in the housing
+                    // reaction and the engine unit alike, which the sum above would not
+                    // see) fails this.
+                    let t = car.model.p.drive.transfer.as_ref().unwrap();
+                    let spin = [2, 3].map(|w| car.x[SPIN + w]);
+                    let p_shaft = out.t_in[1] * t.final_drive * 0.5 * (spin[0] + spin[1]);
+                    let p_wheels = out.halfshaft[2] * spin[0] + out.halfshaft[3] * spin[1];
+                    println!("{name}: propeller shaft {p_shaft:.0} W, rear half shafts {p_wheels:.0} W");
+                    if p_wheels > 100.0 {
+                        assert!(p_shaft >= p_wheels - 1e-6 && p_shaft - p_wheels < 0.1 * p_shaft, "{p_shaft} {p_wheels}");
+                    }
+                }
+            }
+        }
+    }
 
     /// Every wheel must be stopped by its coil-over's droop stop well before the linkage
     /// reaches its kinematic limit, where the wheel-height coordinate is singular and the
@@ -1982,7 +2330,7 @@ mod tests {
         let (kins0, ends, ppos, _) = m.kinematics(&x, (0.0, 0.0, 0.0), &mut cache);
         let mass = m.m_s + m.asm[..m.n_asm].iter().map(|a| a.mass).sum::<f64>();
         let energy = 0.5 * mass * 12.0 * 12.0;
-        for (i, sp) in m.springs.iter().enumerate() {
+        for (i, sp) in m.springs[..4].iter().enumerate() {
             let def = &m.asm[sp.asm];
             let j = m.wheels[i].coord;
             let det0 = kins0[sp.asm].jac.determinant();

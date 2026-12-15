@@ -8,6 +8,7 @@
 //! changes, external-change flashes, setup commands) is plain Rust and unit-tested on a
 //! headless `Sim`.
 
+use crate::cars::CarKind;
 use crate::control::{self, ControlUi, Ctx};
 use crate::keymap::{self, Action, KeyMap, Outcome};
 use crate::sim::Sim;
@@ -96,17 +97,29 @@ pub fn format_value(t: &Tunable, v: f64) -> String {
 }
 
 /// Round to the entry's step grid (anchored at 0) and clamp to its range.
+#[cfg(test)]
 pub fn snap(t: &Tunable, v: f64) -> f64 {
+    snap_in(t, v, (t.min, t.max))
+}
+
+/// `snap` within a car's range (`tuning::range`).
+pub fn snap_in(t: &Tunable, v: f64, range: (f64, f64)) -> f64 {
     let s = step(t);
     let x = (v / s).round() * s;
     // Kill float noise such as 0.30000000000000004.
     let x = format!("{:.*}", decimals(t) + 2, x).parse().unwrap_or(x);
-    x.clamp(t.min, t.max)
+    x.clamp(range.0, range.1)
 }
 
 /// One fine step up or down from `v`, snapped (a value between grid points goes to the
 /// neighbouring grid point first).
+#[cfg(test)]
 pub fn nudge(t: &Tunable, v: f64, up: bool) -> f64 {
+    nudge_in(t, v, up, (t.min, t.max))
+}
+
+/// `nudge` within a car's range.
+pub fn nudge_in(t: &Tunable, v: f64, up: bool, range: (f64, f64)) -> f64 {
     let s = step(t);
     let k = v / s;
     let n = if up {
@@ -114,7 +127,7 @@ pub fn nudge(t: &Tunable, v: f64, up: bool) -> f64 {
     } else {
         (k - 1e-6).ceil() - 1.0
     };
-    snap(t, n * s)
+    snap_in(t, n * s, range)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -186,6 +199,11 @@ pub struct DrawerModel {
     pub setups_dir: PathBuf,
     /// The Keyboard tab's key capture.
     pub kb: KeyEdit,
+    /// The car the rows were last seen on (`Sim::car_gen`): a new car is not an outside
+    /// change, and has its own setups.
+    car_gen: u32,
+    /// That car (whose setups are listed).
+    kind: CarKind,
 }
 
 /// The Keyboard tab: a slot waiting for a key, a takeover waiting for its click, the
@@ -311,6 +329,8 @@ impl Default for DrawerModel {
             setups_loaded: false,
             setups_dir: control::default_setups_dir(),
             kb: KeyEdit::default(),
+            car_gen: 0,
+            kind: CarKind::Roadster,
         }
     }
 }
@@ -394,6 +414,19 @@ impl DrawerModel {
     /// Once per frame: apply a held change when the pointer is up or it has rested for
     /// `DEBOUNCE`; flash rows changed from outside (MCP, E key, reset).
     pub fn update(&mut self, sim: &mut Sim, now: f64, pointer_down: bool) {
+        if self.car_gen != sim.car_gen {
+            // Another car: nothing held over, its own rows and setups.
+            self.car_gen = sim.car_gen;
+            self.kind = sim.kind;
+            self.pending = None;
+            self.seen = Self::current(sim.car.params());
+            self.setups_loaded = false;
+            if let Tab::Group(g) = self.tab {
+                if !tuning::for_car(sim.car.params()).any(|(_, t)| t.group == g) {
+                    self.tab = Tab::Setups;
+                }
+            }
+        }
         if let Some(p) = self.pending {
             if !pointer_down || now - p.last_edit >= DEBOUNCE {
                 self.flush(sim, now);
@@ -445,10 +478,25 @@ impl DrawerModel {
         r
     }
 
-    /// The user's saved setups plus the built-in ones (a user file of the same name wins).
+    /// The car's saved setups plus its built-in ones (a user file of the same name wins).
     pub fn refresh_setups(&mut self) {
-        self.setups = control::setup_names(&self.setups_dir);
+        self.setups = control::setup_names_for(&self.setups_dir, self.kind);
         self.setups_loaded = true;
+    }
+
+    /// Switch to car `kind` (the drawer's car row): the car is rebuilt at the scene's
+    /// start; the choice is saved unless `persist` is off (tool runs).
+    pub fn choose_car(&mut self, sim: &mut Sim, kind: CarKind, persist: bool, now: f64) {
+        if sim.kind == kind {
+            return;
+        }
+        sim.set_car(kind);
+        self.update(sim, now, false);
+        if persist {
+            if let Err(e) = crate::cars::save_to(&crate::cars::file(), kind) {
+                self.set_message(e, now, true);
+            }
+        }
     }
 }
 
@@ -527,6 +575,7 @@ pub(crate) fn drawer_ui(
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
     flags: Res<crate::UiFlags>,
+    choice: Res<crate::cars::CarChoice>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -596,6 +645,7 @@ pub(crate) fn drawer_ui(
                             &mut wheel,
                             &mut ffb,
                             &mut gfx,
+                            choice.persist,
                             now,
                             &mut toasts,
                         );
@@ -653,9 +703,11 @@ fn drawer_contents(
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
+    persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
 ) {
+    let def = sim.kind.params();
     // Header.
     ui.horizontal(|ui| {
         ui.label(
@@ -664,13 +716,13 @@ fn drawer_contents(
                 .color(YELLOW)
                 .strong(),
         );
-        let changed = tuning::registry()
-            .iter()
-            .filter(|t| control::differs(t, sim.car.params(), &CarParams::roadster()))
+        let changed = tuning::for_car(sim.car.params())
+            .filter(|(_, t)| control::differs(t, sim.car.params(), &def))
             .count();
         ui.label(
             egui::RichText::new(format!(
-                "{}  |  {} changed",
+                "{}  |  {}  |  {} changed",
+                sim.kind.label(),
                 sim.car.params().engine.name,
                 changed
             ))
@@ -688,9 +740,16 @@ fn drawer_contents(
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         for tab in Tab::all() {
+            // (A tab with nothing this car has is left out: the hatchback 4x4's open
+            // differentials have no settings.)
+            if let Tab::Group(g) = tab {
+                if !tuning::for_car(sim.car.params()).any(|(_, t)| t.group == g) {
+                    continue;
+                }
+            }
             let changed = match tab {
-                Tab::Group(g) => tuning::registry().iter().any(|t| {
-                    t.group == g && control::differs(t, sim.car.params(), &CarParams::roadster())
+                Tab::Group(g) => tuning::for_car(sim.car.params()).any(|(_, t)| {
+                    t.group == g && control::differs(t, sim.car.params(), &def)
                 }),
                 Tab::Setups | Tab::Controller => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
@@ -721,9 +780,9 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (idx, t) in tuning::registry().iter().enumerate() {
+                    for (idx, t) in tuning::for_car(&sim.car.params().clone()) {
                         if t.group == g {
-                            row(ui, model, sim, idx, t, now);
+                            row(ui, model, sim, idx, t, &def, now);
                         }
                     }
                 });
@@ -734,6 +793,8 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    car_row(ui, model, sim, persist_car, now);
+                    ui.add_space(6.0);
                     graphics_row(ui, gfx);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
@@ -801,9 +862,11 @@ fn row(
     sim: &mut Sim,
     idx: usize,
     t: &'static Tunable,
+    defaults: &CarParams,
     now: f64,
 ) {
-    let def = (t.get)(&CarParams::roadster());
+    let def = (t.get)(defaults);
+    let range = tuning::range(t, sim.kind);
     let mut v = model.shown(sim, idx);
     let changed = (v - def).abs() > 1e-9 * def.abs().max(1.0);
     let flash = ((model.flash_until[idx] - now) / FLASH_SECS).clamp(0.0, 1.0) as f32;
@@ -828,7 +891,7 @@ fn row(
                 let unit = if t.unit == "-" { "" } else { t.unit };
                 let mut txt = egui::RichText::new(format!("{} {}", format_value(t, v), unit)).monospace();
                 txt = if pending { txt.color(REBUILD) } else if changed { txt.color(YELLOW) } else { txt };
-                ui.label(txt).on_hover_text(format!("default {} {}, range {} .. {}", format_value(t, def), unit, format_value(t, t.min), format_value(t, t.max)));
+                ui.label(txt).on_hover_text(format!("default {} {}, range {} .. {}", format_value(t, def), unit, format_value(t, range.0), format_value(t, range.1)));
             });
         });
         ui.horizontal(|ui| {
@@ -836,18 +899,18 @@ fn row(
             let reset_w = 22.0;
             let slider_w = ui.available_width() - 2.0 * btn.x - reset_w - 3.0 * ui.spacing().item_spacing.x;
             if ui.add_sized(btn, egui::Button::new("-").fill(WIDGET)).on_hover_text("fine step down").clicked() {
-                model.edit(sim, idx, nudge(t, v, false), false, now);
+                model.edit(sim, idx, nudge_in(t, v, false, range), false, now);
             }
             ui.spacing_mut().slider_width = slider_w.max(60.0);
-            let s = ui.add(egui::Slider::new(&mut v, t.min..=t.max).show_value(false));
+            let s = ui.add(egui::Slider::new(&mut v, range.0..=range.1).show_value(false));
             if s.changed() {
-                model.edit(sim, idx, snap(t, v), s.dragged() || s.is_pointer_button_down_on(), now);
+                model.edit(sim, idx, snap_in(t, v, range), s.dragged() || s.is_pointer_button_down_on(), now);
             }
             if s.drag_stopped() {
                 model.flush(sim, now);
             }
             if ui.add_sized(btn, egui::Button::new("+").fill(WIDGET)).on_hover_text("fine step up").clicked() {
-                model.edit(sim, idx, nudge(t, v, true), false, now);
+                model.edit(sim, idx, nudge_in(t, v, true, range), false, now);
             }
             let r = ui.add_enabled(changed, egui::Button::new("R").min_size(egui::vec2(reset_w, 18.0)));
             if r.on_hover_text(format!("reset to default ({} {})", format_value(t, def), t.unit)).clicked() {
@@ -862,9 +925,10 @@ fn row(
 
 /// Where setups, controller bindings and the last drive's telemetry are stored, with a
 /// button that opens the setups folder in the file manager.
-fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, now: f64) {
+fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now: f64) {
+    let dir = control::car_setups_dir(&model.setups_dir, kind);
     ui.label(egui::RichText::new("Files").color(DIM));
-    ui.label(egui::RichText::new(format!("setups: {}", model.setups_dir.display())).small());
+    ui.label(egui::RichText::new(format!("setups ({}): {}", kind.label(), dir.display())).small());
     ui.label(
         egui::RichText::new(format!(
             "controller and key bindings: {}",
@@ -881,7 +945,6 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, now: f64) {
     );
     // (The web build keeps them in browser storage: no folder to open.)
     if !cfg!(target_arch = "wasm32") && ui.small_button("Open setups folder").clicked() {
-        let dir = model.setups_dir.clone();
         let _ = std::fs::create_dir_all(&dir);
         let opener = if cfg!(target_os = "macos") {
             "open"
@@ -893,6 +956,35 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, now: f64) {
         if let Err(e) = std::process::Command::new(opener).arg(&dir).spawn() {
             model.set_message(format!("cannot open {}: {e}", dir.display()), now, true);
         }
+    }
+}
+
+/// The car: one button per car; choosing one rebuilds it at the scene's start and saves
+/// the choice (`car.json`). The hatchback 4x4's lever is shown under it.
+fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: bool, now: f64) {
+    ui.label(egui::RichText::new("Car").color(DIM));
+    ui.horizontal(|ui| {
+        for k in CarKind::ALL {
+            if ui
+                .selectable_label(sim.kind == k, k.label())
+                .on_hover_text("drive this car (back to the start of the scene; saved for the next run)")
+                .clicked()
+            {
+                model.choose_car(sim, k, persist, now);
+            }
+        }
+    });
+    if sim.kind.has_transfer() {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("4x4 lever").size(12.0));
+            let on = sim.car.transfer_engaged();
+            if ui.selectable_label(!on, "out (front drive)").clicked() && on {
+                sim.toggle_transfer();
+            }
+            if ui.selectable_label(on, "in (four-wheel drive)").clicked() && !on {
+                sim.toggle_transfer();
+            }
+        });
     }
 }
 
@@ -931,13 +1023,20 @@ fn setups_tab(
     now: f64,
     toasts: &mut Vec<String>,
 ) {
-    if !model.setups_loaded {
+    let kind = sim.kind;
+    if !model.setups_loaded || model.kind != kind {
+        model.kind = kind;
         model.refresh_setups();
     }
     ui.label(egui::RichText::new("Engine").color(DIM));
     ui.horizontal(|ui| {
         let cur = control::engine_code(&sim.car.params().engine);
-        for (code, text) in [("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")] {
+        for &(code, text) in kind.engines() {
+            if !kind.engine_swap() {
+                // One engine: shown, nothing to choose.
+                ui.label(egui::RichText::new(text).size(13.0));
+                continue;
+            }
             if ui.selectable_label(cur == code, text).clicked() && cur != code {
                 model.command(
                     sim,
@@ -979,7 +1078,7 @@ fn setups_tab(
     });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(format!("Setups ({})", model.setups.len())).color(DIM));
+        ui.label(egui::RichText::new(format!("Setups ({}, {})", kind.label(), model.setups.len())).color(DIM));
         if ui.small_button("refresh").clicked() {
             model.refresh_setups();
         }
@@ -996,18 +1095,18 @@ fn setups_tab(
                 }
             }
             ui.label(name.as_str());
-            if control::is_builtin_only(&model.setups_dir, &name) {
+            if control::is_builtin_only_for(&model.setups_dir, kind, &name) {
                 ui.label(egui::RichText::new("built-in").color(DIM).small());
             }
         });
     }
     ui.add_space(6.0);
-    files_location(ui, model, now);
+    files_location(ui, model, kind, now);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Changed from default").color(DIM));
-    let def = CarParams::roadster();
+    let def = kind.params();
     let mut any = false;
-    for (idx, t) in tuning::registry().iter().enumerate() {
+    for (idx, t) in tuning::for_car(&sim.car.params().clone()) {
         if !control::differs(t, sim.car.params(), &def) {
             continue;
         }

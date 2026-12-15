@@ -64,6 +64,21 @@ impl FlexTable {
         i
     }
 
+    /// A pickup at the weighted mean of some frame nodes (weights summing to 1), moving
+    /// with them (its mode shapes blended the same way): a force there reaches the nodes
+    /// in those proportions. Never shared with another pickup.
+    pub fn add_blend(&mut self, frame: &FrameModel, nodes: &[(usize, f64)]) -> usize {
+        assert!(self.n < MAX_PICKUPS, "too many pickups");
+        let i = self.n;
+        self.node[i] = usize::MAX;
+        self.r0[i] = nodes.iter().map(|&(n, w)| frame.nodes[n].coords * w).sum();
+        for m in 0..self.n_modes {
+            self.phi[m][i] = nodes.iter().map(|&(n, w)| frame.phi_t[m][n] * w).sum();
+        }
+        self.n += 1;
+        i
+    }
+
     /// Deformed positions and velocities of all pickups.
     pub fn deform(&self, q: &[f64], qd: &[f64], pos: &mut [Vector3<f64>; MAX_PICKUPS], vel: &mut [Vector3<f64>; MAX_PICKUPS]) {
         for p in 0..self.n {

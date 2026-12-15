@@ -97,6 +97,10 @@ pub struct Rewind {
     last_cursor: f64,
     last_resets: u32,
     last_scene: u32,
+    /// The car the buffer was recorded on (`Sim::car_gen`), and whether it drives its
+    /// front wheels (the slip-ratio plot then shows those).
+    last_car: u32,
+    front_drive: bool,
     /// The world the buffer was recorded in.
     pub scene: crate::scene::SceneId,
     hold: f32,
@@ -127,6 +131,8 @@ impl Default for Rewind {
             last_cursor: 0.0,
             last_resets: 0,
             last_scene: 0,
+            last_car: 0,
+            front_drive: false,
             scene: Default::default(),
             hold: 0.0,
             links: Vec::new(),
@@ -362,6 +368,12 @@ fn record_and_replay(
             // A new world: the old replay would show the car in the wrong place.
             rw.last_scene = sim.0.scene_gen;
             rw.scene = sim.0.scene;
+            rw.ring.clear();
+        }
+        if sim.0.car_gen != rw.last_car {
+            // Another car: the old replay would show the wrong one.
+            rw.last_car = sim.0.car_gen;
+            rw.front_drive = sim.0.car.params().drive.driven_axle == 0;
             rw.ring.clear();
         }
         if sim.0.resets != rw.last_resets {
@@ -697,6 +709,29 @@ const PLOTS: [PlotSpec; 8] = [
         y: YRange::Fixed(-1100.0, 8200.0),
     },
 ];
+
+/// The slip-ratio plot of a front-driven car: the driven front wheels.
+const KAPPA_FRONT: PlotSpec = PlotSpec {
+    key: "kappa",
+    series: &[
+        s("front slip ratio L", "", C_VIOLET, |c| c[ch::KAPPA], 2),
+        s("R", "", C_CYAN, |c| c[ch::KAPPA + 1], 2),
+    ],
+    y: YRange::Auto {
+        lo: -0.3,
+        hi: 0.3,
+        sym: false,
+    },
+};
+
+/// Plot `i` for a car that drives its front (`front`) or its rear wheels.
+fn plot_spec(i: usize, front: bool) -> &'static PlotSpec {
+    if front && PLOTS[i].key == "kappa" {
+        &KAPPA_FRONT
+    } else {
+        &PLOTS[i]
+    }
+}
 
 fn y_bounds(spec: &PlotSpec, segs: &[Vec<Vec<[f64; 2]>>]) -> (f64, f64) {
     match spec.y {
@@ -1108,7 +1143,7 @@ fn panel(
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
                 for row in 0..rows {
-                    let spec = &PLOTS[col * rows + row];
+                    let spec = plot_spec(col * rows + row, rw.front_drive);
                     let ctx = PlotCtx {
                         frames,
                         ia,

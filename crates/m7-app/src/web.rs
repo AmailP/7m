@@ -2,7 +2,8 @@
 //!
 //! The page's address gives what the command line gives natively: `?scene=tusa-cefalu`
 //! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
-//! governor), and `?setup=NAME`, `?at=...` as `--setup` / `--at`. A road scene's file is
+//! governor), and `?car=hatchback-4x4`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
+//! `--at` (without `?car=` the car last chosen in the game, kept in the browser). A road scene's file is
 //! downloaded from `assets/scenes/<name>.m7scene` next to the page first, with its progress
 //! on the page's loading line, and handed to `scene` as bytes; then the game starts as
 //! natively with those options. User files go to the browser's storage (`store`).
@@ -12,9 +13,10 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 /// Options taken from the page's query string (name, then the command-line flag).
-const OPTIONS: [(&str, &str); 4] = [
+const OPTIONS: [(&str, &str); 5] = [
     ("scene", "--scene"),
     ("quality", "--quality"),
+    ("car", "--car"),
     ("setup", "--setup"),
     ("at", "--at"),
 ];

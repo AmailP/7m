@@ -71,6 +71,9 @@ pub struct FrameDef {
     pub panels: Vec<[usize; 4]>,
     /// Lumped masses (node, kg, label).
     pub masses: Vec<(usize, f64, String)>,
+    /// Nodes of the torsional stiffness check (base names of symmetric pairs): the front
+    /// pair loaded, the two rear pairs held. None: the roadster's (CT; QT, QB).
+    pub torsion_nodes: Option<(String, [String; 2])>,
 }
 
 impl FrameDef {
@@ -331,15 +334,22 @@ impl FrameModel {
     }
 }
 
-/// Static torsional stiffness between axle planes: rear coil-over top and rear bay bottom
-/// nodes held (translations), equal and opposite vertical loads at the front coil-over tops.
+/// Static torsional stiffness between axle planes: two rear node pairs held (translations;
+/// the roadster's rear coil-over tops and rear bay bottoms), equal and opposite vertical
+/// loads at a front pair (the roadster's front coil-over tops). See `FrameDef::torsion_nodes`.
 pub fn torsional_stiffness(def: &FrameDef, k: &DMatrix<f64>) -> f64 {
+    let (front, rear) = match &def.torsion_nodes {
+        Some((f, r)) => (f.clone(), r.clone()),
+        None => ("CT".to_string(), ["QT".to_string(), "QB".to_string()]),
+    };
     let mut fixed = Vec::new();
-    for name in ["QT_r", "QT_l", "QB_r", "QB_l"] {
-        let i = def.index(name);
-        fixed.extend([6 * i, 6 * i + 1, 6 * i + 2]);
+    for base in &rear {
+        for s in ["r", "l"] {
+            let i = def.index(&format!("{base}_{s}"));
+            fixed.extend([6 * i, 6 * i + 1, 6 * i + 2]);
+        }
     }
-    let (fr, fl) = (def.index("CT_r"), def.index("CT_l"));
+    let (fr, fl) = (def.index(&format!("{front}_r")), def.index(&format!("{front}_l")));
     let load = 1000.0;
     let mut f = DVector::zeros(k.nrows());
     f[6 * fr + 1] = load;

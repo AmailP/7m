@@ -78,6 +78,28 @@ pub struct Tunable {
     pub set: fn(&mut CarParams, f64),
 }
 
+/// A gear ratio: reads 0 and ignores writes for a gear the car does not have.
+macro_rules! gear {
+    ($label:expr, $name:expr, $min:expr, $max:expr, $desc:expr, $i:expr) => {
+        Tunable {
+            name: $name,
+            label: $label,
+            group: Group::Driveline,
+            rebuild: false,
+            unit: "-",
+            min: $min,
+            max: $max,
+            desc: $desc,
+            get: |p: &CarParams| p.driveline.ratios.get($i).copied().unwrap_or(0.0),
+            set: |p: &mut CarParams, v: f64| {
+                if let Some(r) = p.driveline.ratios.get_mut($i) {
+                    *r = v;
+                }
+            },
+        }
+    };
+}
+
 /// Entry for a plain f64 field stored in the interface unit.
 macro_rules! f {
     ($group:expr, $label:expr, $name:expr, $unit:expr, $min:expr, $max:expr, $desc:expr, $p:ident => $field:expr) => {
@@ -529,11 +551,11 @@ fn build() -> Vec<Tunable> {
 
     // ---- Driveline ---------------------------------------------------------------------
     v.push(f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive));
-    v.push(f!(Group::Driveline, "1st gear", "driveline.ratio_1", "-", 1.5, 4.5, "1st gear ratio.", p => p.driveline.ratios[0]));
-    v.push(f!(Group::Driveline, "2nd gear", "driveline.ratio_2", "-", 1.0, 3.0, "2nd gear ratio.", p => p.driveline.ratios[1]));
-    v.push(f!(Group::Driveline, "3rd gear", "driveline.ratio_3", "-", 0.8, 2.2, "3rd gear ratio.", p => p.driveline.ratios[2]));
-    v.push(f!(Group::Driveline, "4th gear", "driveline.ratio_4", "-", 0.6, 1.6, "4th gear ratio.", p => p.driveline.ratios[3]));
-    v.push(f!(Group::Driveline, "5th gear", "driveline.ratio_5", "-", 0.5, 1.3, "5th gear ratio.", p => p.driveline.ratios[4]));
+    v.push(gear!("1st gear", "driveline.ratio_1", 1.5, 4.5, "1st gear ratio.", 0));
+    v.push(gear!("2nd gear", "driveline.ratio_2", 1.0, 3.0, "2nd gear ratio.", 1));
+    v.push(gear!("3rd gear", "driveline.ratio_3", 0.8, 2.2, "3rd gear ratio.", 2));
+    v.push(gear!("4th gear", "driveline.ratio_4", 0.6, 1.6, "4th gear ratio.", 3));
+    v.push(gear!("5th gear", "driveline.ratio_5", 0.5, 1.3, "5th gear ratio.", 4));
     v.push(f!(Group::Driveline, "Launch bite rpm", "driveline.launch_bite_rpm", "rpm", 800.0, 4000.0, "Auto-clutch launch: engine speed where the clutch starts to bite.", p => p.driveline.launch_bite_rpm));
     v.push(f!(Group::Driveline, "Launch full rpm", "driveline.launch_full_rpm", "rpm", 1500.0, 7000.0, "Auto-clutch launch: engine speed at full clutch capacity (must exceed bite rpm). Lower = gentler launches.", p => p.driveline.launch_full_rpm));
     v.push(f!(Group::Driveline, "Clutch capacity", "driveline.clutch_capacity", "Nm", 150.0, 800.0, "Clutch torque capacity.", p => p.driveline.clutch_capacity));
@@ -567,6 +589,48 @@ pub fn registry() -> &'static [Tunable] {
 
 pub fn find(name: &str) -> Option<&'static Tunable> {
     registry().iter().find(|t| t.name == name)
+}
+
+/// Whether a tunable exists on the car with these parameters: the limited-slip settings
+/// only with a limited-slip differential, the caster adjustment only on a double-wishbone
+/// front (shimmed upper ball joint), a spring rate only where the axle has coil springs
+/// (a leaf-sprung axle's rate is in the leaf). The others are on every car.
+pub fn applies(t: &Tunable, p: &CarParams) -> bool {
+    use m7_physics::driveline::DiffKind;
+    use m7_physics::params::Suspension;
+    let lsd = |p: &CarParams| {
+        p.drive.drive.diff == DiffKind::ClutchLsd
+            || p.drive
+                .transfer
+                .as_ref()
+                .is_some_and(|t| t.drive.diff == DiffKind::ClutchLsd)
+    };
+    match t.name {
+        n if n.starts_with("lsd.") => lsd(p),
+        "front.caster_adjust_deg" => matches!(p.front.suspension, Suspension::DoubleWishbone(_)),
+        "front.spring_rate" => !matches!(p.front.suspension, Suspension::LeafAxle(_)),
+        "rear.spring_rate" => !matches!(p.rear.suspension, Suspension::LeafAxle(_)),
+        _ => true,
+    }
+}
+
+/// The tunables of a car (those that `applies` to its parameters), with their registry
+/// index (the drawer's rows).
+pub fn for_car(p: &CarParams) -> impl Iterator<Item = (usize, &'static Tunable)> + '_ {
+    registry()
+        .iter()
+        .enumerate()
+        .filter(move |(_, t)| applies(t, p))
+}
+
+/// A tunable's allowed range on a car: the registry's, except where a car's own default
+/// lies outside it (the small hatchback's clutch).
+pub fn range(t: &Tunable, kind: crate::cars::CarKind) -> (f64, f64) {
+    use crate::cars::CarKind;
+    match (kind, t.name) {
+        (CarKind::Hatchback4x4, "driveline.clutch_capacity") => (60.0, 400.0),
+        _ => (t.min, t.max),
+    }
 }
 
 /// Checks across fields after a set of changes (the per-entry range is checked first).
@@ -690,6 +754,47 @@ mod tests {
             );
         }
         validate(&p).unwrap();
+    }
+
+    /// Each car lists only the tunables it has (the hatchback 4x4: no limited-slip
+    /// settings with its open differentials, no caster shims on its struts, no rear coil
+    /// rate on its leaf springs); every listed default is within its range for that car,
+    /// and every listed tunable changes something on that car's model.
+    #[test]
+    fn tunables_list_per_car() {
+        use crate::cars::CarKind;
+        let names = |k: CarKind| -> Vec<&str> {
+            for_car(&k.params()).map(|(_, t)| t.name).collect()
+        };
+        assert_eq!(names(CarKind::Roadster).len(), registry().len(), "the roadster has them all");
+        let h = names(CarKind::Hatchback4x4);
+        for n in ["lsd.preload", "lsd.ramp_drive", "lsd.ramp_coast", "front.caster_adjust_deg", "rear.spring_rate"] {
+            assert!(!h.contains(&n), "{n} listed on the hatchback 4x4");
+        }
+        for n in ["front.spring_rate", "rear.bump_damping", "front.arb_rate", "driveline.ratio_5", "brakes.bias"] {
+            assert!(h.contains(&n), "{n} missing on the hatchback 4x4");
+        }
+        for k in CarKind::ALL {
+            let p = k.params();
+            validate(&p).unwrap();
+            let mut car = m7_physics::Car::new(p.clone());
+            for (_, t) in for_car(&p) {
+                let (lo, hi) = range(t, k);
+                let v = (t.get)(&p);
+                assert!(v >= lo - 1e-9 && v <= hi + 1e-9, "{k:?} {} default {v} outside [{lo}, {hi}]", t.name);
+                // Within the range, a change reaches the model: either a rebuild or a
+                // per-step field that differs (never a value nothing reads).
+                let mut q = p.clone();
+                let x = if v + 0.1 * (hi - lo) <= hi { v + 0.1 * (hi - lo) } else { v - 0.1 * (hi - lo) };
+                (t.set)(&mut q, if is_integer(t) { x.round() } else { x });
+                if validate(&q).is_err() {
+                    continue;
+                }
+                assert!(((t.get)(&q) - v).abs() > 1e-12, "{k:?} {}", t.name);
+                car.apply_params(q).unwrap_or_else(|e| panic!("{k:?} {}: {e}", t.name));
+                car.apply_params(p.clone()).unwrap();
+            }
+        }
     }
 
     #[test]
