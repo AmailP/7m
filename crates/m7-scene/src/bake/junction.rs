@@ -19,7 +19,7 @@ use super::input::{Node, Ortho};
 use super::line;
 use super::line::P2;
 use crate::format::{flags, paint, Island, Paint, Patch, Wall};
-use crate::terrain::{shoulder, Hit, SceneTerrain, BLEND0, BLEND1, EMBANK_SLOPE, KERB_UP, LINE_W, VERGE_DROP, VERGE_EDGE};
+use crate::terrain::{shoulder, Hit, SceneTerrain, BLEND0, BLEND1, EMBANK_SLOPE, KERB_UP, LINE_W, VERGE_DROP, VERGE_EDGE, WALL_CUT};
 
 pub const CELL: f64 = 0.5;
 /// Corner fillet radius [m].
@@ -55,6 +55,13 @@ const HOLD_FADE: f64 = 3.0;
 const HOLD_GAP: f64 = 3.0;
 /// A level wall's hold fades in over this distance from its ends [m].
 const HOLD_END: f64 = 10.0;
+/// A barrier wall's own smoothing (see `build`) fades in over this distance from its ends
+/// [m], and away from the main roads' asphalt over this distance.
+const BARRIER_END: f64 = 1.5;
+const BARRIER_FREE: f64 = 1.5;
+/// It reaches abreast of the wall as far as the wall's hold, and past the wall's ends fades
+/// out between these distances [m] (a hairpin a few metres on keeps the plain smoothing).
+const BARRIER_REACH: [f64; 2] = [2.5, 5.5];
 /// A street's edge over a lower square is held by a wall where it stands at least this
 /// far above the square's floor [m] ...
 const LOT_STEP: f64 = 1.0;
@@ -85,6 +92,10 @@ pub struct LevelWall {
     pub step: f64,
     /// The hold fades in over this distance from the wall's ends [m] (`HOLD_END`).
     pub end: f64,
+    /// The higher side is a street all along (a digitised wall, not a terrace): the step
+    /// between the two levels is the wall's, and the junction smoothing keeps it out of
+    /// the street's surface (see `build`).
+    pub barrier: bool,
 }
 
 /// How far from a terrace wall's line (`digitised::LotWall::terrace`) the road above is
@@ -172,7 +183,7 @@ pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares
                 let run: Vec<usize> = (i..=last).filter(|&m| want[m].is_some()).collect();
                 if road.samples[last].s - road.samples[i].s >= LOT_RUN && run.len() >= 3 {
                     let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: LOT_THICK, kind: crate::format::wall::RETAINING };
-                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_STEP, end: HOLD_END };
+                    let mut lw = LevelWall { pts: Vec::new(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick: LOT_THICK, step: LOT_STEP, end: HOLD_END, barrier: false };
                     for &m in &run {
                         let (wp, floor, ye, _) = want[m].unwrap();
                         let q = &road.samples[m];
@@ -256,7 +267,7 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
         let thick = lw.thick.unwrap_or(LOT_THICK);
         let parapet = if lw.terrace { 0.0 } else { lw.parapet.unwrap_or(LOT_PARAPET) };
         let mut w = Wall { pts: pts.clone(), foot: Vec::new(), top: Vec::new(), thick, kind: crate::format::wall::RETAINING };
-        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick, step: LOT_WALL_STEP, end: lw.hold_end.unwrap_or(HOLD_END) };
+        let mut l = LevelWall { pts: pts.clone(), high: Vec::new(), low: Vec::new(), up: Vec::new(), thick, step: LOT_WALL_STEP, end: lw.hold_end.unwrap_or(HOLD_END), barrier: !lw.terrace };
         // (a terrace: per point the road's formation edge on the higher side, its distance
         // from the wall's line and the road's surface there, within `TERRACE_REACH`)
         let edge = |i: usize| {
@@ -269,13 +280,20 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
             })
         };
         let edges: Vec<Option<(f64, f64)>> = (0..n).map(|i| if lw.terrace { edge(i) } else { None }).collect();
+        let mut over_main = false;
         for i in 0..n {
             let (ph, pl) = (at(i, sg * 4.0), at(i, -sg * 4.0));
             // (no street 4 m up: a narrow one closer, at its edge on the wall's side)
             let near_street = || (1..=16).map(|j| 0.25 * j as f64).find_map(|u| street_edge_y(at(i, sg * (0.5 * thick + u)), pts[i]));
-            let high = edges[i].map(|e| e.1).or_else(|| street_y(ph)).or_else(near_street).unwrap_or_else(|| dem(ph));
+            let street_high = edges[i].is_none().then(|| street_y(ph).or_else(near_street)).flatten();
+            l.barrier &= street_high.is_some();
+            let high = edges[i].map(|e| e.1).or(street_high).unwrap_or_else(|| dem(ph));
             // (a road that is not a street below: its edge too, ahead of the lidar)
-            let low = street_edge_y(pl, pts[i]).or_else(|| squares.iter().find(|q| q.contains(pl)).map(|q| q.level(pl))).or_else(|| road_edge_y(pl, pts[i], false))
+            let street_low = street_edge_y(pl, pts[i]);
+            let square_low = street_low.is_none().then(|| squares.iter().find(|q| q.contains(pl)).map(|q| q.level(pl))).flatten();
+            let main_low = (street_low.is_none() && square_low.is_none()).then(|| road_edge_y(pl, pts[i], false)).flatten();
+            over_main |= main_low.is_some();
+            let low = street_low.or(square_low).or(main_low)
                 // (no road or square below: the lidar 4 m out; for a narrow edge, its
                 // thickness given, the ground at its foot - 4 m out, down a bank beside
                 // Via Tusa, sank the terrain by the foot into a pit, a slot to the sky)
@@ -324,6 +342,7 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
                 }
             }
         }
+        l.barrier &= over_main;
         let hmin = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(f64::INFINITY, f64::min);
         let hmax = l.high.iter().zip(&l.low).map(|(h, lo)| h - lo).fold(0.0, f64::max);
         names.push(format!("{} ({:.0} m, {:.1}-{:.1} m high{})", lw.name, line::length(&pts), hmin, hmax, if lw.terrace { format!("; a level terrace behind it: {} ground nodes set to the road's edge level, by up to {:.2} m", levelled.0, levelled.1) } else { String::new() }));
@@ -358,6 +377,10 @@ struct Side {
     low: f64,
     /// Fade-in from the wall's ends (0-1).
     fade: f64,
+    /// The wall's `LevelWall::barrier`.
+    barrier: bool,
+    /// Distance along the line from its nearer end [m] (negative a little past an end).
+    from_end: f64,
 }
 
 impl Side {
@@ -366,6 +389,11 @@ impl Side {
     }
     fn mid(&self) -> f64 {
         0.5 * (self.high + self.low)
+    }
+    /// A barrier wall's own smoothing and hold, faded in from its ends over `BARRIER_END`
+    /// (from a little past them) and with the step between the levels.
+    fn barrier_in(&self) -> f64 {
+        smoothstep((self.from_end + 0.3) / BARRIER_END) * smoothstep((self.high - self.low - 0.25) / 0.5)
     }
 }
 
@@ -410,7 +438,7 @@ fn level_side(walls: &[LevelWall], p: P2) -> Option<Side> {
         // (where the two levels come within the wall's `step` of each other the paving
         // either side is one surface again)
         if high - low >= w.step {
-            let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / w.end) * smoothstep((high - low - w.step) / 0.5) };
+            let side = Side { wall: wi, o, high, low, fade: smoothstep(along.min(total - along) / w.end) * smoothstep((high - low - w.step) / 0.5), barrier: w.barrier, from_end: (acc + u).min(total - acc - u) };
             best = Some((dist, side));
         }
     }
@@ -749,6 +777,24 @@ fn smooth_ring(pts: &[P2], passes: usize) -> Vec<P2> {
     out
 }
 
+/// Distance from a polyline, and whether its nearest point is one of its ends with the point
+/// past it (not abreast of the line).
+fn abreast(pts: &[P2], p: P2) -> (f64, bool) {
+    let mut best = (f64::INFINITY, false);
+    let n = pts.len();
+    for i in 0..n.saturating_sub(1) {
+        let (a, b) = (pts[i], pts[i + 1]);
+        let l = line::dist(a, b).max(1e-9);
+        let u = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l;
+        let uc = u.clamp(0.0, l);
+        let d = (p[0] - a[0] - (b[0] - a[0]) * uc / l).hypot(p[1] - a[1] - (b[1] - a[1]) * uc / l);
+        if d < best.0 {
+            best = (d, (i == 0 && u < 0.0) || (i + 2 == n && u > l));
+        }
+    }
+    best
+}
+
 /// Areas where two ribbons' formations (plus 2 m) overlap, clustered: one bbox each.
 fn overlaps(t: &SceneTerrain, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square]) -> Vec<[f64; 4]> {
     // Bridges and tunnels stay out of patches (a patch is one surface; a deck or a bore
@@ -847,9 +893,11 @@ fn overlaps(t: &SceneTerrain, joined: &dyn Fn(usize, usize) -> bool, squares: &[
 ///
 /// `squares`: paved squares and car parks, each paved (where no building stands) at its own
 /// level, joined to the ribbons' surfaces over `SQUARE_JOIN` m from their asphalt.
+/// `level_walls`: the walls between two paved levels; `cut_walls`: the lines of the
+/// retaining walls known so far (see the barrier walls' smoothing).
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], blocked: &dyn Fn(P2) -> bool, in_area: &dyn Fn(P2) -> bool, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square], level_walls: &[LevelWall]) -> Junctions {
+pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], blocked: &dyn Fn(P2) -> bool, in_area: &dyn Fn(P2) -> bool, joined: &dyn Fn(usize, usize) -> bool, squares: &[Square], level_walls: &[LevelWall], cut_walls: &[Vec<P2>]) -> Junctions {
     let mut out = Junctions { patches: Vec::new(), islands: Vec::new(), paint: Vec::new(), report: Vec::new() };
     let mut square_done = vec![false; squares.len()];
     for bb in overlaps(t, joined, squares) {
@@ -865,20 +913,27 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
         let mut ana = vec![f64::INFINITY; n];
         let mut pv = vec![0.0; n];
         let mut pw = vec![0.0; n];
+        // (`pv` as the street's side of a barrier wall has it: see `other_bar`)
+        let mut pv_bar = vec![f64::NAN; n];
         // Spread of the contributing ribbons' design heights per cell.
         let mut spread = vec![0.0f64; n];
+        let mut spread_bar = vec![0.0f64; n];
         let mut roads_in = std::collections::BTreeSet::new();
         let mut split = vec![false; n];
         let mut square_cell = vec![false; n];
         let mut ribbon_cell = vec![false; n];
         // (Cells on or beside a main road's asphalt: the jump levelling keeps off them.)
         let mut main_cell = vec![false; n];
+        // (How far a cell lies past the nearest main road's asphalt.)
+        let mut main_gap = vec![f64::INFINITY; n];
         // (Past a street's open dead end: its landing, `LANDING`.)
         let mut landed = vec![false; n];
         // Beside a level wall: which side, and the level that side holds (`own`) with the
         // hold's weight.
         let sides: Vec<Option<Side>> = (0..n).map(|c| level_side(level_walls, pos(c))).collect();
         let mut held: Vec<(f64, f64)> = vec![(0.0, 0.0); n];
+        // (the hold as the street's side of a barrier wall has it, see below)
+        let mut held_bar = held.clone();
         for c in 0..n {
             let p = pos(c);
             let side = sides[c];
@@ -887,10 +942,17 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             // the hold fades: at the wall's ends and away from it)
             let keep = |y: f64| side.is_none_or(|sd| sd.hi() == (y > sd.mid()));
             let other = side.map_or(0.0, |sd| sd.fade * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE)));
+            // (on the street's side of a barrier wall, for its own smoothing and hold: the
+            // other side weighed out from the wall's end on, `Side::barrier_in`)
+            let other_bar = side.filter(|sd| sd.barrier && sd.hi()).map_or(other, |sd| other.max(sd.barrier_in() * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE))));
             let mut sw = 0.0;
             let mut sh = 0.0;
+            let (mut sw_b, mut sh_b) = (0.0, 0.0);
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
             let hits = t.hits(p[0], p[1]);
+            for h in hits.iter().flatten().filter(|h| on_ribbon(h) && !t.is_street(h.road)) {
+                main_gap[c] = main_gap[c].min(h.d.abs() - h.lat.asphalt(h.d));
+            }
             let in_square = squares.iter().any(|q| q.contains(p));
             let land = hits.iter().flatten().find_map(|h| landing(t, h));
             // The ribbon whose asphalt is nearest, and whether one not joined to it is near.
@@ -904,7 +966,9 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             let mut near_levels: Vec<(f64, f64, bool)> = Vec::new();
             for h in hits.into_iter().flatten() {
                 // (a ribbon's own asphalt is always its own: the walls stand past it)
-                let kf = if h.d.abs() > h.lat.asphalt(h.d) && !keep(design(t, &h)) { 1.0 - other } else { 1.0 };
+                let across = h.d.abs() > h.lat.asphalt(h.d) && !keep(design(t, &h));
+                let kf = if across { 1.0 - other } else { 1.0 };
+                let kf_bar = if across { 1.0 - other_bar } else { 1.0 };
                 if !on_ribbon(&h) || kf <= 1e-3 {
                     continue;
                 }
@@ -937,6 +1001,9 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                     let y = if h.d.abs() > hw && in_square { design(t, &Hit { d: h.d.signum() * hw, ..h }) } else { design(t, &h) };
                     sw += w;
                     sh += w * y;
+                    let wb = w * kf_bar / kf;
+                    sw_b += wb;
+                    sh_b += wb * y;
                     if w > 0.05 {
                         lo = lo.min(y);
                         hi = hi.max(y);
@@ -948,6 +1015,9 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 if apart {
                     split[c] = true;
                 }
+            }
+            if sw_b > 0.0 {
+                pv_bar[c] = sh_b / sw_b;
             }
             if sw > 0.0 {
                 pv[c] = sh / sw;
@@ -989,6 +1059,8 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             }
             // The hold: paving keeps this side's own blend; the unpaved strip next to the
             // wall this side's level.
+            // (on the street's side of a barrier wall the hold comes in from the wall's end
+            // as its own smoothing does, `BARRIER_END`)
             if let Some(sd) = side {
                 let reach = sd.fade * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE));
                 if sw > 0.0 || square_cell[c] {
@@ -996,12 +1068,28 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 } else if sd.o.abs() < HOLD_GAP {
                     held[c] = (if sd.hi() { sd.high } else { sd.low }, sd.fade);
                 }
+                held_bar[c] = held[c];
+                if sd.barrier && sd.hi() {
+                    let fade = sd.fade.max(sd.barrier_in());
+                    let reach = fade * (1.0 - smoothstep((sd.o.abs() - HOLD) / HOLD_FADE));
+                    if sw > 0.0 || square_cell[c] {
+                        held_bar[c] = (if sw_b > 0.0 { pv_bar[c] } else { pv[c] }, reach);
+                    } else if sd.o.abs() < HOLD_GAP {
+                        held_bar[c] = (sd.high, fade);
+                    }
+                }
             }
             // (not on a cell between two ribbons that are not joined, or at levels apart:
             // there is a bank or a wall between them, no join to level out, and levelling it
             // out tilted the streets either side of it sideways)
+            // (nor where the levels either side of a barrier wall meet in the cell: that step
+            // is the wall's, nothing to level out across it)
+            let walled = side.is_some_and(|sd| sd.barrier && lo < sd.mid() && hi > sd.mid());
             if hi > lo && !split[c] {
                 spread[c] = hi - lo;
+                if !walled {
+                    spread_bar[c] = hi - lo;
+                }
             }
         }
         // In a street junction, a jump of the blended height between two cells (a hairpin
@@ -1025,6 +1113,8 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                         if ribbon_cell[cc] && !main_cell[cc] && !split[cc] && d > JUMP * CELL {
                             spread[c] = spread[c].max(d);
                             spread[cc] = spread[cc].max(d);
+                            spread_bar[c] = spread_bar[c].max(d);
+                            spread_bar[cc] = spread_bar[cc].max(d);
                         }
                     }
                 }
@@ -1134,26 +1224,127 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             }
         }
         // Heights: paved surface, extended; then the ground around it.
-        let ext = pull_push(&pv, &pw, nx, nz);
-        let mut ext = level_out(&ext, &spread, nx, nz);
+        let ext0 = pull_push(&pv, &pw, nx, nz);
+        let levelled = level_out(&ext0, &spread, nx, nz);
         // Over a square (off the ribbons) the extended surface is smoothed (σ 1.5 m), the
         // smoothing faded in over a few metres: the pull-push fill between the square's own
         // level and the streets' is only continuous, not smooth.
-        if square_cell.iter().any(|&q| q) {
-            let m: Vec<f64> = (0..n).map(|c| if square_cell[c] && !ribbon_cell[c] { 1.0 } else { 0.0 }).collect();
-            let q = blur(&m, nx, nz, 1.5 / CELL);
-            for _ in 0..2 {
-                let sm = blur(&ext, nx, nz, 1.5 / CELL);
-                for c in 0..n {
-                    ext[c] += (sm[c] - ext[c]) * q[c];
+        // Beside the level walls each side's own level, whatever the smoothing made of it.
+        let finish = |mut ext: Vec<f64>, held: &[(f64, f64)]| {
+            if square_cell.iter().any(|&q| q) {
+                let m: Vec<f64> = (0..n).map(|c| if square_cell[c] && !ribbon_cell[c] { 1.0 } else { 0.0 }).collect();
+                let q = blur(&m, nx, nz, 1.5 / CELL);
+                for _ in 0..2 {
+                    let sm = blur(&ext, nx, nz, 1.5 / CELL);
+                    for c in 0..n {
+                        ext[c] += (sm[c] - ext[c]) * q[c];
+                    }
                 }
             }
-        }
-        // Beside the level walls each side's own level, whatever the smoothing made of it.
-        for c in 0..n {
-            let (y, a) = held[c];
-            if a > 0.0 {
-                ext[c] += (y - ext[c]) * a;
+            for c in 0..n {
+                let (y, a) = held[c];
+                if a > 0.0 {
+                    ext[c] += (y - ext[c]) * a;
+                }
+            }
+            ext
+        };
+        let mut ext = finish(levelled.clone(), &held);
+        // Beside a barrier wall (a street held above the main road, `LevelWall::barrier`) the
+        // step between the two levels is the wall's, and levelling it out tilted the street
+        // sideways (Via Tusa 12 % across at its mouth). On the street's side the surface is
+        // levelled out from that side's own paving only: a normalised blur with the lower
+        // side and the unpaved ground weighed out, no spread from cells where the two levels
+        // meet across the wall's line (`spread_bar`), the other side weighed out of the
+        // blend (`pv_bar`) and the hold in force (`held_bar`), all from the wall's end on
+        // (`Side::barrier_in`). It takes over from the plain smoothing away from the main
+        // roads' asphalt (over `BARRIER_FREE`) within reach of the wall (`BARRIER_REACH`);
+        // the lower side and every node within two cells of a main road's asphalt
+        // keep the plain smoothing exactly (the main road's surface does not move).
+        if level_walls.iter().any(|w| w.barrier) && sides.iter().any(|sd| sd.is_some_and(|sd| sd.barrier)) {
+            // (a node this near a main road's asphalt shares a raster cell with it)
+            const LOCK: f64 = 2.0 * CELL;
+            // (by a retaining wall beside a main road, the run-time reading of the patch
+            // across it, `SceneTerrain::wall_cut`, weighs the surface `WALL_CUT` either side
+            // of the wall by the step between them until that is 0.35 m: there, with a
+            // margin, the nodes it reads are kept too)
+            const CUT_WHOLE: f64 = 0.45;
+            let keep: Vec<f64> = (0..n).map(|c| pw[c] * sides[c].filter(|sd| sd.barrier && !sd.hi()).map_or(1.0, |sd| 1.0 - sd.barrier_in())).collect();
+            let pvb: Vec<f64> = (0..n).map(|c| if pv_bar[c].is_nan() { pv[c] } else { pv_bar[c] }).collect();
+            let ext_b = pull_push(&pvb, &pw, nx, nz);
+            let num: Vec<f64> = (0..n).map(|c| ext_b[c] * keep[c]).collect();
+            let a = level_out(&num, &spread_bar, nx, nz);
+            let b = level_out(&keep, &spread_bar, nx, nz);
+            let mut cut_read = vec![false; n];
+            let sample = |v: &[f64], q: P2| {
+                let fx = ((q[0] - x0) / CELL).clamp(0.0, (nx - 1) as f64);
+                let fz = ((q[1] - z0) / CELL).clamp(0.0, (nz - 1) as f64);
+                let (i, k) = ((fx as usize).min(nx - 2), (fz as usize).min(nz - 2));
+                let (u, w) = (fx - i as f64, fz - k as f64);
+                let at = |i: usize, k: usize| v[k * nx + i];
+                (at(i, k) * (1.0 - u) + at(i + 1, k) * u) * (1.0 - w) + (at(i, k + 1) * (1.0 - u) + at(i + 1, k + 1) * u) * w
+            };
+            let bb = [x0 - WALL_CUT, x0 + CELL * (nx - 1) as f64 + WALL_CUT, z0 - WALL_CUT, z0 + CELL * (nz - 1) as f64 + WALL_CUT];
+            for wl in cut_walls.iter().filter(|w| w.iter().any(|q| q[0] >= bb[0] && q[0] <= bb[1] && q[1] >= bb[2] && q[1] <= bb[3])) {
+                for sg in wl.windows(2) {
+                    let l = line::dist(sg[0], sg[1]);
+                    let e = [(sg[1][0] - sg[0][0]) / l, (sg[1][1] - sg[0][1]) / l];
+                    let nr = [-e[1], e[0]];
+                    for j in 0..=(l / 0.1).ceil() as usize {
+                        let u = (0.1 * j as f64).min(l);
+                        let c = [sg[0][0] + e[0] * u, sg[0][1] + e[1] * u];
+                        // (within reach of a main road's asphalt edge)
+                        if !t.hits(c[0], c[1]).iter().flatten().any(|h| on_ribbon(h) && !t.is_street(h.road) && h.d.abs() - h.lat.asphalt(h.d) < WALL_CUT + 0.5) {
+                            continue;
+                        }
+                        let (qa, qb) = ([c[0] + nr[0] * WALL_CUT, c[1] + nr[1] * WALL_CUT], [c[0] - nr[0] * WALL_CUT, c[1] - nr[1] * WALL_CUT]);
+                        if (sample(&ext, qa) - sample(&ext, qb)).abs() >= CUT_WHOLE {
+                            continue;
+                        }
+                        for cc in 0..n {
+                            let q = pos(cc);
+                            if [qa, qb].iter().any(|r| (q[0] - r[0]).abs() < CELL + 0.05 && (q[1] - r[1]).abs() < CELL + 0.05) {
+                                cut_read[cc] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            let locked = |c: usize| main_gap[c] <= LOCK || cut_read[c];
+            let mut bar = levelled;
+            for c in 0..n {
+                if locked(c) || b[c] <= 1e-3 {
+                    continue;
+                }
+                // (off the paving, faded out where little paving is near)
+                let near = smoothstep(b[c] / 0.25);
+                let free = smoothstep((main_gap[c] - LOCK) / BARRIER_FREE);
+                let p = pos(c);
+                // (abreast of the wall out to its hold's reach; past its ends only a few metres)
+                let region = level_walls
+                    .iter()
+                    .filter(|lw| lw.barrier)
+                    .map(|lw| {
+                        let (d, past) = abreast(&lw.pts, p);
+                        let r = if past { BARRIER_REACH } else { [HOLD, HOLD + HOLD_FADE] };
+                        1.0 - smoothstep((d - r[0]) / (r[1] - r[0]))
+                    })
+                    .fold(0.0, f64::max);
+                let w = near
+                    * region
+                    * match sides[c] {
+                        Some(sd) if sd.barrier && !sd.hi() => 0.0,
+                        Some(sd) if sd.barrier => free + (1.0 - free) * sd.barrier_in(),
+                        _ => free,
+                    };
+                bar[c] += (a[c] / b[c] - bar[c]) * w;
+            }
+            let held_b: Vec<(f64, f64)> = (0..n).map(|c| if locked(c) { held[c] } else { held_bar[c] }).collect();
+            let bar = finish(bar, &held_b);
+            for c in 0..n {
+                if !locked(c) {
+                    ext[c] = bar[c];
+                }
             }
         }
         let d_paved = distance(&paved, nx, nz);

@@ -1181,7 +1181,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     {
         let t = SceneTerrain::new(&scene);
         let fac = &facades;
-        let j = junction::build(&t, &ortho, &nodes, &oneway, &|p| fac.inside(p), &|p| areas.iter().any(|a| a.contains(p)), &|a, b| joined_r[a][b], &squares, &level_walls);
+        let cut_walls: Vec<Vec<P2>> = walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).map(|w| w.pts.clone()).collect();
+        let j = junction::build(&t, &ortho, &nodes, &oneway, &|p| fac.inside(p), &|p| areas.iter().any(|a| a.contains(p)), &|a, b| joined_r[a][b], &squares, &level_walls, &cut_walls);
         report.extend(j.report);
         scene.patches = j.patches;
         scene.islands = j.islands;
