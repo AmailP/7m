@@ -134,6 +134,12 @@ pub struct Telemetry {
     /// Coil-over compression from its design length [m], positive = bump, per unit (FL,
     /// FR, RL, RR). The bump rubber touches at `bump_gap`, the droop stop at `-droop_gap`.
     pub coil_defl: [f64; 4],
+    /// Gearbox without synchromesh: input-shaft speed [rpm], and while the lever is pushed
+    /// against dogs that do not match, their relative speed [rpm] and the grind torque at
+    /// the dogs [Nm] (0 otherwise; for sound and feel). 0 on a synchromesh box.
+    pub gearbox_input_rpm: f64,
+    pub grind_rpm: f64,
+    pub grind_torque: f64,
 }
 
 /// Static data derived at construction (for reports and tests).
@@ -236,15 +242,20 @@ impl SpringInst {
             UnitLaw::CoilOver => p.coilover(self.axle).rate,
             UnitLaw::Damper => 0.0,
             UnitLaw::Leaf { rate, .. } => rate,
+            UnitLaw::Spring => p.coilover(self.axle).rate,
         }
     }
 }
 
-/// Anti-roll bar on an axle: forces at its two wheel centres, the moment reacted by `set`.
+/// Anti-roll bar on an axle: forces at its two wheel centres, the moment reacted by `set`;
+/// or a coupling of the suspension kind's own (`own`: points on the left and right
+/// assemblies relative to their design CGs, their design heights, and the rate), acting
+/// on those points' vertical travel difference.
 #[derive(Clone, Copy, Debug)]
 struct ArbInst {
     axle: usize,
     set: NodeSet,
+    own: Option<([Vector3<f64>; 2], [f64; 2], f64)>,
 }
 
 /// Where a final drive's housing reaction goes.
@@ -935,6 +946,7 @@ impl Model {
                     let fs = rate * (sp.free_length - len);
                     fs - friction * fs.abs() * ldot / (ldot * ldot + v0 * v0).sqrt()
                 }
+                UnitLaw::Spring => (p.coilover(sp.axle).rate * (sp.free_length - len)).max(0.0),
             };
             coil_len[i] = len;
             add_asm(&mut asm_w[sp.asm], e * f, br);
@@ -960,6 +972,20 @@ impl Model {
         // Anti-roll bars: ideal torsion elements on wheel-centre travel difference.
         for arb in self.arbs.iter().flatten() {
             let (l, r) = (&self.wheels[2 * arb.axle], &self.wheels[2 * arb.axle + 1]);
+            if let Some((pts, y0, k)) = arb.own {
+                // The kind's own coupling: vertical forces at its two points, from their
+                // vertical travel difference.
+                let rl = kins[l.asm].rot * pts[0];
+                let rr = kins[r.asm].rot * pts[1];
+                let (pl, pr) = (kins[l.asm].pose.p + rl, kins[r.asm].pose.p + rr);
+                let fl = -up * (k * ((pl.y - y0[0]) - (pr.y - y0[1])));
+                add_asm(&mut asm_w[l.asm], fl, rl);
+                add_asm(&mut asm_w[r.asm], -fl, rr);
+                let m = (pl - r_cg).cross(&(-fl)) + (pr - r_cg).cross(&fl);
+                mc += m;
+                arb.set.distribute(&Vector3::zeros(), &m, &r_cg, &mut node_f);
+                continue;
+            }
             let farb = p.arb(arb.axle) * (x[S + 2 * arb.axle] - x[S + 2 * arb.axle + 1]);
             let fl = -up * farb;
             let rw0 = kins[l.asm].rw[l.coord];
@@ -1331,8 +1357,13 @@ impl Car {
                     Some(name) => {
                         let n2 = node(name);
                         let p2 = flex.add(&frame, n2);
-                        let (x1, x2) = (frame.nodes[n].x, frame.nodes[n2].x);
-                        let w = (x1 - m.body.x) / (x1 - x2);
+                        let w = if m.lever_z {
+                            let (z1, z2) = (frame.nodes[n].z, frame.nodes[n2].z);
+                            (z1 - m.body.z) / (z1 - z2)
+                        } else {
+                            let (x1, x2) = (frame.nodes[n].x, frame.nodes[n2].x);
+                            (x1 - m.body.x) / (x1 - x2)
+                        };
                         (Some((p2, w)), frame.nodes[n].coords * (1.0 - w) + frame.nodes[n2].coords * w + m.offset)
                     }
                 };
@@ -1386,8 +1417,15 @@ impl Car {
             Some(final_inst(driven_axle, &params.drive.drive, params.drive.crank_axis, &mut flex)),
             params.drive.transfer.as_ref().map(|t| final_inst(1 - driven_axle, &t.drive, t.input_axis, &mut flex)),
         ];
-        let arbs: [Option<ArbInst>; 2] =
-            [0, 1].map(|axle| params.axle(axle).anti_roll_nodes().map(|names| ArbInst { axle, set: set(&names, &mut flex) }));
+        let arbs: [Option<ArbInst>; 2] = [0, 1].map(|axle| {
+            params.axle(axle).anti_roll_nodes().map(|names| {
+                let own = params.axle(axle).own_anti_roll().map(|(pts, k)| {
+                    let a = [wheel_at[2 * axle].0, wheel_at[2 * axle + 1].0];
+                    ([pts[0] - asm[a[0]].cg0, pts[1] - asm[a[1]].cg0], [pts[0].y, pts[1].y], k)
+                });
+                ArbInst { axle, set: set(&names, &mut flex), own }
+            })
+        });
 
         // Frame twist per unit modal coordinate (deg), from the twist reference nodes.
         let mut twist_coef = [0.0; MAX_FLEX];
@@ -1728,7 +1766,11 @@ impl Car {
                 self.x[Q + i] /= qn;
                 self.x[ANG + i] = angle_wrap(self.x[ANG + i]);
             }
-            self.gearbox.update(&self.model.p.driveline, h);
+            if self.model.p.driveline.crash_box.is_some() {
+                self.step_crash_box(h, c.clutch);
+            } else {
+                self.gearbox.update(&self.model.p.driveline, h);
+            }
             let dl = &self.model.p.driveline;
             let dw = self.model.driven_wheels;
             let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
@@ -1738,6 +1780,40 @@ impl Car {
         }
         self.ext_force = Vector3::zeros();
         self.ext_moment = Vector3::zeros();
+    }
+
+    /// A gearbox without synchromesh: its own step (input shaft, dogs, assisted change)
+    /// and the angular momentum it exchanges with the engine and the driven wheels.
+    fn step_crash_box(&mut self, h: f64, pedal: f64) {
+        let p = &self.model.p;
+        let dw = self.model.driven_wheels;
+        let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let i_c = self.model.wheels[dw[0]].inertia + self.model.wheels[dw[1]].inertia;
+        let e = &p.engine;
+        let out = self.gearbox.update_crash(
+            &p.driveline,
+            h,
+            self.x[ENG],
+            e.inertia,
+            carrier,
+            i_c,
+            pedal.clamp(0.0, 1.0),
+            e.idle_rpm * RPM_TO_RADS,
+            e.limiter_rpm * RPM_TO_RADS,
+        );
+        self.x[ENG] = out.engine_omega;
+        for w in dw {
+            self.x[SPIN + w] += out.carrier_delta;
+        }
+        self.telemetry.gearbox_input_rpm = self.gearbox.input_omega / RPM_TO_RADS;
+        self.telemetry.grind_rpm = self.gearbox.grind_speed / RPM_TO_RADS;
+        self.telemetry.grind_torque = self.gearbox.grind_torque;
+    }
+
+    /// The gearbox state (gear, change in progress, input shaft of a box without
+    /// synchromesh).
+    pub fn gearbox(&self) -> &Gearbox {
+        &self.gearbox
     }
 
     /// Place the settled car with its chassis origin at `pos` (x, z on the ground; y is an
@@ -2218,12 +2294,20 @@ impl Car {
                 UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
                 UnitLaw::Damper => 0.0,
                 UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
+                UnitLaw::Spring => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
             };
-            if !matches!(sp.law, UnitLaw::Leaf { .. }) {
+            if matches!(sp.law, UnitLaw::CoilOver | UnitLaw::Damper) {
                 e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
             }
         }
         for arb in m.arbs.iter().flatten() {
+            if let Some((pts, y0, rate)) = arb.own {
+                let (l, r) = (&m.wheels[2 * arb.axle], &m.wheels[2 * arb.axle + 1]);
+                let yl = k[l.asm].pose.p.y + (k[l.asm].rot * pts[0]).y - y0[0];
+                let yr = k[r.asm].pose.p.y + (k[r.asm].rot * pts[1]).y - y0[1];
+                e += 0.5 * rate * (yl - yr).powi(2);
+                continue;
+            }
             let d = self.x[S + 2 * arb.axle] - self.x[S + 2 * arb.axle + 1];
             e += 0.5 * p.arb(arb.axle) * d * d;
         }
@@ -2261,10 +2345,12 @@ mod tests {
     /// relative to the largest term.
     #[test]
     fn driveline_reaction_torques_close() {
-        let cases: [(&str, CarParams, bool); 3] = [
+        let cases: [(&str, CarParams, bool); 4] = [
             ("hatchback lever out", CarParams::hatchback_4x4(), false),
             ("hatchback lever in", CarParams::hatchback_4x4(), true),
             ("roadster", CarParams::roadster(), false),
+            // Transaxle on the body, engine behind the axle, crank along +X.
+            ("city car", CarParams::city_car(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);

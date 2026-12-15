@@ -143,9 +143,73 @@ pub struct DrivelineParams {
     /// Wheel spin inertias (wheel, tyre, hub, disc; rear includes half-shaft) [kg m²].
     pub wheel_inertia_front: f64,
     pub wheel_inertia_rear: f64,
+    /// A gearbox without synchromesh (dog engagement, "crash" box), or None: every gear
+    /// synchronised (the time-based change above, the synchro taken as ideal).
+    pub crash_box: Option<CrashBox>,
+}
+
+/// A gearbox without synchromesh: each gear is engaged by a sliding dog sleeve, with
+/// nothing that brings the two sides to the same speed first. The gearbox input side (input
+/// shaft, clutch disc, layshaft cluster and the free-running gears) is a body of its own
+/// while no gear is engaged (`Gearbox::input_omega`, stepped outside the RK4 stages like
+/// the rest of the gearbox state): the clutch couples it to the engine, drag slows it.
+///
+/// A gear engages only when the dogs' relative speed is below [`CrashBox::tolerance`]
+/// (the dogs must pass into the gaps during the sleeve's axial travel). Above it the dog
+/// faces clash and rub ("grind"): a friction torque `dog_mu × fork_force × dog_radius`
+/// at the dogs, between the input side and the output, for as long as the lever is
+/// pushed. With the clutch open the light input side is pulled towards the output's speed
+/// (a crude, damaging synchroniser); with the clutch closed it drags the engine too. An
+/// unassisted push lasts `push_time`; if the dogs have not matched by then, the lever comes
+/// back to neutral (`ShiftPhase::Refused`).
+///
+/// With `assist`, the box is shifted as a competent driver does it (double declutching):
+/// clutch out, lever to neutral, clutch in and match the engine to the new gear's input
+/// speed (closed throttle on an upshift, a blip on a downshift; with the engine at idle
+/// above the target, release and let the input coast down), clutch out, push only when the
+/// speeds match within half the tolerance, then clutch back in. Slower than a synchromesh
+/// box; a downshift that would need more than the limiter speed is not attempted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CrashBox {
+    /// Rotating inertia of the input side referred to the input shaft [kg m²].
+    pub input_inertia: f64,
+    /// Drag on the input side (bearings, oil churning): constant [Nm] and per rad/s.
+    pub input_drag: [f64; 2],
+    /// Free angle of each gap the mating dogs enter through [deg] and the sleeve's axial
+    /// travel time into mesh [s]. Tolerance on the dogs' relative speed: gap / travel time.
+    pub dog_gap_deg: f64,
+    pub dog_travel_time: f64,
+    /// Dog-face friction while clashing: coefficient, the sleeve's mean dog radius [m] and
+    /// the axial force of the driver's push at the sleeve [N].
+    pub dog_mu: f64,
+    pub dog_radius: f64,
+    pub fork_force: f64,
+    /// How long one push on the lever lasts before the driver gives up [s].
+    pub push_time: f64,
+    /// Shift as a competent driver would (double declutch, rev-match), see above.
+    pub assist: bool,
+    /// Time to move the clutch pedal fully in or out (assisted shift) [s].
+    pub pedal_time: f64,
+}
+
+impl CrashBox {
+    /// Largest relative speed of the dogs at which they engage [rad/s].
+    pub fn tolerance(&self) -> f64 {
+        self.dog_gap_deg.to_radians() / self.dog_travel_time
+    }
+
+    /// Friction torque at the dogs while they clash [Nm].
+    pub fn grind_torque(&self) -> f64 {
+        self.dog_mu * self.fork_force * self.dog_radius
+    }
 }
 
 impl DrivelineParams {
+    /// Whether every gear has synchromesh (no [`CrashBox`]).
+    pub fn synchromesh(&self) -> bool {
+        self.crash_box.is_none()
+    }
+
     /// The roadster's (see [`crate::cars::roadster::driveline`]).
     pub fn roadster() -> DrivelineParams {
         crate::cars::roadster::driveline()
@@ -212,6 +276,38 @@ pub enum ShiftPhase {
     Neutral { left: f64, up: bool },
     /// Clutch ramping back in over `total`.
     Engaging { t: f64, total: f64 },
+    /// A gearbox without synchromesh ([`CrashBox`]): a change from gear `from` to the
+    /// target in progress, at `stage` for `t` seconds.
+    Dog { stage: DogStage, t: f64, up: bool, from: i32, assist: bool },
+    /// Without synchromesh: the dogs did not match while the lever was pushed, so it came
+    /// back to neutral. The next change starts from `from` (the gear before the attempt).
+    Refused { from: i32 },
+}
+
+/// Stages of a change on a gearbox without synchromesh (see [`CrashBox`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DogStage {
+    /// Assisted: clutch pedal going in (still in the old gear), then the lever to neutral.
+    Declutch,
+    /// Assisted, in neutral: clutch coming out (closed), engine and input shaft brought to
+    /// the new gear's input speed (closed throttle up, blip down).
+    Match,
+    /// Assisted, in neutral: clutch pedal going in again.
+    Release,
+    /// Assisted, in neutral, clutch open: waiting for the input to coast to the target.
+    Wait,
+    /// The lever pushed towards the target gear: engages when the dogs match, grinds
+    /// while they do not.
+    Push,
+}
+
+/// What a step of a gearbox without synchromesh did to the rotating parts outside the
+/// gearbox (applied by the car to its state): the engine's new speed and the change of the
+/// driven final drive's carrier speed (both driven wheels) from dog engagement and grinding.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DogStep {
+    pub engine_omega: f64,
+    pub carrier_delta: f64,
 }
 
 /// Sequential gearbox state (updated once per step, outside the RK4 stages).
@@ -227,14 +323,47 @@ pub struct Gearbox {
     pub clutch_locked: bool,
     /// Time left of the post-upshift fuel cut that lasts until the clutch synchronises [s].
     pub sync_cut: f64,
+    /// Without synchromesh: speed of the gearbox input shaft [rad/s] (in gear, the driven
+    /// carrier's times the overall ratio; in neutral, its own state).
+    pub input_omega: f64,
+    /// Without synchromesh: relative speed of clashing dogs [rad/s] and the grind torque at
+    /// the dogs [Nm] during the last step (0 when not grinding).
+    pub grind_speed: f64,
+    pub grind_torque: f64,
+    /// Without synchromesh: assisted upshift holding the fuel off this step (engine above
+    /// the new gear's input speed).
+    pub assist_cut: bool,
+    /// Without synchromesh: clutch engagement of an assisted change while still in the old
+    /// gear (its pedal going in).
+    pub dog_clutch: f64,
+    /// Without synchromesh: dog engagements and refused pushes so far.
+    pub engagements: u32,
+    pub refusals: u32,
 }
 
 impl Gearbox {
     pub fn new(gear: i32) -> Gearbox {
-        Gearbox { gear, target: gear, phase: ShiftPhase::Engaged, clutch_locked: false, sync_cut: 0.0 }
+        Gearbox {
+            gear,
+            target: gear,
+            phase: ShiftPhase::Engaged,
+            clutch_locked: false,
+            sync_cut: 0.0,
+            input_omega: 0.0,
+            grind_speed: 0.0,
+            grind_torque: 0.0,
+            assist_cut: false,
+            dog_clutch: 1.0,
+            engagements: 0,
+            refusals: 0,
+        }
     }
 
     pub fn shift(&mut self, p: &DrivelineParams, up: bool) {
+        if let Some(cb) = &p.crash_box {
+            self.shift_crash(p, cb, up);
+            return;
+        }
         let base = self.target;
         let next = if up { (base + 1).min(p.top_gear()) } else { (base - 1).max(-1) };
         if next == base {
@@ -279,7 +408,218 @@ impl Gearbox {
                 let t = t + dt;
                 self.phase = if t >= total { ShiftPhase::Engaged } else { ShiftPhase::Engaging { t, total } };
             }
+            // A gearbox without synchromesh steps these in `update_crash`.
+            ShiftPhase::Dog { .. } | ShiftPhase::Refused { .. } => {}
         }
+    }
+
+    /// Without synchromesh: a change requested by the lever (see [`CrashBox`]).
+    fn shift_crash(&mut self, p: &DrivelineParams, cb: &CrashBox, up: bool) {
+        let base = match self.phase {
+            // A change in progress finishes (or is refused) first.
+            ShiftPhase::Dog { .. } => return,
+            ShiftPhase::Refused { from } => from,
+            _ => self.target,
+        };
+        let next = if up { (base + 1).min(p.top_gear()) } else { (base - 1).max(-1) };
+        if next == base {
+            return;
+        }
+        if next == 0 {
+            // Out of gear into neutral: nothing to match.
+            self.neutral();
+            return;
+        }
+        self.target = next;
+        self.sync_cut = 0.0;
+        self.grind_speed = 0.0;
+        self.grind_torque = 0.0;
+        self.assist_cut = false;
+        let stage = if cb.assist { DogStage::Declutch } else { DogStage::Push };
+        self.dog_clutch = 1.0;
+        if !cb.assist {
+            // The lever leaves the old gear at once and is pushed towards the new one.
+            self.gear = 0;
+        }
+        self.phase = ShiftPhase::Dog { stage, t: 0.0, up, from: base, assist: cb.assist };
+    }
+
+    /// Without synchromesh: clutch engagement in neutral (pedal, or the assisted shift's
+    /// own pedal), 0..1.
+    fn assist_clutch(cb: &CrashBox, phase: ShiftPhase, pedal: f64) -> f64 {
+        match phase {
+            ShiftPhase::Dog { assist: true, stage, t, .. } => {
+                let f = if cb.pedal_time > 0.0 { (t / cb.pedal_time).clamp(0.0, 1.0) } else { 1.0 };
+                match stage {
+                    DogStage::Declutch | DogStage::Release => 1.0 - f,
+                    DogStage::Match => f,
+                    DogStage::Wait | DogStage::Push => 0.0,
+                }
+            }
+            _ => (1.0 - pedal).clamp(0.0, 1.0),
+        }
+    }
+
+    /// Without synchromesh: one step of the gearbox's own dynamics, after the RK4 step
+    /// (see [`CrashBox`]). `engine_omega`/`engine_inertia`: the engine; `carrier` and
+    /// `carrier_inertia`: the driven final drive's carrier speed and the spin inertia of
+    /// its two wheels; `pedal` the clutch pedal; `idle`/`limit` the engine's idle and
+    /// limiter speeds [rad/s]. Returns the engine's new speed and the carrier speed change
+    /// (angular momentum exchanged by the clutch, the dogs' grinding and engagement).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_crash(
+        &mut self,
+        p: &DrivelineParams,
+        dt: f64,
+        engine_omega: f64,
+        engine_inertia: f64,
+        carrier: f64,
+        carrier_inertia: f64,
+        pedal: f64,
+        idle: f64,
+        limit: f64,
+    ) -> DogStep {
+        let cb = p.crash_box.as_ref().expect("update_crash needs a crash box");
+        let mut out = DogStep { engine_omega, carrier_delta: 0.0 };
+        self.grind_speed = 0.0;
+        self.grind_torque = 0.0;
+        self.assist_cut = false;
+        let tol = cb.tolerance();
+        // Overall ratio and input-shaft target speed of the gear being selected.
+        let target_ratio = p.overall_ratio(self.target).unwrap_or(0.0);
+        let target_in = target_ratio * carrier;
+        let gb = p.gearbox_ratio(self.target).abs().max(1e-9);
+        // Matching band at the input shaft: half the dogs' tolerance.
+        let band = 0.5 * tol * gb;
+        if let ShiftPhase::Dog { stage, t, up, from, assist } = self.phase {
+            let t = t + dt;
+            let mut next = ShiftPhase::Dog { stage, t, up, from, assist };
+            let set = |s: DogStage| ShiftPhase::Dog { stage: s, t: 0.0, up, from, assist };
+            let pedal_done = t >= cb.pedal_time;
+            match stage {
+                DogStage::Declutch => {
+                    if t <= dt && target_in.abs() > limit {
+                        // A competent driver does not select a gear the engine cannot
+                        // reach: stay in the old one.
+                        self.target = from;
+                        self.phase = ShiftPhase::Engaged;
+                        return out;
+                    }
+                    if pedal_done {
+                        self.gear = 0;
+                        next = set(if self.input_omega < target_in - band { DogStage::Match } else if target_in >= idle { DogStage::Match } else { DogStage::Wait });
+                    }
+                }
+                DogStage::Match => {
+                    let close = (self.input_omega - target_in).abs() < band;
+                    let above_idle_target = target_in >= idle;
+                    if pedal_done && (close || (!above_idle_target && self.input_omega >= target_in)) {
+                        next = set(DogStage::Release);
+                    }
+                }
+                DogStage::Release => {
+                    if pedal_done {
+                        next = set(DogStage::Wait);
+                    }
+                }
+                DogStage::Wait => {
+                    if (self.input_omega - target_in).abs() < band {
+                        next = set(DogStage::Push);
+                    } else if self.input_omega < target_in - band {
+                        next = set(DogStage::Match);
+                    }
+                }
+                DogStage::Push => {
+                    if t > cb.push_time {
+                        next = if assist {
+                            set(DogStage::Wait)
+                        } else {
+                            self.refusals += 1;
+                            self.target = 0;
+                            ShiftPhase::Refused { from }
+                        };
+                    }
+                }
+            }
+            self.phase = next;
+            self.dog_clutch = Self::assist_clutch(cb, next, pedal);
+            // Assisted upshift: throttle shut while the engine is above the new gear's
+            // input speed (it falls with the input shaft when the clutch is in).
+            if assist && up && engine_omega > target_in + band {
+                self.assist_cut = true;
+            }
+        }
+        if self.gear != 0 {
+            // In gear: the input shaft turns with the output.
+            self.input_omega = p.overall_ratio(self.gear).map(|r| r * carrier).unwrap_or(0.0);
+            self.update(p, dt);
+            return out;
+        }
+        // ---- Neutral: the input side is a body of its own ----------------------------
+        let i_in = cb.input_inertia;
+        let cap = p.clutch_capacity * Self::assist_clutch(cb, self.phase, pedal);
+        // Clutch: saturated torque between engine and input side, conserving their
+        // angular momentum (one step of the constraint, `constraint_tau` not needed: the
+        // exchange is solved exactly for this step).
+        let i_red = engine_inertia * i_in / (engine_inertia + i_in);
+        let j_lock = i_red * (out.engine_omega - self.input_omega);
+        let j = j_lock.clamp(-cap * dt, cap * dt);
+        let locked = cap > 0.0 && (j - j_lock).abs() < 1e-12;
+        self.input_omega += j / i_in;
+        out.engine_omega -= j / engine_inertia;
+        // Drag on the input side (with the clutch locked it slows the engine too); a
+        // Coulomb part that stops the shaft without reversing it.
+        let w = self.input_omega;
+        let drag = cb.input_drag[0] * (w / 1.0).tanh() + cb.input_drag[1] * w;
+        let i_side = if locked { engine_inertia + i_in } else { i_in };
+        let dw = (drag * dt / i_side).clamp(-w.abs(), w.abs());
+        self.input_omega -= dw;
+        if locked {
+            out.engine_omega -= dw;
+        }
+        // The lever pushed: engage when the dogs match, grind while they do not.
+        if let ShiftPhase::Dog { stage: DogStage::Push, up, assist, .. } = self.phase {
+            let d_in = self.input_omega - target_in;
+            let d_dog = d_in / gb;
+            let r = target_ratio;
+            if d_dog.abs() < tol {
+                // Dogs in mesh: the input side (with the engine if the clutch holds it)
+                // and the carrier take one speed, conserving angular momentum referred to
+                // the carrier.
+                let i_a = if locked { i_side } else { i_in };
+                let c_new = (i_a * r * self.input_omega + carrier_inertia * carrier) / (i_a * r * r + carrier_inertia);
+                self.input_omega = r * c_new;
+                if locked {
+                    out.engine_omega = self.input_omega;
+                }
+                out.carrier_delta = c_new - carrier;
+                self.gear = self.target;
+                self.engagements += 1;
+                self.phase = if assist {
+                    self.sync_cut = if up { p.upshift_sync_cut } else { 0.0 };
+                    ShiftPhase::Engaging { t: 0.0, total: p.engage_time }
+                } else {
+                    ShiftPhase::Engaged
+                };
+            } else {
+                // Dog faces rubbing: torque at the dogs against their relative motion;
+                // at the input shaft divided by the gearbox ratio, on the carrier the
+                // reaction times the overall ratio. Limited to what stops the relative
+                // motion within the step.
+                let i_a = if locked { i_side } else { i_in };
+                let t_in = cb.grind_torque() / gb;
+                let i_rel = 1.0 / (1.0 / i_a + r * r / carrier_inertia);
+                let j = -(t_in * dt).min(i_rel * d_in.abs()) * d_in.signum();
+                self.input_omega += j / i_a;
+                if locked {
+                    out.engine_omega += j / i_a;
+                }
+                out.carrier_delta = -j * r / carrier_inertia;
+                self.grind_speed = d_dog.abs();
+                self.grind_torque = cb.grind_torque();
+            }
+        }
+        out
     }
 
     /// Update the auto-clutch latch from engine and gearbox-input speeds [rad/s].
@@ -289,7 +629,7 @@ impl Gearbox {
             self.sync_cut = 0.0;
             return;
         }
-        if matches!(self.phase, ShiftPhase::Neutral { .. }) {
+        if matches!(self.phase, ShiftPhase::Neutral { .. } | ShiftPhase::Dog { .. }) {
             return; // keep the state through a gear change
         }
         let rpm_e = engine_omega / RPM_TO_RADS;
@@ -310,6 +650,9 @@ impl Gearbox {
             ShiftPhase::Engaged => 1.0,
             ShiftPhase::Neutral { .. } => 0.0,
             ShiftPhase::Engaging { t, total } => (t / total).clamp(0.0, 1.0),
+            // Without synchromesh: the assisted change's own pedal while still in gear.
+            ShiftPhase::Dog { .. } => self.dog_clutch,
+            ShiftPhase::Refused { .. } => 0.0,
         }
     }
 
@@ -317,6 +660,7 @@ impl Gearbox {
     pub fn fuel(&self) -> f64 {
         match self.phase {
             ShiftPhase::Neutral { up: true, .. } => 0.0,
+            ShiftPhase::Dog { .. } if self.assist_cut => 0.0,
             _ if self.sync_cut > 0.0 => 0.0,
             _ => 1.0,
         }
@@ -326,6 +670,10 @@ impl Gearbox {
     pub fn blip_gear(&self) -> Option<i32> {
         match self.phase {
             ShiftPhase::Neutral { up: false, .. } if self.target != 0 => Some(self.target),
+            // Without synchromesh, assisted change: hold the engine up to the new gear's
+            // input speed while the clutch is in and while it is released again (a blip
+            // on a downshift; on an upshift only if the engine has fallen below it).
+            ShiftPhase::Dog { stage: DogStage::Match | DogStage::Release, assist: true, .. } => Some(self.target),
             _ => None,
         }
     }

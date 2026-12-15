@@ -34,7 +34,15 @@ pub struct EngineParams {
     /// A / √(A² + (k n)²), n = rpm / limiter rpm, normalised to 1 at full throttle: most of
     /// the torque arrives in the first half of the pedal, more so at low rpm.
     pub throttle_flow_k: f64,
+    /// Number of cylinders and the crank angle of each firing over one four-stroke cycle
+    /// (0-720 deg), in firing order. Data for sound and feel: the torque model is a mean
+    /// value over the cycle (no torque pulsation per firing).
+    pub cylinders: u32,
+    pub firing_deg: &'static [f64],
 }
+
+/// Firing angles of an in-line four with a flat (180 deg) crank: evenly every 180 deg.
+pub const FIRING_I4: [f64; 4] = [0.0, 180.0, 360.0, 540.0];
 
 impl EngineParams {
     /// 2.0 l four-cylinder, ≈180 bhp @ 7300 rpm, ≈194 Nm @ 6100 rpm.
@@ -73,6 +81,8 @@ impl EngineParams {
             limiter_band: 100.0,
             manifold_tau: 0.05,
             throttle_flow_k: 0.5,
+            cylinders: 4,
+            firing_deg: &FIRING_I4,
         }
     }
 
@@ -112,6 +122,8 @@ impl EngineParams {
             limiter_band: 100.0,
             manifold_tau: 0.05,
             throttle_flow_k: 0.5,
+            cylinders: 4,
+            firing_deg: &FIRING_I4,
         }
     }
 
