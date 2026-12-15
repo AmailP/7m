@@ -1,14 +1,14 @@
 //! Debug aid: orthophoto crop with the baked ribbons' asphalt edges (yellow / cyan),
 //! islands (magenta), buildings (orange), walls (red) and structures (blue); with
 //! `M7_CROP_TREES` set also the trees (red rings, white for bushes).
-//! `cargo run --release -p m7-scene --example crop -- CX CZ HALF OUT.jpg` (scene file: `$M7_CROP_SCENE`, default `assets/scenes/ss113.m7scene`).
+//! `cargo run --release -p m7-scene --example crop -- CX CZ HALF OUT.jpg` (scene file: `$M7_CROP_SCENE`, default `assets/scenes/tusa-cefalu.m7scene`).
 use m7_scene::bake::{debug, input};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (cx, cz, half): (f64, f64, f64) = (a[1].parse().unwrap(), a[2].parse().unwrap(), a[3].parse().unwrap());
-    let data = std::env::var("M7_CROP_DATA").unwrap_or("data/ss113".into());
+    let data = std::env::var("M7_CROP_DATA").unwrap_or("data/tusa-cefalu".into());
     let dir = std::path::Path::new(&data);
-    let scene_path = std::env::var("M7_CROP_SCENE").unwrap_or("assets/scenes/ss113.m7scene".into());
+    let scene_path = std::env::var("M7_CROP_SCENE").unwrap_or("assets/scenes/tusa-cefalu.m7scene".into());
     let scene = m7_scene::Scene::load(std::path::Path::new(&scene_path)).expect("load");
     let m = input::read_manifest(dir).unwrap();
     let frame = m7_scene::geo::LocalFrame { origin: m.origin_utm, zone: m.zone };

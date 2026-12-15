@@ -77,7 +77,7 @@ E               engine: 2.0 l (180 bhp) / 1.6 l (135 bhp)
 Z               shift down (1 -> N -> R)
 R               reset car in place (road: nearest lane)
 Backspace       back to start, reset cones
-N               scene: parking lot / SS113 (real road, if baked)
+N               scene: parking lot / Castel di Tusa - Cefalu (real road, if baked)
 C               camera: chase / cockpit / orbit / top-down
 mouse drag, wheel  orbit camera
 F               frame flex exaggeration x1 / x20 / x100
@@ -101,7 +101,7 @@ Gamepad: left stick steer, RT throttle, LT brake,
 B shift up, A shift down (also RB/LB), X handbrake,
 Y camera, Back reset
 Wheel + pedals: bind them in the Controller tab (F2); 1:1 steering, no aids
-Road scenes (SS113, tusa-cefalu): (c) OpenStreetMap contributors (ODbL);
+Road scene (tusa-cefalu): (c) OpenStreetMap contributors (ODbL);
 Terrain: Ministero dell'Ambiente e della Sicurezza Energetica - Geoportale
 Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified);
 Contains modified Copernicus DEM data, (c) DLR e.V. 2010-2014 and (c) Airbus

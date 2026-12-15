@@ -1,7 +1,7 @@
 # Licence of the baked scene files
 
-This covers the baked real-road scenes (`ss113.m7scene`, `tusa-cefalu.m7scene`), not the
-game's code. The code is under the MIT or Apache 2.0 licence (see the README).
+This covers the baked real-road scene (`tusa-cefalu.m7scene`), not the game's code. The
+code is under the MIT or Apache 2.0 licence (see the README).
 
 Each scene file is a database made by the baker (`m7-bake`) from the sources below. It is
 derived from OpenStreetMap data, so it is made available under the

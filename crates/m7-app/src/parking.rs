@@ -1341,10 +1341,7 @@ mod tests {
     /// building, or overlapping another vehicle; every one standing on its wheels.
     #[test]
     fn parked_vehicles_clear_of_lanes_walls_and_each_other() {
-        for (id, range) in [
-            (SceneId::TusaCefalu, 60..=150usize),
-            (SceneId::Ss113, 1..=20),
-        ] {
+        for (id, range) in [(SceneId::TusaCefalu, 60..=150usize)] {
             let Ok(road) = scene::road(id) else {
                 eprintln!("{} not baked: parked vehicle check skipped", id.key());
                 continue;
@@ -1547,7 +1544,7 @@ mod tests {
     #[test]
     #[ignore]
     fn tilt_report() {
-        for id in [SceneId::TusaCefalu, SceneId::Ss113] {
+        for id in [SceneId::TusaCefalu] {
             let Ok(road) = scene::road(id) else { continue };
             let (sc, t) = (&road.scene, road.terrain.as_ref());
             let v = place(sc, t);
@@ -1594,7 +1591,7 @@ mod tests {
     #[test]
     #[ignore]
     fn explore_parking() {
-        for id in [SceneId::TusaCefalu, SceneId::Ss113] {
+        for id in [SceneId::TusaCefalu] {
             let Ok(road) = scene::road(id) else { continue };
             let t0 = std::time::Instant::now();
             let v = place(&road.scene, &road.terrain);

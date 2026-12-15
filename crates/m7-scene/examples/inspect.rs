@@ -1,7 +1,7 @@
 //! Print a baked scene's road profiles (debug aid): `cargo run --example inspect -- FILE`.
 use m7_physics::Terrain;
 fn main() {
-    let path = std::env::args().nth(1).unwrap_or("assets/scenes/ss113.m7scene".into());
+    let path = std::env::args().nth(1).unwrap_or("assets/scenes/tusa-cefalu.m7scene".into());
     let scene = m7_scene::Scene::load(std::path::Path::new(&path)).expect("load");
     let t = m7_scene::SceneTerrain::new(&scene);
     for (ri, r) in scene.roads.iter().enumerate() {

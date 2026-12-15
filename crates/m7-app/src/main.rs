@@ -9,7 +9,7 @@
 //!                                     render N frames (default 240), save a screenshot, exit
 //!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
 //!                      brakes|aero_steering|driveline|frame|setups|controller]
-//! `7m --scene lot|ss113|tusa-cefalu`  start in the parking lot (default) or on a real road
+//! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
 //!                                     (needs the baked `assets/scenes/<name>.m7scene`)
 //! `7m --road-roughness K`             road surface roughness scale on the real roads (default 1)
 //! `7m --setup NAME`                   start on a saved or built-in setup (`road`, `drift`)
@@ -340,9 +340,8 @@ usage: 7m [options]
                         (for the m7-mcp server); closed unless asked for
   --control-port N      the same on port N
   --scene NAME          start in the parking lot (lot, default) or on a real road in
-                        Sicily: ss113 (3 km near Tusa) or tusa-cefalu (the SS113 from
-                        Castel di Tusa to Cefalù, 29 km); needs the baked scene, see
-                        the README
+                        Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
+                        29 km); needs the baked scene, see the README
   --at X,Z[,YAW] | --at STATION | --at TOWN
                         start there: a position, or on a road scene a station of the
                         route in metres or a town's name (facing west)
@@ -612,7 +611,7 @@ fn run(args: Vec<String>) {
         }
     }
 
-    // `--scene lot|ss113|tusa-cefalu`.
+    // `--scene lot|tusa-cefalu`.
     if let Some(name) = arg_value(&args, "--scene") {
         match scene::SceneId::parse(&name) {
             Some(id) if id != scene::SceneId::Lot => {
@@ -622,7 +621,7 @@ fn run(args: Vec<String>) {
                 }
             }
             Some(_) => {}
-            None => warn!("--scene must be lot, ss113 or tusa-cefalu"),
+            None => warn!("--scene must be lot or tusa-cefalu"),
         }
     }
 
@@ -1247,7 +1246,7 @@ mod recorder_tests {
         let old = "1.500,0.250,0.800,0.000,0.000,1,0.2,0.8,0,0,3,4000,60";
         let new = format!(
             "{old},1.0,0.5,{}",
-            incidents::fields([1.0, 2.0, 3.0], scene::SceneId::Ss113, None, 0.0)
+            incidents::fields([1.0, 2.0, 3.0], scene::SceneId::TusaCefalu, None, 0.0)
         );
         for line in [old, new.as_str()] {
             let (t, raw, gear) = replay_row(line).unwrap();
@@ -1260,12 +1259,17 @@ mod recorder_tests {
     /// The whole path on the real road: drive off it into whatever is there, write the
     /// recorder's CSV, find the excursion with `--where`'s code. Skipped without the scene.
     #[test]
-    fn ss113_off_road_found_in_the_recording() {
+    fn road_off_road_found_in_the_recording() {
         let mut sim = Sim::new();
-        if let Err(e) = sim.set_scene(scene::SceneId::Ss113) {
-            eprintln!("SS113 scene not baked, skipped: {e}");
+        if let Err(e) = sim.set_scene(scene::SceneId::TusaCefalu) {
+            eprintln!("tusa-cefalu scene not baked, skipped: {e}");
             return;
         }
+        // On the open road east of Cefalù (the junction at s 23209), facing along the route.
+        let t = sim.road.as_ref().unwrap().terrain.clone();
+        let (p, yaw, _) = t.road_point(0, 23209.0, 0.0);
+        let (p, yaw, lvl) = sim.road_reset_point(p, yaw).unwrap();
+        sim.teleport_level(p, yaw, lvl);
         let mut text = csv_header() + "\n";
         for f in 0..60 * 12 {
             let t = f as f64 / 60.0;
@@ -1286,7 +1290,7 @@ mod recorder_tests {
         assert!(incidents::run(&path.display().to_string()));
         let rec = incidents::parse(&text).unwrap();
         let _ = std::fs::remove_file(&path);
-        assert_eq!(rec.scene, Some(scene::SceneId::Ss113));
+        assert_eq!(rec.scene, Some(scene::SceneId::TusaCefalu));
         assert!(rec.rows.iter().all(|r| r.road.is_some() && r.s.is_finite()));
         // From the right-hand lane (about 4 m from the centre) over the edge.
         let off = incidents::excursions(&rec.rows, |r| (r.d.abs() > 7.0).then_some(true));

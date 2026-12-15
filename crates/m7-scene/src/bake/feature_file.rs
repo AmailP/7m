@@ -265,7 +265,8 @@ mod tests {
         assert_eq!(f.nose_in_rows.len(), 1);
         // The region bake's scene reads its source scene's file.
         assert_eq!(built_in_parking("tusa-village"), f.parking());
-        assert!(for_bake("ss113", None).unwrap().0.squares.is_empty());
+        // A scene without a feature file has none.
+        assert!(for_bake("no-such-scene", None).unwrap().0.squares.is_empty());
     }
 
     #[test]

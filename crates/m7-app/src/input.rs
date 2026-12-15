@@ -205,7 +205,7 @@ pub(crate) fn gather_input(
         sim.0.car.set_engine(next);
     }
     if just(&[KeyCode::KeyN]) && !flags.paused {
-        // Next scene: parking lot -> SS113 -> Tusa-Cefalù (those that are baked).
+        // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
         let next = sim.0.scene.next();
         match sim.0.set_scene(next) {
             Ok(()) => info!("scene: {}", next.label()),
@@ -427,16 +427,10 @@ mod tests {
         }
     }
 
-    /// `--autodrive` on the SS113, the whole stretch each way: no wheel leaves the asphalt
-    /// (paint counts), nothing is hit (rails, walls, parapets, kerbs, signs, buildings).
-    /// Skipped without the baked scene.
-    #[test]
-    fn autodrive_both_ways_on_ss113() {
-        autodrive_both_ways(SceneId::Ss113, 400_000, 2800.0);
-    }
-
-    /// The same over the whole 29 km of `tusa-cefalu` (about 35 min of simulated time
-    /// each way; a few minutes of real time):
+    /// `--autodrive` over the whole 29 km of `tusa-cefalu`, each way: no wheel leaves the
+    /// asphalt (paint counts), nothing is hit (rails, walls, parapets, kerbs, signs,
+    /// buildings). About 35 min of simulated time each way; a few minutes of real time.
+    /// Skipped without the baked scene:
     /// `cargo test --release -p m7-app autodrive_both_ways_on_tusa_cefalu -- --ignored --nocapture`
     #[test]
     #[ignore]

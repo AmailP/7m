@@ -833,9 +833,7 @@ mod tests {
 
         // The hint: road scene + default setup only (needs a baked road scene).
         let mut s = sim();
-        if s.set_scene(crate::scene::SceneId::TusaCefalu).is_ok()
-            || s.set_scene(crate::scene::SceneId::Ss113).is_ok()
-        {
+        if s.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
             assert!(road_setup_hint(&s).unwrap().contains("'road'"));
             let mut toasts = Vec::new();
             let mut ctx = Ctx {

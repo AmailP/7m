@@ -463,7 +463,8 @@ mod tests {
         RoughSpec { seed, gd0, ..RoughSpec::default() }
     }
 
-    fn ss113() -> Vec<(f64, f64, f64)> {
+    /// A small road network: a 3 km main road, a 260 m side road and eight short links.
+    fn test_roads() -> Vec<(f64, f64, f64)> {
         let mut r = vec![(0.0, 3040.0, 12.0), (0.0, 260.0, 9.0)];
         for i in 0..8 {
             r.push((0.0, 50.0 + 20.0 * i as f64, 4.0));
@@ -511,7 +512,7 @@ mod tests {
 
     #[test]
     fn determinism() {
-        let roads = ss113();
+        let roads = test_roads();
         let a = Roughness::new(&RoughSpec::default(), &roads);
         let b = Roughness::new(&RoughSpec::default(), &roads);
         let c = Roughness::new(&spec(32e-6, 99), &roads);
@@ -577,7 +578,7 @@ mod tests {
 
     #[test]
     fn continuity() {
-        let roads = ss113();
+        let roads = test_roads();
         let ro = Roughness::new(&spec(32e-6, 11), &roads);
         let h = 0.01;
         let mut worst = 0.0f64;
@@ -715,7 +716,7 @@ mod tests {
 
     #[test]
     fn speed() {
-        let roads = ss113();
+        let roads = test_roads();
         let t0 = Instant::now();
         let ro = Roughness::new(&RoughSpec::default(), &roads);
         let gen = t0.elapsed().as_secs_f64() * 1e3;

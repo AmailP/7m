@@ -148,7 +148,7 @@ impl Sim {
                 self.terrain = Arc::new(self.layout.terrain());
                 self.road = None;
             }
-            SceneId::Ss113 | SceneId::TusaCefalu | SceneId::TusaVillage => {
+            SceneId::TusaCefalu | SceneId::TusaVillage => {
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
@@ -634,22 +634,22 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// Lot -> SS113 -> lot. Without the baked scene the switch must fail cleanly and leave
+    /// Lot -> Tusa-Cefalù -> lot. Without the baked scene the switch must fail cleanly and leave
     /// the lot as it was.
     #[test]
     fn scene_switch_round_trip() {
         let mut sim = Sim::new();
         let cones = sim.cones.len();
         assert!(cones > 0);
-        match sim.set_scene(SceneId::Ss113) {
+        match sim.set_scene(SceneId::TusaCefalu) {
             Err(e) => {
                 assert!(e.contains("not baked") || e.contains("m7scene"), "{e}");
                 assert_eq!(sim.scene, SceneId::Lot);
                 assert_eq!(sim.cones.len(), cones);
-                eprintln!("SS113 scene not baked: switch test reduced to the error path");
+                eprintln!("tusa-cefalu scene not baked: switch test reduced to the error path");
             }
             Ok(()) => {
-                assert_eq!(sim.scene, SceneId::Ss113);
+                assert_eq!(sim.scene, SceneId::TusaCefalu);
                 assert!(sim.cones.is_empty(), "no cones on the road");
                 assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
                 // Drive off from the start: 3 s of throttle, the car stays finite and on
@@ -690,7 +690,7 @@ mod tests {
                     sim.tick(&raw);
                 }
                 let lot_rate = 3000.0 / t0.elapsed().as_secs_f64();
-                eprintln!("full sim ticks/s (car + contacts), first 3 s from the start: SS113 {road_rate:.0}, lot {lot_rate:.0}");
+                eprintln!("full sim ticks/s (car + contacts), first 3 s from the start: tusa-cefalu {road_rate:.0}, lot {lot_rate:.0}");
                 assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
             }
         }

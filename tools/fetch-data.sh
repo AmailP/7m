@@ -3,7 +3,7 @@
 # (see README "Real roads", "Getting the scene data"). Every file is listed, with its size, sha256,
 # source and licence, in tools/data-manifest.txt.
 #
-#   tools/fetch-data.sh [options] ss113|tusa-cefalu|all
+#   tools/fetch-data.sh [options] tusa-cefalu|all
 #
 #   --dry-run              list what would be fetched and the total size; no network
 #   --check                verify what is on disk (size and sha256); no network
@@ -48,10 +48,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 case "$scene" in
-    ss113|tusa-cefalu) scenes="$scene" ;;
-    all) scenes="ss113 tusa-cefalu" ;;
-    "") echo "fetch-data: which scene? ss113, tusa-cefalu or all" >&2; usage ;;
-    *) die "unknown scene '$scene' (known: ss113, tusa-cefalu, all)" ;;
+    tusa-cefalu) scenes="$scene" ;;
+    all) scenes="tusa-cefalu" ;;
+    "") echo "fetch-data: which scene? tusa-cefalu or all" >&2; usage ;;
+    *) die "unknown scene '$scene' (known: tusa-cefalu, all)" ;;
 esac
 [ -f "$manifest" ] || die "$manifest is missing"
 

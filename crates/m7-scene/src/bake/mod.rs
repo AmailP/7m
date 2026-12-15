@@ -1,7 +1,7 @@
-//! The baker: a raw data folder (see `data/ss113/window.json`) -> one `Scene`.
+//! The baker: a raw data folder (see `data/tusa-cefalu/window.json`) -> one `Scene`.
 //!
-//! The SS113 specifics (which OSM ways make the road, where the stretch ends, the side
-//! road at the junction) are in [`Ss113`]; everything else is generic.
+//! The scene specifics (which road the route follows, where the stretch ends, where the
+//! car starts, the drivable areas) are in [`spec`]; everything else is generic.
 
 pub mod chain;
 pub mod compare;
@@ -81,14 +81,6 @@ fn build_main(route: &network::Route, dem: &input::Dem, dsm: Option<&input::Dem>
     let run = spec.runout as usize;
     // Sample range [lo, hi] of `smooth` kept, and the barrier stations relative to lo.
     let (lo, hi) = match spec.extent {
-        Extent::Half(h) => {
-            let o = chain::nearest_index(&smooth, [0.0, 0.0]);
-            let half = (h + spec.runout) as usize;
-            if o < half || o + half >= smooth.len() {
-                return Err(format!("{} stretch runs off the OSM data", spec.route_ref));
-            }
-            (o - half, o + half)
-        }
         Extent::Ends(ends) => {
             let at = |ll: [f64; 2]| chain::nearest_index(&smooth, frame.latlon_to_local(ll[0], ll[1]));
             let (a, b) = (at(ends[0]), at(ends[1]));
@@ -108,10 +100,6 @@ fn build_main(route: &network::Route, dem: &input::Dem, dsm: Option<&input::Dem>
             let (a, z) = region::route_range(&pts, 0, pts.len() - 1, b).ok_or(format!("{} does not run through the region", spec.route_ref))?;
             let last = pts.len() - 1;
             let open = match spec.extent {
-                Extent::Half(h) => {
-                    let o = chain::nearest_index(&pts, [0.0, 0.0]) as f64;
-                    ((o - h).ceil().max(0.0) as usize, ((o + h).floor() as usize).min(last))
-                }
                 Extent::Ends(_) => (spec.runout.ceil() as usize, (last as f64 - spec.runout).floor() as usize),
             };
             near = Some((region::near_run(&pts, 0, last, 20, crop), region::near_run(&pts, open.0, open.1, 4, crop)));
@@ -132,10 +120,7 @@ fn build_main(route: &network::Route, dem: &input::Dem, dsm: Option<&input::Dem>
     let profile = road::profile_with(dem, &pts, &nrm, 0.10, &decks);
     let origin_i = chain::nearest_index(&pts, [0.0, 0.0]);
     let origin_s = origin_i as f64;
-    let barrier = match spec.extent {
-        Extent::Half(h) if keep.is_none() => [origin_s - h, origin_s + h],
-        _ => [spec.runout, (n - 1) as f64 - spec.runout],
-    };
+    let barrier = [spec.runout, (n - 1) as f64 - spec.runout];
 
     // Separation of the two directions (dual carriageway) -> hatched median.
     let (fwd_i, bwd_i) = (index::SegIndex::new(vec![route.fwd.clone()], 16.0), index::SegIndex::new(vec![route.bwd.clone()], 16.0));
@@ -473,11 +458,6 @@ fn barrier_line(t: &SceneTerrain, road: usize, s: f64) -> Line3 {
     Line3 { pts }
 }
 
-/// Bake the scene from a data folder.
-pub fn bake(dir: &Path) -> Result<Baked, String> {
-    bake_with(dir, &spec::SS113)
-}
-
 pub fn bake_with(dir: &Path, spec: &Spec) -> Result<Baked, String> {
     bake_opts(dir, spec, None)
 }
@@ -643,7 +623,6 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
 
     let (start_i, west) = match spec.start {
-        Start::Origin => (main.origin_s as usize, false),
         Start::Near { latlon, west } => {
             let i = chain::nearest_index(&main_pts, frame.latlon_to_local(latlon[0], latlon[1]));
             (i.clamp(main.barrier[0] as usize + 60, main.barrier[1] as usize - 60), west)

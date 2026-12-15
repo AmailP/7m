@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the web version of 7m into web/dist/ (see README, "Web build").
 #
-#   web/build.sh                 release wasm + the ss113 scene
+#   web/build.sh                 release wasm + the tusa-cefalu scene
 #   SCENES="" web/build.sh       the parking lot only
 #   WASM_OPT=0 web/build.sh      skip wasm-opt even when it is installed
 #
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 
 OUT=web/dist
 TARGET_DIR=${CARGO_TARGET_DIR:-target}
-SCENES=${SCENES-ss113}
+SCENES=${SCENES-tusa-cefalu}
 SCENE_DIR=${M7_SCENES:-assets/scenes}
 
 want=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)

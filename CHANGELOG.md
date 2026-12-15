@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## Unreleased
+
+- Removed the short early test road scene (`ss113`); Tusa to Cefalù is the real-road scene.
+
+## 0.2.0
 
 - The game is now called just "7m" (it was "7m: Parking Lot Drift").
 - Windows package: one-click launchers for the road and the parking lot, a short how-to, and "Send my notes", which packs the notes folder into one zip to send.

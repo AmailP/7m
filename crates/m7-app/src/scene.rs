@@ -11,7 +11,6 @@ use std::sync::{Arc, OnceLock};
 pub enum SceneId {
     #[default]
     Lot,
-    Ss113,
     TusaCefalu,
     /// A region bake of Tusa - Cefalu (`m7-bake --region village`: the village of Castel
     /// di Tusa only, for quick map edits; not in the shipped scenes).
@@ -20,7 +19,7 @@ pub enum SceneId {
 
 impl SceneId {
     /// Every scene, in the order the N key cycles through them.
-    pub const ALL: [SceneId; 4] = [SceneId::Lot, SceneId::Ss113, SceneId::TusaCefalu, SceneId::TusaVillage];
+    pub const ALL: [SceneId; 3] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
@@ -28,7 +27,6 @@ impl SceneId {
     pub fn key(self) -> &'static str {
         match self {
             SceneId::Lot => "lot",
-            SceneId::Ss113 => "ss113",
             SceneId::TusaCefalu => "tusa-cefalu",
             SceneId::TusaVillage => "tusa-village",
         }
@@ -36,7 +34,6 @@ impl SceneId {
     pub fn label(self) -> &'static str {
         match self {
             SceneId::Lot => "parking lot",
-            SceneId::Ss113 => "SS113 (real road)",
             SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
         }

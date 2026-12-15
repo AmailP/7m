@@ -81,7 +81,7 @@ Press H or F1 in the game for the same list.
 | Z | shift down (1 -> N -> R) |
 | R | reset the car where it is (on a road: in the nearest lane) |
 | Backspace | back to the start, reset the cones |
-| N | scene: parking lot / SS113 / SS113 Castel di Tusa - Cefalù (only the baked ones, see "Real roads") |
+| N | scene: parking lot / SS113 Castel di Tusa - Cefalù (if baked, see "Real roads") |
 | C | camera: chase / cockpit / orbit / top-down (mouse drag and wheel orbit) |
 | E | engine: 2.0 l / 180 bhp or 1.6 l / 135 bhp |
 | T | input aids on / off |
@@ -339,7 +339,7 @@ timeline: click or drag on a plot to scrub, and the car, cameras and HUD show th
 
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see "Where your files live"). The last columns say where the car was: `x`, `y`,
-`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `ss113`), and on
+`z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
 the road `road` (index), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
@@ -380,22 +380,16 @@ above 2 g). On the parking lot only impacts are listed, by position.
 
 ## Real roads
 
-Besides the parking lot there are two real-road scenes on the SS113 on the north coast
-of Sicily:
+Besides the parking lot there is one real-road scene on the north coast of Sicily,
+`tusa-cefalu`: the whole SS113 from Castel di Tusa to Cefalù, 29.0 km between the end
+barriers (the straight-line distance is about 25 km), through Finale, Pollina's coast,
+Sant'Ambrogio and the Cefalù through-road with its tunnel and roundabouts, over the
+Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
+right-hand lane facing west (towards Cefalù).
 
-- `ss113`: about 3 km east of Cefalù (around 38.0114 N, 14.2173 E), with the junction
-  towards the motorway at the start: its slip roads, and the side road through a short
-  tunnel.
-- `tusa-cefalu`: the whole SS113 from Castel di Tusa to Cefalù, 29.0 km between the end
-  barriers (the straight-line distance is about 25 km), through Finale, Pollina's coast,
-  Sant'Ambrogio and the Cefalù through-road with its tunnel and roundabouts, over the
-  Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
-  right-hand lane facing west (towards Cefalù).
-
-Each is built from map data by a baker into one file, `assets/scenes/<name>.m7scene`
-(about 7.4 MB and 64 MB); the game only ever reads that file. Start with
-`7m --scene ss113` or `7m --scene tusa-cefalu`, or press N in the game to cycle the
-baked scenes. `--at STATION|TOWN` starts at a station (metres along the route) or at a
+It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
+(about 64 MB); the game only ever reads that file. Start with `7m --scene tusa-cefalu`,
+or press N in the game to switch between the parking lot and the road. `--at STATION|TOWN` starts at a station (metres along the route) or at a
 place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
 shows the scene, the kilometre along the route, the distance to the town at the end of
 the route ahead and the next place. Without the file the game stays in the parking lot
@@ -407,7 +401,7 @@ data is fetched with
 
 ```sh
 tools/fetch-data.sh --dry-run all   # what is missing, from where, how big (no network)
-tools/fetch-data.sh all             # or ss113 / tusa-cefalu
+tools/fetch-data.sh all             # or tusa-cefalu (the only scene)
 tools/fetch-data.sh --check all     # verify what is on disk (no network)
 ```
 
@@ -415,33 +409,32 @@ Every file is listed with its size, SHA-256, source and licence in
 `tools/data-manifest.txt`; the script skips files already there, checks each download
 against the manifest, never deletes anything, and ends with the bake commands.
 
-- Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB, shared by both scenes: downloaded
+- Copernicus GLO-30 elevation model, 4 tiles, 83.6 MB: downloaded
   from the public open-data bucket `copernicus-dem-30m` on AWS (no sign-in). Credit:
   "Contains modified Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and
   Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA".
-- Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB (`ss113` needs 8 of
-  them, 32.0 MB): CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
+- Ministry lidar (DTM and DSM first return, 2 m), 52 tiles, 208.2 MB: CC BY 4.0, credit "Ministero dell'Ambiente e della Sicurezza
   Energetica — Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar)". The
   Ministry offers them only through its interactive download application
   (https://sim.mase.gov.it/pst/), so they cannot be fetched by the script: download the
   zips there (the script prints which tiles) and pass them with
   `--lidar-archive FILE_OR_FOLDER`, or pass an archive of the tiles by URL if the
   project publishes one. Checksums are verified either way.
-- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (193 tiles,
-  20.1 MB) from the Sicilian regional map service. They have no stated licence: a
+- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (163 tiles,
+  16.4 MB) from the Sicilian regional map service. They have no stated licence: a
   measuring reference only, never to be committed or redistributed. The bake does not
   need them (it uses `crates/m7-scene/measurements/<scene>.txt` and gives the same bytes).
 - Never fetched: `dem_2m.tif` (regional model, licence not cleared; only for
   `--compare-sitr`).
 
-All in all 291.8 MB for both scenes (115.7 MB for `ss113` alone), without orthophotos.
+All in all 291.8 MB, without orthophotos.
 
-**Baking.** The raw data goes in `data/ss113/` and `data/tusa-cefalu/` (not in the
-repository):
+**Baking.** The raw data goes in `data/tusa-cefalu/` (not in the repository), except the
+lidar tiles:
 
 - `window.json`: the window, its origin and where the inputs are (see its `terrain`
-  section; `tusa-cefalu` reads the lidar tiles from `../ss113/mase/` and needs the tiles
-  covering 13.98-14.30 E, 38.00-38.04 N there).
+  section; it reads the lidar tiles from `../ss113/mase/`, the folder of an early test
+  scene since removed, and needs the tiles covering 13.98-14.30 E, 38.00-38.04 N there).
 - `mase/dtm/*.tiff` and `mase/dsm_first/*.tiff`: the lidar terrain model (bare earth) and
   surface model (first return) from the Ministry of the Environment's national geoportal
   (Ministero dell'Ambiente e della Sicurezza Energetica, Geoportale Nazionale; Piano
@@ -451,7 +444,7 @@ repository):
   `<LON>` are the tile's south-west corner in hundredths of a degree (`C38001402` = 38.00 N,
   14.02 E); each covers 0.02 x 0.02 degrees in 1000 x 1000 pixels (WGS84 longitude /
   latitude, -9999 = no data). Put the tiles that cover the window in the two folders (more
-  do no harm: the baker reads only those touching the window, 4 of each here).
+  do no harm: the baker reads only those touching the window, 26 of each here).
 - `osm.json`: OpenStreetMap ways and nodes (Overpass JSON with geometry; an optional
   `osm_extra.json` adds more).
 - `ortho/*.jpg` (optional): orthophoto tiles (AGEA 2019, via the regional map service),
@@ -466,7 +459,7 @@ repository):
   and `--no-ortho` bakes from it even with the tiles there.
 - `dem_2m.tif` (optional): the regional SITR 2 m model, used only for
   `m7-bake --compare-sitr` (a comparison report); it does not go into the scene.
-- `data/panorama/copernicus/` (shared by both scenes; the `panorama` key of
+- `data/panorama/copernicus/` (outside the scene's folder; the `panorama` key of
   `window.json` can point elsewhere): the Copernicus GLO-30 elevation model tiles
   `Copernicus_DSM_COG_10_N{37,38}_00_E0{13,14}_00_DEM.tif` (1 x 1 degree, about 30 m,
   deflate-compressed GeoTIFF, sea = 0). They give the distant scenery (the Madonie and
@@ -481,18 +474,16 @@ with the roads, junctions, embankments and cuttings carved in.
 Then
 
 ```sh
-cargo run --release -p m7-scene --bin m7-bake                         # data/ss113 -> assets/scenes/ss113.m7scene
 cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu  # data/tusa-cefalu -> assets/scenes/tusa-cefalu.m7scene
-cargo run --release -p m7-scene --bin m7-bake -- data/ss113 out.m7scene --views views/
+cargo run --release -p m7-scene --bin m7-bake -- data/tusa-cefalu out.m7scene --views views/
 cargo run --release -p m7-scene --bin m7-bake -- --info assets/scenes/tusa-cefalu.m7scene
 ```
 
 `--views` writes orthophoto crops with the baked road edges, guard rails and railway on
 top, for checking; `--compare-sitr` adds the lidar vs SITR comparison to the report (and,
-with `--views`, a difference map). The `ss113` bake takes a few seconds, `tusa-cefalu`
-about a minute and 5.2 GB of memory (the lidar of the whole 27 x 5 km window at 2 m);
-both are deterministic (same input, same bytes) and print a progress line per stage and
-what they found and decided. The game looks for the file in
+with `--views`, a difference map). The bake takes about a minute and 5.2 GB of memory
+(the lidar of the whole 27 x 5 km window at 2 m); it is deterministic (same input, same
+bytes) and prints a progress line per stage and what it found and decided. The game looks for the file in
 `$M7_SCENES/`, `assets/scenes/` in the working directory or next to the executable, and
 `scenes/` in the user folder. The only scene-specific settings (road number, the two end
 points or the length, the start, how far the side roads are drivable) are in
@@ -546,7 +537,7 @@ each node (straight through roundabouts), until the number resumes.
   hatchbacks and boxy two-door sports saloons, sixteen paint colours, all to realistic
   dimensions) stand at the kerb of the village streets and of the main road through the
   towns, a few on squares and quays along a wall, and single ones in lay-bys of the open
-  road (`tusa-cefalu` 127, densest in Castel di Tusa and Cefalù; a few on `ss113`):
+  road (127, densest in Castel di Tusa and Cefalù):
   placed by the game from the baked data (the same every time), solid like the walls, never
   in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
   ground steeper than 12 %; drawn as two boxes each on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
@@ -805,7 +796,7 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--size WxH` | window size (default 1600x900) |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see "Graphics quality and frame rate") |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE` |
-| `--scene lot\|ss113` | start in the parking lot (default) or on the SS113 (needs the baked scene) |
+| `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on the SS113 from Castel di Tusa to Cefalù (needs the baked scene) |
 | `--at x,z,yaw_deg` | start the car somewhere else (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road`) |
@@ -956,7 +947,7 @@ This is 0.2: the first release with a real road and a Windows build.
   drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
   beside the game, and `7m.exe` has no icon yet.
 - macOS builds are ad-hoc signed, not notarised (see "Download and first run").
-- One car, one parking lot and one real road (plus the SS113 scene if you bake it yourself), no sound
+- One car, one parking lot and one real road, no sound
   settings beyond the M key.
 
 ## Licence
@@ -966,20 +957,19 @@ Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or th
 
 ### Web build
 
-A browser version (WebGL2; the parking lot and the SS113 scene, keyboard and gamepad, no
-force feedback) is built by hand with a script, not in CI:
+A browser version (WebGL2; the parking lot and the Castel di Tusa - Cefalù road, keyboard
+and gamepad, no force feedback) is built by hand with a script, not in CI:
 
     rustup target add wasm32-unknown-unknown
     cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked
     web/build.sh
     python3 -m http.server 8080 --directory web/dist   # then open http://localhost:8080/
 
-`web/dist/` holds the page, the JS and wasm, and `assets/scenes/ss113.m7scene` (copied from
-`$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh` leaves it out,
-`SCENES="ss113 tusa-cefalu"` adds more). wasm-opt is used when it is installed
-(`WASM_OPT=0` skips it). Serve the folder from any static web server.
+`web/dist/` holds the page, the JS and wasm, and `assets/scenes/tusa-cefalu.m7scene`
+(about 64 MB, copied from `$M7_SCENES` or `assets/scenes/`; `SCENES="" web/build.sh`
+leaves it out). wasm-opt is used when it is installed (`WASM_OPT=0` skips it). Serve the folder from any static web server.
 
-Options go in the address: `?scene=ss113` (default: the parking lot), `?quality=low|medium|high`
+Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?quality=low|medium|high`
 (default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.

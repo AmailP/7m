@@ -1,11 +1,11 @@
 //! The web build's start (wasm32 only; see `web/` and `web/build.sh`).
 //!
-//! The page's address gives what the command line gives natively: `?scene=ss113` (default
-//! the parking lot), `?quality=low|medium|high|auto` (default auto, with the governor),
-//! and `?setup=NAME`, `?at=...` as `--setup` / `--at`. A road scene's file is downloaded
-//! from `assets/scenes/<name>.m7scene` next to the page first, with its progress on the
-//! page's loading line, and handed to `scene` as bytes; then the game starts as natively
-//! with those options. User files go to the browser's storage (`store`).
+//! The page's address gives what the command line gives natively: `?scene=tusa-cefalu`
+//! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
+//! governor), and `?setup=NAME`, `?at=...` as `--setup` / `--at`. A road scene's file is
+//! downloaded from `assets/scenes/<name>.m7scene` next to the page first, with its progress
+//! on the page's loading line, and handed to `scene` as bytes; then the game starts as
+//! natively with those options. User files go to the browser's storage (`store`).
 
 use bevy::prelude::*;
 use wasm_bindgen::JsCast;
@@ -238,8 +238,8 @@ mod tests {
     #[test]
     fn query_to_args() {
         assert_eq!(
-            args_from_query("?scene=ss113&quality=low&x=1"),
-            ["7m", "--scene", "ss113", "--quality", "low"]
+            args_from_query("?scene=tusa-cefalu&quality=low&x=1"),
+            ["7m", "--scene", "tusa-cefalu", "--quality", "low"]
         );
         assert_eq!(args_from_query(""), ["7m"]);
         assert_eq!(args_from_query("?at=100%2C20"), ["7m", "--at", "100,20"]);
