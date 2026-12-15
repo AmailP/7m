@@ -3,7 +3,9 @@
 //!
 //! Coordinates: SI, right-handed, X forward, Y up, Z right. The road is a [`terrain::Terrain`] height field (flat Y = 0 by default).
 
+pub mod axle;
 pub mod car;
+pub mod cars;
 pub mod chassis;
 pub mod driveline;
 pub mod engine;

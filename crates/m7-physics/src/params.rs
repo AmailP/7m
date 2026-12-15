@@ -1,64 +1,16 @@
-//! Vehicle data: `CarParams::roadster()` collects every physical parameter.
+//! The car description: [`CarParams`] collects every physical parameter of one car. The
+//! cars themselves are in [`crate::cars`] (`CarParams::roadster()`).
 //!
 //! Coordinates: chassis frame, X forward, Y up, Z right, origin on the ground plane at
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-use crate::driveline::{BrakeParams, DrivelineParams};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, Suspension};
+use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
-
-/// Front double-wishbone corner (right-hand side; the left is the mirror image).
-#[derive(Clone, Debug)]
-pub struct FrontCorner {
-    pub wheel_centre: Vector3<f64>,
-    pub lower_ball_joint: Vector3<f64>,
-    pub upper_ball_joint: Vector3<f64>,
-    pub tie_rod_outer: Vector3<f64>,
-    /// Frame node names (without side suffix) of the inner pivots.
-    pub lower_front_node: String,
-    pub lower_rear_node: String,
-    pub upper_front_node: String,
-    pub upper_rear_node: String,
-    pub rack_node: String,
-    /// Inner tie-rod joint relative to the rack mount node, rack centred.
-    pub tie_rod_inner_offset: Vector3<f64>,
-    /// Coil-over: frame node at the top; the bottom is on the lower ball joint.
-    pub coilover_node: String,
-    /// Unsprung assembly (upright, hub, brake, wheel, tyre, share of links).
-    pub mass: f64,
-    pub cg: Vector3<f64>,
-    /// Principal inertia about the CG (non-spinning parts), chassis axes [kg m²].
-    pub inertia: Vector3<f64>,
-    /// Static camber [deg] (negative: top of the wheel inwards) and toe-in per side [deg],
-    /// set at the hub/upright (shims, track-rod length).
-    pub static_camber_deg: f64,
-    pub static_toe_in_deg: f64,
-    /// Caster adjustment [deg] added to the ball-joint geometry by moving the upper ball
-    /// joint fore/aft (wishbone shims); positive = more caster.
-    pub caster_adjust_deg: f64,
-}
-
-/// de Dion rear axle (right-hand points given; mirrored where paired).
-#[derive(Clone, Debug)]
-pub struct DeDion {
-    pub wheel_centre: Vector3<f64>,
-    /// Lower A-frame apex on the tube centre.
-    pub a_frame_apex: Vector3<f64>,
-    pub a_frame_node: String,
-    /// Radius arm: point on the hub carrier and the frame node it runs forward to.
-    pub radius_arm_body: Vector3<f64>,
-    pub radius_arm_node: String,
-    pub coilover_body: Vector3<f64>,
-    pub coilover_node: String,
-    pub mass: f64,
-    pub cg: Vector3<f64>,
-    pub inertia: Vector3<f64>,
-    pub static_camber_deg: f64,
-    pub static_toe_in_deg: f64,
-}
 
 /// Coil-over spring/damper unit with bump and droop stops.
 #[derive(Clone, Debug)]
@@ -125,6 +77,53 @@ pub struct Aero {
     pub centre_of_pressure: Vector3<f64>,
 }
 
+/// Penalty contact of the body against the ground: frame nodes (and the sump, which hangs
+/// below them) bearing on the road.
+#[derive(Clone, Debug)]
+pub struct BodyContact {
+    /// Contact points: symmetric frame node pairs (base name, without side suffix) and a
+    /// vertical offset [m] (e.g. a sump hanging below the bottom rails). At most 20 pairs.
+    pub points: Vec<(String, f64)>,
+    /// Stiffness [N/m] and damping [N s/m] per point (local crush of a steel tube / sump
+    /// on asphalt), sliding friction and its regularisation speed [m/s].
+    pub k: f64,
+    pub c: f64,
+    pub mu: f64,
+    pub v0: f64,
+    /// Largest normal force one point passes into the frame [N]: the crush strength of a
+    /// frame node bearing on the ground. A harder hit crushes the node, a permanent set
+    /// (`Car::under_set`) that is not given back.
+    pub max: f64,
+}
+
+/// The body structure: its frame definition plus the named nodes the car is attached to
+/// that are not part of a suspension, final drive or engine mount.
+#[derive(Clone, Debug)]
+pub struct Body {
+    pub frame: FrameDef,
+    /// Frame twist is reported between the axle planes through these symmetric node pairs
+    /// (base names; front, rear).
+    pub twist_nodes: [String; 2],
+    pub contact: BodyContact,
+}
+
+/// The rim bearing on the ground once the tyre carcass has bottomed out.
+#[derive(Clone, Debug)]
+pub struct Rim {
+    /// Tyre deflection at which the carcass bottoms out and the rim bears [m] (about 85%
+    /// of the section height).
+    pub bottoming: f64,
+    /// Contact stiffness [N/m] and damping [N s/m] of the rim on the ground (a steel rim
+    /// flange crushing on asphalt), and its sliding friction.
+    pub k: f64,
+    pub c: f64,
+    pub mu: f64,
+    /// Largest force the rim passes to the suspension [N]: a harder hit bends the
+    /// suspension (wishbones, upright, axle tube), a permanent set (`Car::collapse`) that
+    /// is not given back.
+    pub max: f64,
+}
+
 /// Every physical parameter of the car.
 #[derive(Clone, Debug)]
 pub struct CarParams {
@@ -136,27 +135,33 @@ pub struct CarParams {
     /// Modal damping ratio of the frame.
     pub modal_damping: f64,
     pub gravity: f64,
-    pub frame: FrameDef,
+    pub body: Body,
     pub frame_params: FrameParams,
     pub wheelbase: f64,
     pub track_front: f64,
     pub track_rear: f64,
-    pub front: FrontCorner,
-    pub rear: DeDion,
+    pub front: Axle,
+    pub rear: Axle,
+    /// Spring/damper units of each axle (rates and stops; the suspension kind says where
+    /// they act).
     pub front_coilover: CoilOver,
     pub rear_coilover: CoilOver,
-    /// Front anti-roll bar, as force per metre of left/right wheel travel difference [N/m].
+    /// Anti-roll bars, as force per metre of left/right wheel travel difference [N/m]
+    /// (used on axles whose suspension kind has a bar).
     pub front_arb: f64,
+    pub rear_arb: f64,
     pub tyre_front: TyreParams,
     pub tyre_rear: TyreParams,
+    pub rim: Rim,
     pub engine: EngineParams,
+    pub drive: DriveLayout,
     pub driveline: DrivelineParams,
     pub brakes: BrakeParams,
     pub aero: Aero,
     pub steering: Steering,
     /// Static cross weight (FL+RR)/total set by the spring perches.
     pub cross_weight: f64,
-    /// Gear selected at start / after reset (−1 R, 0 N, 1..5).
+    /// Gear selected at start / after reset (−1 R, 0 N, 1.. forward).
     pub start_gear: i32,
     /// Settling time used by `Car::new` [s].
     pub settle_time: f64,
@@ -165,95 +170,38 @@ pub struct CarParams {
 impl CarParams {
     /// The lightweight open-wheel roadster (2.0 l engine) with a 75 kg driver.
     pub fn roadster() -> CarParams {
-        let v = Vector3::new;
-        let wheelbase = 2.225;
-        let track_front = 1.336;
-        let track_rear = 1.316;
-        let xf = wheelbase / 2.0;
-        let xr = -wheelbase / 2.0;
-        // Design wheel-centre height: tyre radius minus static deflection (~8 mm).
-        let wc_y = 0.262;
-        CarParams {
-            max_step: 0.001,
-            n_flex: 6,
-            flex_cap_hz: 150.0,
-            modal_damping: 0.03,
-            gravity: 9.81,
-            frame: FrameDef::roadster(),
-            frame_params: FrameParams::default(),
-            wheelbase,
-            track_front,
-            track_rear,
-            front: FrontCorner {
-                wheel_centre: v(xf, wc_y, track_front / 2.0),
-                lower_ball_joint: v(xf, 0.135, 0.590),
-                upper_ball_joint: v(1.090, 0.395, 0.560),
-                tie_rod_outer: v(1.230, 0.180, 0.600),
-                lower_front_node: "LF".into(),
-                lower_rear_node: "LR".into(),
-                upper_front_node: "UF".into(),
-                upper_rear_node: "UR".into(),
-                rack_node: "RK".into(),
-                tie_rod_inner_offset: v(0.0, -0.004, 0.120),
-                coilover_node: "CT".into(),
-                mass: 22.0,
-                cg: v(xf, 0.255, 0.640),
-                inertia: v(0.35, 0.35, 0.10),
-                static_camber_deg: -1.7,
-                static_toe_in_deg: 0.0,
-                caster_adjust_deg: 0.0,
-            },
-            rear: DeDion {
-                wheel_centre: v(xr, wc_y, track_rear / 2.0),
-                a_frame_apex: v(-1.150, 0.170, 0.0),
-                a_frame_node: "AB".into(),
-                radius_arm_body: v(xr, 0.330, 0.560),
-                radius_arm_node: "BM".into(),
-                coilover_body: v(-1.135, 0.300, 0.530),
-                coilover_node: "QT".into(),
-                mass: 62.0,
-                cg: v(-1.105, 0.255, 0.0),
-                inertia: v(18.0, 18.5, 1.5),
-                static_camber_deg: -0.6,
-                static_toe_in_deg: 0.05,
-            },
-            front_coilover: CoilOver {
-                rate: 21_000.0,
-                bump_damping: 2_000.0,
-                rebound_damping: 3_800.0,
-                bump_gap: 0.040,
-                bump_rate: 150_000.0,
-                droop_gap: 0.060,
-                droop_rate: 300_000.0,
-                perch_offset: 0.0,
-            },
-            rear_coilover: CoilOver {
-                rate: 33_000.0,
-                bump_damping: 1_800.0,
-                rebound_damping: 3_300.0,
-                bump_gap: 0.045,
-                bump_rate: 150_000.0,
-                droop_gap: 0.070,
-                droop_rate: 300_000.0,
-                perch_offset: 0.0,
-            },
-            front_arb: 4_000.0,
-            tyre_front: TyreParams::front(),
-            tyre_rear: TyreParams::rear(),
-            engine: EngineParams::i4_2000(),
-            driveline: DrivelineParams::roadster(),
-            brakes: BrakeParams::roadster(),
-            aero: Aero {
-                rho: 1.225,
-                cda: 0.92,
-                cla_front: 0.10,
-                cla_rear: 0.05,
-                centre_of_pressure: v(0.0, 0.45, 0.0),
-            },
-            steering: Steering { rack_travel: 0.050, rack_per_rad: 0.0088, tau: 0.02 },
-            cross_weight: 0.5,
-            start_gear: 1,
-            settle_time: 3.0,
+        crate::cars::roadster::params()
+    }
+
+    pub fn axle(&self, axle: usize) -> &Axle {
+        if axle == 0 {
+            &self.front
+        } else {
+            &self.rear
+        }
+    }
+
+    pub fn coilover(&self, axle: usize) -> &CoilOver {
+        if axle == 0 {
+            &self.front_coilover
+        } else {
+            &self.rear_coilover
+        }
+    }
+
+    pub fn arb(&self, axle: usize) -> f64 {
+        if axle == 0 {
+            self.front_arb
+        } else {
+            self.rear_arb
+        }
+    }
+
+    pub fn tyre(&self, axle: usize) -> &TyreParams {
+        if axle == 0 {
+            &self.tyre_front
+        } else {
+            &self.tyre_rear
         }
     }
 }

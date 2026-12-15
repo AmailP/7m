@@ -161,12 +161,13 @@ fn inertia(car: &Car) {
         let d = i.sprung_cg - cg;
         d.x * d.x + d.z * d.z
     };
+    let (front, rear) = (p.front.double_wishbone().expect("double-wishbone front"), p.rear.de_dion().expect("de Dion rear"));
     for z in [-1.0, 1.0] {
-        let c = Vector3::new(p.front.cg.x, p.front.cg.y, z * p.front.cg.z) - cg;
-        izz += p.front.inertia.y + p.front.mass * (c.x * c.x + c.z * c.z);
+        let c = Vector3::new(front.cg.x, front.cg.y, z * front.cg.z) - cg;
+        izz += front.inertia.y + front.mass * (c.x * c.x + c.z * c.z);
     }
-    let c = p.rear.cg - cg;
-    izz += p.rear.inertia.y + p.rear.mass * (c.x * c.x + c.z * c.z);
+    let c = rear.cg - cg;
+    izz += rear.inertia.y + rear.mass * (c.x * c.x + c.z * c.z);
     println!("\n=== Yaw inertia ===\nsprung about own CG {:.0} kg m^2, whole car about car CG {:.0} kg m^2 (reference 550-750), k = {:.3} m", i.sprung_inertia[(1, 1)], izz, (izz / i.total_mass).sqrt());
 }
 
@@ -491,7 +492,8 @@ fn alignment() {
         let toe_in = if w % 2 == 0 { -h } else { h };
         println!("{}: camber {:+.2} deg, toe-in {:+.3} deg", names[w], tl.wheels[w].camber.to_degrees(), toe_in);
     }
-    let (l, u) = (p.front.lower_ball_joint, p.front.upper_ball_joint);
+    let front = p.front.double_wishbone().expect("double-wishbone front");
+    let (l, u) = (front.lower_ball_joint, front.upper_ball_joint);
     let dy = u.y - l.y;
     println!(
         "front caster {:.2} deg, kingpin inclination {:.2} deg (from ball joints)",

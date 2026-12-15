@@ -82,14 +82,14 @@ impl FrameDef {
         self.names.iter().position(|n| n == name)
     }
 
-    fn add(&mut self, name: &str, p: [f64; 3]) {
+    pub(crate) fn add(&mut self, name: &str, p: [f64; 3]) {
         assert!(self.try_index(name).is_none(), "duplicate node {name}");
         self.names.push(name.to_string());
         self.nodes.push(Vector3::new(p[0], p[1], p[2]));
     }
 
     /// Add a node on the right (+z) and its mirror on the left; z == 0 adds one centre node.
-    fn node(&mut self, name: &str, x: f64, y: f64, z: f64) {
+    pub(crate) fn node(&mut self, name: &str, x: f64, y: f64, z: f64) {
         if z == 0.0 {
             self.add(name, [x, y, 0.0]);
         } else {
@@ -99,12 +99,12 @@ impl FrameDef {
     }
 
     /// Resolve a symmetric name on one side ("r"/"l"); centre nodes have no suffix.
-    fn side(&self, name: &str, s: &str) -> usize {
+    pub(crate) fn side(&self, name: &str, s: &str) -> usize {
         self.try_index(&format!("{name}_{s}")).unwrap_or_else(|| self.index(name))
     }
 
     /// Member on both sides.
-    fn tube(&mut self, a: &str, b: &str, kind: TubeKind) {
+    pub(crate) fn tube(&mut self, a: &str, b: &str, kind: TubeKind) {
         for s in ["r", "l"] {
             let (ia, ib) = (self.side(a, s), self.side(b, s));
             self.tubes.push((ia, ib, kind));
@@ -112,12 +112,12 @@ impl FrameDef {
     }
 
     /// Cross member joining the right and left copies of a node.
-    fn cross(&mut self, a: &str, b: &str, kind: TubeKind) {
+    pub(crate) fn cross(&mut self, a: &str, b: &str, kind: TubeKind) {
         let (ia, ib) = (self.side(a, "r"), self.side(b, "l"));
         self.tubes.push((ia, ib, kind));
     }
 
-    fn panel(&mut self, c: [&str; 4]) {
+    pub(crate) fn panel(&mut self, c: [&str; 4]) {
         for s in ["r", "l"] {
             let p = [self.side(c[0], s), self.side(c[1], s), self.side(c[2], s), self.side(c[3], s)];
             self.panels.push(p);
@@ -125,222 +125,21 @@ impl FrameDef {
     }
 
     /// Lumped mass split equally over the right and left copies.
-    fn mass_sym(&mut self, name: &str, kg: f64, label: &str) {
+    pub(crate) fn mass_sym(&mut self, name: &str, kg: f64, label: &str) {
         for s in ["r", "l"] {
             let i = self.side(name, s);
             self.masses.push((i, kg * 0.5, label.to_string()));
         }
     }
 
-    fn mass_at(&mut self, name: &str, kg: f64, label: &str) {
+    pub(crate) fn mass_at(&mut self, name: &str, kg: f64, label: &str) {
         let i = self.index(name);
         self.masses.push((i, kg, label.to_string()));
     }
 
-    /// The hand-authored roadster spaceframe with its lumped masses.
+    /// The roadster's spaceframe (see [`crate::cars::roadster::frame`]).
     pub fn roadster() -> FrameDef {
-        use TubeKind::{Main as M, Secondary as S};
-        let mut f = FrameDef::default();
-        // ---- Nodes (right side; mirrored) -------------------------------------------
-        // Nose frame.
-        f.node("NB", 1.450, 0.140, 0.225); // nose bottom
-        f.node("NT", 1.450, 0.400, 0.200); // nose top
-        // Front suspension bay: wishbone pivots are frame nodes.
-        f.node("LF", 1.250, 0.130, 0.225); // lower wishbone front pivot
-        f.node("UF", 1.205, 0.370, 0.270); // upper wishbone front pivot
-        f.node("RK", 1.230, 0.175, 0.140); // steering rack mount
-        f.node("LR", 0.975, 0.130, 0.245); // lower wishbone rear pivot
-        f.node("UR", 0.985, 0.370, 0.280); // upper wishbone rear pivot
-        f.node("CT", 1.095, 0.500, 0.380); // front coil-over top mount
-        // Engine bay.
-        f.node("EB", 0.700, 0.120, 0.330); // bottom rail
-        f.node("EM", 0.700, 0.290, 0.330); // engine mount
-        f.node("ET", 0.700, 0.480, 0.330); // top rail
-        // Footwell / scuttle station.
-        f.node("SB", 0.300, 0.120, 0.480);
-        f.node("SM", 0.300, 0.330, 0.490);
-        f.node("ST", 0.300, 0.560, 0.490);
-        f.node("SH", 0.300, 0.670, 0.250); // scuttle hoop
-        f.node("TF", 0.300, 0.120, 0.120); // tunnel front bottom
-        f.node("TT", 0.300, 0.420, 0.110); // tunnel front top (gearbox mount)
-        f.node("SC", 0.300, 0.700, 0.000); // scuttle hoop centre
-        // Cockpit.
-        f.node("CB", -0.230, 0.120, 0.500);
-        f.node("CU", -0.230, 0.560, 0.500);
-        f.node("MB", -0.230, 0.120, 0.120); // tunnel mid bottom
-        f.node("MT", -0.230, 0.400, 0.110); // tunnel mid top
-        // Rear bulkhead.
-        f.node("BB", -0.750, 0.120, 0.500);
-        f.node("BM", -0.750, 0.320, 0.500); // radius arm front pivot
-        f.node("BT", -0.750, 0.580, 0.500);
-        f.node("AB", -0.750, 0.120, 0.150); // A-frame front pivot
-        f.node("AT", -0.750, 0.420, 0.130);
-        f.node("BC", -0.750, 0.580, 0.000); // rear bulkhead top centre
-        // Roll hoop.
-        f.node("HT", -0.800, 1.050, 0.400);
-        // Rear suspension bay.
-        f.node("QB", -1.120, 0.180, 0.430);
-        f.node("QT", -1.120, 0.600, 0.460); // rear coil-over top mount
-        f.node("D1", -0.950, 0.180, 0.150); // diff mount front
-        f.node("D2", -1.250, 0.360, 0.150); // diff mount rear
-        f.node("ZB", -1.250, 0.200, 0.430); // rear end bottom
-        f.node("ZT", -1.250, 0.560, 0.430); // rear end top
-
-        // ---- Members ---------------------------------------------------------------
-        // Nose.
-        f.tube("NB", "NT", S);
-        f.tube("NB", "LF", M);
-        f.tube("NT", "UF", M);
-        f.tube("NB", "UF", S);
-        f.cross("NB", "NB", M);
-        f.cross("NT", "NT", S);
-        // Front suspension bay.
-        f.tube("LF", "UF", S);
-        f.tube("LF", "LR", M);
-        f.tube("UF", "UR", M);
-        f.tube("LR", "UR", S);
-        f.tube("LF", "UR", S);
-        f.tube("UF", "CT", S);
-        f.tube("UR", "CT", S);
-        f.tube("RK", "LF", S);
-        f.tube("RK", "NB", S);
-        f.cross("RK", "RK", S);
-        f.cross("UF", "UF", S);
-        f.cross("LR", "LR", M);
-        f.cross("CT", "CT", S);
-        // Engine bay.
-        f.tube("LR", "EB", M);
-        f.tube("UR", "ET", M);
-        f.tube("EB", "EM", S);
-        f.tube("EM", "ET", S);
-        f.tube("LR", "EM", S);
-        f.tube("UR", "EM", S);
-        f.tube("CT", "ET", S);
-        // Footwell to scuttle.
-        f.tube("EB", "SB", M);
-        f.tube("ET", "ST", M);
-        f.tube("EM", "SM", S);
-        f.tube("SB", "SM", S);
-        f.tube("SM", "ST", S);
-        f.tube("EB", "SM", S);
-        f.tube("EM", "ST", S);
-        f.tube("EB", "TF", S);
-        f.tube("ET", "TT", S);
-        // Scuttle station.
-        f.tube("SB", "TF", M);
-        f.tube("TF", "TT", S);
-        f.tube("ST", "SH", S);
-        f.tube("SH", "SC", S);
-        f.tube("SH", "TT", S);
-        f.cross("TF", "TF", M);
-        f.cross("TT", "TT", S);
-        // Cockpit sides.
-        f.tube("SB", "CB", M);
-        f.tube("CB", "BB", M);
-        f.tube("ST", "CU", M);
-        f.tube("CU", "BT", M);
-        f.tube("CB", "CU", S);
-        // Transmission tunnel.
-        f.tube("TF", "MB", M);
-        f.tube("MB", "AB", M);
-        f.tube("TT", "MT", S);
-        f.tube("MT", "AT", S);
-        f.tube("MB", "MT", S);
-        f.tube("TF", "MT", S);
-        f.tube("MB", "AT", S);
-        f.tube("CB", "MB", S);
-        // Rear bulkhead.
-        f.tube("BB", "BM", M);
-        f.tube("BM", "BT", M);
-        f.tube("BB", "AB", M);
-        f.tube("AB", "AT", S);
-        f.tube("BT", "BC", M);
-        f.tube("BM", "AT", S);
-        f.tube("AT", "BC", S);
-        f.cross("AB", "AB", M);
-        // Roll hoop.
-        f.tube("BT", "HT", M);
-        f.cross("HT", "HT", M);
-        f.tube("HT", "QT", S);
-        // Rear suspension bay.
-        f.tube("BB", "QB", M);
-        f.tube("BT", "QT", M);
-        f.tube("BM", "QB", S);
-        f.tube("BM", "QT", S);
-        f.tube("QB", "QT", S);
-        f.tube("QB", "ZB", M);
-        f.tube("QT", "ZT", M);
-        f.tube("ZB", "ZT", S);
-        f.tube("QB", "ZT", S);
-        f.tube("AB", "D1", S);
-        f.tube("D1", "QB", S);
-        f.tube("D2", "ZB", S);
-        f.tube("D2", "ZT", S);
-        f.tube("D1", "D2", S);
-        f.tube("AT", "D2", S);
-        f.tube("AB", "QB", S);
-        f.cross("D1", "D1", S);
-        f.cross("D2", "D2", S);
-        f.cross("ZB", "ZB", M);
-        f.cross("ZT", "ZT", M);
-        f.cross("QT", "QT", S);
-
-        // ---- Riveted aluminium panels -------------------------------------------------
-        f.panel(["SB", "CB", "CU", "ST"]); // cockpit side, front
-        f.panel(["CB", "BB", "BT", "CU"]); // cockpit side, rear
-        f.panel(["SB", "TF", "MB", "CB"]); // floor, front
-        f.panel(["CB", "MB", "AB", "BB"]); // floor, rear
-        f.panel(["TF", "MB", "MT", "TT"]); // tunnel side, front
-        f.panel(["MB", "AB", "AT", "MT"]); // tunnel side, rear
-        f.panel(["BM", "AT", "BC", "BT"]); // rear bulkhead, upper
-        f.panel(["EB", "SB", "SM", "EM"]); // footwell outer side
-        f.panel(["BB", "QB", "QT", "BT"]); // rear side, front
-        f.panel(["QB", "ZB", "ZT", "QT"]); // rear side, rear
-
-        // ---- Lumped masses (kg) ------------------------------------------------------
-        // Engine + gearbox (130 kg) on engine mounts, gearbox/tunnel mount and front of sump.
-        f.mass_sym("EM", 56.0, "engine");
-        f.mass_sym("ET", 30.0, "engine (head, cams, inlet)");
-        f.mass_sym("TT", 36.0, "gearbox");
-        f.mass_sym("LR", 8.0, "engine front");
-        // Driver (75 kg), right-hand drive: seat between the right side and the tunnel.
-        for (n, kg) in [("CB_r", 6.0), ("MB_r", 6.0), ("BB_r", 6.0), ("AB_r", 6.0), ("BM_r", 12.0),
-            ("AT_r", 12.0), ("BT_r", 10.0), ("CU_r", 9.0), ("MT_r", 4.0), ("HT_r", 4.0)]
-        {
-            f.mass_at(n, kg, "driver");
-        }
-        f.mass_sym("D1", 12.0, "differential");
-        f.mass_sym("D2", 13.0, "differential");
-        f.mass_sym("QB", 8.0, "fuel");
-        f.mass_sym("ZB", 8.0, "fuel");
-        f.mass_sym("QT", 5.0, "fuel");
-        f.mass_sym("ZT", 5.0, "fuel");
-        f.mass_sym("ZT", 10.0, "battery");
-        f.mass_sym("NB", 6.0, "radiator");
-        f.mass_sym("NT", 6.0, "radiator");
-        // Body, trim and ancillaries.
-        f.mass_sym("NT", 8.0, "nose cone, lights");
-        f.mass_sym("CT", 8.0, "front wings, bonnet");
-        f.mass_sym("ET", 12.0, "bonnet, intake, ancillaries");
-        f.mass_sym("EB", 8.0, "exhaust manifold, alternator");
-        f.mass_sym("SH", 14.0, "dash, instruments, screen");
-        f.mass_sym("ST", 14.0, "screen frame, wiring");
-        f.mass_sym("SM", 8.0, "pedal box, master cylinders");
-        f.mass_sym("TF", 6.0, "propshaft, gear linkage");
-        f.mass_sym("CB", 8.0, "seats, exhaust");
-        f.mass_sym("BB", 12.0, "seats, harness");
-        f.mass_sym("CU", 10.0, "side screens, trim");
-        f.mass_sym("BT", 12.0, "hood, trim");
-        f.mass_sym("HT", 8.0, "roll-bar padding, belts");
-        f.mass_sym("QT", 18.0, "rear wings, lights");
-        f.mass_sym("ZT", 22.0, "rear body, spare");
-        f.mass_sym("D2", 8.0, "half-shafts (inboard)");
-        f.mass_sym("SM", 6.0, "exhaust silencer");
-        f.mass_sym("UF", 4.0, "coolant header, horns, brake lines");
-        f.mass_sym("NT", 2.0, "number plate, grille");
-        f.mass_sym("ET", 6.0, "air box, wiring loom");
-        f.mass_sym("LR", 2.0, "oil and coolant pipework");
-        f
+        crate::cars::roadster::frame()
     }
 }
 
