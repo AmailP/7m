@@ -1,6 +1,6 @@
 // Hand-placed features of the Tusa - Cefalu scene, read by the baker (`m7-bake`, module
 // `bake::feature_file`) and, for the parking rows, by the game. Edit, re-bake, look:
-// see README.md, "Editing the map".
+// see docs/real-roads.md, "Editing the map".
 //
 // Format: RON (Rusty Object Notation): `Name(field: value, ...)` for a record, `[a, b]` for
 // a list, `(x, z)` for a point, `//` for a comment. Unknown or missing fields are errors.

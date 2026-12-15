@@ -19,6 +19,13 @@
   saved with the picture, a pinned copy and the ground point of each note to `7m-notes` on
   the Desktop.
 - Web build (experimental).
+- New help screen (H, F1 or Start): a centred card with the keys in sections, drawn as
+  keycaps, and the scene credits.
+- The speed is now a dial beside the rev counter, as on the car's dash.
+- Setup drawer: the "Changed from default" list puts each value under its name, so long
+  names no longer run into the values.
+- The README is now short; the details moved to `docs/manual.md`, `docs/real-roads.md` and
+  `docs/developing.md`.
 
 ## 0.1.0 (2026-12-11)
 

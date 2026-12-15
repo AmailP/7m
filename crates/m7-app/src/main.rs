@@ -51,6 +51,7 @@ mod drivelog;
 mod effects;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
 mod ffb;
+mod help;
 mod hud;
 #[cfg(test)]
 mod impact_tests;
@@ -341,7 +342,7 @@ usage: 7m [options]
   --control-port N      the same on port N
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
-                        29 km); needs the baked scene, see the README
+                        29 km); needs the baked scene, see docs/real-roads.md
   --at X,Z[,YAW] | --at STATION | --at TOWN
                         start there: a position, or on a road scene a station of the
                         route in metres or a town's name (facing west)
@@ -358,7 +359,7 @@ usage: 7m [options]
                         default: picked from the graphics adapter, lowered by itself
                         when the frame rate stays under 55 fps); saved from the drawer
   --bench [S]           measure the frame rate for S seconds (default 30) on autodrive,
-                        vsync off, print the report and exit (see the README)
+                        vsync off, print the report and exit (docs/manual.md)
   --pad-debug           log controller connections, raw axes and buttons
   --ffb-test [--invert] play a short left / right force pulse on the wheel and exit
   --selftest            headless physics and input checks, no window
@@ -368,7 +369,7 @@ usage: 7m [options]
   --where [FILE]        list where the recorded drive left the asphalt or hit
                         something: road station, side, offset, speed, duration
                         (default: the last drive's telemetry.csv)
-  --screenshot FILE     render, save a PNG and exit (see the README for its options)
+  --screenshot FILE     render, save a PNG and exit (options: docs/developing.md)
   --shots FILE          many screenshots in one run: lines `OUT AT CAMERA [YAW,PITCH,DIST]`
                         or `OUT AT look EX,EY,EZ,TX,TY,TZ` (a fixed world camera)
   --version, --help
@@ -534,6 +535,7 @@ fn run(args: Vec<String>) {
         input::InputPlugin,
         audio::EngineAudioPlugin,
         drawer::DrawerPlugin,
+        help::HelpPlugin,
         snapshot::SnapshotPlugin,
         ffb::FfbPlugin {
             enabled: screenshot.is_none()

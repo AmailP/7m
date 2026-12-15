@@ -217,10 +217,10 @@ fn valid_setup_name(name: &str) -> Result<(), String> {
 /// user's own; a user file of the same name wins.
 pub const BUILTIN_SETUPS: &[(&str, &str)] = &[
     // For the real roads: rough asphalt, crests and verges at up to ~165 km/h, keyboard
-    // friendly (see README, "Setups", and road_eval.rs for how it was found).
+    // friendly (see docs/manual.md, "Setups", and road_eval.rs for how it was found).
     ("road", include_str!("setups/road.json")),
     // For the parking lot: more steering lock and castor, to hold opposite lock in a
-    // 30-35 deg drift (see README, "Setups", and drift_eval.rs for how it was found).
+    // 30-35 deg drift (see docs/manual.md, "Setups", and drift_eval.rs for how it was found).
     ("drift", include_str!("setups/drift.json")),
 ];
 

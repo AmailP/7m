@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the web version of 7m into web/dist/ (see README, "Web build").
+# Build the web version of 7m into web/dist/ (see docs/developing.md, "Web build").
 #
 #   web/build.sh                 release wasm + the tusa-cefalu scene
 #   SCENES="" web/build.sh       the parking lot only

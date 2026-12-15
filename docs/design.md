@@ -201,15 +201,17 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
 - Cameras: chase, cockpit, orbit, top-down.
-- HUD: tacho, speed, gear, g-g dot, tyre-load bars, frame twist, pedal bars, SLIDE and
-  SCRAPE tags, help overlay.
+- HUD: speedometer and rev counter as twin dials with the gear, g-g dot, tyre-load bars,
+  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags. The key help (`help.rs`) is an
+  egui card over the dimmed view, built from a table of sections, so the in-game list is
+  the one place the keys are documented.
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
   rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
   gamepad stick (aids on) is a speed-limited road-wheel angle, centred = wheels straight;
   when the rear slip angle passes 4-8 deg it blends to caster countersteer (the stick then
   sets the front slip angle, 9 deg at full stick), and the hands catch the body-slip rate
   (4 deg per rad/s, in a slide always, otherwise fading in from 90 to 180 km/h); see
-  `InputShaper::update` and the README, "Gamepad".
+  `InputShaper::update` and docs/manual.md, "Gamepad".
 - Setup drawer (egui), telemetry plots with a 5-minute replay, the drive recorder
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for
