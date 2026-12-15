@@ -481,12 +481,12 @@ fn cornering(set: TyreSet) -> (f64, f64, f64) {
 fn steady_state_cornering() {
     let (k, roll, ay_max) = cornering(h::FITTED_TYRES);
     // No period figures found. These bands are a regression guard around the values the
-    // model gives now on the fitted M+S tyres (understeer 1.17, roll 6.1 deg/g, limit 0.67 g),
+    // model gives now on the fitted M+S tyres (understeer 0.77, roll 6.1 deg/g, limit 0.74 g),
     // not a validation: a change of the parameters that moves them should be deliberate.
     // No compliance steer is modelled (see docs/design.md), which would add understeer.
-    assert!((1.0..1.35).contains(&k), "understeer {k}");
+    assert!((0.65..0.9).contains(&k), "understeer {k}");
     assert!((5.6..6.6).contains(&roll), "roll {roll}");
-    assert!((0.63..0.71).contains(&ay_max), "limit {ay_max}");
+    assert!((0.70..0.78).contains(&ay_max), "limit {ay_max}");
 }
 
 /// Undamped natural frequency of the body motion excited by a short force pair (front,
@@ -831,7 +831,7 @@ fn low_grip_climb_needs_the_lever_in() {
     // the open front differential gives twice the lighter front wheel's grip, under
     // 1.2 kN): one front wheel spins and the car rolls back. Lever in: both open
     // differentials each give twice their lighter wheel's grip, enough to climb.
-    // The surface scales the tarmac friction law, so the M+S tyres (peak 0.92 of the
+    // The surface scales the tarmac friction law, so the M+S tyres (peak 0.92 against the
     // road set's 1.05 longitudinally) have less grip here than road tyres: with the lever
     // in, the car climbs, slowly, with one rear wheel spinning at half throttle. On real
     // mud or snow the block tread would do better than a road tread; that needs a
@@ -841,8 +841,8 @@ fn low_grip_climb_needs_the_lever_in() {
 }
 
 /// The alternative road-pattern set, for comparison: the same manoeuvres, with
-/// regression-guard bands around its current values (0-100 km/h 17.5 s, top speed
-/// 140.6 km/h, 40.9 m from 100 km/h, understeer 0.75 deg/g, limit 0.76 g), not a
+/// regression-guard bands around its current values (0-100 km/h 17.3 s, top speed
+/// 140.8 km/h, 44.2 m from 100 km/h, understeer 0.49 deg/g, limit 0.83 g), not a
 /// validation.
 #[test]
 fn road_tyre_set_for_comparison() {
@@ -857,11 +857,67 @@ fn road_tyre_set_for_comparison() {
         set.name()
     );
     assert!((136.0..145.0).contains(&top), "top {top}");
-    assert!((16.5..18.5).contains(&t100), "0-100 {t100}");
-    assert!((38.0..44.0).contains(&d), "stop {d}");
-    assert!((0.6..0.9).contains(&k), "understeer {k}");
-    assert!((0.72..0.80).contains(&ay), "limit {ay}");
+    assert!((16.3..18.3).contains(&t100), "0-100 {t100}");
+    assert!((40.0..48.0).contains(&d), "stop {d}");
+    assert!((0.4..0.6).contains(&k), "understeer {k}");
+    assert!((0.79..0.87).contains(&ay), "limit {ay}");
     assert!(d_out < -1.0 && d_in > 3.0, "climb {d_out} {d_in}");
+}
+
+/// The shape of both sets' force curves on tarmac, at the car's static loads and at half,
+/// nominal and twice the nominal load: the lateral peak where period radials have it
+/// (8-12 degrees at the nominal load) and the M+S set's later, the longitudinal peak at
+/// 10-15 % slip on the road set, both moving sensibly with load.
+#[test]
+fn tyre_curves_peak_where_period_radials_do() {
+    let loads = car().info().design_loads.clone();
+    let (front, rear) = (loads[0], loads[2]);
+    let mut peaks = Vec::new();
+    for set in TyreSet::ALL {
+        let (tf, tr) = set.tyres();
+        println!("{}:", set.name());
+        println!(
+            "  cornering stiffness {:.0} N/deg at the static front load {front:.0} N ({:.3}/deg), {:.0} N/deg at the static rear load {rear:.0} N ({:.3}/deg)",
+            tf.cornering_stiffness(front).to_radians(),
+            tf.cornering_stiffness(front).to_radians() / front,
+            tr.cornering_stiffness(rear).to_radians(),
+            tr.cornering_stiffness(rear).to_radians() / rear
+        );
+        let mut row = Vec::new();
+        for r in [0.5, 1.0, 2.0] {
+            let fz = r * tf.fz0;
+            let (k, a) = tf.peak_slips(fz);
+            let peak = tf.steady(fz, 0.0, a, 0.0).fy;
+            let side = tf.steady(fz, 0.0, std::f64::consts::FRAC_PI_2, 0.0).fy / peak;
+            let peak_x = tf.steady(fz, k, 0.0, 0.0).fx;
+            let lock = tf.steady(fz, 1.0, 0.0, 0.0).fx / peak_x;
+            println!(
+                "  {:.1} x nominal ({fz:.0} N): lateral peak {:.1} deg, mu {:.3}, at 90 deg {:.2} of peak; longitudinal peak {:.1} % slip, mu {:.3}, locked {:.2} of peak",
+                r,
+                a.to_degrees(),
+                peak / fz,
+                side,
+                100.0 * k,
+                peak_x / fz,
+                lock
+            );
+            row.push((a.to_degrees(), k, side, lock));
+        }
+        // Peak slip angle grows with load (cornering stiffness levels off faster than the
+        // peak force); the longitudinal peak stays within a few per cent of slip.
+        assert!(row[0].0 < row[1].0 && row[1].0 < row[2].0, "{row:?}");
+        assert!(row[2].0 < 1.8 * row[1].0, "{row:?}");
+        assert!((row[0].1 - row[2].1).abs() < 0.03, "{row:?}");
+        peaks.push(row[1]);
+    }
+    let (m, r) = (peaks[0], peaks[1]);
+    // Road set: lateral peak 8-12 degrees and longitudinal 10-15 % at the nominal load.
+    assert!((8.0..12.0).contains(&r.0), "road lateral peak {}", r.0);
+    assert!((0.10..0.15).contains(&r.1), "road longitudinal peak {}", r.1);
+    // M+S set: later (1.1-1.35 times) and with a gentler fall-off.
+    assert!((1.1..1.35).contains(&(m.0 / r.0)), "M+S lateral peak {} vs {}", m.0, r.0);
+    assert!((1.1..1.35).contains(&(m.1 / r.1)), "M+S longitudinal peak {} vs {}", m.1, r.1);
+    assert!(m.2 > r.2 && m.3 > r.3);
 }
 
 /// The M+S set against the road set on tarmac, as its parameters state: lower peak

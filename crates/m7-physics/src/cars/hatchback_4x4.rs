@@ -481,13 +481,28 @@ pub fn brakes() -> BrakeParams {
 }
 
 /// Period road-pattern radial, 145/80 R13 on 4.5J rims, with the radial rate `k_radial`.
-/// No measured force data was found: the values are typical of a narrow high-profile
-/// radial of the time (assumed): peak friction about 1.0 on dry tarmac; cornering
-/// stiffness 9.5 per rad of load at the nominal load (a cornering coefficient of about
-/// 0.17 per degree, the usual range for 145-155 R13 radials of the period being
-/// 0.15-0.18); longitudinal slip stiffness 15 per unit slip of load; relaxation lengths at
-/// the nominal load 0.46 m lateral (cornering stiffness / carcass_ky) and 0.18 m
-/// longitudinal; rolling resistance coefficient 0.013 (passenger radials 0.010-0.013).
+/// No measured force data was found for this size (a published drum test of a 155 R13 of
+/// the time exists, on a steel drum its authors call unrepresentative of the road; its
+/// figures were not readable here). The values are estimates for a narrow, high-profile,
+/// steel-belted radial of the period:
+/// - cornering coefficient 0.20 per degree at the nominal load (2400 N, 480 N/deg):
+///   period radials sit about 0.17-0.23 per degree, above bias-ply tyres (about
+///   0.12-0.16) and below modern low-profile tyres (0.25-0.35); a narrow 80-series
+///   radial is at the middle of the radial range. The load dependence (ky2 1.7) makes
+///   the stiffness level off just above the tyre's rated load, about 1.5 times nominal;
+/// - peak friction about 1.0 on dry tarmac, falling 15 % per unit load above nominal;
+/// - the curve's shape from the usual Magic Formula ranges for passenger tyres: shape
+///   factor 1.40 (the sliding force at 90 degrees about 0.84 of the peak) and curvature
+///   -1.0 (the force keeps close to the linear slope longer and rounds over late). With
+///   that slope and friction the lateral peak falls at about 10.7 degrees at the nominal
+///   load (9.3 at half, 16 at twice the load), inside the 8-12 degrees usual for
+///   radials of the period;
+/// - longitudinal slip stiffness 18 per unit slip of load (passenger tyres about 15-25),
+///   same shape factor and curvature: peak at about 12.5 % slip, 0.84 of the peak at
+///   full lock;
+/// - relaxation lengths at the nominal load about 0.55 m lateral (cornering stiffness /
+///   carcass_ky, about twice the radius) and 0.22 m longitudinal; rolling resistance
+///   coefficient 0.013 (passenger radials 0.010-0.013).
 pub fn road_tyre(k_radial: f64) -> TyreParams {
     TyreParams {
         radius: TYRE_RADIUS,
@@ -497,15 +512,16 @@ pub fn road_tyre(k_radial: f64) -> TyreParams {
         cx: 1.40,
         mux: 1.05,
         mux_load: -0.15,
-        ex: 0.0,
-        kx: 15.0,
+        ex: -1.0,
+        kx: 18.0,
         kx_load: -0.10,
         cy: 1.40,
         muy: 1.00,
         muy_load: -0.15,
-        ey: 0.10,
-        // Cornering stiffness ky1 fz0 sin(2 atan(fz / (ky2 fz0))): 9.5 fz0 at fz0.
-        ky1: 9.5 / (2.0 * (1.0f64 / 1.7).atan()).sin(),
+        ey: -1.0,
+        // Cornering stiffness ky1 fz0 sin(2 atan(fz / (ky2 fz0))): 0.20 fz0 per degree
+        // at fz0.
+        ky1: 0.20f64.to_degrees() / (2.0 * (1.0f64 / 1.7).atan()).sin(),
         ky2: 1.7,
         camber_thrust: 0.70,
         muy_camber: 3.0,
@@ -534,15 +550,17 @@ pub fn road_tyre(k_radial: f64) -> TyreParams {
 /// - peak friction on dry tarmac about 12 % lower (less rubber in contact, block
 ///   squirm): 0.92 longitudinal, 0.88 lateral (typical 10-15 %);
 /// - cornering stiffness about 20 % lower and longitudinal slip stiffness about 25 %
-///   lower (the tread blocks' bending compliance in series with the carcass): 7.5 per
-///   rad and 11 per unit slip of load (typical 15-30 %);
-/// - a later, flatter peak and a gentler fall-off: the lower stiffness against the
-///   peak force moves the peak to about 1.2-1.3 times the road tyre's slip, and a
-///   lower shape factor (1.35 against 1.40) keeps more of the peak when fully sliding
-///   (85 % against 81 %; sin(C pi/2));
+///   lower (the tread blocks' bending compliance in series with the carcass): a
+///   cornering coefficient of 0.16 per degree and 13.5 per unit slip of load (typical
+///   15-30 %);
+/// - a later, flatter peak and a gentler fall-off, following from the above with the
+///   road tyre's curvature: the lower stiffness against the peak force and a lower
+///   shape factor (1.35 against 1.40) put the lateral peak at about 12.4 degrees (1.16
+///   times the road tyre's) and the longitudinal one at about 15.4 % slip (1.23 times),
+///   and keep more of the peak when sliding (0.88 of it at 90 degrees, road 0.84);
 /// - the tread's lateral and longitudinal compliance lowers the contact patch's
-///   stiffness to the rim more than the slip stiffness: relaxation lengths 0.53 m lateral
-///   (road 0.46) and 0.19 m longitudinal (road 0.18);
+///   stiffness to the rim more than the slip stiffness: relaxation lengths 0.65 m lateral
+///   (road 0.55) and 0.23 m longitudinal (road 0.22);
 /// - rolling resistance 0.016 (road 0.013; block treads typically 15-30 % higher from
 ///   tread-block hysteresis);
 /// - the same vertical rate: at the same inflation pressure the carcass and the air set
@@ -553,11 +571,11 @@ pub fn mud_and_snow_tyre(k_radial: f64) -> TyreParams {
     TyreParams {
         cx: 1.35,
         mux: 0.92,
-        kx: 11.0,
+        kx: 13.5,
         cy: 1.35,
         muy: 0.88,
-        // 7.5 fz0 at fz0.
-        ky1: 7.5 / (2.0 * (1.0f64 / 1.7).atan()).sin(),
+        // 0.16 fz0 per degree at fz0.
+        ky1: 0.16f64.to_degrees() / (2.0 * (1.0f64 / 1.7).atan()).sin(),
         rolling_resistance: 0.016,
         carcass_kx: 140e3,
         carcass_ky: 34e3,
