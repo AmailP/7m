@@ -152,7 +152,7 @@ pub const GAMEPAD: Section = Section {
     title: "GAMEPAD",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer"),
+        row(&[Word("left stick")], "steer; flick it for small steps"),
         row(&[Cap("RT"), Cap("LT")], "throttle, brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),

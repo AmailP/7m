@@ -14,7 +14,7 @@ limited-slip differential. Every slide comes out of the physics.
 
 ## Download and first run
 
-Version 0.2.0 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
+Version 0.2.1 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
 64-bit Windows. Every package includes the Castel di Tusa to Cefalù road scene (credits
 and licence: `SCENE-LICENCE.md`).
 
@@ -26,7 +26,7 @@ With [Homebrew](https://brew.sh):
 brew install --cask baol/tap/7m
 ```
 
-Or by hand: open `7m-0.2.0-macos-arm64.dmg` and drag **7m** to Applications.
+Or by hand: open `7m-0.2.1-macos-arm64.dmg` and drag **7m** to Applications.
 
 Either way, the app is not signed with an Apple developer ID, so macOS blocks the first
 start. Allow it once, in a terminal:
@@ -40,7 +40,7 @@ or try to open 7m, then go to System Settings > Privacy & Security and choose
 
 ### Linux
 
-1. `chmod +x 7m-0.2.0-linux-x86_64.AppImage` (or `-aarch64`), then run it. A Vulkan
+1. `chmod +x 7m-0.2.1-linux-x86_64.AppImage` (or `-aarch64`), then run it. A Vulkan
    driver for your GPU is needed (Mesa's `mesa-vulkan-drivers` on most distributions).
 2. For a steering wheel with force feedback, install the udev rule once and replug the
    wheel:
@@ -55,7 +55,7 @@ or try to open 7m, then go to System Settings > Privacy & Security and choose
 
 ### Windows
 
-Unzip `7m-0.2.0-windows-x86_64.zip` anywhere and run `7m.exe` from the unzipped folder
+Unzip `7m-0.2.1-windows-x86_64.zip` anywhere and run `7m.exe` from the unzipped folder
 (keep the `assets` folder beside it: the road scene is in there). Windows 10 or 11 with a
 DirectX 12 or Vulkan graphics driver is needed.
 

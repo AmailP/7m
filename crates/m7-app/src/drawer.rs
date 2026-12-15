@@ -941,6 +941,25 @@ fn controller_tab(
         }
     }
     response_section(ui, w, now);
+    // Gamepad stick: flick steering.
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("Gamepad stick").color(DIM));
+    let mut flick = w.settings.flick_steer;
+    if ui
+        .checkbox(&mut flick, small("flick steering".into()))
+        .on_hover_text("A quick push of the stick to the edge turns the wheel steadily, like a key: a short flick is a small step, a long one a big step, and letting go returns it like a key. Off: the stick is always a plain angle.")
+        .changed()
+    {
+        w.settings.flick_steer = flick;
+        w.mark_dirty(now);
+    }
+    ui.label(
+        small(
+            "Flicks to the edge steer like key taps; small and slow stick moves stay proportional."
+                .into(),
+        )
+        .color(DIM),
+    );
     let dev = w.ui_device.and_then(|e| w.device(e).cloned());
     let leading = w.capture.as_ref().and_then(|c| c.leading());
 

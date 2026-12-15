@@ -48,6 +48,10 @@ pub(crate) fn gather_input(
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
+    // Flick steering switch (Controller tab, `controls.json`).
+    if sim.0.shaper.flick != wheel.settings.flick_steer {
+        sim.0.shaper.flick = wheel.settings.flick_steer;
+    }
     if flags.frozen {
         let _ = wheel.poll();
         return;
@@ -105,6 +109,7 @@ pub(crate) fn gather_input(
         let resp = wheel.response.gamepad;
         if !key_left && !key_right {
             r.steer = resp.get(Control::Steer).apply_signed(live_pad[0]);
+            r.stick_travel = Some(live_pad[0]);
             r.analog_steer = true;
         }
         if !key_thr && !key_brk && (thr > 0.02 || brk > 0.02 || r.analog_steer) {

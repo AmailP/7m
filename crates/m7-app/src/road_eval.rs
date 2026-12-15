@@ -3052,6 +3052,19 @@ pub fn stick_launch(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground) -> Pend 
 /// of a 0.8 g turn still rotating into the slide, throttle at 0.2, the stick centred for
 /// 5 s: swings until the yaw rate stays under 0.05 rad/s, spun.
 pub fn stick_recover(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, beta: f64) -> Pend {
+    stick_recover_catch(env, sim, p, kmh, beta, 0.0)
+}
+
+/// `stick_recover` with the thumb catching the slide: full stick towards opposite lock for
+/// the first `catch_s` seconds (a flick), then centred.
+pub fn stick_recover_catch(
+    env: &Env,
+    sim: &mut Sim,
+    p: &CarParams,
+    kmh: f64,
+    beta: f64,
+    catch_s: f64,
+) -> Pend {
     let v = kmh * KMH;
     let _ = stick_start(env, sim, p, Ground::Lot, 0.0, Some(pick_gear(p, v)), 0.0);
     let b = beta.to_radians();
@@ -3061,9 +3074,20 @@ pub fn stick_recover(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, beta: f6
     );
     sim.shaper.reset();
     let (mut r, mut spun) = (Vec::new(), false);
-    for _ in 0..5000 {
+    let mut opposite = 0.0;
+    for i in 0..5000 {
+        if i == 1 {
+            // Opposite lock: against the rear slip angle (it has the sign of the turn),
+            // after one step so the telemetry is of the slide.
+            let t = sim.car.telemetry();
+            opposite = -(t.wheels[2].alpha + t.wheels[3].alpha).signum();
+        }
         let raw = RawInput {
-            steer: 0.0,
+            steer: if (i as f64) * DT < catch_s {
+                opposite
+            } else {
+                0.0
+            },
             analog_steer: true,
             throttle: 0.2,
             analog_pedals: true,
@@ -3154,6 +3178,17 @@ pub fn stick_step_t90(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> f64 
 /// All stick pendulum cases for setup `p`: pulses at `kmh` on `grounds` (one thread each),
 /// the launches, recoveries and steps on another.
 pub fn pend_report(env: &Env, p: &CarParams, kmh: &[f64], grounds: &[Ground]) -> PendReport {
+    pend_report_flick(env, p, kmh, grounds, true)
+}
+
+/// `pend_report` with flick steering on or off.
+pub fn pend_report_flick(
+    env: &Env,
+    p: &CarParams,
+    kmh: &[f64],
+    grounds: &[Ground],
+    flick: bool,
+) -> PendReport {
     let amp: f64 = std::env::var("PEND_AMP")
         .ok()
         .and_then(|a| a.parse().ok())
@@ -3164,6 +3199,7 @@ pub fn pend_report(env: &Env, p: &CarParams, kmh: &[f64], grounds: &[Ground]) ->
             .map(|&g| {
                 sc.spawn(move || {
                     let mut sim = env.sim();
+                    sim.shaper.flick = flick;
                     kmh.iter()
                         .map(|&k| stick_pulse(env, &mut sim, p, g, k, amp))
                         .collect::<Vec<_>>()
@@ -3173,6 +3209,7 @@ pub fn pend_report(env: &Env, p: &CarParams, kmh: &[f64], grounds: &[Ground]) ->
             .collect();
         let rest = sc.spawn(move || {
             let mut sim = env.sim();
+            sim.shaper.flick = flick;
             let launch = vec![
                 stick_launch(env, &mut sim, p, PEND_ROAD[0]),
                 stick_launch(env, &mut sim, p, Ground::Lot),
@@ -3309,7 +3346,8 @@ pub const T90_SLIP_LAW: [f64; 2] = [0.353, 0.417];
 
 /// The stick pendulum report for the `road`, default and `drift` setups at every speed
 /// 30-200 km/h, both road straights and level asphalt, with the checks of `pend_failures`
-/// (ignored, about 20 s). `SETUP=road` runs one; `PEND_AMP=0.5` changes the pulse.
+/// (ignored, about 20 s). `SETUP=road` runs one; `PEND_AMP=0.5` changes the pulse;
+/// `FLICK=0` turns flick steering off (the plain stick).
 #[test]
 #[ignore]
 fn stick_pendulum_report() {
@@ -3328,14 +3366,335 @@ fn stick_pendulum_report() {
         if !only.is_empty() && only != n {
             continue;
         }
-        let r = pend_report(
+        let r = pend_report_flick(
             &env,
             &p,
             &PEND_KMH,
             &[PEND_ROAD[0], PEND_ROAD[1], Ground::Lot],
+            std::env::var("FLICK").map_or(true, |f| f != "0"),
         );
         println!("{}", pend_table(n, &r, &PEND_KMH));
         fail.extend(pend_failures(n, &r, &PEND_KMH));
+    }
+    assert!(fail.is_empty(), "{fail:#?}");
+}
+
+/// How the thumb's input reaches the car in the flick evaluations: the stick with flick
+/// steering off (the plain proportional stick) or on, or the arrow keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Thumb {
+    Off,
+    On,
+    Key,
+}
+
+impl Thumb {
+    pub const ALL: [Thumb; 3] = [Thumb::Off, Thumb::On, Thumb::Key];
+    pub fn name(self) -> &'static str {
+        match self {
+            Thumb::Off => "flick off",
+            Thumb::On => "flick on",
+            Thumb::Key => "keyboard",
+        }
+    }
+}
+
+/// On level asphalt at `kmh`, speed held with the pedals: the stick at raw travel
+/// `travel(t)` (−1..1, before the response curve; through the default curve to `steer`) or,
+/// for `Thumb::Key`, the arrow key held while |travel| ≥ 0.5, for `secs` from t = 0 (after
+/// 0.5 s rolling straight with the stick centred). Rows (t [s], road-wheel angle [deg,
+/// positive right], lateral g), one per millisecond.
+pub fn thumb_run(
+    env: &Env,
+    sim: &mut Sim,
+    p: &CarParams,
+    kmh: f64,
+    mode: Thumb,
+    secs: f64,
+    travel: &dyn Fn(f64) -> f64,
+) -> Vec<[f64; 3]> {
+    let v = kmh * KMH;
+    let mut d = stick_start(env, sim, p, Ground::Lot, kmh, None, 0.0);
+    sim.shaper.reset();
+    sim.shaper.flick = mode == Thumb::On;
+    let t0 = sim.car.time() + 0.5;
+    let mut rows = Vec::new();
+    loop {
+        let t = sim.car.time() - t0;
+        if t > secs || sim.fault.is_some() {
+            break;
+        }
+        let (throttle, brake) = d.pedals(sim, v);
+        let x = if t >= 0.0 { travel(t) } else { 0.0 };
+        let raw = match mode {
+            Thumb::Key => RawInput {
+                steer: if x.abs() >= 0.5 { x.signum() } else { 0.0 },
+                throttle,
+                brake,
+                direct_pedals: true,
+                ..Default::default()
+            },
+            _ => RawInput {
+                steer: crate::response::Curve::PAD.apply_signed(x),
+                stick_travel: Some(x),
+                analog_steer: true,
+                throttle,
+                brake,
+                direct_pedals: true,
+                ..Default::default()
+            },
+        };
+        sim.tick(&raw);
+        if t >= 0.0 {
+            rows.push([
+                t,
+                sim.shaper.steer * sim.shaper.full_lock_deg,
+                sim.car.telemetry().lat_g,
+            ]);
+        }
+    }
+    rows
+}
+
+/// Flick taps: `n` full flicks left of `on` s every `period` s.
+pub fn flicks(n: usize, on: f64, period: f64) -> impl Fn(f64) -> f64 {
+    move |t: f64| {
+        let k = (t / period).floor();
+        if k < n as f64 && t - k * period < on {
+            -1.0
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Three 100 ms flicks 150 ms apart at `kmh`: per flick the largest |road-wheel angle| from
+/// its start to the next one's and the angle just before the next [deg]; the peak |lateral
+/// g| over 2 s.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Taps {
+    pub peak: [f64; 3],
+    pub before_next: [f64; 3],
+    pub peak_g: f64,
+}
+
+pub fn flick_taps(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Thumb) -> Taps {
+    flick_taps_every(env, sim, p, kmh, mode, 0.25)
+}
+
+/// `flick_taps` with the flicks `period` s apart (start to start).
+pub fn flick_taps_every(
+    env: &Env,
+    sim: &mut Sim,
+    p: &CarParams,
+    kmh: f64,
+    mode: Thumb,
+    period: f64,
+) -> Taps {
+    let on = 0.1;
+    let rows = thumb_run(env, sim, p, kmh, mode, 2.0, &flicks(3, on, period));
+    let mut o = Taps::default();
+    for k in 0..3 {
+        let (a, b) = (k as f64 * period, (k + 1) as f64 * period);
+        let w: Vec<&[f64; 3]> = rows.iter().filter(|r| r[0] >= a && r[0] < b).collect();
+        o.peak[k] = w.iter().fold(0.0f64, |m, r| m.max(r[1].abs()));
+        o.before_next[k] = w.last().map_or(f64::NAN, |r| r[1].abs());
+    }
+    o.peak_g = rows.iter().fold(0.0f64, |m, r| m.max(r[2].abs()));
+    o
+}
+
+/// Everything the flick evaluations report, for setup `p`.
+#[derive(Clone, Debug, Default)]
+pub struct FlickReport {
+    /// [speed 60, 100][Thumb::ALL].
+    pub taps: [[Taps; 3]; 2],
+    /// The same with 40 ms between the flicks.
+    pub taps_close: [[Taps; 3]; 2],
+    /// Slow ramp to 50 % travel over 1 s at 60 and 100 km/h: largest |on − off| road-wheel
+    /// angle over 1.5 s [deg], and the angle reached (off) [deg].
+    pub ramp_diff: [f64; 2],
+    pub ramp_angle: [f64; 2],
+    /// Full stick held 3 s at 30 and 50 km/h (a hairpin): final angle (mean of the last
+    /// 0.5 s; at 50 the tail is out by then and the slide mode sets it) off / on [deg] and
+    /// time to 90 % of it off / on [s].
+    pub hairpin: [[f64; 4]; 2],
+    /// `stick_recover` (stick centred) and `stick_recover_catch` (0.15 s full opposite
+    /// lock), 15 deg at 35 and 80 km/h, off / on.
+    pub recover: [[Pend; 2]; 2],
+    pub catch: [[Pend; 2]; 2],
+}
+
+pub const FLICK_TAP_KMH: [f64; 2] = [60.0, 100.0];
+pub const FLICK_HAIRPIN_KMH: [f64; 2] = [30.0, 50.0];
+
+pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
+    let mut o = FlickReport::default();
+    let mut sim = env.sim();
+    for (i, k) in FLICK_TAP_KMH.into_iter().enumerate() {
+        for (j, m) in Thumb::ALL.into_iter().enumerate() {
+            o.taps[i][j] = flick_taps(env, &mut sim, p, k, m);
+            o.taps_close[i][j] = flick_taps_every(env, &mut sim, p, k, m, 0.14);
+        }
+        let ramp = |t: f64| -0.5 * t.min(1.0);
+        let off = thumb_run(env, &mut sim, p, k, Thumb::Off, 1.5, &ramp);
+        let on = thumb_run(env, &mut sim, p, k, Thumb::On, 1.5, &ramp);
+        o.ramp_diff[i] = off
+            .iter()
+            .zip(&on)
+            .fold(0.0f64, |m, (a, b)| m.max((a[1] - b[1]).abs()));
+        o.ramp_angle[i] = off.last().map_or(f64::NAN, |r| r[1].abs());
+    }
+    for (i, k) in FLICK_HAIRPIN_KMH.into_iter().enumerate() {
+        for (j, m) in [Thumb::Off, Thumb::On].into_iter().enumerate() {
+            let rows = thumb_run(env, &mut sim, p, k, m, 3.0, &|_| -1.0);
+            let last = &rows[rows.len() - 500..];
+            let fin = last.iter().map(|r| r[1].abs()).sum::<f64>() / last.len() as f64;
+            o.hairpin[i][j] = fin;
+            o.hairpin[i][2 + j] = rows
+                .iter()
+                .find(|r| r[1].abs() >= 0.9 * fin)
+                .map_or(f64::NAN, |r| r[0]);
+        }
+    }
+    for (i, k) in [35.0, 80.0].into_iter().enumerate() {
+        for (j, f) in [false, true].into_iter().enumerate() {
+            sim.shaper.flick = f;
+            o.recover[i][j] = stick_recover(env, &mut sim, p, k, 15.0);
+            o.catch[i][j] = stick_recover_catch(env, &mut sim, p, k, 15.0, 0.15);
+        }
+    }
+    o
+}
+
+/// Time for the keyboard's turn rate at `kmh` to turn the road wheels to 90 % of `deg` [s].
+fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
+    let lock = Car::new(p.clone()).info().full_lock_deg.abs();
+    let (_, turn, _) = crate::shaping::InputShaper::key_rates(kmh * KMH, lock);
+    0.9 * deg / lock / turn
+}
+
+pub fn flick_table(name: &str, r: &FlickReport) -> String {
+    let mut o = format!("--- {name}: flick steering evaluations\n");
+    for (i, k) in FLICK_TAP_KMH.into_iter().enumerate() {
+        for (gap, taps) in [(150, &r.taps[i]), (40, &r.taps_close[i])] {
+            let _ = writeln!(
+            o,
+            "three 100 ms full flicks {gap} ms apart at {k:.0} km/h: peak road-wheel angle per flick / angle before the next [deg], peak lateral g"
+        );
+            for (j, m) in Thumb::ALL.into_iter().enumerate() {
+                let t = &taps[j];
+                let _ = writeln!(
+                    o,
+                    "  {:<10} {:5.2} / {:5.2}   {:5.2} / {:5.2}   {:5.2} / {:5.2}   {:.3} g",
+                    m.name(),
+                    t.peak[0],
+                    t.before_next[0],
+                    t.peak[1],
+                    t.before_next[1],
+                    t.peak[2],
+                    t.before_next[2],
+                    t.peak_g
+                );
+            }
+        }
+        let _ = writeln!(
+            o,
+            "slow ramp to 50 % travel over 1 s at {k:.0} km/h: angle {:.3} deg, largest |on - off| {:.2e} deg",
+            r.ramp_angle[i], r.ramp_diff[i]
+        );
+    }
+    for (i, k) in FLICK_HAIRPIN_KMH.into_iter().enumerate() {
+        let h = r.hairpin[i];
+        let _ = writeln!(
+            o,
+            "full stick held 3 s at {k:.0} km/h: final angle off {:.3} / on {:.3} deg, 90 % at {:.3} / {:.3} s (on {:+.0} ms)",
+            h[0],
+            h[1],
+            h[2],
+            h[3],
+            1000.0 * (h[3] - h[2])
+        );
+    }
+    for (i, k) in [35, 80].into_iter().enumerate() {
+        for (n, c) in [("centred", &r.recover[i]), ("0.15 s catch", &r.catch[i])] {
+            let f = |p: &Pend| {
+                format!(
+                    "swings {} settle {:.2} s{}",
+                    p.swings,
+                    p.settle,
+                    if p.spun { " SPUN" } else { "" }
+                )
+            };
+            let _ = writeln!(
+                o,
+                "recover 15 deg at {k} km/h, stick {n:<12}: off {}; on {}",
+                f(&c[0]),
+                f(&c[1])
+            );
+        }
+    }
+    o
+}
+
+/// Flick steering against the plain stick and the keyboard (`flick_report`), `road` setup:
+/// flicks are small steps where the plain stick jabs; a slow ramp is the same angle history
+/// to 1e-9 deg; full stick held reaches the same angle (within 1 %), as quickly as the
+/// keyboard's turn rate allows (later than the plain stick: that is the point); a slide is
+/// recovered exactly as with the plain stick (the stick centred, and a flicked catch).
+#[test]
+fn flick_steering_evaluated() {
+    let Some(env) = Env::load() else { return };
+    let r = flick_report(&env, &road_setup());
+    println!("{}", flick_table("road", &r));
+    let mut fail = Vec::new();
+    for (i, k) in FLICK_TAP_KMH.into_iter().enumerate() {
+        let [off, on, key] = r.taps[i];
+        for f in 0..3 {
+            if !(on.peak[f] < 0.5 * off.peak[f]) {
+                fail.push(format!(
+                    "{k}: flick {f} {:.2} vs plain {:.2} deg",
+                    on.peak[f], off.peak[f]
+                ));
+            }
+            if !(on.peak[f] < 1.5 * key.peak[f]) {
+                fail.push(format!(
+                    "{k}: flick {f} {:.2} vs key {:.2} deg",
+                    on.peak[f], key.peak[f]
+                ));
+            }
+        }
+        if !(on.peak_g < off.peak_g) {
+            fail.push(format!(
+                "{k}: peak g {:.3} vs plain {:.3}",
+                on.peak_g, off.peak_g
+            ));
+        }
+        if !(r.ramp_diff[i] < 1e-9) {
+            fail.push(format!("{k}: ramp differs by {:.2e} deg", r.ramp_diff[i]));
+        }
+    }
+    for (i, k) in FLICK_HAIRPIN_KMH.into_iter().enumerate() {
+        let h = r.hairpin[i];
+        if !((h[1] - h[0]).abs() < 1e-2 * h[0] && h[3] < key_t90(&road_setup(), k, h[1]) + 0.01) {
+            fail.push(format!("hairpin {k}: {h:?}"));
+        }
+    }
+    for i in 0..2 {
+        let [off, on] = &r.recover[i];
+        if on.swings != off.swings || on.spun || (on.settle - off.settle).abs() > 1e-9 {
+            fail.push(format!(
+                "recover {i}: {} {:.2} vs {} {:.2}",
+                on.swings, on.settle, off.swings, off.settle
+            ));
+        }
+        let [off, on] = &r.catch[i];
+        if on.swings != off.swings || on.spun || (on.settle - off.settle).abs() > 1e-9 {
+            fail.push(format!(
+                "catch {i}: {} {} vs {} {}",
+                on.swings, on.spun, off.swings, off.spun
+            ));
+        }
     }
     assert!(fail.is_empty(), "{fail:#?}");
 }

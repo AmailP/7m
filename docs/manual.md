@@ -80,11 +80,32 @@ w x (angle + 9 deg x stick + c - a)`, where `fast` fades from 0 at 90 km/h to 1 
 180 km/h and `rate` is 12 /s, in a slide `12 x (59 km/h / forward speed)^2.5` above
 59 km/h (forward speed is along the car, so in a drift it stays near 12 /s). Below
 walking pace the stick is a plain steering angle. With aids off the stick is a raw
-steering angle up to full lock. Keyboard keys keep working while a gamepad is connected.
+steering angle up to full lock. Either way the stick turns the
+steering wheel no faster than hands can: 800 deg/s of steering wheel, about 0.4 s from
+straight to full lock (in a slide with aids on, the wheel's own self-centring keeps its rate). Keyboard keys keep working while a gamepad is connected.
 
 The keyboard and stick limits are road-wheel angles, so a setup with a longer steering
 rack (more lock) gets the same steering on the keyboard and the stick at speed and its
 extra lock only when parking or for opposite lock.
+
+**Flick steering** (on by default). Holding a thumb at exactly "30 % stick" is hard, so
+most corrections on a pad are flicks: a quick push to the edge and back, like tapping a
+key. With flick steering on, a flick does not jump the wheels to the stick's angle: while
+the stick is at the edge (85 % of its travel or more), or on its way out there quickly,
+the wheels turn at the keyboard's steady rate towards the same angle the stick asks for,
+and when you let go they come back at the keyboard's centring rate. So a short flick is a
+small correction and a long one a big one, and a flick turns the wheels as far as a key
+tap of the same length would (about 2 deg for a tenth of a second at 60 km/h, 1.5 deg at
+100 km/h; the plain stick gives 8 and 6). Small and slow stick movements stay
+proportional exactly as before, and holding the stick at the edge still reaches the same
+lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). The
+key's centring is quicker than its turning in, so flicks far apart do not add up: each
+flick is its own small step and back, as with keys; to hold an angle, hold the stick
+(at the edge, or part way for the proportional angle). With the tail out (past 4 deg of rear slip angle) there are no
+flicks: the stick law above is unchanged, so catching a slide works as before. Turn it off
+in the Controller tab (F2), **Gamepad stick**, **flick steering** (saved in
+`controls.json`, the web build in the browser's storage); off, the stick is always the
+plain angle described above.
 
 ### Steering wheel and pedals
 
