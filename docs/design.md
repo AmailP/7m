@@ -43,7 +43,7 @@ origin: on the ground plane, mid-wheelbase, on the centreline, at design ride he
 ground is a height field (`Terrain`): flat asphalt with raised islands, kerbs, speed bumps
 and a loading platform.
 
-## Vehicle data (all in `CarParams::roadster()`)
+## Vehicle data (the roadster: `crates/m7-physics/src/cars/roadster.rs`)
 
 - Wheelbase 2.225 m, track 1.336 m front / 1.316 m rear, tyre radius 0.270 m
   (185/55R13-class front, 215/55R13-class rear).
@@ -62,6 +62,45 @@ and a loading platform.
 
 Every value that a driver would adjust is a tunable (setup drawer, control channel);
 `crates/m7-app/src/tuning.rs` lists them with ranges.
+
+## Car description (`params`, `axle`, `driveline`, `cars`)
+
+A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
+each; `CarParams::roadster()` is `cars::roadster::params()`). `Car::new` reads only the
+description, so a new car needs no change to the stepping code. The parts:
+
+- **Body** (`Body`): a `FrameDef` (nodes, members, panels, lumped masses: the engine's
+  position is its lumped mass), the node pairs between which frame twist is reported, and
+  the body contact points with their stiffness and crush strength. A unibody will come in
+  through the same type as a coarse equivalent beam frame.
+- **Axles** (`Axle`): front and rear each have a `Suspension` kind plus alignment
+  (camber, toe, caster adjust). A kind turns its geometry into rigid unsprung assemblies
+  located by links for the generic linkage solver, one spring/damper unit per wheel
+  (assembly point to frame node), and the frame nodes that react an anti-roll bar if it
+  has one. Every wheel has one coordinate, its centre's travel: an independent kind gives
+  one assembly per wheel, a beam axle one assembly with both wheels. Today:
+  `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
+  the front axle) and `DeDion` (4 links, 2 coordinates). Spring/damper rates and stops
+  (`front_coilover`, `rear_coilover`) and bar rates (`front_arb`, `rear_arb`) are per
+  axle; the kind says where they act.
+- **Drive layout** (`DriveLayout`): crank axis and engine mount nodes; the axle the
+  gearbox drives and its final drive (`DiffKind::Open` or `ClutchLsd`, using the
+  driveline's `lsd_*` settings; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
+  `DiffMount::Axle` for a live axle, whose reaction then acts on the axle assembly); and an
+  optional lever-selected `Transfer` that couples the other axle's final drive rigidly
+  (ratio, input-shaft axis, its own final drive; `Car::set_transfer`). The rotational
+  solve handles rear, front and coupled drive; the coupling is an unbounded constraint
+  whose torque is the wind-up. Gear ratios are a list (its length is the number of
+  gears), with an optional direct gear; the handbrake axle, the rim contact (`Rim`) and the
+  body contact limits are data too.
+
+Where the kinds still to come plug in (all in `axle.rs`, plus the one solver addition):
+a MacPherson strut needs a new constraint kind in `suspension.rs`, a point held on a line
+(two rows instead of a link's one: residual and Jacobian rows in `AssemblyDef::rows` and
+`kinematics`, the velocity bias in `assembly_dynamics`); each row is still a force
+direction at a frame pickup, so `car.rs` is unchanged. A rigid driven axle on leaf
+springs or links is a beam-axle kind like `DeDion` with `DiffMount::Axle`. Trailing and
+semi-trailing arms and a transverse leaf are independent kinds built from links.
 
 ## Physics model
 
@@ -153,7 +192,8 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
 
 - WOT torque table vs rpm; closed-throttle friction and pumping; throttle → manifold
   first-order lag; butterfly part-throttle airflow; idle controller; fuel-cut limiter.
-- Clutch, LSD and brakes are **saturated constraint torques**: the torque that would bring
+- Clutch, LSDs, the part-time transfer and brakes are **saturated constraint torques**
+  (the transfer unbounded): the torque that would bring
   the relative speed to zero over a few ms, clamped to the current capacity, solved
   together by projected Gauss–Seidel. No stiff friction curves, no chatter at zero speed.
 - Automatic clutch (default) with anti-stall and launch slip; a clutch pedal overrides.
@@ -179,13 +219,20 @@ net: no known case reaches it.
 `cargo test --release --workspace`. The physics tests cover the beam element against
 closed forms, the frame (rigid modes, mass, stiffness, symmetry), RK4 convergence order,
 tyre curves (symmetry, peak μ, fall-off, friction ellipse, transient), engine power,
-driveline (brakes hold at zero speed, open vs locked diff, shifts, clutch take-up),
+driveline (brakes hold at zero speed, open vs locked diff, front drive, coupled axles
+and wind-up, shifts, clutch take-up),
 suspension kinematics against finite differences, terrain contact (kerbs, bumps,
 platforms), and whole-car behaviour: settling and weight distribution, 0–100 km/h in
 4.2–5.8 s, 100–0 km/h in 32–42 m, lateral grip 0.95–1.3 g, top speed 190–215 km/h,
 60 s of abusive inputs without NaN, flex changing diagonal load transfer, and a set of
 drivability tests (scripted "pad" and "clumsy" drivers) that require power oversteer to
 be available but progressive and catchable.
+
+`tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
+gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up
+changes while driving; both engines, flexible and rigid frame) and compares a hash of
+the full trace as raw bit patterns with a stored reference: refactoring must not change
+a single bit. A deliberate physics change updates the reference (see the file header).
 
 Tuning to meet a test changes physical parameters, never adds fudge factors.
 

@@ -1,10 +1,17 @@
 //! Generic linkage suspension: a rigid unsprung assembly located relative to the chassis by
-//! pin-ended massless links, with `n_links + n_coords = 6`.
+//! pin-ended massless links, with `n_links + n_coords = 6`. The suspension kinds in
+//! [`crate::axle`] build the assemblies, e.g.:
 //!
-//! * Front corner: 5 links (2 lower wishbone legs, 2 upper wishbone legs, tie rod whose
-//!   inner end moves with the rack), 1 generalised coordinate (wheel travel).
-//! * Rear de Dion: 4 links (2 A-frame legs to the tube centre, 2 radius arms), 2
+//! * Double-wishbone corner: 5 links (2 lower wishbone legs, 2 upper wishbone legs, tie
+//!   rod whose inner end moves with the rack), 1 generalised coordinate (wheel travel).
+//! * de Dion axle: 4 links (2 A-frame legs to the tube centre, 2 radius arms), 2
 //!   generalised coordinates (left and right wheel travel, i.e. heave and roll).
+//!
+//! Every constraint row is a unit force direction acting between a chassis pickup and a
+//! point of the assembly. A new constraint kind (a strut: a point held on a line, two
+//! rows) plugs in where a link's rows are formed: the residual and Jacobian in
+//! `AssemblyDef::rows`, the directions and relative velocities in `kinematics`, and the
+//! velocity-product bias in `assembly_dynamics`; `n_links` then counts rows.
 //!
 //! A generalised coordinate is the chassis-Y displacement of a wheel centre from design.
 //! Every quantity here is in the chassis frame; the assembly pose is the position of its
@@ -100,6 +107,27 @@ pub struct Kinematics {
     /// False when the linkage has no regular pose at these coordinates (see `solve_pose`)
     /// or its Jacobian is singular there; `jac_inv` and the velocities are then zero.
     pub ok: bool,
+}
+
+impl Kinematics {
+    /// Placeholder for an unused assembly slot (`ok` false, everything zero).
+    pub fn empty() -> Kinematics {
+        Kinematics {
+            pose: Pose { p: Vector3::zeros(), q: UnitQuaternion::identity() },
+            rot: Matrix3::identity(),
+            r: [Vector3::zeros(); MAX_LINKS],
+            u: [Vector3::zeros(); MAX_LINKS],
+            len: [0.0; MAX_LINKS],
+            ddot: [Vector3::zeros(); MAX_LINKS],
+            rw: [Vector3::zeros(); MAX_COORDS],
+            jac: Matrix6::zeros(),
+            jac_inv: Matrix6::zeros(),
+            v: Vector3::zeros(),
+            w: Vector3::zeros(),
+            iterations: 0,
+            ok: false,
+        }
+    }
 }
 
 impl AssemblyDef {

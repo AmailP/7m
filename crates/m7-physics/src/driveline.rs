@@ -1,22 +1,91 @@
-//! Driveline: sequential gearbox with shift timing, clutch (auto or pedal), clutch-type
-//! LSD, brakes, and the rotational dynamics of engine + 4 wheels.
+//! Driveline: sequential gearbox with shift timing, clutch (auto or pedal), differentials
+//! (open or clutch-type LSD), an optional part-time transfer, brakes, and the rotational
+//! dynamics of engine + 4 wheels.
 //!
-//! Clutch, LSD and brakes are saturated constraint torques: each computes the torque that
-//! would bring its relative speed to zero over `constraint_tau` from the linear rotational
-//! equations, clamped to its current capacity. The coupled set is solved by projected
-//! Gauss–Seidel with a fixed number of sweeps (deterministic, continuous in the state).
+//! Clutch, LSD, transfer and brakes are saturated constraint torques: each computes the
+//! torque that would bring its relative speed to zero over `constraint_tau` from the linear
+//! rotational equations, clamped to its current capacity (the rigid transfer has none). The
+//! coupled set is solved by projected Gauss–Seidel with a fixed number of sweeps
+//! (deterministic, continuous in the state).
+//!
+//! The layout ([`DriveLayout`]) says which axle the gearbox drives, the differential of
+//! each driven axle and where its reaction torque goes (the body for a chassis-mounted
+//! final drive, the axle for a live axle), and whether a lever-selected transfer can
+//! couple the other axle rigidly to the driven one.
 
 use crate::engine::RPM_TO_RADS;
+use nalgebra::Vector3;
+
+/// Differential of a driven axle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiffKind {
+    /// Equal torque to both wheels whatever their speeds.
+    #[default]
+    Open,
+    /// Clutch-type limited slip: locking torque up to preload + ramp × input torque, plus
+    /// an optional viscous coupling (the driveline's `lsd_*` settings).
+    ClutchLsd,
+}
+
+/// Where a final drive's housing reacts its torque.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DiffMount {
+    /// Housing bolted to the body: the reaction is spread over these frame nodes (full
+    /// names, at least three, not collinear).
+    Body(Vec<String>),
+    /// Housing in a live axle: the reaction acts on the axle's unsprung assembly.
+    Axle,
+}
+
+/// Final drive of one axle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinalDrive {
+    pub diff: DiffKind,
+    pub mount: DiffMount,
+}
+
+/// Lever-selected part-time transfer: couples the other axle's final drive rigidly to the
+/// gearbox output (no centre differential).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transfer {
+    pub drive: FinalDrive,
+    /// Final-drive ratio of the coupled axle over that of the driven axle (overall, with
+    /// any transfer gearing): the coupled carrier turns at 1/ratio of the driven one.
+    pub ratio: f64,
+    /// Axis of the shaft into the coupled final drive (chassis axes, e.g. a propshaft
+    /// along X).
+    pub input_axis: Vector3<f64>,
+    /// Lever position when the car is built.
+    pub engaged: bool,
+}
+
+/// Which wheels the engine drives and where the drive torques react.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriveLayout {
+    /// Unit vector of positive crank rotation (chassis axes): the engine unit reacts the
+    /// engine torque about it. The gearbox output and the driven axle's input shaft are
+    /// parallel to it.
+    pub crank_axis: Vector3<f64>,
+    /// Frame nodes (full names) that carry the engine unit's reaction torque.
+    pub engine_mounts: Vec<String>,
+    /// Axle the gearbox drives: 0 front, 1 rear.
+    pub driven_axle: usize,
+    pub drive: FinalDrive,
+    /// Optional part-time drive to the other axle.
+    pub transfer: Option<Transfer>,
+}
 
 #[derive(Clone, Debug)]
 pub struct DrivelineParams {
-    /// Forward ratios 1..5.
-    pub ratios: [f64; 5],
+    /// Forward ratios, 1st gear first (the number of forward gears is its length).
+    pub ratios: Vec<f64>,
     pub reverse: f64,
     pub final_drive: f64,
-    /// Mesh efficiency (gearbox × final drive) in indirect gears and in direct 4th.
+    /// Mesh efficiency (gearbox × final drive) in indirect gears and in the direct gear.
     pub efficiency_indirect: f64,
     pub efficiency_direct: f64,
+    /// The direct-drive gear (input shaft locked to output), if any.
+    pub direct_gear: Option<i32>,
     /// Spin (churning/bearing) loss at the differential carrier [Nm per rad/s].
     pub spin_loss: f64,
     /// Clutch torque capacity [Nm].
@@ -63,43 +132,21 @@ pub struct DrivelineParams {
 }
 
 impl DrivelineParams {
+    /// The roadster's (see [`crate::cars::roadster::driveline`]).
     pub fn roadster() -> DrivelineParams {
-        DrivelineParams {
-            ratios: [3.136, 1.888, 1.330, 1.000, 0.814],
-            reverse: 3.2,
-            final_drive: 3.92,
-            efficiency_indirect: 0.92,
-            efficiency_direct: 0.95,
-            spin_loss: 0.04,
-            clutch_capacity: 300.0,
-            auto_clutch: true,
-            launch_bite_rpm: 1300.0,
-            launch_full_rpm: 3200.0,
-            drive_lo_rpm: 1000.0,
-            drive_hi_rpm: 1500.0,
-            sync_rpm: 100.0,
-            takeup_slip_rpm: 1500.0,
-            lsd_preload: 25.0,
-            lsd_ramp: 0.10,
-            lsd_ramp_coast: 0.10,
-            lsd_viscous: 0.0,
-            lsd_viscous_max: 300.0,
-            constraint_tau: 0.004,
-            upshift_cut: 0.15,
-            downshift_neutral: 0.08,
-            engage_time: 0.20,
-            auto_blip: true,
-            upshift_sync_cut: 0.5,
-            wheel_inertia_front: 0.55,
-            wheel_inertia_rear: 0.75,
-        }
+        crate::cars::roadster::driveline()
     }
 
-    /// Overall ratio (engine / carrier speed) for a gear (-1 reverse, 0 neutral).
+    /// Number of forward gears.
+    pub fn top_gear(&self) -> i32 {
+        self.ratios.len() as i32
+    }
+
+    /// Overall ratio (engine / driven carrier speed) for a gear (-1 reverse, 0 neutral).
     pub fn overall_ratio(&self, gear: i32) -> Option<f64> {
         match gear {
             -1 => Some(-self.reverse * self.final_drive),
-            1..=5 => Some(self.ratios[(gear - 1) as usize] * self.final_drive),
+            g if g >= 1 && g <= self.top_gear() => Some(self.ratios[(gear - 1) as usize] * self.final_drive),
             _ => None,
         }
     }
@@ -107,13 +154,13 @@ impl DrivelineParams {
     pub fn gearbox_ratio(&self, gear: i32) -> f64 {
         match gear {
             -1 => -self.reverse,
-            1..=5 => self.ratios[(gear - 1) as usize],
+            g if g >= 1 && g <= self.top_gear() => self.ratios[(gear - 1) as usize],
             _ => 0.0,
         }
     }
 
     pub fn efficiency(&self, gear: i32) -> f64 {
-        if gear == 4 {
+        if Some(gear) == self.direct_gear {
             self.efficiency_direct
         } else {
             self.efficiency_indirect
@@ -126,14 +173,16 @@ pub struct BrakeParams {
     /// Maximum brake torque per front / rear wheel at full pedal [Nm].
     pub front_max: f64,
     pub rear_max: f64,
-    /// Handbrake torque per rear wheel at full lever [Nm].
+    /// Handbrake torque per wheel of `handbrake_axle` at full lever [Nm].
     pub handbrake_max: f64,
+    /// Axle the handbrake acts on: 0 front, 1 rear.
+    pub handbrake_axle: usize,
 }
 
 impl BrakeParams {
+    /// The roadster's (see [`crate::cars::roadster::brakes`]).
     pub fn roadster() -> BrakeParams {
-        // Front share of total brake torque: 2·front/(2·front + 2·rear) = 0.62.
-        BrakeParams { front_max: 1100.0, rear_max: 674.0, handbrake_max: 900.0 }
+        crate::cars::roadster::brakes()
     }
 
     pub fn front_bias(&self) -> f64 {
@@ -173,7 +222,7 @@ impl Gearbox {
 
     pub fn shift(&mut self, p: &DrivelineParams, up: bool) {
         let base = self.target;
-        let next = if up { (base + 1).min(5) } else { (base - 1).max(-1) };
+        let next = if up { (base + 1).min(p.top_gear()) } else { (base - 1).max(-1) };
         if next == base {
             return;
         }
@@ -299,9 +348,15 @@ pub struct RotInput {
     pub inertia: [f64; 5],
     /// External torques (engine net torque; tyre spin torques on wheels).
     pub torque: [f64; 5],
-    /// Overall ratio engine/carrier if a gear is engaged.
+    /// Overall ratio engine/driven carrier if a gear is engaged.
     pub ratio: Option<f64>,
     pub clutch_capacity: f64,
+    /// Axle the gearbox drives (0 front, 1 rear) and its differential.
+    pub driven_axle: usize,
+    pub diff: DiffKind,
+    /// Engaged rigid transfer to the other axle: (its differential, its final-drive ratio
+    /// over the driven axle's, see [`Transfer::ratio`]).
+    pub coupled: Option<(DiffKind, f64)>,
     pub lsd_preload: f64,
     pub lsd_ramp: f64,
     pub lsd_ramp_coast: f64,
@@ -319,20 +374,36 @@ pub struct RotOutput {
     pub domega: [f64; 5],
     /// Clutch torque on the engine (negative when driving).
     pub clutch: f64,
-    /// LSD transfer torque (on RL; opposite on RR).
-    pub lsd: f64,
+    /// LSD transfer torque per axle (on the left wheel; opposite on the right).
+    pub lsd: [f64; 2],
+    /// Wind-up torque of the engaged transfer: on the driven axle's carrier; the coupled
+    /// carrier gets −ratio times it.
+    pub coupling: f64,
     /// Brake torques on the wheels.
     pub brake: [f64; 4],
-    /// Torque delivered by the half-shafts to RL, RR (incl. losses).
-    pub halfshaft: [f64; 2],
+    /// Torque delivered by the half-shafts to each wheel (incl. losses; 0 when undriven).
+    pub halfshaft: [f64; 4],
     /// Clutch slip speed engine − gearbox input [rad/s].
     pub clutch_slip: f64,
 }
 
 const SWEEPS: usize = 16;
 
+/// Body indices (1..=4) of an axle's left and right wheel.
+fn axle_bodies(axle: usize) -> [usize; 2] {
+    [1 + 2 * axle, 2 + 2 * axle]
+}
+
 /// Solve the coupled saturated constraint torques by projected Gauss–Seidel.
 pub fn solve_rotation(inp: &RotInput) -> RotOutput {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Plain,
+        /// LSD of the driven axle: capacity from the clutch torque.
+        LsdDriven,
+        /// LSD of the coupled axle: capacity from the transfer torque.
+        LsdCoupled,
+    }
     #[derive(Clone, Copy)]
     struct Con {
         j: [f64; 5],
@@ -341,48 +412,85 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
         target: f64,
         meff: f64,
         lambda: f64,
+        kind: Kind,
     }
     let inv: [f64; 5] = std::array::from_fn(|i| 1.0 / inp.inertia[i]);
-    let mut cons = [Con { j: [0.0; 5], lo: 0.0, hi: 0.0, target: 0.0, meff: 1.0, lambda: 0.0 }; 7];
+    let mut cons = [Con { j: [0.0; 5], lo: 0.0, hi: 0.0, target: 0.0, meff: 1.0, lambda: 0.0, kind: Kind::Plain }; 9];
     let mut n = 0;
     let mut clutch_idx = None;
-    let mut push = |j: [f64; 5], cap: f64, omega: &[f64; 5]| -> usize {
+    let mut push = |j: [f64; 5], cap: f64, kind: Kind, omega: &[f64; 5]| -> usize {
         let rel: f64 = (0..5).map(|k| j[k] * omega[k]).sum();
         let m: f64 = (0..5).map(|k| j[k] * j[k] * inv[k]).sum();
-        cons[n] = Con { j, lo: -cap, hi: cap, target: -rel / inp.tau, meff: 1.0 / m, lambda: 0.0 };
+        cons[n] = Con { j, lo: -cap, hi: cap, target: -rel / inp.tau, meff: 1.0 / m, lambda: 0.0, kind };
         n += 1;
         n - 1
     };
+    let dw = axle_bodies(inp.driven_axle);
+    let cw = axle_bodies(1 - inp.driven_axle);
     let mut clutch_slip = 0.0;
     if let Some(g) = inp.ratio {
-        let j = [1.0, 0.0, 0.0, -0.5 * g, -0.5 * g];
+        let mut j = [1.0, 0.0, 0.0, 0.0, 0.0];
+        j[dw[0]] = -0.5 * g;
+        j[dw[1]] = -0.5 * g;
         clutch_slip = (0..5).map(|k| j[k] * inp.omega[k]).sum();
         if inp.clutch_capacity > 0.0 {
-            clutch_idx = Some(push(j, inp.clutch_capacity, &inp.omega));
+            clutch_idx = Some(push(j, inp.clutch_capacity, Kind::Plain, &inp.omega));
         }
     }
-    let lsd_idx = Some(push([0.0, 0.0, 0.0, 1.0, -1.0], inp.lsd_preload, &inp.omega));
+    // Rigid transfer: driven carrier − ratio × coupled carrier = 0, no torque limit.
+    let mut coupling_idx = None;
+    let mut coupling_j = [0.0; 5];
+    if let Some((_, r)) = inp.coupled {
+        coupling_j[dw[0]] = 0.5;
+        coupling_j[dw[1]] = 0.5;
+        coupling_j[cw[0]] = -0.5 * r;
+        coupling_j[cw[1]] = -0.5 * r;
+        coupling_idx = Some(push(coupling_j, f64::INFINITY, Kind::Plain, &inp.omega));
+    }
+    let lsd_j = |w: [usize; 2]| {
+        let mut j = [0.0; 5];
+        j[w[0]] = 1.0;
+        j[w[1]] = -1.0;
+        j
+    };
+    let mut lsd_idx = [None; 2];
+    if inp.diff == DiffKind::ClutchLsd {
+        lsd_idx[inp.driven_axle] = Some(push(lsd_j(dw), inp.lsd_preload, Kind::LsdDriven, &inp.omega));
+    }
+    if let Some((DiffKind::ClutchLsd, _)) = inp.coupled {
+        lsd_idx[1 - inp.driven_axle] = Some(push(lsd_j(cw), inp.lsd_preload, Kind::LsdCoupled, &inp.omega));
+    }
     let mut brake_idx = [usize::MAX; 4];
     for w in 0..4 {
         if inp.brake_capacity[w] > 0.0 {
             let mut j = [0.0; 5];
             j[w + 1] = 1.0;
-            brake_idx[w] = push(j, inp.brake_capacity[w], &inp.omega);
+            brake_idx[w] = push(j, inp.brake_capacity[w], Kind::Plain, &inp.omega);
         }
     }
     let ratio = inp.ratio.unwrap_or(0.0);
     let mut ext = inp.torque;
-    // Carrier spin loss (opposes carrier rotation), split over the rear wheels.
-    let carrier = 0.5 * (inp.omega[3] + inp.omega[4]);
-    let spin = inp.spin_loss * carrier;
-    ext[3] -= 0.5 * spin;
-    ext[4] -= 0.5 * spin;
-    // Viscous coupling between the two output sides (from the faster to the slower wheel).
-    if inp.lsd_viscous > 0.0 && inp.lsd_viscous_max > 0.0 {
-        let tv = inp.lsd_viscous_max * (inp.lsd_viscous * (inp.omega[3] - inp.omega[4]) / inp.lsd_viscous_max).tanh();
-        ext[3] -= tv;
-        ext[4] += tv;
+    // Per driven final drive: carrier spin loss (opposes carrier rotation, split over its
+    // wheels) and the viscous coupling between its two output sides (from the faster to
+    // the slower wheel).
+    let carrier = 0.5 * (inp.omega[dw[0]] + inp.omega[dw[1]]);
+    let mut finals = [(dw, inp.diff, carrier), (cw, DiffKind::Open, 0.0)];
+    let mut n_finals = 1;
+    if let Some((diff, _)) = inp.coupled {
+        finals[1] = (cw, diff, 0.5 * (inp.omega[cw[0]] + inp.omega[cw[1]]));
+        n_finals = 2;
     }
+    for &(w, diff, c) in &finals[..n_finals] {
+        let spin = inp.spin_loss * c;
+        ext[w[0]] -= 0.5 * spin;
+        ext[w[1]] -= 0.5 * spin;
+        if diff == DiffKind::ClutchLsd && inp.lsd_viscous > 0.0 && inp.lsd_viscous_max > 0.0 {
+            let tv = inp.lsd_viscous_max * (inp.lsd_viscous * (inp.omega[w[0]] - inp.omega[w[1]]) / inp.lsd_viscous_max).tanh();
+            ext[w[0]] -= tv;
+            ext[w[1]] += tv;
+        }
+    }
+    let coupled_ratio = inp.coupled.map(|c| c.1).unwrap_or(0.0);
     for pass in 0..2 {
         let mut acc: [f64; 5] = std::array::from_fn(|k| ext[k] * inv[k]);
         for c in cons.iter().take(n) {
@@ -392,11 +500,16 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
         }
         for _ in 0..SWEEPS {
             for i in 0..n {
-                if Some(i) == lsd_idx {
+                if cons[i].kind != Kind::Plain {
                     let tc = clutch_idx.map(|c| cons[c].lambda).unwrap_or(0.0);
                     // Clutch torque on the gearbox is −tc: positive when the engine drives.
                     let ramp = if tc <= 0.0 { inp.lsd_ramp } else { inp.lsd_ramp_coast };
-                    let cap = inp.lsd_preload + ramp * (ratio * tc).abs();
+                    let input = if cons[i].kind == Kind::LsdDriven {
+                        ratio * tc
+                    } else {
+                        coupled_ratio * coupling_idx.map(|c| cons[c].lambda).unwrap_or(0.0)
+                    };
+                    let cap = inp.lsd_preload + ramp * input.abs();
                     cons[i].lo = -cap;
                     cons[i].hi = cap;
                 }
@@ -416,8 +529,8 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
             if let Some(c) = clutch_idx {
                 let mesh = (1.0 - inp.efficiency) * (ratio * cons[c].lambda).abs();
                 let loss = mesh * (carrier / 1.0).tanh();
-                ext[3] -= 0.5 * loss;
-                ext[4] -= 0.5 * loss;
+                ext[dw[0]] -= 0.5 * loss;
+                ext[dw[1]] -= 0.5 * loss;
             } else {
                 break;
             }
@@ -434,17 +547,38 @@ pub fn solve_rotation(inp: &RotInput) -> RotOutput {
     if let Some(c) = clutch_idx {
         out.clutch = cons[c].lambda;
     }
-    if let Some(l) = lsd_idx {
-        out.lsd = cons[l].lambda;
+    if let Some(c) = coupling_idx {
+        out.coupling = cons[c].lambda;
+    }
+    for a in 0..2 {
+        if let Some(l) = lsd_idx[a] {
+            out.lsd[a] = cons[l].lambda;
+        }
     }
     for w in 0..4 {
         if brake_idx[w] != usize::MAX {
             out.brake[w] = cons[brake_idx[w]].lambda;
         }
     }
-    // Half-shaft torque = everything acting on the rear wheel except tyre and brake.
-    for (s, k) in [(0usize, 3usize), (1, 4)] {
-        out.halfshaft[s] = ext[k] - inp.torque[k] - 0.5 * ratio * out.clutch + if k == 3 { out.lsd } else { -out.lsd };
+    // Half-shaft torque = everything acting on a driven wheel except tyre and brake.
+    for (axle, w) in [(inp.driven_axle, dw), (1 - inp.driven_axle, cw)] {
+        let driven = axle == inp.driven_axle;
+        if !driven && inp.coupled.is_none() {
+            continue;
+        }
+        for k in w {
+            let mut h = ext[k] - inp.torque[k];
+            if driven {
+                h = h - 0.5 * ratio * out.clutch;
+            }
+            if coupling_idx.is_some() {
+                h += coupling_j[k] * out.coupling;
+            }
+            if lsd_idx[axle].is_some() {
+                h = h + if k == w[0] { out.lsd[axle] } else { -out.lsd[axle] };
+            }
+            out.halfshaft[k - 1] = h;
+        }
     }
     out
 }
@@ -460,6 +594,9 @@ mod tests {
             torque: [0.0; 5],
             ratio: None,
             clutch_capacity: 0.0,
+            driven_axle: 1,
+            diff: DiffKind::ClutchLsd,
+            coupled: None,
             lsd_preload: 40.0,
             lsd_ramp: 0.35,
             lsd_ramp_coast: 0.35,
@@ -503,7 +640,101 @@ mod tests {
         // Effective inertia check: power balance T ω̇-consistent.
         let ieff = 0.12 * g * g + 2.0 * 0.75;
         assert!((carrier - 150.0 * g / ieff).abs() / carrier < 1e-6);
-        assert!((o.halfshaft[0] - o.halfshaft[1]).abs() < 1e-6);
+        assert!((o.halfshaft[2] - o.halfshaft[3]).abs() < 1e-6);
+        assert_eq!((o.halfshaft[0], o.halfshaft[1]), (0.0, 0.0));
+    }
+
+    /// Front drive, gear engaged, clutch locked: engine speed = g × front carrier.
+    fn front_drive(diff: DiffKind) -> (RotInput, f64) {
+        let mut i = base();
+        let g = 3.136 * 3.92;
+        i.driven_axle = 0;
+        i.diff = diff;
+        i.lsd_preload = 0.0;
+        i.lsd_ramp = 0.0;
+        i.lsd_ramp_coast = 0.0;
+        i.ratio = Some(g);
+        i.omega = [g * 10.0, 10.0, 10.0, 10.0, 10.0];
+        i.clutch_capacity = 300.0;
+        i.torque[0] = 150.0;
+        (i, g)
+    }
+
+    #[test]
+    fn open_differential_splits_torque_equally() {
+        let (mut i, g) = front_drive(DiffKind::Open);
+        // Very different tyre torques on the two driven wheels (one on ice).
+        i.torque[1] = -200.0;
+        i.torque[2] = -10.0;
+        let o = solve_rotation(&i);
+        assert!((o.halfshaft[0] - o.halfshaft[1]).abs() < 1e-9 * o.halfshaft[0].abs(), "{:?}", o.halfshaft);
+        assert!(o.halfshaft[0] > 0.0);
+        // The low-grip wheel accelerates faster; no locking torque.
+        assert!(o.domega[2] > o.domega[1]);
+        assert_eq!(o.lsd, [0.0, 0.0]);
+        // Half-shaft torques add up to the clutch torque through the overall ratio.
+        assert!(((o.halfshaft[0] + o.halfshaft[1]) + g * o.clutch).abs() < 1e-9 * (g * o.clutch).abs());
+        // Undriven rear: free.
+        assert_eq!((o.halfshaft[2], o.halfshaft[3], o.domega[3], o.domega[4]), (0.0, 0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn front_driven_axle_accelerates_its_wheels() {
+        let (i, g) = front_drive(DiffKind::ClutchLsd);
+        let o = solve_rotation(&i);
+        let carrier = 0.5 * (o.domega[1] + o.domega[2]);
+        assert!(carrier > 0.0);
+        assert!((o.domega[0] - g * carrier).abs() < 1e-6 * o.domega[0].abs());
+        let ieff = 0.12 * g * g + 2.0 * 0.55;
+        assert!((carrier - 150.0 * g / ieff).abs() / carrier < 1e-6);
+        assert_eq!((o.domega[3], o.domega[4]), (0.0, 0.0));
+        // Same through a rear-drive layout with the axles swapped: mirror image.
+        let mut r = i;
+        r.driven_axle = 1;
+        r.inertia = [0.12, 0.75, 0.75, 0.55, 0.55];
+        let q = solve_rotation(&r);
+        assert_eq!((q.domega[3], q.domega[4], q.domega[0]), (o.domega[1], o.domega[2], o.domega[0]));
+    }
+
+    #[test]
+    fn coupled_axles_turn_together_and_wind_up() {
+        let (mut i, g) = front_drive(DiffKind::Open);
+        i.coupled = Some((DiffKind::Open, 1.0));
+        let o = solve_rotation(&i);
+        let front = 0.5 * (o.domega[1] + o.domega[2]);
+        let rear = 0.5 * (o.domega[3] + o.domega[4]);
+        assert!(front > 0.0);
+        assert!((front - rear).abs() < 1e-9 * front, "{front} {rear}");
+        // Four wheels share the drive: effective inertia includes all of them.
+        let ieff = 0.12 * g * g + 2.0 * 0.55 + 2.0 * 0.75;
+        assert!((front - 150.0 * g / ieff).abs() / front < 1e-6);
+        // Rear wheels driven too: the transfer carries torque to them.
+        assert!(o.halfshaft[2] > 0.0 && o.halfshaft[3] > 0.0);
+        // Force the rear carrier faster than the front: wind-up torque slows the rear and
+        // speeds up the front, driving the difference to zero over `tau`.
+        let mut w = i;
+        w.torque[0] = 0.0;
+        w.ratio = None;
+        w.omega = [100.0, 10.0, 10.0, 10.5, 10.5];
+        let o = solve_rotation(&w);
+        let front = 0.5 * (o.domega[1] + o.domega[2]);
+        let rear = 0.5 * (o.domega[3] + o.domega[4]);
+        assert!(o.coupling > 0.0, "wind-up {}", o.coupling);
+        assert!(front > 0.0 && rear < 0.0);
+        assert!(((rear - front) - (-0.5 / w.tau)).abs() < 1e-6 / w.tau, "{front} {rear}");
+        // Without the transfer the same speeds give no torque at all.
+        w.coupled = None;
+        let o = solve_rotation(&w);
+        assert_eq!(o.domega, [0.0; 5]);
+        // A coupled axle with a different final drive turns at 1/ratio of the driven one.
+        let (mut r, _) = front_drive(DiffKind::Open);
+        r.coupled = Some((DiffKind::ClutchLsd, 1.1));
+        r.omega[3] = 10.0 / 1.1;
+        r.omega[4] = 10.0 / 1.1;
+        let o = solve_rotation(&r);
+        let front = 0.5 * (o.domega[1] + o.domega[2]);
+        let rear = 0.5 * (o.domega[3] + o.domega[4]);
+        assert!((front - 1.1 * rear).abs() < 1e-9 * front, "{front} {rear}");
     }
 
     #[test]

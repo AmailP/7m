@@ -37,7 +37,7 @@ pub fn set(p: &mut CarParams, name: &str, v: f64) {
         "r.ey" => p.tyre_rear.ey = v,
         "r.ex" => p.tyre_rear.ex = v,
         "r.cx" => p.tyre_rear.cx = v,
-        "rrc" => p.rear.a_frame_apex.y = v,
+        "rrc" => p.rear.de_dion_mut().expect("de Dion rear").a_frame_apex.y = v,
         "t.rby1" => both(p, &|t| t.rby1 = v),
         "t.rby2" => both(p, &|t| t.rby2 = v),
         "t.rbx1" => both(p, &|t| t.rbx1 = v),
