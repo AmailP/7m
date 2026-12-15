@@ -7,7 +7,7 @@
 //! moves of the render origin unchanged: the car shown is placed at (world - origin) at
 //! the time it is drawn, exactly like the live car. Wheel poses and link end points are
 //! stored in the chassis frame, quantised to i16 (0.1 mm, unit quaternions to 1/32767),
-//! which keeps one frame at about 500 bytes and the whole 5 minutes at about 9 MB.
+//! which keeps one frame at about 520 bytes and the whole 5 minutes at under 10 MB.
 
 use bevy::math::{Quat, Vec3};
 use std::collections::VecDeque;
@@ -19,8 +19,9 @@ pub const MIN_SPACING: f64 = 0.9 / RATE_HZ;
 pub const SECONDS: f64 = 300.0;
 /// Hard cap on the number of frames (in case the clock misbehaves).
 pub const MAX_FRAMES: usize = (SECONDS * RATE_HZ) as usize + 600;
-/// Suspension / steering links drawn by `car_view` (`Car::links`).
-pub const NLINK: usize = 18;
+/// Suspension / steering links and springs drawn by `car_view` (`Car::links`): the
+/// roadster has 18, the hatchback 4x4 20.
+pub const NLINK: usize = 20;
 /// Slides closer together than this merge into one range [s].
 pub const SLIDE_MERGE: f64 = 0.25;
 /// A frame whose chassis moved further than this from the previous one starts a new
@@ -464,6 +465,19 @@ impl Playhead {
 mod tests {
     use super::*;
 
+    /// Every car's links (arms, struts, rods, springs) fit the replay record, so a paused
+    /// replay draws all of them.
+    #[test]
+    fn every_cars_links_fit_the_record() {
+        for kind in crate::cars::CarKind::ALL {
+            let car = m7_physics::Car::new(kind.params());
+            let mut links = Vec::new();
+            car.links(&mut links);
+            println!("{}: {} links", kind.label(), links.len());
+            assert!(links.len() <= NLINK, "{}: {} links", kind.label(), links.len());
+        }
+    }
+
     const O: [f64; 2] = [0.0, 0.0];
 
     fn frame(t: f64, x: f32, sliding: bool) -> Frame {
@@ -492,7 +506,7 @@ mod tests {
     #[test]
     fn frame_is_compact_and_round_trips() {
         assert!(
-            std::mem::size_of::<Frame>() <= 496,
+            std::mem::size_of::<Frame>() <= 520,
             "{}",
             std::mem::size_of::<Frame>()
         );
@@ -542,7 +556,7 @@ mod tests {
         let (t0, t1) = r.span().unwrap();
         assert!((t1 - t0 - SECONDS).abs() < 0.02, "{t0} {t1}");
         assert!(r.frames().len() <= MAX_FRAMES && r.frames().len() >= 17_990);
-        assert!(r.bytes() < 9_500_000, "{} bytes", r.bytes());
+        assert!(r.bytes() < 10_000_000, "{} bytes", r.bytes());
         // Time going backwards (new session) clears.
         r.push(frame(1.0, 0.0, false));
         assert_eq!(r.frames().len(), 1);

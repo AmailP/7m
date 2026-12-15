@@ -8,14 +8,15 @@
 //! static contact force (guard rails, barriers, walls); recordings without it fall back to
 //! a spike in the horizontal acceleration.
 
+use crate::cars::CarKind;
 use crate::scene::SceneId;
 use m7_scene::{SceneTerrain, Surface};
 
 /// Columns appended to the drive recorder's row: CG position [m], scene id (`lot`,
 /// `tusa-cefalu`), on a road scene the road index, station along it [m] and offset from its
-/// centre line [m, positive right] (empty on the lot), and the largest static contact
-/// force since the previous row [N].
-pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n";
+/// centre line [m, positive right] (empty on the lot), the largest static contact
+/// force since the previous row [N] and the car (`roadster`, `hatchback-4x4`).
+pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 
 /// The appended fields for one row (same order as [`HEADER`]).
 pub fn fields(
@@ -23,21 +24,27 @@ pub fn fields(
     scene: SceneId,
     road: Option<(usize, f64, f64)>,
     contact_n: f64,
+    car: CarKind,
 ) -> String {
     let road = road
         .map(|(r, s, d)| format!("{r},{s:.2},{d:.3}"))
         .unwrap_or_else(|| ",,".into());
     format!(
-        "{:.3},{:.3},{:.3},{},{road},{contact_n:.0}",
+        "{:.3},{:.3},{:.3},{},{road},{contact_n:.0},{}",
         p[0],
         p[1],
         p[2],
-        scene.key()
+        scene.key(),
+        car.key()
     )
 }
 
-/// Half the track: wheel centre lines either side of the CG [m] (`contact::CAR_PIECES`).
-const HALF_TRACK: f64 = 0.67;
+/// Half the car's track: its wheel centre lines either side of the CG [m] (the mean of
+/// front and rear).
+pub fn half_track(car: CarKind) -> f64 {
+    let p = car.params();
+    0.25 * (p.track_front + p.track_rear)
+}
 /// Contact force above which the car is touching something [N].
 const IMPACT_N: f64 = 100.0;
 /// Without a contact column: horizontal acceleration counted as an impact [g] (above
@@ -66,6 +73,8 @@ pub struct Row {
 
 pub struct Recording {
     pub scene: Option<SceneId>,
+    /// The car driven (no car column, an older recording: the roadster, the only car then).
+    pub car: CarKind,
     pub rows: Vec<Row>,
     /// The recording has the contact force column.
     pub contact: bool,
@@ -99,7 +108,8 @@ pub fn parse(text: &str) -> Result<Recording, String> {
         need("long_g")?,
         need("lat_g")?,
     );
-    let (iscene, iroad, is, id, ic) = (
+    let (icar, iscene, iroad, is, id, ic) = (
+        col("car"),
         col("scene"),
         col("road"),
         col("station"),
@@ -108,6 +118,7 @@ pub fn parse(text: &str) -> Result<Recording, String> {
     );
     let mut rec = Recording {
         scene: None,
+        car: CarKind::Roadster,
         rows: Vec::new(),
         contact: ic.is_some(),
     };
@@ -117,6 +128,11 @@ pub fn parse(text: &str) -> Result<Recording, String> {
         let (Some(t), Some(x), Some(z)) = (f(Some(it)), f(Some(ix)), f(Some(iz))) else {
             continue;
         };
+        if rec.rows.is_empty() {
+            if let Some(k) = icar.and_then(|i| c.get(i)).and_then(|v| CarKind::parse(v)) {
+                rec.car = k;
+            }
+        }
         if rec.scene.is_none() {
             rec.scene = iscene
                 .and_then(|i| c.get(i))
@@ -261,7 +277,7 @@ pub fn impacts(rec: &Recording) -> Vec<Event> {
 }
 
 /// Off the asphalt at this row? Checks the centre and a wheel either side across the road.
-fn off_road(t: &SceneTerrain, r: &Row) -> Option<bool> {
+fn off_road(t: &SceneTerrain, r: &Row, half_track: f64) -> Option<bool> {
     let ri = r.road.filter(|&ri| ri < t.road_count())?;
     let ss = t.samples(ri);
     let n = ss[ss.partition_point(|q| q.s < r.s).min(ss.len() - 1)].n;
@@ -278,7 +294,7 @@ fn off_road(t: &SceneTerrain, r: &Row) -> Option<bool> {
         )
     };
     let centre = off(0.0);
-    (centre || off(-HALF_TRACK) || off(HALF_TRACK)).then_some(centre)
+    (centre || off(-half_track) || off(half_track)).then_some(centre)
 }
 
 fn side(d: f64) -> &'static str {
@@ -323,7 +339,8 @@ pub fn run(path: &str) -> bool {
     let span = rows.last().map_or(0.0, |r| r.t) - rows.first().map_or(0.0, |r| r.t);
     let scene = rec.scene.unwrap_or_default();
     println!(
-        "{path}: {}, {:.1} s, {} rows",
+        "{path}: {}, {}, {:.1} s, {} rows",
+        rec.car.label(),
         scene.label(),
         span,
         rows.len()
@@ -340,7 +357,8 @@ pub fn run(path: &str) -> bool {
         },
     };
     if let Some(t) = &terrain {
-        let ex = excursions(rows, |r| off_road(t, r));
+        let ht = half_track(rec.car);
+        let ex = excursions(rows, |r| off_road(t, r, ht));
         println!(
             "\noff-road excursions: {} (a wheel or the car's centre off the asphalt)",
             ex.len()
@@ -437,17 +455,19 @@ mod tests {
                 [10.0, 2.5, -4.0],
                 SceneId::TusaCefalu,
                 Some((1, 1234.5, -2.25)),
-                0.0
+                0.0,
+                CarKind::Hatchback4x4
             )
         );
         text += &format!(
             "{},{}\n",
             old_row(1.02, 79.0, -3.0),
-            fields([10.5, 2.5, -4.0], SceneId::TusaCefalu, None, 51234.0)
+            fields([10.5, 2.5, -4.0], SceneId::TusaCefalu, None, 51234.0, CarKind::Hatchback4x4)
         );
         assert_eq!(scene_of(&text), Some(SceneId::TusaCefalu));
         let rec = parse(&text).unwrap();
         assert_eq!(rec.scene, Some(SceneId::TusaCefalu));
+        assert_eq!(rec.car, CarKind::Hatchback4x4);
         assert!(rec.contact);
         assert_eq!(rec.rows.len(), 2);
         let r = &rec.rows[0];
@@ -459,8 +479,14 @@ mod tests {
         let r = &rec.rows[1];
         assert!(r.road.is_none() && r.s.is_nan() && r.d.is_nan());
         assert_eq!((r.long_g, r.contact_n), (-3.0, Some(51234.0)));
-        let lot = fields([1.0, 0.0, 2.0], SceneId::Lot, None, 0.0);
-        assert_eq!(lot, "1.000,0.000,2.000,lot,,,,0");
+        let lot = fields([1.0, 0.0, 2.0], SceneId::Lot, None, 0.0, CarKind::Roadster);
+        assert_eq!(lot, "1.000,0.000,2.000,lot,,,,0,roadster");
+        // Without a car column (recorded before there was a choice): the roadster.
+        let no_car = text.replace(",contact_n,car", ",contact_n");
+        assert_eq!(parse(&no_car).unwrap().car, CarKind::Roadster);
+        // The off-road check looks half the recorded car's track either side.
+        assert!((half_track(CarKind::Roadster) - 0.67).abs() < 0.03);
+        assert!((half_track(CarKind::Hatchback4x4) - 0.628).abs() < 0.01);
 
         // An older recording: no position, no scene; a clear error, and replay still reads
         // its first columns.
@@ -531,6 +557,7 @@ mod tests {
         );
         assert!(impacts(&Recording {
             scene: Some(SceneId::TusaCefalu),
+            car: CarKind::Roadster,
             rows,
             contact: true
         })
@@ -563,6 +590,7 @@ mod tests {
         rows[244].lat_g = 3.5;
         let rec = Recording {
             scene: Some(SceneId::TusaCefalu),
+            car: CarKind::Roadster,
             rows: rows.clone(),
             contact: true,
         };

@@ -21,7 +21,13 @@
   HUD as "4x4 in / out". Its own dials, engine note, chase and left-hand-drive cockpit
   views, steering (about 3.5 turns lock to lock), contact outline and setups (in a
   `hatchback-4x4` folder in the setups folder); the drawer and the MCP tools list only
-  the tunables it has. The engine key is the roadster's only.
+  the tunables it has. The engine key is the roadster's only. Its cockpit has a thin
+  two-spoke wheel low enough to see the bonnet over, a binnacle with two dials and door
+  mirrors with their glass; it wears block-tread off-road tyres, its leaf springs and
+  propeller shaft follow the rear axle, and paused replays draw all of its links.
+- `telemetry.csv` gains a `car` column, and `7m --where` checks half that car's track
+  either side (older recordings: the roadster's). The translucent and frame views rebuild
+  the frame at most 60 times a second of driving instead of every frame.
 
 ## 0.2.1
 

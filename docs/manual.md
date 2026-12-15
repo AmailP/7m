@@ -381,7 +381,7 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (index), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (`roadster` or `hatchback-4x4`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
 a slow spot can be found by position afterwards. Older recordings without these columns
 still replay.
@@ -398,8 +398,8 @@ impacts: 1 (recorded contact force with rails, barriers, walls)
      6.5 s     0     1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
 ```
 
-An excursion is located where a wheel (a point half a track width from the centre of
-gravity, across the road) first reached verge or open ground; `edge` is the asphalt half
+An excursion is located where a wheel (a point half the recorded car's track width from
+the centre of gravity, across the road) first reached verge or open ground; `edge` is the asphalt half
 width on that side, `furthest` the largest offset reached, `worst` whether the whole car
 went off. Impacts come from the recorded contact force (recordings without it: a jolt
 above 2 g). On the parking lot only impacts are listed, by position.

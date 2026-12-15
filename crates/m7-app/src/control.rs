@@ -1004,12 +1004,12 @@ mod tests {
         let clutch = v["tunables"].as_array().unwrap().iter().find(|t| t["name"] == "driveline.clutch_capacity").unwrap();
         assert_eq!(clutch["value"], 120.0);
         assert!(clutch["min"].as_f64().unwrap() <= 120.0, "{clutch}");
-        // Refused cleanly, nothing applied (the car has no front bar as built: rate 0).
-        let arb = value_of(&mut s, &dir, "front.arb_rate");
+        // Refused cleanly, nothing applied.
+        let arb0 = value_of(&mut s, &dir, "front.arb_rate");
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.arb_rate": 7000.0, "lsd.preload": 80.0}}));
         assert_eq!(v["ok"], false);
         assert!(v["error"].as_str().unwrap().contains("hatchback 4x4 has no 'lsd.preload'"), "{v}");
-        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb);
+        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb0);
         let v = call(&mut s, &dir, json!({"cmd": "set_engine", "engine": "2.0"}));
         assert_eq!(v["ok"], false, "{v}");
         assert_eq!(s.car.params().engine.id, "0.97");
@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(v["setup"]["values"], json!({"front.arb_rate": 7000.0}));
         assert!(dir.join("hatchback-4x4/firm.json").exists());
         assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
-        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb);
+        assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb0);
         let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "firm"}));
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), 7000.0);

@@ -89,12 +89,22 @@ struct FrameVis;
 /// A rigid rear axle drawn between the rear wheel centres (the hatchback 4x4's).
 #[derive(Component)]
 struct AxleVis;
+/// A part tied between the body and the rigid axle (a leaf spring's half, the propeller
+/// shaft): a rod from `body` (chassis frame) to `axle` (the axle's frame), radius `r`.
+#[derive(Component)]
+struct TiedRod {
+    body: Vec3,
+    axle: Vec3,
+    r: f32,
+}
 /// The steering wheel: turns about its column (`axis`, through `centre`, chassis frame)
 /// by the steering-wheel angle.
 #[derive(Component)]
 struct SteeringWheelVis {
     centre: Vec3,
     axis: Vec3,
+    /// The wheel's frame at rest (its mesh's X along `axis`, +Y up the rim).
+    base: Quat,
 }
 
 #[derive(Resource)]
@@ -110,7 +120,14 @@ struct CarAssets {
     car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
+    /// The physics tick and exaggeration the frame mesh was last built at.
+    frame_built: Option<(u64, f64)>,
 }
+
+/// Physics ticks between rebuilds of the frame mesh (60 Hz of simulated time): its shape
+/// changes no faster than the eye can follow, and at a high frame rate a rebuild every
+/// frame costs more than the rest of the car's drawing.
+const FRAME_REBUILD_TICKS: u64 = 16;
 
 /// Strain giving full colour (σ ≈ 12 MPa in steel). Cornering hard reaches roughly this;
 /// kerb strikes and crashes saturate it.
@@ -626,6 +643,7 @@ fn spawn_roadster(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: true,
+        frame_built: None,
     });
 }
 
@@ -681,7 +699,7 @@ fn spawn_prop_car(
         perceptual_roughness: 0.55,
         ..default()
     });
-    let (wheel_c, axis) = steering_wheel_place();
+    let (wheel_c, axis, base) = steering_wheel_place();
     commands
         .spawn((
             CarRoot,
@@ -714,11 +732,11 @@ fn spawn_prop_car(
                 SteeringWheelVis {
                     centre: wheel_c + offset,
                     axis,
+                    base,
                 },
                 Mesh3d(meshes.add(steering_wheel_mesh())),
                 MeshMaterial3d(body_mat.clone()),
-                Transform::from_translation(wheel_c + offset)
-                    .with_rotation(Quat::from_rotation_arc(Vec3::X, axis)),
+                Transform::from_translation(wheel_c + offset).with_rotation(base),
             ));
             p.spawn((
                 FrameVis,
@@ -730,7 +748,7 @@ fn spawn_prop_car(
     // Wheels: left ones with their outer face to -Z (the wheel pose's Z points right).
     for i in 0..4 {
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-        let m = meshes.add(vehicles::wheel_part(kind, paint, side).build());
+        let m = meshes.add(vehicles::wheel_part_driven(kind, paint, side).build());
         commands.spawn((
             CarVisual,
             WheelVis(i),
@@ -755,6 +773,19 @@ fn spawn_prop_car(
         perceptual_roughness: 0.5,
         ..default()
     });
+    for &(body, axle, r) in &vm.tied {
+        commands.spawn((
+            CarVisual,
+            TiedRod {
+                body: body + offset,
+                axle,
+                r,
+            },
+            Mesh3d(rod.clone()),
+            MeshMaterial3d(link_mat.clone()),
+            Transform::default(),
+        ));
+    }
     let mut links = Vec::new();
     car.links(&mut links);
     for k in 0..links.len() {
@@ -776,39 +807,84 @@ fn spawn_prop_car(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: false,
+        frame_built: None,
     });
 }
 
 /// Where the hatchback's steering wheel sits in its model's frame (ground, footprint
-/// centre; left-hand drive): its centre and the column's axis (towards the driver).
-fn steering_wheel_place() -> (Vec3, Vec3) {
-    // Column raked about 25 degrees from the horizontal.
+/// centre; left-hand drive): its centre, the column's axis (towards the driver: back and
+/// up) and the wheel's frame at rest (X along the axis, +Y up the rim, Z to the left).
+/// A small car's proportions: the centre about 0.84 m off the ground and 0.6 m ahead of
+/// and 0.3 m below the driver's eyes (`cars::CarCamera::eye`), so the bonnet and the road
+/// show over the rim and the instruments through its top half.
+fn steering_wheel_place() -> (Vec3, Vec3, Quat) {
+    // The rim's plane leans back 25 degrees from upright.
     let a = 25f32.to_radians();
-    (
-        Vec3::new(0.31, 0.88, -0.33),
-        Vec3::new(-a.cos(), -a.sin(), 0.0),
-    )
+    let axis = Vec3::new(-a.cos(), a.sin(), 0.0);
+    let up = Vec3::new(a.sin(), a.cos(), 0.0);
+    let base = Quat::from_mat3(&Mat3::from_cols(axis, up, axis.cross(up)));
+    (Vec3::new(0.32, 0.84, -0.33), axis, base)
 }
 
-/// A two-spoke steering wheel in its own frame: rim in the YZ plane about the origin, the
-/// column along -X (the frame's X points down the column towards the driver).
+/// Outer radius of the hatchback's steering wheel rim [m] (370 mm across) and the half
+/// thickness of its rim.
+const WHEEL_R: f32 = 0.185;
+const WHEEL_RIM: f32 = 0.011;
+
+/// A period two-spoke steering wheel in its own frame: a thin round rim in the YZ plane
+/// about the origin, two flat spokes dipping a little from the hub to the rim's sides, a
+/// hub pad, and the column out of the back of the hub along -X (the frame's X points at
+/// the driver), short and thinner than the pad so it stays hidden behind it.
 fn steering_wheel_mesh() -> Mesh {
+    use std::f32::consts::TAU;
     let mut b = MeshBuilder::new();
-    b.colour = [0.06, 0.06, 0.065, 1.0];
-    let (r, n) = (0.18f32, 16);
-    let pt = |k: usize| {
-        let a = k as f32 / n as f32 * std::f32::consts::TAU;
-        Vec3::new(0.0, r * a.cos(), r * a.sin())
+    b.colour = [0.07, 0.07, 0.075, 1.0];
+    // Rim: a closed ring of 28 segments with a six-sided section (no seams, no caps).
+    let (n, m) = (28usize, 6usize);
+    let rc = WHEEL_R - WHEEL_RIM;
+    let ring = |k: usize, j: usize| {
+        let a = k as f32 / n as f32 * TAU;
+        let t = j as f32 / m as f32 * TAU;
+        let radial = Vec3::new(0.0, a.cos(), a.sin());
+        radial * (rc + WHEEL_RIM * t.cos()) + Vec3::X * (WHEEL_RIM * t.sin())
     };
     for k in 0..n {
-        b.prism(pt(k), pt(k + 1), 0.012);
+        let a = (k as f32 + 0.5) / n as f32 * TAU;
+        let mid = Vec3::new(0.0, a.cos(), a.sin()) * rc;
+        for j in 0..m {
+            b.quad(
+                ring(k, j),
+                ring(k + 1, j),
+                ring(k + 1, j + 1),
+                ring(k, j + 1),
+                Some(mid),
+            );
+        }
     }
-    // Spokes across (they show the wheel turning) and the hub, the column into the dash.
-    b.prism(Vec3::new(0.0, 0.02, -r), Vec3::new(0.0, 0.02, r), 0.011);
-    // (The frame is turned half round about the column: +Y is down at the car.)
-    b.prism(Vec3::ZERO, Vec3::new(0.0, r, 0.0), 0.011);
-    b.cuboid(Vec3::new(0.01, 0.0, 0.0), Vec3::new(0.02, 0.045, 0.045), Quat::IDENTITY);
-    b.prism(Vec3::ZERO, Vec3::new(-0.30, 0.0, 0.0), 0.022);
+    // Spokes: flat bars from the hub out to the rim at a little below its sides, a shade
+    // lighter than the rim so the wheel's turning shows.
+    b.colour = [0.20, 0.20, 0.21, 1.0];
+    let dip = 12f32.to_radians();
+    for s in [-1.0f32, 1.0] {
+        let dir = Vec3::new(0.0, -dip.sin(), s * dip.cos());
+        let (a, c) = (dir * 0.04, dir * (rc - 0.004));
+        let mid = (a + c) * 0.5;
+        let rot = Quat::from_rotation_arc(Vec3::Z, dir);
+        b.cuboid(
+            mid - Vec3::X * 0.006,
+            Vec3::new(0.005, 0.016, 0.5 * (c - a).length()),
+            rot,
+        );
+    }
+    // Hub pad facing the driver, and the column behind it.
+    b.colour = [0.10, 0.10, 0.105, 1.0];
+    b.cuboid(
+        Vec3::new(-0.004, -0.004, 0.0),
+        Vec3::new(0.016, 0.042, 0.05),
+        Quat::IDENTITY,
+    );
+    b.colour = [0.05, 0.05, 0.055, 1.0];
+    b.prism(Vec3::new(-0.02, 0.0, 0.0), Vec3::new(-0.24, 0.0, 0.0), 0.024);
     b.build()
 }
 
@@ -819,7 +895,7 @@ fn hatch_cabin() -> Mesh {
     let mut b = MeshBuilder::new();
     let trim = [0.16, 0.16, 0.17, 1.0];
     let dark = [0.08, 0.08, 0.085, 1.0];
-    let liner = [0.62, 0.60, 0.55, 1.0];
+    let liner = [0.80, 0.78, 0.72, 1.0];
     // Roof lining (facing down) and floor (facing up).
     b.colour = liner;
     b.quad(
@@ -852,20 +928,49 @@ fn hatch_cabin() -> Mesh {
         b.prism(Vec3::new(0.66, 0.96, s * 0.60), Vec3::new(0.25, 1.33, s * 0.515), 0.025);
         b.prism(Vec3::new(-0.45, 0.99, s * 0.60), Vec3::new(-0.45, 1.36, s * 0.525), 0.03);
     }
+    // The mirrors' sails: black triangles inside the glass at its front corners, where
+    // the door mirrors are fixed outside.
+    b.colour = dark;
+    for s in [-1.0f32, 1.0] {
+        b.tri(
+            Vec3::new(0.67, 0.955, s * 0.635),
+            Vec3::new(0.50, 0.955, s * 0.645),
+            Vec3::new(0.62, 1.085, s * 0.600),
+            Some(Vec3::new(0.6, 1.0, s * 3.0)),
+        );
+    }
     // Screen header.
     b.prism(Vec3::new(0.24, 1.345, -0.52), Vec3::new(0.24, 1.345, 0.52), 0.025);
-    // Dashboard: a slab across under the screen, a hood over the instruments.
+    // Dashboard: a slab across under the screen; in front of the driver a binnacle on it,
+    // its visor over a flat instrument face with two round dials and their needles.
     b.colour = dark;
     b.cuboid(Vec3::new(0.55, 0.84, 0.0), Vec3::new(0.13, 0.08, 0.63), Quat::IDENTITY);
-    b.cuboid(Vec3::new(0.45, 0.94, -0.33), Vec3::new(0.06, 0.035, 0.16), Quat::IDENTITY);
-    // Two round dials under the hood.
-    b.colour = [0.02, 0.02, 0.025, 1.0];
-    for z in [-0.40f32, -0.26] {
-        b.cuboid(Vec3::new(0.392, 0.86, z), Vec3::new(0.004, 0.045, 0.045), Quat::IDENTITY);
-    }
-    b.colour = [0.85, 0.85, 0.8, 1.0];
-    for z in [-0.40f32, -0.26] {
-        b.cuboid(Vec3::new(0.388, 0.86, z), Vec3::new(0.002, 0.003, 0.03), Quat::from_rotation_x(0.6));
+    b.cuboid(Vec3::new(0.47, 0.915, -0.33), Vec3::new(0.06, 0.05, 0.15), Quat::IDENTITY);
+    b.cuboid(Vec3::new(0.39, 0.968, -0.33), Vec3::new(0.035, 0.007, 0.16), Quat::IDENTITY);
+    let behind = Vec3::new(1.0, 0.9, -0.33);
+    b.colour = [0.025, 0.025, 0.03, 1.0];
+    b.quad(
+        Vec3::new(0.408, 0.872, -0.47),
+        Vec3::new(0.408, 0.872, -0.19),
+        Vec3::new(0.408, 0.958, -0.19),
+        Vec3::new(0.408, 0.958, -0.47),
+        Some(behind),
+    );
+    for z in [-0.395f32, -0.265] {
+        let c = Vec3::new(0.406, 0.914, z);
+        let rim = |k: usize| {
+            let a = k as f32 / 10.0 * std::f32::consts::TAU;
+            c + Vec3::new(0.0, a.sin(), a.cos()) * 0.038
+        };
+        b.colour = [0.14, 0.14, 0.15, 1.0];
+        for k in 0..10 {
+            b.tri(c, rim(k), rim(k + 1), Some(behind));
+        }
+        // The needle, resting down to the left.
+        b.colour = [0.92, 0.55, 0.15, 1.0];
+        let tip = c + Vec3::new(-0.001, -0.022, -0.022);
+        let side = Vec3::new(0.0, 0.003, -0.003);
+        b.tri(c - Vec3::X * 0.001 + side, c - Vec3::X * 0.001 - side, tip, Some(behind));
     }
     // Seats: cushion and back, each side; a rear bench.
     b.colour = trim;
@@ -991,6 +1096,18 @@ fn update_car(
             Without<DeDionTube>,
         ),
     >,
+    mut q_tied: Query<
+        (&TiedRod, &mut Transform),
+        (
+            Without<SteeringWheelVis>,
+            Without<AxleVis>,
+            Without<CarRoot>,
+            Without<WheelVis>,
+            Without<CycleWing>,
+            Without<LinkRod>,
+            Without<DeDionTube>,
+        ),
+    >,
     rewind: Res<crate::telemetry::Rewind>,
 ) {
     let car = &sim.0.car;
@@ -1021,19 +1138,29 @@ fn update_car(
     for (w, mut t) in &mut q_wheels {
         *t = wheel_t[w.0];
     }
-    for mut t in &mut q_axle {
-        // The beam on the two rear wheel centres, its forward axis square to it in the
-        // plane of the chassis' forward and the beam.
+    // A rigid rear axle: the beam on the two rear wheel centres, its forward axis square to
+    // it in the plane of the chassis' forward and the beam.
+    let axle_t = {
         let (a, b) = (wheel_t[2].translation, wheel_t[3].translation);
         let across = (b - a).normalize_or(root_t.rotation * Vec3::Z);
         let fwd0 = root_t.rotation * Vec3::X;
         let fwd = (fwd0 - across * fwd0.dot(across)).normalize_or(fwd0);
         let up = across.cross(fwd);
-        *t = Transform {
+        Transform {
             translation: 0.5 * (a + b),
             rotation: Quat::from_mat3(&Mat3::from_cols(fwd, up, across)),
             scale: Vec3::ONE,
-        };
+        }
+    };
+    for mut t in &mut q_axle {
+        *t = axle_t;
+    }
+    for (tr, mut t) in &mut q_tied {
+        *t = rod_transform(
+            root_t.transform_point(tr.body),
+            axle_t.transform_point(tr.axle),
+            tr.r,
+        );
     }
     for (sw, mut t) in &mut q_steer {
         // The steering-wheel angle: the rack's share of its travel times half the turns
@@ -1047,7 +1174,7 @@ fn update_car(
         // column's axis, which points at the driver.)
         let ang = -(frac.clamp(-1.0, 1.0) * turn).to_radians() as f32;
         *t = Transform::from_translation(sw.centre).with_rotation(
-            Quat::from_axis_angle(sw.axis, ang) * Quat::from_rotation_arc(Vec3::X, sw.axis),
+            Quat::from_axis_angle(sw.axis, ang) * sw.base,
         );
     }
     for (w, mut t) in &mut q_wings {
@@ -1092,7 +1219,15 @@ fn update_car(
         } else {
             Visibility::Hidden
         };
-        if show_frame && (replay.is_none() || assets.frame_mesh == Handle::default()) {
+        let (ticks, exag) = (sim.0.ticks, settings.exaggeration());
+        let stale = match assets.frame_built {
+            None => true,
+            Some((t, e)) => e != exag || ticks < t || ticks - t >= FRAME_REBUILD_TICKS,
+        };
+        if show_frame
+            && ((replay.is_none() && stale) || assets.frame_mesh == Handle::default())
+        {
+            assets.frame_built = Some((ticks, exag));
             let CarAssets { nodes, strain, .. } = &mut *assets;
             let m = frame_mesh(&sim.0, settings.exaggeration(), nodes, strain);
             if assets.frame_mesh == Handle::default() {
@@ -1192,10 +1327,13 @@ mod tests {
             let axles = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<CycleWing>>();
             let wings = q.iter(w).count();
+            let mut q = w.query_filtered::<(), With<TiedRod>>();
+            let tied = q.iter(w).count();
             let mut q = w.query_filtered::<(), With<SteeringWheelVis>>();
-            (wheels, axles, wings, q.iter(w).count())
+            (wheels, axles, wings, tied, q.iter(w).count())
         };
-        assert_eq!(count(&mut app), (4, 1, 0, 1));
+        // (Two leaf springs in two halves each and the propeller shaft tied to the axle.)
+        assert_eq!(count(&mut app), (4, 1, 0, 5, 1));
         let (mut max_steer, mut moved) = (0.0f64, 0.0);
         for frame in 0..420 {
             let t = frame as f64 / 60.0;
@@ -1256,6 +1394,6 @@ mod tests {
         app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::Roadster);
         app.update();
         app.update();
-        assert_eq!(count(&mut app), (4, 0, 2, 0));
+        assert_eq!(count(&mut app), (4, 0, 2, 0, 0));
     }
 }

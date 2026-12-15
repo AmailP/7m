@@ -260,6 +260,10 @@ pub struct VehicleMesh {
     /// A rigid rear axle (beam and differential) as a part of its own, in a frame centred
     /// between the rear wheel centres (`build_driven`); None: merged into `body`.
     pub axle: Option<MeshBuilder>,
+    /// Parts tied between the body and that axle (leaf springs, propeller shaft), drawn
+    /// as rods by the driven car: (end on the body in the model frame, end in the axle's
+    /// frame, radius). Empty unless `axle` is a part of its own.
+    pub tied: Vec<(Vec3, Vec3, f32)>,
 }
 
 impl VehicleMesh {
@@ -295,6 +299,7 @@ fn new_mesh(wheels: bool) -> VehicleMesh {
         glass: MeshBuilder::new(),
         wheels,
         axle: None,
+        tied: Vec::new(),
     }
 }
 
@@ -953,6 +958,80 @@ fn wheel(
     for k in 0..segs {
         let j = (k + 1) % segs;
         b.tri(apex, hub[k], hub[j], Some(axis_in));
+    }
+}
+
+/// Lugs round an off-road (mud and snow) tyre: flat-topped blocks with V notches between
+/// them, so the tyre reads chunky and its turning shows.
+const LUGS: usize = 7;
+
+/// An off-road tyre on a plain steel wheel at the origin (axle along Z, outer face
+/// towards `side`): square shoulders, `LUGS` flat-topped blocks with their corners on `r`
+/// (one straight up) and V notches between them cut to `r - 0.026`, a tall flat sidewall
+/// down to the recessed disc of radius `r_rim`. `inner`: close the inner face too (the props leave it
+/// to the dark well). About 11 triangles a lug, 7 more with the inner face.
+fn block_tyre(
+    b: &mut MeshBuilder,
+    side: f32,
+    r: f32,
+    width: f32,
+    r_rim: f32,
+    rim: [f32; 4],
+    inner: bool,
+) {
+    use std::f32::consts::TAU;
+    let hw = width * 0.5;
+    let pitch = TAU / LUGS as f32;
+    // Per lug: the block's leading and trailing top corners, then the notch's root.
+    let outline: Vec<(f32, f32)> = (0..LUGS)
+        .flat_map(|k| {
+            let a = std::f32::consts::FRAC_PI_2 + k as f32 * pitch;
+            [
+                (a, r),
+                (a + 0.70 * pitch, r),
+                (a + 0.85 * pitch, r - 0.026),
+            ]
+        })
+        .collect();
+    let at = |(a, rr): (f32, f32), z: f32| Vec3::new(rr * a.cos(), rr * a.sin(), z);
+    let o_out: Vec<Vec3> = outline.iter().map(|&p| at(p, side * hw)).collect();
+    let o_in: Vec<Vec3> = outline.iter().map(|&p| at(p, -side * hw)).collect();
+    // The disc's corners under the middle of each block.
+    let disc: Vec<Vec3> = (0..LUGS)
+        .map(|k| {
+            let a = std::f32::consts::FRAC_PI_2 + (k as f32 + 0.35) * pitch;
+            at((a, r_rim), side * (hw - 0.014))
+        })
+        .collect();
+    let (c, m) = (Vec3::ZERO, outline.len());
+    let axis_in = c - Vec3::Z * side * 2.0;
+    let axis_out = c + Vec3::Z * side * 2.0;
+    b.colour = TYRE;
+    for i in 0..m {
+        let j = (i + 1) % m;
+        b.quad(o_out[i], o_out[j], o_in[j], o_in[i], Some(c));
+    }
+    // The outer sidewall: from each disc corner, a fan over its lug's outline, then a
+    // triangle to the next disc corner.
+    for k in 0..LUGS {
+        let (d0, d1) = (disc[k], disc[(k + 1) % LUGS]);
+        let o = |n: usize| o_out[(3 * k + n) % m];
+        b.tri(d0, o(0), o(1), Some(axis_in));
+        b.tri(d0, o(1), o(2), Some(axis_in));
+        b.tri(d0, o(2), d1, Some(axis_in));
+        b.tri(d1, o(2), o(3), Some(axis_in));
+    }
+    if inner {
+        let ci = c - Vec3::Z * side * hw;
+        for i in 0..m {
+            b.tri(ci, o_in[i], o_in[(i + 1) % m], Some(axis_out));
+        }
+    }
+    // The steel disc in its recess, dished out a little to its centre.
+    b.colour = rim;
+    let face = c + Vec3::Z * side * (hw - 0.007);
+    for k in 0..LUGS {
+        b.tri(face, disc[k], disc[(k + 1) % LUGS], Some(axis_in));
     }
 }
 
@@ -2270,8 +2349,8 @@ fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
         VehicleKind::Saloon => (0.17, shade(paint, 0.85)),
         VehicleKind::Hatchback => (0.165, [0.80, 0.80, 0.78, 1.0]),
         VehicleKind::SportSaloon => (0.17, [0.82, 0.82, 0.80, 1.0]),
-        // Small plain steel wheels.
-        VehicleKind::Hatchback4x4 => (0.167, [0.66, 0.67, 0.68, 1.0]),
+        // Small plain steel wheels in tall off-road tyres.
+        VehicleKind::Hatchback4x4 => (0.150, [0.66, 0.67, 0.68, 1.0]),
     }
 }
 
@@ -2281,9 +2360,31 @@ fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
 /// at `VehicleSpec::wheel_centres` (`build`); a driven vehicle can spawn them as entities
 /// of their own.
 pub fn wheel_part(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
+    wheel_part_faces(kind, paint, side, false)
+}
+
+/// A driven vehicle's wheel (`wheel_part`), closed on its inner face too where the prop's
+/// leaves it to the dark well (the hatchback 4x4's block tyre: the steered wheel shows it).
+pub fn wheel_part_driven(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
+    wheel_part_faces(kind, paint, side, true)
+}
+
+fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) -> MeshBuilder {
     let sp = spec(kind);
     let (r_rim, rim) = wheel_style(kind, paint);
     let mut b = MeshBuilder::new();
+    if kind == VehicleKind::Hatchback4x4 {
+        block_tyre(
+            &mut b,
+            side,
+            sp.axle_height(),
+            sp.tyre_section,
+            r_rim,
+            rim,
+            inner,
+        );
+        return b;
+    }
     let hub = match kind {
         VehicleKind::CityCar => (0.40, 0.014),
         VehicleKind::Hatchback4x4 => (0.36, 0.02),
@@ -3244,7 +3345,9 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         line_lifted(b, &pts, Vec3::Y, 0.03, 0.006);
     }
 
-    // One long door: cut lines, a recessed handle; black mirrors on the doors.
+    // One long door: cut lines, a recessed handle; black mirrors on the doors at the
+    // window's front corner, their housings standing out from the glass on a flat base,
+    // a pale glass on the face towards the driver.
     door_lines(b, &body, &[0.607, -0.453], &[0.30, 0.86, 0.95], shade(paint, 0.55));
     for s in [-1.0f32, 1.0] {
         b.colour = SATIN_BLACK;
@@ -3254,9 +3357,17 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
             .collect();
         patch(b, &h, Vec3::Z * s, 0.004);
         b.cuboid(
-            Vec3::new(0.47, 1.04, s * 0.77),
-            Vec3::new(0.028, 0.05, 0.065),
+            Vec3::new(0.58, 0.995, s * 0.715),
+            Vec3::new(0.03, 0.045, 0.09),
             Quat::IDENTITY,
+        );
+        b.colour = [0.62, 0.68, 0.74, 1.0];
+        b.quad(
+            Vec3::new(0.548, 0.96, s * 0.74),
+            Vec3::new(0.548, 0.96, s * 0.795),
+            Vec3::new(0.548, 1.03, s * 0.795),
+            Vec3::new(0.548, 1.03, s * 0.74),
+            Some(Vec3::new(1.0, 0.995, s * 0.77)),
         );
     }
 
@@ -3391,18 +3502,29 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         }
         None => hatch_4x4_axle(b, xr, rw),
     }
-    for s in [-1.0f32, 1.0] {
+    if vm.axle.is_some() {
+        // Driven: each leaf in two halves from its eye and its shackle to its seat on the
+        // axle, the shaft from the gearbox to the differential's nose, all following it.
+        for s in [-1.0f32, 1.0] {
+            let seat = Vec3::new(0.0, 0.045, s * 0.50);
+            vm.tied.push((Vec3::new(xr + 0.52, 0.31, s * 0.50), seat, 0.018));
+            vm.tied.push((Vec3::new(xr - 0.50, 0.33, s * 0.50), seat, 0.018));
+        }
+        vm.tied.push((Vec3::new(0.80, 0.30, -0.06), Vec3::new(0.10, 0.0, -0.09), 0.022));
+    } else {
+        for s in [-1.0f32, 1.0] {
+            b.prism(
+                Vec3::new(xr + 0.52, 0.31, s * 0.50),
+                Vec3::new(xr - 0.50, 0.33, s * 0.50),
+                0.018,
+            );
+        }
         b.prism(
-            Vec3::new(xr + 0.52, 0.31, s * 0.50),
-            Vec3::new(xr - 0.50, 0.33, s * 0.50),
-            0.018,
+            Vec3::new(xr + 0.10, rw, -0.09),
+            Vec3::new(0.80, 0.30, -0.06),
+            0.022,
         );
     }
-    b.prism(
-        Vec3::new(xr + 0.10, rw, -0.09),
-        Vec3::new(0.80, 0.30, -0.06),
-        0.022,
-    );
     b.cuboid(
         Vec3::new(xr - 0.20, 0.295, 0.12),
         Vec3::new(0.07, 0.07, 0.34),

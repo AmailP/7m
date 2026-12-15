@@ -1049,7 +1049,8 @@ fn csv_row(sim: &Sim, raw: &RawInput) -> String {
             [p.x, p.y, p.z],
             sim.scene,
             sim.road_position(),
-            sim.stats.frame_peak
+            sim.stats.frame_peak,
+            sim.kind
         )
     );
     row
@@ -1268,7 +1269,13 @@ mod recorder_tests {
         let old = "1.500,0.250,0.800,0.000,0.000,1,0.2,0.8,0,0,3,4000,60";
         let new = format!(
             "{old},1.0,0.5,{}",
-            incidents::fields([1.0, 2.0, 3.0], scene::SceneId::TusaCefalu, None, 0.0)
+            incidents::fields(
+                [1.0, 2.0, 3.0],
+                scene::SceneId::TusaCefalu,
+                None,
+                0.0,
+                cars::CarKind::Roadster
+            )
         );
         for line in [old, new.as_str()] {
             let (t, raw, gear) = replay_row(line).unwrap();

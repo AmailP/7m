@@ -145,13 +145,14 @@ impl CarKind {
             },
             // A taller car: the chase camera a little further back and higher. The driver
             // sits on the left (left-hand drive), eyes about 1.17 m off the ground under
-            // the 1.46 m roof, 0.45 m behind the windscreen's top.
+            // the 1.46 m roof, 0.5 m behind the windscreen's top and 0.6 m behind the
+            // steering wheel (`car_view`).
             CarKind::Hatchback4x4 => CarCamera {
                 chase_back: 6.6,
                 chase_up: 2.4,
                 chase_look: 0.9,
                 chase_ahead: 2.0,
-                eye: [-0.16, 1.16, -0.33],
+                eye: [-0.28, 1.17, -0.33],
             },
         }
     }
