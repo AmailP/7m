@@ -485,7 +485,7 @@ fn feed(
     } else {
         None
     };
-    let silent = audio.muted || (flags.paused && replay.is_none());
+    let silent = audio.muted || flags.frozen || (flags.paused && replay.is_none());
     let (rpm, load, v, wheels): (f32, f32, f32, [WheelSlip; 4]) = match replay {
         Some(r) => (
             r.ch[ch::RPM],

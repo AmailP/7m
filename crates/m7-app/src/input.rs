@@ -46,6 +46,12 @@ pub(crate) fn gather_input(
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
+    // notes); the wheel is still read so no button press is left over for afterwards.
+    if flags.frozen {
+        let _ = wheel.poll();
+        return;
+    }
     if flags.autodrive {
         raw.0 = autodrive(&mut sim.0);
         return;

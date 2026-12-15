@@ -59,6 +59,8 @@ mod input;
 mod junction_view;
 mod layout;
 mod meshes;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
+mod notes;
 mod origin;
 mod parking;
 mod paths;
@@ -114,6 +116,9 @@ pub struct UiFlags {
     pub help: bool,
     pub paused: bool,
     pub autodrive: bool,
+    /// Note mode (`notes`): everything holds still (physics, recorders, input, effects,
+    /// sound, force feedback) until the notes are done.
+    pub frozen: bool,
 }
 
 /// Measured frame rate and physics tick rate (smoothed).
@@ -213,7 +218,10 @@ fn shot_list_driver(
         }
     }
     if list.i >= list.shots.len() {
-        exit.write(AppExit::Success);
+        // (not before a set of notes is written)
+        if !notes::busy() {
+            exit.write(AppExit::Success);
+        }
         return;
     }
     let shot = list.shots[list.i].clone();
@@ -516,6 +524,7 @@ fn run(args: Vec<String>) {
             || args.iter().any(|a| a == "--help-overlay"),
         paused: false,
         autodrive,
+        frozen: false,
     })
     .add_plugins((
         world::WorldPlugin,
@@ -817,6 +826,10 @@ fn step_physics(
     mut recorder: Local<Recorder>,
 ) {
     let _t = bench::timer(bench::Slot::Physics);
+    // Note mode: nothing runs, nothing is recorded, the accumulator keeps its time.
+    if flags.frozen {
+        return;
+    }
     let dt = time.delta_secs_f64();
     // The drive recorder only logs live driving (not while paused / replaying).
     if !flags.paused {
@@ -888,6 +901,10 @@ fn screenshot_driver(
     if plan.taken && plan.done_at.is_none() && done.0.load(std::sync::atomic::Ordering::SeqCst) {
         plan.done_at = Some(plan.frame);
         info!("screenshot saved: {}", plan.path);
+    }
+    // (Not before a set of notes is written: note mode has its own time limits.)
+    if notes::busy() {
+        return;
     }
     if let Some(f) = plan.done_at {
         if plan.frame > f + 2 {

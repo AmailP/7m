@@ -90,7 +90,9 @@ F3              telemetry plots (click/drag a plot to scrub; drag the top edge t
 Tab             setup drawer (mouse; also the edge handle)
 F2              controller setup (bind a wheel / pedals)
 K / F12         screenshot + where the view is (screenshots/ folder;
-                location line copied to paste in a chat)
+                location line copied to paste in a chat), then notes:
+                click the picture to pin one, Esc when done (saved
+                with the picture to 7m-notes on the Desktop)
 H / F1          this help
 Esc             quit
 Kerbs: islands are raised 100-120 mm with square kerbs (dropped kerb at
@@ -600,8 +602,8 @@ fn spawn_hud(mut commands: Commands) {
             // (No quitting from a browser tab.)
             let help = if cfg!(target_arch = "wasm32") {
                 HELP.replace("Esc             quit\n", "").replace(
-                    "K / F12         screenshot + where the view is (screenshots/ folder;\n                location line copied",
-                    "K               where the view is (location line copied",
+                    "K / F12         screenshot + where the view is (screenshots/ folder;\n                location line copied to paste in a chat), then notes:\n                click the picture to pin one, Esc when done (saved\n                with the picture to 7m-notes on the Desktop)",
+                    "K               where the view is (location line copied\n                to paste in a chat), then notes: click the picture\n                to pin one, Esc when done (copied with the line)",
                 )
             } else {
                 HELP.to_string()

@@ -91,9 +91,19 @@ Press H or F1 in the game for the same list.
 | F3 | telemetry panel |
 | Tab | setup drawer (also the SETUP handle on the right edge) |
 | F2 | controller setup (bind a steering wheel and pedals) |
-| K or F12 | screenshot with location: saves the picture and a `.txt` saying where the view is (scene and its file, car, camera, a `--shots` line that redraws it) to `screenshots/` in the user data folder, and copies a one-line location to the clipboard to paste in a chat (web: the line only) |
+| K or F12 | screenshot with location: saves the picture and a `.txt` saying where the view is (scene and its file, car, camera, a `--shots` line that redraws it) to `screenshots/` in the user data folder, and copies a one-line location to the clipboard to paste in a chat (web: the line only); then note mode, see below |
 | H / F1 | help overlay |
 | Esc | quit |
+
+After K or F12 the game holds still on that frame in note mode: click the picture to drop a
+numbered pin and type a note next to it (Enter keeps it; click a pin to edit it; an empty
+note removes the pin), Esc when done (or K again). Nothing is lost: the drive (or the
+replay) goes on exactly where it was. With at least one note, the picture, a copy with the
+pins and their texts, and a `.txt` (the screenshot's, plus each note with its pixel and the
+ground point under it: where the camera ray meets the terrain, buildings and walls not
+counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
+data folder when there is no Desktop); a toast says where. The web build copies the notes
+with the location line instead.
 
 The keyboard goes through input shaping: steering speed depends on road speed and the
 wheel self-centres, pedals ramp. With aids on (T), the throttle key backs off when the

@@ -148,7 +148,7 @@ fn skid_marks(
         skids.dirty = true;
     }
     // Paused / replaying: the live car does not move, nothing new to lay down.
-    if !flags.paused {
+    if !flags.paused && !flags.frozen {
         lay_skids(&sim.0, &mut skids);
     }
     // Rebuilt when marks were added or the render origin moved (also while replaying).
@@ -219,7 +219,7 @@ fn smoke(
 ) {
     // Paused / replaying: no new puffs (the frozen telemetry would keep emitting) and the
     // existing ones hold still until the physics runs again.
-    if flags.paused {
+    if flags.paused || flags.frozen {
         return;
     }
     let dt = time.delta_secs().min(0.1);

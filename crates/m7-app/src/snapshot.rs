@@ -1,22 +1,30 @@
 //! K (or F12): a screenshot with its location. Saves the window as the player sees it to
 //! `screenshots/shot-YYYYMMDD-HHMMSS.png` in the user data folder (`paths`), a `.txt` next
 //! to it saying exactly where the view was (scene and its file, car, camera, quality, a
-//! `--shots` line that redraws the view offscreen), copies a one-line summary to the
-//! clipboard and shows a toast. Works while driving, paused and in replay. The web build
-//! has no files: it copies the line and shows the toast only.
+//! `--shots` line that redraws the view offscreen) and copies a one-line summary to the
+//! clipboard. Then the game holds still on that frame in note mode (`notes`): clicks on
+//! the picture add numbered notes; leaving it (Esc, K or F12) with notes writes the clean
+//! picture, one with the pins and a `.txt` with the notes and where each pixel meets the
+//! ground to the `7m-notes` folder (on the Desktop, or `$M7_HOME/7m-notes`) and says so
+//! in a toast; without notes only the toast. Works while driving, paused and in replay.
+//! The web build has no files: it copies the line (with the notes) and shows the toast.
 //!
 //! `M7_SNAPSHOT_AT_FRAME=N` takes one at frame N of an offscreen run (`--screenshot` /
-//! `--shots`), for testing without a key press.
+//! `--shots`; once the streamed scene has settled), for testing without a key press;
+//! `M7_SNAPSHOT_NOTES` adds notes to it (see `notes`).
 
 use crate::camera::{CamState, MainCamera};
 use crate::{SimRes, UiCapture};
 use bevy::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 pub struct SnapshotPlugin;
 
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, snapshot.after(crate::Stage::Camera));
+        app.add_systems(Update, snapshot_system.after(crate::Stage::Camera))
+            .add_plugins(crate::notes::NotesPlugin);
     }
 }
 
@@ -178,35 +186,59 @@ impl Record {
     }
 }
 
+/// The views the notes need: the HUD camera (its viewport is the 3D view's place on the
+/// picture) and the egui camera (its target is the whole picture).
+type ViewCams<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Camera, Has<crate::camera::HudCamera>),
+    Or<(
+        With<crate::camera::HudCamera>,
+        With<bevy_egui::PrimaryEguiContext>,
+    )>,
+>;
+
 #[allow(clippy::too_many_arguments)]
-fn snapshot(
+pub(crate) fn snapshot_system(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    capture: Res<UiCapture>,
+    (keys, capture): (Res<ButtonInput<KeyCode>>, Res<UiCapture>),
     sim: Res<SimRes>,
-    cam: Res<CamState>,
-    rate: Res<crate::PhysRate>,
-    gfx: Res<crate::quality::Graphics>,
+    (cam, rate, gfx): (
+        Res<CamState>,
+        Res<crate::PhysRate>,
+        Res<crate::quality::Graphics>,
+    ),
     rewind: Res<crate::telemetry::Rewind>,
     q_cam: Query<(&Transform, &Projection), With<MainCamera>>,
+    views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    offscreen: Option<Res<crate::camera::OffscreenTarget>>,
+    (offscreen, streamer): (
+        Option<Res<crate::camera::OffscreenTarget>>,
+        Option<Res<crate::stream::Streamer>>,
+    ),
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
-    mut ui: ResMut<crate::control::ControlUi>,
-    time: Res<Time>,
+    mut notes: ResMut<crate::notes::NoteMode>,
     mut frame: Local<u32>,
+    mut test_done: Local<bool>,
 ) {
     *frame += 1;
-    let pressed =
-        !capture.keyboard && (keys.just_pressed(KeyCode::KeyK) || keys.just_pressed(KeyCode::F12));
+    // (In note mode K and F12 belong to the notes: `UiCapture` has the keyboard.)
+    let pressed = !capture.keyboard
+        && notes.idle()
+        && (keys.just_pressed(KeyCode::KeyK) || keys.just_pressed(KeyCode::F12));
+    // The test hook: at frame N, or as soon after it as the streamed scene has settled.
     let test = offscreen.is_some()
+        && !*test_done
+        && notes.idle()
         && std::env::var("M7_SNAPSHOT_AT_FRAME")
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok())
-            == Some(*frame);
+            .is_some_and(|n| *frame >= n)
+        && (streamer.as_ref().is_none_or(|s| s.settled()) || *frame > 2000);
     if !pressed && !test {
         return;
     }
+    *test_done |= test;
     let Ok((tf, proj)) = q_cam.single() else {
         return;
     };
@@ -276,19 +308,68 @@ fn snapshot(
         replay: rewind.active.then(|| rewind.cursor_rel()),
         size,
     };
-    let saved = save(&mut commands, &mut rec, offscreen.as_deref());
+    let captured = Arc::new(AtomicBool::new(false));
+    let saved = save(&mut commands, &mut rec, offscreen.as_deref(), &captured);
     if saved.is_none() {
         rec.png = "none".into();
     }
     let copied = clipboard.is_some_and(|mut c| c.set_text(rec.clip_line()).is_ok());
     info!("snapshot: {}", rec.clip_line());
-    let msg = match (saved, copied) {
+    let msg = match (&saved, copied) {
         (Some(name), true) => format!("screenshot saved: {name}, location copied"),
         (Some(name), false) => format!("screenshot saved: {name} (location in its .txt)"),
         (None, true) => "location copied".to_string(),
         (None, false) => format!("location: {}", rec.clip_line()),
     };
-    ui.toasts.push((msg, time.elapsed_secs_f64() + 5.0));
+    // Note mode: the 3D view as it is now, for the notes' ground points.
+    let (mut pic, mut rect) = ([size[0] as f64, size[1] as f64], None);
+    for (c, hud) in &views {
+        if let Some(t) = c.physical_target_size() {
+            if !hud {
+                pic = [t.x as f64, t.y as f64];
+            } else if rect.is_none() {
+                rect = Some(match &c.viewport {
+                    Some(v) => [
+                        v.physical_position.x as f64,
+                        v.physical_position.y as f64,
+                        v.physical_size.x as f64,
+                        v.physical_size.y as f64,
+                    ],
+                    None => [0.0, 0.0, t.x as f64, t.y as f64],
+                });
+            }
+        }
+    }
+    let (fov_y, aspect) = match proj {
+        Projection::Perspective(p) => (p.fov as f64, p.aspect_ratio as f64),
+        _ => (60f64.to_radians(), pic[0] / pic[1].max(1.0)),
+    };
+    let r = tf.rotation;
+    let view = crate::notes::View {
+        eye,
+        rot: bevy::math::DQuat::from_xyzw(r.x as f64, r.y as f64, r.z as f64, r.w as f64)
+            .normalize(),
+        fov_y,
+        aspect,
+        rect: rect.unwrap_or([0.0, 0.0, pic[0], pic[1]]),
+        size: [pic[0].round() as u32, pic[1].round() as u32],
+    };
+    if saved.is_none() {
+        // (Nothing to wait for.)
+        captured.store(true, Ordering::SeqCst);
+    }
+    let clean = saved.map(|name| shots_dir().join(name));
+    notes.begin(
+        crate::notes::Shot {
+            rec,
+            view,
+            road: s.road.clone(),
+            clean,
+            toast: msg,
+        },
+        captured,
+        test,
+    );
 }
 
 /// Native: the picture and the sidecar in `screenshots/` (a free name: `-2`, `-3` if two
@@ -298,9 +379,10 @@ fn save(
     commands: &mut Commands,
     rec: &mut Record,
     offscreen: Option<&crate::camera::OffscreenTarget>,
+    captured: &Arc<AtomicBool>,
 ) -> Option<String> {
-    use bevy::render::view::screenshot::{save_to_disk, Screenshot};
-    let dir = crate::paths::dirs().data.join("screenshots");
+    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+    let dir = shots_dir();
     if let Err(e) = std::fs::create_dir_all(&dir) {
         warn!("snapshot: cannot create {}: {e}", dir.display());
         return None;
@@ -321,7 +403,11 @@ fn save(
         Some(o) => Screenshot::image(o.0.clone()),
         None => Screenshot::primary_window(),
     };
-    commands.spawn(shot).observe(save_to_disk(png.clone()));
+    let flag = captured.clone();
+    commands
+        .spawn(shot)
+        .observe(save_to_disk(png.clone()))
+        .observe(move |_: On<ScreenshotCaptured>| flag.store(true, Ordering::SeqCst));
     info!("snapshot: {} and {}", png.display(), txt.display());
     Some(rec.png.clone())
 }
@@ -331,8 +417,14 @@ fn save(
     _: &mut Commands,
     _: &mut Record,
     _: Option<&crate::camera::OffscreenTarget>,
+    _: &Arc<AtomicBool>,
 ) -> Option<String> {
     None
+}
+
+/// The screenshots' folder in the user data folder.
+fn shots_dir() -> std::path::PathBuf {
+    crate::paths::dirs().data.join("screenshots")
 }
 
 #[cfg(not(target_arch = "wasm32"))]

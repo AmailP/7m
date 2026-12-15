@@ -848,6 +848,7 @@ fn ffb_system(
         && set.confirmed
         && focused
         && !flags.paused
+        && !flags.frozen
         && !flags.autodrive
         && raw.0.direct_steer
         && wheel.capture.is_none()

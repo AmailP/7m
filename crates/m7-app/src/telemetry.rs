@@ -320,6 +320,10 @@ fn record_and_replay(
     mut rw: ResMut<Rewind>,
     mut auto: ResMut<AutoRewind>,
 ) {
+    // Note mode: no recording, the play head stays where it is.
+    if flags.frozen {
+        return;
+    }
     let rw = &mut *rw;
     rw.snap_camera = false;
     auto.frame += 1;

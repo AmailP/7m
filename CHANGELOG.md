@@ -9,6 +9,9 @@
 - Graphics quality presets (`--quality low|medium|high|auto`) with a frame-rate governor,
   and `--bench`.
 - Parked vehicles in the villages, screenshot key (K or F12) that records where the view is.
+- Notes on screenshots: after K the game holds still; click the picture to pin numbered notes,
+  saved with the picture, a pinned copy and the ground point of each note to `7m-notes` on
+  the Desktop.
 - Web build (experimental).
 
 ## 0.1.0 (2026-12-11)

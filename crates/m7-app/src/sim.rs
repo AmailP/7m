@@ -612,6 +612,11 @@ impl Sim {
     }
 
     /// Advance by real elapsed time `dt` using the accumulator. Returns ticks run.
+    /// Physics time not yet stepped [s] (`advance`).
+    pub fn accumulator(&self) -> f64 {
+        self.accumulator
+    }
+
     pub fn advance(&mut self, dt: f64, raw: &RawInput) -> u32 {
         self.stats.frame_peak = 0.0;
         self.accumulator += dt.min(MAX_CATCH_UP);

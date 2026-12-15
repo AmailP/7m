@@ -410,6 +410,7 @@ pub(crate) fn drawer_ui(
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
+    flags: Res<crate::UiFlags>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -418,10 +419,12 @@ pub(crate) fn drawer_ui(
         *styled = true;
     }
     let now = time.elapsed_secs_f64();
-    if keys.just_pressed(KeyCode::Tab) && !ctx.egui_wants_keyboard_input() {
+    // (Note mode has the keys.)
+    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen;
+    if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
-    if keys.just_pressed(KeyCode::F2) && !ctx.egui_wants_keyboard_input() {
+    if keys.just_pressed(KeyCode::F2) && hotkeys {
         if model.open && model.tab == Tab::Controller {
             model.open = false;
         } else {
