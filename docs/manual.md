@@ -36,8 +36,9 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | steer left / right | Left / Right arrow, or A / D |
 | handbrake | Space |
 | shift up / down | K / M, or E / Q |
+| neutral | N |
 | reset the car / back to the start | R / Backspace |
-| next scene | N |
+| next scene | G |
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
 | input aids on / off | T |

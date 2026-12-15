@@ -143,6 +143,7 @@ pub const DRIVE: Section = Section {
         row(&[Act(Action::Handbrake)], "handbrake"),
         row(&[Act(Action::ShiftUp)], "shift up"),
         row(&[Act(Action::ShiftDown)], "shift down  (1, N, R)"),
+        row(&[Act(Action::Neutral)], "neutral"),
         row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
         row(&[Act(Action::Aids)], "input aids on / off"),
     ],

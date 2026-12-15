@@ -4,8 +4,9 @@
 
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
-  and the screenshot with notes from K to I (F12 still works). R, Backspace, N, C, B, F, P
-  and T are unchanged.
+  the screenshot with notes from K to I (F12 still works) and the next scene from N to G.
+  N now selects neutral at once, as clicking the gamepad's right stick does. R, Backspace,
+  C, B, F, P and T are unchanged.
 - The keyboard can be remapped: the setup drawer's new **Keyboard** tab lists every action
   with its one or two keys; click a slot and press a key. A key that another action has is
   taken only after a confirming click, the driving controls always keep a key, H, F1,

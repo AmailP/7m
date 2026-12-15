@@ -52,7 +52,7 @@ impl SceneId {
             Some(f) => candidates(&f).iter().any(|p| p.is_file()),
         }
     }
-    /// The next available scene after this one (N key).
+    /// The next available scene after this one (next-scene key, G by default).
     pub fn next(self) -> SceneId {
         let i = SceneId::ALL.iter().position(|&s| s == self).unwrap_or(0);
         (1..=SceneId::ALL.len())

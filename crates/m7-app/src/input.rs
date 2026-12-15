@@ -94,7 +94,7 @@ pub(crate) fn gather_input(
     let mut cam_next = just(Action::Camera);
     // (Fixed keys.)
     let mut help = fixed(&[KeyCode::KeyH, KeyCode::F1]);
-    let mut neutral = false;
+    let mut neutral = just(Action::Neutral);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel

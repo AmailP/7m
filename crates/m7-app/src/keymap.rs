@@ -24,6 +24,7 @@ pub enum Action {
     Handbrake,
     ShiftUp,
     ShiftDown,
+    Neutral,
     Engine,
     Aids,
     Reset,
@@ -37,7 +38,7 @@ pub enum Action {
     Screenshot,
 }
 
-pub const NACT: usize = 18;
+pub const NACT: usize = 19;
 
 /// How the Keyboard tab groups the actions (as the help screen does).
 pub const GROUPS: [(&str, &[Action]); 4] = [
@@ -51,6 +52,7 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
             Action::Handbrake,
             Action::ShiftUp,
             Action::ShiftDown,
+            Action::Neutral,
             Action::Engine,
             Action::Aids,
         ],
@@ -75,6 +77,7 @@ impl Action {
         Action::Handbrake,
         Action::ShiftUp,
         Action::ShiftDown,
+        Action::Neutral,
         Action::Engine,
         Action::Aids,
         Action::Reset,
@@ -102,6 +105,7 @@ impl Action {
             Action::Handbrake => "handbrake",
             Action::ShiftUp => "shift_up",
             Action::ShiftDown => "shift_down",
+            Action::Neutral => "neutral",
             Action::Engine => "engine",
             Action::Aids => "input_aids",
             Action::Reset => "reset",
@@ -125,6 +129,7 @@ impl Action {
             Action::Handbrake => "handbrake",
             Action::ShiftUp => "shift up",
             Action::ShiftDown => "shift down",
+            Action::Neutral => "neutral",
             Action::Engine => "engine 2.0 l / 1.6 l",
             Action::Aids => "input aids on / off",
             Action::Reset => "reset the car",
@@ -158,11 +163,12 @@ impl Action {
             Action::Handbrake => (K::Space, None),
             Action::ShiftUp => (K::KeyK, Some(K::KeyE)),
             Action::ShiftDown => (K::KeyM, Some(K::KeyQ)),
+            Action::Neutral => (K::KeyN, None),
             Action::Engine => (K::KeyL, None),
             Action::Aids => (K::KeyT, None),
             Action::Reset => (K::KeyR, None),
             Action::Restart => (K::Backspace, None),
-            Action::NextScene => (K::KeyN, None),
+            Action::NextScene => (K::KeyG, None),
             Action::Camera => (K::KeyC, None),
             Action::Flex => (K::KeyF, None),
             Action::Body => (K::KeyB, None),
@@ -807,9 +813,10 @@ mod tests {
             (Action::Handbrake, &[K::Space]),
             (Action::ShiftUp, &[K::KeyK, K::KeyE]),
             (Action::ShiftDown, &[K::KeyM, K::KeyQ]),
+            (Action::Neutral, &[K::KeyN]),
             (Action::Reset, &[K::KeyR]),
             (Action::Restart, &[K::Backspace]),
-            (Action::NextScene, &[K::KeyN]),
+            (Action::NextScene, &[K::KeyG]),
             (Action::Camera, &[K::KeyC]),
             (Action::Body, &[K::KeyB]),
             (Action::Flex, &[K::KeyF]),
@@ -923,10 +930,10 @@ mod tests {
         assert_eq!(m.keys(Action::Body).collect::<Vec<_>>(), [K::KeyB, K::KeyC]);
         assert_eq!(m.count(Action::Camera), 0);
         // A free key binds at once; into slot 1 of an empty action it lands in slot 0.
-        assert_eq!(m.assign(Action::Camera, 1, K::KeyG), Ok(Outcome::Bound));
-        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyG), None]);
+        assert_eq!(m.assign(Action::Camera, 1, K::KeyU), Ok(Outcome::Bound));
+        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyU), None]);
         // Its own key again: nothing to do.
-        assert_eq!(m.assign(Action::Camera, 0, K::KeyG), Ok(Outcome::Bound));
+        assert_eq!(m.assign(Action::Camera, 0, K::KeyU), Ok(Outcome::Bound));
         // A driving action's second key can be taken; it keeps the other.
         m.take_over(Action::Camera, 1, K::KeyW).unwrap();
         assert_eq!(m.keys(Action::Throttle).collect::<Vec<_>>(), [K::ArrowUp]);
