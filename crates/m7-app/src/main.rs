@@ -8,7 +8,7 @@
 //!            [--orbit yaw_deg,pitch_deg,dist]`
 //!                                     render N frames (default 240), save a screenshot, exit
 //!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
-//!                      brakes|aero_steering|driveline|frame|setups|controller]
+//!                      brakes|aero_steering|driveline|frame|setups|controller|keyboard]
 //! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
 //!                                     (needs the baked `assets/scenes/<name>.m7scene`)
 //! `7m --road-roughness K`             road surface roughness scale on the real roads (default 1)
@@ -58,6 +58,7 @@ mod impact_tests;
 mod incidents;
 mod input;
 mod junction_view;
+mod keymap;
 mod layout;
 mod meshes;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
@@ -659,7 +660,8 @@ fn run(args: Vec<String>) {
         }
     }
 
-    // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups).
+    // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
+    // controller, keyboard).
     if let Some(key) = arg_value(&args, "--drawer") {
         let mut m = app.world_mut().resource_mut::<drawer::DrawerModel>();
         m.open = true;

@@ -1,6 +1,6 @@
 # 7m player's guide
 
-The in-game help (H, F1 or the gamepad's Start) lists every key. This guide covers
+The in-game help (H, F1 or the gamepad's Start) lists every key as bound now. This guide covers
 what the help has no room for. Building, testing and the developer tools are in
 [developing.md](developing.md); the real-road scenes and their data in
 [real-roads.md](real-roads.md).
@@ -27,6 +27,48 @@ what the help has no room for. Building, testing and the developer tools are in
 The keyboard goes through input shaping: steering speed depends on road speed and the
 wheel self-centres, pedals ramp. With aids on (T), the throttle key backs off when the
 rears spin up.
+
+The default keys (by their place on the keyboard; the letters are those of a US layout):
+
+| Action | Keys |
+| --- | --- |
+| throttle / brake | Up / Down arrow, or W / S |
+| steer left / right | Left / Right arrow, or A / D |
+| handbrake | Space |
+| shift up / down | K / M, or E / Q |
+| neutral | N |
+| reset the car / back to the start | R / Backspace |
+| next scene | G |
+| camera / body view / frame flex | C / B / F |
+| pause and replay | P |
+| input aids on / off | T |
+| engine 2.0 l / 1.6 l | L |
+| engine sound on / off | V |
+| screenshot with notes | I (F12 too) |
+
+Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
+(telemetry), F12 (screenshot), Esc (quit; not in the browser). While replaying, Space, the
+arrows, [ ], Home and End work the replay (see [Telemetry and replay](#telemetry-and-replay)).
+
+To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
+keys: click a slot and press the key (Esc cancels); x removes the row's last key. A key
+that another action has is named and moves only after a click on **take it**. Throttle,
+brake and steering always keep at least one key; the other actions may have none. H, F1,
+Tab, Esc and the F keys cannot be given to an action. An action other than Pause whose key
+is also a replay key does nothing while replaying; Pause always works, and its key then
+does not work the replay. **Reset to defaults** brings the layout above back. The help
+screen, the engine hint on the HUD and the telemetry panel's buttons show the keys as
+bound.
+
+The keys are saved in `controls.json` under `"keyboard"`, one list of key names per
+action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...):
+`{"throttle": ["ArrowUp", "KeyW"], "brake": [...], "steer_left": [...], "steer_right":
+[...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
+"input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
+"camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
+[...], "screenshot": [...]}`. A file without the section, a missing action or an entry
+that does not make sense (an unknown name, a fixed key, more than two keys) gives that
+action its default keys.
 
 ### Gamepad
 
@@ -152,9 +194,9 @@ it is replugged.
 
 ### Screenshots and notes
 
-After K or F12 the game holds still on that frame in note mode: click the picture to drop a
+After I (the screenshot key) or F12 the game holds still on that frame in note mode: click the picture to drop a
 numbered pin and type a note next to it (Enter keeps it; click a pin to edit it; an empty
-note removes the pin), Esc when done (or K again). Nothing is lost: the drive (or the
+note removes the pin), Esc when done (or I again). Nothing is lost: the drive (or the
 replay) goes on exactly where it was. With at least one note, the picture, a copy with the
 pins and their texts, and a `.txt` (the screenshot's, plus each note with its pixel and the
 ground point under it: where the camera ray meets the terrain, buildings and walls not
@@ -166,7 +208,7 @@ with the location line instead.
 
 Tab opens the setup drawer while you drive. It has one tab per group (Tyres F, Tyres R,
 Springs & dampers, Roll & alignment, Differential, Brakes, Aero & steering, Driveline,
-Frame) plus **Engine & setups** and **Controller**. Each row has a slider, fine - / +
+Frame) plus **Engine & setups**, **Controller** and **Keyboard** (see [Keyboard](#keyboard)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** switches the engine, resets the whole setup, saves and loads
@@ -311,7 +353,7 @@ above 2 g). On the parking lot only impacts are listed, by position.
   moment to unwind the steering and ease the throttle, not to lift abruptly.
 - With force feedback on, the wheel rumbles when the rear lets go, and the steering torque
   tells you what the front tyres are doing.
-- Be gentle with the throttle in first gear. The 1.6 l engine (E) is more forgiving.
+- Be gentle with the throttle in first gear. The 1.6 l engine (L) is more forgiving.
 - The input aids (T, on by default) help on keyboard and gamepad. A wheel never has aids.
 
 ## Graphics quality and frame rate
@@ -392,11 +434,11 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 
 | | macOS | Linux |
 | --- | --- | --- |
-| controller bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
-| screenshots (K, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
+| screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 
 Set `M7_HOME=/some/folder` to keep all of them in one folder instead. `7m --help` prints
 the folders in use. Folders are created when needed. If you ran a pre-release build that
@@ -416,4 +458,4 @@ This is 0.2: the first release with a real road and a Windows build.
   beside the game, and `7m.exe` has no icon yet.
 - macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
 - One car, one parking lot and one real road, no sound
-  settings beyond the M key.
+  settings beyond the V key.

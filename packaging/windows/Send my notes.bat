@@ -1,12 +1,12 @@
 @echo off
-rem Pack the notes made with K into one zip file and show it, ready to send.
+rem Pack the notes made with I into one zip file and show it, ready to send.
 setlocal
 set "N="
 if exist "%OneDrive%\Desktop\7m-notes\" set "N=%OneDrive%\Desktop\7m-notes"
 if not defined N if exist "%USERPROFILE%\Desktop\7m-notes\" set "N=%USERPROFILE%\Desktop\7m-notes"
 if not defined N if exist "%APPDATA%\7m\7m-notes\" set "N=%APPDATA%\7m\7m-notes"
 if not defined N (
-  echo No notes found yet. In the game press K, click the picture, type a note,
+  echo No notes found yet. In the game press I, click the picture, type a note,
   echo press Enter, then Esc. The game says where it saved them.
   pause
   exit /b 1

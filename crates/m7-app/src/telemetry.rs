@@ -396,16 +396,22 @@ fn record_and_replay(
 
 /// F3 toggles the panel; while replaying: Space play / pause, Left / Right one frame
 /// (held: repeats), [ / ] previous / next slide, Up / Down play speed, Home / End.
+/// A replay key bound to the Pause action (Keyboard tab) pauses and resumes instead.
 fn replay_keys(
-    keys: Res<ButtonInput<KeyCode>>,
+    input: Res<ButtonInput<KeyCode>>,
     capture: Res<UiCapture>,
     time: Res<Time>,
     mut rw: ResMut<Rewind>,
+    wheel: Res<crate::wheel::WheelState>,
 ) {
+    let keys = ReplayInput {
+        input: &input,
+        map: &wheel.keys,
+    };
     if capture.keyboard {
         return;
     }
-    if keys.just_pressed(KeyCode::F3) {
+    if input.just_pressed(KeyCode::F3) {
         rw.panel_open = !rw.panel_open;
     }
     if !rw.active {
@@ -454,6 +460,22 @@ fn replay_keys(
     }
     for a in acts {
         rw.apply(a);
+    }
+}
+
+/// The keyboard as the replay sees it: its keys, less any bound to Pause.
+struct ReplayInput<'a> {
+    input: &'a ButtonInput<KeyCode>,
+    map: &'a crate::keymap::KeyMap,
+}
+
+impl ReplayInput<'_> {
+    fn pressed(&self, k: KeyCode) -> bool {
+        self.map.replay_uses(k) && self.input.pressed(k)
+    }
+
+    fn just_pressed(&self, k: KeyCode) -> bool {
+        self.map.replay_uses(k) && self.input.just_pressed(k)
     }
 }
 
@@ -757,6 +779,7 @@ pub(crate) fn telemetry_ui(
     wheel: Res<crate::wheel::WheelState>,
     mut cams: Query<&mut Camera, With<crate::camera::HudCamera>>,
 ) -> Result {
+    let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
     let rw = &mut *rw;
@@ -788,7 +811,7 @@ pub(crate) fn telemetry_ui(
                     .show(ui, |ui| {
                         ui.set_width(screen.width() - 16.0);
                         ui.set_height(h - 4.0);
-                        panel(ui, rw, h, &mut acts, &mut pause, &mut resume);
+                        panel(ui, rw, h, &mut acts, &mut pause, &mut resume, &pause_hint);
                     });
             });
     }
@@ -843,6 +866,7 @@ fn panel(
     acts: &mut Vec<Act>,
     pause: &mut Option<Option<f64>>,
     resume: &mut bool,
+    pause_hint: &str,
 ) {
     // Resize grip along the top edge.
     let w = ui.available_width();
@@ -933,13 +957,13 @@ fn panel(
                     .color(egui::Color32::WHITE),
             );
             if ui
-                .button(egui::RichText::new("resume live (P)").color(C_GREEN))
+                .button(egui::RichText::new(format!("resume live{pause_hint}")).color(C_GREEN))
                 .clicked()
             {
                 *resume = true;
             }
         } else {
-            if ui.button("pause + replay (P)").clicked() {
+            if ui.button(format!("pause + replay{pause_hint}")).clicked() {
                 *pause = Some(None);
             }
             ui.label(

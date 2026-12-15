@@ -431,7 +431,8 @@ impl Sim {
     /// enough to set the situation up again.
     fn on_fault(&mut self, why: String) {
         self.faults += 1;
-        self.fault = Some(format!("physics fault ({why}) - press R to reset"));
+        // (The HUD adds the reset key as bound now.)
+        self.fault = Some(format!("physics fault ({why})"));
         let pose = self.car.chassis_pose();
         let q = pose.rotation.quaternion();
         let v = self.car.velocity();
