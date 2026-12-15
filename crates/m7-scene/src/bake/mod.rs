@@ -764,6 +764,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let mut street_stats = street::WidthStats::default();
     let mut street_walls: Vec<crate::format::Wall> = Vec::new();
+    // (the ribbon each of `street_walls` stands beside)
+    let mut wall_owner: Vec<usize> = Vec::new();
     // The railway bridges' abutment walls over the streets with their banks' normals,
     // banked again once the railway has shaped the ground (`underpass::bank_behind`).
     let mut abut_again: (Vec<crate::format::Wall>, Vec<Vec<P2>>) = (Vec::new(), Vec::new());
@@ -822,6 +824,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             for (q, len, gap) in &st.pinches {
                 report.push(format!("  {}: façades {:.2} m apart at ({:.0}, {:.0}) for {:.0} m: the street keeps {:.1} m and reaches into them", st.road.name, gap, q[0], q[1], len, 2.0 * street::MIN_HALF));
             }
+            wall_owner.extend(std::iter::repeat_n(roads.len(), st.walls.len()));
             street_walls.extend(st.walls);
             Link { road: st.road, profile: st.profile, tunnels: st.tunnels, bridges: st.bridges, barrier: st.barrier, pins: st.pins }
         } else {
@@ -869,15 +872,18 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         ));
     }
     // The walls between streets stop where they would stand on a formation (a street
-    // built later, or a junction of the two).
+    // built later, or a junction of the two), not where they stand on their own street's
+    // verge or just outside the other's: in a gap under 1 m between the two the wall
+    // stands in its middle (before, they stopped within 0.1 m of any formation, and a
+    // dead end against a higher street's bank lost its wall there).
     {
         let t = SceneTerrain::new(&roads_scene(&scene, &roads));
-        let on = |p: P2| t.hits(p[0], p[1]).into_iter().flatten().any(|h| h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.formation(h.d) + 0.1);
+        let on = |p: P2, own: usize| t.hits(p[0], p[1]).into_iter().flatten().any(|h| h.road != own && h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.formation(h.d));
         let mut kept = Vec::new();
-        for w in street_walls.drain(..) {
+        for (w, own) in street_walls.drain(..).zip(wall_owner.drain(..)) {
             let mut run = crate::format::Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: w.thick, kind: w.kind };
             for i in 0..w.pts.len() {
-                if on(w.pts[i]) {
+                if on(w.pts[i], own) {
                     if run.pts.len() >= 3 {
                         kept.push(run.clone());
                     }
@@ -1432,6 +1438,9 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let (rail, lamps, rep) = landmarks::station_terrace(&walls);
         walls.extend(rail);
         station_lamps = lamps;
+        report.push(rep);
+        let (bw, rep) = landmarks::station_wall(&t);
+        walls.extend(bw);
         report.push(rep);
     }
     let chm = dsm.map(|d| features::Chm {

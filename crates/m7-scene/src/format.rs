@@ -569,6 +569,9 @@ pub mod wall {
     /// A metal railing (posts and rails, open between them) along `pts` from `foot` to
     /// `top`, e.g. on a retaining wall's top: a free wall in every respect but its look.
     pub const RAILING: u8 = 9;
+    /// A rendered and whitewashed wall (a boundary wall): a free wall in every respect but
+    /// its white look. (A game that does not know it draws it as a pale free wall.)
+    pub const RENDERED: u8 = 10;
 
     /// Whether a wall of kind `k` holds up the ground behind it (`RETAINING`, `RAIL`).
     pub fn holds_ground(k: u8) -> bool {

@@ -500,6 +500,34 @@ fn pull_push(v: &[f64], w: &[f64], nx: usize, nz: usize) -> Vec<f64> {
 /// Steepest gradient the paved surface may take where ribbons of different heights meet.
 const MAX_JOIN_GRADE: f64 = 0.08;
 
+/// Past a street's open dead end, the ground keeps the end's own level this far [m] (a
+/// landing) before it shapes toward the natural ground.
+const LANDING: f64 = 2.0;
+
+/// Where `h` lies past the open dead end of a street (no junction there) that stops
+/// short of another ribbon (one within `LANDING` + 1 m of the point `LANDING` m past the end),
+/// within `LANDING` of the end and across its formation: the end's own level there.
+/// (Else the ground there was filled toward the other ribbon's level: a lip at the end,
+/// 0.3 m on the street off Via Medici's bank at Castel di Tusa.)
+fn landing(t: &SceneTerrain, h: &Hit) -> Option<f64> {
+    if !t.is_street(h.road) || h.beyond <= 0.0 || h.beyond > LANDING || h.gap != u16::MAX || h.lat.flags & flags::CLOSED != 0 || h.d.abs() > h.lat.formation(h.d) {
+        return None;
+    }
+    let ss = t.samples(h.road);
+    let (end, next) = if h.s - ss[0].s < ss[ss.len() - 1].s - h.s { (0, 1) } else { (ss.len() - 1, ss.len() - 2) };
+    if ss[end].flags & flags::ATTACHED != 0 {
+        return None;
+    }
+    let (p, q) = (ss[end].p, ss[next].p);
+    let l = line::dist(p, q).max(1e-6);
+    let x = [p[0] + LANDING * (p[0] - q[0]) / l, p[1] + LANDING * (p[1] - q[1]) / l];
+    t.hits(x[0], x[1])
+        .into_iter()
+        .flatten()
+        .any(|o| o.road != h.road && o.beyond == 0.0 && o.d.abs() <= o.lat.formation(o.d) + LANDING + 1.0)
+        .then(|| design(t, h))
+}
+
 /// Separable Gaussian blur of a node field (σ in cells; clamped at the borders).
 pub fn blur_field(v: &[f64], nx: usize, nz: usize, sigma: f64) -> Vec<f64> {
     blur(v, nx, nz, sigma)
@@ -763,6 +791,8 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
         let mut ribbon_cell = vec![false; n];
         // (Cells on or beside a main road's asphalt: the jump levelling keeps off them.)
         let mut main_cell = vec![false; n];
+        // (Past a street's open dead end: its landing, `LANDING`.)
+        let mut landed = vec![false; n];
         // Beside a level wall: which side, and the level that side holds (`own`) with the
         // hold's weight.
         let sides: Vec<Option<Side>> = (0..n).map(|c| level_side(level_walls, pos(c))).collect();
@@ -779,6 +809,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             let mut sh = 0.0;
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
             let hits = t.hits(p[0], p[1]);
+            let land = hits.iter().flatten().find_map(|h| landing(t, h));
             // The ribbon whose asphalt is nearest, and whether one not joined to it is near.
             let lead = hits.iter().flatten().filter(|h| on_ribbon(h)).min_by(|a, b| (a.d.abs() - a.lat.asphalt(a.d)).total_cmp(&(b.d.abs() - b.lat.asphalt(b.d)))).map(|h| h.road);
             if let Some(l) = lead {
@@ -837,6 +868,12 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 pv[c] = sh / sw;
                 pw[c] = 1.0;
                 ribbon_cell[c] = true;
+            } else if let Some(y) = land {
+                // (past a dead end: its landing, not the fill toward whatever lies beyond,
+                // a street it does not meet higher up its bank: a lip there before)
+                pv[c] = y;
+                pw[c] = 1.0;
+                landed[c] = true;
             }
             // A square: paved; its own level away from the ribbons' asphalt.
             // (Not beside a street at a different level: there a gap of ground is left, no
@@ -1080,7 +1117,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             let p = pos(c);
             let e = ext[c];
             let u = d_paved[c] as f64;
-            h[c] = if paved[c] || in_island[c] || band[c] > 0.0 {
+            h[c] = if paved[c] || in_island[c] || band[c] > 0.0 || (landed[c] && !square_cell[c]) {
                 e as f32
             } else {
                 let base = e - VERGE_DROP * smoothstep(u / VERGE_EDGE);

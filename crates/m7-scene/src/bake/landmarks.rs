@@ -835,8 +835,9 @@ fn clip_x(pts: &[P2], x0: f64, x1: f64) -> Vec<P2> {
 /// east of it two storeys over the yard (its top taken as 15.8 m, against the lidar's). The station
 /// building (OSM 406593751, industrial, left out for a road's verge at its north-east
 /// corner; only a lidar box over its west half till now): 40 x 11 m, eaves 4.6 m and
-/// ridge 6 m over the yard in the lidar, cream walls under a hipped terracotta roof in
-/// the photos (drawn as a station: string course, arched doors, shutters). Returns the
+/// ridge 6 m over the yard in the lidar; in the photos a two-storey main block with cream
+/// walls under a hipped terracotta roof (drawn as a station: string course, arched doors,
+/// tall shuttered windows) and a lower white wing toward the forecourt. Returns the
 /// buildings to add after the others (`out` changed in place).
 fn station_buildings(t: &SceneTerrain, out: &mut [Building], rep: &mut Vec<String>) -> Vec<Building> {
     const SANDSTONE: [u8; 3] = [208, 184, 140];
@@ -890,19 +891,65 @@ fn station_buildings(t: &SceneTerrain, out: &mut [Building], rep: &mut Vec<Strin
         }
     }
     if fp.iter().all(|p| t.formation_gap(p[0], p[1]) >= 0.5) {
-        let mut st = building(t, fp.clone(), 0.0, roof::HIP, 1.4, 0.0, CREAM, TILE);
-        let c = centroid(&fp);
-        st.height = (t.ground_at(c[0], c[1]) + 4.6 - st.floor).max(3.0);
+        // The owner's photo from the forecourt: a two-storey main block under a hipped roof
+        // and, toward the forecourt (west), a lower white wing with a flat roof. The lidar
+        // reads 4.5-5.0 m eaves and a 5.5-6.1 m ridge over the whole footprint (single
+        // storey in 2008): the photo is followed for the main block (eaves 8.6 m over the
+        // ground, the photo's two storeys), the lidar for the wing (4.6 m).
+        let main = clip_x(&fp, WING_END, 10860.0);
+        let wing = clip_x(&fp, 10800.0, WING_END);
+        let mut st = building(t, main.clone(), 0.0, roof::HIP, 2.2, 0.0, CREAM, TILE);
+        let c = centroid(&main);
+        st.height = (t.ground_at(c[0], c[1]) + 8.6 - st.floor).max(7.0);
+        let mut wg = building(t, wing.clone(), 0.0, roof::FLAT, 0.0, 0.0, WHITE, [204, 200, 190]);
+        let c = centroid(&wing);
+        wg.height = (t.ground_at(c[0], c[1]) + 4.6 - wg.floor).max(3.0);
+        let msg = format!(
+            "station: the station building 40 x 11 m (its east end cut back {cut:.2} m): a two-storey main block {:.1} m long, cream under a hipped tile roof (eaves {:.1} m over its floor), and a white single-storey wing {:.1} m long with a flat roof",
+            extent_x(&main),
+            st.height,
+            extent_x(&wing)
+        );
         let box_at = out.iter().position(|b| inside(&fp, centroid(&b.pts)) && b.floor + b.height < 16.0);
         match box_at {
             Some(i) => out[i] = st,
             None => late.push(st),
         }
-        rep.push(format!("station: the station building 40 x 11 m (its east end cut back {cut:.2} m), cream under a hipped tile roof"));
+        late.push(wg);
+        rep.push(msg);
     } else {
         rep.push("station: the station building on a road formation: left out".to_string());
     }
     late
+}
+
+/// Where the station's white wing (west) ends and its two-storey main block begins [x, m].
+const WING_END: f64 = 10825.0;
+
+/// A polygon's extent along x [m].
+fn extent_x(pts: &[P2]) -> f64 {
+    let (lo, hi) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+    hi - lo
+}
+
+/// The station forecourt's white boundary wall on its track side (owner's photo from the
+/// forecourt; the lidar reads a 1-1.7 m ridge along z 1410 from x 10794 to 10806, the 2 m
+/// grid's blur of a thin wall; the orthophoto a thin line there): rendered and
+/// whitewashed, 2.0 m high, from the road's verge to the station wing's south-west corner.
+pub fn station_wall(t: &SceneTerrain) -> (Vec<Wall>, String) {
+    let (a, b) = ([10797.5, 1410.15], [10808.9, 1410.35]);
+    let n = line::dist(a, b).ceil() as usize;
+    let pts: Vec<P2> = (0..=n).map(|k| {
+        let f = k as f64 / n as f64;
+        [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
+    }).collect();
+    if pts.iter().any(|p| t.formation_gap(p[0], p[1]) < 0.2) {
+        return (vec![], "station: the forecourt's boundary wall on a road formation: left out".to_string());
+    }
+    let g: Vec<f64> = pts.iter().map(|p| t.ground_at(p[0], p[1])).collect();
+    let w = Wall { pts, foot: g.iter().map(|y| y - 0.3).collect(), top: g.iter().map(|y| y + 2.0).collect(), thick: 0.3, kind: wall::RENDERED };
+    let msg = format!("station: the forecourt's white boundary wall, {:.1} m along its track side, 2.0 m high", line::dist(a, b));
+    (vec![w], msg)
 }
 
 /// The ground cover of the landmarks: Torre Selichente's lawn and gravel forecourt, the

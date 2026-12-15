@@ -482,7 +482,7 @@ fn apply(
     mut commands: Commands,
     mut g: ResMut<Graphics>,
     cams: Query<Entity, With<crate::camera::MainCamera>>,
-    mut suns: Query<(Entity, &mut DirectionalLight)>,
+    mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
     chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
 ) {

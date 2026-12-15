@@ -970,7 +970,25 @@ fn spawn_sun(mut commands: Commands) {
         }
         .build(),
     ));
+    // The light the sunlit ground and the sky throw back onto the faces turned away from
+    // the sun: a low, warm light from the opposite side, no shadows. (With the ambient
+    // light alone a cream wall facing south or west read dark grey, 30 % of white, its
+    // sunlit side 90 %: the Castel di Tusa station's front; now about 65 %.)
+    commands.spawn((
+        SkyFill,
+        DirectionalLight {
+            illuminance: 3000.0,
+            shadow_maps_enabled: false,
+            color: Color::srgb(1.0, 0.95, 0.88),
+            ..default()
+        },
+        Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::new(0.6, -0.3, -0.47), Vec3::Y),
+    ));
 }
+
+/// The sun's fill on the shaded side (`spawn_sun`): no shadows, whatever the quality.
+#[derive(Component)]
+pub struct SkyFill;
 
 fn update_cones(sim: Res<SimRes>, mut q: Query<(&ConeVis, &mut Transform)>) {
     for (cv, mut t) in &mut q {

@@ -808,10 +808,16 @@ fn house(
             dist(b.pts[i], b.pts[(i + 1) % n]).total_cmp(&dist(b.pts[j], b.pts[(j + 1) % n]))
         })
         .unwrap_or(0);
-    let storeys = ((b.height - 0.3) / 2.9).floor().max(1.0) as usize;
     // (a station: white string course and surrounds, three round-arched doors on each
-    // long side, shuttered windows above)
+    // long side, shuttered windows above; a two-storey one, 7 m or more to the eaves, its
+    // storeys taller and its upper windows tall, as the railway's buildings are)
     let station = crate::structures_view::is_station(b);
+    let tall_station = station && b.height >= 7.0;
+    let (storeys, storey_h, win_h) = if tall_station {
+        (2, 0.5 * (b.height - 0.4), 2.0)
+    } else {
+        (((b.height - 0.3) / 2.9).floor().max(1.0) as usize, 2.9, 1.2)
+    };
     let long_len = dist(b.pts[longest], b.pts[(longest + 1) % n]);
     for i in 0..n {
         let (a, c) = (b.pts[i], b.pts[(i + 1) % n]);
@@ -822,7 +828,7 @@ fn house(
                 [c[0] + 0.06 * o[0], c[1] + 0.06 * o[1]],
             );
             bld.colour = [0.94, 0.93, 0.89, 1.0];
-            let y = b.floor + 3.0;
+            let y = if tall_station { b.floor + storey_h - 0.15 } else { b.floor + 3.0 };
             bld.quad(
                 v3(oa[0], y, oa[1]),
                 v3(oc[0], y, oc[1]),
@@ -987,8 +993,8 @@ fn house(
             );
         };
         for s in 0..storeys {
-            let y0 = b.floor + 0.95 + 2.9 * s as f64;
-            if y0 + 1.25 > eave - 0.15 {
+            let y0 = b.floor + 0.95 + storey_h * s as f64;
+            if y0 + win_h + 0.05 > eave - 0.15 {
                 break;
             }
             if station && s == 0 && len > 0.7 * long_len {
@@ -1000,7 +1006,7 @@ fn house(
                         (0.58, 0.045, [0.30, 0.19, 0.12, 1.0]),
                     ] {
                         bld.colour = col;
-                        let spring = b.floor + 2.0;
+                        let spring = b.floor + if tall_station { 2.4 } else { 2.0 };
                         face(u, b.floor, spring, hw, off, bld);
                         let m = [
                             a[0] + u * dir[0] + off * o[0],
@@ -1028,7 +1034,7 @@ fn house(
                 let u = len * (wi as f64 + 0.5) / nw as f64;
                 if station {
                     bld.colour = [0.94, 0.93, 0.89, 1.0];
-                    face(u, y0 - 0.2, y0 + 1.4, 0.75, 0.02, bld);
+                    face(u, y0 - 0.2, y0 + win_h + 0.2, 0.75, 0.02, bld);
                 }
                 if s == 0 && i == longest && wi == nw / 2 {
                     bld.colour = DOOR;
@@ -1038,10 +1044,10 @@ fn house(
                 // (`low`: the window without its shutters.)
                 if !crate::road_view::low_geometry() {
                     bld.colour = SHUTTER;
-                    face(u, y0 - 0.05, y0 + 1.25, 0.6, 0.025, bld);
+                    face(u, y0 - 0.05, y0 + win_h + 0.05, 0.6, 0.025, bld);
                 }
                 bld.colour = WINDOW;
-                face(u, y0, y0 + 1.2, 0.36, 0.035, bld);
+                face(u, y0, y0 + win_h, 0.36, 0.035, bld);
             }
         }
     }
@@ -1508,6 +1514,7 @@ fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
         wall::TERRACE => ([0.64, 0.60, 0.52, 1.0], [0.68, 0.64, 0.56, 1.0]),
         wall::PARAPET => ([0.80, 0.77, 0.69, 1.0], [0.86, 0.84, 0.78, 1.0]),
         wall::BOARDWALK => ([0.50, 0.41, 0.31, 1.0], [0.64, 0.54, 0.41, 1.0]),
+        wall::RENDERED => ([0.93, 0.92, 0.88, 1.0], [0.95, 0.94, 0.91, 1.0]),
         _ => ([0.74, 0.73, 0.70, 1.0], [0.82, 0.81, 0.78, 1.0]),
     };
     let n = w.pts.len();
