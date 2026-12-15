@@ -55,6 +55,11 @@ grep -E '^[0-9a-f]{64}  ' packaging/scenes.txt | while read -r _ name; do
   cp "assets/scenes/$name" "$STAGE/assets/scenes/"
 done
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$STAGE/"
+# The launchers and the how-to for people who just want to play (packaging/windows/, kept
+# with LF in the repository; Windows line endings in the package).
+for f in packaging/windows/*.bat packaging/windows/*.txt; do
+  awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$f" > "$STAGE/$(basename "$f")"
+done
 
 if [ "$TRIPLE" = x86_64-pc-windows-gnu ]; then
   # A cross build must not need DLLs that Windows does not ship.

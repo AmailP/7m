@@ -79,7 +79,12 @@ pub fn notes_dir(
 fn notes_dir_here() -> PathBuf {
     let v = |k: &str| std::env::var_os(k).map(PathBuf::from);
     let home = if cfg!(windows) {
-        v("USERPROFILE").or_else(|| v("HOME"))
+        // (A Desktop kept in OneDrive is not under the profile folder.)
+        [v("OneDrive"), v("USERPROFILE"), v("HOME")]
+            .into_iter()
+            .flatten()
+            .find(|h| h.join("Desktop").is_dir())
+            .or_else(|| v("USERPROFILE"))
     } else {
         v("HOME")
     };

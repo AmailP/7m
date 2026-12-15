@@ -1,0 +1,36 @@
+7m: how to play and send notes
+==============================
+
+START
+  Unzip the whole folder first (right click the zip, "Extract All").
+  Double click "Play - Castel di Tusa to Cefalu" for the real coast road,
+  or "Play - Parking lot" for the practice lot.
+
+  Windows may say "Windows protected your PC" because the game is not
+  signed. Click "More info", then "Run anyway". A black text window opens
+  next to the game: that is normal, leave it open.
+
+DRIVE
+  Up / Down       throttle / brake
+  Left / Right    steer
+  A / Z           shift up / down
+  Space           handbrake
+  R               put the car back on the road
+  C               change camera
+  H               all keys
+  Esc             quit
+  A gamepad or a steering wheel also works (F2 sets up a wheel).
+  If it runs slowly: press Tab and pick a lower quality.
+
+LEAVE A NOTE
+  See something wrong or something you like? Press K.
+  The game freezes. Click the spot in the picture, type a few words,
+  press Enter. Add as many notes as you want. Press Esc to go on driving.
+  The game says where the notes were saved (a folder called 7m-notes,
+  normally on your Desktop).
+
+SEND THE NOTES
+  Double click "Send my notes". It packs everything into one file,
+  7m-notes.zip, and shows it. Send that file to the person who gave you
+  the game (mail, chat, a shared folder).
+  The notes hold pictures of the game and your text, nothing else.

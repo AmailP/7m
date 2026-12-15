@@ -2,6 +2,7 @@
 
 ## 0.2.0 (unreleased)
 
+- Windows package: one-click launchers for the road and the parking lot, a short how-to, and "Send my notes", which packs the notes folder into one zip to send.
 - Real road: 29 km of the SS113 coast road from Castel di Tusa to Cefalù, baked from open
   map and lidar data and streamed while driving, with Castel di Tusa's streets, station
   and car parks drivable. The scene is inside every package (credits: `SCENE-LICENCE.md`).
