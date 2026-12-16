@@ -221,8 +221,9 @@ the 1.6 litre eight-valve single-cam four), prepared for one-make club circuit r
 sold (used by the tests against published road-car figures). The module header lists the
 base car's figures with the kind of source (specification database, launch article,
 gearbox ratio guide, forum, derived, estimate, assumed) and states the race preparation as
-our own specification, item by item, each with the club practice it follows; the app
-cannot select the car yet.
+our own specification, item by item, each with the club practice it follows. The game
+drives the race car (`--car cup-hatchback`, the O cycle, the drawer's Car row); the road
+trim is only for the tests.
 
 - Base car (database unless said): length 3.823 m, width 1.634 m, wheelbase 2.446 m,
   track 1.434 / 1.378 m, kerb 1025 kg; 1598 cc, 82.07 × 75.5 mm, 9.5:1, 95 cv (69.9 kW)
@@ -236,10 +237,14 @@ cannot select the car yet.
   body in white 240 kg (assumed, superminis of the time 220-260), corners, power train,
   doors, glazing, interior, fuel and so on; what the items do not find, 65 kg (6 % of the
   kerb mass: wiring, glass, small parts), is a flagged remainder that the race car keeps.
-  Front share 59 % with the driver (no published figure; from the items).
+  Front share of the road car with its 75 kg driver 59 % (no published figure; from the
+  items); the race car's, 61 %, is given with its preparation below.
 - Front strut geometry (estimate on the layout of front-drive struts of the time, not
-  measured): kingpin inclination 13.0 deg, caster 2.1 deg, scrub radius −3 mm, kingpin
-  offset at the hub 58 mm (round 1 had 10.1 deg, +42 mm and 90 mm). The race camber
+  measured): the design point is kingpin inclination 13.0 deg, scrub radius −5 mm (the
+  axis meeting the ground 5 mm outboard of the tyre's centre plane, `SCRUB_DESIGN`),
+  kingpin offset at the hub 58 mm, caster about 2 deg. The road car as modelled, at rest
+  on its loaded tyres and −0.5 deg of camber, measures 13.0 deg, caster 2.1 deg, scrub
+  −2.7 mm and 57.9 mm of offset (the kinematics test prints them). The race camber
   comes from camber plates: the strut top moved inboard, the strut turning about the
   lower ball joint by 2.5 deg; with the roll-centre joints below, the race car has 15.0
   deg of inclination, +10 mm of scrub and 63 mm of offset at −3.0 deg camber.
@@ -2014,9 +2019,12 @@ position, so the result does not depend on the order chunks are built in.
   from the earlier series' dimension sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
   145/80 R13 tyres, 0.18 m under the body. The cup hatchback (`cup_hatchback`) is a
   five-door supermini of about 2000 in club racing trim, on the road car's published
-  figures (3.828 m long, 1.634 m wide, 1.320 m high, 2.446 m wheelbase, 1.429 / 1.384 m
-  tracks) and, for the rest, measured from one three-quarter view whose camera was
-  recovered from the two near wheels: white 13-inch wheels in slicks (0.50 m) close
+  width and wheelbase (1.634 m, 2.446 m) and, for the rest, measured from one
+  three-quarter view whose camera was recovered from the two near wheels. Its length,
+  height and tracks as drawn (3.828 m, 1.320 m, 1.429 / 1.384 m) are the body's own: the
+  database gives 3.823 m, 1.397 m and 1.434 / 1.378 m (the physics uses those); length and
+  tracks are within 6 mm, and the 77 mm lower roof is the race stance, 40 mm lowered on
+  wheels about 30 mm smaller. The view gives white 13-inch wheels in slicks (0.50 m) close
   under the arches, the lamps round the nose's corners as bands of the loft. Its
   windscreen and door windows are left open on a bare cabin with a roll cage and one
   seat, and each paint is a two-tone livery (`cup_livery`) with plain white panels. It is

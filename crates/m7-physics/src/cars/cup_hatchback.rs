@@ -37,7 +37,7 @@
 //! | braking distance | none found | - |
 //! | turning circle | 10.3 m | database |
 //! | brakes | ventilated front discs, rear drums, servo; sizes: 240 × 20 mm discs, 54 mm caliper piston, 180 mm drums, 17.5 mm wheel cylinders | database (kinds); sizes assumed |
-//! | front suspension | MacPherson struts, coil springs, anti-roll bar (18 mm assumed); kingpin inclination 13 deg, scrub radius −5 mm, kingpin offset at the hub 58 mm, caster 2 deg | database (kind); the axis from the layout of front-drive struts of the time (inclination 12-14 deg, scrub −15 to +10 mm, offset 50-65 mm), estimate |
+//! | front suspension | MacPherson struts, coil springs, anti-roll bar (18 mm assumed); kingpin inclination 13 deg, scrub radius −5 mm, kingpin offset at the hub 58 mm, caster 2 deg (design point; the model at rest measures −2.7 mm of scrub, the kinematics test prints it) | database (kind); the axis from the layout of front-drive struts of the time (inclination 12-14 deg, scrub −15 to +10 mm, offset 50-65 mm), estimate |
 //! | rear suspension | torsion beam, separate coil springs and dampers; rubber bushes 1.5 kN/mm radial | database (kind); layout and bush rate assumed (production twist-beam bushes 1-2 kN/mm) |
 //! | steering | power-assisted rack, 3.0 turns lock to lock | database (assistance); turns assumed |
 //! | spring rates, dampers | sized for usual ride frequencies (1.3 front / 1.5 Hz rear) | assumed |
@@ -47,9 +47,9 @@
 //!
 //! # The race preparation: our specification
 //!
-//! Not a copy of any series' rules or of any car: a specification of our own, each item
-//! following what club racing commonly does with such a car (one-make club series keep
-//! the cars close to production to keep them cheap and equal).
+//! An original specification of our own, in the spirit of the one-make club rules of the
+//! period, each item following what club racing commonly does with such a car (one-make
+//! club series keep the cars close to production to keep them cheap and equal).
 //!
 //! * **Mass** (`MASS_ITEMS`, item by item in the test print). Regulation style assumed:
 //!   one-make club racing on a production shell, the interior fully stripped; the dash
@@ -311,7 +311,15 @@ pub fn road_tyre(pressure: f64) -> TyreParams {
 ///   0.45 and 0.18 for the 570 mm slick, scaled with the radius);
 ///   rolling resistance 0.016 at 1.9 bar (a soft, hysteretic compound: 0.015 on a 570 mm
 ///   slick, raised as diameter^-0.5 for the smaller one);
-/// - radial rate from `slick_k_radial`.
+/// - radial rate from `slick_k_radial`; radial damping 300 N s/m (assumed: no figure
+///   found; above the road tyres' 200-250 for the stiffer, more hysteretic carcass);
+/// - camber thrust 0.60 of the load per radian and a friction loss of 2.0 per rad²
+///   (assumed: no figure found; below the road tyres' 0.70-0.80 and 3.0, as a wide, flat
+///   racing tread makes less thrust from camber and loses less grip to it);
+/// - pneumatic trail 25 mm at the reference load, falling with slip at 10 per rad
+///   (assumed: no figure found; the road tyres' 25-35 mm and 7-8 per rad, the shorter,
+///   stiffer contact patch keeping it short and its faster fall-off bringing the peak
+///   aligning moment to the slick's smaller peak slip angle).
 pub fn slick_tyre(pressure: f64) -> TyreParams {
     let base = road_tyre(ROAD_PRESSURE_FRONT);
     let fz0 = 3500.0 * slick_size_factor();

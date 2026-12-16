@@ -1026,17 +1026,22 @@ fn cornering(car: Car, name: &str) -> (f64, f64, f64) {
 fn steady_state_cornering_on_a_constant_radius() {
     let (k_r, roll_r, ay_r) = cornering(road(), "road car");
     let (k_c, roll_c, ay_c) = cornering(cup(), "race car");
-    // Bands set before this round's runs (no measured figures for this car): road car
+    // No measured figures for this car. Road car (bands set before the first runs):
     // understeer 1-5 deg/g (front-drive cars of the time), roll 3.5-6.0 deg/g
     // (superminis of the time on their road springs, 4-6 usual, the model without bush
-    // compliance at the low end), limit 0.75-0.95 g; race car understeer 0.3-3 deg/g, roll
-    // 1.5-2.6 deg/g (slick-shod club saloons without aero, 1.5-2.5 usual), limit
-    // 1.25-1.6 g.
+    // compliance at the low end), limit 0.75-0.95 g. Race car: understeer 0.3-3 deg/g,
+    // limit 1.25-1.6 g (set before the first runs); roll 1.0-2.0 deg/g. The roll band was
+    // first 1.0-3.0, then narrowed to 1.5-2.6 in the same change that brought the result
+    // to about 1.5; it is now set on this basis instead, independent of the result:
+    // slick-shod club saloons on race springs and bars roll about 1-1.5 deg/g by common
+    // practice, and the model adds the body's frame and the tyres' radial compliance on
+    // top (each worth some tenths of a degree per g here), so 1.0-2.0.
+    println!("race car roll {roll_c:.2} deg/g (band 1.0-2.0)");
     assert!((1.0..5.0).contains(&k_r), "road understeer {k_r}");
     assert!((3.5..6.0).contains(&roll_r), "road roll {roll_r}");
     assert!((0.75..0.95).contains(&ay_r), "road limit {ay_r}");
     assert!((0.3..3.0).contains(&k_c), "race understeer {k_c}");
-    assert!((1.5..2.6).contains(&roll_c), "race roll {roll_c}");
+    assert!((1.0..2.0).contains(&roll_c), "race roll {roll_c}");
     assert!((1.25..1.6).contains(&ay_c), "race limit {ay_c}");
 }
 
@@ -1105,6 +1110,7 @@ fn lift_run(mut car: Car, thr0: f64, steer: f64, brake: f64, follow: Option<&[(f
         let tl = car.telemetry();
         out.push((t + DT, tl.speed, tl.yaw_rate, sideslip(&car)));
     }
+    assert_eq!(car.fault(), None);
     out
 }
 

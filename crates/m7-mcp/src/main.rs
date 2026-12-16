@@ -130,14 +130,14 @@ fn tools() -> Value {
         },
         {
             "name": "set_engine",
-            "description": "Swap the roadster's engine while driving: \"2.0\" (2.0 l four-cylinder, 180 bhp, default) or \"1.6\" (1.6 l four-cylinder, 135 bhp). The cup hatchback: \"1.6c\" (cup engine, sealed intake, 130 bhp, default) or \"1.6f\" (free intake, 168 bhp); the choice is kept for the next time it is chosen. The hatchback 4x4 and the city car have one engine each (refused).",
+            "description": "Swap the roadster's engine while driving: \"2.0\" (2.0 l four-cylinder, 180 bhp, default) or \"1.6\" (1.6 l four-cylinder, 135 bhp). The cup hatchback: \"1.6c\" (cup engine, sealed intake, 130 bhp, default) or \"1.6f\" (free intake, 168 bhp); its engine and tyres, however changed (here, set_tyres, load_setup, reset_setup, the drawer or the engine key), are kept for the next time it is chosen and saved for the next run, as the drawer saves them. The hatchback 4x4 and the city car have one engine each (refused).",
             "inputSchema": {"type": "object", "properties": {
                 "engine": {"type": "string", "enum": ["2.0", "1.6", "1.6c", "1.6f"]}
             }, "required": ["engine"], "additionalProperties": false},
         },
         {
             "name": "set_tyres",
-            "description": "Fit a set of tyres to the city car or the cup hatchback while driving: the city car \"radial\" (125 R 12, default) or \"cross-ply\" (125-12; less grip, peaking at a bigger slip angle). The pressures stay as they are; a saved setup keeps the set. The cup hatchback: \"slick\" (default) or \"road\" (treaded road tyres), each at its usual pressures. The other cars have one set (refused).",
+            "description": "Fit a set of tyres to the city car or the cup hatchback while driving: the city car \"radial\" (125 R 12, default) or \"cross-ply\" (125-12; less grip, peaking at a bigger slip angle). The pressures stay as they are; a saved setup keeps the set. The cup hatchback: \"slick\" (default) or \"road\" (treaded road tyres), each at its usual pressures; kept and saved for the next run, as the drawer does. The other cars have one set (refused).",
             "inputSchema": {"type": "object", "properties": {
                 "tyres": {"type": "string", "enum": ["radial", "cross-ply", "slick", "road"]}
             }, "required": ["tyres"], "additionalProperties": false},

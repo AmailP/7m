@@ -2513,17 +2513,17 @@ impl Car {
         self.step_inputs_telemetry();
     }
 
-    /// Mechanical energy of the car [J]: kinetic energy of the sprung mass, of the
-    /// unsprung assemblies (at their current pose, with their own motion) and of the
-    /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
-    /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
-    /// (energy balance checks).
     /// Compliance steer of a twist-beam axle at the last evaluation [rad] (positive: the
     /// axle's wheels turned to the left, about +Y); zero for other cars.
     pub fn rear_compliance_steer(&self) -> f64 {
         self.cache.steer
     }
 
+    /// Mechanical energy of the car [J]: kinetic energy of the sprung mass, of the
+    /// unsprung assemblies (at their current pose, with their own motion) and of the
+    /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
+    /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
+    /// (energy balance checks).
     pub fn energy(&self) -> f64 {
         let m = &self.model;
         let g = m.p.gravity;

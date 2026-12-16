@@ -205,7 +205,10 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
             0.64,
             0.18,
         ),
-        // The road car's published length, width, height, wheelbase and tracks; 13-inch
+        // Published width and wheelbase (1.634, 2.446 m, the road car's database figures);
+        // the length, height and tracks are the body's own as drawn, fitted by measurement
+        // (the database's are 3.823 m, 1.397 m and 1.434 / 1.378 m: the height is the
+        // lowered race stance, 40 mm of lowering and about 30 mm of smaller wheel). 13-inch
         // racing slicks, close under the arches.
         VehicleKind::CupHatchback => v(
             3.828,
@@ -1140,6 +1143,19 @@ fn in_any(x: f32, zones: &[(f32, f32)]) -> bool {
 /// each corner takes the mean of the faces round it that are within `crease_deg` of its
 /// own face, so real creases stay sharp and the rest shades as one soft surface.
 pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>, crease_deg: f32) {
+    smooth_normals_grouped(b, range, crease_deg, &|_| Some(0));
+}
+
+/// [`smooth_normals`] with the triangles sorted into groups by their corners: a corner
+/// takes only faces of its own group, and a triangle with no group (`None`) keeps its
+/// flat normal and lends it to none (a lip under a panel that must shade clean to its
+/// edge).
+fn smooth_normals_grouped(
+    b: &mut MeshBuilder,
+    range: std::ops::Range<usize>,
+    crease_deg: f32,
+    group: &dyn Fn([Vec3; 3]) -> Option<u8>,
+) {
     use std::collections::HashMap;
     let key = |p: [f32; 3]| {
         (
@@ -1162,19 +1178,29 @@ pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>,
             }
         })
         .collect();
+    let groups: Vec<Option<u8>> = tris
+        .iter()
+        .map(|&t| group([b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from)))
+        .collect();
     let mut at: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
     for (f, &t) in tris.iter().enumerate() {
+        if groups[f].is_none() {
+            continue;
+        }
         for k in 0..3 {
             at.entry(key(b.pos[t + k])).or_default().push(f);
         }
     }
     let cos_max = crease_deg.to_radians().cos();
     for (f, &t) in tris.iter().enumerate() {
+        if groups[f].is_none() {
+            continue;
+        }
         let own = face[f].normalize_or_zero();
         for k in 0..3 {
             let mut n = Vec3::ZERO;
             for &g in &at[&key(b.pos[t + k])] {
-                if face[g].normalize_or_zero().dot(own) >= cos_max {
+                if groups[g] == groups[f] && face[g].normalize_or_zero().dot(own) >= cos_max {
                     n += face[g];
                 }
             }
@@ -4140,12 +4166,15 @@ fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
 // ---- Cup hatchback ---------------------------------------------------------------------
 //
 // A five-door front-drive supermini of about 2000 in one-make club circuit trim. The road
-// car's published figures: 3.828 m long, 1.634 m wide, 1.320 m high, wheelbase 2.446 m,
-// tracks 1.429 / 1.384 m. The rest is measured from one three-quarter view of a car in
+// car's published figures used: 1.634 m wide, wheelbase 2.446 m. The body's own figures as
+// drawn: 3.828 m long, 1.320 m high, tracks 1.429 / 1.384 m (the database's road car is
+// 3.823 m long and 1.397 m high on tracks of 1.434 / 1.378 m: the drawn length and tracks
+// are within 6 mm of those, the height is the race stance, 40 mm lowered on wheels about
+// 30 mm smaller). The rest is measured from one three-quarter view of a car in
 // this trim, its camera recovered from the two near wheels (the wheelbase gives the
 // scale): the overhangs (0.77 / 0.612 m), the tyres (13-inch slicks 0.50 m across and
-// 0.185 m wide, their tops level with the arches), the roof (as high as the road car's,
-// 1.32 m, the body sitting lower over the smaller wheels), the window line, the screen
+// 0.185 m wide, their tops level with the arches), the roof (1.32 m: the road car's less
+// the race stance, the body sitting lower over the smaller wheels), the window line, the screen
 // pillars, the lamps and the bumpers.
 
 /// The cup hatchback's bare cabin (floor, inner panels) and its roll cage.
@@ -4410,10 +4439,52 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
         Fill::Paint(tone(xn)),
         Fill::Paint(tone(-xn)),
     );
-    // The panels shade as smooth surfaces; the arch lips, the bumpers' ledges and the
-    // edges of the open windows stay sharp.
+    // The panels shade as smooth surfaces; the bumpers' ledges and the edges of the open
+    // windows stay sharp. So do the arch lips. Over each arch the flank below the widest
+    // point is short and leans in to the lip, more steeply the nearer the arch's top:
+    // sharing normals with it would carry that lean up the panel above as a dark smudge.
+    // So the faces over the arches lend their normals to none; the flank there takes the
+    // panel's own normal from its top edge down, so that the panel runs on unbroken to
+    // the lip, and the lip under it keeps its flat faces.
     let n1 = vm.body.pos.len();
-    smooth_normals(&mut vm.body, n0..n1, 42.0);
+    let split = |q: Vec3| {
+        let mut p = ring(&body.at(q.x))[2];
+        p.z = p.z.copysign(q.z);
+        p
+    };
+    let over_arch = |p: [Vec3; 3]| {
+        p.iter().all(|q| {
+            [xf, xr].iter().any(|&xa| (q.x - xa).abs() <= ra + 1e-3) && q.y <= split(*q).y + 1e-3
+        })
+    };
+    smooth_normals_grouped(&mut vm.body, n0..n1, 42.0, &|p| {
+        (!over_arch(p)).then_some(0)
+    });
+    let b = &mut vm.body;
+    let tri = |b: &MeshBuilder, t: usize| [b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from);
+    let panel: Vec<(Vec3, Vec3)> = (n0..n1)
+        .step_by(3)
+        .filter(|&t| !over_arch(tri(b, t)))
+        .flat_map(|t| (t..t + 3).map(|i| (Vec3::from(b.pos[i]), Vec3::from(b.nor[i]))))
+        .collect();
+    for t in (n0..n1).step_by(3) {
+        let p = tri(b, t);
+        // (No corner on the widest line: a face of the lip itself.)
+        if !over_arch(p) || !p.iter().any(|q| q.distance(split(*q)) < 1e-3) {
+            continue;
+        }
+        for (k, q) in p.iter().enumerate() {
+            let top = split(*q);
+            let n: Vec3 = panel
+                .iter()
+                .filter(|(at, _)| at.distance(top) < 1e-3)
+                .map(|(_, n)| *n)
+                .sum();
+            if let Some(n) = n.try_normalize() {
+                b.nor[t + k] = n.into();
+            }
+        }
+    }
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
@@ -5047,7 +5118,9 @@ mod tests {
     }
 
     /// Period figures per kind: wheelbase, track front / rear, tyre outer diameter and
-    /// section, overhangs front / rear, ground clearance [m].
+    /// section, overhangs front / rear, ground clearance [m]. The cup hatchback's tracks
+    /// here are the body's own as drawn (1.429 / 1.384 m), not the database's (1.434 /
+    /// 1.378 m, which the physics uses): both are within the 2 cm this test allows.
     fn spec(kind: VehicleKind) -> (f32, [f32; 2], f32, f32, [f32; 2], f32) {
         match kind {
             VehicleKind::CityCar => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
@@ -5079,8 +5152,10 @@ mod tests {
                 "{n}: wheelbase {:.3}",
                 xf - xr
             );
-            // (`axles` gives the mean of the two: within 2 cm of each, less what they differ
-            // by, the cup hatchback's rear being 45 mm narrower than its front)
+            // `axles` gives one track, the mean of front and rear, so it cannot be within
+            // 2 cm of both when they differ by more: `apart` (half their difference, 22.5
+            // mm for the cup hatchback, whose rear is 45 mm narrower) widens the band for
+            // the mean only; each axle's own track is still held to 2 cm.
             let apart = 0.5 * (tracks[0] - tracks[1]).abs();
             for (t, got) in tracks.iter().zip(super::spec(kind).track) {
                 assert!(
@@ -5457,22 +5532,22 @@ mod tests {
     #[test]
     fn cup_hatchback_is_unchanged() {
         let was: [(usize, u64); 16] = [
-            (1858, 0x077a8083cd255b22),
-            (1858, 0x04c8b9f9cfb0ea86),
-            (1858, 0x5426c52d26b87982),
-            (1858, 0x87672145c6bb30b1),
-            (1858, 0xaef14564daa39c59),
-            (1858, 0x79ebfb68b1e901cb),
-            (1858, 0xf4eed2eb104d5c05),
-            (1858, 0xd4d6b47395c23438),
-            (1858, 0x11ce10334b3d76bb),
-            (1858, 0x073ca8e62398f07f),
-            (1858, 0x7ea2df3bcae04b0d),
-            (1858, 0x9a8c3ec5e8d634f7),
-            (1858, 0xa833b4484fb6cfa6),
-            (1858, 0x63723ac7f9dcc300),
-            (1858, 0x5c8558519d6a33c9),
-            (1858, 0xe95f206068befb99),
+            (1858, 0x5ebcc04ea44e8efb),
+            (1858, 0xd5932a767efb9deb),
+            (1858, 0xd010180407129d8b),
+            (1858, 0x87768be973be995c),
+            (1858, 0x22873c6bd47727c0),
+            (1858, 0x69d11d213097c13a),
+            (1858, 0x078d98969f73dc50),
+            (1858, 0x7e471300afdc2ba5),
+            (1858, 0x60f243f963ccaed6),
+            (1858, 0xc20ad677415d4f56),
+            (1858, 0xf2db8cb50aebd04c),
+            (1858, 0x955a7338dbaa8832),
+            (1858, 0x9beade571922a8ab),
+            (1858, 0xe22c27367018f025),
+            (1858, 0x0319a9d193e36a18),
+            (1858, 0xe0fc8ccb6f433ea8),
         ];
         for (colour, (triangles, hash)) in was.into_iter().enumerate() {
             let vm = build(VehicleKind::CupHatchback, colour);

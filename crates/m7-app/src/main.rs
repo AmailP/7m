@@ -14,6 +14,9 @@
 //!                                     the city car's options for this run: `--paint NAME`
 //!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`,
 //!                                     `--sunroof open|closed`
+//!                                     the cup hatchback's for this run: `--livery N|NAME`
+//!                                     (a palette colour, two-tone with white),
+//!                                     `--tyres slick|road`, `--engine 1.6c|1.6f`
 //! `7m --eye ex,ey,ez,tx,ty,tz[,fov]`  screenshots: a camera fixed in the car (chassis
 //!                                     frame), looking from the eye to the target
 //! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
@@ -363,6 +366,13 @@ usage: 7m [options]
                         what you do, you match the revs (see the manual)
   --sunroof open|closed the city car's fabric roof this run (the default: as it
                         was last left)
+  --livery NAME         the cup hatchback's livery this run: a palette colour by
+                        name or number (sea-blue, red, ...), two-tone with white
+                        (the default: the one last chosen in the drawer)
+  --tyres slick|road    the cup hatchback's tyres this run (the default: as last
+                        fitted)
+  --engine 1.6c|1.6f    the cup hatchback's engine this run: the cup engine or the
+                        free intake (the default: as last fitted)
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
@@ -507,7 +517,7 @@ fn run(args: Vec<String>) {
     cars::set_city_sunroof(city_options.sunroof_open);
     // The cup hatchback's options: saved with the car chosen, or for this run (`--livery`,
     // `--tyres`, `--engine`).
-    let cup_options = cars::cup_options_from_args(&args, tool_run);
+    let cup_options = cars::cup_options_from_args(&args, tool_run, car_kind);
     cars::set_cup_livery(cup_options.livery);
 
     let mut app = App::new();
@@ -710,6 +720,8 @@ fn run(args: Vec<String>) {
             eprintln!("7m --setup: {e}; default setup");
         }
     }
+    // (Options the command line set, `--setup` among them, are for this run: not saved.)
+    app.world_mut().resource_mut::<SimRes>().0.cup_options_changed = false;
 
     // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
     // controller, keyboard).
