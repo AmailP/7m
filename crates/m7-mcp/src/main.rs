@@ -88,7 +88,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "car_status",
-            "description": format!("Live snapshot of the car: which car (roadster, hatchback-4x4 or city-car; the hatchback's 4x4 lever as four_wheel_drive; the city car's gearbox without synchromesh as shift_assist, and shift_in_progress while it changes gear), engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
+            "description": format!("Live snapshot of the car: which car (roadster, hatchback-4x4, city-car or cup-hatchback; the hatchback's 4x4 lever as four_wheel_drive; the city car's gearbox without synchromesh as shift_assist, and shift_in_progress while it changes gear), engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
             "inputSchema": empty,
         },
         {
@@ -109,7 +109,7 @@ fn tools() -> Value {
         },
         {
             "name": "list_tunables",
-            "description": "List the setup parameters you can change on the car being driven: name, current value, default, unit, allowed [min, max], and what it does (a car lists only what it has: the hatchback 4x4 has no limited-slip settings, caster shims or rear coil springs; the city car alone has tyre pressures, tyre.front.pressure and tyre.rear.pressure in bar; its tyre set is changed with set_tyres). Filter by substring, e.g. 'tyre.rear', 'lsd', 'front.', 'damping'.",
+            "description": "List the setup parameters you can change on the car being driven: name, current value, default, unit, allowed [min, max], and what it does (a car lists only what it has: the hatchback 4x4 has no limited-slip settings, caster shims or rear coil springs; the city car and the cup hatchback have tyre pressures, tyre.front.pressure and tyre.rear.pressure in bar, their tyre sets changed with set_tyres; the cup hatchback has rear.beam_bar_mm, the bar welded in its twist beam). Filter by substring, e.g. 'tyre.rear', 'lsd', 'front.', 'damping'.",
             "inputSchema": {"type": "object", "properties": {
                 "filter": {"type": "string", "description": "Substring of the tunable name."}
             }, "additionalProperties": false},
@@ -123,28 +123,28 @@ fn tools() -> Value {
         },
         {
             "name": "reset_setup",
-            "description": "Return every tunable to the car's default setup. Keeps the current engine unless 'engine' is given (the roadster: \"2.0\" or \"1.6\"; the hatchback 4x4: \"0.97\" only; the city car: \"0.5\" only).",
+            "description": "Return every tunable to the car's default setup. Keeps the current engine unless 'engine' is given (the roadster: \"2.0\" or \"1.6\"; the hatchback 4x4: \"0.97\" only; the city car: \"0.5\" only; the cup hatchback: \"1.6c\" or \"1.6f\").",
             "inputSchema": {"type": "object", "properties": {
-                "engine": {"type": "string", "enum": ["2.0", "1.6", "0.97", "0.5"]}
+                "engine": {"type": "string", "enum": ["2.0", "1.6", "0.97", "0.5", "1.6c", "1.6f"]}
             }, "additionalProperties": false},
         },
         {
             "name": "set_engine",
-            "description": "Swap the roadster's engine while driving: \"2.0\" (2.0 l four-cylinder, 180 bhp, default) or \"1.6\" (1.6 l four-cylinder, 135 bhp). The hatchback 4x4 and the city car have one engine each (refused).",
+            "description": "Swap the roadster's engine while driving: \"2.0\" (2.0 l four-cylinder, 180 bhp, default) or \"1.6\" (1.6 l four-cylinder, 135 bhp). The cup hatchback: \"1.6c\" (cup engine, sealed intake, 130 bhp, default) or \"1.6f\" (free intake, 168 bhp); the choice is kept for the next time it is chosen. The hatchback 4x4 and the city car have one engine each (refused).",
             "inputSchema": {"type": "object", "properties": {
-                "engine": {"type": "string", "enum": ["2.0", "1.6"]}
+                "engine": {"type": "string", "enum": ["2.0", "1.6", "1.6c", "1.6f"]}
             }, "required": ["engine"], "additionalProperties": false},
         },
         {
             "name": "set_tyres",
-            "description": "Fit a set of tyres to the city car while driving: \"radial\" (125 R 12, default) or \"cross-ply\" (125-12; less grip, peaking at a bigger slip angle). The pressures stay as they are; a saved setup keeps the set. The other cars have one set (refused).",
+            "description": "Fit a set of tyres to the city car or the cup hatchback while driving: the city car \"radial\" (125 R 12, default) or \"cross-ply\" (125-12; less grip, peaking at a bigger slip angle). The pressures stay as they are; a saved setup keeps the set. The cup hatchback: \"slick\" (default) or \"road\" (treaded road tyres), each at its usual pressures. The other cars have one set (refused).",
             "inputSchema": {"type": "object", "properties": {
-                "tyres": {"type": "string", "enum": ["radial", "cross-ply"]}
+                "tyres": {"type": "string", "enum": ["radial", "cross-ply", "slick", "road"]}
             }, "required": ["tyres"], "additionalProperties": false},
         },
         {
             "name": "save_setup",
-            "description": "Save the current setup (values that differ from default, plus the engine) as <name>.json in the simulator's setups folder for the car being driven (the hatchback 4x4's and the city car's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
+            "description": "Save the current setup (values that differ from default, plus the engine) as <name>.json in the simulator's setups folder for the car being driven (the hatchback 4x4's, the city car's and the cup hatchback's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"}
             }, "required": ["name"], "additionalProperties": false},

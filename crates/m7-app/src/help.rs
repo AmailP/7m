@@ -145,6 +145,7 @@ pub const DRIVE: Section = Section {
         row(&[Act(Action::ShiftDown)], "shift down  (1, N, R)"),
         row(&[Act(Action::Neutral)], "neutral"),
         row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
+        row(&[Act(Action::Engine)], "engine  cup / free intake (cup hatchback)"),
         row(&[Act(Action::Transfer)], "4x4 lever in / out (hatchback)"),
         row(&[Act(Action::Aids)], "input aids on / off"),
     ],
@@ -154,7 +155,7 @@ pub const CAR: Section = Section {
     title: "CAR & SCENE",
     note: None,
     rows: &[
-        row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4 / city car"),
+        row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4 / city car / cup hatchback"),
         row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
         row(&[Act(Action::Reset)], "reset the car where it is"),
         row(

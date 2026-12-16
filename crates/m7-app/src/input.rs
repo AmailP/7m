@@ -235,8 +235,21 @@ pub(crate) fn gather_input(
     if just(Action::Body) {
         view.body_mode = view.body_mode.next();
     }
-    if just(Action::Engine) && sim.0.kind.engine_swap() {
-        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the other cars have one engine).
+    if just(Action::Engine) && sim.0.kind == crate::cars::CarKind::CupHatchback {
+        // The cup hatchback: cup <-> free intake, saved with its other options.
+        let next = if sim.0.cup_engine == "1.6c" { "1.6f" } else { "1.6c" };
+        if sim.0.set_cup_engine(next).is_ok() {
+            info!("engine: {}", sim.0.car.params().engine.name);
+            if choice.persist {
+                let o = crate::cars::cup_options_now(&sim.0);
+                if let Err(e) = crate::cars::save_cup_options_to(&crate::cars::file(), o) {
+                    warn!("{e}");
+                }
+            }
+        }
+    } else if just(Action::Engine) && sim.0.kind.engine_swap() {
+        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4
+        // have one engine).
         use m7_physics::engine::EngineParams;
         let next = if sim.0.car.params().engine.id == "2.0" {
             EngineParams::i4_1600()

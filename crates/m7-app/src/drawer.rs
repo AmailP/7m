@@ -1069,6 +1069,60 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
             }
         }
     }
+    if sim.kind == CarKind::CupHatchback {
+        // The cup hatchback's options: tyres, engine, livery. Saved with the car chosen.
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Tyres").size(12.0));
+            let cur = tuning::cup_tyres(sim.car.params());
+            for set in tuning::CupTyres::ALL {
+                if ui
+                    .selectable_label(cur == Some(set), set.name())
+                    .on_hover_text("fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)")
+                    .clicked()
+                    && cur != Some(set)
+                {
+                    match sim.set_cup_tyres(set) {
+                        Ok(()) => changed = true,
+                        Err(e) => model.set_message(e, now, true),
+                    }
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Engine").size(12.0));
+            let cur = control::engine_code(&sim.car.params().engine);
+            for &(code, text) in CarKind::CupHatchback.engines() {
+                if ui
+                    .selectable_label(cur == code, text)
+                    .on_hover_text("swap the engine (the engine key does the same; saved for the next run)")
+                    .clicked()
+                    && cur != code
+                {
+                    match sim.set_cup_engine(code) {
+                        Ok(()) => changed = true,
+                        Err(e) => model.set_message(e, now, true),
+                    }
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new("Livery").size(12.0));
+            let cur = crate::cars::cup_livery();
+            for (i, (name, _)) in crate::vehicles::PALETTE.iter().enumerate() {
+                if ui.selectable_label(cur == i, name.replace('_', " ")).clicked() && cur != i {
+                    crate::cars::set_cup_livery(i);
+                    changed = true;
+                }
+            }
+        });
+        if changed && persist {
+            let o = crate::cars::cup_options_now(sim);
+            if let Err(e) = crate::cars::save_cup_options_to(&crate::cars::file(), o) {
+                model.set_message(e, now, true);
+            }
+        }
+    }
 }
 
 /// Graphics quality: auto or a fixed preset (see `quality`).

@@ -9,7 +9,7 @@
 //!                                     render N frames (default 240), save a screenshot, exit
 //!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
 //!                      brakes|aero_steering|driveline|frame|setups|controller|keyboard]
-//! `7m --car roadster|hatchback-4x4|city-car`  drive this car this run (default: the one
+//! `7m --car roadster|hatchback-4x4|city-car|cup-hatchback`  drive this car this run (default: the one
 //!                                     last chosen in the game, `car.json`; see `cars`);
 //!                                     the city car's options for this run: `--paint NAME`
 //!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`,
@@ -48,6 +48,7 @@ mod camera;
 mod car_view;
 mod cars;
 mod city_cabin;
+mod cup_cabin;
 mod cones;
 mod contact;
 mod control;
@@ -350,7 +351,8 @@ usage: 7m [options]
   --control             open the live-tuning control channel on 127.0.0.1:47777
                         (for the m7-mcp server); closed unless asked for
   --control-port N      the same on port N
-  --car NAME            drive this car this run: roadster, hatchback-4x4 or city-car
+  --car NAME            drive this car this run: roadster, hatchback-4x4, city-car or
+                        cup-hatchback
                         (the default: the car last chosen in the game; saved from
                         the drawer or the car key)
   --paint NAME          the city car's paint this run: pastel-blue, ivory, red, ...
@@ -501,6 +503,10 @@ fn run(args: Vec<String>) {
     let city_options = cars::options_from_args(&args, tool_run);
     cars::set_city_paint(city_options.paint);
     cars::set_city_sunroof(city_options.sunroof_open);
+    // The cup hatchback's options: saved with the car chosen, or for this run (`--livery`,
+    // `--tyres`, `--engine`).
+    let cup_options = cars::cup_options_from_args(&args, tool_run);
+    cars::set_cup_livery(cup_options.livery);
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -648,6 +654,11 @@ fn run(args: Vec<String>) {
         .resource_mut::<SimRes>()
         .0
         .set_shift_assist(city_options.shift_assist);
+    {
+        let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
+        sim.cup_tyres = cup_options.tyres;
+        sim.cup_engine = cup_options.engine;
+    }
     if car_kind != cars::CarKind::Roadster {
         app.world_mut().resource_mut::<SimRes>().0.set_car(car_kind);
     }
@@ -767,8 +778,9 @@ fn run(args: Vec<String>) {
         cam.top_height = h.clamp(5.0, 3000.0);
     }
     app.insert_resource(cam);
-    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4[,COLOUR[,body]]`:
-    // a parked period vehicle beside the car (screenshots); `body`: without its wheels.
+    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4|cup_hatchback`
+    // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
+    // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
     }

@@ -41,10 +41,15 @@
 //!   axis through its two pivots (3 plane rows hold the inner pivot, 2 hold the outer one
 //!   on the axis), 1 coordinate. A coil spring and a separate damper; the half shaft has
 //!   joints and slides, so it does not locate the wheel.
+//! * [`TwistBeam`]: two trailing arms joined by a torsionally soft cross beam ahead of the
+//!   wheel centres; one assembly per half (arm, half beam, hub and wheel), held at its
+//!   bush by 3 plane rows, 1 coordinate; the two halves' poses depend on both wheels'
+//!   travels and are solved together (see [`crate::twist`]). Coil spring and separate
+//!   damper on each arm; the beam's torsion is the axle's own anti-roll stiffness.
 
 use crate::chassis::FlexTable;
 use crate::frame::FrameModel;
-use crate::suspension::{build_assembly, AssemblyDef, MAX_COORDS};
+use crate::suspension::{build_assembly, AssemblyDef, LinkDef, LineRow, MAX_COORDS, MAX_LINKS};
 use nalgebra::{Matrix3, Vector3};
 
 /// Double-wishbone corner (right-hand side given; the left is the mirror image).
@@ -238,6 +243,36 @@ pub struct SemiTrailing {
     pub inertia: Vector3<f64>,
 }
 
+/// Twist-beam axle (right-hand side given; the left is the mirror image): two trailing
+/// arms pivoting on body bushes, welded to a cross beam that is stiff in bending and soft
+/// in torsion. See [`crate::twist`] for the kinematics and the force solve.
+#[derive(Clone, Debug)]
+pub struct TwistBeam {
+    pub wheel_centre: Vector3<f64>,
+    /// Frame node (without side suffix) at the arm's pivot bush centre.
+    pub bush_node: String,
+    /// The beam section's shear centre at the car's centreline (design position; z = 0):
+    /// in roll each half turns about the line from its bush to this point.
+    pub shear_centre: Vector3<f64>,
+    /// Torsion rate of the beam between the arms [Nm/rad], with anything that twists
+    /// with it (a bar inside it).
+    pub torsion_rate: f64,
+    /// Fore-aft (radial) rate of each arm's bush [N/m]: the axle's compliance steer about
+    /// the middle of the bush line. Zero: rigid bushes.
+    pub bush_radial_rate: f64,
+    /// Coil spring: seat on the arm and top frame node (base name).
+    pub spring_body: Vector3<f64>,
+    pub spring_node: String,
+    /// Damper: lower mount on the arm and top frame node (base name).
+    pub damper_body: Vector3<f64>,
+    pub damper_node: String,
+    /// One half: arm, half the beam, stub axle, hub, brake, wheel and tyre, shares of
+    /// spring and damper.
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
 /// The kinds of suspension an axle can have.
 #[derive(Clone, Debug)]
 pub enum Suspension {
@@ -247,6 +282,7 @@ pub enum Suspension {
     LeafAxle(LeafAxle),
     TransverseLeaf(TransverseLeaf),
     SemiTrailing(SemiTrailing),
+    TwistBeam(TwistBeam),
 }
 
 /// One axle's suspension: its kind and the alignment settings every kind has.
@@ -320,6 +356,13 @@ impl Axle {
         }
     }
 
+    pub fn twist_beam(&self) -> Option<&TwistBeam> {
+        match &self.suspension {
+            Suspension::TwistBeam(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// Unsprung mass of the whole axle [kg].
     pub fn unsprung_mass(&self) -> f64 {
         match &self.suspension {
@@ -329,6 +372,7 @@ impl Axle {
             Suspension::LeafAxle(d) => d.mass,
             Suspension::TransverseLeaf(d) => 2.0 * d.mass,
             Suspension::SemiTrailing(d) => 2.0 * d.mass,
+            Suspension::TwistBeam(d) => 2.0 * d.mass,
         }
     }
 }
@@ -635,6 +679,43 @@ impl Axle {
                 }
                 out
             }
+            Suspension::TwistBeam(tb) => {
+                let mut out = Vec::new();
+                for right in [false, true] {
+                    let (pk, bush) = at.pickup(&side_name(&tb.bush_node, right));
+                    let cg = mirror(tb.cg, right);
+                    let row = |n: Vector3<f64>| LinkDef {
+                        pickup: pk,
+                        offset: Vector3::zeros(),
+                        rack: false,
+                        body: bush - cg,
+                        length: 0.0,
+                        line: Some(LineRow { point: bush - cg, normal: n }),
+                    };
+                    let mut links = [row(Vector3::x()); MAX_LINKS];
+                    links[1] = row(Vector3::y());
+                    links[2] = row(Vector3::z());
+                    let wc = mirror(tb.wheel_centre, right);
+                    let mut wheel = [Vector3::zeros(); MAX_COORDS];
+                    let mut wheel_y0 = [0.0; MAX_COORDS];
+                    wheel[0] = wc - cg;
+                    wheel_y0[0] = wc.y;
+                    // Three plane rows (the bush) and one coordinate: the rest of the
+                    // half's location is its coupling to the other half (`crate::twist`).
+                    let def = AssemblyDef {
+                        n_links: 3,
+                        links,
+                        n_coords: 1,
+                        wheel,
+                        wheel_y0,
+                        cg0: cg,
+                        mass: tb.mass,
+                        inertia: Matrix3::from_diagonal(&tb.inertia),
+                    };
+                    out.push(BuiltAssembly { def, name: corner_name(front, right), sides: [right, right], strut: None });
+                }
+                out
+            }
         }
     }
 
@@ -707,6 +788,20 @@ impl Axle {
                 }
                 v
             }
+            Suspension::TwistBeam(st) => {
+                let mut v: Vec<SpringMount> = Vec::new();
+                for right in [false, true] {
+                    let mut s = coil(right as usize, right, mirror(st.spring_body, right), side_name(&st.spring_node, right));
+                    s.law = UnitLaw::Spring;
+                    v.push(s);
+                }
+                for right in [false, true] {
+                    let mut d = coil(right as usize, right, mirror(st.damper_body, right), side_name(&st.damper_node, right));
+                    d.law = UnitLaw::Damper;
+                    v.push(d);
+                }
+                v
+            }
             Suspension::SemiTrailing(st) => {
                 let mut v: Vec<SpringMount> = Vec::new();
                 for right in [false, true] {
@@ -754,7 +849,8 @@ impl Axle {
                 side_name(&tl.rail_node, true),
                 side_name(&tl.rail_node, false),
             ]),
-            Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SemiTrailing(_) => None,
+            // The twist beam's torsion is internal to the axle (see `crate::twist`).
+            Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
         }
     }
 }

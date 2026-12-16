@@ -13,6 +13,7 @@ use crate::suspension::{
 };
 use crate::soil::{slip_sinkage_factor, wheel_on_soil, SoilTyre};
 use crate::terrain::{Flat, Terrain};
+use crate::twist::{PairMotion, TwistPair};
 use crate::tyre::{angle_wrap, TyreInput, TyreParams};
 use std::sync::Arc;
 use nalgebra::{
@@ -286,6 +287,11 @@ struct FinalInst {
 #[derive(Clone, Copy, Debug)]
 struct Cache {
     poses: [Pose; MAX_ASM],
+    /// A twist-beam axle's parameters (warm start) and its motion at the last evaluation.
+    phi: [f64; 2],
+    pair: Option<PairMotion>,
+    /// A twist-beam axle's compliance steer at the last evaluation [rad].
+    steer: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -440,6 +446,8 @@ struct Model {
     i_s: Matrix3<f64>,
     r_cg: Vector3<f64>,
     twist_coef: [f64; MAX_FLEX],
+    /// A twist-beam axle: its two halves are solved together (`crate::twist`).
+    twist: Option<TwistPair>,
 }
 
 /// One wheel on soil at the start of a step.
@@ -682,14 +690,33 @@ impl Model {
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         self.flex.deform(&x[MQ..MQ + MAX_FLEX], &x[MQD..MQD + MAX_FLEX], &mut ppos, &mut pvel);
         let ends: [ChassisEnds; MAX_ASM] = std::array::from_fn(|a| self.ends(a, &ppos, &pvel, inp_rack));
-        let kins: [Kinematics; MAX_ASM] = std::array::from_fn(|a| {
-            if a >= self.n_asm {
+        let mut kins: [Kinematics; MAX_ASM] = std::array::from_fn(|a| {
+            if a >= self.n_asm || self.twist_half(a) {
                 return Kinematics::empty();
             }
             let (s, sd) = self.coords(a, x);
             self.asm[a].kinematics(&ends[a], &s, &sd, &mut cache.poses[a])
         });
+        if let Some(tp) = &self.twist {
+            let [l, r] = tp.asm;
+            let (wl, wr) = (self.asm_wheels[l][0], self.asm_wheels[r][0]);
+            let (k, m) = tp.kinematics(
+                [&self.asm[l], &self.asm[r]],
+                [&ends[l], &ends[r]],
+                [x[S + wl], x[S + wr]],
+                [x[SD + wl], x[SD + wr]],
+                &mut cache.phi,
+            );
+            kins[l] = k[0];
+            kins[r] = k[1];
+            cache.pair = m;
+        }
         (kins, ends, ppos, pvel)
+    }
+
+    /// Whether assembly `a` is a half of the twist-beam axle.
+    fn twist_half(&self, a: usize) -> bool {
+        self.twist.as_ref().is_some_and(|t| t.asm.contains(&a))
     }
 
     /// State derivative. Err (and `dx` zeroed) where the model has no answer: a
@@ -749,14 +776,26 @@ impl Model {
         let mut rim_pen = [0.0; 4];
         let mut soil_rr = [0.0; 4];
         let mut soil_out = [SoilOut::default(); 4];
+        // A twist-beam axle on compliant bushes: its tyres are evaluated twice, the second
+        // time steered by the axle's yaw under the first pass's forces (quasi-static).
+        let compliant = self.twist.as_ref().filter(|t| t.k_yaw > 0.0);
+        let mut steer_c = 0.0;
+        for pass in 0..if compliant.is_some() { 2 } else { 1 } {
         for w in 0..4 {
             let wd = &self.wheels[w];
+            let on_axle = compliant.is_some_and(|t| t.asm.contains(&wd.asm));
+            if pass == 1 && !on_axle {
+                continue;
+            }
             let k = &kins[wd.asm];
             let tyre = self.tyre(wd.front);
             let rw = k.rw[wd.coord];
             let c_c = k.pose.p + rw;
             let v_rel = k.v + k.w.cross(&rw);
-            let a_c = k.rot * wd.axis;
+            let mut a_c = k.rot * wd.axis;
+            if on_axle && pass == 1 {
+                a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
+            }
             wheel_axis_c[w] = a_c;
             let c_w = pos + rot * (c_c - r_cg);
             let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
@@ -917,6 +956,17 @@ impl Model {
             wt[w].sliding = if fz > 0.0 { tyre.sliding_fraction(kappa, alpha, wd.peak) } else { 0.0 };
             wt[w].contact = Point3::from(pg);
         }
+        if let (0, Some(tp)) = (pass, compliant) {
+            // The tyres' moment about the vertical through the middle of the bush line.
+            let o = 0.5 * (tp.bush0[0] + tp.bush0[1]);
+            let mut mz = 0.0;
+            for w in (0..4).filter(|&w| tp.asm.contains(&self.wheels[w].asm)) {
+                mz += (tyre_p_c[w] - o).cross(&tyre_f_c[w]).y + tyre_m_c[w].y;
+            }
+            steer_c = mz / tp.k_yaw;
+        }
+        }
+        cache.steer = steer_c;
 
         // ---- Engine and driveline -----------------------------------------------------
         let eng = &p.engine;
@@ -1170,6 +1220,13 @@ impl Model {
         fc += ef;
         mc += em;
 
+        // ---- Twist beam's torsion: equal and opposite torques on its halves --------------
+        if let (Some(tp), Some(pm)) = (&self.twist, &cache.pair) {
+            let tw = tp.torsion_wrenches(pm.phi);
+            asm_w[tp.asm[0]] += tw[0];
+            asm_w[tp.asm[1]] += tw[1];
+        }
+
         // ---- Assembly force solves and the coupled chassis equation --------------------
         // With struts a second pass adds their sliding friction, from the side loads of
         // the first (one fixed-point step: the friction is a few per cent of the side
@@ -1208,12 +1265,26 @@ impl Model {
             for a in 0..self.n_asm {
                 let def = &self.asm[a];
                 let k = &kins[a];
-                let motion = ChassisMotion { omega: om, r_cg: k.pose.p - r_cg };
-                let Some(d) = assembly_dynamics(def, k, &ends[a], &motion, &asm_w[a]) else {
-                    dx.fill(0.0);
-                    return Err(Fault::Singular);
-                };
-                dyns[a] = d;
+                if let Some(tp) = self.twist.as_ref().filter(|t| t.asm.contains(&a)) {
+                    // Both halves together, at the first.
+                    let [l, r] = tp.asm;
+                    if a == l {
+                        let pm = cache.pair.as_ref().expect("twist-beam motion");
+                        let Some(d) = tp.dynamics([&self.asm[l], &self.asm[r]], [&kins[l], &kins[r]], pm, [asm_w[l], asm_w[r]], om, r_cg) else {
+                            dx.fill(0.0);
+                            return Err(Fault::Singular);
+                        };
+                        dyns[l] = d[0];
+                        dyns[r] = d[1];
+                    }
+                } else {
+                    let motion = ChassisMotion { omega: om, r_cg: k.pose.p - r_cg };
+                    let Some(d) = assembly_dynamics(def, k, &ends[a], &motion, &asm_w[a]) else {
+                        dx.fill(0.0);
+                        return Err(Fault::Singular);
+                    };
+                    dyns[a] = d;
+                }
                 for l in 0..def.n_links {
                     let u = k.u[l];
                     let m = (ends[a].pos[l] - r_cg).cross(&u);
@@ -1435,6 +1506,21 @@ impl Car {
         let asm: [AssemblyDef; MAX_ASM] = std::array::from_fn(|a| built[a.min(n_asm - 1)].0.def.clone());
         let asm_names: [&'static str; MAX_ASM] = std::array::from_fn(|a| if a < n_asm { built[a].0.name } else { "" });
         let struts: [Option<StrutBuilt>; MAX_ASM] = std::array::from_fn(|a| if a < n_asm { built[a].0.strut } else { None });
+        // A twist-beam axle: its halves (left, right) and their design axes.
+        let twist = (0..2).find_map(|axle| {
+            params.axle(axle).twist_beam().map(|tb| {
+                let l = axle_first[axle];
+                let pair = [l, l + 1];
+                let bush0 = pair.map(|a| asm[a].cg0 + asm[a].links[0].body);
+                let axis_h = (bush0[1] - bush0[0]).normalize();
+                let sc = Vector3::new(tb.shear_centre.x, tb.shear_centre.y, 0.0);
+                let axis_r = bush0.map(|b| (sc - b).normalize());
+                let c = (axis_r[1] - axis_r[0]).norm();
+                let half = 0.5 * (bush0[1] - bush0[0]).norm();
+                let k_yaw = 2.0 * tb.bush_radial_rate * half * half;
+                TwistPair { asm: pair, bush0, axis_h, axis_r, c, k_t: tb.torsion_rate, k_yaw }
+            })
+        });
 
         // Wheels.
         let wheel = |w: usize| {
@@ -1596,17 +1682,79 @@ impl Car {
         let design_loads = [loads[0], loads[1], loads[2], loads[3]];
 
         // ---- Spring perches: static solve per assembly at design pose -------------------
-        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()) };
+        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None, steer: 0.0 };
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         flex.deform(&[0.0; MAX_FLEX], &[0.0; MAX_FLEX], &mut ppos, &mut pvel);
         let mut spring_preload = [0.0; 4];
         let mut motion_ratio = [0.0; 4];
-        for a in 0..n_asm {
+        let ends_at_rest = |a: usize| {
             let mut e = ChassisEnds::default();
             for k in 0..asm[a].n_links {
                 e.pos[k] = ppos[asm[a].links[k].pickup] + asm[a].links[k].offset;
             }
+            e
+        };
+        // Wrench on an assembly at rest from gravity and its wheels' design loads.
+        let rest_wrench = |a: usize, k: &Kinematics| {
+            let mut wrench = Vector6::zeros();
+            wrench[1] = -g * asm[a].mass;
+            for w in (0..4).filter(|&w| wheels[w].asm == a) {
+                let rw = k.rw[wheels[w].coord];
+                let contact = rw - Vector3::new(0.0, wcs[w].y, 0.0);
+                let f = Vector3::new(0.0, design_loads[w], 0.0);
+                let m = contact.cross(&f);
+                wrench += Vector6::new(f.x, f.y, f.z, m.x, m.y, m.z);
+            }
+            wrench
+        };
+        if let Some(tp) = &twist {
+            // The pair's statics: the two wheels' generalised equations with the two
+            // springs' forces as unknowns.
+            let [l, r] = tp.asm;
+            let (el, er) = (ends_at_rest(l), ends_at_rest(r));
+            let mut phi = [0.0; 2];
+            let (k, m) = tp.kinematics([&asm[l], &asm[r]], [&el, &er], [0.0; 2], [0.0; 2], &mut phi);
+            let m = m.expect("twist-beam design pose");
+            let mut sid = [0usize; 2];
+            let mut cols = [Vector6::zeros(); 2];
+            let mut dirs = [Vector3::zeros(); 2];
+            let mut mat = nalgebra::Matrix2::zeros();
+            let mut rhs = nalgebra::Vector2::zeros();
+            for (b, a) in [l, r].into_iter().enumerate() {
+                sid[b] = (0..4).find(|&i| springs[i].asm == a).expect("twist-beam spring");
+                let sp = &springs[sid[b]];
+                dirs[b] = (asm[a].cg0 + sp.body - sp.top(&ppos, &pvel).0).normalize();
+                let mo = sp.body.cross(&dirs[b]);
+                cols[b] = Vector6::new(dirs[b].x, dirs[b].y, dirs[b].z, mo.x, mo.y, mo.z);
+                let wr = rest_wrench(a, &k[b]);
+                for j in 0..2 {
+                    rhs[j] -= m.tw[b][j].dot(&wr);
+                }
+            }
+            for j in 0..2 {
+                for b in 0..2 {
+                    mat[(j, b)] = m.tw[b][j].dot(&cols[b]);
+                }
+            }
+            let fs = mat.lu().solve(&rhs).expect("twist-beam static solve");
+            for b in 0..2 {
+                let i = sid[b];
+                let co = params.coilover(springs[i].axle);
+                springs[i].free_length = springs[i].design_length + fs[b] / springs[i].rate(&params) + co.perch_offset;
+                spring_preload[i] = fs[b];
+                // Motion ratio in heave: both wheels together.
+                let tw = m.tw[b][0] + m.tw[b][1];
+                let pt = springs[i].body;
+                let v = Vector3::new(tw[0], tw[1], tw[2]) + Vector3::new(tw[3], tw[4], tw[5]).cross(&pt);
+                motion_ratio[i] = -dirs[b].dot(&v);
+            }
+        }
+        for a in 0..n_asm {
+            if twist.as_ref().is_some_and(|t| t.asm.contains(&a)) {
+                continue;
+            }
+            let e = ends_at_rest(a);
             let k = asm[a].kinematics(&e, &[0.0; 2], &[0.0; 2], &mut cache.poses[a]);
             let mut wrench = Vector6::zeros();
             wrench[1] = -g * asm[a].mass;
@@ -1742,6 +1890,7 @@ impl Car {
             i_s,
             r_cg,
             twist_coef,
+            twist,
         });
 
         // ---- Initial state at design ride height, then settle -------------------------
@@ -2362,6 +2511,12 @@ impl Car {
     /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
     /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
     /// (energy balance checks).
+    /// Compliance steer of a twist-beam axle at the last evaluation [rad] (positive: the
+    /// axle's wheels turned to the left, about +Y); zero for other cars.
+    pub fn rear_compliance_steer(&self) -> f64 {
+        self.cache.steer
+    }
+
     pub fn energy(&self) -> f64 {
         let m = &self.model;
         let g = m.p.gravity;
@@ -2415,7 +2570,22 @@ impl Car {
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         m.flex.deform(&[0.0; MAX_FLEX], &[0.0; MAX_FLEX], &mut ppos, &mut pvel);
         let mut out = [Isometry3::identity(); 4];
+        if let Some(tp) = &m.twist {
+            let [l, r] = tp.asm;
+            let (el, er) = (m.ends(l, &ppos, &pvel, (rack, 0.0, 0.0)), m.ends(r, &ppos, &pvel, (rack, 0.0, 0.0)));
+            let (wl, wr) = (m.asm_wheels[l][0], m.asm_wheels[r][0]);
+            let mut phi = [0.0; 2];
+            let (k, pm) = tp.kinematics([&m.asm[l], &m.asm[r]], [&el, &er], [s[wl], s[wr]], [0.0; 2], &mut phi);
+            pm?;
+            for (b, w) in [wl, wr].into_iter().enumerate() {
+                let rot = k[b].pose.q * UnitQuaternion::from_matrix(&m.wheels[w].rot_static);
+                out[w] = Isometry3::from_parts(Translation3::from(k[b].pose.p + k[b].rw[0]), rot);
+            }
+        }
         for a in 0..m.n_asm {
+            if m.twist_half(a) {
+                continue;
+            }
             let e = m.ends(a, &ppos, &pvel, (rack, 0.0, 0.0));
             let w = m.asm_wheels[a];
             let sv = [s[w[0]], if m.asm[a].n_coords > 1 { s[w[1]] } else { 0.0 }];
@@ -2440,7 +2610,8 @@ impl Car {
     pub fn stored_energy(&self) -> f64 {
         let m = &self.model;
         let p = &m.p;
-        let (k, _, _) = self.current_kinematics();
+        let mut cache = self.cache;
+        let (k, _, _, _) = m.kinematics(&self.x, (self.x[RACK], 0.0, 0.0), &mut cache);
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         m.flex.deform(&self.x[MQ..MQ + MAX_FLEX], &self.x[MQD..MQD + MAX_FLEX], &mut ppos, &mut pvel);
@@ -2475,6 +2646,9 @@ impl Car {
         for i in 0..m.flex.n_modes {
             let w = m.flex.omega[i];
             e += 0.5 * (w * w * self.x[MQ + i].powi(2) + self.x[MQD + i].powi(2));
+        }
+        if let (Some(tp), Some(pm)) = (&m.twist, &cache.pair) {
+            e += tp.energy(pm.phi);
         }
         e
     }

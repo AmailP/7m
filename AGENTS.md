@@ -104,8 +104,8 @@ tests first and follow them.
    driveline layout is a new kind beside the existing ones (`axle.rs`, `suspension.rs`,
    `driveline.rs`), inert for the other cars.
 2. **Its tests** (`tests/<name>.rs`): corner weights and ride height at rest, ride
-   frequencies, top speed (limited by power or gearing, not by the rev limit unless that
-   is true of the real car), acceleration, braking, constant-radius limit and understeer
+   frequencies, top speed (limited by power or gearing, or by the rev limit where the
+   period figures show that), acceleration, braking, constant-radius limit and understeer
    gradient, roll per g, lift-off and trail-braking behaviour, kinematic curves of any new
    suspension kind, an energy check, step cost beside the other cars. Bands are regression
    bands with their period figure beside them, not fits.
