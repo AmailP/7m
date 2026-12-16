@@ -195,12 +195,64 @@ pub struct Obstacle {
     pub kind: ObstacleKind,
 }
 
+/// A vehicle parked nose-in in a bay of the lot: one of the real-road scenes' parked
+/// vehicles (`vehicles`), standing on its collider's box.
 #[derive(Clone, Copy, Debug)]
 pub struct ParkedCar {
+    /// The bay's spot as first laid out: the collider's centre moved across the bay by up
+    /// to 0.15 m (where the self-test aims and looks for free bays; kept so its lines stay
+    /// as recorded).
     pub c: [f64; 2],
     /// Heading of the parked car's nose, radians about Y (0 = +X).
     pub yaw: f64,
+    pub kind: crate::vehicles::VehicleKind,
+    /// Palette colour (`vehicles::PALETTE`).
     pub colour: usize,
+    /// Where the vehicle's footprint centre stands: its tail on the aisle end of the
+    /// collider's box (`PARKED_HALF`), so the end a car can reach from the aisle is where
+    /// the box's is (`lot_vehicle`).
+    pub at: [f64; 2],
+}
+
+/// Half extents of a parked car's collider in the lot (across the bay, along it) [m]:
+/// the box the stand-in car had, kept so the obstacles (and the self-test and replays
+/// that drive into them) do not change. The kinds parked here fit it (`lot_vehicle`).
+pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
+
+/// The vehicle kinds parked in the lot and their shares: the real-road scenes' parked
+/// kinds whose footprint fits the collider box (`PARKED_HALF`, 1.84 x 4.24 m): the van
+/// (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) to within 2 cm an end, the sports
+/// saloon (1.59 x 3.86 m) with its tail on the box's aisle end and its nose 0.38 m short
+/// of the far end, which lies against the kerb or wall where nothing can drive. The
+/// hatchback and the city car are left out: 0.85 m and more short of the box. The box's
+/// sides stand 6 to 12 cm beyond the bodies (the mirrors). Shares as the scenes' parked
+/// mix of these three kinds (`parking::KIND_TRY`'s outcome: 20 / 15 / 10).
+pub const LOT_KINDS: [(crate::vehicles::VehicleKind, f64); 3] = [
+    (crate::vehicles::VehicleKind::Saloon, 0.45),
+    (crate::vehicles::VehicleKind::Van, 0.33),
+    (crate::vehicles::VehicleKind::SportSaloon, 0.22),
+];
+
+/// The kind and colour of the `n`-th parked car of the lot, from its own hash (the lot's
+/// random sequence is left as it was): the van in the classic colours, the others in any.
+pub fn lot_vehicle(n: usize) -> (crate::vehicles::VehicleKind, usize) {
+    use crate::vehicles::{VehicleKind, CLASSIC_COLOURS, PALETTE};
+    let u = crate::road_view::hash(n as i64, 0x107) as f64;
+    let mut acc = 0.0;
+    let kind = LOT_KINDS
+        .iter()
+        .find(|(_, share)| {
+            acc += share;
+            u < acc
+        })
+        .map_or(VehicleKind::Saloon, |k| k.0);
+    let colours = if kind == VehicleKind::Van {
+        CLASSIC_COLOURS
+    } else {
+        PALETTE.len()
+    };
+    let v = crate::road_view::hash(n as i64, 0x2c1);
+    (kind, ((v * colours as f32) as usize).min(colours - 1))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -235,6 +287,20 @@ pub struct Layout {
     pub wall_thickness: f64,
     /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
     pub grid: Option<ObstacleGrid>,
+}
+
+/// The lot's rows of bays: (z of the bay mouth, z of the bay back, x range).
+pub fn bay_rows() -> Vec<(f64, f64, f64, f64)> {
+    let hz = LOT_HALF_Z;
+    let mut rows: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for s in [-1.0, 1.0] {
+        // Along the wall.
+        rows.push((s * (hz - 0.3 - BAY_DEPTH), s * (hz - 0.3), -91.0, 91.0));
+        // Either side of the long island.
+        rows.push((s * 41.5, s * 36.5, -68.9, 68.9));
+        rows.push((s * 28.5, s * 33.5, -68.9, 68.9));
+    }
+    rows
 }
 
 impl Layout {
@@ -274,16 +340,7 @@ impl Layout {
             ((seed >> 33) as f64) / ((1u64 << 31) as f64)
         };
 
-        // Bay rows: (z of the bay mouth, z of the bay back, x range, nose direction sign).
-        let mut rows: Vec<(f64, f64, f64, f64)> = Vec::new();
-        for s in [-1.0, 1.0] {
-            // Along the wall.
-            rows.push((s * (hz - 0.3 - BAY_DEPTH), s * (hz - 0.3), -91.0, 91.0));
-            // Either side of the long island.
-            rows.push((s * 41.5, s * 36.5, -68.9, 68.9));
-            rows.push((s * 28.5, s * 33.5, -68.9, 68.9));
-        }
-        for &(mouth, back, x0, x1) in &rows {
+        for (mouth, back, x0, x1) in bay_rows() {
             let n = ((x1 - x0) / BAY_WIDTH).round() as usize;
             for k in 0..=n {
                 let x = x0 + k as f64 * BAY_WIDTH;
@@ -302,16 +359,23 @@ impl Layout {
                     } else {
                         std::f64::consts::FRAC_PI_2
                     };
-                    let colour = (rnd() * 6.0) as usize % 6;
+                    // (The stand-in's colour draw, kept so the sequence after it does
+                    // not change; the kind and colour come from `lot_vehicle`.)
+                    let _ = rnd();
+                    let (kind, colour) = lot_vehicle(l.parked.len());
+                    let len = crate::vehicles::spec(kind).length as f64;
+                    let tail = zc - dir * PARKED_HALF[1];
                     l.parked.push(ParkedCar {
                         c: [x + (rnd() - 0.5) * 0.3, zc],
                         yaw,
+                        kind,
                         colour,
+                        at: [x, tail + dir * 0.5 * len],
                     });
                     l.obstacles.push(Obstacle {
                         shape: Shape::Aabb {
                             c: [x, zc],
-                            half: [0.92, 2.12],
+                            half: PARKED_HALF,
                         },
                         kind: ObstacleKind::ParkedCar,
                     });

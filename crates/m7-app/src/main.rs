@@ -66,6 +66,7 @@ mod drivelog;
 mod effects;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
 mod ffb;
+mod ground_look;
 mod help;
 mod hud;
 #[cfg(test)]

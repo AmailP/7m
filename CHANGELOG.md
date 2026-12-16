@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The parking lot's parked cars are now the vans, saloons and sports saloons parked on
+  the coast road, in their period colours, instead of blocky stand-ins; they stand where
+  the stand-ins stood, and hitting one feels as before.
+- The parking lot's asphalt and the training area's grounds look like real surfaces:
+  old asphalt with lighter and darker patches, bleached bays, dark wheel paths down the
+  aisles, repairs, sealed cracks, oil stains in the bays, tyre marks round the cone
+  circle and through the slalom, and worn paint; on the training area a rolled gravel
+  yard with wheel lines along its track, and each strip and ramp in its own tone and
+  grain (stones on the gravel, puddles on the mud). Look only: every surface grips and
+  rides exactly as before.
 - An off-road training area outside the parking lot, through a new gate in the middle
   of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
   clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10

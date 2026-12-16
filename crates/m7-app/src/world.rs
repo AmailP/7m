@@ -6,7 +6,7 @@ use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
 use crate::SimRes;
-use crate::{training, training_view};
+use crate::{ground_look, training, training_view};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use m7_physics::{Edge, Feature};
@@ -281,7 +281,6 @@ impl FogBase {
 #[derive(Component)]
 struct ConeVis(usize);
 
-const ASPHALT: [f32; 4] = [0.24, 0.25, 0.30, 1.0];
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 const PAINT_Y: [f32; 4] = [1.0, 0.82, 0.1, 1.0];
 const CONCRETE: [f32; 4] = [0.78, 0.76, 0.72, 1.0];
@@ -292,14 +291,6 @@ const KERB_W: [f32; 4] = [0.96, 0.96, 0.96, 1.0];
 const POLE: [f32; 4] = [0.35, 0.38, 0.45, 1.0];
 const LAMP: [f32; 4] = [1.0, 0.95, 0.6, 1.0];
 const BOLLARD: [f32; 4] = [1.0, 0.78, 0.05, 1.0];
-const CAR_COLOURS: [[f32; 4]; 6] = [
-    [0.95, 0.30, 0.25, 1.0],
-    [0.20, 0.45, 0.95, 1.0],
-    [0.98, 0.85, 0.20, 1.0],
-    [0.95, 0.95, 0.97, 1.0],
-    [0.55, 0.25, 0.75, 1.0],
-    [0.15, 0.75, 0.70, 1.0],
-];
 
 fn ground_quad(b: &mut MeshBuilder, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
     b.quad(
@@ -312,17 +303,26 @@ fn ground_quad(b: &mut MeshBuilder, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) 
 }
 
 /// Painted strip from `a` to `b` (ground XZ), width `w`.
+/// A painted line from `a` to `c`, `w` wide, in pieces of half a metre at most (so its
+/// wear can vary along it, `ground_look::worn_paint`).
 fn paint_line(b: &mut MeshBuilder, a: Vec2, c: Vec2, w: f32, y: f32) {
     let d = (c - a).normalize_or_zero();
     let n = Vec2::new(-d.y, d.x) * (w * 0.5);
     let p = |v: Vec2| Vec3::new(v.x, y, v.y);
-    b.quad(
-        p(a + n),
-        p(c + n),
-        p(c - n),
-        p(a - n),
-        Some(Vec3::new(a.x, y - 1.0, a.y)),
-    );
+    let pieces = (a.distance(c) / 0.5).ceil().max(1.0) as usize;
+    for k in 0..pieces {
+        let (a, c) = (
+            a.lerp(c, k as f32 / pieces as f32),
+            a.lerp(c, (k + 1) as f32 / pieces as f32),
+        );
+        b.quad(
+            p(a + n),
+            p(c + n),
+            p(c - n),
+            p(a - n),
+            Some(Vec3::new(a.x, y - 1.0, a.y)),
+        );
+    }
 }
 
 fn arrow(b: &mut MeshBuilder, c: Vec2, yaw: f32, y: f32) {
@@ -342,35 +342,6 @@ fn arrow(b: &mut MeshBuilder, c: Vec2, yaw: f32, y: f32) {
         Some(below),
     );
     b.tri(p(1.0, -0.8), p(2.6, 0.0), p(1.0, 0.8), Some(below));
-}
-
-fn parked_car(b: &mut MeshBuilder, c: Vec2, yaw: f32, colour: [f32; 4]) {
-    let rot = Quat::from_rotation_y(yaw);
-    let at = |x: f32, y: f32, z: f32| Vec3::new(c.x, 0.0, c.y) + rot * Vec3::new(x, y, z);
-    b.colour = colour;
-    b.cuboid(at(0.0, 0.62, 0.0), Vec3::new(2.08, 0.30, 0.88), rot);
-    b.cuboid(at(-0.25, 1.12, 0.0), Vec3::new(1.15, 0.24, 0.80), rot);
-    // Glass band.
-    b.colour = [0.15, 0.2, 0.3, 1.0];
-    b.cuboid(at(-0.25, 1.10, 0.0), Vec3::new(1.17, 0.14, 0.81), rot);
-    // Bumpers, lights.
-    b.colour = [0.2, 0.2, 0.22, 1.0];
-    b.cuboid(at(2.1, 0.45, 0.0), Vec3::new(0.05, 0.08, 0.86), rot);
-    b.cuboid(at(-2.1, 0.45, 0.0), Vec3::new(0.05, 0.08, 0.86), rot);
-    b.colour = [1.0, 1.0, 0.8, 1.0];
-    for s in [-1.0f32, 1.0] {
-        b.cuboid(at(2.09, 0.66, s * 0.65), Vec3::new(0.03, 0.06, 0.13), rot);
-    }
-    b.colour = [0.9, 0.1, 0.1, 1.0];
-    for s in [-1.0f32, 1.0] {
-        b.cuboid(at(-2.09, 0.66, s * 0.65), Vec3::new(0.03, 0.06, 0.13), rot);
-    }
-    // Wheels.
-    b.colour = [0.06, 0.06, 0.07, 1.0];
-    for (x, z) in [(1.35, 0.8), (1.35, -0.8), (-1.35, 0.8), (-1.35, -0.8)] {
-        let axis = rot * Vec3::Z;
-        cylinder(b, at(x, 0.32, z) - axis * 0.1, axis, 0.2, 0.32, 10);
-    }
 }
 
 fn light_pole(b: &mut MeshBuilder, c: Vec2, ground: f32, base_r: f32, on_island: bool) {
@@ -760,39 +731,40 @@ fn spawn_lot(
     ] {
         ground_quad(&mut g, x0, z0, x1, z1, -0.02);
     }
-    g.colour = ASPHALT;
-    ground_quad(&mut g, -hx, -hz, hx, hz, 0.0);
-    // Slightly lighter patches for the bay rows (worn asphalt), for a bit of texture.
-    g.colour = [0.28, 0.29, 0.34, 1.0];
-    for s in [-1.0f32, 1.0] {
-        let (a, c) = (s * 41.5, s * 28.5);
-        ground_quad(&mut g, -69.0, a.min(c), 69.0, a.max(c), 0.001);
-        let (a, c) = (s * 54.7, s * 59.7);
-        ground_quad(&mut g, -91.0, a.min(c), 91.0, a.max(c), 0.001);
-    }
-    // Donut circle pad.
-    g.colour = [0.36, 0.33, 0.42, 1.0];
-    let cc = Vec2::new(
-        layout.circle_centre[0] as f32,
-        layout.circle_centre[1] as f32,
-    );
-    let rr = layout.circle_radius as f32 + 6.0;
-    for k in 0..32 {
-        let a0 = k as f32 / 32.0 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / 32.0 * std::f32::consts::TAU;
-        let p = |a: f32| Vec3::new(cc.x + rr * a.cos(), 0.001, cc.y + rr * a.sin());
-        g.tri(
-            Vec3::new(cc.x, 0.001, cc.y),
-            p(a0),
-            p(a1),
-            Some(Vec3::new(cc.x, -1.0, cc.y)),
-        );
-    }
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(g.build())),
         MeshMaterial3d(vcol.clone()),
     ));
+    // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs, the
+    // pad under the cone circle, oil stains in the bays and tyre marks. (Flat at the
+    // ground: casts no shadow.)
+    let cc = Vec2::new(
+        layout.circle_centre[0] as f32,
+        layout.circle_centre[1] as f32,
+    );
+    let rr = layout.circle_radius as f32 + 6.0;
+    let asphalt = ground_look::lot_grid(hx, hz);
+    let mut flat = ground_look::FlatMesh::default();
+    asphalt.emit(&mut flat, 0.0, |_, _| true);
+    let slalom: Vec<Vec2> = layout.cones[..layout.slalom_cones]
+        .iter()
+        .map(|c| Vec2::new(c[0] as f32, c[1] as f32))
+        .collect();
+    let details = ground_look::lot_details(&asphalt, (cc, layout.circle_radius as f32), &slalom);
+    info!(
+        "lot asphalt: {} triangles in the grid, {} laid over it",
+        flat.triangles(),
+        details.pos.len() / 3
+    );
+    for m in [flat.build(), details.build()] {
+        commands.spawn((
+            WorldEntity,
+            Mesh3d(meshes.add(m)),
+            MeshMaterial3d(vcol.clone()),
+            bevy::light::NotShadowCaster,
+        ));
+    }
 
     // Paint.
     let mut p = MeshBuilder::new();
@@ -859,10 +831,18 @@ fn spawn_lot(
             0.005,
         );
     }
+    // Worn: each piece of paint a little thinner or thicker, the asphalt under it
+    // showing through, most in the wheel paths.
+    for t in (0..p.pos.len()).step_by(3) {
+        let m = (Vec3::from(p.pos[t]) + Vec3::from(p.pos[t + 1]) + Vec3::from(p.pos[t + 2])) / 3.0;
+        let c = ground_look::worn_paint(p.col[t], asphalt.colour_at(m.x, m.z), m.x, m.z);
+        p.col[t..t + 3].fill(c);
+    }
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(p.build())),
         MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
     ));
 
     // Walls, islands, kerbs, poles, parked cars, trees.
@@ -909,14 +889,6 @@ fn spawn_lot(
             *on_island,
         );
     }
-    for pc in &layout.parked {
-        parked_car(
-            &mut s,
-            Vec2::new(pc.c[0] as f32, pc.c[1] as f32),
-            pc.yaw as f32,
-            CAR_COLOURS[pc.colour % CAR_COLOURS.len()],
-        );
-    }
     // Trees outside the walls.
     let mut seed: u32 = 12345;
     let mut rnd = move || {
@@ -958,13 +930,58 @@ fn spawn_lot(
         MeshMaterial3d(vcol.clone()),
     ));
 
+    // The parked cars: the real-road scenes' vehicles (`parking::mesh`), merged into one
+    // body mesh and one glass mesh with the scenes' two vehicle materials.
+    let (mut body, mut glass) = (MeshBuilder::new(), MeshBuilder::new());
+    for pc in &layout.parked {
+        let vm = crate::parking::mesh(pc.kind, pc.colour);
+        let pos = Vec3::new(pc.at[0] as f32, 0.0, pc.at[1] as f32);
+        let rot = Quat::from_rotation_y(pc.yaw as f32);
+        crate::parking::append(&mut body, &vm.body, pos, rot);
+        crate::parking::append(&mut glass, &vm.glass, pos, rot);
+    }
+    info!(
+        "lot: {} parked cars, {} triangles, 2 draw calls",
+        layout.parked.len(),
+        (body.pos.len() + glass.pos.len()) / 3
+    );
+    let paint = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.5,
+        ..default()
+    });
+    let glass_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.12,
+        reflectance: 0.7,
+        ..default()
+    });
+    for (m, mat) in [(body, paint), (glass, glass_mat)] {
+        commands.spawn((
+            WorldEntity,
+            Mesh3d(meshes.add(m.build())),
+            MeshMaterial3d(mat),
+        ));
+    }
+
     // The training area outside the west gate.
     let mut a = MeshBuilder::new();
-    training_view::build(&mut a, &training::Area::new());
+    let flat = training_view::build(&mut a, &training::Area::new());
+    info!(
+        "training area: {} triangles of flat ground, {} of pieces, stones and paint",
+        flat.triangles(),
+        a.pos.len() / 3
+    );
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(a.build())),
         MeshMaterial3d(vcol.clone()),
+    ));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(flat.build())),
+        MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
     ));
 
     // Cones.

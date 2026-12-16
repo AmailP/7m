@@ -974,9 +974,58 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 
 - Parking lot ≈ 200 × 120 m: painted bays and arrows, raised islands with square kerbs
   (dropped kerb at one end of the long ones), low kerb strips, speed bumps, a loading
-  platform with a ramp, light poles, shrubs, blocky parked cars, a cone slalom and a cone
+  platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
+- **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
+  `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
+  them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
+  the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
+  them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
+  the van (1.72 × 4.28 m) and the saloon (1.70 × 4.27 m), within 2 cm an end, and the
+  sports saloon (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the
+  only end a car can reach, so a hit from the aisle lands where the body is. The far end
+  of the sports saloon's box is 0.38 m beyond its nose, against the kerb or wall; the
+  box's sides are 6 to 12 cm beyond the bodies (about the mirrors). The hatchback and
+  the city car, 0.85 m and more shorter than the box, are left out. Kind and colour come
+  from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
+  which is unchanged.
+- **The ground's look** (`ground_look`) is made in code from the road scenes' tools
+  (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
+  asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
+  wheel paths), tones from value noise at 26, 6.5, 1.7 and 0.75 m (each layer's lattice
+  turned by its own angle, so no blot lines up with the axes); bays bleached towards
+  the stone colour; the one-way loops' drive lines as a stadium per half of the lot, with
+  two wheel paths a half track (0.70 m) either side, a wider spread of passes and a faint
+  oil band between. Laid over it, 1.2 to 2.2 mm up (under the paint's 4 mm): ten
+  sharp-edged repairs in newer asphalt with sealed joints, a newer pad under the cone
+  circle, sealed cracks, oil stains in about half the bays (where a car parked nose-in
+  has its engine), and black tyre marks round the circle, through the slalom and in
+  short braking pairs; the soft ones fade to the grid's own colour at their rims
+  (`Grid::colour_at`). The paint is cut into half-metre pieces, each worn to its own
+  degree, most in the wheel paths. On the training area the yard (rolled gravel, wheel
+  lines along a service track past the lanes' starts and in from the gate) and the flat
+  strips are grids too (1 m and 0.4 m); every other piece is its physics triangles cut
+  by halving their longest edge (to 0.7 m on soil, 1 m along the ruts, 1.2 m on
+  concrete) in their own planes, so the drawn surface is still exactly the physics one
+  (`subdivided_pieces_lie_on_the_physics_surface`). Each surface has its own tone and
+  grain (`surface_colour`; told apart by their mean colour in
+  `surfaces_are_told_apart_by_their_mean_tone`), darker in the wheel lines; stones on the
+  gravel strip (1.2 a square metre) and a few on the yard are small three-sided
+  pyramids of 2 to 5 cm. All tones are chosen by eye. The marks are look only: the
+  physics ground is unchanged. The flat grids, the details and the paint cast no
+  shadow. Size: the lot's grid about 122 000 triangles, laid over it about 30 000, the
+  parked cars 75 000 (54 cars); the area's flat ground about 220 000, its pieces, stones
+  and labels about 99 000 (`ground_mesh_sizes`). Before, the lot's ground was a few
+  hundred triangles, its stand-in cars about 13 000 and the area about 14 000. Four more
+  draw calls in the main pass (the lot's grid and details, the cars' body and glass)
+  and one more shadow caster (the cars are two meshes where the stand-ins were part of
+  the scenery mesh, the paint now casts none). Offscreen at 1600x900 on `high`
+  (`--screenshot --frames 3000`, three runs a view alternating with the build before,
+  the machine shared with other builds at a load of 40 to 48): the best runs 266-296 fps
+  against 222-289 before, in the lot from the start, over the lot from 30 m up, at the
+  gate and over the area; single runs of either build fell to 60-130 fps while the
+  machine was busy. No difference shows above that noise.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
@@ -1058,14 +1107,15 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   every piece node in it, so the twister's humps are not missed), so no wheel starts
   under a slope; inside the
   lot nothing changed.
-- **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
-  edges, merged into runs), with the triangles between a turned piece's outline and its
-  bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
+- **Drawn.** The yard is the area less the pieces' rectangles (a grid with lines on all
+  their edges, `ground_look`), with the triangles between a turned piece's outline and
+  its bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
   before each lane in the road signs' 5 × 7 pixel font (`scenery_view::glyph`, with a
   % sign added). The lot's outer grass is not drawn under the area (the holes go below
   it), its trees are moved out of it. Labels and the sign before the gate are paint 4 mm
-  over the ground, as the lot's markings. The area is one mesh of about 14 000
-  triangles (`area_mesh_size`).
+  over the ground, as the lot's markings. The area is two meshes: the flat ground
+  (yard and strips, indexed, about 220 000 triangles) and the rest (pieces cut fine,
+  stones, labels, about 99 000; `area_mesh_size`, `ground_mesh_sizes`).
 - **Cost.** The lot pays one rectangle test per query. In the area a tick of the 4x4
   (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
   yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on

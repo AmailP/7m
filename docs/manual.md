@@ -272,6 +272,14 @@ twister and the ruts; to the left (south) the steps, the ditch and the crests. E
 labelled on the yard before it. Everything that is not soil is concrete, taken as grippy
 as dry asphalt; the yard is gravel.
 
+Each ground has its own look so you can tell them apart at a glance: grey speckled gravel
+with stones lying on it, grass worn to earth in the wheel lines, tan wet sand with darker
+damp patches, pale rippled dry sand, red-brown clay with a paler crust, dark mud with
+puddles in its hollows (the deep mud darker and wetter). The tracks, puddles and stones
+are only drawn: each strip grips the same all over, and the stones do not move the car.
+The same goes for the parking lot: its repairs, cracks, oil stains, tyre marks and worn
+paint are only drawn on level asphalt, which grips the same everywhere.
+
 What each car managed below comes from the game's own runs, see
 [developing](developing.md): mostly `course_table`, a steady driver starting 4 m before
 each piece, asking for 9 km/h (22 km/h on the strips), feathering the throttle on soil,
