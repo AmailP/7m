@@ -9,6 +9,9 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
+A second scene is in the making and not in the scene pack yet: `busa`, the plain at the
+head of Lake Garda between Riva del Garda and Arco (see [The Busa](#the-busa-in-the-making)).
+
 It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
 (about 69 MB); the game only ever reads that file. Start with
 `7m --scene tusa-cefalu`, or press N in the game to switch between the parking lot and
@@ -299,6 +302,65 @@ The baked scenes and the raw data are kept out of the repository (`/data/` and
 downloads it into `assets/scenes/` (it never overwrites a scene you baked yourself). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
+
+## The Busa (in the making)
+
+`busa` is the first stage of a larger scene round the north end of Lake Garda: the SS45bis
+from where it leaves the lake-side tunnels south of Riva del Garda, round the town through
+the Galleria Englo, along Via Sant'Andrea and Via Santa Caterina, round Arco on its bypass
+and north towards Dro, 10.1 km between the end barriers, with the streets of Riva's centre
+(104 streets, 6.7 km). The car starts in Viale Giancarlo Maroni in Riva, by the sailing
+club on the lake shore, facing north. `7m --scene busa` starts there once the scene is
+baked; it is not published and not in the packages.
+
+**Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
+
+- Terrain: the Autonomous Province of Trento's lidar survey "LiDAR PAT 2014 / 2018"
+  (flown 2013 to 2015, completed in 2018; ETRF2000, heights on the ITALGEO 2005 geoid;
+  stated accuracy 0.25 m in height and 0.5 m in position), the terrain model (DTM) and
+  the first-return surface model (DSM First), CC BY 4.0, credit "Provincia Autonoma di
+  Trento". 324 tiles of each, 4.4 GB, from the province's download folders
+  (`https://siatservices.provincia.tn.it/stemdata/2014_lidar_dtm_asc/` and
+  `.../2014_lidar_dsmfirst_asc/`), into `data/busa/pat/dtm/` and `data/busa/pat/dsm_first/`.
+  A tile is an ESRI ASCII grid of 1000 x 1000 cells of 0.5 m, named after its south-west
+  corner in hundreds of metres (`5h642050830_DTM.asc`: E 642,000, N 5,083,000).
+- `window.json` names them with `"format": "asc-utm"` in its `terrain` section (the
+  default, `"geotiff-geographic"`, is the national lidar's tiles). The baker averages the
+  0.5 m cells onto the scene's 2 m grid: each node is the mean of the 16 cells of its
+  2 x 2 m block (`crates/m7-scene/src/ascgrid.rs`), a plain mean with no filter.
+- `osm.json`, `osm_extra.json`: OpenStreetMap extracts of the window (ODbL), made like
+  Tusa's. They are 54 MB as fetched and not in the repository yet.
+- The panorama: Copernicus GLO-30 tiles N45 and N46, E010 and E011 in
+  `data/panorama/copernicus/`.
+- No orthophotos: widths come from OSM tags and class defaults, the ground cover from
+  OSM areas and the lidar canopy.
+
+`tools/fetch-data.sh` does not know this scene yet.
+
+**Scene settings** (`bake/spec.rs`, `BUSA`). Three things the Tusa scene did not need:
+
+- `route_skip`: OSM ways that carry the road number but are not on the route. In the
+  middle of Arco a few metres of a street and of a small roundabout are tagged SS45bis;
+  with them the route cut through the old town, not round it on the bypass.
+- `Outline::Circle` for a drivable area: Riva's built-up land is not mapped as
+  `landuse=residential` polygons, so its area is a circle of 450 m round the old town.
+- `Start::On`: the start on a named street off the route, by place, compass bearing and
+  OSM way.
+
+**Baking**: `cargo run --release -p m7-scene --bin m7-bake -- --scene busa` takes about
+two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (79 MB).
+
+**What is missing** (first bake, looked at in six pictures, not driven):
+
+- The lakes. The baker knows one water level, the sea at 0 m; Lake Garda (64.9 m in the
+  lidar's terrain model) is drawn as ground. Water bodies with their own levels are the
+  next step.
+- The look is the Sicilian one: ground colours, trees and house colours are not adapted.
+- Only Riva's centre has drivable streets; Arco, Torbole and the other numbered roads
+  (SS240, SS421, SS249) are not built beyond 260 m from the route.
+- The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
+  how they look along the roads has not been checked.
+- No parking rows, no hand-placed features, no village drives, no frame-rate figure.
 
 ## Editing the map
 

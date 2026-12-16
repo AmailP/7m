@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A second real-road scene in the making, not in the scene pack yet: `busa`, the plain
+  at the head of Lake Garda. The SS45bis round Riva del Garda and Arco (10.1 km) and the
+  streets of Riva's centre, from the Province of Trento's lidar and OpenStreetMap; the
+  car starts in Viale Giancarlo Maroni by the lake. `7m --scene busa` once it is baked
+  (`m7-bake --scene busa`, see docs/real-roads.md). The lake is still drawn as ground.
+  For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
+  stray road-number tags, take a circle as a drivable area and start on a side street.
 - A minimap in the top right corner: the ground seen from straight above the car, heading
   up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
   through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a

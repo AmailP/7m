@@ -23,6 +23,19 @@ pub struct Manifest {
     pub dsm_dir: String,
     /// Folder of the Copernicus DEM tiles for the panorama (relative to the data folder).
     pub pano_dir: String,
+    /// How the terrain and surface model tiles are stored.
+    pub terrain_format: TerrainFormat,
+}
+
+/// The kinds of lidar tiles the baker reads (`terrain.format` in `window.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerrainFormat {
+    /// Geographic GeoTIFF tiles (`*.tif`, `*.tiff`; see [`Mosaic`]): the national lidar.
+    /// The default, `"geotiff-geographic"`.
+    GeoTiffGeographic,
+    /// ESRI ASCII grid tiles in the window's own UTM zone (`*.asc`; see
+    /// [`crate::ascgrid`]): the Province of Trento's lidar. `"asc-utm"`.
+    AscUtm,
 }
 
 fn arr(v: &serde_json::Value, n: usize, what: &str) -> Result<Vec<f64>, String> {
@@ -57,7 +70,12 @@ pub fn read_manifest(dir: &Path) -> Result<Manifest, String> {
     let dtm_dir = v["terrain"]["dtm"].as_str().unwrap_or("mase/dtm").to_string();
     let dsm_dir = v["terrain"]["dsm"].as_str().unwrap_or("mase/dsm_first").to_string();
     let pano_dir = v["panorama"].as_str().unwrap_or("../panorama/copernicus").to_string();
-    Ok(Manifest { zone, origin_utm: [o[0], o[1]], origin_latlon: [ll[0], ll[1]], bbox: [bb[0], bb[1], bb[2], bb[3]], tiles, ortho_px, cell, dtm_dir, dsm_dir, pano_dir })
+    let terrain_format = match v["terrain"]["format"].as_str() {
+        None | Some("geotiff-geographic") => TerrainFormat::GeoTiffGeographic,
+        Some("asc-utm") => TerrainFormat::AscUtm,
+        Some(f) => return Err(format!("window.json: unknown terrain format '{f}' (geotiff-geographic, asc-utm)")),
+    };
+    Ok(Manifest { zone, origin_utm: [o[0], o[1]], origin_latlon: [ll[0], ll[1]], bbox: [bb[0], bb[1], bb[2], bb[3]], tiles, ortho_px, cell, dtm_dir, dsm_dir, pano_dir, terrain_format })
 }
 
 /// An OSM way projected to the local frame.
@@ -249,6 +267,9 @@ fn utm_grid_to_dem(g: &crate::mosaic::UtmGrid, frame: &LocalFrame) -> Dem {
 /// that grid (its nodes within the window bbox); otherwise the tiles are resampled
 /// bicubically onto the window's grid.
 pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    if m.terrain_format == TerrainFormat::AscUtm {
+        return read_lidar_asc(dir, frame, m);
+    }
     let bounds = Some(window_bounds(m));
     let dtm_m = Mosaic::load(&dir.join(&m.dtm_dir), bounds)?;
     let mut tiles = dtm_m.files.clone();
@@ -292,6 +313,34 @@ pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar,
             Ok(Lidar { dtm, dsm, tiles, note: "tiles resampled bicubically onto the window grid".into() })
         }
     }
+}
+
+/// The lidar models of a window whose tiles are ASCII grids in its own UTM zone (see
+/// [`crate::ascgrid`]): block-averaged onto the window's grid, whose nodes are the block
+/// centres. The surface model takes the terrain model's grid.
+fn read_lidar_asc(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    let (g, mut tiles) = crate::ascgrid::load(&dir.join(&m.dtm_dir), m.bbox, m.cell)?;
+    let valid = g.h.iter().filter(|v| v.is_finite()).count();
+    let mut note = format!(
+        "terrain model: {} ASCII grid tiles block-averaged onto the {} m grid (nodes at E = {:.2}, N = {:.2} mod {} m); {} of {} nodes carry data",
+        tiles.len(),
+        m.cell,
+        g.e0.rem_euclid(m.cell),
+        g.n0.rem_euclid(m.cell),
+        m.cell,
+        valid,
+        g.h.len()
+    );
+    let dsm_path = dir.join(&m.dsm_dir);
+    let dsm = if dsm_path.is_dir() {
+        let (sg, files) = crate::ascgrid::load(&dsm_path, m.bbox, m.cell)?;
+        note += &format!("; surface model: {} tiles, same grid", files.len());
+        tiles.extend(files);
+        Some(utm_grid_to_dem(&sg, frame))
+    } else {
+        None
+    };
+    Ok(Lidar { dtm: utm_grid_to_dem(&g, frame), dsm, tiles, note })
 }
 
 /// COMPARISON INPUT ONLY (not used to bake): the regional 2 m terrain model `dem_2m.tif`

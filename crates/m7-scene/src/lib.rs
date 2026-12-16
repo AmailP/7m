@@ -7,8 +7,10 @@
 //! - [`backfill`]: the earth behind walls that hold ground, drawn and felt alike.
 //! - [`geo`]: UTM projection and the local frame (X east, Y up, Z south).
 //! - [`mosaic`]: geographic raster tiles (the lidar terrain / surface models) as one sampler.
+//! - [`ascgrid`]: projected ASCII grid tiles (a provincial lidar) block-averaged onto a grid.
 
 pub mod backfill;
+pub mod ascgrid;
 pub mod bake;
 pub mod format;
 pub mod geo;
