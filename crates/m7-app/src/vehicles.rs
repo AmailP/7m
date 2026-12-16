@@ -289,7 +289,15 @@ pub fn build_body(kind: VehicleKind, colour: usize) -> VehicleMesh {
 pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.axle = Some(MeshBuilder::new());
-    fill(&mut vm, kind, colour);
+    if kind == VehicleKind::CityCar {
+        // The driven city car has the fabric sunroof in every paint; the nose guard and
+        // the slot band still follow the paint, as on the parked ones.
+        let (_, guard, slots) = city_variant(colour);
+        vm.glass.colour = GLASS;
+        city_car(&mut vm, PALETTE[colour % PALETTE.len()].1, true, guard, slots);
+    } else {
+        fill(&mut vm, kind, colour);
+    }
     // (A vehicle without a rigid axle has no such part.)
     if vm.axle.as_ref().is_some_and(|a| a.pos.is_empty()) {
         vm.axle = None;
@@ -4424,6 +4432,11 @@ mod tests {
             assert_eq!((vm.triangles(), h), (triangles, hash), "colour {colour}");
             let driven = build_driven(VehicleKind::CityCar, colour);
             assert!(driven.axle.is_none(), "no rigid axle on the city car");
+            // The driven car always has the fabric sunroof, so it is the prop's shell
+            // only in the paints whose parked car has one too.
+            if !city_variant(colour).0 {
+                continue;
+            }
             assert_eq!((&driven.glass.pos, &driven.glass.nor, &driven.glass.col), (&vm.glass.pos, &vm.glass.nor, &vm.glass.col));
             // The shell's vertices in order, the wheels' left out.
             let key = |m: &MeshBuilder, i: usize| (m.pos[i].map(f32::to_bits), m.nor[i].map(f32::to_bits), m.col[i].map(f32::to_bits));
