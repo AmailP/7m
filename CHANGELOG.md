@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The hatchback 4x4, the city car and the cup hatchback rest on their outer skin's
+  corners (wing corners, the front panel, the rear quarters) when on their side, roof
+  or nose, so the drawn body no longer sinks up to 24 cm into the ground there. Door
+  mirrors still go into the ground, as they would fold. The roadster is unchanged.
 - A car rolling down a bank no longer comes out of it with its body pushed in by up to
   0.7 m: a body point keeps a dent only while it is pressed into the ground, by its depth
   across the surface (not by the height of a slope it slid into), and at most 127 mm. A

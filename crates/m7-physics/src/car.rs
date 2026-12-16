@@ -1963,10 +1963,23 @@ impl Car {
         // Body contact points against the ground (see `BodyContact`).
         let mut under = [(0usize, Vector3::zeros()); MAX_UNDER];
         let mut n_under = 0;
-        assert!(2 * params.body.contact.points.len() <= MAX_UNDER, "at most {} body contact pairs", MAX_UNDER / 2);
-        for (name, dy) in &params.body.contact.points {
+        let bc = &params.body.contact;
+        assert!(
+            2 * (bc.points.len() + bc.skin.len()) <= MAX_UNDER,
+            "at most {} body contact pairs",
+            MAX_UNDER / 2
+        );
+        for (name, dy) in &bc.points {
             for right in [false, true] {
                 under[n_under] = (flex.add(&frame, node(&side_name(name, right))), Vector3::new(0.0, *dy, 0.0));
+                n_under += 1;
+            }
+        }
+        // (skin points after the frame's, so those keep their places)
+        for (name, o) in &bc.skin {
+            for right in [false, true] {
+                let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
+                under[n_under] = (flex.add(&frame, node(&side_name(name, right))), off);
                 n_under += 1;
             }
         }

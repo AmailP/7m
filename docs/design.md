@@ -858,6 +858,22 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   elastic range keeps the straight-up push because the roadster's sill grazes a chamfered
   block's corner by 0.2-2 mm in its regression course: pushed along the face's normal
   there too, its trace changed.
+  *Points on the outer skin.* Where the drawn body stands out past the frame's contact
+  points, a car resting on its side or rolling drew its skin into the ground. Measured
+  from our meshes (at rest on the physics' wheel centres; over 3000 directions, the skin
+  vertex furthest past the contact points and the tyres' centre planes), and points added
+  in turn at the worst (a node pair and an offset to the skin, `BodyContact::skin`; no
+  new frame nodes, so masses and modes are as before; 20 pairs in all at most): hatchback
+  4x4, 23.5 cm before, 7.2 cm left (front wing's top front corner, the front corner low,
+  rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
+  wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
+  city car 9.3 cm, 5.6 left (rear wing's flare, front wing's lower front corner, rear
+  wing's lower rear corner). Door mirror heads get none (they fold or break away at a
+  small fraction of the 20 kN a point carries): on its side the 4x4's stands 10.2 cm and
+  the cup hatchback's 15.7 cm past the points. The roadster gets none: its nose cone's
+  tip stands 34.5 cm past its points, the bodywork over the front suspension 20.4 cm, the
+  rear wings 16.2 cm on its side; points at the first two each touched the ground in the
+  regression's tumble and changed the roadster's trace.
   Before, a car tumbling over roadside walls at 100-140 km/h landed on a few frame nodes
   with up to 300 kN; the linear frame twisted up to 96 degrees and carried the suspension
   pickups with it, so wheel travel (measured in chassis axes) reached 0.5-0.6 m and the

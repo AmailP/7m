@@ -634,6 +634,21 @@ pub fn body() -> Body {
             ]
             .map(|(n, dy)| (n.to_string(), dy))
             .to_vec(),
+            // Outer skin where it stands out past the frame (measured from our mesh,
+            // `vehicles::build_driven` on the physics' wheel centres at rest: over 3000
+            // directions the skin vertex furthest past these points and the tyres, taken
+            // in turn, the door mirrors' heads left out as they fold): the front wing's
+            // top front corner (23.5 cm past before), the front corner low (14.6), the
+            // rear quarter's top rear corner (10.4), the front panel (8.0). Furthest left:
+            // 7.2 cm (the rear arch's lower edge); the mirror base 6.1 cm.
+            skin: [
+                ("FT", [0.032, 0.058, 0.230]),
+                ("FB", [0.033, -0.016, 0.187]),
+                ("RT", [-0.045, -0.460, 0.123]),
+                ("FB", [0.125, 0.192, -0.190]),
+            ]
+            .map(|(n, o)| (n.to_string(), o))
+            .to_vec(),
             k: 3.0e5,
             c: 3.0e3,
             mu: 0.5,
