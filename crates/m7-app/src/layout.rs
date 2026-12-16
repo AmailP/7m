@@ -221,12 +221,14 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 
 /// The vehicle kinds parked in the lot and their shares: the real-road scenes' parked
 /// kinds whose footprint fits the collider box (`PARKED_HALF`, 1.84 x 4.24 m): the van
-/// (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) to within 2 cm an end, the sports
-/// saloon (1.59 x 3.86 m) with its tail on the box's aisle end and its nose 0.38 m short
-/// of the far end, which lies against the kerb or wall where nothing can drive. The
+/// (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) flush with the box's aisle end and 3
+/// to 4 cm past its far end, the sports saloon (1.59 x 3.86 m) flush at the aisle end and
+/// 0.38 m short of the far end; the far end lies against the kerb or wall (0.24 m and
+/// more away from the longest body), where nothing can drive. The
 /// hatchback and the city car are left out: 0.85 m and more short of the box. The box's
 /// sides stand 6 to 12 cm beyond the bodies (the mirrors). Shares as the scenes' parked
-/// mix of these three kinds (`parking::KIND_TRY`'s outcome: 20 / 15 / 10).
+/// mix of these three kinds: the outcome stated at `parking::KIND_TRY` (of all parked
+/// vehicles 20 % saloons, 15 % vans, 10 % sports saloons), scaled to sum to one.
 pub const LOT_KINDS: [(crate::vehicles::VehicleKind, f64); 3] = [
     (crate::vehicles::VehicleKind::Saloon, 0.45),
     (crate::vehicles::VehicleKind::Van, 0.33),

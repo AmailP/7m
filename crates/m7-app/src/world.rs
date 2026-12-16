@@ -736,26 +736,30 @@ fn spawn_lot(
         Mesh3d(meshes.add(g.build())),
         MeshMaterial3d(vcol.clone()),
     ));
-    // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs, the
-    // pad under the cone circle, oil stains in the bays and tyre marks. (Flat at the
-    // ground: casts no shadow.)
+    // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs and
+    // the pad under the cone circle, and blended over those oil stains, sealed cracks and
+    // tyre marks. (Flat on the ground: casts no shadow.) On `low` (its lighter geometry,
+    // as the quality is when the lot is built) a coarser grid and the parked cars as boxes.
+    let coarse = crate::quality::current().coarse_terrain();
     let cc = Vec2::new(
         layout.circle_centre[0] as f32,
         layout.circle_centre[1] as f32,
     );
-    let rr = layout.circle_radius as f32 + 6.0;
-    let asphalt = ground_look::lot_grid(hx, hz);
+    let circle = (cc, layout.circle_radius as f32);
+    let rr = layout.circle_radius as f32 + ground_look::PAD_MARGIN;
+    let asphalt = ground_look::lot_grid(hx, hz, coarse);
     let mut flat = ground_look::FlatMesh::default();
     asphalt.emit(&mut flat, 0.0, |_, _| true);
     let slalom: Vec<Vec2> = layout.cones[..layout.slalom_cones]
         .iter()
         .map(|c| Vec2::new(c[0] as f32, c[1] as f32))
         .collect();
-    let details = ground_look::lot_details(&asphalt, (cc, layout.circle_radius as f32), &slalom);
+    let (details, marks) = ground_look::lot_details(circle, &slalom);
     info!(
-        "lot asphalt: {} triangles in the grid, {} laid over it",
+        "lot asphalt: {} triangles in the grid, {} laid over it, {} of marks",
         flat.triangles(),
-        details.pos.len() / 3
+        details.pos.len() / 3,
+        marks.pos.len() / 3
     );
     for m in [flat.build(), details.build()] {
         commands.spawn((
@@ -765,6 +769,18 @@ fn spawn_lot(
             bevy::light::NotShadowCaster,
         ));
     }
+    let blended = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.85,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    });
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(marks.build())),
+        MeshMaterial3d(blended),
+        bevy::light::NotShadowCaster,
+    ));
 
     // Paint.
     let mut p = MeshBuilder::new();
@@ -835,7 +851,12 @@ fn spawn_lot(
     // showing through, most in the wheel paths.
     for t in (0..p.pos.len()).step_by(3) {
         let m = (Vec3::from(p.pos[t]) + Vec3::from(p.pos[t + 1]) + Vec3::from(p.pos[t + 2])) / 3.0;
-        let c = ground_look::worn_paint(p.col[t], asphalt.colour_at(m.x, m.z), m.x, m.z);
+        let c = ground_look::worn_paint(
+            p.col[t],
+            ground_look::lot_under(&asphalt, circle, m.x, m.z),
+            m.x,
+            m.z,
+        );
         p.col[t..t + 3].fill(c);
     }
     commands.spawn((
@@ -932,11 +953,19 @@ fn spawn_lot(
 
     // The parked cars: the real-road scenes' vehicles (`parking::mesh`), merged into one
     // body mesh and one glass mesh with the scenes' two vehicle materials.
+    // (On `low`: two boxes each, as the road scenes draw them, in the body mesh.)
     let (mut body, mut glass) = (MeshBuilder::new(), MeshBuilder::new());
     for pc in &layout.parked {
-        let vm = crate::parking::mesh(pc.kind, pc.colour);
         let pos = Vec3::new(pc.at[0] as f32, 0.0, pc.at[1] as f32);
         let rot = Quat::from_rotation_y(pc.yaw as f32);
+        if coarse {
+            for (c, h, col) in crate::vehicles::low_boxes(pc.kind, pc.colour) {
+                body.colour = col;
+                body.cuboid(pos + rot * c, h, rot);
+            }
+            continue;
+        }
+        let vm = crate::parking::mesh(pc.kind, pc.colour);
         crate::parking::append(&mut body, &vm.body, pos, rot);
         crate::parking::append(&mut glass, &vm.glass, pos, rot);
     }
@@ -966,7 +995,7 @@ fn spawn_lot(
 
     // The training area outside the west gate.
     let mut a = MeshBuilder::new();
-    let flat = training_view::build(&mut a, &training::Area::new());
+    let flat = training_view::build(&mut a, &training::Area::new(), coarse);
     info!(
         "training area: {} triangles of flat ground, {} of pieces, stones and paint",
         flat.triangles(),

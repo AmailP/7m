@@ -60,8 +60,9 @@ fn ground_arrow(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, len: f32) {
 
 /// All of the area's ground, the labels and the gate's sign: the flat ground (the yard
 /// and the flat strips) as the returned indexed mesh, the rest into `b`.
-pub fn build(b: &mut MeshBuilder, area: &Area) -> crate::ground_look::FlatMesh {
-    let flat = crate::ground_look::area_ground(b, area);
+/// `coarse`: the `low` preset's lighter geometry (`ground_look::area_ground`).
+pub fn build(b: &mut MeshBuilder, area: &Area, coarse: bool) -> crate::ground_look::FlatMesh {
+    let flat = crate::ground_look::area_ground(b, area, coarse);
     b.colour = PAINT;
     let west = Vec3::new(-1.0, 0.0, 0.0);
     for p in &area.pieces {
@@ -108,7 +109,7 @@ mod tests {
     #[test]
     fn area_mesh_size() {
         let mut b = MeshBuilder::new();
-        let flat = build(&mut b, &Area::new());
+        let flat = build(&mut b, &Area::new(), false);
         let tris = b.pos.len() / 3;
         println!(
             "training area mesh: {tris} triangles, flat ground {} triangles",

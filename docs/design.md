@@ -982,14 +982,16 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
   the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
   them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
-  the van (1.72 × 4.28 m) and the saloon (1.70 × 4.27 m), within 2 cm an end, and the
-  sports saloon (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the
-  only end a car can reach, so a hit from the aisle lands where the body is. The far end
-  of the sports saloon's box is 0.38 m beyond its nose, against the kerb or wall; the
+  the van (1.72 × 4.28 m) and the saloon (1.70 × 4.27 m) and the sports saloon
+  (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
+  can reach, so a hit from the aisle lands where the body is. At the far end, against
+  the kerb or wall, the van's and the saloon's noses reach 3 to 4 cm past the box and the
+  sports saloon's stops 0.38 m short of it; the
   box's sides are 6 to 12 cm beyond the bodies (about the mirrors). The hatchback and
   the city car, 0.85 m and more shorter than the box, are left out. Kind and colour come
   from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
-  which is unchanged.
+  which is unchanged. On `low` (its lighter geometry, `coarse_terrain`) each car is the
+  road scenes' two boxes (`vehicles::low_boxes`).
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
   (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
   asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
@@ -999,11 +1001,13 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   two wheel paths a half track (0.70 m) either side, a wider spread of passes and a faint
   oil band between. Laid over it, 1.2 to 2.2 mm up (under the paint's 4 mm): ten
   sharp-edged repairs in newer asphalt with sealed joints, a newer pad under the cone
-  circle, sealed cracks, oil stains in about half the bays (where a car parked nose-in
-  has its engine), and black tyre marks round the circle, through the slalom and in
-  short braking pairs; the soft ones fade to the grid's own colour at their rims
-  (`Grid::colour_at`). The paint is cut into half-metre pieces, each worn to its own
-  degree, most in the wheel paths. On the training area the yard (rolled gravel, wheel
+  circle; over those, sealed cracks (none in the repairs), oil stains in about half the
+  bays (where a car parked nose-in has its engine), and black tyre marks round the
+  circle, through the slalom and in short braking pairs, as one mesh drawn blended:
+  dark in the middle, clear at the rim (vertex alpha), so where marks cross both show.
+  The paint is cut into half-metre pieces, each worn to its own degree towards the
+  ground under it (`lot_under`: the pad, a repair or the grid), most in the wheel
+  paths. On the training area the yard (rolled gravel, wheel
   lines along a service track past the lanes' starts and in from the gate) and the flat
   strips are grids too (1 m and 0.4 m); every other piece is its physics triangles cut
   by halving their longest edge (to 0.7 m on soil, 1 m along the ruts, 1.2 m on
@@ -1012,20 +1016,25 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   grain (`surface_colour`; told apart by their mean colour in
   `surfaces_are_told_apart_by_their_mean_tone`), darker in the wheel lines; stones on the
   gravel strip (1.2 a square metre) and a few on the yard are small three-sided
-  pyramids of 2 to 5 cm. All tones are chosen by eye. The marks are look only: the
+  pyramids 2 to 5 cm from centre to corner. All tones are chosen by eye. The marks are look only: the
   physics ground is unchanged. The flat grids, the details and the paint cast no
-  shadow. Size: the lot's grid about 122 000 triangles, laid over it about 30 000, the
-  parked cars 75 000 (54 cars); the area's flat ground about 220 000, its pieces, stones
-  and labels about 99 000 (`ground_mesh_sizes`). Before, the lot's ground was a few
-  hundred triangles, its stand-in cars about 13 000 and the area about 14 000. Four more
-  draw calls in the main pass (the lot's grid and details, the cars' body and glass)
-  and one more shadow caster (the cars are two meshes where the stand-ins were part of
-  the scenery mesh, the paint now casts none). Offscreen at 1600x900 on `high`
-  (`--screenshot --frames 3000`, three runs a view alternating with the build before,
-  the machine shared with other builds at a load of 40 to 48): the best runs 266-296 fps
-  against 222-289 before, in the lot from the start, over the lot from 30 m up, at the
-  gate and over the area; single runs of either build fell to 60-130 fps while the
-  machine was busy. No difference shows above that noise.
+  shadow. Size: the lot's grid about 122 000 triangles, laid over it about 3 000 and the
+  blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
+  about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`). On
+  `low` the grids are coarser (lot 1.5 m, yard 2 m, strips 1 m, pieces cut to 2 m, no
+  stones): the lot's grid about 21 000, the area's flat ground about 45 000 and the rest
+  35 000, the cars 1 300. Before, the lot's ground was a few hundred triangles, its
+  stand-in cars about 13 000 and the area about 14 000. Six more draw calls in the main
+  pass (the lot's grid, details and marks, the cars' body and glass, the area's flat
+  ground) and one more shadow caster (the cars are two meshes where the stand-ins were
+  part of the scenery mesh; the paint now casts none). Offscreen at 1600x900 on `high`
+  (`--screenshot --frames 3000`, runs alternating with the build before, the machine
+  shared with other builds at a load of 33 to 48), the quietest runs: in the lot from
+  the start 221-267 fps against 222-233 before, over the lot from 30 m up 236-283
+  against 239-249, at the gate 211-296 against 226-260, over the area 142-243 against
+  190-289. Runs of either build fell to 60-130 fps while the machine was busy. Over the
+  area the new ground may cost a few tens of fps at these rates; all stay well above
+  60. Not measured on a quiet machine, on `low` or in the browser.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.

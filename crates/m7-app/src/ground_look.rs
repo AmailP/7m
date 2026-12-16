@@ -4,9 +4,10 @@
 //! thin pieces laid over them (repair patches, oil stains, tyre marks, stones).
 //!
 //! A flat ground is an indexed grid (`Grid`): one vertex per node, the up normal, the
-//! colours interpolated across each cell. A piece laid over it is "soft" where it should
-//! fade in (oil stains, tyre marks: their rim vertices take the colour the grid shows under
-//! them, `Grid::colour_at`) and keeps a hard edge where the real thing has one (patches).
+//! colours interpolated across each cell. Pieces with a hard edge (repairs, the pad under
+//! the cone circle) are laid over it opaque; marks that fade in (oil stains, tyre marks,
+//! sealed cracks) are a mesh of their own drawn blended, dark in the middle and clear at
+//! the rim (vertex alpha), so where two cross both show.
 //! A training piece that is not flat is drawn as its physics triangles cut into smaller
 //! ones in their own planes (`subdivide`), so what is drawn is still exactly the surface
 //! the tyres roll on.
@@ -246,9 +247,8 @@ pub fn subdivide(
     go(out, [a, b, c], n, max, colour);
 }
 
-/// A soft blot: a ring of `rim` points round `c` (radius `r(angle)`), its middle `dark`
-/// at `strength`, fading to the ground's own colour (`under`) at the rim.
-#[allow(clippy::too_many_arguments)]
+/// A soft blot: a ring of `segs` points round `c` (radius `r(angle)`), `dark` at
+/// `strength` (alpha) in the middle, clear at the rim. For the blended marks mesh.
 fn blot(
     out: &mut MeshBuilder,
     c: Vec2,
@@ -256,7 +256,6 @@ fn blot(
     r: &dyn Fn(f32) -> f32,
     dark: [f32; 4],
     strength: f32,
-    under: &dyn Fn(f32, f32) -> [f32; 4],
     segs: usize,
 ) {
     let at = |v: Vec2| Vec3::new(v.x, y, v.y);
@@ -269,46 +268,34 @@ fn blot(
             .collect()
     };
     let (inner, outer) = (ring(0.55), ring(1.0));
-    let tone = |v: Vec2, s: f32| mix(under(v.x, v.y), dark, s);
-    let mid = tone(c, strength);
+    let tone = |s: f32| [dark[0], dark[1], dark[2], s];
+    let (mid, ci, co) = (tone(strength), tone(0.8 * strength), tone(0.0));
     for k in 0..segs {
         let k1 = (k + 1) % segs;
         let (i0, i1, o0, o1) = (inner[k], inner[k1], outer[k], outer[k1]);
-        let (ci0, ci1) = (tone(i0, 0.8 * strength), tone(i1, 0.8 * strength));
-        let (co0, co1) = (under(o0.x, o0.y), under(o1.x, o1.y));
-        tri_up(out, [at(c), at(i1), at(i0)], [mid, ci1, ci0]);
-        tri_up(out, [at(i0), at(i1), at(o1)], [ci0, ci1, co1]);
-        tri_up(out, [at(i0), at(o1), at(o0)], [ci0, co1, co0]);
+        tri_up(out, [at(c), at(i1), at(i0)], [mid, ci, ci]);
+        tri_up(out, [at(i0), at(i1), at(o1)], [ci, ci, co]);
+        tri_up(out, [at(i0), at(o1), at(o0)], [ci, co, co]);
     }
 }
 
-/// A soft streak along the points `path` (each with its strength), `w` wide: dark down
-/// the middle, the ground's own colour (`under`) at both edges.
-fn streak(
-    out: &mut MeshBuilder,
-    path: &[(Vec2, f32)],
-    w: f32,
-    y: f32,
-    dark: [f32; 4],
-    under: &dyn Fn(f32, f32) -> [f32; 4],
-) {
+/// A soft streak along the points `path` (each with its strength, the alpha down its
+/// middle), `w` wide, clear at both edges. For the blended marks mesh.
+fn streak(out: &mut MeshBuilder, path: &[(Vec2, f32)], w: f32, y: f32, dark: [f32; 4]) {
     let at = |v: Vec2| Vec3::new(v.x, y, v.y);
+    let tone = |s: f32| [dark[0], dark[1], dark[2], s];
+    let clear = tone(0.0);
     for j in 0..path.len().saturating_sub(1) {
         let (p0, s0) = path[j];
         let (p1, s1) = path[j + 1];
         let d = (p1 - p0).normalize_or_zero();
         let side = Vec2::new(-d.y, d.x) * (0.5 * w);
         let (l0, r0, l1, r1) = (p0 - side, p0 + side, p1 - side, p1 + side);
-        let (c0, c1) = (
-            mix(under(p0.x, p0.y), dark, s0),
-            mix(under(p1.x, p1.y), dark, s1),
-        );
-        let (cl0, cr0) = (under(l0.x, l0.y), under(r0.x, r0.y));
-        let (cl1, cr1) = (under(l1.x, l1.y), under(r1.x, r1.y));
+        let (c0, c1) = (tone(s0), tone(s1));
         // Two strips: left edge to middle, middle to right edge.
         for (a, ca, b, cb, e, ce, f, cf) in [
-            (l0, cl0, l1, cl1, p0, c0, p1, c1),
-            (p0, c0, p1, c1, r0, cr0, r1, cr1),
+            (l0, clear, l1, clear, p0, c0, p1, c1),
+            (p0, c0, p1, c1, r0, clear, r1, clear),
         ] {
             tri_up(out, [at(a), at(b), at(e)], [ca, cb, ce]);
             tri_up(out, [at(e), at(b), at(f)], [ce, cb, cf]);
@@ -365,8 +352,9 @@ fn wheel_paths(x: f32, z: f32) -> f32 {
 /// How much of a bay (where cars stand, not drive) (x, z) is, 0 to 1, fading in over
 /// the half metre inside the bay's mouth.
 fn bay_share(x: f32, z: f32) -> f32 {
+    static ROWS: std::sync::OnceLock<Vec<(f64, f64, f64, f64)>> = std::sync::OnceLock::new();
     let mut best: f32 = 0.0;
-    for (mouth, back, x0, x1) in bay_rows() {
+    for &(mouth, back, x0, x1) in ROWS.get_or_init(bay_rows) {
         let (mouth, back, x0, x1) = (mouth as f32, back as f32, x0 as f32, x1 as f32);
         if x < x0 - 0.3 || x > x1 + 0.3 {
             continue;
@@ -431,8 +419,16 @@ const PATCHES: [[f32; 4]; 10] = [
 ];
 
 /// The lot's asphalt as a grid (nodes every 0.75 m, closer across the straight wheel
-/// paths so their lines stay sharp).
-pub fn lot_grid(hx: f32, hz: f32) -> Grid {
+/// paths so their lines stay sharp; `coarse`, the `low` preset's lighter geometry: every
+/// 1.5 m, no closer lines).
+pub fn lot_grid(hx: f32, hz: f32, coarse: bool) -> Grid {
+    if coarse {
+        return Grid::new(
+            lines(-hx, hx, 1.5, &[]),
+            lines(-hz, hz, 1.5, &[]),
+            lot_asphalt,
+        );
+    }
     let mut zx = Vec::new();
     for s in [-1.0f32, 1.0] {
         for zc in [STADIUM_Z - STADIUM_R, STADIUM_Z + STADIUM_R] {
@@ -448,18 +444,42 @@ pub fn lot_grid(hx: f32, hz: f32) -> Grid {
     )
 }
 
-/// Everything laid over the lot's asphalt: the repairs with their sealed joints, the
-/// newer pad under the cone circle, oil stains in the bays, and black tyre marks round
-/// the circle, through the slalom and where cars have braked hard. `circle` is the
-/// cone circle's centre and radius, `slalom` its cones.
-pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBuilder {
+/// The pad under the cone circle reaches this far past the cones [m].
+pub const PAD_MARGIN: f32 = 6.0;
+
+/// The colour of the lot's ground at (x, z) as drawn: the pad under the cone circle and
+/// the repairs where they lie, else the grid (`circle`: the cone circle's centre and
+/// radius).
+pub fn lot_under(grid: &Grid, circle: (Vec2, f32), x: f32, z: f32) -> [f32; 4] {
+    let p = Vec2::new(x, z);
+    if p.distance(circle.0) < circle.1 + PAD_MARGIN {
+        return new_asphalt(x, z);
+    }
+    for (j, r) in PATCHES.iter().enumerate() {
+        if x > r[0] && x < r[1] && z > r[2] && z < r[3] {
+            return patch_asphalt(j, x, z);
+        }
+    }
+    grid.colour_at(x, z)
+}
+
+/// The tone of repair `j` (`PATCHES`) at (x, z).
+fn patch_asphalt(j: usize, x: f32, z: f32) -> [f32; 4] {
+    shade(new_asphalt(x, z), 0.97 + 0.06 * hash(j as i64, 5))
+}
+
+/// Everything laid over the lot's asphalt: opaque, the repairs with their sealed joints
+/// and the newer pad under the cone circle; blended (the second mesh, vertex alpha),
+/// oil stains in the bays, sealed cracks, and black tyre marks round the circle, through
+/// the slalom and where cars have braked hard. `circle` is the cone circle's centre and
+/// radius, `slalom` its cones.
+pub fn lot_details(circle: (Vec2, f32), slalom: &[Vec2]) -> (MeshBuilder, MeshBuilder) {
     let mut b = MeshBuilder::new();
-    let under = |x: f32, z: f32| grid.colour_at(x, z);
     // Repairs: sharp-edged, their own tone, a seal line round each.
     for (j, r) in PATCHES.iter().enumerate() {
         let [x0, x1, z0, z1] = *r;
         let sub = Grid::new(lines(x0, x1, 0.6, &[]), lines(z0, z1, 0.6, &[]), |x, z| {
-            shade(new_asphalt(x, z), 0.97 + 0.06 * hash(j as i64, 5))
+            patch_asphalt(j, x, z)
         });
         let mut m = FlatMesh::default();
         sub.emit(&mut m, OVER, |_, _| true);
@@ -491,7 +511,7 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
     }
     // The pad under the cone circle: newer asphalt in rings.
     let (cc, cr) = circle;
-    let rr = cr + 6.0;
+    let rr = cr + PAD_MARGIN;
     let ring_n = 64;
     let rings = (rr / 1.0).ceil() as usize;
     let pad = |p: Vec2| new_asphalt(p.x, p.y);
@@ -520,14 +540,8 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
             }
         }
     }
-    let on_pad = |x: f32, z: f32| {
-        let p = Vec2::new(x, z);
-        if p.distance(cc) < rr {
-            pad(p)
-        } else {
-            under(x, z)
-        }
-    };
+    // The marks, blended over all that.
+    let mut b = (b, MeshBuilder::new());
     // Tyre marks round the circle: arcs of a car circling inside and outside the cones,
     // pairs a track apart, slowly widening or tightening, faded in and out at the ends.
     for j in 0..12 {
@@ -557,12 +571,12 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
                     )
                 })
                 .collect();
-            streak(&mut b, &path, 0.20, OVER2, RUBBER, &on_pad);
+            streak(&mut b.1, &path, 0.20, OVER2, RUBBER);
         }
     }
     // Through the slalom: faint weaving lines where the tyres slid, either side of a
     // line that passes each cone on alternate sides.
-    if slalom.len() >= 2 {
+    if slalom.len() >= 2 && (slalom[1].x - slalom[0].x).abs() > 0.1 {
         let (x0, x1) = (slalom[0].x - 6.0, slalom[slalom.len() - 1].x + 6.0);
         let gap = (slalom[1].x - slalom[0].x).abs();
         let z0 = slalom[0].y;
@@ -583,7 +597,7 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
                         (Vec2::new(x, z), s.min(0.5))
                     })
                     .collect();
-                streak(&mut b, &path, 0.18, OVER2, RUBBER, &under);
+                streak(&mut b.1, &path, 0.18, OVER2, RUBBER);
             }
         }
     }
@@ -616,7 +630,7 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
                     )
                 })
                 .collect();
-            streak(&mut b, &path, 0.19, OVER2, RUBBER, &on_pad);
+            streak(&mut b.1, &path, 0.19, OVER2, RUBBER);
         }
     }
     // Cracks sealed with bitumen: thin black lines wandering a few metres, where the old
@@ -624,7 +638,10 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
     for j in 0..60 {
         let h = |k: i64| hash(j as i64 + 1300, k);
         let mut p = Vec2::new(-95.0 + 190.0 * h(1), -58.0 + 116.0 * h(2));
-        if bay_share(p.x, p.y) > 0.0 || p.distance(cc) < rr {
+        let in_patch = PATCHES
+            .iter()
+            .any(|r| p.x > r[0] - 0.5 && p.x < r[1] + 0.5 && p.y > r[2] - 0.5 && p.y < r[3] + 0.5);
+        if bay_share(p.x, p.y) > 0.0 || p.distance(cc) < rr || in_patch {
             continue;
         }
         let mut a = h(3) * std::f32::consts::TAU;
@@ -641,7 +658,7 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
         if let Some(last) = path.last_mut() {
             last.1 = 0.0;
         }
-        streak(&mut b, &path, 0.07, OVER2, SEAL, &under);
+        streak(&mut b.1, &path, 0.07, OVER2, SEAL);
     }
     // Oil stains in about half the bays: under the engine of a car parked nose-in, a
     // metre or so in from the back of the bay, now and then a smaller drip beside it.
@@ -661,19 +678,18 @@ pub fn lot_details(grid: &Grid, circle: (Vec2, f32), slalom: &[Vec2]) -> MeshBui
             let seed = (ri * 1000 + k) as i64;
             let shape = move |a: f32| r * (0.75 + 0.5 * hash(seed, ((a * 1.9) as i64) + 3));
             blot(
-                &mut b,
+                &mut b.1,
                 Vec2::new(x, z),
-                OVER,
+                OVER2,
                 &shape,
                 OIL,
                 0.55 + 0.3 * h(4),
-                &under,
                 10,
             );
             if h(5) < 0.4 {
                 let c2 = Vec2::new(x + (h(6) - 0.5) * 0.8, z - dir * (0.5 + 0.4 * h(7)));
                 let r2 = 0.12 + 0.12 * h(8);
-                blot(&mut b, c2, OVER, &move |_| r2, OIL, 0.5, &under, 8);
+                blot(&mut b.1, c2, OVER2, &move |_| r2, OIL, 0.5, 8);
             }
         }
     }
@@ -910,8 +926,10 @@ fn stones(
 
 /// The training area's grounds: the yard and the flat strips as one indexed mesh, every
 /// other piece cut fine and coloured (`subdivide`) with the stones and the turned
-/// pieces' corners of yard into `b`.
-pub fn area_ground(b: &mut MeshBuilder, area: &Area) -> FlatMesh {
+/// pieces' corners of yard into `b`. `coarse` (the `low` preset's lighter geometry):
+/// the grids at 2 m and 1 m, the pieces cut to 2 m, no stones.
+pub fn area_ground(b: &mut MeshBuilder, area: &Area, coarse: bool) -> FlatMesh {
+    let (yard_step, strip_step) = if coarse { (2.0, 1.0) } else { (1.0, 0.4) };
     use crate::training::{AREA_HALF_Z, AREA_X, GATE_Z, WALL_X};
     let starts: Vec<Vec2> = area
         .pieces
@@ -925,8 +943,11 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area) -> FlatMesh {
     // The yard: lines on every piece's rectangle and the gate's, a metre apart between,
     // closer across the service track's wheel lines.
     let (ax0, ax1, az) = (AREA_X[0] as f32, AREA_X[1] as f32, AREA_HALF_Z as f32);
-    let mut xe: Vec<f32> = band(TRACK_X, 1.8, 0.2);
-    let mut ze: Vec<f32> = band(0.0, 1.8, 0.2);
+    let (mut xe, mut ze) = if coarse {
+        (Vec::new(), Vec::new())
+    } else {
+        (band(TRACK_X, 1.8, 0.2), band(0.0, 1.8, 0.2))
+    };
     for p in &area.pieces {
         let r = p.rect();
         xe.extend([r[0] as f32, r[1] as f32]);
@@ -934,8 +955,8 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area) -> FlatMesh {
     }
     ze.extend([GATE_Z[0] as f32, GATE_Z[1] as f32]);
     let yard = Grid::new(
-        lines(ax0, ax1, 1.0, &xe),
-        lines(-az, az, 1.0, &ze),
+        lines(ax0, ax1, yard_step, &xe),
+        lines(-az, az, yard_step, &ze),
         |x, z| yard_colour(x, z, &starts),
     );
     let taken = |x: f32, z: f32| {
@@ -945,12 +966,18 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area) -> FlatMesh {
         })
     };
     yard.emit(&mut flat, 0.0, |x, z| !taken(x, z));
-    // The gate's floor, under the wall line.
-    let gate = Grid::new(
-        lines(ax1, WALL_X as f32, 0.3, &[]),
-        lines(GATE_Z[0] as f32, GATE_Z[1] as f32, 1.0, &ze),
-        |x, z| yard_colour(x, z, &starts),
-    );
+    // The gate's floor, under the wall line (its nodes on the yard's edge where the
+    // yard's are).
+    let (g0, g1) = (GATE_Z[0] as f32, GATE_Z[1] as f32);
+    let gz: Vec<f32> = yard
+        .zs
+        .iter()
+        .copied()
+        .filter(|&z| z >= g0 - 1e-3 && z <= g1 + 1e-3)
+        .collect();
+    let gate = Grid::new(lines(ax1, WALL_X as f32, 0.3, &[]), gz, |x, z| {
+        yard_colour(x, z, &starts)
+    });
     gate.emit(&mut flat, 0.0, |_, _| true);
     // A turned piece: its bounding box less its outline, a triangle at each corner of the
     // box (between the outline's two corners on the box's sides there).
@@ -982,13 +1009,18 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area) -> FlatMesh {
         if p.flat && p.turn.is_none() {
             let r = p.rect();
             let (x0, x1, z0, z1) = (r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32);
-            let g = Grid::new(lines(x0, x1, 0.4, &[]), lines(z0, z1, 0.4, &[]), |x, z| {
-                colour(Vec3::new(x, 0.0, z), Vec3::Y)
-            });
+            let g = Grid::new(
+                lines(x0, x1, strip_step, &[]),
+                lines(z0, z1, strip_step, &[]),
+                |x, z| colour(Vec3::new(x, 0.0, z), Vec3::Y),
+            );
             g.emit(&mut flat, 0.0, |_, _| true);
             continue;
         }
-        piece(b, p, &colour);
+        piece(b, p, coarse, &colour);
+    }
+    if coarse {
+        return flat;
     }
     // Stones: thick on the gravel strip, a few on the yard.
     for p in &area.pieces {
@@ -1008,10 +1040,11 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area) -> FlatMesh {
 }
 
 /// Every triangle of a piece as the physics has them (`Piece::height`), cut fine.
-fn piece(b: &mut MeshBuilder, p: &Piece, colour: &dyn Fn(Vec3, Vec3) -> [f32; 4]) {
+fn piece(b: &mut MeshBuilder, p: &Piece, coarse: bool, colour: &dyn Fn(Vec3, Vec3) -> [f32; 4]) {
     // (Grassy and sandy ground needs its grain finer than concrete's mottle; the ruts'
     // lattice is already fine across, so along them a metre does.)
     let max = match (p.look, p.kind) {
+        _ if coarse => 2.0,
         (Look::Concrete, _) => 1.2,
         (_, crate::training::Kind::Ruts) => 1.0,
         _ => 0.7,
@@ -1056,7 +1089,7 @@ mod tests {
         let area = Area::new();
         for p in area.pieces.iter().filter(|p| !p.flat) {
             let mut b = MeshBuilder::new();
-            piece(&mut b, p, &|_, _| [1.0; 4]);
+            piece(&mut b, p, false, &|_, _| [1.0; 4]);
             assert!(!b.pos.is_empty(), "{}", p.key);
             for q in b.pos.iter().step_by(7) {
                 let r = p.rect();
@@ -1080,12 +1113,11 @@ mod tests {
     #[test]
     fn ground_mesh_sizes() {
         let mut b = MeshBuilder::new();
-        let flat = area_ground(&mut b, &Area::new());
-        let lot = lot_grid(100.0, 60.0);
+        let flat = area_ground(&mut b, &Area::new(), false);
+        let lot = lot_grid(100.0, 60.0, false);
         let mut lf = FlatMesh::default();
         lot.emit(&mut lf, 0.0, |_, _| true);
-        let det = lot_details(
-            &lot,
+        let (det, marks) = lot_details(
             (Vec2::new(50.0, 0.0), 10.0),
             &(0..7)
                 .map(|k| Vec2::new(-55.0 + 10.0 * k as f32, 0.0))
@@ -1095,7 +1127,7 @@ mod tests {
             "ground: lot grid {} triangles ({} vertices), lot details {}, area flat {} ({} vertices), area pieces and stones {}",
             lf.triangles(),
             lf.pos.len(),
-            det.pos.len() / 3,
+            det.pos.len() / 3 + marks.pos.len() / 3,
             flat.triangles(),
             flat.pos.len(),
             b.pos.len() / 3
