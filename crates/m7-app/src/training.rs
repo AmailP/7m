@@ -415,15 +415,21 @@ pub const CAMBER_W: f64 = 8.0;
 /// Axle twister: humps and holes `TWIST_A` high and deep, `TWIST_P` apart along the
 /// lane and `TWIST_T` across it (a hump under one wheel of an axle and a hole under the
 /// other, the next axle `TWIST_P` back the other way round: a wheelbase near `TWIST_P`
-/// stands on two diagonal humps). `TWIST_P` is near the cars' wheelbases (2.2-2.5 m),
-/// `TWIST_T` near their tracks (1.3-1.45 m).
+/// stands on two diagonal humps). Choices: `TWIST_P` within the cars' wheelbases
+/// (1.84 m the city car to 2.45 m the cup hatchback, their parameter files), `TWIST_T`
+/// at the widest track (1.43 m) so a narrower car's wheels still stand near the crests
+/// (the 4x4's 1.25 m: 98 % of the height); `TWIST_A` so that it lifts a wheel on the
+/// 4x4, checked by `cars_on_the_20_percent_ramp_and_the_dry_sand` (it lifts one on
+/// every car).
 pub const TWIST_A: f64 = 0.20;
 pub const TWIST_P: f64 = 2.4;
 pub const TWIST_T: f64 = 1.4;
 pub const TWIST_N: usize = 10;
 pub const TWIST_Z: f64 = -108.0;
 /// Ruts: two grooves `RUT_D` deep, centres `RUT_TRACK` apart, bottoms `RUT_BOTTOM`
-/// wide, in wet loam.
+/// wide, in wet loam. Choices: cut by a vehicle a little wider than the widest of ours
+/// (1.43 m), so narrower cars run with their inner tyre walls against the grooves'
+/// inner sides; walls 10 cm wide for the 20 cm depth.
 pub const RUT_D: f64 = 0.20;
 pub const RUT_TRACK: f64 = 1.44;
 pub const RUT_BOTTOM: f64 = 0.26;

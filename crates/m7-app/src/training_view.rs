@@ -215,3 +215,17 @@ pub fn build(b: &mut MeshBuilder, area: &Area) {
         0.2,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn area_mesh_size() {
+        let mut b = MeshBuilder::new();
+        build(&mut b, &Area::new());
+        let tris = b.pos.len() / 3;
+        println!("training area mesh: {tris} triangles");
+        assert!(tris > 1000 && tris < 40_000, "{tris}");
+    }
+}
