@@ -13,6 +13,22 @@
   Tab, Esc and the F keys stay fixed, and **Reset to defaults** brings the layout back.
   Saved in `controls.json` under `"keyboard"` (files without it get the defaults). The help
   screen, the HUD and the telemetry panel show the keys as bound.
+- A third car to drive: the city car, a small rear-engined two-door of the 1960s (499.5 cc
+  air-cooled twin, 18 CV, four gears without synchromesh, swinging arms behind). O cycles
+  roadster, hatchback 4x4, city car; `--car city-car`, `?car=city-car` on the web, or the
+  drawer's **Car** row. Gear changes are made for it by default (double declutching, one
+  to two seconds each, shown on the HUD stage by stage; a change that would over-rev the
+  engine is refused and the HUD says so); **Gear changes: by hand** in the Car row (or
+  `--no-shift-assist`) leaves the lever to you, with the dogs grinding when the speeds do
+  not match and the HUD showing the speeds to match. Its own cabin: a dashboard in the
+  body's colour, one round speedometer on the column whose needle shows the speed, a thin
+  two-spoke wheel, a floor lever that follows the gearbox; six paints (Car row, or
+  `--paint NAME`). Its own engine note (one even pulse per revolution, from the engine's
+  firing intervals), dials (120 km/h, 6000 rpm), cameras, contact outline, setups (folder
+  `city-car`) and tunables: tyre pressures front and rear, and two sets of tyres (radial
+  or cross-ply) in the Car row. The control channel has `set_tyres`, and its status
+  reports the tyres, the assist and a change in progress. The replay now records up to
+  28 suspension links per frame (the city car has 28), so a frame is about 620 bytes.
 - A second car to drive: the hatchback 4x4, a small 1980s three-door hatchback (965 cc,
   48 CV, front drive with part-time four-wheel drive, struts in front, a leaf-sprung rigid
   axle behind). O switches car (also the **Car** row in the drawer's Engine & setups tab,

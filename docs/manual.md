@@ -7,7 +7,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Two cars can be driven:
+Three cars can be driven:
 
 - the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -16,10 +16,16 @@ Two cars can be driven:
   four-wheel drive, no centre differential, open differentials), struts in front, a
   leaf-sprung rigid axle behind, an unassisted rack with about 3.5 turns lock to lock.
   Left-hand drive.
+- the **city car**: a small, rounded, rear-engined two-door of the 1960s, 520 kg,
+  a 499.5 cc air-cooled twin of 18 CV behind the rear wheels, four gears without
+  synchromesh (see [The city car's gearbox](#the-city-cars-gearbox)), a transverse leaf
+  spring in front, swinging arms behind, about 2.5 turns lock to lock. Left-hand drive.
+  It corners at about 0.7 g.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car roadster` or `7m --car hatchback-4x4` (the web build: `?car=hatchback-4x4`).
+`7m --car roadster`, `7m --car hatchback-4x4` or `7m --car city-car` (the web build:
+`?car=hatchback-4x4`, `?car=city-car`).
 The car is rebuilt at the start of the scene you are in, on its default setup, and the
 replay buffer starts again. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
@@ -31,6 +37,85 @@ the cockpit view from the left-hand seat), the steering (the keyboard and stick 
 same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so the
 hatchback's slower rack takes longer from lock to lock), the setup drawer's rows and its
 setups, and the contact outline.
+
+The city car's HUD speedometer reads to 120 km/h and its rev counter to 6000 rpm, red
+from 4700: the engine has no limiter, its valves float at about 5000 rpm and it gives
+nothing more above that. Its note is the twin's: both pistons rise together and the
+cylinders fire a turn apart, one even pulse per revolution, a low thrum. In the cockpit
+view you sit low and close to a shallow, wide screen, with almost no bonnet in sight; the
+dashboard is painted metal in the body's colour, and the one instrument is the round
+speedometer in its pod on the steering column (plain marks to 120 km/h, straight up is
+60; there is no rev counter in the cabin, the HUD has one). The thin two-spoke wheel
+turns with the steering and the floor lever goes where the gearbox is. Its rear wheels
+are drawn where the physics puts them: they lean in at the top under load and out as the
+tail rises, which you can see from the chase view in a hard corner.
+
+Two things in the **Car** row of the drawer belong to the city car only, both remembered
+in `car.json`: **Gear changes** (assisted or by hand, below; `--no-shift-assist` for one
+run) and **Paint**, six period colours (the dashboard and the cabin's metal follow it;
+`--paint ivory` and so on for one run). The row's **Tyres** fit the other set of tyres
+(below). The engine key (L) and the 4x4 lever (X) do nothing on this car.
+
+### The city car's gearbox
+
+The city car's four gears have no synchromesh: a gear goes in only when the two sides of
+its dog clutch turn at nearly the same speed. A driver of the time double-declutched:
+clutch in, lever to neutral, clutch out, let the revs fall (changing up) or blip the
+throttle (changing down) until the engine turns the gearbox at the speed the next gear
+needs, clutch in, lever home, clutch out.
+
+**Assisted** (the default): the shift keys ask for a gear and the car does all of that
+for you, as a competent driver would. It takes its time: a change up lasts between one
+and two seconds, during which the car coasts, so change before the hill, not on it. The
+top of the HUD shows the change while it lasts, stage by stage with the time so far
+(**SHIFT 1 > 2: clutch out in neutral, revs falling  1.2 s**). A second press while it
+works is ignored. A change that cannot be made is refused and the HUD says why for a
+couple of seconds: **SHIFT REFUSED: that gear would over-rev the engine at this speed**
+(second to first at 30 km/h, say), or that the car is rolling the other way (reverse
+while moving forwards). Slow down and ask again.
+
+**By hand** (the **Car** row's *Gear changes: by hand*, or `--no-shift-assist`): the
+lever does only what you do. A press of a shift key pulls the lever out of gear and
+pushes it at the next one for a moment. If the speeds do not match, the dogs clash (you
+hear them grind, and the HUD says **GRINDING**) and the lever comes to rest in neutral;
+the HUD then shows the gearbox input speed and what the gears either side need
+(**NEUTRAL  gearbox input 3100 rpm | 3 needs 2450 | 1 needs 6900**). Bring the input
+speed to the number and press again:
+
+- With a wheel and three pedals you can double-declutch properly: the clutch pedal is
+  yours, the throttle is yours, the paddles or shifter move the lever.
+- On a keyboard or gamepad there is no clutch pedal; the clutch is worked for you and
+  stays engaged while the lever is in neutral, so the engine and the gearbox input turn
+  together. That leaves the clutchless change: changing up, lift off, wait for the input
+  speed to fall to the number, press up again; changing down, press down, blip the
+  throttle up to the number, press down again. It works (the tests do exactly this), but
+  it wants a steady hand on a key that is either on or off; a gamepad's trigger is
+  easier. The assist is the practical choice on a keyboard.
+
+Pulling away, stopping and reverse use the clutch as on the other cars. N selects
+neutral at once.
+
+### The city car's tyres and handling
+
+The engine hangs behind the rear wheels and the rear suspension is a pair of swinging
+arms, so the car's manners depend on its tyre pressures more than the other cars' do.
+The **Tyres F** and **Tyres R** tabs have a **Pressure** row each (0.8 to 2.4 bar). A
+softer tyre has less cornering stiffness, runs at a bigger slip angle and rolls harder;
+its peak grip is taken as unchanged.
+
+- The factory's 1.2 bar front, 1.6 rear (the default) makes the light front end slip
+  first: the car pushes wide before the tail moves, which is what you want with the
+  weight behind you.
+- Equal pressures, or a soft rear, take that margin away: the tail comes round sooner
+  and with less warning.
+- Whatever the pressures, do not lift off abruptly in the middle of a fast corner: the
+  tail rises, the rear wheels lean out on their arms and lose grip, and the car turns in
+  hard or spins. Slow in a straight line, then turn.
+
+The **Car** row's **Tyres** fits either set to all four wheels at the present pressures:
+the 125 R 12 radials (the default) or 125-12 cross-plies of the period, which grip less
+and reach their peak at a bigger slip angle. The set is kept in a saved setup with the
+pressures. The city car's setups live in a `city-car` folder inside the setups folder.
 
 ### The 4x4 lever
 
@@ -54,9 +139,11 @@ to let the wind-up go.
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
-  the hatchback 4x4, with the speed in figures at the bottom of the dial) and the rev
-  counter (x1000 rpm, red from 7300 on the roadster, 5700 on the hatchback) with the gear
-  in its centre.
+  the hatchback 4x4, 0-120 on the city car, with the speed in figures at the bottom of the
+  dial) and the rev counter (x1000 rpm, red from 7300 on the roadster, 5700 on the
+  hatchback, 4700 on the city car) with the gear in its centre.
+- Top centre on the city car: its gear change in progress, a refused change, or the
+  lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
 - Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
@@ -263,16 +350,19 @@ steering, Driveline, Frame) plus **Engine & setups**, **Controller** and **Keybo
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
-switches the engine (the roadster; the hatchback has one), resets the whole setup, saves
+switches the engine (the roadster; the other cars have one), resets the whole setup, saves
 and loads named setups, and shows where your files are, with a button that opens the
 setups folder.
 
 Each car has only the rows it has. The hatchback 4x4 has no **Differential** tab (its
 differentials are open), no caster shims (its struts have none) and no rear spring rate
 (the rear springs are the leaves); its clutch row goes down to 60 Nm, under its own
-120 Nm. Setups are per car: the roadster's are the files in the setups folder, the
-hatchback's those in its `hatchback-4x4` folder inside it; one car's setup does not load
-on the other. The built-in **road** and **drift** setups are the roadster's.
+120 Nm. The city car has tyre pressures in place of the tyres' radial stiffness, four
+gear ratios, no **Differential** tab, no front spring rate (a transverse leaf) and no
+rear perch; its rows for gear changes, tyres and paint are in the **Car** row. Setups
+are per car: the roadster's are the files in the setups folder, the hatchback's those in
+its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
+not load on another. The built-in **road** and **drift** setups are the roadster's.
 It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 ### Setups

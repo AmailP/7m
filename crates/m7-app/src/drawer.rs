@@ -315,7 +315,7 @@ impl KeyEdit {
 
 impl Default for DrawerModel {
     fn default() -> Self {
-        let n = tuning::registry().len();
+        let n = tuning::all().len();
         DrawerModel {
             open: false,
             tab: Tab::Group(Group::TyresRear),
@@ -337,14 +337,14 @@ impl Default for DrawerModel {
 
 impl DrawerModel {
     fn current(p: &CarParams) -> Vec<f64> {
-        tuning::registry().iter().map(|t| (t.get)(p)).collect()
+        tuning::all().iter().map(|t| (t.get)(p)).collect()
     }
 
     /// Value to show for entry `idx`: the pending value while a rebuild change is held.
     pub fn shown(&self, sim: &Sim, idx: usize) -> f64 {
         match self.pending {
             Some(p) if p.idx == idx => p.value,
-            _ => (tuning::registry()[idx].get)(sim.car.params()),
+            _ => (tuning::all()[idx].get)(sim.car.params()),
         }
     }
 
@@ -360,7 +360,7 @@ impl DrawerModel {
     /// Apply one value now through the shared path. On error the value stays and the
     /// error is shown.
     pub fn commit(&mut self, sim: &mut Sim, idx: usize, value: f64, now: f64) -> bool {
-        let t = &tuning::registry()[idx];
+        let t = &tuning::all()[idx];
         let cur = (t.get)(sim.car.params());
         if (cur - value).abs() <= 1e-12 * cur.abs().max(1.0) {
             return true;
@@ -385,7 +385,7 @@ impl DrawerModel {
     /// A value edit from the UI. Per-step parameters apply at once; rebuild-type ones are
     /// held while `dragging` and applied on release or after `DEBOUNCE` without edits.
     pub fn edit(&mut self, sim: &mut Sim, idx: usize, value: f64, dragging: bool, now: f64) {
-        let t = &tuning::registry()[idx];
+        let t = &tuning::all()[idx];
         self.selected = Some(idx);
         if let Some(p) = self.pending {
             if p.idx != idx {
@@ -440,7 +440,7 @@ impl DrawerModel {
                     if self.open {
                         info!(
                             "drawer: {} changed outside the drawer: {} -> {}",
-                            tuning::registry()[i].name,
+                            tuning::all()[i].name,
                             a,
                             b
                         );
@@ -707,7 +707,7 @@ fn drawer_contents(
     now: f64,
     toasts: &mut Vec<String>,
 ) {
-    let def = sim.kind.params();
+    let def = control::defaults(sim.kind, sim.car.params());
     // Header.
     ui.horizontal(|ui| {
         ui.label(
@@ -717,7 +717,7 @@ fn drawer_contents(
                 .strong(),
         );
         let changed = tuning::for_car(sim.car.params())
-            .filter(|(_, t)| control::differs(t, sim.car.params(), &def))
+            .filter(|(_, t)| control::differs(t, sim.car.params(), def.of(t)))
             .count();
         ui.label(
             egui::RichText::new(format!(
@@ -749,7 +749,7 @@ fn drawer_contents(
             }
             let changed = match tab {
                 Tab::Group(g) => tuning::for_car(sim.car.params()).any(|(_, t)| {
-                    t.group == g && control::differs(t, sim.car.params(), &def)
+                    t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
                 Tab::Setups | Tab::Controller => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
@@ -782,7 +782,7 @@ fn drawer_contents(
                 .show(ui, |ui| {
                     for (idx, t) in tuning::for_car(&sim.car.params().clone()) {
                         if t.group == g {
-                            row(ui, model, sim, idx, t, &def, now);
+                            row(ui, model, sim, idx, t, def.of(t), now);
                         }
                     }
                 });
@@ -845,7 +845,7 @@ fn drawer_contents(
         Some((m, _, err)) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
         None => match model.selected {
             Some(i) => {
-                let t = &tuning::registry()[i];
+                let t = &tuning::all()[i];
                 let extra = if t.rebuild { " Rebuilds the car model (brief hitch); applied on slider release." } else { "" };
                 egui::RichText::new(format!("{}: {}{extra}", t.name, t.desc)).color(DIM)
             }
@@ -986,6 +986,70 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
             }
         });
     }
+    if sim.kind.crash_box() {
+        // The city car's options: who matches the revs, and its paint (the cabin's
+        // dashboard is the body's colour). Saved with the car chosen.
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Gear changes").size(12.0));
+            let on = sim.shift_assist;
+            if ui
+                .selectable_label(on, "assisted")
+                .on_hover_text("no synchromesh: the car double-declutches and matches the revs for you (a change takes 1 to 2 s)")
+                .clicked()
+                && !on
+            {
+                sim.set_shift_assist(true);
+                changed = true;
+            }
+            if ui
+                .selectable_label(!on, "by hand")
+                .on_hover_text("the lever does only what you do: shift once for neutral, bring the engine to the next gear's speed, shift again (see the manual)")
+                .clicked()
+                && on
+            {
+                sim.set_shift_assist(false);
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Tyres").size(12.0));
+            let cur = tuning::city_tyres(sim.car.params());
+            for set in tuning::CityTyres::ALL {
+                if ui
+                    .selectable_label(cur == Some(set), set.name())
+                    .on_hover_text("fit this set to all four wheels at the present pressures (kept in a saved setup)")
+                    .clicked()
+                    && cur != Some(set)
+                {
+                    let mut p = sim.car.params().clone();
+                    tuning::fit_city_tyres(&mut p, set);
+                    if let Err(e) = sim.apply_params(p) {
+                        model.set_message(e, now, true);
+                    }
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new("Paint").size(12.0));
+            let cur = crate::cars::city_car_colour();
+            for (i, (name, _)) in crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS].iter().enumerate() {
+                if ui.selectable_label(cur == i, name.replace('_', " ")).clicked() && cur != i {
+                    crate::cars::set_city_paint(i);
+                    changed = true;
+                }
+            }
+        });
+        if changed && persist {
+            let o = crate::cars::CityOptions {
+                shift_assist: sim.shift_assist,
+                paint: crate::cars::city_car_colour(),
+            };
+            if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
+                model.set_message(e, now, true);
+            }
+        }
+    }
 }
 
 /// Graphics quality: auto or a fixed preset (see `quality`).
@@ -1104,10 +1168,10 @@ fn setups_tab(
     files_location(ui, model, kind, now);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Changed from default").color(DIM));
-    let def = kind.params();
+    let def = control::defaults(kind, sim.car.params());
     let mut any = false;
     for (idx, t) in tuning::for_car(&sim.car.params().clone()) {
-        if !control::differs(t, sim.car.params(), &def) {
+        if !control::differs(t, sim.car.params(), def.of(t)) {
             continue;
         }
         any = true;
@@ -1117,7 +1181,7 @@ fn setups_tab(
                 .on_hover_text("reset to default")
                 .clicked()
             {
-                model.edit(sim, idx, (t.get)(&def), false, now);
+                model.edit(sim, idx, (t.get)(def.of(t)), false, now);
             }
             // Name on the first line, values on the second: a long name and its values
             // do not fit on one line of the drawer's width.
@@ -1134,7 +1198,7 @@ fn setups_tab(
                 ui.label(
                     egui::RichText::new(format!(
                         "{} -> {} {unit}",
-                        format_value(t, (t.get)(&def)),
+                        format_value(t, (t.get)(def.of(t))),
                         format_value(t, (t.get)(sim.car.params()))
                     ))
                     .monospace()

@@ -290,6 +290,10 @@ pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.axle = Some(MeshBuilder::new());
     fill(&mut vm, kind, colour);
+    // (A vehicle without a rigid axle has no such part.)
+    if vm.axle.as_ref().is_some_and(|a| a.pos.is_empty()) {
+        vm.axle = None;
+    }
     vm
 }
 
@@ -1060,7 +1064,7 @@ fn in_any(x: f32, zones: &[(f32, f32)]) -> bool {
 /// Smooth (area-weighted, welded by position) normals over the triangles in `range` of `b`:
 /// each corner takes the mean of the faces round it that are within `crease_deg` of its
 /// own face, so real creases stay sharp and the rest shades as one soft surface.
-fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>, crease_deg: f32) {
+pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>, crease_deg: f32) {
     use std::collections::HashMap;
     let key = |p: [f32; 3]| {
         (
@@ -1480,6 +1484,83 @@ impl CityBody {
     }
 }
 
+/// The city car's shell as a surface to build its cabin against (`cabin`): points on the
+/// outside of the body in the model's frame. Nothing here draws.
+pub struct CityShell(CityBody);
+
+impl CityShell {
+    pub fn new() -> CityShell {
+        CityShell(city_body())
+    }
+
+    /// The screen's base and its top edge, the roof panel's ends (stations along X).
+    pub const SCREEN: (f32, f32) = (0.745, 0.48);
+
+    /// A point on the right (+1) or left (-1) side at height `y`.
+    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
+        self.0.side_pt(x, y, side)
+    }
+
+    /// A point on the top at lateral `z`.
+    pub fn top(&self, x: f32, z: f32) -> Vec3 {
+        self.0.top_pt(x, z)
+    }
+
+    /// The window sill at `x`: (height, half width).
+    pub fn sill(&self, x: f32) -> (f32, f32) {
+        let s = self.0.at(x);
+        (s.yb, s.hb)
+    }
+
+    /// The roof edge (the top of the side glass) at `x`: (height, half width).
+    pub fn roof_edge(&self, x: f32) -> (f32, f32) {
+        let s = self.0.at(x);
+        (s.ye, s.he)
+    }
+
+    /// The roof's points at `x` from the right roof edge over the crown to the left one.
+    pub fn roof(&self, x: f32) -> Vec<Vec3> {
+        let r = self.0.ring(x);
+        r[CITY_E..=CITY_RING - CITY_E].to_vec()
+    }
+
+    /// The door glass and the rear side glass as drawn on the shell: their outlines
+    /// (x, y) on a side.
+    pub const DOOR_GLASS: [(f32, f32); 8] = CITY_DOOR_GLASS;
+    pub const REAR_GLASS: [(f32, f32); 9] = CITY_REAR_GLASS;
+
+    /// The two wipers parked on the screen: each from its spindle to its tip, lifted off
+    /// the glass.
+    pub fn wipers(&self) -> [(Vec3, Vec3); 2] {
+        let up = Vec3::new(0.7, 1.0, 0.0).normalize() * 0.012;
+        CITY_WIPERS.map(|z| (self.0.top_pt(0.725, z) + up, self.0.top_pt(0.66, z + 0.22) + up))
+    }
+}
+
+/// The city car's side windows (see `city_car`) and where its wipers' spindles sit.
+const CITY_DOOR_GLASS: [(f32, f32); 8] = [
+    (0.535, 0.864),
+    (0.46, 1.015),
+    (0.385, 1.165),
+    (0.33, 1.19),
+    (0.08, 1.195),
+    (-0.16, 1.19),
+    (-0.205, 1.15),
+    (-0.205, 0.864),
+];
+const CITY_REAR_GLASS: [(f32, f32); 9] = [
+    (-0.27, 0.866),
+    (-0.27, 1.15),
+    (-0.31, 1.19),
+    (-0.45, 1.18),
+    (-0.60, 1.13),
+    (-0.72, 1.04),
+    (-0.80, 0.94),
+    (-0.82, 0.89),
+    (-0.79, 0.866),
+];
+const CITY_WIPERS: [f32; 2] = [-0.30, 0.08];
+
 /// The city car's arch radii, front (the wheels steer) and rear.
 const CITY_ARCH: [f32; 2] = [0.29, 0.28];
 
@@ -1830,7 +1911,7 @@ fn city_car(
         .collect();
     line_lifted(b, &pts, Vec3::new(0.7, 1.0, 0.0), 0.012, 0.006);
     b.colour = DARK;
-    for z in [-0.30f32, 0.08] {
+    for z in CITY_WIPERS {
         let pts = [body.top_pt(0.725, z), body.top_pt(0.66, z + 0.22)];
         line_lifted(b, &pts, Vec3::new(0.7, 1.0, 0.0), 0.010, 0.012);
     }
@@ -1925,27 +2006,8 @@ fn city_car(
     // Side windows, let into the pillars with bright frames: the door glass, its front
     // edge raked with the screen pillar, a quarter-light divider; the rear side window,
     // upright at the front, its top and back swept down with the roof.
-    let door_glass = [
-        (0.535f32, 0.864f32),
-        (0.46, 1.015),
-        (0.385, 1.165),
-        (0.33, 1.19),
-        (0.08, 1.195),
-        (-0.16, 1.19),
-        (-0.205, 1.15),
-        (-0.205, 0.864),
-    ];
-    let rear_glass = [
-        (-0.27f32, 0.866f32),
-        (-0.27, 1.15),
-        (-0.31, 1.19),
-        (-0.45, 1.18),
-        (-0.60, 1.13),
-        (-0.72, 1.04),
-        (-0.80, 0.94),
-        (-0.82, 0.89),
-        (-0.79, 0.866),
-    ];
+    let door_glass = CITY_DOOR_GLASS;
+    let rear_glass = CITY_REAR_GLASS;
     for s in [-1.0f32, 1.0] {
         let out = Vec3::new(0.0, 0.2, s);
         let on_side = |&(x, y): &(f32, f32)| {
@@ -2366,7 +2428,13 @@ pub fn wheel_part(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder 
 /// A driven vehicle's wheel (`wheel_part`), closed on its inner face too where the prop's
 /// leaves it to the dark well (the hatchback 4x4's block tyre: the steered wheel shows it).
 pub fn wheel_part_driven(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
-    wheel_part_faces(kind, paint, side, true)
+    let mut b = wheel_part_faces(kind, paint, side, true);
+    if kind == VehicleKind::CityCar {
+        // Round tyres and hubs as on the prop, whose wheels are smoothed in the body.
+        let n = b.pos.len();
+        smooth_normals(&mut b, 0..n, 50.0);
+    }
+    b
 }
 
 fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) -> MeshBuilder {
@@ -4315,6 +4383,62 @@ mod tests {
         )
         .unwrap();
         println!("{}: {} triangles written to {dir}", kind.name(), vm.triangles());
+    }
+
+    /// The parked city car is the shape it was before it could be driven: every colour's
+    /// mesh (positions, normals, colours, body then glass) hashes as it did then, bit for
+    /// bit (FNV-1a, as `vehicle_dump` writes them). The driven car wears the same shell:
+    /// its glass is the prop's, and its body is the prop's without the four wheels.
+    #[test]
+    fn city_car_prop_is_unchanged() {
+        let was: [(usize, u64); 16] = [
+            (2968, 0x21c305a8e58c6227),
+            (2936, 0xd7daa5aab16dc787),
+            (2960, 0x1ed78dddd18cd0b3),
+            (2928, 0xe92184f6651708e7),
+            (2936, 0xb268ce2a2914bf27),
+            (2936, 0x88620164786f45e7),
+            (2992, 0x949a9e4008ecc64f),
+            (2960, 0x19119a00f04be903),
+            (2936, 0x7732d879aa0e9f4b),
+            (2904, 0xe07a9fb0f29e1d3f),
+            (2960, 0x4217d53e14607af7),
+            (2960, 0xdbde9a9c2ba163af),
+            (2968, 0x44f15273508b8237),
+            (2936, 0xb2ac8064ab5d72fb),
+            (2960, 0x8fb91cd4bb4566af),
+            (2928, 0x6ba42161712971cb),
+        ];
+        for (colour, (triangles, hash)) in was.into_iter().enumerate() {
+            let vm = build(VehicleKind::CityCar, colour);
+            let mut h = 0xcbf29ce484222325u64;
+            for m in [&vm.body, &vm.glass] {
+                for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
+                    for f in p.iter().chain(n.iter()).chain(c.iter()) {
+                        for b in f.to_le_bytes() {
+                            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                }
+            }
+            assert_eq!((vm.triangles(), h), (triangles, hash), "colour {colour}");
+            let driven = build_driven(VehicleKind::CityCar, colour);
+            assert!(driven.axle.is_none(), "no rigid axle on the city car");
+            assert_eq!((&driven.glass.pos, &driven.glass.nor, &driven.glass.col), (&vm.glass.pos, &vm.glass.nor, &vm.glass.col));
+            // The shell's vertices in order, the wheels' left out.
+            let key = |m: &MeshBuilder, i: usize| (m.pos[i].map(f32::to_bits), m.nor[i].map(f32::to_bits), m.col[i].map(f32::to_bits));
+            let mut at = 0;
+            for i in 0..driven.body.pos.len() {
+                let k = key(&driven.body, i);
+                while at < vm.body.pos.len() && key(&vm.body, at) != k {
+                    at += 1;
+                }
+                assert!(at < vm.body.pos.len(), "colour {colour}: driven body vertex {i} is not the prop's");
+                at += 1;
+            }
+            let wheels = 4 * wheel_part(VehicleKind::CityCar, PALETTE[colour].1, 1.0).pos.len();
+            assert_eq!(driven.body.pos.len() + wheels, vm.body.pos.len());
+        }
     }
 
     #[test]

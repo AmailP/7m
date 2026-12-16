@@ -1,5 +1,7 @@
 //! Synthesised engine note: a streaming audio source whose pitch follows the firing
-//! frequency of the four-cylinder (rpm / 30) and whose loudness and edge follow throttle.
+//! frequency of the engine (from its firing angles: rpm / 30 for the four-cylinders, rpm /
+//! 60 for the city car's twin whose pistons rise together) and whose loudness and edge
+//! follow throttle. A gearbox without synchromesh adds the rattle of clashing dogs.
 //! A second source synthesises tyre scrub / squeal / wheelspin per axle from the slip
 //! telemetry. Parameters cross to the audio thread through atomics.
 
@@ -26,9 +28,12 @@ pub struct EngineParams {
     rpm: AtomicU32,
     load: AtomicU32,
     volume: AtomicU32,
-    /// The car's engine note (`cars::EngineVoice`): the 2nd, 4th, 6th and half order
-    /// weights, the hardening with load, the hiss.
-    voice: [AtomicU32; 6],
+    /// The car's engine note (`cars::EngineVoice`): the weights of the firing order, twice
+    /// and three times it and the half order, the hardening with load, the hiss, the
+    /// exhaust pulse; then the firing order itself (`firing_order`).
+    voice: [AtomicU32; 8],
+    /// Gears grinding: level 0..1 and dog impacts per second.
+    grind: [AtomicU32; 2],
 }
 
 fn store(a: &AtomicU32, v: f32) {
@@ -60,8 +65,34 @@ pub struct EngineDecoder {
     lp: f32,
     counter: u32,
     target: (f32, f32, f32),
-    voice: [f32; 6],
+    voice: [f32; 8],
+    grind: [f32; 2],
+    grind_level: f32,
+    grind_phase: f32,
 }
+
+/// The firing order of an engine in crank orders, from its firing angles over the 720
+/// degree cycle: the lowest harmonic of the cycle that the train of firings is strong in
+/// (2 for a four firing every 180 degrees, 1 for a twin firing every 360, 0.5 for a single
+/// or a twin firing unevenly).
+pub fn firing_order(firing_deg: &[f64]) -> f32 {
+    let n = firing_deg.len().max(1) as f64;
+    for k in 1..=16 {
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for a in firing_deg {
+            let ph = (k as f64 * a / 720.0) * std::f64::consts::TAU;
+            re += ph.cos();
+            im += ph.sin();
+        }
+        if re.hypot(im) / n > 0.5 {
+            return k as f32 * 0.5;
+        }
+    }
+    0.5
+}
+
+/// The exhaust's ring after each firing [Hz] (`cars::EngineVoice::pulse`).
+const PULSE_RING_HZ: f32 = 185.0;
 
 impl Iterator for EngineDecoder {
     type Item = f32;
@@ -74,6 +105,7 @@ impl Iterator for EngineDecoder {
                 load(&self.params.volume),
             );
             self.voice = std::array::from_fn(|i| load(&self.params.voice[i]));
+            self.grind = std::array::from_fn(|i| load(&self.params.grind[i]));
         }
         self.counter = (self.counter + 1) % 64;
         // Smooth parameter changes (no zipper noise).
@@ -87,12 +119,22 @@ impl Iterator for EngineDecoder {
         let f_crank = (self.rpm.max(300.0)) / 60.0;
         self.phase = (self.phase + f_crank / self.sample_rate as f32) % 2.0;
         let p = self.phase * std::f32::consts::PI;
-        let fire = 2.0 * p; // firing order component (2nd order of the crank)
+        let fire = 2.0 * p; // one turn of the crank
         let w = &self.voice;
-        let mut s = w[0] * (2.0 * fire).sin()
-            + w[1] * (4.0 * fire).sin()
-            + w[2] * (6.0 * fire).sin()
+        // The firing order (2 for the fours: the 2nd, 4th and 6th orders of the crank; 1
+        // for the city car's twin) and its harmonics.
+        let o = w[7];
+        let mut s = w[0] * (o * fire).sin()
+            + w[1] * ((2.0 * o) * fire).sin()
+            + w[2] * ((3.0 * o) * fire).sin()
             + w[3] * p.sin();
+        if w[6] != 0.0 {
+            // Each firing rings the exhaust and dies away before the next: single beats
+            // at idle, a thrum as they close up.
+            let since = (o * self.phase).fract();
+            let t = since / (o * f_crank);
+            s += w[6] * (-5.0 * since).exp() * (std::f32::consts::TAU * PULSE_RING_HZ * t).sin();
+        }
         // Harder edge with load: soft clip.
         let drive = 1.0 + w[4] * self.load;
         s = (s * drive).tanh() / drive.tanh();
@@ -101,7 +143,14 @@ impl Iterator for EngineDecoder {
         let n = (self.noise >> 9) as f32 / (1u32 << 23) as f32 - 1.0;
         self.lp += (n - self.lp) * 0.15;
         s += self.lp * w[5] * self.load;
-        Some(s * self.vol * (0.35 + 0.65 * self.load))
+        let out = s * self.vol * (0.35 + 0.65 * self.load);
+        // Dogs clashing: a burst of noise at each impact.
+        self.grind_level += (self.grind[0] - self.grind_level) * 0.01;
+        if self.grind_level < 1e-4 {
+            return Some(out);
+        }
+        self.grind_phase = (self.grind_phase + self.grind[1].clamp(20.0, 2000.0) / self.sample_rate as f32).fract();
+        Some(out + 0.22 * self.grind_level * (-6.0 * self.grind_phase).exp() * n)
     }
 }
 
@@ -135,7 +184,10 @@ impl Decodable for EngineSound {
             lp: 0.0,
             counter: 0,
             target: (900.0, 0.0, 0.0),
-            voice: [0.0; 6],
+            voice: [0.0; 8],
+            grind: [0.0; 2],
+            grind_level: 0.0,
+            grind_phase: 0.0,
         }
     }
 }
@@ -523,12 +575,26 @@ fn feed(
     store(&audio.params.rpm, rpm);
     store(&audio.params.load, load.clamp(0.0, 1.0));
     let voice = sim.0.kind.voice();
-    let w = [voice.orders[0], voice.orders[1], voice.orders[2], voice.orders[3], voice.edge, voice.hiss];
+    let w = [
+        voice.orders[0],
+        voice.orders[1],
+        voice.orders[2],
+        voice.orders[3],
+        voice.edge,
+        voice.hiss,
+        voice.pulse,
+        firing_order(sim.0.car.params().engine.firing_deg),
+    ];
     for (a, x) in audio.params.voice.iter().zip(w) {
         store(a, x);
     }
     let vol = if silent { 0.0 } else { voice.volume };
     store(&audio.params.volume, vol);
+    // Gears grinding (not recorded: silent in a replay).
+    let grind = sim.0.car.gearbox().grind_rate as f32;
+    let grinding = !silent && replay.is_none() && grind > 0.0;
+    store(&audio.params.grind[0], if grinding { 1.0 } else { 0.0 });
+    store(&audio.params.grind[1], grind);
 
     let fz_nom = (wheels.iter().map(|x| x.fz).sum::<f32>() / 4.0).max(500.0);
     for (a, pair) in [[0, 1], [2, 3]].into_iter().enumerate() {
@@ -546,6 +612,46 @@ fn feed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The firing frequency comes from the engine's own firing angles: twice a turn of
+    /// the crank for the fours, once for the city car's twin (both pistons rise together
+    /// and fire a turn apart); the fours' note is the sum it always was.
+    #[test]
+    fn firing_order_from_the_engine() {
+        use crate::cars::CarKind;
+        let order = |k: CarKind| firing_order(k.params().engine.firing_deg);
+        assert_eq!(order(CarKind::Roadster), 2.0);
+        assert_eq!(order(CarKind::Hatchback4x4), 2.0);
+        assert_eq!(order(CarKind::CityCar), 1.0);
+        assert_eq!(CarKind::CityCar.params().engine.cylinders, 2);
+        assert_eq!(firing_order(&[0.0]), 0.5);
+        assert_eq!(firing_order(&[0.0, 180.0]), 0.5);
+        assert_eq!(firing_order(&[0.0, 240.0, 480.0]), 1.5);
+        // The pulse is the twin's alone.
+        assert!(CarKind::CityCar.voice().pulse > 0.0);
+        assert_eq!(CarKind::Roadster.voice().pulse, 0.0);
+        assert_eq!(CarKind::Hatchback4x4.voice().pulse, 0.0);
+        // The synthesised note repeats once per firing: at 3000 rpm the twin's period is
+        // 1/50 s (882 samples), the four's 1/100 s.
+        for (kind, period) in [(CarKind::CityCar, 882usize), (CarKind::Roadster, 441)] {
+            let params = Arc::new(EngineParams::default());
+            let v = kind.voice();
+            let w = [v.orders[0], v.orders[1], v.orders[2], 0.0, v.edge, 0.0, v.pulse, order(kind)];
+            for (a, x) in params.voice.iter().zip(w) {
+                store(a, x);
+            }
+            store(&params.rpm, 3000.0);
+            store(&params.load, 0.5);
+            store(&params.volume, 1.0);
+            let mut d = EngineSound { params }.decoder();
+            let x: Vec<f32> = d.by_ref().skip(40_000).take(4 * period).collect();
+            let diff = |lag: usize| {
+                x.iter().zip(&x[lag..]).map(|(a, b)| (a - b).abs()).sum::<f32>() / (x.len() - lag) as f32
+            };
+            assert!(diff(period) < 0.02, "{kind:?}: not periodic at its firing period ({})", diff(period));
+            assert!(diff(period / 2) > 0.05, "{kind:?}: repeats twice per firing ({})", diff(period / 2));
+        }
+    }
 
     fn deg(d: f32) -> f32 {
         d.to_radians()

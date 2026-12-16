@@ -7,7 +7,7 @@
 //! moves of the render origin unchanged: the car shown is placed at (world - origin) at
 //! the time it is drawn, exactly like the live car. Wheel poses and link end points are
 //! stored in the chassis frame, quantised to i16 (0.1 mm, unit quaternions to 1/32767),
-//! which keeps one frame at about 520 bytes and the whole 5 minutes at under 10 MB.
+//! which keeps one frame at about 620 bytes and the whole 5 minutes at under 12 MB.
 
 use bevy::math::{Quat, Vec3};
 use std::collections::VecDeque;
@@ -20,8 +20,8 @@ pub const SECONDS: f64 = 300.0;
 /// Hard cap on the number of frames (in case the clock misbehaves).
 pub const MAX_FRAMES: usize = (SECONDS * RATE_HZ) as usize + 600;
 /// Suspension / steering links and springs drawn by `car_view` (`Car::links`): the
-/// roadster has 18, the hatchback 4x4 20.
-pub const NLINK: usize = 20;
+/// roadster has 18, the hatchback 4x4 20, the city car 28.
+pub const NLINK: usize = 28;
 /// Slides closer together than this merge into one range [s].
 pub const SLIDE_MERGE: f64 = 0.25;
 /// A frame whose chassis moved further than this from the previous one starts a new
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn frame_is_compact_and_round_trips() {
         assert!(
-            std::mem::size_of::<Frame>() <= 520,
+            std::mem::size_of::<Frame>() <= 620,
             "{}",
             std::mem::size_of::<Frame>()
         );
@@ -556,7 +556,7 @@ mod tests {
         let (t0, t1) = r.span().unwrap();
         assert!((t1 - t0 - SECONDS).abs() < 0.02, "{t0} {t1}");
         assert!(r.frames().len() <= MAX_FRAMES && r.frames().len() >= 17_990);
-        assert!(r.bytes() < 10_000_000, "{} bytes", r.bytes());
+        assert!(r.bytes() < 12_000_000, "{} bytes", r.bytes());
         // Time going backwards (new session) clears.
         r.push(frame(1.0, 0.0, false));
         assert_eq!(r.frames().len(), 1);
