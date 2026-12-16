@@ -987,8 +987,8 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
         });
     }
     if sim.kind.crash_box() {
-        // The city car's options: who matches the revs, and its paint (the cabin's
-        // dashboard is the body's colour). Saved with the car chosen.
+        // The city car's options: who matches the revs, its paint (the cabin's
+        // dashboard is the body's colour) and its fabric roof. Saved with the car chosen.
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Gear changes").size(12.0));
@@ -1040,11 +1040,30 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
                 }
             }
         });
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Sunroof").size(12.0));
+            let open = crate::cars::city_sunroof_open();
+            if ui
+                .selectable_label(!open, "closed")
+                .on_hover_text("the fabric roof drawn forward and clipped to the screen's top")
+                .clicked()
+                && open
+            {
+                crate::cars::set_city_sunroof(false);
+                changed = true;
+            }
+            if ui
+                .selectable_label(open, "open")
+                .on_hover_text("the fabric roof folded back over the rear seats (the sunroof key does the same)")
+                .clicked()
+                && !open
+            {
+                crate::cars::set_city_sunroof(true);
+                changed = true;
+            }
+        });
         if changed && persist {
-            let o = crate::cars::CityOptions {
-                shift_assist: sim.shift_assist,
-                paint: crate::cars::city_car_colour(),
-            };
+            let o = crate::cars::city_options_now(sim.shift_assist);
             if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
                 model.set_message(e, now, true);
             }

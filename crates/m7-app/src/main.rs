@@ -12,7 +12,8 @@
 //! `7m --car roadster|hatchback-4x4|city-car`  drive this car this run (default: the one
 //!                                     last chosen in the game, `car.json`; see `cars`);
 //!                                     the city car's options for this run: `--paint NAME`
-//!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`
+//!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`,
+//!                                     `--sunroof open|closed`
 //! `7m --eye ex,ey,ez,tx,ty,tz[,fov]`  screenshots: a camera fixed in the car (chassis
 //!                                     frame), looking from the eye to the target
 //! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
@@ -356,6 +357,8 @@ usage: 7m [options]
                         (the default: the one last chosen in the drawer)
   --no-shift-assist     the city car's gearbox by hand this run: the lever does only
                         what you do, you match the revs (see the manual)
+  --sunroof open|closed the city car's fabric roof this run (the default: as it
+                        was last left)
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
@@ -494,9 +497,10 @@ fn run(args: Vec<String>) {
     let tool_run = screenshot.is_some() || bench.is_some();
     let car_kind = cars::from_args(&args, tool_run);
     // The city car's options: saved with the car chosen, or for this run (`--paint NAME`,
-    // `--no-shift-assist`).
+    // `--no-shift-assist`, `--sunroof open|closed`).
     let city_options = cars::options_from_args(&args, tool_run);
     cars::set_city_paint(city_options.paint);
+    cars::set_city_sunroof(city_options.sunroof_open);
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {

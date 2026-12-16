@@ -1545,6 +1545,248 @@ impl CityShell {
     }
 }
 
+// ---- The driven city car's fabric roof, a part of its own: it opens ---------------------
+
+/// The roof opening under the fabric: its front and rear edges (stations along X). Across,
+/// it runs between the roof's corners (`city_car`'s top bands).
+pub const CITY_ROOF_OPENING: (f32, f32) = (0.34, -0.42);
+
+/// Ring indices of the opening's right and left edges.
+const CITY_ROOF_EDGES: (usize, usize) = (CITY_CROWN - 2, CITY_CROWN + 2);
+
+/// The driven city car with its fabric roof taken out of the body as a part of its own:
+/// (the car without it, the closed fabric: the panel over the opening and the low roll at
+/// its rear edge). The two together are `build_driven`'s body, triangle for triangle.
+pub fn build_driven_city(colour: usize) -> (VehicleMesh, MeshBuilder) {
+    let mut vm = build_driven(VehicleKind::CityCar, colour);
+    let (mut shell, mut fabric) = (MeshBuilder::new(), MeshBuilder::new());
+    let roll = shade(FABRIC, 0.8);
+    let (front, rear) = CITY_ROOF_OPENING;
+    let b = &vm.body;
+    for t in (0..b.pos.len()).step_by(3) {
+        let cloth = (t..t + 3).all(|v| {
+            let p = b.pos[v];
+            (b.col[v] == FABRIC || b.col[v] == roll)
+                && p[1] > 1.15
+                && p[0] < front + 0.01
+                && p[0] > rear - 0.05
+                && p[2].abs() < 0.43
+        });
+        let to = if cloth { &mut fabric } else { &mut shell };
+        to.pos.extend_from_slice(&b.pos[t..t + 3]);
+        to.nor.extend_from_slice(&b.nor[t..t + 3]);
+        to.col.extend_from_slice(&b.col[t..t + 3]);
+    }
+    shell.colour = b.colour;
+    vm.body = shell;
+    (vm, fabric)
+}
+
+/// Where the fabric's front edge is (a station along X) with the roof `open` (0 closed,
+/// 1 folded right back).
+pub fn city_fabric_front(open: f32) -> f32 {
+    let (front, rear) = CITY_ROOF_OPENING;
+    front + (rear - front) * open.clamp(0.0, 1.0)
+}
+
+/// The stations of a strip of the roof from `front` back to the opening's rear edge: the
+/// body's own between the two.
+pub fn city_roof_stations(front: f32) -> Vec<f32> {
+    let rear = CITY_ROOF_OPENING.1;
+    let mut xs = vec![front.max(rear)];
+    xs.extend(CITY_STATIONS.iter().copied().filter(|&x| x < front - 1e-3 && x > rear + 1e-3));
+    if front > rear + 1e-3 {
+        xs.push(rear);
+    }
+    xs
+}
+
+/// The fabric roof `open` (above 0, to 1): what is left of the panel lying on the roof's
+/// surface from its front edge (a stiff bar across) back to the opening's rear edge, and
+/// the cloth already folded, a stack of three folds across the rear edge that grows as the
+/// panel shortens. Fully open only the stack is left: thick, dark, as wide as the opening.
+pub fn city_fabric(open: f32) -> MeshBuilder {
+    let open = open.clamp(0.0, 1.0);
+    let body = city_body();
+    let mut b = MeshBuilder::new();
+    let (lo, hi) = CITY_ROOF_EDGES;
+    // The panel: the shell's own surface and normals (as `city_car` draws it closed).
+    let xs = city_roof_stations(city_fabric_front(open));
+    b.colour = FABRIC;
+    for w in xs.windows(2) {
+        let (r0, r1) = (body.ring(w[0]), body.ring(w[1]));
+        let (g0, g1) = (body.normals(w[0]), body.normals(w[1]));
+        for i in lo..hi {
+            let j = i + 1;
+            let mid = 0.25 * (r0[i] + r0[j] + r1[j] + r1[i]);
+            b.quad(r0[i], r0[j], r1[j], r1[i], Some(mid - Vec3::Y * 0.1));
+            let corners = [(r0[i], g0[i]), (r0[j], g0[j]), (r1[i], g1[i]), (r1[j], g1[j])];
+            for v in b.pos.len() - 6..b.pos.len() {
+                let p = Vec3::from(b.pos[v]);
+                if let Some(c) = corners.iter().find(|c| c.0 == p) {
+                    b.nor[v] = c.1.into();
+                }
+            }
+        }
+    }
+    // The bar along its front edge (it grows out of the cloth as the roof is unclipped).
+    if xs.len() > 1 {
+        let h = 0.011 * (open * 5.0).min(1.0);
+        let r = body.ring(xs[0]);
+        let pts: Vec<Vec3> = (lo..=hi).map(|i| r[i] + Vec3::Y * 0.4 * h).collect();
+        bumper(&mut b, &pts, h, shade(FABRIC, 0.8));
+    }
+    // The folds: from the closed roof's low roll behind the opening to a stack resting on
+    // the rear edge and standing over the opening's last tenth.
+    let lerp = |a: f32, c: f32| a + (c - a) * open;
+    let (len, height, xc) = (lerp(0.03, 0.135), lerp(0.016, 0.069), lerp(-0.44, -0.398));
+    let zs = [-0.409f32, -0.30, -0.15, 0.0, 0.15, 0.30, 0.409];
+    let base: Vec<f32> = zs.iter().map(|&z| body.top_pt(CITY_ROOF_OPENING.1 - 0.02, z).y + 0.001).collect();
+    for k in 0..3 {
+        let (y0, y1) = (height * k as f32 / 3.0, height * (k + 1) as f32 / 3.0);
+        let hl = 0.5 * len * (1.0 - 0.08 * k as f32);
+        let x = xc - 0.004 * k as f32;
+        // (Each fold a soft pillow: its edges rounded off, a groove between it and the next.)
+        let c = 0.36 * (y1 - y0);
+        let section = [
+            (-hl + c, y0),
+            (hl - c, y0),
+            (hl, y0 + c),
+            (hl, y1 - c),
+            (hl - c, y1),
+            (-hl + c, y1),
+            (-hl, y1 - c),
+            (-hl, y0 + c),
+        ];
+        let at = |n: usize, s: usize| Vec3::new(x + section[s].0, base[n] + section[s].1, zs[n]);
+        let core = |n: usize| Vec3::new(x, base[n] + 0.5 * (y0 + y1), zs[n]);
+        b.colour = shade(FABRIC, [0.8, 1.0, 0.88][k]);
+        for n in 0..zs.len() - 1 {
+            let inside = 0.5 * (core(n) + core(n + 1));
+            for s in 0..section.len() {
+                let t = (s + 1) % section.len();
+                b.quad(at(n, s), at(n, t), at(n + 1, t), at(n + 1, s), Some(inside));
+            }
+        }
+        for n in [0, zs.len() - 1] {
+            for s in 1..section.len() - 1 {
+                b.tri(at(n, 0), at(n, s), at(n, s + 1), Some(core(zs.len() / 2)));
+            }
+        }
+    }
+    b
+}
+
+#[cfg(test)]
+mod sunroof_tests {
+    use super::*;
+
+    type Tri = [([u32; 3], [u32; 3], [u32; 4]); 3];
+
+    fn tris(m: &MeshBuilder) -> Vec<Tri> {
+        (0..m.pos.len())
+            .step_by(3)
+            .map(|t| std::array::from_fn(|k| (m.pos[t + k].map(f32::to_bits), m.nor[t + k].map(f32::to_bits), m.col[t + k].map(f32::to_bits))))
+            .collect()
+    }
+
+    /// Whether a point is at the roof opening: over it or on the folds at its rear edge.
+    fn at_roof(p: &[f32; 3]) -> bool {
+        let (front, rear) = CITY_ROOF_OPENING;
+        p[0] <= front + 1e-4 && p[0] >= rear - 0.06 && p[1] > 1.2 && p[1] < 1.42 && p[2].abs() <= 0.43
+    }
+
+    /// The driven city car in two parts is the driven city car: the body without its
+    /// fabric and the closed fabric are `build_driven`'s body triangle for triangle, in
+    /// every paint; glass and the rest untouched. Open and closed differ only at the roof:
+    /// the same body, and every point of the fabric (closed, opening, open) at the opening.
+    #[test]
+    fn city_roof_open_and_closed_differ_only_at_the_roof() {
+        for colour in 0..PALETTE.len() {
+            let whole = build_driven(VehicleKind::CityCar, colour);
+            let (vm, closed) = build_driven_city(colour);
+            assert_eq!((&vm.glass.pos, &vm.glass.nor, &vm.glass.col), (&whole.glass.pos, &whole.glass.nor, &whole.glass.col));
+            assert!(vm.axle.is_none() && vm.tied.is_empty() && !vm.wheels);
+            // Split in order: merging the two back gives the body as it was.
+            let (all, shell, cloth) = (tris(&whole.body), tris(&vm.body), tris(&closed));
+            assert_eq!(shell.len() + cloth.len(), all.len(), "colour {colour}");
+            let (mut s, mut c) = (0, 0);
+            for t in &all {
+                if s < shell.len() && shell[s] == *t {
+                    s += 1;
+                } else {
+                    assert!(c < cloth.len() && cloth[c] == *t, "colour {colour}: a triangle of neither part");
+                    c += 1;
+                }
+            }
+            // The closed fabric: the panel's 20 quads and the roll's 4 prisms, all at the
+            // roof; nothing dark is left over the opening, and no paint is the cloth's.
+            assert_eq!(cloth.len(), 20 * 2 + 4 * 4 * 2, "colour {colour}");
+            assert!(closed.pos.iter().all(at_roof), "colour {colour}");
+            assert!(closed.col.iter().all(|c| *c == FABRIC || *c == shade(FABRIC, 0.8)));
+            assert!(PALETTE[colour].1 != FABRIC && PALETTE[colour].1 != shade(FABRIC, 0.8));
+            // The body without it has a hole there: no triangle left inside the opening.
+            let (front, rear) = CITY_ROOF_OPENING;
+            for t in (0..vm.body.pos.len()).step_by(3) {
+                let m = (0..3).map(|k| Vec3::from(vm.body.pos[t + k])).sum::<Vec3>() / 3.0;
+                assert!(
+                    !(m.x < front - 0.01 && m.x > rear + 0.01 && m.y > 1.2 && m.z.abs() < 0.40),
+                    "colour {colour}: a triangle of the body at {m:?}, in the opening"
+                );
+            }
+        }
+        // The parked ones are not built from any of this (`city_car_prop_is_unchanged`).
+        let (front, rear) = CITY_ROOF_OPENING;
+        let mut last = 0.0f32;
+        for k in 1..=20 {
+            let open = k as f32 / 20.0;
+            let m = city_fabric(open);
+            assert!(m.pos.iter().all(at_roof), "open {open}");
+            assert!(m.pos.iter().flatten().chain(m.nor.iter().flatten()).all(|v| v.is_finite()));
+            // The cloth reaches forward to its front edge (the bar along it) or, at the
+            // end, to the folds' face; the folds grow all the way.
+            let edge = city_fabric_front(open);
+            let ahead = m.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+            assert!(ahead >= edge - 1e-4 && ahead <= (edge + 0.012).max(rear + 0.1), "open {open}: cloth to {ahead}, edge {edge}");
+            let top = m.pos.iter().map(|p| p[1]).fold(0.0f32, f32::max);
+            assert!(top >= last, "open {open}");
+            last = top;
+        }
+        // Folded right back: the opening is clear but for its last tenth, under a stack
+        // some 7 cm thick and as wide as the opening.
+        let m = city_fabric(1.0);
+        let ahead = m.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+        assert!(ahead < rear + 0.12 * (front - rear), "the folds reach {ahead}");
+        let body = city_body();
+        let thick = m.pos.iter().map(|p| p[1] - body.top_pt(rear - 0.02, p[2]).y).fold(0.0f32, f32::max);
+        assert!((0.06..0.08).contains(&thick), "folds {thick} m thick");
+        let wide = m.pos.iter().map(|p| p[2].abs()).fold(0.0f32, f32::max);
+        assert!((wide - body.ring(rear)[CITY_ROOF_EDGES.0].z).abs() < 0.002, "folds {wide} m to a side");
+        assert_eq!(city_fabric_front(0.0), front);
+        assert_eq!(city_fabric_front(1.0), rear);
+        assert_eq!(city_roof_stations(front), [0.34, 0.2, 0.03, -0.14, -0.3, -0.42]);
+        assert_eq!(city_roof_stations(rear), [rear]);
+    }
+
+    /// The parked city cars know nothing of the roof that opens (their meshes are held to
+    /// their hashes by `city_car_prop_is_unchanged`): each has its whole roof, the cloth
+    /// panel or the painted one, over the opening.
+    #[test]
+    fn parked_city_cars_keep_their_roofs() {
+        for colour in 0..PALETTE.len() {
+            let vm = build(VehicleKind::CityCar, colour);
+            // A parked car with the fabric roof has all of its panel; one without has paint there.
+            let (front, rear) = CITY_ROOF_OPENING;
+            let over = (0..vm.body.pos.len()).step_by(3).filter(|&t| {
+                let m = (0..3).map(|k| Vec3::from(vm.body.pos[t + k])).sum::<Vec3>() / 3.0;
+                let cloth = vm.body.col[t] == FABRIC;
+                cloth == city_variant(colour).0 && m.x < front && m.x > rear && m.y > 1.2 && m.z.abs() < 0.40
+            });
+            assert_eq!(over.count(), 40, "colour {colour}");
+        }
+    }
+}
+
 /// The city car's side windows (see `city_car`) and where its wipers' spindles sit.
 const CITY_DOOR_GLASS: [(f32, f32); 8] = [
     (0.535, 0.864),

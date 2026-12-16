@@ -155,6 +155,7 @@ pub const CAR: Section = Section {
     note: None,
     rows: &[
         row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4 / city car"),
+        row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
         row(&[Act(Action::Reset)], "reset the car where it is"),
         row(
             &[Act(Action::Restart)],

@@ -44,6 +44,15 @@
 - `telemetry.csv` gains a `car` column, and `7m --where` checks half that car's track
   either side (older recordings: the roadster's). The translucent and frame views rebuild
   the frame at most 60 times a second of driving instead of every frame.
+- The city car's fabric sunroof opens: J (remappable, **sunroof open / closed** in the
+  Keyboard tab), the drawer's **Car** row (**Sunroof: closed / open**) or
+  `--sunroof open|closed` for one run. The cloth folds back in a little over half a
+  second into a thick stack across the rear edge of the opening; open, the roof has a
+  real hole edged in the body's colour, the sky shows through it from the driver's seat
+  and daylight falls on the seats and the dashboard. Remembered with the car's other
+  options in `car.json`; the key does nothing on the other cars. The replay does not
+  record the roof and shows it as it is now. Closed, the car is as it was, and the parked
+  city cars are unchanged.
 
 ## 0.2.1
 

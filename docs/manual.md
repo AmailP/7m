@@ -50,11 +50,30 @@ turns with the steering and the floor lever goes where the gearbox is. Its rear 
 are drawn where the physics puts them: they lean in at the top under load and out as the
 tail rises, which you can see from the chase view in a hard corner.
 
-Two things in the **Car** row of the drawer belong to the city car only, both remembered
+Three things in the **Car** row of the drawer belong to the city car only, all remembered
 in `car.json`: **Gear changes** (assisted or by hand, below; `--no-shift-assist` for one
-run) and **Paint**, six period colours (the dashboard and the cabin's metal follow it;
-`--paint ivory` and so on for one run). The row's **Tyres** fit the other set of tyres
-(below). The engine key (L) and the 4x4 lever (X) do nothing on this car.
+run), **Paint**, six period colours (the dashboard and the cabin's metal follow it;
+`--paint ivory` and so on for one run) and **Sunroof** (below). The row's **Tyres** fit
+the other set of tyres (below). The engine key (L) and the 4x4 lever (X) do nothing on
+this car.
+
+### The city car's sunroof
+
+The city car you drive has a fabric roof, in every paint. J (remappable, **sunroof open /
+closed** in the Keyboard tab) or the **Car** row's **Sunroof: closed / open** unclips it
+at the screen and folds it back in a little over half a second, into a thick dark stack
+of folds across the rear edge of the opening, over the rear seats; the same again draws
+it forward. Open, there is a hole in the roof from just behind the screen's top to above
+the rear seats, edged in the body's colour: from the driver's seat the sky shows through
+it at the top of the view, and daylight falls on the seats, the floor and the top of the
+dashboard. The key does nothing on the other cars, and it works while paused and in the
+replay.
+
+The roof is as you left it at the next start (`car.json`, `"sunroof": "open"` or
+`"closed"`; closed until first opened); `--sunroof open` or `--sunroof closed` sets it
+for one run. It changes nothing about how the car drives or sounds. A replay does not
+record it: the replay, the rewind and a screenshot show the roof as it is now. The
+parked city cars keep their roofs shut.
 
 ### The city car's gearbox
 
@@ -181,6 +200,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | engine 2.0 l / 1.6 l (roadster) | L |
 | 4x4 lever in / out (hatchback 4x4) | X |
 | next car | O |
+| sunroof open / closed (city car) | J |
 | engine sound on / off | V |
 | screenshot with notes | I (F12 too) |
 
@@ -204,7 +224,7 @@ action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...)
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
 "camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
-[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...]}`. A file without the section, a missing action or an entry
+[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...], "sunroof": [...]}`. A file without the section, a missing action or an entry
 that does not make sense (an unknown name, a fixed key, more than two keys) gives that
 action its default keys.
 

@@ -824,7 +824,7 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
+            "{}{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
             s.car.params().engine.name,
             // (The engine key only where there is a swap; the 4x4 lever where there is one.)
             if s.kind.engine_swap() {
@@ -837,6 +837,16 @@ fn update_hud(
                     " | 4x4 {}{}",
                     if s.car.transfer_engaged() { "in" } else { "out" },
                     wheel.keys.hint(crate::keymap::Action::Transfer)
+                )
+            } else {
+                String::new()
+            },
+            // (The fabric roof on the city car.)
+            if s.kind == crate::cars::CarKind::CityCar {
+                format!(
+                    " | roof {}{}",
+                    if crate::cars::city_sunroof_open() { "open" } else { "closed" },
+                    wheel.keys.hint(crate::keymap::Action::Sunroof)
                 )
             } else {
                 String::new()

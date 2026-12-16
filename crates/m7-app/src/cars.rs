@@ -334,11 +334,12 @@ fn save_entry(path: &std::path::Path, key: &str, value: serde_json::Value) -> Re
 
 /// The city car's options, kept in `car.json` with the car chosen: whether its gearbox is
 /// shifted for the driver (double declutching and matching the revs; on unless turned
-/// off) and its paint (a `vehicles::PALETTE` name).
+/// off), its paint (a `vehicles::PALETTE` name) and whether its fabric roof is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CityOptions {
     pub shift_assist: bool,
     pub paint: usize,
+    pub sunroof_open: bool,
 }
 
 impl Default for CityOptions {
@@ -346,6 +347,7 @@ impl Default for CityOptions {
         CityOptions {
             shift_assist: true,
             paint: CITY_CAR_COLOUR,
+            sunroof_open: false,
         }
     }
 }
@@ -369,7 +371,19 @@ pub fn load_options_from(path: &std::path::Path) -> CityOptions {
     if let Some(i) = v["city_car_paint"].as_str().and_then(paint_by_name) {
         o.paint = i;
     }
+    if let Some(open) = v["sunroof"].as_str().and_then(sunroof_by_name) {
+        o.sunroof_open = open;
+    }
     o
+}
+
+/// The fabric roof's state by name: `open` or `closed`.
+pub fn sunroof_by_name(name: &str) -> Option<bool> {
+    match name.trim() {
+        "open" => Some(true),
+        "closed" => Some(false),
+        _ => None,
+    }
 }
 
 /// One of the city car's period paints by name.
@@ -385,7 +399,50 @@ pub fn save_options_to(path: &std::path::Path, o: CityOptions) -> Result<(), Str
         path,
         "city_car_paint",
         serde_json::json!(crate::vehicles::PALETTE[o.paint % crate::vehicles::PALETTE.len()].0),
+    )?;
+    save_entry(
+        path,
+        "sunroof",
+        serde_json::json!(if o.sunroof_open { "open" } else { "closed" }),
     )
+}
+
+/// Whether the city car's fabric roof is open, for this run (closed until
+/// `set_city_sunroof`): the drawn car follows it (`car_view`), folding the cloth back or
+/// drawing it forward.
+static CITY_SUNROOF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn city_sunroof_open() -> bool {
+    CITY_SUNROOF.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_city_sunroof(open: bool) {
+    CITY_SUNROOF.store(open, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Tests that open and close the roof take this first (the state is the run's, not a
+/// test's).
+#[cfg(test)]
+pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The sunroof key on a car of `kind`: the city car's fabric roof opens or closes (true);
+/// the other cars have none and nothing changes (false).
+pub fn toggle_sunroof(kind: CarKind) -> bool {
+    if kind != CarKind::CityCar {
+        return false;
+    }
+    set_city_sunroof(!city_sunroof_open());
+    true
+}
+
+/// The city car's options as they stand in this run (to save them): `shift_assist` is
+/// the sim's, the paint and the roof are the drawn car's.
+pub fn city_options_now(shift_assist: bool) -> CityOptions {
+    CityOptions {
+        shift_assist,
+        paint: city_car_colour(),
+        sunroof_open: city_sunroof_open(),
+    }
 }
 
 /// The city car's paint for this run (`CITY_CAR_COLOUR` until `set_city_paint`): the
@@ -404,8 +461,8 @@ pub fn set_city_paint(colour: usize) {
 }
 
 /// The city car's options for this run: the saved ones (not in tool runs), then
-/// `--paint NAME` and `--no-shift-assist` for this run only. Unknown paints are reported
-/// and ignored.
+/// `--paint NAME`, `--no-shift-assist` and `--sunroof open|closed` for this run only.
+/// Unknown paints and roof states are reported and ignored.
 pub fn options_from_args(args: &[String], tool_run: bool) -> CityOptions {
     let mut o = if tool_run {
         CityOptions::default()
@@ -431,6 +488,16 @@ pub fn options_from_args(args: &[String], tool_run: bool) -> CityOptions {
     }
     if args.iter().any(|a| a == "--no-shift-assist") {
         o.shift_assist = false;
+    }
+    if let Some(a) = args
+        .iter()
+        .position(|a| a == "--sunroof")
+        .and_then(|i| args.get(i + 1))
+    {
+        match sunroof_by_name(a) {
+            Some(open) => o.sunroof_open = open,
+            None => eprintln!("7m: --sunroof must be open or closed, not '{a}'"),
+        }
     }
     o
 }
@@ -495,9 +562,18 @@ mod tests {
         let o = CityOptions {
             shift_assist: false,
             paint: paint_by_name("pastel_blue").unwrap(),
+            sunroof_open: true,
         };
+        assert!(!CityOptions::default().sunroof_open, "the roof is closed unless opened");
         save_options_to(&path, o).unwrap();
         assert_eq!(load_options_from(&path), o);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("\"sunroof\":\"open\""));
+        // The roof alone: saved closed and open again, the other options kept.
+        for open in [false, true] {
+            let o = CityOptions { sunroof_open: open, ..o };
+            save_options_to(&path, o).unwrap();
+            assert_eq!(load_options_from(&path), o);
+        }
         assert_eq!(load_saved_from(&path), None, "no car chosen yet");
         for k in CarKind::ALL {
             save_to(&path, k).unwrap();
@@ -508,14 +584,23 @@ mod tests {
         save_options_to(&path, CityOptions::default()).unwrap();
         assert_eq!(load_saved_from(&path), Some(CarKind::CityCar));
         assert_eq!(load_options_from(&path), CityOptions::default());
-        std::fs::write(&path, "{\"car\": \"city-car\", \"city_car_paint\": \"tartan\", \"shift_assist\": 3}").unwrap();
+        std::fs::write(&path, "{\"car\": \"city-car\", \"city_car_paint\": \"tartan\", \"shift_assist\": 3, \"sunroof\": \"ajar\"}").unwrap();
         assert_eq!(load_options_from(&path), CityOptions::default());
+        // A file from before the roof opened: closed.
+        std::fs::write(&path, "{\"car\": \"city-car\", \"city_car_paint\": \"ivory\", \"shift_assist\": false}").unwrap();
+        let old = load_options_from(&path);
+        assert_eq!((old.shift_assist, crate::vehicles::PALETTE[old.paint].0, old.sunroof_open), (false, "ivory", false));
         let _ = std::fs::remove_dir_all(&dir);
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(from_args(&args(&["7m", "--car", "city-car"]), true), CarKind::CityCar);
         let o = options_from_args(&args(&["7m", "--paint", "ivory", "--no-shift-assist"]), true);
         assert_eq!((o.shift_assist, crate::vehicles::PALETTE[o.paint].0), (false, "ivory"));
         assert_eq!(options_from_args(&args(&["7m", "--paint", "tartan"]), true), CityOptions::default());
+        assert!(!o.sunroof_open);
+        assert!(options_from_args(&args(&["7m", "--sunroof", "open"]), true).sunroof_open);
+        assert!(!options_from_args(&args(&["7m", "--sunroof", "closed"]), true).sunroof_open);
+        assert_eq!(options_from_args(&args(&["7m", "--sunroof", "ajar"]), true), CityOptions::default());
+        assert_eq!(options_from_args(&args(&["7m", "--sunroof"]), true), CityOptions::default());
         assert_eq!(paint_by_name("metallic_grey"), None, "a later car's colour");
         // The city car: one engine, no 4x4 lever, a gearbox without synchromesh.
         let c = CarKind::CityCar;
@@ -535,6 +620,31 @@ mod tests {
         s.set_car(CarKind::Roadster);
         s.set_car(c);
         assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
+    }
+
+    /// The sunroof key: the city car's roof opens and closes; on the other cars nothing
+    /// happens, whatever the roof's state.
+    #[test]
+    fn sunroof_key_only_on_the_city_car() {
+        let _lock = SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for start in [false, true] {
+            set_city_sunroof(start);
+            for k in CarKind::ALL {
+                if k != CarKind::CityCar {
+                    assert!(!toggle_sunroof(k), "{k:?}");
+                    assert_eq!(city_sunroof_open(), start, "{k:?}");
+                }
+            }
+            assert!(toggle_sunroof(CarKind::CityCar));
+            assert_eq!(city_sunroof_open(), !start);
+            assert_eq!(city_options_now(false).sunroof_open, !start);
+            assert!(toggle_sunroof(CarKind::CityCar));
+            assert_eq!(city_sunroof_open(), start);
+        }
+        set_city_sunroof(false);
+        let o = city_options_now(true);
+        assert_eq!((o.shift_assist, o.paint, o.sunroof_open), (true, city_car_colour(), false));
+        assert_eq!((sunroof_by_name("open"), sunroof_by_name(" closed "), sunroof_by_name("Open")), (Some(true), Some(false), None));
     }
 
     /// The choice survives a restart: written, read back; a missing, broken or unknown

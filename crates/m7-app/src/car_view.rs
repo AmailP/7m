@@ -22,7 +22,7 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, spawn_car)
             .add_systems(
                 Update,
-                (respawn_car, update_car, update_cabin, apply_body_mode)
+                (respawn_car, update_car, update_cabin, update_sunroof, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
             );
@@ -125,6 +125,59 @@ struct GearLeverVis {
     /// The lever's frame in neutral.
     base: Quat,
     lean: Vec2,
+}
+
+/// The city car's fabric roof as drawn: how far open it is (0 closed, 1 folded right
+/// back; it follows `cars::city_sunroof_open` in `SUNROOF_SECONDS`), and the cloth's two
+/// meshes: the closed roof's own, and the one rebuilt while it moves and when open.
+#[derive(Component)]
+struct Sunroof {
+    open: f32,
+    closed: Handle<Mesh>,
+    moving: Handle<Mesh>,
+    lining: Handle<Mesh>,
+}
+
+/// A part that the roof's state shows or hides.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+enum RoofPart {
+    /// The cloth, outside: always there, its mesh follows the roof.
+    Fabric,
+    /// The cloth's underside, seen from the cabin while it moves.
+    Lining,
+    /// The cabin with the roof closed (lined right across).
+    CabinClosed,
+    /// The cabin with the roof not closed (no lining over the opening, daylight in it)
+    /// and the opening's edge.
+    CabinOpen,
+}
+
+impl RoofPart {
+    fn shown(self, open: f32) -> bool {
+        match self {
+            RoofPart::Fabric => true,
+            RoofPart::Lining => open > 0.0 && open < 1.0,
+            RoofPart::CabinClosed => open <= 0.0,
+            RoofPart::CabinOpen => open > 0.0,
+        }
+    }
+
+    fn visibility(self, open: f32) -> Visibility {
+        if self.shown(open) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        }
+    }
+}
+
+/// How long the fabric roof takes to fold back or to be drawn forward [s].
+pub const SUNROOF_SECONDS: f32 = 0.6;
+
+/// Where the cloth is with the roof `open` (0..1) on its way: eased at both ends.
+fn sunroof_eased(open: f32) -> f32 {
+    let t = open.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The model's frame of the city car (ground, footprint centre) in its chassis frame: the
@@ -714,7 +767,14 @@ fn spawn_prop_car(
         / 4.0;
     let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
     let offset = Vec3::new(phys.x - model.x, phys.y - model.y, 0.0);
-    let vm = vehicles::build_driven(kind, colour);
+    let city = kind == vehicles::VehicleKind::CityCar;
+    // (The city car's fabric roof is a part of its own: it opens.)
+    let (vm, fabric) = if city {
+        let (vm, fabric) = vehicles::build_driven_city(colour);
+        (vm, Some(fabric))
+    } else {
+        (vehicles::build_driven(kind, colour), None)
+    };
     let paint = vehicles::PALETTE[colour % vehicles::PALETTE.len()].1;
     let body_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -739,7 +799,6 @@ fn spawn_prop_car(
         perceptual_roughness: 0.55,
         ..default()
     });
-    let city = kind == vehicles::VehicleKind::CityCar;
     let (wheel_c, axis, base) = if city {
         crate::city_cabin::wheel_place()
     } else {
@@ -788,9 +847,41 @@ fn spawn_prop_car(
                 use crate::city_cabin as cc;
                 use bevy::light::NotShadowReceiver;
                 let mat = || MeshMaterial3d(cabin_mat.clone());
+                // The roof as it stands (no folding when the car is put down), and what
+                // follows it: the cloth, and the cabin under a closed roof or an open one.
+                let open = if crate::cars::city_sunroof_open() { 1.0 } else { 0.0 };
+                let closed = meshes.add(fabric.unwrap_or_default().build());
+                let moving = meshes.add(vehicles::city_fabric(1.0).build());
+                let lining = meshes.add(cc::fabric_lining(0.5).build());
+                let cloth = if open > 0.0 { moving.clone() } else { closed.clone() };
                 let (painted, trim) = cc::split_trim(cc::cabin(paint));
-                p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat(), at));
-                p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(trim.build())), MeshMaterial3d(cabin_mats[1].clone()), at));
+                let (mut painted_open, mut trim_open) = cc::split_trim(cc::cabin_open(paint));
+                cc::sky_lit(&mut painted_open);
+                cc::sky_lit(&mut trim_open);
+                let mut frame = cc::roof_frame(paint);
+                cc::sky_lit(&mut frame);
+                p.spawn((BodyPart, Sunroof { open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
+                    .with_children(|r| {
+                        let part = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
+                        r.spawn((part(RoofPart::Fabric), Mesh3d(cloth), MeshMaterial3d(body_mat.clone())));
+                        r.spawn((part(RoofPart::Lining), NotShadowReceiver, Mesh3d(lining), mat()));
+                        r.spawn((part(RoofPart::CabinClosed), NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat()));
+                        r.spawn((
+                            part(RoofPart::CabinClosed),
+                            NotShadowReceiver,
+                            Mesh3d(meshes.add(trim.build())),
+                            MeshMaterial3d(cabin_mats[1].clone()),
+                        ));
+                        for m in [painted_open, frame] {
+                            r.spawn((part(RoofPart::CabinOpen), NotShadowReceiver, Mesh3d(meshes.add(m.build())), mat()));
+                        }
+                        r.spawn((
+                            part(RoofPart::CabinOpen),
+                            NotShadowReceiver,
+                            Mesh3d(meshes.add(trim_open.build())),
+                            MeshMaterial3d(cabin_mats[1].clone()),
+                        ));
+                    });
                 p.spawn((
                     BodyPart,
                     NotShadowReceiver,
@@ -1393,6 +1484,53 @@ fn needle_transform(n: &SpeedoNeedle, kmh: f32) -> Transform {
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
+/// The city car's fabric roof follows `cars::city_sunroof_open`: the cloth slides back
+/// into its folds (or forward again) in `SUNROOF_SECONDS`, its mesh rebuilt as it goes;
+/// the lining over the opening goes with it, and the cabin is the open roof's as soon as
+/// the cloth leaves the screen's top.
+fn update_sunroof(
+    time: Res<Time>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut q_roof: Query<(&mut Sunroof, &Children)>,
+    mut q_parts: Query<(&RoofPart, &mut Visibility, &mut Mesh3d)>,
+) {
+    let want = if crate::cars::city_sunroof_open() { 1.0 } else { 0.0 };
+    for (mut roof, children) in &mut q_roof {
+        if roof.open == want {
+            continue;
+        }
+        let step = time.delta_secs().min(0.1) / SUNROOF_SECONDS;
+        roof.open = if want > roof.open { (roof.open + step).min(1.0) } else { (roof.open - step).max(0.0) };
+        let open = roof.open;
+        if open > 0.0 {
+            let at = sunroof_eased(open);
+            for (h, m) in [
+                (&roof.moving, crate::vehicles::city_fabric(at)),
+                (&roof.lining, crate::city_cabin::fabric_lining(at)),
+            ] {
+                if let Some(mut existing) = meshes.get_mut(h) {
+                    *existing = m.build();
+                }
+            }
+        }
+        for &c in children {
+            let Ok((part, mut vis, mut mesh)) = q_parts.get_mut(c) else {
+                continue;
+            };
+            let v = part.visibility(open);
+            if *vis != v {
+                *vis = v;
+            }
+            if *part == RoofPart::Fabric {
+                let h = if open > 0.0 { &roof.moving } else { &roof.closed };
+                if mesh.0 != *h {
+                    mesh.0 = h.clone();
+                }
+            }
+        }
+    }
+}
+
 fn apply_body_mode(
     settings: Res<ViewSettings>,
     mut assets: ResMut<CarAssets>,
@@ -1456,7 +1594,7 @@ mod tests {
             .init_resource::<ViewSettings>()
             .init_resource::<crate::telemetry::Rewind>()
             .add_systems(Startup, spawn_car)
-            .add_systems(Update, (respawn_car, update_car, update_cabin, apply_body_mode).chain());
+            .add_systems(Update, (respawn_car, update_car, update_cabin, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();
         sim.set_car(kind);
         app.insert_resource(SimRes(sim));
@@ -1551,6 +1689,94 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(count(&mut app), (4, 0, 2, 0, 0));
+    }
+
+    /// The city car's fabric roof: closed until opened; the sunroof key does nothing on
+    /// the other cars; on the city car the cloth folds back in about `SUNROOF_SECONDS`
+    /// (never jumping forward again on the way), the cabin under it changes to the open
+    /// roof's, and it all comes back; a car put down with the roof open has it open at
+    /// once.
+    #[test]
+    fn city_sunroof_opens_and_closes() {
+        use crate::cars;
+        let _lock = cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        cars::set_city_sunroof(false);
+        let frame = std::time::Duration::from_millis(50);
+        let new = || {
+            let mut app = app(CarKind::CityCar);
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame));
+            app.update();
+            app
+        };
+        // (How far open; the cloth's mesh is the closed roof's; its vertices; the parts shown.)
+        let state = |app: &mut App| {
+            let w = app.world_mut();
+            let mut q = w.query::<&Sunroof>();
+            let roof = q.single(w).unwrap();
+            let (open, closed) = (roof.open, roof.closed.clone());
+            let mut q = w.query::<(&RoofPart, &Visibility, &Mesh3d)>();
+            let mut shown = Vec::new();
+            let mut cloth = (false, 0);
+            for (part, vis, mesh) in q.iter(w) {
+                assert_eq!(*vis == Visibility::Inherited, part.shown(open), "{part:?} at {open}");
+                if *vis == Visibility::Inherited {
+                    shown.push(*part);
+                }
+                if *part == RoofPart::Fabric {
+                    cloth = (mesh.0 == closed, w.resource::<Assets<Mesh>>().get(&mesh.0).unwrap().count_vertices());
+                }
+            }
+            let count = |p: RoofPart| shown.iter().filter(|&&s| s == p).count();
+            (open, cloth.0, cloth.1, [RoofPart::Fabric, RoofPart::Lining, RoofPart::CabinClosed, RoofPart::CabinOpen].map(count))
+        };
+        let closed_n = crate::vehicles::build_driven_city(cars::city_car_colour()).1.pos.len();
+        let open_n = crate::vehicles::city_fabric(1.0).pos.len();
+        let mut app = new();
+        assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
+        // The key on the other cars: nothing.
+        assert!(!cars::toggle_sunroof(CarKind::Roadster) && !cars::toggle_sunroof(CarKind::Hatchback4x4));
+        assert!(!cars::city_sunroof_open());
+        app.update();
+        assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
+        for (want, end) in [(1.0f32, (1.0, false, open_n, [1, 0, 0, 3])), (0.0, (0.0, true, closed_n, [1, 0, 2, 0]))] {
+            assert!(cars::toggle_sunroof(CarKind::CityCar));
+            assert_eq!(cars::city_sunroof_open(), want > 0.0);
+            let (mut was, mut frames) = (1.0 - want, 0);
+            while was != want {
+                app.update();
+                frames += 1;
+                let (open, closed_mesh, _, shown) = state(&mut app);
+                assert!((open - was) * (want - was) > 0.0, "frame {frames}: from {was} to {open} on the way to {want}");
+                assert!((open - was).abs() <= frame.as_secs_f32() / SUNROOF_SECONDS + 1e-4 || open == want);
+                if open > 0.0 && open < 1.0 {
+                    // On the way: the cloth's moving mesh, its underside, the open cabin.
+                    assert!(!closed_mesh);
+                    assert_eq!(shown, [1, 1, 0, 3]);
+                }
+                was = open;
+                assert!(frames < 40);
+            }
+            assert!(frames >= 2 && frames as f32 * frame.as_secs_f32() < SUNROOF_SECONDS + 0.11, "{frames} frames");
+            assert_eq!(state(&mut app), end);
+            app.update();
+            assert_eq!(state(&mut app), end);
+        }
+        // Put down with the roof open (a new run, another paint): open at once.
+        cars::set_city_sunroof(true);
+        let mut app = new();
+        assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
+        // Another car has no roof to open; back in the city car it is still open.
+        app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::Hatchback4x4);
+        app.update();
+        app.update();
+        assert!(app.world_mut().query::<&Sunroof>().iter(app.world()).next().is_none());
+        assert!(app.world_mut().query::<&RoofPart>().iter(app.world()).next().is_none());
+        app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::CityCar);
+        app.update();
+        app.update();
+        assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
+        cars::set_city_sunroof(false);
+        assert!(sunroof_eased(0.0) == 0.0 && sunroof_eased(1.0) == 1.0 && sunroof_eased(0.5) == 0.5);
     }
 
     /// The city car driven off screen (pull away, change up through its gearbox, steer,

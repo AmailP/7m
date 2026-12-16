@@ -10,6 +10,12 @@
 //! two low black seats with red piping; a long thin gear lever and the handbrake on the
 //! floor between them.
 //!
+//! The fabric roof opens (`cars::city_sunroof_open`, drawn by `car_view`): `cabin_open` is
+//! the cabin without the lining over the roof's opening, `roof_frame` the opening's painted
+//! edge, `fabric_lining` the cloth's underside while it moves, and `sky_lit` the daylight
+//! that an open roof lets in (the cabin is drawn unshadowed, so the sun is there already;
+//! the open roof adds the sky's share on what faces it).
+//!
 //! All in the model's frame (ground, footprint centre; X forward, Y up, Z right). The
 //! moving parts (steering wheel, speedometer needle, gear lever) are meshes of their own in
 //! their own frames, placed by `car_view`.
@@ -246,14 +252,133 @@ pub fn split_trim(b: MeshBuilder) -> (MeshBuilder, MeshBuilder) {
     (painted, trim)
 }
 
-/// The cabin (see the module's notes) for a body painted `paint`.
+/// The cabin (see the module's notes) for a body painted `paint`, the fabric roof closed.
 pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
+    cabin_with(paint, false)
+}
+
+/// The cabin with the fabric roof open: no lining over the roof's opening (the cloth was
+/// the lining there; `roof_frame` edges the hole), the rest as `cabin`.
+pub fn cabin_open(paint: [f32; 4]) -> MeshBuilder {
+    cabin_with(paint, true)
+}
+
+/// Whether the roof strip between stations `x0` and `x1` (front, back), segment `i` of
+/// `CityShell::roof`'s points, lies in the roof's opening.
+fn in_opening(x0: f32, x1: f32, i: usize) -> bool {
+    let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+    x0 <= front + 1e-4 && x1 >= rear - 1e-4 && OPENING_SEGS.contains(&i)
+}
+
+/// The segments of `CityShell::roof`'s points that the opening spans (between the roof's
+/// corners).
+const OPENING_SEGS: std::ops::Range<usize> = 2..6;
+
+/// The lining's depth under the shell's surface, and the opening's edge's [m].
+const LINING: f32 = 0.008;
+const FRAME: f32 = 0.026;
+
+/// A point of the shell moved in towards the cabin's middle.
+fn inset(p: Vec3, d: f32) -> Vec3 {
+    p + (Vec3::new(p.x, 0.75, 0.0) - p).normalize() * d
+}
+
+/// The edge of the roof's opening, seen with the roof open: the painted metal turned down
+/// all round the hole, from the roof's surface to a lip below the lining, facing the hole.
+pub fn roof_frame(paint: [f32; 4]) -> MeshBuilder {
+    let shell = CityShell::new();
+    let mut b = MeshBuilder::new();
+    b.colour = [paint[0] * 0.9, paint[1] * 0.9, paint[2] * 0.9, 1.0];
+    let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+    let centre = Vec3::new(0.5 * (front + rear), shell.top(0.5 * (front + rear), 0.0).y - 0.01, 0.0);
+    let xs = crate::vehicles::city_roof_stations(front);
+    let (lo, hi) = (OPENING_SEGS.start, OPENING_SEGS.end);
+    // Round the hole: along the right edge going back, across the back, forward along the
+    // left edge, across the front.
+    let mut round: Vec<Vec3> = xs.iter().map(|&x| shell.roof(x)[lo]).collect();
+    round.extend(shell.roof(rear)[lo + 1..hi].iter().copied());
+    round.extend(xs.iter().rev().map(|&x| shell.roof(x)[hi]));
+    round.extend(shell.roof(front)[lo + 1..hi].iter().rev().copied());
+    for k in 0..round.len() {
+        let (p, q) = (round[k], round[(k + 1) % round.len()]);
+        let mid = 0.5 * (p + q);
+        b.quad(p, q, inset(q, FRAME), inset(p, FRAME), Some(mid + (mid - centre)));
+    }
+    b
+}
+
+/// The underside of the fabric while it moves (`open` above 0, below 1): the lining in the
+/// opening from the cloth's front edge back, facing down into the cabin.
+pub fn fabric_lining(open: f32) -> MeshBuilder {
+    let shell = CityShell::new();
+    let mut b = MeshBuilder::new();
+    b.colour = LINER;
+    let roof = |x: f32| -> Vec<Vec3> { shell.roof(x).into_iter().map(|p| inset(p, LINING)).collect() };
+    let xs = crate::vehicles::city_roof_stations(crate::vehicles::city_fabric_front(open));
+    for w in xs.windows(2) {
+        let (r0, r1) = (roof(w[0]), roof(w[1]));
+        for i in OPENING_SEGS {
+            let mid = 0.25 * (r0[i] + r0[i + 1] + r1[i + 1] + r1[i]);
+            b.quad(r0[i], r0[i + 1], r1[i + 1], r1[i], Some(mid + Vec3::Y));
+        }
+    }
+    let n = b.pos.len();
+    crate::vehicles::smooth_normals(&mut b, 0..n, 60.0);
+    b
+}
+
+/// Daylight through the open roof, on a cabin mesh: each point is lifted by the share of
+/// the sky it sees through the opening (the opening's form factor at the point, facing as
+/// the surface does; nothing in the cabin shades anything else). The seats' tops, the
+/// floor and the top of the dashboard gain most; what faces down or away gains nothing.
+/// Black stays black (the trim keeps its place in `split_trim`).
+pub fn sky_lit(b: &mut MeshBuilder) {
+    let shell = CityShell::new();
+    let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+    // (The folded cloth stands over the opening's last tenth.)
+    let rear = rear + 0.1 * (front - rear);
+    let (nx, nz) = (6usize, 5usize);
+    let half = shell.roof(0.0)[OPENING_SEGS.start].z;
+    let area = (front - rear) * 2.0 * half / (nx * nz) as f32;
+    let samples: Vec<Vec3> = (0..nx * nz)
+        .map(|k| {
+            let x = front + (rear - front) * ((k / nz) as f32 + 0.5) / nx as f32;
+            let z = half * (2.0 * ((k % nz) as f32 + 0.5) / nz as f32 - 1.0);
+            shell.top(x, z)
+        })
+        .collect();
+    for v in 0..b.pos.len() {
+        let (p, n) = (Vec3::from(b.pos[v]), Vec3::from(b.nor[v]));
+        let mut sky = 0.0f32;
+        for s in &samples {
+            let d = *s - p;
+            // (Not what lies in the roof itself, at the opening's edge.)
+            if d.y < 0.05 {
+                continue;
+            }
+            let r2 = d.length_squared().max(0.04);
+            let d = d.normalize_or_zero();
+            sky += n.dot(d).max(0.0) * d.y.max(0.0) * area / (std::f32::consts::PI * r2);
+        }
+        let c = &mut b.col[v];
+        let top = c[0].max(c[1]).max(c[2]).max(1e-3);
+        // (No brighter than white; and what `split_trim` takes for black trim stays so.)
+        let limit = if top < 0.12 { 0.119 } else { 1.0 };
+        let k = (1.0 + SKY_GAIN * sky.min(0.5)).min((limit / top).max(1.0));
+        for x in &mut c[..3] {
+            *x *= k;
+        }
+    }
+}
+
+/// How much a full sky brightens a colour (see `sky_lit`; colours are sRGB).
+const SKY_GAIN: f32 = 3.0;
+
+fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     let shell = CityShell::new();
     let mut b = MeshBuilder::new();
     let shade = |c: [f32; 4], k: f32| [c[0] * k, c[1] * k, c[2] * k, 1.0];
-    // A point of the shell moved in towards the cabin's middle (the lining lies on the
-    // inside of the metal).
-    let inset = |p: Vec3, d: f32| p + (Vec3::new(p.x, 0.75, 0.0) - p).normalize() * d;
+    // (`inset`: the lining lies on the inside of the metal.)
     // A facing-in quad on points of the lining.
     let lined = |b: &mut MeshBuilder, q: [Vec3; 4]| {
         let mid = 0.25 * (q[0] + q[1] + q[2] + q[3]);
@@ -374,7 +499,9 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     for w in [CityShell::SCREEN.1, 0.34, 0.2, 0.03, -0.14, -0.3, -0.42, -0.575, -0.70, -0.805].windows(2) {
         let (r0, r1) = (roof(w[0]), roof(w[1]));
         for i in 0..r0.len() - 1 {
-            lined(&mut b, [r0[i], r0[i + 1], r1[i + 1], r1[i]]);
+            if !(roof_open && in_opening(w[0], w[1], i)) {
+                lined(&mut b, [r0[i], r0[i + 1], r1[i + 1], r1[i]]);
+            }
         }
     }
     let l1 = b.pos.len();
@@ -750,6 +877,10 @@ mod tests {
             assert!(p[0] < 0.94 && p[0] > -1.07 && p[1] > 0.18 && p[1] < 1.33 && p[2].abs() < 0.66, "{p:?}");
         }
         assert!(c.pos.len() / 3 < 6000, "{} triangles", c.pos.len() / 3);
+        // (The open roof's cabin and the opening's edge too.)
+        for p in cabin_open([0.7, 0.1, 0.1, 1.0]).pos.iter().chain(&roof_frame([0.7, 0.1, 0.1, 1.0]).pos) {
+            assert!(p[0] < 0.94 && p[0] > -1.07 && p[1] > 0.18 && p[1] < 1.33 && p[2].abs() < 0.66, "{p:?}");
+        }
         // The lever: neutral upright in its gate, each gear its own place.
         let mut seen = vec![lever_lean(0)];
         for g in [-1, 1, 2, 3, 4] {
@@ -757,5 +888,90 @@ mod tests {
             assert!(!seen.contains(&l));
             seen.push(l);
         }
+    }
+
+    /// The cabin under the open roof is the closed roof's less the lining over the
+    /// opening: 20 quads fewer, every other triangle as it was but for the lining's
+    /// shading round the hole; nothing is left under the opening above head height, and the
+    /// opening's edge runs round it. The cloth's underside while it moves covers what is
+    /// left of the opening. Daylight through the opening: the seats' tops gain, what faces
+    /// down gains nothing, nothing gets darker, and the black trim stays trim.
+    #[test]
+    fn cabin_under_the_open_roof() {
+        let paint = [0.7, 0.1, 0.1, 1.0];
+        let (closed, open) = (cabin(paint), cabin_open(paint));
+        assert_eq!(closed.pos.len() - open.pos.len(), 20 * 6);
+        let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+        let shell = CityShell::new();
+        let half = shell.roof(0.0)[OPENING_SEGS.start].z;
+        let centre = |m: &MeshBuilder, t: usize| (0..3).map(|k| Vec3::from(m.pos[t + k])).sum::<Vec3>() / 3.0;
+        let overhead = |c: Vec3| c.x < front && c.x > rear && c.z.abs() < half && c.y > 1.2;
+        let key = |m: &MeshBuilder, t: usize| [0, 1, 2].map(|k| (m.pos[t + k].map(f32::to_bits), m.col[t + k].map(f32::to_bits)));
+        let mut at = 0;
+        let mut gone = 0;
+        for t in (0..closed.pos.len()).step_by(3) {
+            if at < open.pos.len() && key(&closed, t) == key(&open, at) {
+                assert!(!overhead(centre(&open, at)));
+                // (Shaded as before, but for the lining next to the hole.)
+                let same = (0..3).all(|k| closed.nor[t + k] == open.nor[at + k]);
+                assert!(same || closed.col[t] == LINER, "triangle {t}");
+                at += 3;
+            } else {
+                assert!(overhead(centre(&closed, t)) && closed.col[t] == LINER, "triangle {t} at {:?}", centre(&closed, t));
+                gone += 1;
+            }
+        }
+        assert_eq!((at, gone), (open.pos.len(), 40));
+        // The opening's edge: a closed band round the hole, from the roof's surface down
+        // past the lining, facing the hole's middle.
+        let frame = roof_frame(paint);
+        assert_eq!(frame.pos.len(), 2 * (5 + 4) * 6);
+        let mid = Vec3::new(0.5 * (front + rear), 1.28, 0.0);
+        for t in (0..frame.pos.len()).step_by(3) {
+            let c = centre(&frame, t);
+            assert!(Vec3::from(frame.nor[t]).dot(mid - c) > 0.0, "the edge at {c:?} faces away from the hole");
+            assert!(c.x <= front + 1e-3 && c.x >= rear - 1e-3 && c.z.abs() <= half + 1e-3);
+        }
+        let depth = frame.pos.iter().map(|p| shell.top(p[0], p[2]).y - p[1]).fold(0.0f32, f32::max);
+        assert!(depth > LINING + 0.01 && depth < 0.04, "the edge is {depth} m deep");
+        // The cloth's underside, half way: from its front edge to the opening's rear edge.
+        let under = fabric_lining(0.5);
+        let x0 = under.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+        let x1 = under.pos.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+        assert!((x0 - 0.5 * (front + rear)).abs() < 1e-3 && (x1 - rear).abs() < 1e-3);
+        assert!(under.nor.iter().all(|n| n[1] < -0.7), "it faces down");
+        assert!(fabric_lining(1.0).pos.is_empty());
+        // Daylight.
+        let (mut painted, mut trim) = split_trim(cabin_open(paint));
+        let (painted_was, trim_was) = (painted.col.clone(), trim.col.clone());
+        sky_lit(&mut painted);
+        sky_lit(&mut trim);
+        let gain = |m: &MeshBuilder, was: &[[f32; 4]], v: usize| m.col[v][0].max(m.col[v][1]).max(m.col[v][2]) / was[v][0].max(was[v][1]).max(was[v][2]);
+        let (mut most, mut seat_top) = (1.0f32, 1.0f32);
+        for (m, was) in [(&painted, &painted_was), (&trim, &trim_was)] {
+            for v in 0..m.pos.len() {
+                let g = gain(m, was, v);
+                assert!(g >= 1.0 - 1e-6 && g <= 1.0 + SKY_GAIN * 0.5 + 1e-4 && m.col[v].iter().all(|c| *c <= 1.0 + 1e-6), "{:?}", m.col[v]);
+                if m.nor[v][1] < -0.9 {
+                    assert!(g < 1.05, "a point facing down gains {g}");
+                }
+                most = most.max(g);
+                let p = m.pos[v];
+                if m.nor[v][1] > 0.9 && (p[1] - 0.46).abs() < 0.02 && p[0] > -0.4 && p[0] < 0.2 && p[2].abs() < 0.55 {
+                    seat_top = seat_top.max(g);
+                }
+            }
+        }
+        assert!(seat_top > 1.2 && most < 2.6, "seat cushions x{seat_top}, most x{most}");
+        let (again, trim_again) = split_trim({
+            let mut all = MeshBuilder::new();
+            for m in [&painted, &trim] {
+                all.pos.extend_from_slice(&m.pos);
+                all.nor.extend_from_slice(&m.nor);
+                all.col.extend_from_slice(&m.col);
+            }
+            all
+        });
+        assert_eq!((again.pos.len(), trim_again.pos.len()), (painted.pos.len(), trim.pos.len()), "the trim is still the trim");
     }
 }

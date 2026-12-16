@@ -256,6 +256,17 @@ pub(crate) fn gather_input(
             }
         }
     }
+    if just(Action::Sunroof) && crate::cars::toggle_sunroof(sim.0.kind) {
+        // The city car's fabric roof (the other cars have none: nothing happens); saved
+        // with its other options.
+        let o = crate::cars::city_options_now(sim.0.shift_assist);
+        info!("sunroof: {}", if o.sunroof_open { "open" } else { "closed" });
+        if choice.persist {
+            if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
+                warn!("{e}");
+            }
+        }
+    }
     if just(Action::NextScene) && !flags.paused {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
         let next = sim.0.scene.next();
