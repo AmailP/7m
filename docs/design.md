@@ -1044,7 +1044,7 @@ reach of the side roads).
     vertices' and lattice nodes' heights for the scenery set on them), and a piece's
     lattice heights read for its measurement go to its mesh. The memos (`LodMemo`) hold
     what the terrain alone decides and are bounded: two generations of `MEMO_GEN` pieces
-    each, about 9-12 MB after a run along the route at 200 km/h (55 MB and growing
+    each, about 7-8 MB after a run along the route at 200 km/h (55 MB and growing
     before), the process at 617 MB at most against 670 MB (569 MB before coarse pieces
     were measured). Pieces' lattices read for their measurement, building 303 chunks
     along the route: 64 per chunk on full geometry, as before, and 79 on `low` (100
