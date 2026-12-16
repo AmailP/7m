@@ -66,6 +66,7 @@ fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
         ],
         VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::CityCar],
         VehicleKind::Hatchback4x4 => &[VehicleKind::Hatchback4x4],
+        VehicleKind::CupHatchback => &[VehicleKind::CupHatchback],
         VehicleKind::CityCar => &[VehicleKind::CityCar],
     }
 }
@@ -1436,6 +1437,10 @@ mod tests {
             if list.len() >= 60 {
                 // Every kind among them, city cars the most.
                 for k in VehicleKind::ALL {
+                    // (the cup hatchback is a racing car: not parked at the roadside)
+                    if k == VehicleKind::CupHatchback {
+                        continue;
+                    }
                     let n = list.iter().filter(|p| p.kind == k).count();
                     assert!(n > 0, "{}: no {}", sc.name, k.name());
                     assert!(

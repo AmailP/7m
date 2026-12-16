@@ -97,8 +97,8 @@ impl Defaults {
 pub fn defaults(kind: CarKind, current: &CarParams) -> Defaults {
     let mut factory = kind.params();
     let mut now = factory.clone();
-    if let Some(set) = tuning::city_tyres(current) {
-        tuning::fit_city_tyres(&mut factory, set);
+    if let Some(set) = tuning::tyres_of(current) {
+        tuning::fit_tyres(&mut factory, set);
         now = factory.clone();
         for t in tuning::all().iter().filter(|t| tuning::is_pressure(t)) {
             (t.set)(&mut now, (t.get)(current));
@@ -107,15 +107,17 @@ pub fn defaults(kind: CarKind, current: &CarParams) -> Defaults {
     Defaults { factory, now }
 }
 
-fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::CityTyres, String> {
-    if !kind.crash_box() {
+fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::TyreChoice, String> {
+    let p = kind.params();
+    let sets = tuning::tyre_choices(&p);
+    if sets.is_empty() {
         return Err(format!("the {} has one set of tyres", kind.label()));
     }
-    tuning::city_tyres_by_key(key).ok_or_else(|| {
+    tuning::tyres_by_key(&p, key).ok_or_else(|| {
         format!(
             "unknown tyres '{key}'; the {} has: {}",
             kind.label(),
-            tuning::CityTyres::ALL.map(tuning::city_tyres_key).join(", ")
+            sets.iter().map(|s| s.key()).collect::<Vec<_>>().join(", ")
         )
     })
 }
@@ -248,8 +250,8 @@ fn status(sim: &Sim) -> Value {
     if sim.kind.has_transfer() {
         v["four_wheel_drive"] = json!(sim.car.transfer_engaged());
     }
-    if let Some(set) = tuning::city_tyres(sim.car.params()) {
-        v["tyres"] = json!(tuning::city_tyres_key(set));
+    if let Some(set) = tuning::tyres_of(sim.car.params()) {
+        v["tyres"] = json!(set.key());
     }
     if sim.kind.crash_box() {
         // A gearbox without synchromesh: who matches the revs, and what it is doing.
@@ -381,7 +383,7 @@ pub fn setup_from_json_for(
     // (The tyre set before the values: the pressures and any tyre setting go on it.)
     if let Some(key) = doc.get("tyres").and_then(Value::as_str) {
         let set = tyres_by_key(kind, key).map_err(|e| format!("setup '{name}': {e}"))?;
-        tuning::fit_city_tyres(&mut p, set);
+        tuning::fit_tyres(&mut p, set);
     }
     if let Some(values) = doc.get("values") {
         let values = values
@@ -556,7 +558,12 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             }
             let e = engine_by_code(kind, code)?;
             let old = ctx.sim.car.params().engine.name;
-            ctx.sim.car.set_engine(e);
+            if kind == CarKind::CupHatchback {
+                // (Kept for the next time the car is chosen.)
+                ctx.sim.set_cup_engine(code)?;
+            } else {
+                ctx.sim.car.set_engine(e);
+            }
             let new = ctx.sim.car.params().engine.name;
             ctx.toasts.push(format!("engine: {new}"));
             Ok(json!({"old": old, "new": new, "car_kept_motion": true}))
@@ -565,11 +572,15 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "set_tyres" => {
             let set = tyres_by_key(kind, str_arg(req, "tyres")?)?;
             let mut p = ctx.sim.car.params().clone();
-            let old = tuning::city_tyres(&p).map(tuning::city_tyres_key);
-            tuning::fit_city_tyres(&mut p, set);
+            let old = tuning::tyres_of(&p).map(|s| s.key());
+            tuning::fit_tyres(&mut p, set);
             let kept = apply(ctx, p)?;
+            if let tuning::TyreChoice::Cup(s) = set {
+                // (Kept for the next time the car is chosen.)
+                ctx.sim.cup_tyres = s;
+            }
             ctx.toasts.push(format!("tyres: {}", set.name()));
-            Ok(json!({"old": old, "new": tuning::city_tyres_key(set), "car_kept_motion": kept}))
+            Ok(json!({"old": old, "new": set.key(), "car_kept_motion": kept}))
         }
 
         "save_setup" => {
@@ -589,8 +600,8 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             } else {
                 json!({"car": kind.key(), "engine": engine_code(&p.engine), "values": values})
             };
-            if let Some(set) = tuning::city_tyres(p) {
-                doc["tyres"] = json!(tuning::city_tyres_key(set));
+            if let Some(set) = tuning::tyres_of(p) {
+                doc["tyres"] = json!(set.key());
             }
             crate::store::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
             let path = dir.join(format!("{name}.json"));

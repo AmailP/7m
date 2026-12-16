@@ -15,6 +15,7 @@ pub mod integrate;
 pub mod params;
 pub mod suspension;
 pub mod terrain;
+pub mod twist;
 pub mod tyre;
 
 pub use car::{Car, CarInfo, Controls, Fault, Telemetry, WheelTelemetry, STATE_LEN};

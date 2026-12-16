@@ -1,9 +1,10 @@
 # 7m
 
-A low-fi driving game with sim-level physics: three very different cars on 29 km of real
+A low-fi driving game with sim-level physics: four very different cars on 29 km of real
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
-cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4 and a 1960s
-rear-engined city car, each built from its own measurements. The cars are simulated, not
+cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
+rear-engined city car and a front-drive club racing hatchback on slicks, each built from
+its own measurements. The cars are simulated, not
 scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and swinging-arm
 suspension, Magic Formula tyres, and an engine, clutch, gearbox and differential. Every
 slide comes out of the physics.
@@ -71,8 +72,8 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Three cars, switched with O (or start with `7m --car hatchback-4x4` or
-`7m --car city-car`):
+Four cars, switched with O (or start with `7m --car hatchback-4x4`,
+`7m --car city-car` or `7m --car cup-hatchback`):
 
 - **The roadster**: about 500 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -82,6 +83,10 @@ Three cars, switched with O (or start with `7m --car hatchback-4x4` or
   synchromesh. The game double-declutches for you unless you ask to do it by hand, a
   change takes a second or two, and its balance follows its tyre pressures. The fabric
   sunroof opens and closes (J), and it comes in six paints.
+- **The cup hatchback**: a stripped and caged front-drive supermini for one-make club
+  racing, on slicks or road tyres, with a 130 bhp cup engine or a 168 bhp free-intake one
+  (L). Lift off mid-corner and the tail comes round; push hard and the inside rear wheel
+  goes light.
 
 ![The hatchback 4x4 in Finale](docs/img/hatchback-4x4.png)
 
@@ -89,8 +94,10 @@ Three cars, switched with O (or start with `7m --car hatchback-4x4` or
 
 ![From the city car's seat](docs/img/city-car-cockpit.png)
 
-See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4 and the city car
-came after version 0.2.1: until the next release they are in a build from source
+![The cup hatchback on the coast road](docs/img/cup-hatchback.png)
+
+See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car and the cup
+hatchback came after version 0.2.1: until the next release they are in a build from source
 ([developing](docs/developing.md)), not in the packages above.
 
 ![The help screen](docs/img/help.png)

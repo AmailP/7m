@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- A fourth car to drive: the cup hatchback, a five-door front-drive supermini of about
+  2000 prepared for one-make club racing (stripped, caged, 1.6 eight-valve, five gears,
+  open differential, twist-beam rear with a bar inside, slicks). O cycles roadster,
+  hatchback 4x4, city car, cup hatchback; `--car cup-hatchback`, `?car=cup-hatchback` on
+  the web, or the drawer's **Car** row. Drawn from its parked prop with the wheels where
+  the physics puts them (the inside rear goes light in a hard corner). Its own
+  cockpit: bare metal in the livery's colour, the cage, a deep-dish wheel that turns with
+  the steering, one large rev counter with five shift lights, a tall lever that follows
+  the gearbox. Dials (240 km/h, 8000 rpm, red from 6900), a harder four-cylinder note,
+  cameras, contact outline, setups (folder `cup-hatchback`). The Car row (all saved in
+  `car.json`) has **Tyres** (slicks or road tyres), **Engine** (cup 130 bhp or free
+  intake 168 bhp; L swaps them too) and **Livery** (any palette colour); `--tyres`,
+  `--engine`, `--livery` for one run. New tunables: its tyre pressures and
+  **Rear bar in the beam**; brake bias defaults to its rear valve's 93 % front. The
+  control channel's `set_tyres` and `set_engine` take its sets and engines. The keyboard
+  traction aid watches the front wheels on this car (it watched only the rear ones). The
+  self-test drives it: launch with and without the aid, slalom, a stop from 80 km/h, a
+  constant-radius lap with the inside rear's height off the road, the speed bump and kerbs with the
+  underbody's clearance.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.
