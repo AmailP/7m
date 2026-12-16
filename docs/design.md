@@ -662,8 +662,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   and the rest trees, buildings and structures. `LOW_GEOMETRY` changes only drawn meshes
   (the physics surface and the scene are untouched): terrain at 2 m in the 32 m pieces a
   road or street runs through, elsewhere at most 8 m within 160 m of one, 16 m within
-  420 m, 32 m beyond, each piece as coarse as a 1.5 m bound lets it ("Terrain
-  resolution" below), no terrain triangles whose corners lie
+  420 m, 32 m beyond, each piece as coarse as its bound (0.5 m in road pieces, 1.5 m
+  elsewhere) lets it ("Terrain resolution" below), no terrain triangles whose corners lie
   1 m or more inside a formation or paving, no skirts on piece edges inside a chunk whose
   neighbour is no coarser; junction surfaces every third raster node (1.5 m); the road
   ribbon over two samples where the cross-section, the surface and the level do not
@@ -946,34 +946,64 @@ reach of the side roads).
   triangles per cell split along the same diagonal as the mesh), so the drawn terrain
   must not stand over it, or the wheels sink into the drawing. The 32 m pieces a road
   runs by are drawn at 2 m (within 45 m of one; on `low` those it runs through). Any other
-  piece is measured once, when its chunk is built on a worker: its 289 lattice heights
-  against its triangles at 16, 8 and 4 m, never coarser than its distance from the roads
-  allows (16 m beyond 420 m, 8 m beyond 160 m, 4 m nearer; at most 4 m within 6 m of the
-  railway, not on `low`: at 8-16 m the lattice stood over the ballast or left it
-  floating). A coarse triangle's corners are lattice nodes and it is a union of 2 m
-  triangles, so the largest heights it stands over (`over`) and runs under (`under`) the
-  lattice are at the nodes (`piece_error`, exact). The piece takes the coarsest spacing
-  with `over + under` within the bound, 5 cm (`GROUND_BOUND`; medium and high) or 1.5 m
-  (`LOW_GROUND_BOUND`), else 2 m, and its vertices are lowered by `over`: nowhere over
-  the lattice, at most the bound under it. A vertex on a border between pieces takes the
-  largest drop of the pieces meeting there (`node_drop`), so they share it and the skirts
-  close the border as before; next to it a piece can run under the lattice by the bound
-  plus that extra drop. The far field's seam copies the same heights (`drawn_y`). The
-  bound is a choice: a few centimetres, what grass and a sidewall hide at a wheel. Before,
-  by distance alone, the coarse pieces stood up to 0.9 m over the lattice on hillsides
-  that a car can stand on and up to 25 m on rock. Test `drawn_ground_is_never_over_the_physics_ground`
-  (0 over, 0.049 m under at most on full geometry, 2.0 m on `low` at a border).
-  - *Cost* (tusa-cefalu, measured headless): the 2 m lidar is rough (field walls,
-    terraces, rock), so most pieces need 2 m: within 384 m of the route the full
-    geometry's pieces went from 3965 / 5770 / 7301 / 127 at 2 / 4 / 8 / 16 m to 12618 /
-    1850 / 2624 / 71. A chunk has about 37 % more vertices (139 k to 191 k on average
-    along the route), builds in 22 ms instead of 15 ms (median, one core of an M-series
-    machine; p95 and worst unchanged at 120 and 285 ms), and the worst view on `high`
-    (900 m of chunks, the chase camera's wedge) counts 1.86 M triangles instead of 1.40 M
-    (terrain 1.04 M instead of 0.73 M). The frame rate of that has not been measured on a
-    window (`--bench`). On `low` the bound is set by its budget (300 k triangles in view,
-    `low_quality_budget`): the worst view came to 361 k at 0.15 m, 336 k at 0.75 m, 309 k
-    at 1 m, 297 k at 1.25 m and 290 k at 1.5 m, against 273 k before.
+  piece is measured once, when its chunk is built on a worker, against its 289 lattice
+  heights at 16, 8 and 4 m, never coarser than its distance from the roads allows (16 m
+  beyond 420 m, 8 m beyond 160 m, 4 m nearer; at most 4 m within 6 m of the railway, not
+  on `low`; on `low` 32 / 16 / 8 m beyond 420 / 160 / 0 m).
+  - *Per vertex.* A coarse triangle's corners are lattice nodes and it is a union of 2 m
+    triangles, so how far it stands over the lattice is largest at a node (`piece_error`,
+    exact). Each vertex is lowered by the most any triangle touching it stands over the
+    lattice; a lowered triangle drops by a weighted mean of its corners' drops, each at
+    least its own, so it nowhere stands over the lattice. A resolution is allowed when,
+    so lowered, no triangle runs more than the piece's bound under the lattice at any node
+    (`lowered_within`, exact), no border vertex drops more than the smallest bound of the
+    pieces meeting there, and no vertex on dry land drops under the sea (a lowered shore
+    drew land under the sea plane; `vertex_cap`). A border vertex shared by two pieces
+    takes the larger of their drops (`node_drop`), so they share it and the skirts close
+    the border as before; a piece's resolution is checked against the largest drop any
+    allowed resolution of each neighbour may give its border (`others_drop`), so the bound
+    holds on borders too, whatever the neighbour is drawn at. One rock or terrace edge
+    lowers only the vertices around it.
+  - *Bounds.* 5 cm on medium and high (`GROUND_BOUND`): what grass and a sidewall hide at a
+    wheel, a choice. On `low` the triangle budget sets them (300 k in view with the far
+    field's 20 k, `low_quality_budget`): 0.5 m in the pieces a road runs through, and so
+    at most 0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere
+    (`LOW_BOUND`). Worst view on `low` (Cefalù, km 26.1), against 273 k before:
+
+    | near the road | elsewhere | worst view |
+    |---|---|---|
+    | 0.15 m within 64 m of a road | 1.5 m | 345 k |
+    | 0.15 m within 64 m | 1 m | 347 k |
+    | 0.5 m within 64 m | 1.5 m | 328 k |
+    | 1 m within 64 m | 2 m | 303 k |
+    | 0.15 m where a road runs through | 1.5 m | 311 k |
+    | 0.3 m where a road runs through | 2 m | 297 k |
+    | 0.5 m where a road runs through | 1.5 m | 291 k (chosen) |
+
+    The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
+    2 m for any bound under half a metre. On full geometry the bound hardly changes the
+    count: the worst view on `high` (900 m of chunks, the chase camera's wedge) is 1.40 M
+    triangles by distance alone, and 1.85 M at 5 cm, 1.84 M at 10 cm, 1.82 M at 20 cm,
+    1.79 M at 30 cm (terrain 0.73 M before, 1.03 M at 5 cm). Its frame rate has not been
+    measured on a window (`--bench`).
+  - *Scenery.* Trees and verge tufts stand on the drawn surface (`ChunkGround::surface`)
+    as they stood on the terrain height; buildings' feet, walls' feet and props reach as
+    much further down as the drawn surface lies under the terrain height along them
+    (`ChunkGround::sink`), so none stands over a gap. Hillside crowns were already set on
+    the drawn surface. Shallow water is drawn from the same triangles.
+  - Before, by distance alone, coarse pieces stood up to 0.9 m over the lattice on
+    hillsides a car can stand on and up to 25 m on rock. Test
+    `drawn_ground_is_never_over_the_physics_ground`: nothing over; at most 0.050 m under on
+    full geometry and 1.5 m on `low`, borders included; dry land dry; vertices in road
+    pieces dropped 0.043 m (full) and 0.50 m (`low`) at most; trees, tufts and walls on the
+    drawn ground.
+  - *Cost.* A chunk's pieces are looked up once (`ChunkGround`, which also keeps its mesh
+    vertices' heights for the scenery set on them), and a piece's lattice heights read for
+    its measurement are kept for its mesh. A chunk has 191 k vertices on average along the
+    route instead of 139 k (54 k instead of 41 k on `low`). Build times, 303 chunks cold
+    on one core of an M-series machine that other programs kept at a load average of
+    17-45: median 24-57 ms against 17-47 ms before (`low`: 18-48 against 10-42 ms); too
+    noisy to give a closer figure.
 - **Rendering.** Terrain in 32 m chunks at 2 / 4 / 8 / 16 m ("Terrain resolution" above)
   from the base level, lowered under the 2 m lattice where coarser, skirts against cracks
   (3 m, deeper where a coarser neighbour's edge runs more than 2.5 m off the finer

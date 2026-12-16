@@ -38,7 +38,16 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 }
 
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
-pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) {
+///
+/// `sink(x, z)`: how far the drawn terrain at (x, z) lies under the terrain height
+/// (`road_view::ChunkGround::sink`): buildings' and walls' feet and props reach that much
+/// further down, so none stands over a gap where the terrain is drawn lowered.
+pub(crate) fn spawn_scenery(
+    tiles: &mut Tiles,
+    scene: &Scene,
+    t: &SceneTerrain,
+    sink: &dyn Fn(f64, f64) -> f64,
+) {
     let core = Core::of(scene);
     for (k, b) in scene.buildings.iter().enumerate() {
         if b.pts.len() < 3 {
@@ -48,6 +57,19 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         if !tiles.near(c[0], c[1], 0.0) {
             continue;
         }
+        // (the foot under the lowered terrain along its walls, every metre)
+        let deepest = along(&b.pts, true)
+            .map(|p| sink(p[0], p[1]))
+            .fold(0.0, f64::max);
+        let lowered;
+        let b = if deepest > 0.0 {
+            let mut c = b.clone();
+            c.foot -= deepest;
+            lowered = c;
+            &lowered
+        } else {
+            b
+        };
         building_mesh(tiles.at(c[0], c[1], LAYER_BUILDINGS), b, k, core.as_ref(), t);
         if !crate::road_view::low_geometry() {
             building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at));
@@ -66,7 +88,7 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         } else if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
-            wall_mesh(tiles, t, w);
+            wall_mesh(tiles, t, w, sink);
             // (every wall that holds ground, terraces too: the earth up to its top; on `low`
             // only beside village streets, as before: its triangle budget)
             if !crate::road_view::low_geometry()
@@ -97,8 +119,29 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         } else {
             None
         };
+        let d = sink(p.p[0], p.p[2]);
+        let lowered;
+        let p = if d > 0.0 {
+            let mut q = *p;
+            q.p[1] -= d;
+            lowered = q;
+            &lowered
+        } else {
+            p
+        };
         prop_mesh(tiles.at(p.p[0], p.p[2], LAYER_PROPS), p, name);
     }
+}
+
+/// Points every metre or less along a polyline (closed: back to its first point).
+fn along(pts: &[[f64; 2]], closed: bool) -> impl Iterator<Item = [f64; 2]> + '_ {
+    let n = pts.len();
+    let segs = if closed { n } else { n.saturating_sub(1) };
+    (0..segs).flat_map(move |i| {
+        let (a, c) = (pts[i], pts[(i + 1) % n]);
+        let m = dist(a, c).ceil().max(1.0) as usize;
+        (0..=m).map(move |j| lerp2(a, c, j as f64 / m as f64))
+    })
 }
 
 /// Building `k` of the scene as drawn (`core`: the village core and its old headland).
@@ -1636,7 +1679,8 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
 
 /// The drawn top of wall `w` at its point `i`.
 
-fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
+/// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment).
+fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall, sink: &dyn Fn(f64, f64) -> f64) {
     let (face, cap) = match w.kind {
         wall::FREE => ([0.70, 0.64, 0.55, 1.0], [0.80, 0.78, 0.73, 1.0]),
         wall::RETAINING => ([0.62, 0.58, 0.52, 1.0], [0.70, 0.69, 0.66, 1.0]),
@@ -1675,6 +1719,10 @@ fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
     let mut u = 0.0;
     for i in 0..n - 1 {
         let (y0a, y0b) = wall_bottom(t, w, i);
+        let deepest = along(&w.pts[i..i + 2], false)
+            .map(|p| sink(p[0], p[1]))
+            .fold(0.0, f64::max);
+        let (y0a, y0b) = (y0a - deepest, y0b - deepest);
         let (y1a, y1b) = (w.top[i], w.top[i + 1]);
         let mid = v3(
             0.5 * (w.pts[i][0] + w.pts[i + 1][0]),
@@ -3075,7 +3123,7 @@ mod tests {
                 continue;
             }
             let mut tiles = crate::road_view::Tiles::chunk([-1e9, 1e9, -1e9, 1e9]);
-            wall_mesh(&mut tiles, t, w);
+            wall_mesh(&mut tiles, t, w, &|_, _| 0.0);
             let mut tris = Vec::new();
             for (_, b) in tiles.into_layers() {
                 tris.extend(tris_of(&b));
