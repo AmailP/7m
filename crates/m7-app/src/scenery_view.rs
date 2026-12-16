@@ -3396,7 +3396,16 @@ mod tests {
                                 v
                             };
                             strip_vertices += 1;
-                            if pav.at(t, e[0], e[1], y) {
+                            // (a deck counts as paving within 3 m of the wall's top, as
+                            // `backfill` finds the room: the strip's far edge on steep
+                            // ground under a deck stands higher than the top)
+                            let (a, b) = (w.pts[i], w.pts[i + 1]);
+                            let d = [b[0] - a[0], b[1] - a[1]];
+                            let f = (((e[0] - a[0]) * d[0] + (e[1] - a[1]) * d[1])
+                                / (d[0] * d[0] + d[1] * d[1]).max(1e-12))
+                            .clamp(0.0, 1.0);
+                            let top = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+                            if pav.at(t, e[0], e[1], top) {
                                 on_paving.push((wi, w.kind, v, y));
                             }
                         }
