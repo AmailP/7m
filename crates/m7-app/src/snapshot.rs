@@ -319,7 +319,9 @@ pub(crate) fn snapshot_system(
     if saved.is_none() {
         rec.png = "none".into();
     }
-    let copied = clipboard.is_some_and(|mut c| c.set_text(rec.clip_line()).is_ok());
+    // (On iOS Bevy's clipboard stays inside the app: not reported as copied.)
+    let copied = clipboard.is_some_and(|mut c| c.set_text(rec.clip_line()).is_ok())
+        && !cfg!(target_os = "ios");
     info!("snapshot: {}", rec.clip_line());
     let msg = match (&saved, copied) {
         (Some(name), true) => format!("screenshot saved: {name}, location copied"),
@@ -406,7 +408,7 @@ fn save(
     }
     // (An offscreen run has its picture in an image, not the window.)
     let shot = match offscreen {
-        Some(o) => Screenshot::image(o.0.clone()),
+        Some(o) => o.screenshot(),
         None => Screenshot::primary_window(),
     };
     let flag = captured.clone();
@@ -504,7 +506,7 @@ pub fn format_time(secs: i64, offset: i64) -> (String, String) {
 }
 
 /// The local UTC offset [s] at `secs`, from the C library (`localtime_r`).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
 fn utc_offset(secs: i64) -> i64 {
     use std::ffi::{c_char, c_int, c_long};
     // `struct tm` on these systems: nine ints, `tm_gmtoff`, `tm_zone` (spare room after).
@@ -539,7 +541,12 @@ fn utc_offset(secs: i64) -> i64 {
 }
 
 /// Elsewhere: UTC (the offset in the sidecar says so).
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_arch = "wasm32")))]
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "linux",
+    target_arch = "wasm32"
+)))]
 fn utc_offset(_secs: i64) -> i64 {
     0
 }

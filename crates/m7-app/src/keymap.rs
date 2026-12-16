@@ -512,7 +512,7 @@ pub fn cap_label(k: KeyCode) -> String {
 /// A key's name for a sentence ("Up arrow", "R Shift", "W").
 pub fn text_label(k: KeyCode) -> String {
     use KeyCode as K;
-    let cmd = if cfg!(target_os = "macos") {
+    let cmd = if cfg!(any(target_os = "macos", target_os = "ios")) {
         "Cmd"
     } else {
         "Super"

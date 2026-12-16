@@ -23,7 +23,8 @@ mod drawer;
 mod drift_eval;
 mod drivelog;
 mod effects;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
+// (No HID on the web or iOS.)
+#[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
 mod help;
 mod hud;
@@ -31,6 +32,9 @@ mod hud;
 mod impact_tests;
 mod incidents;
 mod input;
+// Controllers through GameController: the poller on iOS, its pure part tested everywhere.
+#[cfg(any(test, target_os = "ios"))]
+mod ios_pad;
 mod junction_view;
 mod keymap;
 mod layout;
@@ -58,6 +62,9 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod touch;
+mod touch_menu;
+mod touch_view;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
@@ -68,8 +75,8 @@ mod wheel;
 mod world;
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
-use bevy::window::{PresentMode, WindowResolution};
+use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
+use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
 use shaping::RawInput;
 use sim::Sim;
 
@@ -241,7 +248,7 @@ fn shot_list_driver(
                 list.flag.store(false, Ordering::SeqCst);
                 let flag = list.flag.clone();
                 commands
-                    .spawn(Screenshot::image(offscreen.0.clone()))
+                    .spawn(offscreen.screenshot())
                     .observe(save_to_disk(shot[0].clone()))
                     .observe(move |_: On<ScreenshotCaptured>| {
                         flag.store(true, Ordering::SeqCst);
@@ -400,11 +407,29 @@ fn run(args: Vec<String>) {
     let cup_options = cars::cup_options_from_args(&args, tool_run, car_kind);
     cars::set_cup_livery(cup_options.livery);
 
+    // The help: on the PC at every start (tool runs: with `--help-overlay`); on the touch
+    // layer at the first start only (`touch.json`), tool runs as on the PC.
+    let touch_on = cfg!(target_os = "ios") || args.iter().any(|a| a == "--touch");
+    let help_overlay = args.iter().any(|a| a == "--help-overlay");
+    let normal_run = screenshot.is_none() && bench.is_none();
+    let first_touch_help =
+        touch_on && normal_run && !touch_menu::load_help_seen(&touch_menu::touch_file());
+
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "7m".into(),
             resolution: WindowResolution::new(width, height),
+            // iOS: the whole screen. In windowed mode Bevy hands winit the resolution as the
+            // window's inner size, and winit 0.30.13 on iOS then makes the UIWindow that size
+            // instead of the screen's (`platform_impl/ios/window.rs` 505-520); borderless
+            // fullscreen passes no size, and winit takes the screen's bounds. (Elsewhere a
+            // window of `--size`, 1600x900 by default.)
+            mode: if cfg!(target_os = "ios") {
+                WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+            } else {
+                WindowMode::Windowed
+            },
             // The web build draws into the page's canvas and follows its size.
             canvas: cfg!(target_arch = "wasm32").then(|| "#m7-canvas".to_string()),
             fit_canvas_to_parent: cfg!(target_arch = "wasm32"),
@@ -415,6 +440,17 @@ fn run(args: Vec<String>) {
             } else {
                 PresentMode::AutoVsync
             },
+            // iOS: the steering area reaches down into the home indicator's strip and the
+            // PAUSE button sits near the Control Center corner, so a swipe there should go
+            // to the game first (iOS then wants a second swipe for its own gesture), and the
+            // indicator fades while the game runs. Elsewhere Bevy's defaults (no edge,
+            // indicator shown), which only iOS reads.
+            preferred_screen_edges_deferring_system_gestures: if cfg!(target_os = "ios") {
+                bevy::window::ScreenEdge::All
+            } else {
+                bevy::window::ScreenEdge::None
+            },
+            prefers_home_indicator_hidden: cfg!(target_os = "ios"),
             ..default()
         }),
         ..default()
@@ -448,9 +484,13 @@ fn run(args: Vec<String>) {
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
     .init_resource::<UiCapture>()
+    .insert_resource(touch_menu::TouchHelp::first_start(first_touch_help))
     .insert_resource(UiFlags {
-        help: (screenshot.is_none() && bench.is_none())
-            || args.iter().any(|a| a == "--help-overlay"),
+        help: if touch_on {
+            first_touch_help || help_overlay
+        } else {
+            normal_run || help_overlay
+        },
         paused: false,
         autodrive,
         frozen: false,
@@ -469,7 +509,7 @@ fn run(args: Vec<String>) {
         ffb::FfbPlugin {
             enabled: screenshot.is_none()
                 && bench.is_none()
-                && !cfg!(target_arch = "wasm32")
+                && !cfg!(any(target_arch = "wasm32", target_os = "ios"))
                 && !args.iter().any(|a| a == "--no-ffb"),
             demo: args.iter().any(|a| a == "--demo-wheel"),
         },
@@ -478,6 +518,10 @@ fn run(args: Vec<String>) {
             demo: args.iter().any(|a| a == "--demo-wheel"),
         },
     ))
+    .add_plugins(touch_view::TouchPlugin {
+        forced: args.iter().any(|a| a == "--touch"),
+    })
+    .add_plugins(touch_menu::TouchMenuPlugin)
     .add_plugins(telemetry::TelemetryPlugin {
         open: args.iter().any(|a| a == "--telemetry") || rewind_s.is_some(),
         window_s: tele_window,
@@ -507,6 +551,26 @@ fn run(args: Vec<String>) {
             .in_set(Stage::Physics)
             .after(control::control_system),
     );
+    // `--touch-menu`: the touch menu opens as from a tap on its button, 30 frames before
+    // the screenshot's frame count ends (as `--rewind`), the car settled by then.
+    if touch_on && args.iter().any(|a| a == "--touch-menu") {
+        let at = frames.saturating_sub(30).max(1);
+        app.add_systems(
+            Update,
+            (move |mut n: Local<u32>, mut touch: ResMut<touch_view::TouchFrameRes>| {
+                *n += 1;
+                if *n == at {
+                    touch.0.menu = true;
+                }
+            })
+            .in_set(Stage::Input)
+            .after(touch_view::track_touches),
+        );
+    }
+    // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
+    // gamepad messages.
+    #[cfg(target_os = "ios")]
+    app.add_plugins(ios_pad::IosPadPlugin);
 
     // Live-tuning control channel (127.0.0.1 only): closed unless `--control` or
     // `--control-port N` is given. `--no-control` is accepted and does nothing.
@@ -690,6 +754,9 @@ fn run(args: Vec<String>) {
                 bench::egui_end.after(drawer::drawer_ui),
             );
     }
+    // The screenshot image's scale factor: the iPad's on the touch layer, so the HUD, the
+    // overlay and the menus are laid out in its points.
+    let shot_scale = camera::shot_scale(touch_on);
     if let Some(file) = arg_value(&args, "--shots") {
         let shots: Vec<[String; 4]> = std::fs::read_to_string(&file)
             .unwrap_or_default()
@@ -703,7 +770,7 @@ fn run(args: Vec<String>) {
             Some(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb),
         );
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(camera::OffscreenTarget(handle));
+        app.insert_resource(camera::OffscreenTarget(handle, shot_scale));
         app.insert_resource(ShotList {
             shots,
             i: 0,
@@ -722,7 +789,7 @@ fn run(args: Vec<String>) {
             Some(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb),
         );
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(camera::OffscreenTarget(handle));
+        app.insert_resource(camera::OffscreenTarget(handle, shot_scale));
         app.insert_resource(ScreenshotPlan {
             path,
             frames,
@@ -852,7 +919,7 @@ fn screenshot_driver(
             sim.0.ticks as f64 * sim::DT
         );
         commands
-            .spawn(Screenshot::image(offscreen.0.clone()))
+            .spawn(offscreen.screenshot())
             .observe(save_to_disk(plan.path.clone()))
             .observe(move |_: On<ScreenshotCaptured>| {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);

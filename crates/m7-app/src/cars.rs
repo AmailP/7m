@@ -472,10 +472,16 @@ pub fn set_city_sunroof(open: bool) {
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Whether a car of `kind` has a roof that opens: the city car's fabric roof (the sunroof
+/// key works on it, and the touch layer shows its ROOF button).
+pub fn has_sunroof(kind: CarKind) -> bool {
+    kind == CarKind::CityCar
+}
+
 /// The sunroof key on a car of `kind`: the city car's fabric roof opens or closes (true);
 /// the other cars have none and nothing changes (false).
 pub fn toggle_sunroof(kind: CarKind) -> bool {
-    if kind != CarKind::CityCar {
+    if !has_sunroof(kind) {
         return false;
     }
     set_city_sunroof(!city_sunroof_open());

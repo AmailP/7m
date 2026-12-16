@@ -11,8 +11,7 @@ name = "7m"
 path = "src/main.rs"
 
 [dependencies]
-# (`system_clipboard`: the screenshot key copies its location line to the OS clipboard.)
-bevy = { version = "0.20.1", features = ["system_clipboard"] }
+bevy = "0.20.1"
 m7-physics = { path = "../m7-physics" }
 m7-scene = { path = "../m7-scene" }
 serde_json = "1"
@@ -24,9 +23,15 @@ egui_plot = "=0.37.0"
 png = "0.18"
 winit = { version = "0.30", default-features = false }
 
+# `system_clipboard`: the screenshot key copies its location line to the OS clipboard. Not
+# on iOS, where its clipboard crate would pull in the X11 and Wayland backends; there Bevy
+# keeps an in-app clipboard.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+bevy = { version = "0.20.1", features = ["system_clipboard"] }
+
 # Force feedback: raw HID output reports to Logitech wheels (macOS IOKit, shared open; Linux hidraw).
-# Not in the web build (no HID access from a browser).
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Not in the web build (no HID access from a browser) nor on iOS (no HID API for apps).
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
 hidapi = { version = "2.6", features = ["macos-shared-device"] }
 
 # Web build (`web/build.sh`): scene download, browser storage, the page's loading line.
@@ -36,3 +41,12 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Storage", "Request", "RequestInit", "Response", "Headers", "ReadableStream", "ReadableStreamDefaultReader", "Performance", "console"] }
+
+# iOS controllers (`ios_pad`): gilrs has no iOS backend, so controllers are read through
+# Apple's GameController framework. objc2-game-controller 0.3 is built on objc2 0.6 and
+# objc2-foundation 0.3, both already compiled for iOS in this tree (under bevy_app and
+# cpal); its 0.2 would tie to objc2 0.5, and no GameController object is passed to winit.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCExtendedGamepad", "GCControllerElement", "GCControllerButtonInput", "GCControllerAxisInput", "GCControllerDirectionPad", "GCPhysicalInputProfile", "GCDevice"] }

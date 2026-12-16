@@ -239,11 +239,11 @@ and a heading in degrees), and on a road scene a distance along the route in met
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). `7m --help` lists the names each scene knows.
 
-That place is the start for the rest of the run. Changing cars (O, or the drawer's
-**Car** row) and Backspace (back to the start) put the car there, wherever you had driven
-to. R still puts the car back on its wheels where it is. The start belongs to the scene it
-was given for: on another scene (G) the car starts at that scene's own start, and coming
-back brings the chosen start back. A name, a value or an option 7m does not know stops it
+That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
+row or the touch menu's) and Backspace (back to the start) put the car there, wherever
+you had driven to. R still puts the car back on its wheels where it is. The start
+belongs to the scene it was given for: on another scene (G) the car starts at that
+scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
 
 ## The HUD
@@ -258,7 +258,8 @@ at once with a message saying what it takes, rather than starting somewhere else
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
 - Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
-  coloured green to red by how much each tyre slides, with the frame's twist.
+  coloured green to red by how much each tyre slides, with the frame's twist (not on the
+  iPad, see [Touch (iPad)](#touch-ipad)).
 - Top line: engine (with the engine key on the roadster), the 4x4 lever on the hatchback
   (**4x4 in** / **4x4 out**, with its key), camera, flex, body, input device and aids, and
   tags while they apply:
@@ -297,8 +298,9 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | screenshot with notes | I (F12 too) |
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (quit; not in the browser). While replaying, Space, the
-arrows, [ ], Home and End work the replay (see [Telemetry and replay](#telemetry-and-replay)).
+(telemetry), F12 (screenshot), Esc (quit; not in the browser or on iOS). While replaying,
+Space, the arrows, [ ], Home and End work the replay (see
+[Telemetry and replay](#telemetry-and-replay)).
 
 To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
 keys: click a slot and press the key (Esc cancels); x removes the row's last key. A key
@@ -405,6 +407,14 @@ so holding it does not keep shifting. Clicking the stick selects neutral at once
 gear or in the middle of a change; from neutral the next shift up is first, the next shift
 down reverse. Like the other shifts, none of this acts while paused.
 
+**On the iPad** a controller paired in the system's Bluetooth settings is read through
+Apple's GameController framework (any controller with two sticks and two triggers). The
+stick, the triggers and the buttons drive as on the computer, with the same response and
+flick steering; the Controller tab is not on the iPad, so they keep what `controls.json`
+holds (the defaults on a fresh install). The Menu button opens the touch menu instead of
+the help (Help is one of its rows): the d-pad moves the outlined row, A picks it, B or Menu
+closes the menu. While the help shows, A or B closes it.
+
 ### Steering wheel and pedals
 
 Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
@@ -441,6 +451,76 @@ off. Strength, torque gain, damping, minimum force and slide rumble are saved pe
 The force is zeroed while paused, during a reset, when the window loses focus and if the
 frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
 it is replugged.
+
+### Touch (iPad)
+
+On the iPad the car is driven by touch, with nothing attached: the left thumb steers, the
+right thumb works the pedals, gears and handbrake. A touch shows the controls; a key, a
+controller button or a pushed stick hides them, and the next touch shows them again and
+already drives. A hardware keyboard and a controller (see [Gamepad](#gamepad)) work at the
+same time. `7m --touch` shows the same layout on a computer, for pictures.
+
+- **Steering.** Put the left thumb down anywhere on the left half of the screen (below
+  MENU and HELP) and slide it sideways. What counts is how far it has moved from where it
+  landed, not where it is on the screen: 220 pt either way (about 42 mm on the 11-inch
+  iPad) is full lock, half of that half lock, in a straight line (no response curve, and
+  no flick steering while a thumb steers). The travel goes through the stick law, so with
+  aids on it asks for a steering angle that depends on speed, as the stick does. The
+  220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
+  edge runs out of screen before full left lock: put it down a little way in from the
+  edge. A ring round the touch-down point shows the travel, drawn only within the
+  steering half (near its edges, and on a very small window such as split view, part of
+  it is cut off; steering still works). Lift the thumb and the steering goes back to the
+  centre.
+- **Pedals.** BRAKE and GAS at the bottom right, GAS on the outside. A pedal's travel is
+  the thumb's height on it, from nothing at the bottom to full at the top, in a straight
+  line. A thumb keeps its pedal when it slides off: above the top it stays full, below the
+  bottom at nothing. A thumb on one pedal alone lets the other go. Steering and a pedal
+  work together, one thumb each.
+- **UP** and **DOWN** above the pedals shift one gear per tap; **HANDBRAKE** above them
+  holds the handbrake while touched.
+- **Corner buttons.** Top left MENU (the touch menu, below) and HELP; top right CAM (next
+  camera), RESET (reset the car) and PAUSE (pause and replay, as P). On the city car a
+  ROOF button left of the brake opens and closes the sunroof, as J.
+- A touch that lands between two controls takes nothing, and sliding into a control later
+  does not take it: lift and touch again. A held steering or pedal key wins over
+  touch; touch wins over a controller only while a thumb is on the steering half or a
+  pedal.
+- While paused only MENU, HELP, CAM, PAUSE and ROOF show and work; RESET comes back when
+  the game runs again (a paused car is not reset). If the system takes a finger (a
+  swipe from the edge, a call, the app going to the background) its control lets go at
+  once.
+
+The HUD is scaled to the screen's height and kept clear of the controls and of the strip
+the system keeps for itself (the home bar); the g-g and tyre panel is left out on the
+iPad. Frame flex and body view have no button and are left off the status line, which
+shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
+Keyboard tab on the iPad).
+
+**The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
+It opens on the current car. Its rows:
+
+- **Car**: the four cars; **Scene**: the parking lot and the real road (when its scene is
+  installed). Picking one changes to it and drives on, as O and G.
+- **Replay**: closes the menu with the game paused and the replay bar up (below).
+- **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
+  engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
+- **Neutral** (as N) and **Back to the start** (as Backspace) close the menu and drive on.
+- **Help** shows the help picture; **Resume** closes the menu.
+
+Closing the menu with MENU again (or B on a controller) lets the game run only if the menu
+paused it: opened during a replay, it goes back to the replay.
+
+**The replay bar.** While paused (PAUSE, or Replay in the menu) a bar along the bottom
+works the last five minutes: Play / Pause, the time, a slider to drag through the
+recording, the speeds 0.25x, 0.5x and 1x, and Exit, which drives on from where you
+paused, as on the computer (see [Telemetry and replay](#telemetry-and-replay)).
+
+**The help picture** labels every control on the screen and pauses the game; a tap
+anywhere closes it. It shows by itself on the first start only (remembered in
+`touch.json`, see [Where your files live](#where-your-files-live)); HELP or the menu's
+Help shows it again. With a controller in use (the touch controls hidden) it is the
+controller's card instead.
 
 ### Screenshots and notes
 
@@ -699,9 +779,14 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
+
+An iOS build (see [developing.md](developing.md), not released yet) keeps all of them in
+`Documents/7m/` of the app, which the Files app shows. Deleting `touch.json` there shows
+the touch help picture at the next start again.
 
 Set `M7_HOME=/some/folder` to keep all of them in one folder instead. `7m --help` prints
 the folders in use. Folders are created when needed. If you ran a pre-release build that
@@ -722,3 +807,7 @@ This is 0.2: the first release with a real road and a Windows build.
 - macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
+- The iPad build is not released and has been driven on one iPad Air 11-inch only; it
+  has not been tried on an iPhone. On the iPad there is no setup tuning (no setup
+  drawer), no steering wheel or force feedback, and, as on the computer, no controller
+  rumble.

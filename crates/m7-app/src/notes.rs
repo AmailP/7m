@@ -663,7 +663,7 @@ fn spawn_pins_capture(
     use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
     let path = out.dir.join(format!("{}-pins.png", out.base));
     let shot = match offscreen {
-        Some(o) => Screenshot::image(o.0.clone()),
+        Some(o) => o.screenshot(),
         None => Screenshot::primary_window(),
     };
     let flag = flag.clone();

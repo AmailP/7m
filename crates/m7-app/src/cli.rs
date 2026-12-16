@@ -696,6 +696,32 @@ pub static OPTIONS: &[Opt] = &[
         example: "--demo-wheel --drawer controller",
     },
     Opt {
+        name: "--touch",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Controls,
+        about: "The touch controls (as on the iPad) on a touch screen. A screenshot is drawn at\n\
+                2 pixels a point, as on the iPad (--size 2360x1640 is the iPad Air 11-inch's\n\
+                screen).",
+        values: none,
+        default: "off (on iOS always on)",
+        needs: None,
+        check: any,
+        example: "--touch --screenshot ipad.png --size 2360x1640",
+    },
+    Opt {
+        name: "--touch-menu",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Controls,
+        about: "The touch menu opened 30 frames before the screenshot.",
+        values: none,
+        default: "closed",
+        needs: Some("--touch"),
+        check: any,
+        example: "--touch --touch-menu --screenshot menu.png --size 2360x1640",
+    },
+    Opt {
         name: "--control",
         short: None,
         takes: Takes::Nothing,

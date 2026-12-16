@@ -70,9 +70,9 @@ pub struct RoadScene {
 }
 
 /// Where a baked scene file may be: `$M7_SCENES/`, `./assets/scenes/`, `assets/scenes/`
-/// next to (or above) the executable, the packaged places (`Resources/scenes/` of the
-/// macOS bundle, `share/7m/scenes/` of the Linux AppDir), and `scenes/` in the user data
-/// folder.
+/// next to (or above) the executable (also the iOS bundle, `7m.app/assets/scenes/`), the
+/// packaged places (`Resources/scenes/` of the macOS bundle, `share/7m/scenes/` of the
+/// Linux AppDir), and `scenes/` in the user data folder.
 pub fn candidates(file: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(d) = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()) {

@@ -7,6 +7,8 @@
 //!   `controls.json`, `$XDG_DATA_HOME/7m` (default `~/.local/share/7m`) for `setups/` and
 //!   `telemetry.csv`.
 //! - Windows: `%APPDATA%\7m`.
+//! - iOS: `Documents/7m/` in the app's container, which the Files app shows (the bundle
+//!   sets `UIFileSharingEnabled`, see `scripts/package-ios.sh`).
 //! - The web build: the browser's `localStorage`, one entry per file keyed `7m/<file>`
 //!   (see `store`).
 //!
@@ -61,6 +63,13 @@ pub fn resolve(
                 .join("Library")
                 .join("Application Support")
                 .join(APP_DIR);
+            Dirs {
+                config: d.clone(),
+                data: d,
+            }
+        }
+        "ios" => {
+            let d = home.join("Documents").join(APP_DIR);
             Dirs {
                 config: d.clone(),
                 data: d,
@@ -217,6 +226,21 @@ mod tests {
         assert_eq!(o.data, PathBuf::from("/tmp/m7"));
         let o = resolve("macos", s("/tmp/m7"), s("/Users/a"), None, None, None);
         assert_eq!(o.data, PathBuf::from("/tmp/m7"));
+
+        // iOS: HOME is the app's container.
+        let i = resolve(
+            "ios",
+            None,
+            s("/var/mobile/Containers/Data/Application/X"),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            i.config,
+            PathBuf::from("/var/mobile/Containers/Data/Application/X/Documents/7m")
+        );
+        assert_eq!(i.data, i.config);
     }
 
     #[test]
