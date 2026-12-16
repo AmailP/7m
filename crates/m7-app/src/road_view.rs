@@ -1127,12 +1127,14 @@ pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// The bound on `low` in the pieces a road runs through, and on their borders [m]: where
 /// the car mostly is, and the most a vertex there is lowered by a coarse neighbour (no
 /// ledge deeper beside a road). The tighter bound asked for, 0.15 m within 64 m of a road,
-/// does not fit `low`'s triangle budget (`low_quality_budget`: 300 k in view with the far
-/// field's 20 k): its worst view, Cefalù, came to 345 k; 0.15 m on these pieces alone to
-/// 311 k, 0.3 m (with 2 m elsewhere) to 297 k, 0.5 m to 291 k, 294 k with dry land kept
-/// over the sea at every node (docs/design.md, "Terrain resolution"). Set by that budget.
+/// cost far more triangles. With 1.5 m elsewhere it draws 345 k at worst on the route
+/// (Cefalù), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
+/// 3 m: 325 k) let the car float over the drawn ground, and the owner chose to raise
+/// `low`'s triangle limit to 360 k instead, the target staying 300 k
+/// (`bench::BUDGET_TRIS_LIMIT`, `BUDGET_TRIS_TARGET`; docs/design.md, "Terrain
+/// resolution").
 pub(crate) const LOW_ROAD_BOUND: f64 = 0.5;
-/// The bound on `low` elsewhere [m], set by the same budget.
+/// The bound on `low` elsewhere [m] (as `LOW_ROAD_BOUND`).
 pub(crate) const LOW_BOUND: f64 = 1.5;
 
 /// A terrain piece's mesh: its resolution [m] and how far each of its vertices is lowered

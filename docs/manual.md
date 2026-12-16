@@ -692,11 +692,15 @@ did in it),
 
 The low end (a 2016 laptop with integrated graphics, 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
-most 150 mesh draws, 300 k triangles, 1280x720 shaded pixels without MSAA, no shadow pass
-and 6 ms of main-thread CPU. On the fast machine `low` meets all of them on every
-benchmark run (Castel di Tusa's village is the heaviest place, about 265 k triangles at
-worst), and `low_quality_budget` checks the triangles and draws headlessly at every named
-place and every 2 km along the `tusa-cefalu` road, both ways. If you have such a machine,
+most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
+main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k. A
+benchmark run over the target is reported "over target" and still passes; one over the
+limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
+with `--bench` within about 1 k where both were run, near Cefalù), `low` stays under the
+target everywhere except in Cefalù (km 26-27), where it draws up to about 345 k, 46 k
+over the target and 14 k under the limit (its streets, paving and buildings, and the
+off-road ground kept close to what the wheels roll on). `low_quality_budget` checks the
+triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game

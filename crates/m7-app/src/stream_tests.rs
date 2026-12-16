@@ -918,79 +918,221 @@ fn seam_colours_match() {
     assert!(mean < 0.05, "mean colour step {mean}");
 }
 
-/// What `low` quality submits in the main pass around a point, from the scene data alone
-/// (no window): the chunks within the `low` load radius whose square meets the chase
-/// camera's horizontal view (the 62 deg vertical field of view at 16:9 is about 95 deg
-/// across; 110 deg is taken), and of those the draw groups within their visibility range.
-/// Returns (mesh draws, triangles). The terrain is counted at its full resolution (`low`
-/// coarsens it away from the roads by itself), so this errs on the high side.
-fn low_view_load(
-    road: &RoadScene,
-    sh: &road_view::Shared,
-    p: [f64; 2],
-    dir: [f64; 2],
-    cache: &mut HashMap<Key, Vec<(u8, usize)>>,
-) -> (usize, usize) {
-    let preset = crate::quality::Preset::Low;
-    let (load, _) = preset.radii();
-    // The chase camera's 60 degrees vertical at 16:9: 45.7 degrees each side.
-    let half = 46f64.to_radians();
-    let mut draws = 0;
-    let mut tris = 0;
-    for k in wanted_from(grid_box(road), p[0], p[1], load, p) {
-        // In view when a point of the square's edges (every 32 m) is within the wedge (or
-        // the camera is inside it).
-        let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
-        let pts: Vec<[f64; 2]> = (0..8)
-            .flat_map(|i| {
-                let u = i as f64 * 32.0;
-                [
-                    [x0 + u, z0],
-                    [x0 + CHUNK, z0 + u],
-                    [x0 + CHUNK - u, z0 + CHUNK],
-                    [x0, z0 + CHUNK - u],
-                ]
-            })
-            .collect();
-        let inside = dist_to(k, p[0], p[1]) == 0.0;
-        let seen = inside
-            || pts.iter().any(|q| {
-                let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
-                let l = dx.hypot(dz).max(1e-9);
-                ((dx * dir[0] + dz * dir[1]) / l).acos() <= half
-            });
-        if !seen {
-            continue;
-        }
-        let groups = cache.entry(k).or_insert_with(|| {
-            merge_groups(road_view::build_chunk(road, sh, k))
-                .into_iter()
-                .map(|(g, _, n)| (g, n))
-                .collect()
-        });
-        for &(g, n) in groups.iter() {
-            if let Some(r) = preset.range(g) {
-                // The visibility range's far end, measured to the chunk's square.
-                if dist_to(k, p[0], p[1]) > (r + 240.0) as f64 {
-                    continue;
-                }
+/// A chunk draw group as the renderer culls it: (draw group, triangles, its bounding box
+/// on the ground in world coordinates: x0, z0, x1, z1).
+type GroupBox = (u8, usize, [f64; 4]);
+
+/// The draw groups of chunk `k` on `low`, with their meshes' bounding boxes (what Bevy's
+/// frustum culling and the visibility ranges, `use_aabb`, are measured against).
+fn group_boxes(road: &RoadScene, sh: &road_view::Shared, k: Key) -> Vec<GroupBox> {
+    let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+    merge_groups(road_view::build_chunk(road, sh, k))
+        .into_iter()
+        .filter_map(|(g, m, n)| {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) =
+                m.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                return None;
+            };
+            // (A mesh without vertices has no box and is not drawn.)
+            let mut r = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for v in pos {
+                let (x, z) = (x0 + v[0] as f64, z0 + v[2] as f64);
+                r = [r[0].min(x), r[1].min(z), r[2].max(x), r[3].max(z)];
             }
-            draws += 1;
-            tris += n;
-        }
-    }
-    // The far field (one draw, about 20 k triangles in view on `low`).
-    (draws + 1, tris + FAR_LOW_TRIS)
+            (!pos.is_empty()).then_some((g, n, r))
+        })
+        .collect()
 }
 
-/// The far field's triangles in view on `low` (the bench's "other": far field and car).
-const FAR_LOW_TRIS: usize = 20_000;
+/// Builds the draw groups of `keys` not in `cache` on all cores (`low` geometry).
+fn build_boxes(
+    road: &RoadScene,
+    sh: &road_view::Shared,
+    keys: Vec<Key>,
+    cache: &mut HashMap<Key, Vec<GroupBox>>,
+) {
+    let keys: Vec<Key> = keys
+        .into_iter()
+        .filter(|k| !cache.contains_key(k))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out = Mutex::new(Vec::new());
+    let n = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|sc| {
+        for _ in 0..n {
+            sc.spawn(|| {
+                road_view::LOW_HERE.with(|c| c.set(true));
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&k) = keys.get(i) else { break };
+                    let b = group_boxes(road, sh, k);
+                    out.lock().unwrap().push((k, b));
+                }
+            });
+        }
+    });
+    cache.extend(out.into_inner().unwrap());
+}
 
-/// The `low` preset's per-frame budget in the main pass, checked without a window at every
-/// named place on the route (the villages and Cefalù included) and every 2 km between,
-/// looking both ways along the road. `low` draws no shadows, so the main pass is all. The
-/// count is pessimistic: a chunk group counts whole once any of it is in view.
-/// `cargo test --release -p m7-app low_quality_budget -- --nocapture` prints the table.
+/// Whether the box `r` (x0, z0, x1, z1) meets the camera's horizontal view: the wedge of
+/// half-angle `half` from `cam` along `dir` (unit). Exact for a box and an unbounded
+/// wedge: the camera inside the box, a corner inside the wedge, or an edge ray through
+/// the box.
+fn wedge_meets(cam: [f64; 2], dir: [f64; 2], half: f64, r: [f64; 4]) -> bool {
+    if (r[0]..=r[2]).contains(&cam[0]) && (r[1]..=r[3]).contains(&cam[1]) {
+        return true;
+    }
+    let cos_half = half.cos();
+    let corners = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+    if corners.iter().any(|q| {
+        let (dx, dz) = (q[0] - cam[0], q[1] - cam[1]);
+        (dx * dir[0] + dz * dir[1]) >= cos_half * dx.hypot(dz)
+    }) {
+        return true;
+    }
+    [half, -half].iter().any(|&a| {
+        let d = [
+            dir[0] * a.cos() - dir[1] * a.sin(),
+            dir[0] * a.sin() + dir[1] * a.cos(),
+        ];
+        // Slab test of the ray cam + t d (t >= 0) against the box.
+        let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+        for j in 0..2 {
+            let (lo, hi) = (r[j], r[j + 2]);
+            if d[j].abs() < 1e-12 {
+                if cam[j] < lo || cam[j] > hi {
+                    return false;
+                }
+            } else {
+                let (a, b) = ((lo - cam[j]) / d[j], (hi - cam[j]) / d[j]);
+                t0 = t0.max(a.min(b));
+                t1 = t1.min(a.max(b));
+            }
+        }
+        t0 <= t1
+    })
+}
+
+/// One position of a `low` drive: road position s [m], mesh draws and triangles of the
+/// chunks in the main pass, and the triangles by draw group.
+struct LowView {
+    s: f64,
+    draws: usize,
+    tris: usize,
+    by: [usize; 32],
+}
+
+/// What `low` quality draws in the main pass on a drive along road 0 (every 2 m, one
+/// way), counted the way `--bench` counts it, from the scene data alone (no window):
+/// - the chunks loaded: those within the `low` load radius at the start, then every chunk
+///   entering the load radius, dropped beyond the unload radius (`Plan`'s hysteresis,
+///   with instant builds: never fewer than the game has);
+/// - the chase camera, `chase_back` behind the car (the longest of the cars), looking
+///   along the road; its horizontal view from the 62 degree vertical field of view at
+///   16:9 (`camera.rs`, the `low` view's 1280x720): atan(tan 31 deg x 16/9) = 46.9 deg
+///   each side, against each draw group's mesh bounding box (the frustum culling);
+/// - the visibility ranges as the game sets them (`stream::style_chunk_entity`: drawn
+///   up to `range + 240 m` from the camera to the box's centre), measured on the ground
+///   (never longer than the 3D distance, so never fewer groups than the game draws).
+///
+/// Errs high: no frustum top or bottom, no far plane, chunks built at once.
+fn low_drive(
+    road: &RoadScene,
+    sh: &road_view::Shared,
+    forward: bool,
+    cache: &mut HashMap<Key, Vec<GroupBox>>,
+) -> Vec<LowView> {
+    let preset = crate::quality::Preset::Low;
+    let (load, unload) = preset.radii();
+    let t = road.terrain.as_ref();
+    let grid = grid_box(road);
+    let len = t.road_length(0);
+    let back = crate::cars::CarKind::ALL
+        .iter()
+        .map(|c| c.camera().chase_back as f64)
+        .fold(0.0, f64::max);
+    let half = (31f64.to_radians().tan() * 16.0 / 9.0).atan();
+    // The loaded chunks along the drive (first pass), then their groups (built once).
+    let step = 2.0;
+    let mut loaded: BTreeSet<Key> = BTreeSet::new();
+    let mut at: Vec<(f64, [f64; 2], [f64; 2], Vec<Key>)> = Vec::new();
+    let mut s = if forward { 0.0 } else { len };
+    while (0.0..=len).contains(&s) {
+        let (p, yaw, _) = t.road_point(0, s, 0.0);
+        let y = if forward {
+            yaw
+        } else {
+            yaw + std::f64::consts::PI
+        };
+        let dir = [y.cos(), -y.sin()];
+        loaded.extend(wanted_from(grid, p[0], p[1], load, p));
+        loaded.retain(|k| dist_to(*k, p[0], p[1]) <= unload);
+        let cam = [p[0] - dir[0] * back, p[1] - dir[1] * back];
+        at.push((s, cam, dir, loaded.iter().copied().collect()));
+        s += if forward { step } else { -step };
+    }
+    let all: BTreeSet<Key> = at.iter().flat_map(|a| a.3.iter().copied()).collect();
+    build_boxes(road, sh, all.into_iter().collect(), cache);
+    at.into_iter()
+        .map(|(s, cam, dir, keys)| {
+            let mut v = LowView {
+                s,
+                draws: 0,
+                tris: 0,
+                by: [0; 32],
+            };
+            for k in keys {
+                for &(g, n, r) in &cache[&k] {
+                    if let Some(range) = preset.range(g) {
+                        let c = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+                        if (c[0] - cam[0]).hypot(c[1] - cam[1]) > (range + 240.0) as f64 {
+                            continue;
+                        }
+                    }
+                    if !wedge_meets(cam, dir, half, r) {
+                        continue;
+                    }
+                    v.draws += 1;
+                    v.tris += n;
+                    v.by[(g as usize).min(31)] += n;
+                }
+            }
+            v
+        })
+        .collect()
+}
+
+/// Everything else the bench counts in the main pass on `low` (its "other": the far
+/// field, the car, smoke and marks): 23 k at the worst frame of both bench runs of
+/// 2026-12-16 at Cefalù, on main and on 6962626 (measured; the far field alone was
+/// 19.6-20.3 k triangles by the streaming log). The far field's and the car's draws are
+/// left out of the draw count (far below its budget).
+const OTHER_LOW_TRIS: usize = 23_000;
+
+/// The stretch of road 0 the `low` bench drives, towards Tusa [m]: the bench's
+/// autodrive passed s 26 443, 26 310 and 26 181 at 10, 20 and 30 s (bench runs of
+/// 2026-12-16), from about 26 570 at the start; widened to 26 100-26 700.
+const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
+
+/// The `low` preset's per-frame budget in the main pass (`low` draws no shadows), counted
+/// without a window the way `--bench` counts it (`low_drive`) on a drive along the whole
+/// route both ways, every 2 m. Checked against the bench at Cefalù: on 6962626 the
+/// bench's worst frame had 303.2 k (terrain, group 0, 162 k; road 33 k; group 2 22 k;
+/// trees 20 k; buildings 35 k; other 23 k) and this count 302.4 k on the same stretch,
+/// every group within 1 k.
+///
+/// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
+/// 360 k; the worst view is in Cefalù, about 345.5 k at s 27 028 towards Tusa). The target
+/// (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre over it is
+/// printed with its margin (only Cefalù, km 26-27). The bench's drive (`BENCH_DRIVE`) is
+/// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
+/// low_quality_budget -- --nocapture` prints the worst of every kilometre.
 #[test]
 fn low_quality_budget() {
     let Some((road, sh)) = scene() else {
@@ -998,56 +1140,87 @@ fn low_quality_budget() {
         return;
     };
     road_view::LOW_HERE.with(|c| c.set(true));
-    let t = road.terrain.as_ref();
-    let ss = t.samples(0);
-    let (s0, s1) = (
-        ss.first().map_or(0.0, |q| q.s) + 100.0,
-        ss.last().map_or(0.0, |q| q.s) - 100.0,
-    );
-    let mut at: Vec<(String, f64)> = road
-        .scene
-        .places
-        .iter()
-        .map(|p| (p.name.clone(), p.s))
-        .collect();
-    let mut s = s0;
-    while s < s1 {
-        at.push((format!("km {:.0}", s / 1000.0), s));
-        s += 2000.0;
-    }
+    let target = crate::bench::BUDGET_TRIS_TARGET as usize;
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    let mut over_target: Vec<String> = Vec::new();
     let mut cache = HashMap::new();
-    let mut tri_at: Vec<(String, usize)> = Vec::new();
-    let (mut worst_d, mut worst_t) = ((0, String::new()), (0, String::new()));
-    for (name, s) in &at {
-        let (p, yaw, _) = t.road_point(0, s.clamp(s0, s1), 0.0);
-        for flip in [0.0, std::f64::consts::PI] {
-            let y = yaw + flip;
-            let (d, n) = low_view_load(road, sh, p, [y.cos(), -y.sin()], &mut cache);
-            eprintln!(
-                "low budget: {name:>22} yaw {:4.0}: {d:3} draws, {:4}k triangles",
-                y.to_degrees(),
-                n / 1000
-            );
-            tri_at.push((name.clone(), n));
-            if d > worst_d.0 {
-                worst_d = (d, name.clone());
+    let mut worst: Option<(usize, String)> = None;
+    let mut worst_d = (0, String::new());
+    for forward in [true, false] {
+        let way = if forward {
+            "towards Cefalu"
+        } else {
+            "towards Tusa"
+        };
+        let views = low_drive(road, sh, forward, &mut cache);
+        let mut km: std::collections::BTreeMap<i64, &LowView> = Default::default();
+        for v in &views {
+            let e = km.entry((v.s / 1000.0) as i64).or_insert(v);
+            if v.tris > e.tris {
+                *e = v;
             }
-            if n > worst_t.0 {
-                worst_t = (n, name.clone());
+            if v.draws > worst_d.0 {
+                worst_d = (v.draws, format!("s {:.0} {way}", v.s));
             }
         }
+        for (k, v) in &km {
+            let n = v.tris + OTHER_LOW_TRIS;
+            let note = if n > limit {
+                " OVER the limit".to_string()
+            } else if n > target {
+                format!(" over the target by {:.1}k", (n - target) as f64 / 1000.0)
+            } else {
+                String::new()
+            };
+            eprintln!(
+                "low budget {way}: km {k:2} worst at s {:5.0}: {:3} draws, {:3}k triangles{note}",
+                v.s,
+                v.draws,
+                n / 1000,
+            );
+            if n > target {
+                over_target.push(format!("km {k} {way} (s {:.0}){note}", v.s));
+            }
+        }
+        let by = |v: &LowView| {
+            v.by.iter()
+                .enumerate()
+                .filter(|(_, n)| **n >= 500)
+                .map(|(g, n)| format!("g{g} {}", (n + 500) / 1000))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let v = views.iter().max_by_key(|v| v.tris).unwrap();
+        if worst.as_ref().is_none_or(|w| v.tris + OTHER_LOW_TRIS > w.0) {
+            worst = Some((v.tris + OTHER_LOW_TRIS, format!("s {:.0} {way}", v.s)));
+        }
+        eprintln!(
+            "low budget {way}: worst {}k triangles at s {:.0} (by group, k: {}, other {})",
+            (v.tris + OTHER_LOW_TRIS) / 1000,
+            v.s,
+            by(v),
+            OTHER_LOW_TRIS / 1000
+        );
+        if !forward {
+            let b = views
+                .iter()
+                .filter(|v| BENCH_DRIVE.contains(&v.s))
+                .max_by_key(|v| v.tris)
+                .unwrap();
+            eprintln!(
+                "low budget on the bench's drive: worst {:.1}k triangles at s {:.0} (by group, k: {}, other {})",
+                (b.tris + OTHER_LOW_TRIS) as f64 / 1000.0,
+                b.s,
+                by(b),
+                OTHER_LOW_TRIS / 1000
+            );
+        }
     }
-    let over: Vec<&(String, usize)> = tri_at
-        .iter()
-        .filter(|(_, n)| *n as u64 > crate::bench::BUDGET_TRIS)
-        .collect();
     eprintln!(
-        "low budget: worst {} draws ({}), {}k triangles ({}); over {}k triangles: {over:?}",
+        "low budget: worst {} draws ({}), budget {}",
         worst_d.0,
         worst_d.1,
-        worst_t.0 / 1000,
-        worst_t.1,
-        crate::bench::BUDGET_TRIS / 1000
+        crate::bench::BUDGET_DRAWS
     );
     assert!(
         worst_d.0 as u64 <= crate::bench::BUDGET_DRAWS,
@@ -1055,12 +1228,16 @@ fn low_quality_budget() {
         worst_d.0,
         worst_d.1
     );
-    assert!(
-        worst_t.0 as u64 <= crate::bench::BUDGET_TRIS,
-        "triangles {} at {} over the low budget",
-        worst_t.0,
-        worst_t.1
+    let (w, at) = worst.unwrap();
+    eprintln!(
+        "low budget: worst {:.1}k triangles ({at}), limit {}k, margin {:.1}k; target {}k, over it at {} km: {over_target:?}",
+        w as f64 / 1000.0,
+        limit / 1000,
+        (limit as f64 - w as f64) / 1000.0,
+        target / 1000,
+        over_target.len()
     );
+    assert!(w <= limit, "triangles {w} at {at} over the low limit");
 }
 
 /// Wherever two terrain pieces of different resolution meet (inside a chunk or across a
