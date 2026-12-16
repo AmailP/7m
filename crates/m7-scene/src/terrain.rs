@@ -437,8 +437,18 @@ pub enum Surface {
 
 impl Surface {
     /// The soil of this surface when it gives way under a tyre, wet or dry; `None` for
-    /// ground taken as rigid. Beach sand is sand; grass, scrub, woodland and orchards
-    /// stand on a sandy loam; wetland on clay, deep mud when wet. Gravel and shingle
+    /// ground taken as rigid. Beach sand is sand; scrub, woodland and orchards stand on a
+    /// sandy loam; wetland on clay, deep mud when wet. Dry grass (meadows, bare earth,
+    /// tracks: the bake's default land) is firm ground with its friction scale: car tyres
+    /// on dry grass over hard ground slide at 0.36-0.38 of their load in published
+    /// locked-wheel tests (see `Cover::mu`) and sink by millimetres, so it behaves as
+    /// rubber on a firm surface with a peak and a lower sliding value, not as a tilled soil
+    /// sheared to failure (on that loam the grip at a driver's slips came out at
+    /// 0.13-0.37 of the load, snow's level). Wet grass is soaked ground and takes the wet
+    /// loam, as before (a choice: the published wet values, 0.21-0.24, are for water
+    /// sprayed on hard ground, not for a soaked field). Scrub, woodland and orchards stay
+    /// on the loam (a choice, flagged: tilled orchard earth and the litter under scrub
+    /// and trees are taken as soft; no car figure was found for them). Gravel and shingle
     /// (river beds, gravel roads), railway ballast, verges, rock and every paved surface
     /// are rigid with their friction scale: no Bekker values are tabled for coarse
     /// gravel, and a bed of crushed stone or shingle carries a car tyre's 150-250 kPa
@@ -448,7 +458,8 @@ impl Surface {
         let wet = m == Moisture::Wet;
         match self {
             Surface::Ground(Cover::Sand) => Some(if wet { SoilKind::WetSand } else { SoilKind::DrySand }),
-            Surface::Ground(Cover::Grass | Cover::Scrub | Cover::Trees | Cover::Orchard) => Some(if wet { SoilKind::WetLoam } else { SoilKind::SandyLoam }),
+            Surface::Ground(Cover::Grass) => wet.then_some(SoilKind::WetLoam),
+            Surface::Ground(Cover::Scrub | Cover::Trees | Cover::Orchard) => Some(if wet { SoilKind::WetLoam } else { SoilKind::SandyLoam }),
             Surface::Ground(Cover::Wetland) => Some(if wet { SoilKind::Mud } else { SoilKind::Clay }),
             _ => None,
         }

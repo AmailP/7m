@@ -232,11 +232,13 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 ## Off the road
 
-Off the asphalt the ground can give way. Beach sand, grass, scrub, woodland, orchards and
+Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards and
 wetland are soil: the tyres sink in (you can see the wheels go down into it), the soil
 ahead of them slows the car as if the brakes were dragging, and grip builds up gently
-with wheelspin instead of peaking as it does on tarmac. Gravel, shingle, verges and rock
-stay firm but slippery.
+with wheelspin instead of peaking as it does on tarmac. Grass, bare earth and dirt
+tracks are firm ground: the grip peaks and falls off as on the road, at a little over
+half of it (0.55 of the tarmac's). Gravel, shingle, verges and rock stay firm and
+slippery as well.
 
 Wheelspin digs: a wheel spinning in soft sand digs itself a hole up to four times its
 normal depth within a second or two (faster the faster it spins), and the car then has
@@ -255,8 +257,9 @@ bite with: off the road it is the worst of the cars, and on its road tyres (the 
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
-The ground is dry; wet ground (softer loam, deep greasy mud in the wetlands, firmer
-sand) is in the physics but not yet in the game's settings.
+The ground is dry; wet ground (grass turning to a soft wet loam, softer loam elsewhere,
+deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
+settings.
 
 ## The HUD
 

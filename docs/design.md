@@ -681,9 +681,42 @@ as tabled by Vattiata 2020, above the compacted limit), mud 2.5 cm (soft, distur
 K is held constant, as the book does (it may depend on normal pressure, in a way not
 determined). The
 scene's covers map onto them (`Surface::soil_of`): beach sand dry (wet: LETE sand),
-grass, scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil
-(wet: mud). Gravel, shingle, ballast and verges stay rigid with their friction scale;
-rock and paved ground are rigid. `SceneTerrain::set_moisture` switches dry and wet
+scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil (wet: mud).
+Dry grass (meadows, bare earth, dirt tracks: the bake's default land) is rigid with
+friction scale 0.55 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
+their friction scale; rock and paved ground are rigid. Scrub, woodland and orchards on
+the loam are a choice (tilled orchard earth and the litter under scrub and trees taken
+as soft; no car figure found for them).
+
+*Grass is firm ground.* On the sandy loam, the grip at a driver's slips (5-10 %
+longitudinal, 2-8 degrees of slip angle) was 0.13-0.37 of the load with no peak: snow's
+level, on what is mostly dry grass over hard ground. Published car figures for that
+ground are slides of a rubber tyre on a firm surface: locked-wheel stops of a car from
+35-45 km/h on dry rye-grass over ground made very hard by a dry spell, 0.36 (long) and
+0.38 (short) of the load on average over the slide (Cenek, Jamieson and McLarin,
+"Frictional Characteristics of Roadside Grass Types", 2005, Table 4; on white clover
+0.21), and an accident-reconstruction table they reproduce (their Table 1, after Noon
+1994): gravel and dirt road 0.35, dry asphaltic concrete 0.65. Over the dry asphalt
+that is 0.54-0.58; taken as 0.55 (`Cover::mu`, scaling the tyre's own asphalt grip,
+peak and slide alike: an assumption, the measurements being slides). The wet values
+(0.21-0.24, water sprayed on the same hard ground) are not used: wet grass in the game
+stands for a soaked field and takes the wet loam (a choice).
+
+Dry grass, per car (a scratch probe, not a test: constant radius 30 m with the speed
+raised slowly until the circle is lost, highest lateral acceleration held; stops from 50
+km/h with the wheels locked and with the worst wheel held at 15 % slip):
+
+| car | asphalt: R30, locked, threshold | grass as 0.45 (main) | grass on the sandy loam | grass now, 0.55 |
+|---|---|---|---|---|
+| roadster | 1.19 g, 7.9 m, 8.5 m | 0.54 g, 17.4 m, 20.6 m | 0.34 g, 23.7 m, 36.1 m | 0.65 g, 14.2 m, 16.0 m |
+| hatchback 4x4 | 0.75 g, 12.0 m, 13.8 m | 0.38 g, 26.4 m, 31.8 m | 0.31 g, 18.5 m, 27.6 m | 0.45 g, 21.6 m, 25.1 m |
+| city car | 0.58 g, 11.9 m, 13.4 m | 0.36 g, 26.7 m, 34.9 m | 0.43 g, 21.4 m, 34.9 m | 0.43 g, 21.9 m, 27.3 m |
+| cup hatchback, slicks | 1.29 g, 11.1 m, 10.5 m | 0.68 g, 22.3 m, 30.8 m | 0.22 g, 24.0 m, 36.4 m | 0.81 g, 19.2 m, 24.2 m |
+
+The locked stops on grass now average 0.45-0.69 g (50 km/h over 14-22 m), against the
+0.36-0.38 measured for one test car on dry rye-grass: the scale keeps each car's own
+tyres, which slide at 0.82-1.25 g on our asphalt against the table's 0.65. The city car's
+loam figure is reached at 19-20 degrees of slip angle, a slide no driver holds. `SceneTerrain::set_moisture` switches dry and wet
 (nothing in the game sets it yet). Every scene soil is taken as deeper than a wheel can
 reach.
 
@@ -1327,7 +1360,9 @@ reach of the side roads).
   get the texture only. A global scale (`set_roughness`, `--road-roughness`) applies to
   physics and rendering alike.
 - **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, verge 0.6, kerb and island
-  0.5, grass and scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3.
+  0.5, grass 0.55, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
+  road most of these grounds are soil, `Surface::soil_of`, where the soil's strength sets
+  the forces instead).
   `flat_region` stays `None` (nothing is flat), so every tyre uses the enveloping contact.
 - **Speed.** A lookup locates the point on every road in its cell (closed-form quad
   inversion, cross-section cached in the hit); cells with one road and no patch take a
