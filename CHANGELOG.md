@@ -12,6 +12,8 @@
   past its crush load into a steep face (a kerb's side, a wall's face) is pushed back out
   square to the face, whichever way it lies, not up over it. A car dropped on its roof
   from 10 m comes back up at most about 1 m.
+- A car put back on the road (reset, or a new start) is lifted clear of a kerb or wall
+  under its wheels or body, not just of the ground under its centre.
 - The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
   where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
   setting now draws it behind every wall, as the others do.

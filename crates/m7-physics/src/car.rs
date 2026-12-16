@@ -2335,6 +2335,10 @@ impl Car {
             self.x[k] = 0.0;
         }
         self.cache = self.rest_cache;
+        let lift = self.reset_lift(ground, level);
+        if lift > 0.0 {
+            self.x[P + 1] += lift;
+        }
         self.fault = None;
         self.collapse = [0.0; 4];
         self.under_set = [0.0; MAX_UNDER];
@@ -2345,6 +2349,42 @@ impl Car {
         self.ext_moment = Vector3::zeros();
         self.time = 0.0;
         self.step_inputs_telemetry();
+    }
+
+    /// How far to raise a car just reset to its rest pose over `ground` (the ground under
+    /// its centre) so it starts clear of the ground under the rest of it:
+    /// by as much as the ground under any wheel stands over the ground under the centre, or
+    /// any body contact point (frame and skin, at the frame's rest shape) starts under the
+    /// ground, whichever is more; 0 on level ground. Before, only the ground under the
+    /// centre counted, and a car reset beside a kerb or a wall's felt top could start with
+    /// a wheel or its nose in it.
+    fn reset_lift(&self, ground: f64, level: f64) -> f64 {
+        let p = &self.model.p;
+        let t = &self.model.terrain;
+        let pose = self.chassis_pose();
+        let mut lift: f64 = 0.0;
+        for i in 0..4 {
+            let w = self.wheel_pose(i).translation.vector;
+            lift = lift.max(t.height_near(w.x, w.z, level) - ground);
+        }
+        let f = &p.body.frame;
+        let bc = &p.body.contact;
+        let pts = bc
+            .points
+            .iter()
+            .map(|(n, dy)| (n, [0.0, *dy, 0.0]))
+            .chain(bc.skin.iter().map(|(n, o)| (n, *o)));
+        for (name, o) in pts {
+            for right in [false, true] {
+                let Some(i) = f.try_index(&side_name(name, right)) else {
+                    continue;
+                };
+                let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
+                let pw = pose * Point3::from(f.nodes[i] + off);
+                lift = lift.max(t.height_near(pw.x, pw.z, level) - pw.y);
+            }
+        }
+        lift
     }
 
     /// Apply a world-space force at a world point during the next `step` only.
