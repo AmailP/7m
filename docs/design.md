@@ -836,14 +836,31 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   normal force into the frame (the crush strength of a tube node or the sump); a harder
   hit crushes that point, a permanent set kept until the car is reset (as the rim's).
   The set grows only while the point goes into the ground (its velocity into the
-  surface), by its depth across the surface beyond the crush load's (20 kN at 3e5 N/m:
-  67 mm), and to at most `UNDER_CRUSH` = 127 mm (an estimate: the plate travel
-  of the 1973 US roof-crush rule, FMVSS 216, taken as how far skin and frame member fold
-  before the structure behind takes the load; not measured for any of our cars). The
-  depth across the surface: straight down on level ground; beside a steep face of the
-  height field (a kerb's side, the drop at a wall's foot, a bank steeper than 1 in 3) it
-  is taken across a plane through the ground straight above the point and the nearest
-  place (8 directions, bisected to 1 %) where the ground falls under it. Before, any
+  surface), by all of its depth across the surface beyond the crush load's (20 kN at
+  3e5 N/m: 67 mm): past the crush load the body folds at that load, however far (an
+  assumption: one crush load for the skin, the node and the structure behind it). It was
+  capped for a while at 127 mm (the plate travel of the 1973 US roof-crush rule, FMVSS
+  216, taken as how far skin and frame member fold before the structure takes the load),
+  with the comment that the point then bears on the structure behind; nothing did, and
+  the depth past the cap was a constant 20 kN that gave back all its energy. Dropped on
+  their roofs the cars bounced: the centre of mass rose again 2.3-3.8 m after a 10 m fall
+  (table below); with all of it plastic, 0.06-0.96 m. The depth across the surface:
+  straight down on level ground; beside a steep face of the height field (a kerb's side,
+  the drop at a wall's foot, a bank steeper than 1 in 3) it is taken across a plane
+  through the ground straight above the point and the face beside it (`Model::face`):
+  the nearest place where the ground falls under the point, over 8 directions (stepping
+  out from 1/64 of the reach, doubling, then bisected to 1 %, so a dip further out is not
+  taken before a nearer one), then the same in the nearer of the two directions beside
+  that one; the face is the line through the two places, and the push is square to it
+  whatever way it lies on the map. (Taken along the nearest of the 8 directions, a face
+  between them was pushed on up to 22.5 degrees off its normal, a sideways force along it
+  of up to 0.38 of the push: a car driven square into a face 10-30 degrees off the map's
+  axes slid up to 17 cm along it and turned up to 2.7 degrees, against within 0.3 cm and
+  0.05 degrees of the square case now.) A corner, a face too short for both
+  directions, or two places that do not lie on one straight face are pushed along the
+  nearest direction. The set is one figure per point, made along the normal it met and
+  taken off its depth along whatever normal it meets next (a simplification: a dent made
+  on the roof is felt again pressed into a wall's face). Before, any
   depth past 67 mm became a set, however the point got there: a car rolling down a grass
   bank slid its body points sideways into the slope and kept sets up to 0.73 m (the note
   at Cefalù). Within its crush load a point is pushed straight up by its depth straight
@@ -854,10 +871,30 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
   the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
   6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
-  the centre of mass 0.9 m, against 1.8 m before the earth behind walls was felt). The
-  elastic range keeps the straight-up push because the roadster's sill grazes a chamfered
-  block's corner by 0.2-2 mm in its regression course: pushed along the face's normal
-  there too, its trace changed.
+  the centre of mass 0.82 m, against 1.8 m before the earth behind walls was felt).
+  Straight up within the crush load, on any slope, is not physics: it is kept for the
+  roadster's regression trace, whose sill grazes a chamfered block's corner by 0.2-2 mm
+  (pushed along the face's normal there too, its trace changed). So that the push does
+  not jump at 67 mm (from about 20 kN up to a few kN sideways, beside a kerb), it turns
+  from straight up to across the face in proportion from 67 to 133 mm (direction and
+  depth; the width is a choice), which leaves the trace as it was.
+  *Dropped on roof and side* (`tests/body_drop.rs`; the car settled in that attitude,
+  then let fall from its centre of mass h over its rest height; the rebound is how high
+  the centre of mass comes back over its rest height, the restitution the vertical speed
+  it leaves the first impact with over the speed it came down with; dropped on their
+  sides the roadster and the city car go over onto their wheels, so their side rebound is
+  not a bounce):
+
+  | car, h = 1 / 3 / 6 / 10 m | roof, set capped at 127 mm | roof now | side, capped | side now |
+  |---|---|---|---|---|
+  | roadster | 0.18 / 0.42 / 1.66 / 2.80 m | 0.18 / 0.36 / 0.71 / 0.96 m | 0.22 / 0.54 / 0.95 / 1.55 m | the same |
+  | hatchback 4x4 | 0.12 / 0.25 / 1.17 / 2.35 m | 0.12 / 0.18 / 0.22 / 0.31 m | 0.23 / 0.39 / 1.03 / 2.03 m | 0.23 / 0.39 / 0.75 / 1.07 m |
+  | city car | 0.13 / 0.08 / 1.32 / 3.79 m | 0.13 / 0.08 / -0.02 / 0.06 m | 0.25 / 0.66 / 0.90 / 1.26 m | the same |
+  | cup hatchback | 0.12 / 0.39 / 1.25 / 2.43 m | 0.12 / 0.17 / 0.29 / 0.18 m | 0.11 / 0.37 / 1.20 / 2.44 m | 0.11 / 0.20 / 0.26 / 0.19 m |
+
+  Bands: restitution under 0.6 (found 0.19-0.58, the most from the side at 1 m, landing
+  on the sidewalls), the roof rebound under 0.15 h + 0.2 m; no fault. Car bodies in
+  crashes give back far less than 0.6: the bands are regression bands, not a figure.
   *Points on the outer skin.* Where the drawn body stands out past the frame's contact
   points, a car resting on its side or rolling drew its skin into the ground. Measured
   from our meshes (at rest on the physics' wheel centres; over 3000 directions, the skin
@@ -868,7 +905,12 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
   wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
   city car 9.3 cm, 5.6 left (rear wing's flare, front wing's lower front corner, rear
-  wing's lower rear corner). Door mirror heads get none (they fold or break away at a
+  wing's lower rear corner); the hatchback 4x4 now uses all 40 points (16 frame pairs
+  and 4 skin pairs), the most `MAX_UNDER` allows. A skin point's force is applied at the
+  skin to the body as a whole (its moment about the centre of mass is the skin's), but to
+  the flexing frame at its node only, as a force without the moment of its offset (a
+  simplification: the node's frame modes do not feel that lever, 0.16-0.48 m). Door
+  mirror heads get none (they fold or break away at a
   small fraction of the 20 kN a point carries): on its side the 4x4's stands 10.2 cm and
   the cup hatchback's 15.7 cm past the points. The roadster gets none: its nose cone's
   tip stands 34.5 cm past its points, the bodywork over the front suspension 20.4 cm, the

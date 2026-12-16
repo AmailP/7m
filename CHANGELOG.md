@@ -8,9 +8,10 @@
   mirrors still go into the ground, as they would fold. The roadster is unchanged.
 - A car rolling down a bank no longer comes out of it with its body pushed in by up to
   0.7 m: a body point keeps a dent only while it is pressed into the ground, by its depth
-  across the surface (not by the height of a slope it slid into), and at most 127 mm. A
-  body point pressed past its crush load into a steep face (a kerb's side, a wall's face)
-  is pushed back out across the face, not up over it.
+  across the surface (not by the height of a slope it slid into). A body point pressed
+  past its crush load into a steep face (a kerb's side, a wall's face) is pushed back out
+  square to the face, whichever way it lies, not up over it. A car dropped on its roof
+  from 10 m comes back up at most about 1 m.
 - The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
   where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
   setting now draws it behind every wall, as the others do.
