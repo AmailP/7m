@@ -12,3 +12,165 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   moved or removed.
 - `docs/developing.md` for changes a developer sees: command-line options, tools and
   scripts, the MCP server's tools.
+- New screenshots in `docs/img/`, shown in `README.md`, whenever the game looks different:
+  a new car, a new graphics feature, a changed HUD or help card. Render them offscreen at
+  1600x900 from the built game, look at them, and replace pictures that no longer show the
+  game as it is (the help card's picture after any key change).
+
+## Ground rules
+
+- **Sim-level physics, no fudge factors.** Derive a figure from geometry, hardware or
+  published data; do not adjust one to land a headline number. A result that misses its
+  period figure is reported as a miss. Every assumed or estimated value is flagged in the
+  code with its basis.
+- **The project uses its own names and its own material.** Makers', models', tyre brands'
+  and racing series' names are trademarks, and their badges, lettering, drawings, photos,
+  models and data are their owners' work. Code, comments, docs, commit messages, file
+  names and the models themselves use our own words and shapes: models carry plain
+  surfaces, blank plates and blank number panels. The cars are original low-poly designs
+  inspired by the cars of their period, and each is called by what it is: "roadster",
+  "hatchback 4x4", "city car", "saloon", "sports saloon", "van". Place names from the map
+  and the names of tools and input devices are welcome.
+- **Say where every figure comes from.** In the code and the design notes, give each
+  figure's basis by kind (factory dimension sheet, period road test, parts catalogue,
+  estimate) and flag what is assumed. Facts and measurements can be used; text, tables,
+  drawings and pictures are not copied. The full list of sources, by name, goes to the
+  owner with the work.
+- **The roadster must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
+  trace of it and is never re-recorded; `7m --selftest` must print the same lines for
+  every existing car, apart from wall-clock times. Save the output before a change and
+  diff it after.
+- **60 frames a second is the floor.** Spend headroom above it on looks, and report the
+  frame rate of anything that draws more.
+- **Reference material stays out.** Photos, drawings and other people's models are look
+  and measurement references only: never copied into the repository or a scene, never
+  traced. The raw data folders (`data/`: lidar, imagery) stay out of git, and nothing in
+  them is deleted or overwritten. Ask the owner before downloading anything.
+- **Outward steps need the owner's word**: push, pull request, merge, tag, release,
+  uploading scene files. Commit locally and say what is ready.
+- Scripts and lists keep LF line endings. No new dependencies without a reason given.
+  `cargo fmt` only on code you changed.
+
+## The owner's notes
+
+The owner comments on the game by taking a screenshot with notes in it (I or F12, then
+click and type). Each set lands in `7m-notes` on their Desktop (`$M7_HOME/7m-notes` when
+`M7_HOME` is set): `shot-DATE-TIME.png`, the same picture with numbered pins
+(`-pins.png`) and a `.txt` with the version, scene, car position, camera, and one line per
+note with its pixel and the ground point under it.
+
+When asked to look for comments or notes, list that folder newest first, read the `.txt`
+and look at the `-pins.png` of every set newer than the last one handled. A note is
+anchored to its pin: work out which part is under the pixel before answering, and say what
+you took it to mean. The `.txt` carries a `--shots` line that re-renders the same view, to
+check a fix from the same spot. Never edit or delete the owner's notes. Comments may also
+be on GitHub (pull requests and issues of the repository).
+
+## Running and checking
+
+Tests and tool runs must not touch the owner's saved settings, and must not open windows
+on their screen:
+
+```sh
+export M7_HOME=<a scratch folder>          # settings, setups, notes of this run
+export M7_SCENES=$PWD/assets/scenes        # the baked road scene
+cargo build --release --workspace          # no warnings allowed
+cargo test --release --workspace --no-fail-fast
+cargo test --release -p m7-app -- --ignored village    # slow; after scene or road-view changes
+./target/release/7m --selftest             # ends with SELFTEST PASSED
+cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
+```
+
+- Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
+  `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
+  `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but
+  still open a window unless `M7_SNAPSHOT_AT_FRAME` is set: set it to a frame the run
+  never reaches (`M7_SNAPSHOT_AT_FRAME=999999`) to keep the window hidden. `--bench`
+  always opens a visible window: run it only when asked.
+- Look at every picture you produce before describing it. A look change is shown to the
+  owner before it is called done; the city car is held to a higher bar than the rest and
+  its accepted exterior and cabin are not changed without asking.
+- Say what was run and what was not. "Compiles" is not "runs": the web build in a browser,
+  a real wheel, a real controller and the Windows package on Windows are separate checks.
+
+## Adding a car
+
+A car is data plus a view. Read `cars/hatchback_4x4.rs` and `cars/city_car.rs` and their
+tests first and follow them.
+
+1. **Physics** (`crates/m7-physics`): a new `cars/<name>.rs` with `CarParams::<name>()`,
+   built from published dimensions, masses, gear ratios, brake and tyre sizes. The module
+   header lists every figure with its basis and every simplification. A new suspension or
+   driveline layout is a new kind beside the existing ones (`axle.rs`, `suspension.rs`,
+   `driveline.rs`), inert for the other cars.
+2. **Its tests** (`tests/<name>.rs`): corner weights and ride height at rest, ride
+   frequencies, top speed (limited by power or gearing, not by the rev limit unless that
+   is true of the real car), acceleration, braking, constant-radius limit and understeer
+   gradient, roll per g, lift-off and trail-braking behaviour, kinematic curves of any new
+   suspension kind, an energy check, step cost beside the other cars. Bands are regression
+   bands with their period figure beside them, not fits.
+3. **A second reader.** A physics patch is read by a separate reviewer who checks the
+   figures against sources before it is committed; its findings go back as one list.
+4. **Body** (`crates/m7-app/src/vehicles.rs`): a `VehicleKind` with its `VehicleSpec`,
+   fitted to drawings or published dimensions by measurement, about 1500 triangles, wheels
+   as separate parts so the physics can move them. Meshes of the existing kinds are
+   asserted bit-identical by hash tests: add rows, do not edit them.
+5. **Game side** (`crates/m7-app`): `CarKind` and `--car`, the O cycle, the drawer's Car
+   row and the saved choice; driven view with wheels at the physics poses; cabin for the
+   cockpit camera; contact outline and underbody; cameras; dials from the engine's own
+   limits; sound from the engine's cylinders and firing intervals; tunables and setups
+   under `setups/<car>/`; replay link count; self-test lines after the existing ones.
+6. **Docs**: manual ("Choosing a car"), help card, README, CHANGELOG "Unreleased",
+   `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
+
+## Scenes
+
+- The parking lot is built in code. Real-road scenes are baked from map and elevation
+  data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
+  credits, the baking steps and how to edit the map or rebake one village.
+- `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
+  never deletes or overwrites what is there. Data whose licence the owner has not cleared
+  is not fetched, used or redistributed.
+- Baked scene files are not in the repository. They are assets of a `scenes-N` GitHub
+  release, listed with their checksums in `packaging/scenes.txt`, and
+  `scripts/fetch-scenes.sh` downloads them into `assets/scenes/`. After a rebake: upload
+  the new files to a new `scenes-N` release (with the owner's word), update
+  `packaging/scenes.txt`, and check `SCENE-LICENCE.md` still credits every source.
+- A new scene needs its entry in the scene list (`--scene`, the G cycle), start points,
+  the manual and `docs/real-roads.md`.
+
+## Packages and releases
+
+- `scripts/package-macos.sh` makes the app and the dmg for the host architecture.
+- `scripts/package-linux.sh x86_64|aarch64` builds in a Debian bookworm container and
+  makes the AppDir, and the AppImage when `APPIMAGETOOL` points at the tool.
+- `scripts/package-windows.sh` makes the zip: a native build on Windows, a MinGW
+  cross-build elsewhere, which cannot be run or tested there.
+- `web/build.sh` makes the browser version in `web/dist/`; it needs `wasm-bindgen-cli` at
+  the version pinned in `Cargo.lock`. Serve the folder and open it in a browser to test.
+- Test a package by running what it contains, not the build tree: `--selftest` from inside
+  the package, then a start from a clean user folder with the scene found.
+- `.github/workflows/release.yml` builds all packages for a `v*` tag or when started by
+  hand, runs the self-test on each platform and leaves a draft release. One run costs
+  about $1.90 of a shared monthly budget (macOS minutes cost about ten times Linux ones,
+  Windows about twice). State the cost before adding or changing a workflow, keep
+  multi-platform builds to releases, and add no scheduled runs.
+- A release: version in `Cargo.toml`, CHANGELOG section, README download names, then the
+  tag, all with the owner's word.
+
+## Before anything is pushed
+
+What you push must already be finished work: an agent is responsible for what it sends.
+
+- **Tested and working.** The full set of checks above has been run on exactly the code
+  being pushed, and passed. Not an earlier version, not "should still pass".
+- **Reviewed.** A separate reviewer has read the change, and its findings are fixed or
+  listed as open. Report those findings in plain words, without code.
+- **Well made.** No leftovers, no half-finished paths, docs and pictures updated with the
+  change, every assumption flagged.
+- **On a live branch.** Fetch right before every push and check the branch's pull
+  request. If it has already been merged or closed, put the new commits on a fresh branch
+  from the updated default branch and open a new pull request, so nothing is pushed to a
+  dead branch.
+- **Reported honestly.** Say what changed, what was checked and how, what is assumed, what
+  is rough, and what nobody has tried.

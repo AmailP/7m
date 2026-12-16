@@ -1145,11 +1145,10 @@ fn hatch_cabin() -> Mesh {
     // Screen header.
     b.prism(Vec3::new(0.24, 1.345, -0.52), Vec3::new(0.24, 1.345, 0.52), 0.025);
     // Dashboard: a slab across under the screen; in front of the driver a binnacle on it,
-    // its visor over a flat instrument face with two round dials and their needles.
+    // with a flat instrument face, two round dials and their needles.
     b.colour = dark;
     b.cuboid(Vec3::new(0.55, 0.84, 0.0), Vec3::new(0.13, 0.08, 0.63), Quat::IDENTITY);
     b.cuboid(Vec3::new(0.47, 0.915, -0.33), Vec3::new(0.06, 0.05, 0.15), Quat::IDENTITY);
-    b.cuboid(Vec3::new(0.39, 0.968, -0.33), Vec3::new(0.035, 0.007, 0.16), Quat::IDENTITY);
     let behind = Vec3::new(1.0, 0.9, -0.33);
     b.colour = [0.025, 0.025, 0.03, 1.0];
     b.quad(

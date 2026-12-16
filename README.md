@@ -1,10 +1,12 @@
 # 7m
 
-A low-fi driving game with sim-level physics: a lightweight open-wheel roadster on 29 km
-of real Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of
-kerbs and cones. The car is simulated, not scripted: RK4 at 1 kHz, a flexible spaceframe
-chassis, link suspension, Magic Formula tyres, and an engine, clutch, gearbox and
-limited-slip differential. Every slide comes out of the physics.
+A low-fi driving game with sim-level physics: three very different cars on 29 km of real
+Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
+cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4 and a 1960s
+rear-engined city car, each built from its own measurements. The cars are simulated, not
+scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and swinging-arm
+suspension, Magic Formula tyres, and an engine, clutch, gearbox and differential. Every
+slide comes out of the physics.
 
 ![The SS113 coast road at Finale](docs/img/road.png)
 
@@ -69,10 +71,27 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Three cars: the roadster, a small 1980s hatchback 4x4 with a lever for its rear drive
-(X), and a 1960s rear-engined city car with a 500 cc twin and a gearbox without
-synchromesh. O switches car, or start with `7m --car hatchback-4x4` or
-`7m --car city-car`; see [choosing a car](docs/manual.md#choosing-a-car).
+Three cars, switched with O (or start with `7m --car hatchback-4x4` or
+`7m --car city-car`):
+
+- **The roadster**: about 500 kg, rear drive, a limited-slip differential and two engines
+  to choose from (L).
+- **The hatchback 4x4**: 48 CV, front drive with a lever that brings in the rear axle (X),
+  on mud-and-snow tyres. Slow, tall and soft, and it climbs where the others spin.
+- **The city car**: an 18 CV air-cooled twin behind the rear axle and four gears without
+  synchromesh. The game double-declutches for you unless you ask to do it by hand, a
+  change takes a second or two, and its balance follows its tyre pressures. The fabric
+  sunroof opens and closes (J), and it comes in six paints.
+
+![The hatchback 4x4 in Finale](docs/img/hatchback-4x4.png)
+
+![The city car on the coast road, sunroof open](docs/img/city-car.png)
+
+![From the city car's seat](docs/img/city-car-cockpit.png)
+
+See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4 and the city car
+came after version 0.2.1: until the next release they are in a build from source
+([developing](docs/developing.md)), not in the packages above.
 
 ![The help screen](docs/img/help.png)
 
