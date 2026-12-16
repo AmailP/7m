@@ -442,17 +442,18 @@ Per wheel, with the undeformed tyre circle `pen` below the soil's undisturbed su
   holds it. A soft layer of finite depth over firm ground stops the flat at the layer.
 - *Plastic soil.* Deeper than the wheel's rut (the deepest compression so far) the soil
   is pressed on its virgin curve and the rut follows at once; shallower it unloads and
-  reloads along Wong's repetitive-loading line (Theory of Ground Vehicles, section 2.4.3
-  and Table 2.5), straight, of slope k_0 + A_u z_u, never above the virgin curve. Rolling
+  reloads along Wong's repetitive-loading line, one straight line for unloading and
+  reloading, p = p_u − k_u (z_u − z) (Theory of Ground Vehicles, Eq. 2.54; Fig. 2.40: a
+  sandy terrain's line nearly vertical, little rebound; reloading past z_u goes on along
+  the virgin curve), k_u the line's average slope, which depends on the sinkage where
+  unloading begins (p. 143; a vertical line is no rebound), k_u = k_0 + A_u z_u (Eq.
+  2.55, p. 144) with Table 2.5's values, never above the virgin curve. Rolling
   on, the rut follows the present compression over one contact length of travel (fresh
   soil under the flat). A 3 kN wheel unloaded gets back 3 % of the work on the dry sand,
   12 % on the wet loam, 46 % on the sandy loam, 69 % on the clayey soil and all of it in
   the millimetre ruts of the firm wet sand: plastic only where the rut is centimetres
   deep. Only LETE sand's k_0 and A_u are tabled for a mineral soil; they are used for
-  every soil (an assumption for the dry sand, UNVERIFIED for the loams and clays). The
-  page as transcribed for this work gives a curved form, p_u − (k_0 + A_u (z_u − z))
-  (z_u − z); the straight line of the review by He, Sandu et al. (2019) is used, and the
-  form is to be checked against the printed page.
+  every soil (an assumption for the dry sand, UNVERIFIED for the loams and clays).
 - *Slip sinkage.* Drive slip i = (ωr − v) / ωr digs: the total sinkage heads for
   f = (1 + i) / (1 − 0.5 i) times the compression (Lyasko 2010, the full factor, up to
   four at full spin). Applied as ground carried away from under the tread (`dug`). A

@@ -80,9 +80,10 @@ pub struct Soil {
     pub phi: f64,
     /// Shear deformation modulus K [m].
     pub k_shear: f64,
-    /// Unloading and reloading (Wong's repetitive loading, Theory of Ground Vehicles,
-    /// section 2.4.3): from the deepest sinkage z_u reached at pressure p_u the soil
-    /// follows the straight line p = p_u − (k_0 + A_u z_u)(z_u − z) (form: see `soil`).
+    /// Unloading and reloading (Wong, Theory of Ground Vehicles, Eq. 2.54 and Fig. 2.40;
+    /// Table 2.5): from the deepest sinkage z_u reached at pressure p_u the soil follows
+    /// the straight line p = p_u − k_u (z_u − z), k_u = k_0 + A_u z_u (Eq. 2.55, p. 144;
+    /// k_u depends on z_u, p. 143).
     /// k_0 [N/m³], A_u [N/m⁴].
     pub unload_k0: f64,
     pub unload_a: f64,

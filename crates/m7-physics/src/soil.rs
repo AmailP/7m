@@ -24,16 +24,14 @@
 //!   rut (the deepest compression of the soil under its flat, `rut`) as state of the
 //!   car, so the ground itself remembers nothing between passes. Deeper than the rut the
 //!   soil is pressed on its virgin curve; shallower it unloads and reloads along Wong's
-//!   repetitive-loading relation (Theory of Ground Vehicles, section 2.4.3 and Table
-//!   2.5): a straight line p = p_u − k_u (z_u − z) of slope k_u = k_0 + A_u z_u, p_u the
-//!   virgin pressure at the rut's depth z_u, applied evenly over the contact area,
-//!   entry arc included (simplification). The form: the page as transcribed for this
-//!   work reads p = p_u − (k_0 + A_u (z_u − z))(z_u − z), a curve that leaves z_u with
-//!   slope k_0 (zero for LETE sand); the review of He, Sandu et al. (J. Terramechanics
-//!   2019) describes Wong's unloading-reloading as a straight line of slope k_u from
-//!   (z_u, p_u), and k_u = k_0 + A_u z_u is that line. The straight line is used; to be
-//!   checked against the printed page (FLAGGED). With the transcribed form the soils
-//!   would give back far more (dry sand 26 % instead of 3 %, sandy loam 85 %). Never above the virgin curve at the same sinkage (bound added
+//!   repetitive-loading relation: unloading and reloading approximated by one straight
+//!   line, p = p_u − k_u (z_u − z) (Theory of Ground Vehicles, Eq. 2.54; Fig. 2.40 shows
+//!   a sandy terrain's line nearly vertical, little rebound; reloading past z_u goes on
+//!   along the virgin curve), p_u the virgin pressure at the rut's depth z_u, with
+//!   k_u the average slope of the line, which depends on the sinkage where unloading
+//!   begins (p. 143; a vertical line is no rebound), k_u = k_0 + A_u z_u (Eq. 2.55,
+//!   p. 144) with Table 2.5's k_0 and A_u; applied evenly over the contact
+//!   area, entry arc included (simplification). Never above the virgin curve at the same sinkage (bound added
 //!   here, so a load-unload cycle never gives back more than it took). How much comes
 //!   back depends on the soil and the rut's depth, a 3 kN wheel unloaded (`soil` tests):
 //!   the dry sand 3 %, the wet loam 12 %, the sandy loam 46 %, the clayey soil 69 %, the
@@ -212,9 +210,8 @@ pub fn wheel_on_soil(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f64) ->
         let (fv, a) = soil_force(&law, r, b, rut + d, d);
         let pc = (rut + d).min(r);
         let len = (2.0 * r * pc - pc * pc).max(0.0).sqrt().max(a) + a;
-        // Wong's unloading line (Theory of Ground Vehicles, section 2.4.3): straight, of
-        // slope k_u = k_0 + A_u z_u, over the contact area b × len (see the module notes
-        // on the form).
+        // Wong's unloading line (Theory of Ground Vehicles, Eq. 2.54): straight, of slope
+        // k_u = k_0 + A_u z_u (Eq. 2.55), over the contact area b × len.
         let u = rut - z;
         let ku = (soil.unload_k0 + soil.unload_a * rut) * b * len;
         // Never above the virgin curve at the same sinkage: where the published line is
