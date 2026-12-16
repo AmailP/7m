@@ -864,7 +864,12 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   axes slid up to 17 cm along it and turned up to 2.7 degrees, against within 0.3 cm and
   0.05 degrees of the square case now.) A corner, a face too short for both
   directions, or two places that do not lie on one straight face are pushed along the
-  nearest direction. The set is one figure per point, made along the normal it met and
+  nearest direction. Near a corner the two places can lie on its two faces and still pass
+  that check: the push then goes diagonally, up to about 15 degrees towards the second
+  face. In a raised band thinner than about twice a point's depth in it (a thin wall's
+  felt top, a narrow kerb), the nearest way out flips from one side to the other as the
+  point passes the band's middle, and so does the push: no fix, as a point that deep in a
+  band that thin has gone through it. The set is one figure per point, made along the normal it met and
   taken off its depth along whatever normal it meets next (a simplification: a dent made
   on the roof is felt again pressed into a wall's face). Before, any
   depth past 67 mm became a set, however the point got there: a car rolling down a grass
