@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A car hitting a guard rail, barrier or wall from the side no longer rides up and over
+  it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
+  through a rail this way).
 - A fourth car to drive: the cup hatchback, a five-door front-drive supermini of about
   2000 prepared for one-make club racing (stripped, caged, 1.6 eight-valve, five gears,
   open differential, twist-beam rear with a bar inside, slicks). O cycles roadster,

@@ -77,6 +77,8 @@ mod origin;
 mod parking;
 mod paths;
 mod quality;
+#[cfg(test)]
+mod rail_tests;
 mod response;
 mod rewind;
 #[cfg(test)]
