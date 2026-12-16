@@ -484,19 +484,14 @@ impl Sim {
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
         // below a sloping surface.
         // In the lot's training area: high enough that no wheel starts below a slope
-        // (the highest ground within 2.6 m, the cars' half wheelbase and half track with
-        // room).
+        // or a hump (the highest ground in a square of 2.6 m half side, past the cars'
+        // half wheelbase and half track).
         let lift = if self.road.is_some() {
             0.12
         } else if crate::training::Area::covers(p[0], p[1]) {
-            let t = &self.terrain;
-            let h0 = t.height(p[0], p[1]);
-            let mut top = h0;
-            for dx in [-2.6, 0.0, 2.6] {
-                for dz in [-2.6, 0.0, 2.6] {
-                    top = top.max(t.height(p[0] + dx, p[1] + dz));
-                }
-            }
+            let area = crate::training::Area::new();
+            let h0 = area.height(p[0], p[1]);
+            let top = area.highest_near(p[0], p[1], 2.6);
             if top > h0 {
                 top - h0 + 0.05
             } else {

@@ -86,6 +86,8 @@ pub struct Piece {
     /// A turned piece: its origin (world x, z) and the world directions of its own x and
     /// z axes (unit, on the ground). `None`: the node axes are the world's.
     pub turn: Option<Turn>,
+    /// World bounding box (`rect`), kept: the broad phase asks for it on every query.
+    bbox: [f64; 4],
     /// Node heights, `[i * zs.len() + k]` for node (xs[i], zs[k]) [m].
     pub h: Vec<f64>,
     /// Every node at 0 (a strip).
@@ -140,11 +142,13 @@ impl Piece {
             xs,
             zs,
             turn: None,
+            bbox: [0.0; 4],
             h,
             flat,
             centre_z,
             start_u,
         }
+        .with_bbox()
     }
 
     /// A lane of heights `f(s, w)` sampled on a regular lattice: s from 0 to `len` along
@@ -229,7 +233,18 @@ impl Piece {
     }
 
     /// World bounding box: x0, x1, z0, z1 (the outline itself unless turned).
+    #[inline]
     pub fn rect(&self) -> [f64; 4] {
+        self.bbox
+    }
+
+    /// Sets `bbox` from the outline (after building or turning the piece).
+    fn with_bbox(mut self) -> Piece {
+        self.bbox = self.outline_box();
+        self
+    }
+
+    fn outline_box(&self) -> [f64; 4] {
         let c = self.corners();
         let mut r = [
             f64::INFINITY,
@@ -656,7 +671,9 @@ impl Area {
                 flat: false,
                 centre_z: DITCH_Z,
                 start_u: 0.0,
-            };
+                bbox: [0.0; 4],
+            }
+            .with_bbox();
             p.start_u = WALL_X - p.rect()[1] - 4.0;
             pieces.push(p);
         }
@@ -755,6 +772,42 @@ impl Area {
     /// Ground at (x, z) in the area.
     pub fn ground(&self, x: f64, z: f64) -> Ground {
         self.piece_at(x, z).map_or(yard(), |p| p.ground)
+    }
+
+    /// The highest ground in the square of half side `r` round (x, z) (at least the
+    /// ground at the centre): sampled every 5 cm, finer than any piece's cells except
+    /// the 2 cm faces, whose tops are on the samples' lattice of the piece next to them
+    /// within 5 cm of height change (a step's top is flat). For a reset, not the hot path.
+    pub fn highest_near(&self, x: f64, z: f64, r: f64) -> f64 {
+        let n = (2.0 * r / 0.05).ceil() as i32;
+        let mut top = self.height(x, z);
+        for i in 0..=n {
+            for k in 0..=n {
+                let (px, pz) = (
+                    x - r + 2.0 * r * i as f64 / n as f64,
+                    z - r + 2.0 * r * k as f64 / n as f64,
+                );
+                if Area::covers(px, pz) {
+                    top = top.max(self.height(px, pz));
+                }
+            }
+        }
+        // Every node of a piece inside the square (the humps' and crests' tops).
+        for p in &self.pieces {
+            let b = p.rect();
+            if p.flat || b[0] > x + r || b[1] < x - r || b[2] > z + r || b[3] < z - r {
+                continue;
+            }
+            for (i, &nx) in p.xs.iter().enumerate() {
+                for (k, &nz) in p.zs.iter().enumerate() {
+                    let w = p.world(nx, nz);
+                    if (w[0] - x).abs() <= r && (w[1] - z).abs() <= r {
+                        top = top.max(p.node(i, k));
+                    }
+                }
+            }
+        }
+        top
     }
 
     /// Whether the rectangle meets no piece with any height.
@@ -1047,6 +1100,21 @@ mod tests {
             t.flat_region(WALL_X - 31.0, WALL_X - 29.0, 75.0, 77.0),
             None
         );
+    }
+
+    #[test]
+    fn reset_lift_sees_the_twisters_humps() {
+        // A point on the twister's centreline between humps: the ground there is at 0,
+        // humps 20 cm high stand within a wheelbase and half a track of it.
+        let a = Area::new();
+        let p = a.piece("twister").unwrap();
+        let x = p.rect()[1] - 2.4 * 2.0;
+        let h0 = a.height(x, TWIST_Z);
+        let top = a.highest_near(x, TWIST_Z, 2.6);
+        assert!(h0.abs() < 0.02, "{h0}");
+        assert!(top > TWIST_A - 0.01, "{top}");
+        // On the flat yard nothing is lifted.
+        assert_eq!(a.highest_near(-120.0, 0.0, 2.6), 0.0);
     }
 
     #[test]

@@ -1054,7 +1054,9 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   on top.
 - **Start points.** `--at offroad` (outside the gate) and `--at KEY` for each piece put
   the car 4 m before it, facing in. A reset in the area (`teleport_level`) lifts the car
-  by the highest ground within 2.6 m of it, so no wheel starts under a slope; inside the
+  by the highest ground in a square of 2.6 m half side round it (sampled every 5 cm, and
+  every piece node in it, so the twister's humps are not missed), so no wheel starts
+  under a slope; inside the
   lot nothing changed.
 - **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
   edges, merged into runs), with the triangles between a turned piece's outline and its

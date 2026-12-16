@@ -272,10 +272,12 @@ twister and the ruts; to the left (south) the steps, the ditch and the crests. E
 labelled on the yard before it. Everything that is not soil is concrete, taken as grippy
 as dry asphalt; the yard is gravel.
 
-What each car managed below comes from the game's own runs (`course_table`, see
-[developing](developing.md)): a steady driver starting 4 m before each piece, asking for
-9 km/h (22 km/h on the strips), feathering the throttle on soil, straight along its
-middle.
+What each car managed below comes from the game's own runs, see
+[developing](developing.md): mostly `course_table`, a steady driver starting 4 m before
+each piece, asking for 9 km/h (22 km/h on the strips), feathering the throttle on soil,
+straight along its middle; the stop and restart on the ramp and the crawl over the
+twister (5.4 km/h) from `cars_on_the_20_percent_ramp_and_the_dry_sand`; the figures from
+rest on dry sand from the physics' soil tables (`crates/m7-physics/tests/soil.rs`).
 They are not tuned: a better line, more or less speed, or the lever change the outcome.
 
 **Surface strips** (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`,
@@ -309,7 +311,7 @@ roadster touches its floor.
 
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
-hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5 km/h)
+hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
 the front-drive cars with open differentials (the 4x4 with the lever out, the cup
 hatchback) stop with a front wheel spinning in the air: put the lever in. A little
 faster they roll through.
@@ -326,7 +328,7 @@ hits its floor.
 the lane at 45° so the wheels drop in one at a time. Every car crosses; all but the 4x4
 with the lever in touch their floor.
 
-**Crests** (`crest-20`, `crest-40`): straight up 3 m at 20 or 40 % to a sharp top and
+**Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
 straight down, for approach, departure and breakover angles. The 4x4 and the city car
 clear the 20 % crest, the roadster and the cup hatchback ride over it on their floor;
 over the 40 % crest every car slides on its floor.

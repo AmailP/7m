@@ -173,8 +173,9 @@ struct ScreenshotPlan {
 struct ScreenshotDone(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
 /// `--at`: a station of the route [m] or a town on it, a start point of the lot's training
-/// area (`offroad`, a piece's key), or `x,z[,yaw_deg][,free]` (on a road scene snapped to the nearest right-hand lane facing the way of travel closest to
-/// `yaw_deg`, unless `,free`).
+/// area (`offroad`, a piece's key), or `x,z[,yaw_deg][,free]` (on a road scene snapped to
+/// the nearest right-hand lane facing the way of travel closest to `yaw_deg`, unless
+/// `,free`).
 fn place_car(sim: &mut sim::Sim, at: &str) {
     let v: Vec<f64> = at
         .split(',')

@@ -206,10 +206,10 @@ pub fn build(b: &mut MeshBuilder, area: &Area) {
         0.2,
     );
     ground_arrow(b, Vec3::new(WALL_X as f32 + 3.0, PAINT_Y, 0.0), west, 4.0);
-    // At the gate, inside the area: the way back.
+    // At the gate, inside the area, clear of the `offroad` start: the way back.
     ground_text(
         b,
-        Vec3::new(WALL_X as f32 - 6.0, PAINT_Y, 0.0),
+        Vec3::new(WALL_X as f32 - 2.5, PAINT_Y, 0.0),
         -west,
         "PARKING",
         0.2,
