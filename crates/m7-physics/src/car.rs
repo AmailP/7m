@@ -741,118 +741,118 @@ impl Model {
         let compliant = self.twist.as_ref().filter(|t| t.k_yaw > 0.0);
         let mut steer_c = 0.0;
         for pass in 0..if compliant.is_some() { 2 } else { 1 } {
-        for w in 0..4 {
-            let wd = &self.wheels[w];
-            let on_axle = compliant.is_some_and(|t| t.asm.contains(&wd.asm));
-            if pass == 1 && !on_axle {
-                continue;
-            }
-            let k = &kins[wd.asm];
-            let tyre = self.tyre(wd.front);
-            let rw = k.rw[wd.coord];
-            let c_c = k.pose.p + rw;
-            let v_rel = k.v + k.w.cross(&rw);
-            let mut a_c = k.rot * wd.axis;
-            if on_axle && pass == 1 {
-                a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
-            }
-            wheel_axis_c[w] = a_c;
-            let c_w = pos + rot * (c_c - r_cg);
-            let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
-            let w_abs_w = rot * (om + k.w);
-            let a_w = rot * a_c;
-            let spin = x[SPIN + w];
-            let down = -up;
-            let dproj = down - a_w * a_w.dot(&down);
-            let dn = dproj.norm();
-            let mut fz = 0.0;
-            let mut pg = Vector3::new(c_w.x, 0.0, c_w.z);
-            let mut f_w = Vector3::zeros();
-            let mut m_w = Vector3::zeros();
-            let mut kappa = 0.0;
-            let mut alpha = 0.0;
-            let mut normal = up;
-            if dn > 1e-6 && a_w.cross(&up).norm() > 1e-6 {
-                let d = dproj / dn;
-                let ct = self.contact(wd.front, &c_w, &a_w, &d);
-                let n = ct.normal;
-                normal = n;
-                pg = ct.point;
-                let pen = ct.pen;
-                let v_p = v_cw + w_abs_w.cross(&(pg - c_w));
-                // The carcass bottoms out (rim on the ground through the sidewall) at
-                // `rim.bottoming`; deeper, the rim itself bears, as a stiff sliding contact.
-                let rim = &p.rim;
-                let pen_t = pen.min(rim.bottoming);
-                let mut f_rim = 0.0;
-                if pen > 0.0 {
-                    fz = (tyre.k_radial * pen_t - tyre.c_radial * v_p.dot(&n)).max(0.0);
-                    rim_pen[w] = (pen - rim.bottoming).max(0.0);
-                    let pr = rim_pen[w] - inp.collapse[w];
-                    if pr > 0.0 {
-                        f_rim = (rim.k * pr - rim.c * v_p.dot(&n)).clamp(0.0, rim.max);
-                    }
+            for w in 0..4 {
+                let wd = &self.wheels[w];
+                let on_axle = compliant.is_some_and(|t| t.asm.contains(&wd.asm));
+                if pass == 1 && !on_axle {
+                    continue;
                 }
-                let f = a_w.cross(&n).normalize();
-                let l = f.cross(&n);
-                let vx = v_p.dot(&f);
-                let vy = v_p.dot(&l);
-                let r_e = tyre.radius - pen_t.max(0.0) / 3.0;
-                let vsx = vx - spin * r_e;
-                let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
-                let mu = self.terrain.mu_near(pg.x, pg.z, pg.y);
-                let o = tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu });
-                // A wheel tilted far over (car on its side or roof) bears on its sidewall
-                // and rim, where the tread model does not hold (its camber thrust and
-                // aligning moment, the latter then nearly about the wheel's own axis,
-                // would spin the wheel up out of nothing). There the tread forces fade
-                // out into plain sliding friction against the hub's motion at the
-                // contact point, which does no work on the wheel spin.
-                let side = side_weight(gamma);
-                let vt = v_p - n * v_p.dot(&n);
-                let f_slide = -vt * ((mu * side * fz + rim.mu * f_rim) / (vt.norm_squared() + SIDE_V0 * SIDE_V0).sqrt());
-                dex[w] = (1.0 - side) * o.dex - side * tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
-                dey[w] = (1.0 - side) * o.dey - side * tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
-                kappa = o.kappa;
-                alpha = o.alpha;
-                // Rolling resistance is a Coulomb moment: solved below as a saturated
-                // constraint torque together with the brakes (capacity f_rr Fz r_e).
-                rr_cap[w] = tyre.rolling_resistance * fz * r_e;
-                let f_tread = (f * o.fx + l * o.fy) * (1.0 - side);
-                m_w = n * (o.mz * (1.0 - side));
-                t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_tread) + m_w));
-                f_w = f_tread + f_slide + n * (fz + f_rim);
-                fz += f_rim;
-                wt[w].fx = o.fx;
-                wt[w].fy = o.fy;
-                wt[w].camber = wd.side * gamma;
-            } else {
-                // Wheel lying flat: no contact model; carcass relaxes.
-                dex[w] = -tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
-                dey[w] = -tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
+                let k = &kins[wd.asm];
+                let tyre = self.tyre(wd.front);
+                let rw = k.rw[wd.coord];
+                let c_c = k.pose.p + rw;
+                let v_rel = k.v + k.w.cross(&rw);
+                let mut a_c = k.rot * wd.axis;
+                if on_axle && pass == 1 {
+                    a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
+                }
+                wheel_axis_c[w] = a_c;
+                let c_w = pos + rot * (c_c - r_cg);
+                let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
+                let w_abs_w = rot * (om + k.w);
+                let a_w = rot * a_c;
+                let spin = x[SPIN + w];
+                let down = -up;
+                let dproj = down - a_w * a_w.dot(&down);
+                let dn = dproj.norm();
+                let mut fz = 0.0;
+                let mut pg = Vector3::new(c_w.x, 0.0, c_w.z);
+                let mut f_w = Vector3::zeros();
+                let mut m_w = Vector3::zeros();
+                let mut kappa = 0.0;
+                let mut alpha = 0.0;
+                let mut normal = up;
+                if dn > 1e-6 && a_w.cross(&up).norm() > 1e-6 {
+                    let d = dproj / dn;
+                    let ct = self.contact(wd.front, &c_w, &a_w, &d);
+                    let n = ct.normal;
+                    normal = n;
+                    pg = ct.point;
+                    let pen = ct.pen;
+                    let v_p = v_cw + w_abs_w.cross(&(pg - c_w));
+                    // The carcass bottoms out (rim on the ground through the sidewall) at
+                    // `rim.bottoming`; deeper, the rim itself bears, as a stiff sliding contact.
+                    let rim = &p.rim;
+                    let pen_t = pen.min(rim.bottoming);
+                    let mut f_rim = 0.0;
+                    if pen > 0.0 {
+                        fz = (tyre.k_radial * pen_t - tyre.c_radial * v_p.dot(&n)).max(0.0);
+                        rim_pen[w] = (pen - rim.bottoming).max(0.0);
+                        let pr = rim_pen[w] - inp.collapse[w];
+                        if pr > 0.0 {
+                            f_rim = (rim.k * pr - rim.c * v_p.dot(&n)).clamp(0.0, rim.max);
+                        }
+                    }
+                    let f = a_w.cross(&n).normalize();
+                    let l = f.cross(&n);
+                    let vx = v_p.dot(&f);
+                    let vy = v_p.dot(&l);
+                    let r_e = tyre.radius - pen_t.max(0.0) / 3.0;
+                    let vsx = vx - spin * r_e;
+                    let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
+                    let mu = self.terrain.mu_near(pg.x, pg.z, pg.y);
+                    let o = tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu });
+                    // A wheel tilted far over (car on its side or roof) bears on its sidewall
+                    // and rim, where the tread model does not hold (its camber thrust and
+                    // aligning moment, the latter then nearly about the wheel's own axis,
+                    // would spin the wheel up out of nothing). There the tread forces fade
+                    // out into plain sliding friction against the hub's motion at the
+                    // contact point, which does no work on the wheel spin.
+                    let side = side_weight(gamma);
+                    let vt = v_p - n * v_p.dot(&n);
+                    let f_slide = -vt * ((mu * side * fz + rim.mu * f_rim) / (vt.norm_squared() + SIDE_V0 * SIDE_V0).sqrt());
+                    dex[w] = (1.0 - side) * o.dex - side * tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
+                    dey[w] = (1.0 - side) * o.dey - side * tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
+                    kappa = o.kappa;
+                    alpha = o.alpha;
+                    // Rolling resistance is a Coulomb moment: solved below as a saturated
+                    // constraint torque together with the brakes (capacity f_rr Fz r_e).
+                    rr_cap[w] = tyre.rolling_resistance * fz * r_e;
+                    let f_tread = (f * o.fx + l * o.fy) * (1.0 - side);
+                    m_w = n * (o.mz * (1.0 - side));
+                    t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_tread) + m_w));
+                    f_w = f_tread + f_slide + n * (fz + f_rim);
+                    fz += f_rim;
+                    wt[w].fx = o.fx;
+                    wt[w].fy = o.fy;
+                    wt[w].camber = wd.side * gamma;
+                } else {
+                    // Wheel lying flat: no contact model; carcass relaxes.
+                    dex[w] = -tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
+                    dey[w] = -tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
+                }
+                wt[w].normal = normal;
+                wt[w].terrain_height = self.terrain.height_near(c_w.x, c_w.z, c_w.y);
+                tyre_f_c[w] = rot_t * f_w;
+                tyre_m_c[w] = rot_t * m_w;
+                tyre_p_c[w] = rot_t * (pg - pos) + r_cg;
+                wt[w].fz = fz;
+                wt[w].kappa = kappa;
+                wt[w].alpha = alpha;
+                wt[w].spin_speed = spin;
+                wt[w].travel = x[S + w];
+                wt[w].sliding = if fz > 0.0 { tyre.sliding_fraction(kappa, alpha, wd.peak) } else { 0.0 };
+                wt[w].contact = Point3::from(pg);
             }
-            wt[w].normal = normal;
-            wt[w].terrain_height = self.terrain.height_near(c_w.x, c_w.z, c_w.y);
-            tyre_f_c[w] = rot_t * f_w;
-            tyre_m_c[w] = rot_t * m_w;
-            tyre_p_c[w] = rot_t * (pg - pos) + r_cg;
-            wt[w].fz = fz;
-            wt[w].kappa = kappa;
-            wt[w].alpha = alpha;
-            wt[w].spin_speed = spin;
-            wt[w].travel = x[S + w];
-            wt[w].sliding = if fz > 0.0 { tyre.sliding_fraction(kappa, alpha, wd.peak) } else { 0.0 };
-            wt[w].contact = Point3::from(pg);
-        }
-        if let (0, Some(tp)) = (pass, compliant) {
-            // The tyres' moment about the vertical through the middle of the bush line.
-            let o = 0.5 * (tp.bush0[0] + tp.bush0[1]);
-            let mut mz = 0.0;
-            for w in (0..4).filter(|&w| tp.asm.contains(&self.wheels[w].asm)) {
-                mz += (tyre_p_c[w] - o).cross(&tyre_f_c[w]).y + tyre_m_c[w].y;
+            if let (0, Some(tp)) = (pass, compliant) {
+                // The tyres' moment about the vertical through the middle of the bush line.
+                let o = 0.5 * (tp.bush0[0] + tp.bush0[1]);
+                let mut mz = 0.0;
+                for w in (0..4).filter(|&w| tp.asm.contains(&self.wheels[w].asm)) {
+                    mz += (tyre_p_c[w] - o).cross(&tyre_f_c[w]).y + tyre_m_c[w].y;
+                }
+                steer_c = mz / tp.k_yaw;
             }
-            steer_c = mz / tp.k_yaw;
-        }
         }
         cache.steer = steer_c;
 
@@ -2354,17 +2354,17 @@ impl Car {
         self.step_inputs_telemetry();
     }
 
-    /// Mechanical energy of the car [J]: kinetic energy of the sprung mass, of the
-    /// unsprung assemblies (at their current pose, with their own motion) and of the
-    /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
-    /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
-    /// (energy balance checks).
     /// Compliance steer of a twist-beam axle at the last evaluation [rad] (positive: the
     /// axle's wheels turned to the left, about +Y); zero for other cars.
     pub fn rear_compliance_steer(&self) -> f64 {
         self.cache.steer
     }
 
+    /// Mechanical energy of the car [J]: kinetic energy of the sprung mass, of the
+    /// unsprung assemblies (at their current pose, with their own motion) and of the
+    /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
+    /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
+    /// (energy balance checks).
     pub fn energy(&self) -> f64 {
         let m = &self.model;
         let g = m.p.gravity;

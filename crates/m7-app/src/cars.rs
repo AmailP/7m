@@ -166,7 +166,8 @@ impl CarKind {
             CarKind::Roadster => &ROADSTER_SHAPE,
             CarKind::Hatchback4x4 => &HATCH_4X4_SHAPE,
             CarKind::CityCar => &CITY_CAR_SHAPE,
-            CarKind::CupHatchback => cup_hatch_shape(),
+            // (On its default slicks; `Sim` asks for the set fitted.)
+            CarKind::CupHatchback => cup_hatch_shape(crate::tuning::CupTyres::Slick),
         }
     }
 
@@ -229,7 +230,8 @@ impl CarKind {
             CarKind::Hatchback4x4 => (160.0, 20.0),
             // Top speed about 95 km/h; the car's own speedometer reads to 120.
             CarKind::CityCar => (120.0, 20.0),
-            // Top speed about 200 km/h on the cup engine.
+            // Top speed about 213 km/h on the cup engine (power-limited; fifth reaches
+            // about 226 at the limiter).
             CarKind::CupHatchback => (240.0, 40.0),
         };
         Dials {
@@ -663,8 +665,9 @@ pub fn cup_options_now(sim: &crate::sim::Sim) -> CupOptions {
 
 /// The cup hatchback's options for this run: the saved ones (not in tool runs), then
 /// `--livery N|NAME`, `--tyres slick|road` and `--engine 1.6c|1.6f` for this run only.
-/// Unknown values are reported and ignored.
-pub fn cup_options_from_args(args: &[String], tool_run: bool) -> CupOptions {
+/// Unknown values are reported (in words that fit `kind`, the car of this run) and
+/// ignored.
+pub fn cup_options_from_args(args: &[String], tool_run: bool, kind: CarKind) -> CupOptions {
     let mut o = if tool_run {
         CupOptions::default()
     } else {
@@ -675,22 +678,32 @@ pub fn cup_options_from_args(args: &[String], tool_run: bool) -> CupOptions {
             .position(|a| a == name)
             .and_then(|i| args.get(i + 1))
     };
+    let bad = |option: &str, values: &str, a: &str| {
+        if kind == CarKind::CupHatchback {
+            eprintln!("7m: {option} must be {values}, not '{a}'");
+        } else {
+            eprintln!(
+                "7m: {option} is the cup hatchback's option ({values}), not the {}'s: '{a}' ignored",
+                kind.label()
+            );
+        }
+    };
     if let Some(a) = arg("--livery") {
         match livery_by_name(a) {
             Some(i) => o.livery = i,
-            None => eprintln!("7m: --livery must be a palette index or colour name (red, sea-blue, ...), not '{a}'"),
+            None => bad("--livery", "a palette index or colour name: red, sea-blue, ...", a),
         }
     }
     if let Some(a) = arg("--tyres") {
         match crate::tuning::cup_tyres_by_key(a) {
             Some(t) => o.tyres = t,
-            None => eprintln!("7m: --tyres must be slick or road, not '{a}'"),
+            None => bad("--tyres", "slick or road", a),
         }
     }
     if let Some(a) = arg("--engine") {
         match cup_engine_by_code(a) {
             Some(e) => o.engine = e,
-            None => eprintln!("7m: --engine must be 1.6c or 1.6f, not '{a}'"),
+            None => bad("--engine", "1.6c or 1.6f", a),
         }
     }
     o
@@ -705,6 +718,24 @@ pub fn cup_params(tyres: crate::tuning::CupTyres, engine: &str) -> CarParams {
         p.engine = e;
     }
     p
+}
+
+/// Save the cup hatchback's tyres and engine whenever they change in a game run, however
+/// they were changed (the engine key, the drawer, the control channel, a setup loaded or
+/// reset: `Sim::cup_options_changed`). Tool runs save nothing.
+pub fn save_cup_options_on_change(
+    mut sim: bevy::prelude::ResMut<crate::SimRes>,
+    choice: Option<bevy::prelude::Res<CarChoice>>,
+) {
+    if !sim.0.cup_options_changed {
+        return;
+    }
+    sim.0.cup_options_changed = false;
+    if choice.is_some_and(|c| c.persist) {
+        if let Err(e) = save_cup_options_to(&file(), cup_options_now(&sim.0)) {
+            bevy::log::warn!("{e}");
+        }
+    }
 }
 
 /// Whether a car choice made in the game is saved (`car.json`): not in tool runs.
@@ -735,11 +766,11 @@ mod tests {
         assert_eq!(CarKind::default(), CarKind::Roadster);
     }
 
-    /// Three cars: each chosen, saved and read back, from the command line too; the city
+    /// Every car: each chosen, saved and read back, from the command line too; the city
     /// car's options (who changes gear, its paint) live in the same file and neither
     /// overwrites the other.
     #[test]
-    fn three_cars_and_the_city_cars_options_round_trip() {
+    fn every_car_and_the_city_cars_options_round_trip() {
         assert_eq!(CarKind::ALL.len(), 4);
         let dir = std::env::temp_dir().join(format!("m7-car-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -956,9 +987,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let o = cup_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true);
+        let o = cup_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true, CarKind::CupHatchback);
         assert_eq!((o.livery, o.tyres, o.engine), (1, crate::tuning::CupTyres::Road, "1.6f"));
-        assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true), CupOptions::default());
+        assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::CupHatchback), CupOptions::default());
 
         // The sim fits them when the car is chosen, and only to it.
         let mut s = crate::sim::Sim::new();

@@ -93,9 +93,13 @@ pub struct Sim {
     /// only what the driver does with it. Kept across car and setup changes.
     pub shift_assist: bool,
     /// The cup hatchback's tyres and engine (`cars::CupOptions`): what it is fitted with
-    /// when chosen. Kept across car changes; set by `set_cup_tyres` / `set_cup_engine`.
+    /// when chosen. Kept across car changes. While it is the car they follow what is
+    /// fitted, however that changed (`set_cup_tyres`, `set_cup_engine`, a setup loaded or
+    /// reset, the control channel: `apply_params`); `cup_options_changed` marks a change
+    /// for saving (`cars::save_cup_options_on_change`).
     pub cup_tyres: crate::tuning::CupTyres,
     pub cup_engine: &'static str,
+    pub cup_options_changed: bool,
 }
 
 /// Low-pass cutoff for the force-feedback signals [Hz].
@@ -146,6 +150,7 @@ impl Sim {
             shift_assist: true,
             cup_tyres: crate::tuning::CupTyres::Slick,
             cup_engine: "1.6c",
+            cup_options_changed: false,
         };
         sim.reset_to_start();
         sim
@@ -227,8 +232,10 @@ impl Sim {
             let mut p = self.car.params().clone();
             crate::tuning::fit_cup_tyres(&mut p, set);
             self.apply_params(p)?;
+        } else if self.cup_tyres != set {
+            self.cup_tyres = set;
+            self.cup_options_changed = true;
         }
-        self.cup_tyres = set;
         Ok(())
     }
 
@@ -236,11 +243,32 @@ impl Sim {
     /// chosen.
     pub fn set_cup_engine(&mut self, code: &str) -> Result<(), String> {
         let e = CarKind::CupHatchback.engine(code)?;
-        self.cup_engine = crate::cars::cup_engine_by_code(code).unwrap_or("1.6c");
         if self.kind == CarKind::CupHatchback {
             self.car.set_engine(e);
+            self.sync_cup_options();
+        } else if self.cup_engine != e.id {
+            self.cup_engine = crate::cars::cup_engine_by_code(e.id).unwrap_or("1.6c");
+            self.cup_options_changed = true;
         }
         Ok(())
+    }
+
+    /// While the cup hatchback is the car: its options take the tyres and engine now
+    /// fitted, and a change is marked for saving. The one place they follow the car, so
+    /// every way of changing them (key, drawer, control channel, setups) keeps them in
+    /// step.
+    fn sync_cup_options(&mut self) {
+        if self.kind != CarKind::CupHatchback {
+            return;
+        }
+        let p = self.car.params();
+        let tyres = crate::tuning::cup_tyres(p).unwrap_or(self.cup_tyres);
+        let engine = crate::cars::cup_engine_by_code(p.engine.id).unwrap_or(self.cup_engine);
+        if (tyres, engine) != (self.cup_tyres, self.cup_engine) {
+            self.cup_tyres = tyres;
+            self.cup_engine = engine;
+            self.cup_options_changed = true;
+        }
     }
 
     /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
@@ -483,6 +511,7 @@ impl Sim {
             cb.assist = self.shift_assist;
         }
         self.car.apply_params(p)?;
+        self.sync_cup_options();
         Ok(true)
     }
 
@@ -588,7 +617,12 @@ impl Sim {
             self.pending_down -= 1;
         }
 
-        let kin = CarKin::with_shape(&self.car, self.kind.shape());
+        // (The cup hatchback's outline follows the tyres fitted.)
+        let shape = match crate::tuning::cup_tyres(self.car.params()) {
+            Some(set) => crate::contact::cup_hatch_shape(set),
+            None => self.kind.shape(),
+        };
+        let kin = CarKin::with_shape(&self.car, shape);
 
         // Static world contacts.
         resolve(

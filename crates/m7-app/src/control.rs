@@ -574,11 +574,8 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             let mut p = ctx.sim.car.params().clone();
             let old = tuning::tyres_of(&p).map(|s| s.key());
             tuning::fit_tyres(&mut p, set);
+            // (The cup hatchback's choice follows, `Sim::apply_params`.)
             let kept = apply(ctx, p)?;
-            if let tuning::TyreChoice::Cup(s) = set {
-                // (Kept for the next time the car is chosen.)
-                ctx.sim.cup_tyres = s;
-            }
             ctx.toasts.push(format!("tyres: {}", set.name()));
             Ok(json!({"old": old, "new": set.key(), "car_kept_motion": kept}))
         }
@@ -1087,6 +1084,52 @@ mod tests {
     /// The city car on the control channel: its own tunables (tyre pressures; no fifth
     /// gear, no limited slip), its tyre set as a fitted part, its setups in its own folder
     /// holding both, the gearbox's state in the status.
+    /// The cup hatchback's tyres and engine are one state: whatever changes them on the
+    /// control channel (a setup loaded or reset, `set_engine`, `set_tyres`) moves the
+    /// options the next choice of the car and `car.json` take, and marks them for saving.
+    #[test]
+    fn cup_options_follow_setups_and_the_control_channel() {
+        use crate::tuning::CupTyres;
+        let dir = tmpdir("cup-options");
+        let mut s = sim();
+        s.set_car(CarKind::CupHatchback);
+        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Slick, "1.6c", false));
+        // A setup on road tyres with the free intake, saved; then the car reset to its
+        // default setup with the cup engine (`reset_setup` keeps the tyres fitted) and
+        // put back on slicks.
+        for req in [
+            json!({"cmd": "set_tyres", "tyres": "road"}),
+            json!({"cmd": "set_engine", "engine": "1.6f"}),
+            json!({"cmd": "save_setup", "name": "wet_free"}),
+        ] {
+            let v = call(&mut s, &dir, req);
+            assert_eq!(v["ok"], true, "{v}");
+        }
+        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Road, "1.6f", true));
+        s.cup_options_changed = false;
+        let v = call(&mut s, &dir, json!({"cmd": "reset_setup", "engine": "1.6c"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(CupTyres::Road));
+        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Road, "1.6c", true));
+        let v = call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "slick"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!((s.cup_tyres, s.cup_engine), (CupTyres::Slick, "1.6c"));
+        s.cup_options_changed = false;
+        // Loading the setup fits its tyres and engine, and the options follow.
+        let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "wet_free"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(CupTyres::Road));
+        assert_eq!(s.car.params().engine.id, "1.6f");
+        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Road, "1.6f", true));
+        assert_eq!(crate::cars::cup_options_now(&s).engine, "1.6f");
+        // Away and back: the car comes back as it was left.
+        s.set_car(CarKind::Roadster);
+        s.set_car(CarKind::CupHatchback);
+        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(CupTyres::Road));
+        assert_eq!(s.car.params().engine.id, "1.6f");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn city_car_tunables_tyres_and_setups() {
         let dir = tmpdir("city");

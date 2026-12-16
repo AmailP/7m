@@ -205,7 +205,10 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
             0.64,
             0.18,
         ),
-        // The road car's published length, width, height, wheelbase and tracks; 13-inch
+        // Published width and wheelbase (1.634, 2.446 m, the road car's database figures);
+        // the length, height and tracks are the body's own as drawn, fitted by measurement
+        // (the database's are 3.823 m, 1.397 m and 1.434 / 1.378 m: the height is the
+        // lowered race stance, 40 mm of lowering and about 30 mm of smaller wheel). 13-inch
         // racing slicks, close under the arches.
         VehicleKind::CupHatchback => v(
             3.828,
@@ -4140,12 +4143,15 @@ fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
 // ---- Cup hatchback ---------------------------------------------------------------------
 //
 // A five-door front-drive supermini of about 2000 in one-make club circuit trim. The road
-// car's published figures: 3.828 m long, 1.634 m wide, 1.320 m high, wheelbase 2.446 m,
-// tracks 1.429 / 1.384 m. The rest is measured from one three-quarter view of a car in
+// car's published figures used: 1.634 m wide, wheelbase 2.446 m. The body's own figures as
+// drawn: 3.828 m long, 1.320 m high, tracks 1.429 / 1.384 m (the database's road car is
+// 3.823 m long and 1.397 m high on tracks of 1.434 / 1.378 m: the drawn length and tracks
+// are within 6 mm of those, the height is the race stance, 40 mm lowered on wheels about
+// 30 mm smaller). The rest is measured from one three-quarter view of a car in
 // this trim, its camera recovered from the two near wheels (the wheelbase gives the
 // scale): the overhangs (0.77 / 0.612 m), the tyres (13-inch slicks 0.50 m across and
-// 0.185 m wide, their tops level with the arches), the roof (as high as the road car's,
-// 1.32 m, the body sitting lower over the smaller wheels), the window line, the screen
+// 0.185 m wide, their tops level with the arches), the roof (1.32 m: the road car's less
+// the race stance, the body sitting lower over the smaller wheels), the window line, the screen
 // pillars, the lamps and the bumpers.
 
 /// The cup hatchback's bare cabin (floor, inner panels) and its roll cage.
@@ -5047,7 +5053,9 @@ mod tests {
     }
 
     /// Period figures per kind: wheelbase, track front / rear, tyre outer diameter and
-    /// section, overhangs front / rear, ground clearance [m].
+    /// section, overhangs front / rear, ground clearance [m]. The cup hatchback's tracks
+    /// here are the body's own as drawn (1.429 / 1.384 m), not the database's (1.434 /
+    /// 1.378 m, which the physics uses): both are within the 2 cm this test allows.
     fn spec(kind: VehicleKind) -> (f32, [f32; 2], f32, f32, [f32; 2], f32) {
         match kind {
             VehicleKind::CityCar => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
@@ -5079,8 +5087,10 @@ mod tests {
                 "{n}: wheelbase {:.3}",
                 xf - xr
             );
-            // (`axles` gives the mean of the two: within 2 cm of each, less what they differ
-            // by, the cup hatchback's rear being 45 mm narrower than its front)
+            // `axles` gives one track, the mean of front and rear, so it cannot be within
+            // 2 cm of both when they differ by more: `apart` (half their difference, 22.5
+            // mm for the cup hatchback, whose rear is 45 mm narrower) widens the band for
+            // the mean only; each axle's own track is still held to 2 cm.
             let apart = 0.5 * (tracks[0] - tracks[1]).abs();
             for (t, got) in tracks.iter().zip(super::spec(kind).track) {
                 assert!(

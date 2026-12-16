@@ -108,10 +108,14 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description |
 | `set_tunables` | change several values at once (validated, all or nothing) |
 | `reset_setup` | back to the default setup (keeps the engine unless told) |
-| `set_engine` | `"2.0"` or `"1.6"` |
-| `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"` |
+| `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` |
+| `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
+
+The cup hatchback's tyres and engine are one state in the game (`Sim::cup_tyres`,
+`cup_engine`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
+drawer and the engine key do, and a game run saves it to `car.json` for the next run.
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.
 

@@ -107,39 +107,42 @@ pub const CITY_CAR_SHAPE: CarShape = CarShape {
     ],
 };
 
-/// The cup hatchback (chassis frame: origin mid-wheelbase), from its physics
-/// (`m7_physics::cars::cup_hatchback`: wheelbase, tracks, the slick's radius and width,
-/// the loaded wheel centres' height) and its drawn body: the body is the whole box from
-/// bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the body's width (1.634 m), from
-/// the sills to the roof as drawn (0.17 and 1.31 m over the prop's ground, moved by how
-/// much the physics' wheel centres sit above or below the prop's 0.25 m, as the driven
-/// body is); the wheels sit inside it, so the wheel corners are only the tyres below the
-/// sills. Cones touch the body at its bumper height and the tyres at mid-height.
-pub fn cup_hatch_shape() -> &'static CarShape {
-    static SHAPE: std::sync::OnceLock<CarShape> = std::sync::OnceLock::new();
-    SHAPE.get_or_init(|| {
-        use m7_physics::cars::cup_hatchback as ch;
-        let (r, hw) = (ch::SLICK_RADIUS, 0.5 * ch::SLICK_WIDTH);
+/// The cup hatchback on tyre set `set` (chassis frame: origin mid-wheelbase), from its
+/// physics (`m7_physics::cars::cup_hatchback`: wheelbase, tracks, the fitted tyre's
+/// radius and section width, the loaded wheel centres' height) and its drawn body: the
+/// body is the whole box from bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the
+/// body's width (1.634 m), from the sills to the roof as drawn (0.17 and 1.31 m over the
+/// prop's ground, moved by how much the physics' wheel centres sit above or below the
+/// prop's 0.25 m, as the driven body is); the wheels sit inside it, so the wheel corners
+/// are only the tyres below the sills. The frame's ground is the slick's: the bigger road
+/// tyre reaches below it by the difference of the radii (the axles do not move in the
+/// frame, the tyre lifts the car). Cones touch the body at its bumper height and the
+/// tyres at mid-height.
+pub fn cup_hatch_shape(set: crate::tuning::CupTyres) -> &'static CarShape {
+    use m7_physics::cars::cup_hatchback as ch;
+    static SHAPES: [std::sync::OnceLock<CarShape>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    let (i, r, w) = match set {
+        crate::tuning::CupTyres::Slick => (0, ch::SLICK_RADIUS, ch::SLICK_WIDTH),
+        crate::tuning::CupTyres::Road => (1, ch::ROAD_RADIUS, ch::ROAD_WIDTH),
+    };
+    SHAPES[i].get_or_init(|| {
+        let hw = 0.5 * w;
         let xa = 0.5 * ch::WHEELBASE;
         let (tf, tr) = (0.5 * ch::TRACK_FRONT, 0.5 * ch::TRACK_REAR);
         // (The prop's axle height, sills and roof [m]: `vehicles`, as drawn.)
         let lift = ch::wheel_centre_y(ch::Trim::Cup) - 0.25;
         let (sill, roof) = (0.17 + lift, 1.31 + lift);
+        let ground = ch::SLICK_RADIUS - r;
+        let mid = ground + 0.5 * r;
         CarShape {
             pieces: [
                 (-1.835, 1.993, -0.817, 0.817, 0.36),
-                (xa - r, xa + r, -tf - hw, -tf + hw, 0.5 * r),
-                (xa - r, xa + r, tf - hw, tf + hw, 0.5 * r),
-                (-xa - r, -xa + r, -tr - hw, -tr + hw, 0.5 * r),
-                (-xa - r, -xa + r, tr - hw, tr + hw, 0.5 * r),
+                (xa - r, xa + r, -tf - hw, -tf + hw, mid),
+                (xa - r, xa + r, tf - hw, tf + hw, mid),
+                (-xa - r, -xa + r, -tr - hw, -tr + hw, mid),
+                (-xa - r, -xa + r, tr - hw, tr + hw, mid),
             ],
-            piece_y: [
-                (sill, roof),
-                (0.0, sill),
-                (0.0, sill),
-                (0.0, sill),
-                (0.0, sill),
-            ],
+            piece_y: [(sill, roof), (ground, sill), (ground, sill), (ground, sill), (ground, sill)],
         }
     })
 }

@@ -16,7 +16,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (crate::wheel::track_raw, gather_input)
+            (crate::wheel::track_raw, gather_input, crate::cars::save_cup_options_on_change)
                 .chain()
                 .in_set(crate::Stage::Input),
         );
@@ -237,15 +237,10 @@ pub(crate) fn gather_input(
     }
     if just(Action::Engine) && sim.0.kind == crate::cars::CarKind::CupHatchback {
         // The cup hatchback: cup <-> free intake, saved with its other options.
+        // (Saved by `cars::save_cup_options_on_change`.)
         let next = if sim.0.cup_engine == "1.6c" { "1.6f" } else { "1.6c" };
         if sim.0.set_cup_engine(next).is_ok() {
             info!("engine: {}", sim.0.car.params().engine.name);
-            if choice.persist {
-                let o = crate::cars::cup_options_now(&sim.0);
-                if let Err(e) = crate::cars::save_cup_options_to(&crate::cars::file(), o) {
-                    warn!("{e}");
-                }
-            }
         }
     } else if just(Action::Engine) && sim.0.kind.engine_swap() {
         // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4
