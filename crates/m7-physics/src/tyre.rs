@@ -78,7 +78,20 @@ pub struct TyreParams {
     pub width: f64,
     /// Tread factor on soil: the share of the contact over which the soil shears soil on
     /// soil (in the grooves and between the blocks) rather than sliding along the rubber
-    /// (see `soil`). Set per tyre from its tread pattern, basis at each tyre.
+    /// (see `soil`). Set per tyre from its tread pattern, basis at each tyre: free
+    /// estimates (semi-slick 0.10, road radial 0.30, mud-and-snow 0.60). What they do:
+    /// the largest shear on the dry sand is 0.36, 0.40 and 0.45 of the load (the
+    /// mud-and-snow 15 % above the road radial, 27 % above the semi-slick). Sanity
+    /// bounds, none on our soils: on snow, groove width and groove angle moved a treaded
+    /// tyre's traction by 3-11 % (measured 0.80 against 0.89 kN for narrow and wide
+    /// grooves; 0.92-0.94 kN for straight, V and reverse-V grooves; Wong, Theory of
+    /// Ground Vehicles, Tables 2.8 and 2.9, after its reference 2.71, where the book's
+    /// prediction fell 25-35 % short of the measurements); on sand, lug and block
+    /// treads pulled harder than smooth and rib treads from about 18 % slip (Shinone et
+    /// al., Eng. Agric. Environ. Food 3 (2010) 61-66, figures only, no values read).
+    /// So pattern details within one kind of tread move traction by about a tenth, and
+    /// smooth against block treads by more, by how much unmeasured here: the 15-27 %
+    /// spread is at the upper end of that and is flagged as an estimate.
     pub tread_soil: f64,
 }
 
