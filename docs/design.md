@@ -1128,9 +1128,9 @@ ground; nobody has compared them with recordings or listened to them on a car ye
   silent; the tyre voices take 1.9 to 2.6 ms.
 - Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
   share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
-  (squeal and scrub, mostly 1-4 kHz); gravel 5.5 kHz (.10/.01/.36/.53); loam 3.7 kHz;
-  dry sand 7.9 kHz (.71 above 4 kHz: the hiss); wet sand 7.2 kHz; clay 1.4 kHz
-  (.36/.43 below 1 kHz); mud pit 0.66 kHz (.69 between 250 Hz and 1 kHz: the squelch).
+  (squeal and scrub, mostly 1-4 kHz); gravel 5.6 kHz (.09/.01/.36/.54); loam 3.7 kHz;
+  dry sand 8.1 kHz (.72 above 4 kHz: the hiss); wet sand 7.3 kHz; clay 1.4 kHz
+  (.37/.42 below 1 kHz); mud pit 0.66 kHz (.68 between 250 Hz and 1 kHz: the squelch).
 - Limits: a replay has no sinkage and no suspension speed, so replayed mud squelches
   less and replayed ruts do not drum. The ground voices do not know the tyre's tread or
   width. The kinds are coarse: a grass verge is gravel where the scene draws a verge.
