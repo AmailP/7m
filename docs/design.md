@@ -698,7 +698,13 @@ ground are slides of a rubber tyre on a firm surface: locked-wheel stops of a ca
 0.21), and an accident-reconstruction table they reproduce (their Table 1, after Noon
 1994): gravel and dirt road 0.35, dry asphaltic concrete 0.65. Over the dry asphalt
 that is 0.54-0.58; taken as 0.55 (`Cover::mu`, scaling the tyre's own asphalt grip,
-peak and slide alike: an assumption, the measurements being slides). The wet values
+peak and slide alike: an assumption, the measurements being slides). Both figures are
+at the hard end for such ground: the paper's grass is over ground made very hard by a
+dry spell, and the table it reproduces gives one figure for gravel and dirt roads, while
+Noon's table lists loose moist dirt at 0.60-0.65; softer or damper grass would grip
+differently. A body point sliding on dry grass now has the body's own sliding
+friction, steel on asphalt (0.5, `BodyContact::mu`), as on every rigid surface: it had
+the sandy loam's steel friction before. The wet values
 (0.21-0.24, water sprayed on the same hard ground) are not used: wet grass in the game
 stands for a soaked field and takes the wet loam (a choice).
 
@@ -1634,7 +1640,14 @@ reach of the side roads).
   target at the same 3 km as before). Index: the 118 764 felt triangles on 8 m blocks of
   2 m cells, 18.3 MB, built in about 0.2 s at load; a height query costs the same away
   from walls and about 39 ns more over the strips (cache-cold random points: 102 to
-  141 ns; along one car's path none measurable), with an 8 m cell it was about 95 ns.
+  141 ns), with an 8 m cell it was about 95 ns. Along the route the physics steps 7-8 %
+  slower than before in the village throughput test (Via Nazario Sauro 17 443 / 17 268
+  steps a second against 19 063 / 18 612, Castello 15 014 / 14 739 against 16 171 /
+  16 122, Via Messina 9 128 / 9 458 against 9 836 / 10 126; two runs each, the test alone
+  on a loaded machine). Memory at Cefalù: the index 19.2 MB (triangles in f64 and the
+  grid) and the walls' strips, kept for the drawing, 6.0 MB more (`FillIndex::stats`).
+  Triangles stored in f32 relative to their block would about halve the index; not done.
+  Load time and memory in the web build are not measured.
   Tests: `drawn_ground_is_never_over_the_physics_ground` checks every upward triangle of
   the strips in its chunks (centroid and corners) against the felt ground on full and low
   (at most 4.4 mm over: f32 vertices); `drawn_surfaces_over_felt_along_the_route`

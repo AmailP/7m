@@ -151,6 +151,16 @@ pub struct Backfill {
     strips: Vec<Vec<[(P2, f64); 4]>>,
 }
 
+impl Backfill {
+    /// Bytes this wall's backfill takes on the heap (its vectors' capacities).
+    pub fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        let room = self.room.iter().map(|r| r.capacity() * size_of::<f64>()).sum::<usize>();
+        let strips = self.strips.iter().map(|r| r.capacity() * size_of::<[(P2, f64); 4]>()).sum::<usize>();
+        self.pts.capacity() * size_of::<(P2, f64)>() + self.segs.capacity() * size_of::<(f64, bool)>() + self.room.capacity() * size_of::<Vec<f64>>() + room + self.strips.capacity() * size_of::<Vec<[(P2, f64); 4]>>() + strips
+    }
+}
+
 /// Whether wall `w` holds ground at fraction `f` of segment `i` on side `sd` (the earth 2 m
 /// behind 0.5 m or more over the level 0.15 m off its open face).
 pub fn holds_at(t: &SceneTerrain, w: &Wall, i: usize, f: f64, sd: f64) -> bool {
@@ -627,8 +637,11 @@ impl FillIndex {
         best
     }
 
-    /// Triangles felt, and bytes the index takes.
-    pub fn stats(&self) -> (usize, usize) {
-        (self.tris.len(), self.tris.len() * std::mem::size_of::<FillTri>() + 4 * (self.block.len() + self.start.len() + self.items.len()))
+    /// Triangles felt, bytes the index takes (triangles and grid), and bytes the walls'
+    /// strips take (`Backfill`, kept for the drawing).
+    pub fn stats(&self) -> (usize, usize, usize) {
+        let index = self.tris.capacity() * std::mem::size_of::<FillTri>() + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity());
+        let walls = self.walls.capacity() * std::mem::size_of::<Option<Backfill>>() + self.walls.iter().flatten().map(Backfill::bytes).sum::<usize>();
+        (self.tris.len(), index, walls)
     }
 }

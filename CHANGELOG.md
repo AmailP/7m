@@ -55,8 +55,10 @@
   as well as the 4x4 with the lever out.
   Grass, bare earth and dirt tracks are firm ground with 0.55 of the asphalt's grip, from
   published locked-wheel slides of cars on dry grass and dirt roads against dry asphalt
-  (it was 0.45 without a source); wet, they turn to the soft wet loam. Gravel, verges and
-  rock stay firm. Roads, the parking lot and the self-test drive exactly as before. Wet ground is in the physics, not yet in the settings.
+  (it was 0.45 without a source); wet, they turn to the soft wet loam. A body sliding on
+  dry grass has steel's friction on a hard surface. Gravel, verges and rock stay firm.
+  Roads, the parking lot and the self-test drive exactly as before. Wet ground is in the
+  physics, not yet in the settings.
 - `low`'s triangle budget is now a target of 300 k and a hard limit of 360 k (it was 300 k):
   keeping the off-road ground close to what the wheels roll on costs triangles, and Cefalù
   (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
