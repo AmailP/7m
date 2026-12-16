@@ -1268,9 +1268,10 @@ reach of the side roads).
     lattice; a lowered triangle drops by a weighted mean of its corners' drops, each at
     least its own, so it nowhere stands over the lattice. A resolution is allowed when,
     so lowered, no triangle runs more than the piece's bound under the lattice at any node
-    (`lowered_within`, exact), no border vertex drops more than the smallest bound of the
-    pieces meeting there, and no vertex on dry land drops under the sea (a lowered shore
-    drew land under the sea plane; `vertex_cap`). A border vertex shared by two pieces
+    (`lowered_within`, exact), no lattice node on dry land (its terrain height at or over
+    the sea) is drawn under the sea (a lowered shore drew land under the sea plane: the
+    same exact check at every node), and no border vertex drops more than the smallest
+    bound of the pieces meeting there or under the sea (`vertex_cap`). A border vertex shared by two pieces
     takes the larger of their drops (`node_drop`), so they share it and the skirts close
     the border as before; a piece's resolution is checked against the largest drop any
     allowed resolution of each neighbour may give its border (`others_drop`), so the bound
@@ -1291,6 +1292,7 @@ reach of the side roads).
     | 0.15 m where a road runs through | 1.5 m | 311 k |
     | 0.3 m where a road runs through | 2 m | 297 k |
     | 0.5 m where a road runs through | 1.5 m | 291 k (chosen) |
+    | the same, dry land kept over the sea at every node | | 294 k |
 
     The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
     2 m for any bound under half a metre. On full geometry the bound hardly changes the
@@ -1298,24 +1300,42 @@ reach of the side roads).
     triangles by distance alone, and 1.85 M at 5 cm, 1.84 M at 10 cm, 1.82 M at 20 cm,
     1.79 M at 30 cm (terrain 0.73 M before, 1.03 M at 5 cm). Its frame rate has not been
     measured on a window (`--bench`).
-  - *Scenery.* Trees and verge tufts stand on the drawn surface (`ChunkGround::surface`)
-    as they stood on the terrain height; buildings' feet, walls' feet and props reach as
-    much further down as the drawn surface lies under the terrain height along them
-    (`ChunkGround::sink`), so none stands over a gap. Hillside crowns were already set on
-    the drawn surface. Shallow water is drawn from the same triangles.
+  - *Scenery.* `ChunkGround::below` is how far the drawn terrain lies under the surface
+    of the 2 m lattice of terrain heights at a point (0 in a 2 m piece none of whose
+    vertices is lowered). Trees move down by it (`place_tree`), so they stand on the drawn
+    terrain as on the lattice. Tufts and shrubs beyond a road's ground strip stand on the
+    drawn terrain (`verge_ground_y`). Signs, milestones, lamps and parasols do not move: on
+    a verge they stand on the verge; their posts and feet reach `below` further down.
+    Shelter posts, buildings' feet and walls' feet (by the most along each) reach as far
+    down; a beached boat lies lower by it, never under the sea. Hillside crowns were
+    already set on the drawn surface. Shallow water is drawn from the same triangles. Skid
+    marks off the road (where the tyre is on the lattice) are laid on the drawn terrain
+    where it lies lower (`Streamer::mark_ground`).
   - Before, by distance alone, coarse pieces stood up to 0.9 m over the lattice on
     hillsides a car can stand on and up to 25 m on rock. Test
     `drawn_ground_is_never_over_the_physics_ground`: nothing over; at most 0.050 m under on
-    full geometry and 1.5 m on `low`, borders included; dry land dry; vertices in road
-    pieces dropped 0.043 m (full) and 0.50 m (`low`) at most; trees, tufts and walls on the
-    drawn ground.
+    full geometry and 1.5 m on `low`, borders included; no dry lattice node under the sea
+    (1.46 M and 2.42 M nodes checked); vertices in road pieces dropped 0.043 m (full) and
+    0.50 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 337 trees as
+    placed (10 646 on coarse or lowered ground) as far over it as over the lattice; every
+    foot that reached under the lattice reaches under the mesh (1357 wall foot columns on
+    natural ground, 660 prop foot vertices, 24 shelter posts); nothing of a prop above its
+    foot moves. On full geometry also the ground under tufts beyond a road's strip. Not
+    tested: hillside crowns (set on the drawn surface by construction), building feet
+    beyond what the wall columns show, skid marks.
   - *Cost.* A chunk's pieces are looked up once (`ChunkGround`, which also keeps its mesh
-    vertices' heights for the scenery set on them), and a piece's lattice heights read for
-    its measurement are kept for its mesh. A chunk has 191 k vertices on average along the
-    route instead of 139 k (54 k instead of 41 k on `low`). Build times, 303 chunks cold
-    on one core of an M-series machine that other programs kept at a load average of
-    17-45: median 24-57 ms against 17-47 ms before (`low`: 18-48 against 10-42 ms); too
-    noisy to give a closer figure.
+    vertices' and lattice nodes' heights for the scenery set on them), and a piece's
+    lattice heights read for its measurement go to its mesh. The memos (`LodMemo`) hold
+    what the terrain alone decides and are bounded: two generations of `MEMO_GEN` pieces
+    each, about 9-12 MB after a run along the route at 200 km/h (55 MB and growing
+    before), the process at 617 MB at most against 670 MB (569 MB before coarse pieces
+    were measured). Pieces' lattices read for their measurement, building 303 chunks
+    along the route: 64 per chunk on full geometry, as before, and 79 on `low` (100
+    before). A chunk has 191 k vertices on average along the route instead of 139 k (55 k
+    instead of 41 k on `low`). Build times on one core of an M-series machine that other programs kept at a
+    load average of 28-36, median of two runs each: 26-32 ms against 17-38 ms before
+    coarse pieces were measured (`low`: 18-26 against 16-30 ms); too noisy for a closer
+    figure.
 - **Rendering.** Terrain in 32 m chunks at 2 / 4 / 8 / 16 m ("Terrain resolution" above)
   from the base level, lowered under the 2 m lattice where coarser, skirts against cracks
   (3 m, deeper where a coarser neighbour's edge runs more than 2.5 m off the finer

@@ -135,6 +135,7 @@ fn setup_effects(
 
 fn skid_marks(
     sim: Res<SimRes>,
+    streamer: Option<Res<crate::stream::Streamer>>,
     flags: Res<crate::UiFlags>,
     mut skids: ResMut<Skids>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -149,7 +150,11 @@ fn skid_marks(
     }
     // Paused / replaying: the live car does not move, nothing new to lay down.
     if !flags.paused && !flags.frozen {
-        lay_skids(&sim.0, &mut skids);
+        let ground = |x: f64, z: f64, y: f64| match &streamer {
+            Some(st) => st.mark_ground(x, z, y),
+            None => y,
+        };
+        lay_skids(&sim.0, &mut skids, &ground);
     }
     // Rebuilt when marks were added or the render origin moved (also while replaying).
     let o = crate::origin::get();
@@ -163,7 +168,9 @@ fn skid_marks(
     }
 }
 
-fn lay_skids(sim: &crate::sim::Sim, skids: &mut Skids) {
+/// `ground(x, z, y)`: the height a mark on the ground under a tyre (at height `y`) is
+/// drawn at (`stream::Streamer::mark_ground`).
+fn lay_skids(sim: &crate::sim::Sim, skids: &mut Skids, ground: &dyn Fn(f64, f64, f64) -> f64) {
     let t = sim.car.telemetry();
     let fwd = {
         let r = sim.car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
@@ -173,8 +180,14 @@ fn lay_skids(sim: &crate::sim::Sim, skids: &mut Skids) {
         let w = &t.wheels[i];
         // Follow the ground height under the tyre (kerbs, islands, bumps).
         // World coordinates; drawn relative to the render origin.
-        let p = DVec3::new(w.contact.x, w.terrain_height + SKID_Y, w.contact.z);
-        let marking = w.sliding > 0.3 && w.fz > 300.0 && p.is_finite();
+        let marking = w.sliding > 0.3 && w.fz > 300.0;
+        let p = if marking && w.contact.x.is_finite() && w.contact.z.is_finite() {
+            let y = ground(w.contact.x, w.contact.z, w.terrain_height);
+            DVec3::new(w.contact.x, y + SKID_Y, w.contact.z)
+        } else {
+            DVec3::new(w.contact.x, w.terrain_height + SKID_Y, w.contact.z)
+        };
+        let marking = marking && p.is_finite();
         if !marking {
             skids.last[i] = None;
             continue;

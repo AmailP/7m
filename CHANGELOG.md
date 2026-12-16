@@ -23,8 +23,9 @@
   underbody's clearance.
 - Off the road the wheels no longer vanish into hillsides: the terrain is never drawn above
   the ground the tyres feel, and at most a few centimetres below it (on `low`, for its
-  triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere); trees, walls and
-  buildings stand on the ground as drawn.
+  triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere, and dry land is never
+  drawn under the sea); trees stand on the ground as drawn, and the feet of walls,
+  buildings, posts and signs reach down to it.
 - Off the road the ground gives way: beach sand, grass, scrub, woodland, orchards and
   wetland are soil (published terramechanics values: sand, sandy loam, clay, mud). The
   tyres sink in by their size, stiffness and load, the soil keeps the ruts pressed into
