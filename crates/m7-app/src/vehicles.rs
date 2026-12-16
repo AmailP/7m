@@ -1671,7 +1671,13 @@ pub fn build_driven_city(colour: usize) -> (VehicleMesh, MeshBuilder) {
         to.col.extend_from_slice(&b.col[t..t + 3]);
     }
     shell.colour = b.colour;
+    // The windows open into the cabin: no paint behind the side and rear glass, and the
+    // glass clear (the screen's too).
+    cut_city_windows(&mut shell, PALETTE[colour % PALETTE.len()].1);
     vm.body = shell;
+    for c in &mut vm.glass.col {
+        *c = CITY_CLEAR_GLASS;
+    }
     (vm, fabric)
 }
 
@@ -1783,6 +1789,74 @@ mod sunroof_tests {
             .collect()
     }
 
+    /// The windows of the driven city car are open: the painted shell facing out where a
+    /// window is loses just the area under its glass (flattened onto the window's plane),
+    /// no painted triangle is left inside a window, and the rest of the body, glass and
+    /// trim is as `build_driven` draws it.
+    #[test]
+    fn city_windows_are_cut_out_of_the_shell() {
+        let area = |t: &[Vec2; 3]| 0.5 * (t[1] - t[0]).perp_dot(t[2] - t[0]).abs();
+        let inside = |p: Vec2, t: &[Vec2; 3]| {
+            let s = (t[1] - t[0]).perp_dot(t[2] - t[0]).signum();
+            (0..3).all(|k| s * (t[(k + 1) % 3] - t[k]).perp_dot(p - t[k]) > 1e-6)
+        };
+        let holes = city_window_openings();
+        for colour in 0..PALETTE.len() {
+            let paint = PALETTE[colour].1;
+            let mut whole = build_driven(VehicleKind::CityCar, colour);
+            let before = whole.body.pos.len();
+            let flat_area =
+                |b: &MeshBuilder, (ax, out, _): &([usize; 2], Vec3, Vec<[Vec2; 3]>)| -> f32 {
+                    (0..b.pos.len())
+                        .step_by(3)
+                        .filter(|&t| b.col[t..t + 3].iter().all(|c| *c == paint))
+                        .map(|t| {
+                            let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.pos[t + k]));
+                            let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+                            if n.dot(*out) < 0.5 {
+                                return 0.0;
+                            }
+                            area(&p.map(|q| Vec2::new(q[ax[0]], q[ax[1]])))
+                        })
+                        .sum()
+                };
+            let was: Vec<f32> = holes.iter().map(|h| flat_area(&whole.body, h)).collect();
+            cut_city_windows(&mut whole.body, paint);
+            for (h, w) in holes.iter().zip(&was) {
+                // (Both windows on a side face the same way: the cut there is theirs.)
+                let glass: f32 = holes
+                    .iter()
+                    .filter(|g| g.1 == h.1)
+                    .flat_map(|g| g.2.iter())
+                    .map(area)
+                    .sum();
+                let gone = w - flat_area(&whole.body, h);
+                assert!(
+                    (gone - glass).abs() < 1e-5,
+                    "colour {colour}: cut {gone} m², glass {glass} m²"
+                );
+                for t in (0..whole.body.pos.len()).step_by(3) {
+                    let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(whole.body.pos[t + k]));
+                    let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+                    if whole.body.col[t] != paint || n.dot(h.1) < 0.5 {
+                        continue;
+                    }
+                    let m = (p[0] + p[1] + p[2]) / 3.0;
+                    let m = Vec2::new(m[h.0[0]], m[h.0[1]]);
+                    assert!(
+                        !h.2.iter().any(|f| inside(m, f)),
+                        "colour {colour}: paint left in a window at {m:?}"
+                    );
+                }
+            }
+            // (The cut adds triangles round the windows, and only there.)
+            assert!(
+                whole.body.pos.len() > before && whole.body.pos.len() < before + 3 * 400,
+                "colour {colour}"
+            );
+        }
+    }
+
     /// Whether a point is at the roof opening: over it or on the folds at its rear edge.
     fn at_roof(p: &[f32; 3]) -> bool {
         let (front, rear) = CITY_ROOF_OPENING;
@@ -1790,17 +1864,24 @@ mod sunroof_tests {
     }
 
     /// The driven city car in two parts is the driven city car: the body without its
-    /// fabric and the closed fabric are `build_driven`'s body triangle for triangle, in
-    /// every paint; glass and the rest untouched. Open and closed differ only at the roof:
-    /// the same body, and every point of the fabric (closed, opening, open) at the opening.
+    /// fabric and the closed fabric are `build_driven`'s body, its windows cut open,
+    /// triangle for triangle, in every paint; the glass the same but clear, the rest
+    /// untouched. Open and closed differ only at the roof: the same body, and every point
+    /// of the fabric (closed, opening, open) at the opening.
     #[test]
     fn city_roof_open_and_closed_differ_only_at_the_roof() {
         for colour in 0..PALETTE.len() {
-            let whole = build_driven(VehicleKind::CityCar, colour);
+            let mut whole = build_driven(VehicleKind::CityCar, colour);
             let (vm, closed) = build_driven_city(colour);
-            assert_eq!((&vm.glass.pos, &vm.glass.nor, &vm.glass.col), (&whole.glass.pos, &whole.glass.nor, &whole.glass.col));
+            assert_eq!(
+                (&vm.glass.pos, &vm.glass.nor),
+                (&whole.glass.pos, &whole.glass.nor)
+            );
+            assert!(vm.glass.col.iter().all(|c| *c == CITY_CLEAR_GLASS));
             assert!(vm.axle.is_none() && vm.tied.is_empty() && !vm.wheels);
-            // Split in order: merging the two back gives the body as it was.
+            // Split in order: merging the two back gives the body as it was, its windows
+            // cut (the cut leaves the fabric alone: it is not paint).
+            cut_city_windows(&mut whole.body, PALETTE[colour].1);
             let (all, shell, cloth) = (tris(&whole.body), tris(&vm.body), tris(&closed));
             assert_eq!(shell.len() + cloth.len(), all.len(), "colour {colour}");
             let (mut s, mut c) = (0, 0);
@@ -1903,6 +1984,198 @@ const CITY_REAR_GLASS: [(f32, f32); 9] = [
     (-0.79, 0.866),
 ];
 const CITY_WIPERS: [f32; 2] = [-0.30, 0.08];
+
+/// A point of a side window's outline on side `s`: on the shell, kept off the sill and the
+/// roof edge.
+fn city_on_side(body: &CityBody, x: f32, y: f32, s: f32) -> Vec3 {
+    let sec = body.at(x);
+    body.side_pt(x, y.clamp(sec.yb + 0.012, sec.ye - 0.014), s)
+}
+
+/// A side window (`CITY_DOOR_GLASS` or `CITY_REAR_GLASS`) on side `s` as its glass is drawn:
+/// (outline on the shell, the centre the glass is fanned from, its outward direction).
+fn city_side_window(body: &CityBody, outline: &[(f32, f32)], s: f32) -> (Vec<Vec3>, Vec3, Vec3) {
+    let out = Vec3::new(0.0, 0.2, s);
+    let q: Vec<Vec3> = outline
+        .iter()
+        .map(|&(x, y)| city_on_side(body, x, y, s))
+        .collect();
+    let c = q.iter().copied().sum::<Vec3>() / q.len() as f32 + out.normalize() * 0.004;
+    (q, c, out)
+}
+
+/// The rear window as its glass is drawn: (outline on the shell, a rounded rectangle; the
+/// centre the glass is fanned from; its outward direction).
+fn city_rear_window(body: &CityBody) -> (Vec<Vec3>, Vec3, Vec3) {
+    let (x0, x1, r) = (-0.815f32, -0.975f32, 0.05f32);
+    let hz = 0.335f32;
+    let mut q = Vec::new();
+    for (cx, cz, a0) in [
+        (x0 - r, hz - r, 0.0f32),
+        (x1 + r, hz - r, 90.0),
+        (x1 + r, -hz + r, 180.0),
+        (x0 - r, -hz + r, 270.0),
+    ] {
+        for k in 0..3 {
+            let a = (a0 + 45.0 * k as f32).to_radians();
+            q.push(body.top_pt(cx + r * a.cos(), cz + r * a.sin()));
+        }
+    }
+    let out = Vec3::new(-0.9, 1.0, 0.0);
+    let c = body.top_pt(0.5 * (x0 + x1), 0.0) + out.normalize() * 0.012;
+    (q, c, out)
+}
+
+/// The city car's window openings in the painted shell, each as the triangles its glass is
+/// fanned from, flattened onto the plane the shell is followed in there: (the axes of that
+/// plane, which way the shell faces there, the triangles). The side windows lie on the
+/// shell's side (x, y); the rear window on its top (x, z).
+fn city_window_openings() -> Vec<([usize; 2], Vec3, Vec<[Vec2; 3]>)> {
+    let body = city_body();
+    let fan = |q: &[Vec3], c: Vec3, ax: [usize; 2]| -> Vec<[Vec2; 3]> {
+        let f = |p: Vec3| Vec2::new(p[ax[0]], p[ax[1]]);
+        (0..q.len())
+            .map(|i| [f(c), f(q[i]), f(q[(i + 1) % q.len()])])
+            .collect()
+    };
+    let mut holes = Vec::new();
+    for s in [-1.0f32, 1.0] {
+        for outline in [&CITY_DOOR_GLASS[..], &CITY_REAR_GLASS[..]] {
+            let (q, c, out) = city_side_window(&body, outline, s);
+            holes.push(([0, 1], out.normalize(), fan(&q, c, [0, 1])));
+        }
+    }
+    let (q, c, out) = city_rear_window(&body);
+    holes.push(([0, 2], out.normalize(), fan(&q, c, [0, 2])));
+    holes
+}
+
+/// The parts of convex polygon `poly` (2D) outside convex polygon `hole`: convex pieces,
+/// in `poly`'s winding. None when the two do not overlap (more than a speck).
+fn convex_minus(poly: &[Vec2], hole: &[Vec2]) -> Option<Vec<Vec<Vec2>>> {
+    let area = |p: &[Vec2]| -> f32 {
+        (0..p.len())
+            .map(|i| p[i].perp_dot(p[(i + 1) % p.len()]))
+            .sum::<f32>()
+            * 0.5
+    };
+    // Keep the side of line a-b where `side` * cross >= 0.
+    let clip = |p: &[Vec2], a: Vec2, b: Vec2, side: f32| -> Vec<Vec2> {
+        let d = |q: Vec2| side * (b - a).perp_dot(q - a);
+        let mut out = Vec::new();
+        for i in 0..p.len() {
+            let (u, v) = (p[i], p[(i + 1) % p.len()]);
+            let (du, dv) = (d(u), d(v));
+            if du >= 0.0 {
+                out.push(u);
+            }
+            // (Strictly across: a corner on the line is kept once, not again as a crossing.)
+            if (du > 0.0 && dv < 0.0) || (du < 0.0 && dv > 0.0) {
+                out.push(u + (v - u) * (du / (du - dv)));
+            }
+        }
+        out
+    };
+    const SPECK: f32 = 1e-9; // [m²]
+    let turn = area(hole).signum();
+    let mut rest = poly.to_vec();
+    let mut pieces = Vec::new();
+    for i in 0..hole.len() {
+        let (a, b) = (hole[i], hole[(i + 1) % hole.len()]);
+        let outside = clip(&rest, a, b, -turn);
+        if outside.len() >= 3 && area(&outside).abs() > SPECK {
+            pieces.push(outside);
+        }
+        rest = clip(&rest, a, b, turn);
+        if rest.len() < 3 || area(&rest).abs() <= SPECK {
+            return None;
+        }
+    }
+    Some(pieces)
+}
+
+/// Cut the city car's window openings out of the painted shell in `b` (paint `paint`):
+/// every painted triangle facing out where a window is loses the part under the glass, so
+/// the cabin shows through it. The cut follows the glass' own outline; its bright frame
+/// covers the seam.
+fn cut_city_windows(b: &mut MeshBuilder, paint: [f32; 4]) {
+    let holes = city_window_openings();
+    let mut cut = MeshBuilder::new();
+    cut.colour = b.colour;
+    for t in (0..b.pos.len()).step_by(3) {
+        let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.pos[t + k]));
+        let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        let mut tri_pieces: Option<(usize, Vec<Vec<Vec2>>)> = None;
+        if b.col[t..t + 3].iter().all(|c| *c == paint) {
+            for (h, (ax, out, fan)) in holes.iter().enumerate() {
+                // (A triangle is cut in one plane: no triangle faces both a side window
+                // and the rear one.)
+                let other_plane = tri_pieces.as_ref().is_some_and(|(k, _)| holes[*k].0 != *ax);
+                if n.dot(*out) < 0.5 || other_plane {
+                    continue;
+                }
+                let flat = |q: Vec3| Vec2::new(q[ax[0]], q[ax[1]]);
+                let mut pieces = match &tri_pieces {
+                    Some((_, pc)) => pc.clone(),
+                    None => vec![p.map(flat).to_vec()],
+                };
+                let mut touched = false;
+                for f in fan {
+                    let mut next = Vec::new();
+                    for pc in &pieces {
+                        match convex_minus(pc, f) {
+                            Some(parts) => {
+                                touched = true;
+                                next.extend(parts);
+                            }
+                            None => next.push(pc.clone()),
+                        }
+                    }
+                    pieces = next;
+                }
+                if touched {
+                    tri_pieces = Some((h, pieces));
+                }
+            }
+        }
+        let Some((h, pieces)) = tri_pieces else {
+            cut.pos.extend_from_slice(&b.pos[t..t + 3]);
+            cut.nor.extend_from_slice(&b.nor[t..t + 3]);
+            cut.col.extend_from_slice(&b.col[t..t + 3]);
+            continue;
+        };
+        // Back onto the triangle: barycentric in its flattened frame.
+        let ax = holes[h].0;
+        let flat = |q: Vec3| Vec2::new(q[ax[0]], q[ax[1]]);
+        let (a, e1, e2) = (flat(p[0]), flat(p[1]) - flat(p[0]), flat(p[2]) - flat(p[0]));
+        let det = e1.perp_dot(e2);
+        let nor: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.nor[t + k]));
+        let lift = |q: Vec2| -> (Vec3, Vec3) {
+            let d = q - a;
+            let (v, w) = (d.perp_dot(e2) / det, e1.perp_dot(d) / det);
+            let u = 1.0 - v - w;
+            (
+                p[0] * u + p[1] * v + p[2] * w,
+                (nor[0] * u + nor[1] * v + nor[2] * w).normalize_or_zero(),
+            )
+        };
+        for pc in pieces {
+            for i in 1..pc.len() - 1 {
+                for q in [pc[0], pc[i], pc[i + 1]] {
+                    let (pos, nor) = lift(q);
+                    cut.pos.push(pos.into());
+                    cut.nor.push(nor.into());
+                    cut.col.push(paint);
+                }
+            }
+        }
+    }
+    *b = cut;
+}
+
+/// The driven city car's glass vertex colour: plain white, so the material alone sets its
+/// tint and how much shows (`car_view::glass_colour`).
+pub const CITY_CLEAR_GLASS: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The city car's arch radii, front (the wheels steer) and rear.
 const CITY_ARCH: [f32; 2] = [0.29, 0.28];
@@ -2323,22 +2596,7 @@ fn city_car(
 
     // Wide rear window with well rounded corners, a bright frame.
     {
-        let (x0, x1, r) = (-0.815f32, -0.975f32, 0.05f32);
-        let hz = 0.335f32;
-        let mut q = Vec::new();
-        for (cx, cz, a0) in [
-            (x0 - r, hz - r, 0.0f32),
-            (x1 + r, hz - r, 90.0),
-            (x1 + r, -hz + r, 180.0),
-            (x0 - r, -hz + r, 270.0),
-        ] {
-            for k in 0..3 {
-                let a = (a0 + 45.0 * k as f32).to_radians();
-                q.push(body.top_pt(cx + r * a.cos(), cz + r * a.sin()));
-            }
-        }
-        let out = Vec3::new(-0.9, 1.0, 0.0);
-        let c = body.top_pt(0.5 * (x0 + x1), 0.0) + out.normalize() * 0.012;
+        let (q, c, out) = city_rear_window(&body);
         surface_fan(&mut vm.glass, &q, c, out, 0.010);
         let b = &mut vm.body;
         b.colour = CHROME;
@@ -2352,14 +2610,9 @@ fn city_car(
     let door_glass = CITY_DOOR_GLASS;
     let rear_glass = CITY_REAR_GLASS;
     for s in [-1.0f32, 1.0] {
-        let out = Vec3::new(0.0, 0.2, s);
-        let on_side = |&(x, y): &(f32, f32)| {
-            let sec = body.at(x);
-            body.side_pt(x, y.clamp(sec.yb + 0.012, sec.ye - 0.014), s)
-        };
+        let on_side = |&(x, y): &(f32, f32)| city_on_side(&body, x, y, s);
         for outline in [&door_glass[..], &rear_glass[..]] {
-            let q: Vec<Vec3> = outline.iter().map(on_side).collect();
-            let c = q.iter().copied().sum::<Vec3>() / q.len() as f32 + out.normalize() * 0.004;
+            let (q, c, out) = city_side_window(&body, outline, s);
             surface_fan(&mut vm.glass, &q, c, out, 0.004);
             let b = &mut vm.body;
             b.colour = CHROME;
@@ -2367,6 +2620,7 @@ fn city_car(
             ring_pts.push(q[0]);
             line_lifted(b, &ring_pts, out, 0.014, 0.007);
         }
+        let out = Vec3::new(0.0, 0.2, s);
         let b = &mut vm.body;
         b.colour = CHROME;
         line_lifted(

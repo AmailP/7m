@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The city car you drive has clear glass: its side windows and rear window are cut out
+  of the paint behind them, so the cabin shows through every window, and all its glass
+  has a light tint instead of the dark one. Parked city cars are unchanged.
 - Hatchback 4x4 cockpit: the road and the cones ahead no longer show through the car
   between the dash and the bonnet, or beside the feet of the screen pillars. The dash top
   now runs forward to the foot of the screen, following the bonnet's curve across the
@@ -17,7 +20,6 @@
   drawer's Car row) and Backspace put the car there, not at the scene's own start. On
   another scene the car starts at that scene's start; back on the first, at the chosen
   one.
-
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).

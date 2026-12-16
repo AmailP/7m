@@ -211,6 +211,20 @@ pub const CITY_EYE: [f32; 3] = [
     crate::city_cabin::EYE.z,
 ];
 
+/// The glass material's colour for a car drawn from its vehicle model, in body `mode`.
+/// The city car's glass is clear in the model, a faint cool tint here, about a quarter
+/// opaque (an estimate by eye: the cabin shows through, the glass still reads as glass);
+/// the other models' glass is dark, so theirs is the model's colour, lighter in the
+/// see-through modes to show the frame.
+fn glass_colour(city: bool, mode: BodyMode) -> Color {
+    let solid = mode == BodyMode::Solid;
+    if city {
+        Color::srgba(0.75, 0.82, 0.88, if solid { 0.25 } else { 0.12 })
+    } else {
+        Color::srgba(1.0, 1.0, 1.0, if solid { 0.62 } else { 0.15 })
+    }
+}
+
 #[derive(Resource)]
 struct CarAssets {
     body_mat: Handle<StandardMaterial>,
@@ -233,6 +247,8 @@ struct CarAssets {
     car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
+    /// The city car: its glass is clear (`vehicles::CITY_CLEAR_GLASS`), tinted here.
+    city: bool,
     /// The physics tick and exaggeration the frame mesh was last built at.
     frame_built: Option<(u64, f64)>,
 }
@@ -761,6 +777,7 @@ fn spawn_roadster(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: true,
+        city: false,
         frame_built: None,
     });
 }
@@ -814,7 +831,7 @@ fn spawn_prop_car(
     });
     // Glass one-sided (clear from inside), see-through from outside.
     let glass_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, 0.62),
+        base_color: glass_colour(city, BodyMode::Solid),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.12,
         reflectance: 0.7,
@@ -1131,6 +1148,7 @@ fn spawn_prop_car(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: false,
+        city,
         frame_built: None,
     });
 }
@@ -1771,8 +1789,7 @@ fn apply_body_mode(
                 if mode == BodyMode::Solid { 0.28 } else { 0.12 },
             )
         } else {
-            // (The vehicle model's glass is dark: lighter to see the frame through it.)
-            Color::srgba(1.0, 1.0, 1.0, if mode == BodyMode::Solid { 0.62 } else { 0.15 })
+            glass_colour(assets.city, mode)
         };
     }
     for mut v in &mut q_body {
