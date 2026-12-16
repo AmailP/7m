@@ -432,8 +432,9 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
 /// keeps the lot's script).
 fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
     use std::sync::atomic::{AtomicU64, Ordering};
-    // NaN: not in the area.
-    static LANE: AtomicU64 = AtomicU64::new(0);
+    // NaN: not in the area. Process-wide, like the lot script's state (the game's systems
+    // run on any thread): tests that drive it in parallel can disturb each other.
+    static LANE: AtomicU64 = AtomicU64::new(0x7ff8_0000_0000_0000);
     if sim.ticks < 100 {
         let p = sim.car.cg_position();
         let lane = if crate::training::Area::covers(p.x, p.z) {

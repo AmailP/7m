@@ -90,9 +90,10 @@ struct Skids {
     count: usize,
     /// Marks ever pushed (the id of the next one; the front's id is `pushed - len`).
     pushed: u64,
-    /// Each wheel's last point, and the mark it last laid (to extend a straight print).
+    /// Each wheel's last point, and the print it last laid with the direction of that
+    /// print's first step (to extend a straight print).
     last: [Option<DVec3>; 4],
-    last_mark: [Option<u64>; 4],
+    last_mark: [Option<(u64, DVec3)>; 4],
     /// The rubber marks' mesh and the prints' (lit); whether each needs rebuilding.
     mesh: Handle<Mesh>,
     print_mesh: Handle<Mesh>,
@@ -497,25 +498,31 @@ fn lay_skids(
         }
         // A print going on straight over even ground: the wheel's last strip grows.
         if style.print {
-            let id = skids.last_mark[i];
-            let mid_ok = |a: DVec3| {
-                // The ground half way along the grown strip within 4 mm of the strip.
-                let m = (a + pt) * 0.5;
-                let h = sim.terrain.height_near(m.x, m.z, m.y);
-                (ground(m.x, m.z, h) + SKID_Y - m.y).abs() < 0.004
+            let run = skids.last_mark[i];
+            let ground_ok = |a: DVec3| {
+                // The ground at a quarter, half and three quarters of the grown strip
+                // within 4 mm of it.
+                [0.25, 0.5, 0.75].iter().all(|&f| {
+                    let m = a + (pt - a) * f;
+                    let h = sim.terrain.height_near(m.x, m.z, m.y);
+                    (ground(m.x, m.z, h) + SKID_Y - m.y).abs() < 0.004
+                })
             };
-            if let Some(m) = id.and_then(|id| skids.mark_mut(id)) {
-                let (old, new) = (m.b - m.a, pt - m.a);
+            if let Some(m) = run.and_then(|(id, _)| skids.mark_mut(id)) {
+                // Straight: the strip from its start to the new point within 1.8 degrees
+                // of the run's first step (against the first step, not the last chord, so
+                // a bend cannot be swallowed a little at a time; on a 10 m radius the
+                // strip then stays within about 1 cm of the wheel's path).
+                let first = run.map(|(_, d)| d).unwrap_or(DVec3::ZERO);
+                let new = pt - m.a;
                 let same =
                     m.colour == style.colour && m.half == style.half && m.lines == style.lines;
-                let straight = old.length() > 1e-6
-                    && new.length() <= PRINT_RUN
-                    && old.normalize().dot(new.normalize()) > 0.9995
-                    && m.b == l;
+                let straight =
+                    new.length() <= PRINT_RUN && first.dot(new.normalize()) > 0.9995 && m.b == l;
                 if same && straight {
                     let a = m.a;
-                    if mid_ok(a) {
-                        if let Some(m) = skids.mark_mut(id.unwrap()) {
+                    if ground_ok(a) {
+                        if let Some(m) = skids.mark_mut(run.unwrap().0) {
                             m.b = pt;
                         }
                         skids.last[i] = Some(pt);
@@ -536,7 +543,8 @@ fn lay_skids(
             },
             max,
         );
-        skids.last_mark[i] = style.print.then_some(id);
+        let dir = d / len;
+        skids.last_mark[i] = style.print.then_some((id, dir));
         skids.last[i] = Some(pt);
     }
 }

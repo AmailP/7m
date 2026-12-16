@@ -1083,23 +1083,26 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 
 Each wheel in contact is given a ground kind (`Feel`): rubber (asphalt, paint, kerbs,
 pavement, concrete), rock, ballast, gravel (also the drawn verges and the training yard),
-grass, earth (scrub, woods, orchards, and loam where the cover map says so), clay, sand,
+grass (also the training area's loam strip), earth (scrub, woods, orchards), clay, sand,
 wet sand, mud. On a road scene it comes from `surface_near` at the contact point and the
 scene's moisture (wet sand, wetland mud); in the training area from the piece's look
 (`Area::piece_at`), the yard being gravel; elsewhere on the lot it is rubber. The kind
 is a look-and-sound class only: the physics keeps its own surface and soil model, and
 nothing here feeds back to it. Per wheel a `Mix` of weights over the ten kinds follows
-the kind with a first-order lag of 60 ms (sum 1, each in 0..1), so a wheel crossing a
-border crossfades over about a tenth of a second rather than switching.
+the kind with a first-order lag of 60 ms (sum 1, each in 0..1): a wheel crossing a
+border crossfades, two thirds of the way in 60 ms and 95 % in about 0.2 s. A contact
+point that jumps more than 3 m in a frame (a reset, a teleport) starts afresh on its new
+ground, and after a silent stretch (paused, muted) the wheel travel is forgotten, so
+neither crossfades nor drums from the old place.
 
 **Sound.** All procedural (filtered noise, impulses and short glides from a seeded LCG),
 no recorded material. The recipes are sound-design choices, not measurements of real
 ground; nobody has compared them with recordings or listened to them on a car yet.
 
-- The rubber voices (scrub, squeal, chirp per axle) are those of asphalt, scaled per
-  wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On asphalt
-  the output is bit-identical to before (checked by rendering a lot drive with the old
-  and new code and comparing the raw samples).
+- The rubber voices (scrub, squeal, spin and slide per axle) are those of asphalt,
+  scaled per wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On
+  asphalt the output is bit-identical to before: a lot drive rendered with the old code
+  gave the hash that `lot_drive_raw` checks.
 - A ground voice per wheel (four, panned to the wheel's side) mixes seven layers:
   crunch (dense band-passed noise grains, 1.2-3.8 kHz, lower on coarse stones),
   scatter (sparse ringing pings 2.5-6.5 kHz: stones hitting the body), hiss (noise
@@ -1111,15 +1114,18 @@ ground; nobody has compared them with recordings or listened to them on a car ye
 - Each kind sets each layer's share of three drives: rolling (load times a rise with
   wheel speed from 0.3 m/s), sliding (load times a rise with the contact patch's slip
   speed from 0.3 m/s) and sinking (load times sinkage over 6 cm). Load is the wheel's
-  vertical force over its static share. A wheel moving its suspension fast off the
-  asphalt adds to the drum (ruts, rough ground). Gravel crunches rolling and sliding and
-  throws stones when sliding; sand hisses; grass and earth swish and thud; clay and mud
-  squelch, mud more the deeper the tyre goes; rock drums and keeps half the squeal.
+  vertical force over the mean of the four (at least 500 N). The slip speed is the
+  tread's speed against the ground along the wheel (its spin against the car's signed
+  forward speed, so reversing is rolling) and across it (slip angle). A wheel moving its
+  suspension fast off the asphalt adds to the drum (ruts, rough ground). Gravel crunches
+  rolling and sliding and throws stones when sliding; sand hisses; grass and earth swish
+  and thud; clay and mud squelch, mud more the deeper the tyre goes; rock drums and
+  keeps half the squeal.
 - The audio thread reads the layer levels from atomics, smooths them per sample and
   allocates nothing (a test counts allocations while every layer plays). Rendering one
-  second of all four ground voices with every layer on takes about 4.4 ms on the
-  development machine (0.4 % of one core), 0.5 ms when silent; the tyre voices take
-  1.9 ms.
+  second of all four ground voices with every layer on takes 4.4 to 6 ms on the
+  development machine under load (about half a percent of one core), 0.5 to 0.6 ms when
+  silent; the tyre voices take 1.9 to 2.6 ms.
 - Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
   share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
   (squeal and scrub, mostly 1-4 kHz); gravel 5.5 kHz (.10/.01/.36/.53); loam 3.7 kHz;
@@ -1140,14 +1146,17 @@ more opaque with sinkage, a little less when sliding. Prints are drawn in a seco
 with a lit, alpha-blended material so they take the scene's light like the ground under
 them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
 sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
-piece, kept within 4 mm of the ground at its middle), so long tracks cost few pieces.
-Points lie on the drawn ground: on the road scenes the height under the contact is the
-drawn surface's (`height_near`, which follows the lowered ground beside the road), in
-the training area the area's own height. Rubber and prints share the graphics preset's
-piece budget (800 / 2000 / 3000), oldest first; a piece is 80 bytes in memory, 240 KB
-at the high budget; a gravel print is three quads. Rebuilding both meshes with 3000
-quads takes 0.24 ms; laying marks takes under a microsecond per frame. The marks are
-look-only: the physics' own rut memory is separate and does not see them.
+piece, within 1.8 degrees of the piece's first step so a bend is not cut, and within 4 mm
+of the ground at a quarter, half and three quarters of its length), so long tracks cost
+few pieces. Points lie on the drawn ground: the physics' level height under the contact
+(`height_near`) goes through the scene's drawn-ground lowering (`mark_ground`, which on
+the road scenes follows the ground drawn up to a few cm lower beside the road); in the
+training area it is the area's own height. Rubber and prints share the graphics preset's
+budget of quads (800 / 2000 / 3000), oldest first: a gravel print is three quads, any
+other piece one. A piece is 80 bytes in memory, at most 240 KB at the high budget.
+Rebuilding both meshes with 3000 quads takes 0.24 to 0.36 ms; laying marks takes under a
+microsecond per frame. The marks are look-only: the physics' own rut memory is separate
+and does not see them.
 
 ### The training area (`training.rs`, `training_view.rs`)
 

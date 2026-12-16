@@ -140,14 +140,17 @@ cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
-marks") have slow or file-writing checks of their own, all ignored by default:
+marks") have slow or file-writing checks of their own, all ignored by default. The
+`--autodrive` scripts keep process-wide state, so run these one at a time
+(`--test-threads=1`):
 
 ```sh
-M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --nocapture
+M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-threads=1 --nocapture
     # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
-M7_FEEL_RAW=FILE cargo test --release -p m7-app lot_drive_raw -- --ignored
-    # the lot drive's tyre sound as raw samples, to compare asphalt before and after a change
-cargo test --release -p m7-app -- --ignored voice_costs feel_costs --nocapture
+cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
+    # the lot drive's tyre sound is the same, sample for sample, as before the ground
+    # voices (a hash); with M7_FEEL_RAW=FILE also written there as raw samples
+cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-threads=1 --nocapture
     # what the voices cost the audio thread, and the marks the main thread
 ```
 

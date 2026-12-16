@@ -778,6 +778,9 @@ struct GroundVoice {
     squelch_att: f32,
     squelch_f: f32,
     drum: Svf,
+    /// Fixed filter coefficients: hiss band, drum low-pass.
+    hiss_k: f32,
+    drum_k: f32,
     /// Per-sample decay factors: crunch grain, squelch grain, squelch glide.
     d_crunch: f32,
     d_squelch: f32,
@@ -810,6 +813,8 @@ impl GroundVoice {
             squelch_att: 0.0,
             squelch_f: 110.0,
             drum: Svf::default(),
+            hiss_k: svf_k(3500.0, fs),
+            drum_k: svf_k(55.0, fs),
             d_crunch: (-1.0 / (0.003 * fs)).exp(),
             d_squelch: (-1.0 / (0.060 * fs)).exp(),
             d_glide: (-1.0 / (0.040 * fs)).exp(),
@@ -878,8 +883,10 @@ impl GroundVoice {
         if l[HISS] > 1e-5 {
             let r = self.noise.next().abs();
             self.hiss_am += (r - self.hiss_am) * 0.002;
-            let k = svf_k(3500.0, fs);
-            s += l[HISS] * LAYER_GAIN[HISS] * self.hiss.bp(n, k, 1.3) * (0.5 + self.hiss_am);
+            s += l[HISS]
+                * LAYER_GAIN[HISS]
+                * self.hiss.bp(n, self.hiss_k, 1.3)
+                * (0.5 + self.hiss_am);
         }
         if l[SWISH] > 1e-5 {
             self.flutter += (n - self.flutter) * 0.01;
@@ -910,8 +917,7 @@ impl GroundVoice {
             self.squelch_env *= self.d_squelch;
         }
         if l[DRUM] > 1e-5 {
-            let k = svf_k(55.0, fs);
-            s += l[DRUM] * LAYER_GAIN[DRUM] * self.drum.lp(n, k, 0.6) * 0.05;
+            s += l[DRUM] * LAYER_GAIN[DRUM] * self.drum.lp(n, self.drum_k, 0.6) * 0.05;
         }
         // A soft limit at 1.5 (the grains' peaks round off instead of clipping).
         let s = 1.5 * (s / 1.5).tanh();
@@ -999,13 +1005,43 @@ impl Decodable for GroundSound {
     }
 }
 
-/// The main thread's side of the ground voices: each wheel's crossfade and the last
-/// wheel travel (its rate drives the drumming).
+/// The main thread's side of the ground voices: each wheel's crossfade, the last wheel
+/// travel (its rate drives the drumming) and the last contact point (a jump of more than
+/// `JUMP` m is a reset or teleport: start afresh there, no crossfade, no drum).
 #[derive(Default)]
 pub struct GroundState {
     mix: [Mix; 4],
     travel: [Option<f32>; 4],
     bump: [f32; 4],
+    at: [Option<[f64; 2]>; 4],
+}
+
+/// A contact point moving further than this in one frame has been put somewhere [m].
+const JUMP: f64 = 3.0;
+
+impl GroundState {
+    /// Forget the wheel travel and drumming (after a silent stretch the stored travel is
+    /// stale; a car change or reset moves it at once).
+    fn forget_motion(&mut self) {
+        self.travel = [None; 4];
+        self.bump = [0.0; 4];
+        self.at = [None; 4];
+    }
+
+    /// Wheel `i` is now at `(x, z)` on `feel`: start afresh if it jumped there.
+    fn place(&mut self, i: usize, x: f64, z: f64, feel: crate::feel::Feel) -> bool {
+        let jumped = match self.at[i] {
+            Some([px, pz]) => !((x - px).hypot(z - pz) <= JUMP),
+            None => false,
+        };
+        self.at[i] = Some([x, z]);
+        if jumped {
+            self.mix[i] = Mix::pure(feel);
+            self.travel[i] = None;
+            self.bump[i] = 0.0;
+        }
+        jumped
+    }
 }
 
 /// One frame's tyre and ground voice inputs for the four wheels.
@@ -1023,12 +1059,15 @@ pub fn live_inputs(sim: &crate::sim::Sim, st: &mut GroundState, dt: f32) -> Whee
     let t = sim.car.telemetry();
     let vel = sim.car.velocity();
     let v = (vel.x * vel.x + vel.z * vel.z).sqrt() as f32;
+    // Signed: backwards when reversing, so a reversing wheel's spin matches it.
+    let vs = t.speed as f32;
     let p = sim.car.params();
     let fz_nom = (t.wheels.iter().map(|w| w.fz as f32).sum::<f32>() / 4.0).max(500.0);
     let mut slip = [WheelSlip::default(); 4];
     let mut ground = [WheelGround::default(); 4];
     for (i, w) in t.wheels.iter().enumerate() {
         let feel = crate::feel::at(sim, w.contact.x, w.contact.z, w.contact.y);
+        st.place(i, w.contact.x, w.contact.z, feel);
         st.mix[i].step(feel, dt);
         let travel = w.travel as f32;
         let rate = match st.travel[i] {
@@ -1047,8 +1086,9 @@ pub fn live_inputs(sim: &crate::sim::Sim, st: &mut GroundState, dt: f32) -> Whee
         // The contact patch's sliding speed: the tread's speed against the ground along
         // the wheel (spin), and across it (slip angle).
         let (sa, ca) = (w.alpha as f32).sin_cos();
-        let along = w.spin_speed as f32 * radius - v * ca;
-        let slide = (along * along + (v * sa) * (v * sa)).sqrt();
+        let along = w.spin_speed as f32 * radius - vs * ca;
+        let side = vs.abs() * sa;
+        let slide = (along * along + side * side).sqrt();
         slip[i] = WheelSlip {
             alpha: w.alpha as f32,
             kappa: w.kappa as f32,
@@ -1084,8 +1124,15 @@ fn store_wheels(tyre: &TyreAudioParams, ground: &GroundAudioParams, inp: &WheelI
         for (i, x) in layers.into_iter().enumerate() {
             store(&ground.wheel[w][i], x);
         }
-        store(&ground.wheel[w][LAYERS], g.v.abs().min(60.0));
-        store(&ground.wheel[w][LAYERS + 1], g.slide.abs().min(60.0));
+        let fin = |x: f32| {
+            if x.is_finite() {
+                x.abs().min(60.0)
+            } else {
+                0.0
+            }
+        };
+        store(&ground.wheel[w][LAYERS], fin(g.v));
+        store(&ground.wheel[w][LAYERS + 1], fin(g.slide));
         store(&ground.wheel[w][LAYERS + 2], coarseness(&g.mix));
     }
 }
@@ -1146,7 +1193,9 @@ fn replay_inputs(
             r.world[1] + d.y as f64 - radius,
             r.world[2] + d.z as f64,
         );
-        st.mix[i].step(crate::feel::at(sim, x, z, y), dt);
+        let feel = crate::feel::at(sim, x, z, y);
+        st.place(i, x, z, feel);
+        st.mix[i].step(feel, dt);
         st.travel[i] = None;
         st.bump[i] = 0.0;
         let (alpha, kappa) = (r.ch[ch::ALPHA + i].to_radians(), r.ch[ch::KAPPA + i]);
@@ -1226,6 +1275,8 @@ fn feed(
             None => live_inputs(&sim.0, &mut st, dt),
         };
         store_wheels(&tyre.params, &ground.params, &inputs);
+    } else {
+        st.forget_motion();
     }
     store(&tyre.params.volume, if silent { 0.0 } else { TYRE_VOLUME });
     store(
@@ -1400,19 +1451,30 @@ mod tests {
     }
 
     /// The tyre voice of the lot's `--autodrive` (pull away, power slide), 12 s rendered
-    /// at 60 frames a second; raw little-endian f32 stereo to `$M7_FEEL_RAW` (a before /
-    /// after check that asphalt sounds the same). The ground voices stay silent there.
+    /// at 60 frames a second, is the same sample for sample as before the ground voices
+    /// came (its hash recorded from the code before them); with `$M7_FEEL_RAW` set, also
+    /// written there as raw little-endian f32 stereo. The ground voices stay silent there.
+    /// Ignored: the lot's autodrive keeps state in process-wide statics, so run it alone
+    /// (`--test-threads=1`).
     #[test]
     #[ignore]
     fn lot_drive_raw() {
-        let Some(path) = std::env::var_os("M7_FEEL_RAW") else {
-            return;
-        };
         let mut sim = crate::sim::Sim::new();
         let (tyre, ground) = render_drive(&mut sim, 12);
         assert!(ground.iter().all(|&x| x == 0.0));
         let out: Vec<u8> = tyre.iter().flat_map(|x| x.to_le_bytes()).collect();
-        std::fs::write(path, out).unwrap();
+        if let Some(path) = std::env::var_os("M7_FEEL_RAW") {
+            std::fs::write(path, &out).unwrap();
+        }
+        // FNV-1a 64 of the bytes.
+        let hash = out.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+            (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        assert_eq!(out.len(), 4_233_600);
+        assert_eq!(
+            hash, 0x35ed_5891_9b57_c095,
+            "the asphalt tyre sound changed"
+        );
     }
 
     /// A 16-bit stereo WAV.
@@ -1552,6 +1614,62 @@ mod tests {
                 b[0], b[1], b[2], b[3], bg[0], bg[1], bg[2], bg[3]
             );
         }
+    }
+
+    /// Reversing on gravel is rolling, not sliding: a wheel without wheelspin has a slide
+    /// speed a small fraction of the speed (it used to read twice the speed).
+    #[test]
+    fn reversing_is_not_sliding() {
+        let mut sim = crate::sim::Sim::new();
+        let area = crate::training::Area::new();
+        let p = area.piece("gravel").unwrap();
+        let x = crate::training::WALL_X - p.start_u - 12.0;
+        sim.teleport([x, p.centre_z], std::f64::consts::PI);
+        let hold = crate::shaping::RawInput {
+            brake: 1.0,
+            direct_pedals: true,
+            ..Default::default()
+        };
+        for _ in 0..500 {
+            sim.tick(&hold);
+        }
+        for _ in 0..3 {
+            sim.queue_shift(false);
+            for _ in 0..300 {
+                sim.tick(&hold);
+            }
+        }
+        assert_eq!(sim.car.telemetry().gear, -1);
+        let go = crate::shaping::RawInput {
+            throttle: 0.15,
+            direct_pedals: true,
+            ..Default::default()
+        };
+        let mut st = GroundState::default();
+        let mut seen = 0;
+        for k in 0..4000 {
+            sim.tick(&go);
+            if k % 16 != 0 {
+                continue;
+            }
+            let inp = live_inputs(&sim, &mut st, 1.0 / 60.0);
+            let t = sim.car.telemetry();
+            if t.speed < -1.0 {
+                seen += 1;
+                for (g, w) in inp.ground.iter().zip(&t.wheels) {
+                    if w.kappa.abs() > 0.05 {
+                        continue; // (real wheelspin on the loose stones)
+                    }
+                    assert!(
+                        g.slide < 0.3 * g.v + 0.3,
+                        "slide {} at {} m/s backwards",
+                        g.slide,
+                        g.v
+                    );
+                }
+            }
+        }
+        assert!(seen > 20, "the car reversed ({seen} samples)");
     }
 
     #[test]

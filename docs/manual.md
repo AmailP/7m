@@ -285,12 +285,12 @@ deeper it sinks, each wheel on its own side (left wheels to the left):
 Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
 ground the tyre leaves a print whenever it rolls there loaded, not only when it slides:
 darker and wider the deeper it sinks, wider and scuffed when it slides. Crossing from one
-ground to another the sound changes over a few hundredths of a second. The marks are only
+ground to another the sound changes over about a fifth of a second. The marks are only
 drawn: the car does not feel its own tracks (the physics keeps its own memory of a rut
 under a stopped wheel). Prints and rubber marks share the skid-mark pieces of the
 graphics preset (see "Graphics quality"), oldest first; a long straight print is one
-piece. In a replay the ground's sound follows the replayed wheels, without the sinking
-and drumming, which are not recorded.
+piece (three on gravel, one per line of stones). In a replay the ground's sound follows
+the replayed wheels, without the sinking and drumming, which are not recorded.
 
 ## The training area
 
