@@ -92,6 +92,23 @@ pub fn candidates(file: &str) -> Vec<PathBuf> {
     out
 }
 
+/// The names of a road scene's places (`--at NAME`, `--help`), read from its baked file
+/// (no physics surface built; in the browser from the scene handed over).
+pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
+    #[cfg(target_arch = "wasm32")]
+    return road(id).map(|r| r.scene.places.iter().map(|p| p.name.clone()).collect());
+    #[allow(unreachable_code)]
+    let Some(file) = id.file() else {
+        return Err("the parking lot is not a road scene".into());
+    };
+    let path = candidates(&file)
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| format!("{file} not found"))?;
+    let scene = Scene::load(&path)?;
+    Ok(scene.places.into_iter().map(|p| p.name).collect())
+}
+
 /// A road scene, loaded once (later calls return the same result).
 pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
     static CACHE: OnceLock<[OnceLock<Result<Arc<RoadScene>, String>>; SceneId::ALL.len()]> = OnceLock::new();

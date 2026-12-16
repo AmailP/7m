@@ -231,6 +231,11 @@ pub struct Layout {
     pub circle_centre: [f64; 2],
     pub circle_radius: f64,
     pub spawn: ([f64; 2], f64),
+    /// Named start points for `--at NAME` (name, position (x, z) [m], yaw [rad] as `spawn`'s,
+    /// not `--at X,Z,YAW`'s degrees): the scene's own list, which `--help` and `--at`'s
+    /// error message show. None in the lot itself; a road scene's places are its own
+    /// (`Sim::place_at`), and `sim::start_names` lists the lot's only.
+    pub starts: Vec<(String, [f64; 2], f64)>,
     /// Wall thickness and height (for drawing).
     pub wall_thickness: f64,
     /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).

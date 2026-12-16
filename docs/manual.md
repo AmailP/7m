@@ -230,6 +230,22 @@ self-test's figures), because the front tyres no longer spin as the weight moves
 The lever is meant for gravel, mud, snow and wet grass, where the tyres can slip enough
 to let the wind-up go.
 
+## Where you start
+
+The game starts at the scene's own start: the west end of the parking lot, or on a road
+scene where its file says. `--at` picks another place for one run: a position
+(`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
+and a heading in degrees), and on a road scene a distance along the route in metres or a
+town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
+castel`). `7m --help` lists the names each scene knows.
+
+That place is the start for the rest of the run. Changing cars (O, or the drawer's
+**Car** row) and Backspace (back to the start) put the car there, wherever you had driven
+to. R still puts the car back on its wheels where it is. The start belongs to the scene it
+was given for: on another scene (G) the car starts at that scene's own start, and coming
+back brings the chosen start back. A name, a value or an option 7m does not know stops it
+at once with a message saying what it takes, rather than starting somewhere else.
+
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
