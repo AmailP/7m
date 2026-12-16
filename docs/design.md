@@ -966,21 +966,39 @@ reach of the side roads).
     holds on borders too, whatever the neighbour is drawn at. One rock or terrace edge
     lowers only the vertices around it.
   - *Bounds.* 5 cm on medium and high (`GROUND_BOUND`): what grass and a sidewall hide at a
-    wheel, a choice. On `low` the triangle budget sets them (300 k in view with the far
-    field's 20 k, `low_quality_budget`): 0.5 m in the pieces a road runs through, and so
-    at most 0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere
-    (`LOW_BOUND`). Worst view on `low` (Cefalù, km 26.1), against 273 k before:
+    wheel, a choice. On `low` the triangle budget sets them (300 k in the main pass,
+    `low_quality_budget`): 1.5 m in the pieces a road runs through, and so at most 1.5 m
+    for a vertex on their border (`LOW_ROAD_BOUND`), 3 m elsewhere (`LOW_BOUND`). The
+    test counts what `--bench` counts: a drive along the whole route both ways every 2 m,
+    the chunks loaded as the streaming loads and drops them (350 m in, 550 m out), the
+    chase camera's horizontal view against each draw group's bounding box, the visibility
+    ranges to the box's centre, and the far field, car and effects at the 23 k the bench
+    measured. On the bench's own drive at Cefalù (s 26.1-26.7 km towards Tusa) it counted
+    302.4 k where the bench measured 303.2 k, every draw group within 1 k. (The earlier
+    count, from a few points with the camera at the car, chunks within the load radius
+    only and a 20 k allowance, said 294 k there.) Worst frame on the bench's drive, against
+    274 k on main by the bench:
 
-    | near the road | elsewhere | worst view |
-    |---|---|---|
-    | 0.15 m within 64 m of a road | 1.5 m | 345 k |
-    | 0.15 m within 64 m | 1 m | 347 k |
-    | 0.5 m within 64 m | 1.5 m | 328 k |
-    | 1 m within 64 m | 2 m | 303 k |
-    | 0.15 m where a road runs through | 1.5 m | 311 k |
-    | 0.3 m where a road runs through | 2 m | 297 k |
-    | 0.5 m where a road runs through | 1.5 m | 291 k (chosen) |
-    | the same, dry land kept over the sea at every node | | 294 k |
+    | beside a road | elsewhere | bench's drive | whole route |
+    |---|---|---|---|
+    | 0.5 m | 1.5 m | 302 k (6962626) | 345 k |
+    | 0.5 m | 3 m | 299 k | 336 k |
+    | 1 m | 1.5 m | 300 k | 341 k |
+    | 1 m | 2 m | 296 k | 331 k |
+    | 1 m | 3 m | 293 k | 327 k |
+    | 1.5 m | 3 m | 292 k (chosen) | 325 k |
+    | 3 m | 3 m | 290 k | 323 k |
+    | 1.5 m | 6 m | 289 k | 322 k |
+    | 0.5 m within 64 m of a road, else 1.5 m; 3 m beyond 64 m | | 302 k | 340 k |
+    | no bound | | 287 k | 319 k |
+    | 0.5 m, 1.5 m, dry land not kept over the sea | | 286 k | 333 k |
+    | 1.5 m, 3 m, dry land not kept over the sea | | 273 k | 309 k |
+
+    Keeping dry land over the sea costs about 20 k on Cefalù's shore (it asks 2 m of every
+    piece the shoreline crosses); it stays, as the review asked. The whole route is over
+    the budget only in Cefalù (km 26-27), and was before the terrain work too (64a83c1:
+    312 k at s 26.3 km towards Cefalù by the same count, every 10 m), from its streets, junction paving and buildings; no bound
+    brings it under. The test asserts the bench's drive and prints the rest.
 
     The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
     2 m for any bound under half a metre. On full geometry the bound hardly changes the
@@ -1002,11 +1020,11 @@ reach of the side roads).
   - Before, by distance alone, coarse pieces stood up to 0.9 m over the lattice on
     hillsides a car can stand on and up to 25 m on rock. Test
     `drawn_ground_is_never_over_the_physics_ground`: nothing over; at most 0.050 m under on
-    full geometry and 1.5 m on `low`, borders included; no dry lattice node under the sea
-    (1.46 M and 2.42 M nodes checked); vertices in road pieces dropped 0.043 m (full) and
-    0.50 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 337 trees as
-    placed (10 646 on coarse or lowered ground) as far over it as over the lattice; every
-    foot that reached under the lattice reaches under the mesh (1357 wall foot columns on
+    full geometry and 3 m on `low`, borders included; no dry lattice node under the sea
+    (1.46 M and 1.76 M nodes checked); vertices in road pieces dropped 0.043 m (full) and
+    1.49 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 236 trees as
+    placed (11 792 on coarse or lowered ground) as far over it as over the lattice; every
+    foot that reached under the lattice reaches under the mesh (1337 wall foot columns on
     natural ground, 660 prop foot vertices, 24 shelter posts); nothing of a prop above its
     foot moves. On full geometry also the ground under tufts beyond a road's strip. Not
     tested: hillside crowns (set on the drawn surface by construction), building feet

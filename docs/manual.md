@@ -550,7 +550,7 @@ the window as before.
 `low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
 terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
 where the ground is smooth enough (off the road the drawn ground is never above what the
-wheels roll on, and lies at most 0.5 m under them beside a road and 1.5 m elsewhere, a
+wheels roll on, and lies at most 1.5 m under them beside a road and 3 m elsewhere, a
 few centimetres on the other presets, and never under the sea where the land is dry;
 trees stand on it as drawn, and the feet of walls, buildings, posts and signs reach down
 to it), and none under the asphalt and the paving; village streets and squares on a 1.5 m

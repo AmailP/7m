@@ -1126,14 +1126,15 @@ pub(crate) static LOW_GEOMETRY: std::sync::atomic::AtomicBool =
 pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// The bound on `low` in the pieces a road runs through, and on their borders [m]: where
 /// the car mostly is, and the most a vertex there is lowered by a coarse neighbour (no
-/// ledge deeper beside a road). The tighter bound asked for, 0.15 m within 64 m of a road,
-/// does not fit `low`'s triangle budget (`low_quality_budget`: 300 k in view with the far
-/// field's 20 k): its worst view, Cefalù, came to 345 k; 0.15 m on these pieces alone to
-/// 311 k, 0.3 m (with 2 m elsewhere) to 297 k, 0.5 m to 291 k, 294 k with dry land kept
-/// over the sea at every node (docs/design.md, "Terrain resolution"). Set by that budget.
-pub(crate) const LOW_ROAD_BOUND: f64 = 0.5;
+/// ledge deeper beside a road). Set by `low`'s triangle budget (300 k in the main pass,
+/// counted as `--bench` counts, `low_quality_budget`), aiming at 290 k on the bench's
+/// drive at Cefalù: 0.5 m (with 1.5 m elsewhere) came to 302 k there (the bench measured
+/// 303 k), 1 m with 3 m to 293 k, 1.5 m with 3 m to 292 k, 3 m with 3 m to 290 k, no bound
+/// at all to 287 k; the tighter bound asked for, 0.15 m within 64 m of a road, cost far
+/// more (docs/design.md, "Terrain resolution").
+pub(crate) const LOW_ROAD_BOUND: f64 = 1.5;
 /// The bound on `low` elsewhere [m], set by the same budget.
-pub(crate) const LOW_BOUND: f64 = 1.5;
+pub(crate) const LOW_BOUND: f64 = 3.0;
 
 /// A terrain piece's mesh: its resolution [m] and how far each of its vertices is lowered
 /// under the terrain height by its own triangles (row by row along x, (n + 1)^2 for n
