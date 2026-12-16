@@ -25,6 +25,8 @@
 //! `7m --setup NAME`                   start on a saved or built-in setup (`road`, `drift`)
 //! `7m --at STATION|TOWN`              on a road scene: start at that station of the route [m]
 //!                                     or at a town on it, right-hand lane, facing west
+//! `7m --at offroad|KEY`               in the lot: start in the training area outside the west
+//!                                     gate, or before one of its pieces (`ramp-20`, `dry-sand`, ...)
 //! `7m --control` / `7m --control-port N`
 //!                                     open the live-tuning control channel on 127.0.0.1
 //!                                     (default port 47777; closed unless asked for)
@@ -97,6 +99,7 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod training;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
@@ -168,8 +171,8 @@ struct ScreenshotPlan {
 #[derive(Resource, Default)]
 struct ScreenshotDone(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
-/// `--at`: a station of the route [m] or a town on it, or `x,z[,yaw_deg][,free]` (on a road
-/// scene snapped to the nearest right-hand lane facing the way of travel closest to
+/// `--at`: a station of the route [m] or a town on it, a start point of the lot's training
+/// area (`offroad`, a piece's key), or `x,z[,yaw_deg][,free]` (on a road scene snapped to the nearest right-hand lane facing the way of travel closest to
 /// `yaw_deg`, unless `,free`).
 fn place_car(sim: &mut sim::Sim, at: &str) {
     let v: Vec<f64> = at
@@ -181,6 +184,20 @@ fn place_car(sim: &mut sim::Sim, at: &str) {
         match sim.place_at(at) {
             Ok(what) => info!("--at: {what}"),
             Err(e) => {
+                warn!("--at: {e}");
+                eprintln!("7m --at: {e}");
+            }
+        }
+    } else if !at.contains(',') && sim.road.is_none() {
+        // The lot: a start point of the training area (`--at offroad`, `--at ramp-20`).
+        let area = training::Area::new();
+        match area.start(at) {
+            Some((p, yaw)) => sim.teleport(p, yaw),
+            None => {
+                let e = format!(
+                    "no start point '{at}' in the lot (known: {})",
+                    area.start_names().join(", ")
+                );
                 warn!("--at: {e}");
                 eprintln!("7m --at: {e}");
             }
@@ -376,9 +393,11 @@ usage: 7m [options]
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
-  --at X,Z[,YAW] | --at STATION | --at TOWN
+  --at X,Z[,YAW] | --at STATION | --at TOWN | --at offroad | --at PIECE
                         start there: a position, or on a road scene a station of the
-                        route in metres or a town's name (facing west)
+                        route in metres or a town's name (facing west), or in the
+                        lot's off-road training area (offroad: outside the gate;
+                        or before a piece: dry-sand, ramp-20, twister, ...)
   --road-roughness K    road surface roughness on the real road: 0 = glass smooth,
                         1 = as baked (default), 2 = twice as rough
   --setup NAME          start on a saved setup or a built-in one (road: for the real
