@@ -282,6 +282,9 @@ pub fn road_tyre(pressure: f64) -> TyreParams {
         carcass_dy: 600.0,
         trail0: 0.030,
         width: 0.155,
+        // On soil: a period economy radial's rib-and-groove pattern, about 30 % void
+        // (passenger road tyres 25-35 %; estimate, as the hatchback 4x4's road tyre).
+        tread_soil: 0.30,
         ..base
     }
 }
@@ -342,6 +345,9 @@ pub fn slick_tyre(pressure: f64) -> TyreParams {
         carcass_dx: 1500.0,
         carcass_dy: 800.0,
         width: SLICK_TREAD,
+        // On soil: a dry racing slick has no grooves (no void, by design), so the whole
+        // contact slides rubber on soil.
+        tread_soil: 0.0,
         ..base
     }
 }
