@@ -100,6 +100,7 @@ mod stream;
 mod structures_view;
 mod telemetry;
 mod training;
+mod training_view;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
