@@ -4,8 +4,9 @@
 
 - Off the road the wheels no longer vanish into hillsides: the terrain is never drawn above
   the ground the tyres feel, and at most a few centimetres below it (on `low`, for its
-  triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere); trees, walls and
-  buildings stand on the ground as drawn.
+  triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere, and dry land is never
+  drawn under the sea); trees stand on the ground as drawn, and the feet of walls,
+  buildings, posts and signs reach down to it.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.

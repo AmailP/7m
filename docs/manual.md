@@ -551,9 +551,10 @@ the window as before.
 terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
 where the ground is smooth enough (off the road the drawn ground is never above what the
 wheels roll on, and lies at most 0.5 m under them beside a road and 1.5 m elsewhere, a
-few centimetres on the other presets; trees, walls and buildings stand on it as drawn),
-and none under the asphalt and the paving; village streets and squares on a 1.5 m grid
-instead of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
+few centimetres on the other presets, and never under the sea where the land is dry;
+trees stand on it as drawn, and the feet of walls, buildings, posts and signs reach down
+to it), and none under the asphalt and the paving; village streets and squares on a 1.5 m
+grid instead of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.

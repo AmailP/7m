@@ -39,9 +39,11 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
 ///
-/// `sink(x, z)`: how far the drawn terrain at (x, z) lies under the terrain height
-/// (`road_view::ChunkGround::sink`): buildings' and walls' feet and props reach that much
-/// further down, so none stands over a gap where the terrain is drawn lowered.
+/// `sink(x, z)`: how far the drawn terrain at (x, z) lies under the 2 m lattice of terrain
+/// heights (`road_view::ChunkGround::below`): buildings' and walls' feet, shelter posts and
+/// the posts and feet of props reach that much further down, and beached boats lie that
+/// much lower, so none stands over a gap where the terrain is drawn lowered. Nothing else
+/// moves (a sign on the verge stays on the verge).
 pub(crate) fn spawn_scenery(
     tiles: &mut Tiles,
     scene: &Scene,
@@ -70,7 +72,14 @@ pub(crate) fn spawn_scenery(
         } else {
             b
         };
-        building_mesh(tiles.at(c[0], c[1], LAYER_BUILDINGS), b, k, core.as_ref(), t);
+        building_mesh(
+            tiles.at(c[0], c[1], LAYER_BUILDINGS),
+            b,
+            k,
+            core.as_ref(),
+            t,
+            sink,
+        );
         if !crate::road_view::low_geometry() {
             building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at));
         }
@@ -120,16 +129,39 @@ pub(crate) fn spawn_scenery(
             None
         };
         let d = sink(p.p[0], p.p[2]);
-        let lowered;
-        let p = if d > 0.0 {
-            let mut q = *p;
-            q.p[1] -= d;
-            lowered = q;
-            &lowered
-        } else {
-            p
-        };
-        prop_mesh(tiles.at(p.p[0], p.p[2], LAYER_PROPS), p, name);
+        placed_prop(
+            tiles.at(p.p[0], p.p[2], LAYER_PROPS),
+            p,
+            name,
+            d,
+            t.sea_level(),
+        );
+    }
+}
+
+/// Prop `p` (a town or name sign's `name`) as drawn where the drawn terrain lies `d` under
+/// the lattice (`spawn_scenery`'s `sink`; `sea`: the sea level): its posts' and feet's
+/// vertices at and under its foot reach `d` further down; a beached boat lies `d` lower,
+/// never under the sea; nothing else moves.
+pub(crate) fn placed_prop(b: &mut MeshBuilder, p: &Prop, name: Option<&str>, d: f64, sea: f64) {
+    if p.kind == prop::BOAT {
+        // (one afloat stays on the water)
+        let mut q = *p;
+        if p.value < 4.0 {
+            q.p[1] -= d.min(p.p[1] - sea).max(0.0);
+        }
+        prop_mesh(b, &q, name);
+        return;
+    }
+    let start = b.pos.len();
+    prop_mesh(b, p, name);
+    if d > 0.0 {
+        let foot = (p.p[1] + 1e-3) as f32;
+        for v in &mut b.pos[start..] {
+            if v[1] <= foot {
+                v[1] -= d as f32;
+            }
+        }
     }
 }
 
@@ -145,12 +177,15 @@ fn along(pts: &[[f64; 2]], closed: bool) -> impl Iterator<Item = [f64; 2]> + '_ 
 }
 
 /// Building `k` of the scene as drawn (`core`: the village core and its old headland).
+///
+/// `sink`: as `spawn_scenery`'s (a shelter's posts).
 pub(crate) fn building_mesh(
     bld: &mut MeshBuilder,
     b: &Building,
     k: usize,
     core: Option<&Core>,
     t: &SceneTerrain,
+    sink: &dyn Fn(f64, f64) -> f64,
 ) {
     // (the skirt's foot under the lowest ground along the walls, sampled every metre: the
     // baked foot, from the footprint's cells, lay up to 0.4 m above it on steep slopes)
@@ -166,7 +201,7 @@ pub(crate) fn building_mesh(
     }
     let b = &b;
     match b.roof {
-        roof::SHELTER => shelter(bld, b, t),
+        roof::SHELTER => shelter(bld, b, t, sink),
         roof::NONE => ruin(bld, b, k),
         roof::TOWER => watchtower(bld, b),
         roof::ROCK => rock(bld, b, k),
@@ -1426,7 +1461,7 @@ fn ruin(bld: &mut MeshBuilder, b: &Building, k: usize) {
 }
 
 /// An open shelter: a flat roof slab on posts.
-fn shelter(bld: &mut MeshBuilder, b: &Building, t: &SceneTerrain) {
+fn shelter(bld: &mut MeshBuilder, b: &Building, t: &SceneTerrain, sink: &dyn Fn(f64, f64) -> f64) {
     let eave = b.floor + b.height;
     let slab = b.roof_h.max(0.15);
     let over = offset(&b.pts, 0.3);
@@ -1434,11 +1469,12 @@ fn shelter(bld: &mut MeshBuilder, b: &Building, t: &SceneTerrain) {
     bld.colour = rgb(b.wall_rgb);
     for p in shelter_posts(b) {
         let g = t.height_at(p[0], p[1]);
+        let foot = g - 0.2 - sink(p[0], p[1]);
         cylinder(
             bld,
-            v3(p[0], g - 0.2, p[1]),
+            v3(p[0], foot, p[1]),
             Vec3::Y,
-            (eave - g + 0.2) as f32,
+            (eave - foot) as f32,
             0.14,
             6,
         );
@@ -1680,7 +1716,12 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
 /// The drawn top of wall `w` at its point `i`.
 
 /// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment).
-fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall, sink: &dyn Fn(f64, f64) -> f64) {
+pub(crate) fn wall_mesh(
+    tiles: &mut Tiles,
+    t: &SceneTerrain,
+    w: &Wall,
+    sink: &dyn Fn(f64, f64) -> f64,
+) {
     let (face, cap) = match w.kind {
         wall::FREE => ([0.70, 0.64, 0.55, 1.0], [0.80, 0.78, 0.73, 1.0]),
         wall::RETAINING => ([0.62, 0.58, 0.52, 1.0], [0.70, 0.69, 0.66, 1.0]),
@@ -3204,7 +3245,7 @@ mod tests {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, k, core.as_ref(), t);
+            building_mesh(&mut bld, b, k, core.as_ref(), t, &|_, _| 0.0);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -3297,7 +3338,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, k, core.as_ref(), t);
+                building_mesh(&mut bld, b, k, core.as_ref(), t, &|_, _| 0.0);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;

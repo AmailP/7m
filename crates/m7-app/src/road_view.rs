@@ -448,19 +448,84 @@ pub(crate) struct Shared {
     lod_memo: LodMemo,
 }
 
-/// Memos behind `piece_lod` (each filled once per piece; `fine` emptied as the pieces
-/// are meshed).
+/// Memos behind `piece_lod`, each bounded (`Memo`): what they hold is a function of the
+/// terrain alone, worked out again when it has been let go.
 #[derive(Default)]
 struct LodMemo {
     /// (resolution by the roads, bound) of a piece (`piece_rule`).
-    rule: std::sync::Mutex<std::collections::HashMap<PieceKey, (f64, f64)>>,
+    rule: std::sync::Mutex<Memo<(f64, f64)>>,
     /// What a piece's own lattice allows (`piece_own`).
-    own: std::sync::Mutex<std::collections::HashMap<PieceKey, std::sync::Arc<Own>>>,
+    own: std::sync::Mutex<Memo<std::sync::Arc<Own>>>,
     /// The resolution and vertex drops a piece is drawn with (`piece_lod`).
-    lod: std::sync::Mutex<std::collections::HashMap<PieceKey, std::sync::Arc<Lod>>>,
-    /// A measured piece's 2 m lattice heights until its mesh takes them (`terrain_mesh`;
-    /// at most `FINE_KEEP` kept).
-    fine: std::sync::Mutex<std::collections::HashMap<PieceKey, Vec<f64>>>,
+    lod: std::sync::Mutex<Memo<std::sync::Arc<Lod>>>,
+}
+
+/// Pieces a memo keeps in each of its two generations: about 128 chunks' worth, more than
+/// the near field holds while streaming (`stream`). A choice: the memo only saves work.
+const MEMO_GEN: usize = 8192;
+
+/// A memo by piece in two generations: when the newer one is full it becomes the older and
+/// the older is let go; what is looked up in the older moves to the newer. At most
+/// 2 x `MEMO_GEN` entries.
+struct Memo<V> {
+    new: std::collections::HashMap<PieceKey, V>,
+    old: std::collections::HashMap<PieceKey, V>,
+}
+
+impl<V> Default for Memo<V> {
+    fn default() -> Self {
+        Memo {
+            new: Default::default(),
+            old: Default::default(),
+        }
+    }
+}
+
+impl<V: Clone> Memo<V> {
+    fn get(&mut self, k: &PieceKey) -> Option<V> {
+        if let Some(v) = self.new.get(k) {
+            return Some(v.clone());
+        }
+        let v = self.old.remove(k)?;
+        self.insert(*k, v.clone());
+        Some(v)
+    }
+    fn insert(&mut self, k: PieceKey, v: V) {
+        if self.new.len() >= MEMO_GEN {
+            self.old = std::mem::take(&mut self.new);
+        }
+        self.new.insert(k, v);
+    }
+    #[cfg(test)]
+    fn values(&self) -> impl Iterator<Item = &V> {
+        self.new.values().chain(self.old.values())
+    }
+}
+
+/// Entries and an estimate of the heap bytes the LOD memos hold (tests: memory after a run).
+#[cfg(test)]
+pub(crate) fn memo_size(sh: &Shared) -> (usize, usize) {
+    let m = &sh.lod_memo;
+    let key = std::mem::size_of::<PieceKey>() + 8;
+    let rule = m.rule.lock().unwrap();
+    let own = m.own.lock().unwrap();
+    let lod = m.lod.lock().unwrap();
+    let mut n = 0;
+    let mut bytes = 0;
+    for _ in rule.values() {
+        n += 1;
+        bytes += key + 16;
+    }
+    for o in own.values() {
+        n += 1;
+        bytes += key + 64 + o.h.as_ref().map_or(0, |h| h.len() * 8);
+        bytes += o.cands.iter().map(|c| 40 + c.drop.len() * 8).sum::<usize>();
+    }
+    for l in lod.values() {
+        n += 1;
+        bytes += key + 56 + l.drop.len() * 8;
+    }
+    (n, bytes)
 }
 
 /// A terrain piece's index on the 32 m grid and `low_geometry`.
@@ -617,6 +682,56 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
     }
 }
 
+/// Ground height as drawn at `p`, `d` from road `ri`'s centre line at station `s` (signed
+/// by side; its edge, verge included, `edge` from it): the verge on the ribbon, the ground
+/// strip beyond the edge (`STRIP`, at the ground's height), the terrain beyond
+/// (`ChunkGround::surface`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn verge_ground_y(
+    t: &SceneTerrain,
+    sh: &Shared,
+    ground: &ChunkGround,
+    ri: usize,
+    s: f64,
+    d: f64,
+    edge: f64,
+    p: [f64; 2],
+) -> f64 {
+    if d.abs() <= edge {
+        road_y(t, ri, s, d, p[0], p[1])
+    } else if d.abs() <= edge + STRIP && !low_geometry() {
+        t.ground_at(p[0], p[1])
+    } else {
+        ground.surface(t, sh, p[0], p[1]).0
+    }
+}
+
+/// Where a tree of the scene is drawn, if it is: never sunk below the ground (over a
+/// tunnel the hill is raised above the bore, so a tree on the baked natural ground would
+/// stand in the bore); none under a deck; moved down as far as the drawn terrain lies
+/// under the lattice there (`ChunkGround::below`), so it stands on a coarse piece's
+/// lowered triangles as on the lattice.
+pub(crate) fn place_tree(
+    t: &SceneTerrain,
+    sh: &Shared,
+    ground: &ChunkGround,
+    tr: &m7_scene::format::Tree,
+) -> Option<m7_scene::format::Tree> {
+    let (x, z) = (tr.p[0] as f64, tr.p[2] as f64);
+    let mut tr = *tr;
+    let g = t.ground_at(x, z);
+    if g > tr.p[1] as f64 + 0.3 {
+        tr.p[1] = g as f32;
+    }
+    if let Some(l) = t.level_at(x, z) {
+        if g < l && (tr.p[1] + tr.height) as f64 > l - 1.0 {
+            return None;
+        }
+    }
+    tr.p[1] -= ground.below(t, sh, x, z) as f32;
+    Some(tr)
+}
+
 fn wall_cell(x: f64, z: f64) -> (i32, i32) {
     ((x / 8.0).floor() as i32, (z / 8.0).floor() as i32)
 }
@@ -703,24 +818,11 @@ pub(crate) fn build_chunk(
         if !tiles.near(x, z, 0.0) {
             continue;
         }
-        // Never sunk below the ground (over a tunnel the hill is raised above the bore, so
-        // a tree on the baked natural ground would stand in the bore); none under a deck.
-        // Moved with the drawn terrain under it (`ChunkGround::surface`, against the terrain
-        // height), so it stands on a coarse piece's lowered triangles as on the lattice.
-        let mut tr = *tr;
-        let g = t.ground_at(x, z);
-        if g > tr.p[1] as f64 + 0.3 {
-            tr.p[1] = g as f32;
+        if let Some(tr) = place_tree(t, sh, &ground, tr) {
+            tree(tiles.at(x, z, 3), &tr, k);
         }
-        tr.p[1] += (ground.surface(t, sh, x, z).0 - terrain_y(t, sh, x, z)) as f32;
-        if let Some(l) = t.level_at(x, z) {
-            if g < l && (tr.p[1] + tr.height) as f64 > l - 1.0 {
-                continue;
-            }
-        }
-        tree(tiles.at(x, z, 3), &tr, k);
     }
-    crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.sink(t, sh, x, z));
+    crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
     let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
     let mut out = Vec::new();
@@ -1027,8 +1129,8 @@ pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// ledge deeper beside a road). The tighter bound asked for, 0.15 m within 64 m of a road,
 /// does not fit `low`'s triangle budget (`low_quality_budget`: 300 k in view with the far
 /// field's 20 k): its worst view, Cefalù, came to 345 k; 0.15 m on these pieces alone to
-/// 311 k, 0.3 m (with 2 m elsewhere) to 297 k, 0.5 m to 291 k (docs/design.md, "Terrain
-/// resolution"). Set by that budget.
+/// 311 k, 0.3 m (with 2 m elsewhere) to 297 k, 0.5 m to 291 k, 294 k with dry land kept
+/// over the sea at every node (docs/design.md, "Terrain resolution"). Set by that budget.
 pub(crate) const LOW_ROAD_BOUND: f64 = 0.5;
 /// The bound on `low` elsewhere [m], set by the same budget.
 pub(crate) const LOW_BOUND: f64 = 1.5;
@@ -1082,6 +1184,9 @@ fn drop_at_point(res: f64, drop: &[f64], ax: f64, az: f64, x: f64, z: f64) -> Op
 #[derive(Debug)]
 pub(crate) struct Own {
     cands: Vec<Cand>,
+    /// Its lattice heights (`fine_heights`) while a resolution coarser than 2 m is listed
+    /// and the piece's own `piece_lod` has not yet taken them.
+    h: Option<std::sync::Arc<Vec<f64>>>,
 }
 
 #[derive(Debug)]
@@ -1108,7 +1213,7 @@ fn piece_key(ax: f64, az: f64) -> PieceKey {
 pub(crate) fn piece_rule(sh: &Shared, ax: f64, az: f64) -> (f64, f64) {
     let key = piece_key(ax, az);
     if let Some(r) = sh.lod_memo.rule.lock().unwrap().get(&key) {
-        return *r;
+        return r;
     }
     let rule = piece_res_rule(sh, ax, az);
     let bound = if !low_geometry() {
@@ -1150,17 +1255,17 @@ fn pieces_at(x: f64, z: f64) -> impl Iterator<Item = (f64, f64)> {
     })
 }
 
-/// At most this many measured pieces' lattices are kept for their meshes (`LodMemo::fine`).
-const FINE_KEEP: usize = 4096;
-
-/// What the piece at (ax, az) allows by its own lattice (`Own`), measured once.
+/// What the piece at (ax, az) allows by its own lattice (`Own`), measured once (while
+/// memoised).
 pub(crate) fn piece_own(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std::sync::Arc<Own> {
     let key = piece_key(ax, az);
     if let Some(o) = sh.lod_memo.own.lock().unwrap().get(&key) {
-        return o.clone();
+        return o;
     }
     let (rule, bound) = piece_rule(sh, ax, az);
+    let sea = t.sea_level();
     let mut cands = Vec::new();
+    let mut kept = None;
     if rule > 2.0 {
         let h = fine_heights(t, sh, ax, az);
         let mut res = rule;
@@ -1168,20 +1273,18 @@ pub(crate) fn piece_own(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std:
             let c = piece_error(&h, res);
             let n = (PIECE / res) as usize;
             let m = (res / 2.0).round() as usize;
-            let tri_ok = lowered_within(&h, res, &c.drop, bound);
+            let tri_ok = lowered_within(&h, res, &c.drop, bound, sea);
             let cap_ok = tri_ok
                 && (0..=n).all(|k| {
                     (0..=n).all(|i| {
                         let d = c.drop[k * (n + 1) + i];
                         let border = i == 0 || k == 0 || i == n || k == n;
                         let y = h[k * m * FINE_N + i * m];
-                        // (interior vertices are within the bound by their triangles)
+                        // (interior vertices are within the bound and over the sea by
+                        // their triangles)
                         d <= 0.0
-                            || (if border || y >= t.sea_level() {
-                                d <= vertex_cap(t, sh, ax + i as f64 * res, az + k as f64 * res, y)
-                            } else {
-                                true
-                            })
+                            || !border
+                            || d <= vertex_cap(t, sh, ax + i as f64 * res, az + k as f64 * res, y)
                     })
                 });
             if cap_ok {
@@ -1189,12 +1292,11 @@ pub(crate) fn piece_own(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std:
             }
             res *= 0.5;
         }
-        let mut fine = sh.lod_memo.fine.lock().unwrap();
-        if fine.len() < FINE_KEEP {
-            fine.insert(key, h);
+        if !cands.is_empty() {
+            kept = Some(std::sync::Arc::new(h));
         }
     }
-    let o = std::sync::Arc::new(Own { cands });
+    let o = std::sync::Arc::new(Own { cands, h: kept });
     sh.lod_memo.own.lock().unwrap().insert(key, o.clone());
     o
 }
@@ -1231,18 +1333,30 @@ fn others_drop(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64, x: f64, z: f64) 
 /// triangle runs at most its piece's bound under it, borders included. Measured once per
 /// piece (`Shared::lod_memo`).
 pub(crate) fn piece_lod(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std::sync::Arc<Lod> {
+    piece_lod_h(t, sh, ax, az).0
+}
+
+/// `piece_lod`, and the piece's lattice heights when its measurement had them at hand
+/// (for its mesh: `ChunkGround`).
+fn piece_lod_h(
+    t: &SceneTerrain,
+    sh: &Shared,
+    ax: f64,
+    az: f64,
+) -> (std::sync::Arc<Lod>, Option<std::sync::Arc<Vec<f64>>>) {
     let key = piece_key(ax, az);
     if let Some(l) = sh.lod_memo.lod.lock().unwrap().get(&key) {
-        return l.clone();
+        return (l, None);
     }
     let own = piece_own(t, sh, ax, az);
     let bound = piece_rule(sh, ax, az).1;
+    let sea = t.sea_level();
     let mut lod = Lod {
         res: 2.0,
         drop: Vec::new(),
     };
     // (the lattice, if a coarser resolution is allowed: kept by `piece_own` or read again)
-    let mut h: Option<Vec<f64>> = None;
+    let mut h = own.h.clone();
     for c in &own.cands {
         let n = (PIECE / c.res) as usize;
         // (the border vertices' largest drop from the neighbours)
@@ -1257,13 +1371,8 @@ pub(crate) fn piece_lod(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std:
             })
             .collect();
         let worst: Vec<f64> = c.drop.iter().zip(&other).map(|(a, b)| a.max(*b)).collect();
-        let ok = lowered_within(
-            h.get_or_insert_with(|| own_heights(t, sh, ax, az)),
-            c.res,
-            &worst,
-            bound,
-        );
-        if ok {
+        let hs = h.get_or_insert_with(|| std::sync::Arc::new(fine_heights(t, sh, ax, az)));
+        if lowered_within(hs, c.res, &worst, bound, sea) {
             lod = Lod {
                 res: c.res,
                 drop: c.drop.clone(),
@@ -1271,24 +1380,32 @@ pub(crate) fn piece_lod(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std:
             break;
         }
     }
+    // (the piece's own measurement lets its lattice go: the neighbours need only its
+    // resolutions)
+    if own.h.is_some() {
+        let lean = std::sync::Arc::new(Own {
+            cands: own
+                .cands
+                .iter()
+                .map(|c| Cand {
+                    res: c.res,
+                    drop: c.drop.clone(),
+                })
+                .collect(),
+            h: None,
+        });
+        sh.lod_memo.own.lock().unwrap().insert(key, lean);
+    }
     let l = std::sync::Arc::new(lod);
     sh.lod_memo.lod.lock().unwrap().insert(key, l.clone());
-    l
-}
-
-/// The piece's lattice heights as `piece_own` read them (kept until its mesh takes them).
-fn own_heights(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> Vec<f64> {
-    match sh.lod_memo.fine.lock().unwrap().get(&piece_key(ax, az)) {
-        Some(h) => h.clone(),
-        None => fine_heights(t, sh, ax, az),
-    }
+    (l, h)
 }
 
 /// Whether the piece's triangles at `res`, their vertices lowered by `drop`, run at most
-/// `bound` under its 2 m lattice `h`: at every lattice node, the depth of the unlowered
-/// triangle under it plus its corners' drops weighted as at the node (exact, as
-/// `piece_error`).
-fn lowered_within(h: &[f64], res: f64, drop: &[f64], bound: f64) -> bool {
+/// `bound` under its 2 m lattice `h`, and over the sea `sea` wherever the lattice is: at
+/// every lattice node, the depth of the unlowered triangle under it plus its corners'
+/// drops weighted as at the node (exact, as `piece_error`).
+fn lowered_within(h: &[f64], res: f64, drop: &[f64], bound: f64, sea: f64) -> bool {
     let m = (res / 2.0).round() as usize;
     let n = (FINE_N - 1) / m;
     let at = |i: usize, k: usize| h[k * FINE_N + i];
@@ -1317,7 +1434,8 @@ fn lowered_within(h: &[f64], res: f64, drop: &[f64], bound: f64) -> bool {
                             d00 + v * (d01 - d00) + u * (d11 - d01),
                         )
                     };
-                    if at(i0 + di, k0 + dk) - (c - dr) > bound {
+                    let f = at(i0 + di, k0 + dk);
+                    if f - (c - dr) > bound || (f >= sea && c - dr < sea) {
                         return false;
                     }
                 }
@@ -1411,32 +1529,44 @@ pub(crate) struct ChunkGround {
     z0: f64,
     /// 10 x 10 pieces from (x0 - PIECE, z0 - PIECE), row by row along x.
     lods: Vec<std::sync::Arc<Lod>>,
+    /// The chunk's own pieces' lattice heights where their measurement had them at hand
+    /// (`fine_heights`, 8 x 8 from (x0, z0)): their meshes take them.
+    fine: Vec<Option<std::sync::Arc<Vec<f64>>>>,
     /// Drawn heights of mesh vertices already worked out (`drawn_y`), by their (even,
     /// whole-metre) position: the trees, tufts, walls and crowns on a cell ask for its
     /// corners again.
     heights: std::cell::RefCell<std::collections::HashMap<(i64, i64), f64>>,
+    /// Terrain heights (`terrain_y`) at 2 m lattice nodes already worked out (`lattice_y`).
+    lattice: std::cell::RefCell<std::collections::HashMap<(i64, i64), f64>>,
 }
 
 impl ChunkGround {
     pub(crate) fn new(t: &SceneTerrain, sh: &Shared, key: (i32, i32)) -> ChunkGround {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let w = (CHUNK / PIECE) as i64 + 2;
-        let lods = (0..w)
-            .flat_map(|k| (0..w).map(move |i| (i, k)))
-            .map(|(i, k)| {
-                piece_lod(
+        let mut fine = vec![None; ((w - 2) * (w - 2)) as usize];
+        let mut lods = Vec::with_capacity((w * w) as usize);
+        for k in 0..w {
+            for i in 0..w {
+                let (lod, h) = piece_lod_h(
                     t,
                     sh,
                     x0 + (i - 1) as f64 * PIECE,
                     z0 + (k - 1) as f64 * PIECE,
-                )
-            })
-            .collect();
+                );
+                if i > 0 && k > 0 && i < w - 1 && k < w - 1 {
+                    fine[((k - 1) * (w - 2) + i - 1) as usize] = h;
+                }
+                lods.push(lod);
+            }
+        }
         ChunkGround {
             x0,
             z0,
             lods,
+            fine,
             heights: Default::default(),
+            lattice: Default::default(),
         }
     }
 
@@ -1448,6 +1578,20 @@ impl ChunkGround {
             ((pz - self.z0) / PIECE).round() as i64 + 1,
         );
         (i >= 0 && k >= 0 && i < w && k < w).then(|| &self.lods[(k * w + i) as usize])
+    }
+
+    /// The lattice heights of the chunk's own piece with corner (px, pz), if its
+    /// measurement had them at hand.
+    fn fine(&self, px: f64, pz: f64) -> Option<&std::sync::Arc<Vec<f64>>> {
+        let w = (CHUNK / PIECE) as i64;
+        let (i, k) = (
+            ((px - self.x0) / PIECE).round() as i64,
+            ((pz - self.z0) / PIECE).round() as i64,
+        );
+        if i < 0 || k < 0 || i >= w || k >= w {
+            return None;
+        }
+        self.fine[(k * w + i) as usize].as_ref()
     }
 
     /// `node_drop` (from the memo beyond the grid).
@@ -1474,7 +1618,7 @@ impl ChunkGround {
                 return *y;
             }
         }
-        let y = terrain_y(t, sh, x, z) - self.node_drop(t, sh, x, z);
+        let y = self.lattice_y(t, sh, x, z) - self.node_drop(t, sh, x, z);
         if on {
             self.heights.borrow_mut().insert(key, y);
         }
@@ -1488,11 +1632,27 @@ impl ChunkGround {
             .insert((x.round() as i64, z.round() as i64), y);
     }
 
-    /// How far the drawn terrain surface at (x, z) lies under the terrain height there
-    /// (`terrain_y`; 0 where it is over it): what scenery standing on the terrain height
-    /// reaches further down (`scenery_view::spawn_scenery`).
-    pub(crate) fn sink(&self, t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
-        (terrain_y(t, sh, x, z) - self.surface(t, sh, x, z).0).max(0.0)
+    /// `terrain_y` at a lattice node (x, z), remembered.
+    fn lattice_y(&self, t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
+        let key = (x.round() as i64, z.round() as i64);
+        if x != key.0 as f64 || z != key.1 as f64 {
+            return terrain_y(t, sh, x, z);
+        }
+        if let Some(y) = self.lattice.borrow().get(&key) {
+            return *y;
+        }
+        let y = terrain_y(t, sh, x, z);
+        self.lattice.borrow_mut().insert(key, y);
+        y
+    }
+
+    /// How far the drawn terrain surface at (x, z) lies under the surface of the 2 m
+    /// lattice of terrain heights there (>= 0; 0 in a 2 m piece none of whose vertices is
+    /// lowered): what scenery standing on that ground moves down or reaches further down
+    /// (`build_chunk`'s trees, `scenery_view::spawn_scenery`).
+    pub(crate) fn below(&self, t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
+        let lat = on_cell(x, z, 2.0, |a, b| self.lattice_y(t, sh, a, b)).0;
+        (lat - self.surface(t, sh, x, z).0).max(0.0)
     }
 
     /// Height of the drawn terrain surface at any point (x, z), and its gradient's length:
@@ -1503,29 +1663,40 @@ impl ChunkGround {
             Some(l) => l.res,
             None => piece_res(t, sh, ax, az),
         };
-        let (fi, fk) = (
-            ((x - ax) / res).floor().clamp(0.0, PIECE / res - 1.0),
-            ((z - az) / res).floor().clamp(0.0, PIECE / res - 1.0),
-        );
-        let (x0, z0) = (ax + fi * res, az + fk * res);
-        let (u, v) = (
-            ((x - x0) / res).clamp(0.0, 1.0),
-            ((z - z0) / res).clamp(0.0, 1.0),
-        );
-        let (h00, h10, h11, h01) = (
-            self.drawn_y(t, sh, x0, z0),
-            self.drawn_y(t, sh, x0 + res, z0),
-            self.drawn_y(t, sh, x0 + res, z0 + res),
-            self.drawn_y(t, sh, x0, z0 + res),
-        );
-        let y = if u >= v {
-            h00 + (h10 - h00) * u + (h11 - h10) * v
-        } else {
-            h00 + (h11 - h01) * u + (h01 - h00) * v
-        };
-        let g = ((h10 - h00 + h11 - h01) * 0.5 / res).hypot((h01 - h00 + h11 - h10) * 0.5 / res);
-        (y, g)
+        on_cell(x, z, res, |a, b| self.drawn_y(t, sh, a, b))
     }
+}
+
+/// Height at (x, z) of the surface through `y` at the corners of a `res` lattice anchored
+/// at world multiples of `res` (two triangles per cell, split along the diagonal from
+/// its low corner, as the terrain meshes and `SceneTerrain::natural`), and its gradient's
+/// length.
+fn on_cell(x: f64, z: f64, res: f64, y: impl Fn(f64, f64) -> f64) -> (f64, f64) {
+    let (x0, z0) = ((x / res).floor() * res, (z / res).floor() * res);
+    let (u, v) = (
+        ((x - x0) / res).clamp(0.0, 1.0),
+        ((z - z0) / res).clamp(0.0, 1.0),
+    );
+    let (h00, h10, h11, h01) = (
+        y(x0, z0),
+        y(x0 + res, z0),
+        y(x0 + res, z0 + res),
+        y(x0, z0 + res),
+    );
+    let h = if u >= v {
+        h00 + (h10 - h00) * u + (h11 - h10) * v
+    } else {
+        h00 + (h11 - h01) * u + (h01 - h00) * v
+    };
+    let g = ((h10 - h00 + h11 - h01) * 0.5 / res).hypot((h01 - h00 + h11 - h10) * 0.5 / res);
+    (h, g)
+}
+
+/// Height of the drawn terrain surface at (x, z) (`ChunkGround::surface`, from the memo:
+/// the skid marks off the road).
+pub(crate) fn drawn_surface(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
+    let (ax, az) = ((x / PIECE).floor() * PIECE, (z / PIECE).floor() * PIECE);
+    on_cell(x, z, piece_res(t, sh, ax, az), |a, b| drawn_y(t, sh, a, b)).0
 }
 
 /// The resolution the roads and the railway ask of the piece at (ax, az) [m]: 2 m where a
@@ -1966,8 +2137,8 @@ fn terrain_mesh_on(
             let lod = ground.lod(ax, az).expect("in the chunk").clone();
             let res = lod.res;
             let n = (PIECE / res) as usize;
-            // (the lattice its measurement read, if kept)
-            let fine = sh.lod_memo.fine.lock().unwrap().remove(&piece_key(ax, az));
+            // (the lattice its measurement read, if at hand)
+            let fine = ground.fine(ax, az);
             let m = (res / 2.0).round() as usize;
             // (each vertex lowered by its drop; on the border by the largest of the pieces
             // meeting there, `node_drop`)
@@ -4232,17 +4403,8 @@ fn verge_detail(
             let sg = if side == 0 { -1.0 } else { 1.0 };
             let edge = q.hw[side] + q.verge;
             let at = |d: f64| [q.p[0] + sg * d * q.n[0], q.p[1] + sg * d * q.n[1]];
-            // Ground height there as drawn: the verge on the ribbon, the terrain beyond.
-            // (the ground strip beyond the edge, `STRIP`, at the ground's height)
-            let y_at = |d: f64, p: [f64; 2]| {
-                if d <= edge {
-                    road_y(t, ri, q.s, sg * d, p[0], p[1])
-                } else if d <= edge + STRIP && !low_geometry() {
-                    t.ground_at(p[0], p[1])
-                } else {
-                    ground.surface(t, sh, p[0], p[1]).0
-                }
-            };
+            let y_at =
+                |d: f64, p: [f64; 2]| verge_ground_y(t, sh, ground, ri, q.s, sg * d, edge, p);
             // Tufts: about one per 1.3 m of verge, scattered across it and up to 1.8 m beyond.
             let h0 = hash(i as i64 * 2 + side as i64, 7_000 + ri as i64);
             if h0 < 0.75 {
