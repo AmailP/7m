@@ -206,8 +206,8 @@ fn place_car(sim: &mut sim::Sim, at: &str) {
         // The lot: a start point of the training area (`--at offroad`, `--at ramp-20`),
         // the circuit (`--at circuit`, `--at circuit-hill`) or the yard (`--at yard`,
         // `--at yard-park`).
-        let area = training::Area::new();
-        let (c, y) = (circuit::Circuit::new(), test_yard::TestYard::new());
+        let area = training::Area::shared();
+        let (c, y) = (circuit::Circuit::shared(), test_yard::TestYard::shared());
         match area.start(at).or_else(|| c.start(at)).or_else(|| y.start(at)) {
             Some((p, yaw)) => sim.teleport(p, yaw),
             None => {

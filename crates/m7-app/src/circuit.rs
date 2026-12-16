@@ -30,6 +30,8 @@
 //!   the gravel figure is itself an estimate), drawn as wet gravel, no water surface.
 //! - Banks of the earth fill (the hill, the steps, the camber): 1 : 1.5 (33.7°),
 //!   ESTIMATE: a common side slope of compacted earth fill; the circuit's own choice.
+//!   The hill's banks keep one toe line, set by that slope under the peak (the fill
+//!   spread wide at its foot, gentler where the hill is lower).
 //! - Berms: concave over 2 m from the toe up to a 35° wall, 1.5 m high, a 1 m top, the
 //!   back at 1 : 1.5. ESTIMATE (the brief suggests 30-40° walls about 1.5 m high, as
 //!   cross-track berms); tapering in and out over 5 m at either end of the bend.
@@ -65,6 +67,9 @@ pub const STD: f64 = 3.5;
 pub const SINGLE: f64 = 1.5;
 /// Ford depth [m].
 pub const SPLASH_D: f64 = 0.30;
+/// The flat margin round the splash's dip, its ends included [m] (the land's cells are
+/// 2 m: no partly covered cell reaches the dip).
+const SPLASH_MARGIN: f64 = 3.0;
 /// Bank side slope (rise over run): 1 : 1.5 (ESTIMATE, see the module notes).
 pub const BANK: f64 = 1.0 / 1.5;
 /// Berm: concave run, wall angle, height, top (ESTIMATE, see the module notes).
@@ -439,6 +444,12 @@ fn banked(
 }
 
 impl Circuit {
+    /// The circuit, built once (it never changes while the game runs).
+    pub fn shared() -> &'static Circuit {
+        static C: std::sync::OnceLock<Circuit> = std::sync::OnceLock::new();
+        C.get_or_init(Circuit::new)
+    }
+
     pub fn new() -> Circuit {
         let mut t = Turtle {
             p: START,
@@ -466,19 +477,22 @@ impl Circuit {
         );
 
         // 2. Water splash, 30 m along the south side: 20 m long, 11 m wide.
-        plain(&mut t, Bend::Straight, 30.0, STD);
+        plain(&mut t, Bend::Straight, 30.0 - SPLASH_MARGIN, STD);
         st.push(t.station("splash", "WATER SPLASH", 0.0, 5.5, 15.0));
         {
-            // The pond 11 m wide, its sides 1 m, a flat 3 m margin round it (no land
-            // drawn over the dip: `circuit_view`).
-            let (len, half, zone_half) = (20.0, 5.5, 8.5);
-            let along = |s: f64| (s / 4.0).min((len - s) / 4.0).clamp(0.0, 1.0);
+            // The pond 11 m wide and 20 m long, its sides 1 m and its ends 4 m, with a
+            // flat 3 m margin all round it, ends included (no land drawn over the dip:
+            // `circuit_view`). The piece is the pond and its margins.
+            let m = SPLASH_MARGIN;
+            let (pond, half, zone_half) = (20.0, 5.5, 5.5 + m);
+            let len = pond + 2.0 * m;
+            let along = move |s: f64| ((s - m) / 4.0).min((len - m - s) / 4.0).clamp(0.0, 1.0);
             let across = |w: f64| (half - w.abs()).clamp(0.0, 1.0);
             t.frame(
                 Bend::Straight,
                 len,
                 len,
-                &[4.0, len - 4.0],
+                &[m, m + 4.0, len - m - 4.0, len - m],
                 &[-half, -half + 1.0, half - 1.0, half],
                 move |s, w| -SPLASH_D * along(s) * across(w),
                 &[zone(
@@ -490,7 +504,7 @@ impl Circuit {
                 )],
             );
         }
-        plain(&mut t, Bend::Straight, 60.0, STD);
+        plain(&mut t, Bend::Straight, 60.0 - SPLASH_MARGIN, STD);
         // A kink to the north and back (the same line after it).
         for deg in [-30.0, 60.0, -30.0] {
             plain(
@@ -953,13 +967,20 @@ impl Hill {
             }
             0.0
         };
+        // The banks: from the track's edge straight down to the land at a fixed line
+        // either side (as wide as the 1 : 1.5 bank under the peak needs), so the toe is
+        // the piece's straight edge and no fold runs diagonally across the lattice (a
+        // bank clamped at the land's level, its toe moving with the height, would meet
+        // the land in a saw edge of 1 m teeth). Steepest under the peak (1 : 1.5 or
+        // gentler, the width rounded up to a metre), gentler as the hill falls away.
         let bank = (peak / BANK).ceil();
+        let edge = STD + bank;
         let h = move |s: f64, w: f64| {
             let hw = half(s);
             if w.abs() <= hw {
                 y(s) + rut(s, w)
             } else {
-                (y(s) - BANK * (w.abs() - hw)).max(0.0)
+                y(s) * ((edge - w.abs()) / (edge - hw)).clamp(0.0, 1.0)
             }
         };
         let mut w = vec![-(b + wall), -b, -a, -(a - wall), a - wall, a, b, b + wall];
@@ -969,7 +990,6 @@ impl Hill {
             k += 1.0;
         }
         w.extend([-STD, STD]);
-        let edge = STD + bank;
         let mut sb: Vec<f64> = prof.iter().map(|p| p.0).collect();
         sb.extend(ruts);
         sb.extend([ruts[0] + 3.0, ruts[1] - 3.0]);
@@ -1104,25 +1124,53 @@ mod tests {
 
     #[test]
     fn ground_is_continuous() {
-        // Next to every sample, 5 mm east and south: no jump bigger than the steepest
-        // face (a 25 cm step over 2 cm: 6.25 cm in 5 mm).
+        // Next to every sample, 5 mm east and south. On the log steps: no jump bigger
+        // than their faces (a 25 cm step over 2 cm: 6.25 cm in 5 mm). Everywhere else
+        // the ground is held tight: the steepest there is the ruts' walls (20 cm over
+        // 10 cm: 1 cm in 5 mm), so 12 mm allows nothing steeper.
         let c = Circuit::new();
         let t = Layout::parking_lot().terrain();
-        let mut worst: (f64, [f64; 2]) = (0.0, [0.0; 2]);
+        let on_logs = |x: f64, z: f64| {
+            c.area
+                .piece_at(x, z)
+                .is_some_and(|p| p.key == "circuit-logs")
+        };
+        let mut worst: [(f64, [f64; 2]); 2] = [(0.0, [0.0; 2]); 2];
         for q in samples(&c, 0.29) {
             let h = t.height(q[0], q[1]);
             for d in [[0.005, 0.0], [0.0, 0.005]] {
-                let j = (t.height(q[0] + d[0], q[1] + d[1]) - h).abs();
-                if j > worst.0 {
-                    worst = (j, q);
+                let p = [q[0] + d[0], q[1] + d[1]];
+                let j = (t.height(p[0], p[1]) - h).abs();
+                let k = (on_logs(q[0], q[1]) || on_logs(p[0], p[1])) as usize;
+                if j > worst[k].0 {
+                    worst[k] = (j, q);
                 }
             }
         }
         println!(
-            "largest change over 5 mm: {:.4} m at {:?}",
-            worst.0, worst.1
+            "largest change over 5 mm: {:.4} m at {:?}; on the log steps {:.4} m at {:?}",
+            worst[0].0, worst[0].1, worst[1].0, worst[1].1
         );
-        assert!(worst.0 < 0.07, "{worst:?}");
+        assert!(worst[0].0 < 0.012, "off the logs: {:?}", worst[0]);
+        assert!(worst[1].0 < 0.07, "the logs: {:?}", worst[1]);
+        // The log steps themselves, walked up their middle every millimetre: each face
+        // its step over 2 cm and no more, the top the three steps' sum.
+        let lg = c.stations.iter().find(|s| s.key == "logs").unwrap();
+        let m = [0.5 * (lg.a[0] + lg.b[0]), 0.5 * (lg.a[1] + lg.b[1])];
+        let f = [lg.yaw.cos(), -lg.yaw.sin()];
+        let at = |s: f64| t.height(m[0] + s * f[0], m[1] + s * f[1]);
+        assert!(on_logs(m[0] + 4.0 * f[0], m[1] + 4.0 * f[1]));
+        let mut steepest: f64 = 0.0;
+        let mut s = 0.0;
+        while s < 40.0 {
+            steepest = steepest.max((at(s + 0.005) - at(s)).abs());
+            s += 0.001;
+        }
+        let face = LOGS.iter().fold(0.0, |a: f64, &d| a.max(d)) * 0.005 / FACE;
+        println!("log steps: steepest {steepest:.4} m in 5 mm (a face: {face:.4})");
+        assert!((steepest - face).abs() < 1e-6, "{steepest} {face}");
+        let rise = at(39.0) - at(1.0);
+        assert!((rise - LOGS.iter().sum::<f64>()).abs() < 1e-9, "{rise}");
         // Across the place's border and the gate: the lot's level.
         assert_eq!(t.height(BOUNDS[0] + 1e-3, -8.0), 0.0);
         assert_eq!(t.height(BOUNDS[1] - 1e-3, 0.0), 0.0);
@@ -1156,7 +1204,7 @@ mod tests {
         assert!((floor - groove - RUT_D).abs() < 1e-6, "{floor} {groove}");
         // Splash 30 cm down in the middle, its wet gravel bed rigid.
         let sp = at("splash");
-        let m = [sp.a[0] + 10.0, 0.5 * (sp.a[1] + sp.b[1])];
+        let m = [sp.a[0] + 10.0 + SPLASH_MARGIN, 0.5 * (sp.a[1] + sp.b[1])];
         assert!((t.height(m[0], m[1]) + SPLASH_D).abs() < 1e-9);
         assert!(t.ground_near(m[0], m[1], 0.0).soil.is_none());
         // Camber 25 % across.

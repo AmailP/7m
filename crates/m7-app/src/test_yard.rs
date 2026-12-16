@@ -13,10 +13,11 @@
 //! The wet pad's friction (`WET_MU`) comes from published wet-asphalt figures: a period
 //! vehicle-dynamics textbook's table of average road adhesion coefficients (asphalt and
 //! concrete dry, peak 0.8-0.9; asphalt wet, peak 0.5-0.7; the figures as recalled from
-//! that table, not re-read for this work: flagged). The tyre model's friction is that of dry asphalt, so the pad scales it
-//! by wet over dry: 0.6 / 0.85 at the middles of the two ranges, the band 0.5 / 0.9 to
-//! 0.7 / 0.8 (`WET_BAND`). The model scales peak and sliding friction alike and keeps the
-//! slip stiffness (`docs/design.md`, surfaces): a limit, flagged there.
+//! that table, not re-read for this work: flagged). The tyre model's friction is that of
+//! dry asphalt, so the pad scales it by wet over dry: 0.6 / 0.85 at the middles of the
+//! two ranges, the band 0.5 / 0.9 to 0.7 / 0.8 (`WET_BAND`). The model scales peak and
+//! sliding friction alike and keeps the slip stiffness (`docs/design.md`, surfaces): a
+//! limit, flagged there.
 
 use crate::training::{Area, Kind, Look, Piece};
 use m7_physics::Ground;
@@ -26,8 +27,10 @@ pub const WALL_Z: f64 = 60.0;
 /// The gate in the south wall (x range) [m]: its east end, where the lot's loop lane
 /// runs past the bay rows' ends (x 91-100).
 pub const GATE_X: [f64; 2] = [91.5, 99.0];
-/// The place: x0, x1, z0, z1 (z0 the wall's outer face).
-pub const BOUNDS: [f64; 4] = [-60.0, 100.6, WALL_Z + 0.6, 245.0];
+/// The place: x0, x1, z0, z1 (z0 the wall's outer face). Its east edge is 0.6 m past
+/// the gate, 1 m short of the Scrub Loop's west edge (x 100.6): the two places never
+/// touch, so a car is always in one, the other or neither.
+pub const BOUNDS: [f64; 4] = [-60.0, GATE_X[1] + 0.6, WALL_Z + 0.6, 245.0];
 /// Wet over dry asphalt (see the module notes): the figure used and its source band.
 pub const WET_MU: f64 = 0.6 / 0.85;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -117,6 +120,12 @@ fn rect_lines(l: &mut Vec<([f64; 2], [f64; 2])>, x0: f64, x1: f64, z0: f64, z1: 
 }
 
 impl TestYard {
+    /// The yard, built once (it never changes while the game runs).
+    pub fn shared() -> &'static TestYard {
+        static Y: std::sync::OnceLock<TestYard> = std::sync::OnceLock::new();
+        Y.get_or_init(TestYard::new)
+    }
+
     pub fn new() -> TestYard {
         let mut pieces = Vec::new();
         let mut cones = Vec::new();
@@ -241,13 +250,13 @@ impl TestYard {
             cones.extend([a, b]);
             checks.push(Check::Gate { a, b });
         }
-        labels.push(([46.0, zl], west, "GATES"));
+        labels.push(([44.5, zl], west, "GATES"));
         ch.push(Challenge {
             key: "gates",
             label: "OFFSET GATES",
             entry: [[43.0, zl - 6.0], [43.0, zl + 6.0]],
             checks,
-            start: [52.0, zl],
+            start: [50.5, zl],
             yaw: west,
         });
 

@@ -336,7 +336,7 @@ over the 40 % crest every car slides on its floor.
 ## The Scrub Loop
 
 Through the gate in the parking lot's east wall, just north of its middle (follow
-**CIRCUIT** painted on the lot), lies the Scrub Loop: a closed off-road lap of 1.31 km on
+**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed off-road lap of 1.31 km on
 gravel through open scrub, with ten stations in order, each announced by a yellow board.
 `--at circuit` starts 15 m before the start line, `--at circuit-STATION` (`splash`,
 `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) just before a
@@ -376,7 +376,7 @@ lighter wheels spin): take the brow with way on.
 ## The Test Yard
 
 Through the gate at the east end of the lot's south wall (follow **TEST YARD** painted on
-the lot) lies the Test Yard: an asphalt driving-school course with ten challenges on one
+the lot) lies the Test Yard (`--at yard`): an asphalt driving-school course with ten challenges on one
 line, marked with paint, numbers and cones. `--at yard` starts in the start box,
 `--at yard-CHALLENGE` (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`,
 `eight`, `hill-start`, `park`) just before a challenge.
@@ -410,16 +410,26 @@ clock, the penalties so far and the next station or challenge.
   it again, after the ten stations in order; the next lap starts there (flying laps). A
   car that cannot get round has the furthest station it reached as its result, kept with
   the best times.
-- **The Test Yard**: stop in the start box ("go when ready"); the clock starts when you
-  leave it and stops when you stand still for a second backed into the parking gap.
-- **Penalties**: 2 s for each cone knocked over, 10 s for each gate or challenge missed
-  (passing it by: crossing a later one first), 3 s for running the nose over the stop
-  box's far line or the hill start's line before stopping. These are the game's own
-  choices.
+- **The Test Yard**: come to a stop in the start box ("go when ready"; driving through
+  it does not start a run); the clock starts when you leave it and stops when you stand
+  still for a second backed into the parking gap.
+- **Penalties**: 2 s for each cone knocked over; 10 s for each gate or check missed
+  (passing it by: crossing a later one first), and for driving over the hill start's
+  line without stopping; 3 s for running the nose over the stop box's far line, or for
+  stopping with it a little over the hill start's line (up to 1.5 m). These are the
+  game's own choices.
+- **No time**: a lap or a run that leaves out a whole station or challenge (a shortcut)
+  shows its time with **NO TIME**, is never kept as a best, and the furthest station
+  counts only up to the first one left out.
+- **Times** are taken where the car crosses a line, leaves the start box or comes to
+  rest, not at the frame that sees it.
+- **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
+  as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
   tab) puts the car at the place's start, stands the cones up and clears the clock. R,
-  Backspace, a new car or leaving the place end a run. Pausing holds the clock; a replay
-  does not change the run.
+  Backspace or a new car end a run. Off the edge of the place the run goes on for 10 s
+  (run wide and come back); longer, or into the other place, and it ends. Pausing holds
+  the clock; a replay does not change the run.
 - **Best times** per place and per car (the time with its penalties) and the furthest
   station on the loop are kept in `best_times.json` (see
   [Where your files live](#where-your-files-live)); the readout shows the best.

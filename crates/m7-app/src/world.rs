@@ -1001,9 +1001,9 @@ fn spawn_lot(
     // The places outside the gates: the training area (west), the circuit (east), the
     // yard (south).
     let mut a = MeshBuilder::new();
-    training_view::build(&mut a, &training::Area::new());
-    circuit_view::build(&mut a, &circuit::Circuit::new(), terrain);
-    test_yard_view::build(&mut a, &test_yard::TestYard::new(), terrain);
+    training_view::build(&mut a, training::Area::shared());
+    circuit_view::build(&mut a, circuit::Circuit::shared(), terrain);
+    test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain);
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(a.build())),

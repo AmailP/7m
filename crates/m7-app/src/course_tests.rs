@@ -202,7 +202,7 @@ struct HillRow {
     crest: bool,
     ruts: bool,
     time: Option<f64>,
-    /// Furthest along [m].
+    /// Furthest along the track [m] (on it: within its half width of the centre line).
     reach: f64,
     under: f64,
     off: f64,
@@ -246,7 +246,9 @@ fn hill_run(kind: CarKind, lever: bool, stop_half_way: bool) -> HillRow {
     let mut ticks = 0usize;
     for _ in 0..(40.0 / DT) as usize {
         let q = pos(&sim);
-        row.reach = row.reach.max(u(q));
+        if side(q).abs() <= crate::circuit::STD {
+            row.reach = row.reach.max(u(q));
+        }
         if u(q) >= u_box {
             row.stop_box = true;
             break;
@@ -274,7 +276,11 @@ fn hill_run(kind: CarKind, lever: bool, stop_half_way: bool) -> HillRow {
     for i in 0..(60.0 / DT) as usize {
         let q = pos(&sim);
         low = low.min(u(q));
-        row.reach = row.reach.max(u(q));
+        // (How far up the track: a car that has slid off it sideways onto the banks or
+        // the land beside the hill does not count.)
+        if side(q).abs() <= crate::circuit::STD {
+            row.reach = row.reach.max(u(q));
+        }
         if u(q) > u_crest + 2.0 {
             row.crest = true;
         }
@@ -313,7 +319,11 @@ fn cars_on_the_circuits_hill_and_ruts() {
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    println!("circuit hill: up the 30 % loam at 6 m/s asked (flying), or at 2.5 m/s with a stop in the box half way and a restart (box); then 4 m/s asked up to the 40 % brow, 2 m/s over it and down the 20 cm ruts:");
+    println!(
+        "Scrub Loop hill: up the 30 % loam at 6 m/s asked (flying), or at 2.5 m/s with a stop \
+         in the box half way and a restart (box); then 4 m/s asked up to the 40 % brow, 2 m/s \
+         over it and down the 20 cm ruts:"
+    );
     println!(
         "  {:26} {:>6} {:>8} {:>13} {:>6} {:>6} {:>13} {:>7} {:>9} {:>9} {:>8}",
         "car",
@@ -415,7 +425,8 @@ fn braking(kind: CarKind, wet: bool) -> f64 {
 #[test]
 fn wet_pad_grip_against_its_source() {
     println!(
-        "wet pad: friction scale {WET_MU:.3} (published wet / dry asphalt peak friction band {:.3} .. {:.3})",
+        "wet pad: friction scale {WET_MU:.3} (published wet / dry asphalt peak friction \
+         band {:.3} .. {:.3})",
         WET_BAND[0], WET_BAND[1]
     );
     for (name, kind) in [
@@ -425,7 +436,8 @@ fn wet_pad_grip_against_its_source() {
         let (dry, wet) = (braking(kind, false), braking(kind, true));
         let ratio = wet / dry;
         println!(
-            "  {name:10} braking 12 -> 3 m/s: dry {dry:.2} m/s² ({:.2} g), wet {wet:.2} m/s² ({:.2} g), wet / dry {ratio:.3}",
+            "  {name:10} braking 12 -> 3 m/s: dry {dry:.2} m/s² ({:.2} g), wet {wet:.2} m/s² \
+             ({:.2} g), wet / dry {ratio:.3}",
             dry / 9.81,
             wet / 9.81
         );
@@ -475,5 +487,84 @@ fn step_cost_on_the_courses() {
         }
         let us = t0.elapsed().as_secs_f64() / n as f64 * 1e6;
         println!("  4x4 at {name:16}: {us:6.1} µs a tick (with the timed run)");
+    }
+}
+
+#[test]
+fn step_cost_stuck_in_the_mud() {
+    // The worst case on the courses: a car stuck in the mud hairpin, flat out, every
+    // wheel spinning (the soil model at every contact). Wall time per tick and per
+    // frame at 60 frames a second (16.7 ticks), printed; one thread.
+    let c = Circuit::new();
+    let piece = c
+        .area
+        .pieces
+        .iter()
+        .find(|p| p.key == "circuit-mud-hairpin")
+        .unwrap();
+    let r = piece.rect();
+    let mut pts = Vec::new();
+    let mut x = r[0];
+    while x < r[1] {
+        let mut z = r[2];
+        while z < r[3] {
+            if c.area.piece_at(x, z).is_some_and(|p| p.key == piece.key)
+                && c.area
+                    .piece_at(x + 3.0, z)
+                    .is_some_and(|p| p.key == piece.key)
+                && c.area
+                    .piece_at(x - 3.0, z)
+                    .is_some_and(|p| p.key == piece.key)
+            {
+                pts.push([x, z]);
+            }
+            z += 0.5;
+        }
+        x += 0.5;
+    }
+    assert!(!pts.is_empty());
+    let p = pts[pts.len() / 2];
+    // (The 4x4 with the lever in: the one car that drives all four wheels.)
+    {
+        let kind = CarKind::Hatchback4x4;
+        let mut sim = sim_for(kind, true);
+        sim.teleport(p, 0.0);
+        settle(&mut sim);
+        let pr = sim.car.params();
+        let rad = [
+            pr.tyre_front.radius,
+            pr.tyre_front.radius,
+            pr.tyre_rear.radius,
+            pr.tyre_rear.radius,
+        ];
+        let raw = RawInput {
+            throttle: 1.0,
+            direct_pedals: true,
+            ..Default::default()
+        };
+        let (mut n, mut all, mut sum, mut peak) = (0, 0, 0.0f64, 0.0f64);
+        for _ in 0..3000 {
+            let t0 = std::time::Instant::now();
+            sim.tick(&raw);
+            let us = t0.elapsed().as_secs_f64() * 1e6;
+            let tl = sim.car.telemetry();
+            let v = tl.speed.abs();
+            let spinning = (0..4).all(|k| (tl.wheels[k].spin_speed * rad[k]).abs() > v + 1.0);
+            n += 1;
+            if spinning {
+                all += 1;
+                sum += us;
+                peak = peak.max(us);
+            }
+        }
+        let q = pos(&sim);
+        let in_mud = c.area.piece_at(q[0], q[1]).map(|p| p.key);
+        let mean = if all > 0 { sum / all as f64 } else { 0.0 };
+        println!(
+            "  {} stuck in the mud: {all} of {n} ticks with every wheel spinning, {mean:.0} µs \
+             a tick (peak {peak:.0}), {:.1} ms a frame at 60 Hz; ends on {in_mud:?}",
+            kind.key(),
+            mean * 1000.0 / 60.0 / 1000.0,
+        );
     }
 }

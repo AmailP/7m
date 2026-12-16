@@ -509,8 +509,8 @@ impl Layout {
         }
         // The circuit's start/finish posts and cones; the yard's cones and parked cars
         // (after every cone and obstacle of the lot's own).
-        let circuit = crate::circuit::Circuit::new();
-        for c in circuit.posts {
+        let circuit = crate::circuit::Circuit::shared();
+        for &c in &circuit.posts {
             l.obstacles.push(Obstacle {
                 shape: Shape::Circle {
                     c,
@@ -521,7 +521,7 @@ impl Layout {
         }
         l.lot_cones = l.cones.len();
         l.cones.extend(circuit.cones.iter().copied());
-        let yard = crate::test_yard::TestYard::new();
+        let yard = crate::test_yard::TestYard::shared();
         l.cones.extend(yard.cones.iter().copied());
         for (k, &(c, yaw)) in yard.parked.iter().enumerate() {
             l.parked.push(ParkedCar {
@@ -572,9 +572,9 @@ impl Layout {
         crate::training::LotTerrain {
             lot: Composite::new(0.0, &f),
             areas: vec![
-                crate::training::Area::new(),
-                crate::circuit::Circuit::new().area,
-                crate::test_yard::TestYard::new().area,
+                crate::training::Area::shared().clone(),
+                crate::circuit::Circuit::shared().area.clone(),
+                crate::test_yard::TestYard::shared().area.clone(),
             ],
         }
     }

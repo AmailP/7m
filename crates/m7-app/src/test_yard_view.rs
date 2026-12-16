@@ -5,7 +5,7 @@
 //! the lot's (`world`).
 
 use crate::meshes::MeshBuilder;
-use crate::test_yard::{TestYard, BOUNDS, GATE_X};
+use crate::test_yard::{Check, TestYard, BOUNDS, GATE_X};
 use crate::training::Look;
 use crate::training_view::{colour, ground_arrow, ground_text, piece};
 use bevy::prelude::*;
@@ -93,10 +93,16 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain) {
         let px = (5.5 / crate::scenery_view::text_cols(s) as f32).min(0.2);
         ground_text(b, Vec3::new(c[0] as f32, 0.004, c[1] as f32), fwd, s, px);
     }
-    // Numbers of the challenges, on the ground before each start point.
+    // Numbers of the challenges, on the ground before each start point; the drift exit's
+    // (whose start point is the pad's middle) by its gate, on the way out to it.
     for (k, ch) in y.challenges.iter().enumerate() {
         let fwd = Vec3::new(ch.yaw.cos() as f32, 0.0, -ch.yaw.sin() as f32);
-        let at = Vec3::new(ch.start[0] as f32, 0.0, ch.start[1] as f32) - fwd * 2.5;
+        let at = match (ch.key, ch.checks.first()) {
+            ("drift-gate", Some(Check::Gate { a, b })) => {
+                Vec3::new(0.5 * (a[0] + b[0]) as f32, 0.0, 0.5 * (a[1] + b[1]) as f32) - fwd * 3.0
+            }
+            _ => Vec3::new(ch.start[0] as f32, 0.0, ch.start[1] as f32) - fwd * 2.5,
+        };
         if t.height(at.x as f64, at.z as f64) == 0.0 && k > 0 {
             ground_text(b, at + Vec3::Y * 0.004, fwd, &format!("{}", k + 1), 0.25);
         }
@@ -112,6 +118,16 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain) {
 mod tests {
     use super::*;
     use crate::layout::Layout;
+
+    /// The asphalt is drawn at the ground the physics feels, everywhere in the yard.
+    #[test]
+    fn the_drawn_ground_is_never_above_the_physics_ground() {
+        let y = TestYard::new();
+        let mut b = MeshBuilder::new();
+        asphalt(&mut b, &y);
+        let (n, worst, at) = crate::circuit_view::drawn_above(&b.pos, |x, z| y.area.height(x, z));
+        assert_eq!(n, 0, "{n} points above, worst {:.3} m at {at:?}", worst);
+    }
 
     #[test]
     fn yard_mesh_size() {

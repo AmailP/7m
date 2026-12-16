@@ -257,7 +257,7 @@ pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain) {
     b.colour = PAINT;
     let east = Vec3::X;
     let zm = 0.5 * (z0 + z1);
-    ground_text(b, Vec3::new(92.0, 0.004, zm), east, "CIRCUIT", 0.2);
+    ground_text(b, Vec3::new(92.0, 0.004, zm), east, "SCRUB LOOP", 0.2);
     ground_arrow(b, Vec3::new(97.0, 0.004, zm), east, 4.0);
     ground_text(
         b,
@@ -268,10 +268,47 @@ pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain) {
     );
 }
 
+/// Points of the drawn triangles `pos` (a barycentric grid of 8 per side on each) above
+/// the ground `h` by more than 0.1 mm: how many, the worst height above [m] and where.
+#[cfg(test)]
+pub(crate) fn drawn_above(pos: &[[f32; 3]], h: impl Fn(f64, f64) -> f64) -> (usize, f64, [f64; 2]) {
+    let n = 8;
+    let (mut count, mut worst, mut at) = (0, 0.0, [0.0; 2]);
+    for t in pos.chunks_exact(3) {
+        let v: [[f64; 3]; 3] = std::array::from_fn(|k| t[k].map(f64::from));
+        for i in 0..=n {
+            for j in 0..=n - i {
+                let (a, b) = (i as f64 / n as f64, j as f64 / n as f64);
+                let c = 1.0 - a - b;
+                let p: [f64; 3] = std::array::from_fn(|k| a * v[0][k] + b * v[1][k] + c * v[2][k]);
+                let above = p[1] - h(p[0], p[2]);
+                if above > 1e-4 {
+                    count += 1;
+                    if above > worst {
+                        (worst, at) = (above, [p[0], p[2]]);
+                    }
+                }
+            }
+        }
+    }
+    (count, worst, at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::layout::Layout;
+
+    /// The land is drawn at or below the ground the physics feels, everywhere in the
+    /// place: nowhere does a wheel sink into drawn land.
+    #[test]
+    fn the_drawn_ground_is_never_above_the_physics_ground() {
+        let c = Circuit::new();
+        let mut l = MeshBuilder::new();
+        land(&mut l, &c.area);
+        let (n, worst, at) = drawn_above(&l.pos, |x, z| c.area.height(x, z));
+        assert_eq!(n, 0, "{n} points above, worst {:.3} m at {at:?}", worst);
+    }
 
     #[test]
     fn circuit_mesh_size() {

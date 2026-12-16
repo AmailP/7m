@@ -14,10 +14,15 @@
   station's or challenge's name (`circuit-hill`, `yard-park`, ...). The water splash is
   a dip with a wet bed: there is no water in the physics yet.
 - Timed runs on both: the clock, penalties (2 s a cone knocked over, 10 s a gate or
-  challenge missed, 3 s over a stop line) and the next station at the top of the
+  check missed or the hill start's line run over, 3 s over the stop box's line or
+  stopped a little over the hill start's) and the next station at the top of the
   screen; flying laps on the loop, and the furthest station for a car that cannot get
-  round; best times per place and car saved in `best_times.json`. Y (gamepad d-pad up,
-  or a wheel button bound to **restart run**) restarts the run.
+  round; best times per place and car saved in `best_times.json`. A lap or run that
+  leaves out a whole station or challenge is shown with no time and never kept. The
+  yard's run starts only after a stop in the start box. Times are taken where the line
+  is crossed, not at the frame. Cones stand up again for each run and lap. A short trip
+  off the place's edge (up to 10 s) keeps the run going. Y (gamepad d-pad up, or a
+  wheel button bound to **restart run**) restarts the run.
 - An off-road training area outside the parking lot, through a new gate in the middle
   of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
   clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10

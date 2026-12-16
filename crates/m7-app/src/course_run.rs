@@ -30,6 +30,8 @@ impl Plugin for CourseRunPlugin {
             bests,
             persist: self.persist,
             last_tick: None,
+            out_since: None,
+            cones: Vec::new(),
             note: None,
         })
         .init_resource::<RestartAsk>()
@@ -55,6 +57,10 @@ pub struct Runs {
     pub bests: courses::Bests,
     pub persist: bool,
     last_tick: Option<(u64, u32, u32, u32)>,
+    /// Since when the car has been out of its run's place (sim time).
+    out_since: Option<f64>,
+    /// The cones' states (kept to fill each frame without allocating).
+    cones: Vec<(f64, f64)>,
     /// A line shown for a while after a lap or a run ends: (text, until sim time).
     note: Option<(String, f64)>,
 }
@@ -69,6 +75,8 @@ impl Runs {
             bests: courses::Bests::default(),
             persist: false,
             last_tick: None,
+            out_since: None,
+            cones: Vec::new(),
             note: None,
         }
     }
@@ -91,27 +99,69 @@ pub fn observe(sim: &crate::sim::Sim) -> Obs {
     let v = sim.car.velocity();
     Obs {
         t: sim.ticks as f64 * crate::sim::DT,
-        cg: p,
+        pos: p,
         nose: [p[0] + fwd[0] * nose_x, p[1] + fwd[1] * nose_x],
         fwd,
         speed: v.x.hypot(v.z),
     }
 }
 
-/// The course's cones as the run sees them: moved from the spot [m], axis up component.
-pub fn cone_states(sim: &crate::sim::Sim, c: &Course) -> Vec<(f64, f64)> {
-    c.cones
-        .iter()
-        .enumerate()
-        .map(|(k, spot)| match sim.cones.get(c.cone_offset + k) {
+/// The course's cones as the run sees them, into `out`: moved from the spot [m], axis up
+/// component.
+pub fn cone_states(sim: &crate::sim::Sim, c: &Course, out: &mut Vec<(f64, f64)>) {
+    out.clear();
+    out.extend(c.cones.iter().enumerate().map(
+        |(k, spot)| match sim.cones.get(c.cone_offset + k) {
             Some(cone) => {
                 let moved = (cone.x.x - spot[0]).hypot(cone.x.z - spot[1]);
                 let up = (cone.q * m7_physics::nalgebra::Vector3::y()).y;
                 (moved, up)
             }
             None => (0.0, 1.0),
+        },
+    ));
+}
+
+/// How long the car may be out of its place (in the lot, or between places) before its
+/// run ends [s] (a choice: long enough to run wide off the track and come back).
+pub const OUT_S: f64 = 10.0;
+/// Cones nearer the car than this are left as they lie when a run or lap starts [m] (a
+/// choice: clear of any car's body and wheels).
+pub const KEEP_CONES: f64 = 5.0;
+
+/// Which run follows: `None` to keep the one there is, `Some(place)` for a fresh run in
+/// that place or none. `here`: the place the car is in; `now`: the run's place; `jumped`:
+/// a teleport, reset or new car; `out_since`: since when the car has been out of the
+/// run's place; `t`: sim time.
+pub fn follow(
+    here: Option<usize>,
+    now: Option<usize>,
+    jumped: bool,
+    out_since: &mut Option<f64>,
+    t: f64,
+) -> Option<Option<usize>> {
+    if here.is_some() {
+        *out_since = None;
+    }
+    if jumped || (here.is_some() && here != now) {
+        // Moved, or into the other place: a fresh run there (the furthest station
+        // reached is already in the bests).
+        *out_since = None;
+        Some(here)
+    } else if here.is_none() && now.is_some() {
+        // Out of the place: the run goes on for a while (off the track and back).
+        let since = *out_since.get_or_insert(t);
+        (t - since > OUT_S).then(|| {
+            *out_since = None;
+            None
         })
-        .collect()
+    } else {
+        None
+    }
+}
+
+fn new_run(runs: &Runs, k: usize) -> Option<(usize, Run)> {
+    Some((k, Run::new(&runs.courses[k])))
 }
 
 /// One update after the physics (or a restart): pure apart from the resource.
@@ -129,15 +179,15 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
             .run
             .as_ref()
             .map(|r| r.0)
-            .or_else(|| runs.courses.iter().position(|c| c.holds(o.cg)));
+            .or_else(|| runs.courses.iter().position(|c| c.holds(o.pos)));
         if let Some(k) = k {
             let (p, yaw) = runs.courses[k].home;
             sim.teleport(p, yaw);
             sim.reset_cones();
-            let n = runs.courses[k].cones.len();
-            runs.run = Some((k, Run::new(runs.courses[k].place, n)));
+            runs.run = new_run(runs, k);
             runs.note = None;
             runs.last_tick = None;
+            runs.out_since = None;
         }
         return;
     }
@@ -151,56 +201,71 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
         .last_tick
         .is_some_and(|l| l.1 != key.1 || l.2 != key.2 || l.3 != key.3);
     runs.last_tick = Some(key);
-    let here = runs.courses.iter().position(|c| c.holds(o.cg));
-    if jumped || here != runs.run.as_ref().map(|r| r.0) {
-        // Out of a place (its furthest station is kept in the bests), or a new one: a
-        // fresh run.
+    let here = runs.courses.iter().position(|c| c.holds(o.pos));
+    let now = runs.run.as_ref().map(|r| r.0);
+    if let Some(next) = follow(here, now, jumped, &mut runs.out_since, o.t) {
         runs.note = None;
-        runs.run = here.map(|k| {
-            (
-                k,
-                Run::new(runs.courses[k].place, runs.courses[k].cones.len()),
-            )
-        });
+        runs.run = next.and_then(|k| new_run(runs, k));
     }
     let Some((k, run)) = runs.run.as_mut() else {
         return;
     };
     let course = &runs.courses[*k];
-    let cones = cone_states(sim, course);
+    let mut cones = std::mem::take(&mut runs.cones);
+    cone_states(sim, course, &mut cones);
     let car = sim.kind.key();
+    let mut save = false;
     for e in run.update(course, o, &cones) {
         match e {
-            Event::Finished { time, penalties } => {
+            Event::Started => {
+                // A new run or lap: the place's cones up again, away from the car.
+                let r = course.cone_offset..course.cone_offset + course.cones.len();
+                sim.reset_cones_in(r, o.pos, KEEP_CONES);
+                cone_states(sim, course, &mut cones);
+                run.take_cones(&cones);
+            }
+            Event::Finished {
+                time,
+                penalties,
+                skipped,
+            } => {
                 let total = time + penalties;
-                let best = runs.bests.get(course.place, car).0;
-                let record = best.is_none_or(|b| total < b);
-                let changed = runs
-                    .bests
-                    .note(course.place, car, Some(total), run.furthest);
                 let what = if course.laps { "LAP" } else { "FINISH" };
-                let tag = if record { "  BEST" } else { "" };
-                runs.note = Some((
+                let best = runs.bests.get(course.place, car).0;
+                save |= runs
+                    .bests
+                    .note_finish(course.place, car, total, skipped, run.furthest);
+                let text = if skipped > 0 {
+                    // A shortcut: shown, not a time.
+                    let s = if skipped == 1 { "" } else { "S" };
+                    format!(
+                        "{what} {}  NO TIME: {skipped} {}{s} MISSED",
+                        courses::clock_text(total),
+                        if course.laps { "STATION" } else { "CHALLENGE" },
+                    )
+                } else {
+                    let tag = if best.is_none_or(|b| total < b) {
+                        "  BEST"
+                    } else {
+                        ""
+                    };
                     format!(
                         "{what} {}  (+{:.0} s){tag}",
                         courses::clock_text(total),
                         penalties
-                    ),
-                    o.t + 6.0,
-                ));
-                if changed && runs.persist {
-                    if let Err(e) = runs.bests.save(&courses::Bests::file()) {
-                        warn!("{e}");
-                    }
-                }
+                    )
+                };
+                runs.note = Some((text, o.t + 6.0));
             }
             Event::Reached(st) => {
-                if runs.bests.note(course.place, car, None, st) && runs.persist {
-                    if let Err(e) = runs.bests.save(&courses::Bests::file()) {
-                        warn!("{e}");
-                    }
-                }
+                save |= runs.bests.note(course.place, car, None, st);
             }
+        }
+    }
+    runs.cones = cones;
+    if save && runs.persist {
+        if let Err(e) = runs.bests.save(&courses::Bests::file()) {
+            warn!("{e}");
         }
     }
 }
@@ -303,6 +368,43 @@ mod tests {
 
     fn runs() -> Runs {
         Runs::for_tests()
+    }
+
+    #[test]
+    fn a_run_outlives_a_short_trip_out_of_its_place() {
+        let mut out = None;
+        // In place 0, running: kept.
+        assert_eq!(follow(Some(0), Some(0), false, &mut out, 1.0), None);
+        // Off the edge, into the lot: kept for `OUT_S`.
+        assert_eq!(follow(None, Some(0), false, &mut out, 2.0), None);
+        assert_eq!(follow(None, Some(0), false, &mut out, 2.0 + OUT_S), None);
+        // Back in: kept, and the time out starts again next time.
+        assert_eq!(follow(Some(0), Some(0), false, &mut out, 13.0), None);
+        assert_eq!(out, None);
+        assert_eq!(follow(None, Some(0), false, &mut out, 14.0), None);
+        // Out too long: ended.
+        assert_eq!(
+            follow(None, Some(0), false, &mut out, 14.0 + OUT_S + 0.1),
+            Some(None)
+        );
+        // Into the other place: a fresh run there at once.
+        assert_eq!(
+            follow(Some(1), Some(0), false, &mut out, 30.0),
+            Some(Some(1))
+        );
+        // A teleport: a fresh run wherever the car is.
+        assert_eq!(
+            follow(Some(0), Some(0), true, &mut out, 31.0),
+            Some(Some(0))
+        );
+    }
+
+    #[test]
+    fn the_places_do_not_touch() {
+        let (c, y) = (crate::circuit::BOUNDS, crate::test_yard::BOUNDS);
+        let apart_x = y[1] < c[0] || c[1] < y[0];
+        let apart_z = y[3] < c[2] || c[3] < y[2];
+        assert!(apart_x || apart_z, "circuit {c:?} yard {y:?}");
     }
 
     #[test]

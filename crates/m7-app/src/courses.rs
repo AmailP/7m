@@ -1,26 +1,35 @@
-//! Timed runs on the circuit and in the yard (plain data, no Bevy): a run's clock, its
-//! penalties, the next station or challenge, the circuit's laps, and the best times per
-//! place and car.
+//! Timed runs on the Scrub Loop (`--at circuit`) and in the Test Yard (`--at yard`)
+//! (plain data, no Bevy): a run's clock, its penalties, the next station or challenge,
+//! the Scrub Loop's laps, and the best times per place and car.
 //!
 //! The run only watches the car: it is fed the car's position, nose, heading and speed
 //! after the physics has stepped (`Obs`, at sim time) and never feeds anything back, so
-//! the physics, the self-test, replays and rewind are untouched. Its clock is sim time.
-//! A rewind (sim time going back) ends the run; a replay does not feed it.
+//! the physics, the self-test and replays are untouched. Its clock is sim time. Rewind
+//! only draws recorded frames (sim time never goes back) and the run is not fed while
+//! one is shown; should time ever go back all the same, the run starts again.
+//!
+//! Observations come once a frame, after the frame's physics ticks. The times that
+//! matter are taken inside the frame: a line's crossing at the point the car's path
+//! crosses it, leaving the start box where the path leaves it, coming to rest where the
+//! speed falls through the threshold (linear between the two observations).
 //!
 //! Penalties (DESIGN CHOICES, not sourced figures: the sizes a driving-school or
 //! club event might use, chosen here): `CONE_S` per cone knocked over, `MISSED_S` per
-//! gate or check missed, `OVER_S` for running the nose over the stop box's far line or
-//! the hill start's stop line before stopping (the hill start then goes on; a car that
-//! stops past the stop box can back into it, or drive on and miss it too).
+//! gate or check missed (the hill start's stop line driven over without stopping is
+//! one), `OVER_S` for running the nose over the stop box's far line, or for stopping
+//! a little over the hill start's stop line. A station or challenge missed whole (none of its
+//! checks passed: a shortcut) makes the lap or run no time: it is shown, never saved as
+//! a best, and the furthest station counts only up to the first one missed.
 //!
-//! - The circuit: the clock starts as the car crosses the start/finish line; each
+//! - The Scrub Loop: the clock starts as the car crosses the start/finish line; each
 //!   station's line and the mud chicane's gates are checks in order; crossing the line
 //!   again ends the lap and starts the next (flying laps). A check passed by (the car
 //!   crossing a later one first) is missed. A car that cannot finish keeps the furthest
 //!   station it reached: its result, not a fail.
-//! - The yard: the clock starts as the car leaves the start box; each challenge's
-//!   checks in order (a later challenge's entry line crossed first: the ones between
-//!   are missed); it stops when the car stands still, backed into the parking gap.
+//! - The Test Yard: the clock starts as the car leaves the start box after standing
+//!   still in it; each challenge's checks in order (a later challenge's entry line
+//!   crossed first: the ones between are missed); it stops when the car stands still,
+//!   backed into the parking gap.
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
@@ -30,7 +39,8 @@ use std::f64::consts::TAU;
 pub const CONE_S: f64 = 2.0;
 /// Penalty per gate or challenge missed [s] (design choice).
 pub const MISSED_S: f64 = 10.0;
-/// Penalty for running over the stop box's line [s] (design choice).
+/// Penalty for running the nose over the stop box's far line, or stopping a little over
+/// the hill start's stop line [s] (design choice).
 pub const OVER_S: f64 = 3.0;
 /// A cone counts as knocked over when tipped past 45° or moved off its spot by more than
 /// its base's width (0.34 m) (a choice).
@@ -75,8 +85,9 @@ impl Place {
 pub struct Obs {
     /// Sim time [s].
     pub t: f64,
-    /// Centre of mass and the nose (front of the body), on the ground plane (x, z).
-    pub cg: [f64; 2],
+    /// The body's reference point (the chassis frame's origin) and the nose (front of
+    /// the body), on the ground plane (x, z).
+    pub pos: [f64; 2],
     pub nose: [f64; 2],
     /// Heading (unit, x z).
     pub fwd: [f64; 2],
@@ -207,12 +218,12 @@ impl Course {
 /// Both courses, with their cones' places in the lot's cone list (the circuit's right
 /// after the lot's own, then the yard's: `Layout::parking_lot`).
 pub fn courses(lot_cones: usize) -> Vec<Course> {
-    let c = Circuit::new();
-    let y = TestYard::new();
+    let c = Circuit::shared();
+    let y = TestYard::shared();
     let n = c.cones.len();
     vec![
-        Course::circuit(&c, lot_cones),
-        Course::yard(&y, lot_cones + n),
+        Course::circuit(c, lot_cones),
+        Course::yard(y, lot_cones + n),
     ]
 }
 
@@ -230,8 +241,15 @@ pub enum Phase {
 /// What a step of the run produced.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    /// A lap of the circuit or the yard's run, finished: time and penalties [s].
-    Finished { time: f64, penalties: f64 },
+    /// The clock started (a run, or the next lap): the place's cones can stand up again.
+    Started,
+    /// A lap of the circuit or the yard's run, finished: time and penalties [s], and the
+    /// stations or challenges missed whole (more than none: no time).
+    Finished {
+        time: f64,
+        penalties: f64,
+        skipped: u32,
+    },
     /// A new furthest station.
     Reached(usize),
 }
@@ -239,7 +257,6 @@ pub enum Event {
 /// A run in a place.
 #[derive(Clone, Debug)]
 pub struct Run {
-    pub place: Place,
     pub phase: Phase,
     pub t0: f64,
     pub now: f64,
@@ -248,12 +265,15 @@ pub struct Run {
     pub cones_hit: u32,
     pub missed: u32,
     pub over: u32,
-    /// The furthest station reached in this run.
+    /// The furthest station reached in order (none missed whole before it).
     pub furthest: usize,
     pub lap: u32,
-    pub last_lap: Option<f64>,
+    /// The last lap: total [s] and the stations missed whole in it.
+    pub last_lap: Option<(f64, u32)>,
     pub result: Option<(f64, f64)>,
     cones_down: Vec<bool>,
+    /// Which of the steps were missed in this lap or run.
+    missed_steps: Vec<bool>,
     last: Option<Obs>,
     /// Per-check state: angle about one or two centres, a stop's time, over the line.
     acc: [f64; 2],
@@ -263,12 +283,33 @@ pub struct Run {
 
 /// Whether segment p → q crosses segment a → b.
 pub fn crosses(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> bool {
-    let side = |o: [f64; 2], u: [f64; 2], v: [f64; 2]| {
-        (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
-    };
     let (d1, d2) = (side(a, b, p), side(a, b, q));
     let (d3, d4) = (side(p, q, a), side(p, q, b));
     d1 * d2 < 0.0 && d3 * d4 < 0.0 || (d2 == 0.0 && d1 != 0.0 && d3 * d4 <= 0.0)
+}
+
+/// Where along p → q (0 to 1) it crosses a → b, if it does.
+pub fn cross_at(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option<f64> {
+    if !crosses(p, q, a, b) {
+        return None;
+    }
+    let (d1, d2) = (side(a, b, p), side(a, b, q));
+    Some(if d1 == d2 {
+        1.0
+    } else {
+        (d1 / (d1 - d2)).clamp(0.0, 1.0)
+    })
+}
+
+/// (u − o) × (v − o): positive with v to the left of o → u (x east, z south: seen from
+/// above, clockwise).
+fn side(o: [f64; 2], u: [f64; 2], v: [f64; 2]) -> f64 {
+    (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+}
+
+/// The time at fraction `f` between two observations.
+fn time_at(last: &Obs, o: &Obs, f: f64) -> f64 {
+    last.t + f * (o.t - last.t)
 }
 
 fn angle_about(c: [f64; 2], p: [f64; 2]) -> f64 {
@@ -283,7 +324,7 @@ fn inside_quad(q: [[f64; 2]; 4], p: [f64; 2]) -> bool {
     let mut sign = 0.0;
     for i in 0..4 {
         let (a, b) = (q[i], q[(i + 1) % 4]);
-        let s = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        let s = side(a, b, p);
         if s != 0.0 {
             if sign != 0.0 && s.signum() != sign {
                 return false;
@@ -294,10 +335,26 @@ fn inside_quad(q: [[f64; 2]; 4], p: [f64; 2]) -> bool {
     true
 }
 
+fn in_box(b: &[f64; 4], p: [f64; 2]) -> bool {
+    p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3]
+}
+
+/// Where along p → q (0 to 1) it leaves the box (p inside, q outside).
+fn leaves_box(b: &[f64; 4], p: [f64; 2], q: [f64; 2]) -> f64 {
+    let c = [[b[0], b[2]], [b[1], b[2]], [b[1], b[3]], [b[0], b[3]]];
+    (0..4)
+        .filter_map(|i| cross_at(p, q, c[i], c[(i + 1) % 4]))
+        .fold(1.0, f64::min)
+}
+
+/// A cone knocked over: moved off its spot or tipped.
+fn is_down(&(moved, up): &(f64, f64)) -> bool {
+    moved > CONE_MOVED || up < CONE_TIP_UP_Y
+}
+
 impl Run {
-    pub fn new(place: Place, cones: usize) -> Run {
+    pub fn new(course: &Course) -> Run {
         Run {
-            place,
             phase: Phase::Idle,
             t0: 0.0,
             now: 0.0,
@@ -309,7 +366,8 @@ impl Run {
             lap: 0,
             last_lap: None,
             result: None,
-            cones_down: vec![false; cones],
+            cones_down: vec![false; course.cones.len()],
+            missed_steps: vec![false; course.steps.len()],
             last: None,
             acc: [0.0; 2],
             still_since: None,
@@ -331,7 +389,15 @@ impl Run {
         }
     }
 
-    fn begin(&mut self, t: f64) {
+    /// The cones as they stand now count as they are: one down already is not a hit of
+    /// this run (after the place's cones were stood up for a new run or lap).
+    pub fn take_cones(&mut self, cones: &[(f64, f64)]) {
+        for (d, c) in self.cones_down.iter_mut().zip(cones) {
+            *d = is_down(c);
+        }
+    }
+
+    fn begin(&mut self, t: f64, ev: &mut Vec<Event>) {
         self.phase = Phase::Running;
         self.t0 = t;
         self.step = 0;
@@ -339,13 +405,33 @@ impl Run {
         self.missed = 0;
         self.over = 0;
         self.result = None;
+        self.missed_steps.iter_mut().for_each(|m| *m = false);
         self.reset_check();
+        ev.push(Event::Started);
     }
 
     fn reset_check(&mut self) {
         self.acc = [0.0; 2];
         self.still_since = None;
         self.crossed = false;
+    }
+
+    /// Stations behind the run with every check missed (a shortcut past them).
+    pub fn skipped(&self, course: &Course) -> u32 {
+        let mut n = 0;
+        let mut k = 0;
+        while k < course.steps.len().min(self.step) {
+            let st = course.steps[k].station;
+            let mut all = true;
+            let mut j = k;
+            while j < course.steps.len() && course.steps[j].station == st {
+                all &= j < self.step && self.missed_steps[j];
+                j += 1;
+            }
+            n += all as u32;
+            k = j;
+        }
+        n
     }
 
     fn advance(&mut self, course: &Course, ev: &mut Vec<Event>) {
@@ -355,7 +441,7 @@ impl Run {
             .steps
             .get(self.step.saturating_sub(1))
             .map_or(0, |s| s.station);
-        if st > self.furthest {
+        if st > self.furthest && self.skipped(course) == 0 {
             self.furthest = st;
             ev.push(Event::Reached(st));
         }
@@ -376,17 +462,17 @@ impl Run {
     /// axis's up component) of each of the course's cones.
     pub fn update(&mut self, course: &Course, o: Obs, cones: &[(f64, f64)]) -> Vec<Event> {
         let mut ev = Vec::new();
-        // A rewind: sim time went back. The run ends.
+        // Sim time went back (it does not: a guard). The run starts again.
         if self.last.is_some_and(|l| o.t < l.t) {
-            *self = Run::new(self.place, self.cones_down.len());
+            *self = Run::new(course);
         }
         let Some(last) = self.last.replace(o) else {
             return ev;
         };
         self.now = o.t;
         // Cones knocked over while running (each once).
-        for (k, &(moved, up)) in cones.iter().enumerate() {
-            if !self.cones_down[k] && (moved > CONE_MOVED || up < CONE_TIP_UP_Y) {
+        for (k, c) in cones.iter().enumerate() {
+            if !self.cones_down[k] && is_down(c) {
                 self.cones_down[k] = true;
                 if self.phase == Phase::Running {
                     self.cones_hit += 1;
@@ -395,24 +481,22 @@ impl Run {
         }
         match (&course.start, self.phase) {
             (Start::Box(b), Phase::Idle | Phase::Done) => {
-                let inside =
-                    o.cg[0] >= b[0] && o.cg[0] <= b[1] && o.cg[1] >= b[2] && o.cg[1] <= b[3];
-                if inside {
+                // Standing still in the box: ready.
+                if in_box(b, o.pos) && o.speed < STOPPED {
                     self.phase = Phase::Ready;
                 }
                 return ev;
             }
             (Start::Box(b), Phase::Ready) => {
-                let inside =
-                    o.cg[0] >= b[0] && o.cg[0] <= b[1] && o.cg[1] >= b[2] && o.cg[1] <= b[3];
-                if !inside {
-                    self.begin(o.t);
+                if !in_box(b, o.pos) {
+                    let f = leaves_box(b, last.pos, o.pos);
+                    self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
             }
             (Start::Line(l), Phase::Idle | Phase::Ready) => {
-                if crosses(last.cg, o.cg, l[0], l[1]) {
-                    self.begin(o.t);
+                if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
+                    self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
             }
@@ -431,8 +515,11 @@ impl Run {
                 _ => None,
             };
             if let Some(l) = line {
-                if crosses(last.cg, o.cg, l[0], l[1]) {
+                if crosses(last.pos, o.pos, l[0], l[1]) {
                     self.missed += (j - self.step) as u32;
+                    for m in &mut self.missed_steps[self.step..j] {
+                        *m = true;
+                    }
                     // Through a gate: that one is passed too.
                     let through = course.steps[j].entry.is_none();
                     self.step = j - 1;
@@ -447,25 +534,29 @@ impl Run {
         let Some(step) = course.steps.get(self.step) else {
             return ev;
         };
-        let done = match &step.check {
-            Check::Gate { a, b } => crosses(last.cg, o.cg, *a, *b),
+        // When the check was met, if it was.
+        let done: Option<f64> = match &step.check {
+            Check::Gate { a, b } => {
+                cross_at(last.pos, o.pos, *a, *b).map(|f| time_at(&last, &o, f))
+            }
             Check::Round { c, r } => {
-                let d = (o.cg[0] - c[0]).hypot(o.cg[1] - c[1]);
+                let d = (o.pos[0] - c[0]).hypot(o.pos[1] - c[1]);
                 if d <= *r {
-                    self.acc[0] += wrap(angle_about(*c, o.cg) - angle_about(*c, last.cg));
+                    self.acc[0] += wrap(angle_about(*c, o.pos) - angle_about(*c, last.pos));
                 }
-                self.acc[0].abs() >= TAU
+                (self.acc[0].abs() >= TAU).then_some(o.t)
             }
             Check::Eight { c, r } => {
                 // Round the nearer cone, within r of it.
-                let d = |k: usize| (o.cg[0] - c[k][0]).hypot(o.cg[1] - c[k][1]);
+                let d = |k: usize| (o.pos[0] - c[k][0]).hypot(o.pos[1] - c[k][1]);
                 let k = if d(0) <= d(1) { 0 } else { 1 };
                 if d(k) <= *r {
-                    self.acc[k] += wrap(angle_about(c[k], o.cg) - angle_about(c[k], last.cg));
+                    self.acc[k] += wrap(angle_about(c[k], o.pos) - angle_about(c[k], last.pos));
                 }
-                self.acc[0].abs() >= EIGHT_TURN * TAU
+                (self.acc[0].abs() >= EIGHT_TURN * TAU
                     && self.acc[1].abs() >= EIGHT_TURN * TAU
-                    && self.acc[0].signum() != self.acc[1].signum()
+                    && self.acc[0].signum() != self.acc[1].signum())
+                .then_some(o.t)
             }
             Check::StopBox { far, near } => {
                 if !self.crossed && crosses(last.nose, o.nose, far[0], far[1]) {
@@ -473,47 +564,62 @@ impl Run {
                     self.over += 1;
                 }
                 let q = [far[0], far[1], near[1], near[0]];
-                o.speed < STOPPED && inside_quad(q, o.nose)
+                (o.speed < STOPPED && inside_quad(q, o.nose)).then_some(o.t)
             }
             Check::StopLine { a, b, depth } => {
-                if crosses(last.nose, o.nose, *a, *b) {
-                    // Over the line before stopping: the over-the-line penalty, on to
-                    // the next check.
-                    self.over += 1;
-                    self.advance(course, &mut ev);
-                    return ev;
+                // Before the line: (b − a) × (nose − a) > 0. Stopped within `depth` of it
+                // on either side: met (over it: the over-the-line penalty). Driven on
+                // without stopping: the next check's line finds it missed.
+                let s = side(*a, *b, o.nose) / (b[0] - a[0]).hypot(b[1] - a[1]);
+                if o.speed < STOPPED && s.abs() <= *depth {
+                    if s < 0.0 {
+                        self.over += 1;
+                    }
+                    Some(o.t)
+                } else {
+                    None
                 }
-                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                let len = dx.hypot(dz);
-                let dist = ((o.nose[0] - a[0]) * dz - (o.nose[1] - a[1]) * dx).abs() / len;
-                o.speed < STOPPED && dist <= *depth
             }
             Check::Park { c, half, out } => {
-                let inside = (o.cg[0] - c[0]).abs() <= half[0] && (o.cg[1] - c[1]).abs() <= half[1];
-                let aligned = o.fwd[0] * out[0] + o.fwd[1] * out[1] >= PARK_ANGLE.cos();
-                if inside && aligned && o.speed < PARK_STILL {
-                    let since = *self.still_since.get_or_insert(o.t);
-                    o.t - since >= PARK_HOLD
+                let ok = |p: &Obs| {
+                    (p.pos[0] - c[0]).abs() <= half[0]
+                        && (p.pos[1] - c[1]).abs() <= half[1]
+                        && p.fwd[0] * out[0] + p.fwd[1] * out[1] >= PARK_ANGLE.cos()
+                };
+                if ok(&o) && o.speed < PARK_STILL {
+                    let since = *self.still_since.get_or_insert_with(|| {
+                        // Came to rest between the two observations: where the speed
+                        // fell through the threshold.
+                        if ok(&last) && last.speed >= PARK_STILL {
+                            let f = (last.speed - PARK_STILL) / (last.speed - o.speed);
+                            time_at(&last, &o, f)
+                        } else {
+                            o.t
+                        }
+                    });
+                    (o.t - since >= PARK_HOLD).then_some(since + PARK_HOLD)
                 } else {
                     self.still_since = None;
-                    false
+                    None
                 }
             }
         };
-        if done {
+        if let Some(t) = done {
             self.advance(course, &mut ev);
             if self.step >= course.steps.len() {
-                let time = o.t - self.t0;
+                let time = t - self.t0;
                 let pen = self.penalties();
+                let skipped = self.skipped(course);
                 ev.push(Event::Finished {
                     time,
                     penalties: pen,
+                    skipped,
                 });
                 if course.laps {
                     self.lap += 1;
-                    self.last_lap = Some(time + pen);
+                    self.last_lap = Some((time + pen, skipped));
                     // The next lap from the line.
-                    self.begin(o.t);
+                    self.begin(t, &mut ev);
                 } else {
                     self.phase = Phase::Done;
                     self.result = Some((time, pen));
@@ -559,6 +665,19 @@ impl Bests {
         }
         e.1 = e.1.max(reached);
         *e != old
+    }
+
+    /// Records a finished lap or run: its total as a time only with no station or
+    /// challenge missed whole (`skipped`); whether it changed anything.
+    pub fn note_finish(
+        &mut self,
+        place: Place,
+        car: &str,
+        total: f64,
+        skipped: u32,
+        reached: usize,
+    ) -> bool {
+        self.note(place, car, (skipped == 0).then_some(total), reached)
     }
 
     pub fn to_json(&self) -> String {
@@ -639,7 +758,7 @@ mod tests {
             let n = course.cones.len();
             let mut d = Drive {
                 course,
-                run: Run::new(course.place, n),
+                run: Run::new(course),
                 t: 0.0,
                 p,
                 fwd,
@@ -653,7 +772,7 @@ mod tests {
         fn feed(&mut self, speed: f64) {
             let o = Obs {
                 t: self.t,
-                cg: self.p,
+                pos: self.p,
                 nose: [
                     self.p[0] + NOSE * self.fwd[0],
                     self.p[1] + NOSE * self.fwd[1],
@@ -711,11 +830,16 @@ mod tests {
             }
         }
 
-        fn finished(&self) -> Vec<(f64, f64)> {
+        /// The finishes: time, penalties, stations missed whole.
+        fn finished(&self) -> Vec<(f64, f64, u32)> {
             self.events
                 .iter()
                 .filter_map(|e| match e {
-                    Event::Finished { time, penalties } => Some((*time, *penalties)),
+                    Event::Finished {
+                        time,
+                        penalties,
+                        skipped,
+                    } => Some((*time, *penalties, *skipped)),
                     _ => None,
                 })
                 .collect()
@@ -740,7 +864,10 @@ mod tests {
         cone: bool,
         skip_gate: bool,
         over_box: bool,
+        /// Over the hill start's line without stopping.
         over_hill_line: bool,
+        /// Stopped a little over the hill start's line.
+        past_hill_line: bool,
     }
 
     fn yard_run(f: Faults) -> (Drive<'static>, f64) {
@@ -842,12 +969,20 @@ mod tests {
         };
         let zr = 0.5 * (h.entry[0][1] + h.entry[1][1]);
         d.path(&[[h.entry[0][0] - 6.0, zr]]);
-        if !f.over_hill_line {
+        if f.past_hill_line {
+            d.go([a[0] + 0.5 - NOSE, zr], false);
+            d.wait(1.0);
+        } else if !f.over_hill_line {
             d.go([a[0] - 0.5 - NOSE, zr], false);
             d.wait(1.0);
         }
         d.go([top[0] + 4.0, zr], false);
-        assert_eq!(d.run.over, f.over_box as u32 + f.over_hill_line as u32);
+        assert_eq!(d.run.over, f.over_box as u32 + f.past_hill_line as u32);
+        assert_eq!(
+            d.run.missed,
+            f.skip_gate as u32 + f.over_hill_line as u32,
+            "hill start"
+        );
         assert_eq!(d.run.next_label(course), "REVERSE PARK");
         // Park: past the bay, then back into it, nose out, still.
         let Check::Park { c, .. } = ch("park").checks[0] else {
@@ -866,8 +1001,9 @@ mod tests {
         let (d, t0) = yard_run(Faults::default());
         let f = d.finished();
         assert_eq!(f.len(), 1, "one finish");
-        let (time, pen) = f[0];
+        let (time, pen, skipped) = f[0];
         assert_eq!(pen, 0.0);
+        assert_eq!(skipped, 0);
         assert_eq!(d.run.phase, Phase::Done);
         // The clock: from leaving the box to standing still in the bay for `PARK_HOLD`.
         // (The first still observation comes one step after the last move.)
@@ -903,6 +1039,13 @@ mod tests {
                     over_hill_line: true,
                     ..Default::default()
                 },
+                MISSED_S,
+            ),
+            (
+                Faults {
+                    past_hill_line: true,
+                    ..Default::default()
+                },
                 OVER_S,
             ),
             (
@@ -911,14 +1054,17 @@ mod tests {
                     skip_gate: true,
                     over_box: true,
                     over_hill_line: true,
+                    ..Default::default()
                 },
-                CONE_S + MISSED_S + 2.0 * OVER_S,
+                CONE_S + 2.0 * MISSED_S + OVER_S,
             ),
         ] {
             let (d, _) = yard_run(faults);
             let f = d.finished();
             assert_eq!(f.len(), 1);
             assert_eq!(f[0].1, want_pen);
+            // A gate or a check missed is a penalty; no challenge is missed whole.
+            assert_eq!(f[0].2, 0);
         }
     }
 
@@ -930,6 +1076,27 @@ mod tests {
         let mut d = Drive::new(&course, [70.0, 75.0], [1.0, 0.0]);
         d.path(&[[85.0, 75.0], [95.0, 75.0], [95.0, 90.0]]);
         assert_eq!(d.run.phase, Phase::Idle);
+        // Driven through the box without stopping: no run either.
+        let sb = y.start_box;
+        let x0 = 0.5 * (sb[0] + sb[1]);
+        let mut d = Drive::new(&course, [x0, 62.0], [0.0, 1.0]);
+        d.go([x0, 63.0], false);
+        d.path(&[[x0, 69.0], [x0, 90.0]]);
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Stopped in it, then away: the clock starts where the car leaves the box.
+        d.path(&[[x0 + 10.0, 80.0], [x0, 69.0]]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        let t_go = d.t;
+        d.go([x0, 73.6], false);
+        assert_eq!(d.run.phase, Phase::Running);
+        // (4.6 m in 12 steps: the box's edge at z = 72 is 3 m in.)
+        let want = t_go + 3.0 / (4.6 / 12.0) * DT;
+        assert!(
+            (d.run.t0 - want).abs() < 1e-9,
+            "t0 {} want {want}",
+            d.run.t0
+        );
     }
 
     fn circuit_lap(d: &mut Drive, c: &Circuit, skip_mud_gate: bool) {
@@ -976,6 +1143,7 @@ mod tests {
         let f = d.finished();
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].1, 0.0, "clean lap");
+        assert_eq!(f[0].2, 0);
         assert_eq!(d.run.lap, 1);
         assert_eq!(d.run.furthest, course.stations.len() - 1);
         // The lap's time: from crossing the line to crossing it again (within a step).
@@ -987,7 +1155,95 @@ mod tests {
         let f = d.finished();
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].1, MISSED_S + CONE_S);
+        assert_eq!(f[1].2, 0, "a mud gate missed: a penalty, still a time");
         assert_eq!(d.run.lap, 2);
+    }
+
+    #[test]
+    fn crossings_are_timed_inside_the_frame() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let s0 = &c.stations[0];
+        let f0 = dir(s0.yaw);
+        let m0 = mid(s0.a, s0.b);
+        // One long frame over the line: the start at the crossing, not at the frame.
+        let mut d = Drive::new(&course, add(m0, f0, -1.0), f0);
+        d.t += 1.0;
+        d.p = add(m0, f0, 3.0);
+        d.feed(V);
+        assert_eq!(d.run.phase, Phase::Running);
+        assert!((d.run.t0 - 0.25).abs() < 1e-9, "t0 {}", d.run.t0);
+    }
+
+    /// The reviewer's shortcut: over the line, turned round, up the home straight over
+    /// the last station's line and back over the finish.
+    #[test]
+    fn a_shortcut_lap_is_no_time() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let s0 = &c.stations[0];
+        let f0 = dir(s0.yaw);
+        let m0 = mid(s0.a, s0.b);
+        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        d.go(add(m0, f0, 3.0), false);
+        assert_eq!(d.run.phase, Phase::Running);
+        let last = c.stations.last().unwrap();
+        let (fl, ml) = (dir(last.yaw), mid(last.a, last.b));
+        d.path(&[
+            add(ml, fl, 3.0),
+            add(ml, fl, -3.0),
+            add(ml, fl, 3.0),
+            add(m0, f0, -3.0),
+            add(m0, f0, 3.0),
+        ]);
+        let f = d.finished();
+        assert_eq!(f.len(), 1, "the lap ends");
+        let (time, pen, skipped) = f[0];
+        assert_eq!(
+            skipped as usize,
+            c.stations.len() - 2,
+            "all but the last missed"
+        );
+        assert_eq!(d.run.furthest, 0, "no station reached in order");
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Circuit,
+            "roadster",
+            time + pen,
+            skipped,
+            d.run.furthest,
+        );
+        assert_eq!(b.get(Place::Circuit, "roadster"), (None, 0), "never a best");
+        assert_eq!(d.run.last_lap.map(|l| l.1), Some(skipped), "shown as such");
+    }
+
+    #[test]
+    fn a_shortcut_run_in_the_yard_is_no_time() {
+        let y = TestYard::new();
+        let course = Course::yard(&y, 0);
+        let sb = y.start_box;
+        let x0 = 0.5 * (sb[0] + sb[1]);
+        let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
+        d.wait(0.5);
+        d.go([x0, 80.0], false);
+        assert_eq!(d.run.phase, Phase::Running);
+        // Straight to the bays, past every challenge.
+        let park = y.challenges.iter().find(|c| c.key == "park").unwrap();
+        let Check::Park { c, .. } = park.checks[0] else {
+            panic!()
+        };
+        let zr = 0.5 * (park.entry[0][1] + park.entry[1][1]);
+        d.path(&[[0.0, zr], [c[0] + 4.0, zr]]);
+        d.go([c[0], zr + 1.0], true);
+        d.go([c[0], c[1]], true);
+        d.wait(1.5);
+        let f = d.finished();
+        assert_eq!(f.len(), 1);
+        assert!(f[0].2 >= 1, "challenges missed: {}", f[0].2);
+        assert_eq!(d.run.furthest, 0);
+        let mut b = Bests::default();
+        b.note_finish(Place::Yard, "roadster", f[0].0 + f[0].1, f[0].2, 0);
+        assert_eq!(b.get(Place::Yard, "roadster").0, None);
     }
 
     #[test]
@@ -1018,7 +1274,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rewind_ends_the_run() {
+    fn time_going_back_ends_the_run() {
         let c = Circuit::new();
         let course = Course::circuit(&c, 0);
         let s0 = &c.stations[0];

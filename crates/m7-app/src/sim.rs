@@ -483,9 +483,9 @@ impl Sim {
     pub fn teleport_level(&mut self, p: [f64; 2], yaw: f64, level: f64) {
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
         // below a sloping surface.
-        // In a place outside the lot (the training area, the circuit, the yard): high enough that no wheel starts below a slope
-        // or a hump (the highest ground in a square of 2.6 m half side, past the cars'
-        // half wheelbase and half track).
+        // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
+        // high enough that no wheel starts below a slope or a hump (the highest ground in
+        // a square of 2.6 m half side, past the cars' half wheelbase and half track).
         let lift = if self.road.is_some() {
             0.12
         } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
@@ -549,6 +549,21 @@ impl Sim {
             .iter()
             .map(|&c| Cone::new(c, self.terrain.height(c[0], c[1])))
             .collect();
+    }
+
+    /// Stands the cones `range` (of the layout's list) up on their spots again, except
+    /// those within `keep` [m] of `near` (x, z): a cone under or beside the car stays.
+    pub fn reset_cones_in(&mut self, range: std::ops::Range<usize>, near: [f64; 2], keep: f64) {
+        for i in range {
+            let (Some(&c), Some(cone)) = (self.layout.cones.get(i), self.cones.get(i)) else {
+                continue;
+            };
+            let close = |p: [f64; 2]| (p[0] - near[0]).hypot(p[1] - near[1]) < keep;
+            if close(c) || close([cone.x.x, cone.x.z]) {
+                continue;
+            }
+            self.cones[i] = Cone::new(c, self.terrain.height(c[0], c[1]));
+        }
     }
 
     pub fn car_is_finite(&self) -> bool {

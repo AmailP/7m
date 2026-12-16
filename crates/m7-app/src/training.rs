@@ -628,6 +628,12 @@ pub const CRESTS: [(&str, &str, f64, f64); 2] = [
 pub const CREST_RUN: f64 = 3.0;
 
 impl Area {
+    /// The training area, built once (it never changes while the game runs).
+    pub fn shared() -> &'static Area {
+        static A: std::sync::OnceLock<Area> = std::sync::OnceLock::new();
+        A.get_or_init(Area::new)
+    }
+
     pub fn new() -> Area {
         let mut pieces = Vec::new();
         // Surface strips.
@@ -1027,17 +1033,17 @@ impl Area {
     }
 }
 
-/// The place outside the lot holding (x, z), built (for a reset, not the hot path).
-pub fn place_at(x: f64, z: f64) -> Option<Area> {
+/// The place outside the lot holding (x, z) (for a reset, not the hot path).
+pub fn place_at(x: f64, z: f64) -> Option<&'static Area> {
     if Area::covers(x, z) {
-        return Some(Area::new());
+        return Some(Area::shared());
     }
-    let c = crate::circuit::Circuit::new().area;
-    if c.holds(x, z) {
-        return Some(c);
-    }
-    let y = crate::test_yard::TestYard::new().area;
-    y.holds(x, z).then_some(y)
+    [
+        &crate::circuit::Circuit::shared().area,
+        &crate::test_yard::TestYard::shared().area,
+    ]
+    .into_iter()
+    .find(|a| a.holds(x, z))
 }
 
 impl Default for Area {
