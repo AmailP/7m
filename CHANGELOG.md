@@ -6,6 +6,18 @@
   the ground the tyres feel, and at most a few centimetres below it (on `low`, for its
   triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere); trees, walls and
   buildings stand on the ground as drawn.
+- Off the road the ground gives way: beach sand, grass, scrub, woodland, orchards and
+  wetland are soil (published terramechanics values: sand, sandy loam, clay, mud). The
+  tyres sink in by their size, stiffness and load, the soil keeps the ruts pressed into
+  it, wheelspin digs the wheels in, the soil ahead slows the car, grip builds up with
+  slip without a peak, a car whose wheels sink past its ground clearance rests on its
+  floor. Each car's figures decide what it manages; the hatchback 4x4 with the lever in
+  gets furthest and is the only car that crawls along soft dry sand (with a light foot).
+  Gravel, verges and rock stay firm. Roads, the parking lot and the self-test drive
+  exactly as before. Wet ground is in the physics, not yet in the settings.
+- Off the road the wheels no longer vanish into hillsides: away from the roads the terrain
+  is drawn as finely as the ground the tyres feel, within a few centimetres (1.5 m on
+  `low`, for its triangle budget), and never above it.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.

@@ -32,8 +32,8 @@
 
 use crate::format::{flags, surf, Cover, CoverGrid, Grid, Island, Patch, RoadKind, RoadSample, Scene, StructKind};
 use crate::rough::Roughness;
-use m7_physics::Terrain;
-use std::sync::atomic::{AtomicU64, Ordering};
+use m7_physics::{Ground, Moisture, SoilKind, Terrain};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Steepest cut / fill slope next to a road (rise / run; about 1 : 1.5).
 pub const EMBANK_SLOPE: f64 = 0.65;
@@ -436,6 +436,24 @@ pub enum Surface {
 }
 
 impl Surface {
+    /// The soil of this surface when it gives way under a tyre, wet or dry; `None` for
+    /// ground taken as rigid. Beach sand is sand; grass, scrub, woodland and orchards
+    /// stand on a sandy loam; wetland on clay, deep mud when wet. Gravel and shingle
+    /// (river beds, gravel roads), railway ballast, verges, rock and every paved surface
+    /// are rigid with their friction scale: no Bekker values are tabled for coarse
+    /// gravel, and a bed of crushed stone or shingle carries a car tyre's 150-250 kPa
+    /// with a sinkage of millimetres, so its effect on a car is its friction (a
+    /// choice, flagged). The open sea is left rigid as before.
+    pub fn soil_of(self, m: Moisture) -> Option<SoilKind> {
+        let wet = m == Moisture::Wet;
+        match self {
+            Surface::Ground(Cover::Sand) => Some(if wet { SoilKind::WetSand } else { SoilKind::DrySand }),
+            Surface::Ground(Cover::Grass | Cover::Scrub | Cover::Trees | Cover::Orchard) => Some(if wet { SoilKind::WetLoam } else { SoilKind::SandyLoam }),
+            Surface::Ground(Cover::Wetland) => Some(if wet { SoilKind::Mud } else { SoilKind::Clay }),
+            _ => None,
+        }
+    }
+
     pub fn mu(self) -> f64 {
         match self {
             Surface::Asphalt => 1.0,
@@ -791,6 +809,8 @@ pub struct SceneTerrain {
     cell_patch2: Vec<u16>,
     rough: Roughness,
     rough_scale: AtomicU64,
+    /// Wet ground (see `set_moisture`).
+    wet: AtomicBool,
     near: SampleIndex,
     /// Per structure: the index of its bridge group (`Scene::bridge_groups`), or `u32::MAX`.
     bridge_group: Vec<u32>,
@@ -1228,6 +1248,7 @@ impl SceneTerrain {
             cell_patch2,
             rough: Roughness::new(&scene.rough, &spans),
             rough_scale: AtomicU64::new(1.0f64.to_bits()),
+            wet: AtomicBool::new(false),
             near: SampleIndex::new(&roads),
             roads,
             bridge_group: {
@@ -1381,6 +1402,19 @@ impl SceneTerrain {
     }
     pub fn roughness_scale(&self) -> f64 {
         f64::from_bits(self.rough_scale.load(Ordering::Relaxed))
+    }
+    /// Dry (the default) or wet ground: picks the soils off the road (`soil_of`). Applies
+    /// at once to every ground query. A replay is exact only with the moisture it was
+    /// driven in.
+    pub fn set_moisture(&self, m: Moisture) {
+        self.wet.store(m == Moisture::Wet, Ordering::Relaxed);
+    }
+    pub fn moisture(&self) -> Moisture {
+        if self.wet.load(Ordering::Relaxed) {
+            Moisture::Wet
+        } else {
+            Moisture::Dry
+        }
     }
     pub fn roughness(&self) -> &Roughness {
         &self.rough
@@ -3086,6 +3120,14 @@ impl Terrain for SceneTerrain {
 
     fn mu_near(&self, x: f64, z: f64, y: f64) -> f64 {
         self.surface_near(x, z, y).0.mu()
+    }
+
+    fn ground_near(&self, x: f64, z: f64, y: f64) -> Ground {
+        let s = self.surface_near(x, z, y).0;
+        match s.soil_of(self.moisture()) {
+            Some(k) => Ground::loose(s.mu(), k.soil()),
+            None => Ground::rigid(s.mu()),
+        }
     }
 
     // `flat_region` stays `None`: nothing on a real road is exactly flat (gradient,
