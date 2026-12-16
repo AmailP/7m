@@ -1007,6 +1007,82 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   default. A real-road scene loaded on the default setup shows a one-line hint, never
   an automatic switch.
 
+### The training area (`training.rs`, `training_view.rs`)
+
+West of the lot, through a 12 m gate in the middle of its west wall, an off-road
+training area of about 175 × 300 m: every ground and slope the cars meet off the road,
+side by side, as plain pieces on a gravel yard (the player's side is in the
+[guide](manual.md#the-training-area)).
+
+- **One surface for the tyres and the eye.** Every piece is a lattice of node heights
+  over a rectangle, planar over the two triangles of each cell (split along the diagonal
+  from node (i, k) to (i + 1, k + 1), as the scenes' terrain mesh). `Piece::height`
+  finds the cell by binary search and interpolates on its triangle; `training_view`
+  draws those same triangles, so the drawn ground is never above or below what the
+  wheels roll on. Profiles that are products of a profile along a lane and one across it
+  (ramps, side slopes, ruts, steps, crests) need only their break points; the twister is
+  sampled on a 0.2 × 0.175 m lattice (its surface is the lattice's triangles, not the
+  sine it is sampled from). The ditch is a turned piece (its own axes at 45° to the
+  world's), so its sides are straight. A piece's outer nodes are at 0, so it meets the
+  yard without a step; a "vertical" face (a step, a ramp's side) is a slope over 2 cm,
+  as the lot's kerbs. Pieces do not overlap, and a 4 m grid over the area lists the
+  pieces in each cell.
+- **The lot is untouched.** `Layout::terrain` returns `LotTerrain`: a query outside the
+  area's rectangle (x from −275 to −100.6, |z| ≤ 150) goes straight to the lot's own
+  `Composite` and returns what it returned before; `flat_region` of a rectangle reaching
+  into the area is the lot's answer only if no piece with height meets it. The wall's
+  south part past the gate is appended at the end of the obstacle list, so every other
+  obstacle keeps its index. Checked by `the_lot_is_unchanged` (heights, grounds and flat
+  regions bit for bit at about 240 000 points) and by the self-test's output, identical to
+  before.
+- **Grounds.** The soil strips and ramps are the scenes' soils (`SoilKind`: Wong's Table
+  2.3 values, see "Loose ground"): grass on sandy loam, wet sand (the LETE sand), dry
+  sand, clayey soil, mud; the mud pit is the mud as a layer 15 cm deep over firm ground
+  (`Soil::with_depth`, the depth the soil tests use for mud on firm ground), the deep mud
+  has no bottom; the ruts are in the wet sandy loam. Asphalt is the tyre's reference
+  surface (1.0), the gravel strip and the yard the scenes' gravel (0.5, an estimate
+  flagged there). Every other piece is concrete, ASSUMED as grippy as dry asphalt (1.0):
+  no measured figure for brushed concrete is used.
+- **Geometry** (choices, not period data): strips 75 × 15 m; ramps 6 m wide, a 2 m
+  easing at half the grade, 10 m at the grade, a 2 m easing, an 8 m top, down the far
+  side at the grade or 20 %, whichever is gentler (heights 1.2 m at 10 % to 6 m at 50 %);
+  side slopes 8 m across at 15 and 25 %, twisting in over 10 m; twister humps and holes
+  of 20 cm, 2.4 m apart along and 1.4 m across (within the cars' wheelbases of
+  1.84-2.45 m and at their widest track, so diagonal wheels stand on humps); ruts 20 cm
+  deep, 1.44 m apart; steps of 15 and 25 cm; a ditch 0.5 m deep, 1 m wide at the bottom
+  and 3 m at the top, at 45° to its lane; crests of 20 and 40 % over 3 m each side, sharp
+  on top.
+- **Start points.** `--at offroad` (outside the gate) and `--at KEY` for each piece put
+  the car 4 m before it, facing in. A reset in the area (`teleport_level`) lifts the car
+  by the highest ground within 2.6 m of it, so no wheel starts under a slope; inside the
+  lot nothing changed.
+- **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
+  edges, merged into runs), with the triangles between a turned piece's outline and its
+  bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
+  before each lane in the road signs' 5 × 7 pixel font (`scenery_view::glyph`, with a
+  % sign added). The lot's outer grass is not drawn under the area (the holes go below
+  it), its trees are moved out of it. Labels and the sign before the gate are paint 4 mm
+  over the ground, as the lot's markings. The area is one mesh of about 14 000
+  triangles (`area_mesh_size`).
+- **Cost.** The lot pays one rectangle test per query. In the area a tick of the 4x4
+  (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
+  yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on
+  the twister (the enveloping contact on uneven ground), well inside the 1 ms tick. Offscreen at
+  1600x900 on `high` (`--shots`, 3000 frames a view, this machine shared with other
+  builds): about 250-300 fps looking over the area from above or driving in it, the same
+  as over the lot (about 260); single readings down to 115-180 fps came while the
+  machine was busy, in the lot's views too.
+- **What the cars do there** is printed, not asserted:
+  `cars_on_the_20_percent_ramp_and_the_dry_sand` (each car up the 20 % ramp, stopped and
+  held mid-slope, restarted; from rest on the dry sand; over the twister at 1.5 m/s) and
+  the slow `course_table` (every car through every piece). Their results are in the
+  guide.
+- **Limits.** No signs or fences to hit: the labels are paint, the yard ends in grass
+  that drives as the lot's grass always did (rigid, the reference friction). The soil
+  ramps' sides are walls, as if the sand were held in a concrete trough. The soils keep
+  no memory between passes (the car carries its ruts, the ground does not), so the ruts
+  are geometry. The ground is dry; wet versions of the strips are not offered.
+
 ### Performance (`bench.rs`, `quality.rs`)
 
 - **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)

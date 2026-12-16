@@ -258,6 +258,79 @@ the lever in.
 The ground is dry; wet ground (softer loam, deep greasy mud in the wetlands, firmer
 sand) is in the physics but not yet in the game's settings.
 
+## The training area
+
+Through the gate in the middle of the parking lot's west wall (turn round from the start
+box) lies an off-road training area, with every kind of ground and slope side by side so
+you can try a car on each and compare. `--at offroad` starts outside the gate, `--at`
+with a piece's name (below) just before that piece, facing into it. R puts the car back
+on its wheels where it is (on a slope too), Backspace back in the lot.
+
+Leaving the gate you face west across a gravel yard. Straight ahead are the surface
+strips, beyond them the slope ramps; to the right (north) the side slopes, the axle
+twister and the ruts; to the left (south) the steps, the ditch and the crests. Each is
+labelled on the yard before it. Everything that is not soil is concrete, taken as grippy
+as dry asphalt; the yard is gravel.
+
+What each car managed below comes from the game's own runs (`course_table`, see
+[developing](developing.md)): a steady driver starting 4 m before each piece, asking for
+9 km/h (22 km/h on the strips), feathering the throttle on soil, straight along its
+middle.
+They are not tuned: a better line, more or less speed, or the lever change the outcome.
+
+**Surface strips** (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`,
+`mud-pit`, `deep-mud`): eight flat strips 75 m long and 15 m wide, to brake, corner and
+pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on a firm
+bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
+clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand is the
+test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
+seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
+roadster, the city car and the 4x4 with the lever in get across, the 4x4 with the lever
+out bogs down after about 25 m, the cup hatchback at once. The mud pit lets only the 4x4
+with the lever in through, its floor dragging; in the deep mud every car sinks onto its
+floor within a few metres.
+
+**Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
+`loam-30`): 6 m wide, a 2 m easing at half the grade, 10 m at the full grade, another
+easing, an 8 m flat top, and down the far side at the same grade or 20 %, whichever is
+gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the middle.
+Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
+brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
+at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster gets
+up touching its floor, the cup hatchback gets up); at 50 % only the roadster and the 4x4
+with the lever in get up. On dry sand only the 4x4 with the lever in
+climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
+4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
+the other cars only 10 %, the roadster not even that.
+
+**Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
+twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and the
+roadster touches its floor.
+
+**Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
+lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
+hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5 km/h)
+the front-drive cars with open differentials (the 4x4 with the lever out, the cup
+hatchback) stop with a front wheel spinning in the air: put the lever in. A little
+faster they roll through.
+
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 gets
+through, its floor brushing the crown between the ruts; the lower cars beach on the
+crown and stop.
+
+**Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
+down. Every car gets up both; on the 25 cm step every car but the 4x4 with the lever in
+hits its floor.
+
+**Ditch** (`ditch`): 0.5 m deep, 1 m wide at the bottom and 3 m at the top, crossing
+the lane at 45° so the wheels drop in one at a time. Every car crosses; all but the 4x4
+with the lever in touch their floor.
+
+**Crests** (`crest-20`, `crest-40`): straight up 3 m at 20 or 40 % to a sharp top and
+straight down, for approach, departure and breakover angles. The 4x4 and the city car
+clear the 20 % crest, the roadster and the cup hatchback ride over it on their floor;
+over the 40 % crest every car slides on its floor.
+
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
