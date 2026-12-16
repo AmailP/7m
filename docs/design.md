@@ -700,12 +700,17 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
   (`graphics.json` is written only by the drawer row).
 - **Budgets.** `low` is meant for a 2016 laptop with integrated graphics at 1280x720:
-  150 mesh draws, 300 k triangles, no shadow pass, 1280x720 shaded pixels, 6 ms of main
-  thread. `low_quality_budget` (no window, `LOW_GEOMETRY` for its own thread) builds the
-  chunks the chase camera sees (60 degrees vertical at 16:9) from every named place and
-  every 2 km, both ways, counts every draw group whole once any of its chunk is in view,
-  adds 20 k for the far field, and asserts at most 150 draws and 300 k triangles (worst
-  293 k near Castel di Tusa; the bench there draws 268 k at most). Not done: indexed
+  150 mesh draws, triangles with a target of 300 k and a limit of 360 k, no shadow pass,
+  1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
+  target as "over target" and still passes it; only the limit, and the other budgets,
+  fail it (exit code 2). The limit is the owner's decision of 2026-12-16: about 4 %
+  headroom over the worst view on the route with the tight off-road ground bounds
+  ("Terrain resolution"), 345.5 k at s 27.0 km towards Tusa in Cefalù (main: about 301 k
+  there, 312 k at its worst anywhere). `low_quality_budget` (no window, `LOW_GEOMETRY` for
+  its own thread) counts what the bench counts on a drive along the whole route both ways
+  every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
+  draws and the 360 k limit, and prints every kilometre over the 300 k target: only
+  Cefalù at km 26-27, by 42-46 k. Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that
   needed them).
@@ -966,27 +971,29 @@ reach of the side roads).
     holds on borders too, whatever the neighbour is drawn at. One rock or terrace edge
     lowers only the vertices around it.
   - *Bounds.* 5 cm on medium and high (`GROUND_BOUND`): what grass and a sidewall hide at a
-    wheel, a choice. On `low` the triangle budget sets them (300 k in the main pass,
-    `low_quality_budget`): 1.5 m in the pieces a road runs through, and so at most 1.5 m
-    for a vertex on their border (`LOW_ROAD_BOUND`), 3 m elsewhere (`LOW_BOUND`). The
-    test counts what `--bench` counts: a drive along the whole route both ways every 2 m,
+    wheel, a choice. On `low`: 0.5 m in the pieces a road runs through, and so at most
+    0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere (`LOW_BOUND`).
+    They cost triangles: `low` has a triangle target of 300 k (the original budget,
+    `bench::BUDGET_TRIS_TARGET`) and a limit of 360 k (`BUDGET_TRIS_LIMIT`, the owner's
+    decision of 2026-12-16, rather than looser bounds that let the car float over the
+    drawn ground). `low_quality_budget` counts what `--bench` counts: a drive along the whole route both ways every 2 m,
     the chunks loaded as the streaming loads and drops them (350 m in, 550 m out), the
     chase camera's horizontal view against each draw group's bounding box, the visibility
     ranges to the box's centre, and the far field, car and effects at the 23 k the bench
     measured. On the bench's own drive at Cefalù (s 26.1-26.7 km towards Tusa) it counted
     302.4 k where the bench measured 303.2 k, every draw group within 1 k. (The earlier
     count, from a few points with the camera at the car, chunks within the load radius
-    only and a 20 k allowance, said 294 k there.) Worst frame on the bench's drive, against
-    274 k on main by the bench:
+    only and a 20 k allowance, said 294 k there.) Worst frame, against 274 k on main on the
+    bench's drive by the bench:
 
     | beside a road | elsewhere | bench's drive | whole route |
     |---|---|---|---|
-    | 0.5 m | 1.5 m | 302 k (6962626) | 345 k |
+    | 0.5 m | 1.5 m | 302 k (chosen) | 345 k |
     | 0.5 m | 3 m | 299 k | 336 k |
     | 1 m | 1.5 m | 300 k | 341 k |
     | 1 m | 2 m | 296 k | 331 k |
     | 1 m | 3 m | 293 k | 327 k |
-    | 1.5 m | 3 m | 292 k (chosen) | 325 k |
+    | 1.5 m | 3 m | 292 k | 325 k |
     | 3 m | 3 m | 290 k | 323 k |
     | 1.5 m | 6 m | 289 k | 322 k |
     | 0.5 m within 64 m of a road, else 1.5 m; 3 m beyond 64 m | | 302 k | 340 k |
@@ -996,9 +1003,13 @@ reach of the side roads).
 
     Keeping dry land over the sea costs about 20 k on Cefalù's shore (it asks 2 m of every
     piece the shoreline crosses); it stays, as the review asked. The whole route is over
-    the budget only in Cefalù (km 26-27), and was before the terrain work too (64a83c1:
-    312 k at s 26.3 km towards Cefalù by the same count, every 10 m), from its streets, junction paving and buildings; no bound
-    brings it under. The test asserts the bench's drive and prints the rest.
+    the 300 k target only in Cefalù (km 26-27), by 42-46 k: 342 k at s 26.3 km towards
+    Cefalù, 341 k at s 26.8 km and 345.5 k at s 27.0 km towards Tusa, 14.5 k under the
+    360 k limit. It was over the target there before the terrain work too (64a83c1: 312 k
+    at s 26.3 km towards Cefalù, 301 k at s 27.0 km towards Tusa, by the same count every
+    10 m), from its streets, junction paving and buildings; no bound brings it under. The
+    test asserts the limit on the whole route both ways and prints every kilometre over
+    the target with its margin.
 
     The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
     2 m for any bound under half a metre. On full geometry the bound hardly changes the
@@ -1020,11 +1031,11 @@ reach of the side roads).
   - Before, by distance alone, coarse pieces stood up to 0.9 m over the lattice on
     hillsides a car can stand on and up to 25 m on rock. Test
     `drawn_ground_is_never_over_the_physics_ground`: nothing over; at most 0.050 m under on
-    full geometry and 3 m on `low`, borders included; no dry lattice node under the sea
-    (1.46 M and 1.76 M nodes checked); vertices in road pieces dropped 0.043 m (full) and
-    1.49 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 236 trees as
-    placed (11 792 on coarse or lowered ground) as far over it as over the lattice; every
-    foot that reached under the lattice reaches under the mesh (1337 wall foot columns on
+    full geometry and 1.5 m on `low`, borders included; no dry lattice node under the sea
+    (1.46 M and 2.42 M nodes checked); vertices in road pieces dropped 0.043 m (full) and
+    0.50 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 337 trees as
+    placed (10 646 on coarse or lowered ground) as far over it as over the lattice; every
+    foot that reached under the lattice reaches under the mesh (1357 wall foot columns on
     natural ground, 660 prop foot vertices, 24 shelter posts); nothing of a prop above its
     foot moves. On full geometry also the ground under tufts beyond a road's strip. Not
     tested: hillside crowns (set on the drawn surface by construction), building feet
@@ -1081,7 +1092,7 @@ reach of the side roads).
   lowest level 0.3 m past the end (`end_ground`: a wall ending at a drop left a slot under
   its end). Behind every wall that holds ground (retaining, railway abutment and terrace
   walls; on `low` only the village street walls, as before, for its triangle budget:
-  299 k of 300 k at km 26) an earth strip runs from the wall's top at its back face to the
+  299 k of the then 300 k budget at km 26, by the earlier count) an earth strip runs from the wall's top at its back face to the
   ground `BACKFILL` = 2.4 m behind, 5 cm under it (`backfill`, `wall_backfill`): where the
   wall stands over the ground behind (about 10 k points of 369 walls more than 0.6 m)
   the retained earth now reaches the coping instead of leaving a slot showing the wall's

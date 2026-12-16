@@ -1127,11 +1127,11 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// trees 20 k; buildings 35 k; other 23 k) and this count 302.4 k on the same stretch,
 /// every group within 1 k.
 ///
-/// Asserted on the bench's drive (`BENCH_DRIVE`, towards Tusa). The rest of the route is
-/// printed, not asserted: elsewhere in Cefalù the count was over the budget before the
-/// terrain bounds too (312 k at s 26 330 towards Cefalù on 64a83c1; Cefalù's
-/// streets, junction paving and buildings, not the bounds, make most of it), which the
-/// bounds cannot bring under it (no bound at all: 319 k). `cargo test --release -p m7-app
+/// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
+/// 360 k; the worst view is in Cefalù, about 345.5 k at s 27 028 towards Tusa). The target
+/// (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre over it is
+/// printed with its margin (only Cefalù, km 26-27). The bench's drive (`BENCH_DRIVE`) is
+/// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
 /// low_quality_budget -- --nocapture` prints the worst of every kilometre.
 #[test]
 fn low_quality_budget() {
@@ -1140,9 +1140,11 @@ fn low_quality_budget() {
         return;
     };
     road_view::LOW_HERE.with(|c| c.set(true));
-    let budget = crate::bench::BUDGET_TRIS as usize;
+    let target = crate::bench::BUDGET_TRIS_TARGET as usize;
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    let mut over_target: Vec<String> = Vec::new();
     let mut cache = HashMap::new();
-    let mut bench = None;
+    let mut worst: Option<(usize, String)> = None;
     let mut worst_d = (0, String::new());
     for forward in [true, false] {
         let way = if forward {
@@ -1162,17 +1164,23 @@ fn low_quality_budget() {
             }
         }
         for (k, v) in &km {
+            let n = v.tris + OTHER_LOW_TRIS;
+            let note = if n > limit {
+                " OVER the limit".to_string()
+            } else if n > target {
+                format!(" over the target by {:.1}k", (n - target) as f64 / 1000.0)
+            } else {
+                String::new()
+            };
             eprintln!(
-                "low budget {way}: km {k:2} worst at s {:5.0}: {:3} draws, {:3}k triangles{}",
+                "low budget {way}: km {k:2} worst at s {:5.0}: {:3} draws, {:3}k triangles{note}",
                 v.s,
                 v.draws,
-                (v.tris + OTHER_LOW_TRIS) / 1000,
-                if v.tris + OTHER_LOW_TRIS > budget {
-                    " OVER"
-                } else {
-                    ""
-                }
+                n / 1000,
             );
+            if n > target {
+                over_target.push(format!("km {k} {way} (s {:.0}){note}", v.s));
+            }
         }
         let by = |v: &LowView| {
             v.by.iter()
@@ -1183,6 +1191,9 @@ fn low_quality_budget() {
                 .join(", ")
         };
         let v = views.iter().max_by_key(|v| v.tris).unwrap();
+        if worst.as_ref().is_none_or(|w| v.tris + OTHER_LOW_TRIS > w.0) {
+            worst = Some((v.tris + OTHER_LOW_TRIS, format!("s {:.0} {way}", v.s)));
+        }
         eprintln!(
             "low budget {way}: worst {}k triangles at s {:.0} (by group, k: {}, other {})",
             (v.tris + OTHER_LOW_TRIS) / 1000,
@@ -1203,7 +1214,6 @@ fn low_quality_budget() {
                 by(b),
                 OTHER_LOW_TRIS / 1000
             );
-            bench = Some((b.tris + OTHER_LOW_TRIS, b.s));
         }
     }
     eprintln!(
@@ -1218,11 +1228,16 @@ fn low_quality_budget() {
         worst_d.0,
         worst_d.1
     );
-    let (n, s) = bench.unwrap();
-    assert!(
-        n <= budget,
-        "triangles {n} at s {s:.0} on the bench's drive over the low budget"
+    let (w, at) = worst.unwrap();
+    eprintln!(
+        "low budget: worst {:.1}k triangles ({at}), limit {}k, margin {:.1}k; target {}k, over it at {} km: {over_target:?}",
+        w as f64 / 1000.0,
+        limit / 1000,
+        (limit as f64 - w as f64) / 1000.0,
+        target / 1000,
+        over_target.len()
     );
+    assert!(w <= limit, "triangles {w} at {at} over the low limit");
 }
 
 /// Wherever two terrain pieces of different resolution meet (inside a chunk or across a
