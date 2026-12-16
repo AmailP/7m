@@ -236,16 +236,19 @@ with wheelspin instead of peaking as it does on tarmac. Gravel, shingle, verges 
 stay firm but slippery.
 
 Wheelspin digs: a wheel spinning in soft sand digs itself a hole up to four times its
-normal depth in a moment, and the car then has to climb out of it. Feather the throttle
+normal depth within a second or two (faster the faster it spins), and the car then has
+to climb out of it. Feather the throttle
 so the wheels turn only a little faster than the car moves. A car stopped in soft ground
 sits in its ruts, which nearly hold it on a gentle slope: it creeps down slowly, about a
 centimetre a second, so use the brakes.
 
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
 heavy corner sink deepest, wide light ones float; the hatchback 4x4 with the lever in
-gets furthest. On soft dry sand only the 4x4 with the lever in gets along, slowly and on
-the flat, and only with a light foot; the other cars bog down. Keep to the firm wet sand
-near the water. In deep mud every car bogs down and can settle on its floor. With the
+gets furthest. On soft dry sand only the 4x4 with the lever in gets along, with a light
+foot, up gentle slopes too; the city car crawls a few metres, the other cars bog down.
+Keep to the firm wet sand near the water. The cup hatchback's slicks have no grooves to
+bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
+**Tyres**) it does about as well as the 4x4 with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 

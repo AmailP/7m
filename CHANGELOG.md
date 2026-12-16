@@ -35,7 +35,9 @@
   it, wheelspin digs the wheels in, the soil ahead slows the car, grip builds up with
   slip without a peak, a car whose wheels sink past its ground clearance rests on its
   floor. Each car's figures decide what it manages; the hatchback 4x4 with the lever in
-  gets furthest and is the only car that crawls along soft dry sand (with a light foot).
+  gets furthest and is the only car that gets along on soft dry sand (with a light
+  foot). The cup hatchback's slicks are the worst off the road; its road tyres do about
+  as well as the 4x4 with the lever out.
   Gravel, verges and rock stay firm. Roads, the parking lot and the self-test drive
   exactly as before. Wet ground is in the physics, not yet in the settings.
 - `low`'s triangle budget is now a target of 300 k and a hard limit of 360 k (it was 300 k):

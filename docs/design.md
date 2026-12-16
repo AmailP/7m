@@ -579,7 +579,8 @@ Per wheel, with the undeformed tyre circle `pen` below the soil's undisturbed su
   compression z = pen − dug − δ, the entry arc of the undeformed circle carries the
   soil's pressure up to the surface. δ solves k_radial δ = b (2 a p(z) + ∫ p dx over the
   arc), with p = (k_c / b + k_phi) z^n, b the tread width and a the flat's half-length
-  (Illinois regula falsi, about ten evaluations of a 4-point Gauss rule). A stiff tyre
+  (Illinois regula falsi on a 4-point Gauss rule, started near the wheel's last answer:
+  a few evaluations a call, to a millinewton). A stiff tyre
   on soft soil stays round (Bekker's rigid wheel; the quadrature matches the exact arc
   integral within 0.5 %, Bekker's closed form within 10 % up to z = D / 20); a soft tyre
   on firm soil flattens (Wong's elastic mode). No separate inflation pressure: the rate
@@ -602,12 +603,21 @@ Per wheel, with the undeformed tyre circle `pen` below the soil's undisturbed su
   f = (1 + i) / (1 − 0.5 i) times the compression (Lyasko 2010, the full factor, up to
   four at full spin). Applied as ground carried away from under the tread (`dug`). A
   shear plate's sinkage grows continually with shear displacement (Wong p. 150), so dug
-  grows with the tread's slip over the soil, one contact length per e-fold (rate:
-  assumption), and falls back over one contact length of rolling as the wheel climbs
+  grows with the tread's slip over the soil, one contact length per e-fold within the
+  last 2.5 mm (assumption; the bound below sets it otherwise), and falls back over one contact length of rolling as the wheel climbs
   out of its hole, against a resistance F_z dug / L that pays for the lift (the same
-  regularised heading speed on both sides). Braked and locked wheels get none. Rough:
-  the state moves between 1 ms steps, so a wheel spinning up at 10-20 m/s lowers its
-  ground by up to about 1.5 cm in one step, a jolt and a wheel hop.
+  regularised heading speed on both sides). Braked and locked wheels get none. Digging
+  is held to what the soil can leave by: a layer 5 mm thick (a shear band, 10-20 grain
+  diameters of a medium sand after Roscoe 1970 and Mühlhaus and Vardoulakis 1987;
+  estimate for sand, a free value for the other soils, the same under every tread)
+  dragged out of the back of the contact at half the slip speed. That bound sets the
+  rate nearly always (whenever more than 2.5 mm is left to dig): a wheel spinning at
+  10 m/s over a 25 cm contact digs down at most 10 cm/s, 15 cm takes about 15 m of slip
+  travel. The dig speed is checked against no measurement (UNVERIFIED); without the
+  bound the displacement law alone sank a wheel breaking loose at 1-2 m/s. dug is integrated with the car's state inside each step, so the ground under
+  a wheel moves smoothly (a clutch dropped at full throttle on the dry sand: at most
+  0.2 mm a step, no step-to-step sawtooth in the wheel loads; before, 2-5 mm in one step
+  between steps and wheel loads jumping 250-830 N).
 - *Motion resistance.* Compaction b k z^(n+1) / (n + 1) over the whole sinkage
   (compression plus dug: the tyre's front meets undisturbed soil to that depth). The
   soil's pressure on the tyre is radial, so this is a force through the wheel centre
@@ -621,23 +631,31 @@ Per wheel, with the undeformed tyre circle `pen` below the soil's undisturbed su
 - *Shear.* τ = (c + σ tan φ)(1 − e^(−j/K)) (Janosi and Hanamoto; Wong p. 145, Eq.
   2.56, where K is a third of the displacement at 95 % of the strength; the book gives
   this no-peak form as the one seen in loose sand, saturated clay and most disturbed
-  soils). The contact carries at most H = f c A + F_z (f tan φ + (1 − f) tan(2φ/3)): a
-  share f (the tyre's `tread_soil`) shears soil on soil, the rest slides rubber on soil
-  at 2/3 φ, no adhesion (estimate). Over the contact (the flat and the entry arc to the
-  undisturbed surface, length L) at slip s (the slip velocity over the larger of travel
-  and rim speed, so a spinning wheel's is the book's (ωr − v) / ωr; one K both ways) the
-  shear displacement is j = s x (the linear form used by Baek et al. 2020; Wong's arc
-  form reduces to it for a shallow arc), giving H (1 − K / (s L) (1 − e^(−s L / K))),
-  slope H L / (2 K) at zero slip. Each wheel builds its shear from nothing: a sheared
+  soils). A share f of the contact (the tyre's `tread_soil`) shears soil on soil, up to
+  τ_s = c + σ tan φ; the rest is rubber on soil, an interface at 2/3 φ with no adhesion
+  (estimate), weaker than the soil (τ_i = σ tan(2φ/3)). Under the rubber the shear goes
+  through the weaker surface: the rubber holds to the soil while the soil beneath
+  deforms along its own curve, until that carries τ_i (at j = −K ln(1 − τ_i / τ_s), about
+  one K on the dry sand), and slides at τ_i beyond (assumption: no slip at the interface
+  below its strength; the rubber's own compliance is the carcass's, in series). Over
+  the contact (the flat and the entry arc to the undisturbed surface, length L, the
+  pressure even over it) at slip s (the slip velocity over the larger of travel and rim
+  speed, so a spinning wheel's is the book's (ωr − v) / ωr; one K both ways) the shear
+  displacement is j = s x (the linear form used by Baek et al. 2020; Wong's arc form
+  reduces to it for a shallow arc): soil on soil H_s (1 − K / (s L) (1 − e^(−s L / K))),
+  the rubber in closed form, slope H_s L / (2 K) at zero slip for both. (Until this
+  change the rubber share followed the soil's curve scaled down to τ_i, reaching its
+  strength three K of displacement in, not one: the drawbar pull peaked near 30 %
+  slip.) Each wheel builds its shear from nothing: a sheared
   soil element unloaded and loaded again needs fresh displacement (Wong p. 150, Fig.
   2.50, dry sand), so a rear wheel in the front one's track carries no shear over. This
   replaces the Magic Formula under the same transient carcass
-  (`TyreParams::transient_soil`). Tread factors (semi-slick 0.10, road radial 0.30,
-  mud-and-snow 0.60) are free estimates; on the dry sand they set the largest shear at
-  0.36, 0.40 and 0.45 of the load. For scale only (snow, not soil): groove width and
+  (`TyreParams::transient_soil`). Tread factors (racing slick 0, no grooves by design;
+  semi-slick 0.10, road radial 0.30, mud-and-snow 0.60) are estimates; on the dry sand they set the largest shear at
+  0.34, 0.36, 0.40 and 0.45 of the load. For scale only (snow, not soil): groove width and
   angle moved a treaded tyre's traction by 3-11 % (Wong, Tables 2.8 and 2.9, after its
   reference 2.71), and on sand lug and block treads out-pulled smooth and rib ones from
-  about 18 % slip (Shinone et al. 2010); the 15-27 % spread here is at the upper end and
+  about 18 % slip (Shinone et al. 2010); the 15-32 % spread here is at the upper end and
   is flagged.
 - *Floor.* The body's contact points meet the soil's undisturbed surface and slide on it
   with steel's friction on that soil (sand 0.29, sandy loam 0.51, wet soils 0.20-0.25).
@@ -665,46 +683,98 @@ rock and paved ground are rigid. `SceneTerrain::set_moisture` switches dry and w
 reach.
 
 What comes out (tests `soil.rs`, numbers printed there). Motion resistance at each
-car's static loads: dry sand 0.12-0.14 of the load, against the 0.30 published for car
-tyres on sand (Wong, after Bekker): a miss, about half; sandy loam 0.05-0.06 and clayey
-soil similar, against 0.08 for medium-hard soil. Drawbar pull of one driven wheel on the
-sandy loam peaks at 0.22-0.32 of its load near 30 % slip, against 0.11-0.33 measured
-for a car tyre on a loamy sand (He, Sandu and Osorio 2019, as cited by Shokanbi et al.
-2026): the size agrees, the shape is a miss, the measured pull peaking near 7.5 % slip
-(the Janosi and Hanamoto build-up over the contact is slower than the tyre's); on the dry sand it peaks at +0.06 (4x4, about 20 % slip) and stays at about zero
-for the roadster and the city car. Climbing from rest (best of a driver feathering the
-throttle against wheelspin and three fixed throttles, 1st gear, 3 m in 10 s counts):
+car's static loads: dry sand 0.12-0.16 of the load, against the 0.30 published for car
+tyres on sand (Wong, after Bekker): a miss, about half. What the model leaves out that
+the published figure may hold: the figure is for sand at large, at unstated pressures
+and sinkages; Bekker's theory counts the bulldozing of soil pushed ahead of the wheel,
+which the pneumatic-tyre models followed here (Senatore and Sandu 2011, AS2TM) leave
+out; his bulldozing formula, b (0.67 c z K_c + 0.5 z² γ K_γ) with Terzaghi's factors at
+φ = 28° (K_c 24, K_γ 41) and a unit weight of 15.7 kN/m³ (estimate for loose dry sand),
+gives 0.12-0.16 of the load at each tyre's own sinkage, tread width and static load
+(4-7 cm, 0.10-0.22 m, 1.1-3.0 kN): of the order of the gap (an estimate of what the gap
+could be, not added to the model; z² in it moves the figure by about 30 % per
+centimetre, and the unit weight scales it). Also left out: the
+lateral bulldozing of a wheel sliding sideways, the rut's side walls, and the soil's
+dependence on speed. Sandy loam 0.05-0.06 and clayey soil similar, against 0.08 for
+medium-hard soil.
 
-| ground | roadster | 4x4 lever out | 4x4 lever in | city car |
-|---|---|---|---|---|
-| dry sand | nothing (figures: −6 %) | nothing (−2 %) | flat only, 5 m in 10 s (6 %) | nothing (−4 %) |
-| wet sand | 10 % (15 %) | 15 % (22 %) | 30 %, the steepest tried (40 %) | 15 % (20 %) |
-| sandy loam | 5 % (10 %) | 5 % (15 %) | 20 % (32 %) | 10 % (14 %) |
+Drawbar pull of one driven wheel, against slip (gross traction over load in brackets;
+before this change the rubber share's shear followed the soil's curve scaled down):
+
+| slip | 2.5 % | 5 % | 7.5 % | 10 % | 15 % | 20 % | 30 % | 50 % |
+|---|---|---|---|---|---|---|---|---|
+| roadster, sandy loam, before | +0.02 | +0.07 | +0.11 | +0.14 | +0.18 | +0.20 | +0.22 | +0.22 |
+| roadster, sandy loam, now | +0.06 | +0.13 | +0.19 | +0.22 | +0.24 | +0.26 | +0.26 | +0.24 |
+| roadster, dry sand, before | −0.09 | −0.06 | −0.04 | −0.03 | −0.01 | −0.00 | −0.02 | −0.16 |
+| roadster, dry sand, now | −0.07 | −0.02 | +0.01 | +0.04 | +0.07 | +0.07 | +0.04 | −0.12 |
+| 4x4 front, dry sand, before | −0.08 | −0.04 | −0.00 | +0.02 | +0.05 | +0.06 | +0.04 | −0.14 |
+| 4x4 front, dry sand, now | −0.07 | −0.02 | +0.03 | +0.05 | +0.08 | +0.09 | +0.06 | −0.12 |
+
+On the sandy loam the best pull, 0.22-0.33 of the load, sits within the 0.11-0.33
+measured for a car tyre on a loamy sand (He, Sandu and Osorio 2019, as cited by
+Shokanbi et al. 2026); the measured pull peaks near 7.5 % slip, the model's levels off
+from about 10 % and peaks at 20-30 %: still a miss, a smaller one. Against two
+empirical fits to many tyre tests, the model's gross traction builds up as they do:
+on the dry sand it reaches 0.44, 0.56 and 0.79 of its largest at 7.5, 10 and 20 %
+slip, Brixius's 1 − e^(−7.5 i) (1987, as given by Mason et al. 2018) 0.43, 0.53 and
+0.78; in the dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
+traction is largest beyond 10 % slip (Brixius fitted bias-ply tyres on agricultural
+soils rated by cone index, not sand: a check of the shape only, his +0.04 offset left
+out). On the firmer soils the model's rises faster than
+Brixius's (sandy loam: 0.66 of its largest at 7.5 %). On the dry sand the drawbar pull
+of one driven wheel peaks at +0.07 to +0.09 near 15-20 % slip, too little to pull a
+2WD car's undriven wheels (0.12-0.14 each): 2WD cars on the dry sand hardly move on the
+flat, the car's own figures agreeing (−4 to +1 %).
+
+Climbing from rest (best of a driver feathering the throttle against wheelspin and
+three fixed throttles, 1st gear, 3 m in 10 s counts):
+
+| ground | roadster | 4x4 lever out | 4x4 lever in | city car | cup hatchback, slicks | cup hatchback, road tyres |
+|---|---|---|---|---|---|---|
+| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) |
+| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) |
+| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) |
 
 In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
-model's steady state, not a published figure). On the flat, 10 s from rest, the 4x4 with
-the lever in gets through every soil but the deep mud (clayey soil 33 m, wet loam 42 m,
-mud 15 cm deep on firm ground 29 m), the others manage 0-23 m there. In deep mud no car
-moves: the city car rests on its floor. An open differential spins the wheel in the mud
-and leaves the one on firm ground standing; on soft sand it spins the lighter side's
-wheels, which dig in, unless the driver feathers the throttle.
+model's steady state, not a published figure). On the flat, metres in 10 s from rest:
+
+| ground | roadster | 4x4 lever out | 4x4 lever in | city car | cup, slicks | cup, road tyres |
+|---|---|---|---|---|---|---|
+| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 |
+| wet sand | 45 | 59 | 68 | 56 | 56 | 76 |
+| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 |
+| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 |
+| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 |
+| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 |
+| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 |
+
+In deep mud no car moves: the cars rest on their floors. The cup hatchback on its slicks
+is the worst of all off the road (no grooves, the heaviest wheel loads of the
+front-drive cars); on the road car's tyres it does about as well as the 4x4 with the
+lever out. An open differential spins the wheel in the mud and leaves the one on firm
+ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
+the driver feathers the throttle.
 
 Limits: soils whose shear curve peaks and falls to a residual (firm undisturbed soils,
 and organic terrain, Wong pp. 145-150) are given the no-peak curve; the ground has no
 memory (a second pass finds fresh soil, the rear wheels do
 not follow the front ones' ruts); the unloading values are the LETE sand's for every
 soil (only published values found; unverified beyond a search snippet); the rate at
-which a wheel digs and climbs out is one contact length of slip or travel (assumption);
+which a wheel digs and climbs out is one contact length of slip or travel (assumption),
+the digging held to a 5 mm layer dragged out at half the slip speed (estimate, the same
+for every soil); the rubber holds to the soil below the interface's strength
+(assumption);
 no side walls of the rut and no lateral bulldozing; no lug thrust, no tread clogging,
 no camber thrust on soil; no speed dependence of the soil; the aligning moment keeps
 the tarmac pneumatic trail; the tread factors and the 2/3 φ interface angle are
 estimates; the dry-sand motion resistance is about half the published car-tyre figure.
 A held car creeps (no static stick in the rut; the static hold is taken equal to the
 rolling compaction resistance). The floor rests on the undisturbed surface: it neither
-sinks into the soil nor ploughs it. Cost: the off-road step costs up to
-about 1.5 times the on-road step on the same uneven ground
-(`step_cost_on_and_off_the_road`).
+sinks into the soil nor ploughs it. Cost: the off-road step costs 1.0-1.2 times the
+on-road step on the same uneven ground (`step_cost_on_and_off_the_road`; measured on a
+loaded machine, see the test's printout), down from up to 1.5-1.7 times before the
+tyre's deflection on soil was searched from its last value.
 
 Vertical contact is an enveloping model: radial elements across the tread and around the
 contact patch sample the terrain height field, so kerbs, bumps and drop-offs load the tyre
