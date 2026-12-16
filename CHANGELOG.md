@@ -14,6 +14,15 @@
 - The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
   where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
   setting now draws it behind every wall, as the others do.
+- An off-road training area outside the parking lot, through a new gate in the middle
+  of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
+  clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10
+  to 30 % in dry sand and in loam, long enough to stop and start again half way up;
+  side slopes of 15 and 25 %; an axle twister that lifts a wheel; ruts; steps of 15 and
+  25 cm; a ditch crossed at an angle; two sharp crests. Each is labelled on the ground.
+  `--at offroad` starts at the gate, `--at` with a piece's name (`dry-sand`, `ramp-20`,
+  `twister`, ...) before it. What every car manages on each is in the guide. The lot
+  itself drives exactly as before.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).
