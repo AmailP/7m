@@ -1291,10 +1291,22 @@ reach of the side roads).
     0-0.58 m). The part of a box inside an obstacle's height range is projected on the
     ground and tested against the obstacle there: the normal is the obstacle's face
     (horizontal) and the force acts at the height where the two overlap. A piece whose box
-    centre is above the top of a line obstacle bears on its top edges instead: the face of
+    centre is above the top of a line obstacle (a guard rail, a concrete barrier, a wall
+    or a building side) and that came down onto it (the top edges less deep in its lower
+    face than the line is in its side, each beyond that face's crush and the rail's
+    deflection there), while the same piece is not against the side of that polyline
+    within 6 m, bears on its top edges instead: the face of
     the box that looked down when the contact started, its depth the deepest point of the
     top edges inside the box, along that face's normal. Faces: front, rear, sides, top,
     bottom (a push within 50 degrees of the car's axis loads front / rear).
+    Before (the cup hatchback through a rail on tusa-cefalu, s 21300-21960): the centre
+    alone decided. A hatchback's body box (sills to roof) has its centre 0.74-0.79 m up,
+    at the top of the beam (0.80 m), and above it where the road falls towards the rail:
+    a side hit became the floor resting on the beam (up to 238 kN upward, nothing
+    sideways) and the car rode over. The same held for barriers and walls with a top:
+    on ground falling towards them a tall body's side hit now stays a side hit there
+    too. Another piece's side contact does not stop a piece that came down onto the
+    top (a car going over a rail with a wheel still against it rests on the beam).
     Before (the cause of the tusa-cefalu crash): the contact was solved in the chassis
     plane, with the obstacle's points projected along the chassis Y axis, and the force
     applied 0.27-0.32 m up, below the CG (0.37 m), against a rail that reached from 0.5 m
@@ -1340,10 +1352,16 @@ reach of the side roads).
     that scene; a dent spreads along the beam with a slope of at most 0.2, across joints
     into the next segments.
   - *Geometry.* A contact keeps the side of the line and the car face it was made on
-    while it lasts (a deep crush does not flip to the far face); a new contact on the next
-    segment of a polyline takes the side of the one in progress; segment ends where the
-    polyline goes on within 30 degrees are not ends (no snag at joints); one contact per
-    car corner where two segments meet.
+    while it lasts (a deep crush does not flip to the far face). A line contact whose
+    piece no longer has a corner within the segment's span becomes a contact with the
+    segment's end, never a line contact on the far side (the body's centre may be past
+    the undeflected line of a rail pushed back further than half the car's width, and
+    that side would push it on through). A new contact on a segment of a polyline within
+    6 m along it (past a car's length; assumed) of one in progress takes its side: the
+    chain is followed through segments of the same kind joined end to end within 30
+    degrees, the straightest at a fork (a wall joined to a rail's end does not take its
+    side). Segment ends where the polyline goes on within 30 degrees are not ends (no
+    snag at joints); one contact per car corner where two segments meet.
   - *Checks* (`crash_tests`, CFC 60 peak of the CG deceleration, raw 1 kHz and 10 ms
     mean reported too): rail 10 deg 90 km/h 7.8 g, leaves along the rail at 80 km/h;
     rail 25 deg 87 km/h 14 g, 0.17 m rail deflection, slides along it at 53 km/h;
@@ -1361,7 +1379,12 @@ reach of the side roads).
     from the contacts (the fuzz peak is 155 g, a 218 km/h nose-down hit into the wall),
     mechanical energy (`Car::energy`) never above its start (within 1.5 kJ; the fuzz
     worst is 2 J), and the car out of contact (or pushed with under 1 kN) or at rest at
-    the end. Tumbling (`impact_tumble_*`): the owner's tumble over the roadside walls near
+    the end. `rail_tests`: every car sliding along a rail of 1 m pieces at 100-130 km/h
+    and 15-25 deg, also with the rail 0.15 m below the car's ground (contained, no
+    floor on the beam, no contact on the far side), every car dropped across a rail, a
+    barrier and a low wall (rests on it); and, ignored as it needs the baked scene, the
+    cup hatchback into the rails of tusa-cefalu s 21300-21960 at 100-130 km/h, 15-25 deg
+    (`cargo test --release -p m7-app rail_owner -- --ignored`). Tumbling (`impact_tumble_*`): the owner's tumble over the roadside walls near
     tusa-cefalu s 25046 (road setup, 3rd gear, 35 deg at 100-140 km/h; it faulted
     before the body-contact crush limit), and an ignored sweep of 162 wall hits around it
     (s 24900-25100, both ways, 10-35 deg, 100-140 km/h) plus 100 cars spinning at 8
