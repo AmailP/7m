@@ -109,8 +109,9 @@ pub struct BodyContact {
     pub mu: f64,
     pub v0: f64,
     /// Largest normal force one point passes into the frame [N]: the crush strength of a
-    /// frame node bearing on the ground. A harder hit crushes the node, a permanent set
-    /// (`Car::under_set`) that is not given back.
+    /// frame node bearing on the ground. A harder hit going into the ground crushes the
+    /// node, a permanent set (`Car::under_set`, at most `UNDER_CRUSH`) that is not given
+    /// back.
     pub max: f64,
 }
 

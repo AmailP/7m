@@ -835,6 +835,29 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
 - *Body on the ground.* Each underbody / upper-frame contact point passes at most 20 kN
   normal force into the frame (the crush strength of a tube node or the sump); a harder
   hit crushes that point, a permanent set kept until the car is reset (as the rim's).
+  The set grows only while the point goes into the ground (its velocity into the
+  surface), by its depth across the surface beyond the crush load's (20 kN at 3e5 N/m:
+  67 mm), and to at most `UNDER_CRUSH` = 127 mm (an estimate: the plate travel
+  of the 1973 US roof-crush rule, FMVSS 216, taken as how far skin and frame member fold
+  before the structure behind takes the load; not measured for any of our cars). The
+  depth across the surface: straight down on level ground; beside a steep face of the
+  height field (a kerb's side, the drop at a wall's foot, a bank steeper than 1 in 3) it
+  is taken across a plane through the ground straight above the point and the nearest
+  place (8 directions, bisected to 1 %) where the ground falls under it. Before, any
+  depth past 67 mm became a set, however the point got there: a car rolling down a grass
+  bank slid its body points sideways into the slope and kept sets up to 0.73 m (the note
+  at Cefalù). Within its crush load a point is pushed straight up by its depth straight
+  down, on any slope. Past it, beside such a face, it is pushed back out across the face
+  (along that plane's normal, by its depth across it, with damping and friction along and
+  across the normal): the point has gone into the face, not under the ground on top of
+  it. Pushed straight up by the face's height instead, a car's nose pressed a few
+  centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
+  the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
+  6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
+  the centre of mass 0.9 m, against 1.8 m before the earth behind walls was felt). The
+  elastic range keeps the straight-up push because the roadster's sill grazes a chamfered
+  block's corner by 0.2-2 mm in its regression course: pushed along the face's normal
+  there too, its trace changed.
   Before, a car tumbling over roadside walls at 100-140 km/h landed on a few frame nodes
   with up to 300 kN; the linear frame twisted up to 96 degrees and carried the suspension
   pickups with it, so wheel travel (measured in chassis axes) reached 0.5-0.6 m and the

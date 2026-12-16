@@ -373,3 +373,58 @@ fn rail_owner_stretch_s21300_to_21960() {
         }
     }
 }
+
+/// Every car driven head-on and at 45 degrees into the retaining wall under the road at the
+/// owner's note near Cefalù (tusa-cefalu, about 10066, 1460), coasting in neutral from 8 m
+/// out on the grass in front of it at 6, 10, 15 and 22 m/s. The wall's top and the earth
+/// behind it are felt as ground, 3.7 m over the grass: a body point pressed past the wall's
+/// face is pushed back out across it, and the car stops against the wall instead of being
+/// thrown up it. Regression band: the centre of mass rises under 1.2 m (found 0.27-0.81 m;
+/// pushed straight up by the wall's height, cars rose 2-48 m) and the car ends upright.
+/// Needs the baked scene: `cargo test --release -p m7-app wall_at_the_cefalu_note --
+/// --ignored`.
+#[test]
+#[ignore]
+fn wall_at_the_cefalu_note() {
+    let mut sim = Sim::new();
+    sim.set_scene(SceneId::TusaCefalu)
+        .expect("tusa-cefalu baked (M7_SCENES)");
+    // The wall's face there, read off the felt ground on a 1 m grid: through
+    // (10066.5, 1460), running about (0.68, 0.73); into it from the grass (-0.73, 0.68).
+    let n = [-0.73f64, 0.68];
+    let at = [10066.5 - 8.0 * n[0], 1460.0 - 8.0 * n[1]];
+    let c = std::f64::consts::FRAC_1_SQRT_2;
+    let oblique = [c * (n[0] - n[1]), c * (n[0] + n[1])];
+    for kind in KINDS {
+        for (h, how) in [(n, "head-on"), (oblique, "at 45 deg")] {
+            for v in [6.0, 10.0, 15.0, 22.0] {
+                car_of(&mut sim, kind);
+                let ground = sim.terrain.height_near(at[0], at[1], 1e9);
+                sim.teleport_level(at, (-h[1]).atan2(h[0]), ground);
+                for _ in 0..1500 {
+                    sim.tick(&none());
+                }
+                sim.contact_state = Default::default();
+                sim.car
+                    .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+                let y0 = sim.car.cg_position().y;
+                let mut rise = 0.0f64;
+                let name = format!("{kind:?} {how} into the wall at {v} m/s");
+                for _ in 0..(4.0 / DT) as usize {
+                    sim.tick(&none());
+                    assert!(
+                        sim.fault.is_none() && sim.car.fault().is_none(),
+                        "{name}: physics fault"
+                    );
+                    rise = rise.max(sim.car.cg_position().y - y0);
+                }
+                let up = (sim.car.chassis_pose().rotation * Vector3::y()).y;
+                println!(
+                    "{name}: centre of mass rose at most {rise:.2} m; ends with body up.y {up:.2}"
+                );
+                assert!(rise < 1.2, "{name}: thrown up {rise:.2} m");
+                assert!(up > 0.9, "{name}: ended tipped (up.y {up:.2})");
+            }
+        }
+    }
+}

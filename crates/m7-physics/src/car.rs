@@ -359,6 +359,23 @@ const ENV_STEP: f64 = 0.0005;
 /// Body contact points against the ground (frame nodes plus small offsets): the
 /// underbody, and the upper frame for a car on its side or roof (see `BodyContact`).
 const MAX_UNDER: usize = 40;
+/// Deepest permanent crush of one body contact point [m]. An estimate: a frame node or
+/// panel pressed into the ground beyond its crush load (`BodyContact::max`) folds locally
+/// and then bears on the structure behind it; the depth it can fold before that is taken
+/// as 127 mm, the plate travel of the 1973 US roof-crush rule (FMVSS 216: a roof is to
+/// carry its load through the first 5 in. of a rigid plate's travel), a published figure
+/// for how far a car's skin and the frame member under it are pressed in before the
+/// structure takes the load. Not a measured figure for any of our cars.
+const UNDER_CRUSH: f64 = 0.127;
+/// Directions probed round a body contact point under the ground for a steep face
+/// (`Model::face`).
+const FACE_DIRS: usize = 8;
+/// How far out the face probe looks, in units of the point's depth under the ground
+/// straight above it: a slope gentler than 1 in 3 (18 degrees) is taken as level (its
+/// true depth across the slope is within 5 % of the depth straight down).
+const FACE_REACH: f64 = 3.0;
+/// Bisection steps for the distance to the face (2^-7 of the reach: under 1 % of it).
+const FACE_BISECT: usize = 7;
 
 /// Flat-ground force of one station's radial elements vs deflection (unit element
 /// stiffness), used to map an enveloped force back to an equivalent deflection.
@@ -721,6 +738,42 @@ impl Model {
     /// Whether assembly `a` is a half of the twist-beam axle.
     fn twist_half(&self, a: usize) -> bool {
         self.twist.as_ref().is_some_and(|t| t.asm.contains(&a))
+    }
+
+    /// A steep face beside body contact point `pw`, which is `pen` under the ground straight
+    /// above it: the nearest horizontal distance at which the ground (the level of `pw`)
+    /// falls under the point, within `FACE_REACH * pen`, in any of `FACE_DIRS` directions,
+    /// and that direction (x, z). `None` on level ground or a gentle slope. Each direction
+    /// is probed at the nearest distance found so far, and bisected
+    /// (`FACE_BISECT` steps) where the ground there is under the point. Deterministic and
+    /// allocation-free; 8 to about 64 height queries, asked only for a point pressed in past
+    /// its crush load.
+    fn face(&self, pw: &Vector3<f64>, pen: f64) -> Option<(f64, [f64; 2])> {
+        let mut best: Option<(f64, [f64; 2])> = None;
+        for k in 0..FACE_DIRS {
+            let a = k as f64 * (std::f64::consts::TAU / FACE_DIRS as f64);
+            let u = [a.cos(), a.sin()];
+            let lim = best.map_or(FACE_REACH * pen, |b| b.0);
+            let under = |d: f64| {
+                self.terrain
+                    .height_near(pw.x + d * u[0], pw.z + d * u[1], pw.y)
+                    < pw.y
+            };
+            if !under(lim) {
+                continue;
+            }
+            let (mut lo, mut hi) = (0.0, lim);
+            for _ in 0..FACE_BISECT {
+                let m = 0.5 * (lo + hi);
+                if under(m) {
+                    hi = m;
+                } else {
+                    lo = m;
+                }
+            }
+            best = Some((hi, u));
+        }
+        best
     }
 
     /// State derivative. Err (and `dx` zeroed) where the model has no answer: a
@@ -1172,9 +1225,24 @@ impl Model {
         }
 
         // ---- Underbody contact: frame nodes as penalty points against the terrain -------
+        // Within its crush load (`BodyContact::max` / `k`) a point is pushed straight up by
+        // its depth under the ground straight above it. Past it, beside a steep face of the
+        // height field (a kerb's side, a wall's face with its top felt as ground, a steep
+        // bank: `Model::face`), the point has gone into the face, not under the ground on
+        // top of it: it is pushed back out across the face, along the normal of a plane
+        // through the ground straight above and the edge found beside it, by its depth
+        // across that plane, with the damping and friction taken along and across that
+        // normal. (Pushed straight up by the face's height instead, a car's nose pressed
+        // a few centimetres into a 3.7 m wall felt 20 kN per point upward, and cars driven
+        // into it at 6-22 m/s were thrown 2-48 m up.) What a point keeps as a dent
+        // (`under_set`) is the same depth across the surface: on level ground the depth
+        // straight down. Within the crush load the push stays straight up on any slope:
+        // the roadster's sill grazes the corner of a chamfered block in the regression's
+        // rough course 0.2-2 mm deep, and its trace is kept.
         let bc = &p.body.contact;
         let mut under_fn = 0.0;
         let mut under_pen = [0.0; MAX_UNDER];
+        let record = out.is_some();
         for (i, &(idx, off)) in self.under[..self.n_under].iter().enumerate() {
             let rc = ppos[idx] + off;
             let pw = pos + rot * (rc - r_cg);
@@ -1183,21 +1251,52 @@ impl Model {
             if pen <= 0.0 {
                 continue;
             }
-            under_pen[i] = pen;
-            let pen = pen - inp.under_set[i];
-            if pen <= 0.0 {
-                continue;
-            }
             let vw = vel + rot * (om.cross(&(rc - r_cg)) + pvel[idx]);
-            let f_n = (bc.k * pen - bc.c * vw.y).clamp(0.0, bc.max);
-            let vh = Vector3::new(vw.x, 0.0, vw.z);
+            // Past the crush load: beside a steep face, the depth across it and its normal.
+            let across = if pen > bc.max / bc.k {
+                self.face(&pw, pen).map(|(s, u)| {
+                    let l = pen.hypot(s);
+                    (
+                        pen * s / l,
+                        Vector3::new(pen * u[0] / l, s / l, pen * u[1] / l),
+                    )
+                })
+            } else {
+                None
+            };
+            // (a dent only past the crush load, only while the point goes into the
+            // surface: the step's recorded evaluation only)
+            if record && pen > bc.max / bc.k {
+                let (d, n) = across.unwrap_or((pen, Vector3::y()));
+                if vw.dot(&n) < 0.0 {
+                    under_pen[i] = d;
+                }
+            }
             // On soil the floor slides with steel's friction on that soil.
             let mu = match self.terrain.ground_near(pw.x, pw.z, pw.y).soil {
                 Some(soil) => soil.steel_mu,
                 None => bc.mu,
             };
-            let ft = -vh * (mu * f_n / (vh.norm_squared() + bc.v0 * bc.v0).sqrt());
-            let f_world = Vector3::new(ft.x, f_n, ft.z);
+            let (f_n, f_world) = if let Some((d, n)) = across {
+                let pen = d - inp.under_set[i];
+                if pen <= 0.0 {
+                    continue;
+                }
+                let vn = vw.dot(&n);
+                let f_n = (bc.k * pen - bc.c * vn).clamp(0.0, bc.max);
+                let vt = vw - n * vn;
+                let ft = -vt * (mu * f_n / (vt.norm_squared() + bc.v0 * bc.v0).sqrt());
+                (f_n, n * f_n + ft)
+            } else {
+                let pen = pen - inp.under_set[i];
+                if pen <= 0.0 {
+                    continue;
+                }
+                let f_n = (bc.k * pen - bc.c * vw.y).clamp(0.0, bc.max);
+                let vh = Vector3::new(vw.x, 0.0, vw.z);
+                let ft = -vh * (mu * f_n / (vh.norm_squared() + bc.v0 * bc.v0).sqrt());
+                (f_n, Vector3::new(ft.x, f_n, ft.z))
+            };
             let f_c = rot_t * f_world;
             fc += f_c;
             mc += (rc - r_cg).cross(&f_c);
@@ -2044,8 +2143,11 @@ impl Car {
             for w in 0..4 {
                 self.collapse[w] = self.collapse[w].max(out.rim_pen[w] - rim.max / rim.k);
             }
+            // A body point pressed in beyond its crush load keeps the excess as a dent, up to
+            // `UNDER_CRUSH`: only while it goes into the ground (`under_pen` is left at 0
+            // for a point sliding along or coming out), measured across the surface.
             for (set, pen) in self.under_set.iter_mut().zip(out.under_pen) {
-                *set = set.max(pen - bc.max / bc.k);
+                *set = set.max((pen - bc.max / bc.k).min(UNDER_CRUSH));
             }
             // Soil: the rut follows a deeper compression at once (plastic) and a shallower
             // one over a contact length of travel (fresh soil arrives under the flat).
