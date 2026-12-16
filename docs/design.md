@@ -771,7 +771,7 @@ the tarmac pneumatic trail; the tread factors and the 2/3 φ interface angle are
 estimates; the dry-sand motion resistance is about half the published car-tyre figure.
 A held car creeps (no static stick in the rut; the static hold is taken equal to the
 rolling compaction resistance). The floor rests on the undisturbed surface: it neither
-sinks into the soil nor ploughs it. Cost: the off-road step costs 1.0-1.2 times the
+sinks into the soil nor ploughs it. Cost: the off-road step costs 1.0-1.25 times the
 on-road step on the same uneven ground (`step_cost_on_and_off_the_road`; measured on a
 loaded machine, see the test's printout), down from up to 1.5-1.7 times before the
 tyre's deflection on soil was searched from its last value.
