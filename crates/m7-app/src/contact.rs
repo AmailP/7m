@@ -84,6 +84,29 @@ pub const HATCH_4X4_SHAPE: CarShape = CarShape {
     ],
 };
 
+/// The city car (chassis frame: origin mid-wheelbase, the wheelbase 1.84 m, tracks 1.121 /
+/// 1.135 m, 125-section tyres of 0.255 m radius): the body is the whole box from bumper to
+/// bumper (2.97 m, overhangs 0.50 / 0.63 m), the body's width (1.32 m), from the sills
+/// (0.19 m off the ground) to the roof (1.32 m); the wheels sit inside it, so the wheel
+/// corners are only the tyres below the sills. Cones touch the body at its bumper height
+/// and the tyres at mid-height.
+pub const CITY_CAR_SHAPE: CarShape = CarShape {
+    pieces: [
+        (-1.55, 1.42, -0.66, 0.66, 0.35),
+        (0.665, 1.175, -0.625, -0.498, 0.13),
+        (0.665, 1.175, 0.498, 0.625, 0.13),
+        (-1.175, -0.665, -0.63, -0.505, 0.13),
+        (-1.175, -0.665, 0.505, 0.63, 0.13),
+    ],
+    piece_y: [
+        (0.19, 1.28),
+        (0.0, 0.19),
+        (0.0, 0.19),
+        (0.0, 0.19),
+        (0.0, 0.19),
+    ],
+};
+
 /// Elastic (loading and unloading) stiffness of one car piece face [N/m]: the stiff
 /// line a crushed structure springs back along, which sets the rebound (F^2 / 2k: 1 kJ
 /// at 140 kN, 7 kJ at 370 kN; a restitution of 0.1-0.15, as in barrier tests).

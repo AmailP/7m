@@ -824,7 +824,7 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
+            "{}{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
             s.car.params().engine.name,
             // (The engine key only where there is a swap; the 4x4 lever where there is one.)
             if s.kind.engine_swap() {
@@ -837,6 +837,16 @@ fn update_hud(
                     " | 4x4 {}{}",
                     if s.car.transfer_engaged() { "in" } else { "out" },
                     wheel.keys.hint(crate::keymap::Action::Transfer)
+                )
+            } else {
+                String::new()
+            },
+            // (The fabric roof on the city car.)
+            if s.kind == crate::cars::CarKind::CityCar {
+                format!(
+                    " | roof {}{}",
+                    if crate::cars::city_sunroof_open() { "open" } else { "closed" },
+                    wheel.keys.hint(crate::keymap::Action::Sunroof)
                 )
             } else {
                 String::new()
@@ -911,9 +921,113 @@ fn update_hud(
     }
 }
 
+/// A gear's name on the HUD.
+fn gear_name(g: i32) -> String {
+    match g {
+        -1 => "R".to_string(),
+        0 => "N".to_string(),
+        g => g.to_string(),
+    }
+}
+
+/// What a gearbox without synchromesh is doing, for the HUD (None: in gear, nothing to
+/// say; always None for a gearbox with synchromesh). A change in progress with its stage
+/// and the time it has taken; the lever held in neutral, with the speed the gearbox input
+/// turns at and the speeds the gears either side need (what a driver matching the revs
+/// himself goes by); gears grinding.
+pub fn shift_note(car: &m7_physics::Car) -> Option<String> {
+    use m7_physics::driveline::{DogStage, ShiftPhase};
+    let p = car.params();
+    p.driveline.crash_box.as_ref()?;
+    let gb = car.gearbox();
+    let t = car.telemetry();
+    let grind = if gb.grind_rate > 0.0 { "  GRINDING" } else { "" };
+    // The speed a gear's input needs at this road speed [rpm] (the driven wheels').
+    let wheels = 0.5 * (t.wheels[2].spin_speed + t.wheels[3].spin_speed);
+    let needs = |g: i32| {
+        p.driveline
+            .overall_ratio(g)
+            .map(|r| (wheels * r).abs() * 60.0 / std::f64::consts::TAU)
+    };
+    match gb.phase {
+        ShiftPhase::Dog { stage, total, up, from, assist, .. } => {
+            let what = match (stage, assist, up) {
+                (DogStage::Declutch, ..) => "clutch in",
+                (DogStage::Match, _, true) => "clutch out in neutral, revs falling",
+                (DogStage::Match, _, false) => "clutch out in neutral, blip",
+                (DogStage::Release, ..) => "clutch in again",
+                (DogStage::Wait, ..) => "waiting for the speeds to meet",
+                (DogStage::Push, true, _) => "into gear",
+                (DogStage::Push, false, _) => "pushing the lever",
+            };
+            Some(format!(
+                "SHIFT {} > {}: {what}  {total:.1} s{grind}",
+                gear_name(from),
+                gear_name(gb.target)
+            ))
+        }
+        ShiftPhase::NeutralHeld { from } => {
+            let mut s = format!("NEUTRAL  gearbox input {:.0} rpm", t.gearbox_input_rpm.abs());
+            for g in [from + 1, from - 1] {
+                if let (true, Some(n)) = (g >= 1, needs(g)) {
+                    s += &format!("  |  {} needs {n:.0}", gear_name(g));
+                }
+            }
+            Some(s + grind)
+        }
+        _ if gb.grind_rate > 0.0 => Some("GRINDING".to_string()),
+        _ => None,
+    }
+}
+
+/// A refused change in words (`Telemetry::shift_refusal`).
+pub fn refusal_note(code: i32) -> Option<&'static str> {
+    match code {
+        1 => Some("SHIFT REFUSED: that gear would over-rev the engine at this speed"),
+        2 => Some("SHIFT REFUSED: the car is rolling the other way"),
+        3 => Some("SHIFT GIVEN UP: the speeds did not meet - neutral, try again"),
+        _ => None,
+    }
+}
+
+/// How long a refused change stays on the HUD [s].
+const REFUSAL_SHOWN: f64 = 2.5;
+
+/// The last refusal shown: the count of refusals it was the latest of and until when (app
+/// time) it stays up.
+#[derive(Default)]
+struct RefusalShown {
+    seen: Option<(u32, i32)>,
+    until: f64,
+}
+
+impl RefusalShown {
+    /// The refusal to show at `now` given the gearbox's count of refused changes and its
+    /// last refusal: a new one for `REFUSAL_SHOWN` seconds.
+    fn update(&mut self, now: f64, refusals: u32, code: i32) -> Option<&'static str> {
+        let key = (refusals, code);
+        if self.seen != Some(key) {
+            // (Nothing at the start, on another car or after a reset: only a refusal
+            // that happens while watching.)
+            let fresh = self.seen.is_some_and(|(n, c)| refusals > n || (code != 0 && code != c));
+            self.seen = Some(key);
+            self.until = if fresh && code != 0 { now + REFUSAL_SHOWN } else { 0.0 };
+        }
+        if now < self.until {
+            refusal_note(code)
+        } else {
+            None
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn update_control_hud(
     ui: Res<crate::control::ControlUi>,
     sim: Res<SimRes>,
+    time: Res<Time>,
+    rewind: Res<crate::telemetry::Rewind>,
+    mut refusal: Local<RefusalShown>,
     wheel: Res<crate::wheel::WheelState>,
     mut q_toast: Query<(&mut Node, &Children), (With<ToastText>, Without<McpText>)>,
     mut q_mcp: Query<&mut Node, (With<McpText>, Without<ToastText>)>,
@@ -930,7 +1044,18 @@ fn update_control_hud(
                     Some(k) => format!("{f} - press {k} to reset"),
                     None => format!("{f} - reset the car (gamepad Back)"),
                 });
-        node.display = if ui.toasts.is_empty() && fault.is_none() {
+        // A gearbox without synchromesh: the change in progress, a refused one for a
+        // moment (live only: neither is recorded).
+        let gb = sim.0.car.gearbox();
+        let refused = refusal.update(
+            time.elapsed_secs_f64(),
+            gb.refusals,
+            sim.0.car.telemetry().shift_refusal,
+        );
+        let live = rewind.shown().is_none();
+        let shift = if live { shift_note(&sim.0.car) } else { None };
+        let refused = if live { refused } else { None };
+        node.display = if ui.toasts.is_empty() && fault.is_none() && shift.is_none() && refused.is_none() {
             Display::None
         } else {
             Display::Flex
@@ -938,6 +1063,8 @@ fn update_control_hud(
         let msg = fault
             .as_deref()
             .into_iter()
+            .chain(refused)
+            .chain(shift.as_deref())
             .chain(ui.toasts.iter().map(|(m, _)| m.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
@@ -970,6 +1097,117 @@ mod tests {
         assert!(!rear_sliding(d(6.0), 10.0));
         assert!(!rear_sliding(d(30.0), 4.0), "below 15 km/h");
         assert!(!rear_sliding(f32::NAN, 10.0));
+    }
+
+    /// The city car's gearbox on the HUD: nothing in gear; an assisted change shown from
+    /// the lever to the dogs home, stage by stage, with the time; a change that would
+    /// over-rev refused, the refusal up for a moment and then gone; by hand, the lever in
+    /// neutral with the speeds to match. Never anything on a car with synchromesh.
+    #[test]
+    fn gearbox_without_synchromesh_shown() {
+        use crate::cars::CarKind;
+        use crate::shaping::RawInput;
+        use m7_physics::driveline::ShiftPhase;
+        let mut sim = crate::sim::Sim::new();
+        let go = RawInput {
+            throttle: 1.0,
+            direct_pedals: true,
+            direct_steer: true,
+            ..Default::default()
+        };
+        // (The roadster changing gear: no note.)
+        for k in 0..3000 {
+            if k == 2000 {
+                sim.queue_shift(true);
+            }
+            sim.tick(&go);
+            assert_eq!(shift_note(&sim.car), None);
+        }
+        sim.set_car(CarKind::CityCar);
+        while sim.car.telemetry().rpm < 4000.0 {
+            sim.tick(&go);
+            assert_eq!(shift_note(&sim.car), None, "in gear: nothing to say");
+        }
+        sim.queue_shift(true);
+        let mut notes: Vec<String> = Vec::new();
+        let mut ticks = 0;
+        loop {
+            sim.tick(&go);
+            ticks += 1;
+            match (sim.car.gearbox().phase, shift_note(&sim.car)) {
+                (ShiftPhase::Dog { .. }, Some(n)) => {
+                    assert!(n.starts_with("SHIFT 1 > 2: "), "{n}");
+                    let stage = n.split("  ").next().unwrap().to_string();
+                    if notes.last() != Some(&stage) {
+                        notes.push(stage);
+                    }
+                }
+                (ShiftPhase::Dog { .. }, None) => panic!("a change in progress not shown"),
+                _ if sim.car.gearbox().gear == 2 => break,
+                _ => {}
+            }
+            assert!(ticks < 6000, "the change did not finish");
+        }
+        let secs = ticks as f64 * crate::sim::DT;
+        assert!((1.0..2.5).contains(&secs), "an assisted change up took {secs:.2} s");
+        assert!(notes.len() >= 4, "stages shown: {notes:?}");
+        assert!(notes[0].ends_with("clutch in") && notes[1].ends_with("revs falling"), "{notes:?}");
+        // A second press while it works is ignored (the lever is busy).
+        while sim.car.telemetry().rpm < 3700.0 {
+            sim.tick(&go);
+        }
+        // Down to first at this speed would over-rev: refused, shown, then gone.
+        let mut shown = RefusalShown::default();
+        let code = |s: &crate::sim::Sim| s.car.telemetry().shift_refusal;
+        assert_eq!(shown.update(0.0, sim.car.gearbox().refusals, code(&sim)), None);
+        sim.queue_shift(false);
+        for _ in 0..200 {
+            sim.tick(&go);
+        }
+        assert_eq!((sim.car.gearbox().gear, code(&sim)), (2, 1));
+        let note = shown.update(10.0, sim.car.gearbox().refusals, code(&sim));
+        assert_eq!(note, refusal_note(1));
+        assert!(note.unwrap().contains("over-rev"));
+        assert_eq!(shown.update(10.0 + REFUSAL_SHOWN - 0.1, sim.car.gearbox().refusals, code(&sim)), note);
+        assert_eq!(shown.update(10.0 + REFUSAL_SHOWN + 0.1, sim.car.gearbox().refusals, code(&sim)), None);
+        // (A refusal already there when the HUD first looks is not news.)
+        assert_eq!(RefusalShown::default().update(0.0, sim.car.gearbox().refusals, code(&sim)), None);
+        assert!(refusal_note(2).unwrap().contains("other way") && refusal_note(0).is_none());
+        // By hand: a press takes the lever out of gear; the speeds are not matched, so
+        // it comes to rest in neutral, and the HUD says what the gears either side need.
+        sim.set_shift_assist(false);
+        sim.queue_shift(true);
+        let mut pushed = false;
+        for _ in 0..1500 {
+            sim.tick(&go);
+            if let Some(n) = shift_note(&sim.car) {
+                pushed |= n.contains("pushing the lever");
+            }
+        }
+        assert!(pushed, "the push was not shown");
+        let n = shift_note(&sim.car).expect("held in neutral");
+        assert!(n.starts_with("NEUTRAL  gearbox input ") && n.contains("3 needs ") && n.contains("1 needs "), "{n}");
+        assert!(matches!(sim.car.gearbox().phase, ShiftPhase::NeutralHeld { from: 2 }));
+        // As a keyboard or pad player does it (no clutch pedal: the clutch stays in while
+        // the lever is in neutral): off the throttle until the gearbox input has fallen to
+        // what third needs, then the lever again, and it goes in without a refusal.
+        let lift = RawInput { throttle: 0.0, ..go };
+        let needs = |sim: &crate::sim::Sim| {
+            let t = sim.car.telemetry();
+            0.5 * (t.wheels[2].spin_speed + t.wheels[3].spin_speed) * sim.car.params().driveline.overall_ratio(3).unwrap() * 60.0 / std::f64::consts::TAU
+        };
+        let mut waited = 0;
+        while sim.car.telemetry().gearbox_input_rpm > needs(&sim) + 40.0 {
+            sim.tick(&lift);
+            waited += 1;
+            assert!(waited < 8000, "the input never fell to third's speed ({:.0} rpm, needs {:.0})", sim.car.telemetry().gearbox_input_rpm, needs(&sim));
+        }
+        sim.queue_shift(true);
+        for _ in 0..1500 {
+            sim.tick(&lift);
+        }
+        assert_eq!(sim.car.gearbox().gear, 3, "by hand, revs matched: {:?}", sim.car.gearbox().phase);
+        assert_eq!(shift_note(&sim.car), None);
     }
 
     #[test]

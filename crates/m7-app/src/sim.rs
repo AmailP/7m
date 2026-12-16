@@ -88,6 +88,10 @@ pub struct Sim {
     pub steer_rate: f64,
     /// Count of teleports / resets (FFB fades out across them).
     pub resets: u32,
+    /// A gearbox without synchromesh is shifted for the driver (double declutching and
+    /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
+    /// only what the driver does with it. Kept across car and setup changes.
+    pub shift_assist: bool,
 }
 
 /// Low-pass cutoff for the force-feedback signals [Hz].
@@ -135,6 +139,7 @@ impl Sim {
             steer_torque: 0.0,
             steer_rate: 0.0,
             resets: 0,
+            shift_assist: true,
         };
         sim.reset_to_start();
         sim
@@ -146,6 +151,11 @@ impl Sim {
         } else {
             self.pending_down += 1;
         }
+    }
+
+    /// Whether a change of a gearbox without synchromesh is in progress.
+    pub fn shift_busy(&self) -> bool {
+        matches!(self.car.gearbox().phase, m7_physics::driveline::ShiftPhase::Dog { .. })
     }
 
     /// Neutral on the next tick; drops any shifts still queued.
@@ -187,7 +197,11 @@ impl Sim {
         if kind == self.kind {
             return;
         }
-        let mut car = Car::new(kind.params());
+        let mut p = kind.params();
+        if let Some(cb) = &mut p.driveline.crash_box {
+            cb.assist = self.shift_assist;
+        }
+        let mut car = Car::new(p);
         car.set_terrain(self.terrain.clone());
         self.car = car;
         self.kind = kind;
@@ -431,8 +445,24 @@ impl Sim {
     pub fn apply_params(&mut self, p: CarParams) -> Result<bool, String> {
         // In-place swap in the physics: the motion state carries over (geometry changes
         // rebuild the model, a brief hitch). On error the car is unchanged.
+        let mut p = p;
+        // (The shift assist is the driver's option, not part of a setup.)
+        if let Some(cb) = &mut p.driveline.crash_box {
+            cb.assist = self.shift_assist;
+        }
         self.car.apply_params(p)?;
         Ok(true)
+    }
+
+    /// Turn the shift assist of a gearbox without synchromesh on or off (a car with
+    /// synchromesh keeps the choice for the next one). A change in progress is finished
+    /// as it began.
+    pub fn set_shift_assist(&mut self, on: bool) {
+        self.shift_assist = on;
+        if self.car.params().driveline.crash_box.is_some() {
+            let p = self.car.params().clone();
+            let _ = self.apply_params(p);
+        }
     }
 
     /// Put all cones back where they started.
@@ -506,6 +536,12 @@ impl Sim {
         if self.pending_neutral {
             self.pending_neutral = false;
             self.car.shift_neutral();
+        }
+        // A gearbox without synchromesh makes one change at a time: the lever is busy until
+        // it is done (a second press would start it again from the beginning).
+        if self.shift_busy() {
+            self.pending_up = 0;
+            self.pending_down = 0;
         }
         // Edge-triggered shifts: true for exactly one physics call each.
         if self.pending_up > 0 {

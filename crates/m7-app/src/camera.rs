@@ -66,6 +66,9 @@ pub struct CamState {
     /// A fixed camera (world eye, world target), for `--shots` `look` shots: placed from
     /// scene data, no easing, no car.
     pub fixed: Option<([f64; 3], [f64; 3])>,
+    /// A camera fixed in the car (eye and target in the chassis frame, vertical field of
+    /// view in degrees), for `--eye`: a cabin seen from a chosen place.
+    pub car_eye: Option<(Vec3, Vec3, f32)>,
 }
 
 impl CamState {
@@ -90,6 +93,7 @@ impl Default for CamState {
             chase_pull: 1.0,
             initialised: false,
             fixed: None,
+            car_eye: None,
         }
     }
 }
@@ -558,6 +562,14 @@ fn update_camera(
         }
         return;
     }
+    if let Some((e, t, fov)) = st.car_eye {
+        let up = car.rotation * Vec3::Y;
+        *cam = Transform::from_translation(car.transform_point(e)).looking_at(car.transform_point(t), up);
+        if let Projection::Perspective(p) = &mut *proj {
+            p.fov = fov.to_radians();
+        }
+        return;
+    }
     let fov: f32 = match st.mode {
         CamMode::Chase => {
             // Look along the direction of travel (heading when slow or going backwards),
@@ -587,7 +599,7 @@ fn update_camera(
         }
         CamMode::Cockpit => {
             // Driver's eyes: the roadster's in the right-hand seat (+Z), inside the helmet
-            // (back faces culled); the hatchback's in the left-hand seat.
+            // (back faces culled); the hatchback's and the city car's in the left-hand seat.
             let eye = car.transform_point(Vec3::from_array(cc.eye));
             let look = car.rotation * Quat::from_rotation_z(-0.08);
             *cam = Transform {

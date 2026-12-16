@@ -180,6 +180,7 @@ pub fn driveline() -> DrivelineParams {
         upshift_sync_cut: 0.5,
         wheel_inertia_front: 0.55,
         wheel_inertia_rear: 0.75,
+        crash_box: None,
     }
 }
 

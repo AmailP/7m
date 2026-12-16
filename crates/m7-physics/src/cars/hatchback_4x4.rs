@@ -387,6 +387,9 @@ pub fn engine() -> EngineParams {
         limiter_band: 100.0,
         manifold_tau: 0.05,
         throttle_flow_k: 0.5,
+        // In-line four (pushrod, transverse), even firing every 180 deg.
+        cylinders: 4,
+        firing_deg: &crate::engine::FIRING_I4,
     }
 }
 
@@ -425,6 +428,7 @@ pub fn driveline() -> DrivelineParams {
         // (estimate).
         wheel_inertia_front: 0.45,
         wheel_inertia_rear: 0.42,
+        crash_box: None,
     }
 }
 

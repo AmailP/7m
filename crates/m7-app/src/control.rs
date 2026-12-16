@@ -71,6 +71,55 @@ fn engine_by_code(kind: CarKind, code: &str) -> Result<EngineParams, String> {
     kind.engine(code)
 }
 
+/// What "changed" and "default" are measured against: the default setup of a car as
+/// fitted now. On the city car that is with the tyre set that is on it (a fitted part
+/// like the engine, not a setting), and for every tyre setting but the pressures
+/// themselves, at the pressures it runs now (a pressure moves the tyre's stiffnesses
+/// with it; those have not been "changed").
+pub struct Defaults {
+    /// At the factory pressures.
+    pub factory: CarParams,
+    /// At the present pressures.
+    now: CarParams,
+}
+
+impl Defaults {
+    /// The defaults a tunable is compared with.
+    pub fn of(&self, t: &Tunable) -> &CarParams {
+        if tuning::is_pressure(t) {
+            &self.factory
+        } else {
+            &self.now
+        }
+    }
+}
+
+pub fn defaults(kind: CarKind, current: &CarParams) -> Defaults {
+    let mut factory = kind.params();
+    let mut now = factory.clone();
+    if let Some(set) = tuning::city_tyres(current) {
+        tuning::fit_city_tyres(&mut factory, set);
+        now = factory.clone();
+        for t in tuning::all().iter().filter(|t| tuning::is_pressure(t)) {
+            (t.set)(&mut now, (t.get)(current));
+        }
+    }
+    Defaults { factory, now }
+}
+
+fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::CityTyres, String> {
+    if !kind.crash_box() {
+        return Err(format!("the {} has one set of tyres", kind.label()));
+    }
+    tuning::city_tyres_by_key(key).ok_or_else(|| {
+        format!(
+            "unknown tyres '{key}'; the {} has: {}",
+            kind.label(),
+            tuning::CityTyres::ALL.map(tuning::city_tyres_key).join(", ")
+        )
+    })
+}
+
 fn err(msg: impl Into<String>) -> Value {
     json!({"ok": false, "error": msg.into()})
 }
@@ -128,7 +177,14 @@ pub fn apply_changes(
     }
     let mut p = sim.car.params().clone();
     let mut done = Vec::new();
-    for &(name, x) in changes {
+    // (Pressures first: a tyre's stiffnesses follow its pressure, and a stiffness given
+    // with it is meant as given.)
+    let pressures_first = |first: bool| {
+        changes
+            .iter()
+            .filter(move |(name, _)| tuning::find(name).is_some_and(tuning::is_pressure) == first)
+    };
+    for &(name, x) in pressures_first(true).chain(pressures_first(false)) {
         let (t, x) = check_change(sim.kind, &p, name, &json!(x))?;
         let old = (t.get)(&p);
         (t.set)(&mut p, x);
@@ -163,9 +219,9 @@ fn status(sim: &Sim) -> Value {
             })
         })
         .collect();
-    let def = sim.kind.params();
+    let def = defaults(sim.kind, sim.car.params());
     let changed: Vec<&str> = tuning::for_car(sim.car.params())
-        .filter(|(_, tn)| differs(tn, sim.car.params(), &def))
+        .filter(|(_, tn)| differs(tn, sim.car.params(), def.of(tn)))
         .map(|(_, tn)| tn.name)
         .collect();
     let mut v = json!({
@@ -191,6 +247,17 @@ fn status(sim: &Sim) -> Value {
     });
     if sim.kind.has_transfer() {
         v["four_wheel_drive"] = json!(sim.car.transfer_engaged());
+    }
+    if let Some(set) = tuning::city_tyres(sim.car.params()) {
+        v["tyres"] = json!(tuning::city_tyres_key(set));
+    }
+    if sim.kind.crash_box() {
+        // A gearbox without synchromesh: who matches the revs, and what it is doing.
+        v["shift_assist"] = json!(sim.shift_assist);
+        v["shift_in_progress"] = json!(sim.shift_busy());
+        if let Some(note) = crate::hud::shift_note(&sim.car) {
+            v["gearbox"] = json!(note);
+        }
     }
     v
 }
@@ -311,14 +378,23 @@ pub fn setup_from_json_for(
     if let Some(code) = doc.get("engine").and_then(Value::as_str) {
         p.engine = engine_by_code(kind, code)?;
     }
+    // (The tyre set before the values: the pressures and any tyre setting go on it.)
+    if let Some(key) = doc.get("tyres").and_then(Value::as_str) {
+        let set = tyres_by_key(kind, key).map_err(|e| format!("setup '{name}': {e}"))?;
+        tuning::fit_city_tyres(&mut p, set);
+    }
     if let Some(values) = doc.get("values") {
         let values = values
             .as_object()
             .ok_or_else(|| format!("setup '{name}': 'values' must be an object"))?;
-        for (k, v) in values {
-            let (t, x) =
-                check_change(kind, &p, k, v).map_err(|e| format!("setup '{name}': {e}"))?;
-            (t.set)(&mut p, x);
+        // (Pressures first, as in `apply_changes`.)
+        let pressure = |k: &str| tuning::find(k).is_some_and(tuning::is_pressure);
+        for first in [true, false] {
+            for (k, v) in values.iter().filter(|(k, _)| pressure(k) == first) {
+                let (t, x) =
+                    check_change(kind, &p, k, v).map_err(|e| format!("setup '{name}': {e}"))?;
+                (t.set)(&mut p, x);
+            }
         }
     }
     tuning::validate(&p).map_err(|e| format!("setup '{name}': {e}"))?;
@@ -420,14 +496,14 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "list_tunables" => {
             let filter = req.get("filter").and_then(Value::as_str).unwrap_or("");
             let p = ctx.sim.car.params();
-            let def = kind.params();
+            let def = defaults(kind, p);
             let list: Vec<Value> = tuning::for_car(p)
                 .filter(|(_, t)| t.name.contains(filter))
                 .map(|(_, t)| {
                     let (min, max) = tuning::range(t, kind);
                     json!({
                         "name": t.name, "label": t.label, "group": t.group.key(), "rebuild": t.rebuild,
-                        "value": sig((t.get)(p)), "default": sig((t.get)(&def)),
+                        "value": sig((t.get)(p)), "default": sig((t.get)(def.of(t))),
                         "unit": t.unit, "min": min, "max": max, "description": t.desc,
                     })
                 })
@@ -466,7 +542,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                 Some(code) => engine_by_code(kind, code)?,
                 None => ctx.sim.car.params().engine.clone(),
             };
-            let mut p = kind.params();
+            let mut p = defaults(kind, ctx.sim.car.params()).factory;
             p.engine = engine;
             let kept = apply(ctx, p)?;
             ctx.toasts.push(format!("setup: reset to default ({})", engine_code(&ctx.sim.car.params().engine)));
@@ -486,23 +562,36 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             Ok(json!({"old": old, "new": new, "car_kept_motion": true}))
         }
 
+        "set_tyres" => {
+            let set = tyres_by_key(kind, str_arg(req, "tyres")?)?;
+            let mut p = ctx.sim.car.params().clone();
+            let old = tuning::city_tyres(&p).map(tuning::city_tyres_key);
+            tuning::fit_city_tyres(&mut p, set);
+            let kept = apply(ctx, p)?;
+            ctx.toasts.push(format!("tyres: {}", set.name()));
+            Ok(json!({"old": old, "new": tuning::city_tyres_key(set), "car_kept_motion": kept}))
+        }
+
         "save_setup" => {
             let name = str_arg(req, "name")?;
             valid_setup_name(name)?;
             let p = ctx.sim.car.params();
-            let def = kind.params();
+            let def = defaults(kind, p);
             let mut values = Map::new();
             for (_, t) in tuning::for_car(p) {
-                if differs(t, p, &def) {
+                if differs(t, p, def.of(t)) {
                     values.insert(t.name.into(), json!(sig((t.get)(p))));
                 }
             }
             // (A roadster setup is written as before there was a second car: no "car".)
-            let doc = if kind == CarKind::Roadster {
+            let mut doc = if kind == CarKind::Roadster {
                 json!({"engine": engine_code(&p.engine), "values": values})
             } else {
                 json!({"car": kind.key(), "engine": engine_code(&p.engine), "values": values})
             };
+            if let Some(set) = tuning::city_tyres(p) {
+                doc["tyres"] = json!(tuning::city_tyres_key(set));
+            }
             crate::store::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
             let path = dir.join(format!("{name}.json"));
             let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
@@ -541,7 +630,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         other => Err(format!(
-            "unknown cmd '{other}'; commands: status, drive_summary, trace, list_tunables, set, reset_setup, set_engine, save_setup, load_setup, list_setups, reset_car, reset_to_start"
+            "unknown cmd '{other}'; commands: status, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start"
         )),
     }
 }
@@ -984,6 +1073,68 @@ mod tests {
     /// The hatchback 4x4: its own tunables (none of the roadster's limited-slip
     /// settings; asking for one is refused and changes nothing), no engine swap, its
     /// setups in its own folder, and a roadster setup is not loaded on it.
+    /// The city car on the control channel: its own tunables (tyre pressures; no fifth
+    /// gear, no limited slip), its tyre set as a fitted part, its setups in its own folder
+    /// holding both, the gearbox's state in the status.
+    #[test]
+    fn city_car_tunables_tyres_and_setups() {
+        let dir = tmpdir("city");
+        let mut s = sim();
+        s.set_car(CarKind::CityCar);
+        let v = call(&mut s, &dir, json!({"cmd": "list_tunables"}));
+        assert_eq!((v["ok"].as_bool(), v["car"].as_str()), (Some(true), Some("city-car")), "{v}");
+        let names: Vec<&str> = v["tunables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        for n in ["tyre.front.pressure", "tyre.rear.pressure", "driveline.ratio_4", "rear.camber_deg"] {
+            assert!(names.contains(&n), "{n} missing: {names:?}");
+        }
+        for n in ["driveline.ratio_5", "lsd.preload", "tyre.front.radial_stiffness"] {
+            assert!(!names.contains(&n), "{n} listed");
+        }
+        assert_eq!(value_of(&mut s, &dir, "tyre.front.pressure"), 1.2);
+        assert_eq!(value_of(&mut s, &dir, "tyre.rear.pressure"), 1.6);
+        let v = call(&mut s, &dir, json!({"cmd": "status"}));
+        assert_eq!((v["car"].as_str(), v["tyres"].as_str(), v["shift_assist"].as_bool()), (Some("city-car"), Some("radial"), Some(true)), "{v}");
+        assert_eq!(v["shift_in_progress"], false);
+        assert!(v.get("four_wheel_drive").is_none());
+        // Pressures: applied without a rebuild; out of range refused; not on another car.
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"tyre.front.pressure": 1.6, "tyre.rear.pressure": 1.3}}));
+        assert_eq!((v["ok"].as_bool(), v["car_kept_motion"].as_bool()), (Some(true), Some(true)), "{v}");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "set", "changes": {"tyre.rear.pressure": 4.0}}))["ok"], false);
+        // The other set of tyres: the pressures stay, and they are not "changes".
+        let v = call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "cross-ply"}));
+        assert_eq!((v["ok"].as_bool(), v["old"].as_str(), v["new"].as_str()), (Some(true), Some("radial"), Some("cross-ply")), "{v}");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "slicks"}))["ok"], false);
+        assert_eq!(value_of(&mut s, &dir, "tyre.front.pressure"), 1.6);
+        let v = call(&mut s, &dir, json!({"cmd": "status"}));
+        assert_eq!(v["tyres"], "cross-ply");
+        let mut changed: Vec<&str> = v["setup_changed_from_default"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+        changed.sort();
+        assert_eq!(changed, ["tyre.front.pressure", "tyre.rear.pressure"], "{v}");
+        // Saved in its own folder with the tyres, loaded back after a reset.
+        let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "soft-rear"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert!(v["path"].as_str().unwrap().contains("city-car"), "{v}");
+        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["tyres"].as_str(), v["setup"]["engine"].as_str()), (Some("city-car"), Some("cross-ply"), Some("0.5")));
+        assert_eq!(v["setup"]["values"], json!({"tyre.front.pressure": 1.6, "tyre.rear.pressure": 1.3}));
+        let grip = s.car.params().tyre_rear.muy;
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "radial"}))["ok"], true);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
+        assert_eq!(value_of(&mut s, &dir, "tyre.rear.pressure"), 1.6);
+        assert!(s.car.params().tyre_rear.muy > grip, "the radials grip more");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "soft-rear"}))["ok"], true);
+        assert_eq!(value_of(&mut s, &dir, "tyre.rear.pressure"), 1.3);
+        assert_eq!(tuning::city_tyres(s.car.params()), Some(tuning::CityTyres::CrossPly));
+        assert_eq!(s.car.params().tyre_rear.muy, grip);
+        // Not on another car; its setup is not the roadster's.
+        s.set_car(CarKind::Roadster);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "cross-ply"}))["ok"], false);
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"tyre.front.pressure": 1.5}}));
+        assert_eq!(v["ok"], false, "{v}");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "soft-rear"}))["ok"], false);
+        assert!(call(&mut s, &dir, json!({"cmd": "status"})).get("tyres").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn hatchback_tunables_and_setups_per_car() {
         let dir = tmpdir("hatch");

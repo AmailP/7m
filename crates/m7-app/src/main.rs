@@ -9,8 +9,13 @@
 //!                                     render N frames (default 240), save a screenshot, exit
 //!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
 //!                      brakes|aero_steering|driveline|frame|setups|controller|keyboard]
-//! `7m --car roadster|hatchback-4x4`  drive this car this run (default: the one last chosen
-//!                                     in the game, `car.json`; see `cars`)
+//! `7m --car roadster|hatchback-4x4|city-car`  drive this car this run (default: the one
+//!                                     last chosen in the game, `car.json`; see `cars`);
+//!                                     the city car's options for this run: `--paint NAME`
+//!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`,
+//!                                     `--sunroof open|closed`
+//! `7m --eye ex,ey,ez,tx,ty,tz[,fov]`  screenshots: a camera fixed in the car (chassis
+//!                                     frame), looking from the eye to the target
 //! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
 //!                                     (needs the baked `assets/scenes/<name>.m7scene`)
 //! `7m --road-roughness K`             road surface roughness scale on the real roads (default 1)
@@ -42,6 +47,7 @@ mod bench;
 mod camera;
 mod car_view;
 mod cars;
+mod city_cabin;
 mod cones;
 mod contact;
 mod control;
@@ -344,9 +350,15 @@ usage: 7m [options]
   --control             open the live-tuning control channel on 127.0.0.1:47777
                         (for the m7-mcp server); closed unless asked for
   --control-port N      the same on port N
-  --car NAME            drive this car this run: roadster or hatchback-4x4 (the
-                        default: the car last chosen in the game; saved from the
-                        drawer or the car key)
+  --car NAME            drive this car this run: roadster, hatchback-4x4 or city-car
+                        (the default: the car last chosen in the game; saved from
+                        the drawer or the car key)
+  --paint NAME          the city car's paint this run: pastel-blue, ivory, red, ...
+                        (the default: the one last chosen in the drawer)
+  --no-shift-assist     the city car's gearbox by hand this run: the lever does only
+                        what you do, you match the revs (see the manual)
+  --sunroof open|closed the city car's fabric roof this run (the default: as it
+                        was last left)
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
@@ -484,6 +496,11 @@ fn run(args: Vec<String>) {
     // `--car`); a choice made in a tool run is not saved.
     let tool_run = screenshot.is_some() || bench.is_some();
     let car_kind = cars::from_args(&args, tool_run);
+    // The city car's options: saved with the car chosen, or for this run (`--paint NAME`,
+    // `--no-shift-assist`, `--sunroof open|closed`).
+    let city_options = cars::options_from_args(&args, tool_run);
+    cars::set_city_paint(city_options.paint);
+    cars::set_city_sunroof(city_options.sunroof_open);
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -627,6 +644,10 @@ fn run(args: Vec<String>) {
         }
     }
 
+    app.world_mut()
+        .resource_mut::<SimRes>()
+        .0
+        .set_shift_assist(city_options.shift_assist);
     if car_kind != cars::CarKind::Roadster {
         app.world_mut().resource_mut::<SimRes>().0.set_car(car_kind);
     }
@@ -725,6 +746,21 @@ fn run(args: Vec<String>) {
             cam.set_orbit(v[0].to_radians(), v[1].to_radians(), v[2]);
         } else {
             warn!("--orbit needs yaw_deg,pitch_deg,dist");
+        }
+    }
+    // `--eye ex,ey,ez,tx,ty,tz[,fov_deg]`: a camera fixed in the car (chassis frame: X
+    // forwards, Y up, Z right, from mid-wheelbase on the ground line) looking from the eye
+    // to the target (screenshots of a cabin from a chosen place).
+    if let Some(e) = arg_value(&args, "--eye") {
+        let v: Vec<f32> = e.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        if v.len() == 6 || v.len() == 7 {
+            cam.car_eye = Some((
+                Vec3::new(v[0], v[1], v[2]),
+                Vec3::new(v[3], v[4], v[5]),
+                v.get(6).copied().unwrap_or(75.0).clamp(10.0, 120.0),
+            ));
+        } else {
+            warn!("--eye needs ex,ey,ez,tx,ty,tz[,fov_deg]");
         }
     }
     if let Some(h) = arg_value(&args, "--top-height").and_then(|v| v.parse::<f32>().ok()) {

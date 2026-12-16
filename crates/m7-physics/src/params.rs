@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, LeafAxle, MacPherson, StrutFriction, Suspension};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, TransverseLeaf};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
@@ -195,6 +195,11 @@ impl CarParams {
     /// driver.
     pub fn hatchback_4x4() -> CarParams {
         crate::cars::hatchback_4x4::params()
+    }
+
+    /// The small rear-engined city car of the 1960s, with a 75 kg driver.
+    pub fn city_car() -> CarParams {
+        crate::cars::city_car::params()
     }
 
     pub fn axle(&self, axle: usize) -> &Axle {

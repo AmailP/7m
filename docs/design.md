@@ -124,6 +124,95 @@ and the lower spring seat from the coil's free length.
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
   figure was found).
 
+## Vehicle data (the city car: `crates/m7-physics/src/cars/city_car.rs`)
+
+A small, rounded, rear-engined two-door city car of the 1960s (the 1965-72 version),
+`CarParams::city_car()`. The module header lists every figure with the kind of source it
+comes from (specification database or encyclopaedia, parts catalogue, sale listing,
+later magazine review, enthusiasts' forum quoting a period road test, workshop figures
+relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
+hardware dimensions were found, so most rates come from assumed hardware sized by a
+stated rule; each input stands on its own basis and none is adjusted to a performance
+figure.
+
+- Length 2.97 m, width 1.32 m, wheelbase 1.840 m, track 1.121 m front / 1.135 m rear,
+  tyres 125-12 (radius 0.255 m), ground clearance 130 mm (the model: 131 mm, at the
+  leaf's mounts). Turning circle 8.6 m: the steering travel is set from it (2.5 turns
+  lock to lock assumed; the box is a worm type, modelled as the equivalent rack over the
+  track rods' inner ends).
+- Mass 520 kg kerb (DIN, database), 595 kg with a 75 kg driver; front share 37.9 % with
+  the driver, 37.7 % at kerb, from the component masses (no published figure found).
+  Sprung CG 0.49 m. Unsprung: front corner 18 kg, rear arm and wheel 22 kg.
+- Engine: 499.5 cc air-cooled vertical twin behind the rear axle, 18 CV DIN (13.24 kW) at
+  4600 rpm and 31 Nm (published), net at the flywheel (fan and dynamo not subtracted
+  again). The torque speed (3500 rpm) and the curve elsewhere are estimates: above the
+  power peak torque falls about 13 % per 500 rpm (95 % of peak power at 5000 rpm, 80 %
+  at 5500), the usual fall of period small pushrod engines with one small carburettor,
+  not this engine's (none found). The model: 13.25 kW at 4600, 31 Nm at 3500. 360 degree
+  crank, the cylinders firing alternately, one each revolution
+  (`EngineParams::cylinders`, `firing_deg`; data only, the torque model is a cycle mean).
+  Friction scaled from the roadster's by displacement (1.8 bar motoring mean effective
+  pressure at 4600 rpm). No limiter and no factory maximum speed found: valve float is
+  assumed from 5000 rpm and modelled as the torque fading to nothing by 5500 rpm (the
+  fuel-cut ramp used as a fade).
+- Gearbox without synchromesh (`DrivelineParams::crash_box`, below), four speeds 3.700,
+  2.067, 1.300, 0.875 (a sale listing; workshop figures relayed by a reviewer, 4th also
+  listed as 0.872), reverse 5.14 (unsourced, flagged); final drive 41/8 (parts catalogue;
+  workshop, relayed), open differential in the transaxle casing bolted to the body
+  (`DiffMount::Body`), half shafts with joints to the rear wheels. Efficiency 0.87 in
+  every gear (all indirect; textbook 0.86-0.88). The engine turns about +X (timing end
+  rearwards, clockwise seen from it; assumed).
+- Front: a transverse leaf spring that is also the lower locating member
+  (`TransverseLeaf`, below), upper wishbones, kingpin carriers, separate telescopic
+  dampers, no anti-roll bar. Three leaves 45 × 4.5 mm, mounts ±200 mm (assumed: sized for
+  about 500 MPa static stress; the model's is 561 MPa): heave rate 8.3 kN/m at each eye,
+  roll rate 13.7 kN/m (1.65 times), ride frequency 1.41 Hz.
+- Rear: semi-trailing arms (`SemiTrailing`), pivot axis swept 25 degrees and level
+  (assumed; no drawing found), coil springs (11 mm wire, 101 mm outside, 6 coils,
+  assumed: 33 kN/m, 1.39 Hz) and separate dampers. Camber -0.073 deg/mm, roll centre
+  169 mm, toe-out 0.37 deg at ±60 mm; the contact path's slope at ride height 0.31, so
+  the rear lifts by 0.31 times the difference of the outer and inner side forces (the
+  cornering test prints it).
+- Drums all round, 170 mm with 170 × 31 mm shoes (workshop, relayed), leading-trailing
+  shoes (brake factor 2.0), 3/4 in front and 5/8 in rear wheel cylinders, 3/4 in master
+  cylinder, pedal ratio 4.5 (assumed): 382 / 266 Nm per wheel at a 500 N pedal, 59 %
+  front (ideal at 0.8 g: 58 %).
+- Tyres: built on their own basis, not scaled from another car's. Reference load 2650 N
+  (load index 62 assumed for a period 125-12). `TyreSet::Radial` (fitted): peak friction
+  0.88 lateral / 0.92 longitudinal at the reference load, load sensitivity -0.10 (0.94
+  at 900 N, 0.85 at 3500 N), cornering coefficient 0.17 per degree at 1.6 bar;
+  `TyreSet::CrossPly`: 0.80 / 0.85, 0.13 per degree, gentler fall-off, longer
+  relaxation. With these stiffnesses the lateral peaks fall at about 11 (radial) and 16
+  (cross-ply) degrees at the reference load, later than the 6-8 / about 9 degrees a
+  reviewer estimated; the stiffness that would give those (0.22-0.28 per degree) is
+  more than a narrow tyre at 1.2-1.6 bar is expected to have, so it is not used. Which
+  construction the cars left the factory on is unclear (parts suppliers list a radial as
+  original); both sets are kept. Pressures 1.2 / 1.6 bar (workshop, relayed). Pressure
+  sets the radial rate (proportional), the cornering stiffness (∝ (p / 1.6)^0.4 radial,
+  ^0.5 cross-ply; assumed relation of the published order) and rolling resistance
+  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); `city_car::params_with` takes
+  other pressures.
+- Aero: Cd 0.46 (estimate: no measurement found for this car; the published 0.38 has
+  none behind it; period small cars measured 0.45-0.48) × 1.44 m² (the front view's
+  sections, 0.82 of width × height).
+- Body: unibody as a coarse equivalent beam frame, torsional stiffness 3370 Nm/deg (about
+  3500 assumed: a small unibody with an opening fabric roof); fuel tank and spare wheel in
+  the front compartment, engine (62 kg), gearbox and final drive (28 kg), battery and
+  silencer at the back.
+
+Against the period figures: top speed 100.2 km/h at 4830 rpm in 4th (period "over 95
+km/h"), power-limited below the valve-float fade: 316 N of drag and 98 N of rolling
+resistance take 11.5 kW at the wheels. 0-80 km/h 33.2 s (database 28.6 s, of unclear
+origin) and 0-50 mph 33.6 s (a period road test of the earlier car: 31 s), with the
+assisted changes' 1.6-2.1 s each. Cornering on a 20 m circle (ground-plane lateral
+acceleration, speed × yaw rate): understeer gradient 0.87 deg/g of road-wheel angle at
+the factory pressures, 0.15 with 1.6 / 1.6 bar, -0.29 (oversteer) with the rear at 1.0
+bar; roll 10.5 deg/g; limit 0.71 g radial, 0.61 g cross-ply. Lift-off at 0.87 of the
+limit tightens the line (curvature up 19 % in 1.25 s, sideslip 2.7 degrees at most) and
+the car does not spin; trail braking into the same circle from 60 km/h does not spin
+either (sideslip at most 2.6 degrees). No period handling figures were found; these are
+the model's, not validated.
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
@@ -144,13 +233,19 @@ description, so a new car needs no change to the stepping code. The parts:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
   the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
-  coordinate) and `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates).
+  coordinate), `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates),
+  `TransverseLeaf` (a transverse leaf as lower locating member and spring, with upper
+  wishbones; 1 coordinate per corner) and `SemiTrailing` (an arm turning about the axis
+  through two body pivots; 1 coordinate per corner).
   Spring/damper rates and stops (`front_coilover`, `rear_coilover`) and bar rates
   (`front_arb`, `rear_arb`) are per axle; the kind says where they act. A kind may give
   more units than one per wheel: each unit has a law (coil-over: spring, damper and stops;
-  damper only: damper and stops; leaf: spring rate and inter-leaf friction) and acts
-  between an assembly point and one frame node, or a point weighted between two frame
-  nodes (a leaf between its eye and its shackle).
+  damper only: damper and stops; spring only; leaf: spring rate and inter-leaf friction)
+  and acts between an assembly point and one frame node, or a point weighted between two
+  frame nodes along X (a leaf between its eye and its shackle) or along Z (a transverse
+  leaf's eye outside its two mounts, the far mount pulled down). A kind may also carry
+  its own anti-roll coupling between two points of its left and right assemblies (the
+  transverse leaf's), which then replaces the bar.
 - **Drive layout** (`DriveLayout`): crank axis and engine mount nodes; the axle the
   gearbox drives and its final drive (`DiffKind::Open` or `ClutchLsd`, using the
   driveline's `lsd_*` settings; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
@@ -173,8 +268,7 @@ axle's wheels; with free-wheeling hubs that inertia counts only while the lever 
 reaches its carrier (gearbox output less what the transfer takes), not the full gearbox
 torque.
 
-Trailing and semi-trailing arms and a transverse leaf would be further independent kinds
-built from links and plane rows.
+A plain trailing arm is a `SemiTrailing` with its axis square to the car.
 
 ## Physics model
 
@@ -265,6 +359,32 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   load), and inter-leaf friction adds a Coulomb force proportional to the leaf's load that
   only ever opposes the motion. The roll centre is at the hangers' mean height. The final drive
   sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
+- **Transverse leaf front corner (×2)**: the kingpin carrier is located by the upper
+  wishbone (two links), the tie rod and the leaf's half as its kinematic equivalent: the
+  leaf, mounted at two points `±c` on rubber-padded supports it can rotate on, bends
+  outboard of its mount (overhang `a`) as a cantilever (δ₁) and, between the mounts, the
+  pack rotates at the support (δ₂, a uniform moment in heave). The eye's path shortens by
+  ∫ w′²/2: 3δ₁²/5a for the cantilever's (uniform section), δ₂²/2a for the rotation and
+  δ₁δ₂/a across, so it moves on an arc of radius a / (1 + 0.2 r²), r = δ₁ / (δ₁ + δ₂),
+  about a point `pivot_fraction` of the way from the mount to the eye (3 % for the city
+  car: nearly the mount itself). Two links from that point, 0.1 m ahead and behind it,
+  to the eye stand for the leaf's width (its in-plane stiffness taken as rigid). Rates:
+  graduated leaves outboard (equal stress), the full pack between the mounts; heave
+  rate per eye E n b t³ / (6a³ + 12a²c), roll rate E n b t³ / (6a³ + 4a²c) (in roll the
+  centre span bends in an S, stiffer than the uniform bend). The heave rate is a leaf
+  unit at the eye (with inter-leaf friction) pushing up from the near mount and pulling
+  the far mount down in the overhang's lever proportions; the difference, half the roll
+  rate less the heave rate, is a coupling of the two eyes' vertical travel reacted at the
+  mounts and the crossmember: the anti-roll stiffness comes from the two-point mounting,
+  with no bar. Separate dampers.
+- **Semi-trailing arm (×2)**: the arm, hub and wheel turn about the axis through two body
+  pivots: three plane rows (normals x, y, z) hold the inner pivot, two with normals
+  square to the axis hold the outer one on it (a revolute joint). Camber and toe change
+  with travel by the axis' transverse and fore-aft components; the roll centre and the
+  jacking follow from it (the contact point's path, its slope dz/dy the jacking force
+  per unit side force at that wheel). The half shaft has joints and slides, so it does
+  not locate the wheel; its torque is taken about the wheel's own axis (the joints'
+  secondary couples left out). A coil spring (spring-only unit) and a separate damper.
 
 Per derivative evaluation and assembly: Newton-solve the pose from the link-length
 constraints (warm-started), get velocities from the same Jacobian, then a Newton–Euler
@@ -341,6 +461,43 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   together by projected Gauss–Seidel. No stiff friction curves, no chatter at zero speed.
 - Automatic clutch (default) with anti-stall and launch slip; a clutch pedal overrides.
   Sequential shifts with a torque cut and an automatic blip on downshifts.
+- **Gearbox without synchromesh** (`DrivelineParams::crash_box`; `None` is the
+  synchromesh box above, unchanged). Each gear is engaged by a dog sleeve; nothing
+  matches the speeds but the driver. In neutral the gearbox input side (clutch disc,
+  input shaft, layshaft cluster, free gears; 0.006 kg m² for the city car, assumed) is a
+  body of its own (`Gearbox::input_omega`), stepped once per step outside the RK4 stages
+  (as the rest of the gearbox state; the state vector is unchanged): the clutch couples
+  it to the engine as a saturated momentum exchange, drag slows it. The lever pushed
+  towards a gear engages it only if the dogs' relative speed is below the gap angle over
+  the sleeve's travel time (20 degrees in 25 ms: 14 rad/s); the engagement exchanges
+  momentum between the input side (with the engine if the clutch holds it) and the
+  driven wheels. Above that the dog faces clash. The torque at the dogs while they do is
+  a **placeholder**: dog-face friction μ F r (0.53 Nm, `Telemetry::grind_torque`,
+  `grind_rpm`) between the input side and the output for as long as the lever is pushed
+  (0.4 s). The real clash is tooth-tip impacts at the dogs' passing rate, whose
+  impulses are not modelled; the passing rate (dogs × relative speed / 2π,
+  `Telemetry::grind_rate`) is given for the sound as the grind's intensity. Then the
+  lever comes back to neutral (`ShiftPhase::NeutralHeld`; the next push starts from the
+  gear before). The driver can also put the lever in neutral and hold it there
+  (`Car::shift_neutral`), clutch or not, and push into a gear when the speeds match: a
+  clutchless change with the revs matched engages. The game's assist
+  (`CrashBox::assist`) shifts as a competent driver double-declutches: clutch out,
+  neutral, clutch in and the engine brought to the new gear's input speed (closed
+  throttle on an upshift, a blip on a downshift), clutch out, push only within half the
+  tolerance, clutch in. It refuses, as a driver would, a downshift whose input speed
+  would pass the limit and a gear against the direction of travel (reverse while
+  rolling forwards, a forward gear while rolling backwards), at the start and at every
+  step of the change (the speed can change meanwhile), and gives up a change that has
+  not completed in `change_timeout` (4 s): the old gear kept if it is still in,
+  otherwise the lever held in neutral with the clutch released; the reason is in
+  `Telemetry::shift_refusal` (1 over-rev, 2 direction, 3 time). A new lever input
+  cancels a change in any phase (back into the old gear before it is out, otherwise
+  neutral held). The city car's assisted changes take 1.6-2.1 s up (the engine has to
+  slow by about 2000 rpm on its own friction) and 0.7-0.8 s down. With the assist off, a
+  mismatched push grinds and is refused; selecting first at rest with the clutch
+  pressed, or a hand-made double declutch, engages. Not modelled: the dogs' angular
+  position (a matched push always finds a gap), the sleeve's axial dynamics, the
+  impacts, gear wear.
 
 ### 6. Integration (`integrate`, `car`)
 
@@ -396,6 +553,27 @@ reaction torques plus the torques on the crank and the half shafts sum to zero, 
 front-drive car with the lever out and in (rear final drive in the axle) and the
 roadster, and that the propeller shaft's power (its torque times its speed) is positive
 and covers the rear half shafts' power, which a shaft torque of the wrong sense fails.
+
+`tests/city_car.rs` checks the city car the same way: rest state (mass, distribution,
+corner loads, ride height, clearance, torsional stiffness, CG height, yaw index), the leaf
+stress and rates and the coil rate from their dimensions, ride frequencies, brake
+torques and line pressure, the engine against the published power and torque and its
+friction as a mean effective pressure and the fall beyond the power peak, 0-80 km/h and
+top speed (regression bands with the force balance printed; the top speed's engine speed
+below the valve-float fade), the assisted changes' times, braking from 80 km/h,
+steady-state cornering with the rear jacking force printed, the balance at three pairs
+of pressures, lift-off and trail braking near the limit (printed; the cars' fault-free
+running checked, spinning reported, not asserted), steering sign, bounce and pitch, the
+kinematic curves of both axles (camber, toe, track, roll centre, the contact path's
+slope) and the turning circle, energy (rigid body, no damping; the leaf's friction only
+dissipates), the gearbox without synchromesh (matched engagement at rest, a refused
+unmatched downshift with grinding then a hand-made double declutch, a refused clutchless
+upshift, a matched clutchless change from the lever held in neutral, assisted changes up
+and down without grinding, the assist's refusals of reverse while rolling forwards,
+first while rolling backwards and over-revving downshifts at the start and during the
+change, cancelling by the lever, the time limit), both tyre sets' curves and load
+sensitivity, the step cost against the other cars and abusive driving. The unit test
+`driveline_reaction_torques_close` includes it (transaxle on the body, crank along +X).
 
 `tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up

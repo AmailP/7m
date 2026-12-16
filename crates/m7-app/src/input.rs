@@ -236,7 +236,7 @@ pub(crate) fn gather_input(
         view.body_mode = view.body_mode.next();
     }
     if just(Action::Engine) && sim.0.kind.engine_swap() {
-        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the hatchback has one engine).
+        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the other cars have one engine).
         use m7_physics::engine::EngineParams;
         let next = if sim.0.car.params().engine.id == "2.0" {
             EngineParams::i4_1600()
@@ -252,6 +252,17 @@ pub(crate) fn gather_input(
         info!("car: {}", next.label());
         if choice.persist {
             if let Err(e) = crate::cars::save_to(&crate::cars::file(), next) {
+                warn!("{e}");
+            }
+        }
+    }
+    if just(Action::Sunroof) && crate::cars::toggle_sunroof(sim.0.kind) {
+        // The city car's fabric roof (the other cars have none: nothing happens); saved
+        // with its other options.
+        let o = crate::cars::city_options_now(sim.0.shift_assist);
+        info!("sunroof: {}", if o.sunroof_open { "open" } else { "closed" });
+        if choice.persist {
+            if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
                 warn!("{e}");
             }
         }
