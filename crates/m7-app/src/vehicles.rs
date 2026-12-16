@@ -3612,25 +3612,13 @@ fn side_moulding(
     }
 }
 
-/// 3.43 × 1.50 × 1.47 m, wheelbase 2.17 m, track 1.254 / 1.258 m, tall narrow tyres on
-/// 13-inch steel wheels (145 section, 0.56 m), overhangs 0.64 / 0.62 m, 0.18 m clear of the
-/// ground. The two-wheel-drive hatchback's family shape, later series, standing higher: a
-/// short bonnet rising to the scuttle with an air vent offset to the right, a screen raked
-/// about 42 degrees, a roof with pressed ribs rising a little to the back, a tailgate raked
-/// about 45 degrees down to an upright tail with slim upright lamps at the corners; one-piece
-/// door glass, a black B pillar, a rear side window with a raked rear edge; a crease under
-/// the level window line, a wide dark protective band low along the sides joining the lips
-/// of the wheel arches, deep dark bumpers wrapped round the corners to the arches; the
-/// face one band under the bonnet edge (plain black grille between near-square lamps,
-/// corner indicators); mud flaps behind every wheel; under the tail the rigid axle with
-/// its offset differential, leaf springs, the propeller shaft and a cross silencer.
-/// Lamp variants by colour index as the hatchback's (`hatch_variant`).
-fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
-    let (_, amber, fogs) = hatch_variant(colour);
-    let kind = VehicleKind::Hatchback4x4;
-    let sp = spec(kind);
-    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = 0.36;
+/// The hatchback 4x4's wheel-arch radius [m].
+const HATCH_4X4_ARCH: f32 = 0.36;
+
+/// The hatchback 4x4's key sections, front to back.
+fn hatch_4x4_keys() -> Vec<Sec> {
+    let [xf, xr] = spec(VehicleKind::Hatchback4x4).axle_x();
+    let ra = HATCH_4X4_ARCH;
     // (x, underside, [crease, window sill, top], [half width at the crease, the sill and
     // the roof edge], how much wider the foot of the side is than the crease, roof edge
     // radius, crown)
@@ -3649,7 +3637,7 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         crown,
         soft: 0.0,
     };
-    let keys = vec![
+    vec![
         // Upright face under the bonnet's leading edge.
         k(1.640, 0.58, [0.78, 2.0, 0.796], [0.672, 0.668, 0.660], 0.0, 0.03, 0.004),
         k(1.622, 0.34, [0.78, 2.0, 0.812], [0.680, 0.676, 0.668], 0.0, 0.03, 0.006),
@@ -3668,14 +3656,67 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         k(-1.235, 0.35, [0.925, 1.004, 1.437], [0.706, 0.668, 0.578], 0.016, 0.07, 0.006),
         k(-1.615, 0.40, [0.925, 1.000, 1.054], [0.697, 0.675, 0.590], 0.010, 0.05, 0.004),
         k(-1.652, 0.42, [0.925, 1.000, 0.985], [0.690, 0.686, 0.640], 0.010, 0.03, 0.0),
-    ];
-    let body = Body {
-        keys: keys.clone(),
-        arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    ]
+}
+
+/// The hatchback 4x4's extra section stations: the window edges in front of and behind
+/// the B pillar's panel (the door glass's front edge, the rear side window's front edge).
+const HATCH_4X4_WINDOW_EDGES: [f32; 2] = [0.60, -0.494];
+
+/// The hatchback 4x4's body as lofted: its key sections and the arch cut-outs.
+fn hatch_4x4_body() -> Body {
+    let sp = spec(VehicleKind::Hatchback4x4);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    Body {
+        keys: hatch_4x4_keys(),
+        arches: vec![(xf, HATCH_4X4_ARCH, rw), (xr, HATCH_4X4_ARCH, rw)],
+    }
+}
+
+/// Where the hatchback 4x4's screen meets the bonnet (model frame x) [m]: a key section.
+pub fn hatch_4x4_screen_foot() -> f32 {
+    spec(VehicleKind::Hatchback4x4).axle_x()[0] - HATCH_4X4_ARCH
+}
+
+/// The hatchback 4x4's shell section at the station `x` (model frame): the ring of points
+/// from the right side's underside (+Z) up round the crown (index 8) and down the left,
+/// the very points the body lofts there. Only a station's ring is the skin: the loft joins
+/// neighbouring stations with straight quads, and a ring asked for between them would
+/// not lie on those (the heights' clamps kink across a span, as near x 0.66 between the
+/// screen's foot and the door glass's edge). So `x` must be one of the loft's stations
+/// (key sections, window edges, arch samples); anything else panics.
+pub fn hatch_4x4_ring(x: f32) -> Vec<Vec3> {
+    let body = hatch_4x4_body();
+    let secs = body.sections(&HATCH_4X4_WINDOW_EDGES);
+    let Some(s) = secs.iter().find(|s| (s.x - x).abs() < 1e-5) else {
+        panic!("x {x} is not one of the hatchback 4x4's section stations");
     };
+    ring(s).to_vec()
+}
+
+/// 3.43 × 1.50 × 1.47 m, wheelbase 2.17 m, track 1.254 / 1.258 m, tall narrow tyres on
+/// 13-inch steel wheels (145 section, 0.56 m), overhangs 0.64 / 0.62 m, 0.18 m clear of the
+/// ground. The two-wheel-drive hatchback's family shape, later series, standing higher: a
+/// short bonnet rising to the scuttle with an air vent offset to the right, a screen raked
+/// about 42 degrees, a roof with pressed ribs rising a little to the back, a tailgate raked
+/// about 45 degrees down to an upright tail with slim upright lamps at the corners; one-piece
+/// door glass, a black B pillar, a rear side window with a raked rear edge; a crease under
+/// the level window line, a wide dark protective band low along the sides joining the lips
+/// of the wheel arches, deep dark bumpers wrapped round the corners to the arches; the
+/// face one band under the bonnet edge (plain black grille between near-square lamps,
+/// corner indicators); mud flaps behind every wheel; under the tail the rigid axle with
+/// its offset differential, leaf springs, the propeller shaft and a cross silencer.
+/// Lamp variants by colour index as the hatchback's (`hatch_variant`).
+fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
+    let (_, amber, fogs) = hatch_variant(colour);
+    let kind = VehicleKind::Hatchback4x4;
+    let sp = spec(kind);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = HATCH_4X4_ARCH;
+    let body = hatch_4x4_body();
     // (the same shell without the arch cut-outs: the surface the mouldings lie on)
     let plain = Body {
-        keys,
+        keys: body.keys.clone(),
         arches: Vec::new(),
     };
     let panels = HatchPanels {
@@ -3685,7 +3726,7 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         windows: [(0.60, -0.40), (-0.494, -1.235)],
         b_pillar: (-0.40, -0.494),
     };
-    hatch_loft(vm, &body, &panels, &[0.60, -0.494], paint, MATT_BLACK);
+    hatch_loft(vm, &body, &panels, &HATCH_4X4_WINDOW_EDGES, paint, MATT_BLACK);
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
@@ -5524,6 +5565,62 @@ mod tests {
         )
         .unwrap();
         println!("{}: {} triangles written to {dir}", kind.name(), vm.triangles());
+    }
+
+    /// The hatchback 4x4 is the shape it was before its cockpit took points from its body
+    /// (`hatch_4x4_ring`): every paint's parked mesh and driven body (positions, normals,
+    /// colours, body then glass) and the driven car's rear axle hash as they did then, bit
+    /// for bit (FNV-1a, as `vehicle_dump` writes them). Recorded from the code at commit
+    /// 8f450b7, before the body's sections moved into `hatch_4x4_keys`.
+    #[test]
+    fn hatchback_4x4_is_unchanged() {
+        fn fnv(ms: &[&MeshBuilder]) -> u64 {
+            let mut h = 0xcbf29ce484222325u64;
+            for m in ms {
+                for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
+                    for f in p.iter().chain(n.iter()).chain(c.iter()) {
+                        for b in f.to_le_bytes() {
+                            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                }
+            }
+            h
+        }
+        let was: [((usize, u64), (usize, u64)); 16] = [
+            ((1484, 0x8bdf58917731b180), (1132, 0x622af39181fb3db1)),
+            ((1488, 0x88b7fff9fbf1cd48), (1136, 0xba1375923641afc9)),
+            ((1488, 0xb6a9adf71be5d9a8), (1136, 0x9a88aba50e80f8b9)),
+            ((1484, 0xa0194270df0066cc), (1132, 0x41e3d7cacd3bee25)),
+            ((1484, 0xdc06401db70880e4), (1132, 0x9b6f7577d8c15a4d)),
+            ((1488, 0x9ee1170d5a4a092c), (1136, 0xdd18a02542ff3c35)),
+            ((1488, 0x277bf2544931798c), (1136, 0x42f90da12d6c0565)),
+            ((1484, 0xdad2dbec7b00d0e4), (1132, 0x3cdde7463204b67d)),
+            ((1484, 0xeeaa6c67d029b008), (1132, 0x08d98af302be15b9)),
+            ((1488, 0x50e9ee875b986848), (1136, 0xfa566b51ff302699)),
+            ((1488, 0xc85ad426afd3d594), (1136, 0x82afb8f3de128cfd)),
+            ((1484, 0xe6b42a18cc73b2d4), (1132, 0x7301ebb04e33894d)),
+            ((1484, 0x260bf77fa9232178), (1132, 0x7b91e6c7a8f5d269)),
+            ((1488, 0x411e2d6793a1cf6c), (1136, 0x5c0153bb0922fed5)),
+            ((1488, 0x09452165b852e604), (1136, 0xf7c3a3081f69efdd)),
+            ((1484, 0x3a22e613d99d35ac), (1132, 0x1e3bf0491986b305)),
+        ];
+        for (colour, (parked, driven)) in was.into_iter().enumerate() {
+            let vm = build(VehicleKind::Hatchback4x4, colour);
+            assert_eq!(
+                (vm.triangles(), fnv(&[&vm.body, &vm.glass])),
+                parked,
+                "colour {colour}"
+            );
+            let d = build_driven(VehicleKind::Hatchback4x4, colour);
+            assert_eq!(
+                (d.triangles(), fnv(&[&d.body, &d.glass])),
+                driven,
+                "colour {colour}"
+            );
+            let axle = d.axle.as_ref().expect("the 4x4's rigid axle");
+            assert_eq!(fnv(&[axle]), 0xb8184647f31e72f5, "colour {colour}");
+        }
     }
 
     /// The cup hatchback as it was fitted: every paint's mesh (positions, normals, colours,
