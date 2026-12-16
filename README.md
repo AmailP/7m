@@ -105,6 +105,17 @@ axle twister, ruts, steps, a ditch and crests, to try each car on (`7m --at offr
 
 ![The hatchback 4x4 twisted on the axle twister](docs/img/training-twister.png)
 
+Through the east wall, the Scrub Loop: a 1.31 km off-road lap with a water splash, a sand
+berm, a 30 % hill and a 40 % crest, ruts, a camber, moguls, mud and log steps
+(`7m --at circuit`). Through the south wall, the Test Yard: an asphalt driving-school
+course from slalom and wet pad to a hill start and reversing into a parking gap
+(`7m --at yard`). Both are timed, with best times kept per car (see
+[timed runs](docs/manual.md#timed-runs)).
+
+![The hatchback 4x4 before the Scrub Loop's hill, the 40 % crest and the ruts beyond](docs/img/scrub-loop.png)
+
+![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car and the cup
 hatchback came after version 0.2.1: until the next release they are in a build from source
 ([developing](docs/developing.md)), not in the packages above.

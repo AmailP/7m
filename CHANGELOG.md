@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Two more places outside the parking lot, each through a new gate. Through the east
+  wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
+  splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
+  crest, 20 cm ruts down the far side, a 25 % camber, moguls, a mud chicane round a
+  banked hairpin, log steps of 15 to 25 cm and a banked hairpin home). Through the south
+  wall, the Test Yard: an asphalt driving-school course of ten challenges (start box,
+  slalom, a lap of a wet pad with 0.71 of the dry grip, a drift exit gate, offset gates,
+  a stop box, a full turn, a figure of eight, a hill start on a 12 % ramp, reversing
+  into a gap between two parked cars). `--at circuit`, `--at yard` and `--at` with a
+  station's or challenge's name (`circuit-hill`, `yard-park`, ...). The water splash is
+  a dip with a wet bed: there is no water in the physics yet.
+- Timed runs on both: the clock, penalties (2 s a cone knocked over, 10 s a gate or
+  challenge missed, 3 s over a stop line) and the next station at the top of the
+  screen; flying laps on the loop, and the furthest station for a car that cannot get
+  round; best times per place and car saved in `best_times.json`. Y (gamepad d-pad up,
+  or a wheel button bound to **restart run**) restarts the run.
 - An off-road training area outside the parking lot, through a new gate in the middle
   of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
   clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10

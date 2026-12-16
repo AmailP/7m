@@ -27,6 +27,10 @@
 //!                                     or at a town on it, right-hand lane, facing west
 //! `7m --at offroad|KEY`               in the lot: start in the training area outside the west
 //!                                     gate, or before one of its pieces (`ramp-20`, `dry-sand`, ...)
+//! `7m --at circuit[-STATION]`         in the lot: start on the circuit outside the east gate,
+//!                                     before its line or a station (`circuit-hill`, ...)
+//! `7m --at yard[-CHALLENGE]`          in the lot: start in the yard outside the south gate, in
+//!                                     its start box or before a challenge (`yard-park`, ...)
 //! `7m --control` / `7m --control-port N`
 //!                                     open the live-tuning control channel on 127.0.0.1
 //!                                     (default port 47777; closed unless asked for)
@@ -52,10 +56,16 @@ mod bench;
 mod camera;
 mod car_view;
 mod cars;
+mod circuit;
+mod circuit_view;
 mod city_cabin;
 mod cup_cabin;
 mod cones;
 mod contact;
+mod course_run;
+#[cfg(test)]
+mod course_tests;
+mod courses;
 mod control;
 #[cfg(test)]
 mod crash_tests;
@@ -99,6 +109,8 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod test_yard;
+mod test_yard_view;
 mod training;
 mod training_view;
 mod tuning;
@@ -191,14 +203,21 @@ fn place_car(sim: &mut sim::Sim, at: &str) {
             }
         }
     } else if !at.contains(',') && sim.road.is_none() {
-        // The lot: a start point of the training area (`--at offroad`, `--at ramp-20`).
+        // The lot: a start point of the training area (`--at offroad`, `--at ramp-20`),
+        // the circuit (`--at circuit`, `--at circuit-hill`) or the yard (`--at yard`,
+        // `--at yard-park`).
         let area = training::Area::new();
-        match area.start(at) {
+        let (c, y) = (circuit::Circuit::new(), test_yard::TestYard::new());
+        match area.start(at).or_else(|| c.start(at)).or_else(|| y.start(at)) {
             Some((p, yaw)) => sim.teleport(p, yaw),
             None => {
+                let mut names: Vec<String> =
+                    area.start_names().iter().map(|s| s.to_string()).collect();
+                names.extend(c.start_names());
+                names.extend(y.start_names());
                 let e = format!(
                     "no start point '{at}' in the lot (known: {})",
-                    area.start_names().join(", ")
+                    names.join(", ")
                 );
                 warn!("--at: {e}");
                 eprintln!("7m --at: {e}");
@@ -396,10 +415,15 @@ usage: 7m [options]
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
   --at X,Z[,YAW] | --at STATION | --at TOWN | --at offroad | --at PIECE
+  --at circuit[-STATION] | --at yard[-CHALLENGE]
                         start there: a position, or on a road scene a station of the
                         route in metres or a town's name (facing west), or in the
                         lot's off-road training area (offroad: outside the gate;
-                        or before a piece: dry-sand, ramp-20, twister, ...)
+                        or before a piece: dry-sand, ramp-20, twister, ...), on the
+                        circuit outside the east gate (circuit: before its line;
+                        circuit-hill, circuit-moguls, ...) or in the test yard
+                        outside the south gate (yard: its start box; yard-wet-pad,
+                        yard-park, ...)
   --road-roughness K    road surface roughness on the real road: 0 = glass smooth,
                         1 = as baked (default), 2 = twice as rough
   --setup NAME          start on a saved setup or a built-in one (road: for the real
@@ -583,6 +607,10 @@ fn run(args: Vec<String>) {
     )
     .insert_resource(SimRes(Sim::new()))
     .insert_resource(cars::CarChoice {
+        persist: !tool_run,
+    })
+    // The timed runs (circuit, yard): best times saved in game runs only.
+    .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
     })
     .init_resource::<RawInputRes>()

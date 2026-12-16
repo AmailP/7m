@@ -48,6 +48,7 @@ pub(crate) fn gather_input(
     mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
+    mut run_ask: ResMut<crate::course_run::RestartAsk>,
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
@@ -97,6 +98,7 @@ pub(crate) fn gather_input(
     let mut help = fixed(&[KeyCode::KeyH, KeyCode::F1]);
     let mut neutral = just(Action::Neutral);
     let mut lever = just(Action::Transfer);
+    let mut restart_run = just(Action::RestartRun);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel
@@ -146,6 +148,8 @@ pub(crate) fn gather_input(
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
         // D-pad down: the 4x4 lever (the D-pad has nothing else).
         lever |= pad.just_pressed(GamepadButton::DPadDown);
+        // D-pad up: restart the timed run (circuit, yard).
+        restart_run |= pad.just_pressed(GamepadButton::DPadUp);
         // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
         let ry = pad.get(GamepadAxis::RightStickY).unwrap_or(0.0);
         if !*rstick_held && ry.abs() > 0.6 {
@@ -187,6 +191,7 @@ pub(crate) fn gather_input(
         down |= wi.pressed[Func::ShiftDown.idx()];
         reset |= wi.pressed[Func::Reset.idx()];
         cam_next |= wi.pressed[Func::Camera.idx()];
+        restart_run |= wi.pressed[Func::RestartRun.idx()];
     }
     if let Some(name) = &wi.device {
         let short: String = name.chars().take(28).collect();
@@ -221,6 +226,9 @@ pub(crate) fn gather_input(
     }
     if reset {
         sim.0.reset_in_place();
+    }
+    if restart_run && !flags.paused {
+        run_ask.0 = true;
     }
     if just(Action::Restart) && !flags.paused {
         sim.0.reset_to_start();

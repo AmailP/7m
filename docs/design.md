@@ -1085,6 +1085,80 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   no memory between passes (the car carries its ruts, the ground does not), so the ruts
   are geometry. The ground is dry; wet versions of the strips are not offered.
 
+### The Scrub Loop and the Test Yard (`circuit.rs`, `test_yard.rs`, `courses.rs`)
+
+Two more places outside the lot, built with the training area's machinery (the player's
+side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
+[the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
+
+- **Where.** The Scrub Loop east of the lot (x 100.6 to 520, z −165 to 150) through a
+  12 m gate in the east wall (z −14 to −2, clear of the self-test's run into the wall at
+  z 4); the Test Yard south of it (x −60 to 100.6, z 60.6 to 245) through a 7.5 m gate at
+  the east end of the south wall (x 91.5 to 99, where the lot's loop lane passes the bay
+  rows' ends). The wall pieces past the gates are appended at the end of the obstacle
+  list, the circuit's start/finish posts, the yard's two parked cars and both places'
+  cones after the lot's own, so every existing index is kept. `LotTerrain` holds a list
+  of areas (`training::Area`, now with its own bounds and plain ground): a query goes to
+  the area holding the point, else to the lot exactly as before.
+- **The circuit's ground.** The lap is a turtle path of straight frames and arcs. An arc
+  is a new kind of piece frame (`ArcFrame`): the lattice's (s, w) map to an angle along
+  the bend and a radius across it, each cell a trapezoid between two rays and two chords,
+  looked up by angle and then by distance along the bisector, so the piece is still
+  planar over its world triangles and drawn and driven alike. Each frame is one lattice
+  with one height function over (s, w); its zones (track, banks, berms, stations) are
+  pieces cut from it, so neighbours share their edge nodes and the ground is continuous
+  (`ground_is_continuous`: no jump over 7 cm between points 5 mm apart, and that only on
+  the ruts' 10 cm walls). Outside the pieces the land is flat scrub at 0, soft: the
+  scenes' sandy loam under scrub, as the road scenes map scrub; every piece meets it
+  at 0. 48 pieces; the lap
+  measured on its centre line 1306.5 m; the crest 8.8 m above the land.
+- **Figures** (choices unless said; each flagged in `circuit.rs`): widths 12 / 7 / 3 m
+  (the brief's); gravel track (the scenes' gravel, 0.5, an estimate flagged there);
+  water splash a 30 cm dip with a rigid wet-gravel bed of the gravel's friction
+  (NOT MODELLED: water; ASSUMED: wet gravel as dry, no figure found); fill banks
+  1 : 1.5 (ESTIMATE, a common compacted-fill side slope); berms concave over 2 m to a
+  35° wall 1.5 m high, a 1 m top, the back at 1 : 1.5 (ESTIMATE after the brief's
+  30-40°, 1.5 m), tapering in over 5 m; hill sandy loam 10 cm deep over firm ground
+  (a choice); ruts, mud (15 cm over firm) and dry sand from the training area; moguls
+  the twister's pitch with the holes filled, 30 cm high (a choice); log faces of 15, 20,
+  25 cm over 2 cm.
+- **The yard's ground.** Plain asphalt (the tyre's reference surface, 1.0) with two
+  pieces: the wet pad and the 12 % ramp (square sides over 2 cm). The wet pad's friction
+  scale is wet over dry asphalt from a vehicle-dynamics textbook's table of average
+  adhesion coefficients (dry asphalt and concrete peak 0.8-0.9, wet asphalt 0.5-0.7):
+  0.6 / 0.85 = 0.706 at the middles, the source band 0.556 to 0.875. Checked by braking
+  (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (roadster) and
+  0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
+  stiffness: a limit.
+- **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
+  the car's centre and nose, heading and speed at sim time, and the place's cones (moved
+  over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order
+  (station lines, cone gates, a challenge's entry line), a turn round a point (angle
+  summed within a radius), a figure of eight (each cone's angle counted on its side of
+  the middle, 0.7 of a turn each, opposite ways: a loop of 11 m round a cone 8 m from the
+  middle spends about 86° on the other side), a stop with the nose in a box or short of
+  a line, and the finish in the bay (backed in within 20°, still under 5 cm/s for 1 s).
+  Crossing a later check's line first misses the ones between. Penalties 2 / 10 / 3 s
+  are design choices. The run only reads the simulation, apart from the restart key
+  (teleport and cones, as Backspace); its clock is sim time, so pause holds it, a
+  replay never feeds it, and time going back (a rewind) ends it; a teleport, a reset or
+  a car change ends it too. Best times per place and car in `best_times.json` (data
+  folder, through `store`, game runs only).
+- **Cost.** The two places are one mesh with the training area: about 37 000 triangles
+  for the circuit (7 000 of them its land), about 2 000 for the yard; the lot's whole
+  world as spawned (every mesh entity once) about 93 000 (`lot_scene_triangles`, an
+  upper bound on one view's main pass), under the `low` budget's 300 k target. A tick
+  of the 4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread, the
+  machine heavily loaded by other builds) cost about the same at most stations as on
+  the lot's asphalt (34-39 µs), 2.5 times as much in the ruts (94 µs, the wet loam and
+  rut walls: the training area's ruts too) and up to 0.3-1 ms a tick while stuck in the
+  mud (the soil model with every wheel spinning), within the 1 ms tick but not cheap.
+- **Limits.** No water. Past the places' bounds the land is the lot's outer grass
+  (rigid, flat) as before. Station boards and
+  the start/finish banner are scenery only (the posts are obstacles). The hill's
+  banks meet the land along a 2 m grid of land cells, which shows as a saw edge from
+  above.
+
 ### Performance (`bench.rs`, `quality.rs`)
 
 - **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)

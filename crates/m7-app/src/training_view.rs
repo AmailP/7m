@@ -13,7 +13,7 @@ const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 /// Paint over the ground [m] (as the lot's markings).
 const PAINT_Y: f32 = 0.004;
 
-fn colour(look: Look) -> [f32; 4] {
+pub fn colour(look: Look) -> [f32; 4] {
     match look {
         Look::Asphalt => [0.24, 0.25, 0.30, 1.0],
         Look::Gravel => [0.47, 0.47, 0.46, 1.0],
@@ -24,11 +24,17 @@ fn colour(look: Look) -> [f32; 4] {
         Look::Mud => [0.36, 0.27, 0.18, 1.0],
         Look::DeepMud => [0.24, 0.17, 0.11, 1.0],
         Look::Concrete => [0.74, 0.73, 0.70, 1.0],
+        // The circuit's and the yard's: wet asphalt and wet gravel darker than dry, the
+        // scrub the lot's grass outside the walls, logs a weathered wood.
+        Look::WetAsphalt => [0.16, 0.17, 0.21, 1.0],
+        Look::WetGravel => [0.33, 0.33, 0.31, 1.0],
+        Look::Scrub => [0.36, 0.66, 0.25, 1.0],
+        Look::Wood => [0.42, 0.29, 0.17, 1.0],
     }
 }
 
 /// Every triangle of a piece, as the physics has them (`Piece::height`).
-fn piece(b: &mut MeshBuilder, p: &Piece) {
+pub fn piece(b: &mut MeshBuilder, p: &Piece) {
     let base = colour(p.look);
     // Steep faces: concrete walls darker, soil walls a darker soil.
     let wall = if p.look == Look::Concrete {
@@ -155,7 +161,7 @@ pub fn ground_text(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, s: &str, px: f32) {
 }
 
 /// A painted arrow on the ground pointing along `fwd`, `len` m long.
-fn ground_arrow(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, len: f32) {
+pub fn ground_arrow(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, len: f32) {
     let right = fwd.cross(Vec3::Y);
     let (w, head) = (0.25 * len / 4.0, 0.35 * len);
     let tail = c - fwd * (0.5 * len);

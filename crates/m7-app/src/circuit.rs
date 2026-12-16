@@ -1,0 +1,1189 @@
+//! The Scrub Loop: an off-road circuit outside the parking lot's east wall, through a gate
+//! in it (plain data, no Bevy). A closed gravel lap of about 1.3 km with ten stations in
+//! order: the start/finish gate, a water splash, a sand berm, a 30 % hill climb with a
+//! stop box half way up, a blind 40 % crest, a rut valley down the far side, a 25 %
+//! camber traverse, a mogul field, a mud chicane round a banked hairpin and log steps
+//! with a banked hairpin onto the home straight.
+//!
+//! The ground is built from the training area's pieces (`training::Piece`): node
+//! lattices whose triangles are both the physics' ground and the drawn ground. The lap
+//! is a chain of straight and bent frames (`Turn`, `ArcFrame`), each one lattice over
+//! (s along the centre line, w to the right of the way round) with one height function;
+//! its zones (track, banks, stations) are pieces cut from that lattice, so neighbouring
+//! pieces share their edge nodes and the ground is continuous. Outside the pieces the
+//! land is flat at 0: scrub, the scenes' sandy loam under scrub (`Cover::Scrub`,
+//! `SoilKind::SandyLoam`, as `docs/design.md` maps scrub). Every piece's outer edge
+//! meets the land at 0.
+//!
+//! Coordinates: world X east, Z south, as the lot. The lap runs south down the home
+//! straight past the gate, east along the south side, north over the hill, west along
+//! the north side and back through the two hairpins.
+//!
+//! Figures and their basis (the place is designed here: these are choices unless said):
+//! - Track widths: 12 m on the start straight and through the moguls, 7 m standard, 3 m
+//!   single track down the ruts and round the mud hairpin (the brief's figures).
+//! - Gravel track: rigid, the scenes' gravel friction (`Cover::Gravel`, an estimate
+//!   flagged there), as the training area's yard.
+//! - Water splash: a ford 30 cm deep. NOT MODELLED: water. The physics has no water
+//!   (no drag, buoyancy or wading depth), so the splash is a dip of that depth with a
+//!   firm wet bed: rigid, the gravel's friction (ASSUMED: no figure for wet gravel found;
+//!   the gravel figure is itself an estimate), drawn as wet gravel, no water surface.
+//! - Banks of the earth fill (the hill, the steps, the camber): 1 : 1.5 (33.7°),
+//!   ESTIMATE: a common side slope of compacted earth fill; the circuit's own choice.
+//! - Berms: concave over 2 m from the toe up to a 35° wall, 1.5 m high, a 1 m top, the
+//!   back at 1 : 1.5. ESTIMATE (the brief suggests 30-40° walls about 1.5 m high, as
+//!   cross-track berms); tapering in and out over 5 m at either end of the bend.
+//! - Hill: "loam over rock": the sandy loam (`SoilKind::SandyLoam`) as a layer
+//!   `LOAM_DEPTH` deep over firm ground (a choice).
+//! - Ruts: the training area's (`RUT_D` 20 cm, `RUT_TRACK`, `RUT_BOTTOM`) in its wet loam.
+//! - Moguls: humps of the training twister's pitch (`TWIST_P` along, `TWIST_T` across),
+//!   the holes filled: `MOGUL_A` high (a choice; checked to lift a wheel on the 4x4).
+//! - Mud: the training mud pit's (`SoilKind::Mud` 15 cm deep over firm ground).
+//! - Sand berm: the dry sand (`SoilKind::DrySand`).
+//! - Log steps: 15, 20 and 25 cm, square faces over 2 cm as the training steps.
+
+use crate::training::{
+    ArcFrame, Area, Kind, Look, Piece, Turn, MUD_PIT_DEPTH, RUT_BOTTOM, RUT_D, RUT_TRACK, TWIST_P,
+    TWIST_T,
+};
+use m7_physics::{Ground, SoilKind};
+use m7_scene::format::Cover;
+use std::f64::consts::{FRAC_PI_2, PI};
+
+/// x of the lot's east wall, inner face.
+pub const WALL_X: f64 = 100.0;
+/// The gate in the east wall (z range) [m]: clear of the self-test's run into the wall
+/// at z = 4 (`selftest`, "wall").
+pub const GATE_Z: [f64; 2] = [-14.0, -2.0];
+/// The place: x0, x1, z0, z1 (x0 the wall's outer face).
+pub const BOUNDS: [f64; 4] = [WALL_X + 0.6, 520.0, -165.0, 150.0];
+/// The start/finish line: on the home straight, south of the gate's way in.
+pub const START: [f64; 2] = [120.0, 10.0];
+/// Half widths of the track [m].
+pub const WIDE: f64 = 6.0;
+pub const STD: f64 = 3.5;
+pub const SINGLE: f64 = 1.5;
+/// Ford depth [m].
+pub const SPLASH_D: f64 = 0.30;
+/// Bank side slope (rise over run): 1 : 1.5 (ESTIMATE, see the module notes).
+pub const BANK: f64 = 1.0 / 1.5;
+/// Berm: concave run, wall angle, height, top (ESTIMATE, see the module notes).
+pub const BERM_CURVE: f64 = 2.0;
+pub const BERM_DEG: f64 = 35.0;
+pub const BERM_H: f64 = 1.5;
+pub const BERM_TOP: f64 = 1.0;
+pub const BERM_TAPER: f64 = 5.0;
+/// Hill: loam layer depth [m] (a choice), grades, lengths.
+pub const LOAM_DEPTH: f64 = 0.10;
+pub const CLIMB: f64 = 0.30;
+pub const CREST: f64 = 0.40;
+pub const DESCENT: f64 = 0.20;
+/// Camber traverse cross grade.
+pub const CAMBER: f64 = 0.25;
+/// Mogul height [m] (a choice).
+pub const MOGUL_A: f64 = 0.30;
+/// Log steps [m].
+pub const LOGS: [f64; 3] = [0.15, 0.20, 0.25];
+const FACE: f64 = 0.02;
+/// Radius of a start/finish post [m] (a steel post, as drawn).
+pub const POST_R: f64 = 0.15;
+
+/// One station of the lap: where its line crosses the track (from `a` on the left of
+/// the way round to `b` on the right) and the lap distance there.
+#[derive(Clone, Debug)]
+pub struct Station {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Along the lap from the start line [m] (for the tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub s: f64,
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    /// Heading of the way round there (yaw, radians about Y; 0 = +X).
+    pub yaw: f64,
+    /// The start point before it: on the centre line, facing along.
+    pub start: [f64; 2],
+}
+
+/// A cone gate: two cones (left, right of the way through).
+#[derive(Clone, Copy, Debug)]
+pub struct Gate {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+}
+
+/// The circuit: its ground, its stations in lap order, its cones and gates, its marks.
+#[derive(Clone, Debug)]
+pub struct Circuit {
+    pub area: Area,
+    pub stations: Vec<Station>,
+    pub cones: Vec<[f64; 2]>,
+    pub gates: Vec<Gate>,
+    /// Painted lines on the ground (start/finish, the hill's stop box): ends, world.
+    pub lines: Vec<([f64; 2], [f64; 2])>,
+    /// Start/finish posts (also obstacles).
+    pub posts: [[f64; 2]; 2],
+    /// The lap's length along the centre line [m].
+    pub length: f64,
+}
+
+/// A zone of a frame: its s and w ranges and what it is.
+struct Zone {
+    s: [f64; 2],
+    w: [f64; 2],
+    key: &'static str,
+    look: Look,
+    ground: Ground,
+}
+
+fn zone(s: [f64; 2], w: [f64; 2], key: &'static str, look: Look, ground: Ground) -> Zone {
+    Zone {
+        s,
+        w,
+        key,
+        look,
+        ground,
+    }
+}
+
+pub fn gravel() -> Ground {
+    Ground::rigid(Cover::Gravel.mu())
+}
+pub fn scrub() -> Ground {
+    Ground::loose(Cover::Scrub.mu(), SoilKind::SandyLoam.soil())
+}
+fn hill_loam() -> Ground {
+    Ground::loose(
+        Cover::Grass.mu(),
+        SoilKind::SandyLoam.soil().with_depth(LOAM_DEPTH),
+    )
+}
+fn mud() -> Ground {
+    Ground::loose(
+        Cover::Wetland.mu(),
+        SoilKind::Mud.soil().with_depth(MUD_PIT_DEPTH),
+    )
+}
+
+/// The berm's cross profile, `x` outward from its toe [m].
+pub fn berm(x: f64) -> f64 {
+    let t = BERM_DEG.to_radians().tan();
+    let h1 = 0.5 * t * BERM_CURVE;
+    let x1 = BERM_CURVE + (BERM_H - h1) / t;
+    let x2 = x1 + BERM_TOP;
+    let x3 = x2 + BERM_H / BANK;
+    if x <= 0.0 {
+        0.0
+    } else if x <= BERM_CURVE {
+        0.5 * t * x * x / BERM_CURVE
+    } else if x <= x1 {
+        h1 + t * (x - BERM_CURVE)
+    } else if x <= x2 {
+        BERM_H
+    } else if x <= x3 {
+        BERM_H - BANK * (x - x2)
+    } else {
+        0.0
+    }
+}
+
+/// The berm's breakpoints outward from its toe (its nodes): the concave part every
+/// 0.25 m, the wall's top, the top's end, the back's foot.
+fn berm_nodes() -> Vec<f64> {
+    let t = BERM_DEG.to_radians().tan();
+    let x1 = BERM_CURVE + (BERM_H - 0.5 * t * BERM_CURVE) / t;
+    let mut v: Vec<f64> = (0..=8).map(|k| BERM_CURVE * k as f64 / 8.0).collect();
+    v.extend([x1, x1 + BERM_TOP, x1 + BERM_TOP + BERM_H / BANK]);
+    v
+}
+
+/// 0 at the ends of a run of length `len`, 1 from `ramp` in.
+fn taper(s: f64, len: f64, ramp: f64) -> f64 {
+    (s / ramp).min((len - s) / ramp).clamp(0.0, 1.0)
+}
+
+/// Builds the lap frame by frame from the start line.
+struct Turtle {
+    p: [f64; 2],
+    th: f64,
+    s: f64,
+    pieces: Vec<Piece>,
+}
+
+/// A frame's geometry: straight, or bent `deg` degrees (+ right) on radius `r`.
+#[derive(Clone, Copy)]
+enum Bend {
+    Straight,
+    Arc { r: f64, deg: f64 },
+}
+
+fn sorted(mut v: Vec<f64>) -> Vec<f64> {
+    v.sort_by(f64::total_cmp);
+    v.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    v
+}
+
+impl Turtle {
+    fn right(&self) -> [f64; 2] {
+        [-self.th.sin(), self.th.cos()]
+    }
+
+    /// World point of (s, w) on a straight from the turtle.
+    fn ahead(&self, s: f64, w: f64) -> [f64; 2] {
+        let r = self.right();
+        [
+            self.p[0] + s * self.th.cos() + w * r[0],
+            self.p[1] + s * self.th.sin() + w * r[1],
+        ]
+    }
+
+    /// One frame `len` long (along the centre line): nodes every `ds` and at `s_breaks`,
+    /// across at `w_nodes`, heights `h(s, w)`, cut into `zones` (their edges become
+    /// nodes too). Advances the turtle to its end.
+    fn frame(
+        &mut self,
+        bend: Bend,
+        len: f64,
+        ds: f64,
+        s_breaks: &[f64],
+        w_nodes: &[f64],
+        h: impl Fn(f64, f64) -> f64,
+        zones: &[Zone],
+    ) {
+        assert!(len > 0.0, "frame of length {len} at {:?}", self.p);
+        let n = (len / ds).ceil().max(1.0) as usize;
+        let mut s: Vec<f64> = (0..=n).map(|i| len * i as f64 / n as f64).collect();
+        s.extend(s_breaks.iter().copied().filter(|&v| v > 0.0 && v < len));
+        let mut w: Vec<f64> = w_nodes.to_vec();
+        for z in zones {
+            s.extend(z.s);
+            w.extend(z.w);
+        }
+        let (s, w) = (sorted(s), sorted(w));
+        let (turn, arc) = match bend {
+            Bend::Straight => {
+                let r = self.right();
+                (
+                    Some(Turn {
+                        origin: self.p,
+                        ax: [self.th.cos(), self.th.sin()],
+                        az: r,
+                    }),
+                    None,
+                )
+            }
+            Bend::Arc { r, deg } => {
+                let d = deg.signum();
+                let rt = self.right();
+                let c = [self.p[0] + d * r * rt[0], self.p[1] + d * r * rt[1]];
+                let phi0 = (self.p[1] - c[1]).atan2(self.p[0] - c[0]);
+                (None, Some(ArcFrame { c, phi0, d, r }))
+            }
+        };
+        for z in zones {
+            let inside = |v: &f64, r: [f64; 2]| *v >= r[0] - 1e-6 && *v <= r[1] + 1e-6;
+            let xs: Vec<f64> = s.iter().copied().filter(|v| inside(v, z.s)).collect();
+            let zs: Vec<f64> = w.iter().copied().filter(|v| inside(v, z.w)).collect();
+            let mut hs = Vec::with_capacity(xs.len() * zs.len());
+            for &a in &xs {
+                for &b in &zs {
+                    hs.push(h(a, b));
+                }
+            }
+            self.pieces.push(Piece::grid(
+                z.key,
+                Kind::Course,
+                z.look,
+                z.ground,
+                xs,
+                zs,
+                hs,
+                turn,
+                arc,
+            ));
+        }
+        // Advance.
+        match bend {
+            Bend::Straight => {
+                self.p = self.ahead(len, 0.0);
+            }
+            Bend::Arc { r, deg } => {
+                let a = self.pieces.last().unwrap().arc.unwrap();
+                let phi = a.phi0 + a.d * len / r;
+                self.p = [a.c[0] + r * phi.cos(), a.c[1] + r * phi.sin()];
+                self.th += deg.to_radians();
+            }
+        }
+        self.s += len;
+    }
+
+    /// A station line here (`ds` ahead on a straight), its start point `back` before it.
+    fn station(
+        &self,
+        key: &'static str,
+        label: &'static str,
+        ds: f64,
+        half: f64,
+        back: f64,
+    ) -> Station {
+        Station {
+            key,
+            label,
+            s: self.s + ds,
+            a: self.ahead(ds, -half - 1.0),
+            b: self.ahead(ds, half + 1.0),
+            // (Yaw turns +X towards −Z.)
+            yaw: -self.th,
+            start: self.ahead(ds - back, 0.0),
+        }
+    }
+}
+
+/// Flat track `half` either side, gravel, a straight or bend.
+fn plain(t: &mut Turtle, bend: Bend, len: f64, half: f64) {
+    let ds = match bend {
+        Bend::Straight => len,
+        // Chords of at most 1.5 m on the bend.
+        Bend::Arc { .. } => 1.5,
+    };
+    t.frame(
+        bend,
+        len,
+        ds,
+        &[],
+        &[],
+        |_, _| 0.0,
+        &[zone(
+            [0.0, len],
+            [-half, half],
+            "circuit-track",
+            Look::Gravel,
+            gravel(),
+        )],
+    );
+}
+
+/// A banked bend: flat track `half` either side, the berm on the outside from `half − 1`
+/// (its toe), tapering in and out. `ground`/`look` for the whole width.
+fn banked(
+    t: &mut Turtle,
+    r: f64,
+    deg: f64,
+    half: f64,
+    key: &'static str,
+    look: Look,
+    ground: Ground,
+    rise: Option<(f64, f64)>,
+) {
+    let len = r * deg.abs().to_radians();
+    // Outside: +w on a left bend, −w on a right one.
+    let out = -deg.signum();
+    let toe = half - 1.0;
+    // Height of the track along the bend (from, to); raised, it has banks down to the
+    // land on either side, and the berm's back falls that much further.
+    let (y0, y1) = rise.unwrap_or((0.0, 0.0));
+    let ymax = y0.max(y1);
+    let inner = ymax / BANK;
+    let nodes = berm_nodes();
+    let top_end = nodes[10];
+    let back_end = top_end + (BERM_H + ymax) / BANK;
+    let mut w: Vec<f64> = vec![-half, half, half + inner, -half - inner];
+    for &x in &nodes[..11] {
+        w.push(out * (toe + x));
+    }
+    w.push(out * (toe + back_end));
+    if inner > 0.0 {
+        for k in 1..=4 {
+            w.push(-out * (half + inner * k as f64 / 4.0));
+        }
+    }
+    let wmin = if out > 0.0 {
+        -half - inner
+    } else {
+        -toe - back_end
+    };
+    let wmax = if out > 0.0 {
+        toe + back_end
+    } else {
+        half + inner
+    };
+    let h = move |s: f64, w: f64| {
+        let y = y0 + (y1 - y0) * s / len;
+        let x = out * w;
+        // The plain raised track and its banks; the berm blended in along the bend.
+        let plain = if x.abs() <= half {
+            y
+        } else {
+            (y - BANK * (x.abs() - half)).max(0.0)
+        };
+        if x <= toe {
+            return plain;
+        }
+        let xb = x - toe;
+        let bermed = if xb <= top_end {
+            y + berm(xb)
+        } else {
+            (y + BERM_H - BANK * (xb - top_end)).max(0.0)
+        };
+        plain + taper(s, len, BERM_TAPER) * (bermed - plain)
+    };
+    t.frame(
+        Bend::Arc { r, deg },
+        len,
+        1.0,
+        &[BERM_TAPER, len - BERM_TAPER],
+        &w,
+        h,
+        &[zone([0.0, len], [wmin, wmax], key, look, ground)],
+    );
+}
+
+impl Circuit {
+    pub fn new() -> Circuit {
+        let mut t = Turtle {
+            p: START,
+            th: FRAC_PI_2,
+            s: 0.0,
+            pieces: Vec::new(),
+        };
+        let mut st = Vec::new();
+        let mut cones = Vec::new();
+        let mut gates = Vec::new();
+        let mut lines = Vec::new();
+
+        // 1. Start/finish: the home straight south from the line.
+        st.push(t.station("start", "START/FINISH", 0.0, WIDE, 15.0));
+        let s1 = 95.0 - START[1];
+        plain(&mut t, Bend::Straight, s1, WIDE);
+        plain(
+            &mut t,
+            Bend::Arc {
+                r: 25.0,
+                deg: -90.0,
+            },
+            25.0 * FRAC_PI_2,
+            STD,
+        );
+
+        // 2. Water splash, 30 m along the south side: 20 m long, 11 m wide.
+        plain(&mut t, Bend::Straight, 30.0, STD);
+        st.push(t.station("splash", "WATER SPLASH", 0.0, 5.5, 15.0));
+        {
+            // The pond 11 m wide, its sides 1 m, a flat 3 m margin round it (no land
+            // drawn over the dip: `circuit_view`).
+            let (len, half, zone_half) = (20.0, 5.5, 8.5);
+            let along = |s: f64| (s / 4.0).min((len - s) / 4.0).clamp(0.0, 1.0);
+            let across = |w: f64| (half - w.abs()).clamp(0.0, 1.0);
+            t.frame(
+                Bend::Straight,
+                len,
+                len,
+                &[4.0, len - 4.0],
+                &[-half, -half + 1.0, half - 1.0, half],
+                move |s, w| -SPLASH_D * along(s) * across(w),
+                &[zone(
+                    [0.0, len],
+                    [-zone_half, zone_half],
+                    "circuit-splash",
+                    Look::WetGravel,
+                    gravel(),
+                )],
+            );
+        }
+        plain(&mut t, Bend::Straight, 60.0, STD);
+        // A kink to the north and back (the same line after it).
+        for deg in [-30.0, 60.0, -30.0] {
+            plain(
+                &mut t,
+                Bend::Arc { r: 40.0, deg },
+                40.0 * f64::to_radians(f64::abs(deg)),
+                STD,
+            );
+        }
+        let to_berm = 455.0 - t.p[0];
+        plain(&mut t, Bend::Straight, to_berm, STD);
+
+        // 3. Sand berm: a long banked left bend of dry sand.
+        st.push(t.station("sand-berm", "SAND BERM", 0.0, STD, 15.0));
+        banked(
+            &mut t,
+            35.0,
+            -90.0,
+            STD,
+            "circuit-sand-berm",
+            Look::DrySand,
+            Ground::loose(Cover::Sand.mu(), SoilKind::DrySand.soil()),
+            None,
+        );
+
+        // 4.-6. The hill: north, its foot 20 m on.
+        let hill = Hill::new();
+        st.push(t.station("hill", "HILL 30%", hill.foot, STD, 15.0));
+        st.push(t.station("crest", "CREST 40%", hill.top - hill.crest_run, STD, 15.0));
+        st.push(t.station("ruts", "RUTS", hill.ruts[0], SINGLE, 2.0));
+        // The stop box: half way up the 30 % run, 6 m long, the track's width.
+        {
+            let mid = hill.climb_mid();
+            for ds in [mid - 3.0, mid + 3.0] {
+                lines.push((t.ahead(ds, -STD + 0.3), t.ahead(ds, STD - 0.3)));
+            }
+            for w in [-STD + 0.3, STD - 0.3] {
+                lines.push((t.ahead(mid - 3.0, w), t.ahead(mid + 3.0, w)));
+            }
+        }
+        hill.build(&mut t);
+        plain(
+            &mut t,
+            Bend::Arc {
+                r: 25.0,
+                deg: -90.0,
+            },
+            25.0 * FRAC_PI_2,
+            STD,
+        );
+
+        // 7. Camber traverse, 20 m along the north side: 50 m at 25 %, the right (north)
+        //    side up, twisting in and out over 8 m.
+        plain(&mut t, Bend::Straight, 20.0, STD);
+        st.push(t.station("camber", "CAMBER 25%", 0.0, STD, 15.0));
+        {
+            let len = 50.0;
+            let rise = CAMBER * 2.0 * STD;
+            let back = rise / BANK;
+            let w = [-STD, STD, STD + 1.0, STD + 1.0 + back];
+            let h = move |s: f64, w: f64| {
+                let f = taper(s, len, 8.0);
+                let c = if w <= STD {
+                    CAMBER * (w + STD)
+                } else if w <= STD + 1.0 {
+                    rise
+                } else {
+                    (rise - BANK * (w - STD - 1.0)).max(0.0)
+                };
+                f * c
+            };
+            t.frame(
+                Bend::Straight,
+                len,
+                2.0,
+                &[8.0, len - 8.0],
+                &w,
+                h,
+                &[
+                    zone(
+                        [0.0, len],
+                        [-STD, STD],
+                        "circuit-camber",
+                        Look::Loam,
+                        hill_loam(),
+                    ),
+                    zone(
+                        [0.0, len],
+                        [STD, STD + 1.0 + back],
+                        "circuit-bank",
+                        Look::Scrub,
+                        scrub(),
+                    ),
+                ],
+            );
+        }
+        plain(&mut t, Bend::Straight, 25.0, STD);
+        for deg in [-30.0, 60.0, -30.0] {
+            plain(
+                &mut t,
+                Bend::Arc { r: 40.0, deg },
+                40.0 * f64::to_radians(f64::abs(deg)),
+                STD,
+            );
+        }
+        plain(&mut t, Bend::Straight, 30.0, STD);
+
+        // 8. Moguls: 12 m wide, humps of the twister's pitch, holes filled.
+        plain(&mut t, Bend::Straight, 15.0, WIDE);
+        st.push(t.station("moguls", "MOGULS", 0.0, WIDE, 12.0));
+        {
+            let n = 16;
+            let len = TWIST_P * n as f64;
+            let half = 4.0 * TWIST_T;
+            let ns = n * 8;
+            let nw = 8 * 6;
+            let s_nodes: Vec<f64> = (0..=ns).map(|i| len * i as f64 / ns as f64).collect();
+            let w_nodes: Vec<f64> = (0..=nw)
+                .map(|k| -half + 2.0 * half * k as f64 / nw as f64)
+                .chain([-WIDE, WIDE])
+                .collect();
+            t.frame(
+                Bend::Straight,
+                len,
+                len,
+                &s_nodes,
+                &w_nodes,
+                move |s, w| {
+                    if w.abs() > half {
+                        return 0.0;
+                    }
+                    let v = (PI * s / TWIST_P).sin() * (PI * w / TWIST_T).sin();
+                    MOGUL_A * v.max(0.0)
+                },
+                &[
+                    zone(
+                        [0.0, len],
+                        [-half, half],
+                        "circuit-moguls",
+                        Look::Gravel,
+                        gravel(),
+                    ),
+                    zone(
+                        [0.0, len],
+                        [-WIDE, -half],
+                        "circuit-track",
+                        Look::Gravel,
+                        gravel(),
+                    ),
+                    zone(
+                        [0.0, len],
+                        [half, WIDE],
+                        "circuit-track",
+                        Look::Gravel,
+                        gravel(),
+                    ),
+                ],
+            );
+        }
+        plain(&mut t, Bend::Straight, 15.0, WIDE);
+        let to_turn = t.p[0] - 182.0;
+        plain(&mut t, Bend::Straight, to_turn, STD);
+        plain(
+            &mut t,
+            Bend::Arc {
+                r: 20.0,
+                deg: -90.0,
+            },
+            20.0 * FRAC_PI_2,
+            STD,
+        );
+
+        // 9. Mud chicane: 40 m of mud 15 cm deep, three cone gates set off the line, then
+        //    a tight banked right hairpin on 3 m single track.
+        st.push(t.station("mud", "MUD CHICANE", 0.0, STD, 2.0));
+        {
+            let len = 40.0;
+            for (k, off) in [(0, -1.3), (1, 1.3), (2, -1.3)] {
+                let s = 10.0 + 10.0 * k as f64;
+                let (a, b) = (t.ahead(s, off - 1.5), t.ahead(s, off + 1.5));
+                cones.extend([a, b]);
+                gates.push(Gate { a, b });
+            }
+            t.frame(
+                Bend::Straight,
+                len,
+                len,
+                &[],
+                &[],
+                |_, _| 0.0,
+                &[zone(
+                    [0.0, len],
+                    [-STD, STD],
+                    "circuit-mud",
+                    Look::Mud,
+                    mud(),
+                )],
+            );
+        }
+        banked(
+            &mut t,
+            9.0,
+            180.0,
+            SINGLE,
+            "circuit-mud-hairpin",
+            Look::Mud,
+            mud(),
+            None,
+        );
+
+        // 10. Log steps up (15, 20, 25 cm) north, then a banked left hairpin falling back
+        //     to the land onto the home straight.
+        // (Its start point 3 m on, past the mud hairpin's end: out of the mud.)
+        st.push(t.station("logs", "LOG STEPS", 0.0, STD, -3.0));
+        {
+            let len = 40.0;
+            let y = |s: f64| {
+                let mut y = 0.0;
+                for (k, d) in LOGS.iter().enumerate() {
+                    let at = 8.0 * (k + 1) as f64;
+                    y += d * ((s - at) / FACE).clamp(0.0, 1.0);
+                }
+                y
+            };
+            let top: f64 = LOGS.iter().sum();
+            let mut sb = Vec::new();
+            let mut w: Vec<f64> = vec![-STD, STD];
+            let mut acc = 0.0;
+            for (k, d) in LOGS.iter().enumerate() {
+                let at = 8.0 * (k + 1) as f64;
+                sb.extend([at, at + FACE]);
+                acc += d;
+                w.extend([-STD - acc / BANK, STD + acc / BANK]);
+            }
+            let h = move |s: f64, w: f64| (y(s) - BANK * (w.abs() - STD).max(0.0)).max(0.0);
+            let mut zones = Vec::new();
+            let bank = STD + top / BANK;
+            let mut s0 = 0.0;
+            for k in 0..3 {
+                let at = 8.0 * (k + 1) as f64;
+                zones.push(zone(
+                    [s0, at],
+                    [-STD, STD],
+                    "circuit-logs",
+                    Look::Gravel,
+                    gravel(),
+                ));
+                zones.push(zone(
+                    [at, at + FACE],
+                    [-STD, STD],
+                    "circuit-logs",
+                    Look::Wood,
+                    gravel(),
+                ));
+                s0 = at + FACE;
+            }
+            zones.push(zone(
+                [s0, len],
+                [-STD, STD],
+                "circuit-logs",
+                Look::Gravel,
+                gravel(),
+            ));
+            zones.push(zone(
+                [0.0, len],
+                [-bank, -STD],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ));
+            zones.push(zone(
+                [0.0, len],
+                [STD, bank],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ));
+            t.frame(Bend::Straight, len, len, &sb, &w, h, &zones);
+            banked(
+                &mut t,
+                12.0,
+                -180.0,
+                STD,
+                "circuit-log-hairpin",
+                Look::Gravel,
+                gravel(),
+                Some((top, 0.0)),
+            );
+        }
+        // Home straight back to the line.
+        let home = START[1] - t.p[1];
+        plain(&mut t, Bend::Straight, home, WIDE);
+        let length = t.s;
+
+        // The way in from the gate: gravel from the wall to the home straight.
+        t.pieces.push(Piece::grid(
+            "circuit-gate",
+            Kind::Course,
+            Look::Gravel,
+            gravel(),
+            vec![BOUNDS[0], START[0] - WIDE],
+            vec![GATE_Z[0], GATE_Z[1]],
+            vec![0.0; 4],
+            None,
+            None,
+        ));
+        // Start/finish line and posts.
+        let s0 = &st[0];
+        lines.push((s0.a, s0.b));
+        let posts = [
+            [START[0] - WIDE - 1.5, START[1]],
+            [START[0] + WIDE + 1.5, START[1]],
+        ];
+        Circuit {
+            area: Area::with_pieces(t.pieces, BOUNDS, scrub()),
+            stations: st,
+            cones,
+            gates,
+            lines,
+            posts,
+            length,
+        }
+    }
+
+    /// Named start points: "circuit" (on the home straight before the line, facing
+    /// south) and "circuit-KEY" before each station.
+    pub fn start(&self, name: &str) -> Option<([f64; 2], f64)> {
+        let name = name.trim().to_ascii_lowercase();
+        if name == "circuit" {
+            let s = &self.stations[0];
+            return Some((s.start, s.yaw));
+        }
+        let key = name.strip_prefix("circuit-")?;
+        self.stations
+            .iter()
+            .find(|s| s.key == key)
+            .map(|s| (s.start, s.yaw))
+    }
+
+    pub fn start_names(&self) -> Vec<String> {
+        std::iter::once("circuit".to_string())
+            .chain(self.stations.iter().map(|s| format!("circuit-{}", s.key)))
+            .collect()
+    }
+}
+
+impl Default for Circuit {
+    fn default() -> Self {
+        Circuit::new()
+    }
+}
+
+/// The hill's long profile (s from the frame's start, north).
+/// The hill's stop box (its middle) and the ruts' end, along the straight from the hill's
+/// station line [m] (for the tests that drive it).
+#[cfg(test)]
+pub fn hill_stop_box_u() -> f64 {
+    let h = Hill::new();
+    h.climb_mid() - h.foot
+}
+
+#[cfg(test)]
+pub fn hill_ruts_end_u() -> f64 {
+    let h = Hill::new();
+    h.ruts[1] - h.foot
+}
+
+struct Hill {
+    len: f64,
+    foot: f64,
+    ease: f64,
+    climb_run: f64,
+    crest_run: f64,
+    top: f64,
+    descent_run: f64,
+    /// The ruts' run: from, to.
+    ruts: [f64; 2],
+}
+
+impl Hill {
+    fn new() -> Hill {
+        let (foot, ease, climb_run, crest_run, descent_run) = (20.0, 4.0, 24.0, 2.5, 36.0);
+        let top = foot + ease + climb_run + crest_run;
+        let down_end = top + crest_run + descent_run + ease;
+        Hill {
+            len: down_end + 97.0,
+            foot,
+            ease,
+            climb_run,
+            crest_run,
+            top,
+            descent_run,
+            ruts: [top + crest_run + 3.0, top + crest_run + descent_run],
+        }
+    }
+
+    fn climb_mid(&self) -> f64 {
+        self.foot + self.ease + 0.5 * self.climb_run
+    }
+
+    /// Long profile: (s, y) breakpoints, linear between.
+    fn profile(&self) -> Vec<(f64, f64)> {
+        let mut p = vec![(0.0, 0.0), (self.foot, 0.0)];
+        let mut s = self.foot;
+        let mut y = 0.0;
+        for (run, g) in [
+            (self.ease, 0.5 * CLIMB),
+            (self.climb_run, CLIMB),
+            (self.crest_run, CREST),
+            (self.crest_run, -CREST),
+            (self.descent_run, -DESCENT),
+        ] {
+            s += run;
+            y += run * g;
+            p.push((s, y));
+        }
+        // Ease out to the land.
+        s += self.ease;
+        p.push((s, 0.0));
+        p.push((self.len, 0.0));
+        p
+    }
+
+    fn build(&self, t: &mut Turtle) {
+        let prof = self.profile();
+        let peak = prof.iter().fold(0.0f64, |a, p| a.max(p.1));
+        let down = self.top + self.crest_run;
+        let hill_end = prof[prof.len() - 2].0;
+        let half = move |s: f64| if s > down { SINGLE } else { STD };
+        // Ruts: the training area's, deepening over 3 m at either end.
+        let (a, b) = (
+            0.5 * RUT_TRACK - 0.5 * RUT_BOTTOM,
+            0.5 * RUT_TRACK + 0.5 * RUT_BOTTOM,
+        );
+        let wall = 0.10;
+        let ruts = self.ruts;
+        let rut = move |s: f64, w: f64| {
+            let along = ((s - ruts[0]) / 3.0)
+                .min((ruts[1] - s) / 3.0)
+                .clamp(0.0, 1.0);
+            let x = w.abs();
+            let across = if x <= a - wall || x >= b + wall {
+                0.0
+            } else if x < a {
+                (x - (a - wall)) / wall
+            } else if x <= b {
+                1.0
+            } else {
+                (b + wall - x) / wall
+            };
+            -RUT_D * along * across
+        };
+        let ys: Vec<(f64, f64)> = prof.clone();
+        let y = move |s: f64| {
+            for w in ys.windows(2) {
+                if s <= w[1].0 {
+                    let t = ((s - w[0].0) / (w[1].0 - w[0].0)).clamp(0.0, 1.0);
+                    return w[0].1 + t * (w[1].1 - w[0].1);
+                }
+            }
+            0.0
+        };
+        let bank = (peak / BANK).ceil();
+        let h = move |s: f64, w: f64| {
+            let hw = half(s);
+            if w.abs() <= hw {
+                y(s) + rut(s, w)
+            } else {
+                (y(s) - BANK * (w.abs() - hw)).max(0.0)
+            }
+        };
+        let mut w = vec![-(b + wall), -b, -a, -(a - wall), a - wall, a, b, b + wall];
+        let mut k = SINGLE;
+        while k <= STD + bank + 1e-9 {
+            w.extend([-k, k]);
+            k += 1.0;
+        }
+        w.extend([-STD, STD]);
+        let edge = STD + bank;
+        let mut sb: Vec<f64> = prof.iter().map(|p| p.0).collect();
+        sb.extend(ruts);
+        sb.extend([ruts[0] + 3.0, ruts[1] - 3.0]);
+        let (f, hl) = (self.foot, hill_end);
+        let zones = [
+            zone(
+                [0.0, f],
+                [-STD, STD],
+                "circuit-track",
+                Look::Gravel,
+                gravel(),
+            ),
+            zone(
+                [f, down],
+                [-STD, STD],
+                "circuit-hill",
+                Look::Loam,
+                hill_loam(),
+            ),
+            zone(
+                [down, hl],
+                [-SINGLE, SINGLE],
+                "circuit-ruts",
+                Look::Loam,
+                Ground::loose(Cover::Grass.mu(), SoilKind::WetLoam.soil()),
+            ),
+            zone(
+                [hl, self.len],
+                [-STD, STD],
+                "circuit-track",
+                Look::Gravel,
+                gravel(),
+            ),
+            zone(
+                [f, down],
+                [-edge, -STD],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ),
+            zone([f, down], [STD, edge], "circuit-bank", Look::Scrub, scrub()),
+            zone(
+                [down, hl],
+                [-edge, -SINGLE],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ),
+            zone(
+                [down, hl],
+                [SINGLE, edge],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ),
+        ];
+        t.frame(Bend::Straight, self.len, 1.0, &sb, &w, h, &zones);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Layout;
+    use m7_physics::Terrain;
+
+    #[test]
+    fn lap_closes_and_measures() {
+        let c = Circuit::new();
+        println!("lap {:.1} m, {} pieces", c.length, c.area.pieces.len());
+        for s in &c.stations {
+            println!("  {:10} at {:7.1} m  start {:?}", s.key, s.s, s.start);
+        }
+        assert!((1200.0..1400.0).contains(&c.length), "{}", c.length);
+        assert_eq!(c.stations.len(), 10);
+        // The last frame ends on the line: the home straight's last piece reaches it.
+        let home = c
+            .area
+            .pieces
+            .iter()
+            .filter(|p| p.key == "circuit-track")
+            .last()
+            .unwrap();
+        let end = home.world(*home.xs.last().unwrap(), 0.0);
+        assert!(
+            (end[0] - START[0]).abs() < 1e-6 && (end[1] - START[1]).abs() < 1e-6,
+            "{end:?}"
+        );
+    }
+
+    /// Points on a lattice offset from round figures (never on a piece's edge).
+    fn samples(c: &Circuit, step: f64) -> Vec<[f64; 2]> {
+        let b = c.area.bounds;
+        let mut v = Vec::new();
+        let mut x = b[0] + 0.0137;
+        while x < b[1] {
+            let mut z = b[2] + 0.0291;
+            while z < b[3] {
+                v.push([x, z]);
+                z += step;
+            }
+            x += step;
+        }
+        v
+    }
+
+    #[test]
+    fn pieces_do_not_overlap_and_stay_inside() {
+        let c = Circuit::new();
+        let b = c.area.bounds;
+        for p in &c.area.pieces {
+            let r = p.rect();
+            assert!(
+                r[0] >= b[0] - 1e-9 && r[1] <= b[1] && r[2] >= b[2] && r[3] <= b[3],
+                "{} {r:?}",
+                p.key
+            );
+        }
+        let mut n = 0;
+        for q in samples(&c, 0.37) {
+            let k = c
+                .area
+                .pieces
+                .iter()
+                .filter(|p| p.contains(q[0], q[1]))
+                .count();
+            assert!(k <= 1, "{k} pieces at {q:?}");
+            n += k;
+        }
+        assert!(n > 10_000, "{n}");
+    }
+
+    #[test]
+    fn ground_is_continuous() {
+        // Next to every sample, 5 mm east and south: no jump bigger than the steepest
+        // face (a 25 cm step over 2 cm: 6.25 cm in 5 mm).
+        let c = Circuit::new();
+        let t = Layout::parking_lot().terrain();
+        let mut worst: (f64, [f64; 2]) = (0.0, [0.0; 2]);
+        for q in samples(&c, 0.29) {
+            let h = t.height(q[0], q[1]);
+            for d in [[0.005, 0.0], [0.0, 0.005]] {
+                let j = (t.height(q[0] + d[0], q[1] + d[1]) - h).abs();
+                if j > worst.0 {
+                    worst = (j, q);
+                }
+            }
+        }
+        println!(
+            "largest change over 5 mm: {:.4} m at {:?}",
+            worst.0, worst.1
+        );
+        assert!(worst.0 < 0.07, "{worst:?}");
+        // Across the place's border and the gate: the lot's level.
+        assert_eq!(t.height(BOUNDS[0] + 1e-3, -8.0), 0.0);
+        assert_eq!(t.height(BOUNDS[1] - 1e-3, 0.0), 0.0);
+    }
+
+    #[test]
+    fn heights_and_grounds() {
+        let c = Circuit::new();
+        let t = Layout::parking_lot().terrain();
+        let at = |key: &str| c.stations.iter().find(|s| s.key == key).unwrap().clone();
+        // Hill: north along x = 490 from z = 85; its peak about 9 m.
+        let hill = at("hill");
+        let x = hill.a[0] + 0.5 * (hill.b[0] - hill.a[0]);
+        let mut peak: f64 = 0.0;
+        let mut z = hill.a[1];
+        while z > hill.a[1] - 90.0 {
+            peak = peak.max(t.height(x, z));
+            z -= 0.1;
+        }
+        println!("hill peak {peak:.2} m");
+        assert!((8.5..9.5).contains(&peak), "{peak}");
+        // 30 % on the climb, either side of the stop box.
+        let z0 = hill.a[1] - 4.0 - 6.0;
+        let g = (t.height(x, z0 - 4.0) - t.height(x, z0)) / 4.0;
+        assert!((g - CLIMB).abs() < 1e-9, "{g}");
+        // Ruts 20 cm deep on the way down.
+        let ruts = at("ruts");
+        let zr = ruts.a[1] - 10.0;
+        let floor = t.height(x, zr);
+        let groove = t.height(x + 0.5 * RUT_TRACK, zr);
+        assert!((floor - groove - RUT_D).abs() < 1e-6, "{floor} {groove}");
+        // Splash 30 cm down in the middle, its wet gravel bed rigid.
+        let sp = at("splash");
+        let m = [sp.a[0] + 10.0, 0.5 * (sp.a[1] + sp.b[1])];
+        assert!((t.height(m[0], m[1]) + SPLASH_D).abs() < 1e-9);
+        assert!(t.ground_near(m[0], m[1], 0.0).soil.is_none());
+        // Camber 25 % across.
+        let cb = at("camber");
+        let (xm, zm) = (cb.a[0] - 25.0, 0.5 * (cb.a[1] + cb.b[1]));
+        let cg = (t.height(xm, zm - 1.0) - t.height(xm, zm + 1.0)) / 2.0;
+        assert!((cg - CAMBER).abs() < 1e-9, "{cg}");
+        // Logs: three steps up, 60 cm in all.
+        let lg = at("logs");
+        let xl = 0.5 * (lg.a[0] + lg.b[0]);
+        let top = t.height(xl, lg.a[1] - 30.0);
+        assert!((top - 0.60).abs() < 1e-9, "{top}");
+        // Mud 15 cm deep, the land scrub (sandy loam), the track rigid gravel.
+        let md = at("mud");
+        let g = t.ground_near(0.5 * (md.a[0] + md.b[0]), md.a[1] + 20.0, 0.0);
+        assert_eq!(g.soil.unwrap().depth, MUD_PIT_DEPTH);
+        assert_eq!(t.ground_near(300.0, 0.0, 0.0), scrub());
+        assert_eq!(t.ground_near(START[0], START[1] + 20.0, 0.0), gravel());
+    }
+
+    #[test]
+    fn start_points_on_the_track() {
+        let c = Circuit::new();
+        for n in c.start_names() {
+            let (p, _) = c.start(&n).unwrap();
+            assert!(c.area.piece_at(p[0], p[1]).is_some(), "{n} at {p:?}");
+        }
+        assert!(c.start("circuit-nowhere").is_none());
+    }
+}

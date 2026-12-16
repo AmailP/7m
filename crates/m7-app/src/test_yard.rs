@@ -1,0 +1,424 @@
+//! The Test Yard: a driving-school course on asphalt outside the parking lot's south
+//! wall, through a gate in its east end (plain data, no Bevy). One continuous run of ten
+//! challenges on one driving line, marked with paint and cones: a start box, a slalom
+//! through four cones, one lap of a wet pad inside a ring of cones, a drift exit through
+//! an angled gate, three offset cone gates, a stop box, a full turn round a single cone,
+//! a figure of eight round two cones, a hill start on a 12 % ramp and a reverse into a
+//! gap between two parked cars, the finish.
+//!
+//! The ground is the training area's machinery (`training::Area`): the yard is asphalt
+//! (rigid, the tyre's reference dry surface, friction scale 1), the wet pad and the ramp
+//! are pieces. Coordinates: world X east, Z south, as the lot.
+//!
+//! The wet pad's friction (`WET_MU`) comes from published wet-asphalt figures: a period
+//! vehicle-dynamics textbook's table of average road adhesion coefficients (asphalt and
+//! concrete dry, peak 0.8-0.9; asphalt wet, peak 0.5-0.7; the figures as recalled from
+//! that table, not re-read for this work: flagged). The tyre model's friction is that of dry asphalt, so the pad scales it
+//! by wet over dry: 0.6 / 0.85 at the middles of the two ranges, the band 0.5 / 0.9 to
+//! 0.7 / 0.8 (`WET_BAND`). The model scales peak and sliding friction alike and keeps the
+//! slip stiffness (`docs/design.md`, surfaces): a limit, flagged there.
+
+use crate::training::{Area, Kind, Look, Piece};
+use m7_physics::Ground;
+
+/// z of the lot's south wall, inner face.
+pub const WALL_Z: f64 = 60.0;
+/// The gate in the south wall (x range) [m]: its east end, where the lot's loop lane
+/// runs past the bay rows' ends (x 91-100).
+pub const GATE_X: [f64; 2] = [91.5, 99.0];
+/// The place: x0, x1, z0, z1 (z0 the wall's outer face).
+pub const BOUNDS: [f64; 4] = [-60.0, 100.6, WALL_Z + 0.6, 245.0];
+/// Wet over dry asphalt (see the module notes): the figure used and its source band.
+pub const WET_MU: f64 = 0.6 / 0.85;
+#[cfg_attr(not(test), allow(dead_code))]
+pub const WET_BAND: [f64; 2] = [0.5 / 0.9, 0.7 / 0.8];
+/// The hill start's ramp grade (the brief's figure).
+pub const RAMP_GRADE: f64 = 0.12;
+const FACE: f64 = 0.02;
+
+/// What a challenge asks.
+#[derive(Clone, Debug)]
+pub enum Check {
+    /// Cross the line a → b (either way).
+    Gate { a: [f64; 2], b: [f64; 2] },
+    /// Go once round `c` within `r` (an angle of 2π about it).
+    Round { c: [f64; 2], r: f64 },
+    /// Round `c[0]` one way and `c[1]` the other, each once, within `r`.
+    Eight { c: [[f64; 2]; 2], r: f64 },
+    /// Stop (below 0.2 m/s) with the nose inside the box (corners in order, the far side
+    /// a → b first: past it is over the line).
+    StopBox {
+        far: [[f64; 2]; 2],
+        near: [[f64; 2]; 2],
+    },
+    /// Stop with the nose within `depth` behind the line a → b (crossing it before
+    /// stopping is over the line), then go on.
+    StopLine {
+        a: [f64; 2],
+        b: [f64; 2],
+        depth: f64,
+    },
+    /// Come to rest inside the box (its centre inside, at most 20° off its axis), backed
+    /// in: the nose pointing `out` (unit), still for 1 s.
+    Park {
+        c: [f64; 2],
+        half: [f64; 2],
+        out: [f64; 2],
+    },
+}
+
+/// One challenge: its key (`--at yard-KEY`), its label, its entry line (crossing it
+/// moves the run on to it, past any challenge left behind) and its checks in order.
+#[derive(Clone, Debug)]
+pub struct Challenge {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub entry: [[f64; 2]; 2],
+    pub checks: Vec<Check>,
+    /// The start point before it (x, z) and the yaw to face.
+    pub start: [f64; 2],
+    pub yaw: f64,
+}
+
+/// The yard: its ground, cones, painted lines, parked cars and challenges.
+#[derive(Clone, Debug)]
+pub struct TestYard {
+    pub area: Area,
+    pub cones: Vec<[f64; 2]>,
+    pub lines: Vec<([f64; 2], [f64; 2])>,
+    /// Parked cars: centre and the yaw of the nose (radians about Y, 0 = +X).
+    pub parked: Vec<([f64; 2], f64)>,
+    /// The start box (x0, x1, z0, z1): the run starts when the car leaves it.
+    pub start_box: [f64; 4],
+    pub challenges: Vec<Challenge>,
+    /// The wet pad's centre and the cone ring's radius (for the tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub pad: ([f64; 2], f64),
+    /// Labels painted before the challenges: (centre, heading of the reader, text).
+    pub labels: Vec<([f64; 2], f64, &'static str)>,
+}
+
+/// Yaw facing the direction (dx, dz) (turns +X towards −Z).
+pub fn yaw_of(dx: f64, dz: f64) -> f64 {
+    (-dz).atan2(dx)
+}
+
+/// Asphalt: rigid, the reference dry surface.
+pub fn asphalt() -> Ground {
+    Ground::rigid(1.0)
+}
+
+/// The rectangle's outline as four lines.
+fn rect_lines(l: &mut Vec<([f64; 2], [f64; 2])>, x0: f64, x1: f64, z0: f64, z1: f64) {
+    l.push(([x0, z0], [x1, z0]));
+    l.push(([x1, z0], [x1, z1]));
+    l.push(([x1, z1], [x0, z1]));
+    l.push(([x0, z1], [x0, z0]));
+}
+
+impl TestYard {
+    pub fn new() -> TestYard {
+        let mut pieces = Vec::new();
+        let mut cones = Vec::new();
+        let mut lines = Vec::new();
+        let mut ch = Vec::new();
+        let mut labels = Vec::new();
+        let south = yaw_of(0.0, 1.0);
+        let west = yaw_of(-1.0, 0.0);
+        let east = yaw_of(1.0, 0.0);
+        let xg = 0.5 * (GATE_X[0] + GATE_X[1]);
+
+        // 1. Start box inside the gate, facing south.
+        let start_box = [xg - 3.0, xg + 3.0, 66.0, 72.0];
+        rect_lines(
+            &mut lines,
+            start_box[0],
+            start_box[1],
+            start_box[2],
+            start_box[3],
+        );
+        labels.push(([xg, 64.0], south, "START"));
+        ch.push(Challenge {
+            key: "start",
+            label: "START BOX",
+            entry: [[start_box[0], 72.0], [start_box[1], 72.0]],
+            checks: vec![],
+            start: [xg, 69.0],
+            yaw: south,
+        });
+
+        // 2. Slalom: four cones 15 m apart on the line south; passed right, left, right,
+        //    left (each cone's gate runs from it 5 m out to the side to pass on).
+        let slalom_x = xg;
+        let mut checks = Vec::new();
+        for k in 0..4 {
+            let z = 88.0 + 15.0 * k as f64;
+            let c = [slalom_x, z];
+            cones.push(c);
+            // Heading south, the right is −x.
+            let side = if k % 2 == 0 { -1.0 } else { 1.0 };
+            checks.push(Check::Gate {
+                a: c,
+                b: [slalom_x + side * 5.0, z],
+            });
+            lines.push(([slalom_x - 0.4, z], [slalom_x + 0.4, z]));
+        }
+        labels.push(([xg, 80.0], south, "SLALOM"));
+        ch.push(Challenge {
+            key: "slalom",
+            label: "SLALOM",
+            entry: [[slalom_x - 6.0, 82.0], [slalom_x + 6.0, 82.0]],
+            checks,
+            start: [xg, 74.0],
+            yaw: south,
+        });
+
+        // 3. The wet pad: a square of wet asphalt, a ring of 16 cones on it with gaps to
+        //    the north (in) and west (out); one lap inside the ring.
+        let pc = [78.0, 170.0];
+        let ring = 14.0;
+        let half = 18.0;
+        pieces.push(Piece::grid(
+            "yard-wet-pad",
+            Kind::Course,
+            Look::WetAsphalt,
+            Ground::rigid(WET_MU),
+            vec![pc[0] - half, pc[0] + half],
+            vec![pc[1] - half, pc[1] + half],
+            vec![0.0; 4],
+            None,
+            None,
+        ));
+        for k in 0..20 {
+            let a = k as f64 / 20.0 * std::f64::consts::TAU;
+            // Gaps: north (a = 3π/2, k 15) and west (a = π, k 10).
+            if k == 15 || k == 10 {
+                continue;
+            }
+            cones.push([pc[0] + ring * a.cos(), pc[1] + ring * a.sin()]);
+        }
+        labels.push(([pc[0], pc[1] - ring - 2.5], south, "WET PAD"));
+        ch.push(Challenge {
+            key: "wet-pad",
+            label: "WET PAD LAP",
+            entry: [[pc[0] - 4.0, pc[1] - ring], [pc[0] + 4.0, pc[1] - ring]],
+            checks: vec![Check::Round {
+                c: pc,
+                r: ring + 1.0,
+            }],
+            start: [pc[0] + 6.0, pc[1] - ring - 12.0],
+            yaw: yaw_of(-0.4, 1.0),
+        });
+
+        // 4. Drift exit: out through the west gap, then a two-cone gate 4 m wide set at
+        //    45° to the way out, 8 m beyond the ring.
+        let gc = [pc[0] - ring - 8.0, pc[1] - 3.0];
+        let (d, hw) = (std::f64::consts::FRAC_1_SQRT_2, 2.0);
+        let (ga, gb) = (
+            [gc[0] - hw * d, gc[1] - hw * d],
+            [gc[0] + hw * d, gc[1] + hw * d],
+        );
+        cones.extend([ga, gb]);
+        ch.push(Challenge {
+            key: "drift-gate",
+            label: "DRIFT EXIT",
+            entry: [
+                [pc[0] - ring - 1.0, pc[1] - 4.0],
+                [pc[0] - ring - 1.0, pc[1] + 4.0],
+            ],
+            checks: vec![Check::Gate { a: ga, b: gb }],
+            start: [pc[0], pc[1]],
+            yaw: west,
+        });
+
+        // 5. Three offset gates west, 3 m wide, 15 m apart, set off the line alternately.
+        let mut checks = Vec::new();
+        let zl = pc[1] - 3.0;
+        for k in 0..3 {
+            let x = 38.0 - 15.0 * k as f64;
+            let off = if k % 2 == 0 { -2.5 } else { 2.5 };
+            let (a, b) = ([x, zl + off - 1.5], [x, zl + off + 1.5]);
+            cones.extend([a, b]);
+            checks.push(Check::Gate { a, b });
+        }
+        labels.push(([46.0, zl], west, "GATES"));
+        ch.push(Challenge {
+            key: "gates",
+            label: "OFFSET GATES",
+            entry: [[43.0, zl - 6.0], [43.0, zl + 6.0]],
+            checks,
+            start: [52.0, zl],
+            yaw: west,
+        });
+
+        // 6. Stop box west: 5 m long, 4 m wide; stop with the nose inside it.
+        let (bx0, bx1) = (-10.0, -5.0);
+        rect_lines(&mut lines, bx0, bx1, zl - 2.0, zl + 2.0);
+        labels.push(([bx1 + 4.0, zl], west, "STOP"));
+        ch.push(Challenge {
+            key: "stop-box",
+            label: "STOP BOX",
+            entry: [[bx1 + 8.0, zl - 6.0], [bx1 + 8.0, zl + 6.0]],
+            checks: vec![Check::StopBox {
+                far: [[bx0, zl - 2.0], [bx0, zl + 2.0]],
+                near: [[bx1, zl - 2.0], [bx1, zl + 2.0]],
+            }],
+            start: [bx1 + 15.0, zl],
+            yaw: west,
+        });
+
+        // 7. A full turn round a single cone.
+        let one = [-30.0, zl];
+        cones.push(one);
+        ch.push(Challenge {
+            key: "turn",
+            label: "FULL TURN",
+            entry: [[bx0 - 4.0, zl - 6.0], [bx0 - 4.0, zl + 6.0]],
+            checks: vec![Check::Round { c: one, r: 12.0 }],
+            start: [bx0 - 2.0, zl],
+            yaw: west,
+        });
+
+        // 8. Figure of eight round two cones 16 m apart, south of the single cone.
+        let eight = [[-38.0, 196.0], [-22.0, 196.0]];
+        cones.extend(eight);
+        labels.push(([-30.0, 186.0], south, "EIGHT"));
+        ch.push(Challenge {
+            key: "eight",
+            label: "FIGURE OF EIGHT",
+            entry: [[-40.0, 186.0], [-20.0, 186.0]],
+            checks: vec![Check::Eight { c: eight, r: 12.0 }],
+            start: [-30.0, 180.0],
+            yaw: south,
+        });
+
+        // 9. Hill start: a 12 % ramp east, 7 m wide (square sides over 2 cm, as the
+        //    training ramps), a stop line half way up the slope.
+        let zr = 222.0;
+        let (foot, ease, run, top) = (-24.0, 1.0, 12.0, 6.0);
+        let g = RAMP_GRADE;
+        let peak = g * (ease + run);
+        let along = [
+            (foot, 0.0),
+            (foot + ease, 0.5 * g * ease),
+            (foot + ease + run, 0.5 * g * ease + g * run),
+            (foot + 2.0 * ease + run, peak),
+            (foot + 2.0 * ease + run + top, peak),
+            (foot + 3.0 * ease + run + top, peak - 0.5 * g * ease),
+            (foot + 3.0 * ease + 2.0 * run + top, 0.5 * g * ease),
+            (foot + 4.0 * ease + 2.0 * run + top, 0.0),
+        ];
+        let rh = 3.5;
+        let across = [
+            (zr - rh - FACE, 0.0),
+            (zr - rh, 1.0),
+            (zr + rh, 1.0),
+            (zr + rh + FACE, 0.0),
+        ];
+        let mut h = Vec::new();
+        for (_, a) in along {
+            for (_, b) in across {
+                h.push(a * b);
+            }
+        }
+        let ramp_end = along[7].0;
+        pieces.push(Piece::grid(
+            "yard-ramp",
+            Kind::Course,
+            Look::Asphalt,
+            asphalt(),
+            along.iter().map(|p| p.0).collect(),
+            across.iter().map(|p| p.0).collect(),
+            h,
+            None,
+            None,
+        ));
+        let stop_x = foot + ease + 0.5 * run;
+        lines.push(([stop_x, zr - rh + 0.3], [stop_x, zr + rh - 0.3]));
+        labels.push(([foot - 4.0, zr], east, "HILL START"));
+        ch.push(Challenge {
+            key: "hill-start",
+            label: "HILL START",
+            entry: [[foot - 2.0, zr - rh], [foot - 2.0, zr + rh]],
+            checks: vec![
+                Check::StopLine {
+                    a: [stop_x, zr - rh],
+                    b: [stop_x, zr + rh],
+                    depth: 1.5,
+                },
+                Check::Gate {
+                    a: [foot + 2.0 * ease + run + 1.0, zr - rh],
+                    b: [foot + 2.0 * ease + run + 1.0, zr + rh],
+                },
+            ],
+            start: [foot - 12.0, zr],
+            yaw: east,
+        });
+
+        // 10. Reverse into the gap between two parked cars, the finish: bays 3.0 m wide
+        //     south of the line past the ramp, the cars' noses south.
+        let bay_w = 3.0;
+        let bz = [zr + 6.0, zr + 11.5];
+        let gx = ramp_end + 16.0;
+        for k in -2..=2 {
+            let x = gx + (k as f64 - 0.5) * bay_w;
+            lines.push(([x, bz[0]], [x, bz[1]]));
+        }
+        lines.push(([gx - 2.5 * bay_w, bz[1]], [gx + 1.5 * bay_w, bz[1]]));
+        let parked = vec![
+            ([gx - bay_w, 0.5 * (bz[0] + bz[1]) + 0.2], south),
+            ([gx + bay_w, 0.5 * (bz[0] + bz[1]) + 0.2], south),
+        ];
+        labels.push(([gx, bz[0] - 2.0], west, "PARK"));
+        ch.push(Challenge {
+            key: "park",
+            label: "REVERSE PARK",
+            entry: [[ramp_end + 1.0, zr - 6.0], [ramp_end + 1.0, zr + 6.0]],
+            checks: vec![Check::Park {
+                c: [gx, 0.5 * (bz[0] + bz[1])],
+                half: [0.5 * bay_w, 0.5 * (bz[1] - bz[0])],
+                out: [0.0, -1.0],
+            }],
+            start: [ramp_end + 3.0, zr],
+            yaw: east,
+        });
+
+        TestYard {
+            area: Area::with_pieces(pieces, BOUNDS, asphalt()),
+            cones,
+            lines,
+            parked,
+            start_box,
+            challenges: ch,
+            pad: (pc, ring),
+            labels,
+        }
+    }
+
+    /// Named start points: "yard" (in the start box, facing south) and "yard-KEY"
+    /// before each challenge.
+    pub fn start(&self, name: &str) -> Option<([f64; 2], f64)> {
+        let name = name.trim().to_ascii_lowercase();
+        let key = if name == "yard" {
+            "start"
+        } else {
+            name.strip_prefix("yard-")?
+        };
+        self.challenges
+            .iter()
+            .find(|c| c.key == key)
+            .map(|c| (c.start, c.yaw))
+    }
+
+    pub fn start_names(&self) -> Vec<String> {
+        std::iter::once("yard".to_string())
+            .chain(self.challenges.iter().map(|c| format!("yard-{}", c.key)))
+            .collect()
+    }
+}
+
+impl Default for TestYard {
+    fn default() -> Self {
+        TestYard::new()
+    }
+}

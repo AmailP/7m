@@ -483,13 +483,12 @@ impl Sim {
     pub fn teleport_level(&mut self, p: [f64; 2], yaw: f64, level: f64) {
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
         // below a sloping surface.
-        // In the lot's training area: high enough that no wheel starts below a slope
+        // In a place outside the lot (the training area, the circuit, the yard): high enough that no wheel starts below a slope
         // or a hump (the highest ground in a square of 2.6 m half side, past the cars'
         // half wheelbase and half track).
         let lift = if self.road.is_some() {
             0.12
-        } else if crate::training::Area::covers(p[0], p[1]) {
-            let area = crate::training::Area::new();
+        } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
             let h0 = area.height(p[0], p[1]);
             let top = area.highest_near(p[0], p[1], 2.6);
             if top > h0 {

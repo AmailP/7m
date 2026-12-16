@@ -42,9 +42,12 @@ pub enum Action {
     Car,
     /// The fabric roof (the city car).
     Sunroof,
+    /// The timed run on the circuit or in the yard: back to its start, cones up, clock
+    /// cleared (`course_run`).
+    RestartRun,
 }
 
-pub const NACT: usize = 22;
+pub const NACT: usize = 23;
 
 /// How the Keyboard tab groups the actions (as the help screen does).
 pub const GROUPS: [(&str, &[Action]); 4] = [
@@ -71,6 +74,7 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
             Action::Sunroof,
             Action::Reset,
             Action::Restart,
+            Action::RestartRun,
             Action::NextScene,
         ],
     ),
@@ -105,6 +109,7 @@ impl Action {
         Action::Transfer,
         Action::Car,
         Action::Sunroof,
+        Action::RestartRun,
     ];
 
     pub fn idx(self) -> usize {
@@ -136,6 +141,7 @@ impl Action {
             Action::Transfer => "four_wheel_drive",
             Action::Car => "car",
             Action::Sunroof => "sunroof",
+            Action::RestartRun => "restart_run",
         }
     }
 
@@ -163,6 +169,7 @@ impl Action {
             Action::Transfer => "4x4 lever in / out",
             Action::Car => "next car",
             Action::Sunroof => "sunroof open / closed",
+            Action::RestartRun => "restart the run (circuit, yard)",
         }
     }
 
@@ -202,6 +209,8 @@ impl Action {
             Action::Car => (K::KeyO, None),
             // J: free, by the other right-hand keys.
             Action::Sunroof => (K::KeyJ, None),
+            // Y: free, by T and U above the driving keys.
+            Action::RestartRun => (K::KeyY, None),
         };
         [Some(a), b]
     }
@@ -855,6 +864,7 @@ mod tests {
             (Action::Transfer, &[K::KeyX]),
             (Action::Car, &[K::KeyO]),
             (Action::Sunroof, &[K::KeyJ]),
+            (Action::RestartRun, &[K::KeyY]),
         ];
         for (a, ks) in want {
             assert_eq!(m.keys(a).collect::<Vec<_>>(), ks, "{a:?}");
