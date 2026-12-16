@@ -79,9 +79,10 @@ pub struct TyreParams {
     /// Tread factor on soil: the share of the contact over which the soil shears soil on
     /// soil (in the grooves and between the blocks) rather than sliding along the rubber
     /// (see `soil`). Set per tyre from its tread pattern, basis at each tyre: free
-    /// estimates (semi-slick 0.10, road radial 0.30, mud-and-snow 0.60). What they do:
-    /// the largest shear on the dry sand is 0.36, 0.40 and 0.45 of the load (the
-    /// mud-and-snow 15 % above the road radial, 27 % above the semi-slick). Sanity
+    /// estimates (racing slick 0, no grooves by design; semi-slick 0.10, road radial
+    /// 0.30, mud-and-snow 0.60). What they do: the largest shear on the dry sand is 0.34,
+    /// 0.36, 0.40 and 0.45 of the load (the mud-and-snow 15 % above the road radial, 27 %
+    /// above the semi-slick, 32 % above the slick). Sanity
     /// bounds, none on our soils: on snow, groove width and groove angle moved a treaded
     /// tyre's traction by 3-11 % (measured 0.80 against 0.89 kN for narrow and wide
     /// grooves; 0.92-0.94 kN for straight, V and reverse-V grooves; Wong, Theory of
@@ -90,7 +91,7 @@ pub struct TyreParams {
     /// treads pulled harder than smooth and rib treads from about 18 % slip (Shinone et
     /// al., Eng. Agric. Environ. Food 3 (2010) 61-66, figures only, no values read).
     /// So pattern details within one kind of tread move traction by about a tenth, and
-    /// smooth against block treads by more, by how much unmeasured here: the 15-27 %
+    /// smooth against block treads by more, by how much unmeasured here: the 15-32 %
     /// spread is at the upper end of that and is flagged as an estimate.
     pub tread_soil: f64,
 }
@@ -335,30 +336,21 @@ impl TyreParams {
     }
 
     /// As [`transient`](Self::transient) on soil: the steady-state force law is the
-    /// soil's shear (`soil`), at most `cohesion + friction × fz` [N], built up with the
-    /// resultant slip (slip velocity over the larger of travel and rim speed) along a contact of length `length` [m] with the
-    /// soil's shear deformation modulus `k_shear` [m] (Janosi and Hanamoto), opposing the
-    /// slip velocity. The carcass in series is the same as on asphalt. No camber thrust
+    /// soil's shear (`soil::SoilShear::force`) at the resultant slip (slip velocity over
+    /// the larger of travel and rim speed), opposing the slip velocity. The carcass in series is the same as on asphalt. No camber thrust
     /// on soil (left out); the aligning moment keeps the tarmac pneumatic trail
     /// (assumption, flagged).
-    pub fn transient_soil(&self, i: &TyreInput, cohesion: f64, friction: f64, length: f64, k_shear: f64) -> TyreOutput {
+    pub fn transient_soil(&self, i: &TyreInput, shear: &crate::soil::SoilShear) -> TyreOutput {
         let vref = i.vx.abs() + self.v_low;
         let kappa = -i.vsx / vref;
         let alpha = (-i.vsy / vref).atan();
-        let h = if i.fz > 0.0 { (cohesion + friction * i.fz).max(0.0) } else { 0.0 };
         // Shear displacement per unit length along the contact: slip velocity over the
         // larger of the travel and the rim speed (the book's i = (ω r − v) / ω r for a
         // spinning wheel, the skid for a sliding one; bounded by about 1).
         let denom = i.vx.abs().max((i.vx - i.vsx).abs()) + self.v_low;
         let s = (i.vsx * i.vsx + i.vsy * i.vsy).sqrt() / denom;
         // Secant ratio F / s (the same for both directions: the force opposes the slip).
-        let ratio = if length <= 0.0 {
-            0.0
-        } else if s < 1e-9 {
-            h * length / (2.0 * k_shear)
-        } else {
-            h * crate::soil::shear_fraction(s, length, k_shear) / s
-        };
+        let ratio = shear.secant(i.fz, s);
         let g = ratio / denom;
         let fssx = -g * i.vsx;
         let fssy = -g * i.vsy;

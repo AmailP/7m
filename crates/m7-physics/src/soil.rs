@@ -46,13 +46,21 @@
 //!   carried away from under the tread (`dug`, state of the car per wheel): the ground
 //!   under the wheel is lowered by dug, the load is carried by the compression below
 //!   it, and dug grows towards (f − 1) times that compression as the tread slips over
-//!   the soil: a shear plate's sinkage grows continually with its shear displacement
-//!   (Wong, Theory of Ground Vehicles, p. 150), so it builds with slip travel, one
-//!   contact length of it per e-fold (rate: assumption; Baek et al., Appl. Sci. 10
-//!   (2020) 3175, Eq. 7, measured a track's slip sinkage level off within about 3 cm of
-//!   shear displacement in silty sand, faster still) and falls back
-//!   as the wheel rolls on out of its hole (one contact length of travel), climbing the
-//!   hole's front wall: a resistance F_z dug / L that pays for the lift.
+//!   the soil (a shear plate's sinkage grows continually with its shear displacement:
+//!   Wong, Theory of Ground Vehicles, p. 150). How fast is held by what the soil can
+//!   leave by: a layer `DIG_LAYER` thick (a shear band, estimate) dragged out of the
+//!   back of the contact at half the slip speed (`dig_rate`). That bound sets the rate
+//!   whenever more than 2.5 mm is left to dig, so nearly always: a wheel spinning at
+//!   10 m/s over a 25 cm contact digs down at most 10 cm/s, and digging 15 cm takes
+//!   about 15 m of slip travel (60 contact lengths). The dig speed this gives is checked
+//!   against no measurement (UNVERIFIED). Within the last 2.5 mm the depth closes in
+//!   over one contact length of slip per e-fold (assumption). The same layer is taken
+//!   under every tread (simplification: a slick digs as fast as a block tread, though
+//!   its rubber slides over the soil beyond about one K of shear). It falls back as the wheel
+//!   rolls on out of its hole (one contact length of travel), climbing the hole's front
+//!   wall: a resistance F_z dug / L that pays for the lift. The dug-out ground is part of
+//!   the car's integrated state, so the ground under a wheel moves smoothly within each
+//!   step (no jump between steps).
 //! - **Motion resistance.** Compaction b k z^(n+1) / (n + 1): the horizontal component
 //!   of the soil's pressure on the entry arc (Bekker), over the whole sinkage (the
 //!   compression plus the dug-out ground: the front meets undisturbed soil to that
@@ -68,18 +76,25 @@
 //!   Ground Vehicles, p. 145, Eq. 2.56: K is the displacement at which the tangent at
 //!   the origin reaches τ_max, a third of the displacement at 95 % of it; the book gives
 //!   this no-peak form as the one observed for loose sand, saturated clay and most
-//!   disturbed soils). Over the contact area A = b L (L the contact length) the soil
-//!   carries at most H = A f c + F_z (f tan φ + (1 − f) tan δ_i): a share f of the
-//!   contact (the tread factor of the tyre, `TyreParams::tread_soil`) shears soil on soil
-//!   in the grooves and between the blocks, the rest slides rubber on soil with an
-//!   interface friction angle δ_i = 2/3 φ and no adhesion (the usual estimate for a
-//!   smooth interface against granular soil; estimate). Integrated along the contact at
+//!   disturbed soils). Over the contact area A = b L (L the contact length), the
+//!   pressure σ even over it: a share f of the contact (the tread factor of the tyre,
+//!   `TyreParams::tread_soil`) shears soil on soil in the grooves and between the
+//!   blocks, up to τ_s = c + σ tan φ; the rest is rubber on soil, an interface of
+//!   friction angle δ_i = 2/3 φ and no adhesion (the usual estimate for a smooth
+//!   interface against granular soil; estimate), whose strength τ_i = σ tan δ_i is less
+//!   than the soil's. Under the rubber the shear goes through the weaker of the two
+//!   surfaces: the rubber holds to the soil while the soil beneath deforms along its own
+//!   curve, τ_s (1 − e^(−j/K)), until that reaches τ_i, at j = −K ln(1 − τ_i / τ_s), and
+//!   slides at τ_i beyond (the rubber's own shear compliance is the carcass's, in series;
+//!   assumption: no slip at the interface below τ_i). Integrated along the contact at
 //!   slip s, with shear displacement j = s x at distance x from the front of the contact
 //!   (s from the slip velocity over the larger of the travel and the rim speed, so a
 //!   spinning wheel's longitudinal slip is (ω r − v) / ω r as in the book; one K for
 //!   both directions, where the book allows a separate lateral one: simplification):
-//!   H (1 − K / (s L) (1 − e^(−s L / K))), a smooth rise to H, slope H L / (2 K) at zero
-//!   slip. Each wheel builds its shear from nothing: a soil element sheared, unloaded and
+//!   soil on soil H_s (1 − K / (s L) (1 − e^(−s L / K))), H_s = τ_s A, and the rubber in
+//!   closed form (`SoilShear::force`); both rise smoothly, with the slope H_s L / (2 K)
+//!   at zero slip. On the dry sand the rubber reaches its strength at 1.0 K of
+//!   displacement (τ_i / τ_s = 0.64), where a curve scaled to τ_i would need three. Each wheel builds its shear from nothing: a soil element sheared, unloaded and
 //!   loaded again needs fresh shear displacement, as in its virgin state (Wong p. 150,
 //!   Fig. 2.50, dry sand), so a rear wheel in the front one's track carries no shear over.
 
@@ -104,6 +119,31 @@ pub fn slip_sinkage_factor(i: f64) -> f64 {
     (1.0 + i) / (1.0 - 0.5 * i)
 }
 
+/// Thickness of the layer of soil a slipping tread drags out from under itself [m]: a
+/// shear band, in granular soil about 10-20 grain diameters thick (Roscoe, Géotechnique
+/// 20 (1970), about 10; Mühlhaus and Vardoulakis, Géotechnique 37 (1987), about 16), 5 mm
+/// for a medium sand of grains 0.25-0.5 mm (estimate). Taken for every soil and every
+/// tread: a free value for the loams, the clay and the mud (in fine-grained soils the
+/// band of grains is thinner and the soil the grooves and the rubber carry off takes
+/// its place, by how much unmeasured).
+pub const DIG_LAYER: f64 = 0.005;
+
+/// Rate of change of the ground dug out under a wheel [m/s] (see the module notes): from
+/// `dug` towards `target` over one contact length `length` of the tread's slip over the
+/// soil `v_slip` while it grows, but no faster than the soil can leave: the layer
+/// `DIG_LAYER` dragged at half the slip speed (a linear velocity profile across it) out
+/// of the back of a contact `length` long; back over one contact length of the travel
+/// `v_roll` while the wheel rolls out of its hole.
+pub fn dig_rate(dug: f64, target: f64, v_slip: f64, v_roll: f64, length: f64) -> f64 {
+    if length <= 0.0 {
+        0.0
+    } else if target > dug {
+        ((target - dug) * v_slip / length).min(DIG_LAYER * 0.5 * v_slip / length)
+    } else {
+        (target - dug) * v_roll / length
+    }
+}
+
 /// Janosi and Hanamoto's shear build-up integrated over a contact: the fraction of the
 /// full shear strength carried at slip `s` along a contact of length `l` with shear
 /// deformation modulus `k`: 1 − (1 − e^(−u)) / u, u = s l / k.
@@ -114,6 +154,65 @@ pub fn shear_fraction(s: f64, l: f64, k: f64) -> f64 {
         u * (0.5 - u / 6.0)
     } else {
         1.0 - (1.0 - (-u).exp()) / u
+    }
+}
+
+/// What the contact can carry in shear (see the module notes on shear): the tread
+/// factor's share shears soil on soil, the rest is rubber on soil.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SoilShear {
+    /// The soil's cohesion over the whole contact, c b L [N].
+    pub cohesion: f64,
+    /// tan φ of the soil and tan δ_i of the rubber-soil interface [-].
+    pub tan_phi: f64,
+    pub tan_delta: f64,
+    /// Share of the contact shearing soil on soil (`TyreParams::tread_soil`) [-].
+    pub tread: f64,
+    /// Contact length [m] and the soil's shear deformation modulus K [m].
+    pub length: f64,
+    pub k: f64,
+}
+
+impl SoilShear {
+    /// Gross shear force [N] carried at normal force `fz` [N] and slip `s` (shear
+    /// displacement s x at distance x from the front of the contact, the pressure even
+    /// over it). Soil on soil: Janosi and Hanamoto's τ_s (1 − e^(−j/K)), τ_s = c + σ tan φ.
+    /// Rubber on soil: the soil under the rubber deforms along that same curve until it
+    /// carries the interface's strength τ_i = σ tan δ_i (less than τ_s), then the rubber
+    /// slides on it at τ_i: the shear goes through the weaker of the two surfaces.
+    pub fn force(&self, fz: f64, s: f64) -> f64 {
+        if fz <= 0.0 || self.length <= 0.0 {
+            return 0.0;
+        }
+        let hs = self.cohesion + fz * self.tan_phi;
+        let hi = fz * self.tan_delta;
+        let soil = shear_fraction(s, self.length, self.k);
+        // r: the interface's strength over the soil's; the soil under the rubber
+        // reaches it at j = −K ln(1 − r), a share ξ of the contact from its front.
+        let r = (hi / hs.max(1e-12)).min(1.0);
+        let u = s.abs() * self.length / self.k;
+        let rubber = if r <= 0.0 {
+            // No interface friction (φ = 0): the rubber carries nothing.
+            0.0
+        } else if r < 1.0 && u > -(1.0 - r).ln() {
+            let xi = -(1.0 - r).ln() / u;
+            hi * (1.0 - xi + xi / r - 1.0 / u)
+        } else {
+            hs * soil
+        };
+        self.tread * hs * soil + (1.0 - self.tread) * rubber
+    }
+
+    /// Force over slip, F / s [N]: at zero slip the slope of `force`, τ_s's
+    /// H L / (2 K) for both shares (the rubber sticks to the soil there).
+    pub fn secant(&self, fz: f64, s: f64) -> f64 {
+        if fz <= 0.0 || self.length <= 0.0 {
+            0.0
+        } else if s < 1e-9 {
+            (self.cohesion + fz * self.tan_phi) * self.length / (2.0 * self.k)
+        } else {
+            self.force(fz, s) / s
+        }
     }
 }
 
@@ -133,9 +232,10 @@ pub struct SoilWheel {
     pub length: f64,
     /// Compaction resistance [N] (opposes rolling).
     pub resistance: f64,
-    /// Largest shear force the contact carries: `cohesion` + `friction` × normal force
-    /// [N, -] (cohesive part of the void share, and the blended friction coefficient).
-    pub cohesion: f64,
+    /// The contact's shear (see `SoilShear`).
+    pub shear: SoilShear,
+    /// Blended friction coefficient of the contact, tread factor × tan φ + the rest ×
+    /// tan δ_i [-] (a tyre sliding on its side).
     pub friction: f64,
 }
 
@@ -194,6 +294,14 @@ fn soil_force(law: &Law, r: f64, b: f64, pen: f64, d: f64) -> (f64, f64) {
 /// undisturbed surface [m], over its own rut `rut` (deepest compression so far, [m]) in
 /// ground dug out by `dug` [m] (see the module notes). Allocation-free.
 pub fn wheel_on_soil(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f64) -> SoilWheel {
+    wheel_on_soil_near(soil, t, pen, rut, dug, f64::NAN)
+}
+
+/// As `wheel_on_soil`, the tyre's deflection searched first near `guess` [m] (the last
+/// one found for this wheel; NaN for none): the same answer within the solver's
+/// tolerance where the deflection is unique (checked in the tests), in fewer
+/// evaluations.
+pub fn wheel_on_soil_near(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f64, guess: f64) -> SoilWheel {
     let pen_s = pen - dug.max(0.0);
     if pen_s <= 0.0 {
         return SoilWheel::default();
@@ -224,16 +332,52 @@ pub fn wheel_on_soil(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f64) ->
     // A soft layer over firm ground: the flat sinks no deeper than the layer, the tyre
     // deflects against the firm bottom beyond it.
     let d_min = (pen_s - (soil.depth - dug.max(0.0)).max(0.0)).max(0.0);
+    // Solved to 1e-7 of the tyre's force at the full penetration (about a millinewton).
+    let tol = 1e-7 * t.k_radial * pen_s;
     let (mut lo, mut hi) = (d_min, pen_s);
-    let (mut flo, mut fhi) = (res(lo), res(hi));
-    let mut d = if flo >= 0.0 { d_min } else { pen_s };
-    if flo < 0.0 && fhi > 0.0 {
+    let mut bracket = None;
+    // The lower end first, as the cold search does: where the soil carries nothing there
+    // (or the firm bottom holds the tyre) that is the answer, whatever the guess.
+    let f_min = res(lo);
+    if f_min < 0.0 && guess > lo && guess < hi {
+        // Near the last answer: a bracket on the side the residual points to, as wide as
+        // the residual over the tyre's rate (a first try: away from small deflections the
+        // residual rises at least that fast), eight times wider if that misses.
+        let fg = res(guess);
+        if fg.abs() <= tol {
+            bracket = Some((guess, guess, fg, fg));
+        } else {
+            let mut w = (fg.abs() / t.k_radial).max(1e-7);
+            for _ in 0..2 {
+                let (a, b) = if fg < 0.0 { (guess, (guess + w).min(hi)) } else { ((guess - w).max(lo), guess) };
+                let (fa, fb) = if fg < 0.0 { (fg, res(b)) } else { (if a == lo { f_min } else { res(a) }, fg) };
+                if fa < 0.0 && fb > 0.0 {
+                    bracket = Some((a, b, fa, fb));
+                    break;
+                }
+                w *= 8.0;
+            }
+        }
+    }
+    let (mut flo, mut fhi);
+    match bracket {
+        Some((a, b, fa, fb)) => {
+            (lo, hi, flo, fhi) = (a, b, fa, fb);
+        }
+        None => {
+            (flo, fhi) = (f_min, res(hi));
+        }
+    }
+    let mut d = if flo >= 0.0 { lo } else { hi };
+    if lo == hi {
+        d = lo;
+    } else if flo < 0.0 && fhi > 0.0 {
         // Illinois regula falsi.
         let mut side = 0;
         for _ in 0..40 {
             d = (lo * fhi - hi * flo) / (fhi - flo);
             let fd = res(d);
-            if fd.abs() <= 1e-9 * t.k_radial * pen_s || hi - lo < 1e-12 {
+            if fd.abs() <= tol || hi - lo < 1e-12 {
                 break;
             }
             if fd < 0.0 {
@@ -276,7 +420,7 @@ pub fn wheel_on_soil(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f64) ->
         compression: z,
         length,
         resistance: compaction,
-        cohesion: t.tread * soil.c * b * length,
+        shear: SoilShear { cohesion: soil.c * b * length, tan_phi: tp, tan_delta: ti, tread: t.tread, length, k: soil.k_shear },
         friction: t.tread * tp + (1.0 - t.tread) * ti,
     }
 }
@@ -388,6 +532,70 @@ mod tests {
             assert!(gave <= took * (1.0 + 1e-9), "{}: {gave} vs {took}", kind.name());
             // Dug out: the same penetration over ground lowered by `dug` carries less.
             assert!(wheel_on_soil(&s, &t, lo, 0.0, 0.5 * rut).fz < v.fz);
+        }
+    }
+
+    #[test]
+    fn rubber_shear_goes_through_the_weaker_surface() {
+        // The contact's shear against slip: rises with slip, slope H_s L / (2 K) at zero
+        // slip for any tread share, continuous where the rubber starts to slide, and
+        // tends to f H_s + (1 − f) F_z tan δ_i. A slick (f = 0) on the dry sand: the
+        // rubber's full strength at j = −K ln(1 − τ_i / τ_s), about one K.
+        for kind in SoilKind::ALL {
+            let s = kind.soil();
+            for tread in [0.0, 0.3, 1.0] {
+                let sh =
+                    SoilShear { cohesion: s.c * 0.2 * 0.25, tan_phi: s.phi.tan(), tan_delta: (2.0 / 3.0 * s.phi).tan(), tread, length: 0.25, k: s.k_shear };
+                let fz = 3000.0;
+                let hs = sh.cohesion + fz * sh.tan_phi;
+                let slope = sh.secant(fz, 0.0);
+                assert!((slope / (hs * sh.length / (2.0 * sh.k)) - 1.0).abs() < 1e-12);
+                assert!((sh.force(fz, 1e-6) / 1e-6 / slope - 1.0).abs() < 1e-3, "{}: slope", kind.name());
+                let mut last = 0.0;
+                for i in 1..4000 {
+                    let f = sh.force(fz, i as f64 * 1e-4);
+                    assert!(f > last && f.is_finite(), "{} tread {tread}: not rising at {}", kind.name(), i as f64 * 1e-4);
+                    // No step anywhere (the switch to sliding included): 1e-4 of slip
+                    // moves the force by less than 1e-4 of the zero-slip slope's worth.
+                    assert!(f - last <= slope * 1e-4 * (1.0 + 1e-9), "{} tread {tread}: jump at {}", kind.name(), i as f64 * 1e-4);
+                    last = f;
+                }
+                let top = tread * hs + (1.0 - tread) * fz * sh.tan_delta;
+                assert!((sh.force(fz, 1e3) / top - 1.0).abs() < 1e-3, "{}: limit", kind.name());
+            }
+        }
+        let s = SoilKind::DrySand.soil();
+        let (tp, ti) = (s.phi.tan(), (2.0 / 3.0 * s.phi).tan());
+        let j = -s.k_shear * (1.0 - ti / tp).ln();
+        assert!((j / s.k_shear - 1.0).abs() < 0.05, "{}", j / s.k_shear);
+    }
+
+    #[test]
+    fn the_warm_start_finds_the_cold_answer() {
+        // From a good guess, a poor one, none, and a guess on the firm bottom: the same
+        // deflection within the solver's tolerance, on fresh soil, in a rut (unloading
+        // line), over dug-out ground and on a shallow layer over firm ground.
+        let t = SoilTyre { radius: 0.29, width: 0.17, k_radial: 180e3, tread: 0.3 };
+        for kind in SoilKind::ALL {
+            for depth in [f64::INFINITY, 0.02] {
+                let s = kind.soil().with_depth(depth);
+                for pen in [0.002, 0.01, 0.04, 0.08] {
+                    for (rut, dug) in [(0.0, 0.0), (0.6 * pen, 0.0), (pen, 0.0), (0.3 * pen, 0.2 * pen)] {
+                        let cold = wheel_on_soil(&s, &t, pen, rut, dug);
+                        for g in [cold.deflection, 0.5 * cold.deflection, 1.5 * cold.deflection + 1e-4, 1e-9, 0.99 * pen, f64::NAN] {
+                            let warm = wheel_on_soil_near(&s, &t, pen, rut, dug, g);
+                            let tol = 1e-6 * t.k_radial * pen + 1e-6;
+                            assert!(
+                                (warm.fz - cold.fz).abs() <= tol && (warm.deflection - cold.deflection).abs() * t.k_radial <= tol,
+                                "{} depth {depth} pen {pen} rut {rut} dug {dug} guess {g}: {} vs {}",
+                                kind.name(),
+                                warm.deflection,
+                                cold.deflection
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 

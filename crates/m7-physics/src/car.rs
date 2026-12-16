@@ -11,7 +11,7 @@ use crate::params::CarParams;
 use crate::suspension::{
     assembly_dynamics, static_spring_forces, AssemblyDef, ChassisEnds, ChassisMotion, Kinematics, Pose, MAX_COORDS,
 };
-use crate::soil::{slip_sinkage_factor, wheel_on_soil, SoilTyre};
+use crate::soil::{dig_rate, slip_sinkage_factor, wheel_on_soil_near, SoilTyre};
 use crate::terrain::{Flat, Terrain};
 use crate::twist::{PairMotion, TwistPair};
 use crate::tyre::{angle_wrap, TyreInput, TyreParams};
@@ -42,9 +42,11 @@ const ENG: usize = 38; // engine speed (1)
 const MAN: usize = 39; // manifold state (1)
 const MQ: usize = 40; // modal coordinates (MAX_FLEX)
 const MQD: usize = MQ + MAX_FLEX; // modal rates (MAX_FLEX)
-/// Length of the flat state vector.
+/// Length of the flat state vector as `Car::state` gives it.
 pub const STATE_LEN: usize = MQD + MAX_FLEX;
-type State = [f64; STATE_LEN];
+const DUG: usize = STATE_LEN; // ground dug out under each wheel on soil [m] (4; see `soil`)
+const N_X: usize = DUG + 4;
+type State = [f64; N_X];
 
 /// Driver inputs. All in the stated ranges.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -292,6 +294,9 @@ struct Cache {
     pair: Option<PairMotion>,
     /// A twist-beam axle's compliance steer at the last evaluation [rad].
     steer: f64,
+    /// Each tyre's deflection on soil at the last evaluation [m] (warm start; NaN off
+    /// soil).
+    soil_d: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -300,10 +305,9 @@ struct Inputs {
     collapse: [f64; 4],
     /// Permanent crush of each body contact point after a load above `BodyContact::max` [m].
     under_set: [f64; MAX_UNDER],
-    /// Each wheel's rut (deepest compression of the soil under it) and the ground its
-    /// slip has dug out under it [m] (see `soil`).
+    /// Each wheel's rut (deepest compression of the soil under it) [m] (see `soil`; the
+    /// ground its slip has dug out is in the state, `DUG`).
     soil_rut: [f64; 4],
-    soil_dug: [f64; 4],
     rack_cmd: f64,
     throttle: f64,
     brake: f64,
@@ -837,7 +841,8 @@ impl Model {
                         let wr = spin * tyre.radius;
                         let slip = ((wr.abs() - vx * wr.signum()) / (wr.abs() + tyre.v_low)).clamp(0.0, 1.0) * (wr.abs() / (wr.abs() + tyre.v_low));
                         let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil };
-                        let sw = wheel_on_soil(&soil, &st, pen, inp.soil_rut[w], inp.soil_dug[w]);
+                        let sw = wheel_on_soil_near(&soil, &st, pen, inp.soil_rut[w], x[DUG + w].max(0.0), cache.soil_d[w]);
+                        cache.soil_d[w] = sw.deflection;
                         let vt = v_p - n * v_p.dot(&n);
                         soil_out[w] = SoilOut {
                             on: true,
@@ -864,7 +869,7 @@ impl Model {
                 let (pen_d, vn_d) = match soil_w {
                     // Deflection rate: the deflection's share of the penetration rate
                     // (the secant of the two springs in series).
-                    Some((_, sw)) => (sw.deflection, v_p.dot(&n) * (sw.deflection / (pen - inp.soil_dug[w]).max(1e-9)).min(1.0)),
+                    Some((_, sw)) => (sw.deflection, v_p.dot(&n) * (sw.deflection / (pen - x[DUG + w].max(0.0)).max(1e-9)).min(1.0)),
                     None => (pen, v_p.dot(&n)),
                 };
                 // The carcass bottoms out (rim on the ground through the sidewall) at
@@ -892,15 +897,15 @@ impl Model {
                         let mu = ground.mu_scale;
                         (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu }), mu)
                     }
-                    Some((soil, sw)) => {
+                    Some((_, sw)) => {
                         let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction };
                         wt[w].sinkage = sw.sinkage;
                         // Compaction, plus the climb out of a hole the wheel dug while it
                         // rolls on (dug falls back by its excess over the target per
                         // contact length of travel: lift F_z × that slope).
-                        let hole = (inp.soil_dug[w] - soil_out[w].dug_target).max(0.0);
+                        let hole = (x[DUG + w].max(0.0) - soil_out[w].dug_target).max(0.0);
                         soil_rr[w] = sw.resistance + sw.fz * hole / sw.length.max(1e-3);
-                        (tyre.transient_soil(&ti, sw.cohesion, sw.friction, sw.length, soil.k_shear), sw.friction)
+                        (tyre.transient_soil(&ti, &sw.shear), sw.friction)
                     }
                 };
                 // A wheel tilted far over (car on its side or roof) bears on its sidewall
@@ -1357,6 +1362,12 @@ impl Model {
             dx[MQD + m] = fm[m] - 2.0 * zeta * w * x[MQD + m] - w * w * x[MQ + m];
         }
 
+        // The ground dug out under each wheel (`soil::dig_rate`), integrated with the
+        // rest of the state, so the ground under a wheel never moves in a jump.
+        for (w, so) in soil_out.iter().enumerate() {
+            dx[DUG + w] = if so.on { dig_rate(x[DUG + w], so.dug_target, so.v_slip, so.v_roll, so.length) } else { 0.0 };
+        }
+
         if let Some(o) = out {
             o.rim_pen = rim_pen;
             o.under_pen = under_pen;
@@ -1454,9 +1465,8 @@ pub struct Car {
     /// Permanent crush of each body contact point from ground loads above
     /// `BodyContact::max` [m]; cleared when the car is reset.
     under_set: [f64; MAX_UNDER],
-    /// Each wheel's rut and dug-out ground on soil [m] (see `soil`).
+    /// Each wheel's rut on soil [m] (see `soil`).
     soil_rut: [f64; 4],
-    soil_dug: [f64; 4],
     /// Lever of the part-time transfer (if the car has one).
     transfer_engaged: bool,
 }
@@ -1682,7 +1692,7 @@ impl Car {
         let design_loads = [loads[0], loads[1], loads[2], loads[3]];
 
         // ---- Spring perches: static solve per assembly at design pose -------------------
-        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None, steer: 0.0 };
+        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None, steer: 0.0, soil_d: [f64::NAN; 4] };
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         flex.deform(&[0.0; MAX_FLEX], &[0.0; MAX_FLEX], &mut ppos, &mut pvel);
@@ -1894,7 +1904,7 @@ impl Car {
         });
 
         // ---- Initial state at design ride height, then settle -------------------------
-        let mut x = [0.0; STATE_LEN];
+        let mut x = [0.0; N_X];
         x[P] = r_cg.x;
         x[P + 1] = r_cg.y;
         x[P + 2] = r_cg.z;
@@ -1911,14 +1921,13 @@ impl Car {
             ext_moment: Vector3::zeros(),
             telemetry: Telemetry::default(),
             time: 0.0,
-            rest: [0.0; STATE_LEN],
+            rest: [0.0; N_X],
             rest_cache: cache,
             info,
             fault: None,
             collapse: [0.0; 4],
             under_set: [0.0; MAX_UNDER],
             soil_rut: [0.0; 4],
-            soil_dug: [0.0; 4],
             transfer_engaged,
         };
         let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
@@ -1968,13 +1977,12 @@ impl Car {
             collapse: self.collapse,
             under_set: self.under_set,
             soil_rut: self.soil_rut,
-            soil_dug: self.soil_dug,
         }
     }
 
     fn step_inputs_telemetry(&mut self) {
         let inp = self.inputs(&Controls::default());
-        let mut dx = [0.0; STATE_LEN];
+        let mut dx = [0.0; N_X];
         let mut out = EvalOut::default();
         let mut cache = self.cache;
         let _ = self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out));
@@ -2040,14 +2048,13 @@ impl Car {
                 *set = set.max(pen - bc.max / bc.k);
             }
             // Soil: the rut follows a deeper compression at once (plastic) and a shallower
-            // one over a contact length of travel (fresh soil arrives under the flat);
-            // the dug-out ground grows over a contact length of the tread's slip over the
-            // soil and falls back over one of travel. Off soil both are gone.
+            // one over a contact length of travel (fresh soil arrives under the flat).
+            // Off soil the rut and the dug-out ground are gone.
             for w in 0..4 {
                 let so = &out.soil[w];
                 if !so.on {
                     self.soil_rut[w] = 0.0;
-                    self.soil_dug[w] = 0.0;
+                    self.x[DUG + w] = 0.0;
                     continue;
                 }
                 let radius = self.model.tyre(self.model.wheels[w].front).radius;
@@ -2059,9 +2066,6 @@ impl Car {
                 } else {
                     *rut -= (*rut - so.compression) * roll;
                 }
-                let dug = &mut self.soil_dug[w];
-                let rate = if so.dug_target > *dug { (so.v_slip * h / l).min(1.0) } else { (so.v_roll * h / l).min(1.0) };
-                *dug += (so.dug_target - *dug) * rate;
             }
             // Renormalise the quaternion; wrap spin angles.
             let qn = (self.x[Q..Q + 4].iter().map(|v| v * v).sum::<f64>()).sqrt();
@@ -2154,7 +2158,7 @@ impl Car {
         self.collapse = [0.0; 4];
         self.under_set = [0.0; MAX_UNDER];
         self.soil_rut = [0.0; 4];
-        self.soil_dug = [0.0; 4];
+        self.x[DUG..DUG + 4].fill(0.0);
         self.gearbox = Gearbox::new(self.model.p.start_gear);
         self.ext_force = Vector3::zeros();
         self.ext_moment = Vector3::zeros();
@@ -2418,7 +2422,7 @@ impl Car {
         x[P] = o[P];
         x[P + 2] = o[P + 2];
         x[P + 1] = nr[P + 1] + (o[P + 1] - or[P + 1]);
-        for k in (V..V + 6).chain(RACK..RACK + 1).chain(SPIN..SPIN + 8).chain(EX..EX + 8).chain(ENG..ENG + 2).chain(SD..SD + 4) {
+        for k in (V..V + 6).chain(RACK..RACK + 1).chain(SPIN..SPIN + 8).chain(EX..EX + 8).chain(ENG..ENG + 2).chain(SD..SD + 4).chain(DUG..DUG + 4) {
             x[k] = o[k];
         }
         for k in S..S + 4 {
@@ -2432,6 +2436,9 @@ impl Car {
         new.x = x;
         new.gearbox = self.gearbox;
         new.transfer_engaged = self.transfer_engaged;
+        // The wheels stay in their ruts and holes on soil (the dug-out ground is carried
+        // over with the state above).
+        new.soil_rut = self.soil_rut;
         new.time = self.time;
         new.model.terrain = self.model.terrain.clone();
         if !new.check_finite() {
@@ -2444,7 +2451,7 @@ impl Car {
 
     fn check_finite(&self) -> bool {
         let inp = self.inputs(&Controls::default());
-        let mut dx = [0.0; STATE_LEN];
+        let mut dx = [0.0; N_X];
         let mut cache = self.cache;
         self.model.eval(&self.x, &inp, &mut cache, &mut dx, None).is_ok()
     }
@@ -2490,7 +2497,7 @@ impl Car {
 
     /// Raw state vector (for diagnostics).
     pub fn state(&self) -> &[f64; STATE_LEN] {
-        &self.x
+        self.x[..STATE_LEN].try_into().expect("state length")
     }
 
     /// Put the chassis frame origin at `origin` (world) with attitude `rot`, keeping the
@@ -2659,7 +2666,7 @@ impl Car {
     #[cfg(test)]
     fn drive_reactions(&self, c: &Controls) -> EvalOut {
         let inp = self.inputs(c);
-        let mut dx = [0.0; STATE_LEN];
+        let mut dx = [0.0; N_X];
         let mut out = EvalOut::default();
         let mut cache = self.cache;
         self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out)).expect("eval");
@@ -2746,7 +2753,7 @@ mod tests {
     fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
         let car = Car::new(CarParams::roadster());
         let m = &car.model;
-        let x = [0.0; STATE_LEN];
+        let x = [0.0; N_X];
         let mut cache = car.cache;
         let (kins0, ends, ppos, _) = m.kinematics(&x, (0.0, 0.0, 0.0), &mut cache);
         let mass = m.m_s + m.asm[..m.n_asm].iter().map(|a| a.mass).sum::<f64>();

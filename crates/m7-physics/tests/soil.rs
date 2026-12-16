@@ -12,7 +12,7 @@
 //! the `soil` module's own tests.
 
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
-use m7_physics::soil::{shear_fraction, wheel_on_soil, SoilTyre, SoilWheel};
+use m7_physics::soil::{wheel_on_soil, SoilTyre, SoilWheel};
 use m7_physics::tyre::TyreParams;
 use m7_physics::{Car, CarParams, Controls, Ground, Soil, SoilKind, Terrain};
 use std::sync::Arc;
@@ -63,7 +63,16 @@ fn cars() -> Vec<Entry> {
         Entry { name: "hatchback 4x4, lever out", params: CarParams::hatchback_4x4(), lever: false, driven: [true, true, false, false] },
         Entry { name: "hatchback 4x4, lever in", params: CarParams::hatchback_4x4(), lever: true, driven: [true; 4] },
         Entry { name: "city car", params: CarParams::city_car(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "cup hatchback, slicks", params: CarParams::cup_hatchback(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "cup hatchback, road tyres", params: cup_on_road_tyres(), lever: false, driven: [true, true, false, false] },
     ]
+}
+
+/// The cup hatchback on the road car's tyres (the drawer's other set).
+fn cup_on_road_tyres() -> CarParams {
+    let mut p = CarParams::cup_hatchback();
+    (p.tyre_front, p.tyre_rear) = m7_physics::cars::cup_hatchback::TyreSet::Road.tyres();
+    p
 }
 
 fn soil_tyre(t: &TyreParams) -> SoilTyre {
@@ -105,10 +114,13 @@ fn single_wheel_sinkage_and_motion_resistance() {
     // Every car's tyres at their static corner loads, against the published
     // coefficients for car tyres (Wong, after Bekker: sand 0.30, medium-hard soil 0.08).
     // The sandy loam and the clayey soil fall in a band around 0.08 (0.03-0.16). On the
-    // dry sand the model gives 0.10-0.15, well under the published 0.30: a MISS,
+    // dry sand the model gives 0.12-0.16, well under the published 0.30: a MISS,
     // reported as one (compaction of the LLL dry sand is all the model has; the published
-    // figure is for sand at large, at unstated pressures and sinkages); the band holds
-    // the model where it is (regression band, not the published figure). The wet sand,
+    // figure is for sand at large, at unstated pressures and sinkages, and may include
+    // the bulldozing of soil ahead of the wheel that Bekker's theory counts and the
+    // pneumatic-tyre models followed here leave out: his bulldozing formula at these
+    // sinkages would add about 0.12-0.16, see docs/design.md); the band holds the model where it is
+    // (regression band, not the published figure). The wet sand,
     // the wet loam and the mud have no published car figure: printed only.
     println!("tyre at its static load: sinkage, tyre deflection, contact length, motion resistance / load");
     for e in cars().into_iter().filter(|e| !e.lever) {
@@ -164,7 +176,9 @@ fn coast_down_and_energy_on_loose_ground() {
     // 2 % of the weight times the deepest sinkage for what the shallowest ruts give back
     // (there the published unloading line is softer than the virgin curve, see `soil`;
     // seen: a few joules, against 150-300 J when the soil was stateless). Soil
-    // dissipates more than asphalt.
+    // dissipates more than asphalt. The dry-sand band is 0.09-0.22: the cup hatchback on
+    // slicks needs its top (0.21: the heaviest front wheels, 65 mm deep, and the slick's
+    // own rolling resistance 0.016).
     println!("coast-down in neutral from 5 m/s: deceleration 4 to 3 m/s [g], energy lost in 8 s [J]");
     for e in cars().into_iter().filter(|e| !e.lever) {
         let mut rows = Vec::new();
@@ -207,7 +221,7 @@ fn coast_down_and_energy_on_loose_ground() {
         }
         let (a, s, l) = (rows[0], rows[1], rows[2]);
         assert!(s.2 > 2.0 * a.2 && l.2 > a.2, "{}: soil should dissipate more than asphalt", e.name);
-        assert!((0.09..=0.20).contains(&s.1), "{} on dry sand: {} (published 0.30: a miss)", e.name, s.1);
+        assert!((0.09..=0.22).contains(&s.1), "{} on dry sand: {} (published 0.30: a miss)", e.name, s.1);
         assert!((0.03..=0.16).contains(&l.1), "{} on sandy loam: {}", e.name, l.1);
     }
 }
@@ -265,7 +279,7 @@ fn steady_wheel(soil: &Soil, t: &TyreParams, load: f64, i: f64) -> (f64, f64) {
     let w0 = at_load(soil, &st, load);
     let dug = (m7_physics::soil::slip_sinkage_factor(i) - 1.0) * w0.compression;
     let sw = wheel_on_soil(soil, &st, w0.compression + w0.deflection + dug, w0.compression, dug);
-    let gross = if i > 0.0 { (sw.cohesion + sw.friction * load) * shear_fraction(i, sw.length, soil.k_shear) } else { 0.0 };
+    let gross = if i > 0.0 { sw.shear.force(load, i) } else { 0.0 };
     (gross, sw.resistance + t.rolling_resistance * load)
 }
 
@@ -294,31 +308,48 @@ fn gradeability(e: &Entry, soil: &Soil) -> f64 {
 fn drawbar_pull_against_slip() {
     // One driven wheel of each car at its static load, rolling steadily: gross traction
     // and drawbar pull (traction less motion resistance) over the load, against slip.
-    // Published for comparison: a passenger-car tyre (225/60R16 reference tyre) on a
-    // loamy sand at 30 psi pulled at most about 0.19-0.20 of its load, near 7.5 % slip
-    // (18 psi: 0.31-0.33; 42 psi: 0.11-0.12) (He, Sandu, Osorio, J. Terramechanics 2019,
-    // as cited by Shokanbi et al., Appl. Sci. 16 (2026) 6278: secondary). The nearest
-    // soil here is the sandy loam: its best pull must fall within 0.08-0.40 (a band
-    // around the measured 0.11-0.33 over the pressures; the soils differ). Where the
-    // pull peaks is a miss: the model's near 30 % slip, the measured near 7.5 %
-    // (printed, not asserted). On the dry sand no measured car-tyre curve was found:
-    // printed only.
-    let slips = [0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8];
+    // Published for comparison:
+    // - a passenger-car tyre (225/60R16 reference tyre) on a loamy sand at 30 psi pulled
+    //   at most about 0.19-0.20 of its load, near 7.5 % slip (18 psi: 0.31-0.33; 42 psi:
+    //   0.11-0.12) (He, Sandu, Osorio, J. Terramechanics 2019, as cited by Shokanbi et
+    //   al., Appl. Sci. 16 (2026) 6278: secondary). The nearest soil here is the sandy
+    //   loam: its best pull must fall within 0.08-0.40 (a band around the measured
+    //   0.11-0.33 over the pressures; the soils differ). Where the pull peaks is printed,
+    //   not asserted: the model's pull levels off from about 10 % and peaks at 20-30 %;
+    //   the measured one peaks near 7.5 % (a miss, smaller than it was).
+    // - the shape of the gross traction against slip in two empirical fits to many
+    //   tests: Brixius (1987, ASAE paper 87-1622; as given by Mason et al., J.
+    //   Terramechanics 79 (2018) 33-40, Eq. 12; fitted to bias-ply tyres on agricultural
+    //   soils rated by cone index, not sand, so a check of the shape only), 1 − e^(−7.5 i)
+    //   times its largest value (his +0.04 offset left out), printed beside the model's
+    //   (gross over its value at 80 % slip); and the dry-sand
+    //   records of wheeled vehicles in Mason et al. (2018), whose gross traction is
+    //   largest beyond 10 % slip for every ratio of contact pressure to cone index.
+    let slips: [f64; 9] = [0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8];
     for kind in [SoilKind::DrySand, SoilKind::SandyLoam, SoilKind::WetSand, SoilKind::Clay, SoilKind::Mud] {
         let soil = kind.soil();
         println!("{}: drawbar pull / load (gross traction / load) at slip", kind.name());
+        let mut row = format!("  {:24}", "Brixius shape (gross)");
+        for &i in &slips {
+            row += &format!(" {:4.1}%: {:.2}       ", i * 100.0, 1.0 - (-7.5 * i).exp());
+        }
+        println!("{row}");
         for e in cars().into_iter().filter(|e| !e.lever) {
             let loads = corner_loads(&e.params);
             let w = e.driven.iter().position(|&d| d).unwrap();
             let t = if w < 2 { &e.params.tyre_front } else { &e.params.tyre_rear };
             let mut row = format!("  {:24}", e.name);
+            let mut shape = format!("  {:24}", "  its gross / at 80 %");
             let mut best = f64::MIN;
+            let top = steady_wheel(&soil, t, loads[w], 0.8).0;
             for &i in &slips {
                 let (g, r) = steady_wheel(&soil, t, loads[w], i);
                 best = best.max((g - r) / loads[w]);
                 row += &format!(" {:4.1}%: {:+.2} ({:.2})", i * 100.0, (g - r) / loads[w], g / loads[w]);
+                shape += &format!(" {:4.1}%: {:.2}       ", i * 100.0, g / top);
             }
             println!("{row}");
+            println!("{shape}");
             if kind == SoilKind::SandyLoam {
                 assert!((0.08..=0.40).contains(&best), "{} on sandy loam: best pull {best}", e.name);
             }
@@ -633,4 +664,55 @@ fn step_cost_on_and_off_the_road() {
     }
     // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || worst <= 1.5);
+}
+
+#[test]
+fn spinning_up_in_sand_moves_the_ground_smoothly() {
+    // Engine revved with the clutch down, clutch dropped at full throttle on the dry
+    // sand: the driven wheels spin up and dig. The ground under a wheel moves smoothly:
+    // - at most 0.5 mm per 1 ms step: the dig bound (`soil::dig_rate`) at a slip speed of
+    //   50 m/s over a 25 cm contact, 2.5 mm x 200 /s x 1 ms (the old update between steps
+    //   moved it 2-5 mm in one step here, its wheel loads jumping by 250-830 N);
+    // - no step-to-step sawtooth in a wheel's load: its second difference stays under 2 %
+    //   of the static load. Basis: the wheel-hop mode (about 12-15 Hz) swinging through
+    //   the whole static load gives (2 pi f h)^2, 0.6-0.9 %, of it per step squared; a
+    //   numerical jump gives far more (the old update: about 10-35 %).
+    for e in cars() {
+        let loads = corner_loads(&e.params);
+        let mut car = Car::new(e.params.clone());
+        car.set_terrain(Arc::new(Patch::everywhere(0.0, Ground::loose(1.0, SoilKind::DrySand.soil()))));
+        car.set_transfer(e.lever);
+        for _ in 0..2000 {
+            car.step(DT, &Controls { brake: 1.0, handbrake: 1.0, ..Default::default() });
+        }
+        for _ in 0..1000 {
+            car.step(DT, &Controls { throttle: 1.0, clutch: 1.0, ..Default::default() });
+        }
+        let mut last = car.telemetry().wheels;
+        let mut last_d = [0.0f64; 4];
+        let (mut ds, mut d2) = (0.0f64, 0.0f64);
+        for i in 0..3000 {
+            car.step(DT, &Controls { throttle: 1.0, ..Default::default() });
+            let w = car.telemetry().wheels;
+            for k in 0..4 {
+                ds = ds.max((w[k].sinkage - last[k].sinkage).abs());
+                let d = w[k].fz - last[k].fz;
+                if i > 0 {
+                    d2 = d2.max((d - last_d[k]).abs() / loads[k]);
+                }
+                last_d[k] = d;
+            }
+            last = w;
+        }
+        let deepest = last.iter().map(|w| w.sinkage).fold(0.0, f64::max);
+        println!(
+            "  {:26} largest step: ground under a wheel {:.2} mm, wheel load's second difference {:.2} % of static; sinkage after 3 s {:.0} mm",
+            e.name,
+            ds * 1e3,
+            d2 * 100.0,
+            deepest * 1e3
+        );
+        assert!(ds < 0.5e-3, "{}: the ground under a wheel moved {ds} m in a step", e.name);
+        assert!(d2 < 0.02, "{}: wheel load second difference {d2} of static", e.name);
+    }
 }
