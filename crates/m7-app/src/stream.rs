@@ -1133,7 +1133,7 @@ pub(crate) fn far_builder(
                     .iter()
                     .any(|&(a, c)| cs(a, c) == 2)
                 {
-                    road_view::terrain_y(t, sh, x, z)
+                    road_view::drawn_y(t, sh, x, z)
                 } else {
                     height(x, z)
                 }
@@ -1235,7 +1235,7 @@ pub(crate) fn far_builder(
                                         (*p1, *c1)
                                     }
                                 } else {
-                                    let y = road_view::terrain_y(t, sh, p[0], p[1]);
+                                    let y = road_view::drawn_y(t, sh, p[0], p[1]);
                                     (v(p[0], y, p[1]), colour(p[0], p[1], y as f32, slope, 0.0))
                                 }
                             })

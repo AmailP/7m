@@ -548,8 +548,10 @@ When the window is within the cap (and always on `high`) the view is drawn strai
 the window as before.
 
 `low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
-terrain at 2 m only in the 32 m pieces a road or street runs through, coarser beyond, and
-none under the asphalt and the paving; village streets and squares on a 1.5 m grid instead
+terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
+where the ground is smooth enough (off the road the drawn ground may sit up to 1.5 m under
+the wheels on `low`, a few centimetres on the others), and none under the asphalt and the
+paving; village streets and squares on a 1.5 m grid instead
 of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape

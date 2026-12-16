@@ -230,7 +230,7 @@ fn chunk_terrain_tiles_its_square() {
                 if p[0] < ext[0] || p[0] > ext[1] || p[1] < ext[2] || p[1] > ext[3] {
                     continue;
                 }
-                let y = road_view::terrain_y(t, sh, p[0], p[1]);
+                let y = road_view::drawn_y(t, sh, p[0], p[1]);
                 let v = road_view::v3(p[0], y, p[1]);
                 match verts.get(&(v.x.to_bits(), v.z.to_bits())) {
                     Some(&yb) => assert_eq!(
@@ -698,7 +698,7 @@ fn check_seam(
                 continue;
             }
             seam += 1;
-            let want = road_view::v3(x, road_view::terrain_y(t, sh, x, z), z);
+            let want = road_view::v3(x, road_view::drawn_y(t, sh, x, z), z);
             assert_eq!(
                 p.y.to_bits(),
                 want.y.to_bits(),
@@ -733,7 +733,7 @@ fn check_seam(
                     }
                 };
                 let lin = at(a) + (at(a + 64.0) - at(a)) * f;
-                old = old.max((lin - road_view::terrain_y(t, sh, p[0], p[1])).abs());
+                old = old.max((lin - road_view::drawn_y(t, sh, p[0], p[1])).abs());
             }
         }
     }
@@ -1008,7 +1008,9 @@ fn low_quality_budget() {
 /// coarser edge where the finer vertex stands over it, the coarser piece's under the finer
 /// vertex where the coarser edge runs over it (`road_view::skirt_depth`; thin cracks of sky
 /// on steep hillsides under the 3 m skirts were the cause; `low` only over 0.25 m). Pieces
-/// within 384 m of road 0 every 1 km.
+/// within 384 m of road 0 every 1 km. The heights are the drawn ones (`road_view::drawn_y`):
+/// pieces lowered by different drops meet at their shared vertices' largest drop, and the
+/// test sees such borders, at the same and at different resolutions.
 #[test]
 fn resolution_borders_are_closed() {
     let Some((road, sh)) = scene() else {
@@ -1021,6 +1023,8 @@ fn resolution_borders_are_closed() {
     let mut seen = std::collections::HashSet::new();
     let (mut pairs, mut checked, mut open) =
         (std::collections::BTreeMap::new(), 0usize, Vec::new());
+    // (borders between pieces lowered by different drops, `road_view::Lod`, full and `low`)
+    let mut offset = [0usize; 2];
     for low in [false, true] {
         road_view::LOW_HERE.with(|c| c.set(low));
         seen.clear();
@@ -1040,11 +1044,16 @@ fn resolution_borders_are_closed() {
                     {
                         continue;
                     }
-                    let ra = road_view::piece_res(t, sh, ax, az);
+                    let la = road_view::piece_lod(t, sh, ax, az);
+                    let ra = la.res;
                     // (edge 1 of this piece against edge 0 of the one at z + P; edge 3
                     // against edge 2 of the one at x + P)
                     for (ka, kb, bx, bz) in [(1usize, 0usize, ax, az + P), (3, 2, ax + P, az)] {
-                        let rb = road_view::piece_res(t, sh, bx, bz);
+                        let lb = road_view::piece_lod(t, sh, bx, bz);
+                        let rb = lb.res;
+                        if la.drop != lb.drop {
+                            offset[low as usize] += 1;
+                        }
                         if ra == rb {
                             continue;
                         }
@@ -1062,7 +1071,7 @@ fn resolution_borders_are_closed() {
                             2 => [x0, z0 + u],
                             _ => [x0 + P, z0 + u],
                         };
-                        let hy = |q: [f64; 2]| road_view::terrain_y(t, sh, q[0], q[1]);
+                        let hy = |q: [f64; 2]| road_view::drawn_y(t, sh, q[0], q[1]);
                         let mut u = 0.0;
                         while u <= P + 1e-9 {
                             let hf = hy(at(fine.3, fine.0, fine.1, u));
@@ -1111,14 +1120,148 @@ fn resolution_borders_are_closed() {
     }
     road_view::LOW_HERE.with(|c| c.set(false));
     eprintln!(
-        "resolution pairs (fine, coarse, low): {pairs:?}; {checked} border vertices; open {}: {:?}",
+        "resolution pairs (fine, coarse, low): {pairs:?}; {checked} border vertices; borders between different drops (full, low) {offset:?}; open {}: {:?}",
         open.len(),
         &open[..open.len().min(8)]
     );
     assert!(checked > 1000, "too few border vertices");
     assert!(
+        offset.iter().all(|&n| n > 100),
+        "too few borders between different drops"
+    );
+    assert!(
         open.is_empty(),
         "{} border vertices with a gap no skirt covers",
         open.len()
     );
+}
+
+/// Off the road the drawn terrain never stands over the ground the tyres feel
+/// (`SceneTerrain::natural`, the 2 m lattice) and runs at most the bound under it
+/// (`road_view::GROUND_BOUND`, `LOW_GROUND_BOUND` on `low`; on a piece's border plus the
+/// extra drop a neighbour gives the vertices there, `node_drop`): at every 2 m lattice node
+/// under every terrain triangle of the chunks 200 m either side of road 0 every 2.5 km, on
+/// natural ground (the node and the triangle's corners on no embankment, cut, deck,
+/// junction or tunnel portal and not pulled under a formation's edge or a wall's top by
+/// `terrain_y`). The difference of the two surfaces is planar over each 2 m triangle, so
+/// the nodes are where it is largest (`road_view::piece_error`).
+#[test]
+fn drawn_ground_is_never_over_the_physics_ground() {
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let sea = t.sea_level();
+    let len = t.road_length(0);
+    let plain = |x: f64, z: f64| {
+        let g = t.ground_at(x, z);
+        (g - t.natural(x, z)).abs() < 1e-6
+            && (road_view::terrain_y(t, sh, x, z) - g).abs() < 1e-6
+            && t.level_at(x, z).is_none()
+            && t.patch_sdf(x, z).is_none()
+            && !road_view::near_portal(sh, x, z)
+            && g > sea - 3.0
+    };
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        let bound = if low {
+            road_view::LOW_GROUND_BOUND
+        } else {
+            road_view::GROUND_BOUND
+        };
+        let mut keys = BTreeSet::new();
+        let mut s = 500.0;
+        while s < len {
+            for side in [-200.0, 200.0] {
+                let (c, _, _) = t.road_point(0, s, side);
+                keys.insert(key_of(c[0], c[1]));
+            }
+            s += 2500.0;
+        }
+        // (nodes checked, of them under coarse triangles, most over, most under)
+        let (mut n, mut coarse, mut over, mut under) = (0usize, 0usize, 0.0f64, 0.0f64);
+        for &key in &keys {
+            let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+            road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, key);
+            for ((_, _, l), m) in tiles.into_layers() {
+                if l != 0 {
+                    continue;
+                }
+                let mut b = MeshBuilder::new();
+                b.pos.extend(m.pos);
+                b.nor.extend(m.nor);
+                for tri in tops(&b) {
+                    let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
+                    if q.iter().any(|v| !plain(v[0], v[2])) {
+                        continue;
+                    }
+                    let c = [
+                        (q[0][0] + q[1][0] + q[2][0]) / 3.0,
+                        (q[0][2] + q[1][2] + q[2][2]) / 3.0,
+                    ];
+                    let (ax, az) = (
+                        (c[0] / road_view::PIECE).floor() * road_view::PIECE,
+                        (c[1] / road_view::PIECE).floor() * road_view::PIECE,
+                    );
+                    let lod = road_view::piece_lod(t, sh, ax, az);
+                    // (a neighbour's larger drop on the border's vertices)
+                    let extra = q
+                        .iter()
+                        .map(|v| road_view::node_drop(t, sh, v[0], v[2]) - lod.drop)
+                        .fold(0.0, f64::max);
+                    let bb = [
+                        q.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min),
+                        q.iter().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
+                        q.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min),
+                        q.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max),
+                    ];
+                    let d = (q[1][0] - q[0][0]) * (q[2][2] - q[0][2])
+                        - (q[2][0] - q[0][0]) * (q[1][2] - q[0][2]);
+                    let mut x = bb[0];
+                    while x <= bb[1] + 1e-9 {
+                        let mut z = bb[2];
+                        while z <= bb[3] + 1e-9 {
+                            // (barycentric weights of the node; on the edges included)
+                            let w1 = ((x - q[0][0]) * (q[2][2] - q[0][2])
+                                - (q[2][0] - q[0][0]) * (z - q[0][2]))
+                                / d;
+                            let w2 = ((q[1][0] - q[0][0]) * (z - q[0][2])
+                                - (x - q[0][0]) * (q[1][2] - q[0][2]))
+                                / d;
+                            let w0 = 1.0 - w1 - w2;
+                            if w0 > -1e-9 && w1 > -1e-9 && w2 > -1e-9 && plain(x, z) {
+                                let y = w0 * q[0][1] + w1 * q[1][1] + w2 * q[2][1];
+                                let e = y - t.natural(x, z);
+                                n += 1;
+                                coarse += (lod.res > 2.0) as usize;
+                                over = over.max(e);
+                                under = under.max(-e);
+                                assert!(
+                                    e < 1e-3,
+                                    "low {low}: drawn terrain {e:.3} m over the ground at ({x}, {z}) (piece at {res} m)",
+                                    res = lod.res
+                                );
+                                assert!(
+                                    -e < bound + extra + 1e-3,
+                                    "low {low}: drawn terrain {:.3} m under the ground at ({x}, {z}) (piece at {} m, bound {bound} + {extra:.3})",
+                                    -e,
+                                    lod.res
+                                );
+                            }
+                            z += 2.0;
+                        }
+                        x += 2.0;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "drawn ground (low {low}): {} chunks, {n} nodes of the 2 m lattice on natural ground ({coarse} under triangles coarser than 2 m): at most {over:.4} m over, {under:.3} m under (bound {bound} m)",
+            keys.len()
+        );
+        assert!(coarse > 10_000, "{coarse} nodes under coarse triangles");
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
 }

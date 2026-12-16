@@ -443,6 +443,10 @@ pub(crate) struct Shared {
     rail_pts: std::collections::HashMap<(i32, i32), Vec<[f64; 2]>>,
     /// Retaining walls, by 8 m cell (`WallSeg`).
     walls: std::collections::HashMap<(i32, i32), Vec<WallSeg>>,
+    /// Each 32 m terrain piece's resolution and drop once measured (`piece_lod`), by piece
+    /// index and `low_geometry` (the chunks, their neighbours' skirts and the far field's
+    /// seam all ask; the measurement reads 289 heights).
+    lods: std::sync::Mutex<std::collections::HashMap<(i64, i64, bool), Lod>>,
 }
 
 /// A retaining wall's segment as the terrain mesh sees it.
@@ -592,6 +596,7 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
         road_pts,
         rail_pts,
         walls,
+        lods: Default::default(),
     }
 }
 
@@ -979,19 +984,165 @@ pub(crate) fn near_extent(g: &m7_scene::format::Grid) -> [f64; 4] {
 }
 
 /// `low` quality's lighter chunk geometry (the physics surface is untouched): the terrain
-/// at 2 m only in the 32 m pieces a road or street runs through, 4 m (or 8 m where that
-/// fits) within 20 m of them, 8, 16 and 32 m beyond; terrain triangles 1 m or more inside a road's formation or a paved
+/// at 2 m in the 32 m pieces a road or street runs through, elsewhere at most 8 m within
+/// 160 m of them, 16 m within 420 m and 32 m beyond (each piece as coarse as
+/// `LOW_GROUND_BOUND` lets it, `piece_lod`); terrain triangles 1 m or more inside a road's formation or a paved
 /// street (hidden under them) left out; junction and street paving on a 1.5 m grid instead
-/// of 0.5 m; the far field's 64 m cells only within 3 km, 1 km cells beyond. Changed only together with a full
-/// re-stream (`stream`).
+/// of 0.5 m; the far field's 64 m cells only within 3 km, 1 km cells beyond. Changed only
+/// together with a full re-stream (`stream`).
 pub(crate) static LOW_GEOMETRY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Mesh resolution of the terrain piece with corner (ax, az) [m]: 2, 4, 8 or 16 m by the
-/// distance of its centre from the nearest road (shared by the chunk meshes and the far
-/// field's seam, which copies the chunk's edge vertices); see `LOW_GEOMETRY`.
+/// How far a terrain piece drawn coarser than 2 m may run under the 2 m lattice the tyres
+/// feel off the road (`SceneTerrain::natural`) once lowered so that it nowhere stands over
+/// it [m]: the largest height it stands over the lattice plus the largest it runs under,
+/// at the lattice's nodes (`piece_error`). A choice, not a measurement: a few centimetres,
+/// what grass and a tyre's sidewall hide at a wheel (the problem it solves: pieces drawn
+/// at 4-16 m by their distance from the roads stood up to 0.9 m over the lattice on
+/// hillsides and metres on rock, and the wheels sank into them). On a piece's border the
+/// drop of a neighbour can add to it (`node_drop`).
+pub(crate) const GROUND_BOUND: f64 = 0.05;
+/// `GROUND_BOUND` on `low` [m], set by its triangle budget (`low_quality_budget`: 300 k
+/// triangles in view with the far field's 20 k): the 2 m lidar is rough (field walls,
+/// terraces, rock), so most pieces need 2 m for any bound under half a metre, and the
+/// worst view came to 361 k triangles at 0.15 m, 336 k at 0.75 m, 309 k at 1 m, 297 k at
+/// 1.25 m (too close) and 290 k at 1.5 m, against 273 k with the distance rule alone
+/// (measured on tusa-cefalu; docs/design.md, "Terrain resolution").
+pub(crate) const LOW_GROUND_BOUND: f64 = 1.5;
+
+/// A terrain piece's mesh: its resolution [m] and how far its vertices are lowered under
+/// the terrain height (`terrain_y`) so that its coarse triangles never stand over the 2 m
+/// lattice [m] (0 at 2 m: those are the lattice's own triangles).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Lod {
+    pub res: f64,
+    pub drop: f64,
+}
+
+/// Mesh resolution of the terrain piece with corner (ax, az) [m] (`piece_lod`).
 pub(crate) fn piece_res(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> f64 {
-    let r = piece_res_roads(t, sh, ax, az);
+    piece_lod(t, sh, ax, az).res
+}
+
+/// Resolution and drop of the terrain piece with corner (ax, az) (shared by the chunk
+/// meshes, their neighbours' skirts and the far field's seam, which copies the chunk's
+/// edge vertices). A piece a road runs by keeps 2 m (`piece_res_rule`); any other is drawn
+/// at the coarsest spacing up to its distance rule's whose triangles stay within the
+/// bound (`GROUND_BOUND`, `LOW_GROUND_BOUND`) of the 2 m lattice (`piece_error`), and
+/// lowered by how far they stand over it. Measured once per piece (`Shared::lods`).
+pub(crate) fn piece_lod(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> Lod {
+    let key = (
+        (ax / PIECE).round() as i64,
+        (az / PIECE).round() as i64,
+        low_geometry(),
+    );
+    if let Some(l) = sh.lods.lock().unwrap().get(&key) {
+        return *l;
+    }
+    let l = piece_lod_measured(t, sh, ax, az);
+    sh.lods.lock().unwrap().insert(key, l);
+    l
+}
+
+fn piece_lod_measured(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> Lod {
+    let rule = piece_res_rule(sh, ax, az);
+    if rule <= 2.0 {
+        return Lod {
+            res: rule,
+            drop: 0.0,
+        };
+    }
+    let h = fine_heights(t, sh, ax, az);
+    let bound = if low_geometry() {
+        LOW_GROUND_BOUND
+    } else {
+        GROUND_BOUND
+    };
+    let mut res = rule;
+    while res > 2.0 {
+        let (over, under) = piece_error(&h, res);
+        if over + under <= bound {
+            return Lod { res, drop: over };
+        }
+        res *= 0.5;
+    }
+    Lod {
+        res: 2.0,
+        drop: 0.0,
+    }
+}
+
+/// Nodes per side of a piece's 2 m lattice.
+const FINE_N: usize = (PIECE / 2.0) as usize + 1;
+
+/// The terrain heights (`terrain_y`) at the 2 m lattice nodes of the piece at (ax, az),
+/// row by row along x.
+fn fine_heights(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> Vec<f64> {
+    (0..FINE_N)
+        .flat_map(|k| (0..FINE_N).map(move |i| (i, k)))
+        .map(|(i, k)| terrain_y(t, sh, ax + i as f64 * 2.0, az + k as f64 * 2.0))
+        .collect()
+}
+
+/// How far the piece's triangles at `res` stand over (first) and run under (second) its
+/// 2 m lattice `h` (`fine_heights`), at most, both >= 0 [m]. Exact: the coarse triangles
+/// are split along the same diagonal as the 2 m ones and their corners are lattice nodes,
+/// so each is a union of 2 m triangles and the difference of the two surfaces is planar
+/// over every 2 m triangle, its extremes at the nodes.
+pub(crate) fn piece_error(h: &[f64], res: f64) -> (f64, f64) {
+    let m = (res / 2.0).round() as usize;
+    let at = |i: usize, k: usize| h[k * FINE_N + i];
+    let (mut over, mut under) = (0.0f64, 0.0f64);
+    for k in 0..FINE_N {
+        for i in 0..FINE_N {
+            // (the coarse cell holding the node; the last row and column in the cell before)
+            let (ci, ck) = ((i / m).min(FINE_N / m - 1), (k / m).min(FINE_N / m - 1));
+            let (i0, k0) = (ci * m, ck * m);
+            let (u, v) = ((i - i0) as f64 / m as f64, (k - k0) as f64 / m as f64);
+            let (h00, h11) = (at(i0, k0), at(i0 + m, k0 + m));
+            // (split along (i0, k0) - (i0 + m, k0 + m), as `terrain_mesh` and `natural`)
+            let c = if u >= v {
+                h00 + u * (at(i0 + m, k0) - h00) + v * (h11 - at(i0 + m, k0))
+            } else {
+                h00 + v * (at(i0, k0 + m) - h00) + u * (h11 - at(i0, k0 + m))
+            };
+            let d = c - at(i, k);
+            over = over.max(d);
+            under = under.max(-d);
+        }
+    }
+    (over, under)
+}
+
+/// How far a mesh vertex at (x, z) is lowered: its piece's drop (`Lod`), on a border
+/// between pieces the largest of theirs, so the pieces meeting there share the vertex's
+/// height (as without drops) and none stands over the 2 m lattice.
+pub(crate) fn node_drop(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
+    let (fx, fz) = (x / PIECE, z / PIECE);
+    let (ix, iz) = (fx.floor(), fz.floor());
+    let xs = if fx == ix { [ix - 1.0, ix] } else { [ix, ix] };
+    let zs = if fz == iz { [iz - 1.0, iz] } else { [iz, iz] };
+    let mut d = 0.0f64;
+    for px in xs {
+        for pz in zs {
+            d = d.max(piece_lod(t, sh, px * PIECE, pz * PIECE).drop);
+        }
+    }
+    d
+}
+
+/// Height of the drawn terrain mesh's vertex at (x, z): the terrain height (`terrain_y`)
+/// less the vertex's drop (`node_drop`; shared by the chunk meshes and the far field's
+/// seam).
+pub(crate) fn drawn_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
+    terrain_y(t, sh, x, z) - node_drop(t, sh, x, z)
+}
+
+/// The resolution the roads and the railway ask of the piece at (ax, az) [m]: 2 m where a
+/// road runs by, else the coarsest `piece_lod` may draw it at, by the distance of its
+/// centre from the nearest road; see `LOW_GEOMETRY`.
+fn piece_res_rule(sh: &Shared, ax: f64, az: f64) -> f64 {
+    let r = piece_res_roads(sh, ax, az);
     // (a piece the railway crosses or touches: at most 4 m; on `low` as by the roads, the
     // track bed's skirts hide the lattice's dips)
     let cap = 4.0;
@@ -1022,18 +1173,11 @@ fn rail_near(sh: &Shared, ax: f64, az: f64) -> bool {
     })
 }
 
-fn piece_res_roads(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> f64 {
+fn piece_res_roads(sh: &Shared, ax: f64, az: f64) -> f64 {
     let dist = piece_dist(sh, ax, az);
     if low_geometry() {
         return if dist < 0.0 {
             2.0
-        } else if dist < 20.0 {
-            // (8 m where that stays within 25 cm of the 4 m grid.)
-            if coarse_fits(t, sh, ax, az, 4.0, 0.25) {
-                8.0
-            } else {
-                4.0
-            }
         } else if dist < 160.0 {
             8.0
         } else if dist < 420.0 {
@@ -1051,46 +1195,6 @@ fn piece_res_roads(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> f64 {
     } else {
         16.0
     }
-}
-
-/// Whether the terrain piece at (ax, az) drawn at `2 res` stays within `tol` of the
-/// heights at `res` (bilinear between the coarse nodes, at every fine node).
-fn coarse_fits(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64, res: f64, tol: f64) -> bool {
-    let n = (PIECE / res) as usize;
-    let h: Vec<f64> = (0..=n)
-        .flat_map(|k| (0..=n).map(move |i| (i, k)))
-        .map(|(i, k)| terrain_y(t, sh, ax + i as f64 * res, az + k as f64 * res))
-        .collect();
-    let at = |i: usize, k: usize| h[k * (n + 1) + i];
-    for k in 0..=n {
-        for i in 0..=n {
-            if i % 2 == 0 && k % 2 == 0 {
-                continue;
-            }
-            let (i0, k0) = (i & !1, k & !1);
-            let (i1, k1) = ((i0 + 2).min(n), (k0 + 2).min(n));
-            let (u, v) = (
-                if i1 > i0 {
-                    (i - i0) as f64 / (i1 - i0) as f64
-                } else {
-                    0.0
-                },
-                if k1 > k0 {
-                    (k - k0) as f64 / (k1 - k0) as f64
-                } else {
-                    0.0
-                },
-            );
-            let b = at(i0, k0) * (1.0 - u) * (1.0 - v)
-                + at(i1, k0) * u * (1.0 - v)
-                + at(i0, k1) * (1.0 - u) * v
-                + at(i1, k1) * u * v;
-            if (b - at(i, k)).abs() > tol {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 #[inline]
@@ -1427,8 +1531,10 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
     Some((out, curtains))
 }
 
-/// Terrain mesh: 32 m pieces on the absolute 32 m grid at 2, 4, 8 or 16 m by distance from
-/// the nearest road, with skirts against cracks between resolutions; a chunk's pieces
+/// Terrain mesh: 32 m pieces on the absolute 32 m grid at 2, 4, 8 or 16 m (`piece_lod`:
+/// 2 m beside the roads, elsewhere as coarse as stays within a few centimetres of the 2 m
+/// lattice the tyres feel, lowered under it), with skirts against cracks between
+/// resolutions; a chunk's pieces
 /// tile its square exactly (within `near_extent`). It shows the ground level (valleys
 /// under bridges, hills over tunnels). Vertices on or next to a road's formation, a
 /// junction's paving or an island are pulled down under the road / junction meshes;
@@ -1453,11 +1559,21 @@ pub(crate) fn terrain_mesh(
             }
             let (cx, cz) = ((ax / PIECE) as i64, (az / PIECE) as i64);
             let c = [ax + 0.5 * PIECE, az + 0.5 * PIECE];
-            let res = piece_res(t, sh, ax, az);
+            let lod = piece_lod(t, sh, ax, az);
+            let res = lod.res;
             let n = (PIECE / res) as usize;
+            // (lowered by the piece's drop; on its border by the largest of the pieces
+            // meeting there, `node_drop`)
             let hs: Vec<f64> = (0..=n)
                 .flat_map(|k| (0..=n).map(move |i| (i, k)))
-                .map(|(i, k)| terrain_y(t, sh, ax + i as f64 * res, az + k as f64 * res))
+                .map(|(i, k)| {
+                    let (x, z) = (ax + i as f64 * res, az + k as f64 * res);
+                    if i == 0 || k == 0 || i == n || k == n {
+                        drawn_y(t, sh, x, z)
+                    } else {
+                        terrain_y(t, sh, x, z) - lod.drop
+                    }
+                })
                 .collect();
             let p = |i: usize, k: usize| {
                 v3(
@@ -1680,7 +1796,7 @@ fn skirt_need(
             2 => [ax, az + u],
             _ => [ax + PIECE, az + u],
         };
-        terrain_y(t, sh, q[0], q[1])
+        drawn_y(t, sh, q[0], q[1])
     };
     let line = |u: f64, step: f64| {
         let u0 = ((u / step).floor() * step).min(PIECE - step);
@@ -1794,10 +1910,10 @@ fn hill_cover(
                     ((z - z0) / res).clamp(0.0, 1.0),
                 );
                 let (h00, h10, h11, h01) = (
-                    terrain_y(t, sh, x0, z0),
-                    terrain_y(t, sh, x0 + res, z0),
-                    terrain_y(t, sh, x0 + res, z0 + res),
-                    terrain_y(t, sh, x0, z0 + res),
+                    drawn_y(t, sh, x0, z0),
+                    drawn_y(t, sh, x0 + res, z0),
+                    drawn_y(t, sh, x0 + res, z0 + res),
+                    drawn_y(t, sh, x0, z0 + res),
                 );
                 let y = if u >= v {
                     h00 + (h10 - h00) * u + (h11 - h10) * v
@@ -3709,7 +3825,7 @@ fn verge_detail(
                 } else if d <= edge + STRIP && !low_geometry() {
                     t.ground_at(p[0], p[1])
                 } else {
-                    terrain_y(t, sh, p[0], p[1])
+                    drawn_y(t, sh, p[0], p[1])
                 }
             };
             // Tufts: about one per 1.3 m of verge, scattered across it and up to 1.8 m beyond.

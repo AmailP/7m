@@ -660,9 +660,10 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
   and the rest trees, buildings and structures. `LOW_GEOMETRY` changes only drawn meshes
-  (the physics surface and the scene are untouched): terrain at 2 m only in the 32 m
-  pieces a road or street runs through (`piece_res`; 4 m, or 8 m where that stays within
-  25 cm, within 20 m of one; 8, 16, 32 m beyond), no terrain triangles whose corners lie
+  (the physics surface and the scene are untouched): terrain at 2 m in the 32 m pieces a
+  road or street runs through, elsewhere at most 8 m within 160 m of one, 16 m within
+  420 m, 32 m beyond, each piece as coarse as a 1.5 m bound lets it ("Terrain
+  resolution" below), no terrain triangles whose corners lie
   1 m or more inside a formation or paving, no skirts on piece edges inside a chunk whose
   neighbour is no coarser; junction surfaces every third raster node (1.5 m); the road
   ribbon over two samples where the cross-section, the surface and the level do not
@@ -940,9 +941,41 @@ reach of the side roads).
   inversion, cross-section cached in the hit); cells with one road and no patch take a
   fast path, and inside a patch's core the raster alone answers. About 30-60 ns per
   height query; 10-12 k physics steps per second on the road (one core, release build).
-- **Rendering.** Terrain in 32 m chunks at 2 / 4 / 8 / 16 m by distance from the road
-  (at most 4 m in pieces within 6 m of the railway, not on `low`: at 8-16 m the lattice
-  stood over the ballast or left it floating) from the base level, skirts against cracks
+- **Terrain resolution (`road_view::piece_lod`).** Off the road the tyres feel the 2 m
+  lattice (`SceneTerrain::natural`: the lidar grid taken at world multiples of 2 m, two
+  triangles per cell split along the same diagonal as the mesh), so the drawn terrain
+  must not stand over it, or the wheels sink into the drawing. The 32 m pieces a road
+  runs by are drawn at 2 m (within 45 m of one; on `low` those it runs through). Any other
+  piece is measured once, when its chunk is built on a worker: its 289 lattice heights
+  against its triangles at 16, 8 and 4 m, never coarser than its distance from the roads
+  allows (16 m beyond 420 m, 8 m beyond 160 m, 4 m nearer; at most 4 m within 6 m of the
+  railway, not on `low`: at 8-16 m the lattice stood over the ballast or left it
+  floating). A coarse triangle's corners are lattice nodes and it is a union of 2 m
+  triangles, so the largest heights it stands over (`over`) and runs under (`under`) the
+  lattice are at the nodes (`piece_error`, exact). The piece takes the coarsest spacing
+  with `over + under` within the bound, 5 cm (`GROUND_BOUND`; medium and high) or 1.5 m
+  (`LOW_GROUND_BOUND`), else 2 m, and its vertices are lowered by `over`: nowhere over
+  the lattice, at most the bound under it. A vertex on a border between pieces takes the
+  largest drop of the pieces meeting there (`node_drop`), so they share it and the skirts
+  close the border as before; next to it a piece can run under the lattice by the bound
+  plus that extra drop. The far field's seam copies the same heights (`drawn_y`). The
+  bound is a choice: a few centimetres, what grass and a sidewall hide at a wheel. Before,
+  by distance alone, the coarse pieces stood up to 0.9 m over the lattice on hillsides
+  that a car can stand on and up to 25 m on rock. Test `drawn_ground_is_never_over_the_physics_ground`
+  (0 over, 0.049 m under at most on full geometry, 2.0 m on `low` at a border).
+  - *Cost* (tusa-cefalu, measured headless): the 2 m lidar is rough (field walls,
+    terraces, rock), so most pieces need 2 m: within 384 m of the route the full
+    geometry's pieces went from 3965 / 5770 / 7301 / 127 at 2 / 4 / 8 / 16 m to 12618 /
+    1850 / 2624 / 71. A chunk has about 37 % more vertices (139 k to 191 k on average
+    along the route), builds in 22 ms instead of 15 ms (median, one core of an M-series
+    machine; p95 and worst unchanged at 120 and 285 ms), and the worst view on `high`
+    (900 m of chunks, the chase camera's wedge) counts 1.86 M triangles instead of 1.40 M
+    (terrain 1.04 M instead of 0.73 M). The frame rate of that has not been measured on a
+    window (`--bench`). On `low` the bound is set by its budget (300 k triangles in view,
+    `low_quality_budget`): the worst view came to 361 k at 0.15 m, 336 k at 0.75 m, 309 k
+    at 1 m, 297 k at 1.25 m and 290 k at 1.5 m, against 273 k before.
+- **Rendering.** Terrain in 32 m chunks at 2 / 4 / 8 / 16 m ("Terrain resolution" above)
+  from the base level, lowered under the 2 m lattice where coarser, skirts against cracks
   (3 m, deeper where a coarser neighbour's edge runs more than 2.5 m off the finer
   piece's vertices: `skirt_depth`, test `resolution_borders_are_closed`; on `low` also on
   an edge whose coarser line runs more than 0.25 m over a finer neighbour's vertices), vertices under a formation pulled down,

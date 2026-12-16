@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Off the road the wheels no longer vanish into hillsides: away from the roads the terrain
+  is drawn as finely as the ground the tyres feel, within a few centimetres (1.5 m on
+  `low`, for its triangle budget), and never above it.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.
