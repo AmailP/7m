@@ -73,8 +73,13 @@ pub struct TyreParams {
     pub carcass_dy: f64,
     /// Small reference speed keeping slip finite at standstill [m/s].
     pub v_low: f64,
-    /// Tread width [m] (lateral extent of the enveloping contact).
+    /// Tread width [m] (lateral extent of the enveloping contact, and the contact width
+    /// on soil).
     pub width: f64,
+    /// Tread factor on soil: the share of the contact over which the soil shears soil on
+    /// soil (in the grooves and between the blocks) rather than sliding along the rubber
+    /// (see `soil`). Set per tyre from its tread pattern, basis at each tyre.
+    pub tread_soil: f64,
 }
 
 impl TyreParams {
@@ -114,6 +119,9 @@ impl TyreParams {
             carcass_dy: 700.0,
             v_low: 0.01,
             width: 0.185,
+            // A semi-slick: a few shallow grooves, about 10 % void (track-day semi-slicks
+            // 5-15 %; estimate); the rest slides rubber on soil.
+            tread_soil: 0.10,
         }
     }
 
@@ -308,6 +316,43 @@ impl TyreParams {
         let fx = self.carcass_kx * i.ex + self.carcass_dx * dex;
         let fy = self.carcass_ky * i.ey + self.carcass_dy * dey;
         // Trail sits behind the contact centre relative to the direction of travel.
+        let dir = (i.vx / 0.5).tanh();
+        let mz = self.trail(i.fz, alpha) * fy * dir;
+        TyreOutput { fx, fy, mz, dex, dey, kappa, alpha }
+    }
+
+    /// As [`transient`](Self::transient) on soil: the steady-state force law is the
+    /// soil's shear (`soil`), at most `cohesion + friction × fz` [N], built up with the
+    /// resultant slip (slip velocity over the larger of travel and rim speed) along a contact of length `length` [m] with the
+    /// soil's shear deformation modulus `k_shear` [m] (Janosi and Hanamoto), opposing the
+    /// slip velocity. The carcass in series is the same as on asphalt. No camber thrust
+    /// on soil (left out); the aligning moment keeps the tarmac pneumatic trail
+    /// (assumption, flagged).
+    pub fn transient_soil(&self, i: &TyreInput, cohesion: f64, friction: f64, length: f64, k_shear: f64) -> TyreOutput {
+        let vref = i.vx.abs() + self.v_low;
+        let kappa = -i.vsx / vref;
+        let alpha = (-i.vsy / vref).atan();
+        let h = if i.fz > 0.0 { (cohesion + friction * i.fz).max(0.0) } else { 0.0 };
+        // Shear displacement per unit length along the contact: slip velocity over the
+        // larger of the travel and the rim speed (the book's i = (ω r − v) / ω r for a
+        // spinning wheel, the skid for a sliding one; bounded by about 1).
+        let denom = i.vx.abs().max((i.vx - i.vsx).abs()) + self.v_low;
+        let s = (i.vsx * i.vsx + i.vsy * i.vsy).sqrt() / denom;
+        // Secant ratio F / s (the same for both directions: the force opposes the slip).
+        let ratio = if length <= 0.0 {
+            0.0
+        } else if s < 1e-9 {
+            h * length / (2.0 * k_shear)
+        } else {
+            h * crate::soil::shear_fraction(s, length, k_shear) / s
+        };
+        let g = ratio / denom;
+        let fssx = -g * i.vsx;
+        let fssy = -g * i.vsy;
+        let dex = (fssx - self.carcass_kx * i.ex) / (g + self.carcass_dx);
+        let dey = (fssy - self.carcass_ky * i.ey) / (g + self.carcass_dy);
+        let fx = self.carcass_kx * i.ex + self.carcass_dx * dex;
+        let fy = self.carcass_ky * i.ey + self.carcass_dy * dey;
         let dir = (i.vx / 0.5).tanh();
         let mz = self.trail(i.fz, alpha) * fy * dir;
         TyreOutput { fx, fy, mz, dex, dey, kappa, alpha }

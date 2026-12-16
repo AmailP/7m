@@ -11,6 +11,7 @@ use crate::params::CarParams;
 use crate::suspension::{
     assembly_dynamics, static_spring_forces, AssemblyDef, ChassisEnds, ChassisMotion, Kinematics, Pose, MAX_COORDS,
 };
+use crate::soil::{wheel_on_soil, SoilTyre};
 use crate::terrain::{Flat, Terrain};
 use crate::tyre::{angle_wrap, TyreInput, TyreParams};
 use std::sync::Arc;
@@ -85,6 +86,9 @@ pub struct WheelTelemetry {
     pub normal: Vector3<f64>,
     /// Terrain height under the wheel centre [m].
     pub terrain_height: f64,
+    /// On ground that gives way: how far the tyre's flat has sunk below the soil's surface
+    /// [m] (0 on rigid ground).
+    pub sinkage: f64,
 }
 
 /// Live telemetry (evaluated at the start of the most recent step).
@@ -709,6 +713,7 @@ impl Model {
         let mut dey = [0.0; 4];
         let mut wt = [crate::car::WheelTelemetry::default(); 4];
         let mut rim_pen = [0.0; 4];
+        let mut soil_rr = [0.0; 4];
         for w in 0..4 {
             let wd = &self.wheels[w];
             let k = &kins[wd.asm];
@@ -741,17 +746,43 @@ impl Model {
                 pg = ct.point;
                 let pen = ct.pen;
                 let v_p = v_cw + w_abs_w.cross(&(pg - c_w));
+                let ground = self.terrain.ground_near(pg.x, pg.z, pg.y);
+                // On soil the tyre's flattening and the soil's sinkage share the
+                // penetration of the undeformed tyre (see `soil`); the tyre's own
+                // deflection takes the place of the penetration below.
+                let soil_w = match ground.soil {
+                    Some(soil) if pen > 0.0 => {
+                        let fd = a_w.cross(&n).normalize();
+                        let vx = v_p.dot(&fd);
+                        // Drive slip, (ω r − v) / ω r, of a wheel turning faster than it
+                        // travels (either direction, continuous through v = 0; 1 for a
+                        // wheel spinning against the travel): the slip that digs
+                        // (Lyasko's relation is for driven wheels; a braked or locked
+                        // wheel is given none).
+                        let wr = spin * tyre.radius;
+                        let slip = ((wr.abs() - vx * wr.signum()) / (wr.abs() + tyre.v_low)).clamp(0.0, 1.0);
+                        let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil };
+                        Some((soil, wheel_on_soil(&soil, &st, pen, slip)))
+                    }
+                    _ => None,
+                };
+                let (pen_d, vn_d) = match soil_w {
+                    // Deflection rate: the deflection's share of the penetration rate
+                    // (the secant of the two springs in series).
+                    Some((_, sw)) => (sw.deflection, v_p.dot(&n) * (sw.deflection / pen)),
+                    None => (pen, v_p.dot(&n)),
+                };
                 // The carcass bottoms out (rim on the ground through the sidewall) at
                 // `rim.bottoming`; deeper, the rim itself bears, as a stiff sliding contact.
                 let rim = &p.rim;
-                let pen_t = pen.min(rim.bottoming);
+                let pen_t = pen_d.min(rim.bottoming);
                 let mut f_rim = 0.0;
                 if pen > 0.0 {
-                    fz = (tyre.k_radial * pen_t - tyre.c_radial * v_p.dot(&n)).max(0.0);
-                    rim_pen[w] = (pen - rim.bottoming).max(0.0);
+                    fz = (tyre.k_radial * pen_t - tyre.c_radial * vn_d).max(0.0);
+                    rim_pen[w] = (pen_d - rim.bottoming).max(0.0);
                     let pr = rim_pen[w] - inp.collapse[w];
                     if pr > 0.0 {
-                        f_rim = (rim.k * pr - rim.c * v_p.dot(&n)).clamp(0.0, rim.max);
+                        f_rim = (rim.k * pr - rim.c * vn_d).clamp(0.0, rim.max);
                     }
                 }
                 let f = a_w.cross(&n).normalize();
@@ -761,8 +792,18 @@ impl Model {
                 let r_e = tyre.radius - pen_t.max(0.0) / 3.0;
                 let vsx = vx - spin * r_e;
                 let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
-                let mu = self.terrain.mu_near(pg.x, pg.z, pg.y);
-                let o = tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu });
+                let (o, mu) = match soil_w {
+                    None => {
+                        let mu = ground.mu_scale;
+                        (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu }), mu)
+                    }
+                    Some((soil, sw)) => {
+                        let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction };
+                        wt[w].sinkage = sw.sinkage;
+                        soil_rr[w] = sw.resistance;
+                        (tyre.transient_soil(&ti, sw.cohesion, sw.friction, sw.length, soil.k_shear), sw.friction)
+                    }
+                };
                 // A wheel tilted far over (car on its side or roof) bears on its sidewall
                 // and rim, where the tread model does not hold (its camber thrust and
                 // aligning moment, the latter then nearly about the wheel's own axis,
@@ -783,6 +824,16 @@ impl Model {
                 m_w = n * (o.mz * (1.0 - side));
                 t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_tread) + m_w));
                 f_w = f_tread + f_slide + n * (fz + f_rim);
+                if soil_rr[w] > 0.0 {
+                    // The rut's compaction and bulldozing resistance: the soil's pressure
+                    // on the tyre's front, radial, so a force through the wheel centre
+                    // against the wheel's travel (not a moment on its spin: a wheel
+                    // spinning in place pushes no soil ahead). Regularised over the
+                    // sliding speed SIDE_V0 like the sidewall friction.
+                    let f_res = f * (-soil_rr[w] * vx / (vx * vx + SIDE_V0 * SIDE_V0).sqrt());
+                    f_w += f_res;
+                    m_w += (c_w - pg).cross(&f_res);
+                }
                 fz += f_rim;
                 wt[w].fx = o.fx;
                 wt[w].fy = o.fy;

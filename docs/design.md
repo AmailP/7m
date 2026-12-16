@@ -411,15 +411,128 @@ the car it acts as a force f Fz at the ground through the tread's longitudinal f
 The coefficient f is a `TyreParams` field, constant (no speed, pressure or temperature
 dependence) and the same on every surface.
 
-Surfaces: the terrain gives a friction scale that multiplies each tyre's peak and
-sliding forces (`steady_mu`); the slip stiffnesses, the curve's shape and the rolling
-resistance stay those of tarmac. That suits wet or icy tarmac, not a loose surface. Not
-modelled: mud, gravel, sand and snow (tread digging and ploughing, a peak that grows
-with slip, sinkage and the rolling resistance it adds, snow packed in the tread), so the
-hatchback's M+S tyres are worse than its road tyres everywhere in the model, which on a
-real loose surface they would not be. The tyre sets are kept as `TyreParams` per axle
-behind a named set (`TyreSet`), so a loose-surface law can later add per-set parameters
-picked by the terrain's surface kind.
+Surfaces: on rigid ground the terrain gives a friction scale that multiplies each
+tyre's peak and sliding forces (`steady_mu`); the slip stiffnesses, the curve's shape and
+the rolling resistance stay those of tarmac. That suits wet or icy tarmac and, as a
+choice, gravel, shingle and verges (see below). Ground that gives way is the loose-ground
+model that follows.
+
+#### Loose ground (`soil`, `terrain::Soil`)
+
+The terrain answers `ground_near(x, z, y)` with a friction scale and, for ground that
+gives way, a `Soil`: Bekker's pressure-sinkage values (n, k_c, k_phi), Mohr-Coulomb
+cohesion and friction angle (c, φ), Janosi and Hanamoto's shear deformation modulus K,
+a unit weight and the depth of the soft layer. The default is rigid ground with the old
+friction scale, so the parking lot, `Flat`, `Composite` and every road surface drive to
+the bit as before (a test checks it, and the roadster's regression hash and the
+self-test are unchanged). Stateless: the soil is asked again at every evaluation and
+remembers nothing, so replays and rewind stay exact.
+
+Per wheel, with the undeformed tyre circle `pen` below the soil's surface:
+
+- *Sinkage.* The tyre flattens by δ (its radial rate `k_radial`), the flat sits at
+  sinkage z = pen − δ, the entry arc of the undeformed circle carries the soil's pressure
+  up to the surface. δ solves k_radial δ = b (2 a p(z) + ∫ p dx over the arc), with
+  p = (k_c / b + k_phi) z^n, b the tread width and a the flat's half-length (Illinois
+  regula falsi, about ten evaluations of a 4-point Gauss rule). A stiff tyre on soft
+  soil stays round (Bekker's rigid wheel; the quadrature matches the exact arc integral
+  within 0.5 %, and Bekker's closed form, which assumes z ≪ D, within 10 % up to
+  z = D / 20); a soft tyre on firm soil flattens (Wong's elastic mode). The tyre's
+  ground pressure follows from its rate and contact, so no inflation pressure is needed
+  beyond what the rate already holds. A soft layer of finite depth over firm ground lets
+  the flat sink no deeper than the layer.
+- *Slip sinkage.* Drive slip i = (ωr − v) / ωr digs the wheel in by Lyasko's factor
+  f = (1 + i) / (1 − 0.5 i), up to four at full spin, applied to the pressure law as
+  k (z / f)^n: a flattened tyre sinks f times deeper, a tyre that stays round only
+  f^(n / (n + 1/2)) times (2.6 at full spin on the dry sand, 1.5 in mud): less than
+  the published relation, a known miss, kept because the factor acts at once (the soil
+  has no memory of how long the wheel has spun), and with the full factor a wheel
+  pulling away from rest was dug in before its shear built up (no car, the 4x4
+  included, pulled away on the sandy loam, against its own steady figures of 21 %).
+  Braked and locked wheels get none (the relation is for driven wheels; a skidding
+  wheel's own ploughing is left out).
+- *Motion resistance.* Compaction b k z^(n+1) / (n + 1) and Bekker's bulldozing
+  b (0.67 c z K_pc + 0.5 z² γ K_pγ) with K_pc = (N_c − tan φ) cos² φ,
+  K_pγ = (2 N_γ / tan φ + 1) cos² φ and the bearing-capacity factors of Prandtl and
+  Reissner (N_q, N_c) and Vesić (N_γ), closed forms in place of the Terzaghi factors
+  Bekker used (10-25 % lower at 30-38°; substitution, flagged), applied at every
+  sinkage (the book counts it once the sinkage is large: assumption, flagged). The soil's pressure on the tyre's front is radial,
+  so this is a force through the wheel centre against the wheel's travel, not a moment on
+  its spin: a wheel spinning in place pushes no soil ahead. Regularised over 0.1 m/s like
+  the sidewall friction. The tyre's own rolling resistance (a moment) stays.
+- *Shear.* The contact carries at most H = f c A + F_z (f tan φ + (1 − f) tan(2φ/3)):
+  a share f (the tyre's `tread_soil`) shears soil on soil in the grooves and between the
+  blocks, the rest slides rubber on soil at an interface friction angle of 2/3 φ, no
+  adhesion (estimate). Over a contact of length L at resultant slip s = √(κ² + tan² α)
+  (s from the slip velocity over the larger of the travel and the rim speed, so a
+  spinning wheel's is the book's (ωr − v) / ωr, at most about 1; one K for both
+  directions, where the book allows a separate lateral one)
+  Janosi and Hanamoto give H (1 − K / (s L) (1 − e^(−s L / K))): no peak, a rise that
+  is steeper the longer the contact; the slope at zero slip is H L / (2 K) (about a
+  tenth of the tyre's on tarmac). This replaces the Magic Formula as the steady-state
+  law under the same transient carcass (`TyreParams::transient_soil`), so the patch
+  sticks at standstill and relaxes at speed as on tarmac.
+- *Floor.* The body's contact points meet the soil's undisturbed surface, so a wheel
+  that sinks past the car's ground clearance lands it on its floor: nothing clamps the
+  sinkage, the floor carries what the wheels cannot.
+
+The soils (`SoilKind`) are rows of the published table of terrain values in Wong's
+"Theory of Ground Vehicles"; K and the unit weights are estimates from the ranges given
+there; the scene's covers map onto them (`Surface::soil_of`): beach sand dry sand
+(wet: a firm moist sand), grass, scrub, woodland and orchards a sandy loam (wet: a
+wetter one), wetland clay (wet: the table's wettest sandy loam, mud whose bearing hardly
+rises with depth). Gravel, shingle, ballast and verges stay rigid with their friction
+scale (no tabled Bekker values; a bed of crushed stone carries a car tyre's 150-250 kPa
+with millimetres of sinkage); rock and paved ground are rigid. `SceneTerrain::set_moisture`
+switches dry and wet (dry by default; nothing in the game sets it yet). Every scene soil
+is taken as deeper than a wheel can reach.
+
+What comes out, at each car's own static loads (tests `soil.rs`, numbers printed there):
+on the dry sand the motion resistance is 0.24-0.27 of the load (published for car tyres
+on sand: 0.30), on the sandy loam and the clayey soil 0.05-0.09 (medium-hard soil:
+0.08). Climbing from rest (better of half and full throttle in 1st, 10 m in 10 s):
+
+| ground | roadster | 4x4 lever out | 4x4 lever in | city car |
+|---|---|---|---|---|
+| dry sand | nothing (figures: none) | nothing (none) | nothing (none) | nothing (none) |
+| wet sand | 10 % (15 %) | 15 % (22 %) | 30 %, the steepest tried (42 %) | 15 % (21 %) |
+| sandy loam | 0 % (6 %) | 5 % (11 %) | 20 % (26 %) | 5 % (10 %) |
+
+In brackets what the car's figures say: the best steady balance over slip of its driven
+wheels' soil shear against every wheel's motion resistance, at its static loads. On the
+dry sand that balance is negative for every car: slip digs the wheels in faster than
+the shear grows, so no car pulls away or holds its speed at road tyre pressures. On the
+flat from rest the 4x4 with the lever in also gets through the clayey soil (41 m in
+10 s against 2-9 m); on the wet sandy loam every car bogs (under 3 m). In deep mud the
+narrow, heavily loaded tyres sink deepest: at rest the 4x4 and the city car settle on
+their floors, the roadster's wide tyres float until they spin and dig; no car moves.
+An open differential spins the wheel in the mud and leaves the one on firm ground
+standing.
+
+Limits: no memory (no ruts to follow, no compaction left behind for the next wheel,
+the soil returns what was pressed into it as a wheel unloads instead of keeping the
+plastic work, and slip sinkage comes and goes at once); no side walls of the rut and no
+lateral bulldozing of a wheel sliding sideways; no lug thrust, no tread clogging, no
+camber thrust on soil; no speed dependence of the soil; the bulldozing law was derived
+for a blade and dominates in deep ruts (it may be an upper bound for a rounded tyre,
+unverified); the tread factors and the interface friction angle are estimates; the
+soil table's values were transcribed from the book as it is usually reproduced and
+want checking against the printed page. The underbody's sliding friction on soil is
+still the steel-on-asphalt value. The soil acts as an elastic spring in series with the
+tyre (its damping is the tyre's, scaled by the tyre's share of the deflection): a wheel
+dropped onto soft ground rebounds where real soil would keep the plastic work, and a
+spring that softens while the wheel spins and stiffens when it stops can lift the car
+out of its rut with work from nowhere (up to a few hundred joules in the coast-down
+tests on dry sand; not otherwise measured). The tyre's linear rate is used in the
+sinkage solve, while the car adds the rim's contact past the carcass's bottoming, so a
+tyre bottomed on a shallow firm layer gets more push than the soil carries. The motion
+resistance fades below 0.1 m/s, so a rut never holds a car that is stopped or creeping
+(on a slope its shear does). On soil the aligning moment keeps the tarmac pneumatic
+trail. The "mud" stand-in has the table's highest friction angle (38°): it grips well
+once a wheel is down and bulldozes hard; the table's wetter rows with low friction
+angles would be greasier. Wet and dry are read on every wheel query: switched from
+another thread in the middle of a step they would break a replay. Cost: the off-road step costs 1.25-1.5 times the
+on-road step on the same uneven ground (`step_cost_on_and_off_the_road`).
 
 Vertical contact is an enveloping model: radial elements across the tread and around the
 contact patch sample the terrain height field, so kerbs, bumps and drop-offs load the tyre

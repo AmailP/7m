@@ -152,8 +152,26 @@ the car runs wider, with more slip angle at the front, and is slower round the c
 (15 km/h after eight seconds against 17 in front drive). Off the lock it hardly matters. It pulls away a little better
 in: 32 km/h after three seconds of full throttle against 29 km/h in front drive (the
 self-test's figures), because the front tyres no longer spin as the weight moves back.
-The lever is meant for gravel, mud, snow and wet grass, where the tyres can slip enough
-to let the wind-up go.
+The lever is meant for gravel, mud, sand and wet grass, where the tyres can slip enough
+to let the wind-up go (see [Off the road](#off-the-road)).
+
+## Off the road
+
+Off the asphalt the ground can give way. Beach sand, grass, scrub, woodland, orchards and
+wetland are soil: the tyres sink in (you can see the wheels go down into it), the car
+pushes the soil ahead of them, which slows it as if the brakes were dragging, and grip
+builds up gently with wheelspin instead of peaking as it does on tarmac. Spinning the
+wheels digs them in deeper. Gravel, shingle, verges and rock stay firm but slippery.
+
+What a car manages follows from its own tyres, weight and drive: narrow tyres under a
+heavy corner sink deepest, wide light ones float; the hatchback 4x4 with the lever in
+gets furthest. Soft dry sand stops every car at road tyre pressures, even the 4x4: keep
+to the firm wet sand near the water. In deep mud the car can settle on its floor; once
+it rests there, it stays. With the 4x4 lever out, a wheel in the mud spins while the one
+on firm ground stands still: put the lever in.
+
+The ground is dry; wet ground (softer loam, deep mud in the wetlands, firmer sand) is
+in the physics but not yet in the game's settings.
 
 ## The HUD
 

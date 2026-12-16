@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Off the road the ground gives way: beach sand, grass, scrub, woodland, orchards and
+  wetland are soil (published terramechanics values: sand, sandy loam, clay, mud). The
+  tyres sink in by their size, stiffness and load, spinning digs them deeper, the soil
+  ahead of them slows the car, grip builds up with slip without a peak, and a car whose
+  wheels sink past its ground clearance rests on its floor. Each car's figures decide
+  what it manages; the hatchback 4x4 with the lever in gets furthest. Soft dry sand stops
+  every car at road tyre pressures. Gravel, verges and rock stay firm. Roads, the parking
+  lot and the self-test drive exactly as before. Wet ground is in the physics, not yet in
+  the settings.
 - Off the road the wheels no longer vanish into hillsides: away from the roads the terrain
   is drawn as finely as the ground the tyres feel, within a few centimetres (1.5 m on
   `low`, for its triangle budget), and never above it.

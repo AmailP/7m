@@ -30,6 +30,139 @@ pub trait Terrain: Send + Sync {
     fn mu_near(&self, x: f64, z: f64, _y: f64) -> f64 {
         self.mu_scale(x, z)
     }
+    /// What the ground is on the level `height_near` picks: its friction scale and whether
+    /// it gives way under a tyre (see [`Soil`]). The default is rigid ground with
+    /// `mu_near`'s friction, so a terrain that does not override it drives exactly as
+    /// before. Called once per wheel and evaluation: allocation-free.
+    fn ground_near(&self, x: f64, z: f64, y: f64) -> Ground {
+        Ground::rigid(self.mu_near(x, z, y))
+    }
+}
+
+/// The ground under a point: friction scale (relative to the tyre's reference dry
+/// asphalt) and, for ground that gives way, its soil.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    /// Used on rigid ground (the tyre's rubber friction is scaled by it); on loose ground
+    /// the soil's own shear strength sets the forces and this is ignored.
+    pub mu_scale: f64,
+    pub soil: Option<Soil>,
+}
+
+impl Ground {
+    pub const fn rigid(mu_scale: f64) -> Ground {
+        Ground { mu_scale, soil: None }
+    }
+    pub const fn loose(mu_scale: f64, soil: Soil) -> Ground {
+        Ground { mu_scale, soil: Some(soil) }
+    }
+}
+
+/// Wet or dry ground: picks the tabled soil of the matching moisture (see `SoilKind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Moisture {
+    #[default]
+    Dry,
+    Wet,
+}
+
+/// Terrain values of a soil that gives way under a wheel: Bekker's pressure-sinkage law
+/// p = (k_c / b + k_phi) z^n for a contact of width b at sinkage z, the Mohr-Coulomb
+/// shear strength τ_max = c + p tan φ, and Janosi and Hanamoto's shear build-up
+/// τ = τ_max (1 − e^(−j / K)) with shear displacement j. SI units: k_c in N/m^(n+1),
+/// k_phi in N/m^(n+2), c in Pa, φ in rad, K in m, unit weight in N/m³.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Soil {
+    pub n: f64,
+    pub k_c: f64,
+    pub k_phi: f64,
+    pub c: f64,
+    pub phi: f64,
+    /// Shear deformation modulus K [m].
+    pub k_shear: f64,
+    /// Unit weight γ [N/m³] (for the bulldozing of the soil ahead of a sunk wheel).
+    pub unit_weight: f64,
+    /// Depth of the soft layer over firm ground [m] (infinite: no firm bottom within
+    /// reach of a wheel). A tyre that reaches it bears on the firm bottom.
+    pub depth: f64,
+}
+
+impl Soil {
+    /// The same soil as a layer `depth` [m] deep over firm ground.
+    pub fn with_depth(self, depth: f64) -> Soil {
+        Soil { depth: depth.max(0.0), ..self }
+    }
+}
+
+/// The soils the scenes use, from the published table of terrain values in Wong's
+/// "Theory of Ground Vehicles" (the Bekker values n, k_c, k_phi, c, φ measured by the US
+/// Army Land Locomotion Laboratory (LLL), by Wong and others, given there in kN/m^(n+1), kN/m^(n+2), kPa and degrees; the moisture content
+/// beside each). The shear deformation modulus K is not given for these soils in that
+/// table: it is taken from the ranges the same book gives (about 1 cm for firm sand, 2.5
+/// cm for loose sand, 0.6 cm for clay at maximum compaction, up to about 2.5 cm for soft
+/// remoulded clay) and flagged at each soil as an estimate. The unit weights are typical
+/// values for the soil kind (estimate). The numbers were transcribed from the table as it
+/// is commonly reproduced and have not been re-checked against the printed page here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoilKind {
+    /// Dry sand (LLL), 0 % moisture: n 1.1, k_c 0.99, k_phi 1528.43, c 1.04 kPa, φ 28°.
+    /// K 2.5 cm (loose sand, estimate in the book's range); γ 15.5 kN/m³ (dry loose
+    /// sand 14-17, estimate).
+    DrySand,
+    /// LETE sand (a moist, compacted test sand measured by Wong): n 0.79, k_c 102, k_phi
+    /// 5301, c 1.3 kPa, φ 31.1°. K 1.2 cm (firm sand, estimate); γ 17 kN/m³ (moist sand,
+    /// estimate). Stands in for wet beach sand, which is firmer than dry sand; the table
+    /// has no wet state of the dry sand above (assumed stand-in).
+    WetSand,
+    /// Sandy loam (LLL), 15 % moisture: n 0.7, k_c 5.27, k_phi 1515.04, c 1.72 kPa, φ 29°.
+    /// K 2.0 cm (estimate: between firm and loose sand for a loose sandy soil); γ 15
+    /// kN/m³ (estimate).
+    SandyLoam,
+    /// Rubicon sandy loam (measured by Wong), 43 % moisture: n 0.66, k_c 6.9, k_phi 752,
+    /// c 3.7 kPa, φ 29.8°. K 2.0 cm (estimate); γ 17 kN/m³ (wet loam, estimate). The wet
+    /// state of the loam under grass (choice, flagged: the LLL sandy loam's own wetter
+    /// row is kept for mud, below).
+    WetLoam,
+    /// Clayey soil (Thailand), 38 % moisture: n 0.5, k_c 13.19, k_phi 692.15, c 4.14 kPa,
+    /// φ 13°. K 1.5 cm (estimate: between compacted and remoulded clay); γ 17 kN/m³
+    /// (estimate).
+    Clay,
+    /// Mud: the sandy loam (LLL) at 22 % moisture: n 0.2, k_c 2.56, k_phi 43.12, c 1.38
+    /// kPa, φ 38°, whose bearing pressure hardly rises with depth (about 40-60 kPa from a
+    /// few centimetres down), so a car tyre sinks until its contact grows long enough or
+    /// the body rests on the surface. K 2.5 cm (soft soil, estimate); γ 18 kN/m³
+    /// (saturated, estimate). Stands in for wet wetland ground (assumed): no tabled soil
+    /// of a reed bed was found.
+    Mud,
+}
+
+impl SoilKind {
+    pub const ALL: [SoilKind; 6] = [SoilKind::DrySand, SoilKind::WetSand, SoilKind::SandyLoam, SoilKind::WetLoam, SoilKind::Clay, SoilKind::Mud];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SoilKind::DrySand => "dry sand",
+            SoilKind::WetSand => "wet sand",
+            SoilKind::SandyLoam => "sandy loam",
+            SoilKind::WetLoam => "wet sandy loam",
+            SoilKind::Clay => "clayey soil",
+            SoilKind::Mud => "mud (wet sandy loam)",
+        }
+    }
+
+    /// The soil's terrain values in SI units.
+    pub fn soil(self) -> Soil {
+        // (n, k_c kN/m^(n+1), k_phi kN/m^(n+2), c kPa, φ deg, K cm, γ kN/m³)
+        let (n, kc, kphi, c, phi, k, g) = match self {
+            SoilKind::DrySand => (1.1, 0.99, 1528.43, 1.04, 28.0, 2.5, 15.5),
+            SoilKind::WetSand => (0.79, 102.0, 5301.0, 1.3, 31.1, 1.2, 17.0),
+            SoilKind::SandyLoam => (0.7, 5.27, 1515.04, 1.72, 29.0, 2.0, 15.0),
+            SoilKind::WetLoam => (0.66, 6.9, 752.0, 3.7, 29.8, 2.0, 17.0),
+            SoilKind::Clay => (0.5, 13.19, 692.15, 4.14, 13.0, 1.5, 17.0),
+            SoilKind::Mud => (0.2, 2.56, 43.12, 1.38, 38.0, 2.5, 18.0),
+        };
+        Soil { n, k_c: kc * 1e3, k_phi: kphi * 1e3, c: c * 1e3, phi: f64::to_radians(phi), k_shear: k * 1e-2, unit_weight: g * 1e3, depth: f64::INFINITY }
+    }
 }
 
 /// A horizontal plane.

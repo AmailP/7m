@@ -1,0 +1,516 @@
+//! Loose ground: a tyre on soil that gives way (`m7_physics::soil`), for every car.
+//! Single wheels against the published rolling-resistance figures, coast-down and energy
+//! on loose ground, the climb table (who climbs a soft-sand slope, who gets through mud),
+//! a low car beaching on its floor, an open differential spinning the wheel that has the
+//! least to push against, rigid ground left unchanged, and the step cost off the road.
+//! Every test prints its numbers (`-- --nocapture`).
+//!
+//! Published figures used as bands (not fits): coefficient of rolling resistance of car
+//! tyres about 0.08 on medium-hard soil and 0.30 on sand (Wong, "Theory of Ground
+//! Vehicles", table of rolling-resistance coefficients after Bekker). The closed forms
+//! of a single rigid wheel (Bekker's sinkage and compaction resistance) are checked in
+//! the `soil` module's own tests.
+
+use m7_physics::nalgebra::{UnitQuaternion, Vector3};
+use m7_physics::soil::{shear_fraction, wheel_on_soil, SoilTyre, SoilWheel};
+use m7_physics::tyre::TyreParams;
+use m7_physics::{Car, CarParams, Controls, Ground, Soil, SoilKind, Terrain};
+use std::sync::Arc;
+
+const DT: f64 = 0.001;
+
+/// A plane rising at `grade` along +X; between `x0` and `x1` (and on the side `side`
+/// of the centreline, if given: −1 left, +1 right) the ground is `ground`, elsewhere
+/// rigid asphalt. No flat-region shortcut: the tyres use the enveloping contact, as on
+/// the scenes.
+struct Patch {
+    grade: f64,
+    x0: f64,
+    x1: f64,
+    side: Option<f64>,
+    ground: Ground,
+}
+
+impl Patch {
+    fn everywhere(grade: f64, ground: Ground) -> Patch {
+        Patch { grade, x0: f64::NEG_INFINITY, x1: f64::INFINITY, side: None, ground }
+    }
+}
+
+impl Terrain for Patch {
+    fn height(&self, x: f64, _z: f64) -> f64 {
+        self.grade * x
+    }
+    fn ground_near(&self, x: f64, z: f64, _y: f64) -> Ground {
+        if x >= self.x0 && x <= self.x1 && self.side.is_none_or(|s| s * z > 0.0) {
+            self.ground
+        } else {
+            Ground::rigid(1.0)
+        }
+    }
+}
+
+struct Entry {
+    name: &'static str,
+    params: CarParams,
+    lever: bool,
+    driven: [bool; 4],
+}
+
+fn cars() -> Vec<Entry> {
+    vec![
+        Entry { name: "roadster", params: CarParams::roadster(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "hatchback 4x4, lever out", params: CarParams::hatchback_4x4(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "hatchback 4x4, lever in", params: CarParams::hatchback_4x4(), lever: true, driven: [true; 4] },
+        Entry { name: "city car", params: CarParams::city_car(), lever: false, driven: [false, false, true, true] },
+    ]
+}
+
+fn soil_tyre(t: &TyreParams) -> SoilTyre {
+    SoilTyre { radius: t.radius, width: t.width, k_radial: t.k_radial, tread: t.tread_soil }
+}
+
+/// The wheel at rest on `soil` carrying `load` [N] (no slip).
+fn at_load(soil: &Soil, t: &SoilTyre, load: f64) -> SoilWheel {
+    let (mut lo, mut hi) = (0.0, 0.9 * t.radius);
+    for _ in 0..80 {
+        let m = 0.5 * (lo + hi);
+        if wheel_on_soil(soil, t, m, 0.0).fz < load {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    wheel_on_soil(soil, t, hi, 0.0)
+}
+
+/// Static corner loads on rigid ground [N].
+fn corner_loads(p: &CarParams) -> [f64; 4] {
+    let mut car = Car::new(p.clone());
+    for _ in 0..500 {
+        car.step(DT, &Controls { brake: 1.0, ..Default::default() });
+    }
+    car.telemetry().wheels.map(|w| w.fz)
+}
+
+/// Motion resistance coefficient of one wheel at rest at `load`: (compaction +
+/// bulldozing + the tyre's own rolling resistance) / load.
+fn resistance_coefficient(soil: &Soil, t: &TyreParams, load: f64) -> (SoilWheel, f64) {
+    let w = at_load(soil, &soil_tyre(t), load);
+    (w, w.resistance / load + t.rolling_resistance)
+}
+
+#[test]
+fn single_wheel_sinkage_and_motion_resistance() {
+    // Every car's tyres at their static corner loads. Bands around the published
+    // coefficients (car tyres: sand 0.30, medium-hard soil 0.08): sand 0.15-0.45, the
+    // sandy loam and the clayey soil 0.03-0.16. The wet sand (a firm, moist sand), the
+    // wet loam and the mud have no published car figure: printed only.
+    println!("tyre at its static load: sinkage, tyre deflection, contact length, motion resistance / load");
+    for e in cars().into_iter().filter(|e| !e.lever) {
+        let loads = corner_loads(&e.params);
+        for (axle, t) in [("front", &e.params.tyre_front), ("rear", &e.params.tyre_rear)] {
+            let load = if axle == "front" { 0.5 * (loads[0] + loads[1]) } else { 0.5 * (loads[2] + loads[3]) };
+            for kind in SoilKind::ALL {
+                let (w, f) = resistance_coefficient(&kind.soil(), t, load);
+                println!(
+                    "  {:24} {:5} {:5.0} N on {:20}: sinkage {:5.1} mm, deflection {:4.1} mm, contact {:3.0} mm, resistance {:.3}",
+                    e.name,
+                    axle,
+                    load,
+                    kind.name(),
+                    w.sinkage * 1e3,
+                    w.deflection * 1e3,
+                    w.length * 1e3,
+                    f
+                );
+                match kind {
+                    SoilKind::DrySand => assert!((0.15..=0.45).contains(&f), "{} {axle} on dry sand: {f}", e.name),
+                    SoilKind::SandyLoam | SoilKind::Clay => assert!((0.03..=0.16).contains(&f), "{} {axle} on {}: {f}", e.name, kind.name()),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// Settle `car` on `terrain` with the brakes on, then let it roll in neutral from
+/// `v0` [m/s]; calls `each(car)` every step for `secs`.
+fn coast(mut car: Car, terrain: Arc<dyn Terrain>, v0: f64, secs: f64, mut each: impl FnMut(&Car)) -> Car {
+    car.set_terrain(terrain);
+    for _ in 0..2500 {
+        car.step(DT, &Controls { brake: 1.0, ..Default::default() });
+    }
+    car.shift_neutral();
+    car.set_motion(Vector3::new(v0, 0.0, 0.0), Vector3::zeros());
+    for _ in 0..(secs / DT) as usize {
+        car.step(DT, &Controls::default());
+        each(&car);
+    }
+    assert_eq!(car.fault(), None);
+    car
+}
+
+#[test]
+fn coast_down_and_energy_on_loose_ground() {
+    // Rolling in neutral from 5 m/s on flat ground: the deceleration between 4 and 3 m/s
+    // over g (aero at these speeds is under 0.002 g) against the same bands as the single
+    // wheel. Energy: kinetic + potential + suspension and frame, sampled every step; it
+    // must only fall, apart from what the soil (stateless, a spring under the wheel)
+    // gives back as the load moves between the wheels: allowed up to half the weight
+    // times the deepest sinkage. Soil dissipates more than asphalt.
+    println!("coast-down in neutral from 5 m/s: deceleration 4 to 3 m/s [g], energy lost in 3 s [J]");
+    for e in cars().into_iter().filter(|e| !e.lever) {
+        let mut rows = Vec::new();
+        for (name, ground) in [
+            ("asphalt", Ground::rigid(1.0)),
+            ("dry sand", Ground::loose(1.0, SoilKind::DrySand.soil())),
+            ("sandy loam", Ground::loose(1.0, SoilKind::SandyLoam.soil())),
+        ] {
+            let (mut t4, mut t3, mut t) = (None, None, 0.0);
+            let (mut e0, mut rise, mut lowest) = (f64::NAN, 0.0f64, f64::INFINITY);
+            let mut sink: f64 = 0.0;
+            let car = coast(Car::new(e.params.clone()), Arc::new(Patch::everywhere(0.0, ground)), 5.0, 3.0, |c| {
+                t += DT;
+                let v = c.velocity().norm();
+                if v < 4.0 && t4.is_none() {
+                    t4 = Some(t);
+                }
+                if v < 3.0 && t3.is_none() {
+                    t3 = Some(t);
+                }
+                let en = c.energy() + c.stored_energy();
+                if e0.is_nan() {
+                    e0 = en;
+                }
+                lowest = lowest.min(en);
+                rise = rise.max(en - lowest);
+                sink = sink.max(c.telemetry().wheels.iter().map(|w| w.sinkage).fold(0.0, f64::max));
+            });
+            let decel = match (t4, t3) {
+                (Some(a), Some(b)) => 1.0 / (b - a) / 9.81,
+                _ => f64::NAN,
+            };
+            let lost = e0 - (car.energy() + car.stored_energy());
+            let weight = car.info().total_mass * 9.81;
+            println!("  {:10} {:10}: {:.3} g, lost {:6.0} J, largest rise {:5.1} J, deepest sinkage {:4.1} mm", e.name, name, decel, lost, rise, sink * 1e3);
+            let allow = if name == "asphalt" { 2.0 } else { 0.5 * weight * sink + 2.0 };
+            assert!(rise <= allow, "{} on {name}: energy rose {rise} J (allowed {allow})", e.name);
+            rows.push((name, decel, lost));
+        }
+        let (a, s, l) = (rows[0], rows[1], rows[2]);
+        assert!(s.2 > 2.0 * a.2 && l.2 > a.2, "{}: soil should dissipate more than asphalt", e.name);
+        assert!((0.15..=0.45).contains(&s.1), "{} on dry sand: {}", e.name, s.1);
+        assert!((0.03..=0.16).contains(&l.1), "{} on sandy loam: {}", e.name, l.1);
+    }
+}
+
+/// From rest on `soil` at `grade`, brakes released and the throttle eased to `thr` over
+/// 1.5 s in 1st: distance climbed in 10 s [m], the largest underbody force [N].
+fn climb_once(e: &Entry, soil: Soil, grade: f64, thr: f64) -> (f64, f64) {
+    let mut car = Car::new(e.params.clone());
+    car.set_terrain(Arc::new(Patch::everywhere(grade, Ground::loose(1.0, soil))));
+    car.set_transfer(e.lever);
+    let pose = car.chassis_pose();
+    let pitch = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), grade.atan());
+    car.set_pose(pose.translation.vector + Vector3::new(0.0, 0.01, 0.0), pitch * pose.rotation);
+    for _ in 0..2000 {
+        car.step(DT, &Controls { brake: 1.0, handbrake: 1.0, ..Default::default() });
+    }
+    let x0 = car.cg_position().x;
+    let mut under: f64 = 0.0;
+    for i in 0..10_000 {
+        let t = i as f64 * DT;
+        car.step(DT, &Controls { throttle: (t / 1.5).min(thr), ..Default::default() });
+        under = under.max(car.telemetry().underbody_force);
+    }
+    assert_eq!(car.fault(), None, "{} at {grade}", e.name);
+    ((car.cg_position().x - x0) * (1.0 + grade * grade).sqrt(), under)
+}
+
+/// The better of two throttle settings (a driver trying half and full throttle).
+fn climb(e: &Entry, soil: Soil, grade: f64) -> (f64, f64) {
+    [0.5, 1.0].map(|thr| climb_once(e, soil, grade, thr)).into_iter().fold((f64::MIN, 0.0), |a, b| if b.0 > a.0 { b } else { a })
+}
+
+/// What the car's figures say it can climb, steadily: the best over slip of the driven
+/// wheels' soil shear at that slip less every wheel's motion resistance (driven wheels
+/// at the slip's sinkage), over the weight, at the static loads (tan of the steepest
+/// slope; the load moving back on the slope is left out).
+fn gradeability(e: &Entry, soil: &Soil) -> f64 {
+    let loads = corner_loads(&e.params);
+    let weight: f64 = loads.iter().sum();
+    (1..=95)
+        .map(|k| {
+            let i = k as f64 * 0.01;
+            let mut net = 0.0;
+            for w in 0..4 {
+                let t = if w < 2 { &e.params.tyre_front } else { &e.params.tyre_rear };
+                let st = soil_tyre(t);
+                let slip = if e.driven[w] { i } else { 0.0 };
+                // The penetration that carries the load at this slip.
+                let (mut lo, mut hi) = (0.0, 0.9 * t.radius);
+                for _ in 0..60 {
+                    let m = 0.5 * (lo + hi);
+                    if wheel_on_soil(soil, &st, m, slip).fz < loads[w] {
+                        lo = m;
+                    } else {
+                        hi = m;
+                    }
+                }
+                let sw = wheel_on_soil(soil, &st, hi, slip);
+                net -= sw.resistance + t.rolling_resistance * loads[w];
+                if e.driven[w] {
+                    net += (sw.cohesion + sw.friction * loads[w]) * shear_fraction(i, sw.length, soil.k_shear);
+                }
+            }
+            net / weight
+        })
+        .fold(f64::MIN, f64::max)
+}
+
+#[test]
+fn climb_table_soft_sand_and_mud() {
+    // From rest on a slope of each soil, the better of half and full throttle in 1st, 10
+    // s: a car "climbs" a grade if it gets more than 10 m up it. Beside each row, what
+    // the car's figures say (`gradeability`). No car climbs more than its figures allow
+    // (one grade step of slack); the hatchback 4x4 with the lever in climbs the
+    // steepest, and on soil where its figures allow a climb, gets within two grade steps
+    // of them.
+    let grades = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30];
+    for (sname, soil) in [("dry sand", SoilKind::DrySand.soil()), ("wet sand", SoilKind::WetSand.soil()), ("sandy loam", SoilKind::SandyLoam.soil())] {
+        println!("{sname}: metres climbed in 10 s from rest (largest underbody force, N)");
+        let mut best = Vec::new();
+        // (Each car and grade in its own thread: the runs are independent.)
+        let all = cars();
+        let runs: Vec<Vec<(f64, f64)>> = std::thread::scope(|sc| {
+            let hs: Vec<_> = all.iter().map(|e| grades.map(|g| sc.spawn(move || climb(e, soil, g)))).collect();
+            hs.into_iter().map(|row| row.into_iter().map(|h| h.join().unwrap()).collect()).collect()
+        });
+        for (e, run) in all.iter().zip(&runs) {
+            let est = gradeability(e, &soil);
+            let mut row = format!("  {:26}", e.name);
+            let mut top = None;
+            for (&g, &(d, u)) in grades.iter().zip(run) {
+                row += &format!(" {:2.0}%: {:5.1} m ({:5.0})", g * 100.0, d, u);
+                if d > 10.0 {
+                    top = Some(g);
+                }
+            }
+            println!("{row}   climbs {}, figures say {:.0} %", top.map_or("nothing".into(), |g| format!("{:.0} %", g * 100.0)), est * 100.0);
+            if let Some(g) = top {
+                assert!(g <= est + 0.05, "{} on {sname} climbs {g} against {est}", e.name);
+            }
+            best.push((top, est));
+        }
+        let (h, est) = best[2];
+        assert!(best.iter().all(|b| b.0.unwrap_or(-1.0) <= h.unwrap_or(-1.0)), "on {sname} another car climbs steeper than the 4x4 lever in");
+        if est > 0.0 {
+            assert!(h.unwrap_or(-1.0) >= est.min(0.30) - 0.10, "4x4 lever in on {sname} climbs {h:?}, figures {est}");
+        }
+    }
+
+    println!("flat ground, from rest: metres driven in 10 s (largest underbody force, N)");
+    for (name, soil) in [
+        ("deep mud", SoilKind::Mud.soil()),
+        ("mud 15 cm on firm ground", SoilKind::Mud.soil().with_depth(0.15)),
+        ("clayey soil", SoilKind::Clay.soil()),
+        ("wet sandy loam", SoilKind::WetLoam.soil()),
+    ] {
+        let mut row = format!("  {:26}", name);
+        let all = cars();
+        let runs: Vec<(f64, f64)> = std::thread::scope(|sc| {
+            let hs: Vec<_> = all.iter().map(|e| sc.spawn(move || climb(e, soil, 0.0))).collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for (e, (d, u)) in all.iter().zip(runs) {
+            row += &format!(" {}: {:5.1} m ({:5.0})", e.name, d, u);
+        }
+        println!("{row}");
+    }
+}
+
+#[test]
+fn a_low_car_beaches_on_its_floor_in_deep_mud() {
+    // The city car (130 mm under its leaf mounts) in bottomless mud: the tyres sink until
+    // the floor rests on the surface, which carries part of the weight; full throttle
+    // only digs the driven wheels in (slip sinkage), the car stays.
+    let e = &cars()[3];
+    let mut car = Car::new(e.params.clone());
+    let weight = car.info().total_mass * 9.81;
+    car.set_terrain(Arc::new(Patch::everywhere(0.0, Ground::loose(1.0, SoilKind::Mud.soil()))));
+    for _ in 0..3000 {
+        car.step(DT, &Controls { brake: 1.0, ..Default::default() });
+    }
+    let rest = *car.telemetry();
+    let x0 = car.cg_position().x;
+    for _ in 0..5000 {
+        car.step(DT, &Controls { throttle: 1.0, ..Default::default() });
+    }
+    let t = *car.telemetry();
+    println!(
+        "city car in deep mud: at rest sinkage {:.0?} mm, floor carries {:.0} N ({:.0} % of the weight); after 5 s full throttle sinkage {:.0?} mm, floor {:.0} N, moved {:.2} m",
+        rest.wheels.map(|w| w.sinkage * 1e3),
+        rest.underbody_force,
+        rest.underbody_force / weight * 100.0,
+        t.wheels.map(|w| w.sinkage * 1e3),
+        t.underbody_force,
+        car.cg_position().x - x0
+    );
+    assert_eq!(car.fault(), None);
+    assert!(rest.underbody_force > 0.05 * weight);
+    assert!(t.underbody_force > rest.underbody_force);
+    assert!((car.cg_position().x - x0).abs() < 1.0);
+}
+
+#[test]
+fn open_differential_spins_the_wheel_in_the_mud() {
+    // Hatchback 4x4, lever out (front drive, open differential): left wheels in deep mud,
+    // right wheels on asphalt. The open differential splits the torque equally, so the
+    // right wheel gets no more than the mud wheel can take: the left front spins, the
+    // right front barely turns and the car hardly moves.
+    let e = &cars()[1];
+    let mut car = Car::new(e.params.clone());
+    car.set_terrain(Arc::new(Patch {
+        grade: 0.0,
+        x0: f64::NEG_INFINITY,
+        x1: f64::INFINITY,
+        side: Some(-1.0),
+        ground: Ground::loose(1.0, SoilKind::Mud.soil()),
+    }));
+    for _ in 0..3000 {
+        car.step(DT, &Controls { brake: 1.0, ..Default::default() });
+    }
+    let x0 = car.cg_position().x;
+    for i in 0..5000 {
+        let t = i as f64 * DT;
+        car.step(DT, &Controls { throttle: (t / 1.0).min(0.6), ..Default::default() });
+    }
+    let w = car.telemetry().wheels;
+    println!(
+        "4x4 lever out, left wheels in mud: spin FL {:.1} FR {:.1} rad/s, sinkage FL {:.0} FR {:.0} mm, moved {:.2} m",
+        w[0].spin_speed,
+        w[1].spin_speed,
+        w[0].sinkage * 1e3,
+        w[1].sinkage * 1e3,
+        car.cg_position().x - x0
+    );
+    assert_eq!(car.fault(), None);
+    assert!(w[0].spin_speed > 5.0 * w[1].spin_speed.abs().max(1.0));
+}
+
+#[test]
+fn rigid_ground_is_unchanged() {
+    // A terrain that answers `ground_near` with rigid ground of its friction drives to
+    // the bit like one that only gives `mu_scale` (the default).
+    struct Plain;
+    impl Terrain for Plain {
+        fn height(&self, x: f64, z: f64) -> f64 {
+            0.02 * x + 0.01 * (0.7 * z).sin()
+        }
+        fn mu_scale(&self, _x: f64, _z: f64) -> f64 {
+            0.8
+        }
+    }
+    struct Explicit;
+    impl Terrain for Explicit {
+        fn height(&self, x: f64, z: f64) -> f64 {
+            0.02 * x + 0.01 * (0.7 * z).sin()
+        }
+        fn ground_near(&self, _x: f64, _z: f64, _y: f64) -> Ground {
+            Ground::rigid(0.8)
+        }
+    }
+    for e in cars() {
+        let run = |t: Arc<dyn Terrain>| {
+            let mut car = Car::new(e.params.clone());
+            car.set_terrain(t);
+            car.set_transfer(e.lever);
+            for i in 0..3000 {
+                car.step(DT, &Controls { throttle: 0.6, steer: (i as f64 * 0.003).sin() * 0.4, ..Default::default() });
+            }
+            car.state().map(f64::to_bits)
+        };
+        assert_eq!(run(Arc::new(Plain)), run(Arc::new(Explicit)), "{}", e.name);
+    }
+}
+
+#[test]
+fn rough_driving_on_loose_ground_stays_finite() {
+    // 20 s of abusive inputs across sand, mud and wet loam on undulating ground, lever in
+    // and out: no fault, no NaN.
+    struct Mixed;
+    impl Terrain for Mixed {
+        fn height(&self, x: f64, z: f64) -> f64 {
+            0.05 * (0.3 * x).sin() + 0.03 * (0.5 * z).sin()
+        }
+        fn ground_near(&self, x: f64, _z: f64, _y: f64) -> Ground {
+            match (x.rem_euclid(30.0) / 10.0) as i32 {
+                0 => Ground::loose(1.0, SoilKind::DrySand.soil()),
+                1 => Ground::loose(1.0, SoilKind::Mud.soil().with_depth(0.12)),
+                _ => Ground::loose(1.0, SoilKind::WetLoam.soil()),
+            }
+        }
+    }
+    for e in cars() {
+        let mut car = Car::new(e.params.clone());
+        car.set_terrain(Arc::new(Mixed));
+        car.set_transfer(e.lever);
+        for i in 0..20_000 {
+            let t = i as f64 * DT;
+            let c = Controls {
+                steer: (t * 1.3).sin(),
+                throttle: if (t * 0.7).sin() > -0.3 { 1.0 } else { 0.0 },
+                brake: if (t * 0.7).sin() < -0.6 { 1.0 } else { 0.0 },
+                handbrake: if (t * 0.31).sin() > 0.95 { 1.0 } else { 0.0 },
+                shift_up: i % 5000 == 2000 && car.gear() < 2,
+                shift_down: i % 5000 == 4500,
+                ..Default::default()
+            };
+            car.step(DT, &c);
+        }
+        assert_eq!(car.fault(), None, "{}", e.name);
+        assert!(car.state().iter().all(|v| v.is_finite()), "{}", e.name);
+        println!("{}: 20 s of rough driving on loose ground, ended at x {:.1} m", e.name, car.cg_position().x);
+    }
+}
+
+#[test]
+fn step_cost_on_and_off_the_road() {
+    // The same uneven ground (no flat-region shortcut, as on the scenes), rigid and as
+    // dry sand. Off the road the target is at most 1.5 times the on-road cost.
+    struct Wavy(Ground);
+    impl Terrain for Wavy {
+        fn height(&self, x: f64, z: f64) -> f64 {
+            0.01 * (0.4 * x).sin() + 0.01 * (0.3 * z).sin()
+        }
+        fn ground_near(&self, _x: f64, _z: f64, _y: f64) -> Ground {
+            self.0
+        }
+    }
+    let run = |e: &Entry, ground: Ground| {
+        let mut car = Car::new(e.params.clone());
+        car.set_terrain(Arc::new(Wavy(ground)));
+        car.set_transfer(e.lever);
+        let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
+        for _ in 0..1000 {
+            car.step(DT, &c);
+        }
+        let n = 20_000;
+        let t0 = std::time::Instant::now();
+        for _ in 0..n {
+            car.step(DT, &c);
+        }
+        assert_eq!(car.fault(), None);
+        t0.elapsed().as_secs_f64() / n as f64 * 1e6
+    };
+    let mut worst: f64 = 0.0;
+    for e in cars() {
+        let on = run(&e, Ground::rigid(1.0));
+        let off = run(&e, Ground::loose(1.0, SoilKind::DrySand.soil()));
+        worst = worst.max(off / on);
+        println!("step cost {:26}: rigid uneven ground {:.1} µs, dry sand {:.1} µs ({:.2}x)", e.name, on, off, off / on);
+    }
+    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
+    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || worst <= 1.5);
+}

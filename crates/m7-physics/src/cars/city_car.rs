@@ -633,6 +633,9 @@ pub fn radial_tyre(pressure: f64) -> TyreParams {
         carcass_dx: 900.0,
         carcass_dy: 400.0,
         width: 0.100,
+        // Rib road pattern of a period radial, about 30 % void (estimate, as the
+        // hatchback's road tyre); the cross-ply keeps it.
+        tread_soil: 0.30,
         ..base
     }
 }
