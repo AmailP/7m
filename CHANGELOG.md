@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
+  where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
+  setting now draws it behind every wall, as the others do.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).

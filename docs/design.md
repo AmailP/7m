@@ -1513,13 +1513,13 @@ reach of the side roads).
   points stood over the ground beside them). The end faces also go 0.3 m under the
   lowest level 0.3 m past the end (`end_ground`: a wall ending at a drop left a slot under
   its end). Behind every wall that holds ground (retaining, railway abutment and terrace
-  walls; on `low` only the village street walls, as before, for its triangle budget:
-  299 k of the then 300 k budget at km 26, by the earlier count) an earth strip runs from the wall's top at its back face to the
-  ground `BACKFILL` = 2.4 m behind, 5 cm under it (`backfill`, `wall_backfill`): where the
+  walls, on every geometry setting) an earth strip runs from the wall's top at its back face to the
+  ground `BACKFILL` = 2.4 m behind, 5 cm under it (`m7_scene::backfill`, drawn by
+  `wall_backfill`, felt by the physics: see *The earth behind walls is felt* below): where the
   wall stands over the ground behind (about 10 k points of 369 walls more than 0.6 m)
   the retained earth now reaches the coping instead of leaving a slot showing the wall's
   back or nothing; where the ground bends away under the strip's straight outer edge by
-  more than 0.1 m it is drawn in 1.5 m (or 0.5 m) pieces (not on `low`), its edge on the
+  more than 0.1 m it is drawn in 1.5 m pieces, its edge on the
   lowest ground within 0.3 m; a segment holding no ground (sampled every metre) gets none. The strip never crosses paving: every 0.5 m along the wall it reaches only as far back
   as no road or junction formation, deck, building or kerb wall lies under it (`Paving`,
   walked out in 0.1 m steps, eroded by its neighbours), so it ends at the paving's edge;
@@ -1535,6 +1535,31 @@ reach of the side roads).
   them; wherever a wall holds ground, the earth 2 m behind 0.5 m or more over its open
   side, the drawn earth meets the back of its top within 5 cm and does not stand more
   than 0.15 m over the ground at the strip's outer edge).
+- **The earth behind walls is felt (`m7_scene::backfill`, `SceneTerrain::level_height`).**
+  The strip above is one definition in the scene crate: made once when the scene loads,
+  against the ground without it (`level_height_bare`), drawn from it
+  (`Backfill::surface`, the same triangles split the same way) and felt by the physics:
+  where the level a point picks is the ground, the ground is the higher of the two. The
+  wall's top band between its faces is felt too (`Backfill::top`, where the segment has
+  a strip); the coping, 8 cm higher and 5 cm wider, is not (a cap, not ground). A point
+  in the earth is in it, not in a tunnel bored under the hill beneath (the strip is
+  applied after the level pick, not before it). Roads, junctions, paint, shelter posts
+  and the bridge decks' level stay on the ground without the strip (`height_at_bare`),
+  as drawn before. Before, the strip stood up to 4.5 m over the ground the tyres felt
+  (the wall's foot pulled the terrain down; the note at Cefalù: a car sank through the
+  drawn earth beside a wall and rolled down the hill under it). The low preset now draws
+  every strip, like the others (the physics is the same on every preset): its worst view
+  on the route rose from 345.5 k to 349.4 k triangles (limit 360 k, target 300 k; over the
+  target at the same 3 km as before). Index: the 118 764 felt triangles on 8 m blocks of
+  2 m cells, 18.3 MB, built in about 0.2 s at load; a height query costs the same away
+  from walls and about 39 ns more over the strips (cache-cold random points: 102 to
+  141 ns; along one car's path none measurable), with an 8 m cell it was about 95 ns.
+  Tests: `drawn_ground_is_never_over_the_physics_ground` checks every upward triangle of
+  the strips in its chunks (centroid and corners) against the felt ground on full and low
+  (at most 4.4 mm over: f32 vertices); `drawn_surfaces_over_felt_along_the_route`
+  (ignored, about 2 min) surveys every kind of drawn surface along the whole route both
+  ways and reports how much of it stands over the felt ground (earth behind walls: 39 411
+  of 107 578 points more than 2 cm over before, worst 4.52 m; none after).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
