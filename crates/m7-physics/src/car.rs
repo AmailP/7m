@@ -2335,7 +2335,7 @@ impl Car {
             self.x[k] = 0.0;
         }
         self.cache = self.rest_cache;
-        let lift = self.reset_lift(ground, level);
+        let lift = self.reset_lift(ground, pos.y);
         if lift > 0.0 {
             self.x[P + 1] += lift;
         }
@@ -2351,21 +2351,27 @@ impl Car {
         self.step_inputs_telemetry();
     }
 
-    /// How far to raise a car just reset to its rest pose over `ground` (the ground under
-    /// its centre) so it starts clear of the ground under the rest of it:
-    /// by as much as the ground under any wheel stands over the ground under the centre, or
-    /// any body contact point (frame and skin, at the frame's rest shape) starts under the
-    /// ground, whichever is more; 0 on level ground. Before, only the ground under the
-    /// centre counted, and a car reset beside a kerb or a wall's felt top could start with
-    /// a wheel or its nose in it.
-    fn reset_lift(&self, ground: f64, level: f64) -> f64 {
+    /// How far to raise a car just reset to its rest pose `above` over `ground` (the
+    /// ground under its centre) so it starts clear of the ground under the rest of it: by as
+    /// much as the ground under any wheel stands over the ground under the centre less what
+    /// the caller already added (`above`, e.g. the road scenes' 0.12 m), or any body contact
+    /// point (frame and skin, at the frame's rest shape and that height) starts under the
+    /// ground, whichever is more; 0 on level ground. Each point asks for the ground at its
+    /// own height, as its contact does (`Terrain::height_near`): beside a bridge deck the
+    /// ground it stands on, not the deck over it. Before, only the ground under the centre
+    /// counted, and a car reset beside a kerb or a wall's felt top could start with a wheel
+    /// or its nose in it. The car is not tilted to the ground: on a street steeper than
+    /// about 10 % the uphill wheels still need lifting past the road scenes' 0.12 m (at
+    /// every lane reset point of the route, 2-5 % of them by 2 cm or more, the most
+    /// 0.45 m on a 17 % village street), and it drops that far onto its wheels.
+    fn reset_lift(&self, ground: f64, above: f64) -> f64 {
         let p = &self.model.p;
         let t = &self.model.terrain;
         let pose = self.chassis_pose();
         let mut lift: f64 = 0.0;
         for i in 0..4 {
             let w = self.wheel_pose(i).translation.vector;
-            lift = lift.max(t.height_near(w.x, w.z, level) - ground);
+            lift = lift.max(t.height_near(w.x, w.z, w.y) - ground - above);
         }
         let f = &p.body.frame;
         let bc = &p.body.contact;
@@ -2381,7 +2387,7 @@ impl Car {
                 };
                 let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
                 let pw = pose * Point3::from(f.nodes[i] + off);
-                lift = lift.max(t.height_near(pw.x, pw.z, level) - pw.y);
+                lift = lift.max(t.height_near(pw.x, pw.z, pw.y) - pw.y);
             }
         }
         lift

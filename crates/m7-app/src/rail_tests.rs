@@ -428,3 +428,85 @@ fn wall_at_the_cefalu_note() {
         }
     }
 }
+
+/// A car put down off the road beside a bridge deck (`Sim::teleport_level` with no road
+/// level, as `--at` does off the road), its nose under the deck: its wheels and body points
+/// ask for the ground at their own height, so it is set on the ground under the deck, not
+/// lifted onto the deck over it. Three places on the route where a deck stands 4 m or more
+/// over the ground, a metre beside the deck's edge, every car. Regression band: lifted
+/// under 0.5 m over its rest height on the ground under its centre (found 0.0-0.3 m, from
+/// the slope of the ground there; asking at the top level, a corner under the deck found
+/// the deck and the car was lifted by its height, 4 m or more). Needs the baked scene:
+/// `cargo test --release -p m7-app reset_beside_a_bridge_deck -- --ignored`.
+#[test]
+#[ignore]
+fn reset_beside_a_bridge_deck_stays_on_the_ground() {
+    let mut sim = Sim::new();
+    sim.set_scene(SceneId::TusaCefalu)
+        .expect("tusa-cefalu baked (M7_SCENES)");
+    let t = sim.road.as_ref().expect("road scene").terrain.clone();
+    // (the lowest ground: under a deck, the valley)
+    let under = |x: f64, z: f64| t.level_height(x, z, -1e9);
+    let deck_over = |x: f64, z: f64| {
+        t.level_at(x, z)
+            .map(|l| l - under(x, z))
+            .filter(|&h| h > 4.0)
+    };
+    // (heading `yaw`: forward is (cos, -sin) in (x, z))
+    let ahead = |p: [f64; 2], yaw: f64, d: f64| [p[0] + d * yaw.cos(), p[1] - d * yaw.sin()];
+    // (centre, yaw facing the deck, the deck's height over the ground under the nose)
+    let mut spots: Vec<([f64; 2], f64, f64)> = Vec::new();
+    'roads: for ri in 0..t.road_count() {
+        let end = t.samples(ri).last().map_or(0.0, |q| q.s);
+        let mut s = 0.0;
+        while s <= end {
+            let (c, ry, _) = t.road_point(ri, s, 0.0);
+            if deck_over(c[0], c[1]).is_some() {
+                for side in [1.0f64, -1.0] {
+                    let at = |e: f64| t.road_point(ri, s, side * e).0;
+                    let mut e = 0.0;
+                    while e < 20.0 && t.level_at(at(e)[0], at(e)[1]).is_some() {
+                        e += 0.25;
+                    }
+                    let p = at(e + 1.0);
+                    if e >= 20.0 || t.level_at(p[0], p[1]).is_some() {
+                        continue;
+                    }
+                    for yaw in [
+                        ry + std::f64::consts::FRAC_PI_2,
+                        ry - std::f64::consts::FRAC_PI_2,
+                    ] {
+                        let nose = ahead(p, yaw, 1.8);
+                        if let Some(h) = deck_over(nose[0], nose[1]) {
+                            spots.push((p, yaw, h));
+                            if spots.len() == 3 {
+                                break 'roads;
+                            }
+                            s += 200.0;
+                        }
+                    }
+                }
+            }
+            s += 2.0;
+        }
+    }
+    assert_eq!(spots.len(), 3, "decks found on the route");
+    for kind in KINDS {
+        for &(p, yaw, h) in &spots {
+            car_of(&mut sim, kind);
+            let cg0 = sim.car.cg_position().y;
+            sim.teleport_level(p, yaw, f64::INFINITY);
+            let ground = sim.terrain.height_near(p[0], p[1], f64::INFINITY);
+            let lift = sim.car.cg_position().y - (cg0 + 0.12 + ground);
+            let (nose, tail) = (ahead(p, yaw, 1.8), ahead(p, yaw, -1.8));
+            println!(
+                "{kind:?} at ({:.1}, {:.1}), the deck {h:.1} m over the ground under its nose: lifted {lift:.3} m (the ground under nose and tail {:+.2} / {:+.2} m from under the centre)",
+                p[0],
+                p[1],
+                under(nose[0], nose[1]) - ground,
+                under(tail[0], tail[1]) - ground
+            );
+            assert!(lift < 0.5, "{kind:?} at {p:?}: lifted {lift:.2} m");
+        }
+    }
+}
