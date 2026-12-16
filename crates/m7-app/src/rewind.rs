@@ -779,8 +779,14 @@ mod tests {
             worlds.push(w);
             if k % 30 == 0 {
                 let c = DVec3::from_array(w);
-                let s = DVec3::new(0.1, 0.0, 0.0);
-                skids.push_back(([c - s, c + s, c + s + DVec3::Z, c - s + DVec3::Z], 0.5));
+                skids.push_back(crate::effects::Mark {
+                    a: c,
+                    b: c + DVec3::Z,
+                    half: 0.1,
+                    colour: [0.02, 0.02, 0.02, 0.5],
+                    lines: if k % 60 == 0 { 3 } else { 1 },
+                    print: k % 60 == 0,
+                });
             }
         }
         assert!(rebases >= 3, "{rebases} rebases");
@@ -814,15 +820,20 @@ mod tests {
         // Skid marks laid before and after the rebases, drawn for the current origin and
         // for an origin that moves again.
         for oo in [o, [o[0] + 256.0, o[1] - 512.0]] {
-            let b = crate::effects::skid_builder(&skids, oo);
-            let mut got: Vec<[u32; 3]> = b.pos.iter().map(|p| p.map(f32::to_bits)).collect();
+            let mut got: Vec<[u32; 3]> = [false, true]
+                .into_iter()
+                .flat_map(|prints| crate::effects::skid_builder(&skids, oo, prints).pos)
+                .map(|p| p.map(f32::to_bits))
+                .collect();
             let mut want: Vec<[u32; 3]> = Vec::new();
-            for (q, _) in &skids {
-                for (a, b, c) in [(0, 1, 2), (0, 2, 3)] {
-                    for j in [a, b, c] {
-                        want.push(render(q[j].to_array(), oo).to_array().map(f32::to_bits));
+            for m in &skids {
+                m.corners(|q| {
+                    for (a, b, c) in [(0, 1, 2), (0, 2, 3)] {
+                        for j in [a, b, c] {
+                            want.push(render(q[j].to_array(), oo).to_array().map(f32::to_bits));
+                        }
                     }
-                }
+                });
             }
             got.sort();
             want.sort();

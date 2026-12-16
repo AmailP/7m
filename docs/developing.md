@@ -139,6 +139,22 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
+The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
+marks") have slow or file-writing checks of their own, all ignored by default:
+
+```sh
+M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --nocapture
+    # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
+M7_FEEL_RAW=FILE cargo test --release -p m7-app lot_drive_raw -- --ignored
+    # the lot drive's tyre sound as raw samples, to compare asphalt before and after a change
+cargo test --release -p m7-app -- --ignored voice_costs feel_costs --nocapture
+    # what the voices cost the audio thread, and the marks the main thread
+```
+
+`--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
+down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
+braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 

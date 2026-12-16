@@ -427,13 +427,95 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     r
 }
 
+/// The lane (its centre line's z) when the car started the run in the lot's training area
+/// (decided on the first ticks of a run: a car that drives into the area from the lot
+/// keeps the lot's script).
+fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // NaN: not in the area.
+    static LANE: AtomicU64 = AtomicU64::new(0);
+    if sim.ticks < 100 {
+        let p = sim.car.cg_position();
+        let lane = if crate::training::Area::covers(p.x, p.z) {
+            p.z
+        } else {
+            f64::NAN
+        };
+        LANE.store(lane.to_bits(), Ordering::Relaxed);
+    }
+    let lane = f64::from_bits(LANE.load(Ordering::Relaxed));
+    lane.is_finite().then_some(lane)
+}
+
+/// `--autodrive` from a start point of the training area (`--at gravel`, ...): west down
+/// the lane at up to 8 m/s (feathering the throttle against wheelspin, as a driver on
+/// soft ground would) for 5 s, then 4 s weaving 3 m either side of the centre line on
+/// the throttle (the tyres slide), then the brakes hard, then held still. For pictures
+/// of the marks and recordings of the ground's sound on every surface.
+fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static FEATHER: AtomicU64 = AtomicU64::new(0);
+    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    if gear == 1 && speed > 6.0 {
+        sim.queue_shift(true);
+    }
+    let t = sim.car.telemetry();
+    let time = sim.ticks as f64 * crate::sim::DT;
+    let p = sim.car.params();
+    let rim = (0..4)
+        .map(|k| {
+            let r = if k < 2 {
+                p.tyre_front.radius
+            } else {
+                p.tyre_rear.radius
+            };
+            t.wheels[k].spin_speed * r
+        })
+        .fold(f64::MIN, f64::max);
+    let v = t.speed.max(0.0);
+    let mut feather = f64::from_bits(FEATHER.load(Ordering::Relaxed));
+    if sim.ticks < 100 {
+        feather = 1.0;
+    }
+    // The fastest rim at most 25 % (plus 0.3 m/s) ahead of the car.
+    feather = (feather + (1.25 * v + 0.3 - rim) * 2.0 * crate::sim::DT).clamp(0.2, 1.0);
+    FEATHER.store(feather.to_bits(), Ordering::Relaxed);
+    let cg = sim.car.cg_position();
+    let aim_z = if (5.0..9.0).contains(&time) {
+        lane + 3.0 * (std::f64::consts::TAU * (time - 5.0) / 2.0).sin()
+    } else {
+        lane
+    };
+    let local = sim
+        .car
+        .chassis_pose()
+        .inverse_transform_point(&m7_physics::nalgebra::Point3::new(cg.x - 12.0, 0.0, aim_z));
+    let steer = (3.0 * local.z.atan2(local.x.max(0.1))).clamp(-1.0, 1.0);
+    let (throttle, brake) = if time < 9.0 {
+        let want = if time < 5.0 { 8.0 } else { 10.0 };
+        (((want - v) * 0.5 + 0.3).clamp(0.0, 1.0).min(feather), 0.0)
+    } else {
+        (0.0, 0.9)
+    };
+    RawInput {
+        steer,
+        throttle,
+        brake,
+        direct_pedals: true,
+        ..Default::default()
+    }
+}
+
 /// Scripted driving for `--autodrive` (demo / screenshots): pull away, take second, turn
 /// in and hold a power slide on the throttle with opposite lock. Inputs go in directly,
 /// like a steering wheel and pedals (no shaping, no aids). On a road scene: follow the
 /// road instead (`autodrive_road`).
-fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
+pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
     if let Some(road) = sim.road.clone() {
         return autodrive_road(sim, &road);
+    }
+    if let Some(lane) = area_lane(sim) {
+        return autodrive_area(sim, lane);
     }
     let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
     if gear == 1 && speed > 8.0 {

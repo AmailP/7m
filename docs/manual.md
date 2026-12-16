@@ -261,6 +261,37 @@ The ground is dry; wet ground (grass turning to a soft wet loam, softer loam els
 deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
 settings.
 
+### What you hear and see off the asphalt
+
+Each wheel sounds and marks the ground under it, so you can hear and see which wheels
+have left the road. On asphalt and concrete nothing changes: the tyres are silent in
+normal driving, scrub near the limit and squeal past it, and a sliding tyre leaves a
+black rubber mark. Off it there is no rubber squeal; the ground makes the noise instead,
+louder the faster the wheel rolls, the harder it slides, the more load it carries and the
+deeper it sinks, each wheel on its own side (left wheels to the left):
+
+| Ground | Rolling | Sliding or spinning | What it leaves |
+| --- | --- | --- | --- |
+| gravel, verges, the training yard | a steady crunch | more crunch, stones pinging off the car | lines of pushed-aside stones, spread wider in a slide |
+| grass | a swish and the odd thump | a louder swish | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards) | thumps of clods | swish and soil spraying | a brown print |
+| clay | a heavier thump | a sticky squelch | a dark brown print |
+| dry sand | a soft hiss | a loud hiss | a pale line of turned-over sand |
+| wet sand | a softer hiss | hiss and some squelch | a dark wet print |
+| mud | squelching, deeper as the tyre sinks | loud squelching | a dark wet rut |
+| bare rock | a drumming roll | half the asphalt's squeal | faint dark scuffs |
+| railway ballast | a coarse crunch | crunch and stones thrown | faint pale scuffs |
+
+Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
+ground the tyre leaves a print whenever it rolls there loaded, not only when it slides:
+darker and wider the deeper it sinks, wider and scuffed when it slides. Crossing from one
+ground to another the sound changes over a few hundredths of a second. The marks are only
+drawn: the car does not feel its own tracks (the physics keeps its own memory of a rut
+under a stopped wheel). Prints and rubber marks share the skid-mark pieces of the
+graphics preset (see "Graphics quality"), oldest first; a long straight print is one
+piece. In a replay the ground's sound follows the replayed wheels, without the sinking
+and drumming, which are not recorded.
+
 ## The training area
 
 Through the gate in the middle of the parking lot's west wall (turn round from the start
@@ -698,9 +729,10 @@ above 2 g). On the parking lot only impacts are listed, by position.
 
 ## Not spinning
 
-- Listen to the tyres. They are silent in normal driving; a broadband scrub means you are
-  nearing the limit, a squeal means you are past it. The rear tyres sound lower than the
-  fronts, so you can hear which end is going.
+- Listen to the tyres. On asphalt they are silent in normal driving; a broadband scrub
+  means you are nearing the limit, a squeal means you are past it. The rear tyres sound
+  lower than the fronts, so you can hear which end is going. Off the asphalt the ground
+  makes the noise instead (see "What you hear and see off the asphalt").
 - Watch the HUD: **SLIDE** appears when the rear axle slides (above 15 km/h). That is the
   moment to unwind the steering and ease the throttle, not to lift abruptly.
 - With force feedback on, the wheel rumbles when the rear lets go, and the steering torque

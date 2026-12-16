@@ -64,6 +64,51 @@ mod drawer;
 mod drift_eval;
 mod drivelog;
 mod effects;
+mod feel;
+
+/// Tests: the heap allocations made on the current thread (a counting allocator over the
+/// system's; `audio`'s `no_allocation_in_the_audio_callback`).
+#[cfg(test)]
+mod alloc_count {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNT: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn count() {
+        let _ = COUNT.try_with(|c| c.set(c.get() + 1));
+    }
+
+    struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc_zeroed(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            count();
+            unsafe { System.realloc(p, l, new) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: Counting = Counting;
+
+    /// Allocations so far on this thread.
+    pub fn here() -> u64 {
+        COUNT.with(|c| c.get())
+    }
+}
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
 mod ffb;
 mod help;

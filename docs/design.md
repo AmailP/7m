@@ -1079,6 +1079,76 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   default. A real-road scene loaded on the default setup shows a one-line hint, never
   an automatic switch.
 
+### The ground's sound and marks (`feel.rs`, `audio.rs`, `effects.rs`)
+
+Each wheel in contact is given a ground kind (`Feel`): rubber (asphalt, paint, kerbs,
+pavement, concrete), rock, ballast, gravel (also the drawn verges and the training yard),
+grass, earth (scrub, woods, orchards, and loam where the cover map says so), clay, sand,
+wet sand, mud. On a road scene it comes from `surface_near` at the contact point and the
+scene's moisture (wet sand, wetland mud); in the training area from the piece's look
+(`Area::piece_at`), the yard being gravel; elsewhere on the lot it is rubber. The kind
+is a look-and-sound class only: the physics keeps its own surface and soil model, and
+nothing here feeds back to it. Per wheel a `Mix` of weights over the ten kinds follows
+the kind with a first-order lag of 60 ms (sum 1, each in 0..1), so a wheel crossing a
+border crossfades over about a tenth of a second rather than switching.
+
+**Sound.** All procedural (filtered noise, impulses and short glides from a seeded LCG),
+no recorded material. The recipes are sound-design choices, not measurements of real
+ground; nobody has compared them with recordings or listened to them on a car yet.
+
+- The rubber voices (scrub, squeal, chirp per axle) are those of asphalt, scaled per
+  wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On asphalt
+  the output is bit-identical to before (checked by rendering a lot drive with the old
+  and new code and comparing the raw samples).
+- A ground voice per wheel (four, panned to the wheel's side) mixes seven layers:
+  crunch (dense band-passed noise grains, 1.2-3.8 kHz, lower on coarse stones),
+  scatter (sparse ringing pings 2.5-6.5 kHz: stones hitting the body), hiss (noise
+  band-passed at 3.5 kHz, slowly modulated: sand pouring), swish (noise at about 1.9 kHz
+  with a flutter: blades and leaves), thud (low resonant impulses 60-120 Hz: clods and
+  bumps), squelch (grains gliding from 450-850 Hz down to 110 Hz in 40 ms: suction
+  breaking) and drum (rumble low-passed at 55 Hz: the tyre drumming on hard rough
+  ground).
+- Each kind sets each layer's share of three drives: rolling (load times a rise with
+  wheel speed from 0.3 m/s), sliding (load times a rise with the contact patch's slip
+  speed from 0.3 m/s) and sinking (load times sinkage over 6 cm). Load is the wheel's
+  vertical force over its static share. A wheel moving its suspension fast off the
+  asphalt adds to the drum (ruts, rough ground). Gravel crunches rolling and sliding and
+  throws stones when sliding; sand hisses; grass and earth swish and thud; clay and mud
+  squelch, mud more the deeper the tyre goes; rock drums and keeps half the squeal.
+- The audio thread reads the layer levels from atomics, smooths them per sample and
+  allocates nothing (a test counts allocations while every layer plays). Rendering one
+  second of all four ground voices with every layer on takes about 4.4 ms on the
+  development machine (0.4 % of one core), 0.5 ms when silent; the tyre voices take
+  1.9 ms.
+- Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
+  share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
+  (squeal and scrub, mostly 1-4 kHz); gravel 5.5 kHz (.10/.01/.36/.53); loam 3.7 kHz;
+  dry sand 7.9 kHz (.71 above 4 kHz: the hiss); wet sand 7.2 kHz; clay 1.4 kHz
+  (.36/.43 below 1 kHz); mud pit 0.66 kHz (.69 between 250 Hz and 1 kHz: the squelch).
+- Limits: a replay has no sinkage and no suspension speed, so replayed mud squelches
+  less and replayed ruts do not drum. The ground voices do not know the tyre's tread or
+  width. The kinds are coarse: a grass verge is gravel where the scene draws a verge.
+
+**Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
+colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
+unlit, laid where a tyre slides on rubber. On loose ground a loaded wheel (over 300 N)
+leaves a print whether or not it slides: half width from the tyre's width, wider by up
+to half with sinkage (6 cm is deep) and by up to 80 % when sliding, colour per kind
+(dark brown earth, darker flattened grass turning to earth as it sinks, a pale line in
+dry sand, dark wet sand, dark mud, three thin lines of pushed-aside stones on gravel),
+more opaque with sinkage, a little less when sliding. Prints are drawn in a second mesh
+with a lit, alpha-blended material so they take the scene's light like the ground under
+them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
+sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
+piece, kept within 4 mm of the ground at its middle), so long tracks cost few pieces.
+Points lie on the drawn ground: on the road scenes the height under the contact is the
+drawn surface's (`height_near`, which follows the lowered ground beside the road), in
+the training area the area's own height. Rubber and prints share the graphics preset's
+piece budget (800 / 2000 / 3000), oldest first; a piece is 80 bytes in memory, 240 KB
+at the high budget; a gravel print is three quads. Rebuilding both meshes with 3000
+quads takes 0.24 ms; laying marks takes under a microsecond per frame. The marks are
+look-only: the physics' own rut memory is separate and does not see them.
+
 ### The training area (`training.rs`, `training_view.rs`)
 
 West of the lot, through a 12 m gate in the middle of its west wall, an off-road
