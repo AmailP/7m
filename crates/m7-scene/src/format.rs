@@ -866,7 +866,8 @@ impl R<'_> {
         String::from_utf8(self.take(n)?.to_vec()).map_err(|_| "scene file: bad string".to_string())
     }
     fn strs(&mut self) -> Result<Vec<String>, String> {
-        let n = self.count(10_000)?;
+        // (a town's bake notes run to tens of thousands of lines: one per building and wall)
+        let n = self.count(1 << 20)?;
         (0..n).map(|_| self.str()).collect()
     }
     fn pts2(&mut self) -> Result<Vec<[f64; 2]>, String> {

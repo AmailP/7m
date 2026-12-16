@@ -68,6 +68,22 @@ impl AreaShape {
         AreaShape { name: name.to_string(), polys, edges, grow }
     }
 
+    /// A circle of `radius` round `centre` (a 72-sided polygon inscribed in it), for a
+    /// town with no land-use polygons (`spec::Outline::Circle`).
+    pub fn circle(name: &str, centre: P2, radius: f64, grow: f64) -> AreaShape {
+        let ring: Vec<P2> = (0..72)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / 72.0;
+                [centre[0] + radius * a.cos(), centre[1] + radius * a.sin()]
+            })
+            .collect();
+        let bb = [centre[0] - radius, centre[0] + radius, centre[1] - radius, centre[1] + radius];
+        let mut closed = ring.clone();
+        closed.push(ring[0]);
+        let edges = super::index::SegIndex::new(vec![closed], 32.0);
+        AreaShape { name: name.to_string(), polys: vec![(ring, bb)], edges, grow }
+    }
+
     pub fn contains(&self, p: P2) -> bool {
         self.polys.iter().any(|(r, bb)| p[0] >= bb[0] && p[0] <= bb[1] && p[1] >= bb[2] && p[1] <= bb[3] && super::features::inside(r, p)) || self.edges.within(p, self.grow)
     }
@@ -321,10 +337,10 @@ pub struct Gap {
 /// entered with), within the one-way rules, until a way with the number is reached again.
 /// Loose ends whose number leaves the node walk against the traffic, so both directions
 /// of a one-way pair are found. Returns the network of all candidate ways and the walks.
-pub fn bridge_gaps(ways: &[Way], route_ref: &str) -> (Net, Vec<Gap>) {
+pub fn bridge_gaps(ways: &[Way], route_ref: &str, skip: &[u64]) -> (Net, Vec<Gap>) {
     let pick: Vec<usize> = (0..ways.len()).filter(|&i| ways[i].tag("highway").is_some_and(is_link_class) && ways[i].tag("area").is_none()).collect();
     let net = Net::new(ways, &pick);
-    let is_ref = |ei: usize| ways[net.edges[ei].way].tag("ref") == Some(route_ref);
+    let is_ref = |ei: usize| ways[net.edges[ei].way].tag("ref") == Some(route_ref) && !skip.contains(&ways[net.edges[ei].way].id);
     let is_ring = |ei: usize| ways[net.edges[ei].way].tag("junction").is_some_and(|j| j == "roundabout" || j == "circular");
     // Components of the numbered network.
     let n = net.nodes.len();
@@ -484,13 +500,14 @@ pub fn bridge_gaps(ways: &[Way], route_ref: &str) -> (Net, Vec<Gap>) {
 
 /// Find the route along the ways tagged `ref = route_ref` (and the walks bridging its gaps,
 /// see [`bridge_gaps`]): the two ends farthest apart, joined by the shortest path allowed by
-/// the one-way tags in each direction.
-pub fn route(ways: &[Way], route_ref: &str) -> Result<(Route, Vec<Gap>), String> {
-    let refs: Vec<usize> = (0..ways.len()).filter(|&i| ways[i].tag("ref") == Some(route_ref) && ways[i].tag("highway").is_some()).collect();
+/// the one-way tags in each direction. Ways in `skip` (`Spec::route_skip`) do not count as
+/// carrying the number.
+pub fn route(ways: &[Way], route_ref: &str, skip: &[u64]) -> Result<(Route, Vec<Gap>), String> {
+    let refs: Vec<usize> = (0..ways.len()).filter(|&i| ways[i].tag("ref") == Some(route_ref) && ways[i].tag("highway").is_some() && !skip.contains(&ways[i].id)).collect();
     if refs.is_empty() {
         return Err(format!("no OSM ways with ref={route_ref}"));
     }
-    let (full, gaps) = bridge_gaps(ways, route_ref);
+    let (full, gaps) = bridge_gaps(ways, route_ref, skip);
     // The numbered ways plus the bridging pieces (cut to the walked edges).
     let mut pieces: Vec<Way> = refs.iter().map(|&i| ways[i].clone()).collect();
     let mut seen = std::collections::BTreeSet::new();
