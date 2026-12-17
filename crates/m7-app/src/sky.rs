@@ -84,7 +84,7 @@ impl Plugin for SkyPlugin {
             .add_systems(Startup, spawn_atmosphere)
             .add_systems(
                 Update,
-                (follow_place, update_sun, dress_camera, dress_overlays)
+                (follow_place, update_sun, dress_camera)
                     .chain()
                     .after(crate::Stage::View),
             );
@@ -159,26 +159,6 @@ fn dress_camera(
                 ..default()
             },
         ));
-    }
-}
-
-/// The HUD's and the panels' cameras draw in high dynamic range too: cameras on one
-/// target share their picture only when they agree on it, and at full quality the 3D
-/// camera draws straight into the window under them. (Otherwise the overlays keep their
-/// own picture, never cleared, over a black scene.)
-#[allow(clippy::type_complexity)]
-fn dress_overlays(
-    mut commands: Commands,
-    cams: Query<
-        Entity,
-        (
-            Or<(With<crate::camera::HudCamera>, With<bevy_egui::PrimaryEguiContext>)>,
-            Without<bevy::camera::Hdr>,
-        ),
-    >,
-) {
-    for cam in &cams {
-        commands.entity(cam).insert(bevy::camera::Hdr);
     }
 }
 
