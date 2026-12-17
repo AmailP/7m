@@ -11,7 +11,10 @@
   `--time YYYY-MM-DDTHH:MM` fixes the sky's time for a run; a screenshot's `.txt` keeps
   it. No night yet: after dusk the light stays at the end of civil twilight. Desktop
   only: the web build and the iPad keep the painted midday sky. The sun has a glow round
-  it (bloom on the 3D view only: the HUD never glows), so it reads as a sun.
+  it (bloom on the 3D view only: the HUD never glows), so it reads as a sun. Under it
+  the ground casts shadows (quality `medium` and `high`): a slope, a bank or a ridge
+  kilometres away that hides the low sun puts the road, the car and the trees in its
+  shade, within the shadow distance of the camera (100 m on `medium`, 140 m on `high`).
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
   a weathered board beside the start box with a plan of the yard, the same line dashed

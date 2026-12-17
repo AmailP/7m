@@ -2232,12 +2232,56 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
   detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
-  the painted midday dome, fill light, ambient light and fog. Shadows reach 100 to 140 m
-  (the quality's shadow distance), so the hills inland cast none: on the coast road the
-  sun drops behind them well before sunset (in mid-December, 16 km along the route, it
-  shows at 15:30 and is hidden at 16:00) while the
-  road keeps its sunlight and the car its shadow. The frame-rate cost of the atmosphere
-  and the meter has not been measured on a real graphics card.
+  the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the
+  atmosphere and the meter has not been measured on a real graphics card.
+- **The ground's shadows.** Under the painted sky the ground (terrain, water) casts no
+  shadow and the road casts only on `high` (bridge decks): with a high midday sun a slope
+  shades little that a player sees. Under the real sky the December sun stands about 29
+  degrees up at noon, 11 at 15:30 and 7 at 16:00 (on the coast road, 17 December), so the terrain, the road and the far field cast on
+  `medium` and `high` (`stream::chunk_casts`, `stream::far_casts`). Water, lamps, the verge (grass tufts,
+  shrubs, posts: small and many) and the masonry faces (2 cm in front of a plain wall face
+  that casts the wall's shadow already) still cast none. Measured from the scene's own
+  heights along the sun's direction (a scratch test, not kept in the repository: the eye
+  1 m above the road centre every 250 m of the route, the ground toward the sun sampled
+  from `far_ground` out to 15 km and lowered for the earth's curvature), on 17 December 2026 the sun is hidden at
+  15:30 at 9, 16, 20 and 24.7 km along the coast road: by a bank 10-20 m off at km 9,
+  16 and 20, by the slope 145 m away at km 24.7 (the owner's note: the car stood in the
+  sun on a slope the sun did not reach). The game used to draw all of those in the sun.
+  - Distance. The cascades still end at the preset's shadow distance (100 m on `medium`,
+    140 m on `high`): what stands beyond is drawn sunlit even where the hills hide the
+    sun. What stands within it is shaded by casters at any distance toward the sun: Bevy
+    draws the sun's shadow maps with depth clamping, so a caster in front of a cascade's
+    near plane lands on that plane, and the far field (the hills out to 32 km) is a
+    caster. The probe finds spots shaded only by a ridge 1.5-3.6 km away (km 15-20 at
+    08:00 and 16:00-16:15), and renders there show the road in shade with the far field
+    casting and in the sun without it. Limit, not measured: the far field is coarse (64 m
+    cells, 256 m beyond 5 km), and with the sun 2-5 degrees up a cell a few metres too
+    high or low 400-900 m off, near where the loaded chunks end, can shade or light the
+    ground by the car wrongly.
+  - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
+    when it is hidden). Bevy's atmosphere takes the sky's light from the same light's
+    colour and strength, so the sky would go dark with it, and one sample for the whole
+    view is wrong for everything away from that point. Also not taken: a fourth cascade
+    to 600 m on `high` (third to 400 m on `medium`), which would draw trees and slopes up
+    to there in the hills' shade: its median frame rate in the runs below was 17 percent
+    lower on `high` and 8 percent on `medium`, and the last cascade's texel (62 cm on
+    `high`, 83 cm on `medium`) would blur everything near its start.
+  - Bias. Bevy's defaults are kept (depth bias 2 cm, normal bias 1.8): the receiver is
+    moved along its normal by 1.8 x 1.414 (Bevy's worst-case diagonal factor for the sun)
+    x the cascade's texel, the texel being the cascade's bounding diameter over the map's
+    size. From the code with a 55-degree field of view at 16:9 the texels are 1.5, 4.6
+    and 14.6 cm on `high` (offsets 4, 12 and 37 cm), 3.8 and 20.8 cm on `medium` (10 and
+    53 cm). On a
+    slope lit at a grazing angle acne would show first, but there the light falls off
+    with the cosine and no striping showed at 08:30, 12:00, 15:30 or 16:00 on four
+    slopes; the larger normal offset of the last cascade lifts the start of a shadow by
+    at most half a metre at 50-140 m, under 2 pixels at 1600x900.
+  - Cost. Mean frame rate offscreen at 1600x900 on an M5 Max, coast road from km 24.7 on
+    autodrive, 2400 frames, 15:30; old and new builds' casting switched by a temporary
+    switch, runs alternated, while other sessions loaded the machine (load average
+    20-50): median of 8-9 runs `high` 114 fps before and 111 after, `medium` 134 and
+    120 (best 188 and 141), the minimap shown (its own cascades, redrawn 20 times a
+    second, now draw the ground too). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
 `cars/bus.rs` is the bus's game side; its limits:
