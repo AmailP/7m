@@ -17,7 +17,8 @@ measuring references only: never copied into the repository or a scene, never tr
      the OSM `landuse=residential` polygons near the place; a drawn `outline` (latitude,
      longitude points, as `CEFALU_OUTLINE`) is for a town whose built-up polygon is larger
      than the part to drive, and also turns on the lidar town blocks (`features::town_blocks`:
-     the houses of the blocks the map lacks);
+     the houses of the blocks the map lacks, kept clear of the roads, their bridges
+     included: a bridge's deck stands over the bare ground in the lidar like a roof);
    - a `RegionPreset` (`--region NAME`) with its own scene name and box;
    - a `SceneId` for that scene name in `crates/m7-app/src/scene.rs` (key, label, `ALL`)
      and the match arms the compiler asks for.

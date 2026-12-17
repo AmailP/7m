@@ -24,6 +24,12 @@
   longer joined into one where both leave the same junction. In the released scene pack
   after the next rebake (Cefalù's Via Antonio Gramsci gains its last stretch with it, and
   stays apart from Via Luigi Pirandello).
+- Cefalù streets: no house stands on Via Giovanni Meli's bridge any more (the lidar took
+  the deck for a roof); Via Pierre is no longer built through the house it passes under
+  (the lane beyond starts at the house's wall); Via Giovanni XXIII, mapped along a wall,
+  moves off it into the street's room instead of shrinking to nothing; Vicolo Macello
+  starts past the gap by the church of San Giuseppe that no car gets through. In the
+  released scene pack after the next rebake.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %

@@ -1024,14 +1024,15 @@ const LOT_DEEP: f64 = 16.0;
 /// area drawn as an outline (`outline`, the local frame): Cefalù's old town has a few
 /// hundred mapped buildings among more than a thousand houses, and its blocks would stand
 /// empty. Cells of the 2 m grid inside the outline that stand more than 2.5 m above the
-/// bare ground, 1 m or more clear of every road formation, of the rails and walls
-/// (`avoid`) and of the buildings already placed (`osm`), not under the orthophoto's
-/// trees (`cover`) and not over a bridge, make blocks (4-connected). A block is cut into
-/// lots along its longer side (frontage 5-8 m, `LOT_FRONT`), and a deep one across it into
-/// houses back to back (`LOT_DEEP`); each lot is the rectangle its cells span within its
-/// strip, trimmed clear of the roads. Heights from the lidar as for the OSM buildings
-/// (`lidar_heights`); the ridge runs along the block, so the roofs slope down to the lanes
-/// as the orthophoto shows. Lots of a block share their party walls exactly.
+/// bare ground, 1 m or more clear of every road formation (bridges included),
+/// of the rails and walls (`avoid`) and of the buildings already placed (`osm`), not
+/// under the orthophoto's trees (`cover`) and not over a bridge, make blocks
+/// (4-connected). A block is cut into lots along its longer side (frontage 5-8 m,
+/// `LOT_FRONT`), and a deep one across it into houses back to back (`LOT_DEEP`); each lot
+/// is the rectangle its cells span within its strip, trimmed clear of the roads. Heights
+/// from the lidar as for the OSM buildings (`lidar_heights`); the ridge runs along the
+/// block, so the roofs slope down to the lanes as the orthophoto shows. Lots of a block
+/// share their party walls exactly.
 ///
 /// Its thresholds are chosen values, not measured ones, set by looking at Cefalù's blocks
 /// over the orthophoto: 2.5 m over the ground (under a storey; cars and walls stay below
@@ -1051,6 +1052,21 @@ pub fn town_blocks(
 ) -> (Vec<Building>, Vec<String>) {
     let (nx, nz, c) = (dtm.nx, dtm.nz, dtm.cell);
     let pos = |i: usize, k: usize| [dtm.x0 + i as f64 * c, dtm.z0 + k as f64 * c];
+    // The distance to the nearest road formation, its bridges included (`formation_gap`
+    // leaves structures out): a bridge's deck stands over the bare ground in the lidar like
+    // a roof, and a house was built on Via Giovanni Meli's bridge at Cefalù. (Tunnels stay
+    // out: a house over one is a real house.) The width is the deck's section at the point.
+    let road_gap = |x: f64, z: f64| {
+        t.hits(x, z)
+            .iter()
+            .flatten()
+            .filter(|h| {
+                h.gap != crate::terrain::NO_GAP
+                    && t.gaps(h.road)[h.gap as usize].kind == crate::format::StructKind::Bridge
+            })
+            .map(|h| h.d.abs() - t.lateral(h.road, h.raw.0, h.raw.1).formation(h.d))
+            .fold(t.formation_gap(x, z), f64::min)
+    };
     let bb = outline.iter().fold(
         [
             f64::INFINITY,
@@ -1148,7 +1164,7 @@ pub fn town_blocks(
             built[at(i, k)] = !taken[at(i, k)]
                 && dsm.at(i, k) - dtm.at(i, k) > 2.5
                 && inside(outline, p)
-                && t.formation_gap(p[0], p[1]) >= 1.0
+                && road_gap(p[0], p[1]) >= 1.0
                 && !green(p)
                 && t.level_at(p[0], p[1])
                     .is_none_or(|l| l <= t.ground_at(p[0], p[1]) + 1.0);
@@ -1261,7 +1277,7 @@ pub fn town_blocks(
                     // end that clashes moves in by 0.5 m at a time.
                     let clash = |pts: &[P2], mid: f64| -> (bool, bool) {
                         let bad = |q: &P2| {
-                            t.formation_gap(q[0], q[1]) < 0.3
+                            road_gap(q[0], q[1]) < 0.3
                                 || osm.iter().any(|o| inside(&o.pts, *q))
                         };
                         let ss = footprint_samples(pts);

@@ -2476,7 +2476,17 @@ curves no tighter than 25 m), pinned to the ribbons before it; widths per metre 
 the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against
 the OSM footprints (rays and outline points each side, 10 cm clearance plus a 25 cm
 verge), the inner side limited to 0.7 of the bend radius so a ruled quad never folds;
-kerbed pavements where 0.9-1.8 m are left to a facade within 4 m. The cross-section
+kerbed pavements where 0.9-1.8 m are left to a facade within 4 m. A line drawn along a
+wall (a few centimetres inside it, or its outline points either side of it) counts the
+wall on the side the footprint lies, so the carriageway moves off it into the room the
+other side has (Cefalù's Via Giovanni XXIII). A dead end (no other street's junction
+node within 3 m, on no earlier road's formation) is cut back past the last place in its
+half of the street where the façades stand closer than the narrowest street (2.5 m:
+nothing a car could reach lies beyond; Cefalù's Vicolo Macello), and one that stops at a
+house's wall until the wall is 1.45 m ahead. A passage through a building
+(`tunnel=building_passage`) is no street, though cars may use it: no opening is drawn in
+the house (Cefalù's Via Pierre, permit holders only, 3 m headroom; the lane beyond it
+starts at the wall). The cross-section
 (`terrain::Lateral`) adds the kerb (`KERB_UP` 0.12 m over a `KERB_CHAMFER` 3 cm
 smoothstep) beyond the asphalt on a kerbed side, the junction raster carries a kerb
 layer added outside the paved edge, and `Surface::Stone` / `Surface::Pavement` give the

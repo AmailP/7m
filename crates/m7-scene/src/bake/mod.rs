@@ -847,7 +847,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                     st.nodes,
                     if st.nodes == 1 { "" } else { "s" },
                     st.min_vr,
-                    if st.trimmed[0] + st.trimmed[1] > 0.0 { format!(", dead end cut back {:.0} / {:.0} m (start / end) off a street it does not meet", st.trimmed[0], st.trimmed[1]) } else { String::new() },
+                    if st.trimmed[0] + st.trimmed[1] > 0.0 { format!(", ends cut back {:.0} / {:.0} m (start / end) off a street they do not meet, or a dead end past a pinch or off a wall", st.trimmed[0], st.trimmed[1]) } else { String::new() },
                     if st.walls.is_empty() { String::new() } else { format!(", {} wall{} ({:.0} m) against a street it passes at another height", st.walls.len(), if st.walls.len() == 1 { "" } else { "s" }, st.walls.iter().map(|w| line::length(&w.pts)).sum::<f64>()) }
                 ));
             }

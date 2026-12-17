@@ -20,7 +20,9 @@ pub fn is_link_class(hwy: &str) -> bool {
 
 /// Street classes made drivable inside a drivable area (`spec::Area`): residential, living
 /// street, unclassified, plain road, service (not driveways), pedestrian open to motor
-/// vehicles; never private or closed to motor vehicles.
+/// vehicles; never private or closed to motor vehicles, and never a passage through a
+/// building (`tunnel=building_passage`), though cars may use one: no opening is drawn in
+/// the house, and the street was built through its walls (Cefalù's Via Pierre).
 pub fn is_street(w: &Way) -> bool {
     let ok = match w.tag("highway").unwrap_or("") {
         "residential" | "living_street" | "unclassified" | "road" => true,
@@ -28,7 +30,10 @@ pub fn is_street(w: &Way) -> bool {
         "pedestrian" => matches!(w.tag("motor_vehicle").or(w.tag("vehicle")), Some("yes") | Some("destination") | Some("permissive")),
         _ => false,
     };
-    ok && w.tag("area").is_none() && !matches!(w.tag("access"), Some("private") | Some("no")) && !matches!(w.tag("motor_vehicle"), Some("no") | Some("private"))
+    ok && w.tag("area").is_none()
+        && w.tag("tunnel") != Some("building_passage")
+        && !matches!(w.tag("access"), Some("private") | Some("no"))
+        && !matches!(w.tag("motor_vehicle"), Some("no") | Some("private"))
 }
 
 /// A drivable area's outline: the `landuse=residential` polygons coming within `radius` of
@@ -986,5 +991,16 @@ mod tests {
             // built from where it starts, (20, 80)
             assert!(dist(with[0].pts[0], [20.0, 80.0]) < 0.01, "way {id} reversed: {:?}", with[0].pts);
         }
+    }
+
+    /// A street's passage through a building is no street (no way through the house is
+    /// drawn); the street either side of it is.
+    #[test]
+    fn a_passage_through_a_building_is_not_a_street() {
+        let lane = [("highway", "residential")];
+        let passage = [("highway", "residential"), ("tunnel", "building_passage")];
+        assert!(is_street(&way(1, &lane, &[[0.0, 0.0], [10.0, 0.0]])));
+        assert!(!is_street(&way(2, &passage, &[[0.0, 0.0], [10.0, 0.0]])));
+        assert!(is_street(&way(3, &[("highway", "residential"), ("tunnel", "yes")], &[[0.0, 0.0], [10.0, 0.0]])));
     }
 }
