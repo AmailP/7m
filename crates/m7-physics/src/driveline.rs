@@ -294,6 +294,46 @@ pub struct BrakeParams {
     pub handbrake_axle: usize,
 }
 
+/// A hand lever and two cables working leading-trailing drum brakes: the hardware behind
+/// `handbrake_max` on the cars whose handbrake works in the rear drums. No drawing or
+/// measurement of any one car's linkage was found, so the three linkage figures are
+/// estimates of what such linkages usually are, the same for every car; each car puts in
+/// its own drum radius and shoe factor. A maker sizes the linkage to the car, so the
+/// lighter cars probably get more here than they had. Not modelled: cable stretch,
+/// linings that fade, a linkage out of adjustment.
+pub mod handbrake_hw {
+    /// Pull at the grip at full lever [N] (assumed: a hard pull with one arm). The
+    /// figure is the most the type-approval rules for cars let a hand-operated parking
+    /// brake need to hold the laden car on their test slope (400 N); a driver can pull
+    /// harder than that.
+    pub const HAND_FORCE: f64 = 400.0;
+    /// Lever ratio, grip to cable pin (estimate: a grip about 300 mm from the pivot, the
+    /// pin about 43 mm; floor levers are about 6 to 8).
+    pub const LEVER_RATIO: f64 = 7.0;
+    /// Share of the pull that reaches the drums through the equaliser, cables and guides
+    /// (estimate: sheathed cables lose about 20 to 40 %).
+    pub const CABLE_EFFICIENCY: f64 = 0.7;
+    /// Force on each shoe, referred to the shoe's tip where the wheel cylinder pushes,
+    /// over the force in that drum's cable (estimate). The lever in the drum, about 5
+    /// to 1, pushes the leading shoe through a strut just below the wheel cylinder (at
+    /// about 0.8 of the cylinder's arm about the shoe's abutment: 5 x 0.8 = 4.0) and
+    /// its own shoe at its pivot near the tip with one cable force less (4 x 0.95 =
+    /// 3.8): the mean of the two.
+    pub const SHOE_LEVER: f64 = 3.9;
+
+    /// Force on each shoe of each drum at full lever, referred to the shoe's tip [N]:
+    /// the cable pull, halved by the equaliser, through the lever in the drum (3822 N).
+    pub fn shoe_force() -> f64 {
+        HAND_FORCE * LEVER_RATIO * CABLE_EFFICIENCY / 2.0 * SHOE_LEVER
+    }
+    /// Handbrake torque per wheel at full lever [Nm]: shoe factor x shoe force x drum
+    /// radius, as the foot brake's with the wheel cylinder's force (`shoe_factor`: drum
+    /// torque over one shoe's actuating force times the drum radius).
+    pub fn drum_torque(shoe_factor: f64, drum_radius: f64) -> f64 {
+        shoe_factor * shoe_force() * drum_radius
+    }
+}
+
 impl BrakeParams {
     /// The roadster's (see [`crate::cars::roadster::brakes`]).
     pub fn roadster() -> BrakeParams {

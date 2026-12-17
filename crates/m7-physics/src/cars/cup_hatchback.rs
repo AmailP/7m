@@ -1142,13 +1142,23 @@ pub fn brakes(trim: Trim) -> BrakeParams {
     use brake_hw as b;
     // Road car: one line pressure front and rear (its load-sensing rear valve is not
     // modelled; the front wheels lock first anyway, see the braking test). Race car: the
-    // rear line through the proportioning valve. Handbrake on the rear drums, 400 Nm per
-    // wheel (assumed).
-    let (f, r) = match trim {
-        Trim::Road => (b::front_torque(b::MU_ROAD), b::rear_torque(b::SHOE_FACTOR_ROAD)),
-        Trim::Cup => (b::front_torque(b::MU_RACE), CUP_REAR_VALVE * b::rear_torque(b::SHOE_FACTOR_RACE)),
+    // rear line through the proportioning valve. Handbrake on the rear drums by lever and cables
+    // (`handbrake_hw`, an estimated linkage; the valve is in the hydraulic line and does
+    // not touch it): about 688 Nm per wheel on the road linings, 791 Nm on the race
+    // linings. The race car on slicks locks both rears with it in a straight line and
+    // only the inside one in a turn (a miss, see `tests/handbrake.rs`).
+    let (f, r, shoe) = match trim {
+        Trim::Road => (b::front_torque(b::MU_ROAD), b::rear_torque(b::SHOE_FACTOR_ROAD), b::SHOE_FACTOR_ROAD),
+        Trim::Cup => {
+            (b::front_torque(b::MU_RACE), CUP_REAR_VALVE * b::rear_torque(b::SHOE_FACTOR_RACE), b::SHOE_FACTOR_RACE)
+        }
     };
-    BrakeParams { front_max: f, rear_max: r, handbrake_max: 400.0, handbrake_axle: 1 }
+    BrakeParams {
+        front_max: f,
+        rear_max: r,
+        handbrake_max: crate::driveline::handbrake_hw::drum_torque(shoe, b::DRUM_RADIUS),
+        handbrake_axle: 1,
+    }
 }
 
 // ---- Body ----------------------------------------------------------------------------
