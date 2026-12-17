@@ -363,8 +363,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("WHERE"),
         group: Group::Start,
-        about: "Start the car there. It stays this run's start: a car change and the restart\n\
-                key bring the car back to it (in this scene; another scene has its own start).",
+        about: "Start the car there. It stays this run's start: the restart key brings the car\n\
+                back to it (in this scene; another scene has its own start).",
         values: at_values,
         default: "the scene's own start",
         needs: None,

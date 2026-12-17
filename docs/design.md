@@ -1843,7 +1843,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   frame's ticks, and takes its times inside the frame: where the path between two
   observations crosses the line, leaves the box, or (the finish) where the speed falls
   through the threshold, linearly. The run only reads the simulation, apart from two
-  writes: the restart key (teleport and cones, as Backspace), and the place's cones,
+  writes: the restart key (teleport and cones, as back to the start), and the place's cones,
   stood up again when a run or lap starts, at the frame that sees the start (those within
   5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
   holds it; rewind only draws recorded frames (sim time never goes back) and the run is
