@@ -1129,9 +1129,12 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
-/// 360 k; the worst view is in Cefalù, about 345.5 k at s 27 028 towards Tusa). The target
-/// (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre over it is
-/// printed with its margin (only Cefalù, km 26-27). The bench's drive (`BENCH_DRIVE`) is
+/// 360 k). With `low`'s 3 m junction grid and 200 m buildings: the released pack of scenes-2
+/// 317 k at worst, in Cefalù (s 27 028 towards Tusa); the full bake of 2026-12-17 with
+/// Cefalù's streets 343 k, in its old town (s 3 140 towards Cefalù: road 0 is numbered from
+/// Cefalù's end in that bake). The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not
+/// asserted: every kilometre over it is printed with its margin (in that bake Cefalù at
+/// km 3-4 and Castel di Tusa at km 26-27). The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
 /// low_quality_budget -- --nocapture` prints the worst of every kilometre.
 #[test]

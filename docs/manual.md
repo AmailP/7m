@@ -1041,7 +1041,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 2048 px, 140 m |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
 | road scene loaded around the car | 400 m | 700 m | 900 m |
-| trees / buildings and walls / props drawn out to | 200 / 350 / 80 m | 455 / 770 / 245 m | 650 / 1100 / 350 m |
+| trees / buildings and walls / props drawn out to | 200 / 200 / 80 m (parked cars with the buildings) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
 | scene geometry | lighter (below) | full | full |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
@@ -1057,8 +1057,8 @@ where the ground is smooth enough (off the road the drawn ground is never above 
 wheels roll on, and lies at most 0.5 m under them beside a road and 1.5 m elsewhere, a
 few centimetres on the other presets, and never under the sea where the land is dry;
 trees stand on it as drawn, and the feet of walls, buildings, posts and signs reach down
-to it), and none under the asphalt and the paving; village streets and squares on a 1.5 m
-grid instead of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
+to it), and none under the asphalt and the paving; village streets and squares on a 3 m
+grid instead of 0.5 m (1.5 m beside a retaining wall); the road surface in 2-sample sections where nothing changes; simpler tree
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
@@ -1103,9 +1103,9 @@ main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k.
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
 with `--bench` within about 1 k where both were run, near Cefalù), `low` stays under the
-target everywhere except in Cefalù (km 26-27), where it draws up to about 345 k, 46 k
-over the target and 14 k under the limit (its streets, paving and buildings, and the
-off-road ground kept close to what the wheels roll on). `low_quality_budget` checks the
+target everywhere except in Cefalù and at Castel di Tusa, where it draws up to about
+343 k, 43 k over the target and 17 k under the limit (Cefalù's old town with its streets,
+paving and houses, and the off-road ground kept close to what the wheels roll on). `low_quality_budget` checks the
 triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 

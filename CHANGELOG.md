@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Graphics quality `low`: junction and square paving drawn on a 3 m grid (was 1.5 m) and
+  buildings and walls drawn to 200 m (was 350 m), so Cefalù's paved old town and its
+  houses stay within the `low` triangle budget.
 - Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
   save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
   reads the scene again whenever the baker replaces it, rebuilding the world round the car,

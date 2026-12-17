@@ -1110,8 +1110,8 @@ pub(crate) fn near_extent(g: &m7_scene::format::Grid) -> [f64; 4] {
 /// at 2 m in the 32 m pieces a road or street runs through, elsewhere at most 8 m within
 /// 160 m of them, 16 m within 420 m and 32 m beyond (each piece as coarse as
 /// `LOW_ROAD_BOUND` or `LOW_BOUND` lets it, `piece_lod`); terrain triangles 1 m or more
-/// inside a road's formation or a paved street (hidden under them) left out; junction and street paving on a 1.5 m grid instead
-/// of 0.5 m; the far field's 64 m cells only within 3 km, 1 km cells beyond. Changed only
+/// inside a road's formation or a paved street (hidden under them) left out; junction and street paving on a 3 m grid (1.5 m beside a
+/// retaining wall) instead of 0.5 m; the far field's 64 m cells only within 3 km, 1 km cells beyond. Changed only
 /// together with a full re-stream (`stream`).
 pub(crate) static LOW_GEOMETRY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
