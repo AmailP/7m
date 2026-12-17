@@ -419,13 +419,14 @@ clock, the penalties so far and the next station or challenge.
   line without stopping; 3 s for running the nose over the stop box's far line, or for
   stopping with it a little over the hill start's line (up to 1.5 m). These are the
   game's own choices.
-- **No time**: only a shortcut. A station or challenge the car never comes to (on the
-  Scrub Loop it never passes within 15 m of the station's line; in the Test Yard it
-  never crosses the challenge's way in) before going on to a later one is left out: the
-  lap or run shows its time with **NO TIME**, is never kept as a best, and the furthest
-  station counts only up to the first one left out. Anything missed at a station or
-  challenge the car came to (a gate passed wide, the stop box overshot, the hill start's
-  line run over, a station's line passed wide) is a 10 s penalty, and the time stands.
+- **No time**: drive round a station or challenge and the lap or run doesn't count. On
+  the Scrub Loop that is passing a station more than 4.5 m off the track (3.5 m beyond
+  the end of its line); in the Test Yard, never crossing a challenge's way in before
+  going on to a later one. The lap or run shows its time with **NO TIME**, is never kept
+  as a best, and the furthest station counts only up to the first one left out.
+- **Run wide and it costs 10 s**: anything missed at a station or challenge the car came
+  to (a station's line passed wide, within those 4.5 m; a gate passed wide; the stop
+  box overshot; the hill start's line run over) is a 10 s penalty, and the time stands.
 - **Times** are taken where the car crosses a line, leaves the start box or comes to
   rest, not at the frame that sees it.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay

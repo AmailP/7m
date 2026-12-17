@@ -17,9 +17,9 @@
   check missed or the hill start's line run over, 3 s over the stop box's line or
   stopped a little over the hill start's) and the next station at the top of the
   screen; flying laps on the loop, and the furthest station for a car that cannot get
-  round; best times per place and car saved in `best_times.json`. A shortcut (a station
-  or challenge the car never came to) is shown with no time and never kept; anything
-  missed where the car did come is a penalty. The yard's run starts only after a stop
+  round; best times per place and car saved in `best_times.json`. Drive round a station
+  or challenge and the lap or run is shown with no time and never kept; run wide past
+  it and it costs 10 s. The yard's run starts only after a stop
   in the start box. Times are taken where the line is crossed, not at the frame. Cones
   stand up again for each run and lap. A run under way survives up to 10 s off its
   place's edge, in the lot or on the other place's ground. Y (gamepad d-pad up, or a

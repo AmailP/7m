@@ -1154,16 +1154,19 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   only from the last station on (it is the start line, just crossed). Penalties 2 / 10 /
   3 s are design choices. A shortcut is no time: a station or challenge the car never
   came to before going on (no check of it passed, and its `near` line never crossed: in
-  the Test Yard the challenge's entry line, on the Scrub Loop the station's line 15 m
-  longer at either end, a choice wider than any driving line and narrower than the gaps
-  between the loop's legs). Such a lap or run is shown but never a best, and the furthest
-  station counts only up to the first one left out. A check missed at a station the car
-  came to, by any margin, is the 10 s penalty and the time stands. The yard's run is
-  ready only once the car has stopped in the start box. The run is fed once a frame,
-  after the frame's ticks, and takes its times inside the frame: where the path between
-  two observations crosses the line, leaves the box, or (the finish) where the speed
-  falls through the threshold, linearly. The run only reads the simulation, apart from
-  two writes: the restart key (teleport and cones, as Backspace), and the place's cones,
+  the Test Yard the challenge's entry line, on the Scrub Loop the station's line 3.5 m
+  longer at either end, so 4.5 m past the track's edge: a choice that takes in a wide
+  line, a berm's outside or a hairpin's exit run wide, and no more, so a car that passes
+  further out has driven round the station; the lines of the station the run waits at and
+  of every later one are watched, so wide lines past several stations in a row each count
+  as come to). Such a lap or run is shown but never a best, and the furthest station
+  counts only up to the first one left out. A check missed at a station the car came to,
+  by any margin, is the 10 s penalty and the time stands. The yard's run is ready only
+  once the car has stopped in the start box. The run is fed once a frame, after the
+  frame's ticks, and takes its times inside the frame: where the path between two
+  observations crosses the line, leaves the box, or (the finish) where the speed falls
+  through the threshold, linearly. The run only reads the simulation, apart from two
+  writes: the restart key (teleport and cones, as Backspace), and the place's cones,
   stood up again when a run or lap starts, at the frame that sees the start (those within
   5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
   holds it; rewind only draws recorded frames (sim time never goes back) and the run is

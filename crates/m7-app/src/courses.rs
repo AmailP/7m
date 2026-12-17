@@ -108,10 +108,12 @@ pub struct Step {
     pub station: usize,
 }
 
-/// How much wider than a Scrub Loop station's line (either side) its `near` line is [m]
-/// (a choice: wider than any line a driver takes round the track, narrower than the gaps
-/// between the loop's legs that a shortcut crosses).
-pub const NEAR: f64 = 15.0;
+/// How much longer than a Scrub Loop station's line (at either end) its `near` line is
+/// [m]. DESIGN CHOICE: the station's line already reaches 1 m past the track's edge; 3.5 m
+/// more takes in a wide line with the car's centre up to 4.5 m off the track (wheels on
+/// the verge, a berm's outside, a hairpin's exit run wide), and no further: a car that
+/// passes further out has driven round the station, not run wide past it.
+pub const NEAR: f64 = 3.5;
 
 /// The line a → b made `d` longer at either end.
 fn widen(a: [f64; 2], b: [f64; 2], d: f64) -> [[f64; 2]; 2] {
@@ -526,12 +528,15 @@ impl Run {
         if self.phase != Phase::Running {
             return ev;
         }
-        // Came to the station of the next check.
-        if let Some(st) = course.steps.get(self.step) {
-            let first = course.steps.iter().position(|x| x.station == st.station);
-            if let Some(l) = first.and_then(|f| course.steps[f].near) {
-                if crosses(last.pos, o.pos, l[0], l[1]) {
-                    self.entered[st.station] = true;
+        // Came to a station: the next check's or any later one's (a car that ran wide
+        // past one station and then past the next came to both, whichever line the
+        // run waits at).
+        if let Some(cur) = course.steps.get(self.step) {
+            for st in &course.steps[self.step..] {
+                if let Some(l) = st.near.filter(|_| st.station >= cur.station) {
+                    if crosses(last.pos, o.pos, l[0], l[1]) {
+                        self.entered[st.station] = true;
+                    }
                 }
             }
         }
@@ -1184,16 +1189,17 @@ mod tests {
         );
     }
 
-    /// A lap through every station's line; `wide`: that station's line passed 3 m beyond
-    /// its end.
-    fn circuit_lap(d: &mut Drive, c: &Circuit, skip_mud_gate: bool, wide: Option<&str>) {
+    /// A lap through every station's line; `wide`: those stations' lines passed that far
+    /// [m] beyond their end.
+    fn circuit_lap(d: &mut Drive, c: &Circuit, skip_mud_gate: bool, wide: &[(&str, f64)]) {
         for s in c.stations.iter().skip(1).chain([&c.stations[0]]) {
             let f = dir(s.yaw);
-            let m = if wide == Some(s.key) {
-                let half = 0.5 * (s.b[0] - s.a[0]).hypot(s.b[1] - s.a[1]);
-                add(mid(s.a, s.b), [-f[1], f[0]], half + 3.0)
-            } else {
-                mid(s.a, s.b)
+            let m = match wide.iter().find(|w| w.0 == s.key) {
+                Some(&(_, beyond)) => {
+                    let half = 0.5 * (s.b[0] - s.a[0]).hypot(s.b[1] - s.a[1]);
+                    add(mid(s.a, s.b), [-f[1], f[0]], half + beyond)
+                }
+                None => mid(s.a, s.b),
             };
             d.path(&[add(m, f, -3.0), add(m, f, 3.0)]);
             if s.key == "mud" {
@@ -1231,7 +1237,7 @@ mod tests {
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         let t0 = d.run.t0;
-        circuit_lap(&mut d, &c, false, None);
+        circuit_lap(&mut d, &c, false, &[]);
         let f = d.finished();
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].1, 0.0, "clean lap");
@@ -1243,7 +1249,7 @@ mod tests {
         assert!((f[0].0 - want).abs() < 1e-9);
         // A flying lap, a mud gate missed and a cone down.
         d.cones[0] = (1.0, 1.0);
-        circuit_lap(&mut d, &c, true, None);
+        circuit_lap(&mut d, &c, true, &[]);
         let f = d.finished();
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].1, MISSED_S + CONE_S);
@@ -1251,24 +1257,38 @@ mod tests {
         assert_eq!(d.run.lap, 2);
     }
 
-    /// Wide past a station's line (the log steps', after the mud hairpin; the splash's):
-    /// a missed check, still a time.
+    /// Wide past stations' lines (3 m beyond their end): one, every adjacent pair, three
+    /// in a row, each a missed check and still a time. Round a station (12 m out): no
+    /// time.
     #[test]
     fn a_wide_line_past_a_station_is_a_penalty_not_no_time() {
         let c = Circuit::new();
         let course = Course::circuit(&c, 0);
-        for key in ["logs", "splash"] {
+        let keys: Vec<&str> = c.stations.iter().skip(1).map(|s| s.key).collect();
+        let lap = |wide: &[(&str, f64)]| {
             let s0 = &c.stations[0];
             let f0 = dir(s0.yaw);
             let m0 = mid(s0.a, s0.b);
             let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
             d.go(add(m0, f0, 3.0), false);
-            circuit_lap(&mut d, &c, false, Some(key));
+            circuit_lap(&mut d, &c, false, wide);
             let f = d.finished();
-            assert_eq!(f.len(), 1, "{key}: the lap ends");
-            assert_eq!(f[0].1, MISSED_S, "{key}");
-            assert_eq!(f[0].2, 0, "{key}: a time");
-            assert_eq!(d.run.furthest, course.stations.len() - 1, "{key}");
+            assert_eq!(f.len(), 1, "{wide:?}: the lap ends");
+            (f[0], d.run.furthest)
+        };
+        let mut cases: Vec<Vec<&str>> = keys.iter().map(|k| vec![*k]).collect();
+        cases.extend(keys.windows(2).map(|w| w.to_vec()));
+        cases.extend(keys.windows(3).take(3).map(|w| w.to_vec()));
+        for case in cases {
+            let wide: Vec<(&str, f64)> = case.iter().map(|k| (*k, 3.0)).collect();
+            let ((_, pen, skipped), furthest) = lap(&wide);
+            assert_eq!(pen, MISSED_S * case.len() as f64, "{case:?}");
+            assert_eq!(skipped, 0, "{case:?}: a time");
+            assert_eq!(furthest, course.stations.len() - 1, "{case:?}");
+        }
+        for key in ["splash", "sand-berm", "camber", "moguls"] {
+            let ((_, _, skipped), _) = lap(&[(key, 12.0)]);
+            assert_eq!(skipped, 1, "{key}: driven round, no time");
         }
     }
 
