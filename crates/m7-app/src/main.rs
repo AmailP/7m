@@ -109,6 +109,7 @@ mod selftest;
 mod shaping;
 mod solar;
 mod sim;
+mod sky_clock;
 mod snapshot;
 mod store;
 mod stream;
