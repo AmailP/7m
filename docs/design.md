@@ -882,7 +882,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
   the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
   6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
-  the centre of mass 0.82 m, against 1.8 m before the earth behind walls was felt).
+  the centre of mass 0.81 m, against 1.8 m before the earth behind walls was felt).
   Straight up within the crush load, on any slope, is not physics: it is kept for the
   roadster's regression trace, whose sill grazes a chamfered block's corner by 0.2-2 mm
   (pushed along the face's normal there too, its trace changed). So that the push does

@@ -379,7 +379,7 @@ fn rail_owner_stretch_s21300_to_21960() {
 /// out on the grass in front of it at 6, 10, 15 and 22 m/s. The wall's top and the earth
 /// behind it are felt as ground, 3.7 m over the grass: a body point pressed past the wall's
 /// face is pushed back out across it, and the car stops against the wall instead of being
-/// thrown up it. Regression band: the centre of mass rises under 1.2 m (found 0.27-0.82 m;
+/// thrown up it. Regression band: the centre of mass rises under 1.2 m (found 0.27-0.81 m;
 /// pushed straight up by the wall's height, cars rose 2-48 m) and the car ends upright.
 /// Needs the baked scene: `cargo test --release -p m7-app wall_at_the_cefalu_note --
 /// --ignored`.
