@@ -1181,7 +1181,16 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     // the walls generated along them: one wall in one line), and streets over a lower
     // square: a wall at the step (as between two streets); in the junction patches each
     // side keeps its own level up to them (`junction::LevelWall`).
-    let squares = digitised_squares(&feats, &frame, dem);
+    let mut squares = digitised_squares(&feats, &frame, dem);
+    // (a region bake: only the squares reaching into its terrain; one elsewhere on the route
+    // would be paved over no lidar and change the order of the region's patches)
+    if let Some(r) = &o.region {
+        let b = r.grown(region::TERRAIN_MARGIN);
+        squares.retain(|q| {
+            let s = q.bbox();
+            s[0] <= b[2] && s[1] >= b[0] && s[2] <= b[3] && s[3] >= b[1]
+        });
+    }
     let mut level_walls: Vec<junction::LevelWall> = Vec::new();
     {
         let t = SceneTerrain::new(&scene);

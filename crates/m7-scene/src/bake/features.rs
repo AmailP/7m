@@ -311,10 +311,15 @@ pub fn building_shape(w: &Way) -> Option<Building> {
     let r1 = rng.next();
     // A castle, tower or ruin (OSM building or historic tag): bare stone, no tile roof.
     let historic = matches!(kind, "castle" | "tower" | "ruins") || matches!(w.tag("historic"), Some("castle" | "ruins" | "tower" | "fort"));
+    // A cathedral (Cefalù's, the only one on the route): stone walls under a gabled tile
+    // roof along its length (the nave), its height from the lidar.
+    let cathedral = kind == "cathedral";
     let (mut height, mut rf) = match kind {
         "roof" => (2.8 + 0.4 * r1, roof::SHELTER),
         "ruins" => (1.6 + 1.6 * r1, roof::NONE),
         _ if historic => (6.0 + 1.0 * r1, roof::NONE),
+        // (estimate; the lidar sets it)
+        _ if cathedral => (12.0 + r1, roof::GABLE),
         // (the line's stations: two storeys under a hipped tile roof, as Tusa's)
         "train_station" => (6.4 + 0.2 * r1, roof::HIP),
         "transportation" | "industrial" | "warehouse" | "commercial" | "retail" if area >= FLAT_MIN_AREA => (4.2 + 1.0 * r1, roof::FLAT),
@@ -365,13 +370,13 @@ pub fn building_shape(w: &Way) -> Option<Building> {
             (wall, if r < 0.15 { pick(&TAN_TILES, r / 0.15) } else { pick(&TILES, (r - 0.15) / 0.85) })
         }
     };
-    let wall_rgb = if historic || w.tag("historic").is_some() { pick(&STONE, rng.next()) } else { wall_rgb };
+    let wall_rgb = if historic || cathedral || w.tag("historic").is_some() { pick(&STONE, rng.next()) } else { wall_rgb };
     // (a few houses peach or pale pink, as photos of the village show; drawn from the way's
     // id, so every other building keeps its colour)
     let tint = (w.id.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) % 100;
     let wall_rgb = match () {
         _ if kind == "train_station" => STATION,
-        _ if historic || w.tag("historic").is_some() || rf == roof::SHELTER || rf == roof::NONE => wall_rgb,
+        _ if historic || cathedral || w.tag("historic").is_some() || rf == roof::SHELTER || rf == roof::NONE => wall_rgb,
         _ if tint < 6 => PEACH,
         _ if tint < 12 => PALE_PINK,
         _ => wall_rgb,

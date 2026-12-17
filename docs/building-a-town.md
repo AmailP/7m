@@ -68,4 +68,13 @@ changed.
 
 - Round 1: centre and seafront drawn as an outline; 144 streets (19.4 km), 990 OSM
   buildings and 1450 lidar town houses in 433 blocks. Corso Ruggero reads right (houses
-  lining the street); OSM lacks most old-town buildings and the cathedral.
+  lining the street); OSM lacks most old-town buildings.
+- Round 2: from above Piazza Duomo, looking east. The cathedral was in OSM
+  (`building=cathedral`) but drawn as a flat-roofed block of flats; the square in front of
+  it was rough grass. Now: the cathedral in stone under a gabled tile roof along the nave
+  (height from the lidar); Piazza Duomo paved from its OSM outline (in setts: the scene
+  has no lighter stone slabs). Still wrong: the cathedral's walls carry the houses' rows
+  of windows; its two west towers are missing (the lidar pass caps heights at 25 m); the
+  raised terrace between the square and the church is grass inside a wall, not paving
+  with steps. A region bake now keeps only the squares that reach into its box (before,
+  every square of the route was paved, over no lidar, in every region).
