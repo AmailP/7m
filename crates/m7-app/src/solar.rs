@@ -53,18 +53,16 @@ fn equation_of_time(t: f64) -> f64 {
 }
 
 /// Atmospheric refraction at true elevation `h` [deg] -> [deg]: Bennett's formula as
-/// Meeus 16.4 gives it (standard pressure and temperature; 0.57 deg at the horizon). Not
-/// applied more than a degree below the horizon, where it no longer means anything.
+/// Meeus 16.4 gives it (standard pressure and temperature; 0.57 deg at the horizon). Below
+/// a degree under the horizon, where it no longer means anything, its value there is held,
+/// so the sun's place moves without a jump (it is out of sight there).
 fn refraction_deg(h: f64) -> f64 {
-    if h < -1.0 {
-        return 0.0;
-    }
+    let h = h.max(-1.0);
     1.0 / (h + 7.31 / (h + 4.4)).to_radians().tan() / 60.0
 }
 
-/// The sun's elevation (with refraction) and azimuth (from north, clockwise) at a Unix
-/// time, seen from latitude and longitude [deg, east positive].
-pub fn sun_position(unix_s: f64, lat_deg: f64, lon_deg: f64) -> SunPos {
+/// The sun's true (geometric) elevation and azimuth (from north, clockwise) [deg].
+fn true_position(unix_s: f64, lat_deg: f64, lon_deg: f64) -> (f64, f64) {
     let t = centuries(unix_s);
     let decl = declination_deg(unix_s).to_radians();
     let minutes = (unix_s / 60.0).rem_euclid(1440.0);
@@ -79,9 +77,16 @@ pub fn sun_position(unix_s: f64, lat_deg: f64, lon_deg: f64) -> SunPos {
         .atan2(ha.cos() * la.sin() - decl.tan() * la.cos())
         .to_degrees()
         + 180.0;
+    (el, az.rem_euclid(360.0))
+}
+
+/// The sun's elevation (with refraction) and azimuth (from north, clockwise) at a Unix
+/// time, seen from latitude and longitude [deg, east positive].
+pub fn sun_position(unix_s: f64, lat_deg: f64, lon_deg: f64) -> SunPos {
+    let (el, az) = true_position(unix_s, lat_deg, lon_deg);
     SunPos {
         elevation_deg: el + refraction_deg(el),
-        azimuth_deg: az.rem_euclid(360.0),
+        azimuth_deg: az,
     }
 }
 
@@ -166,10 +171,7 @@ const RISE_SET_DEG: f64 = -0.833;
 /// s]; `None` when the sun does not cross that height that day. Uses the true elevation
 /// (refraction is in the -0.833 deg).
 pub fn rise_set(day: f64, lat: f64, lon: f64) -> (Option<f64>, Option<f64>) {
-    let true_el = |t: f64| {
-        let p = sun_position(t, lat, lon);
-        p.elevation_deg - refraction_deg_inverse(p.elevation_deg)
-    };
+    let true_el = |t: f64| true_position(t, lat, lon).0;
     let mut rise = None;
     let mut set = None;
     let mut prev = true_el(day) - RISE_SET_DEG;
@@ -198,12 +200,6 @@ pub fn rise_set(day: f64, lat: f64, lon: f64) -> (Option<f64>, Option<f64>) {
     (rise, set)
 }
 
-/// The refraction already in an apparent elevation (one fixed-point step of Bennett's
-/// formula is enough here: under 0.01 deg).
-fn refraction_deg_inverse(apparent: f64) -> f64 {
-    refraction_deg(apparent - refraction_deg(apparent))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,8 +212,8 @@ mod tests {
     }
 
     /// 38.01 N 14.24 E (Castel di Tusa), 2026-12-17: NOAA's solar calculator equations
-    /// give the sun at 28.6 deg, azimuth 181.8 deg at 11:06 UTC, rising at 06:14 UTC and
-    /// setting at 15:46 UTC.
+    /// give the sun at 28.6 deg, azimuth 181.8 deg at 11:06 UTC, rising at 06:13:03 UTC
+    /// and setting at 15:45:09 UTC (centre at -0.833 deg).
     #[test]
     fn tusa_today() {
         let d = 1_797_465_600.0; // 2026-12-17 00:00 UTC
@@ -225,8 +221,14 @@ mod tests {
         assert!((noon.elevation_deg - 28.6).abs() < 0.1, "{noon:?}");
         assert!((noon.azimuth_deg - 181.8).abs() < 0.3, "{noon:?}");
         let (r, s) = rise_set(d, 38.01, 14.24);
-        assert!((r.unwrap() - (d + 6.0 * 3600.0 + 14.0 * 60.0)).abs() < 90.0);
-        assert!((s.unwrap() - (d + 15.0 * 3600.0 + 46.0 * 60.0)).abs() < 90.0);
+        assert!(
+            (r.unwrap() - (d + 6.0 * 3600.0 + 13.0 * 60.0 + 3.0)).abs() < 20.0,
+            "{r:?}"
+        );
+        assert!(
+            (s.unwrap() - (d + 15.0 * 3600.0 + 45.0 * 60.0 + 9.0)).abs() < 20.0,
+            "{s:?}"
+        );
     }
 
     /// At true noon on the summer solstice: 90 - 38.01 + 23.44 = 75.4 deg (75.0 from the
