@@ -1,11 +1,19 @@
 # Quick checks for pull requests: one Linux job builds the workspace without warnings,
-# runs the tests and the self-test, and checks that the web build still compiles.
+# runs the tests (with the baked scene fetched, so the tests that drive on it really run)
+# and the self-test, and checks that the web build still compiles.
 #
-# Runs for pull requests into main and when started by hand; never on a schedule or on
-# pushes to main. A newer push to the same pull request cancels the run in progress.
-# Actions minutes are paid: this is one Linux ARM runner (cheaper than x86-64), about 25 min
-# with a cold cache and 8-12 min with it (estimate), roughly $0.05-0.15 a run. macOS,
-# Windows, iOS and the packages stay in release.yml.
+# Runs for pull requests into main and when started by hand; never on a schedule. A newer
+# push to the same pull request cancels the run in progress. It also runs on main, but only
+# for a push that changes Cargo.lock or this file: a cache saved by a pull request can be
+# read by that pull request alone, so every new pull request would start cold unless main
+# holds one. Main's cache is missing after a new stable Rust, after a week in which nothing
+# read it, or when the run on main failed: start the workflow by hand on main then.
+#
+# Actions minutes are paid: this is one Linux ARM runner (cheaper than x86-64, $0.005 a
+# minute at list price). Measured before the scene was fetched: about 26 min cold ($0.13),
+# about 20 min with the cache ($0.10); the cache saves the dependencies' build, about 5 min,
+# and the tests take 13 min either way. macOS, Windows, iOS and the packages stay in
+# release.yml.
 #
 # The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
@@ -16,6 +24,9 @@ name: ci
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/ci.yml]
   workflow_dispatch:
 
 concurrency:
@@ -34,18 +45,29 @@ jobs:
   check:
     name: build, test, self-test, web check
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      # Settings, setups and notes of the run go to a scratch folder; the scene is read
+      # from where scripts/fetch-scenes.sh puts it.
+      - name: Folders
+        run: |
+          echo "M7_HOME=$RUNNER_TEMP/m7home" >> "$GITHUB_ENV"
+          echo "M7_SCENES=$GITHUB_WORKSPACE/assets/scenes" >> "$GITHUB_ENV"
       - name: System packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev
       - name: Rust
+        id: rust
         run: |
           rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
           rustup default stable
+          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Cargo cache
         uses: actions/cache@v4
         with:
@@ -54,17 +76,21 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: ci-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}
-          restore-keys: ci-${{ runner.os }}-
+          # A target folder built by another compiler is rebuilt whole, so the compiler's
+          # version is part of the key and of the fallback.
+          key: ci-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-
+      - name: Baked scene
+        run: scripts/fetch-scenes.sh
       - name: Build (no warnings)
         run: cargo build --release --workspace
       - name: Tests
-        env:
-          M7_HOME: ${{ runner.temp }}/m7home
         run: cargo test --release --workspace --no-fail-fast -- --skip roadster_trace_is_bit_identical_to_reference
       - name: Self-test
-        env:
-          M7_HOME: ${{ runner.temp }}/m7home
-        run: target/release/7m --selftest
+        run: target/release/7m --selftest | tee "$RUNNER_TEMP/selftest.txt" && tail -n 1 "$RUNNER_TEMP/selftest.txt" | grep -qx "SELFTEST PASSED"
       - name: Web build compiles
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
+      # Timed once for the pull request that added the scene; see its description.
+      - name: Village drives (slow)
+        continue-on-error: true
+        run: cargo test --release --workspace --no-fail-fast -- --ignored village
