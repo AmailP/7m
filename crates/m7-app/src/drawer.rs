@@ -615,6 +615,7 @@ pub(crate) fn drawer_ui(
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
+    mut cam: ResMut<crate::camera::CamState>,
     flags: Res<crate::UiFlags>,
     choice: Res<crate::cars::CarChoice>,
     touch: Res<crate::touch_view::TouchMode>,
@@ -688,6 +689,7 @@ pub(crate) fn drawer_ui(
                             &mut wheel,
                             &mut ffb,
                             &mut gfx,
+                            &mut cam,
                             choice.persist,
                             now,
                             &mut toasts,
@@ -746,6 +748,7 @@ fn drawer_contents(
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
+    cam: &mut crate::camera::CamState,
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
@@ -839,6 +842,8 @@ fn drawer_contents(
                     car_row(ui, model, sim, persist_car, now);
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
+                    ui.add_space(6.0);
+                    reverse_view_row(ui, cam);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
                 });
@@ -1093,6 +1098,31 @@ fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
                 && (auto || gfx.preset != p)
             {
                 gfx.choose(Some(p));
+            }
+        }
+    });
+}
+
+/// What the chase camera does while reversing (see `camera::ReverseView`).
+fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
+    use crate::camera::ReverseView;
+    ui.label(egui::RichText::new("Reverse view").color(DIM));
+    ui.horizontal(|ui| {
+        for r in ReverseView::ALL {
+            let hint = match r {
+                ReverseView::Turn => {
+                    "the chase camera swings round to look the way the car reverses"
+                }
+                ReverseView::Overhead => "the chase camera rises above the car while reversing",
+                ReverseView::Off => "the chase camera stays behind the car",
+            };
+            if ui
+                .selectable_label(cam.reverse_view == r, r.label())
+                .on_hover_text(hint)
+                .clicked()
+                && cam.reverse_view != r
+            {
+                cam.choose_reverse(r);
             }
         }
     });

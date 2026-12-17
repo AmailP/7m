@@ -943,7 +943,38 @@ rear perch; its rows for gear changes, tyres and paint are in the **Car** row. S
 are per car: the roadster's are the files in the setups folder, the hatchback's those in
 its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are the roadster's.
-It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
+It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate))
+and the **Reverse view** row (below).
+
+### Reverse view
+
+When you reverse, the chase camera swings round the car in about 0.7 s to look the way
+the car is going, and swings back when you go forwards again. The gear decides, with a
+little allowance for a car that has not quite stopped:
+
+- it turns round once R is engaged and the car is not going forwards faster than
+  3 km/h (backing up, standing still, or still creeping forwards when you chose R), for
+  0.3 s;
+- it turns back, the mirror image, once a forward gear is engaged and the car is not
+  going backwards faster than 3 km/h, for 0.3 s;
+- anything else leaves the view as it is: neutral, R while the car still rolls forwards
+  faster than 3 km/h, a forward gear while it still rolls back faster.
+
+So a car rolling back in first on a hill start keeps the usual view (only R turns it
+round), and a quick shift through R does not turn it. The camera swings round the side
+with more room and is pulled in at once past a wall beside the car, so in a narrow
+street it comes closer for a moment instead of going through a house.
+
+The **Reverse view** row in the drawer's **Engine & setups** tab chooses: **turn round**
+(the default), **overhead** (the camera rises to straight above the car, 12 m up, nose
+at the top of the screen; handy for a parking gap), or **off** (the camera stays behind
+the car). Backing up to a building, when the overhead spot would be inside it or hidden
+behind it, the camera turns round instead until you go forwards again. The choice is
+saved with the graphics quality; `--reverse-view turn|overhead|off` sets it for one run,
+and changing it while reversing eases from one view to the other. Only the chase camera
+changes: the cockpit, orbit and top-down views stay as they are. A replay turns the
+camera where the drive did, from the recorded gear and speed. On the iPad the drawer is
+shut and the touch menu has no row for it, so the camera turns round.
 
 ### Setups
 
@@ -1174,7 +1205,7 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | | macOS | Linux |
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| graphics quality and reverse view (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
