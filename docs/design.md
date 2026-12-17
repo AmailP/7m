@@ -492,6 +492,176 @@ propeller shaft's torque reaction loads the left rear wheel 490 N more than the 
 (430 by hand: the shaft torque times the front's share of the roll stiffness, over the
 track).
 
+## Vehicle data (the bus: `crates/m7-physics/src/cars/bus.rs`)
+
+A forward-control bus of the mid 1960s with a row of side windows, an original design
+inspired by the window buses of its period: the cab over the front axle, three benches,
+an air-cooled 1.5 litre flat four behind the rear axle with a four-speed transaxle ahead
+of it (final drive and open differential bolted to the body), swing half-axles with spur
+reduction gears in the hubs, located by trailing spring plates on transverse torsion
+bars, and at the front two transverse tubes with torsion leaf packs, each carrying a
+trailing arm per side (the twin trailing arms). `CarParams::bus()` is the bus with a 75 kg
+driver. The module header lists every figure with the kind of source (owner's manuals of
+two model years, specification database, reference, parts listing, forum, derived,
+estimate, assumed) and the simplifications. Its game side is described under
+[The bus as drawn](#the-bus-as-drawn).
+
+- Published (manual unless said): length 4.280 m, width 1.750 m, height 1.925 m,
+  wheelbase 2.400 m, tracks 1.375 / 1.360 m, ground clearance 225 mm unladen; unladen
+  mass 1150 kg with the driver (the manual's definition), gross 2070 kg, axle limits 950 /
+  1150 kg; 1493 cc, 83 × 69 mm, 32.4 kW (44 PS) at 4000 rpm, 102 Nm at 2000 rpm
+  (reference); four speeds 3.80, 2.06, 1.22, 0.82, final drive 4.375 and hub gears 1.26;
+  7.00-14 cross-plies at 2.0 / 2.3 atü; drums all round, no servo; top speed 105 km/h;
+  climbing at the gross mass 28 %, 14.5 %, 7.5-8 %, 4-4.5 % in the four gears; turning
+  circle about 12 m (the track rods' travel is set from it), 2.8 turns lock to lock.
+- Engine: a torque table through the two published points in the shape of period curves
+  (estimates between, extrapolated outside; the point at 3500 rpm no steeper than the
+  power peak's own line, so the peak stays at 4000 rpm), power falling past the peak as
+  the other cars' tables. No governor or limit figure found: the torque fades from 4600
+  rpm (assumed). Four cylinders firing every 180 degrees.
+- Masses item by item (`MASS_ITEMS`): body in white 330 kg (assumed), engine dressed 110,
+  transaxle 38, benches, glass, doors, fuel, the front beam with its leaves 38; front
+  corners 36 kg and rear half-axles 50 kg each unsprung (estimates). The remainder to the
+  published mass is 24 kg. Total 1148 kg, front 45.5 %, CG height 0.72 m (from the items;
+  no axle loads published). Body torsional stiffness about 6000 Nm/deg (assumed; the
+  model gives 5885).
+- Front, twin trailing arms (`TwinTrailingArm`): arms 0.28 m long, level at rest, the
+  tubes 0.20 m apart (estimates, no drawing found); kingpin inclination 4°20' and caster
+  2°30' (an enthusiast site's figures for the earlier bus, weak), scrub +71 mm, kingpin
+  offset 95 mm at the hub. Two packs of 9 leaves (parts), 0.50 m active (estimate). No
+  leaf dimensions, front wheel rate, ride frequency or laden ride height of this bus were
+  found (the manual's 200 mm loaded clearance is the heavier one-ton model's, on other
+  springs), so the front rate is set by a design rule and is the car's weakest figure:
+  the flat-ride guideline of vehicle dynamics texts (after Olley: the rear's ride
+  frequency 10 to 20 % above the front's), with the middle of its range, 1.15, on the
+  rear's 1.71 Hz: 1.49 Hz, 19.6 kN/m at the wheel, 1539 Nm/rad per wheel. The same rule
+  applied at the gross load instead gives 19.0 kN/m, so the choice of load hardly
+  matters. The leaves are then 4.17 mm thick at an assumed 25 mm width (derived, not a
+  measurement), wound 24 deg at rest, 275 MPa. A 15 mm bar on the lower arms (fitted per
+  the manual, size assumed). The first version had an assumed 25 × 2.9 mm leaf section
+  (sized for 500 MPa at rest): 6.9 kN/m, 0.88 Hz, about 320 mm of static deflection; a
+  stop above about 0.3 g put the front on its bump rubbers and a full-throttle start in
+  first nearly lifted a front wheel (191 N), which the reviewer found.
+- Rear, swing axles (`SwingAxle`): joints 0.10 m either side of the centreline at the
+  half shafts' height, the half shafts 75 mm above the wheel centre (the hub gears' centre
+  distance, assumed); spring plates 0.45 m long (estimate); bars 590 mm (parts), 29 mm
+  (one retailer, weak), 0.54 m active. The plate's root is free sideways, so each wheel
+  turns about the line from its tube's joint to its plate's root: a diagonal at about 45
+  deg in plan with these estimates. Motion ratio 0.78, wheel rate 30.3 kN/m, ride 1.71 Hz.
+- Tyres: a period light-truck cross-ply (own estimates on the cross-ply basis: 0.13 per
+  degree at 3500 N, peak 0.80 lateral, 0.85 longitudinal, rolling resistance 0.015, radial
+  rate by the city car's law, 157 / 180 kN/m), loaded radius 0.32 m.
+- Brakes: two leading shoes in front with 25.4 mm cylinders (parts), leading and trailing
+  at the rear; master cylinder, rear cylinders, pedal ratio and force assumed: 1144 / 625
+  Nm per wheel at full pedal, 65 % front. Handbrake through the shared linkage
+  (`driveline::handbrake_hw`) on the rear drums: 2.0 × 3822 N × 0.125 m, 956 Nm per wheel.
+  The drums sit on the wheels' side of the hub gears (the wheel's bolts go through the
+  drum to the hub on the gears' output shaft: the layout of such hubs, general knowledge
+  not checked in a document), so they turn with the wheels and no ratio comes between.
+  Drag: Cd 0.44 (a period wind-tunnel test of a scale model, reference) on 2.98 m²
+  (estimate from the front view's sections).
+- Drive efficiency (`DRIVELINE_EFFICIENCY`), stage by stage at the middle of the usual
+  textbook ranges for a gear stage with its shafts' bearings (recalled, not re-read):
+  every gear one spur mesh, as in two-shaft transaxles of the kind, 0.985 (0.98-0.99);
+  the spiral-bevel final drive 0.965 (0.95-0.98); the hubs' spur gears 0.985
+  (0.98-0.99): 0.936 in every gear; the churning is the separate `spin_loss`, the seals
+  are left out. (The first version took the city car's 0.87 times 0.98, 0.853, with no
+  basis of its own.) Open: the city car, with a transaxle of the same kind, uses a
+  whole-driveline textbook figure of 0.87 (its note says two meshes a gear); the two
+  methods differ by about 8 %, and the top speed and 1st-gear climbing misses below
+  follow from this figure.
+
+The twin trailing arms, from the linkage (the test checks each against its hand figure):
+the arms and the carrier make a parallelogram, so the stub axle rides an arc of the arms'
+length without turning: no camber, caster or track change from the arms, the roll centre
+on the ground. The track rods' inner ends sit at the swing lever on the centreline: in
+bump and droop alike their arc pulls the steering arms in and both wheels toe out, 0.37
+deg at ±30 mm, 1.5 deg at ±60 mm (within 3 % of the arc's hand figure). Turning about the
+kingpin, that toe tilts the wheel by caster × steer (0.07 deg at ±60 mm) and swings its
+centre back by the kingpin offset × steer.
+
+The swing axle, from its rotation about the joint-to-root line: camber gain one swing
+radius (0.58 m: 0.99 deg per cm, positive camber in droop); the contact moves out 0.7 mm
+per mm of bump (half-track change −46 / +39 mm at −60 / +60 mm); toe change −0.3 deg at
+±60 mm; roll centre 484 mm, on the line from the contact through the joint. Because the
+line runs diagonally, the half-axle also pitches as it swings: 1.72 rad per m of travel.
+
+The hub gears: the half shaft turns the other way from the wheel and carries the wheel's
+torque over the ratio, and the gear case on the half-axle takes the rest, the wheel's
+torque × (1 + 1/1.26) against the wheel's sense; the body's share at the differential
+changes by the same amount, so the total is unchanged (`Axle::hub_reduction`, the
+final-drive reactions in `car.rs`). Through the case's pitch this pushes the wheels down
+and lifts the rear under power: at full throttle 26 mm in 3rd and 18 mm in 4th, the
+gears' own share 33 and 22 mm (hand figures from the torque, the pitch and the wheel rate
+within 6 %), on coasting the rear squats. With the wheels drooped the rear leans out at the top (about +1.3 deg at full
+throttle at the top speed).
+
+Against the published figures: top speed 113 km/h at 4140 rpm in 4th, power-limited,
+against the manual's 105 km/h: a miss by +7.8 % (a database gives 110; with the earlier
+efficiency of 0.853 it was 110 km/h, +4.9 %); climbing at the gross mass 32.3 %, 15.5 %,
+8.7 % and 4.0 % against 28, 14.5, 7.5-8 and 4-4.5 %: 1st is a miss (16 % over), the rest
+within 10 % (with 0.853: 29.1, 13.8, 7.8 and 3.3 %, 4th then the miss); the hand figures
+before running were 26.5, 13.3, 6.7 and 3.4 % at 0.85. The gross load is placed within
+both axle limits (930 / 1135 kg; the first placing put 1166 kg on the 1150 kg rear axle).
+Turning circle 11.96 m. No period times were found: 0-50 km/h 7.0 s, 0-80 km/h 16.4 s,
+quarter mile 23.4 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
+km/h 32.3 m (0.78 g). The brakes' 65 % front is under the ideal 69 % at about 0.75 g, so a
+progressively pressed pedal (nothing to full in 4 s,
+`progressive_pedal_which_wheels_lock_first`) takes the right rear past 50 % slip first at
+0.83 g, then the left rear, then the fronts; the braking test's fixed pedals show the same
+at 0.8 (one rear locks), while a full pedal from the start locks the fronts first ([1, 0,
+3, 2]): before the load moves forward the front brakes have about 1.6 times the torque the
+front tyres hold off at their rest loads, the rears about 0.75 times. A firm stop at 0.49
+g from 60 km/h puts 42 mm on the front wheels; their bump rubbers touch at 72 mm. A
+full-throttle start in 1st leaves the front wheels 1230 N of their 2560 N, 58 mm drooped.
+On a 40 m radius: understeer 0.84 deg/g over 0.1-0.3 g; roll 8.2 deg/g, inside the 4-9
+deg/g band set before running at the rule's middle (the springs, bar and roll axis alone about 6, the tyres,
+the body's twist and the CG's sideways shift the rest); the rear jacks up 38 mm/g, a miss
+against the 40-100 mm/g band (hand 72 mm/g at small g); past 0.3 g the steer drops under
+Ackermann on the slow run up the circle (oversteer from about 0.35 g), while held steady
+at each level it stays 0.2-1.4 deg over Ackermann but for one level near neutral at 0.45
+g; the limit, 0.554 g, inside the 0.55-0.80 g band at the rule's middle, 0.004 g from
+its lower edge: the high rear roll centre
+leaves the inner rear wheel little of its load, and the open differential gives the outer
+no more drive than the inner can take, so the inner wheel spins up and the bus drifts
+wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 4 %, sideslip at
+most 5.2 deg, no spin, the rear settling as the gears' lift goes. Trail braking does not
+spin. With the first front springs (6.9 kN/m) the roll was 10.6 deg/g and the limit 0.49
+g, both misses; those springs were not chosen for any of these figures, nor are the
+present ones. Across the rule's range (`flat_ride_ratio_sensitivity`, printed): at 1.10
+(1.56 Hz, 21.5 kN/m) understeer 0.85 deg/g, roll 7.97 deg/g, limit 0.5640 g; at 1.15
+0.84, 8.21, 0.5544; at 1.20 (1.43 Hz, 18.0 kN/m) 0.83, 8.43, 0.5502. Roll is inside its
+band over the whole range; the limit is inside it over the whole range too, but at 1.20
+by only 0.0002 g, on its lower edge, so the limit's hit rests on the rule's middle or
+stiffer. Understeer hardly moves.
+
+At the gross load the model trims its springs to the design height, as for every car; on
+the unladen bus's springs (`gross_load_on_the_unladen_springs`) the gross load settles the
+front 75 mm, onto its bump rubbers (2000 N more a wheel would take 102 mm on the springs
+alone), and the rear 84 mm; the front axle's tube then clears the road by 139 mm against
+224 unladen. No laden height of this model was found to compare with; a bus fully laden on
+its bump rubbers is a limitation of the rule's front rate and of the estimated bump gap,
+not a checked result.
+
+Straight ahead with the steering held still the bus holds its line at full and at part
+throttle, with and without the hub gears' reaction (the yaw rate does not grow in 20 s).
+With the first, soft front springs it wandered off at full throttle near the top speed in
+a slowly growing curve (the yaw rate doubling in about 12 s).
+
+Limits: the front spring rate is a design rule's, not a measurement: the car's weakest
+figure, and roll, the limit, the jacking and the front's travel follow it. The swing
+line's direction, and with it the hub lift, the camber and the jacking, follows from
+three estimated figures (the plate's length, the joints' spacing and the plate's root out
+from the centreline); the front arms' length and the bump rubbers' gaps are estimates
+too. The torsion bar's couple on the floor, the leaves' friction, the box's
+ratio curve and the steering damper are left out. In soft sand a clutch dropped at full
+throttle steps the rear loads up from 3.1 to 5.4 kN in 30 ms (the gears' reaction on the
+half-axles), which breaks the soil test's smoothness bounds (0.5 mm and 2 % a step) in
+that onset: 0.81 mm and 3.3 %, printed as a miss; the bounds hold after it. The torsion
+units' reaction reaches the flexing frame as a force at the pivot node without its couple
+(front and rear); the flexing body's energy drift is printed only, as for the other cars
+(it gains up to 64 J now, 542 J with the soft front springs).
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
@@ -540,6 +710,64 @@ description, so a new car needs no change to the stepping code. The parts:
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
+- The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
+  every car) adds to the foot brake's capacity on those wheels in proportion to the
+  lever. On the five cars with rear drums the torque comes from an estimated
+  lever-and-cable linkage, the same for all of them but for the race-trim cup
+  hatchback's hand lever (`driveline::handbrake_hw`), and
+  each car's own drums: 400 N at the grip (assumed as a hard one-armed pull; it is the
+  most the type-approval rules for cars let a hand-operated parking brake need for
+  its slope test, and a driver can pull harder), a lever of 7 to 1 (estimate), 0.7 of
+  the pull through equaliser, cables and guides (estimate), half to each drum, and 3.9
+  to 1 from the cable to each shoe, referred to the shoe's tip (estimate: a lever of
+  about 5 in the drum, the strut just below the wheel cylinder; the mean of the two
+  shoes): 3822 N a shoe, against the 1560 to 2850 N the wheel cylinders give at full
+  pedal. Times the car's shoe factor and drum radius: 707 Nm on the hatchback 4x4, 650
+  on the city car, 688 on the cup hatchback's road trim, 874 on the saloon, 955 on the bus
+  (its drums sit on the wheel side of the hub gears, so no gear ratio multiplies it). The race-trim
+  cup hatchback has a lever of its own, 9 to 1 (an assumed part of its spec: an upright
+  competition lever, grip about 400 mm from the pivot, pin about 45 mm, on the
+  production cables and drums): 4914 N a shoe and 1017 Nm on its race linings (the
+  rear-line valve does not touch it). It was fitted after the owner drove the car with
+  the production lever (791 Nm) and asked for more; the ratio is a choice of part, not
+  a measured one. The production cables then carry 3600 N at the pin against 2800 N,
+  and each shoe gets 1.7 times the wheel cylinder's most; their stretch is not
+  modelled. With 10 % less torque (915 Nm, a lever of about 8 to 1) the race car still
+  locks both rears in the turn and turns as far (the handbrake test prints it). The roadster keeps its set
+  900 Nm (no hardware behind it; the car is not to change).
+  What this rests on. No drawing or measurement of any of these linkages was found: the
+  three linkage figures are what such linkages usually are, not one car's, and the
+  torque moves in proportion to each. A maker sizes the linkage to the car; one linkage
+  for five cars makes the torque follow the drum radius alone, so the light city car
+  (3.2 times what holding it on a 20 % slope takes with four people aboard, 820 kg)
+  probably gets more than it had. The only outside check is a floor, not a confirmation: the rules ask a
+  hand-operated parking brake to hold the laden car on a slope (20 % today, 18 % in
+  these cars' time), which on the saloon with four people aboard (kerb 1130 kg and
+  4 x 75 kg, 1430 kg, no luggage: under its full laden mass) is about 400 Nm per wheel
+  at 20 %; the model gives 2.2 times that.
+  Before, the four cars had assumed round figures of 250 to 400 Nm, 0.44 to 0.69 of
+  what a rear wheel holds off at its rest load, and a full pull in a straight line
+  locked neither rear wheel on the city car, the cup hatchback and the saloon and one
+  on the hatchback 4x4. Now it locks both on every car in a straight line from 30 to
+  140 km/h (130 on the 4x4, 80 on the city car, 100 on the bus), in gear and with the
+  clutch pedal down. At
+  the rest loads the torque is 1.39 of the need on the city car, 1.38 on the 4x4, 1.28
+  on the roadster, 1.12 on the race-trim cup hatchback on slicks, 1.04 on the bus, 0.99 on
+  the saloon and 0.92 on the cup hatchback's road trim: on the last two the wheels lock as the car slows and
+  the weight leaves them. With 10 % less torque all of them still lock both rears in a
+  straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car, 100 on the
+  bus), the saloon after up to 1.1 s, the bus after 0.55 to 0.68 s at 860 Nm (the
+  handbrake test prints it; the turn was rerun for the race-trim cup hatchback only).
+  In a turn (60 km/h, 30 % of the lock) every car locks both. The other cars turn about
+  135 to 200 degrees in two seconds; the bus turns 83 (one rear stops after 0.30 s, the
+  other after 0.84 s; why it turns less has not been measured). With the production lever (791 Nm, 0.87 of the rest-load
+  need) the race-trim cup hatchback locked only its inside rear there: the slick on
+  the loaded outside wheel held the torque off and the car turned about 70 degrees
+  (a test keeps that case). With the 4x4's lever in, the rigid transfer shares the torque over four tyres
+  and nothing locks.
+  Not modelled: cable stretch, fade, wear, a ratchet; and hand and foot brake simply
+  add on the rear wheels (the saloon's rears reach 652 + 874 Nm with both), where in a
+  drum the two work the same shoes and the larger would be nearer the truth.
 
 Part-time transfer details. The propeller-shaft torque is the coupled carrier's torque
 divided by the coupled final drive's own ratio (not the driven one's), and the engine unit
@@ -1103,7 +1331,8 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   from our meshes (at rest on the physics' wheel centres; over 3000 directions, the skin
   vertex furthest past the contact points and the tyres' centre planes), and points added
   in turn at the worst (a node pair and an offset to the skin, `BodyContact::skin`; no
-  new frame nodes, so masses and modes are as before; 20 pairs in all at most): hatchback
+  new frame nodes, so masses and modes are as before; 24 pairs in all at most, 20 before
+  the bus): hatchback
   4x4, 23.5 cm before, 7.2 cm left (front wing's top front corner, the front corner low,
   rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
   wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
@@ -1112,11 +1341,17 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   rear wing's top rear corner, rear valance's lower edge, both bumpers' ends, the
   bonnet's front edge; to make room four of its frame points that lie 13 to 29 cm
   inside the others were given up: spring tower tops, scuttle ends, rear arch tops, C
-  pillar feet); the hatchback 4x4 and the saloon now use all 40 points (16 frame pairs
-  and 4 skin pairs; the saloon 14 and 6), the most `MAX_UNDER` allows. The saloon's
+  pillar feet); bus 18.2 cm, 3.9 left (the roof's front edge over the windscreen, both
+  bumpers' ends, the valance under the tail, the roof's front corner, the rear panel at
+  the engine lid, the roof's crown by its two ends: 8 pairs). The hatchback 4x4 and the
+  saloon use 40 points (16 frame pairs and 4 skin pairs; the saloon 14 and 6), the most
+  `MAX_UNDER` allowed before the bus; it is 48 since, for the bus's 16 and 8 (a bigger
+  fixed array; only the points a car lists are visited, so the other cars' results are
+  unchanged, the roadster's to the bit). The saloon's
   bonnet-edge pair is on the centreline, so its two points share one place: that spot is
   twice as stiff and carries twice the load of any other (40 kN), accepted as the bonnet
-  edge's one point. A skin point's force is applied at the skin to the body as a whole
+  edge's one point; the bus's roof front edge and the two ends of its crown are the
+  same. A skin point's force is applied at the skin to the body as a whole
   (its moment about the centre of mass is the skin's), but to the flexing frame at its
   node only, as a force without the moment of its offset (a simplification: the node's
   frame modes do not feel that lever, 0.16-0.48 m, and up to 0.57 m for the saloon's
@@ -1311,6 +1546,17 @@ turning circle, energy over closed travel cycles of the free-falling, spinning c
 damping; rigid body bounded against the energy stored in the springs, the flexing body
 printed), the tyre curves, the step cost against the other cars and abusive driving.
 
+`tests/handbrake.rs` pulls the handbrake on every car (the cup hatchback in both trims)
+for two seconds at 30, 60, 100 and 140 km/h (the 4x4 to 130, the city car to 80), in
+gear with the feet off and with the clutch pedal down: both rear wheels stop within the
+car's band and stay stopped, the front wheels keep turning with no more slip than
+engine braking and drag give, and the slowing on the locked rears is printed and
+bounded; then at 60 km/h with 30 % of the lock on, where the rears stop and the car
+turns more than 120 degrees (the race-trim cup hatchback with the production lever, its
+outside rear turning on, is kept as a case of its own). Each drum car's torque is checked against the
+linkage's figure and the roadster's against its set 900 Nm; the hatchback 4x4 with the
+lever in, where no wheel locks; and the same pulls with 10 % less torque, printed.
+
 `tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up
 changes while driving; both engines, flexible and rigid frame) and compares a hash of
@@ -1323,16 +1569,111 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 
 - Parking lot ≈ 200 × 120 m: painted bays and arrows, raised islands with square kerbs
   (dropped kerb at one end of the long ones), low kerb strips, speed bumps, a loading
-  platform with a ramp, light poles, shrubs, blocky parked cars, a cone slalom and a cone
+  platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
+- **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
+  `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
+  them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
+  the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
+  them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
+  the van (1.72 × 4.28 m) and the saloon (1.70 × 4.27 m) and the sports saloon
+  (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
+  can reach, so a hit from the aisle lands where the body is. At the far end, against
+  the kerb or wall, the van's and the saloon's noses reach 3 to 4 cm past the box and the
+  sports saloon's stops 0.38 m short of it; the
+  box's sides are 6 to 12 cm beyond the bodies (about the mirrors). The hatchback and
+  the city car, 0.85 m and more shorter than the box, are left out. Kind and colour come
+  from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
+  which is unchanged. The Test Yard's two cars of the reversing challenge are drawn the
+  same way on their unchanged boxes, the tail on the box's end towards the line the
+  driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
+  shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
+  car is the road scenes' two boxes (`vehicles::low_boxes`).
+- **The ground's look** (`ground_look`) is made in code from the road scenes' tools
+  (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
+  asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
+  wheel paths), tones from value noise at 26, 6.5, 1.7 and 0.75 m (each layer's lattice
+  turned by its own angle, so no blot lines up with the axes); bays bleached towards
+  the stone colour; the one-way loops' drive lines as a stadium per half of the lot, with
+  two wheel paths a half track (0.70 m) either side, a wider spread of passes and a faint
+  oil band between. Laid over it, 1.2 to 2.2 mm up (under the paint's 4 mm): ten
+  sharp-edged repairs in newer asphalt with sealed joints, a newer pad under the cone
+  circle; over those, sealed cracks (none in the repairs), oil stains in about half the
+  bays (where a car parked nose-in has its engine), and black tyre marks round the
+  circle, through the slalom and in short braking pairs, as one mesh drawn blended:
+  dark in the middle, clear at the rim (vertex alpha), so where marks cross both show.
+  The paint is cut into half-metre pieces, each worn to its own degree towards the
+  ground under it (`lot_under`: the pad, a repair or the grid), most in the wheel
+  paths. On the training area the yard (rolled gravel, wheel
+  lines along a service track past the lanes' starts and in from the gate) and the flat
+  strips are grids too (1 m and 0.4 m); every other piece is its physics triangles cut
+  by halving their longest edge (to 0.7 m on soil, 1 m along the ruts, 1.2 m on
+  concrete) in their own planes, so the drawn surface is still exactly the physics one
+  (`subdivided_pieces_lie_on_the_physics_surface`). Each surface has its own tone and
+  grain (`surface_colour`; told apart by their mean colour in
+  `surfaces_are_told_apart_by_their_mean_tone`), darker in the wheel lines; stones on the
+  gravel strip (1.2 a square metre) and a few on the yard are small three-sided
+  pyramids 2 to 5 cm from centre to corner. The Test Yard uses the
+  same looks (`surface_colour` with no lane wear, `place_piece`): the yard's asphalt is
+  a grid of the lot's asphalt tone (`asphalt_tone`: one asphalt for the lot, the yard
+  and the training area's asphalt) every metre and on every piece edge, its wet pad the
+  same asphalt darker with standing water in the hollows. The Scrub Loop is drawn as a
+  motocross track (`ground_look::loop_piece`, `loop_land`; look only, the tyres still
+  feel its gravel, loam and mud): its gravel as packed bare earth, ochre and tan where
+  dry and red-brown in long damp stretches, darker driving lines either side of a
+  lighter crown (the track cut to 0.6 m for them), the splash wetter and darker with an
+  ochre muddy-water tint in its dip, the mud darker in the lines. Its land is the
+  infield's pale loose gravel and soil, greyer and stonier in blotches, with patches of
+  dry grass over about a third of it, dark islands of scrub and faint old tracks, and a
+  fringe of worn earth 1.5 to 5 m wide along the track with an irregular edge and
+  scraped patches near it (from `LoopMask`, each point's distance from the track on a 1
+  m raster, the windrows not counted as track); over its last 25 m to the place's edge
+  it fades into the rough grass outside (`LAND_FADE`). The windrows are the track's
+  earth graded up, lighter and drier, with clods (`windrow_dirt`), drawn on their own
+  lattice (6 cells across, 2 m along) without further cutting. The cells under a
+  piece's edge are coloured alike. Other pieces' triangles are cut to 1 m (gravel,
+  scrub, logs; 1.2 m asphalt) or 0.7 m (soil). All tones are chosen by
+  eye. The marks are look only: the
+  physics ground is unchanged. The flat grids, the details and the paint cast no
+  shadow. Size: the lot's grid about 122 000 triangles, laid over it about 3 000 and the
+  blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
+  about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`); the
+  Scrub Loop's flat land about 46 000 and the rest 389 000 (`circuit_mesh_size`; 271 000
+  before the windrows), the
+  Test Yard's flat asphalt about 59 000 and the rest 11 000 (`yard_mesh_size`; the entrance board 3 300), its guide marks 6 500. On `low`
+  the grids are coarser (lot 1.5 m, training yard and Test Yard 2 m, strips 1 m, pieces
+  cut to 2 m), with no stones, no blended marks and the loop's flat land in plain runs:
+  the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
+  the cars 1 300; the lot's whole world 223 000 (`lot_scene_triangles`). Before, the lot's ground was a few hundred triangles, its
+  stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
+  The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
+  on 163 000 vertices before the Scrub Loop's motocross look, 378 000 on 226 000 with it;
+  unindexed they were three vertices a triangle), their normals smoothed across creases
+  under 35° (`meshes::indexed`: a bumpy piece such as the twister no longer shows each
+  physics facet); the triangles lying flat within 15 cm of the land's level are a
+  second mesh that casts no shadow, so only about 151 000 cast. The parked cars are
+  indexed too (159 000 vertices for 78 000 triangles). Nine more draw calls in the main
+  pass than before (the lot's grid, details and marks, the cars' body and glass, the
+  places' flat ground, their lying pieces, the yard's guide marks) and one more shadow
+  caster (the cars; the paint casts none). Offscreen at 1600x900
+  (`--screenshot --frames 3000`, two readings a view, the build before and this one in
+  turn, the machine at a load of 11 to 20 with other work on it, so a reading varies by
+  some 10 %): on `high` in the lot 228-234 fps against 304-307 before, over it 207-222
+  against 276-306, at the training area's gate 197-199 against 289-294, over the area
+  220-221 against 263-280, at the loop's start 221-237 against 242-259, on its hill
+  259-262 against 256-267, at the yard 202-253 against 232-267, at its slalom 230-231
+  against 228-242: at worst about 1.7 ms more a frame (the training area). On `low`
+  236-264 against 235-286 at the same places, the yard 214-229 against 240-263: within
+  the noise but at the yard (about 0.4 ms). All well above 60. Not measured in the
+  browser.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
 - Cameras: chase, cockpit, orbit, top-down.
 - HUD: speedometer and rev counter as twin dials with the gear, g-g dot, tyre-load bars,
-  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags. The key help (`help.rs`) is an
+  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
   the one place the keys are documented; rows of remappable actions show the keys bound
   now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls.json`).
@@ -1375,45 +1716,113 @@ contact point that jumps more than 3 m in a frame (a reset, a teleport) starts a
 its new ground, and after a silent stretch (paused, muted) the wheel travel is forgotten,
 so neither crossfades nor drums from the old place.
 
-**Sound.** All procedural (filtered noise, impulses and short glides from a seeded LCG),
-no recorded material. The recipes are sound-design choices, not measurements of real
-ground; nobody has compared them with recordings or listened to them on a car yet.
+**Sound.** All procedural (filtered noise and damped bursts from a seeded LCG), no
+recorded material. The ground voice was rebuilt in a sound pass after the owner heard
+the first one: hiss in the yard at walking pace and on dry sand, grass like wind, gravel
+like glass balls, mud going "glug glug". The causes, measured: layers at 1-9 kHz over an
+engine below 500 Hz, so the ground was 5-20 dB(A) over the engine everywhere off the
+asphalt; drives that did not fall to zero at walking pace; steady band-passed noise
+(read as wind or hiss); resonant filters of Q 8-25 (rings and glides); and levels that
+grew only 1-3 dB per doubling of speed against 9-12 dB for real tyres. Every level and
+spectrum figure below is an estimate, by kind of source as given; nobody has compared
+the voice with recordings of these grounds.
 
 - The rubber voices (scrub, squeal, spin and slide per axle) are those of asphalt,
   scaled per wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On
-  asphalt the output is bit-identical to before: a lot drive rendered with the old code
-  gave the hash that `lot_drive_raw` checks.
-- A ground voice per wheel (four, panned to the wheel's side) mixes seven layers:
-  crunch (dense band-passed noise grains, 1.2-3.8 kHz, lower on coarse stones),
-  scatter (sparse ringing pings 2.5-6.5 kHz: stones hitting the body), hiss (noise
-  band-passed at 3.5 kHz, slowly modulated: sand pouring), swish (noise at about 1.9 kHz
-  with a flutter: blades and leaves), thud (low resonant impulses 60-120 Hz: clods and
-  bumps), squelch (grains gliding from 450-850 Hz down to 110 Hz in 40 ms: suction
-  breaking) and drum (rumble low-passed at 55 Hz: the tyre drumming on hard rough
-  ground).
-- Each kind sets each layer's share of three drives: rolling (load times a rise with
-  wheel speed from 0.3 m/s), sliding (load times a rise with the contact patch's slip
-  speed from 0.3 m/s) and sinking (load times sinkage over 6 cm). Load is the wheel's
-  vertical force over the mean of the four (at least 500 N). The slip speed is the
-  tread's speed against the ground along the wheel (its spin against the car's signed
-  forward speed, so reversing is rolling) and across it (slip angle). A wheel moving its
-  suspension fast off the asphalt adds to the drum (ruts, rough ground). Gravel crunches
-  rolling and sliding and throws stones when sliding; sand hisses; grass and earth swish
-  and thud; clay and mud squelch, mud more the deeper the tyre goes; rock drums and
-  keeps half the squeal.
+  asphalt their output is bit-identical to before the ground voices: a lot drive
+  rendered with the old code gave the hash that `lot_drive_raw` checks.
+- A ground voice per wheel (four, panned to the wheel's side), on every ground, asphalt
+  included, mixes six layers:
+  - bed: the rolling noise of a tyre, noise shaped to a broad hump (a low-pass at 2.2
+    times the centre, then a band-pass of Q 0.8): no tone, nothing above it. Amplitude
+    as speed^1.5 (30 log10 of the speed, silent standing; close-proximity and coast-by
+    measurements of car tyres give 25-40 log10). Centres: asphalt 900 Hz (published
+    tyre/road spectra peak near 0.8-1.25 kHz), gravel 550 Hz (under its crunch), rock
+    700 Hz, ballast 650 Hz, earth 400 Hz, clay 320 Hz, sand 300 Hz, wet sand 260 Hz,
+    grass 250 Hz, mud 220 Hz (soft grounds damp the tread's impacts and the air pumping
+    that make the upper part), lower by up to a third as the wheel sinks 8 cm.
+  - tick: the crunch of stones under the tread, a dense stream of overlapping grains
+    (four per wheel, the quietest making way for the next stone, each with its own
+    noise), 100 a metre of travel (5-20 mm stones under a tread 100-150 mm wide and
+    long, a new row every 10 mm or so, not all heard), the rate jumping to a new value
+    between 0.4 and 1.6 of that about 8 times a second (patches), at most 6000 a second.
+    Each is a burst of noise dying in 0.4-1 ms (twice that on coarse stone) through its
+    own band-pass, Q about 0.7-1.4, anywhere in 350-2000 Hz (log-uniform; 40 % lower on
+    coarse stone; 0.75 of that standing, rising to 1.15 at 75 km/h), then a low-pass at
+    3.5 kHz: crackle without pitch. Loudness roughly log-normal from stone to stone
+    (sigma 1.1, cut at 21 dB over the median, which about one stone in ninety reaches).
+    The crunch has a soft limit of its own (at 4, the other layers sharing one at 1.5),
+    so its loud stones keep their edge. The first sound pass made these clicks at
+    0.9-2.1 kHz, 40 a metre, nearly equal in size, over a smooth bed; the owner heard it
+    as synthetic. The band, decay, spread, patches and density now are estimates after
+    listening to a recording of a car on gravel (owner's reference, not in the
+    repository), checked against coarse figures read off it: its power sits at 0.25-2
+    kHz, highest near 0.5-1 kHz, the 4 kHz octave about 13 dB and the 8 kHz one about 22
+    dB under the loudest; a dense crackle whose quiet and loud 5 ms stretches differ by
+    only 5-8 dB; a loud stone 18 dB over the floor in about one click in seventy; clicks
+    falling 10 dB in about 1 ms, centred at 0.4-1.4 kHz, higher at speed. Nothing of the
+    recording is used. Measured the same way on the full mix at a steady 60 km/h
+    (engine, tyres, ground), the new voice comes close on the high octaves (4 and 8 kHz
+    at -11 to -13 and -22 to -24 dB), the loud clicks' centre (0.9-1 kHz), their length
+    (0.8-0.85 ms) and the spread of quiet to loud (-6.5 dB); it misses on the loudest
+    stones (the top hundredth of clicks 15-17.5 dB over the floor against 18.5-20) and
+    its clicks come a little more evenly (interval spread 0.64-0.67 against 0.76-0.86).
+  - knock: stones and clods against the floor and arches, 0.15 a metre rolled and 3 a
+    metre slid, each 8-20 ms of noise through a band-pass of Q 1.7 at 150-400 Hz.
+  - spray: sand and mud thrown by a slipping tyre: low-passed noise below 2.5 times the
+    bed's centre (at most 1 kHz), its level wandering between half and one and a half
+    (a new random level about 15 times a second, eased over 20 ms), only where the
+    sliding speed is more than 15-50 % of the wheel's motion, as the sliding speed^1.5
+    up to 20 m/s (mass thrown as the sliding speed, its energy as the square: power as
+    the cube), half on firm ground and full sunk 6 cm in.
+  - suck: wet ground letting go, 0.8 a metre rolled and 2 a metre slid (at most 12 a
+    second), clustered (each makes the next five times likelier for 0.1 s); bursts of
+    noise through a band-pass of Q 1.4 at 100-400 Hz, half with a 1 ms attack (slap),
+    half 12 ms (suck), dying in 20-80 ms; 0.3 of full on firm ground, full at 6 cm.
+  - drum: noise low-passed at 55 Hz (Q 1.7, a gentle peak there), from the wheel's
+    vertical travel off the asphalt and the rolling of rock and ballast.
+
+  Stones, clods and sucks grow with the speed they meet the tyre (rolling plus
+  sliding): amplitude as the speed, rate as the speed, power as its cube like the bed.
+  All layers but the drumming of the wheel's travel grow as the square root of the load
+  (3 dB per doubling); that drumming grows with the load directly.
+- Levels between grounds, in dB(A) against asphalt at 50 km/h rolling (published
+  comparisons of road surfaces and the softness of the ground, ±2 dB): gravel +6,
+  ballast +5, rock +4, earth -2, clay -3, mud -3 (more with sinking), grass -6, sand and
+  wet sand -6. The bed amplitudes are set from these by measurement (`ground_levels` in
+  the sound lab: gravel +5.9, ballast +4.3, rock +3.6, earth -1.6, clay -3.7, grass
+  -6.1, sand -6.0, wet sand -6.4; mud misses at -5.3 on firm ground and reaches its
+  level only sunk in, where the suck grows).
+- Level against the engine: the ground voices' master level puts the asphalt bed about 3
+  dB(A) under the hatchback 4x4's engine voice at a steady 50 km/h (period road tests of
+  small cars find tyre and engine noise about level at 50-60 km/h). A mix choice: there
+  is no runtime cap against the engine; the sound lab's `ground_vs_engine` table checks
+  it (5, 30, 50, 60 km/h on asphalt, gravel, grass, dry sand, mud).
 - The audio thread reads the layer levels from atomics, smooths them per sample and
-  allocates nothing (a test counts allocations while every layer plays). Rendering one
-  second of all four ground voices with every layer on takes 4.4 to 6 ms on the
-  development machine under load (about half a percent of one core), 0.5 to 0.6 ms when
-  silent; the tyre voices take 1.9 to 2.6 ms.
-- Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
-  share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
-  (squeal and scrub, mostly 1-4 kHz); gravel 5.6 kHz (.09/.01/.36/.54); loam 3.7 kHz;
-  dry sand 8.1 kHz (.72 above 4 kHz: the hiss); wet sand 7.3 kHz; clay 1.4 kHz
-  (.37/.42 below 1 kHz); mud pit 0.66 kHz (.68 between 250 Hz and 1 kHz: the squelch).
-- Limits: a replay has no sinkage and no suspension speed, so replayed mud squelches
-  less and replayed ruts do not drum. The ground voices do not know the tyre's tread or
-  width. The kinds are coarse: a grass verge is gravel where the scene draws a verge.
+  allocates nothing (a test counts allocations while every layer plays). Filter
+  coefficients that follow the ground (the bed's and the spray's) are recomputed only
+  when the centre moves by 1 %. Rendering one second of all four ground voices with
+  every layer on takes 5 to 6 ms on the development machine under load (about 1.5 ms a
+  wheel with the gravel crunch's four grains; the voice before the sound pass took
+  7.4 ms, 1.86 ms a wheel), 0.5 to 0.9 ms when silent; the tyre voices take 2.4 to
+  3.2 ms. Against the tyre voices in the same run: about 2.1 times them, against 2.3
+  before the sound pass and 1.6 with its first crunch.
+- Measured with the hatchback 4x4 holding a steady speed (`ground_vs_engine`; road is
+  the tyre and ground voices together, in dB(A) against the engine voice at 5 / 30 / 50
+  / 60 km/h): asphalt -17.5 / -7.8 / -2.8 / -2.5 (silent before); gravel -12.4 / -2.5 /
+  +3.3 / +3.9 (before +8.8 / +7.0 / +8.4 / +7.7); grass -25.4 / -15.8 / -11.3 / -10.9
+  (before +10.1 / +4.5 / +5.5 / +5.0); dry sand -31.5 / -21.7 / -17.9 / -17.4 (before
+  +19.5 / +9.5 / +9.2 / +8.7); mud -19.8 / -8.2 / -5.2 / -5.3 (before +17.6 / +8.5 /
+  +9.3 / +8.1; the car holds only 29 / 46 / 54 km/h there). Dry sand at a steady speed
+  misses its target against asphalt by about 4 dB (quieter): the tyre sinks a few
+  centimetres, which lowers the bed, and the A-weighting counts low sound less; its
+  spray is heard only when the tyre slips.
+- Wet asphalt (the Test Yard's wet pad) sounds as dry asphalt. A wet bed (more hiss of
+  spray from the tread at speed) is an option not taken.
+- Limits: a replay has no sinkage and no suspension speed, so replayed mud sucks less
+  and replayed ruts do not drum. The ground voices do not know the tyre's tread or
+  width, nor the car's insulation: every car hears the same ground at the same level.
+  The kinds are coarse: a grass verge is gravel where the scene draws a verge.
 
 **Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
 colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
@@ -1489,14 +1898,15 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   every piece node in it, so the twister's humps are not missed), so no wheel starts
   under a slope; inside the
   lot nothing changed.
-- **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
-  edges, merged into runs), with the triangles between a turned piece's outline and its
-  bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
+- **Drawn.** The yard is the area less the pieces' rectangles (a grid with lines on all
+  their edges, `ground_look`), with the triangles between a turned piece's outline and
+  its bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
   before each lane in the road signs' 5 × 7 pixel font (`scenery_view::glyph`, with a
   % sign added). The lot's outer grass is not drawn under the area (the holes go below
   it), its trees are moved out of it. Labels and the sign before the gate are paint 4 mm
-  over the ground, as the lot's markings. The area is one mesh of about 14 000
-  triangles (`area_mesh_size`).
+  over the ground, as the lot's markings. The area is two meshes: the flat ground
+  (yard and strips, indexed, about 220 000 triangles) and the rest (pieces cut fine,
+  stones, labels, about 99 000; `area_mesh_size`, `ground_mesh_sizes`).
 - **Cost.** The lot pays one rectangle test per query. In the area a tick of the 4x4
   (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
   yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on
@@ -1777,6 +2187,42 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (roadster) and
   0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
+- **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the
+  challenges' own data, so it follows the layout. The line is the car's reference point
+  (the chassis frame's origin) through: each entry line's middle; a gate's middle (a gate
+  between two cones met square, through points 3 m before and after it along its
+  normal); once round a turn's cone starting 5 m inside the check's radius and closing in
+  by a quarter of that over the lap, so the way out runs inside the way in (entered and
+  left on tangents); a lemniscate on the eight's two cones (its loops reach twice the
+  cones' half spacing out); the stops placed for the nose: the longest nose of any car
+  (the largest forward reach of the cars' own contact outlines, as the timing finds the
+  nose: the bus's, 2.20 m ahead of the reference point, half its 2.400 m wheelbase and
+  its 1.00 m front overhang) at the stop box's middle and a third of the allowed 1.5 m
+  short of the hill start's line (the shortest nose, the city car's 1.42 m, is then
+  about 1.3 m short, inside); then past the parking gap on a lane 9 m out from the bay's
+  middle (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay.
+  A centripetal Catmull-Rom through those points (through every one), a node every
+  0.4 m.
+  `the_guide_does_what_the_challenges_ask` checks it: through every entry and gate, once
+  round each turn, the eight's loops round its cones in opposite ways, every car's nose
+  inside the stop box and within the hill start's depth at the stops, the reverse ending
+  in the bay, at least half the marks' track plus 0.5 m (1.22 m) from every cone, and
+  every arrow on the way and along it. Drawn as two faint wheel lines 1.44 m apart (about
+  the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity varying
+  with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
+  one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
+  no shadow, on every preset. The start box has its "1" painted in it like the other
+  numbers. A board on two leaning posts beside the start box, west of it and clear of
+  the gate's line (`entrance_board`), shows the yard's plan at 1 : 114 with the same way
+  round dashed, small arrowheads where the way is not plain (which way round the wet
+  pad, the full turn and each loop of the eight, on past the parking gap; the reverse
+  into it hollow and paler), taken from `Guide::arrows`, which come from the shapes the
+  line is built on; the challenges' numbers a little to the left of their way and pushed
+  apart where they would touch, with a leader line when moved; and a "you are here" dot
+  where the reader stands. Faded, with patches where the paint has gone and grime
+  streaks from the top (colours per vertex from noise; no image). Scenery only, as the
+  Scrub Loop's boards: the car passes through it. All opacities, colours and sizes
+  chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order
@@ -1803,7 +2249,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   frame's ticks, and takes its times inside the frame: where the path between two
   observations crosses the line, leaves the box, or (the finish) where the speed falls
   through the threshold, linearly. The run only reads the simulation, apart from two
-  writes: the restart key (teleport and cones, as Backspace), and the place's cones,
+  writes: the restart key (teleport and cones, as back to the start), and the place's cones,
   stood up again when a run or lap starts, at the frame that sees the start (those within
   5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
   holds it; rewind only draws recorded frames (sim time never goes back) and the run is
@@ -1815,10 +2261,20 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   `best_times.json` (data folder, through `store`, game runs only). The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
-- **Cost.** The two places are one mesh with the training area: about 37 000 triangles
-  for the circuit (7 000 of them its land), about 2 000 for the yard; the lot's whole
-  world as spawned (every mesh entity once) about 93 000 (`lot_scene_triangles`, an upper
-  bound on one view's main pass), under the `low` budget's 300 k target. A tick of the
+- **Cost.** The two places' pieces are one mesh with the training area's, their flat
+  ground one indexed mesh with the area's (see "The ground's look"): on `medium` and
+  `high` about 326 000 triangles for the circuit (55 000 of them its flat land), about
+  77 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
+  983 000 on `medium` and `high`, 223 000 on `low` (`lot_scene_triangles`, an upper
+  bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
+  target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
+  the quality crosses to or from `low` (`world_key`) on a governor step; the cones are
+  drawn again where they are, the car, its marks and a run under way are not touched.
+  On `auto` the world waits one frame for the adapter's pick, so a machine that gets
+  `low` builds only the light lot. The build takes about 0.66 s for the fine lot and
+  0.18 s for the light one on the development machine: a step up from `low` is a hitch
+  of up to about 0.7 s there (longer on the slower machines that step down), a step down
+  to `low` about 0.2 s. A tick of the
   4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
   the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
   ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case
@@ -1920,6 +2376,105 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
   speedometer and the cup hatchback's rev counter keep their own older needles.
 
+### The bus as drawn
+
+`cars/bus.rs` is the bus's game side; its limits:
+
+- The body is the parked van's shape and size, built again by a builder of its own
+  (`vehicles::build_driven_bus`): 4.28 m long as the physics, 1.72 m wide over the panels
+  and bumpers (the published width is 1.75 m) and 1.94 m high (1.925 m), on the physics'
+  wheelbase with tracks of 1.37 and 1.36 m (1.375 and 1.360 m). It is an original shape
+  made from published outside dimensions and by eye; no drawing was measured. The driven
+  shell (`vehicles::bus_shell`) is the parked one's sections with the sills at the
+  physics' 0.300 m (the parked van's are drawn at 0.24 m), the valances under the bumpers
+  at the physics' panel feet (0.40 m) and a front that rounds in more gently; the front
+  panel stands out 45 mm at its middle (by eye). The parked vans are unchanged (a hash
+  test holds every colour's mesh), and the driven body's own meshes are recorded the
+  same way.
+- It costs 1666 triangles without its wheels, more than the about 1500 asked of a body
+  (the parked van is 1477 with its wheels): the panes' frames and rubber, the rounded
+  front panel, the door lines and what is under the tail make the difference. Its cabin
+  is another 1648 (the reveals round every pane and the floor's step are in it). An
+  offscreen cockpit picture on the coast road ran at the same frame rate as the saloon's
+  from the same place (145 and 138 frames a second on the machine it was made on); the
+  frame-rate bench was not run.
+- Under the tail the gearbox and the engine are drawn as two blocks with their
+  undersides at the physics' contact points for them (0.34 and 0.25 m over the road) and
+  a silencer across behind; their shapes are placeholders. The lowest point of the bus
+  is the front axle's lower tube (0.22 m, the published 225 mm), which is drawn only as
+  the physics' links, as dark rods, like every car's suspension.
+- The wheels are parts on the physics' wheel poses, so the swing axles' camber shows:
+  the drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says`
+  prints the range over a short drive). The model's frame is put on the physics' wheel
+  centres at spawn; they sit 14 mm lower than the model's 0.335 m (the tyres'
+  deflection), so the driven body stands 14 mm lower than a parked one. The wheels are
+  drawn at the physics' tyre size (7.00-14).
+- The glass is the driven cars' one-sided blended glass with a tint of its own
+  (`vehicles::BUS_GLASS_TINT`, about a fifth opaque, by eye). The screen's corner
+  pillars are the parked van's: the cab doors' glass ends upright where the screen
+  leans back, which leaves a pillar that widens towards its foot.
+- The contact outline (`contact::CarShape`) is the drawn body's box from the sills to
+  the roof and the four tyres below it, measured on the mesh
+  (`outline_is_the_drawn_body`). The mirrors stand 0.10 m out past it on each side and
+  touch nothing. The physics' `skin` points (the outer skin's points for the body's own
+  contact) are measured from this mesh, as the other cars' (see the body contact notes):
+  eight pairs, three of them on the centreline; the skin stands at most 3.9 cm past the
+  contact points and tyres (it was 18.2 cm). If the mesh changes they are to be measured
+  again (`skin_points_at_their_measured_places` holds the measured places).
+- The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
+  drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
+  deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
+  (as the other cabins derive them) and 0.12 m behind the front axle (the physics has
+  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's
+  angle (66 degrees from level) and its height, the lever's length, the dial's size and
+  place, the step in the floor under the rear bench (0.62 m, over the drawn gearbox).
+  The wheel and the dial are placed for reading: at 1600 x 900 with the HUD on, the
+  dial's pod stands 11 px over the HUD's pedal panel and 15 px under the rim's inner
+  edge, and the rim's top stays under the line from the eyes over the screen's foot
+  (`the_dial_shows`, `the_road_shows_over_the_dashboard`); with the wheel turned more
+  than about 84 degrees a spoke passes over it. The HUD's panels in that test are
+  measured on a picture, so another window size or HUD layout is not covered by it.
+  The shell and the glass are drawn from outside only, so the cabin closes itself:
+  `the_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them and from a
+  passenger's eyes in every direction and finds a face of the cabin or a pane first
+  (each pane has a reveal from the lining out to the skin); `nothing_flickers` finds no
+  two faces of different colours in one plane, in the cabin or on the body. One
+  dial, the speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev
+  counter in the cabin, as in buses of the period, while the HUD's rev counter is the
+  game's own and stays, as for the city car. `the_road_shows_over_the_dashboard`
+  measures where level road first shows from the eyes, straight ahead: 4.5 m ahead, 3.4
+  m ahead of the front bumper, limited by the wiper lying along the screen's foot.
+- Tunables: `bus::k_radial` is the only thing in this car's tyre data that follows the
+  pressure, and the tunable says so. The springs are listed by their torsion rates. The
+  common coil spring rates (zero on this car) and the perch offsets are hidden: on a
+  torsion unit the perch offset would be an arc at the arm's end, set by turning the bar
+  in its splines, and no test has tried it on these two axles. The other common rows are
+  listed as on every car and have not been tried one by one on this car's two new axle
+  kinds beyond the registry's own test (each reaches the model within its range).
+- The self-test's figures and the physics tests' measure different things, so they are
+  not compared figure for figure. On the lot's 16 m circle the self-test's 0.69 g is the
+  sideways acceleration an accelerometer in the body reads (it includes g times the sine
+  of the roll, about 0.08 g at 4.5 deg) held within 1 m of the line with the body's slip
+  under 6 deg; the physics test's limit is the centripetal acceleration with the rear
+  wheels' slip under 0.15: 0.543 g on a 16 m circle, 0.554 g on 40 m (both printed by
+  `steady_state_cornering_and_jacking`). The roll term explains about half of the
+  difference; the rest is the two runs' different ends (the body's slip against the
+  rear wheels' slip). In braking the self-test stamps the pedal fully
+  at 60 km/h and counts a wheel locked at 50 % slip: the fronts lock first, at 0.21 s,
+  the rears at 0.47 and 0.59 s (before the load moves forward the front brakes have about
+  1.6 times what the front tyres hold off at rest, the rears about 0.75 times). The
+  physics tests hold each fixed pedal from the start (at full pedal the fronts lock
+  first too) and count a wheel locked when it has stopped; a pedal pressed from nothing
+  to full in 4 s takes a rear wheel past 50 % slip first, at 0.83 g
+  (`progressive_pedal_which_wheels_lock_first`).
+- The engine's voice: the firing frequency follows from four cylinders firing every 180
+  degrees; the order weights (with a share at half the firing frequency for the unequal
+  pipes of a flat four), the edge, the hiss and the pulse are chosen by analogy with the
+  other cars'. They are assumed: no recording was used, and nobody has listened to it
+  yet.
+- The chase camera stands 8.4 m back and 3.5 m up and looks at a point 1.3 m over the
+  road (by eye, for a body 1.94 m high).
+
 ### Performance (`bench.rs`, `quality.rs`)
 
 - **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)
@@ -1982,6 +2537,29 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   left the 3D view blank in screenshots); target and size changes mark the camera changed
   before Bevy's camera update so its depth buffer follows in the same frame. Nothing
   projects through the window size: the camera's aspect comes from its target.
+- **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
+  car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
+  (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
+  image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
+  120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
+  arrow 150 m above it on render layer 1, which only this camera sees. The camera is
+  switched on 20 times a second on the game's clock and off in between: an inactive
+  camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
+  keeps the last picture. Bevy has no way to give a camera no shadow cascades: the sun's
+  cascades for this view still run, over air (they reach 100-140 m from a camera 300 m up,
+  from the code; not timed apart), and `low`, with no shadows, cost about the same. One redraw
+  cost 0.4-1.7 ms of frame time on an M5 Max (`high`, `medium` and `low`, Finale and the
+  km 3 hillside, offscreen 1600x900, every-frame build against the base, best of three;
+  another game was running, so the figures are rough), so at 60 fps one frame in three
+  carries at most about 2 ms more; at 20 Hz the frame rate was within the runs' noise of
+  the base (380 against 407 and 194 against 211 fps on `high`, unchanged on `low`). The
+  detail ranges count from this camera too, so on `low` the trees thin out towards the
+  map's corners; wide reaches past the loaded chunks at its corners on `low`, where the far
+  field shows. U (`keymap::Action::Minimap`) or the gamepad's D-pad right steps it through
+  near, wide and off for the session (`minimap::MinimapMode`, not saved; D-pad up is the
+  timed run's restart); the arrow is scaled with the span, so it keeps its size on screen.
+  Not shown on the touch layer (its corner buttons), for the fixed cameras of `--shots
+  look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
   25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
   500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,

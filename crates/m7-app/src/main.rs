@@ -18,6 +18,7 @@ mod cup_cabin;
 mod cones;
 mod contact;
 mod course_run;
+mod course_view;
 #[cfg(test)]
 mod course_tests;
 mod courses;
@@ -77,6 +78,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod ground_look;
 mod help;
 mod hud;
 #[cfg(test)]
@@ -90,6 +92,7 @@ mod junction_view;
 mod keymap;
 mod layout;
 mod meshes;
+mod minimap;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
 mod origin;
@@ -100,8 +103,13 @@ mod quality;
 mod rail_tests;
 mod response;
 mod rewind;
+mod road_board;
+mod road_course;
+#[cfg(test)]
+mod road_course_tests;
 #[cfg(test)]
 mod road_eval;
+mod road_records;
 mod road_view;
 mod scene;
 mod scenery_view;
@@ -432,7 +440,9 @@ fn run(args: Vec<String>) {
     let frames: u32 = arg_value(&args, "--frames")
         .and_then(|v| v.parse().ok())
         .unwrap_or(240);
-    let autodrive = args.iter().any(|a| a == "--autodrive") || bench.is_some();
+    let reverse_drive = args.iter().any(|a| a == "--autodrive-reverse");
+    input::set_autodrive_reverse(reverse_drive);
+    let autodrive = args.iter().any(|a| a == "--autodrive") || reverse_drive || bench.is_some();
     let (width, height) = arg_value(&args, "--size")
         .and_then(|v| cli::size_from(&v))
         .unwrap_or((1600, 900));
@@ -540,9 +550,11 @@ fn run(args: Vec<String>) {
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
-    // The timed runs (circuit, yard): best times saved in game runs only.
+    // The timed runs (circuit, yard, coast road): best times and records saved in game
+    // runs only.
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
+        driver: arg_value(&args, "--driver"),
     })
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
@@ -565,6 +577,7 @@ fn run(args: Vec<String>) {
         camera::CameraPlugin,
         effects::EffectsPlugin,
         hud::HudPlugin,
+        minimap::MinimapPlugin,
         input::InputPlugin,
         audio::EngineAudioPlugin,
         drawer::DrawerPlugin,
@@ -631,6 +644,12 @@ fn run(args: Vec<String>) {
             .after(touch_view::track_touches),
         );
     }
+    // A browser on a Mac: keys pressed with Cmd are let go with it (`keymap`).
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(
+        PreUpdate,
+        keymap::release_cmd_chords.after(bevy::input::InputSystems),
+    );
     // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
     // gamepad messages.
     #[cfg(target_os = "ios")]
@@ -683,8 +702,8 @@ fn run(args: Vec<String>) {
         }
     }
 
-    // `--at WHERE`: this run's start in this scene (`Sim::set_start`); a car change and the
-    // restart key bring the car back to it. A name the scene does not know stops the run.
+    // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
+    // the car back to it. A name the scene does not know stops the run.
     if let Some(at) = arg_value(&args, "--at") {
         match app.world_mut().resource_mut::<SimRes>().0.set_start(&at) {
             Ok(what) => info!("--at: {what}"),
@@ -789,6 +808,7 @@ fn run(args: Vec<String>) {
     if let Some(h) = arg_value(&args, "--top-height").and_then(|v| v.parse::<f32>().ok()) {
         cam.top_height = h.clamp(5.0, 3000.0);
     }
+    cam.reverse_from_args(&args, tool_run);
     app.insert_resource(cam);
     // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4|cup_hatchback`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without

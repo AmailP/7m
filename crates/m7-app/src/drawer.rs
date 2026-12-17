@@ -139,6 +139,8 @@ pub enum Tab {
     Setups,
     Controller,
     Keyboard,
+    /// The timed runs' records and the driver's name (`road_board`).
+    Records,
 }
 
 impl Tab {
@@ -147,6 +149,7 @@ impl Tab {
         v.push(Tab::Setups);
         v.push(Tab::Controller);
         v.push(Tab::Keyboard);
+        v.push(Tab::Records);
         v
     }
 
@@ -156,6 +159,7 @@ impl Tab {
             Tab::Setups => "setups",
             Tab::Controller => "controller",
             Tab::Keyboard => "keyboard",
+            Tab::Records => "records",
         }
     }
 
@@ -165,6 +169,7 @@ impl Tab {
             Tab::Setups => "Engine & setups",
             Tab::Controller => "Controller",
             Tab::Keyboard => "Keyboard",
+            Tab::Records => "Records",
         }
     }
 
@@ -213,15 +218,19 @@ pub struct KeyEdit {
     /// (action, slot) waiting for a key press.
     pub capture: Option<(Action, usize)>,
     /// (action, slot, key, the action that has the key): bind after a confirming click.
-    pub confirm: Option<(Action, usize, KeyCode, Action)>,
+    pub confirm: Option<(Action, usize, keymap::Bind, Action)>,
     /// (text, is_error)
     pub message: Option<(String, bool)>,
+    /// The command modifier pressed while a slot waits: the binding is the next key with
+    /// it, or the modifier itself when it is let go alone (`capture_keys`).
+    pub held_cmd: Option<KeyCode>,
 }
 
 impl KeyEdit {
     /// Arm a slot: the next key pressed goes there.
     pub fn start(&mut self, a: Action, slot: usize) {
         self.capture = Some((a, slot));
+        self.held_cmd = None;
         self.confirm = None;
         self.message = Some((format!("{}: press a key (Esc cancels)", a.title()), false));
     }
@@ -230,16 +239,50 @@ impl KeyEdit {
         self.capture = None;
         self.confirm = None;
         self.message = None;
+        self.held_cmd = None;
+    }
+
+    /// One frame of keys while a slot waits: the first key pressed, with the command
+    /// modifier when it is held (Cmd-R, Ctrl-R); the modifier alone binds itself once it is
+    /// let go with no other key. Returns whether `map` changed.
+    pub fn capture_keys(&mut self, map: &mut KeyMap, keys: &ButtonInput<KeyCode>) -> bool {
+        if self.capture.is_none() {
+            return false;
+        }
+        if let Some(k) = keys
+            .get_just_pressed()
+            .copied()
+            .find(|k| !keymap::is_cmd_key(*k))
+        {
+            self.held_cmd = None;
+            let b = keymap::Bind {
+                key: k,
+                cmd: keymap::cmd_held(keys),
+            };
+            return self.key(map, b);
+        }
+        if let Some(k) = keys
+            .get_just_pressed()
+            .copied()
+            .find(|k| keymap::is_cmd_key(*k))
+        {
+            self.held_cmd = Some(k);
+        } else if let Some(k) = self.held_cmd.filter(|k| keys.just_released(*k)) {
+            self.held_cmd = None;
+            return self.key(map, keymap::Bind::key(k));
+        }
+        false
     }
 
     /// A key pressed while a slot is armed. Esc cancels; a fixed key is refused and the
     /// slot stays armed; a key of another action asks for the confirming click. Returns
     /// whether `map` changed.
-    pub fn key(&mut self, map: &mut KeyMap, k: KeyCode) -> bool {
+    pub fn key(&mut self, map: &mut KeyMap, k: impl Into<keymap::Bind>) -> bool {
+        let k = k.into();
         let Some((a, slot)) = self.capture else {
             return false;
         };
-        if k == KeyCode::Escape {
+        if k.key == KeyCode::Escape {
             self.capture = None;
             self.message = Some(("cancelled".into(), false));
             return false;
@@ -257,7 +300,7 @@ impl KeyEdit {
                 self.message = Some((
                     format!(
                         "{} is bound to {}: click \"take it\" to move it to {}",
-                        keymap::text_label(k),
+                        keymap::bind_text(k),
                         o.title(),
                         a.title()
                     ),
@@ -300,13 +343,13 @@ impl KeyEdit {
         }
     }
 
-    fn bound_note(map: &KeyMap, a: Action, k: KeyCode) -> String {
+    fn bound_note(map: &KeyMap, a: Action, k: keymap::Bind) -> String {
         let mut s = format!("{}: {}", a.title(), map.label(a));
         // (Held driving keys do nothing while replaying anyway.)
-        if keymap::is_replay_key(k) && !a.driving() && a != Action::Handbrake {
+        if !k.cmd && keymap::is_replay_key(k.key) && !a.driving() && a != Action::Handbrake {
             s += &format!(
                 " ({} works the replay while replaying, not this)",
-                keymap::text_label(k)
+                keymap::text_label(k.key)
             );
         }
         s
@@ -488,8 +531,9 @@ impl DrawerModel {
         self.setups_loaded = true;
     }
 
-    /// Switch to car `kind` (the drawer's car row): the car is rebuilt at the scene's
-    /// start; the choice is saved unless `persist` is off (tool runs).
+    /// Switch to car `kind` (the drawer's car row), the same as the next-car key: the new
+    /// car stands where the old one was; the choice is saved unless `persist` is off (tool
+    /// runs).
     pub fn choose_car(&mut self, sim: &mut Sim, kind: CarKind, persist: bool, now: f64) {
         if sim.kind == kind {
             return;
@@ -576,9 +620,14 @@ pub(crate) fn drawer_ui(
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
-    flags: Res<crate::UiFlags>,
-    choice: Res<crate::cars::CarChoice>,
-    touch: Res<crate::touch_view::TouchMode>,
+    mut cam: ResMut<crate::camera::CamState>,
+    // Read-only inputs go in as one group: a system takes at most 16 inputs.
+    (flags, choice, touch): (
+        Res<crate::UiFlags>,
+        Res<crate::cars::CarChoice>,
+        Res<crate::touch_view::TouchMode>,
+    ),
+    mut runs: Option<ResMut<crate::course_run::Runs>>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -598,12 +647,8 @@ pub(crate) fn drawer_ui(
         model.kb.cancel();
     }
     let capturing = model.kb.capture.is_some();
-    if capturing && !flags.frozen {
-        if let Some(k) = keys.get_just_pressed().next().copied() {
-            if model.kb.key(&mut wheel.keys, k) {
-                wheel.mark_dirty(now);
-            }
-        }
+    if capturing && !flags.frozen && model.kb.capture_keys(&mut wheel.keys, &keys) {
+        wheel.mark_dirty(now);
     }
     // (Note mode has the keys.)
     let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing && !touch.enabled;
@@ -653,9 +698,11 @@ pub(crate) fn drawer_ui(
                             &mut wheel,
                             &mut ffb,
                             &mut gfx,
+                            &mut cam,
                             choice.persist,
                             now,
                             &mut toasts,
+                            runs.as_deref_mut(),
                         );
                     });
             });
@@ -711,9 +758,11 @@ fn drawer_contents(
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
+    cam: &mut crate::camera::CamState,
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
+    runs: Option<&mut crate::course_run::Runs>,
 ) {
     let def = control::defaults(sim.kind, sim.car.params());
     // Header.
@@ -759,7 +808,7 @@ fn drawer_contents(
                 Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
                     t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
-                Tab::Setups | Tab::Controller => false,
+                Tab::Setups | Tab::Controller | Tab::Records => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
@@ -805,6 +854,8 @@ fn drawer_contents(
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
                     ui.add_space(6.0);
+                    reverse_view_row(ui, cam);
+                    ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
                 });
         }
@@ -824,6 +875,18 @@ fn drawer_contents(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     keyboard_tab(ui, &mut model.kb, wheel, now);
+                });
+        }
+        Tab::Records => {
+            egui::ScrollArea::vertical()
+                .id_salt("records")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| match runs {
+                    Some(runs) => crate::road_board::records_tab(ui, runs, sim, toasts),
+                    None => {
+                        ui.label(egui::RichText::new("No timed runs in this mode.").color(DIM));
+                    }
                 });
         }
     }
@@ -970,15 +1033,15 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
     }
 }
 
-/// The car: one button per car; choosing one rebuilds it at the scene's start and saves
-/// the choice (`car.json`). The hatchback 4x4's lever is shown under it.
+/// The car: one button per car; choosing one puts it where the old one stands (as the
+/// next-car key does) and saves the choice (`car.json`). The hatchback 4x4's lever is shown under it.
 fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: bool, now: f64) {
     ui.label(egui::RichText::new("Car").color(DIM));
     ui.horizontal(|ui| {
         for k in CarKind::ALL {
             if ui
                 .selectable_label(sim.kind == k, k.label())
-                .on_hover_text("drive this car (back to the start of the scene; saved for the next run)")
+                .on_hover_text("drive this car (where this one stands; saved for the next run)")
                 .clicked()
             {
                 model.choose_car(sim, k, persist, now);
@@ -1058,6 +1121,31 @@ fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
                 && (auto || gfx.preset != p)
             {
                 gfx.choose(Some(p));
+            }
+        }
+    });
+}
+
+/// What the chase camera does while reversing (see `camera::ReverseView`).
+fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
+    use crate::camera::ReverseView;
+    ui.label(egui::RichText::new("Reverse view").color(DIM));
+    ui.horizontal(|ui| {
+        for r in ReverseView::ALL {
+            let hint = match r {
+                ReverseView::Turn => {
+                    "the chase camera swings round to look the way the car reverses"
+                }
+                ReverseView::Overhead => "the chase camera rises above the car while reversing",
+                ReverseView::Off => "the chase camera stays behind the car",
+            };
+            if ui
+                .selectable_label(cam.reverse_view == r, r.label())
+                .on_hover_text(hint)
+                .clicked()
+                && cam.reverse_view != r
+            {
+                cam.choose_reverse(r);
             }
         }
     });
@@ -1510,11 +1598,17 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                     let r = key_slot(ui, key, armed);
                     let r = match key {
                         Some(k) => r.on_hover_text(format!(
-                            "{} ({}): click, then press another key",
-                            keymap::text_label(k),
-                            keymap::key_name(k).unwrap_or_default()
+                            "{} ({}): click, then press another key (with {} for a {}+ key)",
+                            keymap::bind_text(k),
+                            keymap::bind_name(k).unwrap_or_default(),
+                            keymap::cmd_name(),
+                            keymap::cmd_name()
                         )),
-                        None => r.on_hover_text("click, then press a key"),
+                        None => r.on_hover_text(format!(
+                            "click, then press a key (with {} for a {}+ key)",
+                            keymap::cmd_name(),
+                            keymap::cmd_name()
+                        )),
                     };
                     if r.clicked() {
                         if armed {
@@ -1533,7 +1627,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                         b.on_hover_text(format!(
                             "remove {}",
                             w.keys.binds[a.idx()][last]
-                                .map(keymap::text_label)
+                                .map(keymap::bind_text)
                                 .unwrap_or_default()
                         ))
                     } else {
@@ -1557,7 +1651,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.label(
-                            small(format!("{} is {}'s key.", keymap::text_label(k), o.title()))
+                            small(format!("{} is {}'s key.", keymap::bind_text(k), o.title()))
                                 .color(YELLOW),
                         );
                         if ui
@@ -1603,7 +1697,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
 
 /// One key slot of the Keyboard tab: the key as a keycap, "+" when empty, "press a key"
 /// while armed.
-fn key_slot(ui: &mut egui::Ui, key: Option<KeyCode>, armed: bool) -> egui::Response {
+fn key_slot(ui: &mut egui::Ui, key: Option<keymap::Bind>, armed: bool) -> egui::Response {
     let size = egui::vec2(78.0, 20.0);
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
     let p = ui.painter();
@@ -1627,7 +1721,7 @@ fn key_slot(ui: &mut egui::Ui, key: Option<KeyCode>, armed: bool) -> egui::Respo
     }
     match key {
         Some(k) => {
-            let label = keymap::cap_label(k);
+            let label = keymap::bind_cap(k);
             let w = crate::help::keycap_width(ui, &label).clamp(20.0, size.x);
             let cap = egui::Rect::from_center_size(rect.center(), egui::vec2(w, 19.0));
             let edge = if hot {
@@ -1966,8 +2060,9 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 3);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 4);
         assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
+        assert_eq!(Tab::from_key("records"), Some(Tab::Records));
     }
 
     #[test]
@@ -2026,16 +2121,19 @@ mod tests {
             assert_eq!(kb.capture, Some((Action::Camera, 1)));
         }
         // A free key binds.
-        assert!(kb.key(&mut m, K::KeyU));
+        assert!(kb.key(&mut m, K::KeyZ));
         assert_eq!(
             m.keys(Action::Camera).collect::<Vec<_>>(),
-            [K::KeyC, K::KeyU]
+            [K::KeyC, K::KeyZ]
         );
         assert!(kb.capture.is_none());
         // Another action's key: says whose, waits for the click.
         kb.start(Action::Camera, 1);
         assert!(!kb.key(&mut m, K::KeyB));
-        assert_eq!(kb.confirm, Some((Action::Camera, 1, K::KeyB, Action::Body)));
+        assert_eq!(
+            kb.confirm,
+            Some((Action::Camera, 1, K::KeyB.into(), Action::Body))
+        );
         assert!(kb
             .message
             .as_ref()
@@ -2061,6 +2159,39 @@ mod tests {
         kb.start(Action::Pause, 1);
         assert!(kb.key(&mut m, K::Home));
         assert!(kb.message.as_ref().is_some_and(|x| x.0.contains("replay")));
+    }
+
+    /// The capture with the command modifier: the next key with it (Cmd-U / Ctrl-U), and
+    /// the modifier itself when it is let go alone.
+    #[test]
+    fn keyboard_capture_with_the_command_modifier() {
+        use bevy::prelude::{ButtonInput, KeyCode as K};
+        let cmd = keymap::cmd_keys()[0];
+        let mut kb = KeyEdit::default();
+        let mut m = KeyMap::default();
+        let mut keys = ButtonInput::<K>::default();
+        kb.start(Action::Camera, 1);
+        keys.press(cmd);
+        assert!(!kb.capture_keys(&mut m, &keys), "the modifier alone waits");
+        assert_eq!(kb.capture, Some((Action::Camera, 1)));
+        keys.clear();
+        keys.press(K::KeyU);
+        assert!(kb.capture_keys(&mut m, &keys));
+        assert_eq!(
+            m.binds[Action::Camera.idx()],
+            [Some(K::KeyC.into()), Some(keymap::Bind::cmd(K::KeyU))]
+        );
+        assert!(kb.capture.is_none());
+        // The modifier pressed and let go alone: it is the key.
+        keys.release_all();
+        keys.clear();
+        kb.start(Action::Body, 1);
+        keys.press(cmd);
+        assert!(!kb.capture_keys(&mut m, &keys));
+        keys.clear();
+        keys.release(cmd);
+        assert!(kb.capture_keys(&mut m, &keys));
+        assert_eq!(m.binds[Action::Body.idx()][1], Some(cmd.into()));
     }
 
     /// The rows an outside change flashes on car `kind` (`change`: through the MCP path).
@@ -2127,9 +2258,8 @@ mod tests {
             .unwrap()
     }
 
-    /// The car row (characterisation, written before it went through the shared
-    /// `input::choose_car`): the same car does nothing; another is built at the start and
-    /// the drawer follows it.
+    /// The car row goes through the shared `input::choose_car`, as O does: the same car
+    /// does nothing; another is built where the old one stands and the drawer follows it.
     #[test]
     fn car_row_switches_cars() {
         let mut sim = Sim::new();
@@ -2143,7 +2273,7 @@ mod tests {
         m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
         assert_eq!((sim.kind, m.kind), (CarKind::CityCar, CarKind::CityCar));
         assert_eq!(m.car_gen, sim.car_gen);
-        assert!((sim.car.chassis_pose().translation.x - p[0]).abs() < 0.5);
+        assert!((sim.car.chassis_pose().translation.x - (p[0] + 30.0)).abs() < 1e-6);
         assert!(m.message.is_none());
     }
 

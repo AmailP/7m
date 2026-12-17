@@ -348,27 +348,41 @@ impl Graphics {
     }
 }
 
-fn file() -> std::path::PathBuf {
+/// The view settings chosen in the drawer: the graphics quality (`quality`) and the reverse
+/// view (`reverse_view`, `camera::ReverseView`).
+pub fn file() -> std::path::PathBuf {
     crate::paths::dirs().config.join("graphics.json")
 }
 
-fn load_saved() -> Option<String> {
-    let text = crate::store::read_to_string(&file()).ok()?;
+/// One saved view setting from `path`.
+pub fn saved_setting(path: &std::path::Path, key: &str) -> Option<String> {
+    let text = crate::store::read_to_string(path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    v["quality"].as_str().map(str::to_string)
+    v[key].as_str().map(str::to_string)
 }
 
-fn save(q: &str) {
-    let path = file();
+/// Save one view setting to `path`, keeping the others there.
+pub fn save_setting(path: &std::path::Path, key: &str, value: &str) {
+    let mut v = crate::store::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    v[key] = serde_json::Value::String(value.to_string());
     if let Some(d) = path.parent() {
         let _ = crate::store::create_dir_all(d);
     }
-    if let Err(e) = crate::store::write(
-        &path,
-        &(serde_json::json!({ "quality": q }).to_string() + "\n"),
-    ) {
+    if let Err(e) = crate::store::write(path, &(v.to_string() + "\n")) {
         warn!("cannot save {}: {e}", path.display());
     }
+}
+
+fn load_saved() -> Option<String> {
+    saved_setting(&file(), "quality")
+}
+
+fn save(q: &str) {
+    save_setting(&file(), "quality", q);
 }
 
 /// The settings for this run: `--quality` (this run only), else the saved choice (not for
@@ -426,6 +440,12 @@ fn govern(
                 &format!("{:?}", a.backend),
                 a.vendor,
             );
+            // (`M7_AUTO_PICK=low|medium|high`: what auto picks, to check a machine's
+            // first choice on another one; docs/developing.md.)
+            let p = std::env::var("M7_AUTO_PICK")
+                .ok()
+                .and_then(|v| Preset::parse(&v))
+                .unwrap_or(p);
             info!(
                 "graphics: {} ({:?}, {:?}) -> quality {}",
                 a.name,

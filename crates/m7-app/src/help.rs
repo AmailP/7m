@@ -98,6 +98,8 @@ pub enum On {
     Web,
     /// Where the game can end itself: not in a browser tab, not on iOS.
     Quit,
+    /// Where the minimap is drawn: not on iOS, whose touch layer leaves it out.
+    Map,
 }
 
 #[derive(Debug)]
@@ -119,6 +121,13 @@ const fn desktop(keys: &'static [K], what: &'static str) -> Row {
         keys,
         what,
         on: On::Desktop,
+    }
+}
+const fn map(keys: &'static [K], what: &'static str) -> Row {
+    Row {
+        keys,
+        what,
+        on: On::Map,
     }
 }
 const fn web(keys: &'static [K], what: &'static str) -> Row {
@@ -159,7 +168,8 @@ pub const CAR: Section = Section {
     title: "CAR & SCENE",
     note: None,
     rows: &[
-        row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4 / city car / cup hatchback / saloon"),
+        // (Commas, not " / ": with six names the line is as wide as the card allows.)
+        row(&[Act(Action::Car)], "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
         row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
         row(&[Act(Action::Reset)], "reset the car where it is"),
         row(
@@ -168,7 +178,7 @@ pub const CAR: Section = Section {
         ),
         row(
             &[Act(Action::RestartRun)],
-            "restart the timed run (circuit, yard)",
+            "restart the timed run (circuit, yard, coast road)",
         ),
         row(
             &[Act(Action::NextScene)],
@@ -189,6 +199,7 @@ pub const VIEW: Section = Section {
         row(&[Act(Action::Flex)], "frame flex  x1 / x20 / x100"),
         row(&[Act(Action::Body)], "body  solid / translucent / frame"),
         row(&[Act(Action::Mute)], "engine sound on / off"),
+        row(&[Act(Action::Minimap)], "minimap  near / wide / off"),
     ],
 };
 
@@ -242,6 +253,8 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
         row(&[Word("d-pad up")], "restart the timed run"),
+        row(&[Word("d-pad left")], "sunroof open / closed (city car)"),
+        map(&[Word("d-pad right")], "minimap  near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
     ],
@@ -263,6 +276,8 @@ pub const IOS_PAD: Section = Section {
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
         row(&[Word("d-pad up")], "restart the timed run"),
+        row(&[Word("d-pad left")], "sunroof open / closed (city car)"),
+        map(&[Word("d-pad right")], "minimap  near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(
             &[Cap("Menu")],
@@ -296,6 +311,7 @@ pub fn shown(r: &Row) -> bool {
         On::Desktop => !cfg!(target_arch = "wasm32"),
         On::Web => cfg!(target_arch = "wasm32"),
         On::Quit => can_quit(),
+        On::Map => !cfg!(target_os = "ios"),
     }
 }
 

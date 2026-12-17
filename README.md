@@ -15,6 +15,8 @@ slide comes out of the physics.
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
+![The minimap, top right: the road ahead from above, heading up](docs/img/minimap.png)
+
 ## Download and first run
 
 Version 0.2.1 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
@@ -72,8 +74,8 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Five cars, switched with O (or start with `7m --car hatchback-4x4`,
-`7m --car city-car`, `7m --car cup-hatchback` or `7m --car saloon`):
+Six cars, switched with O (or start with `7m --car hatchback-4x4`,
+`7m --car city-car`, `7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus`):
 
 - **The roadster**: about 500 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -91,6 +93,11 @@ Five cars, switched with O (or start with `7m --car hatchback-4x4`,
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints, every second one with a black vinyl roof.
+- **The bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
+  air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
+  the front wheels with the road right under the split screen. Slow and tall: it leans
+  a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
+  Two-tone, in six paints.
 
 ![The hatchback 4x4 in Finale](docs/img/hatchback-4x4.png)
 
@@ -103,6 +110,10 @@ Five cars, switched with O (or start with `7m --car hatchback-4x4`,
 ![The saloon on the coast road](docs/img/saloon.png)
 
 ![From the saloon's seat](docs/img/saloon-cockpit.png)
+
+![The bus in the parking lot](docs/img/bus.png)
+
+![From the bus's seat](docs/img/bus-cockpit.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an
@@ -126,8 +137,15 @@ course from slalom and wet pad to a hill start and reversing into a parking gap
 
 ![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
 
+On the coast road a timed run goes from the Lampare at Castel di Tusa to Cefalù, 22.6 km
+with ten splits at named places on the way, and keeps records by car and by driver
+(`7m --scene tusa-cefalu --at lampare`; see
+[the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
+
+![The timed run on the coast road: 10 m before the start gate at Lampare](docs/img/coast-run.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
-cup hatchback and the saloon came after version 0.2.1: until the next release they are in
+cup hatchback, the saloon and the bus came after version 0.2.1: until the next release they are in
 a build from source ([developing](docs/developing.md)), not in the packages above.
 
 ![The help screen](docs/img/help.png)

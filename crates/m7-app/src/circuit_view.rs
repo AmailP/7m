@@ -11,14 +11,18 @@
 //! 0 within 3 m of its edge, so the land never shows through a dip.
 
 use crate::circuit::{Circuit, BOUNDS, GATE_Z, START, WIDE};
+use crate::ground_look::{self, lines, FlatMesh, Grid, LoopMask};
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scenery_view::{glyph, text_cols};
-use crate::training::{Area, Look};
-use crate::training_view::{colour, ground_arrow, ground_text, piece};
+use crate::training::Area;
+use crate::training_view::{ground_arrow, ground_text};
 use bevy::prelude::*;
 use m7_physics::Terrain;
 
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
+/// The land's colour on the `low` preset's lighter land (the infield's pale soil and
+/// grass patches, as `ground_look::loop_land` on average, by eye).
+const SCRUB: [f32; 4] = [0.68, 0.70, 0.52, 1.0];
 const CELL: f64 = 2.0;
 /// Land cells under a piece's edge: their corners this far down [m].
 const UNDER: f32 = 0.02;
@@ -54,8 +58,11 @@ fn cover(area: &Area, x0: f64, z0: f64) -> u8 {
     }
 }
 
-/// The land between the pieces.
-pub fn land(b: &mut MeshBuilder, area: &Area) {
+/// The land between the pieces, with the scrub's grain (`ground_look`): the cells at
+/// the land's level as one indexed grid into `flat`, the cells under a piece's edge into
+/// `b`. `coarse` (the `low` preset's lighter geometry): the flat cells in runs, one quad
+/// each, in the scrub's mean colour.
+pub fn land(b: &mut MeshBuilder, flat: &mut FlatMesh, area: &Area, mask: &LoopMask, coarse: bool) {
     let nx = ((BOUNDS[1] - BOUNDS[0]) / CELL).ceil() as usize;
     let nz = ((BOUNDS[3] - BOUNDS[2]) / CELL).ceil() as usize;
     let mut cov = vec![0u8; nx * nz];
@@ -85,36 +92,59 @@ pub fn land(b: &mut MeshBuilder, area: &Area) {
     let x = |i: usize| (BOUNDS[0] + CELL * i as f64).min(BOUNDS[1]) as f32;
     let z = |k: usize| (BOUNDS[2] + CELL * k as f64).min(BOUNDS[3]) as f32;
     let y = |i: usize, k: usize| if down(i, k) { -UNDER } else { 0.0 };
-    b.colour = colour(Look::Scrub);
-    for k in 0..nz {
-        let mut run: Option<usize> = None;
-        for i in 0..=nx {
-            // A run of free cells with every corner at 0, one quad.
-            let flat = i < nx
-                && c(i as isize, k as isize) == 0
-                && !down(i, k)
-                && !down(i + 1, k)
-                && !down(i, k + 1)
-                && !down(i + 1, k + 1);
-            match (flat, run) {
-                (true, None) => run = Some(i),
-                (false, Some(i0)) => {
-                    b.quad(
-                        Vec3::new(x(i0), 0.0, z(k)),
-                        Vec3::new(x(i), 0.0, z(k)),
-                        Vec3::new(x(i), 0.0, z(k + 1)),
-                        Vec3::new(x(i0), 0.0, z(k + 1)),
-                        Some(Vec3::new(x(i0), -1.0, z(k))),
-                    );
-                    run = None;
+    let tone = |x: f32, z: f32| ground_look::loop_land(x, z, mask.dist(x, z));
+    let is_flat = |i: usize, k: usize| {
+        c(i as isize, k as isize) == 0
+            && !down(i, k)
+            && !down(i + 1, k)
+            && !down(i, k + 1)
+            && !down(i + 1, k + 1)
+    };
+    let cell = |v: f32, lo: f64| ((v as f64 - lo) / CELL).floor() as usize;
+    if coarse {
+        b.colour = SCRUB;
+        for k in 0..nz {
+            let mut run: Option<usize> = None;
+            for i in 0..=nx {
+                match (i < nx && is_flat(i, k), run) {
+                    (true, None) => run = Some(i),
+                    (false, Some(i0)) => {
+                        b.quad(
+                            Vec3::new(x(i0), 0.0, z(k)),
+                            Vec3::new(x(i), 0.0, z(k)),
+                            Vec3::new(x(i), 0.0, z(k + 1)),
+                            Vec3::new(x(i0), 0.0, z(k + 1)),
+                            Some(Vec3::new(x(i0), -1.0, z(k))),
+                        );
+                        run = None;
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-            if i < nx && !flat && c(i as isize, k as isize) != 2 {
-                let v = |a: usize, d: usize| Vec3::new(x(a), y(a, d), z(d));
-                let o = Some(Vec3::new(x(i), -1.0, z(k)));
-                b.tri(v(i, k), v(i + 1, k), v(i + 1, k + 1), o);
-                b.tri(v(i, k), v(i + 1, k + 1), v(i, k + 1), o);
+        }
+    } else {
+        let g = Grid::new((0..=nx).map(x).collect(), (0..=nz).map(z).collect(), tone);
+        g.emit(flat, 0.0, |xm, zm| {
+            is_flat(cell(xm, BOUNDS[0]), cell(zm, BOUNDS[2]))
+        });
+    }
+    for k in 0..nz {
+        for i in 0..nx {
+            if is_flat(i, k) || c(i as isize, k as isize) == 2 {
+                continue;
+            }
+            let v = |a: usize, d: usize| Vec3::new(x(a), y(a, d), z(d));
+            let o = Vec3::new(x(i), -1.0, z(k));
+            for t in [
+                [v(i, k), v(i + 1, k), v(i + 1, k + 1)],
+                [v(i, k), v(i + 1, k + 1), v(i, k + 1)],
+            ] {
+                // (As wound by `tri`; then a colour per vertex.)
+                let k0 = b.pos.len();
+                b.tri(t[0], t[1], t[2], Some(o));
+                for k in k0..b.pos.len() {
+                    b.col[k] = tone(b.pos[k][0], b.pos[k][2]);
+                }
             }
         }
     }
@@ -185,22 +215,24 @@ fn paint(b: &mut MeshBuilder, t: &dyn Terrain, a: [f64; 2], c: [f64; 2], w: f32)
     );
 }
 
-/// All of the circuit's ground, its gate, boards and marks, in one mesh.
-pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain) {
-    land(b, &c.area);
+/// All of the circuit's ground, its gate, boards and marks: into `b`, and the flat land
+/// and the gate's floor returned as their own indexed mesh. `coarse`: the `low`
+/// preset's lighter geometry.
+pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain, coarse: bool) -> FlatMesh {
+    let mut flat = FlatMesh::default();
+    let mask = LoopMask::new(&c.area, BOUNDS);
+    land(b, &mut flat, &c.area, &mask, coarse);
     for p in &c.area.pieces {
-        piece(b, p);
+        ground_look::loop_piece(b, p, coarse, &mask);
     }
     // The gate's floor in the wall line.
-    b.colour = colour(Look::Gravel);
     let (z0, z1) = (GATE_Z[0] as f32, GATE_Z[1] as f32);
-    b.quad(
-        Vec3::new(100.0, 0.0, z0),
-        Vec3::new(BOUNDS[0] as f32, 0.0, z0),
-        Vec3::new(BOUNDS[0] as f32, 0.0, z1),
-        Vec3::new(100.0, 0.0, z1),
-        Some(Vec3::new(100.3, -1.0, 0.5 * (z0 + z1))),
+    let gate = Grid::new(
+        lines(100.0, BOUNDS[0] as f32, 0.3, &[]),
+        lines(z0, z1, 1.0, &[]),
+        |x, z| ground_look::loop_land(x, z, 0.0),
     );
+    gate.emit(&mut flat, 0.0, |_, _| true);
     // Painted lines.
     b.colour = PAINT;
     for &(a, e) in &c.lines {
@@ -266,6 +298,7 @@ pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain) {
         "PARKING",
         0.2,
     );
+    flat
 }
 
 /// Points of the drawn triangles `pos` (a barycentric grid of 8 per side on each) above
@@ -304,8 +337,15 @@ mod tests {
     #[test]
     fn the_drawn_ground_is_never_above_the_physics_ground() {
         let c = Circuit::new();
-        let mut l = MeshBuilder::new();
-        land(&mut l, &c.area);
+        let (mut l, mut f) = (MeshBuilder::new(), FlatMesh::default());
+        land(
+            &mut l,
+            &mut f,
+            &c.area,
+            &LoopMask::new(&c.area, BOUNDS),
+            false,
+        );
+        l.pos.extend(f.idx.iter().map(|&i| f.pos[i as usize]));
         let (n, worst, at) = drawn_above(&l.pos, |x, z| c.area.height(x, z));
         assert_eq!(n, 0, "{n} points above, worst {:.3} m at {at:?}", worst);
     }
@@ -316,15 +356,26 @@ mod tests {
         let t = Layout::parking_lot().terrain();
         let mut b = MeshBuilder::new();
         let t0 = std::time::Instant::now();
-        build(&mut b, &c, &t);
+        let flat = build(&mut b, &c, &t, false);
         let tris = b.pos.len() / 3;
-        let mut l = MeshBuilder::new();
-        land(&mut l, &c.area);
+        let (mut l, mut f) = (MeshBuilder::new(), FlatMesh::default());
+        land(
+            &mut l,
+            &mut f,
+            &c.area,
+            &LoopMask::new(&c.area, BOUNDS),
+            false,
+        );
         println!(
-            "circuit mesh: {tris} triangles ({} of them the land), built in {:.0} ms",
+            "circuit mesh: {tris} triangles ({} of them the land under the pieces' edges), \
+             flat land {}, built in {:.0} ms",
             l.pos.len() / 3,
+            flat.triangles(),
             t0.elapsed().as_secs_f64() * 1e3
         );
-        assert!(tris > 5_000 && tris < 80_000, "{tris}");
+        // (About 1.5 times the 389 000 and 55 000 measured; the track cut to 0.6 m for
+        // its driving lines, the windrows about 118 000 of it.)
+        assert!(tris > 5_000 && tris < 580_000, "{tris}");
+        assert!(flat.triangles() < 82_000, "{}", flat.triangles());
     }
 }

@@ -2246,6 +2246,181 @@ mod tests {
         println!("inside rear drawn off the ground in {lifted} frames, up to {:.1} mm", lift_max * 1000.0);
     }
 
+    /// The bus as drawn: the driven body of its own on the physics' four wheels (no axle
+    /// part: the swing axles' wheels follow their own poses, camber and all), its model
+    /// frame on the physics' wheel centres and its ground within 25 mm of the road under
+    /// the settled bus, the cabin's eye where `bus_cabin::eye` says; one dial, the
+    /// speedometer to 120 km/h, and no rev counter; the wheel turns with the steering
+    /// (2.8 turns lock to lock), the lever is there; driven off screen (up through three
+    /// gears, a turn, a stop) the wheels are drawn where the physics puts them every
+    /// frame and the needle shows the road speed; no more links than the replay keeps.
+    #[test]
+    fn bus_drawn_where_physics_says() {
+        use crate::cars::bus_cabin as bc;
+        let mut app = app(CarKind::Bus);
+        {
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<(), With<WheelVis>>();
+            assert_eq!(q.iter(w).count(), 4);
+            let mut q = w.query_filtered::<(), Or<(With<AxleVis>, With<TiedRod>)>>();
+            assert_eq!(q.iter(w).count(), 0);
+            let mut q = w.query::<&DialNeedle>();
+            let dials: Vec<(DialSource, f32)> = q.iter(w).map(|d| (d.source, d.max)).collect();
+            assert_eq!(dials, [(DialSource::Speed, 120.0)]);
+            let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
+            assert_eq!(q.iter(w).count(), 0);
+            let mut q = w.query_filtered::<(), With<GearLeverVis>>();
+            assert_eq!(q.iter(w).count(), 1);
+            let mut q = w.query::<&SteeringWheelVis>();
+            let sw = q.single(w).unwrap();
+            let off = sw.centre - bc::wheel_place().0;
+            let sim = &w.resource::<SimRes>().0;
+            let pose = sim.car.chassis_pose();
+            let phys = (0..4)
+                .map(|i| {
+                    p3(&pose.inverse_transform_point(&Point3::from(
+                        sim.car.wheel_pose(i).translation.vector,
+                    )))
+                })
+                .sum::<Vec3>()
+                / 4.0;
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Van)
+                .wheel_centres()
+                .iter()
+                .sum::<Vec3>()
+                / 4.0;
+            let want = phys - model;
+            let o = bc::model_offset();
+            assert!(
+                (off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0,
+                "{off:?} {o:?}"
+            );
+            assert!(
+                (o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004,
+                "{o:?} {want:?}"
+            );
+            let ground = pose.translation.vector.y as f32 + o[1];
+            let mut links = Vec::new();
+            sim.car.links(&mut links);
+            println!(
+                "bus: model offset {o:?}, the model's ground {:.1} mm over the lot, {} links",
+                ground * 1000.0,
+                links.len()
+            );
+            assert!(ground.abs() < 0.025, "{ground}");
+            assert!(links.len() <= crate::rewind::NLINK);
+            let eye = Vec3::from_array(bc::eye()) - Vec3::new(o[0], o[1], 0.0);
+            assert!((eye - bc::EYE_MODEL).length() < 1e-6);
+            assert_eq!(CarKind::Bus.camera().eye, bc::eye());
+        }
+        let (mut turned, mut max_kmh, mut camber) =
+            (0.0f32, 0.0f32, [f32::INFINITY, f32::NEG_INFINITY]);
+        let mut gears = Vec::new();
+        for frame in 0..1300 {
+            let t = frame as f64 / 60.0;
+            {
+                let mut sim = app.world_mut().resource_mut::<SimRes>();
+                let tl = *sim.0.car.telemetry();
+                // Up through three gears, slow to 30 km/h, a half turn held at that speed
+                // (about 0.3 g), and a stop.
+                let hold = (0.3 + 0.5 * (30.0 / 3.6 - tl.speed)).clamp(0.0, 1.0);
+                let raw = RawInput {
+                    throttle: if t < 9.0 {
+                        1.0
+                    } else if (10.5..13.5).contains(&t) {
+                        hold
+                    } else {
+                        0.0
+                    },
+                    brake: if (9.0..10.5).contains(&t) && tl.speed > 30.0 / 3.6 || t >= 13.5 {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    steer: if (10.5..13.5).contains(&t) { 0.5 } else { 0.0 },
+                    direct_steer: true,
+                    direct_pedals: true,
+                    ..Default::default()
+                };
+                if (1..3).contains(&tl.gear) && tl.rpm > 3600.0 && t < 9.0 {
+                    sim.0.queue_shift(true);
+                }
+                for _ in 0..17 {
+                    sim.0.tick(&raw);
+                }
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
+            assert!(sim.car_is_finite());
+            let tl = *sim.car.telemetry();
+            if gears.last() != Some(&tl.gear) {
+                gears.push(tl.gear);
+            }
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.car.chassis_pose());
+            let steer = sim.controls.steer;
+            let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
+            let root = *q.single(w).unwrap();
+            assert!(close(&root, &chassis));
+            let mut q = w.query::<(&WheelVis, &Transform)>();
+            for (wv, t) in q.iter(w) {
+                assert!(
+                    close(t, &want[wv.0]),
+                    "frame {frame}: wheel {} at {:?}, physics {:?}",
+                    wv.0,
+                    t,
+                    want[wv.0]
+                );
+                if wv.0 == 2 {
+                    // The left rear wheel's lean in the body's frame, as drawn [deg].
+                    let axis = root.rotation.inverse() * (t.rotation * Vec3::Z);
+                    let lean = axis.y.atan2(axis.z.abs()).to_degrees();
+                    camber = [camber[0].min(lean), camber[1].max(lean)];
+                }
+            }
+            let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
+            let (sw, t) = q.single(w).unwrap();
+            let ang = (t.rotation * sw.base.inverse()).to_axis_angle();
+            turned = turned.max(ang.1.abs());
+            if steer.abs() < 1e-9 {
+                assert!(
+                    ang.1.abs() < 1e-4,
+                    "frame {frame}: wheel turned {} with the steering straight",
+                    ang.1
+                );
+            }
+            let kmh = (tl.speed * 3.6) as f32;
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            let (n, t) = q.single(w).unwrap();
+            let want_n = dial_transform(n, kmh.abs());
+            assert!(
+                t.translation == want_n.translation
+                    && t.rotation.abs_diff_eq(want_n.rotation, 1e-6),
+                "frame {frame}: needle {t:?} at {kmh}"
+            );
+            max_kmh = max_kmh.max(kmh);
+        }
+        assert!(
+            gears.len() >= 3 && max_kmh > 45.0,
+            "gears {gears:?}, {max_kmh} km/h"
+        );
+        let p = CarKind::Bus.params();
+        let lock = CarKind::Bus.wheel_turn_deg(&p);
+        assert!((lock - 2.8 * 360.0).abs() < 30.0, "{lock} deg lock to lock");
+        let half = 0.25 * lock.to_radians() as f32;
+        assert!(
+            (turned - half).abs() < 0.05 * half,
+            "wheel turned {turned} rad, want {half}"
+        );
+        // The swing axle's camber shows: the drawn rear wheel leans by different angles
+        // as the tail rises and falls.
+        println!("bus: gears {gears:?}, up to {max_kmh:.0} km/h, the left rear wheel's lean as drawn from {:.1} to {:.1} deg", camber[0], camber[1]);
+        assert!(camber[1] - camber[0] > 1.0, "{camber:?}");
+    }
+
     /// The saloon as drawn: four wheels at the physics' poses in every frame of a drive
     /// (pulling away, up through its gears, a turn, a stop), the rigid axle with its
     /// differential housing between the rear wheel centres, its body on the chassis at

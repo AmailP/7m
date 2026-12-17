@@ -4,21 +4,30 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
-use crate::course_run::{step, step_with, Runs};
+use crate::course_run::{step, step_with, Frame, Runs};
 use crate::courses::{Course, Obs, Phase, Place, Run};
 use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::{TestYard, WET_BAND, WET_MU};
 use m7_physics::nalgebra::Point3;
 
-const CARS: [(&str, CarKind, bool); 6] = [
+const CARS: [(&str, CarKind, bool); 7] = [
     ("roadster", CarKind::Roadster, false),
     ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
     ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
     ("city car", CarKind::CityCar, false),
     ("cup hatchback", CarKind::CupHatchback, false),
     ("saloon", CarKind::Saloon, false),
+    ("bus", CarKind::Bus, false),
 ];
+
+/// A frame with the reset key (R) pressed on a place or not.
+fn reset(on: bool) -> Frame {
+    Frame {
+        reset: on,
+        ..Frame::default()
+    }
+}
 
 fn sim_for(kind: CarKind, lever: bool) -> Sim {
     let mut sim = Sim::new();
@@ -1380,7 +1389,7 @@ fn reset_on_the_loop(at_key: &str, into: f64) -> String {
     };
     let before = pos(&sim);
     let ground = c.area.piece_at(before[0], before[1]).map(|p| p.key);
-    step_with(&mut r, &mut sim, false, true);
+    step_with(&mut r, &mut sim, false, reset(true));
     let after = pos(&sim);
     let moved = (after[0] - before[0]).hypot(after[1] - before[1]);
     let to = c.area.piece_at(after[0], after[1]).map(|p| p.key);
@@ -1417,7 +1426,7 @@ fn reset_on_the_loop(at_key: &str, into: f64) -> String {
             sim.tick(&RawInput::default());
             step(&mut r, &mut sim, false);
         }
-        step_with(&mut r, &mut sim, false, true);
+        step_with(&mut r, &mut sim, false, reset(true));
         let q = pos(&sim);
         let i = plan_index(&plan, q, target.saturating_sub(80));
         let run = &r.run.as_ref().unwrap().1;
@@ -1480,7 +1489,7 @@ fn reset_on_the_log_steps(lane: bool, up: f64) -> (Option<(f64, f64, u32)>, bool
     let l = drive_way(&mut sim, &mut r, &plan, 0, Some(target));
     assert!(l.done.is_some(), "to {up} m: {:?} {}", l.stuck, l.why);
     let before = pos(&sim);
-    step_with(&mut r, &mut sim, false, true);
+    step_with(&mut r, &mut sim, false, reset(true));
     let after = pos(&sim);
     let on_lane = c
         .area
@@ -1557,7 +1566,7 @@ fn reset_keeps_another_places_run_ending() {
     let mut ended = None;
     for i in 0..((crate::course_run::OUT_S + 5.0) / DT) as usize {
         sim.tick(&RawInput::default());
-        step_with(&mut r, &mut sim, false, i % 2000 == 1999);
+        step_with(&mut r, &mut sim, false, reset(i % 2000 == 1999));
         if r.run.as_ref().map(|x| x.0) != Some(ky) {
             ended = Some(i as f64 * DT);
             break;
@@ -1599,7 +1608,7 @@ fn reset_elsewhere() {
             settle(s);
         }
         a.reset_in_place();
-        step_with(&mut r, &mut b, false, true);
+        step_with(&mut r, &mut b, false, reset(true));
         let (pa, pb) = (pos(&a), pos(&b));
         assert!((pa[0] - pb[0]).hypot(pa[1] - pb[1]) < 1e-9, "{p:?}");
     }
@@ -1613,7 +1622,7 @@ fn reset_elsewhere() {
     sim.teleport([q[0] + 2.0, q[1] + 1.0], 1.0);
     settle(&mut sim);
     step(&mut r, &mut sim, false);
-    step_with(&mut r, &mut sim, false, true);
+    step_with(&mut r, &mut sim, false, reset(true));
     let a = pos(&sim);
     let d = course
         .spots

@@ -51,12 +51,35 @@ Packages:
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
   self-test on Windows.
-- Pull requests into main get one quick Linux ARM job, `.github/workflows/ci.yml`: the
-  workspace build with warnings as errors, the tests, the self-test and a check that the
-  web build compiles. A newer push cancels the run in progress; it never runs on a
-  schedule. It skips the roadster's regression trace, whose hashes are of a macOS build
-  (Linux's maths library differs in the last digits): run that one on a Mac. Estimate: about 25 min with a cold cache, 8-12
-  min with it, roughly $0.05-0.15 a run. iOS, macOS and Windows stay in `release.yml`.
+- Pull requests into main get two Linux ARM jobs side by side,
+  `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
+  job builds the game with warnings as errors, runs its tests and the self-test (its
+  last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
+  the scene crate and the MCP server, with warnings as errors too, and checks that the
+  web build compiles. Both fetch the scene pack first (`scripts/fetch-scenes.sh`),
+  so the tests that drive on the baked road run there; without the scene they pass
+  without doing anything. A newer push cancels the run in progress; it never runs on a
+  schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
+  to save the build cache where every pull request can read it (a cache saved by a pull
+  request is read by that pull request alone); that cache is missing after a new stable
+  Rust, after a week in which nothing read it or when the run on main failed, and the
+  workflow is then started by hand on main.
+  What it does not cover, and stays a local run before a push:
+  - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
+    library differs in the last digits): run it on a Mac;
+  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
+    the other `#[ignore]` tests;
+  - linking the web build (`cargo check` only) and running it in a browser;
+  - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
+  - macOS, Windows and iOS, which stay in `release.yml`.
+
+  Cost at list price ($0.005 a minute, the two jobs' minutes added up), measured with a
+  cold cache: the game job 20.4 min, the crates job 14.5 min, billed as 36 min, $0.18 a
+  run. With the cache the game's build step is shorter (its dependencies are not built
+  again); the tests take the same time.
+  A third job of a few seconds, `build, test, self-test, web check`, passes only when
+  both passed: it is the one check main's rule requires, so the two jobs can be split
+  or renamed without touching the rule. It is billed as one more minute.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
@@ -74,9 +97,9 @@ Design notes: [design.md](design.md).
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,
-`cup_hatchback.rs`, `saloon.rs`), with its part of the self-test in its own folder
+`cup_hatchback.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder
 (`cars/<name>/selftest.rs`; a new car's cabin goes there too, `cars/<name>/cabin.rs`, as
-the saloon's), and listed in the table in `cars/mod.rs`. It holds what the
+the saloon's and the bus's), and listed in the table in `cars/mod.rs`. It holds what the
 game needs to know about the car: its name, parameters and engines, contact outline,
 cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin, tyre
 sets and their pressure law, its own tunables and ranges and the common ones it hides, and
@@ -127,29 +150,33 @@ macOS may add when Finder opens the app, is ignored.
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
+| `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
-| `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
+| `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
-| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: a car change and Backspace (back to the start) bring the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
+| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: back to the start (Cmd-R, Ctrl-R) brings the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
+| `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
+| `--driver NAME` | the driver's name for this run's records (not saved; the drawer's Records tab saves one in `driver.json`) |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
-| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`) |
+| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
-| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. A colour the run's car does not have stops the run with that car's list |
+| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
-output).
+output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
+see another machine's first choice; the governor still steps from there).
 
 ## Live tuning with an MCP client
 
@@ -173,7 +200,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description |
 | `set_tunables` | change several values at once (validated, all or nothing) |
 | `reset_setup` | back to the default setup (keeps the engine unless told) |
-| `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`) |
+| `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`, the bus's `"1.5"`) |
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
@@ -244,9 +271,26 @@ M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-t
     # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
 cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
     # the lot drive's tyre sound is the same, sample for sample, as before the ground
-    # voices (a hash); with M7_FEEL_RAW=FILE also written there as raw samples
+    # voices, and its ground voices (the asphalt's rolling noise) as when they came
+    # (hashes); with M7_FEEL_RAW=FILE the tyre sound is also written there as raw samples
 cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-threads=1 --nocapture
     # what the voices cost the audio thread, and the marks the main thread
+```
+
+The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
+flat plane of one ground (the training strips' and the Scrub Loop's physics grounds) and
+renders the game's three sources (engine, tyres, ground) as `feed` feeds them:
+
+```sh
+M7_SOUND_DIR=DIR cargo test --release -p m7-app tagged_clips -- --ignored --nocapture
+    # 48 kHz WAVs of the full mix named by car, ground, manoeuvre and speed
+    # (4x4_gravel_steady30.wav, ...), with manifest.csv (speeds held, events, levels);
+    # M7_SOUND_ONLY=TEXT keeps the clips whose name contains it
+cargo test --release -p m7-app -- --ignored ground_levels ground_vs_engine --nocapture
+    # the grounds' dB(A) against asphalt at 50 km/h, layer by layer, and the table of
+    # road against engine in dB(A) at 5, 30, 50 and 60 km/h
+cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
+    # half-second rows through a few clips: speed, slide, layers, levels, spectrum
 ```
 
 `--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
@@ -255,6 +299,72 @@ braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
 
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
+
+## The coast road's timed run
+
+The course is defined in `crates/m7-app/src/road_course.rs` (`START`, `FINISH`,
+`SPLITS`): each point by a name and how to find it in the scene when it loads (a place
+of the scene, a structure, a side road's mouth, the level crossing near a map point, a
+map feature's latitude and longitude, all from the map the scene is baked from), never
+by the road's coordinates. To move a point, change its `Find`; to add a split, add a
+`Mark` in its order along the road. `road_course_tests.rs` checks, on the baked scene,
+that every point is found, in order, 1.4 to 3 km apart, and that a drive down the lane
+times each split and the finish (it prints the course with each point's km and where its
+name comes from):
+
+```sh
+cargo test --release -p m7-app road_course -- --nocapture
+```
+
+The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
+(`road_course::mouths`: a row of cones across each side road meeting the route, out only
+while a run's clock is going, `Sim::hint_cones`) are found from the same resolved course,
+so they move with it. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
+The log has one `timed run:` line for the start, each split, the finish (with its verdict)
+and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the
+timer, printing what the panel showed and when:
+
+```sh
+M7_TRACE=~/Library/Application\ Support/7m/telemetry.csv \
+  cargo test --release -p m7-app replay_a_drive_recording -- --ignored --nocapture
+```
+
+A split that ends up within 1 km of the start, of the split before it or of the finish,
+or past the finish, is left out with a line in the log (`timed run: split ... left
+out`). The course version (an FNV-1a fingerprint of the points' names and stations to the
+metre and of the route's centre line and height between start and finish to 0.1 m) and
+the scene's identity (a fingerprint of its roads, places and counts of what it holds)
+are what a record is tied to.
+
+The records, `road_records.json` in the data folder (`M7_HOME` when set; the browser's
+storage on the web), one pretty-printed JSON object:
+
+```json
+{
+  "about": "7m: timed runs on the real roads. ...",
+  "format": 1,
+  "courses": [
+    { "version": "1a2b3c4d", "scene": "tusa-cefalu 5e6f7a8b", "start": "Lampare",
+      "finish": "Cefalù", "length_m": 22623.0,
+      "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0 }, ... ],
+      "first_seen": "2026-12-17" }
+  ],
+  "runs": [
+    { "course": "tusa-cefalu", "start": "Lampare", "version": "1a2b3c4d",
+      "scene": "tusa-cefalu 5e6f7a8b", "driver": "Player", "car": "city-car",
+      "car_name": "city car", "fitted": "gear changes by the car, tyres ...",
+      "input_aid": false, "road": "", "time_s": 1298.412, "time": "21:38.4",
+      "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0, "time_s": 92.731 }, ... ],
+      "date": "2026-12-17", "game": "0.2.1" }
+  ]
+}
+```
+
+One row per course version, driver and class (`car`, `fitted`, `input_aid`, `road`):
+that driver's best. `time` is `time_s` as the game shows it, for reading; `time_s` is
+what is read back. Rows that cannot be read are skipped; a file that cannot be read is
+taken as empty (and replaced by the next record). The driver's name is in
+`driver.json` (`{"driver": "Player"}`) next to `graphics.json`.
 
 ## Profiling a drive
 

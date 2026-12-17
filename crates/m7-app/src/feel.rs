@@ -23,26 +23,28 @@ use m7_scene::{Cover, Surface};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Feel {
     /// Asphalt, concrete, paint, setts, pavements, paved yards: the tyre's own rubber on a
-    /// hard, fine surface (squeal and black rubber marks, as before).
+    /// hard, fine surface (a smooth rolling roar, the squeal, black rubber marks).
     Rubber,
-    /// Bare rock: hard and rough (a drumming roll, half the squeal, faint scuffs).
+    /// Bare rock: hard and rough (a rough roar and a drumming, half the squeal, faint
+    /// scuffs).
     Rock,
-    /// Railway ballast: loose coarse stone (a coarse crunch, faint scuffs).
+    /// Railway ballast: loose coarse stone (a loud coarse roar and clicks, faint scuffs).
     Ballast,
-    /// Gravel, shingle, the road's verges and the training area's yard (crunch and
-    /// scatter, lines of pushed-aside stones).
+    /// Gravel, shingle, the road's verges and the training area's yard (a louder roar,
+    /// a dense crunch of stones, stones thrown; lines of pushed-aside stones).
     Gravel,
-    /// Grass and the grassed loam of the training area (swish and thud, flattened grass).
+    /// Grass and the grassed loam of the training area (a soft low rumble, flattened
+    /// grass).
     Grass,
-    /// Earth under scrub, woods and orchards (thud, swish, a brown print).
+    /// Earth under scrub, woods and orchards (a dull rumble, clods, a brown print).
     Earth,
-    /// Clay (a heavier thud and a sticky squelch, a dark print).
+    /// Clay (a dull rumble, clods and a sticky suck, a dark print).
     Clay,
-    /// Dry sand (hiss, a pale disturbed line).
+    /// Dry sand (a low rumble, a rush of thrown sand, a pale disturbed line).
     Sand,
-    /// Wet sand (a softer hiss, a dark wet print).
+    /// Wet sand (lower and softer, a dark wet print).
     WetSand,
-    /// Mud (squelch, a dark wet rut).
+    /// Mud (sucks and slaps, a dark wet rut).
     Mud,
 }
 
@@ -146,6 +148,10 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
     if !(x.is_finite() && z.is_finite()) {
         return Feel::Rubber;
     }
+    #[cfg(test)]
+    if let Some((a, b, x0)) = FORCE.with(|c| c.get()) {
+        return if x < x0 { a } else { b };
+    }
     match &sim.road {
         Some(road) => {
             let t = &road.terrain;
@@ -161,6 +167,14 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
             None => Feel::Rubber,
         },
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests (the sound lab): every wheel on the first ground west of the world x given,
+    /// on the second east of it, wherever it is.
+    pub static FORCE: std::cell::Cell<Option<(Feel, Feel, f64)>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Time constant of a wheel's crossfade from one ground to the next [s] (a choice: long

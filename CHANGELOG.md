@@ -2,6 +2,91 @@
 
 ## Unreleased
 
+- The Test Yard shows its way round: faint tyre marks of the intended line through each
+  challenge in order (darker before the stops, dashed for the reverse into the gap), and
+  a weathered board beside the start box with a plan of the yard, the same line dashed
+  on it and small arrows where the way could be read two ways. The start box has its
+  "1". Drawing only.
+- The parking lot's parked cars are now the vans, saloons and sports saloons parked on
+  the coast road, in their period colours, instead of blocky stand-ins; they stand where
+  the stand-ins stood, and hitting one feels as before.
+- The parking lot's asphalt and the training area's grounds look like real surfaces:
+  old asphalt with lighter and darker patches, bleached bays, dark wheel paths down the
+  aisles, repairs, sealed cracks, oil stains in the bays, tyre marks round the cone
+  circle and through the slalom, and worn paint; on the training area a rolled gravel
+  yard with wheel lines along its track, and each strip and ramp in its own tone and
+  grain (stones on the gravel, puddles on the mud). The Test Yard's asphalt is the lot's,
+  its wet pad darker with standing water. The Scrub Loop looks like a motocross track:
+  packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
+  the infield's pale, stony gravel and soil with patches of dry grass, scrub islands
+  and old tracks, the windrows lighter loose dirt, the splash muddy; the yard's two parked cars are real cars too. Look only:
+  every surface grips and rides exactly as before.
+- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
+  castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
+  Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
+  crossing of Santa Maria, Bivio Castelbuono, the level crossing of Sant'Ambrogio, Fiume
+  Carbone, Contrada San Cosimo), about 2 km apart. `--at lampare` or Y puts the car at the
+  start. Each split shows its time and the difference to the car's record. The course's
+  points are found by name in the scene when it loads, so a new scene file that moves the
+  finish moves the line; each record notes the course version it was set on, older versions'
+  records are kept, and times compare only like for like. Records by driver and by car
+  set-up (engine, tyres, gear changes, input aid, road roughness or wet) with their splits,
+  the day and the game's version, in `road_records.json`; the drawer's new **Records** tab
+  shows them and sets the driver's name (`--driver` for one run). A run with a split missed,
+  autodrive, a setup change on the way or a slowed clock (under 20 frames a second) is shown
+  but not kept. On the road: chequered bands and a gate over the road at the start and the
+  finish, a yellow band at each split, and while the clock is going a row of cones across
+  each of the 27 side roads that meet the route (found from the scene's roads). The readout
+  calls the finish in the last 1.5 km, says when the car is off the route, and when a run
+  ends on the way says why for 30 s. R keeps the clock going on the coast road, and so does
+  a wrong turn. The log has a line for the start, each split, the finish and a run's end.
+- Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
+  retaining walls. The ground was cut along a wall's line carried on for metres past the
+  wall's bends and ends, and at a bend the side of the wall a point stood on was left to
+  the last digit of a distance, so the Linux and macOS builds drew that ground
+  differently. It is now cut only where the wall itself crosses it, the same on both.
+- A minimap in the top right corner: the ground seen from straight above the car, heading
+  up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
+  through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a
+  second, so it costs little frame rate. Not on the iPad.
+- A car change (O, the drawer's Car row, the touch menu) leaves the new car where the old
+  one stood, facing the same way, stopped and set down on the ground there; the cones
+  stay as they lie. Until now it went back to the scene's start (or the `--at` start).
+  Back to the start still goes to the start, `--at`'s included. On the Scrub
+  Loop and the Test Yard a run under way still ends with the change: the new car begins
+  a fresh run. On the coast road it ends too and the readout says why; the new car stays
+  where it stood, and the run starts again from the Lampare line (the restart key).
+- Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
+  Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
+  keys for its page reload). R alone is still the reset where you are, and does not
+  also fire with Cmd or Ctrl held. Keys in the Keyboard tab can now be bound with Cmd or
+  Ctrl (saved as `"Mod+KeyR"` in `controls.json`). A saved `controls.json` holding the
+  old default, Backspace, gets the new one. The touch menu, gamepad and wheel buttons
+  for it are unchanged.
+- The chase camera turns round when you reverse: once reverse is engaged and the car is
+  not going forwards faster than 3 km/h it swings round the car in about 0.7 s to look
+  the way the car goes, and swings back, the mirror image, when a forward gear is engaged
+  and the car is not going backwards faster than 3 km/h. Neutral changes nothing. A
+  short delay and the gear, not the speed alone, keep it still on a hill start rolling
+  back or a quick shift through R. It swings round the side with more room and comes
+  in at once past a wall beside the car; the overhead view turns round instead when its
+  spot is inside or behind a building. The drawer's new **Reverse view** row chooses
+  **turn round** (the default), **overhead** (straight above the car, nose up) or
+  **off**, saved with the graphics quality; `--reverse-view` sets it for one run. Replays
+  turn the camera where the drive did. `--autodrive-reverse` backs the car straight up,
+  for pictures.
+- A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
+  saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
+  did on the roadster, and the fronts keep turning, so the handbrake turn works on
+  them. Their handbrake was an assumed 250 to 400 Nm per wheel, about half of what
+  locking takes; it now comes from an estimated lever-and-cable linkage (400 N at the
+  grip) and each car's own rear drums: 707, 650, 688 (the cup hatchback as the road
+  car) and 874 Nm. The race-trim cup hatchback has a longer lever of its own (9 to 1
+  against 7 to 1, an assumed part) for 1017 Nm: with the road car's lever its loaded
+  outside slick kept turning in a turn. The roadster is unchanged. One exception: with
+  the 4x4's lever in nothing locks (the coupled axles share the handbrake over four
+  tyres). A saved setup that set the drawer's **Handbrake torque** itself keeps
+  its figure.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
@@ -43,11 +128,17 @@
   the way (firm, level, clear of cones, posts and parked cars), facing the way round and
   never past a line not yet crossed. With the clock running it costs 5 s and the run
   goes on. Elsewhere R still puts the car back on its wheels where it is.
-- The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
-  are unchanged (the same squeal, the same black marks). Off them there is no rubber
-  squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,
-  clay and mud squelch (more the deeper the tyre sinks), bare rock drums and keeps half
-  the squeal, and a wheel bouncing through ruts drums. All the sounds are synthesised.
+- The tyres sound and mark the ground they are on, wheel by wheel. Every tyre now makes
+  a rolling roar on every ground, asphalt included, growing with speed (about 9 dB a
+  doubling) and fading to nothing at a standstill; at a steady 50 km/h on asphalt it
+  sits a little under the engine. Asphalt and concrete keep the same squeal and the same
+  black marks. Off them there is no rubber squeal: gravel is louder, a dense crunch of
+  stones under the tread with the odd bigger one standing out, and stones thud against
+  the floor when the tyre slips; grass, sand and mud are quieter and low, dry sand
+  rushes only when a tyre really spins or slides, mud sucks and slaps irregularly (more
+  the deeper the tyre sinks), bare rock roars and keeps half the squeal, and a wheel
+  bouncing through ruts drums. Nothing hisses or rings, and at walking pace all of it
+  is quiet. All the sounds are synthesised.
   Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
   stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
   sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;
@@ -95,8 +186,9 @@
   know, a `--setup` the car does not have, a road scene not baked) stops 7m with a message
   naming the problem and the valid choices, exit status 2; before, most of these were
   ignored and the game started anyway.
-- The start chosen with `--at` stays the start for the run: changing cars (O, the
-  drawer's Car row) and Backspace put the car there, not at the scene's own start. On
+- The start chosen with `--at` stays the start for the run: back to the start puts the
+  car there, not at the scene's own start (a car change keeps the car where it is, see
+  above). On
   another scene the car starts at that scene's start; back on the first, at the chosen
   one.
 - A fifth car to drive: the saloon, a mid-size three-box four-door family saloon of the
@@ -123,6 +215,32 @@
   road it is a rear-drive car on road tyres with an open differential: what it manages
   in the training area is in the guide with the other cars.
 - The web page's car links now include the cup hatchback (it was missing) and the saloon.
+- A sixth car to drive: the bus, a forward-control bus of the early 1960s with a row of
+  side windows (an air-cooled 1.5 litre flat four of 44 PS behind the rear axle, four
+  gears, swing half-axles with reduction gears in the hubs, torsion bars all round, drum
+  brakes, cross-ply tyres). O cycles roadster, hatchback 4x4, city car, cup hatchback,
+  saloon, bus; `--car bus`, `?car=bus` on the web, or the drawer's **Car** row. Drawn in
+  the parked van's size by a builder of its own, on the wheels where the physics puts
+  them (the rear wheels lean as their swing axles rise and fall): two-tone with the
+  white V down the front panel, a split screen, clear glass all round in rubber
+  surrounds with the benches showing through, door lines, louvres, mirrors, wipers, the
+  engine and its silencer under the tail. Its own cockpit, left-hand drive, the driver
+  over the front wheels: a painted metal dashboard with one round speedometer in a pod on
+  its top edge, read through the wheel (to 120 km/h), that follows the car and no rev counter (the HUD keeps its own, to 5000, red
+  from 4300), a large thin-rimmed wheel lying nearly flat that turns 2.8 turns lock to
+  lock, a long floor lever that follows the gearbox. The road shows from about 4.5 m
+  ahead of the driver's eyes. A flat-four note, a higher and more distant chase camera,
+  contact outline, setups (folder `bus`). The Car row has **Paint** (six period colours
+  under the white upper half; saved in `car.json`; `--paint` for one run when the bus is
+  driven). New tunables: its tyre pressures (they set the tyres' radial rate only) and
+  its front and rear torsion springs by their rates; the coil spring and perch rows are
+  not shown for it. The keyboard traction aid watches its rear wheels. The self-test
+  drives it: launch with and without the aid, up through the four gears and a stop,
+  slalom, a stop from 60 km/h (with the order the wheels lock in), a constant-radius lap
+  until the tail steps out (with how far the swing axles lift the tail), the speed bump
+  and the kerb. It is slow (0 to 80 km/h in about 16.5 s, about 113 km/h flat out), rolls
+  about 8 degrees per g and corners at about 0.55 g, the tail leading from about 0.35
+  g: the guide says how to drive it.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).
@@ -175,7 +293,8 @@
   in the Files app), Esc does not quit, and there is no wheel force feedback.
 - The iPad can be driven with nothing attached. The left thumb steers by sliding sideways
   from where it touched down (full lock at 220 pt, about 42 mm, linear, set from a drive
-  on the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
+  on the iPad; a soft horizontal track shows the travel); GAS and BRAKE take the
+  thumb's height on them; UP, DOWN and HANDBRAKE beside
   them; MENU, HELP, CAM, RESET and PAUSE in the top corners; ROOF on the city car. Steering
   and a pedal work together, and a finger the system takes lets its control go. A touch
   menu (it pauses the game) picks the car and the scene, starts the replay, and has the
