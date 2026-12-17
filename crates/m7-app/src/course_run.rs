@@ -329,13 +329,17 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         .filter_map(|i| sim.cones.get(course.cone_offset + i))
         .map(|c| [c.x.x, c.x.z])
         .collect();
-    match course.safe_spot(at, step, &cones) {
-        Some((p, yaw)) => sim.teleport(p, yaw),
+    let spot = course.safe_spot(at, step, &cones);
+    match spot {
+        Some((p, yaw, _)) => sim.teleport(p, yaw),
         None => sim.reset_in_place(),
     }
     let own = run.is_some();
     if let Some(run) = run {
         run.reset();
+        if let Some((_, _, tag)) = spot {
+            run.past_end(course, tag);
+        }
     }
     // Not a jump: the run goes on. Its grace timer (the car out of its place) starts
     // again only when the car was put back in the run's own place: a run elsewhere keeps

@@ -492,7 +492,8 @@ How the lines count:
   and missing its line costs 10 s. On the side of a B lane it ends at the track's edge
   (the moguls, the mud chicane), or at the lane's inner edge, 0.9 m out (the log steps).
 - Most stations also have a line at their end (all but the hill and the crest, whose
-  end is the next station's line). Up to 1 m past the track's edges it is crossed; up
+  end is the next station's line). The log steps' end is where their hairpin meets the
+  home straight, for both lines (the B line crosses it before its joker). Up to 1 m past the track's edges it is crossed; up
   to 3.5 m further it is a wide line (10 s), except on a B lane's side (the mud
   chicane's right, the log steps' left). On a B line it lies across the lane and counts
   once you came to the station by its B line.
@@ -628,11 +629,16 @@ clock, the penalties so far and the next station or challenge.
   points), on firm level ground (not in the mud, the dry sand, the hill's loam or the
   splash's dip, not on a log step or the hill's slope; the clay lane and the hairpin's
   thin loam count as firm) and at least 3 m from the cones, the posts and the
-  parked cars. That is usually within a few metres, at most a few tens. It never puts the
-  car past a station or challenge line it has not crossed, so pressing it again and again
-  never carries it past one. Short of the next line it may put the car further along
-  the way than it was: on the log steps' B line, for one, at a spot further along its own
-  lane, still before the joker whose line counts. With the clock running each reset costs 5 s, counted in the
+  parked cars. That is usually within a few metres, at most a few tens (about 38 m
+  back to the hill's foot from the crest and the top of the ruts). It keeps the car on
+  the line it is on: from a B lane or a joker to a spot on a B lane, from the track to
+  the track (on the log steps' A line back down the steps, never onto their lane). It
+  never puts the car past a station or challenge line it has not crossed, so pressing it
+  again and again never carries it past one; the one exception is a station's end line
+  when the car is stuck in the station's last metres (the sand berm's, say): R puts it
+  out past the end and the station counts. Short of the next line it may put the car
+  further along the way than it was: on the log steps' B line, for one, at a spot
+  further along its own lane, still before the joker whose line counts. With the clock running each reset costs 5 s, counted in the
   penalties, and the run goes on. Replay and rewind are unchanged. Elsewhere (the lot,
   the training area, the roads) R puts the car back on its wheels where it is.
 - **Best times** per place and per car (the time with its penalties) and the furthest

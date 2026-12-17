@@ -1452,6 +1452,77 @@ fn reset_on_the_loop_is_close_firm_and_costs_five_seconds() {
     }
 }
 
+/// R once on the log steps (`lane`: on their B lane) `up` metres past their line, then
+/// on round: the lap's time, its penalties and where R put the car.
+fn reset_on_the_log_steps(lane: bool, up: f64) -> (Option<(f64, f64, u32)>, bool, f64) {
+    let c = Circuit::shared();
+    let plan = lap_plan(c, if lane { &["b-logs"] } else { &[] });
+    let st = c.stations.iter().find(|s| s.key == "logs").unwrap();
+    let q = if lane {
+        // (The lane's points: from a metre before the line, a metre apart.)
+        let b = &c.routes.iter().find(|r| r.key == "b-logs").unwrap().pts;
+        b[up as usize + 1]
+    } else {
+        c.routes[0].pts[(st.s + up).round() as usize]
+    };
+    let target = plan_index(&plan, q, 100);
+    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let s0 = &c.stations[0];
+    sim.teleport(s0.start, s0.yaw);
+    settle(&mut sim);
+    let mut r = runs();
+    let l = drive_way(&mut sim, &mut r, &plan, 0, Some(target));
+    assert!(l.done.is_some(), "to {up} m: {:?} {}", l.stuck, l.why);
+    let before = pos(&sim);
+    step_with(&mut r, &mut sim, false, true);
+    let after = pos(&sim);
+    let on_lane = c
+        .area
+        .piece_at(after[0], after[1])
+        .is_some_and(|p| p.key.starts_with("circuit-b-"));
+    let moved = (after[0] - before[0]).hypot(after[1] - before[1]);
+    let rest = drive_way(
+        &mut sim,
+        &mut r,
+        &plan,
+        plan_index(&plan, after, target.saturating_sub(80)),
+        None,
+    );
+    (rest.done, on_lane, moved)
+}
+
+#[test]
+fn reset_on_the_log_steps_keeps_the_line() {
+    // The reviewer's case: R on the steps' A line put the car on their lane (no level
+    // spot on the steps, the lane nearer), and past the lane's line the lap had no time.
+    // R keeps the car on its line: on the A line it goes back to the steps (a level spot
+    // below the step it is at, or their foot), on the lane it stays on the lane. Either
+    // way the lap has a time with R's 5 s and nothing missed (cones apart).
+    let ups = [6.0, 12.0, 17.0, 20.0];
+    let rows: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = [false, true]
+            .into_iter()
+            .flat_map(|lane| ups.map(|up| (lane, up)))
+            .map(|(lane, up)| sc.spawn(move || (lane, up, reset_on_the_log_steps(lane, up))))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (lane, up, (done, on_lane, moved)) in rows {
+        let line = if lane { "lane" } else { "steps" };
+        println!("  {line:5} {up:4.0} m: R {moved:4.1} m, on a B lane {on_lane}, lap {done:?}");
+        assert_eq!(on_lane, lane, "{line} {up} m: R kept the line");
+        let (_, pen, skipped) = done.unwrap_or_else(|| panic!("{line} {up} m: round"));
+        assert_eq!(skipped, 0, "{line} {up} m: a time");
+        let rest = pen - crate::courses::RESET_S;
+        assert!(
+            rest >= -1e-9
+                && rest < crate::courses::MISSED_S
+                && (rest / crate::courses::CONE_S).fract().abs() < 1e-9,
+            "{line} {up} m: penalties {pen}"
+        );
+    }
+}
+
 #[test]
 fn reset_keeps_another_places_run_ending() {
     // A Test Yard run with its clock going while the car stands on the loop: R there puts
@@ -1651,7 +1722,11 @@ fn counted(from: &str, to: &str, trace: &[[f64; 2]]) -> Option<u32> {
             speed: l / DT,
         };
         run.update(&course, o, &cones);
-        if course.steps.get(run.step).is_none_or(|s| s.station >= i1) {
+        // (Past the section's checks and through its stations' ends: the log steps'
+        // lies on the home straight, after their last check.)
+        if course.steps.get(run.step).is_none_or(|s| s.station >= i1)
+            && (i0..i1).all(|i| run.came_through(&course, i))
+        {
             break;
         }
     }
@@ -1696,7 +1771,7 @@ fn the_b_lines_are_slower() {
 fn reset_is_never_far_on_the_loop() {
     // From every point of every way round the loop (the lap and each B line, half-metre
     // steps), with the run at the step it would be at there and every cone standing, R
-    // finds a safe spot within 30 m, behind the run.
+    // finds a safe spot within 40 m, behind the run.
     let c = Circuit::shared();
     let course = Course::circuit(c, 0);
     let main = &c.routes[0].pts;
@@ -1733,7 +1808,7 @@ fn reset_is_never_far_on_the_loop() {
         };
         let tags = crate::courses::tag_route(&course.steps, &pts, start);
         for (q, &tag) in pts.iter().zip(&tags) {
-            let (p, _) = course
+            let (p, _, _) = course
                 .safe_spot(*q, Some(tag), &course.cones)
                 .unwrap_or_else(|| panic!("{} at {q:?}: no spot", r.key));
             let d = (p[0] - q[0]).hypot(p[1] - q[1]);
@@ -1746,7 +1821,11 @@ fn reset_is_never_far_on_the_loop() {
         "  the furthest R: {:.1} m, from {:?} on {}",
         worst.0, worst.1, worst.2
     );
-    assert!(worst.0 < 30.0, "{worst:?}");
+    // (Within 30 m everywhere but over the crest and the ruts' first 25 m, on the A
+    // line: no firm level ground there or on the hill, and R keeps the car on its line
+    // (not onto the bypass beside it), so it goes back to the hill's foot, 38.5 m at
+    // most.)
+    assert!(worst.0 < 40.0, "{worst:?}");
 }
 
 #[test]

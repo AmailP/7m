@@ -226,6 +226,10 @@ pub struct Exit {
     pub reach: [f64; 2],
     pub alt: Option<[[f64; 2]; 2]>,
     pub alt_reach: [f64; 2],
+    /// Shared by the A and the B line, which cross it in different orders (the log
+    /// steps': the B line before its joker): not a check in the run's order but a line
+    /// crossed after the station's line or its lane line (`courses::Rule::end`).
+    pub shared: bool,
 }
 
 impl Exit {
@@ -236,6 +240,7 @@ impl Exit {
             reach: [crate::courses::NEAR; 2],
             alt: None,
             alt_reach: [0.0; 2],
+            shared: false,
         }
     }
 
@@ -1259,8 +1264,6 @@ impl Circuit {
             // crosses before its joker.
             let logs = st.last_mut().unwrap();
             logs.reach[0] = blend - 1.0;
-            logs.exit =
-                Some(Exit::line(t.across(LOGS_EXIT, lane_in, STD + 1.0)).reach([0.0, ALT_OUT]));
             logs.fence = Some([t.ahead(0.0, lane_in), t.ahead(LOGS_EXIT, lane_in)]);
             logs.lane = Some(t.across(20.0, lane_out - 1.0, lane_in));
             let yb = move |s: f64| {
@@ -1359,7 +1362,16 @@ impl Circuit {
                 None,
             );
         }
-        // Home straight back to the line.
+        // Home straight back to the line. The log steps' end, for both lines, where the
+        // log hairpin meets it, before the joker's fork: a cut from the steps or their
+        // lane across the land, to the straight or to the joker, is round it.
+        // (On the inside to the hairpin's centre, 12 m: the B line comes round from the
+        // lane on the hairpin's inside, about 6 m from its centre.)
+        let logs_end = Exit {
+            shared: true,
+            ..Exit::line(t.across(0.0, -12.0, WIDE + 1.0)).reach([0.0, ALT_OUT])
+        };
+        st.iter_mut().find(|s| s.key == "logs").unwrap().exit = Some(logs_end);
         let s_home = t.s;
         let home = START[1] - t.p[1];
         plain(&mut t, Bend::Straight, home, WIDE);
@@ -1380,13 +1392,10 @@ impl Circuit {
             corner(&mut j, 90.0, r, KEY);
             let line = j.across(0.0, -LANE - 1.0, LANE + 1.0);
             corner(&mut j, 90.0, r, KEY);
-            // The steps' end on the B line: across the joker's way back.
-            let back = j.across(0.5 * LOGS_JOKER_OUT, -LANE - 1.0, LANE + 1.0);
             flat(&mut j, LOGS_JOKER_OUT);
             corner(&mut j, -90.0, r, KEY);
             let logs = st.iter_mut().find(|s| s.key == "logs").unwrap();
             logs.alt = Some(line);
-            logs.exit = logs.exit.map(|x| x.with_alt(back, [ALT_OUT; 2]));
             let s_fork = length - LOGS_JOKER_AT;
             let lane_end = *logs_lane.last().unwrap();
             let from = t

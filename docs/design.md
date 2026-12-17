@@ -1588,7 +1588,9 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   cross it). Every station whose rest could be cut short after its line has an end line
   (`Station::exit`: the splash, the berm, the ruts past where the bypass is back
   beside the track, the camber 5 m on and the moguls 4 m on (firm level ground short of the line for the R key; the moguls' runs on over the mud joker's fork), the mud chicane 2 m before its
-  hairpin, the log steps at 28 m, past the last step); the hill's and the crest's end
+  hairpin, the log steps where their hairpin meets the home straight, for both lines,
+  before the joker's fork, on the hairpin's inside out to its centre where the B line
+  comes round; the hill's and the crest's end
   is the next station's line. An end line counts across the track, 1 m past its edges,
   and as a wide line (the station left, the line's 10 s) `NEAR` further, except on a B
   lane's side (`Exit::reach`; the competent driver slid 0.5 and 2.6 m wide at the ruts'
@@ -1596,12 +1598,15 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   is missed whole
   (`Run::came_through`): the lap has no time. The log steps have more (the reviewer's
   cut: over their line, across the land inside the hairpin to the home straight): a
-  fence along the lane's inner edge from their line to their end, across which the A
+  fence along the lane's inner edge from their line to 28 m, past the last step, across which the A
   line no longer counts, and a line across the lane at 20 m that the B line has to
   cross as well as its joker, so the joker alone, near the steps' foot, is not the B
   line (`courses::Rule`). A car that crossed the steps' line and then turned onto the
   lane makes it its B line by the joker (`skipping_a_joker_is_no_time`,
-  `a_cut_after_a_stations_line_is_no_time`,
+  `a_cut_after_a_stations_line_is_no_time`, `cutting_the_log_steps_is_no_time` (the
+  reviewer's two cuts of the logs' B line: up the lane past its line and across to the
+  joker, 54.3 s against the B line's 60.3; from the mud chicane's end across to the
+  straight and the joker, 55.5 s),
   `the_lines_beside_and_across_b_lines_are_pinned`; the reviewer measured the lane
   without the joker, with the missed line's 10 s, as quicker than the whole B line, and
   the cut at the steps at 30.2 s against 57.1 s for the city car). The east bypass forks 23 m before
@@ -1695,9 +1700,18 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   crossed brings that step up, a gate's, a stop box's far or a stop line, or its line
   across a B line, puts the next one up); with a run going only spots not past the
   run's step qualify, so R never carries the car past a line it has not crossed, and
-  pressing it again never moves it forward. No cap on the distance: the nearest spot
+  pressing it again never moves it forward. The one exception: when the run's next
+  check is a station's end line, spots up to the next station's line qualify, and a car
+  put past the end has left the station (`Run::past_end`: a car stuck in the sand
+  berm's last metres goes out onto the hill's foot, not back before the whole berm).
+  Spots on the car's own line come first (`on_b_lane`: B lanes and jokers, or the
+  rest), any spot only if there is none: the reviewer found R on the log steps' A line
+  putting the car on their lane, beyond whose line the lap had no time
+  (`reset_on_the_log_steps_keeps_the_line`). No cap on the distance: the nearest spot
   that qualifies wins (within a few metres on the track; tens on the hill, where the
-  spots on the climb and the crest are not level). The reset adds 5 s to the penalties
+  spots on the climb and the crest are not level: 38.5 m at most, from the top of the
+  ruts back to the hill's foot, `reset_is_never_far_on_the_loop`, which allowed 30 m
+  while R could use the bypass beside them). The reset adds 5 s to the penalties
   (the owner's figure) and is not a jump: the run goes on; a teleport is never a line
   crossing (the run's last position is moved with the car).
 - **The Test Yard's ground.** Plain asphalt (the tyre's reference surface, 1.0) with two

@@ -146,6 +146,10 @@ pub struct Step {
 pub struct Rule {
     pub fence: Option<[[f64; 2]; 2]>,
     pub lane: Option<[[f64; 2]; 2]>,
+    /// A station's end shared by its A and B line (`circuit::Exit::shared`): the line,
+    /// and its wide line (the line missed). It counts once the car crossed the station's
+    /// line or its lane line.
+    pub end: Option<([[f64; 2]; 2], [[f64; 2]; 2])>,
 }
 
 /// A spot the R key may put the car on: a point of a way round (`circuit::Route`, the
@@ -252,8 +256,8 @@ impl Course {
                     });
                 }
             }
-            // Its end.
-            if let Some(x) = &s.exit {
+            // Its end (a shared one is a `Rule`).
+            if let Some(x) = s.exit.as_ref().filter(|x| !x.shared) {
                 steps.push(Step {
                     check: Check::Gate { a: x.a, b: x.b },
                     entry: None,
@@ -268,6 +272,10 @@ impl Course {
             rules.push(Rule {
                 fence: s.fence,
                 lane: s.lane,
+                end: s
+                    .exit
+                    .filter(|x| x.shared)
+                    .map(|x| ([x.a, x.b], widen(x.a, x.b, x.reach))),
             });
         }
         debug_assert_eq!(gate, c.gates.len());
@@ -397,8 +405,11 @@ impl Course {
         tag <= k
     }
 
-    /// Where the R key puts the car at `car`: the nearest spot (position and yaw) that is
-    /// behind the run (`behind`: R never carries the car past a line), clear of the cones
+    /// Where the R key puts the car at `car`: the nearest spot (position, yaw and tag) that
+    /// is behind the run (`behind`: R never carries the car past a line; the one exception
+    /// is a station's end line when that is the run's next check, the car stuck in the
+    /// station's tail: past it is the station left, `Run::past_end`), on the line the car
+    /// is on (not from the A line onto a B lane or back), clear of the cones
     /// (`cones`, where they stand now), the posts and the parked cars by `RESET_CLEAR`,
     /// on firm ground (no soil or a layer at most `FIRM_DEPTH` deep: not the mud, the sand
     /// or the ruts' loam; not in a dip such as the ford) and level (`LEVEL` under the
@@ -408,28 +419,45 @@ impl Course {
         car: [f64; 2],
         step: Option<usize>,
         cones: &[[f64; 2]],
-    ) -> Option<([f64; 2], f64)> {
+    ) -> Option<([f64; 2], f64, usize)> {
         let area = self.area();
+        let past_end = |tag: usize| {
+            step.is_some_and(|k| self.steps.get(k).is_some_and(|s| s.exit) && tag == k + 1)
+        };
         let d = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
         let mut near: Vec<(f64, &Spot)> = self
             .spots
             .iter()
-            .filter(|s| self.behind(s.tag, step))
+            .filter(|s| self.behind(s.tag, step) || past_end(s.tag))
             .map(|s| (d(s.p, car), s))
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        near.into_iter()
-            .map(|(_, s)| s)
-            .find(|s| {
-                cones.iter().all(|&c| d(c, s.p) >= RESET_CLEAR)
-                    && self
-                        .obstacles
-                        .iter()
-                        .all(|&(c, r)| d(c, s.p) >= RESET_CLEAR + r)
-                    && firm_and_level(area, s.p, s.yaw)
-            })
-            .map(|s| (s.p, s.yaw))
+        let ok = |s: &Spot| {
+            cones.iter().all(|&c| d(c, s.p) >= RESET_CLEAR)
+                && self
+                    .obstacles
+                    .iter()
+                    .all(|&(c, r)| d(c, s.p) >= RESET_CLEAR + r)
+                && firm_and_level(area, s.p, s.yaw)
+        };
+        // On the line the car is on: a car on a B lane back on a B lane, a car off one
+        // not onto one (beside the log steps, their lane is nearer than any level spot of
+        // the steps, and the lane is the other line). Only if there is no such spot,
+        // anywhere.
+        let line = |p: [f64; 2]| on_b_lane(area, p);
+        let car_line = line(car);
+        near.iter()
+            .map(|(_, s)| *s)
+            .find(|s| line(s.p) == car_line && ok(s))
+            .or_else(|| near.iter().map(|(_, s)| *s).find(|s| ok(s)))
+            .map(|s| (s.p, s.yaw, s.tag))
     }
+}
+
+/// Whether `p` is on a B line's own ground (a lane or a joker: `circuit-b-…`).
+fn on_b_lane(area: &Area, p: [f64; 2]) -> bool {
+    area.piece_at(p[0], p[1])
+        .is_some_and(|q| q.key.starts_with("circuit-b-"))
 }
 
 /// Firm and level for a car put down at `p` facing `yaw` (`Course::safe_spot`).
@@ -738,8 +766,9 @@ impl Run {
     /// it through its end (if it has one); on the A line not over a fence beside it, on
     /// the B line over its lane line (if it has those).
     pub fn came_through(&self, course: &Course, station: usize) -> bool {
-        let has_exit = course.steps.iter().any(|s| s.exit && s.station == station);
         let r = &course.rules[station];
+        let has_exit =
+            r.end.is_some() || course.steps.iter().any(|s| s.exit && s.station == station);
         self.entered[station]
             && (!has_exit || self.out[station])
             && (!self.fenced[station] || self.by_alt[station])
@@ -762,6 +791,19 @@ impl Run {
             self.resets += 1;
         }
         self.last = None;
+    }
+
+    /// The R key put the car on a spot tagged `tag` (`Course::safe_spot`): past the
+    /// station's end line when that was the next check (stuck in the station's tail, on
+    /// the sand berm's last metres, say), the station left through it.
+    pub fn past_end(&mut self, course: &Course, tag: usize) {
+        let Some(st) = course.steps.get(self.step) else {
+            return;
+        };
+        if self.phase == Phase::Running && st.exit && tag == self.step + 1 {
+            self.out[st.station] = true;
+            self.advance(course, &mut Vec::new());
+        }
     }
 
     /// The running clock [s] (0 before the start).
@@ -921,18 +963,23 @@ impl Run {
             }
         }
         // A car that crossed a station's own line and then turned onto its B lane (late
-        // onto the log steps' lane): its joker's line still makes that its B line, until
-        // the station's end.
-        if let Some(cur) = course.steps.get(self.step) {
-            let k = cur.station;
-            if cur.exit && !self.by_alt[k] {
-                let first = course.steps.iter().position(|s| s.station == k);
-                if first
-                    .and_then(|j| course.steps[j].alt_near)
+        // onto the log steps' lane, over its fence or its lane line; or anywhere before
+        // the station's end, while that is the next check): its joker's line still makes
+        // that its B line.
+        let cur = course.steps.get(self.step);
+        for (j, st) in course.steps.iter().enumerate() {
+            let k = st.station;
+            if !course.opens(j) || !self.entered[k] || self.by_alt[k] {
+                continue;
+            }
+            let late =
+                self.laned[k] || self.fenced[k] || cur.is_some_and(|c| c.exit && c.station == k);
+            if late
+                && st
+                    .alt_near
                     .is_some_and(|l| crosses(last.pos, o.pos, l[0], l[1]))
-                {
-                    self.by_alt[k] = true;
-                }
+            {
+                self.by_alt[k] = true;
             }
         }
         // The lines that are not checks: a fence, a lane (`Rule`).
@@ -941,6 +988,16 @@ impl Run {
                 |l: &Option<[[f64; 2]; 2]>| l.is_some_and(|l| crosses(last.pos, o.pos, l[0], l[1]));
             self.fenced[k] |= x(&r.fence);
             self.laned[k] |= x(&r.lane);
+            if let Some((l, wide)) = r.end {
+                if (self.entered[k] || self.laned[k]) && !self.out[k] {
+                    if crosses(last.pos, o.pos, l[0], l[1]) {
+                        self.out[k] = true;
+                    } else if crosses(last.pos, o.pos, wide[0], wide[1]) {
+                        self.out[k] = true;
+                        self.missed += 1;
+                    }
+                }
+            }
         }
         // A later check's line (or entry) crossed first: the ones before it are missed.
         // (The finish line of a lap only from the last station on: it is the start line,
@@ -1648,8 +1705,8 @@ mod tests {
                     d.path(&[add(p, gf, -1.0), add(p, gf, 1.0)]);
                 }
             }
-            // Out through its end.
-            if let Some(x) = &s.exit {
+            // Out through its end (the log steps': on the way home).
+            if let Some(x) = s.exit.as_ref().filter(|x| !x.shared) {
                 d.path(&through(d.p, x.a, x.b));
             }
             if s.key == "logs" {
@@ -1879,6 +1936,93 @@ mod tests {
         assert!(cut_any >= 7, "{cut_any} stations with an end line");
     }
 
+    /// The log steps' end lies where their hairpin meets the home straight, for both
+    /// lines, before the joker's fork. The reviewer's two cuts of the B line: up the
+    /// lane past its line, then across the steps and the land to the joker's hairpin
+    /// (54.3 s against the whole B line's 60.3 and the A line's 52.0, 4x4 with the lever
+    /// in); from the mud chicane's end across the land to the home straight, then the
+    /// joker. Neither goes through the station: no time. The whole B line and the A line
+    /// are times with nothing missed.
+    #[test]
+    fn cutting_the_log_steps_is_no_time() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let route = |k: &str| c.routes.iter().find(|r| r.key == k).unwrap().pts.clone();
+        let main = route("main");
+        let b = route("b-logs");
+        let near = |pts: &[[f64; 2]], q: [f64; 2]| {
+            let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+            (0..pts.len())
+                .min_by(|&a, &b| d(&pts[a]).total_cmp(&d(&pts[b])))
+                .unwrap()
+        };
+        let st = |k: &str| c.stations.iter().find(|s| s.key == k).unwrap();
+        let s0 = &c.stations[0];
+        let (f0, m0) = (dir(s0.yaw), mid(s0.a, s0.b));
+        // Once round: from the start line along `main` to its point `upto`, then `way`,
+        // then along `main` from the point nearest `way`'s end to the line.
+        let to = near(&main, add(m0, f0, -6.0));
+        let lap = |upto: usize, way: &[[f64; 2]]| {
+            let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+            d.go(add(m0, f0, 3.0), false);
+            let from = near(&main, add(m0, f0, 6.0));
+            d.path(&main[from..=upto]);
+            d.path(way);
+            let back = way.last().map_or(upto, |q| near(&main, *q)).max(upto);
+            d.path(&main[back + 1..=to]);
+            d.go(add(m0, f0, 3.0), false);
+            let f = d.finished();
+            assert_eq!(f.len(), 1, "the lap ends");
+            (f[0].2, d.run.missed)
+        };
+        let logs = st("logs");
+        let at_logs = near(&main, add(mid(logs.a, logs.b), dir(logs.yaw), -6.0));
+        // (The lane's points from a metre before the steps' line, a metre apart; the
+        // joker's after the straight's.)
+        let joker_line = logs.alt.unwrap();
+        let hairpin = near(&b, mid(joker_line[0], joker_line[1]));
+        let fork = (40..b.len())
+            .find(|&i| {
+                near(&main, b[i]) > 0 && {
+                    let q = main[near(&main, b[i])];
+                    (q[0] - b[i][0]).hypot(q[1] - b[i][1]) > 2.0
+                }
+            })
+            .unwrap();
+        // The A line and the whole B line.
+        assert_eq!(lap(to, &[]), (0, 0), "the A line");
+        assert_eq!(lap(at_logs, &b), (0, 0), "the B line");
+        // Cut 1: up the lane to 21 m, then straight to the joker's hairpin.
+        let mut cut = b[..=22].to_vec();
+        cut.extend_from_slice(&b[hairpin - 3..]);
+        assert_eq!(
+            lap(at_logs, &cut).0,
+            1,
+            "lane, then across to the joker: no time"
+        );
+        // Cut 2: from the mud chicane's end straight to the home straight 10 m before the
+        // joker's fork, and the joker.
+        let mud = st("mud").exit.unwrap();
+        let after_mud = near(&main, mid(mud.a, mud.b)) + 3;
+        let mut cut = vec![b[fork - 10]];
+        cut.extend_from_slice(&b[fork - 9..]);
+        assert_eq!(
+            lap(after_mud, &cut).0,
+            1,
+            "mud's end to the straight: no time"
+        );
+        // The A line cut across the log hairpin, from the top of the steps to the
+        // straight: no time either.
+        let top = near(&main, add(mid(logs.a, logs.b), dir(logs.yaw), 38.0));
+        let end = logs.exit.unwrap();
+        let on = near(&main, add(mid(end.a, end.b), dir(s0.yaw), 10.0));
+        assert_eq!(
+            lap(top, &[main[on]]).0,
+            1,
+            "across the log hairpin: no time"
+        );
+    }
+
     /// Where a station's line ends beside a B lane, and how far a line across a B line
     /// counts. Each case: the run waiting at the station's line, one crossing.
     #[test]
@@ -1963,7 +2107,9 @@ mod tests {
         // An end line: 2 m wide of it, out of the station with its line missed; on the
         // B lane's side (the mud chicane's right, the log steps' left), not out.
         for (i, st) in c.stations.iter().enumerate() {
-            let Some(x) = st.exit else { continue };
+            let Some(x) = st.exit.filter(|x| !x.shared) else {
+                continue;
+            };
             let j = course
                 .steps
                 .iter()
