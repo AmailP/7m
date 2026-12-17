@@ -24,6 +24,7 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
                     scene,
                     terrain,
                     path,
+                    modified: None,
                 }))
             })?;
         let sh = Arc::new(road_view::shared(&road.terrain, &road.scene));

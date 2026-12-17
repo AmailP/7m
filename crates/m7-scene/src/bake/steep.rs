@@ -147,10 +147,11 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
         let near = |p: P2| {
             grid.get(&cell(p)).is_some_and(|v| v.iter().any(|&i| seg_d(p, segs[i].0, segs[i].1) < 1.0))
                 || {
-                    // (the buildings whose first corner is within 60 m, from their 60 m cells)
+                    // (the buildings whose first corner is within 60 m, from their 60 m cells;
+                    // a cell more each way than that needs, against rounding at a cell edge)
                     let (cx, cz) = (((p[0] - 60.0) / 60.0).floor() as i64, ((p[1] - 60.0) / 60.0).floor() as i64);
-                    (cx..=cx + 2).any(|x| {
-                        (cz..=cz + 2).any(|z| {
+                    (cx - 1..=cx + 3).any(|x| {
+                        (cz - 1..=cz + 3).any(|z| {
                             by_corner.get(&(x, z)).is_some_and(|v| {
                                 v.iter().any(|&i| {
                                     let b = &buildings[i];

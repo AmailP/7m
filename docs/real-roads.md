@@ -337,3 +337,32 @@ M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shot
 (one line per picture: output file, `--at` pose, `look` and eye/target `EX,EY,EZ,TX,TY,TZ`.)
 `7m --scene tusa-village` also drives it. When the edit looks right, bake the full scene as
 above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
+
+The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s) and
+`cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s).
+
+### The edit loop
+
+Two terminals: the baker watching the map files, the game watching the scene file.
+
+```sh
+# 1: bake the region, then again after every save of the feature file or of
+#    data/tusa-cefalu/{osm,osm_extra,window}.json
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village --watch
+# 2: drive it; the scene is read again whenever the baker replaces it
+M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --watch-scene
+```
+
+The baker reads the lidar and the map extracts once and keeps them, so a pass after an
+edit skips that part. Each pass writes the scene to a temporary file and renames it into
+place, so the game never reads half a file; a pass that fails (a bad entry in the feature
+file) prints why and leaves the last good scene where it is. A watched pass gives the same
+bytes as a one-shot bake. The game looks at the file once a second; after a change it reads
+the file and builds its physics surface off the frame, then rebuilds the world round the
+car, which stays where it is, stopped (inside a wall or a parked car if the edit put one
+there: Backspace puts it back at the start). A scene left and driven again later shows the
+latest bake. From the save to the new picture takes the bake's time plus a second or two
+(Castel di Tusa: 12 s on the test machine). `--watch-scene` is not in the browser build.
+
+How a new place is declared, built and checked, and how a branch with a map in progress
+is brought up to date: [building-a-town.md](building-a-town.md).

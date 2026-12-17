@@ -205,15 +205,16 @@ fn bake_and_write(
     if let Some(parent) = out.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let part = out.with_extension("m7scene.part");
-    std::fs::write(&part, &bytes).map_err(|e| format!("{}: {e}", part.display()))?;
-    std::fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;
-    // The parking rows beside the scene, for the game (`feature_file::sidecar`).
+    // The parking rows beside the scene, for the game (`feature_file::sidecar`): first, so a
+    // game reading the new scene (`7m --watch-scene`) finds its rows.
     let (f, _) = m7_scene::bake::feature_file::for_bake(spec.name, features)?;
     if !f.parking_rows.is_empty() || !f.nose_in_rows.is_empty() {
         let p = m7_scene::bake::feature_file::write_sidecar(out, &f.parking())?;
         println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), f.parking_rows.len(), f.nose_in_rows.len());
     }
+    let part = out.with_extension("m7scene.part");
+    std::fs::write(&part, &bytes).map_err(|e| format!("{}: {e}", part.display()))?;
+    std::fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;
     println!(
         "wrote {} ({:.2} MB, fnv1a {:016x}) in {:.1} s",
         out.display(),

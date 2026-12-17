@@ -136,7 +136,10 @@ pub fn read_sidecar(scene_file: &Path) -> Option<ParkingRows> {
 pub fn write_sidecar(scene_file: &Path, rows: &ParkingRows) -> Result<PathBuf, String> {
     let p = sidecar(scene_file);
     let text = serde_json::to_string_pretty(rows).map_err(|e| e.to_string())?;
-    std::fs::write(&p, text + "\n").map_err(|e| format!("{}: {e}", p.display()))?;
+    // (whole or not at all: written beside it, then renamed into place)
+    let part = p.with_extension("json.part");
+    std::fs::write(&part, text + "\n").map_err(|e| format!("{}: {e}", part.display()))?;
+    std::fs::rename(&part, &p).map_err(|e| format!("{}: {e}", p.display()))?;
     Ok(p)
 }
 

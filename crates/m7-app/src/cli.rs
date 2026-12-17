@@ -352,6 +352,20 @@ pub static OPTIONS: &[Opt] = &[
         example: "--scene tusa-cefalu",
     },
     Opt {
+        name: "--watch-scene",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Start,
+        about: "Read the road scene again whenever its file changes (a map edit baked by\n\
+                `m7-bake --region ... --watch`): the world is rebuilt round the car, which stays\n\
+                where it is, stopped. Not in the browser.",
+        values: none,
+        default: "off",
+        needs: Some("--scene"),
+        check: any,
+        example: "--scene tusa-village --watch-scene",
+    },
+    Opt {
         name: "--at",
         short: None,
         takes: Takes::Value("WHERE"),

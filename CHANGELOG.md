@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
+  save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
+  reads the scene again whenever the baker replaces it, rebuilding the world round the car,
+  which stays where it is: an edit of Castel di Tusa is on screen about 12 s after the save
+  on the test machine. Region bakes are faster with the same output (Cefalù 30 s to 18 s).
+  `docs/building-a-town.md` describes how a place is made drivable.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %

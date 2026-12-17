@@ -1,0 +1,71 @@
+# Building a town on a real-road scene
+
+How a place on the SS113 (Castel di Tusa, Cefalù, and the places after them) is made
+drivable, and how a branch with a map in progress is brought up to date with the tools.
+The data and baking are in [real-roads.md](real-roads.md); where the data comes from and
+how to fetch it politely is in `.claude/skills/scene-data-sites/SKILL.md`.
+
+## The method
+
+Castel di Tusa took eleven rounds of: bake the region, render views from the street and
+from above, compare them with public photos of the same spots and with the orthophoto, fix
+the features file, the spec or the baker, and again. Photos and orthophotos are look and
+measuring references only: never copied into the repository or a scene, never traced.
+
+1. **Declare the place** in `crates/m7-scene/src/bake/spec.rs`:
+   - an `Area` (name, place, radius, grow, outline). `outline: &[]` builds the streets of
+     the OSM `landuse=residential` polygons near the place; a drawn `outline` (latitude,
+     longitude points, as `CEFALU_OUTLINE`) is for a town whose built-up polygon is larger
+     than the part to drive, and also turns on the lidar town blocks (`features::town_blocks`:
+     the houses of the blocks the map lacks);
+   - a `RegionPreset` (`--region NAME`) with its own scene name and box;
+   - a `SceneId` for that scene name in `crates/m7-app/src/scene.rs` (key, label, `ALL`)
+     and the match arms the compiler asks for.
+   Add each entry at the end of its list, in a block of its own: several places are built
+   on separate branches at once.
+2. **Edit with the loop** ([real-roads.md](real-roads.md#the-edit-loop)):
+   `m7-bake --region NAME --watch` and `7m --scene <its scene> --watch-scene`.
+3. **Features the map lacks** (squares, car parks, quays, walls, parking rows) go into
+   `crates/m7-scene/features/<scene>.ron`, in a commented section per place.
+4. **Drives**: headless street drives beside the village ones (`cargo test --release -p
+   m7-app village_ -- --ignored`) must be clean: no contact, no wheel off the paving.
+5. **The rest unchanged**: bake the full scene and compare it with one baked before the
+   change; outside the place nothing may differ.
+
+## Bringing a branch with a map in progress up to date
+
+These changes to the baker's spec and the game's scene list came with Cefalù and the edit
+loop. A branch made before them meets them as merge conflicts in `spec.rs` and
+`scene.rs`; the scene file format and the features file did not change.
+
+- **`Area` has an `outline` field.** Add `outline: &[]` to every `Area` the branch
+  declares: it keeps the residential polygons, as before.
+- **Region presets are `RegionPreset` structs**, not `(&str, [f64; 4])` tuples:
+  `("village", [x0, z0, x1, z1])` becomes
+  `RegionPreset { name: "village", scene: "tusa-village", bbox: [x0, z0, x1, z1] }`.
+  Each preset names the scene it is written under; a new preset gets a scene name of its
+  own (before, every region was written as `tusa-village`), and that name needs a
+  `SceneId` in the game to be driven.
+- **The game's scene cache is replaceable** (`scene::road`, `scene::read`,
+  `scene::replace`): code that called `scene::road` keeps working. A scene can now be
+  dropped and another read in its place during a run, so a cache of anything worked out
+  from a scene must not key on its address alone (as `parking::for_road` did; it keeps a
+  `Weak` of the scene's physics surface now) and should follow `Sim::scene_gen`.
+- **New options**: `m7-bake --watch`, `7m --watch-scene`. Nothing to change for them.
+
+Then rebake the region and the full scene from the branch's feature file and compare
+them with bakes made before the update. The tools themselves change no bytes (checked on
+the Castel di Tusa and Cefalù region bakes); the data did change with Cefalù (the window
+reaches north to N 4211000, and the town-block houses come only for an area with a drawn
+outline), so look at any difference before trusting it.
+
+## Round log
+
+Each place keeps a short log of its rounds here: what was compared, what was wrong, what
+changed.
+
+### Cefalù (in progress)
+
+- Round 1: centre and seafront drawn as an outline; 144 streets (19.4 km), 990 OSM
+  buildings and 1450 lidar town houses in 433 blocks. Corso Ruggero reads right (houses
+  lining the street); OSM lacks most old-town buildings and the cathedral.

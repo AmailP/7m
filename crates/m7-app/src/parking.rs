@@ -1267,18 +1267,29 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
     cx.placed
 }
 
-/// The parked vehicles of a road scene (computed once per scene).
+/// The parked vehicles of a road scene (computed once per loaded scene: a scene read
+/// again, `--watch-scene`, is placed again).
 pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
-    static CACHE: Mutex<Vec<(usize, Arc<Vec<Parked>>)>> = Mutex::new(Vec::new());
-    let key = Arc::as_ptr(&road.terrain) as usize;
-    if let Some((_, v)) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
-        return v.clone();
+    // (keyed on the scene's physics surface: the `Weak` keeps its address from being
+    // reused while the entry is there; entries of dropped scenes go)
+    type Entry = (std::sync::Weak<m7_scene::SceneTerrain>, Arc<Vec<Parked>>);
+    static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let mine = |k: &std::sync::Weak<m7_scene::SceneTerrain>| std::ptr::eq(k.as_ptr(), Arc::as_ptr(&road.terrain));
+    {
+        let mut c = CACHE.lock().unwrap();
+        c.retain(|(k, _)| k.strong_count() > 0);
+        if let Some((_, v)) = c.iter().find(|(k, _)| mine(k)) {
+            return v.clone();
+        }
     }
     let t0 = bevy::platform::time::Instant::now();
-    if let Some(r) = feature_file::read_sidecar(&road.path) {
+    {
+        // (a scene baked without parking rows has none: an earlier read's go)
         let mut rows = ROWS.lock().unwrap();
         rows.retain(|(n, _)| *n != road.scene.name);
-        rows.push((road.scene.name.clone(), r));
+        if let Some(r) = feature_file::read_sidecar(&road.path) {
+            rows.push((road.scene.name.clone(), r));
+        }
     }
     let v = Arc::new(place(&road.scene, &road.terrain));
     let counts: Vec<String> = summary(&road.scene, &road.terrain, &v)
@@ -1293,10 +1304,10 @@ pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
         counts.join(", ")
     );
     let mut c = CACHE.lock().unwrap();
-    if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
+    if let Some((_, v)) = c.iter().find(|(k, _)| mine(k)) {
         return v.clone();
     }
-    c.push((key, v.clone()));
+    c.push((Arc::downgrade(&road.terrain), v.clone()));
     v
 }
 

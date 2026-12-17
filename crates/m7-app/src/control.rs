@@ -779,14 +779,15 @@ pub fn control_system(
 }
 
 /// A road scene entered on the default setup: one hint toast that the built-in `road`
-/// setup exists (the setup is never switched automatically).
+/// setup exists (the setup is never switched automatically; not again when the scene is
+/// only read again, `--watch-scene`).
 pub fn setup_hint_system(
     sim: Res<SimRes>,
     mut ui: ResMut<ControlUi>,
     time: Res<Time>,
     mut seen: Local<Option<u32>>,
 ) {
-    let gen = sim.0.scene_gen;
+    let gen = sim.0.scene_gen.wrapping_sub(sim.0.scene_reloads);
     if *seen == Some(gen) {
         return;
     }

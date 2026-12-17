@@ -104,6 +104,8 @@ mod rewind;
 mod road_eval;
 mod road_view;
 mod scene;
+#[cfg(not(target_arch = "wasm32"))]
+mod scene_watch;
 mod scenery_view;
 mod selftest;
 mod shaping;
@@ -681,6 +683,12 @@ fn run(args: Vec<String>) {
                 cli::fail(&format!("--scene {}: {e}", id.key()));
             }
         }
+    }
+
+    // `--watch-scene`: read the road scene again when `m7-bake --watch` replaces its file.
+    #[cfg(not(target_arch = "wasm32"))]
+    if args.iter().any(|a| a == "--watch-scene") {
+        scene_watch::install(&mut app);
     }
 
     // `--at WHERE`: this run's start in this scene (`Sim::set_start`); a car change and the
