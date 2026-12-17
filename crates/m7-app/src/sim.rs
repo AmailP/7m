@@ -96,14 +96,11 @@ pub struct Sim {
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
     /// only what the driver does with it. Kept across car and setup changes.
     pub shift_assist: bool,
-    /// The cup hatchback's tyres and engine (`cars::CupOptions`): what it is fitted with
-    /// when chosen. Kept across car changes. While it is the car they follow what is
-    /// fitted, however that changed (`set_cup_tyres`, `set_cup_engine`, a setup loaded or
-    /// reset, the control channel: `apply_params`); `cup_options_changed` marks a change
-    /// for saving (`cars::save_cup_options_on_change`).
-    pub cup_tyres: crate::tuning::CupTyres,
-    pub cup_engine: &'static str,
-    pub cup_options_changed: bool,
+    /// The parts each car keeps from one choice of it to the next (`cars::options::Holder::Kept`:
+    /// the cup hatchback's tyres and engine). While a car that keeps parts is driven they
+    /// follow what is fitted, however that changed (`apply_params`, `set_engine`), and a
+    /// change is marked for saving (`cars::options::save_on_change`).
+    pub kept: crate::cars::options::KeptParts,
 }
 
 /// Low-pass cutoff for the force-feedback signals [Hz].
@@ -134,11 +131,11 @@ impl Sim {
             .iter()
             .map(|&c| Cone::new(c, terrain.height(c[0], c[1])))
             .collect();
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarKind::default().params());
         car.set_terrain(terrain.clone());
         let mut sim = Sim {
             car,
-            kind: CarKind::Roadster,
+            kind: CarKind::default(),
             car_gen: 0,
             layout,
             terrain,
@@ -165,9 +162,7 @@ impl Sim {
             steer_rate: 0.0,
             resets: 0,
             shift_assist: true,
-            cup_tyres: crate::tuning::CupTyres::Slick,
-            cup_engine: "1.6c",
-            cup_options_changed: false,
+            kept: Default::default(),
             start_at: None,
         };
         sim.reset_to_start();
@@ -226,10 +221,8 @@ impl Sim {
         if kind == self.kind {
             return;
         }
-        let mut p = match kind {
-            CarKind::CupHatchback => crate::cars::cup_params(self.cup_tyres, self.cup_engine),
-            _ => kind.params(),
-        };
+        // (A car that keeps parts from one choice to the next comes with them.)
+        let mut p = crate::cars::options::kept_params(kind, self);
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = self.shift_assist;
         }
@@ -243,50 +236,19 @@ impl Sim {
         self.reset_to_start();
     }
 
-    /// The cup hatchback's tyres: fitted now if it is the car (at the set's usual
-    /// pressures, the other settings kept), and whenever it is chosen.
-    pub fn set_cup_tyres(&mut self, set: crate::tuning::CupTyres) -> Result<(), String> {
-        if self.kind == CarKind::CupHatchback {
-            let mut p = self.car.params().clone();
-            crate::tuning::fit_cup_tyres(&mut p, set);
-            self.apply_params(p)?;
-        } else if self.cup_tyres != set {
-            self.cup_tyres = set;
-            self.cup_options_changed = true;
-        }
+    /// Swap the engine by code (one of the car's, `cars::CarKind::engines`); a car that
+    /// keeps its engine keeps this one.
+    pub fn set_engine(&mut self, code: &str) -> Result<(), String> {
+        let e = self.kind.engine(code)?;
+        self.car.set_engine(e);
+        self.follow_kept();
         Ok(())
     }
 
-    /// The cup hatchback's engine by code: swapped now if it is the car, and whenever it is
-    /// chosen.
-    pub fn set_cup_engine(&mut self, code: &str) -> Result<(), String> {
-        let e = CarKind::CupHatchback.engine(code)?;
-        if self.kind == CarKind::CupHatchback {
-            self.car.set_engine(e);
-            self.sync_cup_options();
-        } else if self.cup_engine != e.id {
-            self.cup_engine = crate::cars::cup_engine_by_code(e.id).unwrap_or("1.6c");
-            self.cup_options_changed = true;
-        }
-        Ok(())
-    }
-
-    /// While the cup hatchback is the car: its options take the tyres and engine now
-    /// fitted, and a change is marked for saving. The one place they follow the car, so
-    /// every way of changing them (key, drawer, control channel, setups) keeps them in
-    /// step.
-    fn sync_cup_options(&mut self) {
-        if self.kind != CarKind::CupHatchback {
-            return;
-        }
-        let p = self.car.params();
-        let tyres = crate::tuning::cup_tyres(p).unwrap_or(self.cup_tyres);
-        let engine = crate::cars::cup_engine_by_code(p.engine.id).unwrap_or(self.cup_engine);
-        if (tyres, engine) != (self.cup_tyres, self.cup_engine) {
-            self.cup_tyres = tyres;
-            self.cup_engine = engine;
-            self.cup_options_changed = true;
-        }
+    /// While a car that keeps parts is driven: they follow what is fitted now
+    /// (`cars::options::follow`).
+    fn follow_kept(&mut self) {
+        crate::cars::options::follow(self);
     }
 
     /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
@@ -595,7 +557,7 @@ impl Sim {
             cb.assist = self.shift_assist;
         }
         self.car.apply_params(p)?;
-        self.sync_cup_options();
+        self.follow_kept();
         Ok(true)
     }
 
@@ -670,10 +632,9 @@ impl Sim {
             return;
         }
         let t = self.car.telemetry();
-        // The traction aid watches the rear wheels' spin; on the cup hatchback, the front
-        // ones it drives. (The hatchback 4x4 in front drive is still watched at the rear,
-        // as before: its tuning and self-test lines rest on that.)
-        let driven = if self.kind == CarKind::CupHatchback { 0..2 } else { 2..4 };
+        // The traction aid watches the spin of the wheels of the car's own axle
+        // (`cars::CarDef::traction_axle`).
+        let driven = self.kind.def().traction_axle.wheels();
         let rear_slip = driven.map(|i| t.wheels[i].kappa).fold(f64::NEG_INFINITY, f64::max);
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
         self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
@@ -701,11 +662,8 @@ impl Sim {
             self.pending_down -= 1;
         }
 
-        // (The cup hatchback's outline follows the tyres fitted.)
-        let shape = match crate::tuning::cup_tyres(self.car.params()) {
-            Some(set) => crate::contact::cup_hatch_shape(set),
-            None => self.kind.shape(),
-        };
+        // (The outline for the parameters fitted: the cup hatchback's follows its tyres.)
+        let shape = (self.kind.def().shape)(self.car.params());
         let kin = CarKin::with_shape(&self.car, shape);
 
         // Static world contacts.

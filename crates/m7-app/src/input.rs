@@ -16,7 +16,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (crate::wheel::track_raw, gather_input, crate::cars::save_cup_options_on_change)
+            (crate::wheel::track_raw, gather_input, crate::cars::options::save_on_change)
                 .chain()
                 .in_set(crate::Stage::Input),
         );
@@ -349,47 +349,32 @@ pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
     sim.reset_cones();
 }
 
-/// The engine key: the car's next engine (the cup hatchback: cup <-> free intake, saved
-/// with its other options by `cars::save_cup_options_on_change` in game runs; the
-/// roadster: 2.0 l <-> 1.6 l); a car with one engine is left as it is. The touch menu's
-/// engine row comes here too.
+/// The engine key: the next of the car's engines (the roadster's 2.0 l <-> 1.6 l, the cup
+/// hatchback's cup <-> free intake); a car with one engine is left as it is. A car that
+/// keeps its engine saves it with its other options in game runs
+/// (`cars::options::save_on_change`), and the swap is logged. The touch menu's engine row
+/// comes here too.
 pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
-    if sim.kind == crate::cars::CarKind::CupHatchback {
-        let next = if sim.cup_engine == "1.6c" {
-            "1.6f"
-        } else {
-            "1.6c"
-        };
-        if sim.set_cup_engine(next).is_ok() {
-            info!("engine: {}", sim.car.params().engine.name);
-        }
-    } else if sim.kind.engine_swap() {
-        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4
-        // have one engine).
-        use m7_physics::engine::EngineParams;
-        let next = if sim.car.params().engine.id == "2.0" {
-            EngineParams::i4_1600()
-        } else {
-            EngineParams::i4_2000()
-        };
-        sim.car.set_engine(next);
+    if !sim.kind.engine_swap() {
+        return;
+    }
+    let next = crate::cars::options::next_engine(sim.kind, sim.car.params().engine.id);
+    if sim.set_engine(next).is_ok() && crate::cars::options::keeps_parts(sim.kind) {
+        info!("engine: {}", sim.car.params().engine.name);
     }
 }
 
-/// The sunroof key: the city car's fabric roof opens or closes, saved with its other
-/// options unless `persist` is off (the other cars have none: nothing happens, false).
-/// The touch layer's ROOF button comes here too.
+/// The sunroof key: a roof that opens (the city car's fabric roof) opens or closes, saved
+/// with the car's other options unless `persist` is off (a car without one: nothing
+/// happens, false). The touch layer's ROOF button comes here too.
 pub(crate) fn open_close_sunroof(sim: &crate::sim::Sim, persist: bool) -> bool {
     if !crate::cars::toggle_sunroof(sim.kind) {
         return false;
     }
-    let o = crate::cars::city_options_now(sim.shift_assist);
-    info!(
-        "sunroof: {}",
-        if o.sunroof_open { "open" } else { "closed" }
-    );
+    let open = crate::cars::options::roof_open(sim.kind).unwrap_or(false);
+    info!("sunroof: {}", if open { "open" } else { "closed" });
     if persist {
-        if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
+        if let Err(e) = crate::cars::options::save_now(sim.kind, sim) {
             warn!("{e}");
         }
     }
@@ -451,12 +436,12 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     let alpha = (rel[0] * right[0] + rel[1] * right[1]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
     let wb = sim.car.params().wheelbase;
     let delta = (2.0 * wb * alpha.sin() / look).atan();
-    // Road-wheel angle at full lock (rack travel scales the 24.7 deg of the base car;
-    // another car's from its steering geometry).
-    let full = if sim.kind == crate::cars::CarKind::Roadster {
-        (24.7 * sim.car.params().steering.rack_travel / 0.050).to_radians()
-    } else {
-        sim.car.info().full_lock_deg.abs().to_radians()
+    // Road-wheel angle at full lock (`cars::CarDef::autodrive_full_lock`: on the roadster
+    // rack travel scales the 24.7 deg of the base car; another car's from its steering
+    // geometry).
+    let full = match sim.kind.def().autodrive_full_lock {
+        Some(f) => f(sim.car.params()),
+        None => sim.car.info().full_lock_deg.abs().to_radians(),
     };
     r.steer = (delta / full).clamp(-1.0, 1.0);
     // Target speed: 50 km/h, less where the road ahead bends tightly (lateral 0.6 g).
@@ -824,10 +809,9 @@ mod tests {
         assert_eq!(id(&w), "2.0");
         let mut w = world(sim_with(CarKind::CupHatchback));
         press(&mut w, KeyCode::KeyL);
-        assert_eq!(w.resource::<crate::SimRes>().0.cup_engine, "1.6f");
         assert_eq!(id(&w), "1.6f");
         press(&mut w, KeyCode::KeyL);
-        assert_eq!(w.resource::<crate::SimRes>().0.cup_engine, "1.6c");
+        assert_eq!(id(&w), "1.6c");
         let mut w = world(sim_with(CarKind::CityCar));
         let before = id(&w);
         press(&mut w, KeyCode::KeyL);

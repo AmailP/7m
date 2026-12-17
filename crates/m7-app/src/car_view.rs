@@ -75,7 +75,7 @@ pub struct CarRoot;
 #[derive(Component)]
 pub struct CarVisual;
 #[derive(Component)]
-struct BodyPart;
+pub(crate) struct BodyPart;
 #[derive(Component)]
 struct WheelVis(usize);
 #[derive(Component)]
@@ -100,66 +100,69 @@ struct TiedRod {
 /// The steering wheel: turns about its column (`axis`, through `centre`, chassis frame)
 /// by the steering-wheel angle.
 #[derive(Component)]
-struct SteeringWheelVis {
-    centre: Vec3,
-    axis: Vec3,
+pub(crate) struct SteeringWheelVis {
+    pub(crate) centre: Vec3,
+    pub(crate) axis: Vec3,
     /// The wheel's frame at rest (its mesh's X along `axis`, +Y up the rim).
-    base: Quat,
+    pub(crate) base: Quat,
 }
 
 /// The city car's speedometer needle: turns about the dial's normal (`axis`, through
 /// `centre`, chassis frame) with the road speed.
 #[derive(Component)]
-struct SpeedoNeedle {
-    centre: Vec3,
-    axis: Vec3,
+pub(crate) struct SpeedoNeedle {
+    pub(crate) centre: Vec3,
+    pub(crate) axis: Vec3,
     /// The needle's frame pointing straight up the dial.
-    base: Quat,
+    pub(crate) base: Quat,
 }
 
 /// The city car's gear lever: leans about its `pivot` (chassis frame) into the gear's
 /// place in the gate, moving there over a moment (`lean`: forwards, to the right).
 #[derive(Component)]
-struct GearLeverVis {
-    pivot: Vec3,
+pub(crate) struct GearLeverVis {
+    pub(crate) pivot: Vec3,
     /// The lever's frame in neutral.
-    base: Quat,
-    lean: Vec2,
+    pub(crate) base: Quat,
+    pub(crate) lean: Vec2,
     /// Where the gate puts it in a gear (`city_cabin::lever_lean`, `cup_cabin::lever_lean`).
-    gate: fn(i32) -> (f32, f32),
+    pub(crate) gate: fn(i32) -> (f32, f32),
 }
 
 /// The cup hatchback's rev counter needle: turns about the dial's normal (`axis`, through
 /// `centre`, chassis frame) with the engine speed, on a scale to `max` rpm.
 #[derive(Component)]
-struct RevNeedle {
-    centre: Vec3,
-    axis: Vec3,
+pub(crate) struct RevNeedle {
+    pub(crate) centre: Vec3,
+    pub(crate) axis: Vec3,
     /// The needle's frame pointing straight up the dial.
-    base: Quat,
-    max: f32,
+    pub(crate) base: Quat,
+    pub(crate) max: f32,
 }
 
 /// One of the cup hatchback's shift lights, lit from `rpm` (`cup_cabin::shift_lamp_rpm`).
 #[derive(Component)]
-struct ShiftLamp {
-    rpm: f32,
+pub(crate) struct ShiftLamp {
+    pub(crate) rpm: f32,
 }
 
 /// The city car's fabric roof as drawn: how far open it is (0 closed, 1 folded right
-/// back; it follows `cars::city_sunroof_open` in `SUNROOF_SECONDS`), and the cloth's two
-/// meshes: the closed roof's own, and the one rebuilt while it moves and when open.
+/// back; it follows the car's roof option, `cars::options::roof_open`, in
+/// `SUNROOF_SECONDS`), and the cloth's two meshes: the closed roof's own, and the one
+/// rebuilt while it moves and when open.
 #[derive(Component)]
-struct Sunroof {
-    open: f32,
-    closed: Handle<Mesh>,
-    moving: Handle<Mesh>,
-    lining: Handle<Mesh>,
+pub(crate) struct Sunroof {
+    /// The car whose roof it is (its `cars::options::Role::Roof` option).
+    pub(crate) car: crate::cars::CarKind,
+    pub(crate) open: f32,
+    pub(crate) closed: Handle<Mesh>,
+    pub(crate) moving: Handle<Mesh>,
+    pub(crate) lining: Handle<Mesh>,
 }
 
 /// A part that the roof's state shows or hides.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
-enum RoofPart {
+pub(crate) enum RoofPart {
     /// The cloth, outside: always there, its mesh follows the roof.
     Fabric,
     /// The cloth's underside, seen from the cabin while it moves.
@@ -181,7 +184,7 @@ impl RoofPart {
         }
     }
 
-    fn visibility(self, open: f32) -> Visibility {
+    pub(crate) fn visibility(self, open: f32) -> Visibility {
         if self.shown(open) {
             Visibility::Inherited
         } else {
@@ -199,31 +202,11 @@ fn sunroof_eased(open: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The model's frame of the city car (ground, footprint centre) in its chassis frame: the
-/// driven car's wheel centres on the physics model's at rest (`spawn_prop_car` works the
-/// same out for any car; the test `city_car_drawn_where_physics_says` holds this to it).
-pub const CITY_MODEL_OFFSET: [f32; 2] = [-0.065, -0.014];
-
-/// The city car driver's eyes in the chassis frame (`city_cabin::EYE` in the model's).
-pub const CITY_EYE: [f32; 3] = [
-    crate::city_cabin::EYE.x + CITY_MODEL_OFFSET[0],
-    crate::city_cabin::EYE.y + CITY_MODEL_OFFSET[1],
-    crate::city_cabin::EYE.z,
-];
-
-/// The glass material's colour for a car drawn from its vehicle model, in body `mode`.
-/// The city car's glass is clear in the model, a faint cool tint here, about a quarter
-/// opaque (an estimate by eye: the cabin shows through, the glass still reads as glass);
-/// the other models' glass is dark, so theirs is the model's colour, lighter in the
-/// see-through modes to show the frame.
-fn glass_colour(city: bool, mode: BodyMode) -> Color {
-    let solid = mode == BodyMode::Solid;
-    if city {
-        Color::srgba(0.75, 0.82, 0.88, if solid { 0.25 } else { 0.12 })
-    } else {
-        Color::srgba(1.0, 1.0, 1.0, if solid { 0.62 } else { 0.15 })
-    }
-}
+/// The roadster's screen: a light blue tint, fainter in the see-through body modes.
+const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
+    solid: Color::srgba(0.6, 0.85, 1.0, 0.28),
+    see_through: Color::srgba(0.6, 0.85, 1.0, 0.12),
+};
 
 #[derive(Resource)]
 struct CarAssets {
@@ -232,8 +215,8 @@ struct CarAssets {
     /// A cabin with a material of its own (the city car's), see-through with the body.
     /// The city car's cabin materials (paint and bright parts; black trim).
     cabin_mat: Vec<Handle<StandardMaterial>>,
-    /// The paint the car was drawn in (`cars::city_car_colour` for the city car,
-    /// `cars::cup_livery` for the cup hatchback).
+    /// The paint the car was drawn in (`cars::CarKind::paint`: the city car's paint, the
+    /// cup hatchback's livery).
     paint: usize,
     /// The tyres' radius its wheels were drawn at [m] (the cup hatchback's two tyre sets
     /// differ; the other cars draw their prop's).
@@ -247,8 +230,9 @@ struct CarAssets {
     car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
-    /// The city car: its glass is clear (`vehicles::CITY_CLEAR_GLASS`), tinted here.
-    city: bool,
+    /// How the glass material is tinted in each body mode (the model's own,
+    /// `vehicles::GlassTint`; the roadster's screen has its own).
+    glass: crate::vehicles::GlassTint,
     /// The physics tick and exaggeration the frame mesh was last built at.
     frame_built: Option<(u64, f64)>,
 }
@@ -590,9 +574,17 @@ fn spawn_kind(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    match sim.kind.prop() {
-        None => spawn_roadster(commands, sim, meshes, materials),
-        Some((kind, colour)) => spawn_prop_car(commands, sim, meshes, materials, kind, colour),
+    match sim.kind.def().body {
+        Body::Own(spawn) => spawn(commands, sim, meshes, materials),
+        Body::Vehicle(kind, cabin) => spawn_prop_car(
+            commands,
+            sim,
+            meshes,
+            materials,
+            kind,
+            cabin,
+            sim.kind.paint(),
+        ),
     }
 }
 
@@ -616,7 +608,8 @@ fn respawn_car(
     spawn_kind(&mut commands, &sim.0, &mut meshes, &mut materials);
 }
 
-fn spawn_roadster(
+/// The roadster's own model (`Body::Own`).
+pub fn spawn_roadster(
     commands: &mut Commands,
     sim: &Sim,
     meshes: &mut Assets<Mesh>,
@@ -636,7 +629,7 @@ fn spawn_roadster(
         ..default()
     });
     let glass_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.6, 0.85, 1.0, 0.28),
+        base_color: ROADSTER_GLASS.colour(BodyMode::Solid),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.1,
         double_sided: true,
@@ -777,7 +770,7 @@ fn spawn_roadster(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: true,
-        city: false,
+        glass: ROADSTER_GLASS,
         frame_built: None,
     });
 }
@@ -792,6 +785,7 @@ fn spawn_prop_car(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     kind: crate::vehicles::VehicleKind,
+    cabin: &Cabin,
     colour: usize,
 ) {
     use crate::vehicles;
@@ -809,20 +803,10 @@ fn spawn_prop_car(
         / 4.0;
     let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
     let offset = Vec3::new(phys.x - model.x, phys.y - model.y, 0.0);
-    let city = kind == vehicles::VehicleKind::CityCar;
-    let cup = kind == vehicles::VehicleKind::CupHatchback;
-    // (The city car's fabric roof is a part of its own: it opens. The cup hatchback's bare
-    // cabin is a part of its own: drawn without the roof's shadow.)
-    let (vm, fabric, cup_cabin) = if city {
-        let (vm, fabric) = vehicles::build_driven_city(colour);
-        (vm, Some(fabric), None)
-    } else if cup {
-        crate::cup_cabin::set_model_offset([offset.x, offset.y]);
-        let (vm, cabin) = vehicles::build_driven_cup(colour);
-        (vm, None, Some(cabin))
-    } else {
-        (vehicles::build_driven(kind, colour), None, None)
-    };
+    // (The cabin's own parts come with the body: the city car's fabric roof, which opens;
+    // the cup hatchback's bare cabin, drawn without the roof's shadow.)
+    let (vm, extra) = (cabin.build)(kind, colour, offset);
+    let glass_tint = vm.tint;
     let paint = vehicles::PALETTE[colour % vehicles::PALETTE.len()].1;
     let body_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -831,7 +815,7 @@ fn spawn_prop_car(
     });
     // Glass one-sided (clear from inside), see-through from outside.
     let glass_mat = materials.add(StandardMaterial {
-        base_color: glass_colour(city, BodyMode::Solid),
+        base_color: glass_tint.colour(BodyMode::Solid),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.12,
         reflectance: 0.7,
@@ -847,18 +831,13 @@ fn spawn_prop_car(
         perceptual_roughness: 0.55,
         ..default()
     });
-    let (wheel_c, axis, base) = if city {
-        crate::city_cabin::wheel_place()
-    } else if cup {
-        crate::cup_cabin::wheel_place()
-    } else {
-        steering_wheel_place()
-    };
-    // The city car's cabin: its own materials, a little glossy for the painted metal and
-    // the ivory and bright parts, dull for the black trim (carpet, vinyl, rubber), and
-    // lit as if the roof cast no shadow into it (the shell is one-sided and the sun would
-    // leave it black), so the body-colour dashboard reads as paint.
-    let cabin_mats: Vec<Handle<StandardMaterial>> = if city || cup {
+    let wheel = (cabin.wheel_place)();
+    // A cabin with materials of its own (the city car's, the cup hatchback's): a little
+    // glossy for the painted metal and the ivory and bright parts, dull for the black trim
+    // (carpet, vinyl, rubber), and lit as if the roof cast no shadow into it (the shell is
+    // one-sided and the sun would leave it black), so the body-colour dashboard reads as
+    // paint.
+    let cabin_mats: Vec<Handle<StandardMaterial>> = if cabin.own_materials {
         [0.45, 0.95]
             .map(|perceptual_roughness| {
                 materials.add(StandardMaterial {
@@ -871,7 +850,6 @@ fn spawn_prop_car(
     } else {
         Vec::new()
     };
-    let cabin_mat = cabin_mats.first().cloned();
     commands
         .spawn((
             CarRoot,
@@ -893,177 +871,21 @@ fn spawn_prop_car(
                 MeshMaterial3d(glass_mat.clone()),
                 at,
             ));
-            if let (Some(cabin), Some(cabin_mat)) = (cup_cabin, &cabin_mat) {
-                use crate::cup_cabin as cc;
-                use bevy::light::NotShadowReceiver;
-                let mat = || MeshMaterial3d(cabin_mat.clone());
-                let dull = || MeshMaterial3d(cabin_mats[1].clone());
-                let (painted, trim) = crate::city_cabin::split_trim(cabin);
-                p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat(), at));
-                p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(trim.build())), dull(), at));
-                let dials = sim.kind.dials();
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    Mesh3d(meshes.add(cc::pod(dials.tacho_max, dials.redline).build())),
-                    dull(),
+            (cabin.spawn)(
+                p,
+                CabinParts {
+                    sim,
+                    meshes: &mut *meshes,
+                    materials: &mut *materials,
+                    body_mat: &body_mat,
+                    cabin_mats: &cabin_mats,
+                    offset,
                     at,
-                ));
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    SteeringWheelVis {
-                        centre: wheel_c + offset,
-                        axis,
-                        base,
-                    },
-                    Mesh3d(meshes.add(cc::steering_wheel().build())),
-                    dull(),
-                    Transform::from_translation(wheel_c + offset).with_rotation(base),
-                ));
-                let (centre, axis, base) = cc::rev_place();
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    RevNeedle {
-                        centre: centre + offset,
-                        axis,
-                        base,
-                        max: dials.tacho_max,
-                    },
-                    Mesh3d(meshes.add(cc::rev_needle().build())),
-                    mat(),
-                    Transform::from_translation(centre + offset).with_rotation(base),
-                ));
-                // Lit shift lamps: glowing (unlit) over the dark ones in the pod.
-                let lit = materials.add(StandardMaterial {
-                    base_color: Color::WHITE,
-                    unlit: true,
-                    ..default()
-                });
-                let limiter = car.params().engine.limiter_rpm as f32;
-                for (k, (c, n)) in cc::shift_lamps().into_iter().enumerate() {
-                    let [r, g, b] = cc::shift_lamp_colour(k);
-                    p.spawn((
-                        BodyPart,
-                        ShiftLamp { rpm: cc::shift_lamp_rpm(k, limiter) },
-                        Mesh3d(meshes.add(cc::lamp_disc(c, n, [r, g, b, 1.0]).build())),
-                        MeshMaterial3d(lit.clone()),
-                        at,
-                        Visibility::Hidden,
-                    ));
-                }
-                let (pivot, base) = cc::lever_place();
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    GearLeverVis {
-                        pivot: pivot + offset,
-                        base,
-                        lean: Vec2::ZERO,
-                        gate: cc::lever_lean,
-                    },
-                    Mesh3d(meshes.add(cc::gear_lever().build())),
-                    dull(),
-                    Transform::from_translation(pivot + offset).with_rotation(base),
-                ));
-            } else if let Some(cabin_mat) = &cabin_mat {
-                use crate::city_cabin as cc;
-                use bevy::light::NotShadowReceiver;
-                let mat = || MeshMaterial3d(cabin_mat.clone());
-                // The roof as it stands (no folding when the car is put down), and what
-                // follows it: the cloth, and the cabin under a closed roof or an open one.
-                let open = if crate::cars::city_sunroof_open() { 1.0 } else { 0.0 };
-                let closed = meshes.add(fabric.unwrap_or_default().build());
-                let moving = meshes.add(vehicles::city_fabric(1.0).build());
-                let lining = meshes.add(cc::fabric_lining(0.5).build());
-                let cloth = if open > 0.0 { moving.clone() } else { closed.clone() };
-                let (painted, trim) = cc::split_trim(cc::cabin(paint));
-                let (mut painted_open, mut trim_open) = cc::split_trim(cc::cabin_open(paint));
-                cc::sky_lit(&mut painted_open);
-                cc::sky_lit(&mut trim_open);
-                let mut frame = cc::roof_frame(paint);
-                cc::sky_lit(&mut frame);
-                p.spawn((BodyPart, Sunroof { open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
-                    .with_children(|r| {
-                        let part = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
-                        r.spawn((part(RoofPart::Fabric), Mesh3d(cloth), MeshMaterial3d(body_mat.clone())));
-                        r.spawn((part(RoofPart::Lining), NotShadowReceiver, Mesh3d(lining), mat()));
-                        r.spawn((part(RoofPart::CabinClosed), NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat()));
-                        r.spawn((
-                            part(RoofPart::CabinClosed),
-                            NotShadowReceiver,
-                            Mesh3d(meshes.add(trim.build())),
-                            MeshMaterial3d(cabin_mats[1].clone()),
-                        ));
-                        for m in [painted_open, frame] {
-                            r.spawn((part(RoofPart::CabinOpen), NotShadowReceiver, Mesh3d(meshes.add(m.build())), mat()));
-                        }
-                        r.spawn((
-                            part(RoofPart::CabinOpen),
-                            NotShadowReceiver,
-                            Mesh3d(meshes.add(trim_open.build())),
-                            MeshMaterial3d(cabin_mats[1].clone()),
-                        ));
-                    });
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    SteeringWheelVis {
-                        centre: wheel_c + offset,
-                        axis,
-                        base,
-                    },
-                    Mesh3d(meshes.add(cc::steering_wheel().build())),
-                    mat(),
-                    Transform::from_translation(wheel_c + offset).with_rotation(base),
-                ));
-                let (centre, axis, base) = cc::speedo_place();
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    SpeedoNeedle {
-                        centre: centre + offset,
-                        axis,
-                        base,
-                    },
-                    Mesh3d(meshes.add(cc::needle().build())),
-                    mat(),
-                    Transform::from_translation(centre + offset).with_rotation(base),
-                ));
-                let (pivot, base) = cc::lever_place();
-                p.spawn((
-                    BodyPart,
-                    NotShadowReceiver,
-                    GearLeverVis {
-                        pivot: pivot + offset,
-                        base,
-                        lean: Vec2::ZERO,
-                        gate: cc::lever_lean,
-                    },
-                    Mesh3d(meshes.add(cc::gear_lever().build())),
-                    mat(),
-                    Transform::from_translation(pivot + offset).with_rotation(base),
-                ));
-            } else {
-                p.spawn((
-                    BodyPart,
-                    Mesh3d(meshes.add(hatch_cabin())),
-                    MeshMaterial3d(body_mat.clone()),
-                    at,
-                ));
-                p.spawn((
-                    BodyPart,
-                    SteeringWheelVis {
-                        centre: wheel_c + offset,
-                        axis,
-                        base,
-                    },
-                    Mesh3d(meshes.add(steering_wheel_mesh())),
-                    MeshMaterial3d(body_mat.clone()),
-                    Transform::from_translation(wheel_c + offset).with_rotation(base),
-                ));
-            }
+                    wheel,
+                    paint,
+                    extra,
+                },
+            );
             p.spawn((
                 FrameVis,
                 Mesh3d(meshes.add(MeshBuilder::placeholder())),
@@ -1148,21 +970,93 @@ fn spawn_prop_car(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: false,
-        city,
+        glass: glass_tint,
         frame_built: None,
     });
 }
 
-/// The tyre the cup hatchback's wheels are drawn as: (radius, section width) [m] of the
-/// set on its front axle (slick or road); None for the other cars (their prop's wheels
-/// are the physics' size).
+/// How a car is drawn (`cars::CarDef::body`).
+pub enum Body {
+    /// Its own model, spawned by this (the roadster's).
+    Own(fn(&mut Commands, &Sim, &mut Assets<Mesh>, &mut Assets<StandardMaterial>)),
+    /// From a vehicle model (`vehicles`) on the physics' wheel centres, with this cabin.
+    Vehicle(crate::vehicles::VehicleKind, &'static Cabin),
+}
+
+/// A driven vehicle model's cabin (`Body::Vehicle`): how the body is built with the cabin's
+/// own parts (the model's kind, its palette colour and the model's frame in the chassis
+/// frame), where the steering wheel sits, whether the cabin has materials of its own, and
+/// what is spawned inside.
+pub struct Cabin {
+    pub build: fn(
+        crate::vehicles::VehicleKind,
+        usize,
+        Vec3,
+    ) -> (crate::vehicles::VehicleMesh, Option<MeshBuilder>),
+    pub wheel_place: fn() -> (Vec3, Vec3, Quat),
+    pub own_materials: bool,
+    pub spawn: fn(&mut ChildSpawnerCommands, CabinParts),
+}
+
+/// What a cabin is spawned with: the body's material, the cabin's own (glossy, dull), the
+/// model's frame in the chassis frame (`offset`, `at`), the steering wheel's place, the
+/// paint, and the cabin's part built with the body.
+pub struct CabinParts<'a> {
+    pub sim: &'a Sim,
+    pub meshes: &'a mut Assets<Mesh>,
+    pub materials: &'a mut Assets<StandardMaterial>,
+    pub body_mat: &'a Handle<StandardMaterial>,
+    pub cabin_mats: &'a [Handle<StandardMaterial>],
+    pub offset: Vec3,
+    pub at: Transform,
+    pub wheel: (Vec3, Vec3, Quat),
+    pub paint: [f32; 4],
+    pub extra: Option<MeshBuilder>,
+}
+
+/// The hatchback 4x4's cabin: its shell's inside and a period two-spoke steering wheel
+/// (`cars::CarDef::body`; the other cars' cabins are in their own modules, `city_cabin`,
+/// `cup_cabin`).
+pub const HATCHBACK_CABIN: Cabin = Cabin {
+    build: |kind, colour, _| (crate::vehicles::build_driven(kind, colour), None),
+    wheel_place: steering_wheel_place,
+    own_materials: false,
+    spawn: spawn_hatchback_cabin,
+};
+
+fn spawn_hatchback_cabin(p: &mut ChildSpawnerCommands, parts: CabinParts) {
+    let CabinParts {
+        meshes,
+        body_mat,
+        offset,
+        at,
+        wheel: (wheel_c, axis, base),
+        ..
+    } = parts;
+    p.spawn((
+        BodyPart,
+        Mesh3d(meshes.add(hatch_cabin())),
+        MeshMaterial3d(body_mat.clone()),
+        at,
+    ));
+    p.spawn((
+        BodyPart,
+        SteeringWheelVis {
+            centre: wheel_c + offset,
+            axis,
+            base,
+        },
+        Mesh3d(meshes.add(steering_wheel_mesh())),
+        MeshMaterial3d(body_mat.clone()),
+        Transform::from_translation(wheel_c + offset).with_rotation(base),
+    ));
+}
+
+/// The tyre the car's wheels are drawn as, (radius, section width) [m]
+/// (`cars::CarDef::drawn_tyre`: the cup hatchback's slick or road set); None for the
+/// other cars (their vehicle model's wheels are the physics' size).
 fn drawn_tyre(sim: &Sim) -> Option<(f32, f32)> {
-    use m7_physics::cars::cup_hatchback as ch;
-    (sim.kind == crate::cars::CarKind::CupHatchback).then(|| {
-        let r = sim.car.params().tyre_front.radius;
-        let w = if (r - ch::ROAD_RADIUS).abs() < 1e-6 { ch::ROAD_WIDTH } else { ch::SLICK_WIDTH };
-        (r as f32, w as f32)
-    })
+    sim.kind.def().drawn_tyre.map(|f| f(sim.car.params()))
 }
 
 /// Where the hatchback's steering wheel sits in its model's frame (ground, footprint
@@ -1707,18 +1601,22 @@ fn rev_transform(n: &RevNeedle, rpm: f32) -> Transform {
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
-/// The city car's fabric roof follows `cars::city_sunroof_open`: the cloth slides back
-/// into its folds (or forward again) in `SUNROOF_SECONDS`, its mesh rebuilt as it goes;
-/// the lining over the opening goes with it, and the cabin is the open roof's as soon as
-/// the cloth leaves the screen's top.
+/// The city car's fabric roof follows its roof option (`cars::options::roof_open`): the
+/// cloth slides back into its folds (or forward again) in `SUNROOF_SECONDS`, its mesh
+/// rebuilt as it goes; the lining over the opening goes with it, and the cabin is the open
+/// roof's as soon as the cloth leaves the screen's top.
 fn update_sunroof(
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut q_roof: Query<(&mut Sunroof, &Children)>,
     mut q_parts: Query<(&RoofPart, &mut Visibility, &mut Mesh3d)>,
 ) {
-    let want = if crate::cars::city_sunroof_open() { 1.0 } else { 0.0 };
     for (mut roof, children) in &mut q_roof {
+        let want = if crate::cars::options::roof_open(roof.car).unwrap_or(false) {
+            1.0
+        } else {
+            0.0
+        };
         if roof.open == want {
             continue;
         }
@@ -1781,16 +1679,7 @@ fn apply_body_mode(
         }
     }
     if let Some(mut g) = materials.get_mut(&assets.glass_mat) {
-        g.base_color = if assets.roadster {
-            Color::srgba(
-                0.6,
-                0.85,
-                1.0,
-                if mode == BodyMode::Solid { 0.28 } else { 0.12 },
-            )
-        } else {
-            glass_colour(assets.city, mode)
-        };
+        g.base_color = assets.glass.colour(mode);
     }
     for mut v in &mut q_body {
         *v = if mode == BodyMode::FrameOnly {
@@ -2006,7 +1895,7 @@ mod tests {
     /// poses, so the rear wheels lean as their swinging arms move (the camber the physics
     /// reports is the camber drawn, and it changes with the load in the turn) and the
     /// front ones steer; its body is on the chassis, the model's frame where
-    /// `CITY_MODEL_OFFSET` says; the steering wheel turns with the steering, the
+    /// `city_cabin::MODEL_OFFSET` says; the steering wheel turns with the steering, the
     /// speedometer's needle shows the road speed, the gear lever goes where the gearbox is.
     #[test]
     fn city_car_drawn_where_physics_says() {
@@ -2032,8 +1921,8 @@ mod tests {
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
             let off = sw.centre - cc::wheel_place().0;
-            assert!((off.x - CITY_MODEL_OFFSET[0]).abs() < 0.004 && (off.y - CITY_MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
-            let eye = Vec3::from_array(CITY_EYE) - Vec3::new(CITY_MODEL_OFFSET[0], CITY_MODEL_OFFSET[1], 0.0);
+            assert!((off.x - crate::city_cabin::MODEL_OFFSET[0]).abs() < 0.004 && (off.y - crate::city_cabin::MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
+            let eye = Vec3::from_array(crate::city_cabin::CHASSIS_EYE) - Vec3::new(crate::city_cabin::MODEL_OFFSET[0], crate::city_cabin::MODEL_OFFSET[1], 0.0);
             assert!((eye - cc::EYE).length() < 1e-6);
         }
         // Camber of a drawn wheel against the drawn body [rad]: its axle's lean out of
@@ -2150,12 +2039,17 @@ mod tests {
             assert!(swing > 1.0, "rear wheel {side}: camber drawn moved only {swing:.2} deg");
         }
         // Repainted: the drawn car is replaced, the cabin with it.
-        let was = crate::cars::city_car_colour();
-        crate::cars::set_city_paint((was + 1) % crate::vehicles::CLASSIC_COLOURS);
-        app.update();
-        app.update();
-        assert_eq!(count(&mut app), (4, 0, 1, 1, 1));
-        crate::cars::set_city_paint(was);
+        {
+            let _lock = crate::cars::SUNROOF_TEST_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let was = crate::cars::city_car_colour();
+            crate::cars::set_city_paint((was + 1) % crate::vehicles::CLASSIC_COLOURS);
+            app.update();
+            app.update();
+            assert_eq!(count(&mut app), (4, 0, 1, 1, 1));
+            crate::cars::set_city_paint(was);
+        }
         // Another car: no cabin parts left behind.
         app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::Hatchback4x4);
         app.update();
@@ -2304,7 +2198,7 @@ mod tests {
             let built = format!("{:?}", sim.car.params());
             let p = m7_physics::CarParams::cup_hatchback();
             assert_eq!(built, format!("{p:?}"), "the app's cup hatchback is the physics crate's");
-            assert_eq!(crate::tuning::cup_tyres(sim.car.params()), Some(crate::tuning::CupTyres::Slick));
+            assert_eq!(crate::tuning::tyres_of(sim.kind, sim.car.params()).map(|t| t.key()), Some("slick"));
         }
         // Roll (+: right side down) and pitch (+: nose up) of a rotation [deg].
         let rp = |q: Quat| {

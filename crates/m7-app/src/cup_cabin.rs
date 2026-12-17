@@ -314,3 +314,112 @@ pub fn gear_lever() -> MeshBuilder {
     ball(&mut b, Vec3::Y * LEVER_LEN, 0.024, Vec3::ONE);
     b
 }
+
+// The cabin in the drawn car (`car_view::Body::Vehicle`).
+
+use crate::car_view::{
+    BodyPart, Cabin, CabinParts, GearLeverVis, RevNeedle, ShiftLamp, SteeringWheelVis,
+};
+
+/// The cup hatchback's cabin as drawn (`cars::CarDef::body`): the bare race cabin, its rev counter with shift lights,
+/// steering wheel and lever.
+pub const CABIN: Cabin = Cabin {
+    build: |_, colour, offset| {
+        set_model_offset([offset.x, offset.y]);
+        let (vm, cabin) = crate::vehicles::build_driven_cup(colour);
+        (vm, Some(cabin))
+    },
+    wheel_place,
+    own_materials: true,
+    spawn,
+};
+
+fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
+    let CabinParts {
+        sim,
+        meshes,
+        materials,
+        cabin_mats,
+        offset,
+        at,
+        wheel: (wheel_c, axis, base),
+        extra,
+        ..
+    } = parts;
+    let (Some(cabin), Some(cabin_mat)) = (extra, cabin_mats.first()) else {
+        return;
+    };
+    let car = &sim.car;
+    use bevy::light::NotShadowReceiver;
+    let mat = || MeshMaterial3d(cabin_mat.clone());
+    let dull = || MeshMaterial3d(cabin_mats[1].clone());
+    let (painted, trim) = crate::city_cabin::split_trim(cabin);
+    p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat(), at));
+    p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(trim.build())), dull(), at));
+    let dials = sim.kind.dials();
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        Mesh3d(meshes.add(pod(dials.tacho_max, dials.redline).build())),
+        dull(),
+        at,
+    ));
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        SteeringWheelVis {
+            centre: wheel_c + offset,
+            axis,
+            base,
+        },
+        Mesh3d(meshes.add(steering_wheel().build())),
+        dull(),
+        Transform::from_translation(wheel_c + offset).with_rotation(base),
+    ));
+    let (centre, axis, base) = rev_place();
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        RevNeedle {
+            centre: centre + offset,
+            axis,
+            base,
+            max: dials.tacho_max,
+        },
+        Mesh3d(meshes.add(rev_needle().build())),
+        mat(),
+        Transform::from_translation(centre + offset).with_rotation(base),
+    ));
+    // Lit shift lamps: glowing (unlit) over the dark ones in the pod.
+    let lit = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        ..default()
+    });
+    let limiter = car.params().engine.limiter_rpm as f32;
+    for (k, (c, n)) in shift_lamps().into_iter().enumerate() {
+        let [r, g, b] = shift_lamp_colour(k);
+        p.spawn((
+            BodyPart,
+            ShiftLamp { rpm: shift_lamp_rpm(k, limiter) },
+            Mesh3d(meshes.add(lamp_disc(c, n, [r, g, b, 1.0]).build())),
+            MeshMaterial3d(lit.clone()),
+            at,
+            Visibility::Hidden,
+        ));
+    }
+    let (pivot, base) = lever_place();
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        GearLeverVis {
+            pivot: pivot + offset,
+            base,
+            lean: Vec2::ZERO,
+            gate: lever_lean,
+        },
+        Mesh3d(meshes.add(gear_lever().build())),
+        dull(),
+        Transform::from_translation(pivot + offset).with_rotation(base),
+    ));
+}
