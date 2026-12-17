@@ -9,7 +9,7 @@ use super::ground::Rng;
 use super::input::{Node, Way};
 use super::line::{self, P2};
 use crate::format::{prop, roof, wall, Building, Cover, CoverGrid, Prop, Tree, Wall};
-use crate::terrain::SceneTerrain;
+use crate::terrain::{SceneTerrain, Surface};
 use std::f64::consts::PI;
 
 // ---------------------------------------------------------------------------------------
@@ -1382,9 +1382,21 @@ fn modelled_by_scene(t: &SceneTerrain, w: &Way, p: P2) -> bool {
 /// which another road comes closer); a crossing gets a sign for each direction. The sign
 /// stands on that traffic's right: on the verge of the scene road the traffic is on (the
 /// one most nearly parallel to it), moved back along the road until clear of every
-/// formation, or 3 m right of an OSM road's centre line. A milestone stands on the side
-/// of the scene road its node is on, facing across the road.
+/// formation, or 3 m right of an OSM road's centre line. Where that finds no clear ground
+/// within 30 m (a wide junction's paving, a second carriageway or a slip lane alongside),
+/// the sign stands at the first clear ground straight out to the traffic's right of the
+/// node, up to `SIGN_OUT` away; with none there either it is left out: no sign stands on a
+/// carriageway. A milestone stands on the side of the scene road its node is on, facing
+/// across the road.
 pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) -> (Vec<Prop>, Vec<String>) {
+    /// How far to the right of its node a sign may stand [m].
+    const SIGN_OUT: f64 = 20.0;
+    // Ground a sign can stand on: clear of every formation and not a carriageway (near a
+    // junction surface's border the formation distance alone does not tell).
+    let clear = |q: P2| t.formation_gap(q[0], q[1]) >= 0.25 && !matches!(t.surface(q[0], q[1]).0, Surface::Asphalt | Surface::Paint | Surface::Stone);
+    // The first clear ground straight out from `p` along the unit vector `right`.
+    let out_to_clear = |p: P2, right: P2| (1..=(SIGN_OUT / 0.5) as usize).map(|k| [p[0] + 0.5 * k as f64 * right[0], p[1] + 0.5 * k as f64 * right[1]]).find(|q| clear(*q));
+    let (mut moved_out, mut left_out) = (0usize, 0usize);
     let mut out = Vec::new();
     let mut rep = Vec::new();
     let names = ["milestone", "stop", "give way", "speed limit", "crossing"];
@@ -1525,6 +1537,16 @@ pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) 
                     st += back * 0.5;
                     q = verge_point(t, r, st, side, 0.3);
                 }
+                if !clear(q) {
+                    let Some(c) = out_to_clear(p, right) else {
+                        left_out += 1;
+                        rep.push(format!("  {label}: no clear ground on the traffic's right within 30 m back along road {r} or {SIGN_OUT} m out from the node, left out"));
+                        continue;
+                    };
+                    moved_out += 1;
+                    q = c;
+                    st = s;
+                }
                 placed.push(Placed { p: q, yaw, road: r, s: st, side, on: "scene road" });
             } else {
                 // An OSM road (or a node beside one): 3 m right of the node, moved back
@@ -1538,6 +1560,15 @@ pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) 
                         break;
                     }
                     q = [q[0] - 0.5 * h[0], q[1] - 0.5 * h[1]];
+                }
+                if !clear(q) {
+                    let Some(c) = out_to_clear(p, right) else {
+                        left_out += 1;
+                        rep.push(format!("  {label}: no clear ground on the traffic's right within 30 m back along its road or {SIGN_OUT} m out from the node, left out"));
+                        continue;
+                    };
+                    moved_out += 1;
+                    q = c;
                 }
                 let (rr, s2, d2, _) = t.nearest_section(q[0], q[1]).unwrap_or((r0, s0, d0, ryaw0));
                 placed.push(Placed { p: q, yaw, road: rr, s: s2, side: if d2 < 0.0 { -1.0 } else { 1.0 }, on: "OSM road" });
@@ -1565,7 +1596,7 @@ pub fn props(nodes: &[Node], ways: &[Way], minor: &[Vec<P2>], t: &SceneTerrain) 
         per[(p.kind as usize).min(4)] += 1;
     }
     let mut head = vec![format!(
-        "props: {} (milestones {}, stop {}, give way {}, speed limit {}, crossing {}); yaw = the way the sign's face points",
+        "props: {} (milestones {}, stop {}, give way {}, speed limit {}, crossing {}); yaw = the way the sign's face points; {moved_out} signs with no clear ground back along their road stand straight out from their node, {left_out} with none there either left out",
         out.len(),
         per[0],
         per[1],
