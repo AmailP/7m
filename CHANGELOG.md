@@ -23,6 +23,8 @@
   (`m7-bake --scene busa`, see docs/real-roads.md).
   For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
   stray road-number tags, take a circle as a drivable area and start on a side street.
+  The credits on the help card and in `SCENE-LICENCE.md` name the Autonomous Province of
+  Trento's lidar (CC BY 4.0) beside the Tusa scene's sources.
 - Road signs no longer stand on the carriageway where a junction's paving or a second
   lane left them no room at the edge of their road: they stand at the first clear ground
   to the right of their crossing, or are left out (bakes from now on).

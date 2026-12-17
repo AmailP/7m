@@ -368,6 +368,20 @@ baked; it is not published and not in the packages.
 two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (83 MB).
 `m7-bake --info FILE` lists the scene's lakes with their levels.
 
+**Attribution and licence**, in the same form as the Tusa scene's (in the scene file, in
+the help overlay, in [SCENE-LICENCE.md](../SCENE-LICENCE.md)):
+
+- Terrain: Provincia Autonoma di Trento — LiDAR PAT 2014 / 2018 (terrain and first-return
+  surface models), CC BY 4.0. Modified: averaged onto the scene grid, roads carved in,
+  lake beds drawn.
+- Roads, lakes, buildings, land cover: © OpenStreetMap contributors (ODbL).
+- Panorama, and the levels of the lakes beyond the lidar: "Contains modified Copernicus
+  DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided
+  under COPERNICUS by the European Union and ESA".
+- No orthophotos or satellite imagery were used.
+- The baked file is a database derived from OpenStreetMap, offered under the Open
+  Database License 1.0 with these credits.
+
 **Lakes** (`bake/water.rs`). A scene may have lakes and reservoirs, each a body of water at
 its own level, beside the sea or without one (the Busa has no sea: `sea_level` is then
 `format::NO_SEA` and no sea is drawn).
