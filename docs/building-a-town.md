@@ -59,6 +59,12 @@ the Castel di Tusa and Cefalù region bakes); the data did change with Cefalù (
 reaches north to N 4211000, and the town-block houses come only for an area with a drawn
 outline), so look at any difference before trusting it.
 
+## Where this is going
+
+`docs/scene-pipeline.md` proposes listed inputs, rules switched on per area, hand-made
+overrides kept in the feature file with their basis, and a report of what changed (a
+design note awaiting the owner's approval).
+
 ## Round log
 
 Each place keeps a short log of its rounds here: what was compared, what was wrong, what
