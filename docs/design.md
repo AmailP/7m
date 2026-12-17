@@ -615,19 +615,25 @@ front tyres hold off at their rest loads, the rears about 0.75 times. A firm sto
 g from 60 km/h puts 42 mm on the front wheels; their bump rubbers touch at 72 mm. A
 full-throttle start in 1st leaves the front wheels 1230 N of their 2560 N, 58 mm drooped.
 On a 40 m radius: understeer 0.84 deg/g over 0.1-0.3 g; roll 8.2 deg/g, inside the 4-9
-deg/g band set before running (the springs, bar and roll axis alone about 6, the tyres,
+deg/g band set before running at the rule's middle (the springs, bar and roll axis alone about 6, the tyres,
 the body's twist and the CG's sideways shift the rest); the rear jacks up 38 mm/g, a miss
 against the 40-100 mm/g band (hand 72 mm/g at small g); past 0.3 g the steer drops under
 Ackermann on the slow run up the circle (oversteer from about 0.35 g), while held steady
 at each level it stays 0.2-1.4 deg over Ackermann but for one level near neutral at 0.45
-g; the limit, 0.55 g, at the lower edge of the 0.55-0.80 g band: the high rear roll centre
+g; the limit, 0.554 g, inside the 0.55-0.80 g band at the rule's middle, 0.004 g from
+its lower edge: the high rear roll centre
 leaves the inner rear wheel little of its load, and the open differential gives the outer
 no more drive than the inner can take, so the inner wheel spins up and the bus drifts
 wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 4 %, sideslip at
 most 5.2 deg, no spin, the rear settling as the gears' lift goes. Trail braking does not
 spin. With the first front springs (6.9 kN/m) the roll was 10.6 deg/g and the limit 0.49
 g, both misses; those springs were not chosen for any of these figures, nor are the
-present ones.
+present ones. Across the rule's range (`flat_ride_ratio_sensitivity`, printed): at 1.10
+(1.56 Hz, 21.5 kN/m) understeer 0.85 deg/g, roll 7.97 deg/g, limit 0.5640 g; at 1.15
+0.84, 8.21, 0.5544; at 1.20 (1.43 Hz, 18.0 kN/m) 0.83, 8.43, 0.5502. Roll is inside its
+band over the whole range; the limit is inside it over the whole range too, but at 1.20
+by only 0.0002 g, on its lower edge, so the limit's hit rests on the rule's middle or
+stiffer. Understeer hardly moves.
 
 At the gross load the model trims its springs to the design height, as for every car; on
 the unladen bus's springs (`gross_load_on_the_unladen_springs`) the gross load settles the
@@ -706,7 +712,7 @@ description, so a new car needs no change to the stepping code. The parts:
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
-  lever. On the four cars with rear drums the torque comes from an estimated
+  lever. On the five cars with rear drums the torque comes from an estimated
   lever-and-cable linkage, the same for all of them but for the race-trim cup
   hatchback's hand lever (`driveline::handbrake_hw`), and
   each car's own drums: 400 N at the grip (assumed as a hard one-armed pull; it is the
@@ -717,7 +723,8 @@ description, so a new car needs no change to the stepping code. The parts:
   about 5 in the drum, the strut just below the wheel cylinder; the mean of the two
   shoes): 3822 N a shoe, against the 1560 to 2850 N the wheel cylinders give at full
   pedal. Times the car's shoe factor and drum radius: 707 Nm on the hatchback 4x4, 650
-  on the city car, 688 on the cup hatchback's road trim, 874 on the saloon. The race-trim
+  on the city car, 688 on the cup hatchback's road trim, 874 on the saloon, 955 on the bus
+  (its drums sit on the wheel side of the hub gears, so no gear ratio multiplies it). The race-trim
   cup hatchback has a lever of its own, 9 to 1 (an assumed part of its spec: an upright
   competition lever, grip about 400 mm from the pivot, pin about 45 mm, on the
   production cables and drums): 4914 N a shoe and 1017 Nm on its race linings (the
@@ -731,7 +738,7 @@ description, so a new car needs no change to the stepping code. The parts:
   What this rests on. No drawing or measurement of any of these linkages was found: the
   three linkage figures are what such linkages usually are, not one car's, and the
   torque moves in proportion to each. A maker sizes the linkage to the car; one linkage
-  for four cars makes the torque follow the drum radius alone, so the light city car
+  for five cars makes the torque follow the drum radius alone, so the light city car
   (3.2 times what holding it on a 20 % slope takes with four people aboard, 820 kg)
   probably gets more than it had. The only outside check is a floor, not a confirmation: the rules ask a
   hand-operated parking brake to hold the laden car on a slope (20 % today, 18 % in
@@ -742,17 +749,18 @@ description, so a new car needs no change to the stepping code. The parts:
   what a rear wheel holds off at its rest load, and a full pull in a straight line
   locked neither rear wheel on the city car, the cup hatchback and the saloon and one
   on the hatchback 4x4. Now it locks both on every car in a straight line from 30 to
-  140 km/h (130 on the 4x4, 80 on the city car), in gear and with the clutch pedal
-  down. At
+  140 km/h (130 on the 4x4, 80 on the city car, 100 on the bus), in gear and with the
+  clutch pedal down. At
   the rest loads the torque is 1.39 of the need on the city car, 1.38 on the 4x4, 1.28
-  on the roadster, 1.12 on the race-trim cup hatchback on slicks, 0.99 on the saloon and 0.92 on the cup
-  hatchback's road trim: on the last two the wheels lock as the car slows and
+  on the roadster, 1.12 on the race-trim cup hatchback on slicks, 1.04 on the bus, 0.99 on
+  the saloon and 0.92 on the cup hatchback's road trim: on the last two the wheels lock as the car slows and
   the weight leaves them. With 10 % less torque all of them still lock both rears in a
-  straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car), the saloon
-  after up to 1.1 s (the handbrake test prints it; the turn was rerun for the race-trim cup hatchback
-  only).
-  In a turn (60 km/h, 30 % of the lock) every car locks both and turns about 135 to 200
-  degrees in two seconds. With the production lever (791 Nm, 0.87 of the rest-load
+  straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car, 100 on the
+  bus), the saloon after up to 1.1 s, the bus after 0.55 to 0.68 s at 860 Nm (the
+  handbrake test prints it; the turn was rerun for the race-trim cup hatchback only).
+  In a turn (60 km/h, 30 % of the lock) every car locks both. The other cars turn about
+  135 to 200 degrees in two seconds; the bus turns 83 (one rear stops after 0.30 s, the
+  other after 0.84 s; why it turns less has not been measured). With the production lever (791 Nm, 0.87 of the rest-load
   need) the race-trim cup hatchback locked only its inside rear there: the slick on
   the loaded outside wheel held the torque off and the car turned about 70 degrees
   (a test keeps that case). With the 4x4's lever in, the rigid transfer shares the torque over four tyres
@@ -1992,7 +2000,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   contact) are measured from this mesh, as the other cars' (see the body contact notes):
   eight pairs, three of them on the centreline; the skin stands at most 3.9 cm past the
   contact points and tyres (it was 18.2 cm). If the mesh changes they are to be measured
-  again (`skin_points_where_the_drawn_body_is` holds the measured places).
+  again (`skin_points_at_their_measured_places` holds the measured places).
 - The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
   drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
   deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base

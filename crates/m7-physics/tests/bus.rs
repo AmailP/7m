@@ -1277,6 +1277,43 @@ fn steady_state_cornering_and_jacking() {
     assert!((-0.046..-0.030).contains(&jack), "jacking {jack}");
 }
 
+/// The flat-ride rule asks the rear to ride 10 to 20 % above the front; the bus takes the
+/// middle, 1.15 (`bu::FLAT_RIDE_RATIO`). The front rate from 1.10 and 1.20 beside it, with
+/// the cornering figures of `steady_state_cornering_and_jacking` for each (the same
+/// circle, the same linear range). Printed, not asserted: the chosen ratio does not
+/// follow from these figures.
+#[test]
+fn flat_ride_ratio_sensitivity() {
+    println!("ratio, front Hz, front torsion Nm/rad, wheel kN/m: understeer deg/g, roll deg/g, limit g (40 m)");
+    for ratio in [1.10, 1.15, 1.20] {
+        let mut p = CarParams::bus();
+        // The rate goes with the square of the frequency; the frequency with 1 / ratio.
+        let scale = (bu::FLAT_RIDE_RATIO / ratio).powi(2);
+        let Suspension::TwinTrailingArm(t) = &mut p.front.suspension else {
+            panic!("the bus's front is a twin trailing arm");
+        };
+        t.torsion_rate = bu::front_torsion_rate() * scale;
+        let rate = t.torsion_rate;
+        let (pts, ay_max) = constant_radius(Car::new(p), 40.0);
+        let lin: Vec<_> = pts
+            .iter()
+            .filter(|p| (0.1..0.3).contains(&p.lat_g))
+            .collect();
+        let k = slope(
+            &lin.iter()
+                .map(|p| (p.lat_g, p.steer_less_ack))
+                .collect::<Vec<_>>(),
+        )
+        .to_degrees();
+        let roll = slope(&lin.iter().map(|p| (p.lat_g, p.roll)).collect::<Vec<_>>()).to_degrees();
+        println!(
+            "  {ratio:.2}  {:.3} Hz  {rate:.0}  {:.1}: understeer {k:.2}, roll {roll:.2}, limit {ay_max:.4}",
+            bu::REAR_RIDE_HZ / ratio,
+            1e-3 * bu::front_wheel_rate() * scale
+        );
+    }
+}
+
 fn sideslip(car: &Car) -> f64 {
     let v = car.chassis_pose().rotation.inverse() * car.velocity();
     v.z.atan2(v.x)

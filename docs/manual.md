@@ -345,7 +345,8 @@ behind:
   throttle in third, 18 mm in fourth. With the steering held still it keeps its line.
 - The brakes are drums without a servo. A pedal pressed progressively locks a rear
   wheel first, above about 0.8 g, and the tail then wants to come round; a pedal
-  stamped on locks all four within half a second, the front ones a moment sooner. From
+  stamped on at 60 km/h locks the fronts first, after about 0.2 s, and the rears after
+  about half a second (0.47 and 0.59 s in the self-test). From
   80 km/h it takes about 32 m.
 - Fully laden (nine aboard and luggage, 2070 kg) the bus sits about 75 mm lower at the
   front and 85 mm at the back, the front on its bump rubbers. The game's runs are with
@@ -403,7 +404,7 @@ there) and down when released.
 - With the rears locked the tail has almost no side grip: with any steering on, the car
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
   30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later
-  (the bus, tall and long in the wheelbase, about 80).
+  (the bus about 80).
   The cup hatchback in race trim has a longer handbrake lever than the road car: with
   the road car's lever its slicks grip too well, and the loaded outside rear would
   keep turning in a turn.
@@ -413,11 +414,12 @@ there) and down when released.
   seconds (the city car 45 to 70 at 80 km/h; the bus only a few degrees).
 - How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
   4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
-  the car goes. The saloon and the roadster drive their rear wheels, and in gear the
-  engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon, about
-  0.55 s on the roadster and 0.35 to 0.5 s on the bus, against 0.1 to 0.45 s with the
-  clutch pedal down. The game
-  lets the clutch go for you as the engine slows; with a clutch pedal, press it first.
+  the car goes. The saloon, the roadster and the bus drive their rear wheels, and in
+  gear the engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon,
+  about 0.55 s on the roadster and 0.35 to 0.5 s on the bus. With the clutch pedal down
+  it is 0.15 to 0.45 s on the saloon, 0.13 to 0.3 s on the roadster and 0.1 to 0.3 s on
+  the bus. The game lets the clutch go for you as the engine slows; with a clutch
+  pedal, press it first.
 - The hatchback 4x4 with the lever **in** is another exception. Its rear axle is tied
   rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
   force is shared by all four tyres, none locks, and the car just brakes, harder than

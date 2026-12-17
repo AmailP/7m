@@ -187,7 +187,13 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
             group: Group::Springs,
             rebuild: true,
             unit: "Nm/rad",
-            min: 400.0,
+            // The ends as front ride frequencies unladen (the frequency goes with the
+            // square root of the rate; 1539 Nm/rad is 1.49 Hz): 500 Nm/rad is 0.85 Hz,
+            // just under the first estimate of these leaves (an assumed leaf section,
+            // 538 Nm/rad, 0.88 Hz), so that setup can still be tried; 3000 Nm/rad is
+            // 2.08 Hz, the front riding 1.2 times the rear's 1.71 Hz, the flat-ride
+            // guideline's far end turned round.
+            min: 500.0,
             max: 3000.0,
             desc: "Torsion rate of the two packs of leaves working one front wheel (1539 Nm/rad as fitted: no figure for the leaves was found, so it is set from a ride guideline, the front riding at the rear's frequency over 1.15). The arms are 0.28 m long, so at the wheel this is its rate over 0.078: 19.6 kN/m as fitted. Stiffer: less roll and dive, more load transfer at the front (more understeer). Geometry change: brief hitch.",
             get: |p| torsion_rate(&p.front.suspension),
