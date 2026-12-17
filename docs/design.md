@@ -1569,9 +1569,98 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 
 - Parking lot ≈ 200 × 120 m: painted bays and arrows, raised islands with square kerbs
   (dropped kerb at one end of the long ones), low kerb strips, speed bumps, a loading
-  platform with a ramp, light poles, shrubs, blocky parked cars, a cone slalom and a cone
+  platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
+- **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
+  `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
+  them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
+  the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
+  them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
+  the van (1.72 × 4.28 m) and the saloon (1.70 × 4.27 m) and the sports saloon
+  (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
+  can reach, so a hit from the aisle lands where the body is. At the far end, against
+  the kerb or wall, the van's and the saloon's noses reach 3 to 4 cm past the box and the
+  sports saloon's stops 0.38 m short of it; the
+  box's sides are 6 to 12 cm beyond the bodies (about the mirrors). The hatchback and
+  the city car, 0.85 m and more shorter than the box, are left out. Kind and colour come
+  from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
+  which is unchanged. The Test Yard's two cars of the reversing challenge are drawn the
+  same way on their unchanged boxes, the tail on the box's end towards the line the
+  driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
+  shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
+  car is the road scenes' two boxes (`vehicles::low_boxes`).
+- **The ground's look** (`ground_look`) is made in code from the road scenes' tools
+  (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
+  asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
+  wheel paths), tones from value noise at 26, 6.5, 1.7 and 0.75 m (each layer's lattice
+  turned by its own angle, so no blot lines up with the axes); bays bleached towards
+  the stone colour; the one-way loops' drive lines as a stadium per half of the lot, with
+  two wheel paths a half track (0.70 m) either side, a wider spread of passes and a faint
+  oil band between. Laid over it, 1.2 to 2.2 mm up (under the paint's 4 mm): ten
+  sharp-edged repairs in newer asphalt with sealed joints, a newer pad under the cone
+  circle; over those, sealed cracks (none in the repairs), oil stains in about half the
+  bays (where a car parked nose-in has its engine), and black tyre marks round the
+  circle, through the slalom and in short braking pairs, as one mesh drawn blended:
+  dark in the middle, clear at the rim (vertex alpha), so where marks cross both show.
+  The paint is cut into half-metre pieces, each worn to its own degree towards the
+  ground under it (`lot_under`: the pad, a repair or the grid), most in the wheel
+  paths. On the training area the yard (rolled gravel, wheel
+  lines along a service track past the lanes' starts and in from the gate) and the flat
+  strips are grids too (1 m and 0.4 m); every other piece is its physics triangles cut
+  by halving their longest edge (to 0.7 m on soil, 1 m along the ruts, 1.2 m on
+  concrete) in their own planes, so the drawn surface is still exactly the physics one
+  (`subdivided_pieces_lie_on_the_physics_surface`). Each surface has its own tone and
+  grain (`surface_colour`; told apart by their mean colour in
+  `surfaces_are_told_apart_by_their_mean_tone`), darker in the wheel lines; stones on the
+  gravel strip (1.2 a square metre) and a few on the yard are small three-sided
+  pyramids 2 to 5 cm from centre to corner. The Test Yard uses the
+  same looks (`surface_colour` with no lane wear, `place_piece`): the yard's asphalt is
+  a grid of the lot's asphalt tone (`asphalt_tone`: one asphalt for the lot, the yard
+  and the training area's asphalt) every metre and on every piece edge, its wet pad the
+  same asphalt darker with standing water in the hollows. The Scrub Loop is drawn as a
+  motocross track (`ground_look::loop_piece`, `loop_land`; look only, the tyres still
+  feel its gravel, loam and mud): its gravel as packed bare earth, ochre and tan where
+  dry and red-brown in long damp stretches, darker driving lines either side of a
+  lighter crown (the track cut to 0.6 m for them), the splash wetter and darker with an
+  ochre muddy-water tint in its dip, the mud darker in the lines. Its land is patchy dry
+  grass with dark islands of scrub and faint old tracks, and a fringe of worn earth 1.5
+  to 5 m wide along the track with an irregular edge and scraped patches near it (from
+  `LoopMask`, each point's distance from the track on a 1 m raster). The cells under a
+  piece's edge are coloured alike. Other pieces' triangles are cut to 1 m (gravel,
+  scrub, logs; 1.2 m asphalt) or 0.7 m (soil). All tones are chosen by
+  eye. The marks are look only: the
+  physics ground is unchanged. The flat grids, the details and the paint cast no
+  shadow. Size: the lot's grid about 122 000 triangles, laid over it about 3 000 and the
+  blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
+  about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`); the
+  Scrub Loop's flat land about 55 000 and the rest 271 000 (`circuit_mesh_size`), the
+  Test Yard's flat asphalt about 59 000 and the rest 11 000 (`yard_mesh_size`; the entrance board 3 300), its guide marks 6 500. On `low`
+  the grids are coarser (lot 1.5 m, training yard and Test Yard 2 m, strips 1 m, pieces
+  cut to 2 m), with no stones, no blended marks and the loop's flat land in plain runs:
+  the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
+  the cars 1 300; the lot's whole world 223 000 (`lot_scene_triangles`). Before, the lot's ground was a few hundred triangles, its
+  stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
+  The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
+  on 163 000 vertices before the Scrub Loop's motocross look, 378 000 on 226 000 with it;
+  unindexed they were three vertices a triangle), their normals smoothed across creases
+  under 35° (`meshes::indexed`: a bumpy piece such as the twister no longer shows each
+  physics facet); the triangles lying flat within 15 cm of the land's level are a
+  second mesh that casts no shadow, so only about 151 000 cast. The parked cars are
+  indexed too (159 000 vertices for 78 000 triangles). Nine more draw calls in the main
+  pass than before (the lot's grid, details and marks, the cars' body and glass, the
+  places' flat ground, their lying pieces, the yard's guide marks) and one more shadow
+  caster (the cars; the paint casts none). Offscreen at 1600x900
+  (`--screenshot --frames 3000`, two readings a view, the build before and this one in
+  turn, the machine at a load of 11 to 20 with other work on it, so a reading varies by
+  some 10 %): on `high` in the lot 228-234 fps against 304-307 before, over it 207-222
+  against 276-306, at the training area's gate 197-199 against 289-294, over the area
+  220-221 against 263-280, at the loop's start 221-237 against 242-259, on its hill
+  259-262 against 256-267, at the yard 202-253 against 232-267, at its slalom 230-231
+  against 228-242: at worst about 1.7 ms more a frame (the training area). On `low`
+  236-264 against 235-286 at the same places, the yard 214-229 against 240-263: within
+  the noise but at the yard (about 0.4 ms). All well above 60. Not measured in the
+  browser.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
@@ -1803,14 +1892,15 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   every piece node in it, so the twister's humps are not missed), so no wheel starts
   under a slope; inside the
   lot nothing changed.
-- **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
-  edges, merged into runs), with the triangles between a turned piece's outline and its
-  bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
+- **Drawn.** The yard is the area less the pieces' rectangles (a grid with lines on all
+  their edges, `ground_look`), with the triangles between a turned piece's outline and
+  its bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
   before each lane in the road signs' 5 × 7 pixel font (`scenery_view::glyph`, with a
   % sign added). The lot's outer grass is not drawn under the area (the holes go below
   it), its trees are moved out of it. Labels and the sign before the gate are paint 4 mm
-  over the ground, as the lot's markings. The area is one mesh of about 14 000
-  triangles (`area_mesh_size`).
+  over the ground, as the lot's markings. The area is two meshes: the flat ground
+  (yard and strips, indexed, about 220 000 triangles) and the rest (pieces cut fine,
+  stones, labels, about 99 000; `area_mesh_size`, `ground_mesh_sizes`).
 - **Cost.** The lot pays one rectangle test per query. In the area a tick of the 4x4
   (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
   yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on
@@ -1885,6 +1975,42 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (roadster) and
   0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
+- **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the
+  challenges' own data, so it follows the layout. The line is the car's reference point
+  (the chassis frame's origin) through: each entry line's middle; a gate's middle (a gate
+  between two cones met square, through points 3 m before and after it along its
+  normal); once round a turn's cone starting 5 m inside the check's radius and closing in
+  by a quarter of that over the lap, so the way out runs inside the way in (entered and
+  left on tangents); a lemniscate on the eight's two cones (its loops reach twice the
+  cones' half spacing out); the stops placed for the nose: the longest nose of any car
+  (the largest forward reach of the cars' own contact outlines, as the timing finds the
+  nose: the bus's, 2.20 m ahead of the reference point, half its 2.400 m wheelbase and
+  its 1.00 m front overhang) at the stop box's middle and a third of the allowed 1.5 m
+  short of the hill start's line (the shortest nose, the city car's 1.42 m, is then
+  about 1.3 m short, inside); then past the parking gap on a lane 9 m out from the bay's
+  middle (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay.
+  A centripetal Catmull-Rom through those points (through every one), a node every
+  0.4 m.
+  `the_guide_does_what_the_challenges_ask` checks it: through every entry and gate, once
+  round each turn, the eight's loops round its cones in opposite ways, every car's nose
+  inside the stop box and within the hill start's depth at the stops, the reverse ending
+  in the bay, at least half the marks' track plus 0.5 m (1.22 m) from every cone, and
+  every arrow on the way and along it. Drawn as two faint wheel lines 1.44 m apart (about
+  the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity varying
+  with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
+  one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
+  no shadow, on every preset. The start box has its "1" painted in it like the other
+  numbers. A board on two leaning posts beside the start box, west of it and clear of
+  the gate's line (`entrance_board`), shows the yard's plan at 1 : 114 with the same way
+  round dashed, small arrowheads where the way is not plain (which way round the wet
+  pad, the full turn and each loop of the eight, on past the parking gap; the reverse
+  into it hollow and paler), taken from `Guide::arrows`, which come from the shapes the
+  line is built on; the challenges' numbers a little to the left of their way and pushed
+  apart where they would touch, with a leader line when moved; and a "you are here" dot
+  where the reader stands. Faded, with patches where the paint has gone and grime
+  streaks from the top (colours per vertex from noise; no image). Scenery only, as the
+  Scrub Loop's boards: the car passes through it. All opacities, colours and sizes
+  chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order
@@ -1922,10 +2048,20 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   `best_times.json` (data folder, through `store`, game runs only). The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
-- **Cost.** The two places are one mesh with the training area: about 37 000 triangles
-  for the circuit (7 000 of them its land), about 2 000 for the yard; the lot's whole
-  world as spawned (every mesh entity once) about 93 000 (`lot_scene_triangles`, an upper
-  bound on one view's main pass), under the `low` budget's 300 k target. A tick of the
+- **Cost.** The two places' pieces are one mesh with the training area's, their flat
+  ground one indexed mesh with the area's (see "The ground's look"): on `medium` and
+  `high` about 326 000 triangles for the circuit (55 000 of them its flat land), about
+  77 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
+  983 000 on `medium` and `high`, 223 000 on `low` (`lot_scene_triangles`, an upper
+  bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
+  target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
+  the quality crosses to or from `low` (`world_key`) on a governor step; the cones are
+  drawn again where they are, the car, its marks and a run under way are not touched.
+  On `auto` the world waits one frame for the adapter's pick, so a machine that gets
+  `low` builds only the light lot. The build takes about 0.66 s for the fine lot and
+  0.18 s for the light one on the development machine: a step up from `low` is a hitch
+  of up to about 0.7 s there (longer on the slower machines that step down), a step down
+  to `low` about 0.2 s. A tick of the
   4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
   the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
   ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case

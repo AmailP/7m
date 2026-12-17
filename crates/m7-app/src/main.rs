@@ -18,6 +18,7 @@ mod cup_cabin;
 mod cones;
 mod contact;
 mod course_run;
+mod course_view;
 #[cfg(test)]
 mod course_tests;
 mod courses;
@@ -77,6 +78,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod ground_look;
 mod help;
 mod hud;
 #[cfg(test)]
@@ -101,8 +103,13 @@ mod quality;
 mod rail_tests;
 mod response;
 mod rewind;
+mod road_board;
+mod road_course;
+#[cfg(test)]
+mod road_course_tests;
 #[cfg(test)]
 mod road_eval;
+mod road_records;
 mod road_view;
 mod scene;
 mod scenery_view;
@@ -561,9 +568,11 @@ fn run(args: Vec<String>) {
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
-    // The timed runs (circuit, yard): best times saved in game runs only.
+    // The timed runs (circuit, yard, coast road): best times and records saved in game
+    // runs only.
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
+        driver: arg_value(&args, "--driver"),
     })
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()

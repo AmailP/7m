@@ -53,7 +53,9 @@ road scene it stays where it was, not moved to a lane as R moves it). The cones 
 they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) still
 takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends; the new car stays
 where it is, and its run starts afresh when it crosses the start line or leaves the
-start box. The choice made in the game is remembered for the next start
+start box. On the coast road a run under way ends too, and the readout says why
+(`RUN ENDED: car changed`); the new car stays where it stood, and the run starts again
+from the Lampare line (the restart key, Y). The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -517,6 +519,14 @@ twister and the ruts; to the left (south) the steps, the ditch and the crests. E
 labelled on the yard before it. Everything that is not soil is concrete, taken as grippy
 as dry asphalt; the yard is gravel.
 
+Each ground has its own look so you can tell them apart at a glance: grey speckled gravel
+with stones lying on it, grass worn to earth in the wheel lines, tan wet sand with darker
+damp patches, pale rippled dry sand, red-brown clay with a paler crust, dark mud with
+puddles in its hollows (the deep mud darker and wetter). The tracks, puddles and stones
+are only drawn: each strip grips the same all over, and the stones do not move the car.
+The same goes for the parking lot: its repairs, cracks, oil stains, tyre marks and worn
+paint are only drawn on level asphalt, which grips the same everywhere.
+
 What each car managed below comes from the game's own runs, see
 [developing](developing.md): mostly `course_table`, a steady driver starting 4 m before
 each piece, asking for 9 km/h (22 km/h on the strips), feathering the throttle on soil,
@@ -647,10 +657,25 @@ challenges on one line, marked with paint, numbers and cones. `--at yard` starts
 10. **Reverse park**, the finish: back into the gap between the two parked cars (a bay
     3 m wide) and stand still, nose out.
 
+Faint tyre marks on the asphalt show one way to drive it: a pair of wheel lines from the
+start box through every challenge in order, darker where you brake for the stop box and
+the hill start's line (where they end, the longest car's nose is just short of the
+line), and lighter dashes for the reverse into the parking gap. They are
+only a hint, below the paint: the run is judged by the cones, lines and boxes alone.
+
+Beside the start box, on its right as you drive in, an old board shows a plan of the
+yard: the wet pad, the ramp, the bays, the cones, the challenges' numbers as painted on
+the ground, the same way round as a dashed red line with small arrows where the way could
+be read two ways (round the wet pad, the full turn and the eight; past the parking gap,
+then a hollow arrow backing into it), and a red dot where you stand. It
+is drawn only: the car passes through it.
+
 ## Timed runs
 
-On the Scrub Loop and in the Test Yard a readout at the top of the screen shows the
-clock, the penalties so far and the next station or challenge.
+On the Scrub Loop, in the Test Yard and on the coast road (see
+[the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
+shows the clock, the penalties so far (none on the coast road) and the next station,
+challenge or split.
 
 - **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
   it again, after the ten stations in order; the next lap starts there (flying laps). A
@@ -686,6 +711,94 @@ clock, the penalties so far and the next station or challenge.
   station on the loop are kept in `best_times.json` (see
   [Where your files live](#where-your-files-live)); the readout shows the best.
 
+### The coast road: Lampare to Cefalù
+
+On the real road (`--scene tusa-cefalu`, or G) there is a timed run along the SS113 from
+the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefalù: 22.6 km
+with ten splits on the way.
+
+- **Start**: `--at lampare`, or Y anywhere on the road, puts the car 15 m before the start
+  line in the westbound lane; the scene's own start, at Castel di Tusa, is 0.2 km before
+  it too. Near the start the readout says how far the line is. The clock starts as you
+  cross it going west, and stops at the finish line in Cefalù.
+- **On the road**: the start line and the finish line are chequered bands across the
+  carriageway under a gate over the road (two grey posts beyond the verges and a banner
+  5 m over the road: green at the start, chequered at the finish); each split is a
+  yellow band across the carriageway. The gates are drawn only: a car does not hit them.
+  Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
+- **Route hints**: while the clock is going, every side road that meets the route on the
+  way (27 of them on this scene, most in Cefalù) has a row of cones across it, about 4 m
+  in from the edge of the main road, across its verges and pavements too, no more than
+  1.6 m apart, so the way on is the
+  one left open. They are real cones, knocked over like the lot's, and with no penalty:
+  a hint, not a rule. They stand up at the start line and are taken in at the finish or
+  when the run ends. The side roads are found from the scene's own roads, so a new scene
+  file moves them; one that runs beside the main road for its first 80 m (a lay-by, a
+  frontage lane) gets none.
+- **Splits**: at each one the readout shows its time and, when this car has a record on
+  this course, the difference to that record's time at the same split (minus: ahead).
+  Between splits it shows the next one and how far it is.
+
+  | km | split | where the name comes from |
+  | --- | --- | --- |
+  | 0.00 | start: Lampare | the beach "Lampare" on the map, the road above its middle |
+  | 1.59 | Camping Lo Scoglio | the scene's campsite |
+  | 3.04 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
+  | 4.75 | Milianni | the scene's hamlet |
+  | 7.28 | Ponte Pollina | the scene's bridge over the Pollina |
+  | 10.05 | Spiaggia Rais Gerbi | the beach of that name on the map |
+  | 12.65 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
+  | 14.74 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
+  | 16.97 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
+  | 19.06 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
+  | 21.14 | Contrada San Cosimo | the scene's hamlet |
+  | 22.62 | finish: Cefalù | the scene's town of Cefalù |
+
+  The splits are about 2 km apart (1.45 to 2.77 km). Other named places were left out
+  where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
+  Milianni), Finale and the beaches of Costa Turchina, Torre Conca, Ai Pini, Santa Maria
+  (its level crossing is the split) and Rocca Palumma. The level crossings carry no name
+  in the map: each is called after the named place beside it. The holiday village in the
+  map lies west of Cefalù, past the finish, so it is not a split.
+- **The finish may move**: every point of the course is found by its name in the scene
+  when the scene loads (a place, a bridge, a level crossing, a junction, a beach), and the
+  finish is the scene's own Cefalù. A new scene file with more of Cefalù can move the
+  finish or a split; the course then has a new **version**, and the drawer's Records tab
+  shows which version each record belongs to.
+- **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
+  For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
+  `Y: restart at the start line`); a new scene has no coast readout, and the log says
+  why. R does not: the car is put back on its wheels on the road where it was
+  (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
+  the cost. (A reset that would put it down more than 30 m along the route from where it
+  was, on another leg of a hairpin, ends the run.) Nor does a wrong turn: off
+  the route by more than 60 m the readout says `OFF THE ROUTE` until you are back, and
+  the clock goes on. A run that finishes is a record
+  only with every split crossed (going round one is no time), without autodrive, with the
+  car's setup unchanged all the way from the start line to the finish (changed and put
+  back counts as changed), and with the clock not slowed:
+  below 20 frames a second the game's time runs slower than real time, and a run that
+  took more than 2 % or 3 s longer in real time than on the clock is shown but not kept.
+  Pausing holds the clock; a replay does not change the run.
+- **Records** are kept by driver and by car: for each course version, driver and car
+  set-up, the best run with its split times, the day, the game's version, the course
+  version and the scene file it was driven on. The set-up is what is fitted (engine, tyre
+  set, who changes gear on the city car), whether the input aid was on at any time of the
+  run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
+  or wet).
+  Runs of different set-ups are listed apart, never compared. A total compares only with
+  totals on the same course version; a split compares with a record's split of the same
+  name while its distance from the start is the same within 5 m, so after a rebake that
+  moves only the finish the splits before it still compare.
+- **The Records tab** of the setup drawer (Tab) has the driver's name (Player until you
+  type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run), the
+  best run per car and per driver on the course as it is now with their splits, and the
+  records of older course versions under their notes. They are kept in
+  `road_records.json` (see [Where your files live](#where-your-files-live); the web build
+  keeps them in the browser's storage, as its settings). A file that cannot be read is
+  kept beside it as `road_records.damaged-1.json` (then `-2`, ...) and the records start
+  empty, so nothing in it is overwritten.
+
 ## Where you start
 
 The game starts at the scene's own start: the west end of the parking lot, or on a road
@@ -695,7 +808,8 @@ and a heading in degrees), and on a road scene a distance along the route in met
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
-(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
+(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
+coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
@@ -716,7 +830,12 @@ at once with a message saying what it takes, rather than starting somewhere else
   cup hatchback, 4300 on the bus) with
   the gear in its centre.
 - Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
-  penalties, next station, best; see [Timed runs](#timed-runs)).
+  penalties, next station, best; see [Timed runs](#timed-runs)). On the coast road near
+  the start and during the run: the clock, the next split and how far, each split's time
+  and difference, the finish's distance in the last 1.5 km, `OFF THE ROUTE` while the car
+  is more than 60 m from it, `RUN ENDED` and why when a run stops on the way, and this
+  car's record (see
+  [The coast road](#the-coast-road-lampare-to-cefalù)).
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
@@ -757,7 +876,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | shift up / down | K / M, or E / Q |
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
-| restart the timed run (Scrub Loop, Test Yard) | Y |
+| restart the timed run (Scrub Loop, Test Yard, coast road) | Y |
 | next scene | G |
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
@@ -1029,7 +1148,7 @@ with the location line instead.
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller** and **Keyboard** (see [Keyboard](#keyboard)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -1289,7 +1408,8 @@ hitches, frames in which scenery was loaded or the preset changed, and time with
 window unfocused or resized do not count); on an adapter that picked `high` it stops at
 `medium` unless the median frame itself is slower than 60 fps. It tries one step up
 again after two quiet minutes (at most twice per preset). Its steps last for the session
-only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. The
+only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. In the parking lot and its places a step to or from `low` rebuilds the
+drawn ground, which can freeze the picture for up to about a second on the way up. The
 choice is saved in `graphics.json` beside `controls.json`. The game keeps its full frame
 rate when another window has the focus (a wheel still drives it).
 
@@ -1343,6 +1463,8 @@ passes: their cost on a real graphics card has not been measured yet.
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
+| the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
+| driver's name (`driver.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

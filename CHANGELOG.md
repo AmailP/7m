@@ -12,6 +12,43 @@
   it. No night yet: after dusk the light stays at the end of civil twilight. Desktop
   only: the web build and the iPad keep the painted midday sky. The sun has a glow round
   it (bloom on the 3D view only: the HUD never glows), so it reads as a sun.
+- The Test Yard shows its way round: faint tyre marks of the intended line through each
+  challenge in order (darker before the stops, dashed for the reverse into the gap), and
+  a weathered board beside the start box with a plan of the yard, the same line dashed
+  on it and small arrows where the way could be read two ways. The start box has its
+  "1". Drawing only.
+- The parking lot's parked cars are now the vans, saloons and sports saloons parked on
+  the coast road, in their period colours, instead of blocky stand-ins; they stand where
+  the stand-ins stood, and hitting one feels as before.
+- The parking lot's asphalt and the training area's grounds look like real surfaces:
+  old asphalt with lighter and darker patches, bleached bays, dark wheel paths down the
+  aisles, repairs, sealed cracks, oil stains in the bays, tyre marks round the cone
+  circle and through the slalom, and worn paint; on the training area a rolled gravel
+  yard with wheel lines along its track, and each strip and ramp in its own tone and
+  grain (stones on the gravel, puddles on the mud). The Test Yard's asphalt is the lot's,
+  its wet pad darker with standing water. The Scrub Loop looks like a motocross track:
+  packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
+  patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
+  every surface grips and rides exactly as before.
+- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
+  castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
+  Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
+  crossing of Santa Maria, Bivio Castelbuono, the level crossing of Sant'Ambrogio, Fiume
+  Carbone, Contrada San Cosimo), about 2 km apart. `--at lampare` or Y puts the car at the
+  start. Each split shows its time and the difference to the car's record. The course's
+  points are found by name in the scene when it loads, so a new scene file that moves the
+  finish moves the line; each record notes the course version it was set on, older versions'
+  records are kept, and times compare only like for like. Records by driver and by car
+  set-up (engine, tyres, gear changes, input aid, road roughness or wet) with their splits,
+  the day and the game's version, in `road_records.json`; the drawer's new **Records** tab
+  shows them and sets the driver's name (`--driver` for one run). A run with a split missed,
+  autodrive, a setup change on the way or a slowed clock (under 20 frames a second) is shown
+  but not kept. On the road: chequered bands and a gate over the road at the start and the
+  finish, a yellow band at each split, and while the clock is going a row of cones across
+  each of the 27 side roads that meet the route (found from the scene's roads). The readout
+  calls the finish in the last 1.5 km, says when the car is off the route, and when a run
+  ends on the way says why for 30 s. R keeps the clock going on the coast road, and so does
+  a wrong turn. The log has a line for the start, each split, the finish and a run's end.
 - Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
   retaining walls. The ground was cut along a wall's line carried on for metres past the
   wall's bends and ends, and at a bend the side of the wall a point stood on was left to
@@ -26,7 +63,8 @@
   stay as they lie. Until now it went back to the scene's start (or the `--at` start).
   Back to the start still goes to the start, `--at`'s included. On the Scrub
   Loop and the Test Yard a run under way still ends with the change: the new car begins
-  a fresh run.
+  a fresh run. On the coast road it ends too and the readout says why; the new car stays
+  where it stood, and the run starts again from the Lampare line (the restart key).
 - Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
   Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
   keys for its page reload). R alone is still the reset where you are, and does not

@@ -158,7 +158,7 @@ pub(crate) fn gather_input(
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
         // D-pad down: the 4x4 lever.
         lever |= pad.just_pressed(GamepadButton::DPadDown);
-        // D-pad up: restart the timed run (circuit, yard).
+        // D-pad up: restart the timed run (circuit, yard, coast road).
         restart_run |= pad.just_pressed(GamepadButton::DPadUp);
         // D-pad left: the sunroof (city car), as J.
         sunroof |= pad.just_pressed(GamepadButton::DPadLeft);

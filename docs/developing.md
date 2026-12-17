@@ -160,9 +160,11 @@ macOS may add when Finder opens the app, is ignored.
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
+| `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
+| `--driver NAME` | the driver's name for this run's records (not saved; the drawer's Records tab saves one in `driver.json`) |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
-| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`) |
+| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
@@ -174,7 +176,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
-output).
+output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
+see another machine's first choice; the governor still steps from there).
 
 ## Live tuning with an MCP client
 
@@ -266,6 +269,72 @@ braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
 
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
+
+## The coast road's timed run
+
+The course is defined in `crates/m7-app/src/road_course.rs` (`START`, `FINISH`,
+`SPLITS`): each point by a name and how to find it in the scene when it loads (a place
+of the scene, a structure, a side road's mouth, the level crossing near a map point, a
+map feature's latitude and longitude, all from the map the scene is baked from), never
+by the road's coordinates. To move a point, change its `Find`; to add a split, add a
+`Mark` in its order along the road. `road_course_tests.rs` checks, on the baked scene,
+that every point is found, in order, 1.4 to 3 km apart, and that a drive down the lane
+times each split and the finish (it prints the course with each point's km and where its
+name comes from):
+
+```sh
+cargo test --release -p m7-app road_course -- --nocapture
+```
+
+The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
+(`road_course::mouths`: a row of cones across each side road meeting the route, out only
+while a run's clock is going, `Sim::hint_cones`) are found from the same resolved course,
+so they move with it. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
+The log has one `timed run:` line for the start, each split, the finish (with its verdict)
+and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the
+timer, printing what the panel showed and when:
+
+```sh
+M7_TRACE=~/Library/Application\ Support/7m/telemetry.csv \
+  cargo test --release -p m7-app replay_a_drive_recording -- --ignored --nocapture
+```
+
+A split that ends up within 1 km of the start, of the split before it or of the finish,
+or past the finish, is left out with a line in the log (`timed run: split ... left
+out`). The course version (an FNV-1a fingerprint of the points' names and stations to the
+metre and of the route's centre line and height between start and finish to 0.1 m) and
+the scene's identity (a fingerprint of its roads, places and counts of what it holds)
+are what a record is tied to.
+
+The records, `road_records.json` in the data folder (`M7_HOME` when set; the browser's
+storage on the web), one pretty-printed JSON object:
+
+```json
+{
+  "about": "7m: timed runs on the real roads. ...",
+  "format": 1,
+  "courses": [
+    { "version": "1a2b3c4d", "scene": "tusa-cefalu 5e6f7a8b", "start": "Lampare",
+      "finish": "Cefalù", "length_m": 22623.0,
+      "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0 }, ... ],
+      "first_seen": "2026-12-17" }
+  ],
+  "runs": [
+    { "course": "tusa-cefalu", "start": "Lampare", "version": "1a2b3c4d",
+      "scene": "tusa-cefalu 5e6f7a8b", "driver": "Player", "car": "city-car",
+      "car_name": "city car", "fitted": "gear changes by the car, tyres ...",
+      "input_aid": false, "road": "", "time_s": 1298.412, "time": "21:38.4",
+      "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0, "time_s": 92.731 }, ... ],
+      "date": "2026-12-17", "game": "0.2.1" }
+  ]
+}
+```
+
+One row per course version, driver and class (`car`, `fitted`, `input_aid`, `road`):
+that driver's best. `time` is `time_s` as the game shows it, for reading; `time_s` is
+what is read back. Rows that cannot be read are skipped; a file that cannot be read is
+taken as empty (and replaced by the next record). The driver's name is in
+`driver.json` (`{"driver": "Player"}`) next to `graphics.json`.
 
 ## Profiling a drive
 
