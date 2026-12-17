@@ -1651,6 +1651,25 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (roadster) and
   0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
+- **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the
+  challenges' own data, so it follows the layout: each entry line's middle, a gate's
+  middle, once round a turn's cone 5 m inside the check's radius (entered and left on
+  tangents), a lemniscate on the eight's two cones (its loops reach twice the cones' half
+  spacing out), the stop box's middle, half the allowed depth short of the hill start's
+  line, then on past the parking gap's mouth 7 m and a reverse curve into the bay; a
+  centripetal Catmull-Rom through those points (it passes through every one), a node
+  every 0.4 m. Checked by `the_guide_does_what_the_challenges_ask` (through every entry
+  and gate, once round each turn, the eight's loops one round each cone in opposite
+  ways, the reverse ending in the bay). Drawn as two faint wheel lines 1.44 m apart
+  (about the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity
+  varying with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes:
+  one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
+  no shadow, on every preset. A board on two leaning posts just inside the gate
+  (`entrance_board`) shows the yard's plan at 1 : 114 with the same way round dashed,
+  the challenges' numbers where they are painted, and a "you are here" dot; faded, with
+  patches where the paint has gone and grime streaks from the top (colours per vertex
+  from noise; no image). Scenery only, as the Scrub Loop's boards: the car passes
+  through it. All opacities, colours and sizes chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order

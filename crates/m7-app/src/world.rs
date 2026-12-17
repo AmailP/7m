@@ -1102,6 +1102,21 @@ fn spawn_lot(
         MeshMaterial3d(vcol.clone()),
         bevy::light::NotShadowCaster,
     ));
+    // The Test Yard's guide marks: faint tyre lines of the way round, blended over the
+    // asphalt (drawing only; on every preset).
+    let guide = test_yard_view::guide_marks(test_yard::TestYard::shared(), terrain);
+    info!("yard: guide marks {} triangles", guide.triangles());
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(guide.build())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.85,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        })),
+        bevy::light::NotShadowCaster,
+    ));
     let mut flat = flat;
     flat.append(flat_c);
     flat.append(flat_y);

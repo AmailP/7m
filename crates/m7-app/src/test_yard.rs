@@ -21,6 +21,7 @@
 
 use crate::training::{Area, Kind, Look, Piece};
 use m7_physics::Ground;
+use std::f64::consts::TAU;
 
 /// z of the lot's south wall, inner face.
 pub const WALL_Z: f64 = 60.0;
@@ -435,8 +436,292 @@ impl TestYard {
     }
 }
 
+/// The intended way round the yard, for the faint guide marks on the asphalt and the
+/// plan on the entrance board (drawing only): built from the challenges' own entry
+/// lines and checks, so it follows the course when the layout changes.
+#[derive(Clone, Debug)]
+pub struct Guide {
+    /// Forward, from the start box to the pull-up point past the parking gap: a smooth
+    /// line through every point (centripetal Catmull-Rom), about every 0.4 m.
+    pub fwd: Vec<[f64; 2]>,
+    /// The reverse into the gap, from the pull-up point.
+    pub rev: Vec<[f64; 2]>,
+    /// Where the car stops (the stop box's middle, the hill start's stop line): the
+    /// marks are darker for some metres before them.
+    pub stops: Vec<[f64; 2]>,
+}
+
+fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])]
+}
+
+fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn len(a: [f64; 2]) -> f64 {
+    a[0].hypot(a[1])
+}
+
+/// Points round the circle (`c`, `r`) once, entered on the tangent from `from` (the way
+/// round that tangent gives) and left on the tangent towards `to`, every 10°.
+fn circle_round(p: &mut Vec<[f64; 2]>, from: [f64; 2], c: [f64; 2], r: f64, to: [f64; 2]) {
+    let at = |a: f64| [c[0] + r * a.cos(), c[1] + r * a.sin()];
+    let d = sub(from, c);
+    let (phi, dl) = (d[1].atan2(d[0]), len(d).max(r + 0.1));
+    // The tangent point at phi + alpha runs round with the angle growing.
+    let a0 = phi + (r / dl).acos();
+    // Its way round: the tangent there points away from `from`.
+    let t = [-a0.sin(), a0.cos()];
+    let into = sub(at(a0), from);
+    let s = if t[0] * into[0] + t[1] * into[1] >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let a0 = if s > 0.0 { a0 } else { phi - (r / dl).acos() };
+    let step = s * 10f64.to_radians();
+    let mut a = a0;
+    for _ in 0..36 {
+        p.push(at(a));
+        a += step;
+    }
+    // On until the tangent points at `to`.
+    for _ in 0..36 {
+        p.push(at(a));
+        let t = [-s * a.sin(), s * a.cos()];
+        let w = sub(to, at(a));
+        if (t[0] * w[0] + t[1] * w[1]) / len(w).max(1e-9) > 0.985 {
+            break;
+        }
+        a += step;
+    }
+}
+
+/// Centripetal Catmull-Rom through `p`, a point about every `step` m.
+fn spline(p: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    let mut q: Vec<[f64; 2]> = Vec::new();
+    for &v in p {
+        if q.last().is_none_or(|&l| len(sub(v, l)) > 0.3) {
+            q.push(v);
+        }
+    }
+    if q.len() < 2 {
+        return q;
+    }
+    let n = q.len();
+    let get = |i: isize| -> [f64; 2] {
+        if i < 0 {
+            let d = sub(q[0], q[1]);
+            [q[0][0] + d[0], q[0][1] + d[1]]
+        } else if i as usize >= n {
+            let d = sub(q[n - 1], q[n - 2]);
+            [q[n - 1][0] + d[0], q[n - 1][1] + d[1]]
+        } else {
+            q[i as usize]
+        }
+    };
+    let mut out = vec![q[0]];
+    for i in 0..n - 1 {
+        let (p0, p1, p2, p3) = (get(i as isize - 1), q[i], q[i + 1], get(i as isize + 2));
+        let kt = |a: [f64; 2], b: [f64; 2]| len(sub(b, a)).sqrt().max(1e-6);
+        let (t1, t2, t3) = (kt(p0, p1), kt(p1, p2), kt(p2, p3));
+        let (t0, t1, t2, t3) = (0.0, t1, t1 + t2, t1 + t2 + t3);
+        let lerp = |a: [f64; 2], b: [f64; 2], ta: f64, tb: f64, t: f64| {
+            let u = (t - ta) / (tb - ta);
+            [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+        };
+        let m = (len(sub(p2, p1)) / step).ceil().max(1.0) as usize;
+        for j in 1..=m {
+            let t = t1 + (t2 - t1) * j as f64 / m as f64;
+            let a1 = lerp(p0, p1, t0, t1, t);
+            let a2 = lerp(p1, p2, t1, t2, t);
+            let a3 = lerp(p2, p3, t2, t3, t);
+            let b1 = lerp(a1, a2, t0, t2, t);
+            let b2 = lerp(a2, a3, t1, t3, t);
+            out.push(lerp(b1, b2, t1, t2, t));
+        }
+    }
+    out
+}
+
+impl TestYard {
+    /// The intended way round (`Guide`), from the challenges' data: each entry line's
+    /// middle, then each check (a gate's middle; once round a cone inside the check's
+    /// radius; a figure of eight about the two cones; into the stop box; up to the stop
+    /// line and on), and past the parking gap to reverse into it.
+    pub fn guide(&self) -> Guide {
+        let sb = self.start_box;
+        let home = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+        let mut p = vec![home];
+        let (mut stops, mut rev) = (Vec::new(), Vec::new());
+        // The next point the way goes to after challenge `i`'s checks.
+        let next_entry = |i: usize| -> [f64; 2] {
+            self.challenges
+                .get(i + 1)
+                .map(|c| mid(c.entry[0], c.entry[1]))
+                .unwrap_or(home)
+        };
+        for (i, ch) in self.challenges.iter().enumerate().skip(1) {
+            p.push(mid(ch.entry[0], ch.entry[1]));
+            for c in &ch.checks {
+                match *c {
+                    Check::Gate { a, b } => p.push(mid(a, b)),
+                    Check::Round { c, r } => {
+                        // (5 m inside the check's radius: inside the wet pad's ring of
+                        // cones, clear of the single cone.)
+                        let from = *p.last().unwrap();
+                        circle_round(&mut p, from, c, r - 5.0, next_entry(i));
+                    }
+                    Check::Eight { c, .. } => {
+                        // A lemniscate on the two cones' axis, its loops' ends twice
+                        // the cones' half spacing out (each cone inside its loop).
+                        let m = mid(c[0], c[1]);
+                        let ax = sub(c[1], c[0]);
+                        let h = 0.5 * len(ax);
+                        let u = [ax[0] / (2.0 * h), ax[1] / (2.0 * h)];
+                        let v = [-u[1], u[0]];
+                        let a = 2.0 * h;
+                        for k in 0..=72 {
+                            let t = std::f64::consts::FRAC_PI_2 + k as f64 / 72.0 * TAU;
+                            let s = 1.0 + t.sin() * t.sin();
+                            let (x, z) = (a * t.cos() / s, a * t.sin() * t.cos() / s);
+                            p.push([m[0] + x * u[0] + z * v[0], m[1] + x * u[1] + z * v[1]]);
+                        }
+                    }
+                    Check::StopBox { far, near } => {
+                        let s = mid(mid(far[0], far[1]), mid(near[0], near[1]));
+                        p.push(s);
+                        stops.push(s);
+                    }
+                    Check::StopLine { a, b, depth } => {
+                        // Stopped short of the line by half the depth allowed.
+                        let m = mid(a, b);
+                        let from = *p.last().unwrap();
+                        let d = sub(m, from);
+                        let l = len(d).max(1e-9);
+                        let s = [m[0] - d[0] / l * 0.5 * depth, m[1] - d[1] / l * 0.5 * depth];
+                        p.push(s);
+                        stops.push(s);
+                    }
+                    Check::Park { c, half, out } => {
+                        // On past the gap's mouth along the way the car came, then back
+                        // into the gap on a curve, the nose ending `out`.
+                        let from = *p.last().unwrap();
+                        let mouth = [
+                            c[0] + out[0] * (half[1] + 4.0),
+                            c[1] + out[1] * (half[1] + 4.0),
+                        ];
+                        let side = [-out[1], out[0]];
+                        let w = sub(mouth, from);
+                        let sg = if side[0] * w[0] + side[1] * w[1] >= 0.0 {
+                            1.0
+                        } else {
+                            -1.0
+                        };
+                        let pull = [mouth[0] + sg * side[0] * 7.0, mouth[1] + sg * side[1] * 7.0];
+                        p.push([mouth[0] - sg * side[0] * 4.0, mouth[1] - sg * side[1] * 4.0]);
+                        p.push(pull);
+                        let along =
+                            |k: f64| [mouth[0] + sg * side[0] * k, mouth[1] + sg * side[1] * k];
+                        let mouth_in = [c[0] + out[0] * half[1], c[1] + out[1] * half[1]];
+                        rev = spline(&[pull, along(2.5), mouth, mouth_in, c], 0.4);
+                    }
+                }
+            }
+        }
+        Guide {
+            fwd: spline(&p, 0.4),
+            rev,
+            stops,
+        }
+    }
+}
+
 impl Default for TestYard {
     fn default() -> Self {
         TestYard::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::PI;
+
+    /// Whether the polyline crosses the segment a-b.
+    fn crosses(path: &[[f64; 2]], a: [f64; 2], b: [f64; 2]) -> bool {
+        let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+            (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+        };
+        path.windows(2).any(|w| {
+            side(a, b, w[0]) * side(a, b, w[1]) <= 0.0
+                && side(w[0], w[1], a) * side(w[0], w[1], b) <= 0.0
+        })
+    }
+
+    /// The angle the polyline turns about `c` while within `r` of it.
+    fn wound(path: &[[f64; 2]], c: [f64; 2], r: f64) -> f64 {
+        path.windows(2)
+            .filter(|w| len(sub(w[0], c)) < r && len(sub(w[1], c)) < r)
+            .map(|w| {
+                let (p, q) = (sub(w[0], c), sub(w[1], c));
+                (p[0] * q[1] - p[1] * q[0]).atan2(p[0] * q[0] + p[1] * q[1])
+            })
+            .sum()
+    }
+
+    /// The guide marks follow the course's own checks: through every gate, once round
+    /// each turn, both ways round the eight, to the stops and into the parking box.
+    #[test]
+    fn the_guide_does_what_the_challenges_ask() {
+        let y = TestYard::new();
+        let g = y.guide();
+        for ch in &y.challenges[1..] {
+            assert!(
+                crosses(&g.fwd, ch.entry[0], ch.entry[1]),
+                "{} entry",
+                ch.key
+            );
+            for c in &ch.checks {
+                match *c {
+                    Check::Gate { a, b } => assert!(crosses(&g.fwd, a, b), "{} gate", ch.key),
+                    Check::Round { c, r } => {
+                        assert!(wound(&g.fwd, c, r).abs() > TAU - 0.1, "{} round", ch.key)
+                    }
+                    Check::Eight { c, .. } => {
+                        // The way passes the crossing three times: the two parts
+                        // between go round one cone each (closed loops).
+                        let m = mid(c[0], c[1]);
+                        let near: Vec<usize> = (0..g.fwd.len())
+                            .filter(|&i| len(sub(g.fwd[i], m)) < 0.5)
+                            .collect();
+                        let mut pass = vec![near[0]];
+                        for &i in &near[1..] {
+                            if i > pass.last().unwrap() + 20 {
+                                pass.push(i);
+                            }
+                        }
+                        assert!(pass.len() >= 3, "{pass:?}");
+                        let one = &g.fwd[pass[0]..=pass[1]];
+                        let two = &g.fwd[pass[1]..=pass[2]];
+                        let (a, b) = (wound(one, c[0], 1e9), wound(two, c[1], 1e9));
+                        let (a, b) = if a.abs() > PI {
+                            (a, b)
+                        } else {
+                            (wound(two, c[0], 1e9), wound(one, c[1], 1e9))
+                        };
+                        assert!(a.abs() > TAU - 0.5 && b.abs() > TAU - 0.5, "eight {a} {b}");
+                        assert!(a * b < 0.0, "eight: one way round each");
+                    }
+                    Check::StopBox { .. } | Check::StopLine { .. } => {}
+                    Check::Park { c, half, .. } => {
+                        let end = *g.rev.last().unwrap();
+                        assert!((end[0] - c[0]).abs() < half[0] && (end[1] - c[1]).abs() < half[1]);
+                    }
+                }
+            }
+        }
+        assert_eq!(g.stops.len(), 2);
     }
 }

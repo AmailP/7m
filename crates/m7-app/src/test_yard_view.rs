@@ -5,12 +5,15 @@
 //! the lot's (`world`).
 
 use crate::ground_look::{self, lines, FlatMesh, Grid};
-use crate::meshes::MeshBuilder;
+use crate::meshes::{cylinder, MeshBuilder};
+use crate::road_view::{mix, shade};
+use crate::scenery_view::{glyph, text_cols};
 use crate::test_yard::{Check, TestYard, BOUNDS, GATE_X};
 use crate::training::Look;
 use crate::training_view::{ground_arrow, ground_text, piece};
 use bevy::prelude::*;
 use m7_physics::Terrain;
+use std::f32::consts::TAU;
 
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 
@@ -80,6 +83,131 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
     }
     // Numbers of the challenges, on the ground before each start point; the drift exit's
     // (whose start point is the pad's middle) by its gate, on the way out to it.
+    for (n, at, fwd) in number_spots(y, t) {
+        ground_text(b, at + Vec3::Y * 0.004, fwd, &format!("{n}"), 0.25);
+    }
+    entrance_board(b, y);
+    // On the lot's asphalt before the gate: where it leads.
+    let xm = 0.5 * (x0 + x1);
+    let south = Vec3::Z;
+    ground_text(b, Vec3::new(xm, 0.004, 50.0), south, "TEST YARD", 0.14);
+    ground_arrow(b, Vec3::new(xm, 0.004, 56.0), south, 4.0);
+    flat
+}
+
+// ---- The intended way round ----------------------------------------------------------
+
+/// Half the distance between a car's two wheel lines [m]: about the yard cars' track
+/// (1.4 to 1.5 m; ESTIMATE, a drawing choice).
+const GUIDE_HALF_TRACK: f32 = 0.72;
+/// Width of one wheel line [m] (about a tyre's tread; a drawing choice).
+const GUIDE_W: f32 = 0.2;
+/// The marks' height over the asphalt [m]: under the paint's 4 mm.
+const GUIDE_OVER: f32 = 0.0026;
+
+/// One wheel line along `path`, `off` metres to its right, as an indexed strip; `alpha`
+/// of the arc length gives each node's opacity (0: a gap).
+fn wheel_line(
+    out: &mut FlatMesh,
+    t: &dyn Terrain,
+    path: &[[f64; 2]],
+    off: f32,
+    rgb: [f32; 3],
+    alpha: &dyn Fn(f32, f32, f32) -> f32,
+) {
+    let v2 = |p: [f64; 2]| Vec2::new(p[0] as f32, p[1] as f32);
+    let mut s = 0.0f32;
+    let mut prev: Option<u32> = None;
+    for i in 0..path.len() {
+        let a = v2(path[i.saturating_sub(1)]);
+        let c = v2(path[(i + 1).min(path.len() - 1)]);
+        let d = (c - a).normalize_or_zero();
+        if i > 0 {
+            s += (v2(path[i]) - v2(path[i - 1])).length();
+        }
+        let n = Vec2::new(-d.y, d.x);
+        let m = v2(path[i]) + n * off;
+        let al = alpha(s, m.x, m.y);
+        if al <= 0.0 {
+            prev = None;
+            continue;
+        }
+        let base = out.pos.len() as u32;
+        for e in [-0.5 * GUIDE_W, 0.5 * GUIDE_W] {
+            let q = m + n * e;
+            let y = t.height(q.x as f64, q.y as f64) as f32 + GUIDE_OVER;
+            out.pos.push([q.x, y, q.y]);
+            out.col.push([rgb[0], rgb[1], rgb[2], al]);
+        }
+        if let Some(p) = prev {
+            // (Wound to face up.)
+            out.idx.extend([p, p + 1, base, p + 1, base + 1, base]);
+        }
+        prev = Some(base);
+    }
+}
+
+/// Faint worn-rubber marks of the intended way round (`TestYard::guide`): two wheel
+/// lines forward, darker for 7 m before each stop; the reverse into the gap lighter and
+/// dashed. One indexed mesh for a blended material, no shadow; drawing only.
+pub fn guide_marks(y: &TestYard, t: &dyn Terrain) -> FlatMesh {
+    let g = y.guide();
+    let mut out = FlatMesh::default();
+    // Arc length of each stop on the forward line.
+    let mut s = vec![0.0f32];
+    for w in g.fwd.windows(2) {
+        let d = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])) as f32;
+        s.push(s.last().unwrap() + d);
+    }
+    let total = *s.last().unwrap();
+    let stops: Vec<f32> = g
+        .stops
+        .iter()
+        .map(|st| {
+            let i = (0..g.fwd.len())
+                .min_by(|&a, &b| {
+                    let da = (g.fwd[a][0] - st[0]).hypot(g.fwd[a][1] - st[1]);
+                    let db = (g.fwd[b][0] - st[0]).hypot(g.fwd[b][1] - st[1]);
+                    da.total_cmp(&db)
+                })
+                .unwrap_or(0);
+            s[i]
+        })
+        .collect();
+    // (Opacities chosen by eye: faint against the asphalt, the paint above them.)
+    let fwd = |s: f32, x: f32, z: f32| {
+        let wear = 0.7 + 0.6 * ground_look::noise(x, z, 4.0, 901);
+        let ends = (s / 4.0).min((total - s) / 4.0).clamp(0.0, 1.0);
+        let brake = stops
+            .iter()
+            .map(|&st| {
+                let k = st - s;
+                if (0.0..7.0).contains(&k) {
+                    (1.0 - k / 7.0).sqrt()
+                } else {
+                    0.0
+                }
+            })
+            .fold(0.0f32, f32::max);
+        ends * (0.13 * wear + 0.30 * brake)
+    };
+    for off in [-GUIDE_HALF_TRACK, GUIDE_HALF_TRACK] {
+        wheel_line(&mut out, t, &g.fwd, off, [0.05, 0.05, 0.05], &fwd);
+    }
+    // Reversing: lighter, in dashes 1 m long every 1.7 m.
+    let rev = |s: f32, _x: f32, _z: f32| if s % 1.7 < 1.0 { 0.16 } else { 0.0 };
+    for off in [-GUIDE_HALF_TRACK, GUIDE_HALF_TRACK] {
+        wheel_line(&mut out, t, &g.rev, off, [0.10, 0.10, 0.10], &rev);
+    }
+    out
+}
+
+// ---- The board at the entrance ---------------------------------------------------------
+
+/// Where the challenges' numbers are painted (as `build` paints them): their spot and
+/// the reader's way, for the challenges after the start box on flat ground.
+fn number_spots(y: &TestYard, t: &dyn Terrain) -> Vec<(usize, Vec3, Vec3)> {
+    let mut v = Vec::new();
     for (k, ch) in y.challenges.iter().enumerate() {
         let fwd = Vec3::new(ch.yaw.cos() as f32, 0.0, -ch.yaw.sin() as f32);
         let at = match (ch.key, ch.checks.first()) {
@@ -89,15 +217,263 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
             _ => Vec3::new(ch.start[0] as f32, 0.0, ch.start[1] as f32) - fwd * 2.5,
         };
         if t.height(at.x as f64, at.z as f64) == 0.0 && k > 0 {
-            ground_text(b, at + Vec3::Y * 0.004, fwd, &format!("{}", k + 1), 0.25);
+            v.push((k + 1, at, fwd));
         }
     }
-    // On the lot's asphalt before the gate: where it leads.
-    let xm = 0.5 * (x0 + x1);
-    let south = Vec3::Z;
-    ground_text(b, Vec3::new(xm, 0.004, 50.0), south, "TEST YARD", 0.14);
-    ground_arrow(b, Vec3::new(xm, 0.004, 56.0), south, 4.0);
-    flat
+    v
+}
+
+/// The board's place: inside the yard just west of the gate, beside the way in, facing
+/// a car arriving through it (north).
+pub const BOARD_AT: [f32; 2] = [
+    GATE_X[0] as f32 - 3.0,
+    crate::test_yard::WALL_Z as f32 + 3.0,
+];
+
+/// A weathered board at the entrance with a plan of the yard: its outline, the wet pad,
+/// the ramp, the painted lines (the parking gap's bays among them), the parked cars,
+/// the cones, the challenges' numbers, the way round as a dashed line (`TestYard::guide`,
+/// as the marks on the ground) and a "you are here" mark; faded, with patches where the
+/// paint has gone and streaks of grime, on two slightly leaning posts. Drawing only, as
+/// the Scrub Loop's boards. All colours and sizes chosen by eye.
+pub fn entrance_board(b: &mut MeshBuilder, y: &TestYard) {
+    let ground = Vec3::new(BOARD_AT[0], 0.0, BOARD_AT[1]);
+    let f = Vec3::NEG_Z;
+    // The board leans a little (1.5° about its face's normal, 2° back).
+    let roll = Quat::from_axis_angle(f, 1.5f32.to_radians());
+    let back = Quat::from_axis_angle(Vec3::X, -2f32.to_radians());
+    let r = roll * Vec3::Y.cross(f).normalize();
+    let up = back * (roll * Vec3::Y);
+    let f = r.cross(up).normalize();
+    let (hw, hh, cy) = (0.95f32, 1.1f32, 1.75f32);
+    let centre = ground + Vec3::Y * cy;
+    let at = |u: f32, v: f32, d: f32| centre + r * u + up * v + f * d;
+    // Weathering over the board's face: how much paint is gone (0..1) and grime.
+    let gone = |u: f32, v: f32| {
+        let n = ground_look::noise(10.0 * u, 10.0 * v, 2.2, 931);
+        let edge = 1.0 - (hw - u.abs()).min(hh - v.abs()).clamp(0.0, 0.12) / 0.12;
+        ((n - 0.56) / 0.12).clamp(0.0, 1.0).max(0.6 * edge * n)
+    };
+    let grime = |u: f32, v: f32| {
+        let streak = ground_look::noise(30.0 * u, 0.0, 1.0, 932);
+        let from_top = ((hh - v) / (2.0 * hh)).clamp(0.0, 1.0);
+        0.45 * ((streak - 0.45) / 0.3).clamp(0.0, 1.0) * (1.0 - from_top).powf(0.6)
+    };
+    let bare = [0.50, 0.47, 0.42, 1.0];
+    let paint = [0.85, 0.82, 0.70, 1.0];
+    let weather = |c: [f32; 4], u: f32, v: f32, fade: f32| {
+        let c = mix(c, paint, fade);
+        let c = mix(c, bare, gone(u, v));
+        shade(c, 1.0 - grime(u, v))
+    };
+    // A face of four (u, v) corners at depth d, coloured per corner.
+    let mut face = |b: &mut MeshBuilder, q: [[f32; 2]; 4], d: f32, c: [f32; 4], fade: f32| {
+        let k0 = b.pos.len();
+        let p = q.map(|v| at(v[0], v[1], d));
+        b.quad(p[0], p[1], p[2], p[3], Some(centre - f * 5.0));
+        for k in k0..b.pos.len() {
+            let w = Vec3::from(b.pos[k]) - centre;
+            let (u, v) = (w.dot(r), w.dot(up));
+            b.col[k] = weather(c, u, v, fade);
+        }
+    };
+    let rect = |u0: f32, v0: f32, u1: f32, v1: f32| [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    // Posts (leaning a little more than the board), the board's back and its face in
+    // cells, so the weathering varies across it.
+    b.colour = [0.34, 0.32, 0.30, 1.0];
+    for (s, lean) in [(-0.8f32, 0.03f32), (0.8, -0.02)] {
+        let foot = ground + r * s - f * 0.06;
+        let axis = (Vec3::Y + r * lean - f * 0.025).normalize();
+        cylinder(b, foot, axis, cy + hh + 0.05, 0.045, 6);
+    }
+    b.colour = [0.30, 0.29, 0.27, 1.0];
+    b.cuboid(
+        centre - f * 0.025,
+        Vec3::new(hw, hh, 0.02),
+        Quat::from_mat3(&Mat3::from_cols(r, up, f)),
+    );
+    let (nu, nv) = (16, 18);
+    for i in 0..nu {
+        for k in 0..nv {
+            let (u0, u1) = (
+                -hw + 2.0 * hw * i as f32 / nu as f32,
+                -hw + 2.0 * hw * (i + 1) as f32 / nu as f32,
+            );
+            let (v0, v1) = (
+                -hh + 2.0 * hh * k as f32 / nv as f32,
+                -hh + 2.0 * hh * (k + 1) as f32 / nv as f32,
+            );
+            face(b, rect(u0, v0, u1, v1), 0.0, paint, 0.0);
+        }
+    }
+    // The plan: north at the bottom (the way the reader looks, south, is up).
+    let bx = BOUNDS.map(|v| v as f32);
+    let (xc, zc) = (0.5 * (bx[0] + bx[1]), 0.5 * (bx[2] + bx[3]));
+    let sc = 0.0088;
+    let vm = -0.12;
+    let uv = |x: f32, z: f32| [-(x - xc) * sc, vm + (z - zc) * sc];
+    let fade = 0.35;
+    let asphalt = [0.55, 0.55, 0.53, 1.0];
+    let (a0, a1) = (uv(bx[0], bx[2]), uv(bx[1], bx[3]));
+    face(b, rect(a1[0], a0[1], a0[0], a1[1]), 0.003, asphalt, fade);
+    let world_rect = |b: &mut MeshBuilder,
+                      face: &mut dyn FnMut(&mut MeshBuilder, [[f32; 2]; 4], f32, [f32; 4], f32),
+                      r: [f64; 4],
+                      d: f32,
+                      c: [f32; 4]| {
+        let (p, q) = (uv(r[0] as f32, r[2] as f32), uv(r[1] as f32, r[3] as f32));
+        face(b, rect(q[0], p[1], p[0], q[1]), d, c, fade);
+    };
+    for p in &y.area.pieces {
+        let c = if p.look == Look::WetAsphalt {
+            [0.36, 0.48, 0.62, 1.0]
+        } else {
+            [0.62, 0.50, 0.38, 1.0]
+        };
+        world_rect(b, &mut face, p.rect(), 0.005, c);
+    }
+    // A line on the plan, `w` board metres wide.
+    let line = |b: &mut MeshBuilder,
+                face: &mut dyn FnMut(&mut MeshBuilder, [[f32; 2]; 4], f32, [f32; 4], f32),
+                a: [f32; 2],
+                c: [f32; 2],
+                w: f32,
+                d: f32,
+                col: [f32; 4]| {
+        let (va, vc) = (Vec2::from(a), Vec2::from(c));
+        let dir = (vc - va).normalize_or_zero();
+        let n = Vec2::new(-dir.y, dir.x) * 0.5 * w;
+        let (va, vc) = (va - dir * 0.5 * w, vc + dir * 0.5 * w);
+        face(
+            b,
+            [
+                (va - n).into(),
+                (vc - n).into(),
+                (vc + n).into(),
+                (va + n).into(),
+            ],
+            d,
+            col,
+            fade,
+        );
+    };
+    // The yard's edge.
+    let edge = [0.22, 0.24, 0.26, 1.0];
+    let corners = [
+        uv(bx[0], bx[2]),
+        uv(bx[1], bx[2]),
+        uv(bx[1], bx[3]),
+        uv(bx[0], bx[3]),
+    ];
+    for k in 0..4 {
+        line(
+            b,
+            &mut face,
+            corners[k],
+            corners[(k + 1) % 4],
+            0.014,
+            0.006,
+            edge,
+        );
+    }
+    let white = [0.96, 0.96, 0.92, 1.0];
+    for &(a, c) in &y.lines {
+        line(
+            b,
+            &mut face,
+            uv(a[0] as f32, a[1] as f32),
+            uv(c[0] as f32, c[1] as f32),
+            0.007,
+            0.007,
+            white,
+        );
+    }
+    for &(c, _) in &y.parked {
+        let p = uv(c[0] as f32, c[1] as f32);
+        face(
+            b,
+            rect(p[0] - 0.008, p[1] - 0.018, p[0] + 0.008, p[1] + 0.018),
+            0.008,
+            [0.25, 0.30, 0.40, 1.0],
+            fade,
+        );
+    }
+    for &c in &y.cones {
+        let p = uv(c[0] as f32, c[1] as f32);
+        face(
+            b,
+            rect(p[0] - 0.006, p[1] - 0.006, p[0] + 0.006, p[1] + 0.006),
+            0.009,
+            [0.95, 0.45, 0.10, 1.0],
+            fade,
+        );
+    }
+    // The way round, dashed (3 cm on, 2 cm off on the board).
+    let g = y.guide();
+    let red = [0.78, 0.18, 0.14, 1.0];
+    for path in [&g.fwd, &g.rev] {
+        let mut s = 0.0f32;
+        for w in path.windows(2) {
+            let (p, q) = (
+                uv(w[0][0] as f32, w[0][1] as f32),
+                uv(w[1][0] as f32, w[1][1] as f32),
+            );
+            let l = Vec2::from(q).distance(Vec2::from(p));
+            if s % 0.05 < 0.03 {
+                line(b, &mut face, p, q, 0.011, 0.010, red);
+            }
+            s += l;
+        }
+    }
+    // The challenges' numbers, beside the way.
+    let ink = [0.12, 0.13, 0.15, 1.0];
+    let digits = |b: &mut MeshBuilder,
+                  face: &mut dyn FnMut(&mut MeshBuilder, [[f32; 2]; 4], f32, [f32; 4], f32),
+                  c: [f32; 2],
+                  s: &str,
+                  px: f32,
+                  col: [f32; 4]| {
+        let cols = text_cols(s) as f32;
+        let (u0, v0) = (c[0] - 0.5 * cols * px, c[1] - 3.5 * px);
+        for (ci, ch) in s.chars().enumerate() {
+            let Some(gl) = glyph(ch) else { continue };
+            for (row, bits) in gl.iter().enumerate() {
+                for col_ in 0..5 {
+                    if bits & (0x10 >> col_) == 0 {
+                        continue;
+                    }
+                    let u = u0 + (ci * 6 + col_) as f32 * px;
+                    let v = v0 + (6 - row) as f32 * px;
+                    face(b, rect(u, v, u + px, v + px), 0.012, col, 0.2);
+                }
+            }
+        }
+    };
+    let flat = crate::layout::Layout::parking_lot().terrain();
+    for (n, p, _) in number_spots(y, &flat) {
+        let q = uv(p.x, p.z);
+        digits(b, &mut face, q, &format!("{n}"), 0.011, ink);
+    }
+    digits(
+        b,
+        &mut face,
+        [0.0, hh - 0.14],
+        "TEST YARD",
+        0.026,
+        [0.16, 0.30, 0.22, 1.0],
+    );
+    // You are here: a red disc with a white ring.
+    let me = uv(BOARD_AT[0], BOARD_AT[1]);
+    for (rad, d, c) in [
+        (0.032f32, 0.012f32, white),
+        (0.022, 0.014, [0.85, 0.12, 0.10, 1.0]),
+    ] {
+        for k in 0..12 {
+            let (a, a2) = (k as f32 / 12.0 * TAU, (k + 1) as f32 / 12.0 * TAU);
+            let p = |a: f32| [me[0] + rad * a.cos(), me[1] + rad * a.sin()];
+            face(b, [me, p(a), p(a2), me], d, c, 0.15);
+        }
+    }
 }
 
 #[cfg(test)]

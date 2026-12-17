@@ -521,6 +521,16 @@ challenges on one line, marked with paint, numbers and cones. `--at yard` starts
 10. **Reverse park**, the finish: back into the gap between the two parked cars (a bay
     3 m wide) and stand still, nose out.
 
+Faint tyre marks on the asphalt show one way to drive it: a pair of wheel lines from the
+start box through every challenge in order, darker where you brake for the stop box and
+the hill start's line, and lighter dashes for the reverse into the parking gap. They are
+only a hint, below the paint: the run is judged by the cones, lines and boxes alone.
+
+Just inside the gate, on the right as you drive in, an old board shows a plan of the
+yard: the wet pad, the ramp, the bays, the cones, the challenges' numbers as painted on
+the ground, the same way round as a dashed red line, and a red dot where you stand. It
+is drawn only: the car passes through it.
+
 ## Timed runs
 
 On the Scrub Loop and in the Test Yard a readout at the top of the screen shows the

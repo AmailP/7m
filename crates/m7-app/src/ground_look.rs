@@ -30,7 +30,7 @@ const OVER2: f32 = 0.0022;
 
 /// `road_view::value_noise` on a lattice turned by an angle of its own per seed, so the
 /// blots of different layers do not line up along the world's axes.
-fn noise(x: f32, z: f32, cell: f64, seed: i64) -> f32 {
+pub(crate) fn noise(x: f32, z: f32, cell: f64, seed: i64) -> f32 {
     let a = 0.45 + 0.71 * seed as f64;
     let (s, c) = a.sin_cos();
     let (x, z) = (x as f64, z as f64);
