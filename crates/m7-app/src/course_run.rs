@@ -528,4 +528,36 @@ mod tests {
         // The readout follows the run.
         assert!(readout(&r, "roadster").is_none());
     }
+
+    /// A car change in place during a run under way (on the loop and in the yard) ends
+    /// it: the new car is still in the place, on a fresh run that has to start again, so
+    /// no run is finished in another car than the one it began in.
+    #[test]
+    fn a_car_change_in_place_ends_the_run() {
+        use crate::cars::CarKind;
+        for at in ["circuit-hill", "yard-slalom"] {
+            let mut sim = crate::sim::Sim::new();
+            let mut r = runs();
+            sim.place(at).unwrap();
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+            let (k, run) = r.run.as_mut().unwrap();
+            let place = r.courses[*k].place;
+            run.phase = Phase::Running;
+            run.cones_hit = 1;
+            let before = sim.car.chassis_pose().translation;
+            sim.change_car_in_place(CarKind::CityCar);
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+            let t = sim.car.chassis_pose().translation;
+            assert!(
+                (t.x - before.x).hypot(t.z - before.z) < 0.05,
+                "{at}: in place"
+            );
+            let (k, run) = r.run.as_ref().unwrap();
+            assert_eq!(r.courses[*k].place, place, "{at}");
+            assert_ne!(run.phase, Phase::Running, "{at}: the run ended");
+            assert_eq!(run.penalties(), 0.0, "{at}: a fresh run");
+        }
+    }
 }

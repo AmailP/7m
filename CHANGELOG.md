@@ -7,6 +7,31 @@
   wall's bends and ends, and at a bend the side of the wall a point stood on was left to
   the last digit of a distance, so the Linux and macOS builds drew that ground
   differently. It is now cut only where the wall itself crosses it, the same on both.
+- A car change (O, the drawer's Car row, the touch menu) leaves the new car where the old
+  one stood, facing the same way, stopped and set down on the ground there; the cones
+  stay as they lie. Until now it went back to the scene's start (or the `--at` start).
+  Back to the start still goes to the start, `--at`'s included. On the Scrub
+  Loop and the Test Yard a run under way still ends with the change: the new car begins
+  a fresh run.
+- Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
+  Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
+  keys for its page reload). R alone is still the reset where you are, and does not
+  also fire with Cmd or Ctrl held. Keys in the Keyboard tab can now be bound with Cmd or
+  Ctrl (saved as `"Mod+KeyR"` in `controls.json`). A saved `controls.json` holding the
+  old default, Backspace, gets the new one. The touch menu, gamepad and wheel buttons
+  for it are unchanged.
+- The chase camera turns round when you reverse: once reverse is engaged and the car is
+  not going forwards faster than 3 km/h it swings round the car in about 0.7 s to look
+  the way the car goes, and swings back, the mirror image, when a forward gear is engaged
+  and the car is not going backwards faster than 3 km/h. Neutral changes nothing. A
+  short delay and the gear, not the speed alone, keep it still on a hill start rolling
+  back or a quick shift through R. It swings round the side with more room and comes
+  in at once past a wall beside the car; the overhead view turns round instead when its
+  spot is inside or behind a building. The drawer's new **Reverse view** row chooses
+  **turn round** (the default), **overhead** (straight above the car, nose up) or
+  **off**, saved with the graphics quality; `--reverse-view` sets it for one run. Replays
+  turn the camera where the drive did. `--autodrive-reverse` backs the car straight up,
+  for pictures.
 - A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
   saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
   did on the roadster, and the fronts keep turning, so the handbrake turn works on
@@ -95,8 +120,9 @@
   know, a `--setup` the car does not have, a road scene not baked) stops 7m with a message
   naming the problem and the valid choices, exit status 2; before, most of these were
   ignored and the game started anyway.
-- The start chosen with `--at` stays the start for the run: changing cars (O, the
-  drawer's Car row) and Backspace put the car there, not at the scene's own start. On
+- The start chosen with `--at` stays the start for the run: back to the start puts the
+  car there, not at the scene's own start (a car change keeps the car where it is, see
+  above). On
   another scene the car starts at that scene's start; back on the first, at the chosen
   one.
 - A fifth car to drive: the saloon, a mid-size three-box four-door family saloon of the

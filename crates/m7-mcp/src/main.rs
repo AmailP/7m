@@ -163,7 +163,7 @@ fn tools() -> Value {
         },
         {
             "name": "reset_car",
-            "description": "Put the car back on its wheels where it is, stopped (same as the R key). With to_start=true, back to the start position and reset the cones (Backspace).",
+            "description": "Put the car back on its wheels where it is, stopped (same as the R key). With to_start=true, back to the start position and reset the cones (Cmd-R on macOS, Ctrl-R elsewhere).",
             "inputSchema": {"type": "object", "properties": {
                 "to_start": {"type": "boolean", "default": false}
             }, "additionalProperties": false},
