@@ -404,7 +404,16 @@ its own level, beside the sea or without one (the Busa has no sea: `sea_level` i
 v8 each 256 m tile of the grid has a base of its own (655 m of relief per tile at any
 height, still to the centimetre) and the coarse grid holds 32 bits.
 
-**What is missing** (looked at in a dozen pictures, not driven):
+**Signs.** A sign stands on its traffic's right at the edge of the road it is for, moved
+back along that road until it is clear of every paved surface. In a town that can fail for
+30 m on end: a wide junction's paving, a second carriageway or a slip lane lies where the
+sign would go, and the sign used to be left standing on the asphalt (81 of the Busa's 885).
+Such a sign now stands on the first clear ground straight out to the right of its node, up
+to 20 m away (117 signs), and with none there either it is left out (5). No sign stands on
+a carriageway; `cargo run --release -p m7-scene --example prop_surfaces -- FILE` counts
+what the signs of a baked scene stand on.
+
+**What is missing** (looked at in two dozen pictures, not driven):
 
 - Lago di Tenno lies on the window's north edge: its last 100 m are drawn from the
   panorama's 60 m cells and show as blocks beside the lake.

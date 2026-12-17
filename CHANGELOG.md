@@ -23,6 +23,9 @@
   (`m7-bake --scene busa`, see docs/real-roads.md).
   For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
   stray road-number tags, take a circle as a drivable area and start on a side street.
+- Road signs no longer stand on the carriageway where a junction's paving or a second
+  lane left them no room at the edge of their road: they stand at the first clear ground
+  to the right of their crossing, or are left out (bakes from now on).
 - Lakes: a road scene can have lakes and reservoirs, each at its own level, measured from
   the terrain data (Lake Garda at 64.93 m, Lago di Tenno at 573.73 m, 83 more in the
   distance round the Busa), with a shore band of shallow water like the sea's. A scene
