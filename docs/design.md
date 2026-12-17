@@ -1578,7 +1578,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
 - Cameras: chase, cockpit, orbit, top-down.
 - HUD: speedometer and rev counter as twin dials with the gear, g-g dot, tyre-load bars,
-  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags. The key help (`help.rs`) is an
+  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
   the one place the keys are documented; rows of remappable actions show the keys bound
   now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls.json`).
@@ -2117,6 +2117,29 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   left the 3D view blank in screenshots); target and size changes mark the camera changed
   before Bevy's camera update so its depth buffer follows in the same frame. Nothing
   projects through the window size: the camera's aspect comes from its target.
+- **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
+  car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
+  (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
+  image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
+  120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
+  arrow 150 m above it on render layer 1, which only this camera sees. The camera is
+  switched on 20 times a second on the game's clock and off in between: an inactive
+  camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
+  keeps the last picture. Bevy has no way to give a camera no shadow cascades: the sun's
+  cascades for this view still run, over air (they reach 100-140 m from a camera 300 m up,
+  from the code; not timed apart), and `low`, with no shadows, cost about the same. One redraw
+  cost 0.4-1.7 ms of frame time on an M5 Max (`high`, `medium` and `low`, Finale and the
+  km 3 hillside, offscreen 1600x900, every-frame build against the base, best of three;
+  another game was running, so the figures are rough), so at 60 fps one frame in three
+  carries at most about 2 ms more; at 20 Hz the frame rate was within the runs' noise of
+  the base (380 against 407 and 194 against 211 fps on `high`, unchanged on `low`). The
+  detail ranges count from this camera too, so on `low` the trees thin out towards the
+  map's corners; wide reaches past the loaded chunks at its corners on `low`, where the far
+  field shows. U (`keymap::Action::Minimap`) or the gamepad's D-pad right steps it through
+  near, wide and off for the session (`minimap::MinimapMode`, not saved; D-pad up is the
+  timed run's restart); the arrow is scaled with the span, so it keeps its size on screen.
+  Not shown on the touch layer (its corner buttons), for the fixed cameras of `--shots
+  look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
   25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
   500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,

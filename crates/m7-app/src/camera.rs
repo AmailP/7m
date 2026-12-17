@@ -891,6 +891,28 @@ fn overhead_blocked(wall: &impl Fn(Vec3) -> bool, anchor: Vec3, spot: Vec3) -> b
     clear_reach_by(wall, anchor, spot) < (spot - anchor).length() - 1e-3
 }
 
+/// The car the cameras follow: the replayed one while paused, else the live one (its
+/// chassis in render space, and its velocity).
+pub fn shown_car(sim: &crate::sim::Sim, rewind: &crate::telemetry::Rewind) -> (Transform, Vec3) {
+    match rewind.shown() {
+        Some(v) => (
+            Transform {
+                translation: v.chassis.p,
+                rotation: v.chassis.q,
+                scale: Vec3::ONE,
+            },
+            v.vel,
+        ),
+        None => {
+            let v = sim.car.velocity();
+            (
+                iso_to_transform(&sim.car.chassis_pose()),
+                Vec3::new(v.x as f32, v.y as f32, v.z as f32),
+            )
+        }
+    }
+}
+
 fn update_camera(
     time: Res<Time>,
     sim: Res<SimRes>,
@@ -914,24 +936,7 @@ fn update_camera(
         }
     }
     let dt = time.delta_secs().min(0.1);
-    // The replayed car while paused, else the live one.
-    let (car, vel) = match rewind.shown() {
-        Some(v) => (
-            Transform {
-                translation: v.chassis.p,
-                rotation: v.chassis.q,
-                scale: Vec3::ONE,
-            },
-            v.vel,
-        ),
-        None => {
-            let v = sim.0.car.velocity();
-            (
-                iso_to_transform(&sim.0.car.chassis_pose()),
-                Vec3::new(v.x as f32, v.y as f32, v.z as f32),
-            )
-        }
-    };
+    let (car, vel) = shown_car(&sim.0, &rewind);
     let car_pos = car.translation;
     let fwd = car.rotation * Vec3::X;
     let flat_fwd = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);

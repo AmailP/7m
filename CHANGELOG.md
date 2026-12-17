@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A minimap in the top right corner: the ground seen from straight above the car, heading
+  up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
+  through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a
+  second, so it costs little frame rate. Not on the iPad.
 - A car change (O, the drawer's Car row, the touch menu) leaves the new car where the old
   one stood, facing the same way, stopped and set down on the ground there; the cones
   stay as they lie. Until now it went back to the scene's start (or the `--at` start).

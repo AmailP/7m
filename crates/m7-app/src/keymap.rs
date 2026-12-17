@@ -145,9 +145,11 @@ pub enum Action {
     /// The timed run on the circuit or in the yard: back to its start, cones up, clock
     /// cleared (`course_run`).
     RestartRun,
+    /// The minimap (`minimap`): near, wide, off.
+    Minimap,
 }
 
-pub const NACT: usize = 23;
+pub const NACT: usize = 24;
 
 /// How the Keyboard tab groups the actions (as the help screen does).
 pub const GROUPS: [(&str, &[Action]); 4] = [
@@ -180,7 +182,13 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
     ),
     (
         "View",
-        &[Action::Camera, Action::Flex, Action::Body, Action::Mute],
+        &[
+            Action::Camera,
+            Action::Flex,
+            Action::Body,
+            Action::Mute,
+            Action::Minimap,
+        ],
     ),
     ("Pause & tools", &[Action::Pause, Action::Screenshot]),
 ];
@@ -210,6 +218,7 @@ impl Action {
         Action::Car,
         Action::Sunroof,
         Action::RestartRun,
+        Action::Minimap,
     ];
 
     pub fn idx(self) -> usize {
@@ -242,6 +251,7 @@ impl Action {
             Action::Car => "car",
             Action::Sunroof => "sunroof",
             Action::RestartRun => "restart_run",
+            Action::Minimap => "minimap",
         }
     }
 
@@ -270,6 +280,7 @@ impl Action {
             Action::Car => "next car",
             Action::Sunroof => "sunroof open / closed",
             Action::RestartRun => "restart the run (circuit, yard)",
+            Action::Minimap => "minimap near / wide / off",
         }
     }
 
@@ -318,6 +329,8 @@ impl Action {
             Action::Sunroof => (K::KeyJ, None),
             // Y: free, by T and U above the driving keys.
             Action::RestartRun => (K::KeyY, None),
+            // U: free, beside Y (M, map, is the shift-down key).
+            Action::Minimap => (K::KeyU, None),
         };
         [Some(Bind::key(a)), b.map(Bind::key)]
     }
@@ -1067,6 +1080,7 @@ mod tests {
             (Action::Car, &[K::KeyO]),
             (Action::Sunroof, &[K::KeyJ]),
             (Action::RestartRun, &[K::KeyY]),
+            (Action::Minimap, &[K::KeyU]),
         ];
         for (a, ks) in want {
             assert_eq!(
@@ -1275,10 +1289,10 @@ mod tests {
         assert_eq!(m.keys(Action::Body).collect::<Vec<_>>(), [K::KeyB, K::KeyC]);
         assert_eq!(m.count(Action::Camera), 0);
         // A free key binds at once; into slot 1 of an empty action it lands in slot 0.
-        assert_eq!(m.assign(Action::Camera, 1, K::KeyU), Ok(Outcome::Bound));
-        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyU.into()), None]);
+        assert_eq!(m.assign(Action::Camera, 1, K::KeyZ), Ok(Outcome::Bound));
+        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyZ.into()), None]);
         // Its own key again: nothing to do.
-        assert_eq!(m.assign(Action::Camera, 0, K::KeyU), Ok(Outcome::Bound));
+        assert_eq!(m.assign(Action::Camera, 0, K::KeyZ), Ok(Outcome::Bound));
         // A driving action's second key can be taken; it keeps the other.
         m.take_over(Action::Camera, 1, K::KeyW).unwrap();
         assert_eq!(m.keys(Action::Throttle).collect::<Vec<_>>(), [K::ArrowUp]);
