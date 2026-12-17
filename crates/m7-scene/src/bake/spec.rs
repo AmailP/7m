@@ -23,6 +23,8 @@ pub struct Spec {
     /// Drivable areas: inside each the whole connected street network is built (see
     /// [`Area`]).
     pub areas: &'static [Area],
+    /// Other numbered roads built whole (see [`Arm`]).
+    pub arms: &'static [Arm],
     /// OSM ways (by id) built as streets though outside every drivable area, up to the
     /// reach: a lane leaving the route to a site (the camping's access road).
     pub streets: &'static [u64],
@@ -46,6 +48,18 @@ pub struct Area {
     pub radius: f64,
     pub grow: f64,
     pub outline: Outline,
+}
+
+/// A numbered road other than the route, built whole between two places: the ways carrying
+/// `road_ref` (alone or in a `;` list) inside the box spanned by the two `ends` (latitude,
+/// longitude) [deg], grown by 30 m, are drivable ribbons whatever their distance from the
+/// route, and the reach counts from them as it does from the route. It must join the
+/// route, an area or another arm. Beyond the box the road goes on for the reach, to a
+/// barrier.
+pub struct Arm {
+    pub name: &'static str,
+    pub road_ref: &'static str,
+    pub ends: [[f64; 2]; 2],
 }
 
 /// What a drivable area's outline is made of.
@@ -104,6 +118,7 @@ pub const TUSA_CEFALU: Spec = Spec {
     runout: 20.0,
     reach: 260.0,
     areas: &[Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0, outline: Outline::Residential }],
+    arms: &[],
     // The asphalt lane from the SS113 down to the pitches of Camping Lo Scoglio.
     streets: &[1160644880],
     region_scene: Some("tusa-village"),
@@ -122,8 +137,8 @@ const ATTRIBUTION_BUSA: &[&str] = &[
 /// The Busa, the plain at the head of Lake Garda between Riva del Garda and Arco: the
 /// SS45bis from where it leaves the lake-side tunnels south of Riva, round the town
 /// (Galleria Englo), east along Via Sant'Andrea and Via Santa Caterina, round Arco on its
-/// bypass and north towards Dro (~13 km). The first stage of a larger scene: one route
-/// and the streets of Riva's centre.
+/// bypass and north towards Dro (10 km), the streets of Riva's centre and the lake road
+/// from Riva to Torbole. The first stage of a larger scene.
 pub const BUSA: Spec = Spec {
     name: "busa",
     title: "Busa: SS45bis, Riva del Garda \u{2013} Arco",
@@ -146,6 +161,11 @@ pub const BUSA: Spec = Spec {
     // the old town; 450 m takes in both (the route is about 270 m west of the centre,
     // Viale Maroni about 250 m east).
     areas: &[Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], radius: 450.0, grow: 0.0, outline: Outline::Circle }],
+    // The lake road: the SS240 from Riva's Largo Bensheim roundabout along the shore (Viale
+    // Rovereto, the two tunnels under the foot of Monte Brione, Via Gardesana), over the
+    // Sarca and through Torbole (Via Matteotti) to the roundabout where the east shore
+    // road leaves it.
+    arms: &[Arm { name: "Riva \u{2013} Torbole", road_ref: "SS240", ends: [[45.8860, 10.8452], [45.8707, 10.8760]] }],
     // The last stretch of Viale Giancarlo Maroni down to the sailing club: tagged as a
     // pedestrian way in OSM (asphalt), built as a street so the avenue is whole.
     streets: &[80746628],

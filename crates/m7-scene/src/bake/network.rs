@@ -595,6 +595,8 @@ pub struct LinkLine {
     pub street: bool,
     /// Path distance from the route along the real lengths (build order of the streets).
     pub order: f64,
+    /// Length of the line on an arm (`ArmBox`) [m].
+    pub arm: f64,
     /// Station ranges along `pts` and the index (into the `ways` given) of their OSM way.
     pub parts: Vec<(f64, f64, usize)>,
     /// Steepest gradient its profile may have (`None`: the street default): the ways named
@@ -602,12 +604,28 @@ pub struct LinkLine {
     pub max_grade: Option<f64>,
 }
 
+/// A numbered road built whole between two places (`spec::Arm`): the ways carrying its
+/// number inside a box are followed whatever their distance from the route.
+pub struct ArmBox {
+    pub name: String,
+    pub road_ref: String,
+    /// [x_min, x_max, z_min, z_max] in the local frame.
+    pub bbox: [f64; 4],
+}
+
+impl ArmBox {
+    /// Whether a way carries the arm's number (alone or in a `;` list) with `mid` in its box.
+    fn holds(&self, w: &Way, mid: P2) -> bool {
+        mid[0] >= self.bbox[0] && mid[0] <= self.bbox[1] && mid[1] >= self.bbox[2] && mid[1] <= self.bbox[3] && w.tag("ref").is_some_and(|r| r.split(';').any(|x| x.trim() == self.road_ref))
+    }
+}
+
 /// Steepest gradient of a way named in the spec (`Spec::streets`).
 pub const NAMED_MAX_GRADE: f64 = 0.12;
 
 /// Links and side roads connected to the route near `centre` (within `near` of it),
 /// followed up to path distance `reach` from the route.
-pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64]) -> Vec<LinkLine> {
+pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64], arms: &[ArmBox]) -> Vec<LinkLine> {
     let route_ids: Vec<u64> = route.ways.clone();
     let in_area = |p: P2| areas.iter().any(|a| a.contains(p));
     // Streets inside an area, then streets sharing a node with those (leaving the area).
@@ -653,6 +671,10 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         })
         .collect();
     let inside_node: Vec<bool> = (0..net.nodes.len()).map(|v| net.adj[v].iter().any(|&e| ins[e] && !is_route(e))).collect();
+    // Edges of an arm, and edges that cost nothing: inside an area or on an arm (the reach
+    // counts from an arm as it does from the route).
+    let arm: Vec<bool> = net.edges.iter().map(|e| !arms.is_empty() && arms.iter().any(|a| a.holds(&ways[e.way], line::resample_n(&e.pts, 2)[1]))).collect();
+    let free: Vec<bool> = (0..net.edges.len()).map(|e| ins[e] || arm[e]).collect();
     let route_node: Vec<bool> = (0..net.nodes.len()).map(|v| net.adj[v].iter().any(|&e| is_route(e))).collect();
     // Multi-source Dijkstra from route nodes near the centre line, over link edges.
     let close = |p: P2| centre.iter().step_by(4).any(|q| dist(*q, p) < near);
@@ -676,7 +698,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             }
             let e = &net.edges[ei];
             let v = if e.a == u { e.b } else { e.a };
-            let nd = dd + if ins[ei] { 0.0 } else { e.len };
+            let nd = dd + if free[ei] { 0.0 } else { e.len };
             if nd < d[v] && !route_node[v] {
                 d[v] = nd;
                 heap.push((nd, v));
@@ -836,15 +858,15 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         // structure's far end (a barrier inside a tunnel, near the far portal).
         let mut cut = None;
         // Along the line, the inside of an area costs nothing.
-        let cost_end = d_start + segs.iter().filter(|s| !ins[s.0]).map(|s| s.2 - s.1).sum::<f64>();
+        let cost_end = d_start + segs.iter().filter(|s| !free[s.0]).map(|s| s.2 - s.1).sum::<f64>();
         // (a way named in the spec is built whole)
         let named_chain = segs.iter().all(|s| named[net.edges[s.0].way]);
         if cost_end > reach && !named_chain {
             let mut c = reach - d_start;
-            if segs.iter().any(|s| ins[s.0]) {
+            if segs.iter().any(|s| free[s.0]) {
                 let mut acc = d_start;
                 for &(ei, a, b) in &segs {
-                    if ins[ei] {
+                    if free[ei] {
                         continue;
                     }
                     if acc + (b - a) > reach {
@@ -877,6 +899,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             cut,
             street,
             order,
+            arm: segs.iter().filter(|s| arm[s.0]).map(|s| s.2 - s.1).sum(),
             parts: segs.iter().map(|&(ei, a, b)| (a, b, net.edges[ei].way)).collect(),
             max_grade: named_chain.then_some(NAMED_MAX_GRADE),
         });
@@ -893,4 +916,23 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         })
     });
     out
+}
+
+#[cfg(test)]
+mod arm_tests {
+    use super::*;
+
+    /// An arm holds the ways with its number (alone or in a list) inside its box.
+    #[test]
+    fn an_arm_holds_its_number_inside_its_box() {
+        let arm = ArmBox { name: "a".into(), road_ref: "SS240".into(), bbox: [0.0, 100.0, -50.0, 50.0] };
+        let way = |r: &str| Way { id: 1, tags: vec![("highway".into(), "primary".into()), ("ref".into(), r.into())], pts: vec![[0.0, 0.0], [10.0, 0.0]] };
+        assert!(arm.holds(&way("SS240"), [50.0, 0.0]));
+        assert!(arm.holds(&way("SS240;SS249"), [50.0, 0.0]));
+        assert!(arm.holds(&way("SS249; SS240"), [50.0, 0.0]));
+        assert!(!arm.holds(&way("SS240dir"), [50.0, 0.0]));
+        assert!(!arm.holds(&way("SS249"), [50.0, 0.0]));
+        assert!(!arm.holds(&way("SS240"), [150.0, 0.0]));
+        assert!(!arm.holds(&Way { id: 2, tags: vec![("highway".into(), "primary".into())], pts: vec![[0.0, 0.0], [10.0, 0.0]] }, [50.0, 0.0]));
+    }
 }
