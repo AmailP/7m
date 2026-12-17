@@ -27,12 +27,18 @@ pub const TWILIGHT_FLOOR_DEG: f64 = -6.0;
 const METER_STOPS: f32 = -2.47;
 
 /// The camera's base exposure [EV100]: the sunny-16 rule's daylight exposure (photographic
-/// practice: f/16 at 1/ISO s in full sun is EV100 15). It scales the light before the meter
-/// and the glow see it: a white surface in full sun comes out near 1, the level the glow's
-/// firefly filter and Bevy's bloom are made for (at Bevy's default, EV100 9.7, the sky
-/// itself was above that filter's knee and the sun could not stand out of it). The meter
-/// (`AutoExposure`) corrects from here, so the shown picture does not depend on it.
-const BASE_EV100: f32 = 15.0;
+/// practice: f/16 at 1/ISO s in full sun is EV100 15; Bevy's `EV100_SUNLIGHT`). It scales
+/// the light before the meter and the glow see it: a white surface in full sun comes out
+/// within a stop or two of 1, the level the glow's firefly filter and Bevy's bloom are made
+/// for, and the sun's disc (about 1.9e9 cd/m2 above the air) stays below the half-float
+/// picture's limit (65 504; test `sun_disc_fits_the_half_float_picture`). At Bevy's
+/// default, EV100 9.7, the disc overflowed it and the sky was above the filter's knee, so
+/// the sun could not stand out. The meter (`AutoExposure`) corrects from here, so once it
+/// has settled the lit scene, the sky and the sun look as at Bevy's default; unlit
+/// materials (skid marks, tunnel lamps, the cup cabin's shift lamps) are not scaled by the
+/// exposure and come out 5.3 stops brighter than at Bevy's default (still below their
+/// painted-sky brightness at noon).
+const BASE_EV100: f32 = bevy::camera::Exposure::EV100_SUNLIGHT;
 
 /// Bevy's default base exposure (`Exposure::default()`, the Blender value) [EV100], which
 /// the meter's histogram range (-8 to +8 stops) was set around.
@@ -44,7 +50,7 @@ const BEVY_EV100: f32 = bevy::camera::Exposure::EV100_BLENDER;
 /// brighter than a white wall, and its glints. An estimate, chosen by looking (0, 0.05 and
 /// 0.1 compared at the sun and on the noon road): at 0.1 the sun reads as a sun, white road
 /// lines and the car show no halo, and the picture darkens by about 5 % (the share of light
-/// the glow moves; the meter takes part of it back). Bevy's `NATURAL` uses 0.15.
+/// the glow moves). Bevy's `NATURAL` uses 0.15.
 const GLOW: f32 = 0.1;
 
 /// Whether this build and run use the real sky.
@@ -219,6 +225,18 @@ mod tests {
         assert!(!enabled_for(3, false, false));
         assert!(!enabled_for(0, true, false));
         assert!(!enabled_for(0, false, true));
+    }
+
+    /// The sun's disc above the air (all of `RAW_SUNLIGHT` over Bevy's half-degree disc),
+    /// scaled by the base exposure, fits a half-float pixel (about 48 600 of 65 504; the air
+    /// takes a quarter or more of it before it reaches the ground).
+    #[test]
+    fn sun_disc_fits_the_half_float_picture() {
+        let half = bevy::light::SunDisk::EARTH.angular_size as f64 / 2.0;
+        let solid = 2.0 * std::f64::consts::PI * (1.0 - half.cos());
+        let nits = bevy::light::light_consts::lux::RAW_SUNLIGHT as f64 / solid;
+        let px = nits * bevy::camera::Exposure { ev100: BASE_EV100 }.exposure() as f64;
+        assert!(px < 65504.0, "{px}");
     }
 
     #[test]

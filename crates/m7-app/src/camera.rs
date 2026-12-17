@@ -620,7 +620,7 @@ fn match_overlay_hdr(
 }
 
 /// `match_overlay_hdr`'s rule: HDR overlays only over a direct HDR 3D view.
-pub fn overlay_hdr(direct: bool, main_hdr: bool) -> bool {
+fn overlay_hdr(direct: bool, main_hdr: bool) -> bool {
     direct && main_hdr
 }
 

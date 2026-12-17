@@ -2052,8 +2052,15 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   EV100 14 did; at dusk it opens up, as an eye adapts. The camera's base exposure, from
   which the meter corrects, is the sunny-16 rule's EV100 15 (Bevy's default is 9.7), and
   the meter's histogram range moves with it (-13.3 to +2.7 stops instead of -8 to +8), so
-  the metered picture is the same: what changes is the scale the glow works in, a white
-  wall in full sun near 1.
+  once the meter has settled the lit scene, the sky and the sun look the same: what
+  changes is the scale the glow works in (a white wall in full sun within a stop or two
+  of 1) and the sun's disc, which overflowed the half-float picture at Bevy's default and
+  now fits it (about 48 600 of 65 504 above the air). Unlit materials (skid marks, tunnel
+  lamps, the cup cabin's shift lamps) are not scaled by the exposure: they come out 5.3
+  stops brighter than at Bevy's default, still darker than under the painted sky at noon
+  and brighter at dusk; making them exposure-aware is open. The meter starts each run
+  from no correction and moves 3 stops a second brightening, 1 darkening, so its first
+  seconds differ.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
   1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
   1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
@@ -2062,14 +2069,19 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   preset is 0.15). Only light far brighter than its surroundings shows a halo: the sun,
   tens of thousands of times a white wall, and its glints on glass and paint; road lines
   and the car show none, and the picture darkens by about 5 %, the light the glow moves.
-  At Bevy's default base exposure the sky was already above the bloom's firefly filter's
-  knee, which flattened the sun to the sky's level, hence the base exposure above. The
+  The minimap's camera keeps the painted midday's look under the real sky: its exposure
+  and ambient light are the painted sky's, scaled by the sun's 130 000 / 9000 lux (3.85
+  stops), as the atmosphere does not dim the sun there.
+  At Bevy's default base exposure the sun's disc overflowed and the sky was above the
+  bloom's firefly filter's knee, which flattened the sun to the sky's level, hence the
+  base exposure above. The
   glow is the 3D camera's, drawn before the HUD: text and panels never glow.
 - **The HUD over it.** Cameras drawing into one target share their picture only when
   they agree on high dynamic range. At full quality the 3D camera draws straight into the
   window, so the HUD's and egui's cameras are made HDR with it (`camera::match_overlay_hdr`;
   otherwise each kept a picture of its own, never cleared, over a black scene); with the
-  3D view in its own image (lower qualities) or no sky they stay as they were. Blending is
+  3D view scaled into its own image (a lower quality's pixel cap) or no sky they stay as
+  they were. Blending is
   unchanged: an sRGB target blends in linear light as the HDR one does, and the panels'
   colours over a given scene measure the same as before (a panel over a sky that the real
   sky makes brighter looks lighter, by the same rule). The egui camera has no tone curve
