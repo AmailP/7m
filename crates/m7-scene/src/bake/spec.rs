@@ -51,10 +51,10 @@ pub struct Area {
 }
 
 /// A numbered road other than the route, built whole between two places: the ways carrying
-/// `road_ref` (alone or in a `;` list) inside the box spanned by the two `ends` (latitude,
-/// longitude) [deg], grown by 30 m, are drivable ribbons whatever their distance from the
+/// `road_ref` (alone or in a `;` list) between the points of that road nearest the two
+/// `ends` (latitude, longitude) [deg] are drivable ribbons whatever their distance from the
 /// route, and the reach counts from them as it does from the route. It must join the
-/// route, an area or another arm. Beyond the box the road goes on for the reach, to a
+/// route, an area or another arm. Beyond its ends the road goes on for the reach, to a
 /// barrier.
 pub struct Arm {
     pub name: &'static str,
@@ -137,8 +137,9 @@ const ATTRIBUTION_BUSA: &[&str] = &[
 /// The Busa, the plain at the head of Lake Garda between Riva del Garda and Arco: the
 /// SS45bis from where it leaves the lake-side tunnels south of Riva, round the town
 /// (Galleria Englo), east along Via Sant'Andrea and Via Santa Caterina, round Arco on its
-/// bypass and north towards Dro (10 km), the streets of Riva's centre and the lake road
-/// from Riva to Torbole. The first stage of a larger scene.
+/// bypass and north towards Dro (10 km), the streets of Riva's centre, the lake road from
+/// Riva to Torbole and the roads from Torbole up to Nago and from Nago to Arco. The first
+/// stage of a larger scene.
 pub const BUSA: Spec = Spec {
     name: "busa",
     title: "Busa: SS45bis, Riva del Garda \u{2013} Arco",
@@ -164,8 +165,17 @@ pub const BUSA: Spec = Spec {
     // The lake road: the SS240 from Riva's Largo Bensheim roundabout along the shore (Viale
     // Rovereto, the two tunnels under the foot of Monte Brione, Via Gardesana), over the
     // Sarca and through Torbole (Via Matteotti) to the roundabout where the east shore
-    // road leaves it.
-    arms: &[Arm { name: "Riva \u{2013} Torbole", road_ref: "SS240", ends: [[45.8860, 10.8452], [45.8707, 10.8760]] }],
+    // road leaves it. With the two arms after it and the route, a round trip: Riva,
+    // Torbole, Nago, Arco, Riva.
+    arms: &[
+        Arm { name: "Riva \u{2013} Torbole", road_ref: "SS240", ends: [[45.8860, 10.8452], [45.8707, 10.8760]] },
+        // On from Torbole's roundabout up the ramp above the lake (Pontera nuova) to the
+        // roundabout at Nago where the road to Arco leaves it.
+        Arm { name: "Torbole \u{2013} Nago", road_ref: "SS240", ends: [[45.8707, 10.8760], [45.8785, 10.8887]] },
+        // From that roundabout north along the foot of the hills to Arco, where it meets
+        // the route on the bypass (the roundabout of Viale Rovereto).
+        Arm { name: "Nago \u{2013} Arco", road_ref: "SS240dir", ends: [[45.8786, 10.8882], [45.9142, 10.8956]] },
+    ],
     // The last stretch of Viale Giancarlo Maroni down to the sailing club: tagged as a
     // pedestrian way in OSM (asphalt), built as a street so the avenue is whole.
     streets: &[80746628],

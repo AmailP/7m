@@ -7,7 +7,8 @@
   streets of Riva's centre, from the Province of Trento's lidar and OpenStreetMap; the
   car starts in Viale Giancarlo Maroni by the lake. The lake road from Riva to Torbole
   (the SS240, 4 km along the shore, two tunnels under Monte Brione, the Sarca bridge) is
-  drivable too. `7m --scene busa` once it is baked
+  drivable too, and so are the road from Torbole up to Nago and the one from Nago to Arco:
+  a round trip of about 17 km. `7m --scene busa` once it is baked
   (`m7-bake --scene busa`, see docs/real-roads.md).
   For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
   stray road-number tags, take a circle as a drivable area and start on a side street.
