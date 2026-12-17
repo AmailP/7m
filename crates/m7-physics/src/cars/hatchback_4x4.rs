@@ -480,8 +480,14 @@ pub fn brakes() -> BrakeParams {
     // Unassisted, no ABS, full pedal = the pedal force in `brake_hw`: about 900 Nm front,
     // 310 Nm rear per wheel. The model scales both with the pedal: the rear is a fixed
     // proportion of the front (no pressure limiting valve modelled). Handbrake on the
-    // rear drums: 350 Nm per wheel (assumed).
-    BrakeParams { front_max: brake_hw::front_torque(), rear_max: brake_hw::rear_torque(), handbrake_max: 350.0, handbrake_axle: 1 }
+    // rear drums by lever and cables (`handbrake_hw`, an estimated linkage): about
+    // 707 Nm per wheel.
+    BrakeParams {
+        front_max: brake_hw::front_torque(),
+        rear_max: brake_hw::rear_torque(),
+        handbrake_max: crate::driveline::handbrake_hw::drum_torque(brake_hw::SHOE_FACTOR, brake_hw::DRUM_RADIUS),
+        handbrake_axle: 1,
+    }
 }
 
 /// Period road-pattern radial, 145/80 R13 on 4.5J rims, with the radial rate `k_radial`.

@@ -91,7 +91,11 @@
 //!   racing: the production car's load-sensing valve is set for road tyres), set by stab
 //!   stops (`CUP_REAR_VALVE`): the highest knob step at which no rear wheel locks in
 //!   full-pedal stops from 100 and 80 km/h, one step back: 0.35 of the front line
-//!   pressure, about 93 % of the brake torque in front.
+//!   pressure, about 93 % of the brake torque in front. The handbrake works the rear
+//!   drums through the shared estimated linkage (`driveline::handbrake_hw`) with a longer
+//!   hand lever, 9 to 1 against the production 7 to 1 (`HANDBRAKE_LEVER_RACE`: an
+//!   assumed part, chosen at the owner's request, from no car's documents): 1017 Nm per
+//!   wheel, 688 Nm on the road car.
 //! * **Differential**: open. A plated limited-slip is normal in faster front-drive
 //!   classes but one-make club series of this kind usually keep the production open
 //!   differential for cost and parity; the inside front wheel's spin out of slow corners
@@ -1069,6 +1073,15 @@ pub mod brake_hw {
     pub const MU_RACE: f64 = 0.48;
     pub const SHOE_FACTOR_ROAD: f64 = 2.0;
     pub const SHOE_FACTOR_RACE: f64 = 2.3;
+    /// The race car's handbrake lever, grip to cable pin (an assumed part, chosen at the
+    /// owner's request after driving the car with the production lever, from no car's
+    /// documents: an upright competition lever in place of the production floor lever,
+    /// its grip about 400 mm from the pivot and the pin about 45 mm, on the production
+    /// cables and drums). The production lever (`handbrake_hw::LEVER_RATIO`, 7 to 1) does
+    /// not lock the loaded outside slick in a turn; the road trim keeps it. The cables
+    /// carry 3600 N at the pin against 2800 N, and each shoe gets 4914 N, 1.7 times the
+    /// wheel cylinder's most at full pedal; their stretch is not modelled.
+    pub const HANDBRAKE_LEVER_RACE: f64 = 9.0;
 
     fn area(d: f64) -> f64 {
         std::f64::consts::PI / 4.0 * d * d
@@ -1142,13 +1155,33 @@ pub fn brakes(trim: Trim) -> BrakeParams {
     use brake_hw as b;
     // Road car: one line pressure front and rear (its load-sensing rear valve is not
     // modelled; the front wheels lock first anyway, see the braking test). Race car: the
-    // rear line through the proportioning valve. Handbrake on the rear drums, 400 Nm per
-    // wheel (assumed).
-    let (f, r) = match trim {
-        Trim::Road => (b::front_torque(b::MU_ROAD), b::rear_torque(b::SHOE_FACTOR_ROAD)),
-        Trim::Cup => (b::front_torque(b::MU_RACE), CUP_REAR_VALVE * b::rear_torque(b::SHOE_FACTOR_RACE)),
+    // rear line through the proportioning valve. Handbrake on the rear drums by lever and
+    // cables (`handbrake_hw`, an estimated linkage; the valve is in the hydraulic line and
+    // does not touch it): about 688 Nm per wheel on the road linings with the production
+    // lever, about 1017 Nm on the race linings with the race car's longer lever
+    // (`HANDBRAKE_LEVER_RACE`, an assumed part), which locks both rear slicks in a turn
+    // as well (see `tests/handbrake.rs`).
+    use crate::driveline::handbrake_hw as h;
+    let (f, r, shoe, lever) = match trim {
+        Trim::Road => (
+            b::front_torque(b::MU_ROAD),
+            b::rear_torque(b::SHOE_FACTOR_ROAD),
+            b::SHOE_FACTOR_ROAD,
+            h::LEVER_RATIO,
+        ),
+        Trim::Cup => (
+            b::front_torque(b::MU_RACE),
+            CUP_REAR_VALVE * b::rear_torque(b::SHOE_FACTOR_RACE),
+            b::SHOE_FACTOR_RACE,
+            b::HANDBRAKE_LEVER_RACE,
+        ),
     };
-    BrakeParams { front_max: f, rear_max: r, handbrake_max: 400.0, handbrake_axle: 1 }
+    BrakeParams {
+        front_max: f,
+        rear_max: r,
+        handbrake_max: h::drum_torque_with(lever, shoe, b::DRUM_RADIUS),
+        handbrake_axle: 1,
+    }
 }
 
 // ---- Body ----------------------------------------------------------------------------
