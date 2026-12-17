@@ -128,7 +128,7 @@ impl Roughness {
                 RoadRough { s_lo: s0 - PAD as f64 * DS, table, patches, reach }
             })
             .collect();
-        let (tex, unit) = texture(spec.seed ^ 0x7E57_u64.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let (tex, unit) = texture_cached(spec.seed ^ 0x7E57_u64.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let tex_k = unit * band_var(gd0, N_MID, N_HI).sqrt();
         Roughness { roads, tex, tex_k }
     }
@@ -310,6 +310,25 @@ pub(crate) fn twiddles(n: usize) -> Vec<(f64, f64)> {
             (c, s)
         })
         .collect()
+}
+
+/// `texture`, made once per seed and copied after that: the baker builds the ground
+/// again for every street it adds (a 1024 x 1024 FFT each time, 9 of Cefalù's 30 s).
+/// Same values either way.
+fn texture_cached(seed: u64) -> (Vec<i16>, f64) {
+    static MADE: std::sync::Mutex<Vec<(u64, std::sync::Arc<(Vec<i16>, f64)>)>> = std::sync::Mutex::new(Vec::new());
+    let found = MADE.lock().unwrap().iter().find(|m| m.0 == seed).map(|m| m.1.clone());
+    let made = found.unwrap_or_else(|| {
+        let t = std::sync::Arc::new(texture(seed));
+        let mut m = MADE.lock().unwrap();
+        // (a few seeds at most: the scenes' and the tests')
+        if m.len() >= 4 {
+            m.remove(0);
+        }
+        m.push((seed, t.clone()));
+        t
+    });
+    (made.0.clone(), made.1)
 }
 
 /// Unit-variance isotropic short-wave texture (i16) and the value of one unit.

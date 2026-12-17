@@ -115,6 +115,11 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
         out.push(Wall { pts, foot, top, thick: 0.5, kind: wall::RETAINING });
     }
     // --- Steep shaped faces in the band beside the streets ---
+    // (the buildings by the 60 m cell of their first corner, for `near` below)
+    let mut by_corner: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    for (i, b) in buildings.iter().enumerate().filter(|(_, b)| !b.pts.is_empty()) {
+        by_corner.entry(((b.pts[0][0] / 60.0).floor() as i64, (b.pts[0][1] / 60.0).floor() as i64)).or_default().push(i);
+    }
     let mut faces = 0usize;
     let mut face_len = 0.0;
     for _pass in 0..3 {
@@ -141,7 +146,20 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
         }
         let near = |p: P2| {
             grid.get(&cell(p)).is_some_and(|v| v.iter().any(|&i| seg_d(p, segs[i].0, segs[i].1) < 1.0))
-                || buildings.iter().any(|b| (b.pts[0][0] - p[0]).abs() < 60.0 && (b.pts[0][1] - p[1]).abs() < 60.0 && inside(&b.pts, p))
+                || {
+                    // (the buildings whose first corner is within 60 m, from their 60 m cells)
+                    let (cx, cz) = (((p[0] - 60.0) / 60.0).floor() as i64, ((p[1] - 60.0) / 60.0).floor() as i64);
+                    (cx..=cx + 2).any(|x| {
+                        (cz..=cz + 2).any(|z| {
+                            by_corner.get(&(x, z)).is_some_and(|v| {
+                                v.iter().any(|&i| {
+                                    let b = &buildings[i];
+                                    (b.pts[0][0] - p[0]).abs() < 60.0 && (b.pts[0][1] - p[1]).abs() < 60.0 && inside(&b.pts, p)
+                                })
+                            })
+                        })
+                    })
+                }
         };
         let mut added = 0usize;
         for &ri in &streets {
