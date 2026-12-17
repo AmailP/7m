@@ -107,6 +107,7 @@ mod scene;
 mod scenery_view;
 mod selftest;
 mod shaping;
+mod solar;
 mod sim;
 mod snapshot;
 mod store;
