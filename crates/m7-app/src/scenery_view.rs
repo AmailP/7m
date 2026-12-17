@@ -233,7 +233,7 @@ pub(crate) fn building_mesh(
             };
             match long_axis(b) {
                 // (a monument is one building, not a row of houses)
-                _ if is_monument(b) => monument(bld, &hb, k, pal, porch),
+                _ if is_monument(&hb) => monument(bld, &hb, k, pal, porch),
                 Some(axis) if !low => long_block(bld, &hb, k, axis, pal),
                 Some(_) => {
                     // `low`: the same triangles, a town facade colour for the whole block.
@@ -950,10 +950,13 @@ pub(crate) fn inside_ring(pts: &[P2], p: P2) -> bool {
     c
 }
 
-/// A monument: a building of bare stone (`STONE_WALLS`) 10 m or more to its eaves - in
-/// the scenes, only Cefalù's cathedral and the old town's tallest stone buildings. Drawn
-/// whole (not as a row of houses), without a house's windows or door: a row of narrow
-/// openings high up on each wall.
+/// A monument: a building of bare stone (`STONE_WALLS`: the baker's colours for castles,
+/// ruins, historic buildings and the cathedral) 10 m or more to its eaves. In the scenes
+/// today: Cefalù's cathedral and its old town's tall historic buildings (the Osterio Magno,
+/// the Osterio piccolo and others mapped as historic); Castel di Tusa's castle is drawn as
+/// a ruin before this test, and its headland houses are re-coloured. Drawn whole (not as a
+/// row of houses), without a house's windows or door: a row of narrow openings high up on
+/// each wall.
 fn is_monument(b: &Building) -> bool {
     STONE_WALLS.contains(&b.wall_rgb) && b.height >= 10.0
 }
@@ -2683,7 +2686,6 @@ fn watchtower(bld: &mut MeshBuilder, b: &Building) {
     }
 }
 
-/// A small dark opening on the wall a -> c (outward normal `o`) at `u` along it.
 /// A keep this tall or taller is a church's bell tower (`belfry`): Cefalù's cathedral
 /// towers, 37 m; Castel di Tusa's keep, 14 m, stays a keep.
 const BELFRY_MIN: f64 = 25.0;
@@ -2742,6 +2744,7 @@ fn belfry(bld: &mut MeshBuilder, b: &Building) {
     }
 }
 
+/// A small dark opening on the wall a -> c (outward normal `o`) at `u` along it.
 fn opening(bld: &mut MeshBuilder, a: P2, c: P2, u: f64, y0: f64, y1: f64, hw: f64, inside: Vec3) {
     let len = dist(a, c);
     let (d, o) = ([(c[0] - a[0]) / len, (c[1] - a[1]) / len], out_normal(a, c));

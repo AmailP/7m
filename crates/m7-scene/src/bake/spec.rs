@@ -53,8 +53,8 @@ pub struct Area {
     pub radius: f64,
     pub grow: f64,
     /// Drawn outline (latitude, longitude) [deg] in place of the residential polygons;
-    /// empty: the polygons. `radius` must reach every point of it (the street
-    /// underpasses are looked for within `radius + grow` of the place).
+    /// empty: the polygons. With an outline, `radius` is not used (the street underpasses
+    /// are looked for inside the outline).
     pub outline: &'static [[f64; 2]],
 }
 
@@ -136,8 +136,8 @@ pub const TUSA_CEFALU: Spec = Spec {
     reach: 260.0,
     areas: &[
         Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0, outline: &[] },
-        // (the place is the middle of the outline, x -9873, z -1962; every outline point lies
-        // within 1253 m of it)
+        // (the place is the middle of the outline, x -9873, z -1962; `radius` is not used
+        // for an outlined area)
         Area { name: "Cefal\u{f9}", latlon: [38.0368, 14.0243], radius: 1300.0, grow: 15.0, outline: CEFALU_OUTLINE },
     ],
     // The asphalt lane from the SS113 down to the pitches of Camping Lo Scoglio.

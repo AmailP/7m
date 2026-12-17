@@ -134,7 +134,8 @@ Features(
         // measured on the orthophoto: the kerb is the road's line 2.8 m to the sea (the
         // ribbon's half-width, 1.8-2.5 m, and its edge), the asphalt 4.7 m wide from there
         // (one row of cars), the beach edge the edge walkway's line 1.5 m to the sea (an
-        // estimate to about a metre). The round lookout at (413655, 4210217) is not drawn.
+        // estimate to about a metre; its last point 0.6 m further out, clear of the kerb's
+        // line). The round lookout at (413655, 4210217) is not drawn.
         Square(
             name: "the Lungomare's parking on the sea side, Cefalù",
             asphalt: true,
@@ -143,7 +144,7 @@ Features(
         Square(
             name: "the Lungomare promenade, Cefalù",
             parapet: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
-            utm: [(413919.4, 4210416.0), (413907.0, 4210402.7), (413817.3, 4210311.3), (413757.0, 4210274.5), (413741.4, 4210264.9), (413662.4, 4210215.4), (413554.8, 4210147.9), (413549.8, 4210144.9), (413563.3, 4210169.1), (413649.5, 4210222.7), (413659.4, 4210228.8), (413744.1, 4210281.9), (413771.4, 4210298.8), (413836.3, 4210339.0), (413843.8, 4210343.6), (413860.7, 4210358.4), (413863.3, 4210360.6), (413868.5, 4210365.1), (413912.2, 4210408.0)],
+            utm: [(413919.4, 4210416.0), (413907.0, 4210402.7), (413817.3, 4210311.3), (413757.0, 4210274.5), (413741.4, 4210264.9), (413662.4, 4210215.4), (413554.8, 4210147.9), (413549.8, 4210144.9), (413563.3, 4210169.1), (413649.5, 4210222.7), (413659.4, 4210228.8), (413744.1, 4210281.9), (413771.4, 4210298.8), (413836.3, 4210339.0), (413843.8, 4210343.6), (413860.7, 4210358.4), (413863.3, 4210360.6), (413868.5, 4210365.1), (413911.6, 4210408.5)],
         ),
         // The old harbour's quay (Porto Vecchio), west of the old town: a concrete mole
         // from the shore by the Spiaggia del Porto Vecchio out to the south-west, a seawall

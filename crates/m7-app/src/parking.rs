@@ -1284,7 +1284,8 @@ pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
     }
     let t0 = bevy::platform::time::Instant::now();
     {
-        // (a scene baked without parking rows has none: an earlier read's go)
+        // (the rows of the file beside the scene replace an earlier read's; with no such
+        // file, `rows` falls back to the rows built into the binary)
         let mut rows = ROWS.lock().unwrap();
         rows.retain(|(n, _)| *n != road.scene.name);
         if let Some(r) = feature_file::read_sidecar(&road.path) {

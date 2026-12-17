@@ -471,12 +471,26 @@ pub fn lidar_heights(b: &mut Building, above: [f64; 3], q: [f64; 3]) -> bool {
 /// Cefalù), that strip is a flat-topped stone block of its own at its median lidar height,
 /// and the nave ends at the towers' inner faces: the returned cuts (way, a point of the line
 /// and the normal towards the nave) are for `buildings`.
+///
+/// The thresholds are chosen values, set from Cefalù's lidar so that its two west towers
+/// pass and its transept does not, not measured constants: 8 m over the nave (the towers
+/// stand 14-16 m over it, the transept 6-9 m: what of it passes is left out by its shape),
+/// at least 20 cells of 1 m (a few stray points are not a tower), a long side at most 1.8
+/// times the short one and at most 16 m (a tower, not a transept), 8 m the least side of
+/// the square drawn, a tower's walls at least 10 m; a porch 3 m or more below the nave.
+/// A second cathedral would need them checked.
 pub fn cathedral_towers(ways: &[Way], t: &SceneTerrain, ndsm: &dyn Fn(f64, f64) -> f64) -> (Vec<Building>, Vec<String>, Vec<Cut>) {
     const CELL: f64 = 1.0;
     let (mut out, mut rep, mut cuts) = (Vec::new(), Vec::new(), Vec::new());
     for w in ways.iter().filter(|w| w.tag("building") == Some("cathedral")) {
         let Some(b) = building_shape(w) else { continue };
         let bb = b.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |q, p| [q[0].min(p[0]), q[1].max(p[0]), q[2].min(p[1]), q[3].max(p[1])]);
+        // (only a cathedral the terrain reaches: outside it the lidar's samples are the
+        // window edge's, not the building's)
+        let g = t.grid();
+        if bb[0] < g.x0 + 20.0 || bb[1] > g.x_max() - 20.0 || bb[2] < g.z0 + 20.0 || bb[3] > g.z_max() - 20.0 {
+            continue;
+        }
         let (nx, nz) = (((bb[1] - bb[0]) / CELL) as usize + 1, ((bb[3] - bb[2]) / CELL) as usize + 1);
         let at = |i: usize, k: usize| [bb[0] + (i as f64 + 0.5) * CELL, bb[2] + (k as f64 + 0.5) * CELL];
         let mut h = vec![f64::NAN; nx * nz];
@@ -1018,6 +1032,12 @@ const LOT_DEEP: f64 = 16.0;
 /// strip, trimmed clear of the roads. Heights from the lidar as for the OSM buildings
 /// (`lidar_heights`); the ridge runs along the block, so the roofs slope down to the lanes
 /// as the orthophoto shows. Lots of a block share their party walls exactly.
+///
+/// Its thresholds are chosen values, not measured ones, set by looking at Cefalù's blocks
+/// over the orthophoto: 2.5 m over the ground (under a storey; cars and walls stay below
+/// it), 1 m clear of roads and buildings and 0.3 m of walls (a lane's width kept open),
+/// raised patches under 30 m2 and lots under 15 m2 left out (sheds, cars, trees the cover
+/// misses), lots at least 3 m deep, trimmed in 0.5 m steps.
 #[allow(clippy::too_many_arguments)]
 pub fn town_blocks(
     t: &SceneTerrain,

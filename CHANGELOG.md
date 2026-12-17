@@ -8,6 +8,15 @@
   which stays where it is: an edit of Castel di Tusa is on screen about 12 s after the save
   on the test machine. Region bakes are faster with the same output (Cefalù 30 s to 18 s).
   `docs/building-a-town.md` describes how a place is made drivable.
+- Cefalù in progress, as a region bake (`m7-bake --region cefalu`, `7m --scene
+  cefalu-town`; not in the released scene pack yet): the centre and seafront inside a
+  drawn outline, the old town's houses from the lidar where the map has none, the
+  cathedral in stone with its two bell towers, the arched porch between them and the
+  raised terrace with its stair, railing and palms in front, Piazza Duomo paved, the
+  Lungomare's sea-side parking and promenade with its parapet and line of trees, and the
+  old harbour's quay. Stone monuments are drawn without a house's windows and doors.
+  The rounds of comparison with the orthophoto and public photos are logged in
+  `docs/building-a-town.md`.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
