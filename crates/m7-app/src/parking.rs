@@ -547,8 +547,10 @@ impl<'a> Ctx<'a> {
         }
         let plane = pose.4;
         // (all four wheels on the ground: a long wheelbase over a dip or a crown rocks;
-        // each wheel where the tilted body puts it, a few centimetres in from its flat
-        // position on a slope, as it is drawn)
+        // each wheel where the tilted body puts it, as it is drawn: up to about a
+        // centimetre in from its flat position on the steepest slope allowed, enough to
+        // cross a kerb's edge. 0.025 m: a chosen margin, an estimate, under the 3 cm the
+        // parked-vehicles test allows)
         let (xf, xr, track) = kind.axles();
         let origin = Vec3::new(pose.0[0] as f32, pose.0[1] as f32, pose.0[2] as f32);
         for (a, b) in [
