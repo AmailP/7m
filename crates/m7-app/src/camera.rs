@@ -800,7 +800,8 @@ fn unblocked_by(wall: &impl Fn(Vec3) -> bool, target: Vec3, want: Vec3, max_pitc
 /// past a wall or a bank between it and the car, then the rise overhead (`e_over`).
 /// `ground` is the ground height under a point, `wall` whether a point is within the
 /// camera's pad of the ground or a wall. The way round a turn goes is chosen as the swing
-/// starts: the side with more room beside the car. While the swing moves (sideways at up
+/// starts: the side with more room beside the car. On a `snap` the pull-in is set at
+/// once. While the swing moves (sideways at up
 /// to some 40 m/s) the pull-in past a wall applies at once, not eased, so the view never
 /// goes into a wall beside the car.
 #[allow(clippy::too_many_arguments)]
@@ -811,6 +812,7 @@ fn chase_view(
     vel_h: Vec3,
     e_turn: f32,
     e_over: f32,
+    snap: bool,
     dt: f32,
     cc: &crate::cars::CarCamera,
     ground: impl Fn(Vec3) -> f32,
@@ -842,11 +844,14 @@ fn chase_view(
     // bank between it and the car.)
     let pos = unblocked_by(&wall, anchor, st.chase_pos, f32::NEG_INFINITY);
     // (Pulled in quickly, let out slowly: no flicker when the clear length hovers about a
-    // wall's edge; while the swing moves, pulled in at once.)
+    // wall's edge; while the swing moves, pulled in at once, and on a snap (a reset,
+    // a teleport, another car or scene) set at once, so the view never starts in a wall.)
     let full = (st.chase_pos - anchor).length().max(1e-3);
     let want = ((pos - anchor).length() / full).clamp(0.0, 1.0);
     let swinging = e_turn > 0.0 && e_turn < 1.0;
-    if swinging && want < st.chase_pull {
+    if snap {
+        st.chase_pull = want;
+    } else if swinging && want < st.chase_pull {
         st.chase_pull = want;
     } else {
         let rate = if want < st.chase_pull { 14.0 } else { 2.5 };
@@ -1023,6 +1028,7 @@ fn update_camera(
                 vel_h,
                 e_turn,
                 e_over,
+                snap,
                 dt,
                 &cc,
                 |p| ground_at(&sim.0, p),
@@ -1413,6 +1419,7 @@ mod tests {
                 Vec3::ZERO,
                 e_turn,
                 e_over,
+                false,
                 dt,
                 cc,
                 |_| 0.0,
@@ -1524,5 +1531,57 @@ mod tests {
             last = Some(p);
         });
         assert_eq!(st.reverse_swing(), (0.0, 1.0));
+    }
+
+    /// A snap (a reset or teleport) next to a wall, from a fresh camera and from one that
+    /// was out in the open: the eye is out of the wall on the first frame, behind the car
+    /// and turned round, with the wall behind, beside or in front of the car.
+    #[test]
+    fn a_snap_beside_a_wall_starts_out_of_it() {
+        let pad = 0.3;
+        for kind in crate::cars::CarKind::ALL {
+            let cc = kind.camera();
+            // (wall faces: behind the car, to its right, in front of it)
+            let walls: [(Vec3, f32); 3] = [(-Vec3::X, 3.0), (Vec3::Z, 2.0), (Vec3::X, 3.0)];
+            for (n, face) in walls {
+                let wall = move |p: Vec3| p.y < pad || p.dot(n) > face - pad;
+                let inside = |p: Vec3| p.dot(n) > face;
+                for e_turn in [0.0, 1.0] {
+                    for fresh in [true, false] {
+                        let mut st = if fresh {
+                            CamState::default()
+                        } else {
+                            let mut st = settled(&cc, ReverseView::Turn);
+                            drive_frames(&mut st, &cc, &|p: Vec3| p.y < pad, false, 1.0, |_, _| {});
+                            st
+                        };
+                        let (car, fwd) = (Vec3::ZERO, Vec3::X);
+                        // (as `update_camera` places the camera on a snap)
+                        st.chase_dir = base_target(fwd, Vec3::ZERO, e_turn);
+                        st.turned = st.side * std::f32::consts::PI * e_turn;
+                        st.chase_pos = car - turn(st.chase_dir, st.turned) * cc.chase_back
+                            + Vec3::Y * cc.chase_up;
+                        let cam = chase_view(
+                            &mut st,
+                            car,
+                            fwd,
+                            Vec3::ZERO,
+                            e_turn,
+                            0.0,
+                            true,
+                            1.0 / 60.0,
+                            &cc,
+                            |_| 0.0,
+                            wall,
+                        );
+                        let p = cam.translation;
+                        assert!(
+                            !inside(p),
+                            "{kind:?} wall {n:?} {face} turn {e_turn} fresh {fresh}: {p:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
