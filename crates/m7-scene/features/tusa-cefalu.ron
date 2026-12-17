@@ -125,6 +125,26 @@ Features(
             setts: true,
             utm: [(414277.7, 4210672.3), (414263.5, 4210674.4), (414248.5, 4210676.5), (414250.9, 4210693.1), (414253.2, 4210709.3), (414267.8, 4210707.2), (414282.4, 4210705.1), (414280.2, 4210689.5)],
         ),
+        // The Lungomare's sea side, between the road (OSM 27847407) and the beach: on the
+        // orthophoto a row of parked cars on asphalt along the kerb, then a paved promenade
+        // with a line of trees (OSM pedestrian way 244696235, `surface=paving_stones`, mapped
+        // as its centreline), its edge a wall down to the beach and the lidos. Unmapped as
+        // areas, the strip was left to sand up to the road. Outlines made from the two OSM
+        // lines: the kerb is the road's line 2.8 m to the sea (the ribbon's half-width,
+        // 1.8-2.5 m, and its edge), the parking 4.7 m wide from there (orthophoto: one row
+        // of cars), the beach edge the promenade's line 2.0 m to the sea (orthophoto, an
+        // estimate to about a metre; the vertex of its jog out to the round lookout at
+        // (413655, 4210217) left out, the lookout itself not drawn).
+        Square(
+            name: "the Lungomare's parking on the sea side, Cefalù",
+            asphalt: true,
+            utm: [(413922.7, 4210412.4), (413910.8, 4210399.4), (413820.0, 4210307.6), (413759.3, 4210270.8), (413744.3, 4210260.8), (413665.3, 4210211.8), (413557.3, 4210143.8), (413552.3, 4210140.9), (413549.9, 4210144.9), (413554.8, 4210147.8), (413662.8, 4210215.8), (413741.8, 4210264.8), (413756.8, 4210274.8), (413816.9, 4210311.2), (413907.4, 4210402.7), (413919.3, 4210415.5)],
+        ),
+        Square(
+            name: "the Lungomare promenade, Cefalù",
+            parapet: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+            utm: [(413919.3, 4210415.5), (413907.4, 4210402.7), (413816.9, 4210311.2), (413756.8, 4210274.8), (413741.8, 4210264.8), (413662.8, 4210215.8), (413554.8, 4210147.8), (413549.9, 4210144.9), (413568.8, 4210160.2), (413586.6, 4210171.0), (413658.6, 4210229.1), (413743.7, 4210282.2), (413770.7, 4210299.2), (413835.7, 4210339.2), (413843.5, 4210344.0), (413860.5, 4210359.0), (413862.5, 4210361.0), (413868.4, 4210365.9), (413911.4, 4210408.9)],
+        ),
     ],
     jetties: [
         // The jetty at the south end of the fishing beach: the lidar ground shows a ridge

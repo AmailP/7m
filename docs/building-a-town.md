@@ -157,3 +157,14 @@ changed.
   has the towers, the arched porch, the front above it, the stair and the palms. Still
   wrong: the arches are all round (the outer two are pointed), the statues on the
   railing, the spires alike, the cloister and the bishop's palace.
+- Round 9: the Lungomare. Looking along it from the road showed sand up to the kerb on
+  the sea side. The orthophoto with the baked streets drawn over it showed what is there:
+  a row of parked cars on asphalt along the kerb, then a paved promenade with a line of
+  trees, then a wall down to the beach and the lidos. OSM maps the promenade only as a
+  centreline (pedestrian way 244696235), so both areas were added to the feature file
+  as squares, their outlines made from the two OSM lines offset by measured widths: the
+  parking 4.7 m wide from the kerb, the promenade out to 2 m beyond its centreline, with
+  a parapet along its 404 m beach edge. The car park on the land side was already paved.
+  Still wrong: the promenade has no trees and is the asphalt's grey, the round lookout
+  and the lidos are not drawn, the car park is empty, and the promenade's west half
+  (past the road's change of OSM way at x -10697) is not done.
