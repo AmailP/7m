@@ -94,7 +94,7 @@ Six cars, switched with O (or start with `7m --car hatchback-4x4`,
 - **The bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
-  a lot, the tail rises and steps out if you corner it hard, and 110 km/h is all it has.
+  a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
   Two-tone, in six paints.
 
 ![The hatchback 4x4 in Finale](docs/img/hatchback-4x4.png)

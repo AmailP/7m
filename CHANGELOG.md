@@ -153,8 +153,8 @@
   drives it: launch with and without the aid, up through the four gears and a stop,
   slalom, a stop from 60 km/h (with the order the wheels lock in), a constant-radius lap
   until the tail steps out (with how far the swing axles lift the tail), the speed bump
-  and the kerb. It is slow (0 to 80 km/h in about 18 s, about 110 km/h flat out), rolls
-  about 10.6 degrees per g and corners at about 0.5 g, the tail leading from about 0.35
+  and the kerb. It is slow (0 to 80 km/h in about 16.5 s, about 113 km/h flat out), rolls
+  about 8 degrees per g and corners at about 0.55 g, the tail leading from about 0.35
   g: the guide says how to drive it.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go

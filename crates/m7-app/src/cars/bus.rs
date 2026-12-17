@@ -42,7 +42,7 @@ pub static DEF: CarDef = CarDef {
         chase_ahead: 2.0,
         eye: cabin::eye(),
     },
-    // Top speed about 110 km/h in the model (the maker's figure 105).
+    // Top speed about 113 km/h in the model (the maker's figure 105).
     speedo: (120.0, 20.0),
     // An air-cooled flat four firing evenly every 180 degrees: a four's firing frequency
     // (two firings a revolution, from the engine's own cylinders and angles). The pipes

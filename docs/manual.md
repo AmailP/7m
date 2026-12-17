@@ -249,7 +249,7 @@ hatchback, with its short nose, shows the road from about 6 m ahead of its drive
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
-- It leans: about 5.7 degrees per g, more than any other car here. Let it take its set
+- It leans: about 5.7 degrees per g, more than any car here but the bus. Let it take its set
   before asking for more; quick left-right changes (the slalom) make it sway.
 - At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
   per g of understeer). Lifting off in a corner tightens the line without spinning the

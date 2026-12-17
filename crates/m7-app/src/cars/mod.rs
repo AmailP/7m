@@ -660,7 +660,7 @@ mod tests {
 
     /// The bus: the HUD's dials from its engine's limiter (4600 rpm: a dial to 5000, red
     /// from 4300; its cabin has a speedometer alone) and a speedometer to 120 for a top
-    /// speed of about 110 km/h, four gears; one engine, no lever, a synchromesh gearbox;
+    /// speed of about 113 km/h, four gears; one engine, no lever, a synchromesh gearbox;
     /// its steering wheel 2.8 turns lock to lock; its engine's voice from four cylinders
     /// firing evenly; the traction aid on the rear wheels; the camera's eye in its cabin,
     /// on the left, over the front axle; its setups in their own folder; its paint one of
