@@ -228,7 +228,13 @@ fn sync_world(
     old: Query<Entity, With<WorldEntity>>,
     mut fog: Query<&mut DistanceFog>,
     mut shown: Local<Option<(u32, bool)>>,
+    graphics: Option<Res<crate::quality::Graphics>>,
 ) {
+    // On `auto` the preset is picked from the adapter in the first frame's HUD stage:
+    // the world waits for it, rather than building the lot finely and again for `low`.
+    if graphics.is_some_and(|g| g.detect) {
+        return;
+    }
     let key = world_key(
         sim.0.scene_gen,
         sim.0.road.is_some(),
@@ -263,8 +269,7 @@ fn sync_world(
 
 /// What the world is built for: the scene, and on the lot whether its geometry is the
 /// `low` preset's lighter one. A change rebuilds the world: on the lot also when the
-/// quality changes (auto's first pick, made after the first frame, and the governor's
-/// steps). The cones are drawn again where the simulation has them; the car, the marks
+/// quality changes (the governor's steps; auto's first pick is waited for). The cones are drawn again where the simulation has them; the car, the marks
 /// and the runs are not the world's. A road scene follows the quality itself
 /// (`stream`).
 fn world_key(scene_gen: u32, road: bool, q: crate::quality::Preset) -> (u32, bool) {
@@ -1227,10 +1232,6 @@ mod tests {
     use super::*;
     use bevy::ecs::system::SystemState;
 
-    /// Every triangle the lot's world spawns (ground, markings, walls, lamps, trees, the
-    /// training area, the circuit, the yard), each entity counted with its mesh: an upper
-    /// bound on what one view draws in the main pass (the bench counts what is drawn, in
-    /// view, plus the shadow pass). Printed by group.
     /// The lot is rebuilt when the quality crosses to or from `low` (its geometry), not
     /// for a step that keeps it; a road scene is not rebuilt for the quality.
     #[test]
@@ -1243,6 +1244,10 @@ mod tests {
         assert_ne!(world_key(3, false, High), world_key(4, false, High));
     }
 
+    /// Every triangle the lot's world spawns (ground, markings, walls, lamps, trees, the
+    /// training area, the circuit, the yard), each entity counted with its mesh: an upper
+    /// bound on what one view draws in the main pass (the bench counts what is drawn, in
+    /// view, plus the shadow pass). Printed by group.
     #[test]
     fn lot_scene_triangles() {
         // `low` (the budget's preset) is held to the target; `high` is printed.

@@ -81,7 +81,8 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
         let px = (5.5 / crate::scenery_view::text_cols(s) as f32).min(0.2);
         ground_text(b, Vec3::new(c[0] as f32, 0.004, c[1] as f32), fwd, s, px);
     }
-    // Numbers of the challenges, on the ground before each start point; the drift exit's
+    // Numbers of the challenges, on the ground before each start point (the start box's
+    // in it); the drift exit's
     // (whose start point is the pad's middle) by its gate, on the way out to it.
     for (n, at, fwd) in number_spots(y, t) {
         ground_text(b, at + Vec3::Y * 0.004, fwd, &format!("{n}"), 0.25);
@@ -163,7 +164,7 @@ pub fn guide_marks(y: &TestYard, t: &dyn Terrain) -> FlatMesh {
     let stops: Vec<f32> = g
         .stops
         .iter()
-        .map(|st| {
+        .map(|(st, _)| {
             let i = (0..g.fwd.len())
                 .min_by(|&a, &b| {
                     let da = (g.fwd[a][0] - st[0]).hypot(g.fwd[a][1] - st[1]);
@@ -195,7 +196,7 @@ pub fn guide_marks(y: &TestYard, t: &dyn Terrain) -> FlatMesh {
         wheel_line(&mut out, t, &g.fwd, off, [0.05, 0.05, 0.05], &fwd);
     }
     // Reversing: lighter, in dashes 1 m long every 1.7 m.
-    let rev = |s: f32, _x: f32, _z: f32| if s % 1.7 < 1.0 { 0.16 } else { 0.0 };
+    let rev = |s: f32, _x: f32, _z: f32| if s % 1.7 < 1.0 { 0.26 } else { 0.0 };
     for off in [-GUIDE_HALF_TRACK, GUIDE_HALF_TRACK] {
         wheel_line(&mut out, t, &g.rev, off, [0.10, 0.10, 0.10], &rev);
     }
@@ -205,7 +206,7 @@ pub fn guide_marks(y: &TestYard, t: &dyn Terrain) -> FlatMesh {
 // ---- The board at the entrance ---------------------------------------------------------
 
 /// Where the challenges' numbers are painted (as `build` paints them): their spot and
-/// the reader's way, for the challenges after the start box on flat ground.
+/// the reader's way, for every challenge on flat ground (the start box's "1" in it).
 fn number_spots(y: &TestYard, t: &dyn Terrain) -> Vec<(usize, Vec3, Vec3)> {
     let mut v = Vec::new();
     for (k, ch) in y.challenges.iter().enumerate() {
@@ -214,9 +215,11 @@ fn number_spots(y: &TestYard, t: &dyn Terrain) -> Vec<(usize, Vec3, Vec3)> {
             ("drift-gate", Some(Check::Gate { a, b })) => {
                 Vec3::new(0.5 * (a[0] + b[0]) as f32, 0.0, 0.5 * (a[1] + b[1]) as f32) - fwd * 3.0
             }
+            // The start box's in it.
+            ("start", _) => Vec3::new(ch.start[0] as f32, 0.0, ch.start[1] as f32),
             _ => Vec3::new(ch.start[0] as f32, 0.0, ch.start[1] as f32) - fwd * 2.5,
         };
-        if t.height(at.x as f64, at.z as f64) == 0.0 && k > 0 {
+        if t.height(at.x as f64, at.z as f64) == 0.0 {
             v.push((k + 1, at, fwd));
         }
     }
@@ -411,18 +414,48 @@ pub fn entrance_board(b: &mut MeshBuilder, y: &TestYard) {
     // The way round, dashed (3 cm on, 2 cm off on the board).
     let g = y.guide();
     let red = [0.78, 0.18, 0.14, 1.0];
+    // Where the way comes back over itself (the wet pad's and the full turn's last part
+    // of a lap, the eight's crossing), the second pass is left out: the lap reads as one
+    // circle and the way out leaves it.
     for path in [&g.fwd, &g.rev] {
+        let pts: Vec<Vec2> = path
+            .iter()
+            .map(|w| Vec2::from(uv(w[0] as f32, w[1] as f32)))
+            .collect();
         let mut s = 0.0f32;
-        for w in path.windows(2) {
-            let (p, q) = (
-                uv(w[0][0] as f32, w[0][1] as f32),
-                uv(w[1][0] as f32, w[1][1] as f32),
-            );
-            let l = Vec2::from(q).distance(Vec2::from(p));
-            if s % 0.05 < 0.03 {
-                line(b, &mut face, p, q, 0.011, 0.010, red);
+        for i in 1..pts.len() {
+            let (p, q) = (pts[i - 1], pts[i]);
+            let again = (0..i.saturating_sub(40)).any(|j| pts[j].distance(q) < 0.03);
+            if s % 0.05 < 0.03 && !again {
+                line(b, &mut face, p.into(), q.into(), 0.011, 0.010, red);
             }
-            s += l;
+            s += q.distance(p);
+        }
+    }
+    // Arrows where the way is not plain (`Guide::arrows`): filled forward, hollow and
+    // paler reversing.
+    for ar in &g.arrows {
+        let c = Vec2::from(uv(ar.at[0] as f32, ar.at[1] as f32));
+        let d = Vec2::new(-ar.dir[0] as f32, ar.dir[1] as f32).normalize_or_zero();
+        let n = Vec2::new(-d.y, d.x);
+        let (tip, l, r) = (
+            c + d * 0.02,
+            c - d * 0.012 + n * 0.014,
+            c - d * 0.012 - n * 0.014,
+        );
+        if ar.reverse {
+            let pale = [0.86, 0.50, 0.44, 1.0];
+            for (p, q) in [(tip, l), (l, r), (r, tip)] {
+                line(b, &mut face, p.into(), q.into(), 0.006, 0.012, pale);
+            }
+        } else {
+            face(
+                b,
+                [l.into(), tip.into(), r.into(), r.into()],
+                0.012,
+                red,
+                fade,
+            );
         }
     }
     // The challenges' numbers, beside the way.
@@ -449,10 +482,42 @@ pub fn entrance_board(b: &mut MeshBuilder, y: &TestYard) {
             }
         }
     };
+    // Each number a little to the left of its way, then pushed apart where two would
+    // touch (the drift exit's and the gates' are 5 m apart), with a thin leader line to
+    // its spot when it has moved off it.
     let flat = crate::layout::Layout::parking_lot().terrain();
-    for (n, p, _) in number_spots(y, &flat) {
-        let q = uv(p.x, p.z);
-        digits(b, &mut face, q, &format!("{n}"), 0.011, ink);
+    let spots: Vec<(usize, Vec2, Vec2)> = number_spots(y, &flat)
+        .into_iter()
+        .map(|(n, p, f)| {
+            let d = Vec2::new(-f.x, f.z).normalize_or_zero();
+            let q = Vec2::from(uv(p.x, p.z));
+            (n, q, q + Vec2::new(-d.y, d.x) * 0.045)
+        })
+        .collect();
+    let mut at: Vec<Vec2> = spots.iter().map(|s| s.2).collect();
+    for _ in 0..20 {
+        for i in 0..at.len() {
+            for j in 0..at.len() {
+                let d = at[i] - at[j];
+                if i != j && d.length() < 0.1 {
+                    at[i] += d.normalize_or(Vec2::X) * 0.5 * (0.1 - d.length());
+                }
+            }
+        }
+    }
+    for ((n, spot, _), q) in spots.iter().zip(&at) {
+        if q.distance(*spot) > 0.04 {
+            line(
+                b,
+                &mut face,
+                (*spot).into(),
+                (*q - (*q - *spot).normalize() * 0.025).into(),
+                0.003,
+                0.011,
+                ink,
+            );
+        }
+        digits(b, &mut face, (*q).into(), &format!("{n}"), 0.011, ink);
     }
     digits(
         b,

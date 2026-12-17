@@ -446,9 +446,39 @@ pub struct Guide {
     pub fwd: Vec<[f64; 2]>,
     /// The reverse into the gap, from the pull-up point.
     pub rev: Vec<[f64; 2]>,
-    /// Where the car stops (the stop box's middle, the hill start's stop line): the
-    /// marks are darker for some metres before them.
-    pub stops: Vec<[f64; 2]>,
+    /// Where the car's reference point stops, and the way it faces there (the stop box,
+    /// the hill start's line; see `nose_reach`): the marks are darker for some metres
+    /// before them.
+    pub stops: Vec<([f64; 2], [f64; 2])>,
+    /// Arrows where the way is not plain from the path alone (which way round the wet
+    /// pad, the full turn and each loop of the eight; the approach past the parking gap
+    /// and the reverse into it): a point on the way, the unit direction of travel there
+    /// (from the shape the path is built on, not read back from the line), and whether
+    /// the car is reversing.
+    pub arrows: Vec<GuideArrow>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GuideArrow {
+    pub at: [f64; 2],
+    pub dir: [f64; 2],
+    pub reverse: bool,
+}
+
+fn unit(a: [f64; 2]) -> [f64; 2] {
+    let l = len(a).max(1e-12);
+    [a[0] / l, a[1] / l]
+}
+
+/// The farthest any car's nose reaches ahead of its reference point (the chassis frame's
+/// origin, which the guide's line follows) [m]: from each car's own contact outline, as
+/// the timing finds the nose (`course_run::observe`). A stop is placed for this nose, so
+/// a shorter car stops with its nose a little further back, still inside.
+pub fn nose_reach() -> f64 {
+    crate::cars::CarKind::ALL
+        .iter()
+        .flat_map(|k| k.shape().pieces.iter().map(|p| p.1))
+        .fold(f64::MIN, f64::max)
 }
 
 fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
@@ -464,16 +494,34 @@ fn len(a: [f64; 2]) -> f64 {
 }
 
 /// Points round the circle (`c`, `r`) once, entered on the tangent from `from` (the way
-/// round that tangent gives) and left on the tangent towards `to`, every 10°.
-fn circle_round(p: &mut Vec<[f64; 2]>, from: [f64; 2], c: [f64; 2], r: f64, to: [f64; 2]) {
-    let at = |a: f64| [c[0] + r * a.cos(), c[1] + r * a.sin()];
+/// round that tangent gives) and left on the tangent towards `to`, every 10°. The
+/// radius closes in by `SPIRAL` of itself over the lap, so the way out runs inside the
+/// way in instead of over it (one crossing, readable on the board). Returns the start
+/// angle and the way round (+1: the angle grows).
+/// The lap's closing in, a share of the radius over one lap (a drawing choice).
+const SPIRAL: f64 = 0.25;
+
+/// The point of `circle_round`'s lap at angle `a` (started at `a0`, way round `s`).
+fn spiral_at(c: [f64; 2], r: f64, a0: f64, s: f64, a: f64) -> [f64; 2] {
+    let rad = r * (1.0 - SPIRAL * (s * (a - a0)) / TAU);
+    [c[0] + rad * a.cos(), c[1] + rad * a.sin()]
+}
+
+fn circle_round(
+    p: &mut Vec<[f64; 2]>,
+    from: [f64; 2],
+    c: [f64; 2],
+    r: f64,
+    to: [f64; 2],
+) -> (f64, f64) {
+    let circ = |a: f64| [c[0] + r * a.cos(), c[1] + r * a.sin()];
     let d = sub(from, c);
     let (phi, dl) = (d[1].atan2(d[0]), len(d).max(r + 0.1));
     // The tangent point at phi + alpha runs round with the angle growing.
     let a0 = phi + (r / dl).acos();
     // Its way round: the tangent there points away from `from`.
     let t = [-a0.sin(), a0.cos()];
-    let into = sub(at(a0), from);
+    let into = sub(circ(a0), from);
     let s = if t[0] * into[0] + t[1] * into[1] >= 0.0 {
         1.0
     } else {
@@ -481,6 +529,8 @@ fn circle_round(p: &mut Vec<[f64; 2]>, from: [f64; 2], c: [f64; 2], r: f64, to: 
     };
     let a0 = if s > 0.0 { a0 } else { phi - (r / dl).acos() };
     let step = s * 10f64.to_radians();
+    let start = a0;
+    let at = |a: f64| spiral_at(c, r, start, s, a);
     let mut a = a0;
     for _ in 0..36 {
         p.push(at(a));
@@ -496,6 +546,7 @@ fn circle_round(p: &mut Vec<[f64; 2]>, from: [f64; 2], c: [f64; 2], r: f64, to: 
         }
         a += step;
     }
+    (start, s)
 }
 
 /// Centripetal Catmull-Rom through `p`, a point about every `step` m.
@@ -554,7 +605,13 @@ impl TestYard {
         let sb = self.start_box;
         let home = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
         let mut p = vec![home];
-        let (mut stops, mut rev) = (Vec::new(), Vec::new());
+        let (mut stops, mut rev, mut arrows) = (Vec::new(), Vec::new(), Vec::new());
+        let reach = nose_reach();
+        let fwd_arrow = |at: [f64; 2], d: [f64; 2]| GuideArrow {
+            at,
+            dir: unit(d),
+            reverse: false,
+        };
         // The next point the way goes to after challenge `i`'s checks.
         let next_entry = |i: usize| -> [f64; 2] {
             self.challenges
@@ -566,12 +623,38 @@ impl TestYard {
             p.push(mid(ch.entry[0], ch.entry[1]));
             for c in &ch.checks {
                 match *c {
-                    Check::Gate { a, b } => p.push(mid(a, b)),
+                    Check::Gate { a, b } => {
+                        // A gate between two cones is met square: through points 3 m
+                        // before and after its middle along its normal, the way the car
+                        // comes (the slalom's gates run out from one cone: their middle).
+                        let m = mid(a, b);
+                        if self.cones.contains(&a) && self.cones.contains(&b) {
+                            let n = unit([-(b[1] - a[1]), b[0] - a[0]]);
+                            let w = sub(m, *p.last().unwrap());
+                            let k = if n[0] * w[0] + n[1] * w[1] >= 0.0 {
+                                3.0
+                            } else {
+                                -3.0
+                            };
+                            p.push([m[0] - n[0] * k, m[1] - n[1] * k]);
+                            p.push(m);
+                            p.push([m[0] + n[0] * k, m[1] + n[1] * k]);
+                        } else {
+                            p.push(m);
+                        }
+                    }
                     Check::Round { c, r } => {
                         // (5 m inside the check's radius: inside the wet pad's ring of
                         // cones, clear of the single cone.)
                         let from = *p.last().unwrap();
-                        circle_round(&mut p, from, c, r - 5.0, next_entry(i));
+                        let rr = r - 5.0;
+                        let (a0, s) = circle_round(&mut p, from, c, rr, next_entry(i));
+                        // Two arrows on the way round, a third and two thirds of a lap in.
+                        for k in [1.0, 2.0] {
+                            let a = a0 + s * k * TAU / 3.0;
+                            let at = |a: f64| spiral_at(c, rr, a0, s, a);
+                            arrows.push(fwd_arrow(at(a), sub(at(a + s * 1e-4), at(a - s * 1e-4))));
+                        }
                     }
                     Check::Eight { c, .. } => {
                         // A lemniscate on the two cones' axis, its loops' ends twice
@@ -582,17 +665,30 @@ impl TestYard {
                         let u = [ax[0] / (2.0 * h), ax[1] / (2.0 * h)];
                         let v = [-u[1], u[0]];
                         let a = 2.0 * h;
-                        for k in 0..=72 {
-                            let t = std::f64::consts::FRAC_PI_2 + k as f64 / 72.0 * TAU;
+                        let at = |t: f64| {
                             let s = 1.0 + t.sin() * t.sin();
                             let (x, z) = (a * t.cos() / s, a * t.sin() * t.cos() / s);
-                            p.push([m[0] + x * u[0] + z * v[0], m[1] + x * u[1] + z * v[1]]);
+                            [m[0] + x * u[0] + z * v[0], m[1] + x * u[1] + z * v[1]]
+                        };
+                        let t0 = std::f64::consts::FRAC_PI_2;
+                        for k in 0..=72 {
+                            p.push(at(t0 + k as f64 / 72.0 * TAU));
+                        }
+                        // Two arrows on each loop (the derivative of the shape, by a
+                        // small difference).
+                        for f in [0.15, 0.35, 0.65, 0.85] {
+                            let t = t0 + f * TAU;
+                            arrows.push(fwd_arrow(at(t), sub(at(t + 1e-4), at(t - 1e-4))));
                         }
                     }
                     Check::StopBox { far, near } => {
-                        let s = mid(mid(far[0], far[1]), mid(near[0], near[1]));
+                        // The nose at the box's middle.
+                        let (n0, f0) = (mid(near[0], near[1]), mid(far[0], far[1]));
+                        let d = unit(sub(f0, n0));
+                        let nose = mid(n0, f0);
+                        let s = [nose[0] - d[0] * reach, nose[1] - d[1] * reach];
                         p.push(s);
-                        stops.push(s);
+                        stops.push((s, d));
                     }
                     Check::StopLine { a, b, depth } => {
                         // Stopped short of the line by half the depth allowed.
@@ -600,9 +696,13 @@ impl TestYard {
                         let from = *p.last().unwrap();
                         let d = sub(m, from);
                         let l = len(d).max(1e-9);
-                        let s = [m[0] - d[0] / l * 0.5 * depth, m[1] - d[1] / l * 0.5 * depth];
+                        // The longest-nosed car's nose a third of the allowed depth
+                        // short of the line (the shortest's then about 1.1 m short).
+                        let d = [d[0] / l, d[1] / l];
+                        let k = depth / 3.0 + reach;
+                        let s = [m[0] - d[0] * k, m[1] - d[1] * k];
                         p.push(s);
-                        stops.push(s);
+                        stops.push((s, d));
                     }
                     Check::Park { c, half, out } => {
                         // On past the gap's mouth along the way the car came, then back
@@ -619,13 +719,26 @@ impl TestYard {
                         } else {
                             -1.0
                         };
-                        let pull = [mouth[0] + sg * side[0] * 7.0, mouth[1] + sg * side[1] * 7.0];
-                        p.push([mouth[0] - sg * side[0] * 4.0, mouth[1] - sg * side[1] * 4.0]);
-                        p.push(pull);
+                        // Past it on a lane 9 m out from the bay's middle (clear of the
+                        // label painted before the gap), then back from the lane.
+                        let lane = [c[0] + out[0] * 9.0, c[1] + out[1] * 9.0];
                         let along =
-                            |k: f64| [mouth[0] + sg * side[0] * k, mouth[1] + sg * side[1] * k];
+                            |k: f64| [lane[0] + sg * side[0] * k, lane[1] + sg * side[1] * k];
+                        let pull = along(7.0);
+                        p.push(along(-4.0));
+                        p.push(pull);
                         let mouth_in = [c[0] + out[0] * half[1], c[1] + out[1] * half[1]];
                         rev = spline(&[pull, along(2.5), mouth, mouth_in, c], 0.4);
+                        // On past the gap, then back into it.
+                        let on = [sg * side[0], sg * side[1]];
+                        arrows.push(fwd_arrow(along(-2.0), on));
+                        arrows.push(fwd_arrow(along(4.5), on));
+                        let k = rev.len() / 2;
+                        arrows.push(GuideArrow {
+                            at: rev[k],
+                            dir: unit(sub(rev[k + 1], rev[k - 1])),
+                            reverse: true,
+                        });
                     }
                 }
             }
@@ -634,6 +747,7 @@ impl TestYard {
             fwd: spline(&p, 0.4),
             rev,
             stops,
+            arrows,
         }
     }
 }
@@ -648,6 +762,10 @@ impl Default for TestYard {
 mod tests {
     use super::*;
     use std::f64::consts::PI;
+
+    fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
+        a[0] * b[0] + a[1] * b[1]
+    }
 
     /// Whether the polyline crosses the segment a-b.
     fn crosses(path: &[[f64; 2]], a: [f64; 2], b: [f64; 2]) -> bool {
@@ -714,7 +832,43 @@ mod tests {
                         assert!(a.abs() > TAU - 0.5 && b.abs() > TAU - 0.5, "eight {a} {b}");
                         assert!(a * b < 0.0, "eight: one way round each");
                     }
-                    Check::StopBox { .. } | Check::StopLine { .. } => {}
+                    Check::StopBox { far, near } => {
+                        // Every car's nose inside the box, at the guide's stop.
+                        let (st, d) = g.stops[0];
+                        let (n0, f0) = (mid(near[0], near[1]), mid(far[0], far[1]));
+                        for k in crate::cars::CarKind::ALL {
+                            let r = k
+                                .shape()
+                                .pieces
+                                .iter()
+                                .map(|p| p.1)
+                                .fold(f64::MIN, f64::max);
+                            let nose = [st[0] + d[0] * r, st[1] + d[1] * r];
+                            let a = dot(sub(nose, n0), d);
+                            assert!(
+                                a > 0.3 && a < dot(sub(f0, n0), d) - 0.3,
+                                "{k:?} stop box {a}"
+                            );
+                        }
+                    }
+                    Check::StopLine { a, b, depth } => {
+                        // Every car's nose short of the line, within the depth.
+                        let (st, d) = g.stops[1];
+                        for k in crate::cars::CarKind::ALL {
+                            let r = k
+                                .shape()
+                                .pieces
+                                .iter()
+                                .map(|p| p.1)
+                                .fold(f64::MIN, f64::max);
+                            let nose = [st[0] + d[0] * r, st[1] + d[1] * r];
+                            let short = dot(sub(mid(a, b), nose), d);
+                            assert!(
+                                short > 0.2 && short < depth - 0.15,
+                                "{k:?} stop line {short}"
+                            );
+                        }
+                    }
                     Check::Park { c, half, .. } => {
                         let end = *g.rev.last().unwrap();
                         assert!((end[0] - c[0]).abs() < half[0] && (end[1] - c[1]).abs() < half[1]);
@@ -723,5 +877,30 @@ mod tests {
             }
         }
         assert_eq!(g.stops.len(), 2);
+        // A car on the marks clears every cone: half its track (the marks' 0.72 m) and
+        // 0.5 m.
+        for c in &y.cones {
+            for p in g.fwd.iter().chain(&g.rev) {
+                assert!(
+                    len(sub(*p, *c)) > 1.22,
+                    "{p:?} passes {c:?} at {}",
+                    len(sub(*p, *c))
+                );
+            }
+        }
+        // Every arrow lies on the way it marks and points along it.
+        assert!(g.arrows.len() >= 10);
+        for a in &g.arrows {
+            let path = if a.reverse { &g.rev } else { &g.fwd };
+            let i = (1..path.len() - 1)
+                .min_by(|&i, &j| len(sub(path[i], a.at)).total_cmp(&len(sub(path[j], a.at))))
+                .unwrap();
+            assert!(len(sub(path[i], a.at)) < 0.6, "{a:?} off the way");
+            let t = unit(sub(path[i + 1], path[i - 1]));
+            assert!(
+                t[0] * a.dir[0] + t[1] * a.dir[1] > 0.9,
+                "{a:?} against the way"
+            );
+        }
     }
 }

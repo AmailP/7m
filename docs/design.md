@@ -1662,24 +1662,38 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
 - **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the
-  challenges' own data, so it follows the layout: each entry line's middle, a gate's
-  middle, once round a turn's cone 5 m inside the check's radius (entered and left on
-  tangents), a lemniscate on the eight's two cones (its loops reach twice the cones' half
-  spacing out), the stop box's middle, half the allowed depth short of the hill start's
-  line, then on past the parking gap's mouth 7 m and a reverse curve into the bay; a
-  centripetal Catmull-Rom through those points (it passes through every one), a node
-  every 0.4 m. Checked by `the_guide_does_what_the_challenges_ask` (through every entry
-  and gate, once round each turn, the eight's loops one round each cone in opposite
-  ways, the reverse ending in the bay). Drawn as two faint wheel lines 1.44 m apart
-  (about the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity
-  varying with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes:
+  challenges' own data, so it follows the layout. The line is the car's reference point
+  (the chassis frame's origin) through: each entry line's middle; a gate's middle (a gate
+  between two cones met square, through points 3 m before and after it along its
+  normal); once round a turn's cone starting 5 m inside the check's radius and closing in
+  by a quarter of that over the lap, so the way out runs inside the way in (entered and
+  left on tangents); a lemniscate on the eight's two cones (its loops reach twice the
+  cones' half spacing out); the stops placed for the nose: the longest nose of any car
+  (2.05 m ahead of the reference point, the largest forward reach of the cars' own
+  contact outlines, as the timing finds the nose) at the stop box's middle and a third of
+  the allowed 1.5 m short of the hill start's line (the shortest nose is then about 1.1 m
+  short, inside); then past the parking gap on a lane 9 m out from the bay's middle
+  (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay. A
+  centripetal Catmull-Rom through those points (through every one), a node every 0.4 m.
+  `the_guide_does_what_the_challenges_ask` checks it: through every entry and gate, once
+  round each turn, the eight's loops round its cones in opposite ways, every car's nose
+  inside the stop box and within the hill start's depth at the stops, the reverse ending
+  in the bay, at least half the marks' track plus 0.5 m (1.22 m) from every cone, and
+  every arrow on the way and along it. Drawn as two faint wheel lines 1.44 m apart (about
+  the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity varying
+  with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
   one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
-  no shadow, on every preset. A board on two leaning posts just inside the gate
-  (`entrance_board`) shows the yard's plan at 1 : 114 with the same way round dashed,
-  the challenges' numbers where they are painted, and a "you are here" dot; faded, with
-  patches where the paint has gone and grime streaks from the top (colours per vertex
-  from noise; no image). Scenery only, as the Scrub Loop's boards: the car passes
-  through it. All opacities, colours and sizes chosen by eye.
+  no shadow, on every preset. The start box has its "1" painted in it like the other
+  numbers. A board on two leaning posts just inside the gate (`entrance_board`) shows
+  the yard's plan at 1 : 114 with the same way round dashed, small arrowheads where the
+  way is not plain (which way round the wet pad, the full turn and each loop of the
+  eight, on past the parking gap; the reverse into it hollow and paler), taken from
+  `Guide::arrows`, which come from the shapes the line is built on; the challenges'
+  numbers a little to the left of their way and pushed apart where they would touch,
+  with a leader line when moved; and a "you are here" dot. Faded, with patches where the
+  paint has gone and grime streaks from the top (colours per vertex from noise; no
+  image). Scenery only, as the Scrub Loop's boards: the car passes through it. All
+  opacities, colours and sizes chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order
@@ -1724,9 +1738,13 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   983 000 on `medium` and `high`, 223 000 on `low` (`lot_scene_triangles`, an upper
   bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
   target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
-  the quality crosses to or from `low` (`world_key`): auto's first pick, made after the
-  first frame, and the governor's steps; the cones are drawn again where they are, the
-  car, its marks and a run under way are not touched. A tick of the
+  the quality crosses to or from `low` (`world_key`) on a governor step; the cones are
+  drawn again where they are, the car, its marks and a run under way are not touched.
+  On `auto` the world waits one frame for the adapter's pick, so a machine that gets
+  `low` builds only the light lot. The build takes about 0.66 s for the fine lot and
+  0.18 s for the light one on the development machine: a step up from `low` is a hitch
+  of up to about 0.7 s there (longer on the slower machines that step down), a step down
+  to `low` about 0.2 s. A tick of the
   4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
   the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
   ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case

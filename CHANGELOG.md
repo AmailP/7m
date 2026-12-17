@@ -4,8 +4,9 @@
 
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
-  a weathered board at the entrance with a plan of the yard and the same line dashed on
-  it. Drawing only.
+  a weathered board at the entrance with a plan of the yard, the same line dashed on it
+  and small arrows where the way could be read two ways. The start box has its "1".
+  Drawing only.
 - The parking lot's parked cars are now the vans, saloons and sports saloons parked on
   the coast road, in their period colours, instead of blocky stand-ins; they stand where
   the stand-ins stood, and hitting one feels as before.
