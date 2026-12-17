@@ -86,7 +86,7 @@ this car.
 ### The city car's sunroof
 
 The city car you drive has a fabric roof, in every paint. J (remappable, **sunroof open /
-closed** in the Keyboard tab) or the **Car** row's **Sunroof: closed / open** unclips it
+closed** in the Keyboard tab), d-pad left on a gamepad or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
 of folds across the rear edge of the opening, over the rear seats; the same again draws
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
@@ -471,24 +471,27 @@ settings.
 ### What you hear and see off the asphalt
 
 Each wheel sounds and marks the ground under it, so you can hear and see which wheels
-have left the road. On asphalt and concrete (the Test Yard's wet pad too) nothing
-changes: the tyres are silent in normal driving, scrub near the limit and squeal past it,
-and a sliding tyre leaves a black rubber mark. Off it there is no rubber squeal; the
-ground makes the noise instead, louder the faster the wheel rolls, the harder it slides,
-the more load it carries and the deeper it sinks, each wheel on its own side (left wheels
-to the left):
+have left the road. Every tyre makes a rolling roar that grows with speed (about 9 dB
+louder each time the speed doubles) and fades to nothing at a standstill, on asphalt
+too: at a steady 50 km/h it sits a little under the engine. On asphalt and concrete (the
+Test Yard's wet pad too) the tyres also scrub near the limit and squeal past it, and a
+sliding tyre leaves a black rubber mark. Off it there is no rubber squeal; the ground
+makes the noise instead, louder the faster the wheel rolls, the harder it slides, the
+more load it carries and the deeper it sinks, each wheel on its own side (left wheels to
+the left). At walking pace all of it is quiet:
 
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
-| gravel, verges, the training yard, the Scrub Loop's track and splash | a steady crunch | more crunch, stones pinging off the car | lines of pushed-aside stones, spread wider in a slide |
-| grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a swish and the odd thump | a louder swish | flattened darker grass; earth showing where the tyre sinks in |
-| earth (scrub, woods, orchards, the Scrub Loop's land and banks) | thumps of clods | swish and soil spraying | a brown print |
-| clay | a heavier thump | a sticky squelch | a dark brown print |
-| dry sand | a soft hiss | a loud hiss | a pale line of turned-over sand |
-| wet sand | a softer hiss | hiss and some squelch | a dark wet print |
-| mud | squelching, deeper as the tyre sinks | loud squelching | a dark wet rut |
-| bare rock, the Scrub Loop's log faces | a drumming roll | half the asphalt's squeal | faint dark scuffs |
-| railway ballast | a coarse crunch | crunch and stones thrown | faint pale scuffs |
+| asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
+| gravel, verges, the training yard, the Scrub Loop's track and splash | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
+| grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards, the Scrub Loop's land and banks) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
+| clay | a dull rumble and clods | soil thrown, a sticky suck | a dark brown print |
+| dry sand | a low, quiet rumble | a dull rush of thrown sand (only when the tyre really spins or slides) | a pale line of turned-over sand |
+| wet sand | lower still | a softer rush, a little suck | a dark wet print |
+| mud | a thick low rumble and irregular sucks and slaps, more the deeper the tyre sinks | thrown mud and more sucking | a dark wet rut |
+| bare rock, the Scrub Loop's log faces | a louder rough roar and a drumming | half the asphalt's squeal | faint dark scuffs |
+| railway ballast | a loud, coarser crunch | stones thrown against the car | faint pale scuffs |
 
 Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
 ground the tyre leaves a print whenever it rolls there loaded, not only when it slides:
@@ -975,10 +978,12 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   aids on it asks for a steering angle that depends on speed, as the stick does. The
   220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
   edge runs out of screen before full left lock: put it down a little way in from the
-  edge. A ring round the touch-down point shows the travel, drawn only within the
-  steering half (near its edges, and on a very small window such as split view, part of
-  it is cut off; steering still works). Lift the thumb and the steering goes back to the
-  centre.
+  edge. A soft horizontal track through the touch-down point shows the travel, from full
+  left lock to full right lock, with a tick at straight ahead and a dot that follows the
+  thumb sideways (and stops at the track's end past full lock). The track is drawn only
+  within the steering half (near its edges, and on a very small window such as split
+  view, part of it is cut off; steering still works). Lift the thumb and the steering
+  goes back to the centre.
 - **Pedals.** BRAKE and GAS at the bottom right, GAS on the outside. A pedal's travel is
   the thumb's height on it, from nothing at the bottom to full at the top, in a straight
   line. A thumb keeps its pedal when it slides off: above the top it stays full, below the
@@ -1226,10 +1231,11 @@ above 2 g). On the parking lot only impacts are listed, by position.
 
 ## Not spinning
 
-- Listen to the tyres. On asphalt they are silent in normal driving; a broadband scrub
-  means you are nearing the limit, a squeal means you are past it. The rear tyres sound
-  lower than the fronts, so you can hear which end is going. Off the asphalt the ground
-  makes the noise instead (see "What you hear and see off the asphalt").
+- Listen to the tyres. On asphalt they only roll in normal driving (a steady roar that
+  grows with speed); a broadband scrub over it means you are nearing the limit, a squeal
+  means you are past it. The rear tyres sound lower than the fronts, so you can hear
+  which end is going. Off the asphalt the ground makes the noise instead
+  (see "What you hear and see off the asphalt").
 - Watch the HUD: **SLIDE** appears when the rear axle slides (above 15 km/h). That is the
   moment to unwind the steering and ease the throttle, not to lift abruptly.
 - With force feedback on, the wheel rumbles when the rear lets go, and the steering torque

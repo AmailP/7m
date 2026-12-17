@@ -20,6 +20,11 @@
   packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
   patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
   every surface grips and rides exactly as before.
+- Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
+  retaining walls. The ground was cut along a wall's line carried on for metres past the
+  wall's bends and ends, and at a bend the side of the wall a point stood on was left to
+  the last digit of a distance, so the Linux and macOS builds drew that ground
+  differently. It is now cut only where the wall itself crosses it, the same on both.
 - A minimap in the top right corner: the ground seen from straight above the car, heading
   up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
   through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a
@@ -85,11 +90,17 @@
   stand up again for each run and lap. A run under way survives up to 10 s off its
   place's edge, in the lot or on the other place's ground. Y (gamepad d-pad up, or a
   wheel button bound to **restart run**) restarts the run.
-- The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
-  are unchanged (the same squeal, the same black marks). Off them there is no rubber
-  squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,
-  clay and mud squelch (more the deeper the tyre sinks), bare rock drums and keeps half
-  the squeal, and a wheel bouncing through ruts drums. All the sounds are synthesised.
+- The tyres sound and mark the ground they are on, wheel by wheel. Every tyre now makes
+  a rolling roar on every ground, asphalt included, growing with speed (about 9 dB a
+  doubling) and fading to nothing at a standstill; at a steady 50 km/h on asphalt it
+  sits a little under the engine. Asphalt and concrete keep the same squeal and the same
+  black marks. Off them there is no rubber squeal: gravel is louder, a dense crunch of
+  stones under the tread with the odd bigger one standing out, and stones thud against
+  the floor when the tyre slips; grass, sand and mud are quieter and low, dry sand
+  rushes only when a tyre really spins or slides, mud sucks and slaps irregularly (more
+  the deeper the tyre sinks), bare rock roars and keeps half the squeal, and a wheel
+  bouncing through ruts drums. Nothing hisses or rings, and at walking pace all of it
+  is quiet. All the sounds are synthesised.
   Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
   stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
   sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;
@@ -244,7 +255,8 @@
   in the Files app), Esc does not quit, and there is no wheel force feedback.
 - The iPad can be driven with nothing attached. The left thumb steers by sliding sideways
   from where it touched down (full lock at 220 pt, about 42 mm, linear, set from a drive
-  on the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
+  on the iPad; a soft horizontal track shows the travel); GAS and BRAKE take the
+  thumb's height on them; UP, DOWN and HANDBRAKE beside
   them; MENU, HELP, CAM, RESET and PAUSE in the top corners; ROOF on the city car. Steering
   and a pedal work together, and a finger the system takes lets its control go. A touch
   menu (it pauses the game) picks the car and the scene, starts the replay, and has the
