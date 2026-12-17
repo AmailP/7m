@@ -5,7 +5,7 @@
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
 use crate::course_run::{step, step_with, Runs};
-use crate::courses::{Course, Phase, Place};
+use crate::courses::{Course, Obs, Phase, Place, Run};
 use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::{TestYard, WET_BAND, WET_MU};
@@ -664,8 +664,8 @@ const COMPETENT: Pace = Pace {
     mud: Ask::Pedal(1.0),
     hairpin: 6.0,
     logs: 2.5,
-    lane: 12.0,
-    clay: 6.0,
+    lane: 6.0,
+    clay: 4.0,
     logs_lane: 6.0,
     link: 12.0,
     gears: true,
@@ -753,6 +753,22 @@ fn lap_plan_at(c: &Circuit, b: &[&str], pace: &Pace) -> Vec<([f64; 2], Ask)> {
         } else {
             route(k).clone()
         };
+        // (A metre apart at most, as the lap's points: a lane's straight is one segment,
+        // and the driver aims a few points ahead.)
+        let pts: Vec<[f64; 2]> = pts
+            .windows(2)
+            .flat_map(|w| {
+                let n = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]).ceil().max(1.0) as usize;
+                (0..n).map(move |i| {
+                    let f = i as f64 / n as f64;
+                    [
+                        w[0][0] + f * (w[1][0] - w[0][0]),
+                        w[0][1] + f * (w[1][1] - w[0][1]),
+                    ]
+                })
+            })
+            .chain(pts.last().copied())
+            .collect();
         let v = match k {
             "b-mud" => pace.clay,
             "b-logs" => pace.logs_lane,
@@ -824,6 +840,8 @@ struct Lap {
     off_line: f64,
     floor: f64,
     all_air: f64,
+    /// Where the car was, each tick.
+    trace: Vec<[f64; 2]>,
 }
 
 /// A car round the Scrub Loop from its start point over the line and once round on
@@ -884,6 +902,7 @@ fn drive_way_at(
         } else {
             since += DT;
         }
+        lap.trace.push(q);
         let on = c.area.piece_at(q[0], q[1]).map_or("", |p| p.key);
         if (sim.ticks - t_start) as f64 * DT > 1.0 && watch.iter().any(|w| on.contains(w)) {
             let tl = sim.car.telemetry();
@@ -1152,7 +1171,11 @@ fn section_at(
             _ => &"logs",
         }),
     };
-    drive_way_at(
+    // (The cones as they stand: a section's run is not timed, so its cones down are
+    // counted here, as the timed run counts them, `courses::CONE_MOVED` off the spot or
+    // tipped past `CONE_TIP_UP_Y`.)
+    let spots: Vec<[f64; 2]> = sim.cones.iter().map(|k| [k.x.x, k.x.z]).collect();
+    let mut l = drive_way_at(
         &mut sim,
         &mut runs(),
         &plan,
@@ -1160,7 +1183,18 @@ fn section_at(
         Some(until),
         pace.gears,
         watch,
-    )
+    );
+    l.cones = sim
+        .cones
+        .iter()
+        .zip(&spots)
+        .filter(|(k, p)| {
+            let up = (k.q * m7_physics::nalgebra::Vector3::y()).y;
+            (k.x.x - p[0]).hypot(k.x.z - p[1]) > crate::courses::CONE_MOVED
+                || up < crate::courses::CONE_TIP_UP_Y
+        })
+        .count() as u32;
+    l
 }
 
 /// The cars and set-ups the Scrub Loop is measured with.
@@ -1519,8 +1553,9 @@ fn reset_elsewhere() {
 const B_MARGIN: f64 = 3.0;
 
 /// Per car and B line: the A line's time over the section and the B line's, each the
-/// quicker of the careful and the competent driver's (a driver that gets stuck does not
-/// count); None where the car does not get through.
+/// quicker of the careful and the competent driver's, with its penalties (a driver that
+/// gets stuck, or never comes to a station, does not count); None where the car does
+/// not get through.
 type BRow = (
     &'static str,
     &'static str,
@@ -1553,7 +1588,14 @@ fn b_against_a() -> Vec<BRow> {
                         std::slice::from_ref(&line)
                     };
                     let l = section_at(kind, lever, road, bs, from, run_in, to, pace);
-                    l.done.filter(|d| d.1 == 0.0 && d.2 == 0).map(|d| d.0)
+                    // (What the lap's clock would charge: the time with the penalties of
+                    // the cones down and the lines missed, and only where the run came
+                    // to every station of the section, by its line or its B line's.)
+                    let missed = counted(from, to, &l.trace)?;
+                    l.done.map(|d| {
+                        d.0 + crate::courses::CONE_S * l.cones as f64
+                            + crate::courses::MISSED_S * missed as f64
+                    })
                 })
             })
             .collect();
@@ -1567,6 +1609,47 @@ fn b_against_a() -> Vec<BRow> {
         .zip(times.chunks(4))
         .map(|(j, t)| (j[0].0, j[0].4, j[0].7, best(t[0], t[1]), best(t[2], t[3])))
         .collect()
+}
+
+/// A timed run waiting at `from`'s line, fed the car's way `trace`: the lines and gates
+/// it missed from `from` up to `to`, or None if it never came to one of those stations
+/// (no time).
+fn counted(from: &str, to: &str, trace: &[[f64; 2]]) -> Option<u32> {
+    let c = Circuit::shared();
+    let course = Course::circuit(c, 0);
+    let at = |k: &str| c.stations.iter().position(|s| s.key == k).unwrap();
+    let (i0, i1) = (
+        at(from),
+        if to == "finish" {
+            c.stations.len()
+        } else {
+            at(to)
+        },
+    );
+    let mut run = Run::new(&course);
+    run.phase = Phase::Running;
+    run.step = course.steps.iter().position(|s| s.station == i0).unwrap();
+    let cones = vec![(0.0, 1.0); course.cones.len()];
+    for (k, w) in trace.windows(2).enumerate() {
+        let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+        let l = dx.hypot(dz);
+        if l < 1e-6 {
+            continue;
+        }
+        let fwd = [dx / l, dz / l];
+        let o = Obs {
+            t: k as f64 * DT,
+            pos: w[1],
+            nose: [w[1][0] + 2.0 * fwd[0], w[1][1] + 2.0 * fwd[1]],
+            fwd,
+            speed: l / DT,
+        };
+        run.update(&course, o, &cones);
+        if course.steps.get(run.step).is_none_or(|s| s.station >= i1) {
+            break;
+        }
+    }
+    (i0..i1).all(|i| run.came_to(i)).then_some(run.missed)
 }
 
 #[test]
@@ -1693,8 +1776,9 @@ fn the_log_steps_limit_the_competent_driver() {
 fn competent_pace_sweep() {
     // How `COMPETENT` was chosen: the 4x4 with the lever in over each station's section
     // with one speed changed at a time. A row passes when the car gets through with no
-    // cone and no gate missed and never has all four wheels off the ground together for
-    // longer than `AIRBORNE`.
+    // cone down, the timed run fed its way coming to every station with no line or gate
+    // missed (`counted`), and never all four wheels off the ground together for longer
+    // than `AIRBORNE`.
     // `cargo test --release -p m7-app competent_pace_sweep -- --ignored --nocapture`
     type Knob = (
         &'static str,
@@ -1844,21 +1928,16 @@ fn competent_pace_sweep() {
                 sc.spawn(move || {
                     let mut p = COMPETENT;
                     (k.5)(&mut p, v);
-                    (
-                        k.0,
-                        v,
-                        section_at(CarKind::Hatchback4x4, true, false, k.4, k.1, k.2, k.3, &p),
-                    )
+                    let l = section_at(CarKind::Hatchback4x4, true, false, k.4, k.1, k.2, k.3, &p);
+                    let ok = counted(k.1, k.3, &l.trace) == Some(0);
+                    (k.0, v, l, ok)
                 })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    for (name, v, l) in rows {
-        let pass = l.done.is_some_and(|d| d.1 == 0.0)
-            && l.missed == 0
-            && l.cones == 0
-            && l.all_air <= AIRBORNE;
+    for (name, v, l, ok) in rows {
+        let pass = l.done.is_some() && ok && l.cones == 0 && l.all_air <= AIRBORNE;
         println!(
             "  {name:10} {v:5.1}: {:>8}  all four off {:.3} s, off the line {:.2} m, floor {:.0} N{}",
             l.done.map_or("STUCK".to_string(), |d| format!("{:.1} s", d.0)),

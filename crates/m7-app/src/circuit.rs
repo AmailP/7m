@@ -184,6 +184,11 @@ pub struct Station {
     /// Its line across its B line (left to right of the way along it), if it has one:
     /// crossing it counts as crossing the station's line.
     pub alt: Option<[[f64; 2]; 2]>,
+    /// How far past `a` and past `b` crossing counts as coming to the station [m]
+    /// (`courses::NEAR`, a wide line). On the side of a B lane beside the station, −1:
+    /// back to the track's edge, so that the lane counts only through its joker's line
+    /// (`alt`) and driving beside the station is driving round it.
+    pub reach: [f64; 2],
 }
 
 /// A cone gate: two cones (left, right of the way through), and its line across the B
@@ -466,6 +471,7 @@ impl Turtle {
             yaw: -self.th,
             start: self.ahead(ds - back, 0.0),
             alt: None,
+            reach: [crate::courses::NEAR; 2],
         }
     }
 
@@ -915,6 +921,8 @@ impl Circuit {
         // 8. Moguls: 12 m wide, humps of the twister's pitch, holes filled.
         plain(&mut t, Bend::Straight, 15.0, WIDE);
         st.push(t.station("moguls", "MOGULS", 0.0, WIDE, 12.0));
+        // (Its B line on the left: beside the field is round it.)
+        st.last_mut().unwrap().reach[0] = -1.0;
         {
             // Its B line: a lane round the left of the field, out and back.
             const KEY: &str = "circuit-b-moguls";
@@ -1050,6 +1058,8 @@ impl Circuit {
         // inside. Its lines across the lane: the gates' (the station's is on its joker).
         let mud_lane = |t: &Turtle, s: f64| Some(t.across(s, STD, STD + 2.0 * LANE + 1.0));
         st.last_mut().unwrap().alt = Some(mud_joker_line);
+        // (The clay lane on the right counts only after the joker.)
+        st.last_mut().unwrap().reach[1] = -1.0;
         {
             let len = 40.0;
             for (k, off) in [(0, -1.3), (1, 1.3), (2, -1.3)] {
@@ -1105,6 +1115,8 @@ impl Circuit {
         let logs_lane: Vec<[f64; 2]>;
         // (Its start point 3 m on, past the mud hairpin's end: out of the mud.)
         st.push(t.station("logs", "LOG STEPS", 0.0, STD, -3.0));
+        // (Its lane on the left counts only through the joker off the home straight.)
+        st.last_mut().unwrap().reach[0] = -1.0;
         {
             let len = 40.0;
             let y = |s: f64| {

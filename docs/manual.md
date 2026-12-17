@@ -483,7 +483,10 @@ gravel lanes 3 m wide: legal, with no penalty, and slower by design. As with a
 rallycross joker lap, every B line takes at least 3 s longer than the A line it stands in
 for, for every car that can drive both, each at its best; how much longer depends on the
 car and on how hard the A line is driven. A B line counts as coming to its station (the
-station's line runs on across it), so the lap keeps its time.
+station's line runs on across it, on the mud and the log steps across the joker), so the
+lap keeps its time. A lane taken without its joker, or a way beside a station, never
+comes to it: the lap gets no time. Beside the moguls, the mud chicane and the log steps
+on their B lane's side, a wide line counts only up to the track's edge.
 
 - **East bypass** (the sand berm, the hill, the crest and the ruts): it forks right off
   the straight 23 m before the berm, runs round the berm's outside and north beside the
@@ -518,18 +521,18 @@ unlike the training area's clay strip). A careful lap on the B lines it needs ta
 between about 3:50 and 4:45.
 
 Each section against its B line, the better of a careful and a competent driver for each
-(times in seconds over the same stretch, the B line's margin after the slash; a dash
-where the car does not get through the A line):
+(times in seconds over the same stretch with the penalties the lap's clock would add, the
+B line's margin after the slash; a dash where the car does not get through the A line):
 
 | Car | Berm to camber, bypass | Hill to camber, link | Moguls | Mud chicane | Log steps |
 | --- | --- | --- | --- | --- | --- |
-| 4x4, lever in | 36.8 / 48.1, +11.4 | 27.3 / 32.4, +5.1 | 16.4 / 34.5, +18.1 | 23.6 / 37.5, +13.9 | 38.1 / 45.5, +7.4 |
-| 4x4, lever out | - / 50.3 | - / 34.4 | 19.7 / 38.6, +19.0 | 26.6 / 39.6, +13.0 | 37.2 / 51.1, +13.9 |
-| roadster | - / 61.1 | - / 37.8 | 15.2 / 41.3, +26.1 | - / 55.9 | 43.5 / 63.6, +20.1 |
-| city car | - / 53.2 | - / 37.1 | 25.3 / 42.8, +17.5 | - / 45.2 | 39.5 / 56.8, +17.3 |
-| cup hatchback, slicks | - / 44.0 | - / 30.7 | 23.8 / 32.2, +8.4 | - / 46.7 | 38.3 / 53.3, +15.0 |
-| cup hatchback, road tyres | - / 49.1 | - / 34.9 | 21.8 / 36.6, +14.9 | - / 41.6 | 39.0 / 51.6, +12.6 |
-| saloon | - / 57.3 | - / 39.4 | 17.9 / 40.2, +22.3 | - / 54.4 | 44.6 / 54.7, +10.1 |
+| 4x4, lever in | 36.8 / 57.5, +20.7 | 27.3 / 33.7, +6.4 | 16.4 / 41.4, +25.0 | 34.4 / 41.1, +6.6 | 38.1 / 48.1, +10.0 |
+| 4x4, lever out | - / 60.3 | - / 36.8 | 19.7 / 42.6, +22.9 | 36.6 / 43.7, +7.1 | 37.2 / 52.4, +15.2 |
+| roadster | - / 61.1 | - / 38.1 | 15.2 / 41.2, +26.1 | - / 39.5 | 43.5 / 65.4, +21.9 |
+| city car | - / 60.1 | - / 40.8 | 25.3 / 42.8, +17.5 | - / 44.2 | 39.5 / 55.1, +15.6 |
+| cup hatchback, slicks | - / 57.3 | - / 31.2 | 23.8 / 41.1, +17.3 | - / 47.0 | 38.3 / 52.8, +14.4 |
+| cup hatchback, road tyres | - / 59.4 | - / 35.7 | 21.8 / 41.8, +20.0 | - / 44.3 | 39.0 / 52.4, +13.5 |
+| saloon | - / 62.8 | - / 40.5 | 17.9 / 42.6, +24.7 | - / 54.6 | 44.6 / 57.6, +13.0 |
 
 What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
 see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
@@ -610,7 +613,9 @@ clock, the penalties so far and the next station or challenge.
   thin loam count as firm) and at least 3 m from the cones, the posts and the
   parked cars. That is usually within a few metres, at most a few tens. It never puts the
   car past a station or challenge line it has not crossed, so pressing it again and again
-  never carries it forward. With the clock running each reset costs 5 s, counted in the
+  never carries it past one. Short of the next line it may put the car further along
+  the way than it was: on the log steps' B line, for one, at a spot further along its own
+  lane, still before the joker whose line counts. With the clock running each reset costs 5 s, counted in the
   penalties, and the run goes on. Replay and rewind are unchanged. Elsewhere (the lot,
   the training area, the roads) R puts the car back on its wheels where it is.
 - **Best times** per place and per car (the time with its penalties) and the furthest
