@@ -86,3 +86,21 @@ changed.
   edge, where the lidar shows the lower porch between the towers (13 m); the towers are
   flat-topped (their small pyramid caps are missing); the windows and the terrace as
   in round 2.
+- Round 4: the west front. A map of the lidar along the church showed the second tower
+  placed 5 m off its top (the cluster's middle had been taken as a polygon's centroid,
+  not the mean of its cells) and the footprint's long side 8 degrees off the façade (3.4 m
+  over the 24 m between the towers). Now the towers stand on their lidar tops, square to
+  the line through them; the porch between them is its own flat stone block at its lidar
+  height (14.7 m), and the nave ends at the towers' inner faces. Round 2's "height from
+  the lidar" was wrong: the houses' rule stops at 25 m and the nave kept its default; the
+  cathedral now has its own rule (walls to the median of its footprint's tops, less half
+  the roof's rise: 15.5 m over the floor at the east end). Public descriptions agree with
+  the lidar: a low porch of three arches between two square towers, each capped by a
+  small 15th-century spire. The terrace in front is paved from its OSM ring (way
+  316419981, the wall's line), 977 m2 at the lidar level, 5.8 m over the square's middle.
+  Compared with the owner's photos (an aerial view and one from the square): the masses
+  now stand where they should. Still wrong: the porch and the nave carry house windows
+  (the porch should be three tall arches); the towers lack their storeys of arched
+  openings, battlements and small spires; the terrace's broad stair, its retaining wall
+  and railing with statues, and the palms are missing; the cloister on the north side
+  and the bishop's palace beside the terrace are generic blocks.

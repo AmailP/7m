@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn the_built_in_file_parses() {
         let (f, _) = for_bake("tusa-cefalu", None).unwrap();
-        assert_eq!(f.squares.len(), 10);
+        assert_eq!(f.squares.len(), 11);
         assert_eq!(f.jetties.len(), 1);
         assert_eq!(f.lot_walls.len(), 3);
         assert!(f.landmarks.is_some());

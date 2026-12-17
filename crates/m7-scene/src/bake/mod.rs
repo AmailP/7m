@@ -1458,13 +1458,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => f64::NAN,
     };
     let ndsm: Option<&dyn Fn(f64, f64) -> f64> = if dsm.is_some() { Some(&ndsm_fn) } else { None };
-    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)));
+    // (A cathedral's towers and porch from the lidar first: the nave ends where they start.)
+    let (towers, tower_rep, cuts) = match ndsm {
+        Some(f) => features::cathedral_towers(&ways, &t, f),
+        None => (Vec::new(), Vec::new(), Vec::new()),
+    };
+    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
     report.extend(rep);
-    if let Some(f) = ndsm {
-        let (towers, rep) = features::cathedral_towers(&ways, &t, f);
-        report.extend(rep);
-        buildings.extend(towers);
-    }
+    report.extend(tower_rep);
+    buildings.extend(towers);
     if let Some(d) = dsm {
         let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
         report.extend(rep);
