@@ -2191,10 +2191,13 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   once the meter has settled the lit scene, the sky and the sun look the same: what
   changes is the scale the glow works in (a white wall in full sun within a stop or two
   of 1) and the sun's disc, which overflowed the half-float picture at Bevy's default and
-  now fits it (about 48 600 of 65 504 above the air). Unlit materials (skid marks, tunnel
-  lamps, the cup cabin's shift lamps) are not scaled by the exposure: they come out 5.3
-  stops brighter than at Bevy's default, still darker than under the painted sky at noon
-  and brighter at dusk; making them exposure-aware is open. The meter starts each run
+  now fits it (about 48 600 of 65 504 above the air). Unlit materials are not scaled by
+  the light, only by the meter, which opens up ten stops or more at dusk: black rubber
+  marks came out lighter than the asphalt, so under the real sky the skid marks are drawn
+  lit, as the prints and the ground are (`effects.rs`). Lamps stay unlit: the cup
+  cabin's shift lamps and the tunnel lamps glow at dusk, as lamps do, and at noon read
+  as lamps that are on (the shift lamps checked in pictures; the tunnel lamps, on the
+  motorway slip road above the route, were not looked at). The meter starts each run
   from no correction and moves 3 stops a second brightening, 1 darkening, so its first
   seconds differ.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a

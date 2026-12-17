@@ -150,7 +150,8 @@ pub(crate) struct WheelMark {
 const DEEP_RUT: f64 = 0.06;
 
 /// The mark a wheel leaves, if any. Colours are sRGB with opacity, blended over the drawn
-/// ground: rubber unlit (as always), prints lit like the ground; choices made by eye on
+/// ground: rubber unlit (as always; lit under the real sky, `setup_effects`), prints lit
+/// like the ground; choices made by eye on
 /// the training area's strips and a road scene's verges.
 pub(crate) fn mark_style(w: &WheelMark) -> Option<MarkStyle> {
     use crate::feel::Feel;
@@ -262,7 +263,12 @@ fn setup_effects(
         base_color: Color::WHITE,
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 1.0,
-        unlit: true,
+        // Unlit under the painted sky, as always. Under the real sky (`sky.rs`) an unlit
+        // colour is not scaled by the light, only by the meter: at dusk, the meter opened
+        // up ten stops or more, black rubber came out lighter than the asphalt it lies
+        // on. There the marks are drawn lit, as the prints and the ground are, their
+        // colours taken as the deposit's reflectance (rubber 0.02, stone dust 0.72).
+        unlit: !crate::sky::enabled(),
         depth_bias: 10.0,
         ..default()
     });
