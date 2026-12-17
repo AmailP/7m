@@ -243,6 +243,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
         row(&[Word("d-pad up")], "restart the timed run"),
+        row(&[Word("d-pad left")], "sunroof open / closed (city car)"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
     ],
@@ -264,6 +265,7 @@ pub const IOS_PAD: Section = Section {
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
         row(&[Word("d-pad up")], "restart the timed run"),
+        row(&[Word("d-pad left")], "sunroof open / closed (city car)"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(
             &[Cap("Menu")],

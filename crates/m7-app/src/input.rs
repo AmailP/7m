@@ -104,6 +104,7 @@ pub(crate) fn gather_input(
     let mut neutral = just(Action::Neutral);
     let mut lever = just(Action::Transfer);
     let mut restart_run = just(Action::RestartRun);
+    let mut sunroof = just(Action::Sunroof);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel
@@ -153,10 +154,12 @@ pub(crate) fn gather_input(
         // menu, `touch_menu`, whose Help row is the help.)
         help |= pad.just_pressed(GamepadButton::Start) && !touch.0.enabled;
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
-        // D-pad down: the 4x4 lever (the D-pad has nothing else).
+        // D-pad down: the 4x4 lever.
         lever |= pad.just_pressed(GamepadButton::DPadDown);
         // D-pad up: restart the timed run (circuit, yard).
         restart_run |= pad.just_pressed(GamepadButton::DPadUp);
+        // D-pad left: the sunroof (city car), as J.
+        sunroof |= pad.just_pressed(GamepadButton::DPadLeft);
         // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
         let ry = pad.get(GamepadAxis::RightStickY).unwrap_or(0.0);
         if !*rstick_held && ry.abs() > 0.6 {
@@ -276,8 +279,8 @@ pub(crate) fn gather_input(
             warn!("{e}");
         }
     }
-    // (The touch layer's ROOF button: the same.)
-    if just(Action::Sunroof) || touch.0.sunroof {
+    // (The gamepad's d-pad left and the touch layer's ROOF button: the same.)
+    if sunroof || touch.0.sunroof {
         open_close_sunroof(&sim.0, choice.persist);
     }
     if just(Action::NextScene) && !flags.paused {
@@ -850,10 +853,15 @@ mod tests {
 
     /// One frame with the controller's Start (Menu) button just pressed on a pad entity.
     fn press_start(w: &mut bevy::prelude::World) {
+        press_pad(w, bevy::prelude::GamepadButton::Start);
+    }
+
+    /// One frame with a controller button just pressed on a pad entity.
+    fn press_pad(w: &mut bevy::prelude::World, b: bevy::prelude::GamepadButton) {
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut pad = Gamepad::default();
-        pad.digital_mut().press(GamepadButton::Start);
+        pad.digital_mut().press(b);
         let e = w.spawn(pad).id();
         w.run_system_once(super::gather_input).unwrap();
         w.despawn(e);
@@ -974,6 +982,30 @@ mod tests {
         let mut w = world(sim_with(CarKind::CupHatchback));
         tap(&mut w);
         assert_eq!(cars::city_sunroof_open(), was);
+        cars::set_city_sunroof(was);
+    }
+
+    /// The gamepad's d-pad left goes the J key's way.
+    #[test]
+    fn dpad_left_works_the_sunroof_as_j_does() {
+        use crate::cars::{self, CarKind};
+        use bevy::prelude::GamepadButton;
+        let _lock = cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was = cars::city_sunroof_open();
+        let mut w = world(sim_with(CarKind::CityCar));
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert_eq!(cars::city_sunroof_open(), !was);
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert_eq!(cars::city_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Roadster));
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert_eq!(
+            cars::city_sunroof_open(),
+            was,
+            "the roadster has no roof to open"
+        );
         cars::set_city_sunroof(was);
     }
 
