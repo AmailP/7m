@@ -41,13 +41,18 @@ pub(crate) fn gather_input(
     mut view: ResMut<ViewSettings>,
     mut cam: ResMut<CamState>,
     mut flags: ResMut<UiFlags>,
-    audio: Option<ResMut<EngineAudio>>,
+    mut audio: Option<ResMut<EngineAudio>>,
     capture: Res<crate::UiCapture>,
     mut scene_msg: ResMut<crate::control::ControlUi>,
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
+    // (One parameter for the two: a system takes at most 16.)
+    (touch, menu): (
+        Res<crate::touch_view::TouchFrameRes>,
+        Res<crate::touch_menu::TouchMenu>,
+    ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
@@ -142,7 +147,9 @@ pub(crate) fn gather_input(
             pad.just_pressed(GamepadButton::South) || pad.just_pressed(GamepadButton::LeftTrigger);
         cam_next |= pad.just_pressed(GamepadButton::North);
         reset |= pad.just_pressed(GamepadButton::Select);
-        help |= pad.just_pressed(GamepadButton::Start);
+        // (On the touch layer Start is the controller's Menu button: it opens the touch
+        // menu, `touch_menu`, whose Help row is the help.)
+        help |= pad.just_pressed(GamepadButton::Start) && !touch.0.enabled;
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
         // D-pad down: the 4x4 lever (the D-pad has nothing else).
         lever |= pad.just_pressed(GamepadButton::DPadDown);
@@ -156,6 +163,23 @@ pub(crate) fn gather_input(
             *rstick_held = false;
         }
     }
+
+    // Touch (iOS, `--touch`): steering and pedals while a finger holds them, over the pad;
+    // keys still win. Linear, through the stick law and the analogue pedal path, with no
+    // flick steering while a finger steers.
+    let touch_steer =
+        crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
+    if touch_steer {
+        sim.0.shaper.flick = false;
+    }
+    if touch_steer || touch.0.throttle.is_some() || touch.0.brake.is_some() {
+        active = "touch".to_string();
+    }
+    up |= touch.0.shift_up;
+    down |= touch.0.shift_down;
+    reset |= touch.0.reset;
+    cam_next |= touch.0.camera;
+    help |= touch.0.help;
 
     if wheel.live_pad != live_pad {
         wheel.live_pad = live_pad;
@@ -223,8 +247,7 @@ pub(crate) fn gather_input(
         sim.0.reset_in_place();
     }
     if just(Action::Restart) && !flags.paused {
-        sim.0.reset_to_start();
-        sim.0.reset_cones();
+        back_to_start(&mut sim.0);
     }
     if cam_next {
         cam.mode = cam.mode.next();
@@ -235,55 +258,25 @@ pub(crate) fn gather_input(
     if just(Action::Body) {
         view.body_mode = view.body_mode.next();
     }
-    if just(Action::Engine) && sim.0.kind == crate::cars::CarKind::CupHatchback {
-        // The cup hatchback: cup <-> free intake, saved with its other options.
-        // (Saved by `cars::save_cup_options_on_change`.)
-        let next = if sim.0.cup_engine == "1.6c" { "1.6f" } else { "1.6c" };
-        if sim.0.set_cup_engine(next).is_ok() {
-            info!("engine: {}", sim.0.car.params().engine.name);
-        }
-    } else if just(Action::Engine) && sim.0.kind.engine_swap() {
-        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4
-        // have one engine).
-        use m7_physics::engine::EngineParams;
-        let next = if sim.0.car.params().engine.id == "2.0" {
-            EngineParams::i4_1600()
-        } else {
-            EngineParams::i4_2000()
-        };
-        sim.0.car.set_engine(next);
+    if just(Action::Engine) {
+        next_engine(&mut sim.0);
     }
     if just(Action::Car) && !flags.paused {
         // Next car, rebuilt at the scene's start; the choice is saved for the next run.
         let next = sim.0.kind.next();
-        sim.0.set_car(next);
-        info!("car: {}", next.label());
-        if choice.persist {
-            if let Err(e) = crate::cars::save_to(&crate::cars::file(), next) {
-                warn!("{e}");
-            }
+        if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
+            warn!("{e}");
         }
     }
-    if just(Action::Sunroof) && crate::cars::toggle_sunroof(sim.0.kind) {
-        // The city car's fabric roof (the other cars have none: nothing happens); saved
-        // with its other options.
-        let o = crate::cars::city_options_now(sim.0.shift_assist);
-        info!("sunroof: {}", if o.sunroof_open { "open" } else { "closed" });
-        if choice.persist {
-            if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
-                warn!("{e}");
-            }
-        }
+    // (The touch layer's ROOF button: the same.)
+    if just(Action::Sunroof) || touch.0.sunroof {
+        open_close_sunroof(&sim.0, choice.persist);
     }
     if just(Action::NextScene) && !flags.paused {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
         let next = sim.0.scene.next();
-        match sim.0.set_scene(next) {
-            Ok(()) => info!("scene: {}", next.label()),
-            Err(e) => {
-                warn!("{e}");
-                scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
-            }
+        if let Err(e) = choose_scene(&mut sim.0, next) {
+            scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
         }
     }
     if just(Action::Aids) {
@@ -292,22 +285,123 @@ pub(crate) fn gather_input(
     if help {
         flags.help = !flags.help;
     }
-    if just(Action::Pause) {
+    // (Not while the touch menu is open: it holds the pause until it closes.)
+    if (just(Action::Pause) || touch.0.pause) && !menu.open {
         flags.paused = !flags.paused;
     }
     if just(Action::Mute) {
-        if let Some(mut a) = audio {
-            a.muted = !a.muted;
-        }
+        engine_sound(audio.as_deref_mut());
     }
-    // (In a browser tab Esc does not end the game: the page would just go blank.)
-    if !cfg!(target_arch = "wasm32") && fixed(&[KeyCode::Escape]) {
+    // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
+    // do not quit themselves.)
+    if crate::help::can_quit() && fixed(&[KeyCode::Escape]) {
         exit.write(AppExit::Success);
     }
 }
 
 fn scene_msg_now(time: &Time) -> f64 {
     time.elapsed_secs_f64()
+}
+
+/// Car `kind`, rebuilt at the scene's start (cones back), its choice saved for the next
+/// run unless `persist` is off (tool runs). The same car does nothing. The next-car key,
+/// the drawer's car row and the touch menu come here; an error is the save's, the car is
+/// changed all the same.
+pub(crate) fn choose_car(
+    sim: &mut crate::sim::Sim,
+    kind: crate::cars::CarKind,
+    persist: bool,
+) -> Result<(), String> {
+    if sim.kind == kind {
+        return Ok(());
+    }
+    sim.set_car(kind);
+    info!("car: {}", kind.label());
+    if persist {
+        crate::cars::save_to(&crate::cars::file(), kind)?;
+    }
+    Ok(())
+}
+
+/// Scene `id`, the car at its start (`Sim::set_scene`). The next-scene key and the touch
+/// menu come here; on an error (the scene not baked) nothing changes, it is logged and
+/// returned for the caller to show.
+pub(crate) fn choose_scene(
+    sim: &mut crate::sim::Sim,
+    id: crate::scene::SceneId,
+) -> Result<(), String> {
+    match sim.set_scene(id) {
+        Ok(()) => {
+            info!("scene: {}", id.label());
+            Ok(())
+        }
+        Err(e) => {
+            warn!("{e}");
+            Err(e)
+        }
+    }
+}
+
+/// The car back at the scene's start and the cones put back (the restart key, the touch
+/// menu).
+pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
+    sim.reset_to_start();
+    sim.reset_cones();
+}
+
+/// The engine key: the car's next engine (the cup hatchback: cup <-> free intake, saved
+/// with its other options by `cars::save_cup_options_on_change` in game runs; the
+/// roadster: 2.0 l <-> 1.6 l); a car with one engine is left as it is. The touch menu's
+/// engine row comes here too.
+pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
+    if sim.kind == crate::cars::CarKind::CupHatchback {
+        let next = if sim.cup_engine == "1.6c" {
+            "1.6f"
+        } else {
+            "1.6c"
+        };
+        if sim.set_cup_engine(next).is_ok() {
+            info!("engine: {}", sim.car.params().engine.name);
+        }
+    } else if sim.kind.engine_swap() {
+        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4
+        // have one engine).
+        use m7_physics::engine::EngineParams;
+        let next = if sim.car.params().engine.id == "2.0" {
+            EngineParams::i4_1600()
+        } else {
+            EngineParams::i4_2000()
+        };
+        sim.car.set_engine(next);
+    }
+}
+
+/// The sunroof key: the city car's fabric roof opens or closes, saved with its other
+/// options unless `persist` is off (the other cars have none: nothing happens, false).
+/// The touch layer's ROOF button comes here too.
+pub(crate) fn open_close_sunroof(sim: &crate::sim::Sim, persist: bool) -> bool {
+    if !crate::cars::toggle_sunroof(sim.kind) {
+        return false;
+    }
+    let o = crate::cars::city_options_now(sim.shift_assist);
+    info!(
+        "sunroof: {}",
+        if o.sunroof_open { "open" } else { "closed" }
+    );
+    if persist {
+        if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
+            warn!("{e}");
+        }
+    }
+    true
+}
+
+/// The engine-sound key: the engine sound off or on again (no audio device: nothing).
+/// The touch menu's sound row comes here too.
+pub(crate) fn engine_sound(audio: Option<&mut EngineAudio>) {
+    if let Some(a) = audio {
+        a.muted = !a.muted;
+    }
 }
 
 /// Autodrive target speed on a road scene [km/h] (f64 bits; `--bench-speed`).
@@ -566,6 +660,300 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 #[cfg(test)]
 mod tests {
     use crate::scene::SceneId;
+
+    /// `gather_input` in a bare world: the resources it reads, at their defaults, the
+    /// choice not saved (`CarChoice.persist` off, as in tool runs).
+    fn world(sim: crate::sim::Sim) -> bevy::prelude::World {
+        use bevy::prelude::*;
+        let mut w = World::new();
+        w.insert_resource(ButtonInput::<KeyCode>::default());
+        w.insert_resource(crate::wheel::WheelState::default());
+        w.insert_resource(crate::RawInputRes::default());
+        w.insert_resource(crate::SimRes(sim));
+        w.insert_resource(crate::car_view::ViewSettings::default());
+        w.insert_resource(crate::camera::CamState::default());
+        w.insert_resource(crate::UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        });
+        w.insert_resource(crate::UiCapture::default());
+        w.insert_resource(crate::control::ControlUi::default());
+        w.insert_resource(Time::<()>::default());
+        w.init_resource::<Messages<bevy::app::AppExit>>();
+        w.insert_resource(crate::cars::CarChoice { persist: false });
+        w.insert_resource(crate::touch_view::TouchFrameRes::default());
+        w.init_resource::<crate::touch_menu::TouchMenu>();
+        w
+    }
+
+    /// One frame with key `k` just pressed (its default binding).
+    fn press(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        w.resource_mut::<ButtonInput<KeyCode>>().press(k);
+        w.run_system_once(super::gather_input).unwrap();
+        w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    }
+
+    /// The car away from the start, and a cone knocked over (moved 3 m up).
+    fn moved() -> crate::sim::Sim {
+        let mut sim = crate::sim::Sim::new();
+        let (p, yaw) = sim.layout.spawn;
+        sim.teleport([p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
+        sim.cones[0].x.y += 3.0;
+        sim
+    }
+
+    fn at_start(sim: &crate::sim::Sim) -> bool {
+        let (p, _) = sim.layout.spawn;
+        let t = sim.car.chassis_pose().translation;
+        (t.x - p[0]).hypot(t.z - p[1]) < 0.5
+    }
+
+    fn cones_back(sim: &crate::sim::Sim) -> bool {
+        let fresh = crate::sim::Sim::new();
+        sim.cones.len() == fresh.cones.len()
+            && sim
+                .cones
+                .iter()
+                .zip(&fresh.cones)
+                .all(|(a, b)| (a.x - b.x).norm() < 1e-9)
+    }
+
+    // Characterisation of the O, G and Backspace paths, written before they were moved
+    // into `choose_car`, `choose_scene` and `back_to_start` (they pin what the keys did).
+
+    #[test]
+    fn o_key_takes_the_next_car_at_the_start() {
+        let mut w = world(moved());
+        press(&mut w, bevy::prelude::KeyCode::KeyO);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next());
+        assert!(at_start(sim), "the new car starts at the scene's start");
+        assert!(cones_back(sim), "the cones are put back");
+        press(&mut w, bevy::prelude::KeyCode::KeyO);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next().next());
+    }
+
+    #[test]
+    fn o_g_and_backspace_hold_still_while_paused() {
+        let mut w = world(moved());
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        for k in [
+            bevy::prelude::KeyCode::KeyO,
+            bevy::prelude::KeyCode::KeyG,
+            bevy::prelude::KeyCode::Backspace,
+        ] {
+            press(&mut w, k);
+        }
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.scene, SceneId::Lot);
+        assert!(!at_start(sim));
+        assert!(!cones_back(sim));
+    }
+
+    /// The pause key toggles the pause, but not while the touch menu is open (the game
+    /// would run under it).
+    #[test]
+    fn pause_key_waits_for_the_touch_menu() {
+        use bevy::prelude::{KeyCode, Mut};
+        let mut w = world(crate::sim::Sim::new());
+        press(&mut w, KeyCode::KeyP);
+        assert!(w.resource::<crate::UiFlags>().paused);
+        press(&mut w, KeyCode::KeyP);
+        assert!(!w.resource::<crate::UiFlags>().paused);
+        w.resource_scope(|w, mut m: Mut<crate::touch_menu::TouchMenu>| {
+            m.open(&mut w.resource_mut::<crate::UiFlags>())
+        });
+        press(&mut w, KeyCode::KeyP);
+        assert!(w.resource::<crate::UiFlags>().paused, "still paused");
+        assert!(w.resource::<crate::touch_menu::TouchMenu>().open);
+    }
+
+    /// One frame with the controller's Start (Menu) button just pressed on a pad entity.
+    fn press_start(w: &mut bevy::prelude::World) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::Start);
+        let e = w.spawn(pad).id();
+        w.run_system_once(super::gather_input).unwrap();
+        w.despawn(e);
+    }
+
+    /// On the PC the controller's Start is the help; on the touch layer it is the touch
+    /// menu's button (`touch_menu`), and the help is the menu's Help row.
+    #[test]
+    fn start_is_help_on_the_pc_only() {
+        let mut w = world(crate::sim::Sim::new());
+        press_start(&mut w);
+        assert!(
+            w.resource::<crate::UiFlags>().help,
+            "PC: Start shows the help"
+        );
+        press_start(&mut w);
+        assert!(!w.resource::<crate::UiFlags>().help);
+        w.resource_mut::<crate::touch_view::TouchFrameRes>()
+            .0
+            .enabled = true;
+        press_start(&mut w);
+        assert!(
+            !w.resource::<crate::UiFlags>().help,
+            "touch layer: Start leaves the help alone"
+        );
+    }
+
+    #[test]
+    fn backspace_puts_car_and_cones_back_at_the_start() {
+        let mut w = world(moved());
+        press(&mut w, bevy::prelude::KeyCode::Backspace);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
+        assert!(at_start(sim));
+        assert!(cones_back(sim));
+    }
+
+    /// G goes to the next available scene (the road when it is baked, else the lot again)
+    /// with no toast; loading the road takes a few seconds here when it is baked.
+    #[test]
+    fn g_key_takes_the_next_available_scene() {
+        let mut w = world(moved());
+        let want = SceneId::Lot.next();
+        press(&mut w, bevy::prelude::KeyCode::KeyG);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.scene, want);
+        assert!(at_start(sim));
+        assert!(w.resource::<crate::control::ControlUi>().toasts.is_empty());
+    }
+
+    // Characterisation of the J, L, V and N paths, written before they were shared with
+    // the touch layer (`open_close_sunroof`, `next_engine`, `engine_sound`; neutral is
+    // `Sim::queue_neutral` as before): they pin what the keys did.
+
+    fn sim_with(kind: crate::cars::CarKind) -> crate::sim::Sim {
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(kind);
+        sim
+    }
+
+    #[test]
+    fn j_key_opens_and_closes_the_city_cars_roof_only() {
+        use crate::cars::{self, CarKind};
+        use bevy::prelude::KeyCode;
+        let _lock = cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was = cars::city_sunroof_open();
+        let mut w = world(sim_with(CarKind::Roadster));
+        press(&mut w, KeyCode::KeyJ);
+        assert_eq!(
+            cars::city_sunroof_open(),
+            was,
+            "the roadster has no roof to open"
+        );
+        let mut w = world(sim_with(CarKind::CityCar));
+        press(&mut w, KeyCode::KeyJ);
+        assert_eq!(cars::city_sunroof_open(), !was);
+        // Also while paused (J is not a replay key).
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyJ);
+        assert_eq!(cars::city_sunroof_open(), was);
+        cars::set_city_sunroof(was);
+    }
+
+    /// The touch layer's ROOF tap goes the J key's way.
+    #[test]
+    fn roof_tap_works_the_sunroof_as_j_does() {
+        use crate::cars::{self, CarKind};
+        use bevy::ecs::system::RunSystemOnce;
+        let _lock = cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was = cars::city_sunroof_open();
+        let tap = |w: &mut bevy::prelude::World| {
+            w.resource_mut::<crate::touch_view::TouchFrameRes>()
+                .0
+                .sunroof = true;
+            w.run_system_once(super::gather_input).unwrap();
+            w.resource_mut::<crate::touch_view::TouchFrameRes>()
+                .0
+                .sunroof = false;
+        };
+        let mut w = world(sim_with(CarKind::CityCar));
+        tap(&mut w);
+        assert_eq!(cars::city_sunroof_open(), !was);
+        tap(&mut w);
+        assert_eq!(cars::city_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::CupHatchback));
+        tap(&mut w);
+        assert_eq!(cars::city_sunroof_open(), was);
+        cars::set_city_sunroof(was);
+    }
+
+    #[test]
+    fn l_key_swaps_the_engine_on_two_engine_cars_only() {
+        use crate::cars::CarKind;
+        use bevy::prelude::KeyCode;
+        let id = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.car.params().engine.id;
+        let mut w = world(sim_with(CarKind::Roadster));
+        assert_eq!(id(&w), "2.0");
+        press(&mut w, KeyCode::KeyL);
+        assert_eq!(id(&w), "1.6");
+        press(&mut w, KeyCode::KeyL);
+        assert_eq!(id(&w), "2.0");
+        let mut w = world(sim_with(CarKind::CupHatchback));
+        press(&mut w, KeyCode::KeyL);
+        assert_eq!(w.resource::<crate::SimRes>().0.cup_engine, "1.6f");
+        assert_eq!(id(&w), "1.6f");
+        press(&mut w, KeyCode::KeyL);
+        assert_eq!(w.resource::<crate::SimRes>().0.cup_engine, "1.6c");
+        let mut w = world(sim_with(CarKind::CityCar));
+        let before = id(&w);
+        press(&mut w, KeyCode::KeyL);
+        assert_eq!(id(&w), before, "one engine: nothing to swap");
+    }
+
+    #[test]
+    fn v_key_turns_the_engine_sound_off_and_on() {
+        use bevy::prelude::KeyCode;
+        let mut w = world(crate::sim::Sim::new());
+        // (No audio device: the key does nothing, and nothing fails.)
+        press(&mut w, KeyCode::KeyV);
+        w.insert_resource(crate::audio::EngineAudio {
+            params: Default::default(),
+            muted: false,
+        });
+        press(&mut w, KeyCode::KeyV);
+        assert!(w.resource::<crate::audio::EngineAudio>().muted);
+        press(&mut w, KeyCode::KeyV);
+        assert!(!w.resource::<crate::audio::EngineAudio>().muted);
+    }
+
+    #[test]
+    fn n_key_takes_neutral_but_not_while_paused() {
+        use bevy::prelude::KeyCode;
+        // (The car starts in first.)
+        let sim = crate::sim::Sim::new();
+        assert_eq!(sim.car.gear(), 1);
+        let mut w = world(sim);
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyN);
+        let tick = |w: &mut bevy::prelude::World| {
+            let sim = &mut w.resource_mut::<crate::SimRes>().0;
+            for _ in 0..200 {
+                sim.tick(&Default::default());
+            }
+            sim.car.gear()
+        };
+        assert_eq!(tick(&mut w), 1, "paused: no neutral queued");
+        w.resource_mut::<crate::UiFlags>().paused = false;
+        press(&mut w, KeyCode::KeyN);
+        assert_eq!(tick(&mut w), 0);
+    }
 
     #[test]
     fn pad_curve_is_progressive() {

@@ -37,6 +37,24 @@
   `--at offroad` starts at the gate, `--at` with a piece's name (`dry-sand`, `ramp-20`,
   `twister`, ...) before it. What every car manages on each is in the guide. The lot
   itself drives exactly as before.
+- The city car you drive has clear glass: its side windows and rear window are cut out
+  of the paint behind them, so the cabin shows through every window, and all its glass
+  has a light tint instead of the dark one. Parked city cars are unchanged.
+- Hatchback 4x4 cockpit: the road and the cones ahead no longer show through the car
+  between the dash and the bonnet, or beside the feet of the screen pillars. The dash top
+  now runs forward to the foot of the screen, following the bonnet's curve across the
+  car, and the pillars' feet are lined inside.
+- `7m --help` lists every option, by group: its argument, what it does, the values it
+  takes (cars, scenes, each scene's `--at` names, each car's setups, the drawer's tabs,
+  cameras, qualities, ...), its default and an example. A wrong command line (an unknown
+  option, a missing or wrong value, an option twice, an `--at` name the scene does not
+  know, a `--setup` the car does not have, a road scene not baked) stops 7m with a message
+  naming the problem and the valid choices, exit status 2; before, most of these were
+  ignored and the game started anyway.
+- The start chosen with `--at` stays the start for the run: changing cars (O, the
+  drawer's Car row) and Backspace put the car there, not at the scene's own start. On
+  another scene the car starts at that scene's start; back on the first, at the chosen
+  one.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).
@@ -84,6 +102,26 @@
   (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
   312 k there before). The benchmark reports a run over the target and fails only over the
   limit.
+- Groundwork for iOS: the game compiles for iOS, and `scripts/package-ios.sh` bundles it
+  as an app for a device or the simulator. On iOS the files live in `Documents/7m/` (shown
+  in the Files app), Esc does not quit, and there is no wheel force feedback.
+- The iPad can be driven with nothing attached. The left thumb steers by sliding sideways
+  from where it touched down (full lock at 220 pt, about 42 mm, linear, set from a drive
+  on the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
+  them; MENU, HELP, CAM, RESET and PAUSE in the top corners; ROOF on the city car. Steering
+  and a pedal work together, and a finger the system takes lets its control go. A touch
+  menu (it pauses the game) picks the car and the scene, starts the replay, and has the
+  4x4 lever, the traction aid, the engine, the sound, neutral, back to the start and the
+  help. A replay bar (play, scrub, speed, exit) stands in for the telemetry panel, and a
+  help picture labels the controls on the first start (`touch.json`). The HUD is scaled to
+  the screen and kept in its safe area; the g-g panel and the setup drawer are left out.
+  A controller paired with the iPad is read through Apple's GameController framework and
+  drives as on the computer; its Menu button opens the touch menu (d-pad, A, B). `--touch`
+  and `--touch-menu` show all this on a computer, for pictures. The new dependency is
+  `objc2-game-controller`, iOS only. Driven on one iPad Air 11-inch; not tried on an
+  iPhone. On iOS 27 the build script stamps the app with an earlier SDK version so that
+  it starts there (the scene life cycle is not done yet). The
+  drawer's Car row now logs the change of car, as O does.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.

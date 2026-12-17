@@ -181,8 +181,11 @@ pub fn start() {
                         "could not load {} ({e}); starting in the parking lot",
                         id.label()
                     ));
-                    if let Some(i) = args.iter().position(|a| a == "--scene") {
-                        args.drain(i..(i + 2).min(args.len()));
+                    // (and `--at`: a place on that road is no place in the lot)
+                    for opt in ["--scene", "--at"] {
+                        if let Some(i) = args.iter().position(|a| a == opt) {
+                            args.drain(i..(i + 2).min(args.len()));
+                        }
                     }
                 }
             }

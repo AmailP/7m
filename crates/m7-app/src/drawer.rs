@@ -490,12 +490,10 @@ impl DrawerModel {
         if sim.kind == kind {
             return;
         }
-        sim.set_car(kind);
+        let saved = crate::input::choose_car(sim, kind, persist);
         self.update(sim, now, false);
-        if persist {
-            if let Err(e) = crate::cars::save_to(&crate::cars::file(), kind) {
-                self.set_message(e, now, true);
-            }
+        if let Err(e) = saved {
+            self.set_message(e, now, true);
         }
     }
 }
@@ -503,14 +501,14 @@ impl DrawerModel {
 // ---------------------------------------------------------------------------------------
 // Look
 
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 140, 13);
-const YELLOW: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
-const TEXT: egui::Color32 = egui::Color32::from_rgb(242, 242, 247);
-const DIM: egui::Color32 = egui::Color32::from_rgb(178, 184, 204);
+pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 140, 13);
+pub(crate) const YELLOW: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
+pub(crate) const TEXT: egui::Color32 = egui::Color32::from_rgb(242, 242, 247);
+pub(crate) const DIM: egui::Color32 = egui::Color32::from_rgb(178, 184, 204);
 const REBUILD: egui::Color32 = egui::Color32::from_rgb(110, 170, 255);
 const ERROR: egui::Color32 = egui::Color32::from_rgb(255, 90, 70);
-const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 242);
-const WIDGET: egui::Color32 = egui::Color32::from_rgb(56, 60, 82);
+pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 242);
+pub(crate) const WIDGET: egui::Color32 = egui::Color32::from_rgb(56, 60, 82);
 
 fn setup_style(ctx: &egui::Context) {
     // The HUD's font (Bevy's default Fira Mono) first, egui's fonts as fallback for symbols.
@@ -576,6 +574,7 @@ pub(crate) fn drawer_ui(
     mut gfx: ResMut<crate::quality::Graphics>,
     flags: Res<crate::UiFlags>,
     choice: Res<crate::cars::CarChoice>,
+    touch: Res<crate::touch_view::TouchMode>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -584,6 +583,11 @@ pub(crate) fn drawer_ui(
         *styled = true;
     }
     let now = time.elapsed_secs_f64();
+    // On the touch layer the drawer stays shut (no Tab, F2 or edge handle): the touch menu
+    // has the car and scene choices, and the drawer's rows are not made for fingers.
+    if touch.enabled {
+        model.open = false;
+    }
     // The Keyboard tab waiting for a key: the next key pressed is the one (fixed keys are
     // refused there, Esc cancels), and no game key acts on it (`UiCapture`).
     if model.kb.capture.is_some() && (!model.open || model.tab != Tab::Keyboard) {
@@ -598,7 +602,7 @@ pub(crate) fn drawer_ui(
         }
     }
     // (Note mode has the keys.)
-    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing;
+    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing && !touch.enabled;
     if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
@@ -651,7 +655,7 @@ pub(crate) fn drawer_ui(
                         );
                     });
             });
-    } else {
+    } else if !touch.enabled {
         // Edge handle.
         egui::Area::new(egui::Id::new("setup_handle"))
             .anchor(egui::Align2::RIGHT_CENTER, [0.0, -60.0])
@@ -943,8 +947,11 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
         ))
         .small(),
     );
-    // (The web build keeps them in browser storage: no folder to open.)
-    if !cfg!(target_arch = "wasm32") && ui.small_button("Open setups folder").clicked() {
+    // (The web build keeps them in browser storage: no folder to open. iOS has no opener:
+    // the Files app shows the folder.)
+    if !cfg!(any(target_arch = "wasm32", target_os = "ios"))
+        && ui.small_button("Open setups folder").clicked()
+    {
         let _ = std::fs::create_dir_all(&dir);
         let opener = if cfg!(target_os = "macos") {
             "open"
@@ -2157,6 +2164,26 @@ mod tests {
             .iter()
             .position(|t| t.name == name)
             .unwrap()
+    }
+
+    /// The car row (characterisation, written before it went through the shared
+    /// `input::choose_car`): the same car does nothing; another is built at the start and
+    /// the drawer follows it.
+    #[test]
+    fn car_row_switches_cars() {
+        let mut sim = Sim::new();
+        let mut m = DrawerModel::default();
+        m.update(&mut sim, 0.0, false);
+        let (gen, (p, _)) = (sim.car_gen, sim.layout.spawn);
+        sim.teleport([p[0] + 30.0, p[1]], 0.0);
+        m.choose_car(&mut sim, CarKind::Roadster, false, 1.0);
+        assert_eq!(sim.car_gen, gen, "the same car is left alone");
+        assert!(sim.car.chassis_pose().translation.x - p[0] > 20.0);
+        m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
+        assert_eq!((sim.kind, m.kind), (CarKind::CityCar, CarKind::CityCar));
+        assert_eq!(m.car_gen, sim.car_gen);
+        assert!((sim.car.chassis_pose().translation.x - p[0]).abs() < 0.5);
+        assert!(m.message.is_none());
     }
 
     #[test]

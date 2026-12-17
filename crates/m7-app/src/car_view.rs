@@ -211,6 +211,20 @@ pub const CITY_EYE: [f32; 3] = [
     crate::city_cabin::EYE.z,
 ];
 
+/// The glass material's colour for a car drawn from its vehicle model, in body `mode`.
+/// The city car's glass is clear in the model, a faint cool tint here, about a quarter
+/// opaque (an estimate by eye: the cabin shows through, the glass still reads as glass);
+/// the other models' glass is dark, so theirs is the model's colour, lighter in the
+/// see-through modes to show the frame.
+fn glass_colour(city: bool, mode: BodyMode) -> Color {
+    let solid = mode == BodyMode::Solid;
+    if city {
+        Color::srgba(0.75, 0.82, 0.88, if solid { 0.25 } else { 0.12 })
+    } else {
+        Color::srgba(1.0, 1.0, 1.0, if solid { 0.62 } else { 0.15 })
+    }
+}
+
 #[derive(Resource)]
 struct CarAssets {
     body_mat: Handle<StandardMaterial>,
@@ -233,6 +247,8 @@ struct CarAssets {
     car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
+    /// The city car: its glass is clear (`vehicles::CITY_CLEAR_GLASS`), tinted here.
+    city: bool,
     /// The physics tick and exaggeration the frame mesh was last built at.
     frame_built: Option<(u64, f64)>,
 }
@@ -761,6 +777,7 @@ fn spawn_roadster(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: true,
+        city: false,
         frame_built: None,
     });
 }
@@ -814,7 +831,7 @@ fn spawn_prop_car(
     });
     // Glass one-sided (clear from inside), see-through from outside.
     let glass_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, 0.62),
+        base_color: glass_colour(city, BodyMode::Solid),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.12,
         reflectance: 0.7,
@@ -1131,6 +1148,7 @@ fn spawn_prop_car(
         applied_mode: None,
         car_gen: sim.car_gen,
         roadster: false,
+        city,
         frame_built: None,
     });
 }
@@ -1280,8 +1298,62 @@ fn hatch_cabin() -> Mesh {
     // Dashboard: a slab across under the screen; in front of the driver a binnacle on it,
     // with a flat instrument face, two round dials and their needles.
     b.colour = dark;
-    b.cuboid(Vec3::new(0.55, 0.84, 0.0), Vec3::new(0.13, 0.08, 0.63), Quat::IDENTITY);
+    b.cuboid(Vec3::new(0.55, 0.84, 0.0), Vec3::new(0.13, 0.08, 0.65), Quat::IDENTITY);
     b.cuboid(Vec3::new(0.47, 0.915, -0.33), Vec3::new(0.06, 0.05, 0.15), Quat::IDENTITY);
+    // The shell is one-sided, so every painted part of it in sight from the seat needs a
+    // face inside, or the road shows through it. The points below are the shell's own,
+    // taken at its section stations (`hatch_4x4_ring`), and the faces next to the skin
+    // split their quads along the same diagonal as the body's (front section's point i to
+    // the rear section's point i + 1), so they keep their distance to it everywhere.
+    //
+    // The dash top's forward run to the foot of the screen. The slab stops at x 0.68, 0.92
+    // high, short of the screen's foot (x 0.715: the roof edge's rounding runs from 0.913
+    // at the side up to 0.943, and the top rises from there to 0.951 on the centre line
+    // with the bonnet's crown); sight lines over the slab would pass under that foot into
+    // the hollow under the bonnet. The strip runs from the slab's front edge to the
+    // shell's ring at the foot, sharing its edge, then on to the bonnet's last key section
+    // 45 mm ahead (x 0.760), 4 mm lower than the skin there (1.5 to 4 mm from it square to
+    // the skin: less on the rounded side edges), to catch any sight line through a
+    // rasterised crack at that edge. Every piece faces the driver's eye (`cars.rs`, chassis frame; the
+    // model frame is within a few centimetres of it, which no piece's facing depends on).
+    // It spans the shell's full inner width; the slab is widened from 0.63 to 0.65, which
+    // runs it about 6 to 9 mm into the door trims, so the two meet.
+    let eye = Vec3::new(-0.28, 1.17, -0.33);
+    let x_foot = crate::vehicles::hatch_4x4_screen_foot();
+    let foot = crate::vehicles::hatch_4x4_ring(x_foot);
+    let ahead = crate::vehicles::hatch_4x4_ring(0.760);
+    // (ring indices: 4 the window sill, 5 the roof edge's foot, 8 the crown, 12 the left
+    // sill)
+    let towards_eye = |b: &mut MeshBuilder, q: [Vec3; 4]| {
+        let c = (q[0] + q[1] + q[2] + q[3]) * 0.25;
+        b.quad(q[0], q[1], q[2], q[3], Some(c + (c - eye)));
+    };
+    for i in 5..11 {
+        let j = i + 1;
+        let back = |v: Vec3| Vec3::new(0.68, 0.92, v.z);
+        towards_eye(&mut b, [back(foot[i]), back(foot[j]), foot[j], foot[i]]);
+        let down = Vec3::Y * 0.004;
+        towards_eye(&mut b, [ahead[i] - down, ahead[j] - down, foot[j], foot[i]]);
+    }
+    // The pillars' feet: the painted side of the shell between the door glass's front edge
+    // (x 0.60, a section of the body's) and the screen's foot, from the sill to the screen
+    // glass's edge (ring segments 4-5 and 5-6; 6-7 is the screen's wrap). The door trims
+    // stop at x 0.70 and the mirror sails and the pillars leave slivers of it open. A
+    // lining 4 mm in from it across the car, facing in: square to the skin that is 0.4 mm
+    // where the sill segment leans furthest out and up to 3.7 mm on the steeper parts.
+    b.colour = trim;
+    let door = crate::vehicles::hatch_4x4_ring(0.60);
+    let inset = |v: Vec3| Vec3::new(v.x, v.y, v.z - v.z.signum() * 0.004);
+    for (i, j) in [(4, 5), (5, 6), (11, 12), (10, 11)] {
+        let q = [foot[i], foot[j], door[j], door[i]].map(inset);
+        b.quad(
+            q[0],
+            q[1],
+            q[2],
+            q[3],
+            Some(Vec3::new(0.65, 1.0, door[i].z * 3.0)),
+        );
+    }
     let behind = Vec3::new(1.0, 0.9, -0.33);
     b.colour = [0.025, 0.025, 0.03, 1.0];
     b.quad(
@@ -1717,8 +1789,7 @@ fn apply_body_mode(
                 if mode == BodyMode::Solid { 0.28 } else { 0.12 },
             )
         } else {
-            // (The vehicle model's glass is dark: lighter to see the frame through it.)
-            Color::srgba(1.0, 1.0, 1.0, if mode == BodyMode::Solid { 0.62 } else { 0.15 })
+            glass_colour(assets.city, mode)
         };
     }
     for mut v in &mut q_body {

@@ -55,6 +55,9 @@ pub fn timer(slot: Slot) -> CpuTimer {
     CpuTimer(slot, Instant::now())
 }
 
+/// The features `--bench-off` can switch off (`apply_off`).
+pub const OFF: [&str; 4] = ["msaa", "shadows", "hud", "detail"];
+
 /// What `--bench` was asked for.
 #[derive(Clone, Debug, Default)]
 pub struct BenchCfg {
@@ -113,21 +116,7 @@ impl BenchCfg {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(f64::INFINITY),
             switch: val("--bench-switch")
-                .map(|v| {
-                    v.split(',')
-                        .filter_map(|e| {
-                            let (t, q) = e.split_once(':')?;
-                            Some((
-                                t.trim().parse().ok()?,
-                                if q.trim() == "auto" {
-                                    None
-                                } else {
-                                    Some(crate::quality::Preset::parse(q.trim())?)
-                                },
-                            ))
-                        })
-                        .collect()
-                })
+                .and_then(|v| crate::cli::bench_switch_from(&v))
                 .unwrap_or_default(),
             out: val("--bench-out"),
             trace: val("--bench-trace"),

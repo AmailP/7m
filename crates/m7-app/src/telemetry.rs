@@ -172,7 +172,26 @@ impl Rewind {
             .unwrap_or(0.0)
     }
 
-    fn apply(&mut self, act: Act) {
+    /// Enters replay at the pause point. The plots open with it on the PC; on the touch
+    /// layer they stay closed (the replay bar is the transport there, and the HUD keeps the
+    /// whole screen). The panel's state before is kept for the resume either way.
+    pub(crate) fn enter(&mut self, touch: bool) {
+        self.active = true;
+        self.panel_before = self.panel_open;
+        self.panel_open = !touch;
+        self.window_end = None;
+        self.head.playing = false;
+        if let Some((t0, t1)) = self.ring.span() {
+            self.head.seek(t1, t0, t1);
+            if let Some(back) = self.pending_back.take() {
+                self.head.seek(t1 - back, t0, t1);
+            }
+        }
+        self.last_cursor = self.head.t;
+        self.snap_camera = true;
+    }
+
+    pub(crate) fn apply(&mut self, act: Act) {
         let Some((t0, t1)) = self.ring.span() else {
             return;
         };
@@ -203,7 +222,7 @@ impl Rewind {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Act {
+pub(crate) enum Act {
     Seek(f64),
     Step(i32),
     Slide(i32),
@@ -325,6 +344,7 @@ fn record_and_replay(
     mut flags: ResMut<UiFlags>,
     mut rw: ResMut<Rewind>,
     mut auto: ResMut<AutoRewind>,
+    mode: Res<crate::touch_view::TouchMode>,
 ) {
     // Note mode: no recording, the play head stays where it is.
     if flags.frozen {
@@ -340,20 +360,7 @@ fn record_and_replay(
         }
     }
     if flags.paused && !rw.active {
-        // Enter replay at the pause point.
-        rw.active = true;
-        rw.panel_before = rw.panel_open;
-        rw.panel_open = true;
-        rw.window_end = None;
-        rw.head.playing = false;
-        if let Some((t0, t1)) = rw.ring.span() {
-            rw.head.seek(t1, t0, t1);
-            if let Some(back) = rw.pending_back.take() {
-                rw.head.seek(t1 - back, t0, t1);
-            }
-        }
-        rw.last_cursor = rw.head.t;
-        rw.snap_camera = true;
+        rw.enter(mode.enabled);
     } else if !flags.paused && rw.active {
         // Back to the live car (untouched while replaying).
         rw.active = false;
@@ -813,6 +820,10 @@ pub(crate) fn telemetry_ui(
     mut flags: ResMut<UiFlags>,
     wheel: Res<crate::wheel::WheelState>,
     mut cams: Query<&mut Camera, With<crate::camera::HudCamera>>,
+    mode: Res<crate::touch_view::TouchMode>,
+    // (The touch layer's own pauses: no replayed-input panel under them.)
+    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
+    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
 ) -> Result {
     let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
     let ctx = contexts.ctx_mut()?.clone();
@@ -865,8 +876,26 @@ pub(crate) fn telemetry_ui(
     if resume {
         flags.paused = false;
     }
-    if let Some(v) = rw.shown() {
-        inputs_overlay(&ctx, v, panel_h, wheel.settings.lock_deg);
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    if let Some(v) = rw
+        .shown()
+        .filter(|_| crate::hud::replay_tag_shows(true, pause_only))
+    {
+        // Bottom-left corner: on the PC beside the tacho, above the panel; on the touch
+        // layer above the dials, which sit above the replay bar there.
+        let at = if mode.enabled {
+            let (x, from_bottom) = crate::touch::hud_place_replay(
+                mode.layout.screen,
+                mode.insets,
+                &mode.layout,
+                mode.scale,
+            )
+            .1;
+            [x, -from_bottom]
+        } else {
+            [HUD_TACHO_RIGHT + 10.0, -(panel_h + 16.0)]
+        };
+        inputs_overlay(&ctx, v, at, wheel.settings.lock_deg);
     }
 
     // 3D view above the panel.
@@ -1321,16 +1350,13 @@ fn plot(ui: &mut egui::Ui, spec: &PlotSpec, c: &PlotCtx) -> (Option<f64>, Option
 }
 
 /// Replayed driver inputs (raw): a small steering wheel turned by the steering input and
-/// throttle / brake bars, in the HUD's bottom row next to the tacho.
-fn inputs_overlay(ctx: &egui::Context, v: &View, panel_h: f32, lock_deg: f32) {
+/// throttle / brake bars, its bottom-left corner at `at` from the screen's [pt].
+fn inputs_overlay(ctx: &egui::Context, v: &View, at: [f32; 2], lock_deg: f32) {
     let raw_steer = v.ch[ch::RAW_STEER];
     let steer = v.ch[ch::STEER];
     let half = lock_deg.max(90.0) * 0.5;
     egui::Area::new(egui::Id::new("replay_inputs"))
-        .anchor(
-            egui::Align2::LEFT_BOTTOM,
-            [HUD_TACHO_RIGHT + 10.0, -(panel_h + 16.0)],
-        )
+        .anchor(egui::Align2::LEFT_BOTTOM, at)
         .order(egui::Order::Middle)
         .interactable(false)
         .show(ctx, |ui| {
@@ -1461,6 +1487,20 @@ mod tests {
         assert!(segs[0].last().unwrap()[0] < 300.0 / 60.0 && segs[1][0][0] >= 300.0 / 60.0 - 1e-9);
         // Empty / out of range.
         assert!(decimate(r.frames(), 5, 5, 100, 0.0, |c| c[ch::SPEED]).is_empty());
+    }
+
+    #[test]
+    fn entering_replay_opens_the_plots_on_pc() {
+        let mut rw = Rewind::default();
+        rw.enter(false);
+        assert!(rw.active && rw.panel_open);
+    }
+
+    #[test]
+    fn entering_replay_keeps_the_plots_closed_on_touch() {
+        let mut rw = Rewind::default();
+        rw.enter(true);
+        assert!(rw.active && !rw.panel_open);
     }
 
     #[test]

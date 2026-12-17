@@ -1,0 +1,70 @@
+# Quick checks for pull requests: one Linux job builds the workspace without warnings,
+# runs the tests and the self-test, and checks that the web build still compiles.
+#
+# Runs for pull requests into main and when started by hand; never on a schedule or on
+# pushes to main. A newer push to the same pull request cancels the run in progress.
+# Actions minutes are paid: this is one Linux ARM runner (cheaper than x86-64), about 25 min
+# with a cold cache and 8-12 min with it (estimate), roughly $0.05-0.15 a run. macOS,
+# Windows, iOS and the packages stay in release.yml.
+#
+# The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
+# its hashes are of a macOS build, and Linux's maths library differs in the last digits
+# (seen on both x86-64 and ARM runners). It is run on a Mac before every change, as
+# AGENTS.md asks.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: build, test, self-test, web check
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ci-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain*') }}
+          restore-keys: ci-${{ runner.os }}-
+      - name: Build (no warnings)
+        run: cargo build --release --workspace
+      - name: Tests
+        env:
+          M7_HOME: ${{ runner.temp }}/m7home
+        run: cargo test --release --workspace --no-fail-fast -- --skip roadster_trace_is_bit_identical_to_reference
+      - name: Self-test
+        env:
+          M7_HOME: ${{ runner.temp }}/m7home
+        run: target/release/7m --selftest
+      - name: Web build compiles
+        run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
