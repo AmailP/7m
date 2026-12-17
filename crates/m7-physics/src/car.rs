@@ -234,6 +234,11 @@ struct SpringInst {
     /// 0 front, 1 rear: whose spring/damper rates it uses.
     axle: usize,
     law: UnitLaw,
+    /// A torsion unit's arm at design: from its pivot to its point, square to its axis
+    /// (chassis axes); zero for the other laws. Its "length" is the arc r0·θ, θ the arm's
+    /// angle from design (0 at design), so `free_length` is the bar's preload angle times
+    /// |r0|.
+    r0: Vector3<f64>,
 }
 
 impl SpringInst {
@@ -255,6 +260,37 @@ impl SpringInst {
             UnitLaw::Damper => 0.0,
             UnitLaw::Leaf { rate, .. } => rate,
             UnitLaw::Spring => p.coilover(self.axle).rate,
+            UnitLaw::Torsion { rate, .. } => rate / self.r0.norm_squared(),
+        }
+    }
+
+    /// A torsion unit at its point `pt` with its pivot at `top` (chassis frame): its
+    /// length (the arc |r0|·θ), the unit direction of increasing θ at the point, and the
+    /// arm's radius across the axis.
+    fn torsion(
+        &self,
+        pt: Vector3<f64>,
+        top: Vector3<f64>,
+        axis: Vector3<f64>,
+    ) -> (f64, Vector3<f64>, f64) {
+        let r = pt - top;
+        let rp = r - axis * axis.dot(&r);
+        let rn = rp.norm();
+        let theta = axis.dot(&self.r0.cross(&rp)).atan2(self.r0.dot(&rp));
+        (self.r0.norm() * theta, axis.cross(&rp) / rn, rn)
+    }
+
+    /// Direction of the unit's force on the assembly per unit of positive force, at
+    /// design (`body` the point's design position, chassis frame).
+    fn design_dir(
+        &self,
+        body: Vector3<f64>,
+        ppos: &[Vector3<f64>; MAX_PICKUPS],
+        pvel: &[Vector3<f64>; MAX_PICKUPS],
+    ) -> Vector3<f64> {
+        match self.law {
+            UnitLaw::Torsion { axis, .. } => axis.cross(&self.r0).normalize(),
+            _ => (body - self.top(ppos, pvel).0).normalize(),
         }
     }
 }
@@ -284,6 +320,8 @@ struct FinalInst {
     axle: usize,
     axis: Vector3<f64>,
     reaction: Reaction,
+    /// Reduction gears in the axle's hubs (`Axle::hub_reduction`).
+    hub: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1161,6 +1199,19 @@ impl Model {
             }
             let (wl, wr) = (2 * f.axle, 2 * f.axle + 1);
             t_diff[i] = f.axis * t_in[i] - wheel_axis_c[wl] * ro.halfshaft[wl] - wheel_axis_c[wr] * ro.halfshaft[wr];
+            if let Some(r) = f.hub {
+                // Hub reduction gears: the half shaft turns the other way and carries the
+                // wheel's torque over the ratio; the gear case on the unsprung assembly
+                // reacts the wheel's torque times (1 + 1/ratio), against the wheel's
+                // sense, and the final drive's housing the rest (the sum is unchanged).
+                for w in [wl, wr] {
+                    let t_case = wheel_axis_c[w] * (ro.halfshaft[w] * (1.0 + 1.0 / r));
+                    t_diff[i] += t_case;
+                    let aw = &mut asm_w[self.wheels[w].asm];
+                    let m0 = aw.fixed_rows::<3>(3) - t_case;
+                    aw.fixed_rows_mut::<3>(3).copy_from(&m0);
+                }
+            }
             match f.reaction {
                 Reaction::Body(_) => t_body = t_body + t_diff[i],
                 Reaction::Axle(a) => {
@@ -1210,6 +1261,19 @@ impl Model {
             let br = k.rot * sp.body;
             let pt = k.pose.p + br;
             let (top, top_v) = sp.top(&ppos, &pvel);
+            if let UnitLaw::Torsion { rate, axis } = sp.law {
+                // Torsion bar: the force square to the arm at its point; the body takes
+                // the opposite force at the same point (see `UnitLaw::Torsion`), the frame
+                // at the arm's pivot node.
+                let (len, e, rn) = sp.torsion(pt, top, axis);
+                let f = rate * (sp.free_length - len) / (sp.r0.norm() * rn);
+                coil_len[i] = len;
+                add_asm(&mut asm_w[sp.asm], e * f, br);
+                fc -= e * f;
+                mc += (pt - r_cg).cross(&(-e * f));
+                node_f[sp.pickup] -= e * f;
+                continue;
+            }
             let d = pt - top;
             let len = d.norm();
             let e = d / len;
@@ -1224,6 +1288,7 @@ impl Model {
                     fs - friction * fs.abs() * ldot / (ldot * ldot + v0 * v0).sqrt()
                 }
                 UnitLaw::Spring => (p.coilover(sp.axle).rate * (sp.free_length - len)).max(0.0),
+                UnitLaw::Torsion { .. } => unreachable!("handled above"),
             };
             coil_len[i] = len;
             add_asm(&mut asm_w[sp.asm], e * f, br);
@@ -1751,7 +1816,15 @@ impl Car {
                         (Some((p2, w)), frame.nodes[n].coords * (1.0 - w) + frame.nodes[n2].coords * w + m.offset)
                     }
                 };
-                let design_length = (m.body - top0).norm();
+                // A torsion unit's arm at design, square to its axis; its length is the arc
+                // from design (0 there).
+                let (design_length, r0) = match m.law {
+                    UnitLaw::Torsion { axis, .. } => {
+                        let r = m.body - top0;
+                        (0.0, r - axis * axis.dot(&r))
+                    }
+                    _ => ((m.body - top0).norm(), Vector3::zeros()),
+                };
                 let w = 2 * axle + m.right as usize;
                 assert_eq!(wheel_at[w].0, a, "spring of wheel {w} not on its assembly");
                 let inst = SpringInst {
@@ -1764,6 +1837,7 @@ impl Car {
                     design_length,
                     axle,
                     law: m.law,
+                    r0,
                 };
                 if m.law == UnitLaw::Damper {
                     dampers.push(inst);
@@ -1795,7 +1869,7 @@ impl Car {
                     Reaction::Axle(a)
                 }
             };
-            FinalInst { axle, axis, reaction }
+            FinalInst { axle, axis, reaction, hub: params.axle(axle).hub_reduction() }
         };
         let finals = [
             Some(final_inst(driven_axle, &params.drive.drive, params.drive.crank_axis, &mut flex)),
@@ -1940,8 +2014,10 @@ impl Car {
             }
             let sids: Vec<usize> = (0..4).filter(|&i| springs[i].asm == a).collect();
             let pts: Vec<Vector3<f64>> = sids.iter().map(|&i| springs[i].body).collect();
-            let dirs: Vec<Vector3<f64>> =
-                sids.iter().map(|&i| (asm[a].cg0 + springs[i].body - springs[i].top(&ppos, &pvel).0).normalize()).collect();
+            let dirs: Vec<Vector3<f64>> = sids
+                .iter()
+                .map(|&i| springs[i].design_dir(asm[a].cg0 + springs[i].body, &ppos, &pvel))
+                .collect();
             let (_, fs) = static_spring_forces(&asm[a], &k, &pts, &dirs, &wrench);
             let tw = asm[a].coordinate_twists(&k);
             for (j, &i) in sids.iter().enumerate() {
@@ -2854,13 +2930,20 @@ impl Car {
         let mut e = 0.0;
         for sp in &m.springs[..m.n_springs] {
             let kin = &k[sp.asm];
-            let len = ((kin.pose.p + kin.rot * sp.body) - sp.top(&ppos, &pvel).0).norm();
+            let pt = kin.pose.p + kin.rot * sp.body;
+            if let UnitLaw::Torsion { rate, axis } = sp.law {
+                let (len, _, _) = sp.torsion(pt, sp.top(&ppos, &pvel).0, axis);
+                e += 0.5 * rate / sp.r0.norm_squared() * (sp.free_length - len).powi(2);
+                continue;
+            }
+            let len = (pt - sp.top(&ppos, &pvel).0).norm();
             let co = p.coilover(sp.axle);
             e += match sp.law {
                 UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
                 UnitLaw::Damper => 0.0,
                 UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
                 UnitLaw::Spring => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
+                UnitLaw::Torsion { .. } => 0.0,
             };
             if matches!(sp.law, UnitLaw::CoilOver | UnitLaw::Damper) {
                 e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));

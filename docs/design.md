@@ -492,6 +492,123 @@ propeller shaft's torque reaction loads the left rear wheel 490 N more than the 
 (430 by hand: the shaft torque times the front's share of the roll stiffness, over the
 track).
 
+## Vehicle data (the bus: `crates/m7-physics/src/cars/bus.rs`)
+
+A forward-control bus of the mid 1960s with a row of side windows, an original design
+inspired by the window buses of its period: the cab over the front axle, three benches,
+an air-cooled 1.5 litre flat four behind the rear axle with a four-speed transaxle ahead
+of it (final drive and open differential bolted to the body), swing half-axles with spur
+reduction gears in the hubs, located by trailing spring plates on transverse torsion
+bars, and at the front two transverse tubes with torsion leaf packs, each carrying a
+trailing arm per side (the twin trailing arms). `CarParams::bus()` is the bus with a 75 kg
+driver. The module header lists every figure with the kind of source (owner's manuals of
+two model years, specification database, reference, parts listing, forum, derived,
+estimate, assumed) and the simplifications. Physics only so far: the game does not offer
+it yet.
+
+- Published (manual unless said): length 4.280 m, width 1.750 m, height 1.925 m,
+  wheelbase 2.400 m, tracks 1.375 / 1.360 m, ground clearance 225 mm unladen; unladen
+  mass 1150 kg with the driver (the manual's definition), gross 2070 kg, axle limits 950 /
+  1150 kg; 1493 cc, 83 × 69 mm, 32.4 kW (44 PS) at 4000 rpm, 102 Nm at 2000 rpm
+  (reference); four speeds 3.80, 2.06, 1.22, 0.82, final drive 4.375 and hub gears 1.26;
+  7.00-14 cross-plies at 2.0 / 2.3 atü; drums all round, no servo; top speed 105 km/h;
+  climbing at the gross mass 28 %, 14.5 %, 7.5-8 %, 4-4.5 % in the four gears; turning
+  circle about 12 m (the track rods' travel is set from it), 2.8 turns lock to lock.
+- Engine: a torque table through the two published points in the shape of period curves
+  (estimates between, extrapolated outside; the point at 3500 rpm no steeper than the
+  power peak's own line, so the peak stays at 4000 rpm), power falling past the peak as
+  the other cars' tables. No governor or limit figure found: the torque fades from 4600
+  rpm (assumed). Four cylinders firing every 180 degrees.
+- Masses item by item (`MASS_ITEMS`): body in white 330 kg (assumed), engine dressed 110,
+  transaxle 38, benches, glass, doors, fuel, the front beam with its leaves 38; front
+  corners 36 kg and rear half-axles 50 kg each unsprung (estimates). The remainder to the
+  published mass is 24 kg. Total 1148 kg, front 45.5 %, CG height 0.72 m (from the items;
+  no axle loads published). Body torsional stiffness about 6000 Nm/deg (assumed; the
+  model gives 5885).
+- Front, twin trailing arms (`TwinTrailingArm`): arms 0.28 m long, level at rest, the
+  tubes 0.20 m apart (estimates, no drawing found); kingpin inclination 4°20' and caster
+  2°30' (an enthusiast site's figures for the earlier bus, weak), scrub +71 mm, kingpin
+  offset 95 mm at the hub. Two packs of 9 leaves (parts), section 25 × 2.9 mm and 0.50 m
+  active (assumed: sized for about 500 MPa of shear at rest; the model's 547 MPa with the
+  packs wound 68 deg at rest), 538 Nm/rad per wheel; a 15 mm bar on the lower arms
+  (fitted per the manual, size assumed). Wheel rate 6.9 kN/m: ride 0.88 Hz.
+- Rear, swing axles (`SwingAxle`): joints 0.10 m either side of the centreline at the
+  half shafts' height, the half shafts 75 mm above the wheel centre (the hub gears' centre
+  distance, assumed); spring plates 0.45 m long (estimate); bars 590 mm (parts), 29 mm
+  (one retailer, weak), 0.54 m active. The plate's root is free sideways, so each wheel
+  turns about the line from its tube's joint to its plate's root: a diagonal at about 45
+  deg in plan with these estimates. Motion ratio 0.78, wheel rate 30.3 kN/m, ride 1.71 Hz.
+- Tyres: a period light-truck cross-ply (own estimates on the cross-ply basis: 0.13 per
+  degree at 3500 N, peak 0.80 lateral, 0.85 longitudinal, rolling resistance 0.015, radial
+  rate by the city car's law, 157 / 180 kN/m), loaded radius 0.32 m.
+- Brakes: two leading shoes in front with 25.4 mm cylinders (parts), leading and trailing
+  at the rear; master cylinder, rear cylinders, pedal ratio and force assumed: 1144 / 625
+  Nm per wheel at full pedal, 65 % front. Drag: Cd 0.44 (a period wind-tunnel test of a
+  scale model, reference) on 2.98 m² (estimate from the front view's sections).
+
+The twin trailing arms, from the linkage (the test checks each against its hand figure):
+the arms and the carrier make a parallelogram, so the stub axle rides an arc of the arms'
+length without turning: no camber, caster or track change from the arms, the roll centre
+on the ground. The track rods' inner ends sit at the swing lever on the centreline: in
+bump and droop alike their arc pulls the steering arms in and both wheels toe out, 0.37
+deg at ±30 mm, 1.5 deg at ±60 mm (within 3 % of the arc's hand figure). Turning about the
+kingpin, that toe tilts the wheel by caster × steer (0.07 deg at ±60 mm) and swings its
+centre back by the kingpin offset × steer.
+
+The swing axle, from its rotation about the joint-to-root line: camber gain one swing
+radius (0.58 m: 0.99 deg per cm, positive camber in droop); the contact moves out 0.7 mm
+per mm of bump (half-track change −46 / +39 mm at −60 / +60 mm); toe change −0.3 deg at
+±60 mm; roll centre 484 mm, on the line from the contact through the joint. Because the
+line runs diagonally, the half-axle also pitches as it swings: 1.72 rad per m of travel.
+
+The hub gears: the half shaft turns the other way from the wheel and carries the wheel's
+torque over the ratio, and the gear case on the half-axle takes the rest, the wheel's
+torque × (1 + 1/1.26) against the wheel's sense; the body's share at the differential
+changes by the same amount, so the total is unchanged (`Axle::hub_reduction`, the
+final-drive reactions in `car.rs`). Through the case's pitch this pushes the wheels down
+and lifts the rear under power: at full throttle 30 mm in 3rd and 20 mm in 4th (hand
+figures from the torque, the pitch and the wheel rate within 6 %), on coasting the rear
+squats. With the wheels drooped the rear leans out at the top (about +1.3 deg at full
+throttle at the top speed).
+
+Against the published figures: top speed 110 km/h at 4020 rpm in 4th, power-limited,
+against the manual's 105 km/h (+4.9 %, inside the ±5 % band, at its edge; a database
+gives 110); climbing at the gross mass 29.1 %, 13.8 %, 7.8 % and 3.3 % against 28,
+14.5, 7.5-8 and 4-4.5 %: 4th is a miss (17 % under), the rest within 10 %; the hand
+figures before running were 26.5, 13.3, 6.7 and 3.4 %. Turning circle 11.96 m. No period
+times were found: 0-50 km/h 7.4 s, 0-80 km/h 17.9 s, quarter mile 24.0 s (hand 0-80 about
+20 s). The rest has no published figure: stop from 80 km/h 32.3 m (0.78 g), the rears
+locking first above about 0.75 g (the brakes' 65 % front is under the ideal 69 %; hand
+figure before running). On a 40 m radius: understeer 0.69 deg/g over 0.1-0.3 g; roll
+10.6 deg/g, a miss against the 4-9 deg/g band set before running (the springs, bar and
+roll axis give about 7.5; the tyres, the body's twist and the CG's sideways shift on the
+soft springs the rest; the front rate rests on the assumed leaf section, the likeliest
+figure behind it); the rear jacks up 44 mm/g (hand 72 mm/g at small g); past 0.3 g
+the bus goes through neutral to oversteer, held with less steer than Ackermann from 0.35
+g; the limit, 0.49 g, is a miss against the 0.55-0.80 g band: the high rear roll centre
+leaves the inner rear wheel about a quarter of its load, and the open differential gives
+the outer no more drive than the inner can take, so the inner wheel spins up and the bus
+drifts wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 2 %,
+sideslip under 4.2 deg, no spin, the rear settling 30 mm as the gears' lift goes. Trail
+braking does not spin.
+
+Straight ahead with the steering held still the bus holds its line at part throttle; at
+full throttle near the top speed it wanders off in a slowly growing curve (the yaw rate
+doubling in about 12 s), from the hub gears' lift and the rear's positive camber with it:
+without the gears' reaction the same run holds (94 s). A driver corrects it without
+effort; the top speed run holds the heading.
+
+Limits: the swing line's direction, and with it the hub lift, the camber and the jacking,
+follows from three estimated figures (the plate's length, the joints' spacing and the
+plate's root out from the centreline); the front arms' length and the leaves' section are
+estimates too. The torsion bar's couple on the floor, the leaves' friction, the box's
+ratio curve and the steering damper are left out. In soft sand a clutch dropped at full
+throttle steps the rear loads up from 3.1 to 5.4 kN in 30 ms (the gears' reaction on the
+half-axles), which breaks the soil test's smoothness bounds (0.5 mm and 2 % a step) in
+that onset: 0.77 mm and 3 %, printed as a miss; the bounds hold after it. The torsion
+units' reaction reaches the flexing frame as a force at the pivot node without its couple
+(front and rear); the flexing body's energy drift is printed only, as for the other cars.
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
