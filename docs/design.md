@@ -1915,12 +1915,14 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   by a quarter of that over the lap, so the way out runs inside the way in (entered and
   left on tangents); a lemniscate on the eight's two cones (its loops reach twice the
   cones' half spacing out); the stops placed for the nose: the longest nose of any car
-  (2.05 m ahead of the reference point, the largest forward reach of the cars' own
-  contact outlines, as the timing finds the nose) at the stop box's middle and a third of
-  the allowed 1.5 m short of the hill start's line (the shortest nose is then about 1.1 m
-  short, inside); then past the parking gap on a lane 9 m out from the bay's middle
-  (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay. A
-  centripetal Catmull-Rom through those points (through every one), a node every 0.4 m.
+  (the largest forward reach of the cars' own contact outlines, as the timing finds the
+  nose: the bus's, 2.20 m ahead of the reference point, half its 2.400 m wheelbase and
+  its 1.00 m front overhang) at the stop box's middle and a third of the allowed 1.5 m
+  short of the hill start's line (the shortest nose, the city car's 1.42 m, is then
+  about 1.3 m short, inside); then past the parking gap on a lane 9 m out from the bay's
+  middle (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay.
+  A centripetal Catmull-Rom through those points (through every one), a node every
+  0.4 m.
   `the_guide_does_what_the_challenges_ask` checks it: through every entry and gate, once
   round each turn, the eight's loops round its cones in opposite ways, every car's nose
   inside the stop box and within the hill start's depth at the stops, the reverse ending
@@ -1930,16 +1932,17 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
   one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
   no shadow, on every preset. The start box has its "1" painted in it like the other
-  numbers. A board on two leaning posts beside the start box, west of it (`entrance_board`) shows
-  the yard's plan at 1 : 114 with the same way round dashed, small arrowheads where the
-  way is not plain (which way round the wet pad, the full turn and each loop of the
-  eight, on past the parking gap; the reverse into it hollow and paler), taken from
-  `Guide::arrows`, which come from the shapes the line is built on; the challenges'
-  numbers a little to the left of their way and pushed apart where they would touch,
-  with a leader line when moved; and a "you are here" dot. Faded, with patches where the
-  paint has gone and grime streaks from the top (colours per vertex from noise; no
-  image). Scenery only, as the Scrub Loop's boards: the car passes through it. All
-  opacities, colours and sizes chosen by eye.
+  numbers. A board on two leaning posts beside the start box, west of it and clear of
+  the gate's line (`entrance_board`), shows the yard's plan at 1 : 114 with the same way
+  round dashed, small arrowheads where the way is not plain (which way round the wet
+  pad, the full turn and each loop of the eight, on past the parking gap; the reverse
+  into it hollow and paler), taken from `Guide::arrows`, which come from the shapes the
+  line is built on; the challenges' numbers a little to the left of their way and pushed
+  apart where they would touch, with a leader line when moved; and a "you are here" dot
+  where the reader stands. Faded, with patches where the paint has gone and grime
+  streaks from the top (colours per vertex from noise; no image). Scenery only, as the
+  Scrub Loop's boards: the car passes through it. All opacities, colours and sizes
+  chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order

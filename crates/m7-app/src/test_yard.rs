@@ -437,7 +437,7 @@ impl TestYard {
 }
 
 /// The intended way round the yard, for the faint guide marks on the asphalt and the
-/// plan on the entrance board (drawing only): built from the challenges' own entry
+/// plan on the board beside the start box (drawing only): built from the challenges' own entry
 /// lines and checks, so it follows the course when the layout changes.
 #[derive(Clone, Debug)]
 pub struct Guide {
@@ -697,7 +697,7 @@ impl TestYard {
                         let d = sub(m, from);
                         let l = len(d).max(1e-9);
                         // The longest-nosed car's nose a third of the allowed depth
-                        // short of the line (the shortest's then about 1.1 m short).
+                        // short of the line (the shortest's then about 1.3 m short).
                         let d = [d[0] / l, d[1] / l];
                         let k = depth / 3.0 + reach;
                         let s = [m[0] - d[0] * k, m[1] - d[1] * k];

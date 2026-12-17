@@ -203,7 +203,7 @@ pub fn guide_marks(y: &TestYard, t: &dyn Terrain) -> FlatMesh {
     out
 }
 
-// ---- The board at the entrance ---------------------------------------------------------
+// ---- The board beside the start box ----------------------------------------------------
 
 /// Where the challenges' numbers are painted (as `build` paints them): their spot and
 /// the reader's way, for every challenge on flat ground (the start box's "1" in it).
@@ -226,17 +226,23 @@ fn number_spots(y: &TestYard, t: &dyn Terrain) -> Vec<(usize, Vec3, Vec3)> {
     v
 }
 
-/// The board's place: beside the start box, just outside its west line (the board's
-/// edge 0.3 m clear of the line), level with a car waiting in the box, facing a car
-/// arriving through the gate (north). Where the owner asked for it (note of
-/// 2026-12-17).
-pub const BOARD_AT: [f32; 2] = [
-    (0.5 * (GATE_X[0] + GATE_X[1]) - 3.0 - 0.3 - 0.95) as f32,
-    67.0,
-];
+/// The board's place, where the owner asked for it (note of 2026-12-17, which pinned
+/// x 92.8, z 67.1, just inside the start box's west line): level with a car waiting in
+/// the box (z 67), facing a car arriving through the gate (north), and as close to that
+/// spot as the gate allows. Its centre is at x 90.3; its east edge, with the board's
+/// lean, reaches 0.98 m east of that (half its 1.9 m width and 1.1 m of half-height on
+/// the 1.5° roll), to x 91.28: 0.22 m west of the gate's west post (x 91.5), so a car
+/// hugging that post passes clear, and 0.9 m from the start box's west line's paint
+/// (its west edge at x 92.175).
+pub const BOARD_AT: [f32; 2] = [(GATE_X[0] - 0.2 - 1.0) as f32, 67.0];
 
-/// A weathered board at the entrance with a plan of the yard: its outline, the wet pad,
-/// the ramp, the painted lines (the parking gap's bays among them), the parked cars,
+/// Where the "you are here" mark is drawn: where the reader stands, about 1.5 m in
+/// front of the board (north of it) and a little west, so the mark leaves the start
+/// box's line on the plan clear (a drawing choice).
+const READER_AT: [f32; 2] = [BOARD_AT[0] - 0.5, BOARD_AT[1] - 1.5];
+
+/// A weathered board beside the start box with a plan of the yard: its outline, the wet
+/// pad, the ramp, the painted lines (the parking gap's bays among them), the parked cars,
 /// the cones, the challenges' numbers, the way round as a dashed line (`TestYard::guide`,
 /// as the marks on the ground) and a "you are here" mark; faded, with patches where the
 /// paint has gone and streaks of grime, on two slightly leaning posts. Drawing only, as
@@ -529,11 +535,12 @@ pub fn entrance_board(b: &mut MeshBuilder, y: &TestYard) {
         0.026,
         [0.16, 0.30, 0.22, 1.0],
     );
-    // You are here: a red disc with a white ring.
-    let me = uv(BOARD_AT[0], BOARD_AT[1]);
+    // You are here: a red disc with a white ring, 2.4 cm across on the board (2.7 m of
+    // the yard), so the start box's line beside it stays clear.
+    let me = uv(READER_AT[0], READER_AT[1]);
     for (rad, d, c) in [
-        (0.032f32, 0.012f32, white),
-        (0.022, 0.014, [0.85, 0.12, 0.10, 1.0]),
+        (0.012f32, 0.012f32, white),
+        (0.008, 0.014, [0.85, 0.12, 0.10, 1.0]),
     ] {
         for k in 0..12 {
             let (a, a2) = (k as f32 / 12.0 * TAU, (k + 1) as f32 / 12.0 * TAU);
@@ -557,6 +564,19 @@ mod tests {
         let pos: Vec<[f32; 3]> = f.idx.iter().map(|&i| f.pos[i as usize]).collect();
         let (n, worst, at) = crate::circuit_view::drawn_above(&pos, |x, z| y.area.height(x, z));
         assert_eq!(n, 0, "{n} points above, worst {:.3} m at {at:?}", worst);
+    }
+
+    /// The board (drawing only) stands out of the way of a car coming through the gate
+    /// along its west post, and of the start box's paint.
+    #[test]
+    fn the_board_is_clear_of_the_gate_and_the_box() {
+        let y = TestYard::new();
+        let mut b = MeshBuilder::new();
+        entrance_board(&mut b, &y);
+        let east = b.pos.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+        println!("board's east edge: x {east:.3}");
+        assert!(east <= (GATE_X[0] - 0.2) as f32, "{east}");
+        assert!(east < (y.start_box[0] - 0.075) as f32 - 0.5, "{east}");
     }
 
     #[test]
