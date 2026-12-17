@@ -1096,13 +1096,25 @@ pub fn flat_colour(look: Look, x: f32, z: f32) -> [f32; 4] {
 
 /// Every triangle of a piece as the physics has them (`Piece::height`), cut fine.
 fn piece(b: &mut MeshBuilder, p: &Piece, coarse: bool, colour: &dyn Fn(Vec3, Vec3) -> [f32; 4]) {
+    piece_cut(b, p, coarse, None, colour);
+}
+
+/// As `piece`, cut to `fine` [m] when given (and not `coarse`).
+fn piece_cut(
+    b: &mut MeshBuilder,
+    p: &Piece,
+    coarse: bool,
+    fine: Option<f32>,
+    colour: &dyn Fn(Vec3, Vec3) -> [f32; 4],
+) {
     // (Grassy and sandy ground needs its grain finer than concrete's mottle; the ruts'
     // lattice is already fine across, so along them a metre does.)
-    let max = match (p.look, p.kind) {
+    let max = match (p.look, p.kind, fine) {
         _ if coarse => 2.0,
-        (Look::Concrete | Look::Asphalt | Look::WetAsphalt, _) => 1.2,
-        (Look::Gravel | Look::WetGravel | Look::Scrub | Look::Wood, _) => 1.0,
-        (_, crate::training::Kind::Ruts) => 1.0,
+        (_, _, Some(f)) => f,
+        (Look::Concrete | Look::Asphalt | Look::WetAsphalt, _, _) => 1.2,
+        (Look::Gravel | Look::WetGravel | Look::Scrub | Look::Wood, _, _) => 1.0,
+        (_, crate::training::Kind::Ruts, _) => 1.0,
         _ => 0.7,
     };
     let v = |i: usize, k: usize| {
@@ -1118,6 +1130,207 @@ fn piece(b: &mut MeshBuilder, p: &Piece, coarse: bool, colour: &dyn Fn(Vec3, Vec
             }
         }
     }
+}
+
+// ---- The Scrub Loop: a motocross track's look ---------------------------------------
+//
+// Look only (the tyres feel the pieces' own ground, unchanged): the track's gravel drawn
+// as packed bare earth in ochre, tan and red-brown, slowly changing along the lap, darker
+// driving lines along it and a lighter crown; a worn fringe of bare earth a few metres
+// wide fading into patchy dry grass with an irregular edge, scraped patches, darker
+// islands of scrub and faint old tracks across the land; the splash and the mud wetter
+// and darker, the splash's dip an ochre muddy-water tint. All tones chosen by eye.
+
+/// Packed earth: dry ochre, tan, damp red-brown.
+const EARTH_DRY: [f32; 4] = [0.66, 0.52, 0.34, 1.0];
+const EARTH_TAN: [f32; 4] = [0.60, 0.50, 0.38, 1.0];
+const EARTH_DAMP: [f32; 4] = [0.46, 0.31, 0.21, 1.0];
+/// Dry grass of the loop's land, its greener tufts, scrub islands.
+const GRASS_DRY: [f32; 4] = [0.50, 0.60, 0.28, 1.0];
+const GRASS_GREEN: [f32; 4] = [0.36, 0.62, 0.24, 1.0];
+const SCRUB_DARK: [f32; 4] = [0.22, 0.40, 0.16, 1.0];
+/// Muddy water in the splash's dip.
+const MUDDY_WATER: [f32; 4] = [0.52, 0.40, 0.22, 1.0];
+
+/// How far each point of the loop's place is from its track (any piece that is not
+/// scrub) [m], on a 1 m raster (a chamfer distance; 0 on the track).
+pub struct LoopMask {
+    x0: f32,
+    z0: f32,
+    nx: usize,
+    nz: usize,
+    d: Vec<f32>,
+}
+
+impl LoopMask {
+    pub fn new(area: &Area, bounds: [f64; 4]) -> LoopMask {
+        let (x0, z0) = (bounds[0] as f32, bounds[2] as f32);
+        let nx = (bounds[1] - bounds[0]).ceil() as usize + 1;
+        let nz = (bounds[3] - bounds[2]).ceil() as usize + 1;
+        let big = 1e6f32;
+        let mut d = vec![big; nx * nz];
+        for k in 0..nz {
+            for i in 0..nx {
+                let (x, z) = (x0 as f64 + i as f64, z0 as f64 + k as f64);
+                if area.piece_at(x, z).is_some_and(|p| p.look != Look::Scrub) {
+                    d[k * nx + i] = 0.0;
+                }
+            }
+        }
+        // Two passes of the 3-4 chamfer (in metres: 1 and 1.4).
+        let (a, b) = (1.0f32, std::f32::consts::SQRT_2);
+        for k in 0..nz {
+            for i in 0..nx {
+                let mut v = d[k * nx + i];
+                if i > 0 {
+                    v = v.min(d[k * nx + i - 1] + a);
+                }
+                if k > 0 {
+                    v = v.min(d[(k - 1) * nx + i] + a);
+                    if i > 0 {
+                        v = v.min(d[(k - 1) * nx + i - 1] + b);
+                    }
+                    if i + 1 < nx {
+                        v = v.min(d[(k - 1) * nx + i + 1] + b);
+                    }
+                }
+                d[k * nx + i] = v;
+            }
+        }
+        for k in (0..nz).rev() {
+            for i in (0..nx).rev() {
+                let mut v = d[k * nx + i];
+                if i + 1 < nx {
+                    v = v.min(d[k * nx + i + 1] + a);
+                }
+                if k + 1 < nz {
+                    v = v.min(d[(k + 1) * nx + i] + a);
+                    if i + 1 < nx {
+                        v = v.min(d[(k + 1) * nx + i + 1] + b);
+                    }
+                    if i > 0 {
+                        v = v.min(d[(k + 1) * nx + i - 1] + b);
+                    }
+                }
+                d[k * nx + i] = v;
+            }
+        }
+        LoopMask { x0, z0, nx, nz, d }
+    }
+
+    /// Distance from the track at (x, z) [m] (bilinear between the raster's nodes).
+    pub fn dist(&self, x: f32, z: f32) -> f32 {
+        let fx = (x - self.x0).clamp(0.0, (self.nx - 1) as f32);
+        let fz = (z - self.z0).clamp(0.0, (self.nz - 1) as f32);
+        let (i, k) = (
+            (fx as usize).min(self.nx - 2),
+            (fz as usize).min(self.nz - 2),
+        );
+        let (u, v) = (fx - i as f32, fz - k as f32);
+        let g = |i: usize, k: usize| self.d[k * self.nx + i];
+        let a = g(i, k) + (g(i + 1, k) - g(i, k)) * u;
+        let b = g(i, k + 1) + (g(i + 1, k + 1) - g(i, k + 1)) * u;
+        a + (b - a) * v
+    }
+}
+
+/// The earth of the track at (x, z): dry ochre to tan, damp red-brown in broad stretches
+/// along the lap.
+fn loop_earth(x: f32, z: f32) -> [f32; 4] {
+    let along = noise(x, z, 45.0, 801);
+    let mid = noise(x, z, 9.0, 802);
+    let grain = noise(x, z, 0.8, 803);
+    let c = mix(EARTH_DRY, EARTH_TAN, smooth01((mid - 0.3) / 0.4));
+    let c = mix(c, EARTH_DAMP, 0.85 * smooth01((0.45 - along) / 0.25));
+    shade(c, 0.95 + 0.10 * (grain - 0.5))
+}
+
+/// The loop's land at (x, z), `d` metres from the track: patchy dry grass with darker
+/// scrub islands and faint old tracks, a fringe of worn bare earth along the track with
+/// an irregular edge, scraped patches near it.
+pub fn loop_land(x: f32, z: f32, d: f32) -> [f32; 4] {
+    let patch = noise(x, z, 14.0, 811);
+    let tuft = noise(x, z, 3.5, 812);
+    let grass = mix(GRASS_DRY, GRASS_GREEN, smooth01((patch - 0.35) / 0.35));
+    let grass = shade(grass, 0.92 + 0.14 * (tuft - 0.5));
+    let bush = smooth01((noise(x, z, 11.0, 813) - 0.78) / 0.06);
+    let grass = mix(grass, SCRUB_DARK, 0.8 * bush);
+    // Old tracks: thin wavering lines of worn earth.
+    let warp = 6.0 * noise(x, z, 30.0, 814);
+    let line = |a: f32, s: f32| {
+        let t = ((a + warp) / s).fract();
+        smooth01(1.0 - (t - 0.5).abs() / 0.03)
+    };
+    let old = (line(0.8 * x + 0.6 * z, 55.0) + line(-0.5 * x + 0.87 * z, 70.0)).min(1.0)
+        * smooth01((noise(x, z, 20.0, 815) - 0.45) / 0.2);
+    let earth = loop_earth(x, z);
+    let grass = mix(grass, shade(earth, 1.05), 0.45 * old);
+    // The fringe: bare within 1.5 to 5 m of the track, its edge broken by noise; spoil
+    // and scraped patches a little further out.
+    let edge = 1.5 + 3.5 * noise(x, z, 6.0, 816);
+    let bare = smooth01((edge - d) / 1.5);
+    let scrape = smooth01((noise(x, z, 8.0, 817) - 0.8) / 0.08) * smooth01((14.0 - d) / 6.0);
+    mix(grass, shade(earth, 1.06), bare.max(0.8 * scrape))
+}
+
+/// The colour of a loop piece's ground at `q` (normal `n`), `w` metres right of its
+/// centre line, `d` metres from the track (0 on it).
+fn loop_colour(look: Look, q: Vec3, n: Vec3, w: f32, d: f32) -> [f32; 4] {
+    let (x, z) = (q.x, q.z);
+    let wall = n.y.abs() < 0.5;
+    let earth = loop_earth(x, z);
+    // Driving lines: grooves either side of the middle, wavering; a lighter, dustier crown.
+    let wav = 0.5 * (noise(x, z, 12.0, 821) - 0.5);
+    let groove = |off: f32| gauss(w - off - wav, 0.28);
+    let lines = (groove(-1.9) + groove(-0.7) + 0.7 * groove(0.6) + groove(1.8)).min(1.0);
+    let crown = gauss(w - wav, 0.9) * (1.0 - lines);
+    let track = |c: [f32; 4]| {
+        let c = mix(c, shade(EARTH_DAMP, 0.80), 0.55 * lines);
+        mix(c, [0.74, 0.64, 0.48, 1.0], 0.30 * crown)
+    };
+    let c = match look {
+        Look::Gravel => track(earth),
+        Look::WetGravel => {
+            // The splash: wet dark earth, an ochre muddy-water tint in its dip.
+            let c = track(shade(mix(earth, EARTH_DAMP, 0.6), 0.75));
+            mix(c, MUDDY_WATER, 0.85 * smooth01((-q.y - 0.03) / 0.1))
+        }
+        Look::Loam => track(mix(earth, EARTH_DAMP, 0.25)),
+        Look::Mud | Look::DeepMud => {
+            let c = surface_colour(look, q, n, None);
+            mix(c, shade(EARTH_DAMP, 0.55), 0.35 * lines)
+        }
+        Look::Scrub => loop_land(x, z, d),
+        _ => surface_colour(look, q, n, None),
+    };
+    if wall && !matches!(look, Look::Wood | Look::Concrete) {
+        shade(c, 0.85)
+    } else {
+        c
+    }
+}
+
+/// The piece's own w (offset right of its frame's centre line) at world (x, z).
+fn own_w(p: &Piece, x: f64, z: f64) -> f64 {
+    if let Some(a) = p.arc {
+        let rad = ((x - a.c[0]).powi(2) + (z - a.c[1]).powi(2)).sqrt();
+        return (a.r - rad) / a.d;
+    }
+    match p.turn {
+        None => z,
+        Some(t) => (x - t.origin[0]) * t.az[0] + (z - t.origin[1]) * t.az[1],
+    }
+}
+
+/// A piece of the Scrub Loop: its physics triangles cut fine, in the motocross look.
+pub fn loop_piece(b: &mut MeshBuilder, p: &Piece, coarse: bool, mask: &LoopMask) {
+    let colour = |q: Vec3, n: Vec3| {
+        let w = own_w(p, q.x as f64, q.z as f64) as f32;
+        loop_colour(p.look, q, n, w, mask.dist(q.x, q.z))
+    };
+    // (The driving lines want the track cut to 0.6 m.)
+    let fine = matches!(p.look, Look::Gravel | Look::WetGravel | Look::Loam).then_some(0.6);
+    piece_cut(b, p, coarse, fine, &colour);
 }
 
 #[cfg(test)]

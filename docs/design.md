@@ -1368,21 +1368,27 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   grain (`surface_colour`; told apart by their mean colour in
   `surfaces_are_told_apart_by_their_mean_tone`), darker in the wheel lines; stones on the
   gravel strip (1.2 a square metre) and a few on the yard are small three-sided
-  pyramids 2 to 5 cm from centre to corner. The Scrub Loop and the Test Yard use the
+  pyramids 2 to 5 cm from centre to corner. The Test Yard uses the
   same looks (`surface_colour` with no lane wear, `place_piece`): the yard's asphalt is
   a grid of the lot's asphalt tone (`asphalt_tone`: one asphalt for the lot, the yard
   and the training area's asphalt) every metre and on every piece edge, its wet pad the
-  same asphalt darker with standing water in the hollows; the loop's land between its
-  pieces a grid of rough grass on its 2 m cells (as outside the lot's walls on average,
-  drier tufts and a few worn patches), the cells under a piece's edge coloured alike;
-  its gravel, wet gravel, logs, loam, sand and mud pieces their physics triangles cut
-  to 1 m (gravel, scrub, logs; 1.2 m asphalt) or 0.7 m (soil). All tones are chosen by
+  same asphalt darker with standing water in the hollows. The Scrub Loop is drawn as a
+  motocross track (`ground_look::loop_piece`, `loop_land`; look only, the tyres still
+  feel its gravel, loam and mud): its gravel as packed bare earth, ochre and tan where
+  dry and red-brown in long damp stretches, darker driving lines either side of a
+  lighter crown (the track cut to 0.6 m for them), the splash wetter and darker with an
+  ochre muddy-water tint in its dip, the mud darker in the lines. Its land is patchy dry
+  grass with dark islands of scrub and faint old tracks, and a fringe of worn earth 1.5
+  to 5 m wide along the track with an irregular edge and scraped patches near it (from
+  `LoopMask`, each point's distance from the track on a 1 m raster). The cells under a
+  piece's edge are coloured alike. Other pieces' triangles are cut to 1 m (gravel,
+  scrub, logs; 1.2 m asphalt) or 0.7 m (soil). All tones are chosen by
   eye. The marks are look only: the
   physics ground is unchanged. The flat grids, the details and the paint cast no
   shadow. Size: the lot's grid about 122 000 triangles, laid over it about 3 000 and the
   blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
   about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`); the
-  Scrub Loop's flat land about 55 000 and the rest 147 000 (`circuit_mesh_size`), the
+  Scrub Loop's flat land about 55 000 and the rest 271 000 (`circuit_mesh_size`), the
   Test Yard's flat asphalt about 59 000 and the rest 8 000 (`yard_mesh_size`). On `low`
   the grids are coarser (lot 1.5 m, training yard and Test Yard 2 m, strips 1 m, pieces
   cut to 2 m), with no stones, no blended marks and the loop's flat land in plain runs:

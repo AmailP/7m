@@ -11,11 +11,11 @@
 //! 0 within 3 m of its edge, so the land never shows through a dip.
 
 use crate::circuit::{Circuit, BOUNDS, GATE_Z, START, WIDE};
-use crate::ground_look::{self, lines, FlatMesh, Grid};
+use crate::ground_look::{self, lines, FlatMesh, Grid, LoopMask};
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scenery_view::{glyph, text_cols};
-use crate::training::{Area, Look};
-use crate::training_view::{ground_arrow, ground_text, piece};
+use crate::training::Area;
+use crate::training_view::{ground_arrow, ground_text};
 use bevy::prelude::*;
 use m7_physics::Terrain;
 
@@ -62,7 +62,7 @@ fn cover(area: &Area, x0: f64, z0: f64) -> u8 {
 /// the land's level as one indexed grid into `flat`, the cells under a piece's edge into
 /// `b`. `coarse` (the `low` preset's lighter geometry): the flat cells in runs, one quad
 /// each, in the scrub's mean colour.
-pub fn land(b: &mut MeshBuilder, flat: &mut FlatMesh, area: &Area, coarse: bool) {
+pub fn land(b: &mut MeshBuilder, flat: &mut FlatMesh, area: &Area, mask: &LoopMask, coarse: bool) {
     let nx = ((BOUNDS[1] - BOUNDS[0]) / CELL).ceil() as usize;
     let nz = ((BOUNDS[3] - BOUNDS[2]) / CELL).ceil() as usize;
     let mut cov = vec![0u8; nx * nz];
@@ -92,7 +92,7 @@ pub fn land(b: &mut MeshBuilder, flat: &mut FlatMesh, area: &Area, coarse: bool)
     let x = |i: usize| (BOUNDS[0] + CELL * i as f64).min(BOUNDS[1]) as f32;
     let z = |k: usize| (BOUNDS[2] + CELL * k as f64).min(BOUNDS[3]) as f32;
     let y = |i: usize, k: usize| if down(i, k) { -UNDER } else { 0.0 };
-    let tone = |x: f32, z: f32| ground_look::flat_colour(Look::Scrub, x, z);
+    let tone = |x: f32, z: f32| ground_look::loop_land(x, z, mask.dist(x, z));
     let is_flat = |i: usize, k: usize| {
         c(i as isize, k as isize) == 0
             && !down(i, k)
@@ -220,16 +220,17 @@ fn paint(b: &mut MeshBuilder, t: &dyn Terrain, a: [f64; 2], c: [f64; 2], w: f32)
 /// preset's lighter geometry.
 pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain, coarse: bool) -> FlatMesh {
     let mut flat = FlatMesh::default();
-    land(b, &mut flat, &c.area, coarse);
+    let mask = LoopMask::new(&c.area, BOUNDS);
+    land(b, &mut flat, &c.area, &mask, coarse);
     for p in &c.area.pieces {
-        piece(b, p, coarse);
+        ground_look::loop_piece(b, p, coarse, &mask);
     }
     // The gate's floor in the wall line.
     let (z0, z1) = (GATE_Z[0] as f32, GATE_Z[1] as f32);
     let gate = Grid::new(
         lines(100.0, BOUNDS[0] as f32, 0.3, &[]),
         lines(z0, z1, 1.0, &[]),
-        |x, z| ground_look::flat_colour(Look::Gravel, x, z),
+        |x, z| ground_look::loop_land(x, z, 0.0),
     );
     gate.emit(&mut flat, 0.0, |_, _| true);
     // Painted lines.
@@ -337,7 +338,13 @@ mod tests {
     fn the_drawn_ground_is_never_above_the_physics_ground() {
         let c = Circuit::new();
         let (mut l, mut f) = (MeshBuilder::new(), FlatMesh::default());
-        land(&mut l, &mut f, &c.area, false);
+        land(
+            &mut l,
+            &mut f,
+            &c.area,
+            &LoopMask::new(&c.area, BOUNDS),
+            false,
+        );
         l.pos.extend(f.idx.iter().map(|&i| f.pos[i as usize]));
         let (n, worst, at) = drawn_above(&l.pos, |x, z| c.area.height(x, z));
         assert_eq!(n, 0, "{n} points above, worst {:.3} m at {at:?}", worst);
@@ -352,7 +359,13 @@ mod tests {
         let flat = build(&mut b, &c, &t, false);
         let tris = b.pos.len() / 3;
         let (mut l, mut f) = (MeshBuilder::new(), FlatMesh::default());
-        land(&mut l, &mut f, &c.area, false);
+        land(
+            &mut l,
+            &mut f,
+            &c.area,
+            &LoopMask::new(&c.area, BOUNDS),
+            false,
+        );
         println!(
             "circuit mesh: {tris} triangles ({} of them the land under the pieces' edges), \
              flat land {}, built in {:.0} ms",
@@ -360,8 +373,9 @@ mod tests {
             flat.triangles(),
             t0.elapsed().as_secs_f64() * 1e3
         );
-        // (About 1.5 times the 147 000 and 55 000 measured.)
-        assert!(tris > 5_000 && tris < 220_000, "{tris}");
+        // (About 1.5 times the 271 000 and 55 000 measured; the track cut to 0.6 m for
+        // its driving lines.)
+        assert!(tris > 5_000 && tris < 400_000, "{tris}");
         assert!(flat.triangles() < 82_000, "{}", flat.triangles());
     }
 }

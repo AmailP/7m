@@ -11,8 +11,9 @@
   circle and through the slalom, and worn paint; on the training area a rolled gravel
   yard with wheel lines along its track, and each strip and ramp in its own tone and
   grain (stones on the gravel, puddles on the mud). The Test Yard's asphalt is the lot's,
-  its wet pad darker with standing water, and the Scrub Loop's gravel, grass and other
-  grounds have the same grain; the yard's two parked cars are real cars too. Look only:
+  its wet pad darker with standing water. The Scrub Loop looks like a motocross track:
+  packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
+  patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
   every surface grips and rides exactly as before.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
