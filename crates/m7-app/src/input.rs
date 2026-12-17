@@ -594,11 +594,46 @@ fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
     }
 }
 
+static AUTODRIVE_REVERSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--autodrive-reverse`: the script backs the car straight up instead.
+pub fn set_autodrive_reverse(on: bool) {
+    AUTODRIVE_REVERSE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `--autodrive-reverse` (pictures of the reverse view): select reverse, one gear down at
+/// a time once the car is still, then back straight up at about 1.5 m/s (a parking pace:
+/// an estimate), the throttle and brake on a simple speed loop.
+fn autodrive_reverse(sim: &mut crate::sim::Sim) -> RawInput {
+    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    let mut r = RawInput {
+        direct_pedals: true,
+        ..Default::default()
+    };
+    if gear >= 0 {
+        if speed.abs() < 0.2 && sim.ticks % 30 == 0 && !sim.shift_busy() {
+            sim.queue_shift(false);
+        }
+        r.brake = 0.3;
+        return r;
+    }
+    let err = -1.5 - speed;
+    if err < 0.0 {
+        r.throttle = (-err * 0.4 + 0.15).clamp(0.0, 0.6);
+    } else {
+        r.brake = (err * 0.5).clamp(0.0, 0.6);
+    }
+    r
+}
+
 /// Scripted driving for `--autodrive` (demo / screenshots): pull away, take second, turn
 /// in and hold a power slide on the throttle with opposite lock. Inputs go in directly,
 /// like a steering wheel and pedals (no shaping, no aids). On a road scene: follow the
 /// road instead (`autodrive_road`).
 pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
+    if AUTODRIVE_REVERSE.load(std::sync::atomic::Ordering::Relaxed) {
+        return autodrive_reverse(sim);
+    }
     if let Some(road) = sim.road.clone() {
         return autodrive_road(sim, &road);
     }

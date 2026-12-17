@@ -1,5 +1,9 @@
 //! Cameras: smoothed chase, cockpit (driver's eyes, right-hand seat), mouse orbit, and
 //! top-down. One Bevy camera whose transform is driven by the selected mode.
+//!
+//! While the car reverses, the chase camera turns round to look the way the car goes, or
+//! rises to a view from above (`ReverseView`, chosen in the drawer); `ReverseWatch` decides
+//! when the car is reversing, from the gear and the motion only.
 
 use crate::car_view::iso_to_transform;
 use crate::SimRes;
@@ -48,6 +52,133 @@ impl CamMode {
     }
 }
 
+/// What the chase camera does while the car reverses (the drawer's "Reverse view").
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ReverseView {
+    /// Swing round the car to look the way it is going.
+    #[default]
+    Turn,
+    /// Rise to a view from straight above, the car's nose at the top of the screen.
+    Overhead,
+    /// Stay behind the car (as before this option existed).
+    Off,
+}
+
+impl ReverseView {
+    pub const ALL: [ReverseView; 3] = [ReverseView::Turn, ReverseView::Overhead, ReverseView::Off];
+
+    /// The drawer's words.
+    pub fn label(self) -> &'static str {
+        match self {
+            ReverseView::Turn => "turn round",
+            ReverseView::Overhead => "overhead",
+            ReverseView::Off => "off",
+        }
+    }
+
+    /// The saved value and `--reverse-view`'s.
+    pub fn key(self) -> &'static str {
+        match self {
+            ReverseView::Turn => "turn",
+            ReverseView::Overhead => "overhead",
+            ReverseView::Off => "off",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<ReverseView> {
+        let s = s.trim();
+        ReverseView::ALL
+            .into_iter()
+            .find(|r| r.key().eq_ignore_ascii_case(s))
+    }
+}
+
+/// What the reverse watch reads of the car: the gear (-1 reverse, 0 neutral), the forward
+/// speed of the body [m/s] (negative going backwards) and the throttle sent to the
+/// physics (0..1). Live from the sim, in a replay from the recorded channels, so a replay
+/// turns the camera where the drive did.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drive {
+    pub gear: i32,
+    pub speed: f32,
+    pub throttle: f32,
+}
+
+/// Speed [m/s] that counts as moving, either way. An estimate: a fifth of the 1.5-2 m/s
+/// a car creeps at in reverse on idle with the clutch home (idle about 850 rpm through a
+/// reverse ratio of about 3.5 and a final drive of about 4 turns a 0.6 m tyre about once a
+/// second), and well above the few cm/s a car stopped on its springs rocks at.
+const MOVING: f32 = 0.3;
+/// Throttle (0..1) that counts as pressed: an estimate, clear of a foot resting on the
+/// pedal and of a trigger's noise, far below the pedal a driver gives to pull away.
+const PRESSED: f32 = 0.1;
+/// How long [s] the car must keep reversing before the camera turns, and keep going
+/// forwards before it turns back: estimates, long enough that a tap of the throttle or a
+/// rock on the springs does nothing, short enough that the view has turned before the car
+/// has gone a car's length at creeping speed.
+const TURN_AFTER: f32 = 0.3;
+const BACK_AFTER: f32 = 0.5;
+/// Time [s] the chase camera takes to swing round (or rise above the car): an estimate,
+/// quick enough to see where the car goes, slow enough to keep one's bearings.
+pub const SWING_S: f32 = 0.7;
+/// Height [m] of the overhead reverse view above the car: an estimate that shows about
+/// 7 m either way along the car at the chase view's field of view, a parking bay and the
+/// cars either side of it. (The top-down camera, `CamMode::TopDown`, is a map: 45 m up,
+/// north at the top.)
+pub const OVERHEAD_H: f32 = 12.0;
+/// How far behind the car [m] the overhead reverse view is centred, so more of the ground
+/// the car backs into is on screen than of the ground it leaves: an estimate, about half a
+/// car's length.
+pub const OVERHEAD_BEHIND: f32 = 2.5;
+
+/// Whether the car is reversing, with a delay and hysteresis so the camera does not flick:
+/// it is once reverse is engaged and the car moves backwards, or is about to (reverse
+/// held with the throttle at a standstill), for `TURN_AFTER`; it stops once a forward gear
+/// is chosen or the car moves forwards, for `BACK_AFTER`. Neutral changes nothing, and a
+/// car rolling back in a forward gear (a hill start) is not reversing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ReverseWatch {
+    pub on: bool,
+    held: f32,
+}
+
+impl ReverseWatch {
+    /// The car wants the reverse view this instant.
+    fn reversing(d: Drive) -> bool {
+        d.gear < 0 && (d.speed < -MOVING || (d.throttle > PRESSED && d.speed < MOVING))
+    }
+
+    /// The car is going forwards this instant.
+    fn forwards(d: Drive) -> bool {
+        d.gear > 0 || d.speed > MOVING
+    }
+
+    /// Advance by `dt` seconds of the car's time (sim or replay time, so pauses hold it).
+    pub fn step(&mut self, d: Drive, dt: f32) -> bool {
+        let want = if self.on {
+            !Self::forwards(d)
+        } else {
+            Self::reversing(d)
+        };
+        if want == self.on {
+            self.held = 0.0;
+        } else {
+            self.held += dt.max(0.0);
+            if self.held >= if self.on { BACK_AFTER } else { TURN_AFTER } {
+                self.on = want;
+                self.held = 0.0;
+            }
+        }
+        self.on
+    }
+
+    /// Start afresh from one instant (the shown car jumped: scrubbing a replay, a reset).
+    pub fn settle(&mut self, d: Drive) {
+        self.on = Self::reversing(d);
+        self.held = 0.0;
+    }
+}
+
 #[derive(Resource)]
 pub struct CamState {
     pub mode: CamMode,
@@ -69,6 +200,20 @@ pub struct CamState {
     /// A camera fixed in the car (eye and target in the chassis frame, vertical field of
     /// view in degrees), for `--eye`: a cabin seen from a chosen place.
     pub car_eye: Option<(Vec3, Vec3, f32)>,
+    /// What the chase camera does while reversing (the drawer's choice, saved with the
+    /// graphics quality in `graphics.json`).
+    pub reverse_view: ReverseView,
+    /// Save a change of `reverse_view` made in the drawer (not in tool runs, nor when
+    /// `--reverse-view` chose it for this run).
+    pub save_reverse: bool,
+    /// Reversing, and the time of the car it was last stepped at (`None`: settle afresh).
+    watch: ReverseWatch,
+    watch_t: Option<f64>,
+    /// How far the reverse view has come in (0 behind the car .. 1 turned round or
+    /// overhead), moved linearly over `SWING_S`, and the turn already applied to
+    /// `chase_pos` (eased, times pi).
+    swing: f32,
+    turned: f32,
 }
 
 impl CamState {
@@ -94,6 +239,12 @@ impl Default for CamState {
             initialised: false,
             fixed: None,
             car_eye: None,
+            reverse_view: ReverseView::Turn,
+            save_reverse: false,
+            watch: ReverseWatch::default(),
+            watch_t: None,
+            swing: 0.0,
+            turned: 0.0,
         }
     }
 }
@@ -111,6 +262,38 @@ impl CamState {
     /// car was moved (`--shots`).
     pub fn snap(&mut self) {
         self.initialised = false;
+    }
+
+    /// The drawer: choose the reverse view (saved unless this run is a tool run or chose
+    /// it with `--reverse-view`).
+    pub fn choose_reverse(&mut self, r: ReverseView) {
+        self.reverse_view = r;
+        if self.save_reverse {
+            crate::quality::save_setting(&crate::quality::file(), "reverse_view", r.key());
+        }
+    }
+
+    /// The reverse view for this run: `--reverse-view` (this run only), else the saved
+    /// choice (not in tool runs), else turn round.
+    pub fn reverse_from_args(&mut self, args: &[String], tool_run: bool) {
+        let arg = args
+            .iter()
+            .position(|a| a == "--reverse-view")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| ReverseView::parse(v));
+        let saved = if tool_run {
+            None
+        } else {
+            crate::quality::saved_setting(&crate::quality::file(), "reverse_view")
+                .and_then(|v| ReverseView::parse(&v))
+        };
+        self.reverse_view = arg.or(saved).unwrap_or_default();
+        self.save_reverse = arg.is_none() && !tool_run;
+    }
+
+    /// The chase camera is turned round or overhead (fully or on its way).
+    pub fn reverse_swing(&self) -> f32 {
+        smoothstep(0.0, 1.0, self.swing)
     }
 }
 
@@ -411,6 +594,56 @@ pub fn chase_target_dir(flat_fwd: Vec3, vel_h: Vec3) -> Vec3 {
     dir_of(yaw_of(flat_fwd) + w * beta)
 }
 
+/// `v` turned about the vertical by `a` [rad], the way `yaw_of` grows.
+fn turn(v: Vec3, a: f32) -> Vec3 {
+    let (s, c) = a.sin_cos();
+    Vec3::new(v.x * c - v.z * s, v.y, v.x * s + v.z * c)
+}
+
+/// The chase camera's heading before the reverse turn: `chase_target_dir` going forwards;
+/// turned round (`e` = 1) it is the target seen from the car's tail, less the half turn,
+/// so the eased heading only ever moves a little and the half turn itself is laid on top
+/// by `chase_follow`, always the same way round.
+fn base_target(flat_fwd: Vec3, vel_h: Vec3, e: f32) -> Vec3 {
+    let ahead = chase_target_dir(flat_fwd, vel_h);
+    let behind = chase_target_dir(-flat_fwd, vel_h);
+    let dev = wrap(yaw_of(behind) - std::f32::consts::PI - yaw_of(ahead));
+    dir_of(yaw_of(ahead) + e * dev)
+}
+
+/// One frame of the chase camera before walls are considered: the eased heading and
+/// position follow the car, turned round by `e` (0..1, eased) of a half turn about the
+/// car's vertical, the position swung round with it at its distance from the car (so it
+/// goes round the car and never across it), and kept `0.4` m over the ground (`ground`:
+/// the ground height under a point). Returns the direction the camera looks along.
+#[allow(clippy::too_many_arguments)]
+fn chase_follow(
+    st: &mut CamState,
+    car_pos: Vec3,
+    flat_fwd: Vec3,
+    vel_h: Vec3,
+    e: f32,
+    dt: f32,
+    cc: &crate::cars::CarCamera,
+    ground: impl Fn(Vec3) -> f32,
+) -> Vec3 {
+    // Look along the direction of travel (heading when slow or going backwards), smoothed:
+    // body slip shows as the car angled on screen.
+    let k_dir = 1.0 - (-dt * 3.0).exp();
+    st.chase_dir = ease_dir(st.chase_dir, base_target(flat_fwd, vel_h, e), k_dir);
+    let a = std::f32::consts::PI * e;
+    if a != st.turned {
+        st.chase_pos = car_pos + turn(st.chase_pos - car_pos, a - st.turned);
+        st.turned = a;
+    }
+    let view = turn(st.chase_dir, a);
+    let target = car_pos - view * cc.chase_back + Vec3::Y * cc.chase_up;
+    let k_pos = 1.0 - (-dt * 8.0).exp();
+    st.chase_pos = st.chase_pos.lerp(target, k_pos);
+    st.chase_pos.y = st.chase_pos.y.max(ground(st.chase_pos) + 0.4);
+    view
+}
+
 /// Turn `cur` towards `target` by the fraction `k` of the angle between them (no
 /// shortcut through zero length, so even a 180 deg change turns smoothly).
 pub fn ease_dir(cur: Vec3, target: Vec3, k: f32) -> Vec3 {
@@ -566,9 +799,64 @@ fn update_camera(
 
     // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
     // steps, entering / leaving replay.
-    if !st.initialised || rewind.snap_camera {
-        st.chase_dir = chase_target_dir(flat_fwd, Vec3::new(vel.x, 0.0, vel.z));
-        st.chase_pos = car_pos - st.chase_dir * cc.chase_back + Vec3::Y * cc.chase_up;
+    // Reversing: from the gear, speed and throttle of the car shown, stepped in its own
+    // time (sim or replay time), so a replay turns the camera where the drive did.
+    let (drive, car_t) = match rewind.shown() {
+        Some(v) => (
+            Drive {
+                gear: v.ch[crate::rewind::ch::GEAR].round() as i32,
+                speed: v.ch[crate::rewind::ch::SPEED] / 3.6,
+                throttle: v.ch[crate::rewind::ch::THR],
+            },
+            rewind.head.t,
+        ),
+        None => {
+            let t = sim.0.car.telemetry();
+            (
+                Drive {
+                    gear: t.gear,
+                    speed: t.speed as f32,
+                    throttle: sim.0.controls.throttle as f32,
+                },
+                sim.0.car.time(),
+            )
+        }
+    };
+    let snap = !st.initialised || rewind.snap_camera;
+    match st.watch_t {
+        Some(t0) if !snap && car_t >= t0 => {
+            st.watch.step(drive, (car_t - t0).min(0.1) as f32);
+        }
+        _ => st.watch.settle(drive),
+    }
+    st.watch_t = Some(car_t);
+    let swing_to = if st.watch.on && st.reverse_view != ReverseView::Off {
+        1.0
+    } else {
+        0.0
+    };
+    st.swing = if snap {
+        swing_to
+    } else if swing_to > st.swing {
+        (st.swing + dt / SWING_S).min(swing_to)
+    } else {
+        (st.swing - dt / SWING_S).max(swing_to)
+    };
+    let e = st.reverse_swing();
+    let (e_turn, e_over) = match st.reverse_view {
+        ReverseView::Turn => (e, 0.0),
+        ReverseView::Overhead => (0.0, e),
+        ReverseView::Off => (0.0, 0.0),
+    };
+    let vel_h = Vec3::new(vel.x, 0.0, vel.z);
+
+    // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
+    // steps, entering / leaving replay.
+    if snap {
+        st.chase_dir = base_target(flat_fwd, vel_h, e_turn);
+        st.turned = std::f32::consts::PI * e_turn;
+        st.chase_pos =
+            car_pos - turn(st.chase_dir, st.turned) * cc.chase_back + Vec3::Y * cc.chase_up;
         st.initialised = true;
     }
 
@@ -605,16 +893,9 @@ fn update_camera(
     }
     let fov: f32 = match st.mode {
         CamMode::Chase => {
-            // Look along the direction of travel (heading when slow or going backwards),
-            // smoothed: body slip shows as the car angled on screen.
-            let target = chase_target_dir(flat_fwd, Vec3::new(vel.x, 0.0, vel.z));
-            let k_dir = 1.0 - (-dt * 3.0).exp();
-            st.chase_dir = ease_dir(st.chase_dir, target, k_dir);
-            let target = car_pos - st.chase_dir * cc.chase_back + Vec3::Y * cc.chase_up;
-            let k_pos = 1.0 - (-dt * 8.0).exp();
-            st.chase_pos = st.chase_pos.lerp(target, k_pos);
-            let ground = ground_at(&sim.0, st.chase_pos);
-            st.chase_pos.y = st.chase_pos.y.max(ground + 0.4);
+            let view = chase_follow(&mut st, car_pos, flat_fwd, vel_h, e_turn, dt, &cc, |p| {
+                ground_at(&sim.0, p)
+            });
             // (The eased position stays as it is; only the view is pulled in past a wall
             // or a bank between it and the car.)
             let anchor = car_pos + Vec3::Y * cc.chase_look;
@@ -626,8 +907,28 @@ fn update_camera(
             let rate = if want < st.chase_pull { 14.0 } else { 2.5 };
             st.chase_pull += (want - st.chase_pull) * (1.0 - (-dt * rate).exp());
             let pos = anchor + (st.chase_pos - anchor) * st.chase_pull;
-            *cam = Transform::from_translation(pos)
-                .looking_at(car_pos + Vec3::Y * cc.chase_look + st.chase_dir * cc.chase_ahead, Vec3::Y);
+            *cam = Transform::from_translation(pos).looking_at(
+                car_pos + Vec3::Y * cc.chase_look + view * cc.chase_ahead,
+                Vec3::Y,
+            );
+            if e_over > 0.0 {
+                // Overhead while reversing: up from the chase view to straight above the
+                // car, nose at the top of the screen; the line between stays over the
+                // ground.
+                let centre = car_pos - flat_fwd * OVERHEAD_BEHIND;
+                let above = centre + Vec3::Y * OVERHEAD_H;
+                let down = Transform::from_translation(above).looking_at(centre, flat_fwd);
+                let mut p = cam.translation.lerp(above, e_over);
+                p.y = p.y.max(ground_at(&sim.0, p) + 0.4);
+                *cam = Transform {
+                    translation: p,
+                    rotation: cam.rotation.slerp(down.rotation, e_over),
+                    scale: Vec3::ONE,
+                };
+                if let (Some(base), Ok(mut f)) = (fog_base.as_ref(), fog.single_mut()) {
+                    f.falloff = base.falloff(OVERHEAD_H * e_over);
+                }
+            }
             62.0
         }
         CamMode::Cockpit => {
@@ -668,8 +969,10 @@ fn update_camera(
     }
     // Keep the chase camera warm while in other modes so switching back is smooth.
     if st.mode != CamMode::Chase {
-        st.chase_dir = flat_fwd;
-        st.chase_pos = car_pos - flat_fwd * cc.chase_back + Vec3::Y * cc.chase_up;
+        st.chase_dir = base_target(flat_fwd, flat_fwd, e_turn);
+        st.turned = std::f32::consts::PI * e_turn;
+        st.chase_pos =
+            car_pos - turn(st.chase_dir, st.turned) * cc.chase_back + Vec3::Y * cc.chase_up;
     }
 }
 
@@ -756,5 +1059,211 @@ mod tests {
         assert!(close(d, -Vec3::X), "{d:?}");
         assert!(close(ease_dir(a, b, 1.0), b));
         assert!(close(ease_dir(a, b, 0.0), a));
+    }
+
+    /// `n` frames of the car's time `dt` with the same reading; whether it is reversing.
+    fn run(w: &mut ReverseWatch, d: Drive, secs: f32) -> bool {
+        let n = (secs * 60.0).round() as usize;
+        for _ in 0..n {
+            w.step(d, 1.0 / 60.0);
+        }
+        w.on
+    }
+
+    fn drive(gear: i32, speed: f32, throttle: f32) -> Drive {
+        Drive {
+            gear,
+            speed,
+            throttle,
+        }
+    }
+
+    #[test]
+    fn reversing_is_reverse_gear_and_backwards_after_a_delay() {
+        // Backing up: not at once, then on.
+        let mut w = ReverseWatch::default();
+        assert!(!run(&mut w, drive(-1, -1.0, 0.2), 0.2));
+        assert!(run(&mut w, drive(-1, -1.0, 0.2), 0.15));
+        // About to: reverse held with the throttle at a standstill.
+        let mut w = ReverseWatch::default();
+        assert!(run(&mut w, drive(-1, 0.0, 0.4), 0.4));
+        // Reverse chosen, the car still and no throttle: not yet.
+        let mut w = ReverseWatch::default();
+        assert!(!run(&mut w, drive(-1, 0.0, 0.0), 3.0));
+        // Reverse chosen while still rolling forwards: no.
+        assert!(!run(&mut w, drive(-1, 2.0, 0.3), 3.0));
+    }
+
+    #[test]
+    fn a_hill_start_rolling_back_does_not_turn_the_camera() {
+        let mut w = ReverseWatch::default();
+        // First gear, rolling back down the slope, then pulling away.
+        assert!(!run(&mut w, drive(1, -0.8, 0.0), 2.0));
+        assert!(!run(&mut w, drive(1, -0.4, 0.5), 1.0));
+        // Neutral, rolling back: no either.
+        assert!(!run(&mut w, drive(0, -1.5, 0.0), 2.0));
+    }
+
+    #[test]
+    fn rocking_at_a_standstill_does_not_flick_the_camera() {
+        // In reverse, the car rocking a few cm/s either way with no throttle.
+        let mut w = ReverseWatch::default();
+        for k in 0..600 {
+            let v = 0.2 * (k as f32 * 0.4).sin();
+            assert!(!w.step(drive(-1, v, 0.0), 1.0 / 60.0));
+        }
+        // Rocking harder, back and forth every 0.1 s: never long enough either way.
+        let mut w = ReverseWatch::default();
+        for k in 0..600 {
+            let v = if (k / 6) % 2 == 0 { -0.5 } else { 0.5 };
+            assert!(!w.step(drive(-1, v, 0.0), 1.0 / 60.0));
+        }
+        // Once reversing, a rock forwards shorter than the delay keeps the view.
+        let mut w = ReverseWatch::default();
+        assert!(run(&mut w, drive(-1, -1.0, 0.2), 0.5));
+        for k in 0..600 {
+            let v = if (k / 12) % 2 == 0 { 0.5 } else { -0.5 };
+            assert!(w.step(drive(-1, v, 0.0), 1.0 / 60.0));
+        }
+    }
+
+    #[test]
+    fn going_forwards_again_turns_the_camera_back() {
+        let mut w = ReverseWatch::default();
+        assert!(run(&mut w, drive(-1, -1.5, 0.2), 0.5));
+        // Stopped in reverse, or in neutral: stays turned round.
+        assert!(run(&mut w, drive(-1, 0.0, 0.0), 2.0));
+        assert!(run(&mut w, drive(0, 0.0, 0.0), 2.0));
+        // First gear: back after the delay, even before the car moves.
+        assert!(run(&mut w, drive(1, 0.0, 0.0), 0.4));
+        assert!(!run(&mut w, drive(1, 0.0, 0.0), 0.15));
+        // Rolling forwards in reverse gear also counts as going forwards.
+        let mut w = ReverseWatch::default();
+        assert!(run(&mut w, drive(-1, -1.5, 0.2), 0.5));
+        assert!(!run(&mut w, drive(-1, 1.0, 0.0), 0.6));
+        // A paused car (no time passing) changes nothing.
+        let mut w = ReverseWatch::default();
+        for _ in 0..1000 {
+            w.step(drive(-1, -2.0, 0.5), 0.0);
+        }
+        assert!(!w.on);
+        // Settling takes the instant as it is (a jump in a replay).
+        w.settle(drive(-1, -2.0, 0.0));
+        assert!(w.on);
+        w.settle(drive(1, -2.0, 0.0));
+        assert!(!w.on);
+    }
+
+    /// The chase camera swung round a still car and back, over flat ground and over a
+    /// ground that climbs steeply ahead of the car: it goes round the car at its chase
+    /// distance (never through the body), stays over the ground, ends looking the other
+    /// way, and comes back.
+    #[test]
+    fn the_swing_goes_round_the_car_and_stays_over_the_ground() {
+        let grounds: [fn(Vec3) -> f32; 2] = [|_| 0.0, |p| (0.6 * p.x).max(0.0)];
+        for kind in crate::cars::CarKind::ALL {
+            let cc = kind.camera();
+            for ground in grounds {
+                let mut st = CamState::default();
+                let car = Vec3::ZERO;
+                let fwd = Vec3::X;
+                st.chase_dir = fwd;
+                st.chase_pos = car - fwd * cc.chase_back + Vec3::Y * cc.chase_up;
+                let dt = 1.0 / 60.0;
+                let check = |st: &mut CamState, to: f32| {
+                    let mut view = fwd;
+                    for _ in 0..90 {
+                        st.swing = if to > st.swing {
+                            (st.swing + dt / SWING_S).min(to)
+                        } else {
+                            (st.swing - dt / SWING_S).max(to)
+                        };
+                        let e = st.reverse_swing();
+                        view = chase_follow(st, car, fwd, Vec3::ZERO, e, dt, &cc, ground);
+                        let p = st.chase_pos;
+                        let flat = Vec3::new(p.x, 0.0, p.z).length();
+                        assert!(
+                            flat > 0.97 * cc.chase_back,
+                            "{kind:?}: {flat:.2} m from the car at e {e:.2}"
+                        );
+                        assert!(p.y >= ground(p) + 0.4 - 1e-4, "{kind:?}: in the ground");
+                        assert!(
+                            p.y >= cc.chase_up - 1e-3,
+                            "{kind:?}: below the chase height"
+                        );
+                    }
+                    view
+                };
+                let view = check(&mut st, 1.0);
+                assert!(close(view, -fwd), "{kind:?}: {view:?}");
+                assert!(st.chase_pos.x > 0.97 * cc.chase_back, "{kind:?}: not ahead");
+                let view = check(&mut st, 0.0);
+                assert!(close(view, fwd), "{kind:?}: {view:?}");
+                assert!(
+                    st.chase_pos.x < -0.97 * cc.chase_back,
+                    "{kind:?}: not behind"
+                );
+            }
+        }
+    }
+
+    /// Not reversing (or the option off), the chase camera is what it was before the
+    /// reverse view: the same heading and position frame by frame.
+    #[test]
+    fn no_swing_leaves_the_chase_camera_as_it_was() {
+        let cc = crate::cars::CarKind::ALL[0].camera();
+        let mut st = CamState::default();
+        let (mut dir, mut pos) = (Vec3::X, Vec3::new(-6.0, 2.0, 0.0));
+        st.chase_dir = dir;
+        st.chase_pos = pos;
+        for k in 0..240 {
+            let t = k as f32 / 60.0;
+            let car = Vec3::new(8.0 * t, 0.0, 0.5 * t * t);
+            let fwd = dir_of(0.3 * t);
+            let vel = dir_of(0.4 * t) * 8.0;
+            let dt = 1.0 / 60.0;
+            let view = chase_follow(&mut st, car, fwd, vel, 0.0, dt, &cc, |_| 0.0);
+            // (The chase update as it was written before.)
+            dir = ease_dir(dir, chase_target_dir(fwd, vel), 1.0 - (-dt * 3.0).exp());
+            let target = car - dir * cc.chase_back + Vec3::Y * cc.chase_up;
+            pos = pos.lerp(target, 1.0 - (-dt * 8.0).exp());
+            pos.y = pos.y.max(0.4);
+            assert!((view - dir).length() < 1e-4 && (st.chase_pos - pos).length() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn reverse_view_is_saved_and_read_with_the_quality() {
+        for r in ReverseView::ALL {
+            assert_eq!(ReverseView::parse(r.key()), Some(r));
+        }
+        assert_eq!(
+            ReverseView::parse(" Overhead "),
+            Some(ReverseView::Overhead)
+        );
+        assert_eq!(ReverseView::parse("sideways"), None);
+        assert_eq!(ReverseView::default(), ReverseView::Turn);
+        let dir = std::env::temp_dir().join(format!("m7-revview-{}", std::process::id()));
+        let path = dir.join("graphics.json");
+        let _ = std::fs::remove_file(&path);
+        use crate::quality::{save_setting, saved_setting};
+        assert_eq!(saved_setting(&path, "reverse_view"), None);
+        save_setting(&path, "quality", "high");
+        save_setting(&path, "reverse_view", ReverseView::Overhead.key());
+        // Each kept when the other is saved.
+        assert_eq!(saved_setting(&path, "quality").as_deref(), Some("high"));
+        save_setting(&path, "quality", "low");
+        assert_eq!(
+            saved_setting(&path, "reverse_view").and_then(|v| ReverseView::parse(&v)),
+            Some(ReverseView::Overhead)
+        );
+        assert_eq!(saved_setting(&path, "quality").as_deref(), Some("low"));
+        // A file of an older version (quality only) or a broken one: turn round.
+        std::fs::write(&path, "{\"quality\":\"medium\"}\n").unwrap();
+        assert_eq!(saved_setting(&path, "reverse_view"), None);
+        std::fs::write(&path, "not json").unwrap();
+        save_setting(&path, "reverse_view", "off");
+        assert_eq!(saved_setting(&path, "reverse_view").as_deref(), Some("off"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The chase camera turns round when you reverse: once reverse is engaged and the car moves
+  backwards (or the throttle is held in reverse at a standstill) it swings round the car
+  in about 0.7 s to look the way the car goes, and swings back when you go forwards again.
+  A short delay and the gear, not the speed alone, keep it still on a hill start rolling
+  back or a car rocking at a standstill. The drawer's new **Reverse view** row chooses
+  **turn round** (the default), **overhead** (straight above the car, nose up) or
+  **off**, saved with the graphics quality; `--reverse-view` sets it for one run. Replays
+  turn the camera where the drive did. `--autodrive-reverse` backs the car straight up,
+  for pictures.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
