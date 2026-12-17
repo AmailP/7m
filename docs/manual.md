@@ -893,10 +893,13 @@ and the **Reverse view** row (below).
 
 When you reverse, the chase camera swings round the car in about 0.7 s to look the way
 the car is going, and swings back when you go forwards again. It turns once reverse is
-engaged and the car has moved backwards (faster than 0.3 m/s), or you have held the
-throttle in reverse at a standstill, for 0.3 s; it turns back once you choose a forward
-gear or the car moves forwards, for 0.5 s. Neutral changes nothing, so a car rolling
-back in first gear on a hill start, or rocking on its springs, keeps the usual view.
+engaged and the car is not going forwards faster than 3 km/h (backing up, standing
+still, or still creeping forwards when you chose R), for 0.3 s. It turns back the same
+way round: a forward gear engaged and the car not going backwards faster than 3 km/h,
+for 0.3 s. Anything else leaves the view as it is: neutral, R while the car still rolls
+forwards faster than 3 km/h, a forward gear while it still rolls back faster. Only R
+turns the view round, so a car rolling back in first on a hill start keeps the usual
+view, and a quick shift through R does not turn it.
 The **Reverse view** row in the drawer's **Engine & setups** tab chooses: **turn round**
 (the default), **overhead** (the camera rises to straight above the car, 12 m up, nose
 at the top of the screen; handy for a parking gap), or **off** (the camera stays behind

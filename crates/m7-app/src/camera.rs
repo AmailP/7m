@@ -93,31 +93,24 @@ impl ReverseView {
     }
 }
 
-/// What the reverse watch reads of the car: the gear (-1 reverse, 0 neutral), the forward
-/// speed of the body [m/s] (negative going backwards) and the throttle sent to the
-/// physics (0..1). Live from the sim, in a replay from the recorded channels, so a replay
-/// turns the camera where the drive did.
+/// What the reverse watch reads of the car: the gear (-1 reverse, 0 neutral) and the
+/// forward speed of the body [m/s] (negative going backwards). Live from the sim, in a
+/// replay from the recorded channels, so a replay turns the camera where the drive did.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drive {
     pub gear: i32,
     pub speed: f32,
-    pub throttle: f32,
 }
 
-/// Speed [m/s] that counts as moving, either way. An estimate: a fifth of the 1.5-2 m/s
-/// a car creeps at in reverse on idle with the clutch home (idle about 850 rpm through a
-/// reverse ratio of about 3.5 and a final drive of about 4 turns a 0.6 m tyre about once a
-/// second), and well above the few cm/s a car stopped on its springs rocks at.
-const MOVING: f32 = 0.3;
-/// Throttle (0..1) that counts as pressed: an estimate, clear of a foot resting on the
-/// pedal and of a trigger's noise, far below the pedal a driver gives to pull away.
-const PRESSED: f32 = 0.1;
-/// How long [s] the car must keep reversing before the camera turns, and keep going
-/// forwards before it turns back: estimates, long enough that a tap of the throttle or a
-/// rock on the springs does nothing, short enough that the view has turned before the car
-/// has gone a car's length at creeping speed.
+/// Speed [m/s] the car may still be rolling the other way when the gear is chosen: 3 km/h,
+/// the owner's figure (a walking pace: R chosen before the car has quite stopped still
+/// turns the view, and first chosen before it has quite stopped turns it back).
+const ROLLING: f32 = 3.0 / 3.6;
+/// How long [s] the gear and speed must hold before the camera turns, either way (the
+/// same both ways, as the rules are mirror images): an estimate, long enough that a quick
+/// shift through R or first does nothing, short enough that the view has turned before
+/// the car has gone a car's length at creeping speed.
 const TURN_AFTER: f32 = 0.3;
-const BACK_AFTER: f32 = 0.5;
 /// Time [s] the chase camera takes to swing round (or rise above the car): an estimate,
 /// quick enough to see where the car goes, slow enough to keep one's bearings.
 pub const SWING_S: f32 = 0.7;
@@ -132,10 +125,12 @@ pub const OVERHEAD_H: f32 = 12.0;
 pub const OVERHEAD_BEHIND: f32 = 2.5;
 
 /// Whether the car is reversing, with a delay and hysteresis so the camera does not flick:
-/// it is once reverse is engaged and the car moves backwards, or is about to (reverse
-/// held with the throttle at a standstill), for `TURN_AFTER`; it stops once a forward gear
-/// is chosen or the car moves forwards, for `BACK_AFTER`. Neutral changes nothing, and a
-/// car rolling back in a forward gear (a hill start) is not reversing.
+/// it is once reverse is engaged and the car is not going forwards faster than `ROLLING`
+/// (backing up, standing, or still creeping forwards), for `TURN_AFTER`; it stops, the
+/// mirror image, once a forward gear is engaged and the car is not going backwards faster
+/// than `ROLLING`, for the same time. Anything else (neutral, R while still rolling
+/// forwards faster, first while still rolling back faster) leaves it as it is. Only R turns
+/// the view round, so a car rolling back in first on a hill start is not reversing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReverseWatch {
     pub on: bool,
@@ -145,12 +140,12 @@ pub struct ReverseWatch {
 impl ReverseWatch {
     /// The car wants the reverse view this instant.
     fn reversing(d: Drive) -> bool {
-        d.gear < 0 && (d.speed < -MOVING || (d.throttle > PRESSED && d.speed < MOVING))
+        d.gear < 0 && d.speed <= ROLLING
     }
 
-    /// The car is going forwards this instant.
+    /// The car wants the forward view this instant.
     fn forwards(d: Drive) -> bool {
-        d.gear > 0 || d.speed > MOVING
+        d.gear > 0 && d.speed >= -ROLLING
     }
 
     /// Advance by `dt` seconds of the car's time (sim or replay time, so pauses hold it).
@@ -164,7 +159,7 @@ impl ReverseWatch {
             self.held = 0.0;
         } else {
             self.held += dt.max(0.0);
-            if self.held >= if self.on { BACK_AFTER } else { TURN_AFTER } {
+            if self.held >= TURN_AFTER {
                 self.on = want;
                 self.held = 0.0;
             }
@@ -799,14 +794,13 @@ fn update_camera(
 
     // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
     // steps, entering / leaving replay.
-    // Reversing: from the gear, speed and throttle of the car shown, stepped in its own
+    // Reversing: from the gear and speed of the car shown, stepped in its own
     // time (sim or replay time), so a replay turns the camera where the drive did.
     let (drive, car_t) = match rewind.shown() {
         Some(v) => (
             Drive {
                 gear: v.ch[crate::rewind::ch::GEAR].round() as i32,
                 speed: v.ch[crate::rewind::ch::SPEED] / 3.6,
-                throttle: v.ch[crate::rewind::ch::THR],
             },
             rewind.head.t,
         ),
@@ -816,7 +810,6 @@ fn update_camera(
                 Drive {
                     gear: t.gear,
                     speed: t.speed as f32,
-                    throttle: sim.0.controls.throttle as f32,
                 },
                 sim.0.car.time(),
             )
@@ -1070,87 +1063,109 @@ mod tests {
         w.on
     }
 
-    fn drive(gear: i32, speed: f32, throttle: f32) -> Drive {
-        Drive {
-            gear,
-            speed,
-            throttle,
-        }
+    fn drive(gear: i32, speed: f32) -> Drive {
+        Drive { gear, speed }
     }
 
     #[test]
-    fn reversing_is_reverse_gear_and_backwards_after_a_delay() {
+    fn reversing_is_reverse_gear_and_not_going_forwards_after_a_delay() {
         // Backing up: not at once, then on.
         let mut w = ReverseWatch::default();
-        assert!(!run(&mut w, drive(-1, -1.0, 0.2), 0.2));
-        assert!(run(&mut w, drive(-1, -1.0, 0.2), 0.15));
-        // About to: reverse held with the throttle at a standstill.
+        assert!(!run(&mut w, drive(-1, -1.0), 0.2));
+        assert!(run(&mut w, drive(-1, -1.0), 0.15));
+        // Reverse chosen at a standstill: on, throttle or not.
         let mut w = ReverseWatch::default();
-        assert!(run(&mut w, drive(-1, 0.0, 0.4), 0.4));
-        // Reverse chosen, the car still and no throttle: not yet.
+        assert!(run(&mut w, drive(-1, 0.0), 0.35));
+        // Reverse chosen while still creeping forwards at 2 km/h: on.
         let mut w = ReverseWatch::default();
-        assert!(!run(&mut w, drive(-1, 0.0, 0.0), 3.0));
-        // Reverse chosen while still rolling forwards: no.
-        assert!(!run(&mut w, drive(-1, 2.0, 0.3), 3.0));
+        assert!(run(&mut w, drive(-1, 2.0 / 3.6), 0.35));
+        // ... but not while still going forwards at 5 km/h.
+        let mut w = ReverseWatch::default();
+        assert!(!run(&mut w, drive(-1, 5.0 / 3.6), 3.0));
+        // A quick shift through R (shorter than the delay): no.
+        let mut w = ReverseWatch::default();
+        assert!(!run(&mut w, drive(-1, 0.0), 0.2));
+        assert!(!run(&mut w, drive(1, 0.0), 1.0));
     }
 
     #[test]
     fn a_hill_start_rolling_back_does_not_turn_the_camera() {
         let mut w = ReverseWatch::default();
         // First gear, rolling back down the slope, then pulling away.
-        assert!(!run(&mut w, drive(1, -0.8, 0.0), 2.0));
-        assert!(!run(&mut w, drive(1, -0.4, 0.5), 1.0));
+        assert!(!run(&mut w, drive(1, -0.8), 2.0));
+        assert!(!run(&mut w, drive(1, -0.4), 1.0));
         // Neutral, rolling back: no either.
-        assert!(!run(&mut w, drive(0, -1.5, 0.0), 2.0));
+        assert!(!run(&mut w, drive(0, -1.5), 2.0));
     }
 
     #[test]
     fn rocking_at_a_standstill_does_not_flick_the_camera() {
-        // In reverse, the car rocking a few cm/s either way with no throttle.
-        let mut w = ReverseWatch::default();
-        for k in 0..600 {
-            let v = 0.2 * (k as f32 * 0.4).sin();
-            assert!(!w.step(drive(-1, v, 0.0), 1.0 / 60.0));
-        }
-        // Rocking harder, back and forth every 0.1 s: never long enough either way.
+        // In first gear, rocking either way: never turns.
         let mut w = ReverseWatch::default();
         for k in 0..600 {
             let v = if (k / 6) % 2 == 0 { -0.5 } else { 0.5 };
-            assert!(!w.step(drive(-1, v, 0.0), 1.0 / 60.0));
+            assert!(!w.step(drive(1, v), 1.0 / 60.0));
         }
-        // Once reversing, a rock forwards shorter than the delay keeps the view.
-        let mut w = ReverseWatch::default();
-        assert!(run(&mut w, drive(-1, -1.0, 0.2), 0.5));
-        for k in 0..600 {
-            let v = if (k / 12) % 2 == 0 { 0.5 } else { -0.5 };
-            assert!(w.step(drive(-1, v, 0.0), 1.0 / 60.0));
+        // In reverse, rocking a few cm/s or half a metre a second either way: turned
+        // round once, then held without a flicker.
+        for amp in [0.05, 0.5] {
+            let mut w = ReverseWatch::default();
+            assert!(run(&mut w, drive(-1, 0.0), 0.35));
+            for k in 0..600 {
+                let v = if (k / 6) % 2 == 0 { -amp } else { amp };
+                assert!(w.step(drive(-1, v), 1.0 / 60.0));
+            }
+        }
+        // Hovering about 3 km/h forwards in reverse, crossing it every 0.2 s: stays as it
+        // was, either way (each side is shorter than its delay).
+        for start in [false, true] {
+            let mut w = ReverseWatch::default();
+            w.on = start;
+            for k in 0..600 {
+                let v = ROLLING + if (k / 12) % 2 == 0 { -0.1 } else { 0.1 };
+                assert_eq!(w.step(drive(-1, v), 1.0 / 60.0), start);
+            }
         }
     }
 
     #[test]
-    fn going_forwards_again_turns_the_camera_back() {
+    fn a_forward_gear_turns_the_camera_back_the_mirror_image() {
         let mut w = ReverseWatch::default();
-        assert!(run(&mut w, drive(-1, -1.5, 0.2), 0.5));
+        assert!(run(&mut w, drive(-1, -1.5), 0.5));
         // Stopped in reverse, or in neutral: stays turned round.
-        assert!(run(&mut w, drive(-1, 0.0, 0.0), 2.0));
-        assert!(run(&mut w, drive(0, 0.0, 0.0), 2.0));
-        // First gear: back after the delay, even before the car moves.
-        assert!(run(&mut w, drive(1, 0.0, 0.0), 0.4));
-        assert!(!run(&mut w, drive(1, 0.0, 0.0), 0.15));
-        // Rolling forwards in reverse gear also counts as going forwards.
+        assert!(run(&mut w, drive(-1, 0.0), 2.0));
+        assert!(run(&mut w, drive(0, 0.0), 2.0));
+        // Rolling forwards in reverse gear, even fast: stays (only first turns it back).
+        assert!(run(&mut w, drive(-1, 2.0), 2.0));
+        // First gear at a standstill: back after the delay.
+        assert!(run(&mut w, drive(1, 0.0), 0.2));
+        assert!(!run(&mut w, drive(1, 0.0), 0.15));
+        // First chosen while still rolling back at 2 km/h: back.
         let mut w = ReverseWatch::default();
-        assert!(run(&mut w, drive(-1, -1.5, 0.2), 0.5));
-        assert!(!run(&mut w, drive(-1, 1.0, 0.0), 0.6));
+        w.on = true;
+        assert!(!run(&mut w, drive(1, -2.0 / 3.6), 0.35));
+        // ... but not while still rolling back at 5 km/h.
+        let mut w = ReverseWatch::default();
+        w.on = true;
+        assert!(run(&mut w, drive(1, -5.0 / 3.6), 3.0));
+        // Neutral changes nothing, either way, at any speed.
+        for on in [false, true] {
+            for v in [-3.0, -0.5, 0.0, 0.5, 3.0] {
+                let mut w = ReverseWatch::default();
+                w.on = on;
+                assert_eq!(run(&mut w, drive(0, v), 2.0), on);
+            }
+        }
         // A paused car (no time passing) changes nothing.
         let mut w = ReverseWatch::default();
         for _ in 0..1000 {
-            w.step(drive(-1, -2.0, 0.5), 0.0);
+            w.step(drive(-1, -2.0), 0.0);
         }
         assert!(!w.on);
         // Settling takes the instant as it is (a jump in a replay).
-        w.settle(drive(-1, -2.0, 0.0));
+        w.settle(drive(-1, -2.0));
         assert!(w.on);
-        w.settle(drive(1, -2.0, 0.0));
+        w.settle(drive(1, -2.0));
         assert!(!w.on);
     }
 
