@@ -2097,10 +2097,10 @@ mod tests {
             assert_eq!(kb.capture, Some((Action::Camera, 1)));
         }
         // A free key binds.
-        assert!(kb.key(&mut m, K::KeyU));
+        assert!(kb.key(&mut m, K::KeyZ));
         assert_eq!(
             m.keys(Action::Camera).collect::<Vec<_>>(),
-            [K::KeyC, K::KeyU]
+            [K::KeyC, K::KeyZ]
         );
         assert!(kb.capture.is_none());
         // Another action's key: says whose, waits for the click.

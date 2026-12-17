@@ -90,6 +90,7 @@ mod junction_view;
 mod keymap;
 mod layout;
 mod meshes;
+mod minimap;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
 mod origin;
@@ -567,6 +568,7 @@ fn run(args: Vec<String>) {
         camera::CameraPlugin,
         effects::EffectsPlugin,
         hud::HudPlugin,
+        minimap::MinimapPlugin,
         input::InputPlugin,
         audio::EngineAudioPlugin,
         drawer::DrawerPlugin,

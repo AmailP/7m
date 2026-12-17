@@ -15,6 +15,8 @@ slide comes out of the physics.
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
 
+![The minimap, top right: the road ahead from above, heading up](docs/img/minimap.png)
+
 ## Download and first run
 
 Version 0.2.1 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
