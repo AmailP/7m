@@ -559,9 +559,14 @@ pub mod brake_hw {
 
 pub fn brakes() -> BrakeParams {
     // Unassisted, no ABS, one line pressure front and rear: about 380 Nm front, 265 Nm
-    // rear per wheel at a 500 N pedal. Handbrake on the rear drums, 250 Nm per wheel
-    // (assumed).
-    BrakeParams { front_max: brake_hw::front_torque(), rear_max: brake_hw::rear_torque(), handbrake_max: 250.0, handbrake_axle: 1 }
+    // rear per wheel at a 500 N pedal. Handbrake on the rear drums by lever and cables
+    // (`handbrake_hw`, an estimated linkage): about 650 Nm per wheel.
+    BrakeParams {
+        front_max: brake_hw::front_torque(),
+        rear_max: brake_hw::rear_torque(),
+        handbrake_max: crate::driveline::handbrake_hw::drum_torque(brake_hw::SHOE_FACTOR, brake_hw::DRUM_RADIUS),
+        handbrake_axle: 1,
+    }
 }
 
 /// Cornering stiffness factor of a tyre at `pressure` against the reference pressure

@@ -306,6 +306,41 @@ self-test's figures), because the front tyres no longer spin as the weight moves
 The lever is meant for gravel, mud, sand and wet grass, where the tyres can slip enough
 to let the wind-up go (see [Off the road](#off-the-road)).
 
+### The handbrake
+
+The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
+wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
+them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80); the
+front wheels keep turning. Keys, buttons and the touch bar are all or
+nothing: the lever is fully up while held (it takes about a tenth of a second to get
+there) and down when released.
+
+- With the rears locked the tail has almost no side grip: with any steering on, the car
+  turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
+  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later.
+  The cup hatchback in race trim has a longer handbrake lever than the road car: with
+  the road car's lever its slicks grip too well, and the loaded outside rear would
+  keep turning in a turn.
+- In a straight line the locked rears slow the car at 0.3 to 0.5 g (the roadster at
+  0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
+  100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
+  seconds (the city car 45 to 70 at 80 km/h).
+- How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
+  4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
+  the car goes. The saloon and the roadster drive their rear wheels, and in gear the
+  engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon and about
+  0.55 s on the roadster, against 0.15 to 0.45 s with the clutch pedal down. The game
+  lets the clutch go for you as the engine slows; with a clutch pedal, press it first.
+- The hatchback 4x4 with the lever **in** is another exception. Its rear axle is tied
+  rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
+  force is shared by all four tyres, none locks, and the car just brakes, harder than
+  in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
+- The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
+  lever. The defaults are 900 Nm on the roadster, 707 on the hatchback 4x4, 650 on the
+  city car, 1017 on the cup hatchback (688 as the road car) and 874 on the saloon. A
+  saved setup holds only the values that were changed, so one that set this row keeps
+  its own figure and every other setup gets the new default.
+
 ## Off the road
 
 Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards and

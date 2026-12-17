@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
+  saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
+  did on the roadster, and the fronts keep turning, so the handbrake turn works on
+  them. Their handbrake was an assumed 250 to 400 Nm per wheel, about half of what
+  locking takes; it now comes from an estimated lever-and-cable linkage (400 N at the
+  grip) and each car's own rear drums: 707, 650, 688 (the cup hatchback as the road
+  car) and 874 Nm. The race-trim cup hatchback has a longer lever of its own (9 to 1
+  against 7 to 1, an assumed part) for 1017 Nm: with the road car's lever its loaded
+  outside slick kept turning in a turn. The roadster is unchanged. One exception: with
+  the 4x4's lever in nothing locks (the coupled axles share the handbrake over four
+  tyres). A saved setup that set the drawer's **Handbrake torque** itself keeps
+  its figure.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
