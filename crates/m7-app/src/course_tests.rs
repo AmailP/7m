@@ -1824,7 +1824,7 @@ fn reset_is_never_far_on_the_loop() {
         let tags = crate::courses::tag_route(&course.steps, &pts, start);
         for (q, &tag) in pts.iter().zip(&tags) {
             let (p, _, _) = course
-                .safe_spot(*q, Some(tag), &course.cones)
+                .safe_spot(*q, Some(tag), &course.cones, None)
                 .unwrap_or_else(|| panic!("{} at {q:?}: no spot", r.key));
             let d = (p[0] - q[0]).hypot(p[1] - q[1]);
             if d > worst.0 {
@@ -2490,7 +2490,7 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 /// unloaded driven wheel spinning: the roadster, the cup hatchback on either tyres, the
 /// saloon). None of the careful pace's laps, sections or crossings leaves a car astride
 /// one (`a_fair_lap_for_every_car`, `every_car_on_every_b_line`,
-/// `windrows_are_crossed_and_climbed`); OPEN: the owner decides whether this stands.
+/// `windrows_are_crossed_and_climbed`). The owner's call: it stands, R brings them back.
 const BEACHED_ASTRIDE: [&str; 4] = [
     "roadster",
     "cup hatchback, slicks",
@@ -2559,4 +2559,88 @@ fn the_4x4_drives_the_loops_ruts_either_lever() {
         assert!(l.done.is_some(), "{name}: stuck {:?} {}", l.stuck, l.why);
         assert_eq!(l.floor, 0.0, "{name}");
     }
+}
+
+/// R from the land beyond a windrow (a car that went over one and is stuck or beached
+/// outside it): along every way of the Scrub Loop every 10 m, either side, 2 m past the
+/// windrow's outer foot, the spot R picks (no run going: any spot) is on that way, within
+/// its half width and a metre of its line, and no further than R from the way there
+/// would put the car, plus the step out. (The owner's call: no gaps in the windrows;
+/// R brings a car back.)
+#[test]
+fn r_from_beyond_a_windrow_is_back_on_the_way() {
+    let c = Circuit::shared();
+    let course = Course::circuit(c, 0);
+    let is_row = |q: [f64; 2]| {
+        c.area
+            .piece_at(q[0], q[1])
+            .is_some_and(|p| p.key == "circuit-windrow")
+    };
+    let d = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let (mut n, mut worst_back, mut worst_off) = (0, 0.0f64, 0.0f64);
+    let mut bad = Vec::new();
+    for r in &c.routes {
+        let p = &r.pts;
+        for i in (1..p.len() - 1).step_by(10) {
+            let (a, b) = (p[i - 1], p[i + 1]);
+            let l = d(a, b).max(1e-9);
+            for side in [-1.0, 1.0] {
+                let nrm = [-(b[1] - a[1]) / l * side, (b[0] - a[0]) / l * side];
+                let at = |o: f64| [p[i][0] + o * nrm[0], p[i][1] + o * nrm[1]];
+                // Out to the windrow (no other way's piece first), then over it.
+                let mut o = 0.5;
+                while o < 14.0 && !is_row(at(o)) {
+                    o += 0.25;
+                }
+                if o >= 14.0 {
+                    continue;
+                }
+                while is_row(at(o)) {
+                    o += 0.25;
+                }
+                let q = at(o + 2.0);
+                // On the land there (not another way's ground or a bank's).
+                if c.area
+                    .piece_at(q[0], q[1])
+                    .is_some_and(|x| x.key != "circuit-verge")
+                    || !c.area.holds(q[0], q[1])
+                {
+                    continue;
+                }
+                n += 1;
+                // (The line the car was on before it went over: this way's.)
+                let was_on = course.line_at(p[i]);
+                let Some((s, _, _)) = course.safe_spot(q, None, &[], was_on) else {
+                    bad.push(format!("{} {q:.0?}: no spot", r.key));
+                    continue;
+                };
+                let back = d(s, q);
+                let off = p.iter().map(|&x| d(x, s)).fold(f64::MAX, f64::min);
+                worst_back = worst_back.max(back);
+                worst_off = worst_off.max(off);
+                // Close: as close as R from the way beside it would put it, plus the
+                // step out to the land (where the way has no level spot near, as on the
+                // moguls or the hill, both go further).
+                let from_way = course
+                    .safe_spot(p[i], None, &[], None)
+                    .map_or(f64::MAX, |(w, _, _)| d(w, p[i]));
+                if off > crate::circuit::STD + 1.0 || back > from_way + d(q, p[i]) + 1.0 {
+                    bad.push(format!(
+                        "{} {q:.0?}: to {s:.0?}, {back:.1} m away, {off:.1} m off its line",
+                        r.key
+                    ));
+                }
+            }
+        }
+    }
+    println!(
+        "R beyond a windrow: {n} points, the spot at most {worst_back:.1} m away and \
+         {worst_off:.1} m off the way's line; {} not back on their way",
+        bad.len()
+    );
+    for b in bad.iter().take(30) {
+        println!("  {b}");
+    }
+    assert!(n > 100, "{n}");
+    assert!(bad.is_empty());
 }

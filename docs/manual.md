@@ -613,7 +613,8 @@ crossing; each car gets over one running off at the careful pace and back onto t
 track from the land with a run-up of about 25 m (the cup hatchback on slicks easing off
 the line, square on or at 45°). Left astride one, its floor on the crest, the 4x4 and
 the city car drive off, but the roadster, the cup hatchback and the saloon stay beached:
-an unloaded driven wheel spins on its open differential.
+an unloaded driven wheel spins on its open differential. R brings them back onto the
+way (5 s with the clock running); the windrows have no gaps for driving back in.
 
 1. **Start / finish**: the chequered banner over the line on the home straight.
 2. **Water splash**: a dip 30 cm deep with a firm wet gravel bed. There is no water: the
@@ -809,8 +810,9 @@ challenge or split.
   thin loam count as firm) and at least 3 m from the cones, the posts and the
   parked cars. That is usually within a few metres, at most a few tens (about 38 m
   back to the hill's foot from the crest and the top of the ruts). It keeps the car on
-  the line it is on: from a B lane or a joker to a spot on a B lane, from the track to
-  the track (on the log steps' A line back down the steps, never onto their lane). It
+  the line it is on: from a B lane or its joker to a spot on that lane, from the track to
+  the track (on the log steps' A line back down the steps, never onto their lane), and
+  from the land beyond a windrow back onto the way it left, beside where it went off. It
   never puts the car past a station or challenge line it has not crossed, so pressing it
   again and again never carries it past one; the one exception is a station's end line
   when the car is stuck in the station's last metres (the sand berm's, say): R puts it

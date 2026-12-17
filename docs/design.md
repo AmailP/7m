@@ -2141,9 +2141,15 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   throttle, at 15 m not at all). Left astride the crest, its floor on it, the 4x4 and the
   city car drive off and the roadster, the cup hatchback and the saloon stay beached, an
   unloaded driven wheel spinning on its open differential (`a_car_left_on_a_windrow_gets_off`,
-  `BEACHED_ASTRIDE`; OPEN, the owner's call: no careful run leaves a car there). Lined
-  stretches run up to 493 m along one side (the home straight through the splash), so a
-  car on the land can be some 250 m from a gap along it (OPEN).
+  `BEACHED_ASTRIDE`; no careful run leaves a car there). Lined stretches run up to 493
+  m along one side (the home straight through the splash), so a car on the land can be
+  some 250 m from a gap along it (`windrow_gap_survey`). The owner's call on both: no
+  gaps, R brings the car back. From the land beyond a windrow R goes back to the line
+  the car was last on (A, or that B lane with its joker: `Runs::was_on`,
+  `Course::line_at`), not to the nearest way, which beside two close ways can be the
+  other: checked every 10 m along every way, either side, 2 m past the windrow's foot,
+  322 points, every spot on the way left and no further than R from that way puts the
+  car plus the step out, at most 44 m (`r_from_beyond_a_windrow_is_back_on_the_way`).
 - **The mud hairpin's loam** (3 cm, `HAIRPIN_LOAM`) is a course-design choice, picked so
   every car gets round (at the hill's 10 cm no two-wheel-drive car turned it at full
   lock, at 5 cm all but the cup hatchback on slicks did), not a figure of any car or

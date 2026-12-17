@@ -119,6 +119,9 @@ pub struct Runs {
     last_tick: Option<(u64, u32, u32, u32, u32)>,
     /// Where the car was at the last tick seen (x, z).
     last_pos: Option<[f64; 2]>,
+    /// The line the car was last on in a place (`Course::line_at`; R from the land puts
+    /// it back on that one).
+    was_on: Option<&'static str>,
     /// Since when the car has been out of its run's place (sim time).
     out_since: Option<f64>,
     /// The cones' states (kept to fill each frame without allocating).
@@ -186,6 +189,7 @@ impl Runs {
             persist: false,
             last_tick: None,
             last_pos: None,
+            was_on: None,
             out_since: None,
             cones: Vec::new(),
             note: None,
@@ -443,6 +447,14 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
         return;
     }
     let o = observe(sim);
+    if let Some(b) = runs
+        .courses
+        .iter()
+        .find(|c| c.holds(o.pos))
+        .and_then(|c| c.line_at(o.pos))
+    {
+        runs.was_on = Some(b);
+    }
     if frame.reset {
         reset_on_course(runs, sim, o.pos);
         return;
@@ -800,7 +812,7 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         .filter_map(|i| sim.cones.get(course.cone_offset + i))
         .map(|c| [c.x.x, c.x.z])
         .collect();
-    let spot = course.safe_spot(at, step, &cones);
+    let spot = course.safe_spot(at, step, &cones, runs.was_on);
     match spot {
         Some((p, yaw, _)) => sim.teleport(p, yaw),
         None => sim.reset_in_place(),

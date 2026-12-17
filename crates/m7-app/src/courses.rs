@@ -39,7 +39,7 @@
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
-use crate::training::Area;
+use crate::training::{Area, Look};
 use std::f64::consts::TAU;
 
 /// Penalty per cone knocked over [s] (design choice).
@@ -399,6 +399,13 @@ impl Course {
         p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3]
     }
 
+    /// The line the car at `p` is on: "A", or the B lane's own key (a joker loop with
+    /// its lane); None on the land (no way's ground under it: the land, a bank, a
+    /// windrow) or off the place's ground.
+    pub fn line_at(&self, p: [f64; 2]) -> Option<&'static str> {
+        line_of(self.area()?, p)
+    }
+
     /// The place's ground (none on the coast road: a scene's, with no safe spots).
     pub fn area(&self) -> Option<&'static Area> {
         match self.place {
@@ -440,6 +447,7 @@ impl Course {
         car: [f64; 2],
         step: Option<usize>,
         cones: &[[f64; 2]],
+        was_on: Option<&'static str>,
     ) -> Option<([f64; 2], f64, usize)> {
         let area = self.area()?;
         let past_end = |tag: usize| {
@@ -463,10 +471,14 @@ impl Course {
         };
         // On the line the car is on: a car on a B lane back on a B lane, a car off one
         // not onto one (beside the log steps, their lane is nearer than any level spot of
-        // the steps, and the lane is the other line). Only if there is no such spot,
-        // anywhere.
-        let line = |p: [f64; 2]| on_b_lane(area, p);
-        let car_line = line(car);
+        // the steps, and the lane is the other line), and on the same lane; a car on the
+        // land (over a windrow, off a bank) back on the line it was last on (`was_on`,
+        // `Course::line_at`), else the one of the spot nearest it. Only if there is no
+        // such spot, anywhere.
+        let line = |p: [f64; 2]| line_of(area, p);
+        let car_line = line(car)
+            .or(was_on)
+            .or_else(|| near.first().and_then(|(_, s)| line(s.p)));
         near.iter()
             .map(|(_, s)| *s)
             .find(|s| line(s.p) == car_line && ok(s))
@@ -475,10 +487,16 @@ impl Course {
     }
 }
 
-/// Whether `p` is on a B line's own ground (a lane or a joker: `circuit-b-…`).
-fn on_b_lane(area: &Area, p: [f64; 2]) -> bool {
-    area.piece_at(p[0], p[1])
-        .is_some_and(|q| q.key.starts_with("circuit-b-"))
+/// The line at `p` (`Course::line_at`).
+fn line_of(area: &Area, p: [f64; 2]) -> Option<&'static str> {
+    let q = area
+        .piece_at(p[0], p[1])
+        .filter(|q| !matches!(q.look, Look::Scrub | Look::Windrow))?;
+    Some(if q.key.starts_with("circuit-b-") {
+        q.key.strip_suffix("-joker").unwrap_or(q.key)
+    } else {
+        "A"
+    })
 }
 
 /// Firm and level for a car put down at `p` facing `yaw` (`Course::safe_spot`).
