@@ -26,6 +26,7 @@ pub mod spec;
 pub mod street;
 pub mod steep;
 pub mod underpass;
+pub mod water;
 pub mod structures;
 pub mod terraces;
 
@@ -607,12 +608,16 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         c
     };
     prog("cleaning the terrain model");
-    let (mut grid, sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
-    grid.quantise();
+    let (mut grid, mut sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
     report.push(format!(
         "terrain grid {} x {} at {} m; no-data pixels: {} sea (seabed made), {} land holes filled",
         grid.nx, grid.nz, grid.cell, n_sea, n_holes
     ));
+    // Lakes and reservoirs, each at its own level; their nodes join the water mask the
+    // land cover is made from.
+    let waters = water::make(&input::read_water(dir, &frame)?, &mut grid, cop.as_ref(), panorama::PANO_REACH, &mut sea);
+    report.extend(waters.report.iter().cloned());
+    grid.quantise();
 
     prog("the route");
     // The route.
@@ -678,7 +683,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         origin_utm: m.origin_utm,
         origin_latlon: m.origin_latlon,
         start: [start_p[0], start_p[1], start_yaw],
-        sea_level: 0.0,
+        // (a scene with no coastline has no sea)
+        sea_level: if coast.is_empty() { crate::format::NO_SEA } else { 0.0 },
+        waters: waters.list.clone(),
+        water: Default::default(),
         grid,
         cover,
         roads: Vec::new(),
@@ -1719,6 +1727,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     prog("panorama");
     scene.panorama = panorama::build(&scene.grid, cop.as_ref());
+    scene.water = waters.cells(&scene.panorama, &scene.grid);
+    if !scene.water.is_empty() {
+        let (n, up) = waters.bed_panorama(&mut scene.panorama, &scene.water, &scene.grid);
+        report.push(format!(
+            "waters in the panorama: {} cells of {} m under water, {n} of them outside the grid put 1 m under their level; {up} dry cells within 2 cells of them raised to 0.5 m over it",
+            scene.water.h.iter().filter(|v| **v != 0.0).count(),
+            scene.water.cell
+        ));
+    }
     if cop.is_some() {
         scene.attribution.push(panorama::ATTRIBUTION.into());
     }

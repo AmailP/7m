@@ -39,6 +39,10 @@ fn main() {
                 println!("start {:?}, origin utm {:?} latlon {:?}", s.start, s.origin_utm, s.origin_latlon);
                 println!("terrain lattice {} x {} nodes at {} m, {} of {} tiles of {} m present; far field {} x {} at {} m", g.nx, g.nz, g.cell, g.tile_count(), g.tx * g.tz, g.tile as f64 * g.cell, g.far.nx, g.far.nz, g.far.cell);
                 println!("roads {}, samples {}, trees {}, buildings {}, structures {}, patches {}, props {}, places {}", s.roads.len(), s.roads.iter().map(|r| r.samples.len()).sum::<usize>(), s.trees.len(), s.buildings.len(), s.structures.len(), s.patches.len(), s.props.len(), s.places.len());
+                println!("sea: {}; lakes and reservoirs: {}", if s.has_sea() { format!("at {} m", s.sea_level) } else { "none".into() }, s.waters.len());
+                for w in &s.waters {
+                    println!("  water {} at {:.2} m", w.name, w.level);
+                }
                 for p in &s.places {
                     println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
                 }

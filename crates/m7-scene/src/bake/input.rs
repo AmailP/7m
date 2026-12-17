@@ -171,6 +171,86 @@ fn read_osm_file(p: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), 
     Ok((ways, nodes))
 }
 
+/// A water area of OSM (`natural=water`): a closed way, or a multipolygon relation with
+/// its member ways joined into rings.
+#[derive(Clone, Debug)]
+pub struct WaterArea {
+    pub id: u64,
+    pub name: String,
+    /// The `water` tag (lake, reservoir, river, ...; empty if none).
+    pub kind: String,
+    /// Closed rings without the repeated last point: the outlines, and the islands in them.
+    pub outer: Vec<Vec<[f64; 2]>>,
+    pub inner: Vec<Vec<[f64; 2]>>,
+}
+
+/// Join open pieces into closed rings by their end points (equal to the centimetre, as OSM
+/// nodes shared by two ways are); pieces that do not close are dropped.
+fn join_rings(mut pieces: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
+    let key = |p: [f64; 2]| ((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64);
+    let mut rings = Vec::new();
+    while let Some(mut cur) = pieces.pop() {
+        loop {
+            if cur.len() >= 4 && key(cur[0]) == key(cur[cur.len() - 1]) {
+                cur.pop();
+                rings.push(cur);
+                break;
+            }
+            let end = key(cur[cur.len() - 1]);
+            let Some(j) = pieces.iter().position(|q| key(q[0]) == end || key(q[q.len() - 1]) == end) else { break };
+            let mut q = pieces.remove(j);
+            if key(q[0]) != end {
+                q.reverse();
+            }
+            cur.extend(q.into_iter().skip(1));
+        }
+    }
+    rings
+}
+
+/// The water areas of a scene, from `osm_water.json` if the data folder has one (Overpass
+/// JSON with `out geom`: ways and relations tagged `natural=water`, over the whole
+/// panorama): rings in the local frame. Sorted by OSM id (relations after ways).
+pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, String> {
+    let p = dir.join("osm_water.json");
+    if !p.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+    let line = |g: &serde_json::Value| -> Vec<[f64; 2]> {
+        g.as_array().map(|g| g.iter().filter_map(|q| Some(frame.latlon_to_local(q["lat"].as_f64()?, q["lon"].as_f64()?))).collect()).unwrap_or_default()
+    };
+    let mut out = Vec::new();
+    for e in v["elements"].as_array().ok_or(format!("{}: no elements", p.display()))? {
+        let tags = tags_of(e);
+        let tag = |k: &str| tags.iter().find(|t| t.0 == k).map(|t| t.1.clone()).unwrap_or_default();
+        if tag("natural") != "water" {
+            continue;
+        }
+        let id = e["id"].as_u64().unwrap_or(0);
+        let (outer, inner, rel) = if e["type"] == "way" {
+            (join_rings(vec![line(&e["geometry"])].into_iter().filter(|l| l.len() >= 4).collect()), Vec::new(), false)
+        } else if e["type"] == "relation" {
+            let (mut o, mut i) = (Vec::new(), Vec::new());
+            for m in e["members"].as_array().map(|m| m.as_slice()).unwrap_or(&[]) {
+                let l = line(&m["geometry"]);
+                if m["type"] == "way" && l.len() >= 2 {
+                    if m["role"] == "inner" { i.push(l) } else { o.push(l) }
+                }
+            }
+            (join_rings(o), join_rings(i), true)
+        } else {
+            continue;
+        };
+        if !outer.is_empty() {
+            out.push((rel, WaterArea { id, name: tag("name"), kind: tag("water"), outer, inner }));
+        }
+    }
+    out.sort_by_key(|(rel, w)| (*rel, w.id));
+    Ok(out.into_iter().map(|(_, w)| w).collect())
+}
+
 /// The DEM as a local-frame grid of pixel-centre samples (NaN = no data).
 pub struct Dem {
     pub x0: f64,
