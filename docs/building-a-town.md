@@ -131,3 +131,12 @@ changed.
   smoothed there too). Still wrong: the stair's sides are open blocks (no
   cheek walls) and the railing's posts carry no statues; the windows, the towers' tops,
   the cloister and the bishop's palace as in round 4.
+- Round 6: the cathedral's walls. The porch was drawn as a row of town houses in town
+  colours (the game splits a long building into fronts), the nave with a house's rows of
+  windows. Now the game draws a building of bare stone 10 m or more to its eaves as a
+  monument (`scenery_view::is_monument`; the baker's stone colours shared as
+  `format::STONE_WALLS`): whole, in its stone, with a row of narrow openings high up on
+  each wall. On the whole route that is only Cefalù's cathedral and three other tall stone
+  buildings of its old town; Castel di Tusa has none. Still wrong: the porch's three arches,
+  the towers' tops (arched openings, battlements, small spires), the statues on the
+  railing, the cloister and the bishop's palace.

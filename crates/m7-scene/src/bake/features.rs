@@ -281,7 +281,7 @@ const FLAT_MIN_AREA: f64 = 150.0;
 /// Flat roofs: light grey and cream.
 const FLAT: [[u8; 3]; 3] = [[196, 194, 188], [214, 208, 192], [184, 180, 172]];
 /// Ruins: rough stone.
-const STONE: [[u8; 3]; 3] = [[172, 160, 140], [160, 148, 128], [184, 170, 150]];
+const STONE: [[u8; 3]; 3] = crate::format::STONE_WALLS;
 
 fn pick<T: Copy>(v: &[T], r: f64) -> T {
     v[((r * v.len() as f64) as usize).min(v.len() - 1)]

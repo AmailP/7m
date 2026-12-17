@@ -509,6 +509,11 @@ pub struct Building {
     pub roof_rgb: [u8; 3],
 }
 
+/// The baker's bare-stone wall colours (castles, ruins, historic buildings and the
+/// cathedral, `bake::features`): the game draws a tall building in one of them as a
+/// monument, without a house's rows of windows (`scenery_view::house`).
+pub const STONE_WALLS: [[u8; 3]; 3] = [[172, 160, 140], [160, 148, 128], [184, 170, 150]];
+
 pub mod roof {
     pub const FLAT: u8 = 0;
     pub const GABLE: u8 = 1;

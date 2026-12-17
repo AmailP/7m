@@ -6,7 +6,7 @@ use crate::meshes::{cylinder, MeshBuilder};
 use crate::road_view::{hash, shade, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::bake::features::{dir_of, roof_planes, roof_rise, shelter_posts};
-use m7_scene::format::{prop, roof, wall, Building, Prop, Wall};
+use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};
 use m7_scene::{Scene, SceneTerrain};
 
 /// Mesh layers (after the road view's terrain 0, road 1, rails 2, trees 3).
@@ -229,6 +229,8 @@ pub(crate) fn building_mesh(
                 &TOWN
             };
             match long_axis(b) {
+                // (a monument is one building, not a row of houses)
+                _ if is_monument(b) => house(bld, &hb, k, false, None, pal),
                 Some(axis) if !low => long_block(bld, &hb, k, axis, pal),
                 Some(_) => {
                     // `low`: the same triangles, a town facade colour for the whole block.
@@ -945,6 +947,14 @@ pub(crate) fn inside_ring(pts: &[P2], p: P2) -> bool {
     c
 }
 
+/// A monument: a building of bare stone (`STONE_WALLS`) 10 m or more to its eaves - in
+/// the scenes, only Cefalù's cathedral and the old town's tallest stone buildings. Drawn
+/// whole (not as a row of houses), without a house's windows or door: a row of narrow
+/// openings high up on each wall.
+fn is_monument(b: &Building) -> bool {
+    STONE_WALLS.contains(&b.wall_rgb) && b.height >= 10.0
+}
+
 /// A house (or a flat-roofed block): foundation skirt, walls up to the roof line,
 /// windows and a door, the roof with a small overhang (gable / hip) or a coping (flat).
 /// In a village core (`core`) a long wall reads as a row of houses: every 6-10 m its own
@@ -1010,6 +1020,7 @@ fn house(
     // storeys taller and its upper windows tall, as the railway's buildings are)
     let station = crate::structures_view::is_station(b);
     let tall_station = station && b.height >= 7.0;
+    let monument = !station && is_monument(b);
     let (storeys, storey_h, win_h) = if tall_station {
         (2, 0.5 * (b.height - 0.4), 2.0)
     } else {
@@ -1189,6 +1200,16 @@ fn house(
                 Some(ins(a, c)),
             );
         };
+        if monument {
+            // Narrow openings every 5 m or so, 2.4 m tall, their heads 3 m under the eaves.
+            let m = (len / 5.0).floor() as usize;
+            bld.colour = WINDOW;
+            for wi in 0..m {
+                let u = len * (wi as f64 + 0.5) / m as f64;
+                face(u, eave - 5.4, eave - 3.0, 0.32, 0.035, bld);
+            }
+            continue;
+        }
         for s in 0..storeys {
             let y0 = b.floor + 0.95 + storey_h * s as f64;
             if y0 + win_h + 0.05 > eave - 0.15 {
