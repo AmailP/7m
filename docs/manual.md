@@ -326,7 +326,7 @@ there) and down when released.
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
   seconds (the city car 45 to 70 at 80 km/h).
 - How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
-  4x4 and the cup hatchback (0.15 to 0.55 s as the road car), later the faster
+  4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
   the car goes. The saloon and the roadster drive their rear wheels, and in gear the
   engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon and about
   0.55 s on the roadster, against 0.15 to 0.45 s with the clutch pedal down. The game

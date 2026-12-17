@@ -1,7 +1,7 @@
 //! The handbrake on every car: it works on the rear wheels only, and a full pull at speed
 //! in a straight line on dry tarmac locks both of them and leaves the front wheels turning
-//! (in a turn too). One test per car (the cup hatchback in both trims); each prints its numbers (`-- --nocapture`), and the
-//! figures in the manual's "The handbrake" are these.
+//! (in a turn too). One test per car (the cup hatchback in both trims); each prints its
+//! numbers (`-- --nocapture`), and the figures in the manual's "The handbrake" are these.
 //!
 //! What "locks" needs, for the figure printed beside the torque: a wheel under load `fz`
 //! holds off a brake torque up to its peak braking force times its radius,
@@ -455,8 +455,9 @@ fn saloon_handbrake_locks_the_rears_only() {
 }
 
 /// How much the result leans on the linkage's estimated figures: the same pulls with
-/// 10 % less handbrake torque on the four drum cars (straight, in gear, at 60, 100 and
-/// the top of the car's range). Printed, not asserted (the design
+/// 10 % less handbrake torque on the drum cars (straight, in gear, at 60, 100 and the
+/// top of the car's range; the race-trim cup hatchback in the turn as well, where 0.9 of
+/// its torque is about a lever of 8 to 1). Printed, not asserted (the design
 /// notes quote it): a car that no longer locks here locks only by a margin smaller than
 /// the uncertainty of the estimate.
 #[test]
@@ -476,11 +477,15 @@ fn a_tenth_weaker_linkage_reported() {
             println!("{name} at 0.9 of its handbrake ({:.0} Nm), {kmh} km/h in gear: both rears locked and held: {both} ({:.2} / {:.2} s)", p.brakes.handbrake_max, r.t_lock[0].unwrap_or(f64::NAN), r.t_lock[1].unwrap_or(f64::NAN));
         }
     }
+    let mut p = CarParams::cup_hatchback();
+    p.brakes.handbrake_max *= 0.9;
+    let r = pull(&p, false, 60.0, 0.0, 0.3);
+    println!("cup hatchback (race) at 0.9 of its handbrake ({:.0} Nm), the turn at 60 km/h: rears stopped after {:?} s, held {:?}, heading {:.0} deg", p.brakes.handbrake_max, r.t_lock, r.held, r.yaw_deg);
 }
 
 /// Why the race car has a lever of its own: with the production lever (7 to 1, 791 Nm)
 /// the slick on its loaded outside rear wheel does not stop in the turn at 60 km/h with
-/// 30 % of the lock, and the car turns less than half as far as the others.
+/// 30 % of the lock, and the car turns under 100 degrees where the others turn 135 or more.
 #[test]
 fn cup_hatchback_race_trim_with_the_production_lever_does_not_lock_the_outside_rear() {
     let mut p = CarParams::cup_hatchback();

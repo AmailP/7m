@@ -559,7 +559,10 @@ description, so a new car needs no change to the stepping code. The parts:
   production cables and drums): 4914 N a shoe and 1017 Nm on its race linings (the
   rear-line valve does not touch it). It was fitted after the owner drove the car with
   the production lever (791 Nm) and asked for more; the ratio is a choice of part, not
-  a measured one. The roadster keeps its set
+  a measured one. The production cables then carry 3600 N at the pin against 2800 N,
+  and each shoe gets 1.7 times the wheel cylinder's most; their stretch is not
+  modelled. With 10 % less torque (915 Nm, a lever of about 8 to 1) the race car still
+  locks both rears in the turn and turns as far (the handbrake test prints it). The roadster keeps its set
   900 Nm (no hardware behind it; the car is not to change).
   What this rests on. No drawing or measurement of any of these linkages was found: the
   three linkage figures are what such linkages usually are, not one car's, and the
@@ -582,8 +585,9 @@ description, so a new car needs no change to the stepping code. The parts:
   hatchback's road trim: on the last two the wheels lock as the car slows and
   the weight leaves them. With 10 % less torque all of them still lock both rears in a
   straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car), the saloon
-  after up to 1.1 s (the handbrake test prints it; the turn was not rerun).
-  In a turn (60 km/h, 30 % of the lock) every car locks both and turns 135 to 200
+  after up to 1.1 s (the handbrake test prints it; the turn was rerun for the race-trim cup hatchback
+  only).
+  In a turn (60 km/h, 30 % of the lock) every car locks both and turns about 135 to 200
   degrees in two seconds. With the production lever (791 Nm, 0.87 of the rest-load
   need) the race-trim cup hatchback locked only its inside rear there: the slick on
   the loaded outside wheel held the torque off and the car turned about 70 degrees
