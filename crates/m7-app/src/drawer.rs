@@ -621,9 +621,12 @@ pub(crate) fn drawer_ui(
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
     mut cam: ResMut<crate::camera::CamState>,
-    flags: Res<crate::UiFlags>,
-    choice: Res<crate::cars::CarChoice>,
-    touch: Res<crate::touch_view::TouchMode>,
+    // Read-only inputs go in as one group: a system takes at most 16 inputs.
+    (flags, choice, touch): (
+        Res<crate::UiFlags>,
+        Res<crate::cars::CarChoice>,
+        Res<crate::touch_view::TouchMode>,
+    ),
     mut runs: Option<ResMut<crate::course_run::Runs>>,
     mut styled: Local<bool>,
 ) -> Result {
