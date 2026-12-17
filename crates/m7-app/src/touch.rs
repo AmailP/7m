@@ -769,7 +769,7 @@ mod tests {
         assert!(close(t.frame(&l).steer, -1.0));
     }
 
-    /// The steering ring (radius `STEER_FULL_PT`, the full-lock travel) fits inside the
+    /// The steering track (`STEER_FULL_PT` either way, the full-lock travel) fits inside the
     /// steering area on the full screens of the iPads in landscape (Apple's published
     /// sizes): a thumb put down in the middle of it reaches full lock both ways on it. (On
     /// the smallest windows `hud_place` names, 868 x 632 and 792 x 467, it does not: the
@@ -778,10 +778,7 @@ mod tests {
     fn full_lock_fits_in_the_steering_area() {
         for s in [IPAD, Vec2::new(1133.0, 744.0), Vec2::new(1024.0, 768.0)] {
             let st = layout(s, IPAD_LANDSCAPE_INSETS, false).steer;
-            assert!(
-                st.width() >= 2.0 * STEER_FULL_PT && st.height() >= 2.0 * STEER_FULL_PT,
-                "{s}: {st:?}"
-            );
+            assert!(st.width() >= 2.0 * STEER_FULL_PT, "{s}: {st:?}");
         }
     }
 
