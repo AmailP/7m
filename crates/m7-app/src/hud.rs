@@ -78,8 +78,8 @@ struct ToastText;
 struct McpText;
 #[derive(Component)]
 struct ReplayTag;
-/// The timed run's readout on the circuit and in the yard (`course_run`): the panel and
-/// its text.
+/// The timed run's readout on the circuit, in the yard and on the coast road
+/// (`course_run`): the panel and its text.
 #[derive(Component)]
 pub struct RunPanel;
 #[derive(Component)]
@@ -692,7 +692,7 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                     t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
                 });
             });
-            // The timed run (circuit, yard), centred under the toasts.
+            // The timed run (circuit, yard, coast road), centred under the toasts.
             bar.spawn(Node {
                 width: percent(100),
                 justify_content: JustifyContent::Center,
@@ -1425,7 +1425,7 @@ mod tests {
 
 /// Latin letters without their accents (the HUD font is ASCII only); other characters
 /// become '-'.
-fn ascii(s: &str) -> String {
+pub(crate) fn ascii(s: &str) -> String {
     s.chars()
         .map(|c| match c {
             'à' | 'á' | 'â' => 'a',
@@ -1435,6 +1435,9 @@ fn ascii(s: &str) -> String {
             'ù' | 'ú' | 'û' => 'u',
             'À' | 'Á' => 'A',
             'È' | 'É' => 'E',
+            'Ì' | 'Í' => 'I',
+            'Ò' | 'Ó' => 'O',
+            'Ù' | 'Ú' => 'U',
             c if c.is_ascii() => c,
             _ => '-',
         })

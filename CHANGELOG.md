@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
+  castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places
+  (Camping Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi,
+  the level crossings of Santa Maria and Sant'Ambrogio, Bivio Castelbuono, Fiume Carbone,
+  Contrada San Cosimo), about 2 km apart. `--at lampare` or Y puts the car at the start.
+  Each split shows its time and the difference to the car's record. The course's points
+  are found by name in the scene when it loads, so a new scene file that moves the
+  finish moves the line; each record notes the course version it was set on, older
+  versions' records are kept, and times compare only like for like. Records by driver and
+  by car set-up (engine, tyres, gear changes, input aid, road roughness or wet) with their
+  splits, the day and the game's version, in `road_records.json`; the drawer's new
+  **Records** tab shows them and sets the driver's name (`--driver` for one run). A run
+  with a split missed, autodrive, a setup change on the way or a slowed clock (under
+  20 frames a second) is shown but not kept.
 - A minimap in the top right corner: the ground seen from straight above the car, heading
   up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
   through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a

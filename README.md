@@ -135,6 +135,13 @@ course from slalom and wet pad to a hill start and reversing into a parking gap
 
 ![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
 
+On the coast road a timed run goes from the Lampare at Castel di Tusa to Cefalù, 22.6 km
+with ten splits at named places on the way, and keeps records by car and by driver
+(`7m --scene tusa-cefalu --at lampare`; see
+[the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
+
+![The timed run on the coast road, 30 m before the Galleria Tonnara split](docs/img/coast-run.png)
+
 ![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the

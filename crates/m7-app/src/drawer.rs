@@ -139,6 +139,8 @@ pub enum Tab {
     Setups,
     Controller,
     Keyboard,
+    /// The timed runs' records and the driver's name (`road_board`).
+    Records,
 }
 
 impl Tab {
@@ -147,6 +149,7 @@ impl Tab {
         v.push(Tab::Setups);
         v.push(Tab::Controller);
         v.push(Tab::Keyboard);
+        v.push(Tab::Records);
         v
     }
 
@@ -156,6 +159,7 @@ impl Tab {
             Tab::Setups => "setups",
             Tab::Controller => "controller",
             Tab::Keyboard => "keyboard",
+            Tab::Records => "records",
         }
     }
 
@@ -165,6 +169,7 @@ impl Tab {
             Tab::Setups => "Engine & setups",
             Tab::Controller => "Controller",
             Tab::Keyboard => "Keyboard",
+            Tab::Records => "Records",
         }
     }
 
@@ -619,6 +624,7 @@ pub(crate) fn drawer_ui(
     flags: Res<crate::UiFlags>,
     choice: Res<crate::cars::CarChoice>,
     touch: Res<crate::touch_view::TouchMode>,
+    mut runs: Option<ResMut<crate::course_run::Runs>>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -693,6 +699,7 @@ pub(crate) fn drawer_ui(
                             choice.persist,
                             now,
                             &mut toasts,
+                            runs.as_deref_mut(),
                         );
                     });
             });
@@ -752,6 +759,7 @@ fn drawer_contents(
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
+    runs: Option<&mut crate::course_run::Runs>,
 ) {
     let def = control::defaults(sim.kind, sim.car.params());
     // Header.
@@ -797,7 +805,7 @@ fn drawer_contents(
                 Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
                     t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
-                Tab::Setups | Tab::Controller => false,
+                Tab::Setups | Tab::Controller | Tab::Records => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
@@ -864,6 +872,18 @@ fn drawer_contents(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     keyboard_tab(ui, &mut model.kb, wheel, now);
+                });
+        }
+        Tab::Records => {
+            egui::ScrollArea::vertical()
+                .id_salt("records")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| match runs {
+                    Some(runs) => crate::road_board::records_tab(ui, runs, sim, toasts),
+                    None => {
+                        ui.label(egui::RichText::new("No timed runs in this mode.").color(DIM));
+                    }
                 });
         }
     }
@@ -2037,8 +2057,9 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 3);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 4);
         assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
+        assert_eq!(Tab::from_key("records"), Some(Tab::Records));
     }
 
     #[test]

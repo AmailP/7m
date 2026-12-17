@@ -118,7 +118,11 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|s| s.0)
             .collect()),
-        _ => crate::scene::place_names(id),
+        _ => crate::scene::place_names(id).map(|names| {
+            let mut v = crate::road_course::start_names(id.key());
+            v.extend(names);
+            v
+        }),
     }
 }
 
@@ -336,7 +340,17 @@ impl Sim {
             self.teleport(p, yaw);
             return Ok(name);
         }
-        if self.road.is_some() {
+        if let Some(road) = self.road.clone() {
+            // The coast road's timed run: its start (`--at lampare`).
+            if crate::road_course::start_names(&road.scene.name)
+                .iter()
+                .any(|n| norm(n) == norm(at))
+            {
+                let r = crate::road_course::resolve(&road.scene, &road.terrain)?;
+                let (p, yaw, level) = crate::road_course::home(&road.terrain, &r);
+                self.teleport_level(p, yaw, level);
+                return Ok(format!("the timed run's start, {}", r.start.name));
+            }
             return self.place_at(at);
         }
         let names = self.start_names();
@@ -356,6 +370,7 @@ impl Sim {
     pub fn start_names(&self) -> Vec<String> {
         let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
         if let Some(r) = &self.road {
+            v.extend(crate::road_course::start_names(&r.scene.name));
             v.extend(r.scene.places.iter().map(|p| p.name.clone()));
         }
         v
