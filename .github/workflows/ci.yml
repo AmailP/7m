@@ -14,7 +14,8 @@
 #
 # Actions minutes are paid: these are Linux ARM runners (cheaper than x86-64, $0.005 a
 # minute at list price), and two jobs are billed as the sum of their minutes. Measured
-# with a cold cache: game 20.4 min, crates 14.5 min, billed as 36 min ($0.18). As one job
+# with a cold cache: game 20.4 min, crates 14.5 min, billed as 36 min ($0.18), plus one
+# minute for the job that reports both under the name main's rule asks for. As one job
 # the same work took 24 to 26 min ($0.13) and left the scene tests out. macOS, Windows,
 # iOS and the packages stay in release.yml.
 #
@@ -140,3 +141,20 @@ jobs:
       # (a check, not a build: no system packages are needed for it)
       - name: Web build compiles
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
+
+  # The one check main's rule asks for, under the name the single job had before it was
+  # split. It runs whatever happened to the two jobs and passes only when both passed: a
+  # job that is merely skipped would count as passed for the rule. A few seconds of a
+  # runner, billed as one minute ($0.005).
+  all:
+    name: build, test, self-test, web check
+    if: always()
+    needs: [game, crates]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 2
+    steps:
+      - name: Both jobs passed
+        run: |
+          echo "game: ${{ needs.game.result }}, crates: ${{ needs.crates.result }}"
+          test "${{ needs.game.result }}" = success
+          test "${{ needs.crates.result }}" = success
