@@ -110,6 +110,16 @@ Features(
             setts: true,
             utm: [(414246.6, 4210676.8), (414235.6, 4210684.4), (414235.2, 4210694.7), (414239.1, 4210705.4), (414250.5, 4210708.8), (414253.2, 4210709.3), (414250.9, 4210693.1), (414248.5, 4210676.5)],
         ),
+        // The strip between the square's ring, the terrace's south edge and Via Passafiume's
+        // foot (its end at (414255.9, 4210669.4)): the flight up from the square (OSM steps
+        // 294867373), the lane under the terrace's wall (chains 1212882672 and 1212882675
+        // along it) and the foot of the terrace's steps (1212882674, footway 1212882673).
+        // Unmapped as an area, it was left to grass and the junction's asphalt.
+        Square(
+            name: "the lane under the cathedral's terrace, Cefalù",
+            setts: true,
+            utm: [(414245.8, 4210668.8), (414255.9, 4210669.4), (414262.6, 4210668.3), (414277.7, 4210665.9), (414277.7, 4210672.3), (414263.5, 4210674.4), (414248.5, 4210676.5), (414246.6, 4210676.8), (414246.2, 4210673.5)],
+        ),
         Square(
             name: "the cathedral's terrace, Cefalù",
             setts: true,

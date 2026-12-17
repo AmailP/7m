@@ -116,6 +116,12 @@ changed.
   (`bake::cefalu`: constants with their basis, no new entry kind in the feature file);
   the terrace's stone face either side, a railing along the front open over the stair;
   three palms (two on the terrace, one in the square). Lesson: read the map's footways and
-  steps before reading a photo. Still wrong: the stair's sides are open blocks (no
+  steps before reading a photo. Then (the owner's crop of the terrace's south-west corner
+  and a photo of it): the strip between the square, the terrace and Via Passafiume's foot
+  was grass and asphalt; it is now paved from the mapped points round it, with the
+  terrace's face and railing along its south edge, its 5 mapped steps down to the lane,
+  and the square's 5 mapped steps up towards the lane (risers of 6 cm: the lidar shows
+  only 0.3 m over them; the photo's steps look higher, so the lane's ground is likely
+  smoothed there too). Still wrong: the stair's sides are open blocks (no
   cheek walls) and the railing's posts carry no statues; the windows, the towers' tops,
   the cloister and the bishop's palace as in round 4.
