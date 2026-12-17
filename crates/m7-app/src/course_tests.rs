@@ -1590,8 +1590,14 @@ fn b_against_a() -> Vec<BRow> {
                     let l = section_at(kind, lever, road, bs, from, run_in, to, pace);
                     // (What the lap's clock would charge: the time with the penalties of
                     // the cones down and the lines missed, and only where the run came
-                    // to every station of the section, by its line or its B line's.)
+                    // through every station of the section, by its line or its B line's.
+                    // On the A line with no line missed: a car that misses the A line's
+                    // gates does not drive it, and a B line quicker than that is no
+                    // shortcut.)
                     let missed = counted(from, to, &l.trace)?;
+                    if line == "A" && missed > 0 {
+                        return None;
+                    }
                     l.done.map(|d| {
                         d.0 + crate::courses::CONE_S * l.cones as f64
                             + crate::courses::MISSED_S * missed as f64
@@ -1649,7 +1655,17 @@ fn counted(from: &str, to: &str, trace: &[[f64; 2]]) -> Option<u32> {
             break;
         }
     }
-    (i0..i1).all(|i| run.came_to(i)).then_some(run.missed)
+    // (Checks of the section still waiting when the trace ends, its end line passed
+    // wide for one: missed, as the next line crossed would count them.)
+    let end = course
+        .steps
+        .iter()
+        .position(|s| s.station >= i1)
+        .unwrap_or(course.steps.len());
+    let waiting = end.saturating_sub(run.step) as u32;
+    (i0..i1)
+        .all(|i| run.came_through(&course, i))
+        .then_some(run.missed + waiting)
 }
 
 #[test]

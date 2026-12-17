@@ -139,6 +139,9 @@ const SHOULDER_S: [f64; 2] = [29.0, 79.0];
 /// the bypass's way back onto the track (its corners clear of the ruts' banks), and the
 /// link's start.
 const HILL_ALT_S: f64 = 27.0;
+/// The ruts' end line, along the hill's frame [m]: past where the bypass is back beside
+/// the track (its corners at `BYPASS_BACK_S`, 2 m on, and 3 m to spare; a choice).
+const RUTS_EXIT: f64 = BYPASS_BACK_S + 2.0 * LANE_R + 2.0 + 3.0;
 const BYPASS_BACK_S: f64 = 89.0;
 const LINK_S: f64 = 7.0;
 /// The mud chicane's B line: a clay layer this deep over firm ground [m] (a choice).
@@ -150,6 +153,8 @@ const HAIRPIN_LOAM: f64 = 0.03;
 /// The mud hairpin's apron, where the mud chicane's B line joins it: along, wide [m]
 /// (choices).
 const MUD_APRON: (f64, f64) = (6.0, 5.0);
+/// The mud chicane's end line, along it [m] (2 m before the hairpin; a choice).
+const MUD_EXIT: f64 = 38.0;
 /// The moguls' B line: the lane's run out from the track and along [m] (choices: it
 /// leaves in the wide run before the field and joins in the one after; its run out sets
 /// what it costs, `B_MARGIN` in `course_tests`).
@@ -162,9 +167,12 @@ const MOGUL_RUN: f64 = 28.0;
 /// straight, and where it leaves the straight, before the start line [m]. The runs set
 /// what the B lines cost (`B_MARGIN` in `course_tests`).
 const JOKER_R: f64 = LINK_R;
-const MUD_JOKER_OUT: f64 = 4.0;
+const MUD_JOKER_OUT: f64 = 10.0;
 const LOGS_JOKER_OUT: f64 = 30.0;
 const LOGS_JOKER_AT: f64 = 62.0;
+/// The log steps' end line, along them [m]: past the last step's face (24 m and its
+/// 2 cm), before the hairpin (a choice).
+const LOGS_EXIT: f64 = 28.0;
 
 /// One station of the lap: where its line crosses the track (from `a` on the left of
 /// the way round to `b` on the right) and the lap distance there.
@@ -185,11 +193,69 @@ pub struct Station {
     /// crossing it counts as crossing the station's line.
     pub alt: Option<[[f64; 2]; 2]>,
     /// How far past `a` and past `b` crossing counts as coming to the station [m]
-    /// (`courses::NEAR`, a wide line). On the side of a B lane beside the station, −1:
-    /// back to the track's edge, so that the lane counts only through its joker's line
-    /// (`alt`) and driving beside the station is driving round it.
+    /// (`courses::NEAR`, a wide line). On the side of a B lane beside the station, back
+    /// to the track's edge (the lane's inner edge where a blend strip lies between), so
+    /// that the lane counts only through its joker's line (`alt`) and driving beside the
+    /// station is driving round it.
     pub reach: [f64; 2],
+    /// How far past the ends of `alt` crossing counts as coming to the station by its
+    /// B line, with the line missed (a wide line round a joker) [m]: outward a wide line's
+    /// reach (`courses::NEAR`), inward 1.5 m (short of a hairpin's centre, where a cut
+    /// between its two legs would cross it).
+    pub alt_reach: [f64; 2],
+    /// Its line at the end, if the station could be cut short after its first line:
+    /// the station counts only when the car crosses it (or its B line's), else the lap
+    /// has no time.
+    pub exit: Option<Exit>,
+    /// A line along the edge of a B lane beside the station (`courses::Rule`): the A
+    /// line does not count across it.
+    pub fence: Option<[[f64; 2]; 2]>,
+    /// A line across a B lane well before its joker (`courses::Rule`): the B line counts
+    /// only over it, so the joker alone is not the B line.
+    pub lane: Option<[[f64; 2]; 2]>,
 }
+
+/// A station's line at its end: across the track (strict, no wide line's reach: a car
+/// further out has left the station), and across its B line, with that line's reach.
+#[derive(Clone, Copy, Debug)]
+pub struct Exit {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    /// How far past its a and b ends it counts as a wide line (the station left by it,
+    /// the line missed): `courses::NEAR`, none on a B lane's side.
+    pub reach: [f64; 2],
+    pub alt: Option<[[f64; 2]; 2]>,
+    pub alt_reach: [f64; 2],
+}
+
+impl Exit {
+    fn line(l: [[f64; 2]; 2]) -> Exit {
+        Exit {
+            a: l[0],
+            b: l[1],
+            reach: [crate::courses::NEAR; 2],
+            alt: None,
+            alt_reach: [0.0; 2],
+        }
+    }
+
+    fn reach(self, reach: [f64; 2]) -> Exit {
+        Exit { reach, ..self }
+    }
+
+    fn with_alt(self, alt: [[f64; 2]; 2], reach: [f64; 2]) -> Exit {
+        Exit {
+            alt: Some(alt),
+            alt_reach: reach,
+            ..self
+        }
+    }
+}
+
+/// The reach past the ends of a line across a B line (`Station::alt_reach`): outward a
+/// wide line's, inward 1.5 m [m] (a choice).
+const ALT_OUT: f64 = crate::courses::NEAR;
+const ALT_IN: f64 = 1.5;
 
 /// A cone gate: two cones (left, right of the way through), and its line across the B
 /// line beside it (crossing it counts as going through), if there is one.
@@ -472,6 +538,10 @@ impl Turtle {
             start: self.ahead(ds - back, 0.0),
             alt: None,
             reach: [crate::courses::NEAR; 2],
+            alt_reach: [0.0; 2],
+            exit: None,
+            fence: None,
+            lane: None,
         }
     }
 
@@ -798,6 +868,8 @@ impl Circuit {
                 )],
             );
         }
+        // Its end: past the pond's far margin.
+        st.last_mut().unwrap().exit = Some(Exit::line(t.across(0.0, -6.5, 6.5)));
         plain(&mut t, Bend::Straight, 60.0 - SPLASH_MARGIN, STD);
         // A kink to the north and back (the same line after it).
         for deg in [-30.0, 60.0, -30.0] {
@@ -832,12 +904,28 @@ impl Circuit {
         let h0 = Turtle::at(t.p, t.th);
         // The stations' lines across the east bypass (`east_bypass`).
         let by = |ds: f64| Some(h0.across(ds, BYPASS_W - LANE - 1.0, BYPASS_W + LANE + 1.0));
+        // The berm's end: where the hill's frame starts (inside the bend is round it);
+        // on the bypass, beside it.
+        st[berm_at].exit = Some(
+            Exit::line(t.across(0.0, -STD - 1.0, STD + 1.0))
+                .with_alt(by(2.0).unwrap(), [ALT_IN, ALT_OUT]),
+        );
         st.push(t.station("hill", "HILL 30%", hill.foot, STD, 15.0));
         st.last_mut().unwrap().alt = by(HILL_ALT_S);
         st.push(t.station("crest", "CREST 40%", hill.top - hill.crest_run, STD, 15.0));
         st.last_mut().unwrap().alt = by(hill.top - hill.crest_run);
         st.push(t.station("ruts", "RUTS", hill.ruts[0], SINGLE, 2.0));
         st.last_mut().unwrap().alt = by(hill.ruts[0]);
+        // The ruts' end: past where the bypass is back beside the track (both lines
+        // cross it; down the hill's side is round the ruts).
+        st.last_mut().unwrap().exit = Some(Exit::line(h0.across(
+            RUTS_EXIT,
+            -STD - 1.0,
+            STD + 2.0 * LANE + 1.0,
+        )));
+        for k in berm_at..st.len() {
+            st[k].alt_reach = [ALT_IN, ALT_OUT];
+        }
         // The stop box: half way up the 30 % run, 6 m long, the track's width.
         {
             let mid = hill.climb_mid();
@@ -907,6 +995,9 @@ impl Circuit {
                 ],
             );
         }
+        // Its end, 5 m on (below it is round it; the R key finds firm level ground
+        // short of it).
+        st.last_mut().unwrap().exit = Some(Exit::line(t.across(5.0, -STD - 1.0, STD + 1.0)));
         plain(&mut t, Bend::Straight, 25.0, STD);
         for deg in [-30.0, 60.0, -30.0] {
             plain(
@@ -923,6 +1014,7 @@ impl Circuit {
         st.push(t.station("moguls", "MOGULS", 0.0, WIDE, 12.0));
         // (Its B line on the left: beside the field is round it.)
         st.last_mut().unwrap().reach[0] = -1.0;
+        let moguls_back;
         {
             // Its B line: a lane round the left of the field, out and back.
             const KEY: &str = "circuit-b-moguls";
@@ -935,8 +1027,12 @@ impl Circuit {
             flat(&mut m, MOGUL_OUT);
             corner(&mut m, 90.0, LANE_R, KEY);
             st.last_mut().unwrap().alt = Some(m.across(0.5 * MOGUL_RUN, -LANE - 1.0, LANE + 1.0));
+            // (Its left outward, its right towards the field.)
+            st.last_mut().unwrap().alt_reach = [ALT_OUT, ALT_IN];
             flat(&mut m, MOGUL_RUN);
             corner(&mut m, 90.0, LANE_R, KEY);
+            // Its end on the B line: across the way back (open land either side).
+            moguls_back = m.across(0.5 * MOGUL_OUT, -LANE - 1.0, LANE + 1.0);
             flat(&mut m, MOGUL_OUT);
             corner(&mut m, -90.0, LANE_R, KEY);
             flat(&mut m, 1.0);
@@ -995,6 +1091,14 @@ impl Circuit {
                 ],
             );
         }
+        // The field's end, 4 m on (beside it is round it; the R key finds firm level
+        // ground short of it). It runs on over the mud chicane's joker, which forks off
+        // the track's right edge 0.6 m past the field (over that, a car came out of the
+        // field on its way to the joker). On the B line, its way back.
+        st.last_mut().unwrap().exit = Some(
+            Exit::line(t.across(4.0, -WIDE, WIDE + 2.0 * LANE + 3.0))
+                .with_alt(moguls_back, [ALT_OUT; 2]),
+        );
         plain(&mut t, Bend::Straight, 15.0, WIDE);
         let to_turn = t.p[0] - 182.0;
         plain(&mut t, Bend::Straight, to_turn, STD);
@@ -1058,8 +1162,17 @@ impl Circuit {
         // inside. Its lines across the lane: the gates' (the station's is on its joker).
         let mud_lane = |t: &Turtle, s: f64| Some(t.across(s, STD, STD + 2.0 * LANE + 1.0));
         st.last_mut().unwrap().alt = Some(mud_joker_line);
+        // (Its hairpin turns left: its inside on the left.)
+        st.last_mut().unwrap().alt_reach = [ALT_IN, ALT_OUT];
         // (The clay lane on the right counts only after the joker.)
         st.last_mut().unwrap().reach[1] = -1.0;
+        // The chicane's end, before the hairpin (beside the chicane is round it); on the
+        // B line across the clay lane.
+        st.last_mut().unwrap().exit = Some(
+            Exit::line(t.across(MUD_EXIT, -STD - 1.0, STD))
+                .reach([ALT_OUT, 0.0])
+                .with_alt(mud_lane(&t, MUD_EXIT).unwrap(), [0.0, ALT_OUT]),
+        );
         {
             let len = 40.0;
             for (k, off) in [(0, -1.3), (1, 1.3), (2, -1.3)] {
@@ -1116,7 +1229,8 @@ impl Circuit {
         // (Its start point 3 m on, past the mud hairpin's end: out of the mud.)
         st.push(t.station("logs", "LOG STEPS", 0.0, STD, -3.0));
         // (Its lane on the left counts only through the joker off the home straight.)
-        st.last_mut().unwrap().reach[0] = -1.0;
+        // (Its hairpin turns right: its inside on the right.)
+        st.last_mut().unwrap().alt_reach = [ALT_OUT, ALT_IN];
         {
             let len = 40.0;
             let y = |s: f64| {
@@ -1137,6 +1251,18 @@ impl Circuit {
             let blend = top / BANK;
             let lane_in = -STD - blend;
             let lane_out = lane_in - 2.0 * LANE;
+            // Its line on the lane's side to the lane's inner edge (a wide line over the
+            // blend strip counts); its end past the last step, before the hairpin (a cut
+            // across the land inside the hairpin is round it), from the lane's inner edge;
+            // between them a fence along that edge, so that the A line does not count over
+            // the lane; and on the lane, a line before its last ramp, which the B line
+            // crosses before its joker.
+            let logs = st.last_mut().unwrap();
+            logs.reach[0] = blend - 1.0;
+            logs.exit =
+                Some(Exit::line(t.across(LOGS_EXIT, lane_in, STD + 1.0)).reach([0.0, ALT_OUT]));
+            logs.fence = Some([t.ahead(0.0, lane_in), t.ahead(LOGS_EXIT, lane_in)]);
+            logs.lane = Some(t.across(20.0, lane_out - 1.0, lane_in));
             let yb = move |s: f64| {
                 let mut y = 0.0;
                 for (k, d) in LOGS.iter().enumerate() {
@@ -1254,9 +1380,13 @@ impl Circuit {
             corner(&mut j, 90.0, r, KEY);
             let line = j.across(0.0, -LANE - 1.0, LANE + 1.0);
             corner(&mut j, 90.0, r, KEY);
+            // The steps' end on the B line: across the joker's way back.
+            let back = j.across(0.5 * LOGS_JOKER_OUT, -LANE - 1.0, LANE + 1.0);
             flat(&mut j, LOGS_JOKER_OUT);
             corner(&mut j, -90.0, r, KEY);
-            st.iter_mut().find(|s| s.key == "logs").unwrap().alt = Some(line);
+            let logs = st.iter_mut().find(|s| s.key == "logs").unwrap();
+            logs.alt = Some(line);
+            logs.exit = logs.exit.map(|x| x.with_alt(back, [ALT_OUT; 2]));
             let s_fork = length - LOGS_JOKER_AT;
             let lane_end = *logs_lane.last().unwrap();
             let from = t

@@ -484,9 +484,25 @@ rallycross joker lap, every B line takes at least 3 s longer than the A line it 
 for, for every car that can drive both, each at its best; how much longer depends on the
 car and on how hard the A line is driven. A B line counts as coming to its station (the
 station's line runs on across it, on the mud and the log steps across the joker), so the
-lap keeps its time. A lane taken without its joker, or a way beside a station, never
-comes to it: the lap gets no time. Beside the moguls, the mud chicane and the log steps
-on their B lane's side, a wide line counts only up to the track's edge.
+lap keeps its time.
+
+How the lines count:
+
+- A station's line counts 3.5 m past its ends as a wide line: you came to the station,
+  and missing its line costs 10 s. On the side of a B lane it ends at the track's edge
+  (the moguls, the mud chicane), or at the lane's inner edge, 0.9 m out (the log steps).
+- Most stations also have a line at their end (all but the hill and the crest, whose
+  end is the next station's line). Up to 1 m past the track's edges it is crossed; up
+  to 3.5 m further it is a wide line (10 s), except on a B lane's side (the mud
+  chicane's right, the log steps' left). On a B line it lies across the lane and counts
+  once you came to the station by its B line.
+  Crossing a station's line and then leaving the track round the rest of it, a way
+  beside a station, or a lane taken without its joker never goes through the station:
+  the lap gets no time.
+- A joker's line counts 3.5 m past its outer end and 1.5 m past its inner end (short
+  of the hairpin's middle): a slide wide at a joker costs 10 s, not the lap.
+- On the log steps' B line, the lane before its last ramp has to be driven as well as
+  the joker; driving onto the lane from the steps, the A line no longer counts there.
 
 - **East bypass** (the sand berm, the hill, the crest and the ruts): it forks right off
   the straight 23 m before the berm, runs round the berm's outside and north beside the
@@ -496,7 +512,7 @@ on their B lane's side, a wide line counts only up to the track's edge.
 - **Moguls lane**: a long U-shaped lane left of the mogul field, out 56 m into the
   infield and back, about 130 m longer than the field.
 - **Mud chicane**: a joker loop and a clay lane. Just after the moguls a lane leaves the
-  track on the right, runs about 16 m north, turns in a hairpin (the station's line crosses it
+  track on the right, runs about 22 m north, turns in a hairpin (the station's line crosses it
   there) and comes back to the track's right edge; it carries on round the outside of the
   bend and beside the chicane on its right as 5 cm of clay over a firm base, as long as
   the chicane, to the hairpin's inside. The gates' lines run on across the clay lane.
@@ -518,21 +534,22 @@ saloon; only the 4x4 with the lever in climbs the hill; only the 4x4 gets throug
 chicane; the logs stop the cup hatchback on either tyres at a careful pace. Every car
 drives every B line, the cup hatchback on slicks too (the clay lane's layer is thin,
 unlike the training area's clay strip). A careful lap on the B lines it needs takes
-between about 3:50 and 4:45.
+between about 3:50 and 4:47.
 
 Each section against its B line, the better of a careful and a competent driver for each
 (times in seconds over the same stretch with the penalties the lap's clock would add, the
-B line's margin after the slash; a dash where the car does not get through the A line):
+B line's margin after the slash; a dash where the car does not get through the A line
+without missing one of its gates):
 
 | Car | Berm to camber, bypass | Hill to camber, link | Moguls | Mud chicane | Log steps |
 | --- | --- | --- | --- | --- | --- |
-| 4x4, lever in | 36.8 / 57.5, +20.7 | 27.3 / 33.7, +6.4 | 16.4 / 41.4, +25.0 | 34.4 / 41.1, +6.6 | 38.1 / 48.1, +10.0 |
-| 4x4, lever out | - / 60.3 | - / 36.8 | 19.7 / 42.6, +22.9 | 36.6 / 43.7, +7.1 | 37.2 / 52.4, +15.2 |
-| roadster | - / 61.1 | - / 38.1 | 15.2 / 41.2, +26.1 | - / 39.5 | 43.5 / 65.4, +21.9 |
-| city car | - / 60.1 | - / 40.8 | 25.3 / 42.8, +17.5 | - / 44.2 | 39.5 / 55.1, +15.6 |
-| cup hatchback, slicks | - / 57.3 | - / 31.2 | 23.8 / 41.1, +17.3 | - / 47.0 | 38.3 / 52.8, +14.4 |
-| cup hatchback, road tyres | - / 59.4 | - / 35.7 | 21.8 / 41.8, +20.0 | - / 44.3 | 39.0 / 52.4, +13.5 |
-| saloon | - / 62.8 | - / 40.5 | 17.9 / 42.6, +24.7 | - / 54.6 | 44.6 / 57.6, +13.0 |
+| 4x4, lever in | 36.8 / 57.5, +20.7 | 27.3 / 38.8, +11.5 | 16.4 / 41.4, +25.0 | 34.4 / 43.1, +8.7 | 38.1 / 48.1, +10.0 |
+| 4x4, lever out | - / 60.3 | - / 36.8 | 19.7 / 42.6, +22.9 | - / 44.9 | 37.2 / 52.4, +15.2 |
+| roadster | - / 61.1 | - / 38.1 | 15.2 / 41.2, +26.1 | - / 41.5 | 43.5 / 65.4, +21.9 |
+| city car | - / 60.1 | - / 40.8 | 25.3 / 42.8, +17.5 | - / 50.1 | 39.5 / 65.1, +25.6 |
+| cup hatchback, slicks | - / 57.3 | - / 31.2 | 23.8 / 41.1, +17.3 | - / 49.0 | 38.3 / 52.8, +14.4 |
+| cup hatchback, road tyres | - / 59.4 | - / 40.5 | 21.8 / 41.8, +20.0 | - / 47.3 | 39.0 / 52.4, +13.5 |
+| saloon | - / 62.8 | - / 40.5 | 17.9 / 42.6, +24.7 | - / 56.0 | 44.6 / 57.6, +13.0 |
 
 What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
 see [developing](developing.md); a steady driver feathering the throttle, not tuned): the

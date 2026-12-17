@@ -1577,13 +1577,34 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   corners, no speed limit, drag or penalty. Each station line it stands in for runs on
   across it (`Station::alt`, `Gate::alt`), so taking it counts as coming to the station
   and its gates (`b_lines_count_as_their_stations`). Only the station's own line across
-  it does: a gate's line across the clay lane counts once the car has come to the
-  station, and on the B lane's side of the moguls, the mud and the logs the station's
-  line ends at the track's edge, without the wide line's 3.5 m (`Station::reach`;
-  elsewhere `NEAR`), so a lane with its joker left out, or a way beside the field, never
-  comes to the station and the lap gets no time (`skipping_a_joker_is_no_time`; the
-  reviewer measured the lane without the joker, with the missed line's 10 s, as quicker
-  than the whole B line). The east bypass forks 23 m before
+  it does: a gate's line across the clay lane, and a station's end line across its B
+  line, count once the car has come to the station by its B line. On the B lane's side
+  of the moguls and the mud the station's line ends at the track's edge, at the logs at
+  the lane's inner edge (0.9 m past the track's, over the blend strip), without the
+  wide line's 3.5 m (`Station::reach`; elsewhere `NEAR`). A joker's line counts as a
+  wide line 3.5 m past its outer end and 1.5 m past its inner end (`Station::alt_reach`,
+  `ALT_OUT`, `ALT_IN`; choices: a wide line round a joker costs the missed line's 10 s,
+  and 1.5 m stops short of the hairpin's centre, so a cut between its legs does not
+  cross it). Every station whose rest could be cut short after its line has an end line
+  (`Station::exit`: the splash, the berm, the ruts past where the bypass is back
+  beside the track, the camber 5 m on and the moguls 4 m on (firm level ground short of the line for the R key; the moguls' runs on over the mud joker's fork), the mud chicane 2 m before its
+  hairpin, the log steps at 28 m, past the last step); the hill's and the crest's end
+  is the next station's line. An end line counts across the track, 1 m past its edges,
+  and as a wide line (the station left, the line's 10 s) `NEAR` further, except on a B
+  lane's side (`Exit::reach`; the competent driver slid 0.5 and 2.6 m wide at the ruts'
+  end on the link, which a strict line made no time). Not crossed at all, the station
+  is missed whole
+  (`Run::came_through`): the lap has no time. The log steps have more (the reviewer's
+  cut: over their line, across the land inside the hairpin to the home straight): a
+  fence along the lane's inner edge from their line to their end, across which the A
+  line no longer counts, and a line across the lane at 20 m that the B line has to
+  cross as well as its joker, so the joker alone, near the steps' foot, is not the B
+  line (`courses::Rule`). A car that crossed the steps' line and then turned onto the
+  lane makes it its B line by the joker (`skipping_a_joker_is_no_time`,
+  `a_cut_after_a_stations_line_is_no_time`,
+  `the_lines_beside_and_across_b_lines_are_pinned`; the reviewer measured the lane
+  without the joker, with the missed line's 10 s, as quicker than the whole B line, and
+  the cut at the steps at 30.2 s against 57.1 s for the city car). The east bypass forks 23 m before
   the sand berm, runs round the berm's outside and north 22 m east of the hill's centre
   line (the track's edge, the lane and two corners of 8 m radius apart, so its
   shoulder's bank toes meet the hill's), over a 2 m shoulder at the Test Yard ramp's 12 %
@@ -1594,7 +1615,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   largest turning circle, the saloon's 10.6 m), a run out, a hairpin of two such corners
   with the station's line across its middle, the run back and a corner onto the track.
   The mud chicane's joker leaves the wide run after the moguls on the right, runs 12 m
-  north (4 m between its corners, `MUD_JOKER_OUT`, about 16 m in all) and comes back to the
+  north (10 m between its corners, `MUD_JOKER_OUT`, about 22 m in all) and comes back to the
   track's edge at the bend before the mud; its B line then runs round the bend's outside
   and on as the clay lane on the chicane's right to an apron (6 by 5 m) inside the
   hairpin: Table 2.3's clayey soil (38 % moisture) 5 cm deep over a firm base, as long
@@ -1602,19 +1623,23 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   a ramp at 12 % ending at its face, a 0.9 m blend to the steps' side; as long as the
   steps), the log hairpin and the home straight, and a joker off the straight's left
   edge 62 m before the line (`LOGS_JOKER_AT`) running 30 m east between its corners (`LOGS_JOKER_OUT`, about 40 m in all) and
-  back. The run-outs (56, 4, 30 m) were set by measurement to give every car at least
+  back. The run-outs (56, 10, 30 m) were set by measurement to give every car at least
   the margin with room to spare (`the_b_lines_are_slower` prints the table; the manual
-  has it): the closest are the 4x4 with the lever in on the link (6.4 s) and on the mud
-  chicane's (6.6 s, against its A line with the penalties of the cones and gates it
-  misses there). The other B lines needed no change: the bypass and the link cost the
-  4x4 with the lever in, the one car that drives their A line, 20.7 and 6.4 s. Each
+  has it): the closest are the 4x4 with the lever in on the mud chicane's (8.7 s; driven
+  harder, lanes at 12 m/s, clay at 6 and bends at 4 m/s², its B line took 35.1 s on a
+  4 m joker, a gate passed wide (45.1 s with its 10 s), and without that slip it would
+  be within 3 s of the A line's 34.4: the joker was lengthened from 4 to 10 m, and the
+  hardest run over eight paces now takes 39.6 s before its penalty) and on the log steps' (10.0 s). An A time counts only with no line missed (a
+  car missing the A line's gates does not drive it). The other B lines needed no
+  change: the bypass and the link cost the 4x4 with the lever in, the one car that
+  drives their A line, 20.7 and 11.5 s. Each
   time in that table is what the lap's clock would charge: the section's time with the
   penalties of its cones down and lines missed, counted only where a timed run fed the
   car's way comes to every station of the section (`counted`); a run that never comes
   to one, a lane with its joker left out for one, gives no time. Which car crosses which
   station is the game's own measurement (`scrub_loop_station_table`, ignored, slow: the
   careful driver over each section on each line). A careful lap per car on the B lines
-  it needs (`a_fair_lap_for_every_car`) takes 3:49 to 4:45; whether a car should get
+  it needs (`a_fair_lap_for_every_car`) takes 3:49 to 4:47; whether a car should get
   through soft ground could be judged by the cone-index method of off-road mobility (a
   vehicle's cone index against the soil's rating cone index), a LEAD from memory, not
   used for any figure here.
