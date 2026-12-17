@@ -1568,39 +1568,83 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   full lock, at 5 cm all but the cup hatchback on slicks did). The mud chicane's 15 cm
   over a firm bottom is in the manner of a vehicle test ground's mud trough: a LEAD
   from memory, not a checked source, and no figure is taken from it.
-- **B lines** (`circuit.rs`; choices). Longer gravel lanes 3 m wide (the gravel track's
-  ground) beside the stations most cars cannot drive, legal, with no penalty. Each
-  station line it stands in for runs on across it (`Station::alt`, `Gate::alt`: the line
-  across the lane), so taking it counts as coming to the station and its gates
-  (`b_lines_count_as_their_stations`). The east bypass forks 23 m before the sand berm,
-  runs round the berm's outside and north 22 m east of the hill's centre line (the
-  track's edge, the lane and two corners of 8 m radius apart, so its shoulder's bank toes
-  meet the hill's), over a 2 m shoulder at the Test Yard ramp's 12 % (`RAMP_GRADE`),
-  and back onto the track at hill-frame 89 m, past the ruts; a link with 6 m corners
-  joins it from the hill's foot. The moguls lane is a U on their left (out 6 m, along
-  28 m, 8 m corners), about 30 m longer. The clay lane runs on the chicane's right from
-  10 m round the bend before it to an apron (6 by 5 m) inside the hairpin: Table 2.3's
-  clayey soil (38 % moisture) 5 cm deep over a firm base; it is as long as the chicane,
-  so it costs a car that could take the mud little or nothing. The logs lane runs on
-  their left with each step reached by a ramp at 12 % ending at its face, and a 0.9 m
-  blend to the steps' side; also as long as the steps. Which car crosses which station
-  is the game's own measurement (`scrub_loop_station_table`, ignored, slow: a scripted
-  driver over each section on the A line and on each B line). For the 4x4 with the lever
-  in, the one car that drives every A line, the moguls lane cost 4.8 s and the clay lane
-  3.2 s; the bypass was 2.6 s and the logs lane 7.4 s quicker than the scripted A line
-  (which takes the ruts and the logs at 2 m/s): those two cost time only against an A
-  line driven harder, an OPEN point. A lap per car on the B lines it needs
-  (`a_fair_lap_for_every_car`) takes 3:44 to 3:59; whether a
-  car should get through soft ground could be judged by the cone-index method of
-  off-road mobility (a vehicle's cone index against the soil's rating cone index), a
-  LEAD from memory, not used for any figure here.
+- **B lines** (`circuit.rs`; choices). Gravel lanes 3 m wide (the gravel track's
+  ground) beside the stations most cars cannot drive, legal, with no penalty, and slower
+  by design. The rule, a course-design choice after the rallycross joker lap: every B
+  line takes at least `B_MARGIN` = 3 s longer than the A line over the same stretch, for
+  every car that gets through both, each at the better of the careful and the competent
+  driver (`the_b_lines_are_slower`). The time comes from geometry only: length and tight
+  corners, no speed limit, drag or penalty. Each station line it stands in for runs on
+  across it (`Station::alt`, `Gate::alt`), so taking it counts as coming to the station
+  and its gates (`b_lines_count_as_their_stations`). The east bypass forks 23 m before
+  the sand berm, runs round the berm's outside and north 22 m east of the hill's centre
+  line (the track's edge, the lane and two corners of 8 m radius apart, so its
+  shoulder's bank toes meet the hill's), over a 2 m shoulder at the Test Yard ramp's 12 %
+  (`RAMP_GRADE`), and back onto the track at hill-frame 89 m, past the ruts; a link with
+  6 m corners joins it from the hill's foot. The moguls lane is a U on their left (out
+  56 m, along 28 m, 8 m corners). Where there is no room beside a station, a joker: a
+  lane off the track's edge, a 6 m corner (`JOKER_R`, the link's radius, inside the
+  largest turning circle, the saloon's 10.6 m), a run out, a hairpin of two such corners
+  with the station's line across its middle, the run back and a corner onto the track.
+  The mud chicane's joker leaves the wide run after the moguls on the right, runs 12 m
+  north (4 m between its corners, `MUD_JOKER_OUT`, about 16 m in all) and comes back to the
+  track's edge at the bend before the mud; its B line then runs round the bend's outside
+  and on as the clay lane on the chicane's right to an apron (6 by 5 m) inside the
+  hairpin: Table 2.3's clayey soil (38 % moisture) 5 cm deep over a firm base, as long
+  as the chicane. The log steps' B line is the lane on their left (each step reached by
+  a ramp at 12 % ending at its face, a 0.9 m blend to the steps' side; as long as the
+  steps), the log hairpin and the home straight, and a joker off the straight's left
+  edge 62 m before the line (`LOGS_JOKER_AT`) running 30 m east between its corners (`LOGS_JOKER_OUT`, about 40 m in all) and
+  back. The run-outs (56, 4, 30 m) were set by measurement to give every car at least
+  the margin with room to spare (`the_b_lines_are_slower` prints the table; the manual
+  has it): the closest are the 4x4 with the lever in on the logs' (7.4 s) and the cup
+  hatchback on slicks on the moguls lane (8.4 s); the mud chicane's costs the 4x4 13 to
+  14 s with a short joker, its corners and the bend's outside lane doing most of it. The other B lines needed no change: the
+  bypass and the link cost the 4x4 with the lever in, the one car that drives their A
+  line, 11.4 and 5.1 s. Which car crosses which
+  station is the game's own measurement (`scrub_loop_station_table`, ignored, slow: the
+  careful driver over each section on each line). A careful lap per car on the B lines
+  it needs (`a_fair_lap_for_every_car`) takes 3:49 to 4:43; whether a car should get
+  through soft ground could be judged by the cone-index method of off-road mobility (a
+  vehicle's cone index against the soil's rating cone index), a LEAD from memory, not
+  used for any figure here.
+- **The lap drivers** (`course_tests.rs`, `Pace`; scripted, not a car's best). The
+  careful driver (`CAREFUL`) gets every car round: 8 m/s at most, bends at 3 m/s², the
+  hill at 6 then 4 m/s, the ruts and the logs at 2, the moguls and the mud at a steady
+  pedal lifted above 4 m/s, lanes at 6, the clay at 4, the logs lane at 3. The competent
+  driver (`COMPETENT`) is the reference for the B lines: the 4x4 with the lever in over
+  each station's section, one speed changed at a time (`competent_pace_sweep`), each at
+  the quickest of the speeds tried at which it gets through with no cone, no gate missed
+  and never all four wheels off the ground together for longer than `AIRBORNE` = 0.1 s
+  (a choice: a hop over a hump, not a flight; the moguls hop it for about 0.1 s at any
+  speed that gets it through). The result: the splash at 14 m/s, the berm 11, the hill 7
+  to the stop box, 4 over the crest, 12 down the ruts, the camber 11, the moguls 8, the
+  mud at a full pedal lifted above 4 m/s, the hairpin 6, the log steps 2.5; the lanes
+  and the link 12, the clay 6, the logs lane 6; between stations up to 14 m/s, bends at
+  3 m/s², slowing at 3 m/s², through every gear (up at 85 % of the limiter, down under
+  45 %). The log steps' speed is the car's own limit
+  (`the_log_steps_limit_the_competent_driver`): at 2.5 m/s a wheel stays down, at 3 m/s
+  all four leave the ground together for about a quarter of a second over the 25 cm
+  step. The other limits the brief names do not work there: the step is higher than the
+  4x4's ground clearance (about 180 mm), so its floor touches it at any speed, and a
+  wheel hangs off a step's edge at any speed. Bends at 3 m/s², not 4: at 4 the 4x4, its
+  centre differential locked, ran wide off the bend before the mud. Asked a speed of
+  5 m/s or more in the mud, it ran wide off that bend onto the B lane and into the scrub;
+  at 4 it got through, slower than at the steady pedal. These are a scripted driver's
+  choices, flagged as such; the times are regression bands, not what a car can do.
+- **The mud hairpin's loam** (3 cm, `HAIRPIN_LOAM`) is a course-design choice, picked so
+  every car gets round (at the hill's 10 cm no two-wheel-drive car turned it at full
+  lock, at 5 cm all but the cup hatchback on slicks did), not a figure of any car or
+  soil.
 - **Reset on the places** (`courses.rs` `Course::safe_spot`, `course_run.rs`). R on the
   Scrub Loop or in the Test Yard (the input asks the timed run when the car is on one of
   them; elsewhere R is the reset where the car is, as before) teleports the car, stopped
   and facing the way round, to the nearest spot of the place's way: a point every metre
   of the lap's and the B lines' centre lines, or of straight lines through the yard's
   challenges' start points to the bay. A spot qualifies when it is firm (no soil layer
-  deeper than 10 cm: not the mud, the dry sand or the ruts' wet loam; not 5 cm or more
+  deeper than 6 cm: not the mud, the dry sand, the hill's 10 cm loam or the ruts' wet
+  loam; the clay lane's 5 cm and the hairpin's 3 cm count as firm, the margin keeping
+  every layer clear of the line; not 5 cm or more
   below the land, as the splash's dip), level (every point within ±2.6 m along and ±1.2
   m across within 15 cm of the middle; no step over 5 cm between points 5 cm apart within
   5 m along), and at least 3 m from the cones (where they stand now), the posts (3 m

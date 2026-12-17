@@ -478,32 +478,58 @@ what a cross-track berm is).
 10. **Log steps**: three steps up of 15, 20 and 25 cm, 8 m apart, then a banked left
     hairpin down onto the home straight.
 
-**B lines.** Beside the stations most cars cannot drive there is a longer way round, a
-gravel lane 3 m wide: legal, with no penalty. A B line counts as coming to its
-station (each station's line runs on across it), so the lap keeps its time.
+**B lines.** Beside the stations most cars cannot drive there is another way round on
+gravel lanes 3 m wide: legal, with no penalty, and slower by design. As with a
+rallycross joker lap, every B line takes at least 3 s longer than the A line it stands in
+for, for every car that can drive both, each at its best; how much longer depends on the
+car and on how hard the A line is driven. A B line counts as coming to its station (the
+station's line runs on across it), so the lap keeps its time.
 
 - **East bypass** (the sand berm, the hill, the crest and the ruts): it forks right off
   the straight 23 m before the berm, runs round the berm's outside and north beside the
   hill, 22 m east of it, over a 2 m shoulder at 12 %, and comes back onto the track after
   the ruts. A car that took the berm can join it from the hill's foot by a short link on
   the right.
-- **Moguls lane**: a U-shaped lane left of the mogul field, about 30 m longer.
-- **Clay lane** (the mud chicane): a lane on the right of the chicane, 5 cm of clay over
-  a firm base, from the bend before it to the hairpin's inside.
-- **Logs lane**: a lane left of the log steps, the same three steps taken as ramps at 12 %.
+- **Moguls lane**: a long U-shaped lane left of the mogul field, out 56 m into the
+  infield and back, about 130 m longer than the field.
+- **Mud chicane**: a joker loop and a clay lane. Just after the moguls a lane leaves the
+  track on the right, runs about 16 m north, turns in a hairpin (the station's line crosses it
+  there) and comes back to the track's right edge; it carries on round the outside of the
+  bend and beside the chicane on its right as 5 cm of clay over a firm base, as long as
+  the chicane, to the hairpin's inside. The gates' lines run on across the clay lane.
+- **Log steps**: a lane left of the steps, as long as they are, the same three steps
+  taken as ramps at 12 %, then round the hairpin and down the home straight to a joker
+  loop: 62 m before the start line a lane leaves the straight's left edge, runs about
+  40 m east into the infield, turns in a hairpin (the station's line crosses it there) and
+  comes back onto the straight 24 m further on.
 
-The splash and the camber have none: every car drives them.
+The splash and the camber have none: every car drives them. The jokers' and the moguls
+lane's corners are 6 and 8 m in radius, tight enough to slow every car and wide enough for
+the saloon's turning circle.
 
-What the cars do, station by station (the game's own runs, `scrub_loop_station_table`
-and `a_fair_lap_for_every_car`, a cautious scripted driver, not a car's best): every car
-drives the splash, the camber and the moguls; the sand berm stops the cup hatchback on
-slicks and the saloon; only the 4x4 with the lever in climbs the hill and gets through
-the mud chicane; the logs stop the cup hatchback on either tyres. Every car drives every
-B line, the cup hatchback on slicks too (the clay lane's layer is thin, unlike the
-training area's clay strip). A lap on the B lines it needs took every car between about
-3:45 and 4:00. The moguls lane and the clay lane cost the 4x4 a few seconds over the A
-line; the bypass and the logs lane were as quick as that driver's careful A line, so
-whether they cost time depends on how hard the hill and the logs are driven.
+What the cars do, station by station (the game's own runs, see
+[developing](developing.md): `scrub_loop_station_table`, `a_fair_lap_for_every_car` and
+`the_b_lines_are_slower`, scripted drivers, not a car's best): every car drives the
+splash, the camber and the moguls; the sand berm stops the cup hatchback on slicks and the
+saloon; only the 4x4 with the lever in climbs the hill; only the 4x4 gets through the mud
+chicane; the logs stop the cup hatchback on either tyres at a careful pace. Every car
+drives every B line, the cup hatchback on slicks too (the clay lane's layer is thin,
+unlike the training area's clay strip). A careful lap on the B lines it needs takes
+between about 3:50 and 4:45.
+
+Each section against its B line, the better of a careful and a competent driver for each
+(times in seconds over the same stretch, the B line's margin after the slash; a dash
+where the car does not get through the A line):
+
+| Car | Berm to camber, bypass | Hill to camber, link | Moguls | Mud chicane | Log steps |
+| --- | --- | --- | --- | --- | --- |
+| 4x4, lever in | 36.8 / 48.1, +11.4 | 27.3 / 32.4, +5.1 | 16.4 / 34.5, +18.1 | 23.6 / 37.5, +13.9 | 38.1 / 45.5, +7.4 |
+| 4x4, lever out | - / 50.3 | - / 34.4 | 19.7 / 38.6, +19.0 | 26.6 / 39.6, +13.0 | 37.2 / 51.1, +13.9 |
+| roadster | - / 61.1 | - / 37.8 | 15.2 / 41.3, +26.1 | - / 55.9 | 43.5 / 63.6, +20.1 |
+| city car | - / 53.2 | - / 37.1 | 25.3 / 42.8, +17.5 | - / 45.2 | 39.5 / 56.8, +17.3 |
+| cup hatchback, slicks | - / 44.0 | - / 30.7 | 23.8 / 32.2, +8.4 | - / 46.7 | 38.3 / 53.3, +15.0 |
+| cup hatchback, road tyres | - / 49.1 | - / 34.9 | 21.8 / 36.6, +14.9 | - / 41.6 | 39.0 / 51.6, +12.6 |
+| saloon | - / 57.3 | - / 39.4 | 17.9 / 40.2, +22.3 | - / 54.4 | 44.6 / 54.7, +10.1 |
 
 What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
 see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
@@ -579,8 +605,9 @@ clock, the penalties so far and the next station or challenge.
 - **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
   facing the way round, at the nearest safe spot on the way: on the centre line of the
   track or of a B line (in the Test Yard on the way through the challenges' start
-  points), on firm level ground (not in the mud, the dry sand or the splash's dip, not
-  on a log step or the hill's slope) and at least 3 m from the cones, the posts and the
+  points), on firm level ground (not in the mud, the dry sand, the hill's loam or the
+  splash's dip, not on a log step or the hill's slope; the clay lane and the hairpin's
+  thin loam count as firm) and at least 3 m from the cones, the posts and the
   parked cars. That is usually within a few metres, at most a few tens. It never puts the
   car past a station or challenge line it has not crossed, so pressing it again and again
   never carries it forward. With the clock running each reset costs 5 s, counted in the

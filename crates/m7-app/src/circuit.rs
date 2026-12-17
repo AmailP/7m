@@ -49,17 +49,24 @@
 //! - Sand berm: the dry sand (`SoilKind::DrySand`).
 //! - Log steps: 15, 20 and 25 cm, square faces over 2 cm as the training steps.
 //!
-//! B lines (all choices): 3 m gravel lanes (`LANE`), legal, with no penalty; each
-//! station line they stand in for runs on across them (`Station::alt`, `Gate::alt`).
+//! B lines (all choices): 3 m gravel lanes (`LANE`), legal, with no penalty, and slower
+//! by design: like a rallycross joker lap, each takes at least 3 s more than the A line
+//! beside it for every car that drives both (`B_MARGIN` in `course_tests`), the time from
+//! length and tight corners only. Each station line they stand in for runs on across
+//! them (`Station::alt`, `Gate::alt`).
 //! - East bypass (berm, hill, crest, ruts): forks `BYPASS_FORK` before the berm, round
 //!   its outside, north `BYPASS_W` east of the hill over a `SHOULDER` rise at the Test
 //!   Yard ramp's grade (12 %), back onto the track past the ruts (`BYPASS_BACK_S`); a link
 //!   from the hill's foot (`LINK_S`, corners `LINK_R`).
-//! - Moguls lane: a U on their left (`MOGUL_OUT`, `MOGUL_RUN`, corners `LANE_R`).
-//! - Clay lane (mud chicane): on its right, `SoilKind::Clay` (Table 2.3's clayey soil at
-//!   38 %) `CLAY_DEPTH` deep over firm ground, from `MUD_LANE_IN` round the bend before to
-//!   an apron inside the hairpin (`MUD_APRON`).
-//! - Logs lane: on their left, each step reached by a ramp at 12 % ending at its face.
+//! - Moguls lane: a long U on their left (`MOGUL_OUT`, `MOGUL_RUN`, corners `LANE_R`).
+//! - Mud chicane: a joker north of the track after the moguls (`MUD_JOKER_OUT`, corners
+//!   `JOKER_R`, the station's line across its hairpin), then round the bend's outside and
+//!   the clay lane on the chicane's right, `SoilKind::Clay` (Table 2.3's clayey soil at
+//!   38 %) `CLAY_DEPTH` deep over firm ground, to an apron inside the hairpin
+//!   (`MUD_APRON`).
+//! - Log steps: a lane on their left, each step reached by a ramp at 12 % ending at its
+//!   face; then the hairpin and the home straight to a joker off its left edge
+//!   (`LOGS_JOKER_AT`, `LOGS_JOKER_OUT`, the station's line across its hairpin).
 //! Whether a car should get through soft ground could be judged by the cone-index method
 //! of off-road mobility (vehicle against rating cone index): a LEAD from memory, not used
 //! for any figure here. Which car needs which line is measured (`course_tests`).
@@ -140,14 +147,24 @@ pub const CLAY_DEPTH: f64 = 0.05;
 /// layer) no two-wheel-drive car turned the hairpin at full lock, at 5 cm all but the cup
 /// hatchback on slicks did (measured, the lap driver of `course_tests`); 3 cm.
 const HAIRPIN_LOAM: f64 = 0.03;
-/// The mud chicane's B line: from this far round the bend before it [m]; the mud
-/// hairpin's apron, where it joins: along, wide [m] (choices).
-const MUD_LANE_IN: f64 = 10.0;
+/// The mud hairpin's apron, where the mud chicane's B line joins it: along, wide [m]
+/// (choices).
 const MUD_APRON: (f64, f64) = (6.0, 5.0);
 /// The moguls' B line: the lane's run out from the track and along [m] (choices: it
-/// leaves in the wide run before the field and joins in the one after).
-const MOGUL_OUT: f64 = 6.0;
+/// leaves in the wide run before the field and joins in the one after; its run out sets
+/// what it costs, `B_MARGIN` in `course_tests`).
+const MOGUL_OUT: f64 = 56.0;
 const MOGUL_RUN: f64 = 28.0;
+/// The jokers, out-and-back loops that make a B line cost time where there is no room
+/// beside its station (choices): the radius of their corners (the link's, which every
+/// car turns) [m]; the mud chicane's run north of the track before the bend into it [m]
+/// (short: its corners already cost enough); the log steps' run east of the home
+/// straight, and where it leaves the straight, before the start line [m]. The runs set
+/// what the B lines cost (`B_MARGIN` in `course_tests`).
+const JOKER_R: f64 = LINK_R;
+const MUD_JOKER_OUT: f64 = 4.0;
+const LOGS_JOKER_OUT: f64 = 30.0;
+const LOGS_JOKER_AT: f64 = 62.0;
 
 /// One station of the lap: where its line crosses the track (from `a` on the left of
 /// the way round to `b` on the right) and the lap distance there.
@@ -973,9 +990,28 @@ impl Circuit {
         plain(&mut t, Bend::Straight, 15.0, WIDE);
         let to_turn = t.p[0] - 182.0;
         plain(&mut t, Bend::Straight, to_turn, STD);
-        // The bend into the mud, the mud chicane's B line on its outside over its last
-        // metres (gravel).
-        let mud_lane_s0 = t.s + 20.0 * FRAC_PI_2 - MUD_LANE_IN;
+        // The mud chicane's joker: off the track's right edge in the wide run after the
+        // moguls, north, a hairpin (the station's line across it at its middle), south,
+        // and onto the B line round the bend's outside.
+        let (mud_joker, mud_joker_line) = {
+            const KEY: &str = "circuit-b-mud-joker";
+            let r = JOKER_R;
+            let flat = |t: &mut Turtle, len: f64| {
+                lane(t, Bend::Straight, len, KEY, Look::Gravel, gravel())
+            };
+            let mut j = Turtle::at(t.ahead(-4.0 * r, WIDE + LANE), t.th);
+            corner(&mut j, 90.0, r, KEY);
+            flat(&mut j, MUD_JOKER_OUT);
+            corner(&mut j, -90.0, r, KEY);
+            let line = j.across(0.0, -LANE - 1.0, LANE + 1.0);
+            corner(&mut j, -90.0, r, KEY);
+            flat(&mut j, MUD_JOKER_OUT + WIDE - STD);
+            corner(&mut j, 90.0, r, KEY);
+            t.pieces.extend(j.pieces);
+            (j.path.iter().map(|q| q.1).collect::<Vec<_>>(), line)
+        };
+        // The bend into the mud, the mud chicane's B line on its outside (gravel).
+        let mud_lane_s0 = t.s;
         {
             let len = 20.0 * FRAC_PI_2;
             t.frame(
@@ -997,7 +1033,7 @@ impl Circuit {
                         gravel(),
                     ),
                     zone(
-                        [len - MUD_LANE_IN, len],
+                        [0.0, len],
                         [STD, STD + 2.0 * LANE],
                         "circuit-b-mud",
                         Look::Gravel,
@@ -1011,9 +1047,9 @@ impl Circuit {
         //    a tight banked right hairpin on 3 m single track.
         st.push(t.station("mud", "MUD CHICANE", 0.0, STD, 2.0));
         // Its B line on the right: 3 m of clay beside the mud, joining the hairpin on its
-        // inside. Its lines across the lane: the station's and the gates'.
+        // inside. Its lines across the lane: the gates' (the station's is on its joker).
         let mud_lane = |t: &Turtle, s: f64| Some(t.across(s, STD, STD + 2.0 * LANE + 1.0));
-        st.last_mut().unwrap().alt = mud_lane(&t, 0.5);
+        st.last_mut().unwrap().alt = Some(mud_joker_line);
         {
             let len = 40.0;
             for (k, off) in [(0, -1.3), (1, 1.3), (2, -1.3)] {
@@ -1047,7 +1083,10 @@ impl Circuit {
         }
         b_routes.push(Route {
             key: "b-mud",
-            pts: t.beside(mud_lane_s0, t.s, STD + LANE),
+            pts: mud_joker
+                .into_iter()
+                .chain(t.beside(mud_lane_s0, t.s, STD + LANE))
+                .collect(),
         });
         banked(
             &mut t,
@@ -1063,6 +1102,7 @@ impl Circuit {
 
         // 10. Log steps up (15, 20, 25 cm) north, then a banked left hairpin falling back
         //     to the land onto the home straight.
+        let logs_lane: Vec<[f64; 2]>;
         // (Its start point 3 m on, past the mud hairpin's end: out of the mud.)
         st.push(t.station("logs", "LOG STEPS", 0.0, STD, -3.0));
         {
@@ -1094,7 +1134,6 @@ impl Circuit {
                 }
                 y.min(BANK * (len - s)).max(0.0)
             };
-            st.last_mut().unwrap().alt = Some(t.across(0.5, lane_out - 1.0, -STD));
             let mut sb = Vec::new();
             let mut w: Vec<f64> = vec![-STD, STD, lane_in, lane_out, lane_out - blend];
             let mut acc = 0.0;
@@ -1115,14 +1154,11 @@ impl Circuit {
                     yb(s) * ((w - lane_out + blend) / blend).clamp(0.0, 1.0)
                 }
             };
-            b_routes.push(Route {
-                key: "b-logs",
-                // (From a metre before the station's line, which its line across the
-                // lane crosses half a metre on.)
-                pts: (-1..=38)
-                    .map(|k| t.ahead(k as f64, lane_in - LANE))
-                    .collect(),
-            });
+            // (From a metre before the station's line; the station's line across the B
+            // line is on its joker, off the home straight.)
+            logs_lane = (-1..=38)
+                .map(|k| t.ahead(k as f64, lane_in - LANE))
+                .collect();
             let mut zones = Vec::new();
             let bank = STD + top / BANK;
             let mut s0 = 0.0;
@@ -1186,9 +1222,57 @@ impl Circuit {
             );
         }
         // Home straight back to the line.
+        let s_home = t.s;
         let home = START[1] - t.p[1];
         plain(&mut t, Bend::Straight, home, WIDE);
         let length = t.s;
+        // The log steps' joker: off the home straight's left edge, east into the infield,
+        // a hairpin (the station's line across it at its middle), west and back onto the
+        // straight. Their B line: the ramped lane, the hairpin and the straight to here,
+        // the joker.
+        {
+            const KEY: &str = "circuit-b-logs-joker";
+            let r = JOKER_R;
+            let flat = |t: &mut Turtle, len: f64| {
+                lane(t, Bend::Straight, len, KEY, Look::Gravel, gravel())
+            };
+            let mut j = Turtle::at(t.ahead(-LOGS_JOKER_AT, -WIDE - LANE), t.th);
+            corner(&mut j, -90.0, r, KEY);
+            flat(&mut j, LOGS_JOKER_OUT);
+            corner(&mut j, 90.0, r, KEY);
+            let line = j.across(0.0, -LANE - 1.0, LANE + 1.0);
+            corner(&mut j, 90.0, r, KEY);
+            flat(&mut j, LOGS_JOKER_OUT);
+            corner(&mut j, -90.0, r, KEY);
+            st.iter_mut().find(|s| s.key == "logs").unwrap().alt = Some(line);
+            let s_fork = length - LOGS_JOKER_AT;
+            let lane_end = *logs_lane.last().unwrap();
+            let from = t
+                .path
+                .iter()
+                .filter(|q| q.0 < s_home)
+                .min_by(|a, b| {
+                    let d = |q: &(f64, [f64; 2], f64)| {
+                        (q.1[0] - lane_end[0]).hypot(q.1[1] - lane_end[1])
+                    };
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap()
+                .0;
+            let pts = logs_lane
+                .iter()
+                .copied()
+                .chain(
+                    t.path
+                        .iter()
+                        .filter(|q| q.0 > from + 2.0 && q.0 < s_fork - 1.0)
+                        .map(|q| q.1),
+                )
+                .chain(j.path.iter().map(|q| q.1))
+                .collect();
+            t.pieces.extend(j.pieces);
+            b_routes.push(Route { key: "b-logs", pts });
+        }
 
         // The way in from the gate: gravel from the wall to the home straight.
         t.pieces.push(Piece::grid(

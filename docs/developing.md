@@ -211,6 +211,17 @@ section quotes, with `a_fair_lap_for_every_car` for the lap times):
 cargo test --release -p m7-app -- --ignored scrub_loop_station_table --nocapture
 ```
 
+The table of each section against its B line that the guide quotes is printed by
+`the_b_lines_are_slower` (part of the normal run; about two minutes on many cores), which
+fails when a B line is less than 3 s slower than its A line for any car that drives both.
+How the competent driver's speeds were picked (the 4x4 with the lever in, one station
+speed changed at a time):
+
+```sh
+cargo test --release -p m7-app -- the_b_lines_are_slower --nocapture
+cargo test --release -p m7-app -- --ignored competent_pace_sweep --nocapture
+```
+
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
 marks") have slow or file-writing checks of their own, all ignored by default. The
 `--autodrive` scripts keep process-wide state, so run these one at a time

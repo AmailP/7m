@@ -7,10 +7,13 @@
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
   crest, 20 cm ruts down the far side, a 25 % camber, moguls, a mud chicane, a banked
   hairpin of firm wet loam, log steps of 15 to 25 cm and a banked hairpin home). B lines,
-  longer gravel lanes with no penalty, go round the stations most cars cannot drive:
-  an east bypass round the sand berm's outside and beside the hill, crest and ruts (with
-  a link from the hill's foot), a lane beside the moguls, a clay lane beside the mud
-  chicane and a lane of ramped steps beside the logs. Every car gets round with a time. Through the south
+  gravel lanes with no penalty, go round the stations most cars cannot drive, and are
+  slower by design (like a rallycross joker lap: at least 3 s over the A line for every
+  car that can drive both): an east bypass round the sand berm's outside and beside the
+  hill, crest and ruts (with a link from the hill's foot), a long U-shaped lane beside
+  the moguls, a joker loop north of the track and a clay lane beside the mud chicane,
+  and a lane of ramped steps beside the logs with a joker loop off the home straight.
+  Every car gets round with a time. Through the south
   wall, the Test Yard: an asphalt driving-school course of ten challenges (start box,
   slalom, a lap of a wet pad with 0.71 of the dry grip, a drift exit gate, offset gates,
   a stop box, a full turn, a figure of eight, a hill start on a 12 % ramp, reversing

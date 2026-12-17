@@ -584,7 +584,98 @@ enum Ask {
 /// the berm, then the hill's bypass; "b-moguls", "b-mud", "b-logs"), and what the driver
 /// asks at each point. Speeds: the hill as the hill test takes it, slow through the
 /// stations, at most 8 m/s elsewhere and round bends at most √(3 R) (3 m/s² across).
+/// How hard the lap driver goes: its speeds [m/s] by part of the lap.
+#[derive(Clone, Copy, Debug)]
+struct Pace {
+    /// Most it asks anywhere; across a bend at most √(`lat` R) [m/s²]; slowing for what
+    /// comes at `decel` [m/s²].
+    top: f64,
+    lat: f64,
+    decel: f64,
+    splash: f64,
+    berm: f64,
+    /// The hill to the stop box, on to 3 m past the crest, down the ruts.
+    hill: [f64; 3],
+    camber: f64,
+    moguls: Ask,
+    mud: Ask,
+    hairpin: f64,
+    logs: f64,
+    /// On the B lines: the bypass, the moguls lane and the link; the clay lane; the
+    /// logs lane.
+    lane: f64,
+    clay: f64,
+    logs_lane: f64,
+    /// The link from the hill's foot onto the bypass.
+    link: f64,
+    /// Shifting: only first and second (false), or up at 85 % of the limiter and down
+    /// below 45 % (true).
+    gears: bool,
+}
+
+/// The careful driver every car gets round with (`a_fair_lap_for_every_car`).
+const CAREFUL: Pace = Pace {
+    top: 8.0,
+    lat: 3.0,
+    decel: 1.5,
+    splash: 4.0,
+    berm: 5.0,
+    hill: [6.0, 4.0, 2.0],
+    camber: 6.0,
+    moguls: Ask::Pedal(0.6),
+    mud: Ask::Pedal(0.6),
+    hairpin: 2.0,
+    logs: 2.0,
+    lane: 6.0,
+    clay: 4.0,
+    logs_lane: 3.0,
+    link: 6.0,
+    gears: false,
+};
+
+/// A competent driver of the 4x4 with the lever in, the reference for the B lines
+/// (`the_b_lines_are_slower`). Each station at the quickest of the speeds tried
+/// (`competent_pace_sweep`, one changed at a time) at which the car gets through with no
+/// cone, no gate missed and never all four wheels off the ground together for longer than
+/// `AIRBORNE` on the station's ground; between them on to 14 m/s, bends at 3 m/s² (at 4
+/// the 4x4, its centre differential locked, ran wide off the bend into the mud), slowing
+/// at 3 m/s², through every gear. The log steps' limit is the car's: from 3 m/s all four
+/// of its wheels leave the ground together over the 25 cm step for about 0.26 s
+/// (`the_log_steps_limit_the_competent_driver`); its floor touches that step at any speed
+/// (the step is higher than its ground clearance), so a floor limit would leave no speed.
+/// The mud is a steady full pedal lifted above 4 m/s: asked a speed of 5 m/s or more
+/// there, the car ran wide off the bend before onto the B lane and into the scrub. (A
+/// scripted driver: not the best a person could do; the times it sets are regression
+/// bands.)
+/// The competent driver's limit in the air: all four wheels off the ground together for
+/// at most this long [s] (a choice: a hop over a hump, not a flight; the moguls hop the
+/// 4x4 for about 0.1 s at any speed that gets it through).
+const AIRBORNE: f64 = 0.1;
+
+const COMPETENT: Pace = Pace {
+    top: 14.0,
+    lat: 3.0,
+    decel: 3.0,
+    splash: 14.0,
+    berm: 11.0,
+    hill: [7.0, 4.0, 12.0],
+    camber: 11.0,
+    moguls: Ask::Speed(8.0),
+    mud: Ask::Pedal(1.0),
+    hairpin: 6.0,
+    logs: 2.5,
+    lane: 12.0,
+    clay: 6.0,
+    logs_lane: 6.0,
+    link: 12.0,
+    gears: true,
+};
+
 fn lap_plan(c: &Circuit, b: &[&str]) -> Vec<([f64; 2], Ask)> {
+    lap_plan_at(c, b, &CAREFUL)
+}
+
+fn lap_plan_at(c: &Circuit, b: &[&str], pace: &Pace) -> Vec<([f64; 2], Ask)> {
     let route = |k: &str| &c.routes.iter().find(|r| r.key == k).unwrap().pts;
     let near = |pts: &[[f64; 2]], q: [f64; 2]| {
         let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
@@ -600,29 +691,29 @@ fn lap_plan(c: &Circuit, b: &[&str]) -> Vec<([f64; 2], Ask)> {
     let main_ask = |s: f64| -> Ask {
         let within = |k: &str, a: f64, b: f64| (st(k) + a..=st(k) + b).contains(&s);
         if (hill - 15.0..=hill + u_box).contains(&s) {
-            Ask::Speed(6.0)
+            Ask::Speed(pace.hill[0])
         } else if (hill + u_box..=crest + 3.0).contains(&s) {
-            Ask::Speed(4.0)
+            Ask::Speed(pace.hill[1])
         } else if (crest + 3.0..=hill + u_end).contains(&s) {
-            Ask::Speed(2.0)
+            Ask::Speed(pace.hill[2])
         } else if within("moguls", -3.0, 41.0) {
-            Ask::Pedal(0.6)
+            pace.moguls
         } else if within("mud", -2.0, 42.0) {
             // (Out over the edge onto the gravel, the rear wheels still in the mud.)
-            Ask::Pedal(0.6)
+            pace.mud
         } else if within("mud", 42.0, 70.0) {
-            Ask::Speed(2.0)
+            Ask::Speed(pace.hairpin)
         } else if within("logs", -3.0, 41.0) {
-            Ask::Speed(2.0)
+            Ask::Speed(pace.logs)
         } else if within("splash", -5.0, 31.0) {
-            Ask::Speed(4.0)
+            Ask::Speed(pace.splash)
         } else if within("camber", -5.0, 55.0) {
             // (With way on: a stiff car lifts a wheel where the camber twists in.)
-            Ask::Speed(6.0)
+            Ask::Speed(pace.camber)
         } else if within("sand-berm", -5.0, 60.0) {
-            Ask::Speed(5.0)
+            Ask::Speed(pace.berm)
         } else {
-            Ask::Speed(8.0)
+            Ask::Speed(pace.top)
         }
     };
     // Through the mud chicane's gates: off the centre line to each gate's middle.
@@ -663,14 +754,28 @@ fn lap_plan(c: &Circuit, b: &[&str]) -> Vec<([f64; 2], Ask)> {
             route(k).clone()
         };
         let v = match k {
-            "b-mud" => 4.0,
-            "b-logs" => 3.0,
-            _ => 6.0,
+            "b-mud" => pace.clay,
+            "b-logs" => pace.logs_lane,
+            "b-link" => pace.link,
+            _ => pace.lane,
         };
         let pw: Vec<[f64; 2]> = way.iter().map(|q| q.0).collect();
         let (i, j) = (near(&pw, pts[0]), near(&pw, *pts.last().unwrap()));
         assert!(i < j, "{k}");
-        let mid: Vec<_> = pts.iter().map(|&p| (p, Ask::Speed(v))).collect();
+        // On its lane the B line's speed (its joker as the lanes); where it runs on the
+        // track (the log steps' B line round the hairpin and down the straight), the
+        // lap's own.
+        let mid: Vec<_> = pts
+            .iter()
+            .map(|&p| {
+                let ask = match c.area.piece_at(p[0], p[1]).map_or("", |q| q.key) {
+                    k if k.ends_with("-joker") => Ask::Speed(pace.lane),
+                    k if k.starts_with("circuit-b-") => Ask::Speed(v),
+                    _ => way[near(&pw, p)].1,
+                };
+                (p, ask)
+            })
+            .collect();
         way.splice(i..=j, mid);
     }
     // Over the line again, to the end of the lap.
@@ -688,7 +793,7 @@ fn lap_plan(c: &Circuit, b: &[&str]) -> Vec<([f64; 2], Ask)> {
             - std::f64::consts::PI;
         let len = (b[0] - a[0]).hypot(b[1] - a[1]) + (q[0] - b[0]).hypot(q[1] - b[1]);
         if turn.abs() > 1e-3 {
-            let cap = (3.0 * len / turn.abs()).sqrt().max(2.0);
+            let cap = (pace.lat * len / turn.abs()).sqrt().max(2.0);
             if let Ask::Speed(v) = out[i].1 {
                 out[i].1 = Ask::Speed(v.min(cap));
             }
@@ -697,7 +802,7 @@ fn lap_plan(c: &Circuit, b: &[&str]) -> Vec<([f64; 2], Ask)> {
     for i in (0..n - 1).rev() {
         if let (Ask::Speed(v), Ask::Speed(next)) = (out[i].1, out[i + 1].1) {
             let ds = (out[i + 1].0[0] - out[i].0[0]).hypot(out[i + 1].0[1] - out[i].0[1]);
-            out[i].1 = Ask::Speed(v.min((next * next + 3.0 * ds).sqrt()));
+            out[i].1 = Ask::Speed(v.min((next * next + 2.0 * pace.decel * ds).sqrt()));
         }
     }
     out
@@ -714,6 +819,11 @@ struct Lap {
     missed: u32,
     cones: u32,
     why: String,
+    /// On the pieces watched (`drive_way_at`): furthest off the way [m], most force on
+    /// the floor [N], longest time with all four wheels off the ground at once [s].
+    off_line: f64,
+    floor: f64,
+    all_air: f64,
 }
 
 /// A car round the Scrub Loop from its start point over the line and once round on
@@ -735,6 +845,23 @@ fn drive_way(
     start_i: usize,
     until: Option<usize>,
 ) -> Lap {
+    drive_way_at(sim, r, plan, start_i, until, false, &[])
+}
+
+/// `drive_way`, shifting through every gear with `gears` (`Pace::gears`), the car's
+/// motion measured while it is on a piece whose key holds one of `watch` (after its first
+/// second, settling).
+fn drive_way_at(
+    sim: &mut Sim,
+    r: &mut Runs,
+    plan: &[([f64; 2], Ask)],
+    start_i: usize,
+    until: Option<usize>,
+    gears: bool,
+    watch: &[&str],
+) -> Lap {
+    let limiter = sim.car.params().engine.limiter_rpm;
+    let mut aloft = 0.0f64;
     let c = Circuit::shared();
     let t_start = sim.ticks;
     let mut st = (0.0, 1.0);
@@ -756,6 +883,18 @@ fn drive_way(
             since = 0.0;
         } else {
             since += DT;
+        }
+        let on = c.area.piece_at(q[0], q[1]).map_or("", |p| p.key);
+        if (sim.ticks - t_start) as f64 * DT > 1.0 && watch.iter().any(|w| on.contains(w)) {
+            let tl = sim.car.telemetry();
+            lap.off_line = lap.off_line.max(d(plan[i].0, q));
+            lap.floor = lap.floor.max(tl.underbody_force);
+            aloft = if tl.wheels.iter().all(|w| w.fz < 1.0) {
+                aloft + DT
+            } else {
+                0.0
+            };
+            lap.all_air = lap.all_air.max(aloft);
         }
         if until.is_some_and(|u| i >= u) {
             lap.done = Some(((sim.ticks - t_start) as f64 * DT, 0.0, 0));
@@ -794,7 +933,19 @@ fn drive_way(
         let ask = plan[i].1;
         let tl = sim.car.telemetry().clone();
         let slow = matches!(ask, Ask::Pedal(_)) || matches!(ask, Ask::Speed(v) if v <= 5.0);
-        if sim.ticks > last_shift + 1000 {
+        if gears && sim.ticks > last_shift + 600 {
+            let want = if tl.gear <= 0 || tl.rpm > 0.85 * limiter && tl.gear < 5 {
+                Some(true)
+            } else if tl.gear > 1 && tl.rpm < 0.45 * limiter {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(up) = want {
+                sim.queue_shift(up);
+                last_shift = sim.ticks;
+            }
+        } else if !gears && sim.ticks > last_shift + 1000 {
             let want = if tl.gear <= 0 || (!slow && tl.speed > 6.5 && tl.gear == 1) {
                 Some(true)
             } else if slow && tl.gear > 1 && tl.speed < 6.0 {
@@ -949,13 +1100,14 @@ const SECTIONS: [(&str, &str, f64, &[&str]); 8] = [
     ("hill", "camber", 14.0, &["A", "b-link"]),
     ("camber", "moguls", 25.0, &["A"]),
     ("moguls", "mud", 25.0, &["A", "b-moguls"]),
-    ("mud", "logs", 25.0, &["A", "b-mud"]),
+    ("mud", "logs", 53.0, &["A", "b-mud"]),
     ("logs", "finish", 0.0, &["A", "b-logs"]),
 ];
 
 /// The lap driver over one section on the way through `b` (B lines): the time, or where
 /// it stuck.
-fn section(
+#[allow(clippy::too_many_arguments)]
+fn section_at(
     kind: CarKind,
     lever: bool,
     road: bool,
@@ -963,9 +1115,10 @@ fn section(
     from: &str,
     run_in: f64,
     to: &str,
+    pace: &Pace,
 ) -> Lap {
     let c = Circuit::shared();
-    let plan = lap_plan(c, b);
+    let plan = lap_plan_at(c, b, pace);
     let main = &c.routes[0].pts;
     let st = |k: &str| c.stations.iter().find(|s| s.key == k).unwrap();
     let near = |q: [f64; 2], lo: usize| {
@@ -988,7 +1141,26 @@ fn section(
     }
     sim.teleport(p, -(q[1] - p[1]).atan2(q[0] - p[0]));
     settle(&mut sim);
-    drive_way(&mut sim, &mut runs(), &plan, i0, Some(until))
+    let watch: &[&str] = match from {
+        "hill" => &["hill", "crest", "ruts", "circuit-b-"],
+        "sand-berm" => &["sand-berm", "hill", "crest", "ruts", "circuit-b-"],
+        "mud" => &["mud", "circuit-b-mud"],
+        k => std::slice::from_ref(match k {
+            "splash" => &"splash",
+            "camber" => &"camber",
+            "moguls" => &"mogul",
+            _ => &"logs",
+        }),
+    };
+    drive_way_at(
+        &mut sim,
+        &mut runs(),
+        &plan,
+        i0,
+        Some(until),
+        pace.gears,
+        watch,
+    )
 }
 
 /// The cars and set-ups the Scrub Loop is measured with.
@@ -1027,6 +1199,10 @@ type SectionRow = (
 );
 
 fn section_table(only_b: bool) -> Vec<SectionRow> {
+    section_table_at(only_b, &CAREFUL)
+}
+
+fn section_table_at(only_b: bool, pace: &Pace) -> Vec<SectionRow> {
     let mut jobs = Vec::new();
     for &(name, kind, lever, road) in &LOOP_CARS {
         for &(from, to, run_in, bs) in &SECTIONS {
@@ -1049,7 +1225,7 @@ fn section_table(only_b: bool) -> Vec<SectionRow> {
                         name,
                         (from, to),
                         b,
-                        section(kind, lever, road, bs, from, run_in, to),
+                        section_at(kind, lever, road, bs, from, run_in, to, pace),
                     )
                 })
             })
@@ -1243,6 +1419,45 @@ fn reset_on_the_loop_is_close_firm_and_costs_five_seconds() {
 }
 
 #[test]
+fn reset_keeps_another_places_run_ending() {
+    // A Test Yard run with its clock going while the car stands on the loop: R there puts
+    // the car back on the loop but leaves the yard run's grace timer alone, so the yard
+    // run still ends (and a loop run starts) however often R is pressed.
+    let mut sim = sim_for(CarKind::CityCar, false);
+    let mut r = runs();
+    step(&mut r, &mut sim, false);
+    let ky = r
+        .courses
+        .iter()
+        .position(|c| c.place == Place::Yard)
+        .unwrap();
+    let kc = r
+        .courses
+        .iter()
+        .position(|c| c.place == Place::Circuit)
+        .unwrap();
+    let q = r.courses[kc].spots[r.courses[kc].spots.len() / 3].p;
+    sim.teleport(q, 0.0);
+    settle(&mut sim);
+    step(&mut r, &mut sim, false);
+    let mut run = crate::courses::Run::new(&r.courses[ky]);
+    run.phase = Phase::Running;
+    r.run = Some((ky, run));
+    let mut ended = None;
+    for i in 0..((crate::course_run::OUT_S + 5.0) / DT) as usize {
+        sim.tick(&RawInput::default());
+        step_with(&mut r, &mut sim, false, i % 2000 == 1999);
+        if r.run.as_ref().map(|x| x.0) != Some(ky) {
+            ended = Some(i as f64 * DT);
+            break;
+        }
+    }
+    let t = ended.expect("the yard run ends while R is pressed on the loop");
+    assert!(t > crate::course_run::OUT_S - 0.5, "{t}");
+    assert_eq!(r.run.as_ref().map(|x| x.0), Some(kc));
+}
+
+#[test]
 fn reset_elsewhere() {
     // The lot and the training area are no place for the course reset: R there (the
     // input asks the course only on a place) puts the car back on its wheels where it is.
@@ -1296,4 +1511,361 @@ fn reset_elsewhere() {
         .fold(f64::INFINITY, f64::min);
     assert!(d < 0.3, "{a:?} {d}");
     assert!(sim.car.telemetry().speed.abs() < 0.1);
+}
+
+/// The B line's margin over the A line (a course-design choice, after the rallycross
+/// joker lap): every B line takes at least this much longer than the A line beside it,
+/// each car at its best pace on each [s].
+const B_MARGIN: f64 = 3.0;
+
+/// Per car and B line: the A line's time over the section and the B line's, each the
+/// quicker of the careful and the competent driver's (a driver that gets stuck does not
+/// count); None where the car does not get through.
+type BRow = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<f64>,
+    Option<f64>,
+);
+
+fn b_against_a() -> Vec<BRow> {
+    let mut jobs = Vec::new();
+    for &(name, kind, lever, road) in &LOOP_CARS {
+        for &(from, to, run_in, bs) in &SECTIONS {
+            for &b in bs.iter().filter(|&&b| b != "A") {
+                for line in ["A", b] {
+                    for pace in [&CAREFUL, &COMPETENT] {
+                        jobs.push((name, kind, lever, road, from, run_in, to, b, line, pace));
+                    }
+                }
+            }
+        }
+    }
+    let times: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(_, kind, lever, road, from, run_in, to, _, line, pace)| {
+                sc.spawn(move || {
+                    let bs: &[&str] = if line == "A" {
+                        &[]
+                    } else {
+                        std::slice::from_ref(&line)
+                    };
+                    let l = section_at(kind, lever, road, bs, from, run_in, to, pace);
+                    l.done.filter(|d| d.1 == 0.0 && d.2 == 0).map(|d| d.0)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let best = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    };
+    jobs.chunks(4)
+        .zip(times.chunks(4))
+        .map(|(j, t)| (j[0].0, j[0].4, j[0].7, best(t[0], t[1]), best(t[2], t[3])))
+        .collect()
+}
+
+#[test]
+fn the_b_lines_are_slower() {
+    // Every B line costs time, like a rallycross joker lap: for each car that gets through
+    // both lines of a section, its best B time is at least `B_MARGIN` over its best A
+    // time.
+    let rows = b_against_a();
+    println!("Scrub Loop, A line against B line (best of the careful and competent driver):");
+    let mut bad = Vec::new();
+    for &(name, from, b, a, bt) in &rows {
+        let f = |t: Option<f64>| t.map_or("   -  ".to_string(), |t| format!("{t:6.1}"));
+        let m = a.zip(bt).map(|(a, b)| b - a);
+        println!(
+            "  {name:26} {from:10} {b:9} A {} B {} {}",
+            f(a),
+            f(bt),
+            m.map_or(String::new(), |m| format!("{m:+.1} s"))
+        );
+        if m.is_some_and(|m| m < B_MARGIN) {
+            bad.push((name, b, m));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn reset_is_never_far_on_the_loop() {
+    // From every point of every way round the loop (the lap and each B line, half-metre
+    // steps), with the run at the step it would be at there and every cone standing, R
+    // finds a safe spot within 30 m, behind the run.
+    let c = Circuit::shared();
+    let course = Course::circuit(c, 0);
+    let main = &c.routes[0].pts;
+    let main_tags = crate::courses::tag_route(&course.steps, main, 0);
+    let near = |q: [f64; 2]| {
+        let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        (0..main.len())
+            .min_by(|&a, &b| d(&main[a]).total_cmp(&d(&main[b])))
+            .unwrap()
+    };
+    let mut worst = (0.0, [0.0; 2], "");
+    for r in &c.routes {
+        // Half-metre steps along the way.
+        let pts: Vec<[f64; 2]> = r
+            .pts
+            .windows(2)
+            .flat_map(|w| {
+                let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 0.5)
+                    .ceil()
+                    .max(1.0) as usize;
+                (0..n).map(move |i| {
+                    let f = i as f64 / n as f64;
+                    [
+                        w[0][0] + f * (w[1][0] - w[0][0]),
+                        w[0][1] + f * (w[1][1] - w[0][1]),
+                    ]
+                })
+            })
+            .collect();
+        let start = if r.key == "main" {
+            0
+        } else {
+            main_tags[near(pts[0])]
+        };
+        let tags = crate::courses::tag_route(&course.steps, &pts, start);
+        for (q, &tag) in pts.iter().zip(&tags) {
+            let (p, _) = course
+                .safe_spot(*q, Some(tag), &course.cones)
+                .unwrap_or_else(|| panic!("{} at {q:?}: no spot", r.key));
+            let d = (p[0] - q[0]).hypot(p[1] - q[1]);
+            if d > worst.0 {
+                worst = (d, *q, r.key);
+            }
+        }
+    }
+    println!(
+        "  the furthest R: {:.1} m, from {:?} on {}",
+        worst.0, worst.1, worst.2
+    );
+    assert!(worst.0 < 30.0, "{worst:?}");
+}
+
+#[test]
+fn the_log_steps_limit_the_competent_driver() {
+    // The competent driver's speed over the log steps is the car's limit: at it the 4x4
+    // with the lever in keeps a wheel on the ground; half a metre a second faster, all
+    // four leave it together.
+    let at = |v: f64| {
+        let p = Pace {
+            logs: v,
+            ..COMPETENT
+        };
+        section_at(
+            CarKind::Hatchback4x4,
+            true,
+            false,
+            &[],
+            "logs",
+            0.0,
+            "finish",
+            &p,
+        )
+    };
+    let (ok, over) = std::thread::scope(|sc| {
+        let a = sc.spawn(|| at(COMPETENT.logs));
+        let b = sc.spawn(|| at(COMPETENT.logs + 0.5));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    println!(
+        "  logs at {:.1} m/s: {:.3} s with all four wheels off; at {:.1}: {:.3} s",
+        COMPETENT.logs,
+        ok.all_air,
+        COMPETENT.logs + 0.5,
+        over.all_air
+    );
+    assert!(ok.done.is_some(), "{:?} {}", ok.stuck, ok.why);
+    assert_eq!(ok.all_air, 0.0);
+    assert!(over.all_air > 0.05, "{}", over.all_air);
+}
+
+#[test]
+#[ignore]
+fn competent_pace_sweep() {
+    // How `COMPETENT` was chosen: the 4x4 with the lever in over each station's section
+    // with one speed changed at a time. A row passes when the car gets through with no
+    // cone and no gate missed and never has all four wheels off the ground together for
+    // longer than `AIRBORNE`.
+    // `cargo test --release -p m7-app competent_pace_sweep -- --ignored --nocapture`
+    type Knob = (
+        &'static str,
+        &'static str,
+        f64,
+        &'static str,
+        &'static [&'static str],
+        fn(&mut Pace, f64),
+        &'static [f64],
+    );
+    let knobs: [Knob; 14] = [
+        (
+            "splash",
+            "splash",
+            25.0,
+            "sand-berm",
+            &[],
+            |p, v| p.splash = v,
+            &[4.0, 6.0, 8.0, 10.0, 12.0, 14.0],
+        ),
+        (
+            "berm",
+            "sand-berm",
+            25.0,
+            "hill",
+            &[],
+            |p, v| p.berm = v,
+            &[5.0, 7.0, 9.0, 11.0, 13.0],
+        ),
+        (
+            "hill",
+            "hill",
+            14.0,
+            "camber",
+            &[],
+            |p, v| p.hill[0] = v,
+            &[6.0, 7.0, 8.0, 9.0],
+        ),
+        (
+            "ruts",
+            "hill",
+            14.0,
+            "camber",
+            &[],
+            |p, v| p.hill[2] = v,
+            &[2.0, 4.0, 6.0, 8.0, 10.0, 12.0],
+        ),
+        (
+            "camber",
+            "camber",
+            25.0,
+            "moguls",
+            &[],
+            |p, v| p.camber = v,
+            &[6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+        ),
+        (
+            "moguls",
+            "moguls",
+            25.0,
+            "mud",
+            &[],
+            |p, v| p.moguls = Ask::Speed(v),
+            &[4.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+        ),
+        (
+            "mud",
+            "mud",
+            53.0,
+            "logs",
+            &[],
+            |p, v| p.mud = Ask::Speed(v),
+            &[4.0, 5.0, 6.0],
+        ),
+        (
+            "mud pedal",
+            "mud",
+            53.0,
+            "logs",
+            &[],
+            |p, v| p.mud = Ask::Pedal(v),
+            &[0.6, 1.0],
+        ),
+        (
+            "hairpin",
+            "mud",
+            53.0,
+            "logs",
+            &[],
+            |p, v| p.hairpin = v,
+            &[4.0, 5.0, 6.0, 7.0],
+        ),
+        (
+            "logs",
+            "logs",
+            0.0,
+            "finish",
+            &[],
+            |p, v| p.logs = v,
+            &[2.0, 2.5, 3.0, 3.5, 4.0],
+        ),
+        (
+            "lanes",
+            "sand-berm",
+            25.0,
+            "camber",
+            &["b-east"],
+            |p, v| p.lane = v,
+            &[6.0, 8.0, 10.0, 12.0, 14.0],
+        ),
+        (
+            "link",
+            "hill",
+            14.0,
+            "camber",
+            &["b-link"],
+            |p, v| p.link = v,
+            &[6.0, 8.0, 10.0, 12.0],
+        ),
+        (
+            "clay",
+            "mud",
+            53.0,
+            "logs",
+            &["b-mud"],
+            |p, v| p.clay = v,
+            &[4.0, 6.0, 8.0, 10.0],
+        ),
+        (
+            "logs lane",
+            "logs",
+            0.0,
+            "finish",
+            &["b-logs"],
+            |p, v| p.logs_lane = v,
+            &[3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        ),
+    ];
+    let jobs: Vec<_> = knobs
+        .iter()
+        .flat_map(|k| k.6.iter().map(move |&v| (k, v)))
+        .collect();
+    let rows: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(k, v)| {
+                sc.spawn(move || {
+                    let mut p = COMPETENT;
+                    (k.5)(&mut p, v);
+                    (
+                        k.0,
+                        v,
+                        section_at(CarKind::Hatchback4x4, true, false, k.4, k.1, k.2, k.3, &p),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (name, v, l) in rows {
+        let pass = l.done.is_some_and(|d| d.1 == 0.0)
+            && l.missed == 0
+            && l.cones == 0
+            && l.all_air <= AIRBORNE;
+        println!(
+            "  {name:10} {v:5.1}: {:>8}  all four off {:.3} s, off the line {:.2} m, floor {:.0} N{}",
+            l.done.map_or("STUCK".to_string(), |d| format!("{:.1} s", d.0)),
+            l.all_air,
+            l.off_line,
+            l.floor,
+            if pass { "" } else { "  (fails)" }
+        );
+    }
 }

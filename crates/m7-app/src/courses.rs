@@ -47,12 +47,14 @@ pub const OVER_S: f64 = 3.0;
 pub const RESET_S: f64 = 5.0;
 /// The R key's safe spot (choices, see `Course::safe_spot`): at least this far from a
 /// cone, a post or a parked car's body [m]; firm: no soil, or a layer at most this deep
-/// [m]; not in a dip deeper than this [m]; level: the ground under the car (`LEVEL_HALF`
+/// [m] (6 cm: the loop's 5 cm clay lane and 3 cm hairpin loam are firm, its hill's 10 cm
+/// loam, the mud and the sand are not; the margin keeps every layer clear of the
+/// boundary); not in a dip deeper than this [m]; level: the ground under the car (`LEVEL_HALF`
 /// along and across its heading) within `LEVEL` of the spot's height [m]; and no step
 /// or wall: along the way `STEP_RUN` either side, at most `STEP_MAX` of height between
 /// points 5 cm apart (steeper than 1 : 1, a log's face or a berm's wall) [m].
 pub const RESET_CLEAR: f64 = 3.0;
-pub const FIRM_DEPTH: f64 = 0.10;
+pub const FIRM_DEPTH: f64 = 0.06;
 pub const DIP: f64 = 0.05;
 pub const LEVEL: f64 = 0.15;
 pub const LEVEL_HALF: [f64; 2] = [2.6, 1.2];

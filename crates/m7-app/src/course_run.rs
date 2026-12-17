@@ -333,12 +333,17 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         Some((p, yaw)) => sim.teleport(p, yaw),
         None => sim.reset_in_place(),
     }
+    let own = run.is_some();
     if let Some(run) = run {
         run.reset();
     }
-    // Not a jump: the run goes on.
+    // Not a jump: the run goes on. Its grace timer (the car out of its place) starts
+    // again only when the car was put back in the run's own place: a run elsewhere keeps
+    // counting, so it still ends.
     runs.last_tick = Some((sim.ticks, sim.resets, sim.car_gen, sim.scene_gen));
-    runs.out_since = None;
+    if own {
+        runs.out_since = None;
+    }
 }
 
 fn update_runs(
