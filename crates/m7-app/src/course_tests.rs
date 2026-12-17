@@ -325,7 +325,7 @@ fn cars_on_the_circuits_hill_and_ruts() {
     println!(
         "Scrub Loop hill: up the 30 % loam at 6 m/s asked (flying), or at 2.5 m/s with a stop \
          in the box half way and a restart (box); then 4 m/s asked up to the 40 % brow, 2 m/s \
-         over it and down the 20 cm ruts:"
+         over it and down the ruts:"
     );
     println!(
         "  {:26} {:>6} {:>8} {:>13} {:>6} {:>6} {:>13} {:>7} {:>9} {:>9} {:>8}",
@@ -1169,6 +1169,7 @@ fn section_at(
         "hill" => &["hill", "crest", "ruts", "circuit-b-"],
         "sand-berm" => &["sand-berm", "hill", "crest", "ruts", "circuit-b-"],
         "mud" => &["mud", "circuit-b-mud"],
+        "ruts" => &["ruts"],
         k => std::slice::from_ref(match k {
             "splash" => &"splash",
             "camber" => &"camber",
@@ -2520,5 +2521,33 @@ fn windrow_gap_survey() {
     v.sort_by(|a, b| b.2.total_cmp(&a.2));
     for (k, side, l, at) in v.iter().take(15) {
         println!("  {k:9} side {side:+}: {l:4.0} m lined from {at:.0?}");
+    }
+}
+
+/// The loop's ruts at the careful pace: the hatchback 4x4 is the car the A line over the
+/// hill is laid for (the others take the bypass or the link), and with its lever out as
+/// well as in it drives the ruts from their start to the camber without its floor
+/// touching (`circuit::LOOP_RUT_D`; 10 cm already scrapes it with the lever out, 20 cm
+/// beached it).
+#[test]
+fn the_4x4_drives_the_loops_ruts_either_lever() {
+    for (name, lever) in [("lever in", true), ("lever out", false)] {
+        let l = section_at(
+            CarKind::Hatchback4x4,
+            lever,
+            false,
+            &[],
+            "ruts",
+            -2.0,
+            "camber",
+            &CAREFUL,
+        );
+        println!(
+            "  4x4, {name:9}: ruts to camber {:?} s, floor {:.0} N",
+            l.done.map(|d| d.0),
+            l.floor
+        );
+        assert!(l.done.is_some(), "{name}: stuck {:?} {}", l.stuck, l.why);
+        assert_eq!(l.floor, 0.0, "{name}");
     }
 }

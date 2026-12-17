@@ -479,8 +479,10 @@ an unloaded driven wheel spins on its open differential.
    painted stop box half way up to stop and start again.
 5. **Crest 40 %**: the last 2.5 m up at 40 % to a blind brow 8.8 m above the land, and
    2.5 m down at 40 % on the far side; low cars ground out on it.
-6. **Ruts**: down the far side at 20 % on single track, two ruts 20 cm deep in wet loam
-   (the training area's).
+6. **Ruts**: down the far side at 20 % on single track, two ruts 8 cm deep in wet loam,
+   as far apart as the training area's but shallower: the 4x4 drives them with the lever
+   in or out without its floor touching (the training area's 20 cm beached it with the
+   lever out). They still pull at the wheels and steer the car down their line.
 7. **Camber 25 %**: 50 m leaning across at 25 %, the high side to the north.
 8. **Moguls**: 38 m of humps 30 cm high, set off one another so that they lift one wheel
    at a time.
@@ -551,7 +553,7 @@ saloon; only the 4x4 with the lever in climbs the hill; only the 4x4 gets throug
 chicane; the logs stop the cup hatchback on either tyres at a careful pace. Every car
 drives every B line, the cup hatchback on slicks too (the clay lane's layer is thin,
 unlike the training area's clay strip). A careful lap on the B lines it needs takes
-between about 3:48 and 4:49.
+between about 3:44 and 4:49.
 
 Each section against its B line, the better of a careful and a competent driver for each
 (times in seconds over the same stretch with the penalties the lap's clock would add, the
@@ -560,7 +562,7 @@ without missing one of its gates):
 
 | Car | Berm to camber, bypass | Hill to camber, link | Moguls | Mud chicane | Log steps |
 | --- | --- | --- | --- | --- | --- |
-| 4x4, lever in | 37.9 / 61.1, +23.2 | 27.9 / 34.9, +7.0 | 16.9 / 43.8, +26.9 | 30.5 / 41.9, +11.3 | 35.6 / 50.0, +14.4 |
+| 4x4, lever in | 37.8 / 61.1, +23.3 | 27.8 / 34.9, +7.1 | 16.9 / 43.8, +26.9 | 30.5 / 41.9, +11.3 | 35.6 / 50.0, +14.4 |
 | 4x4, lever out | - / 64.4 | - / 42.6 | 20.0 / 44.6, +24.6 | - / 43.9 | 37.6 / 54.8, +17.2 |
 | roadster | - / 60.2 | - / 33.6 | 15.9 / 43.4, +27.5 | - / 41.3 | 37.5 / 61.4, +23.9 |
 | city car | - / 64.3 | - / 44.5 | 25.4 / 45.5, +20.1 | - / 47.8 | 40.1 / 61.6, +21.5 |

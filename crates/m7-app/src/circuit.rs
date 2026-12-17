@@ -38,7 +38,8 @@
 //!   cross-track berms); tapering in and out over 5 m at either end of the bend.
 //! - Hill: "loam over rock": the sandy loam (`SoilKind::SandyLoam`) as a layer
 //!   `LOAM_DEPTH` deep over firm ground (a choice).
-//! - Ruts: the training area's (`RUT_D` 20 cm, `RUT_TRACK`, `RUT_BOTTOM`) in its wet loam.
+//! - Ruts: the training area's track and bottoms (`RUT_TRACK`, `RUT_BOTTOM`) in its wet
+//!   loam, shallower (`LOOP_RUT_D` 8 cm against its 20 cm).
 //! - Moguls: humps of the training twister's pitch (`TWIST_P` along, `TWIST_T` across),
 //!   the holes filled: `MOGUL_A` high (a choice; checked to lift a wheel on the 4x4).
 //! - Mud: the training mud pit's (`SoilKind::Mud` 15 cm deep over firm ground). In the
@@ -73,8 +74,7 @@
 
 use crate::test_yard::RAMP_GRADE;
 use crate::training::{
-    ArcFrame, Area, Kind, Look, Piece, Turn, MUD_PIT_DEPTH, RUT_BOTTOM, RUT_D, RUT_TRACK, TWIST_P,
-    TWIST_T,
+    ArcFrame, Area, Kind, Look, Piece, Turn, MUD_PIT_DEPTH, RUT_BOTTOM, RUT_TRACK, TWIST_P, TWIST_T,
 };
 use m7_physics::{Ground, SoilKind};
 use m7_scene::format::Cover;
@@ -140,6 +140,13 @@ const ROW_CLEAR: f64 = 4.0;
 /// and soil a few centimetres deep over the compacted bed (the owner's reading of the
 /// photo: gravel and soil). The sandy loam stands in for it (no tabled gravel soil).
 const INFIELD_DEPTH: f64 = 0.05;
+/// The loop's ruts' depth [m], with the training area's track and bottoms (`RUT_TRACK`,
+/// `RUT_BOTTOM`) in its wet loam. ESTIMATE, chosen by test: the hatchback 4x4 (about
+/// 180 mm clearance) at the careful pace, lever in or out, drives them without its floor
+/// touching; at the training area's 20 cm it beached with the lever out, at 10 cm its
+/// floor scrapes (`course_tests::the_4x4_drives_the_loops_ruts_either_lever`). Ruts a
+/// hand's depth, as a dry track's are, rather than the training area's deep wet ones.
+pub const LOOP_RUT_D: f64 = 0.08;
 /// Hill: loam layer depth [m] (a choice), grades, lengths.
 pub const LOAM_DEPTH: f64 = 0.10;
 pub const CLIMB: f64 = 0.30;
@@ -1937,7 +1944,16 @@ impl Hill {
         let down = self.top + self.crest_run;
         let hill_end = prof[prof.len() - 2].0;
         let half = move |s: f64| if s > down { SINGLE } else { STD };
-        // Ruts: the training area's, deepening over 3 m at either end.
+        // Ruts: the training area's track and bottoms, `LOOP_RUT_D` deep, deepening over
+        // 3 m at either end. (Tests try other depths.)
+        let rut_d = if cfg!(test) {
+            std::env::var("M7_TEST_RUT_D")
+                .ok()
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(LOOP_RUT_D)
+        } else {
+            LOOP_RUT_D
+        };
         let (a, b) = (
             0.5 * RUT_TRACK - 0.5 * RUT_BOTTOM,
             0.5 * RUT_TRACK + 0.5 * RUT_BOTTOM,
@@ -1958,7 +1974,7 @@ impl Hill {
             } else {
                 (b + wall - x) / wall
             };
-            -RUT_D * along * across
+            -rut_d * along * across
         };
         let ys: Vec<(f64, f64)> = prof.clone();
         let y = move |s: f64| {
@@ -2204,7 +2220,10 @@ mod tests {
         let zr = ruts.a[1] - 10.0;
         let floor = t.height(x, zr);
         let groove = t.height(x + 0.5 * RUT_TRACK, zr);
-        assert!((floor - groove - RUT_D).abs() < 1e-6, "{floor} {groove}");
+        assert!(
+            (floor - groove - LOOP_RUT_D).abs() < 1e-6,
+            "{floor} {groove}"
+        );
         // Splash 30 cm down in the middle, its wet gravel bed rigid.
         let sp = at("splash");
         let m = [sp.a[0] + 10.0 + SPLASH_MARGIN, 0.5 * (sp.a[1] + sp.b[1])];

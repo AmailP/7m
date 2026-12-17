@@ -5,7 +5,7 @@
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
-  crest, 20 cm ruts down the far side, a 25 % camber, moguls, a mud chicane, a banked
+  crest, 8 cm ruts down the far side, a 25 % camber, moguls, a mud chicane, a banked
   hairpin of firm wet loam, log steps of 15 to 25 cm and a banked hairpin home). B lines,
   gravel lanes with no penalty, go round the stations most cars cannot drive, and are
   slower by design (like a rallycross joker lap: at least 3 s over the A line for every

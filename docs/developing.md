@@ -226,7 +226,8 @@ The Scrub Loop's cuts across the land against the track (the 4x4 with the lever 
 the competent pace, straight across at 6, 9 and 14 m/s), with the windrows and, for the
 time before them, without (`M7_TEST_NO_ROWS`, test builds only: no windrows, the land
 the old bottomless loam). `M7_TEST_ROW_H`, `M7_TEST_ROW_W` and `M7_TEST_ROW_VERGE` try
-other windrow sizes [m]:
+other windrow sizes [m], `M7_TEST_RUT_D` another depth for the loop's ruts [m] (with
+`the_4x4_drives_the_loops_ruts_either_lever`):
 
 ```sh
 cargo test --release -p m7-app -- --ignored cuts_across_the_land --nocapture

@@ -1543,7 +1543,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   are pieces cut from it, so neighbours share their edge nodes and the ground is
   continuous (`ground_is_continuous`: between points 5 mm apart, at most the 6.25 cm of a
   log step's face, walked up the steps every millimetre; everywhere else at most 1 cm,
-  the ruts' walls of 20 cm over 10 cm, held under 12 mm). Outside the pieces the land is
+  the ruts' walls of 8 cm over 10 cm, held under 12 mm). Outside the pieces the land is
   flat at 0, loose gravel and soil over a firm bed (`infield`: the sandy loam 5 cm deep,
   `INFIELD_DEPTH`, ESTIMATE after the owner's reading of the photo, gravel and soil; the
   physics has no tabled gravel soil, so the loam stands in, with the scrub's grip; the
@@ -1562,8 +1562,13 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   water; ASSUMED: wet gravel as dry, no figure found); fill banks 1 : 1.5 (ESTIMATE, a
   common compacted-fill side slope); berms concave over 2 m to a 35° wall 1.5 m high, a 1
   m top, the back at 1 : 1.5 (ESTIMATE after the brief's 30-40°, 1.5 m), tapering in over
-  5 m; hill sandy loam 10 cm deep over firm ground (a choice); ruts, mud (15 cm over
-  firm) and dry sand from the training area; moguls the twister's pitch with the holes
+  5 m; hill sandy loam 10 cm deep over firm ground (a choice); ruts with the training
+  area's track and bottoms in its wet loam but 8 cm deep (`LOOP_RUT_D`, ESTIMATE chosen
+  by test, after the owner's note "too deep": at the careful pace the 4x4, lever in or
+  out, drives them with its floor clear, `the_4x4_drives_the_loops_ruts_either_lever`;
+  20 cm beached it with the lever out, 10 cm scrapes its floor; the training area's own
+  20 cm ruts it gets through either way, scraping, about 1.6 kN on the floor, and keep
+  their depth); mud (15 cm over firm) and dry sand from the training area; moguls the twister's pitch with the holes
   filled, 30 cm high (a choice); log faces of 15, 20, 25 cm over 2 cm; the mud hairpin
   firm wet loam, 3 cm of the wet loam (Table 2.3's sandy loam at 43 % moisture) over a
   firm base (a choice, measured: at the hill's 10 cm no two-wheel-drive car turned it at
@@ -1641,7 +1646,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   car missing the A line's gates does not drive it). The other B lines needed no
   change: the bypass and the link cost the 4x4 with the lever in, the one car that
   drives their A line, 20.7 and 11.5 s. (Those figures are from before the windrows and
-  the lap driver's bend-radius fix, below; the table now: closest the link, 7.0 s, then
+  the lap driver's bend-radius fix, below; the table now: closest the link, 7.1 s, then
   the mud chicane's 11.3 s, all at least 3 s.) Each
   time in that table is what the lap's clock would charge: the section's time with the
   penalties of its cones down and lines missed, counted only where a timed run fed the
@@ -1649,7 +1654,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   to one, a lane with its joker left out for one, gives no time. Which car crosses which
   station is the game's own measurement (`scrub_loop_station_table`, ignored, slow: the
   careful driver over each section on each line). A careful lap per car on the B lines
-  it needs (`a_fair_lap_for_every_car`) takes 3:48 to 4:49; whether a car should get
+  it needs (`a_fair_lap_for_every_car`) takes 3:44 to 4:49; whether a car should get
   through soft ground could be judged by the cone-index method of off-road mobility (a
   vehicle's cone index against the soil's rating cone index), a LEAD from memory, not
   used for any figure here.
