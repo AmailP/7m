@@ -20,6 +20,7 @@
   packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
   patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
   every surface grips and rides exactly as before.
+- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
   castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
   Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
   crossing of Santa Maria, Bivio Castelbuono, the level crossing of Sant'Ambrogio, Fiume
