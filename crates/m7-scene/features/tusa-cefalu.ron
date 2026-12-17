@@ -101,6 +101,15 @@ Features(
         // wall (OSM way 316419981, `landuse=religious`, the same line as the wall, way
         // 425988639): paved and flat, a few palms, on the orthophoto and in public aerial
         // pictures (look references). Paved at the lidar level, in setts as the square.
+        // The forecourt between Piazza Duomo's ring and the terrace's west face, where the
+        // stair comes down (OSM steps 425988644; a curved kerb round its north side): the
+        // square's ring's points on one side and the terrace's on the other. Unmapped as an
+        // area, it was left to the junction's asphalt.
+        Square(
+            name: "the cathedral's forecourt, Cefalù",
+            setts: true,
+            utm: [(414246.6, 4210676.8), (414235.6, 4210684.4), (414235.2, 4210694.7), (414239.1, 4210705.4), (414250.5, 4210708.8), (414253.2, 4210709.3), (414250.9, 4210693.1), (414248.5, 4210676.5)],
+        ),
         Square(
             name: "the cathedral's terrace, Cefalù",
             setts: true,

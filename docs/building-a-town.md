@@ -104,14 +104,18 @@ changed.
   openings, battlements and small spires; the terrace's broad stair, its retaining wall
   and railing with statues, and the palms are missing; the cloister on the north side
   and the bishop's palace beside the terrace are generic blocks.
-- Round 5 (the owner: "with palm trees and stairs"): the terrace's front from the photos,
-  its heights from the lidar (`bake::cefalu`, constants with their basis; no new entry
-  kind in the feature file). The lidar's ground rises 3.7 m from the square to the
-  terrace over a 12-16 m slope (the model's ground is smoothed there); on the north half
-  of the west face a flight of 26 steps of 0.15 m (estimates) from the terrace's level to
-  where it meets that slope, 15 m wide; on the south half a stone face to the terrace's
-  level; a railing along the front, open at the stair's head; three palms (two on the
-  terrace, one in the square). Still wrong: an asphalt patch with grass edges between the
-  square and the terrace, where the photos show a curved paved forecourt; the stair's
-  side flight and the statues on the railing's posts are missing; the windows, the
-  towers' tops, the cloister and the bishop's palace as in round 4.
+- Round 5 (the owner: "with palm trees and stairs"). A first try put a stair on the north
+  half of the terrace's front by reading the photo; the owner's crop of the result showed
+  it wrong, beside an asphalt patch with grass edges. OSM maps the stair: steps 425988644
+  (18 steps) and two short flights (5 and 3) up the middle of the west face, with a curved
+  kerb round its north side; the asphalt was the junction's paving over a forecourt that
+  is neither Piazza Duomo's ring nor the terrace's. Now: that forecourt paved as a square
+  (the two rings' own points); the stair on its mapped line, its 26 steps each a 26th of
+  the lidar's 3.3 m rise and of the mapped 12 m run, 12 m wide (estimate), each tread
+  raised to clear the lidar's ground, which smooths the flight into a bulging ramp
+  (`bake::cefalu`: constants with their basis, no new entry kind in the feature file);
+  the terrace's stone face either side, a railing along the front open over the stair;
+  three palms (two on the terrace, one in the square). Lesson: read the map's footways and
+  steps before reading a photo. Still wrong: the stair's sides are open blocks (no
+  cheek walls) and the railing's posts carry no statues; the windows, the towers' tops,
+  the cloister and the bishop's palace as in round 4.
