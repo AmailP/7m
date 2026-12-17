@@ -1407,24 +1407,28 @@ the voice with recordings of these grounds.
   - knock: stones and clods against the floor and arches, 0.15 a metre rolled and 3 a
     metre slid, each 8-20 ms of noise through a band-pass of Q 1.7 at 150-400 Hz.
   - spray: sand and mud thrown by a slipping tyre: low-passed noise below 2.5 times the
-    bed's centre (at most 1 kHz), slowly wandering in level, only where the sliding
-    speed is more than 15-50 % of the wheel's total, as the sliding speed^1.5 (mass
-    thrown as the sliding speed, its energy as the square: power as the cube).
+    bed's centre (at most 1 kHz), its level wandering between half and one and a half
+    (a new random level about 15 times a second, eased over 20 ms), only where the
+    sliding speed is more than 15-50 % of the wheel's motion, as the sliding speed^1.5
+    up to 20 m/s (mass thrown as the sliding speed, its energy as the square: power as
+    the cube), half on firm ground and full sunk 6 cm in.
   - suck: wet ground letting go, 0.8 a metre rolled and 2 a metre slid (at most 12 a
     second), clustered (each makes the next five times likelier for 0.1 s); bursts of
     noise through a band-pass of Q 1.4 at 100-400 Hz, half with a 1 ms attack (slap),
     half 12 ms (suck), dying in 20-80 ms; 0.3 of full on firm ground, full at 6 cm.
-  - drum: noise low-passed at 55 Hz, from the wheel's vertical travel off the asphalt
+  - drum: noise low-passed at 55 Hz (Q 1.7, a gentle peak there), from the wheel's vertical travel off the asphalt
     and the rolling of rock and ballast.
   Stones, clods and sucks grow with the speed they meet the tyre (rolling plus sliding):
   amplitude as the speed, rate as the speed, power as its cube like the bed. All layers
-  grow as the square root of the load (about 1.5 dB per doubling).
+  but the drumming of the wheel's travel grow as the square root of the load (3 dB per
+  doubling); that drumming grows with the load directly.
 - Levels between grounds, in dB(A) against asphalt at 50 km/h rolling (published
   comparisons of road surfaces and the softness of the ground, ±2 dB): gravel +6,
   ballast +5, rock +4, earth -2, clay -3, mud -3 (more with sinking), grass -6, sand
   and wet sand -6. The bed amplitudes are set from these by measurement
   (`ground_levels` in the sound lab: gravel +6.0, ballast +4.5, rock +3.8, earth -2.4,
-  clay -3.7, grass -6.1, sand -6.0, wet sand -6.4, mud -5.7 unsunk).
+  clay -3.7, grass -6.1, sand -6.0, wet sand -6.4; mud misses at -5.3 on firm ground
+  and reaches its level only sunk in, where the suck grows).
 - Level against the engine: the ground voices' master level puts the asphalt bed about
   3 dB(A) under the hatchback 4x4's engine voice at a steady 50 km/h (period road
   tests of small cars find tyre and engine noise about level at 50-60 km/h). A mix
@@ -1435,18 +1439,20 @@ the voice with recordings of these grounds.
   allocates nothing (a test counts allocations while every layer plays). Filter
   coefficients that follow the ground (the bed's and the spray's) are recomputed only
   when the centre moves by 1 %. Rendering one second of all four ground voices with
-  every layer on takes about 5 ms on the development machine under load (1.25 ms a
-  wheel; the voice before the sound pass took 7.4 ms, 1.86 ms a wheel, measured in the
-  same session), 0.7 ms when silent; the tyre voices take 3.2 ms.
+  every layer on takes 3.8 to 5 ms on the development machine under load (1 to 1.25 ms
+  a wheel; the voice before the sound pass took 7.4 ms, 1.86 ms a wheel, measured on
+  the same machine that day), 0.5 to 0.7 ms when silent; the tyre voices take 2.4 to
+  3.2 ms. Against the tyre voices in the same run: 1.6 times them, against 2.3 before.
 - Measured with the hatchback 4x4 holding a steady speed (`ground_vs_engine`; road is
   the tyre and ground voices together, in dB(A) against the engine voice at 5 / 30 /
-  60 km/h): asphalt -17.5 / -7.8 / -2.5 (silent before); gravel -11.8 / -1.7 / +3.4
-  (before +8.8 / +7.0 / +7.7); grass -25.4 / -15.8 / -10.9 (before +10.1 / +4.5 /
-  +5.0); dry sand -31.6 / -21.7 / -17.4 (before +19.5 / +9.5 / +8.7); mud -20.0 /
-  -9.1 / -6.8 (before +17.6 / +8.5 / +8.1). Dry sand at a steady speed comes out about
-  4 dB under its target against asphalt: the tyre sinks a few centimetres, which lowers
-  the bed, and the A-weighting counts low sound less; its spray is heard only when the
-  tyre slips.
+  50 / 60 km/h): asphalt -17.5 / -7.8 / -2.8 / -2.5 (silent before); gravel -11.8 /
+  -1.7 / +3.1 / +3.4 (before +8.8 / +7.0 / +8.4 / +7.7); grass -25.4 / -15.8 / -11.3 /
+  -10.9 (before +10.1 / +4.5 / +5.5 / +5.0); dry sand -31.5 / -21.7 / -17.9 / -17.4
+  (before +19.5 / +9.5 / +9.2 / +8.7); mud -19.8 / -8.2 / -5.2 / -5.3 (before +17.6 /
+  +8.5 / +9.3 / +8.1; the car holds only 29 / 46 / 54 km/h there). Dry sand at a steady
+  speed misses its target against asphalt by about 4 dB (quieter): the tyre sinks a few
+  centimetres, which lowers the bed, and the A-weighting counts low sound less; its
+  spray is heard only when the tyre slips.
 - Wet asphalt (the Test Yard's wet pad) sounds as dry asphalt. A wet bed (more hiss of
   spray from the tread at speed) is an option not taken.
 - Limits: a replay has no sinkage and no suspension speed, so replayed mud sucks less

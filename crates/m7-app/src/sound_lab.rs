@@ -1059,7 +1059,7 @@ fn ground_levels() {
 }
 
 /// The table of ground against engine: the hatchback 4x4 (lever in on dry sand and mud)
-/// holding 5, 30 and 60 km/h on each strip ground, from 3 s to 9 s: the engine's dB(A),
+/// holding 5, 30, 50 and 60 km/h on each strip ground, from 3 s to 9 s: the engine's dB(A),
 /// the road's (tyre and ground voices together) and the difference.
 /// `cargo test --release -p m7-app ground_vs_engine -- --ignored --nocapture`
 #[test]
