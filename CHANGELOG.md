@@ -144,6 +144,32 @@
   road it is a rear-drive car on road tyres with an open differential: what it manages
   in the training area is in the guide with the other cars.
 - The web page's car links now include the cup hatchback (it was missing) and the saloon.
+- A sixth car to drive: the bus, a forward-control bus of the early 1960s with a row of
+  side windows (an air-cooled 1.5 litre flat four of 44 PS behind the rear axle, four
+  gears, swing half-axles with reduction gears in the hubs, torsion bars all round, drum
+  brakes, cross-ply tyres). O cycles roadster, hatchback 4x4, city car, cup hatchback,
+  saloon, bus; `--car bus`, `?car=bus` on the web, or the drawer's **Car** row. Drawn in
+  the parked van's size by a builder of its own, on the wheels where the physics puts
+  them (the rear wheels lean as their swing axles rise and fall): two-tone with the
+  white V down the front panel, a split screen, clear glass all round in rubber
+  surrounds with the benches showing through, door lines, louvres, mirrors, wipers, the
+  engine and its silencer under the tail. Its own cockpit, left-hand drive, the driver
+  over the front wheels: a painted metal dashboard with one round speedometer in a pod on
+  its top edge, read through the wheel (to 120 km/h), that follows the car and no rev counter (the HUD keeps its own, to 5000, red
+  from 4300), a large thin-rimmed wheel lying nearly flat that turns 2.8 turns lock to
+  lock, a long floor lever that follows the gearbox. The road shows from about 4.5 m
+  ahead of the driver's eyes. A flat-four note, a higher and more distant chase camera,
+  contact outline, setups (folder `bus`). The Car row has **Paint** (six period colours
+  under the white upper half; saved in `car.json`; `--paint` for one run when the bus is
+  driven). New tunables: its tyre pressures (they set the tyres' radial rate only) and
+  its front and rear torsion springs by their rates; the coil spring and perch rows are
+  not shown for it. The keyboard traction aid watches its rear wheels. The self-test
+  drives it: launch with and without the aid, up through the four gears and a stop,
+  slalom, a stop from 60 km/h (with the order the wheels lock in), a constant-radius lap
+  until the tail steps out (with how far the swing axles lift the tail), the speed bump
+  and the kerb. It is slow (0 to 80 km/h in about 16.5 s, about 113 km/h flat out), rolls
+  about 8 degrees per g and corners at about 0.55 g, the tail leading from about 0.35
+  g: the guide says how to drive it.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).

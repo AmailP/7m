@@ -1466,10 +1466,10 @@ mod tests {
         }
     }
 
-    /// A flag two cars share (`--paint`: the city car's and the saloon's): the help has
-    /// both cars' lines and values under the one entry, a value neither takes is refused
-    /// with both lists, and a value only the other car takes is refused once the run's
-    /// car is known, with that car's list.
+    /// A flag cars share (`--paint`: the city car's, the saloon's and the bus's): the
+    /// help has each car's lines and values under the one entry, a value none takes is
+    /// refused with every list, and a value only another car takes is refused once the
+    /// run's car is known, with that car's list.
     #[test]
     fn a_flag_two_cars_share() {
         let paint = find("--paint").unwrap();
@@ -1477,6 +1477,13 @@ mod tests {
         let values = paint.values();
         assert!(values.contains("city-car: pastel-blue") && values.contains("\nsaloon: "));
         assert!(help_text().contains("        saloon: pastel-blue, ivory"));
+        assert!(paint.about.contains("bus") && values.contains("\nbus: pastel-blue"));
+        assert_eq!(check(&args(&["--car", "bus", "--paint", "mint"])), Ok(()));
+        let e = options::check_args(&args(&["--paint", "bronze"]), CarKind::Bus).unwrap_err();
+        assert!(
+            e.starts_with("--paint bronze: 'bronze' is not one of the bus's: pastel-blue"),
+            "{e}"
+        );
         for ok in [
             &["--car", "saloon"][..],
             &["--car", "saloon", "--paint", "bronze"],
@@ -1627,9 +1634,9 @@ mod tests {
         );
         let m = wrong(&["--car", "--scene", "lot"]);
         assert!(m.contains("--car needs a value"), "{m}");
-        let m = wrong(&["--car", "bus"]);
+        let m = wrong(&["--car", "tram"]);
         assert!(
-            m.contains("--car bus: 'bus' is not one of: roadster"),
+            m.contains("--car tram: 'tram' is not one of: roadster"),
             "{m}"
         );
         let m = wrong(&["--scene", "moon"]);

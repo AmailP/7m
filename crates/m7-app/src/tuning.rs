@@ -1271,4 +1271,108 @@ mod tests {
             }
         }
     }
+
+    /// The bus: its tyre pressures are the maker's (2.0 and 2.3 in the old gauge unit:
+    /// 1.96 and 2.26 bar), a pressure sets the tyre's radial rate and nothing else (as its
+    /// text says); its springs are listed by their torsion rates (the common coil spring
+    /// rates, zero on it, and the perch offsets are not), they round-trip and the car
+    /// still validates; the figures the texts give hold; its own come last and are on no
+    /// other car.
+    #[test]
+    fn bus_tunables() {
+        use crate::cars::CarKind;
+        use m7_physics::cars::bus as bu;
+        let k = CarKind::Bus;
+        let p0 = k.params();
+        let mut p = p0.clone();
+        let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();
+        let get = |p: &CarParams, n: &str| (t(p, n).get)(p);
+        assert!((get(&p, "tyre.front.pressure") - bu::PRESSURE_FRONT).abs() < 1e-9);
+        assert!((get(&p, "tyre.rear.pressure") - bu::PRESSURE_REAR).abs() < 1e-9);
+        assert!(
+            (bu::PRESSURE_FRONT - 1.96).abs() < 0.005 && (bu::PRESSURE_REAR - 2.26).abs() < 0.005
+        );
+        (t(&p, "tyre.rear.pressure").set)(&mut p, 2.7);
+        assert!((get(&p, "tyre.rear.pressure") - 2.7).abs() < 1e-9);
+        assert!((p.tyre_rear.k_radial - bu::k_radial(2.7)).abs() < 1e-6);
+        let mut q = p.clone();
+        q.tyre_rear.k_radial = p0.tyre_rear.k_radial;
+        assert_eq!(format!("{:?}", q.tyre_rear), format!("{:?}", p0.tyre_rear));
+        assert!(t(&p, "tyre.front.pressure")
+            .desc
+            .contains("radial rate only"));
+        // The torsion springs.
+        assert!((get(&p, "front.torsion_rate") - bu::front_torsion_rate()).abs() < 1e-9);
+        assert!((get(&p, "rear.torsion_rate") - bu::rear_torsion_rate()).abs() < 1e-9);
+        assert!(
+            (bu::front_torsion_rate() - 1539.0).abs() < 1.0,
+            "{}",
+            bu::front_torsion_rate()
+        );
+        assert!(
+            (bu::rear_torsion_rate() / 1e3 - 10.2).abs() < 0.1,
+            "{}",
+            bu::rear_torsion_rate()
+        );
+        // (At the wheel, as the texts say: over the arm's length squared in front; behind,
+        // over the plate's length squared and the wheel's motion ratio squared.)
+        assert!((bu::front_torsion_rate() / 0.28f64.powi(2) / 1e3 - 19.6).abs() < 0.1);
+        assert!(
+            (bu::rear_torsion_rate() / 0.45f64.powi(2) / 1.28f64.powi(2) / 1e3 - 30.0).abs() < 1.5
+        );
+        (t(&p, "front.torsion_rate").set)(&mut p, 700.0);
+        (t(&p, "rear.torsion_rate").set)(&mut p, 12e3);
+        assert!(
+            (get(&p, "front.torsion_rate") - 700.0).abs() < 1e-9
+                && (get(&p, "rear.torsion_rate") - 12e3).abs() < 1e-9
+        );
+        assert_eq!(
+            (p.front_coilover.rate, p.rear_coilover.rate),
+            (p0.front_coilover.rate, p0.rear_coilover.rate)
+        );
+        validate(&p).unwrap();
+        m7_physics::Car::new(p.clone());
+        let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
+        assert_eq!(
+            own,
+            [
+                "tyre.front.pressure",
+                "tyre.rear.pressure",
+                "front.torsion_rate",
+                "rear.torsion_rate"
+            ]
+        );
+        let names: Vec<&str> = for_car(k, &p0).map(|(_, t)| t.name).collect();
+        println!("bus: {} tunables: {names:?}", names.len());
+        assert_eq!(names[names.len() - 4..], own[..], "its own come last");
+        assert_eq!(names.len(), 102);
+        for n in [
+            "front.spring_rate",
+            "rear.spring_rate",
+            "front.perch_offset",
+            "rear.perch_offset",
+            "tyre.front.radial_stiffness",
+            "driveline.ratio_5",
+        ] {
+            assert!(!names.contains(&n), "{n} listed on the bus");
+        }
+        for n in [
+            "front.bump_damping",
+            "rear.rebound_damping",
+            "brakes.bias",
+            "driveline.ratio_4",
+            "driveline.final_drive",
+        ] {
+            assert!(names.contains(&n), "{n} missing on the bus: {names:?}");
+        }
+        for other in CarKind::ALL {
+            if other != k {
+                let p = other.params();
+                assert!(
+                    !for_car(other, &p).any(|(_, t)| t.name.contains("torsion_rate")),
+                    "{other:?}"
+                );
+            }
+        }
+    }
 }

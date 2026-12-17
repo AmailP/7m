@@ -4,7 +4,7 @@
 //! is drawn.
 //!
 //! Each car is one descriptor (`CarDef`), built in the car's own file (`roadster`,
-//! `hatchback_4x4`, `city_car`, `cup_hatchback`, `saloon`, with its part of the self-test in
+//! `hatchback_4x4`, `city_car`, `cup_hatchback`, `saloon`, `bus`, with its part of the self-test in
 //! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
 //! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
 //!
@@ -13,6 +13,7 @@
 //! run only, as `--quality` does. Tool runs (`--screenshot`, `--bench`, `--selftest`)
 //! never read or write it. The cars' options (`options`) are kept in the same file.
 
+mod bus;
 mod city_car;
 mod cup_hatchback;
 mod hatchback_4x4;
@@ -27,6 +28,8 @@ use crate::vehicles::VehicleKind;
 use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 
+#[cfg(test)]
+pub use bus::cabin as bus_cabin;
 #[cfg(test)]
 pub use city_car::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
@@ -60,6 +63,11 @@ pub enum CarKind {
     /// speeds, rear drive, double wishbones in front, a rigid rear axle on four links with
     /// an open differential).
     Saloon,
+    /// The forward-control bus of the early 1960s with a row of side windows (unibody, an
+    /// air-cooled flat four behind the rear axle, four speeds, twin trailing arms on
+    /// torsion leaves in front, swing half-axles with reduction gears in the hubs on
+    /// torsion bars behind, an open differential).
+    Bus,
 }
 
 /// The car of files written before there was a choice of car (a setup or a recording
@@ -74,6 +82,7 @@ static TABLE: [&CarDef; CarKind::ALL.len()] = [
     &city_car::DEF,
     &cup_hatchback::DEF,
     &saloon::DEF,
+    &bus::DEF,
 ];
 
 /// Everything the game knows about one car beyond its physics.
@@ -214,12 +223,13 @@ pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
 }
 
 impl CarKind {
-    pub const ALL: [CarKind; 5] = [
+    pub const ALL: [CarKind; 6] = [
         CarKind::Roadster,
         CarKind::Hatchback4x4,
         CarKind::CityCar,
         CarKind::CupHatchback,
         CarKind::Saloon,
+        CarKind::Bus,
     ];
 
     /// The car's descriptor.
@@ -237,8 +247,8 @@ impl CarKind {
         self.def().label
     }
 
-    /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon` (also with `_` or a
-    /// space).
+    /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`, `bus` (also with
+    /// `_` or a space).
     pub fn parse(s: &str) -> Option<CarKind> {
         let s = s.trim().to_lowercase().replace(['_', ' '], "-");
         CarKind::ALL.into_iter().find(|k| k.key() == s)
@@ -457,7 +467,7 @@ mod tests {
             assert!(!k.label().is_empty());
         }
         assert_eq!(CarKind::parse("Hatchback_4x4"), Some(CarKind::Hatchback4x4));
-        assert_eq!(CarKind::parse("bus"), None);
+        assert_eq!(CarKind::parse("tram"), None);
         assert_eq!(CarKind::Roadster.next(), CarKind::Hatchback4x4);
         assert_eq!(CarKind::Hatchback4x4.next(), CarKind::CityCar);
         assert_eq!(CarKind::CityCar.next(), CarKind::CupHatchback);
@@ -646,6 +656,106 @@ mod tests {
         }
         assert!(k.def().builtin_setups.is_empty());
         assert_eq!(k.setups_subdir(), Some("saloon"));
+    }
+
+    /// The bus: the HUD's dials from its engine's limiter (4600 rpm: a dial to 5000, red
+    /// from 4300; its cabin has a speedometer alone) and a speedometer to 120 for a top
+    /// speed of about 113 km/h, four gears; one engine, no lever, a synchromesh gearbox;
+    /// its steering wheel 2.8 turns lock to lock; its engine's voice from four cylinders
+    /// firing evenly; the traction aid on the rear wheels; the camera's eye in its cabin,
+    /// on the left, over the front axle; its setups in their own folder; its paint one of
+    /// the six period colours, saved under its own key, `--paint` its own when it is the
+    /// car driven.
+    #[test]
+    fn bus_dials_and_fittings() {
+        use crate::vehicles::{CLASSIC_COLOURS, PALETTE};
+        let k = CarKind::Bus;
+        assert_eq!((k.key(), k.label()), ("bus", "bus"));
+        assert_eq!(CarKind::parse("bus"), Some(k));
+        assert_eq!(CarKind::ALL.last(), Some(&k));
+        let d = k.dials();
+        assert_eq!(
+            (
+                d.tacho_max,
+                d.redline,
+                d.speedo_max,
+                d.speedo_major,
+                d.gears
+            ),
+            (5000.0, 4300.0, 120.0, 20.0, 4)
+        );
+        let p = k.params();
+        assert_eq!(p.engine.limiter_rpm, 4600.0);
+        assert!(!k.crash_box() && !k.engine_swap() && !k.has_transfer());
+        assert!(k.engine("1.5").is_ok() && k.engine("2.0").is_err());
+        assert!((k.wheel_turn_deg(&p) / 360.0 - 2.8).abs() < 0.05);
+        assert_eq!((p.engine.cylinders, p.engine.firing_deg.len()), (4, 4));
+        assert!(
+            p.engine
+                .firing_deg
+                .windows(2)
+                .all(|w| (w[1] - w[0] - 180.0).abs() < 1e-9),
+            "{:?}",
+            p.engine.firing_deg
+        );
+        assert!(matches!(k.def().traction_axle, Axle::Rear));
+        let cam = k.camera();
+        assert!(cam.eye[2] < 0.0, "left-hand drive");
+        assert!(
+            cam.eye[0] > 0.9 && cam.eye[0] < 0.5 * p.wheelbase as f32,
+            "over the front axle: {:?}",
+            cam.eye
+        );
+        // (Further back and higher than any other car's chase camera: a tall box.)
+        for other in CarKind::ALL {
+            let c = other.camera();
+            assert!(
+                other == k || (c.chase_back < cam.chase_back && c.chase_up < cam.chase_up),
+                "{other:?}"
+            );
+        }
+        assert!(k.def().builtin_setups.is_empty());
+        assert_eq!(k.setups_subdir(), Some("bus"));
+        // Its paint.
+        let i = options::find(k, options::Role::Paint).unwrap();
+        assert_eq!(k.def().options.len(), 1);
+        let def = options::defaults(k)[i];
+        assert_eq!(PALETTE[def].0, "sea_blue");
+        let dir = std::env::temp_dir().join(format!("m7-bus-options-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("car.json");
+        assert_eq!(options::load_from(&path, k), options::defaults(k));
+        for (n, (name, _)) in PALETTE[..CLASSIC_COLOURS].iter().enumerate() {
+            options::save_to(&path, k, &[n]).unwrap();
+            assert_eq!(options::load_from(&path, k), vec![n], "{name}");
+            assert!(std::fs::read_to_string(&path)
+                .unwrap()
+                .contains(&format!("\"bus_paint\":\"{name}\"")));
+        }
+        // (A colour that is not one of its six: the default.)
+        std::fs::write(&path, "{\"car\": \"bus\", \"bus_paint\": \"bronze\"}").unwrap();
+        assert_eq!(options::load_from(&path, k), options::defaults(k));
+        assert_eq!(load_saved_from(&path), Some(k));
+        let _ = std::fs::remove_dir_all(&dir);
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let a = args(&["7m", "--car", "bus", "--paint", "pastel-blue"]);
+        assert_eq!(from_args(&a, true), k);
+        assert_eq!(
+            PALETTE[options::from_args(&a, true, k, k)[i]].0,
+            "pastel_blue"
+        );
+        assert!(options::check_args(&a[1..], k).is_ok());
+        assert!(
+            options::check_args(&args(&["--paint", "bronze"]), k).is_err(),
+            "bronze is not one of its six"
+        );
+        // (Driving another car, `--paint` is not the bus's.)
+        let a = args(&["7m", "--paint", "mint"]);
+        assert_eq!(
+            options::from_args(&a, true, k, CarKind::Roadster),
+            options::defaults(k)
+        );
+        assert_eq!(k.paint(), options::stored(k, i));
     }
 
     /// The saloon's paint: any palette colour, saved under its own key beside the city

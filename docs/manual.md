@@ -7,7 +7,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Five cars can be driven:
+Six cars can be driven:
 
 - the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -33,13 +33,19 @@ Five cars can be driven:
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
+- the **bus**: a forward-control bus of the early 1960s with a row of side windows, 4.28 m
+  long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
+  of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
+  hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
+  lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
+  corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car`,
-`7m --car cup-hatchback` or `7m --car saloon` (the web build: `?car=hatchback-4x4`,
-`?car=city-car`, `?car=cup-hatchback`, `?car=saloon`). O goes roadster, hatchback 4x4,
-city car, cup hatchback, saloon, and round.
+`7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus` (the web build:
+`?car=hatchback-4x4`, `?car=city-car`, `?car=cup-hatchback`, `?car=saloon`, `?car=bus`).
+O goes roadster, hatchback 4x4, city car, cup hatchback, saloon, bus, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -249,7 +255,7 @@ hatchback, with its short nose, shows the road from about 6 m ahead of its drive
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
-- It leans: about 5.7 degrees per g, more than any other car here. Let it take its set
+- It leans: about 5.7 degrees per g, more than any car here but the bus. Let it take its set
   before asking for more; quick left-right changes (the slalom) make it sway.
 - At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
   per g of understeer). Lifting off in a corner tightens the line without spinning the
@@ -269,7 +275,8 @@ hatchback, with its short nose, shows the road from about 6 m ahead of its drive
 colours (mustard unless you choose another). Every second colour in the row (ivory,
 mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
 the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
-when the saloon is the car driven (with any other car `--paint` is the city car's).
+when the saloon is the car driven (with the bus driven it is the bus's, with any other
+car the city car's).
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
 this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
@@ -292,6 +299,85 @@ contact under the body. Walls, rails and other cars meet the body everywhere, un
 tail too. The ground is different: the rear axle itself has no contact point (as on the
 hatchback 4x4), and the body touches down at a few points only, so a rock or a kerb's
 edge that would catch the axle's housing between the wheels is not felt.
+
+### The bus
+
+A small bus of the early 1960s: a tall box on a short wheelbase, the driver in front of
+everything, the engine under a lid at the very back. Two colours, the paint below and
+white above, with the white running down the front panel in a V between the round
+headlamps; a split windscreen with a pillar down its middle, four windows a side in
+rubber surrounds, louvres for the engine's air high on the rear quarters, cab doors, two
+side doors on the right, painted bumpers, mirrors on stalks, blank plates. The glass is
+clear all round, so the benches show from outside and you look out through every pane.
+
+Inside, the cab's bench stands on a box over the front wheels, with two more benches
+behind it and a deck over the engine at the back. The dashboard is painted metal in the
+body's colour, and its one instrument is a round speedometer in a pod in front of the
+driver (0 to 120 km/h, a long mark every 20) that follows the car. There is no rev counter
+in the cabin, as in buses of the period; the HUD's rev counter stays (0 to 5000 rpm, red
+from 4300; the engine's torque fades from 4600). The thin-rimmed two-spoke wheel is 430 mm
+across and lies nearly flat on a steep column; it turns with the steering, 2.8 turns from
+lock to lock. The long floor lever follows the gearbox: first and second on the driver's
+side, third and fourth beside them.
+
+The cockpit view is from a seated driver's eyes, on the left, just behind the front axle
+and 1.61 m over the road, with nothing ahead but the dashboard and the screen. On a
+level road you see the surface from about 4.5 m ahead of your eyes, which is 3.4 m ahead
+of the front bumper: nearer than in any car here with a bonnet (the saloon: about 8 m).
+The speedometer stands in a pod on the dashboard's top edge and is read through the
+upper half of the wheel, clear of the HUD's panels; with the wheel turned a quarter turn
+or more a spoke passes over it. The screen's pillars are close to your eyes and
+wide for it, and the roof is low over the screen: you look out under it. The chase camera
+stands further back and higher than the other cars', to see over the roof.
+
+**Driving it.** 44 PS for over a tonne, a high centre of gravity (0.72 m) and swing axles
+behind:
+
+- It is slow: 0 to 50 km/h takes about 7 s, 0 to 80 about 16.5 s, and it tops out at
+  about 113 km/h in fourth (the maker's figure is 105). Change up early; the engine pulls
+  best around 2000 to 3400 rpm.
+- It leans a great deal: about 8 degrees per g, well over the saloon's 5.7. Turn in early
+  and gently and let it take its set.
+- The rear wheels swing on half-axles pivoted at the gearbox. In a corner the outside
+  wheel pushes the tail up (about 38 mm per g), the wheels lean out at the top and the
+  rear loses grip: up to about 0.3 g the bus understeers a little; past it, speeding up
+  slowly round a corner, the tail starts to lead from about 0.35 g and you hold the
+  corner with less steering than the corner needs. The limit is about 0.55 g. Brake
+  before the corner, not in it, and keep the speed down: 45 km/h round a 30 m bend is
+  near the limit.
+- Lifting off in a corner near the limit lets the tail settle (30 to 40 mm) and turn in
+  a little more; it does not spin from that alone.
+- Under power the reduction gears in the hubs lift the tail: about 26 mm at full
+  throttle in third, 18 mm in fourth. With the steering held still it keeps its line.
+- The brakes are drums without a servo. A pedal pressed progressively locks a rear
+  wheel first, above about 0.8 g, and the tail then wants to come round; a pedal
+  stamped on at 60 km/h locks the fronts first, after about 0.2 s, and the rears after
+  about half a second (0.47 and 0.59 s in the self-test). From
+  80 km/h it takes about 32 m.
+- Fully laden (nine aboard and luggage, 2070 kg) the bus sits about 75 mm lower at the
+  front and 85 mm at the back, the front on its bump rubbers. The game's runs are with
+  the driver alone.
+
+**The Car row** has one thing for this car: **Paint**, one of the six period colours for
+the lower body (pastel blue, ivory, red, mint, yellow, sea blue; sea blue unless you
+choose another), the same six the parked vans along the road wear. The choice is
+remembered in `car.json`; `--paint mint` sets it for one run when the bus is the car
+driven.
+
+**Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.96 and 2.26 bar,
+the maker's 2.0 and 2.3 in the old gauge unit; on this car the pressure changes how stiff
+the tyre is as a spring and nothing else, as on the saloon). **Front torsion leaves** and
+**Rear torsion bar** are the springs' own torsion rates (1539 Nm/rad and about 10.2
+kNm/rad; 19.6 and 30 kN/m at the wheels). The rows for coil spring rates and spring
+perches are not there: the bus has neither. Dampers, the front anti-roll bar, brake
+balance (65 % front), camber and toe, the gears and the final drive (5.51 with the hub
+gears) are as on the other cars. The car has only its default setup; the ones you save
+live in a `bus` folder inside the setups folder.
+
+The underbody: the sills are 0.30 m off the road, the engine behind the rear axle 0.25 m
+and the lowest part, the front axle's lower tube, 0.22 m. Over the lot's speed bump at 30
+km/h and with the front wheels up its square 120 mm kerb the self-test records no contact
+under the body.
 
 ### The 4x4 lever
 
@@ -316,34 +402,38 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80); the
-front wheels keep turning. Keys, buttons and the touch bar are all or
+them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80, the bus
+to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
 
 - With the rears locked the tail has almost no side grip: with any steering on, the car
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
-  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later.
+  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later
+  (the bus about 80).
   The cup hatchback in race trim has a longer handbrake lever than the road car: with
   the road car's lever its slicks grip too well, and the loaded outside rear would
   keep turning in a turn.
 - In a straight line the locked rears slow the car at 0.3 to 0.5 g (the roadster at
   0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
-  seconds (the city car 45 to 70 at 80 km/h).
+  seconds (the city car 45 to 70 at 80 km/h; the bus only a few degrees).
 - How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
   4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
-  the car goes. The saloon and the roadster drive their rear wheels, and in gear the
-  engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon and about
-  0.55 s on the roadster, against 0.15 to 0.45 s with the clutch pedal down. The game
-  lets the clutch go for you as the engine slows; with a clutch pedal, press it first.
+  the car goes. The saloon, the roadster and the bus drive their rear wheels, and in
+  gear the engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon,
+  about 0.55 s on the roadster and 0.35 to 0.5 s on the bus. With the clutch pedal down
+  it is 0.15 to 0.45 s on the saloon, 0.13 to 0.3 s on the roadster and 0.1 to 0.3 s on
+  the bus. The game lets the clutch go for you as the engine slows; with a clutch
+  pedal, press it first.
 - The hatchback 4x4 with the lever **in** is another exception. Its rear axle is tied
   rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
   force is shared by all four tyres, none locks, and the car just brakes, harder than
   in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
   lever. The defaults are 900 Nm on the roadster, 707 on the hatchback 4x4, 650 on the
-  city car, 1017 on the cup hatchback (688 as the road car) and 874 on the saloon. A
+  city car, 1017 on the cup hatchback (688 as the road car), 874 on the saloon and 956 on
+  the bus. A
   saved setup holds only the values that were changed, so one that set this row keeps
   its own figure and every other setup gets the new default.
 
@@ -439,9 +529,9 @@ bottom, the deep mud has no bottom. Every car gets across the grass, the wet san
 clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand is the
 test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
 seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
-roadster, the city car and the 4x4 with the lever in get across, the 4x4 with the lever
+roadster, the city car, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
 out bogs down after about 25 m, the saloon after about 14 m, the cup hatchback at once. The mud pit lets only the 4x4
-with the lever in through, its floor dragging; in the deep mud every car sinks onto its
+with the lever in through, its floor dragging (the bus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
 **Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
@@ -451,8 +541,8 @@ gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the mid
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
 at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster and
-the saloon get up touching their floors, the cup hatchback gets up); at 50 % only the roadster and the 4x4
-with the lever in get up. On dry sand only the 4x4 with the lever in
+the saloon get up touching their floors, the cup hatchback and the bus get up); at 50 % only the roadster, the bus
+(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only the 4x4 with the lever in
 climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
 the other cars only 10 %, the roadster not even that.
@@ -464,16 +554,16 @@ roadster and the saloon touch their floors.
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the 4x4 with the lever out, the cup hatchback and the saloon stop with a driven wheel
+the 4x4 with the lever out, the cup hatchback, the saloon and the bus stop with a driven wheel
 spinning in the air (an open differential sends the drive to the wheel that is free): on
 the 4x4, put the lever in. A little faster they roll through.
 
-**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 gets
-through, its floor brushing the crown between the ruts; the lower cars beach on the
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the bus get
+through, their floors brushing the crown between the ruts; the lower cars beach on the
 crown and stop.
 
 **Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
-down. Every car gets up both; on the 25 cm step every car but the 4x4 with the lever in
+down. Every car gets up both; on the 25 cm step every car but the bus and the 4x4 with the lever in
 hits its floor.
 
 **Ditch** (`ditch`): 0.5 m deep, 1 m wide at the bottom and 3 m at the top, crossing
@@ -481,7 +571,7 @@ the lane at 45° so the wheels drop in one at a time. Every car crosses; all but
 with the lever in touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
-straight down, for approach, departure and breakover angles. The 4x4 and the city car
+straight down, for approach, departure and breakover angles. The 4x4, the city car and the bus
 clear the 20 % crest, the roadster, the cup hatchback and the saloon ride over it on their floor;
 over the 40 % crest every car slides on its floor.
 
@@ -617,10 +707,10 @@ at once with a message saying what it takes, rather than starting somewhere else
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
   the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, 0-200 on the
-  saloon, with the speed in
+  saloon, 0-120 on the bus, with the speed in
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
   roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
-  cup hatchback) with
+  cup hatchback, 4300 on the bus) with
   the gear in its centre.
 - Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
   penalties, next station, best; see [Timed runs](#timed-runs)).
@@ -888,7 +978,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the five cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
