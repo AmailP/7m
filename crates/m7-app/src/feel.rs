@@ -146,6 +146,10 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
     if !(x.is_finite() && z.is_finite()) {
         return Feel::Rubber;
     }
+    #[cfg(test)]
+    if let Some(f) = FORCE.with(|c| c.get()) {
+        return f;
+    }
     match &sim.road {
         Some(road) => {
             let t = &road.terrain;
@@ -161,6 +165,12 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
             None => Feel::Rubber,
         },
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests (the sound lab): every wheel on this ground, wherever it is.
+    pub static FORCE: std::cell::Cell<Option<Feel>> = const { std::cell::Cell::new(None) };
 }
 
 /// Time constant of a wheel's crossfade from one ground to the next [s] (a choice: long

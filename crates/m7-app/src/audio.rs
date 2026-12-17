@@ -1286,6 +1286,10 @@ fn feed(
 }
 
 #[cfg(test)]
+#[path = "sound_lab.rs"]
+mod sound_lab;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
