@@ -8,9 +8,12 @@
 //! the last picture. It is paced by the game's (virtual) clock, so it holds still with the
 //! notes and redraws on the same frames in every screenshot run.
 //!
-//! Not shown on the touch layer (its corner buttons hold that corner), for the fixed
-//! cameras of `--shots look` and `--eye` (no car to follow), and not built at all for the
-//! hole detector (`world::hole_check`), whose pictures are scanned for flag colours.
+//! The player steps it through near (400 m across), wide (1200 m) and off (`MinimapMode`:
+//! U, `keymap::Action::Minimap`, or the gamepad's D-pad right; for the session, not
+//! saved). Not shown on the touch layer (its
+//! corner buttons hold that corner), for the fixed cameras of `--shots look` and `--eye`
+//! (no car to follow), and not built at all for the hole detector (`world::hole_check`),
+//! whose pictures are scanned for flag colours.
 
 use crate::camera::{CamState, HudCamera};
 use bevy::camera::visibility::RenderLayers;
@@ -21,6 +24,7 @@ pub struct MinimapPlugin;
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<MinimapMode>();
         if crate::world::hole_check() > 0 {
             return;
         }
@@ -29,14 +33,18 @@ impl Plugin for MinimapPlugin {
     }
 }
 
-/// Ground shown from edge to edge [m] (choice: a village street and the next bend or two
-/// of the coast road; 1 px is about 2 m at the usual size).
+/// Ground shown from edge to edge [m], near: a village street and the next bend or two of
+/// the coast road, 1 px about 2 m at the usual size; wide: the stretch of road ahead and
+/// the hills about it, 1 px about 5.5 m (choices). Wide reaches past the loaded chunks at
+/// its corners on `low` (500 m), where the far field shows.
 pub const SPAN: f32 = 400.0;
-/// Camera height above the car [m]. An orthographic view does not change with height;
-/// it only has to clear the ground in view (more than 300 m above the car within 280 m
-/// of it is steeper than anything on the scenes: choice), and the distance-based detail
-/// ranges (`road_view::layer_range`) count from it, so it is kept low.
+pub const WIDE_SPAN: f32 = 1200.0;
+/// Camera height above the car [m]. An orthographic view does not change with height,
+/// and the distance-based detail ranges (`road_view::layer_range`) count from it, so it
+/// is kept low; the view reaches `ABOVE` m above the camera too (an orthographic near
+/// plane may lie behind it), so a hill higher than the camera is drawn whole.
 const HEIGHT: f32 = 300.0;
+const ABOVE: f32 = 1500.0;
 /// Depth of view below the camera [m]: down to the sea from any road on the scenes.
 const DEPTH: f32 = HEIGHT + 1500.0;
 /// Redraws per second (choice: the car moves at most about 3 m between two at 200 km/h,
@@ -50,12 +58,41 @@ const MIN_SIDE: f32 = 120.0;
 const MAX_SIDE: f32 = 240.0;
 /// The render layer of the car marker (only the minimap camera sees it).
 const MARK_LAYER: usize = 1;
-/// The marker's length and width as shares of `SPAN` (about 20 x 14 px at the usual
+/// The marker's length and width as shares of the span (about 20 x 14 px at the usual
 /// size), and its height above the car [m]: over the trees and roofs around the car, so
 /// nothing in its footprint covers it.
 const MARK_LEN: f32 = 0.09;
 const MARK_WIDTH: f32 = 0.065;
 const MARK_UP: f32 = 150.0;
+
+/// What the player wants the minimap to show (stepped in `input::gather_input`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MinimapMode {
+    #[default]
+    Near,
+    Wide,
+    Off,
+}
+
+impl MinimapMode {
+    /// The next one: near, wide, off, and round.
+    pub fn next(self) -> Self {
+        match self {
+            MinimapMode::Near => MinimapMode::Wide,
+            MinimapMode::Wide => MinimapMode::Off,
+            MinimapMode::Off => MinimapMode::Near,
+        }
+    }
+
+    /// Ground shown from edge to edge [m]; `None`: off.
+    pub fn span(self) -> Option<f32> {
+        match self {
+            MinimapMode::Near => Some(SPAN),
+            MinimapMode::Wide => Some(WIDE_SPAN),
+            MinimapMode::Off => None,
+        }
+    }
+}
 
 /// The image the minimap camera draws into (shown by the HUD's `MinimapView`).
 #[derive(Resource, Clone)]
@@ -99,7 +136,7 @@ fn setup(
         },
         RenderTarget::Image(image.into()),
         Projection::Orthographic(OrthographicProjection {
-            near: 0.0,
+            near: -ABOVE,
             far: DEPTH,
             scaling_mode: ScalingMode::FixedVertical {
                 viewport_height: SPAN,
@@ -162,14 +199,16 @@ pub fn due(last: Option<f64>, now: f64) -> bool {
     last.is_none_or(|t| now - t >= (1.0 - 1e-3) / RATE || now < t)
 }
 
-/// The camera and the marker over the car `car` (render space), heading up.
-pub fn placed(car: &Transform) -> (Transform, Transform) {
+/// The camera and the marker over the car `car` (render space), heading up, for a map
+/// `span` m across (the marker scaled with it, so it keeps its size on screen).
+pub fn placed(car: &Transform, span: f32) -> (Transform, Transform) {
     let fwd = car.rotation * Vec3::X;
     let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
     let p = car.translation;
     let cam = Transform::from_translation(p + Vec3::Y * HEIGHT).looking_at(p, flat);
     let mark = Transform::from_translation(p + Vec3::Y * MARK_UP)
-        .with_rotation(Quat::from_rotation_y((-flat.z).atan2(flat.x)));
+        .with_rotation(Quat::from_rotation_y((-flat.z).atan2(flat.x)))
+        .with_scale(Vec3::splat(span / SPAN));
     (cam, mark)
 }
 
@@ -179,21 +218,27 @@ fn follow(
     sim: Res<crate::SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
     cam_state: Res<CamState>,
+    mode: Res<MinimapMode>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     ui_scale: Res<UiScale>,
     image: Option<Res<MinimapImage>>,
     mut images: ResMut<Assets<Image>>,
     hud: Query<&Camera, (With<HudCamera>, Without<MinimapCamera>)>,
-    mut cam: Query<(&mut Camera, &mut Transform), (With<MinimapCamera>, Without<Marker>)>,
+    mut cam: Query<
+        (&mut Camera, &mut Transform, &mut Projection),
+        (With<MinimapCamera>, Without<Marker>),
+    >,
     mut marker: Query<&mut Transform, (With<Marker>, Without<MinimapCamera>)>,
     mut frame: Query<&mut Node, With<MinimapFrame>>,
     view: Query<&ComputedNode, With<MinimapView>>,
     mut last: Local<Option<f64>>,
 ) {
-    let Ok((mut camera, mut ct)) = cam.single_mut() else {
+    let Ok((mut camera, mut ct, mut proj)) = cam.single_mut() else {
         return;
     };
-    let show = !touch.is_some_and(|t| t.enabled)
+    let span = mode.span();
+    let show = span.is_some()
+        && !touch.is_some_and(|t| t.enabled)
         && cam_state.fixed.is_none()
         && cam_state.car_eye.is_none();
     // The frame: shown or not, its side from the HUD's height (assigned only on a change,
@@ -232,8 +277,23 @@ fn follow(
             }
         }
     }
+    let span = span.unwrap_or(SPAN);
+    // A new span: set at once and drawn now (not up to a period late).
+    let mut zoomed = false;
+    if let Projection::Orthographic(o) = &mut *proj {
+        let now_h = match o.scaling_mode {
+            ScalingMode::FixedVertical { viewport_height } => Some(viewport_height),
+            _ => None,
+        };
+        if now_h != Some(span) {
+            o.scaling_mode = ScalingMode::FixedVertical {
+                viewport_height: span,
+            };
+            zoomed = true;
+        }
+    }
     let now = time.elapsed_secs_f64();
-    if !(due(*last, now) || resized) {
+    if !(due(*last, now) || resized || zoomed) {
         if camera.is_active {
             camera.is_active = false;
         }
@@ -241,7 +301,7 @@ fn follow(
     }
     *last = Some(now);
     let (car, _) = crate::camera::shown_car(&sim.0, &rewind);
-    let (c, m) = placed(&car);
+    let (c, m) = placed(&car, span);
     *ct = c;
     if let Ok(mut t) = marker.single_mut() {
         *t = m;
@@ -290,7 +350,7 @@ mod tests {
             let car = Transform::from_xyz(10.0, 5.0, -3.0)
                 .with_rotation(Quat::from_rotation_y(yaw) * Quat::from_rotation_z(0.1));
             let fwd = Quat::from_rotation_y(yaw) * Vec3::X;
-            let (cam, mark) = placed(&car);
+            let (cam, mark) = placed(&car, SPAN);
             // Straight above the car, looking down, the car's heading up the picture.
             assert!((cam.translation - (car.translation + Vec3::Y * HEIGHT)).length() < 1e-3);
             assert!((cam.forward().as_vec3() - Vec3::NEG_Y).length() < 1e-5);
@@ -302,6 +362,24 @@ mod tests {
             assert!((mark.rotation * Vec3::X - fwd).length() < 1e-4, "{deg}");
             assert!((mark.translation.y - (car.translation.y + MARK_UP)).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn modes_step_round_and_the_marker_keeps_its_size() {
+        let m = MinimapMode::default();
+        assert_eq!(m, MinimapMode::Near);
+        assert_eq!(m.next(), MinimapMode::Wide);
+        assert_eq!(m.next().next(), MinimapMode::Off);
+        assert_eq!(m.next().next().next(), MinimapMode::Near);
+        assert_eq!(MinimapMode::Near.span(), Some(SPAN));
+        assert_eq!(MinimapMode::Wide.span(), Some(WIDE_SPAN));
+        assert_eq!(MinimapMode::Off.span(), None);
+        // The marker grows with the span by as much as the map shrinks.
+        let car = Transform::from_xyz(1.0, 2.0, 3.0);
+        let (_, near) = placed(&car, SPAN);
+        let (_, wide) = placed(&car, WIDE_SPAN);
+        assert_eq!(near.scale, Vec3::ONE);
+        assert!((wide.scale.x * SPAN / WIDE_SPAN - 1.0).abs() < 1e-6);
     }
 
     #[test]

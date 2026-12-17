@@ -2118,8 +2118,9 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   before Bevy's camera update so its depth buffer follows in the same frame. Nothing
   projects through the window size: the camera's aspect comes from its target.
 - **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
-  car with the car's heading up, shows 400 m from edge to edge (choices) in an image of
-  its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
+  car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
+  (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
+  image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
   120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
   arrow 150 m above it on render layer 1, which only this camera sees. The camera is
   switched on 20 times a second on the game's clock and off in between: an inactive
@@ -2133,8 +2134,12 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   carries at most about 2 ms more; at 20 Hz the frame rate was within the runs' noise of
   the base (380 against 407 and 194 against 211 fps on `high`, unchanged on `low`). The
   detail ranges count from this camera too, so on `low` the trees thin out towards the
-  map's corners. Not shown on the touch layer (its corner buttons), for the fixed cameras
-  of `--shots look` and `--eye`, nor built for the hole detector.
+  map's corners; wide reaches past the loaded chunks at its corners on `low`, where the far
+  field shows. U (`keymap::Action::Minimap`) or the gamepad's D-pad right steps it through
+  near, wide and off for the session (`minimap::MinimapMode`, not saved; D-pad up is the
+  timed run's restart); the arrow is scaled with the span, so it keeps its size on screen.
+  Not shown on the touch layer (its corner buttons), for the fixed cameras of `--shots
+  look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
   25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
   500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,

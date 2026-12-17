@@ -729,10 +729,12 @@ at once with a message saying what it takes, rather than starting somewhere else
   rate and physics rate; on a road scene also the kilometre along the route and the next
   place.
 - Top right, below them: the minimap, the ground seen from straight above the car with
-  the car's heading up, 400 m from edge to edge; the yellow arrow in the middle is the
-  car. It turns with the car and is redrawn 20 times a second (the 3D view keeps its own
-  frame rate). It is a quarter of the view's height, smaller with the telemetry panel
-  open, and not on the iPad.
+  the car's heading up; the yellow arrow in the middle is the car. It turns with the car
+  and is redrawn 20 times a second (the 3D view keeps its own frame rate). U
+  (remappable, **minimap near / wide / off** in the Keyboard tab) or the gamepad's D-pad
+  right steps it through near (400 m from edge to edge), wide (1200 m) and off; every
+  start begins near. It is a quarter of the view's height, smaller with the telemetry
+  panel open, and not on the iPad.
 
 ## Controls
 
@@ -762,6 +764,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | next car | O |
 | sunroof open / closed (city car) | J |
 | engine sound on / off | V |
+| minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
@@ -800,7 +803,7 @@ Apple systems and Ctrl elsewhere, so the file means the same everywhere):
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
 "camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
-[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...], "sunroof": [...]}`. A file without the section, a missing action or an entry
+[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...], "sunroof": [...], "minimap": [...]}`. A file without the section, a missing action or an entry
 that does not make sense (an unknown name, a fixed key, more than two keys) gives that
 action its default keys.
 
