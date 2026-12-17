@@ -307,9 +307,9 @@ clear all round, so the benches show from outside and you look out through every
 Inside, the cab's bench stands on a box over the front wheels, with two more benches
 behind it and a deck over the engine at the back. The dashboard is painted metal in the
 body's colour, and its one instrument is a round speedometer in a pod in front of the
-driver (0 to 120 km/h, a long mark every 20) that follows the car. There is no rev
-counter in the cabin, as in buses of the period; the HUD's rev counter stays (0 to 5000 rpm, red from
-4300; the engine's torque fades from 4600). The thin-rimmed two-spoke wheel is 430 mm
+driver (0 to 120 km/h, a long mark every 20) that follows the car. There is no rev counter
+in the cabin, as in buses of the period; the HUD's rev counter stays (0 to 5000 rpm, red
+from 4300; the engine's torque fades from 4600). The thin-rimmed two-spoke wheel is 430 mm
 across and lies nearly flat on a steep column; it turns with the steering, 2.8 turns from
 lock to lock. The long floor lever follows the gearbox: first and second on the driver's
 side, third and fourth beside them.
