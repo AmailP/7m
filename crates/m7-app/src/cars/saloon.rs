@@ -216,8 +216,9 @@ const MODEL_AXLE: f64 = 0.295;
 /// bumper to bumper as drawn (4.27 m, 70 mm shorter than the published 4.34 m), the
 /// published width, from the sills to the roof, moved by how much the physics' wheel
 /// centres sit below the model's (as the driven body is); the wheels sit inside it, so
-/// the wheel corners are only the tyres below the sills. Cones touch the body at its
-/// bumper height and the tyres at mid-height. (Against walls, rails and other cars
+/// the wheel corners are only the tyres below the sills. Cones meet the same boxes
+/// (`cones`; the fifth figures, the bumper height and the tyres' mid-height, are no
+/// longer read). (Against walls, rails and other cars
 /// nothing is missing under the tail: the body's box spans the whole footprint from the
 /// sills up, below the rear axle's height. Against the ground the rigid axle has no
 /// contact point of its own, as the hatchback 4x4's has none: the physics' underbody

@@ -68,7 +68,8 @@ pub static DEF: CarDef = CarDef {
 /// (overhangs 0.585 / 0.635 m), the body's width (1.485 m), from the sills (0.18 m off
 /// the ground) to the roof (1.46 m); the wheels sit inside it, so the wheel corners are
 /// only the tyres below the sills (where a low kerb or a step meets them first). Cones
-/// touch the body at its bumper height and the tyres at mid-height.
+/// meet the same boxes (`cones`; the fifth figures, the bumper height and the tyres'
+/// mid-height, are no longer read).
 const SHAPE: CarShape = CarShape {
     pieces: [
         (-1.72, 1.67, -0.74, 0.74, 0.40),

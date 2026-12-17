@@ -20,8 +20,9 @@ use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::Car;
 
 /// Simple car footprint: rectangles in the chassis frame, `(x0, x1, z0, z1, height)`.
-/// `height` is where a cone touches (chassis frame Y); the vertical extent of each piece
-/// for the world contacts is `PIECE_Y`.
+/// `height` (chassis frame Y: the bumper's or the nose's height on the body, the tyres'
+/// mid-height) was the old cone contact's single touch point and is no longer read: the
+/// cones, like the world contacts, meet each piece over its vertical extent, `PIECE_Y`.
 pub const CAR_PIECES: [(f64, f64, f64, f64, f64); 5] = [
     // Body: nose cone tip to rear panel, cockpit width.
     (-1.42, 1.72, -0.50, 0.50, 0.32),
@@ -317,35 +318,6 @@ impl CarKin {
         } else {
             Vector3::new(dx, 0.0, dz)
         }
-    }
-}
-
-/// Closest point on a rectangle to `p` (chassis frame 2D) and the outward normal from the
-/// rectangle toward `p`, with signed distance (negative when inside).
-pub fn rect_closest(piece: &(f64, f64, f64, f64, f64), p: [f64; 2]) -> ([f64; 2], [f64; 2], f64) {
-    let (x0, x1, z0, z1, _) = *piece;
-    let inside = p[0] > x0 && p[0] < x1 && p[1] > z0 && p[1] < z1;
-    if !inside {
-        let q = [p[0].clamp(x0, x1), p[1].clamp(z0, z1)];
-        let d = [p[0] - q[0], p[1] - q[1]];
-        let len = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-12);
-        (q, [d[0] / len, d[1] / len], len)
-    } else {
-        // Nearest face.
-        let faces = [
-            (p[0] - x0, [-1.0, 0.0]),
-            (x1 - p[0], [1.0, 0.0]),
-            (p[1] - z0, [0.0, -1.0]),
-            (z1 - p[1], [0.0, 1.0]),
-        ];
-        let mut best = faces[0];
-        for f in faces {
-            if f.0 < best.0 {
-                best = f;
-            }
-        }
-        let q = [p[0] + best.1[0] * best.0, p[1] + best.1[1] * best.0];
-        (q, best.1, -best.0)
     }
 }
 

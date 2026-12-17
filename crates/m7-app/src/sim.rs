@@ -129,13 +129,7 @@ impl Sim {
         let cones = layout
             .cones
             .iter()
-            .map(|&c| {
-                Cone::new(
-                    c,
-                    terrain.height(c[0], c[1]),
-                    crate::layout::place_bounds(c),
-                )
-            })
+            .map(|&c| Cone::on_spot(c, terrain.as_ref()))
             .collect();
         let mut car = Car::new(CarKind::default().params());
         car.set_terrain(terrain.clone());
@@ -628,13 +622,7 @@ impl Sim {
             .layout
             .cones
             .iter()
-            .map(|&c| {
-                Cone::new(
-                    c,
-                    self.terrain.height(c[0], c[1]),
-                    crate::layout::place_bounds(c),
-                )
-            })
+            .map(|&c| Cone::on_spot(c, self.terrain.as_ref()))
             .collect();
     }
 
@@ -649,11 +637,7 @@ impl Sim {
             if close(c) || close([cone.x.x, cone.x.z]) {
                 continue;
             }
-            self.cones[i] = Cone::new(
-                c,
-                self.terrain.height(c[0], c[1]),
-                crate::layout::place_bounds(c),
-            );
+            self.cones[i] = Cone::on_spot(c, self.terrain.as_ref());
         }
     }
 
@@ -802,12 +786,7 @@ impl Sim {
         }
         for (i, cone) in self.cones.iter_mut().enumerate() {
             if !cone.is_finite() {
-                let c = self.layout.cones[i];
-                *cone = Cone::new(
-                    c,
-                    self.terrain.height(c[0], c[1]),
-                    crate::layout::place_bounds(c),
-                );
+                *cone = Cone::on_spot(self.layout.cones[i], self.terrain.as_ref());
             }
         }
     }
@@ -934,6 +913,205 @@ mod tests {
             }
             let d = (c.x.x - spot[0]).hypot(c.x.z - spot[1]);
             assert!(d < 2.0, "{what} cone {i} ended {d:.1} m from its spot");
+        }
+    }
+
+    /// A yard or loop cone thrown hard at its own place's edge bounces off it and stays
+    /// inside the place (`layout::place_bounds`), not in the neighbouring one.
+    #[test]
+    fn cones_thrown_at_their_place_edge_stay_inside() {
+        let sim = Sim::new();
+        // The car in the lot, far away; each cone just inside an edge, going towards it.
+        let kin = crate::contact::CarKin::of(&sim.car);
+        for (what, at, v) in [
+            ("yard east", [100.3, 150.0], [6.0, 0.0]),
+            ("yard south", [0.0, 60.9], [0.0, -6.0]),
+            ("loop west", [100.9, 0.0], [-6.0, 0.0]),
+            ("loop north", [200.0, 149.7], [0.0, 6.0]),
+        ] {
+            let b = crate::layout::place_bounds(at);
+            let mut c = Cone::on_spot(at, sim.terrain.as_ref());
+            c.asleep = false;
+            (c.v.x, c.v.z) = (v[0], v[1]);
+            let mut f = Vec::new();
+            for _ in 0..3000 {
+                c.step(DT, &kin, sim.terrain.as_ref(), &mut f);
+                assert!(
+                    c.x.x >= b[0] && c.x.x <= b[1] && c.x.z >= b[2] && c.x.z <= b[3],
+                    "{what} cone left its place: at ({:.2}, {:.2}), place {b:?}",
+                    c.x.x,
+                    c.x.z
+                );
+                assert_eq!(crate::layout::place_bounds([c.x.x, c.x.z]), b, "{what}");
+            }
+            assert!(c.is_finite());
+        }
+    }
+
+    /// What one square hit does, for `cone_hit_square_figures`.
+    struct ConeHit {
+        /// The car's speed at the first contact [m/s].
+        v_car: f64,
+        /// The cone's peak horizontal speed after it [m/s].
+        v_peak: f64,
+        /// The peak height of the cone's lowest point above the ground [m].
+        h_peak: f64,
+        /// Its peak spin [rad/s].
+        w_peak: f64,
+        /// How far from its spot it came to rest [m].
+        rest: f64,
+        /// The most the car's vertical speed [m/s] and yaw rate [rad/s] differ from the same
+        /// run without the cone, and the largest force the cone put on it [N].
+        car_vy: f64,
+        car_yaw: f64,
+        car_force: f64,
+    }
+
+    /// The car (clutch in, coasting) hits the yard's first slalom cone square at
+    /// `kmh`, then brakes hard 0.3 s after the first contact.
+    fn cone_hit(kind: CarKind, kmh: f64) -> ConeHit {
+        // The same run twice, with the cones and without: what the car does differently is
+        // the cone's doing.
+        let n_loop = crate::circuit::Circuit::shared().cones.len();
+        let start = |cones: bool| {
+            let mut sim = Sim::new();
+            sim.set_car(kind);
+            let spot = sim.layout.cones[sim.layout.lot_cones + n_loop]; // the slalom's first
+            if !cones {
+                sim.cones.clear();
+            }
+            let south = crate::test_yard::yaw_of(0.0, 1.0);
+            sim.teleport([spot[0], spot[1] - 8.0], south);
+            sim.car
+                .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+            (sim, spot)
+        };
+        let ((mut sim, spot), (mut twin, _)) = (start(true), start(false));
+        let i = sim.layout.lot_cones + n_loop;
+        let mut h = ConeHit {
+            v_car: 0.0,
+            v_peak: 0.0,
+            h_peak: 0.0,
+            w_peak: 0.0,
+            rest: 0.0,
+            car_vy: 0.0,
+            car_yaw: 0.0,
+            car_force: 0.0,
+        };
+        let mut hit_at = None;
+        for k in 0..20_000 {
+            let brake = matches!(hit_at, Some(t) if k > t + 300);
+            let input = RawInput {
+                clutch: 1.0,
+                brake: if brake { 1.0 } else { 0.0 },
+                ..Default::default()
+            };
+            sim.tick(&input);
+            twin.tick(&input);
+            let c = &sim.cones[i];
+            if c.hit && hit_at.is_none() {
+                hit_at = Some(k);
+                h.v_car = sim.car.velocity().norm();
+            }
+            let (v, vt) = (sim.car.velocity(), twin.car.velocity());
+            let (w, wt) = (sim.car.angular_velocity(), twin.car.angular_velocity());
+            h.car_vy = h.car_vy.max((v.y - vt.y).abs());
+            h.car_yaw = h.car_yaw.max((w.y - wt.y).abs());
+            let f: Vector3<f64> = sim.cone_forces.iter().map(|x| x.0).sum();
+            h.car_force = h.car_force.max(f.norm());
+            if let (Some(t), true) = (hit_at, std::env::var("CONE_TRACE").is_ok()) {
+                if k < t + 600 && (k - t) % 10 == 0 {
+                    eprintln!(
+                        "  t+{:3} ms touch {} v ({:5.2},{:5.2},{:5.2}) w {:5.1} y {:.2} low {:.2} car vy {:.2}",
+                        k - t,
+                        sim.cone_forces.len(),
+                        c.v.x,
+                        c.v.y,
+                        c.v.z,
+                        c.w.norm(),
+                        c.x.y,
+                        c.min_height(),
+                        sim.car.velocity().y
+                    );
+                }
+            }
+            if hit_at.is_some() {
+                h.v_peak = h.v_peak.max(c.v.x.hypot(c.v.z));
+                h.h_peak = h.h_peak.max(c.min_height());
+                h.w_peak = h.w_peak.max(c.w.norm());
+                if c.asleep {
+                    break;
+                }
+            }
+        }
+        assert!(
+            hit_at.is_some(),
+            "the car never touched the cone at {kmh} km/h"
+        );
+        let c = &sim.cones[i];
+        h.rest = (c.x.x - spot[0]).hypot(c.x.z - spot[1]);
+        h
+    }
+
+    /// The roadster hits a cone square at 20, 40 and 60 km/h: prints how fast, how high and
+    /// how far the cone goes, and what it does to the car (`cargo test --release -p m7-app
+    /// cone_hit_square_figures -- --ignored --nocapture`; `CONE_TRACE=1` traces each hit,
+    /// `CONE_CARS=1` runs every car).
+    #[test]
+    #[ignore]
+    fn cone_hit_square_figures() {
+        let kinds: Vec<CarKind> = match std::env::var("CONE_CARS") {
+            Ok(_) => CarKind::ALL.to_vec(),
+            Err(_) => vec![CarKind::default()],
+        };
+        for kind in kinds {
+            for kmh in [20.0, 40.0, 60.0] {
+                let h = cone_hit(kind, kmh);
+                eprintln!(
+                    "{kind:?} {kmh} km/h: car {:.1} km/h at contact, cone peak {:.2} x car speed, \
+                 peak height {:.2} m, spin {:.0} rad/s, rest {:.1} m from its spot; the car's vertical speed \
+                 {:.3} m/s and yaw rate {:.3} rad/s off the run without it, cone force {:.0} N",
+                    h.v_car * 3.6,
+                    h.v_peak / h.v_car,
+                    h.h_peak,
+                    h.w_peak,
+                    h.rest,
+                    h.car_vy,
+                    h.car_yaw,
+                    h.car_force,
+                );
+            }
+        }
+    }
+
+    /// The cost of one awake cone's step beside the car, touching it and not (`cargo test
+    /// --release -p m7-app cone_step_cost -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn cone_step_cost() {
+        let sim = Sim::new();
+        let kin = crate::contact::CarKin::of(&sim.car);
+        let p = sim.car.chassis_pose().translation.vector;
+        let ahead = kin.to_world(1.85, 0.0, 0.0); // 0.13 m in front of the nose
+        for (what, at) in [
+            ("touching", [ahead.x, ahead.z]),
+            ("beside, apart", [p.x + 2.0, p.z + 1.6]),
+        ] {
+            let c0 = Cone::on_spot(at, sim.terrain.as_ref());
+            let mut f = Vec::new();
+            let n = 200_000;
+            let t = std::time::Instant::now();
+            for _ in 0..n / 100 {
+                let mut c = c0.clone();
+                c.asleep = false;
+                for _ in 0..100 {
+                    f.clear();
+                    c.step(DT, &kin, sim.terrain.as_ref(), &mut f);
+                }
+                std::hint::black_box(&c);
+            }
+            let ns = t.elapsed().as_secs_f64() / n as f64 * 1e9;
+            eprintln!("cone step, {what}: {ns:.0} ns");
         }
     }
 

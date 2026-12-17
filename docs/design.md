@@ -1572,6 +1572,23 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
+- **A cone against the car** (`cones`): the cone is a 0.50 m cone on a 0.17 m rim, so
+  its flank leans back 18.8 degrees from the vertical. Each piece of the car's outline
+  is a box from its lower edge (`CarShape::piece_y`: the body's sills or floor, the
+  tyres from the ground) up; it meets the cone with a face (a rim point or the tip
+  inside the box, pushed out through the nearest side or the underside) or with its
+  lower edge on the flank (the flank's normal at the edge's deepest point). A bumper
+  edge above the base therefore presses the cone away and slightly down, and the force
+  acts where the two meet: no lift of its own and no fixed lever. The contact is a
+  spring and damper of 25 Hz and a damping ratio of 0.40, a restitution of 0.26
+  (estimated 0.2-0.5 for a hollow PVC cone on a bumper). Measured
+  (`sim::tests::cone_hit_square_figures`): hit square at 20-60 km/h, a cone leaves at
+  1.2-1.5 times the car's speed and slides; it barely leaves the ground (at most
+  0.19 m, the hatchback at 60 km/h). Limits: the front of the box reaches down to the
+  sills, lower than a real front apron, so cones are met lower than on the real car
+  (the roadster's floor, 0.10 m, is close to its nose's lower edge); a cone under a
+  car is pressed at up to 2 kN a contact, not crushed (a bus over a cone rises by about
+  0.15 m/s).
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into

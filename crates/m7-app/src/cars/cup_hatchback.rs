@@ -309,8 +309,8 @@ fn set_bar_mm(p: &mut CarParams, mm: f64) {
 /// prop's 0.25 m, as the driven body is); the wheels sit inside it, so the wheel corners
 /// are only the tyres below the sills. The frame's ground is the slick's: the bigger road
 /// tyre reaches below it by the difference of the radii (the axles do not move in the
-/// frame, the tyre lifts the car). Cones touch the body at its bumper height and the
-/// tyres at mid-height.
+/// frame, the tyre lifts the car). Cones meet the same boxes (`cones`; the fifth
+/// figures, the bumper height and the tyres' mid-height, are no longer read).
 fn shape(set: TyreSet) -> &'static CarShape {
     static SHAPES: [std::sync::OnceLock<CarShape>; 2] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new()];

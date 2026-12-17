@@ -233,8 +233,9 @@ const MODEL_AXLE: f64 = 0.335;
 /// (`tests::outline_is_the_drawn_body`): the body is the whole box from bumper to bumper
 /// (4.28 m), 1.72 m wide, from the sills to the roof, moved by how much the physics' wheel
 /// centres sit below the model's (as the driven body is); the wheels sit inside it, so
-/// the wheel corners are only the tyres below the sills. Cones touch the body at its
-/// bumper height and the tyres at mid-height. (The door mirrors stand 0.10 m out past
+/// the wheel corners are only the tyres below the sills. Cones meet the same boxes
+/// (`cones`; the fifth figures, the bumper height and the tyres' mid-height, are no
+/// longer read). (The door mirrors stand 0.10 m out past
 /// the box on each side and are not in it, as on the other cars. Under the tail the
 /// engine hangs below the sills' height between the wheels: against walls, rails and
 /// other cars the box covers it; against the ground the physics has its own points
