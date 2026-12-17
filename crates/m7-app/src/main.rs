@@ -25,6 +25,8 @@
 //! `7m --setup NAME`                   start on a saved or built-in setup (`road`, `drift`)
 //! `7m --at STATION|TOWN`              on a road scene: start at that station of the route [m]
 //!                                     or at a town on it, right-hand lane, facing west
+//! `7m --at offroad|KEY`               in the lot: start in the training area outside the west
+//!                                     gate, or before one of its pieces (`ramp-20`, `dry-sand`, ...)
 //! `7m --control` / `7m --control-port N`
 //!                                     open the live-tuning control channel on 127.0.0.1
 //!                                     (default port 47777; closed unless asked for)
@@ -62,6 +64,51 @@ mod drawer;
 mod drift_eval;
 mod drivelog;
 mod effects;
+mod feel;
+
+/// Tests: the heap allocations made on the current thread (a counting allocator over the
+/// system's; `audio`'s `no_allocation_in_the_audio_callback`).
+#[cfg(test)]
+mod alloc_count {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNT: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn count() {
+        let _ = COUNT.try_with(|c| c.set(c.get() + 1));
+    }
+
+    struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc_zeroed(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            count();
+            unsafe { System.realloc(p, l, new) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: Counting = Counting;
+
+    /// Allocations so far on this thread.
+    pub fn here() -> u64 {
+        COUNT.with(|c| c.get())
+    }
+}
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
 mod ffb;
 mod help;
@@ -97,6 +144,8 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod training;
+mod training_view;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
@@ -168,9 +217,10 @@ struct ScreenshotPlan {
 #[derive(Resource, Default)]
 struct ScreenshotDone(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
-/// `--at`: a station of the route [m] or a town on it, or `x,z[,yaw_deg][,free]` (on a road
-/// scene snapped to the nearest right-hand lane facing the way of travel closest to
-/// `yaw_deg`, unless `,free`).
+/// `--at`: a station of the route [m] or a town on it, a start point of the lot's training
+/// area (`offroad`, a piece's key), or `x,z[,yaw_deg][,free]` (on a road scene snapped to
+/// the nearest right-hand lane facing the way of travel closest to `yaw_deg`, unless
+/// `,free`).
 fn place_car(sim: &mut sim::Sim, at: &str) {
     let v: Vec<f64> = at
         .split(',')
@@ -181,6 +231,20 @@ fn place_car(sim: &mut sim::Sim, at: &str) {
         match sim.place_at(at) {
             Ok(what) => info!("--at: {what}"),
             Err(e) => {
+                warn!("--at: {e}");
+                eprintln!("7m --at: {e}");
+            }
+        }
+    } else if !at.contains(',') && sim.road.is_none() {
+        // The lot: a start point of the training area (`--at offroad`, `--at ramp-20`).
+        let area = training::Area::new();
+        match area.start(at) {
+            Some((p, yaw)) => sim.teleport(p, yaw),
+            None => {
+                let e = format!(
+                    "no start point '{at}' in the lot (known: {})",
+                    area.start_names().join(", ")
+                );
                 warn!("--at: {e}");
                 eprintln!("7m --at: {e}");
             }
@@ -376,9 +440,11 @@ usage: 7m [options]
   --scene NAME          start in the parking lot (lot, default) or on a real road in
                         Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
                         29 km); needs the baked scene, see docs/real-roads.md
-  --at X,Z[,YAW] | --at STATION | --at TOWN
+  --at X,Z[,YAW] | --at STATION | --at TOWN | --at offroad | --at PIECE
                         start there: a position, or on a road scene a station of the
-                        route in metres or a town's name (facing west)
+                        route in metres or a town's name (facing west), or in the
+                        lot's off-road training area (offroad: outside the gate;
+                        or before a piece: dry-sand, ramp-20, twister, ...)
   --road-roughness K    road surface roughness on the real road: 0 = glass smooth,
                         1 = as baked (default), 2 = twice as rough
   --setup NAME          start on a saved setup or a built-in one (road: for the real

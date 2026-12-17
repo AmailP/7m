@@ -2024,11 +2024,11 @@ fn kerb_mesh(tiles: &mut Tiles, w: &Wall) {
 }
 
 // ---------------------------------------------------------------------------------------
-// Sign lettering: a 5 x 7 pixel font (capitals, digits, ' - .), runs of pixels as quads
+// Sign lettering: a 5 x 7 pixel font (capitals, digits, ' - . %), runs of pixels as quads
 // ---------------------------------------------------------------------------------------
 
 /// Rows top to bottom, bit 4 = leftmost pixel.
-fn glyph(c: char) -> Option<[u8; 7]> {
+pub(crate) fn glyph(c: char) -> Option<[u8; 7]> {
     let c = match c {
         'à' | 'á' | 'À' => 'A',
         'è' | 'é' | 'È' | 'É' => 'E',
@@ -2077,12 +2077,13 @@ fn glyph(c: char) -> Option<[u8; 7]> {
         '\'' | '’' => [0x04, 0x04, 0x08, 0, 0, 0, 0],
         '-' => [0, 0, 0, 0x1F, 0, 0, 0],
         '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
+        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
         _ => return None,
     })
 }
 
 /// Width of `s` in font pixels (6 per character, less the last gap).
-fn text_cols(s: &str) -> usize {
+pub(crate) fn text_cols(s: &str) -> usize {
     (s.chars().count() * 6).saturating_sub(1)
 }
 

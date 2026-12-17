@@ -1132,6 +1132,163 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   default. A real-road scene loaded on the default setup shows a one-line hint, never
   an automatic switch.
 
+### The ground's sound and marks (`feel.rs`, `audio.rs`, `effects.rs`)
+
+Each wheel in contact is given a ground kind (`Feel`): rubber (asphalt, paint, kerbs,
+pavement, concrete), rock, ballast, gravel (also the drawn verges and the training yard),
+grass (also the training area's loam strip), earth (scrub, woods, orchards), clay, sand,
+wet sand, mud. On a road scene it comes from `surface_near` at the contact point and the
+scene's moisture (wet sand, wetland mud); in the training area from the piece's look
+(`Area::piece_at`), the yard being gravel; elsewhere on the lot it is rubber. The kind
+is a look-and-sound class only: the physics keeps its own surface and soil model, and
+nothing here feeds back to it. Per wheel a `Mix` of weights over the ten kinds follows
+the kind with a first-order lag of 60 ms (sum 1, each in 0..1): a wheel crossing a
+border crossfades, two thirds of the way in 60 ms and 95 % in about 0.2 s. A contact
+point that jumps more than 3 m in a frame (a reset, a teleport) starts afresh on its new
+ground, and after a silent stretch (paused, muted) the wheel travel is forgotten, so
+neither crossfades nor drums from the old place.
+
+**Sound.** All procedural (filtered noise, impulses and short glides from a seeded LCG),
+no recorded material. The recipes are sound-design choices, not measurements of real
+ground; nobody has compared them with recordings or listened to them on a car yet.
+
+- The rubber voices (scrub, squeal, spin and slide per axle) are those of asphalt,
+  scaled per wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On
+  asphalt the output is bit-identical to before: a lot drive rendered with the old code
+  gave the hash that `lot_drive_raw` checks.
+- A ground voice per wheel (four, panned to the wheel's side) mixes seven layers:
+  crunch (dense band-passed noise grains, 1.2-3.8 kHz, lower on coarse stones),
+  scatter (sparse ringing pings 2.5-6.5 kHz: stones hitting the body), hiss (noise
+  band-passed at 3.5 kHz, slowly modulated: sand pouring), swish (noise at about 1.9 kHz
+  with a flutter: blades and leaves), thud (low resonant impulses 60-120 Hz: clods and
+  bumps), squelch (grains gliding from 450-850 Hz down to 110 Hz in 40 ms: suction
+  breaking) and drum (rumble low-passed at 55 Hz: the tyre drumming on hard rough
+  ground).
+- Each kind sets each layer's share of three drives: rolling (load times a rise with
+  wheel speed from 0.3 m/s), sliding (load times a rise with the contact patch's slip
+  speed from 0.3 m/s) and sinking (load times sinkage over 6 cm). Load is the wheel's
+  vertical force over the mean of the four (at least 500 N). The slip speed is the
+  tread's speed against the ground along the wheel (its spin against the car's signed
+  forward speed, so reversing is rolling) and across it (slip angle). A wheel moving its
+  suspension fast off the asphalt adds to the drum (ruts, rough ground). Gravel crunches
+  rolling and sliding and throws stones when sliding; sand hisses; grass and earth swish
+  and thud; clay and mud squelch, mud more the deeper the tyre goes; rock drums and
+  keeps half the squeal.
+- The audio thread reads the layer levels from atomics, smooths them per sample and
+  allocates nothing (a test counts allocations while every layer plays). Rendering one
+  second of all four ground voices with every layer on takes 4.4 to 6 ms on the
+  development machine under load (about half a percent of one core), 0.5 to 0.6 ms when
+  silent; the tyre voices take 1.9 to 2.6 ms.
+- Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
+  share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
+  (squeal and scrub, mostly 1-4 kHz); gravel 5.6 kHz (.09/.01/.36/.54); loam 3.7 kHz;
+  dry sand 8.1 kHz (.72 above 4 kHz: the hiss); wet sand 7.3 kHz; clay 1.4 kHz
+  (.37/.42 below 1 kHz); mud pit 0.66 kHz (.68 between 250 Hz and 1 kHz: the squelch).
+- Limits: a replay has no sinkage and no suspension speed, so replayed mud squelches
+  less and replayed ruts do not drum. The ground voices do not know the tyre's tread or
+  width. The kinds are coarse: a grass verge is gravel where the scene draws a verge.
+
+**Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
+colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
+unlit, laid where a tyre slides on rubber. On loose ground a loaded wheel (over 300 N)
+leaves a print whether or not it slides: half width from the tyre's width, wider by up
+to half with sinkage (6 cm is deep) and by up to 80 % when sliding, colour per kind
+(dark brown earth, darker flattened grass turning to earth as it sinks, a pale line in
+dry sand, dark wet sand, dark mud, three thin lines of pushed-aside stones on gravel),
+more opaque with sinkage, a little less when sliding. Prints are drawn in a second mesh
+with a lit, alpha-blended material so they take the scene's light like the ground under
+them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
+sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
+piece, within 1.8 degrees of the piece's first step so a bend is not cut, and within 4 mm
+of the ground at a quarter, half and three quarters of its length), so long tracks cost
+few pieces. Points lie on the drawn ground: the physics' level height under the contact
+(`height_near`) goes through the scene's drawn-ground lowering (`mark_ground`, which on
+the road scenes follows the ground drawn up to a few cm lower beside the road); in the
+training area it is the area's own height. Rubber and prints share the graphics preset's
+budget of quads (800 / 2000 / 3000), oldest first: a gravel print is three quads, any
+other piece one. A piece is 80 bytes in memory, at most 240 KB at the high budget.
+Rebuilding both meshes with 3000 quads takes 0.24 to 0.36 ms; laying marks takes under a
+microsecond per frame. The marks are look-only: the physics' own rut memory is separate
+and does not see them.
+
+### The training area (`training.rs`, `training_view.rs`)
+
+West of the lot, through a 12 m gate in the middle of its west wall, an off-road
+training area of about 175 × 300 m: every ground and slope the cars meet off the road,
+side by side, as plain pieces on a gravel yard (the player's side is in the
+[guide](manual.md#the-training-area)).
+
+- **One surface for the tyres and the eye.** Every piece is a lattice of node heights
+  over a rectangle, planar over the two triangles of each cell (split along the diagonal
+  from node (i, k) to (i + 1, k + 1), as the scenes' terrain mesh). `Piece::height`
+  finds the cell by binary search and interpolates on its triangle; `training_view`
+  draws those same triangles, so the drawn ground is never above or below what the
+  wheels roll on. Profiles that are products of a profile along a lane and one across it
+  (ramps, side slopes, ruts, steps, crests) need only their break points; the twister is
+  sampled on a 0.2 × 0.175 m lattice (its surface is the lattice's triangles, not the
+  sine it is sampled from). The ditch is a turned piece (its own axes at 45° to the
+  world's), so its sides are straight. A piece's outer nodes are at 0, so it meets the
+  yard without a step; a "vertical" face (a step, a ramp's side) is a slope over 2 cm,
+  as the lot's kerbs. Pieces do not overlap, and a 4 m grid over the area lists the
+  pieces in each cell.
+- **The lot is untouched.** `Layout::terrain` returns `LotTerrain`: a query outside the
+  area's rectangle (x from −275 to −100.6, |z| ≤ 150) goes straight to the lot's own
+  `Composite` and returns what it returned before; `flat_region` of a rectangle reaching
+  into the area is the lot's answer only if no piece with height meets it. The wall's
+  south part past the gate is appended at the end of the obstacle list, so every other
+  obstacle keeps its index. Checked by `the_lot_is_unchanged` (heights, grounds and flat
+  regions bit for bit at about 240 000 points) and by the self-test's output, identical to
+  before.
+- **Grounds.** The soil strips and ramps are the scenes' soils (`SoilKind`: Wong's Table
+  2.3 values, see "Loose ground"): grass on sandy loam, wet sand (the LETE sand), dry
+  sand, clayey soil, mud; the mud pit is the mud as a layer 15 cm deep over firm ground
+  (`Soil::with_depth`, the depth the soil tests use for mud on firm ground), the deep mud
+  has no bottom; the ruts are in the wet sandy loam. Asphalt is the tyre's reference
+  surface (1.0), the gravel strip and the yard the scenes' gravel (0.5, an estimate
+  flagged there). Every other piece is concrete, ASSUMED as grippy as dry asphalt (1.0):
+  no measured figure for brushed concrete is used.
+- **Geometry** (choices, not period data): strips 75 × 15 m; ramps 6 m wide, a 2 m
+  easing at half the grade, 10 m at the grade, a 2 m easing, an 8 m top, down the far
+  side at the grade or 20 %, whichever is gentler (heights 1.2 m at 10 % to 6 m at 50 %);
+  side slopes 8 m across at 15 and 25 %, twisting in over 10 m; twister humps and holes
+  of 20 cm, 2.4 m apart along and 1.4 m across (within the cars' wheelbases of
+  1.84-2.45 m and at their widest track, so diagonal wheels stand on humps); ruts 20 cm
+  deep, 1.44 m apart; steps of 15 and 25 cm; a ditch 0.5 m deep, 1 m wide at the bottom
+  and 3 m at the top, at 45° to its lane; crests of 20 and 40 % over 3 m each side, sharp
+  on top.
+- **Start points.** `--at offroad` (outside the gate) and `--at KEY` for each piece put
+  the car 4 m before it, facing in. A reset in the area (`teleport_level`) lifts the car
+  by the highest ground in a square of 2.6 m half side round it (sampled every 5 cm, and
+  every piece node in it, so the twister's humps are not missed), so no wheel starts
+  under a slope; inside the
+  lot nothing changed.
+- **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
+  edges, merged into runs), with the triangles between a turned piece's outline and its
+  bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
+  before each lane in the road signs' 5 × 7 pixel font (`scenery_view::glyph`, with a
+  % sign added). The lot's outer grass is not drawn under the area (the holes go below
+  it), its trees are moved out of it. Labels and the sign before the gate are paint 4 mm
+  over the ground, as the lot's markings. The area is one mesh of about 14 000
+  triangles (`area_mesh_size`).
+- **Cost.** The lot pays one rectangle test per query. In the area a tick of the 4x4
+  (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
+  yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on
+  the twister (the enveloping contact on uneven ground), well inside the 1 ms tick. Offscreen at
+  1600x900 on `high` (`--shots`, 3000 frames a view, this machine shared with other
+  builds): about 250-300 fps looking over the area from above or driving in it, the same
+  as over the lot (about 260); single readings down to 115-180 fps came while the
+  machine was busy, in the lot's views too.
+- **What the cars do there** is printed, not asserted:
+  `cars_on_the_20_percent_ramp_and_the_dry_sand` (each car up the 20 % ramp, stopped and
+  held mid-slope, restarted; from rest on the dry sand; over the twister at 1.5 m/s) and
+  the slow `course_table` (every car through every piece). Their results are in the
+  guide.
+- **Limits.** No signs or fences to hit: the labels are paint, the yard ends in grass
+  that drives as the lot's grass always did (rigid, the reference friction). The soil
+  ramps' sides are walls, as if the sand were held in a concrete trough. The soils keep
+  no memory between passes (the car carries its ruts, the ground does not), so the ruts
+  are geometry. The ground is dry; wet versions of the strips are not offered.
+
 ### Performance (`bench.rs`, `quality.rs`)
 
 - **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)

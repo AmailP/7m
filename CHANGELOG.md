@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
+  are unchanged (the same squeal, the same black marks). Off them there is no rubber
+  squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,
+  clay and mud squelch (more the deeper the tyre sinks), bare rock drums and keeps half
+  the squeal, and a wheel bouncing through ruts drums. All the sounds are synthesised.
+  Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
+  stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
+  sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;
+  rock and ballast keep only faint scuffs. Prints lie on the drawn ground and share the
+  skid-mark budget of the graphics preset. `--autodrive` started on a training strip
+  drives down it.
 - The hatchback 4x4, the city car and the cup hatchback rest on their outer skin's
   corners (wing corners, the front panel, the rear quarters) when on their side, roof
   or nose, so the drawn body no longer sinks up to 24 cm into the ground there. Door
@@ -17,6 +28,15 @@
 - The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
   where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
   setting now draws it behind every wall, as the others do.
+- An off-road training area outside the parking lot, through a new gate in the middle
+  of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
+  clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10
+  to 30 % in dry sand and in loam, long enough to stop and start again half way up;
+  side slopes of 15 and 25 %; an axle twister that lifts a wheel; ruts; steps of 15 and
+  25 cm; a ditch crossed at an angle; two sharp crests. Each is labelled on the ground.
+  `--at offroad` starts at the gate, `--at` with a piece's name (`dry-sand`, `ramp-20`,
+  `twister`, ...) before it. What every car manages on each is in the guide. The lot
+  itself drives exactly as before.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).
