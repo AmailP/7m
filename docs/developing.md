@@ -237,9 +237,26 @@ M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-t
     # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
 cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
     # the lot drive's tyre sound is the same, sample for sample, as before the ground
-    # voices (a hash); with M7_FEEL_RAW=FILE also written there as raw samples
+    # voices, and its ground voices (the asphalt's rolling noise) as when they came
+    # (hashes); with M7_FEEL_RAW=FILE the tyre sound is also written there as raw samples
 cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-threads=1 --nocapture
     # what the voices cost the audio thread, and the marks the main thread
+```
+
+The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
+flat plane of one ground (the training strips' and the Scrub Loop's physics grounds) and
+renders the game's three sources (engine, tyres, ground) as `feed` feeds them:
+
+```sh
+M7_SOUND_DIR=DIR cargo test --release -p m7-app tagged_clips -- --ignored --nocapture
+    # 48 kHz WAVs of the full mix named by car, ground, manoeuvre and speed
+    # (4x4_gravel_steady30.wav, ...), with manifest.csv (speeds held, events, levels);
+    # M7_SOUND_ONLY=TEXT keeps the clips whose name contains it
+cargo test --release -p m7-app -- --ignored ground_levels ground_vs_engine --nocapture
+    # the grounds' dB(A) against asphalt at 50 km/h, layer by layer, and the table of
+    # road against engine in dB(A) at 5, 30, 50 and 60 km/h
+cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
+    # half-second rows through a few clips: speed, slide, layers, levels, spectrum
 ```
 
 `--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
