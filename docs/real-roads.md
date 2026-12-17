@@ -232,7 +232,8 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
 
 A scene spec can name drivable areas (`Spec::areas`: a place, a radius and the
 `landuse=residential` polygons there, grown by 25 m). The baker then builds every
-connected street inside them as a ribbon of its own (`RoadKind::Street`: residential,
+connected street inside them, the streets leaving them up to their next junction and
+a single stretch of street (one OSM edge) joining two kept streets outside them, as a ribbon of its own (`RoadKind::Street`: residential,
 service except driveways, unclassified, living streets, pedestrian ways open to vehicles),
 with junction patches where streets meet. Widths come from the OSM `width` tag, else the
 orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,

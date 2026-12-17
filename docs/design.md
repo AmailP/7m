@@ -2463,7 +2463,14 @@ reach of the side roads).
 `bake::network::links` takes the spec's areas (`network::AreaShape`): street-class ways
 inside them, and the ones sharing a node with those, become links; edges inside an area
 cost nothing in the route-distance Dijkstra, so their streets are not cut at the reach,
-and a street leaving the area ends at its next junction or the reach. `bake::street`
+and a street leaving the area ends at its next junction or the reach; a single edge
+outside the area running between two nodes of kept streets is kept too, so two streets
+leaving the area (or a street named in the spec) are not left a gap apart (Castel di
+Tusa's station lane, the end of Cefalù's Via Antonio Gramsci; a stretch split in two, at
+a node of another way in the network or mapped as two ways, or one reaching only streets
+the first pass did not take, stays out). Two one-way edges are chained into one ribbon
+only where one arrives at the node and the other leaves it (Via Antonio Gramsci and Via
+Luigi Pirandello both leave one junction and stay two ribbons). `bake::street`
 builds each one: a tighter profile (`PROFILE_STREET`, grades up to 35 %, vertical
 curves no tighter than 25 m), pinned to the ribbons before it; widths per metre from
 the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against

@@ -1974,8 +1974,11 @@ pub(crate) type Curtain = ([Vec3; 4], Vec3);
 
 /// How far from a wall's line a crossing of it may be found and still be on the wall [m]:
 /// the crossing is found by interpolating signed distances, exact (0) along a straight
-/// segment; 0.3 m is a chosen margin for the error by a bend (a stray cut's crossing lies
-/// metres off the wall).
+/// segment; 0.3 m is a chosen margin (an estimate, not derived) for the error by a bend (a
+/// stray cut's crossing lies metres off the wall). Measured on the tusa-cefalu scene of
+/// the scenes-2 release along the route: 402 of 2419 cuts refused, and the terrain's
+/// T-junction gaps (a vertex on a neighbour's edge more than 2 cm off its height) fell
+/// from 257 to 216 (the rest come from elsewhere).
 const WALL_CROSS_TOL: f64 = 0.3;
 
 /// A terrain triangle across a village retaining wall's line (`terrain_y`), cut along it:

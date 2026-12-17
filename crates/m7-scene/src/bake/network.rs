@@ -716,6 +716,29 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             !is_route(ei) && d[e.a].min(d[e.b]) < reach && (!is_street_edge(ei) || ins[ei] || inside_node[e.a] || inside_node[e.b] || named[e.way])
         })
         .collect();
+    // A street edge running between two different nodes of kept streets is kept too: the
+    // rule above stops each street leaving an area at its next junction, and would leave
+    // out a single edge joining two of them outside the area (a gap in the network: the
+    // lane from the station's parking to the street beside it at Castel di Tusa). One
+    // pass, one edge: a stretch split in two (at a node of another way in the network, or
+    // mapped as two ways meeting end to end) stays out.
+    let kept: Vec<usize> = {
+        let mut on = vec![false; net.nodes.len()];
+        let mut was = vec![false; net.edges.len()];
+        for &ei in &kept {
+            was[ei] = true;
+            if is_street_edge(ei) {
+                on[net.edges[ei].a] = true;
+                on[net.edges[ei].b] = true;
+            }
+        }
+        let mut k = kept;
+        k.extend((0..net.edges.len()).filter(|&ei| {
+            let e = &net.edges[ei];
+            !was[ei] && !is_route(ei) && is_street_edge(ei) && e.a != e.b && on[e.a] && on[e.b] && d[e.a].min(d[e.b]) < reach
+        }));
+        k
+    };
     let kept_b: Vec<bool> = {
         let mut v = vec![false; net.edges.len()];
         for &e in &kept {
@@ -734,7 +757,13 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             continue;
         }
         // Grow both ways while the next edge continues (only two edges meet, or the same
-        // OSM way goes on), with the same one-way kind.
+        // OSM way goes on), with the same one-way kind; two one-way edges only where the
+        // traffic goes on through the node (one arrives at it, the other leaves it: two
+        // one-way streets both leaving a node are not one street).
+        let arrives = |ei: usize, v: usize| {
+            let x = &net.edges[ei];
+            (x.oneway == 1 && x.b == v) || (x.oneway == -1 && x.a == v)
+        };
         let mut chain: Vec<(usize, bool)> = vec![(e0, true)];
         used[e0] = true;
         for back in [false, true] {
@@ -750,7 +779,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
                     cand.iter().copied().find(|&x| net.edges[x].way == e.way)
                 };
                 let Some(nx) = pick else { break };
-                if used[nx] || (net.edges[nx].oneway != 0) != (e.oneway != 0) {
+                if used[nx] || (net.edges[nx].oneway != 0) != (e.oneway != 0) || (e.oneway != 0 && arrives(le, v) == arrives(nx, v)) {
                     break;
                 }
                 let ne = &net.edges[nx];
@@ -889,4 +918,73 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         })
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn way(id: u64, tags: &[(&str, &str)], pts: &[P2]) -> Way {
+        Way { id, tags: tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), pts: pts.to_vec() }
+    }
+
+    /// Two drivable areas on a route, a street leaving each, and a street outside both
+    /// joining the ends of those two: the joining street is built (it was left out, a gap
+    /// between two drivable streets, at Castel di Tusa's station).
+    #[test]
+    fn a_street_joining_two_kept_streets_is_kept() {
+        let res = [("highway", "residential")];
+        let square = |x0: f64| vec![[x0, 10.0], [x0 + 100.0, 10.0], [x0 + 100.0, 100.0], [x0, 100.0], [x0, 10.0]];
+        let ways = vec![
+            way(1, &[("highway", "primary"), ("ref", "SS1")], &[[-100.0, 0.0], [50.0, 0.0], [550.0, 0.0], [700.0, 0.0]]),
+            way(2, &[("landuse", "residential")], &square(0.0)),
+            way(3, &[("landuse", "residential")], &square(500.0)),
+            // into each area from the route
+            way(10, &res, &[[50.0, 0.0], [50.0, 60.0]]),
+            way(11, &res, &[[550.0, 0.0], [550.0, 60.0]]),
+            // leaving each area, up to their next junction
+            way(20, &res, &[[50.0, 60.0], [150.0, 60.0], [250.0, 60.0]]),
+            way(21, &res, &[[550.0, 60.0], [450.0, 60.0], [350.0, 60.0]]),
+            // the street joining them, outside both areas
+            way(30, &res, &[[250.0, 60.0], [300.0, 60.0], [350.0, 60.0]]),
+            // a street leaving a kept street's end to nowhere stays out
+            way(31, &res, &[[250.0, 60.0], [250.0, 160.0]]),
+        ];
+        let (route, _) = route(&ways, "SS1").unwrap();
+        let centre: Vec<P2> = (0..=800).map(|i| [-100.0 + i as f64, 0.0]).collect();
+        let area = AreaShape::new(&ways, "town", [300.0, 50.0], 400.0, 5.0, &[]);
+        let lines = links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[]);
+        let built: Vec<u64> = lines.iter().flat_map(|l| l.ways.iter().copied()).collect();
+        for id in [10, 11, 20, 21, 30] {
+            assert!(built.contains(&id), "way {id} not built: {built:?}");
+        }
+        assert!(!built.contains(&31), "{built:?}");
+    }
+
+    /// Two one-way streets that both leave a node (and meet nothing else there) are two
+    /// ribbons, each built in its own direction of travel, not one street.
+    #[test]
+    fn one_way_streets_leaving_a_node_are_not_one_ribbon() {
+        let res = [("highway", "residential")];
+        let one = [("highway", "residential"), ("oneway", "yes")];
+        let ways = vec![
+            way(1, &[("highway", "primary"), ("ref", "SS1")], &[[-100.0, 0.0], [50.0, 0.0], [200.0, 0.0]]),
+            way(2, &[("landuse", "residential")], &[[0.0, 10.0], [100.0, 10.0], [100.0, 100.0], [0.0, 100.0], [0.0, 10.0]]),
+            way(10, &res, &[[50.0, 0.0], [50.0, 40.0]]),
+            // both leave (20, 80) and run down to (50, 40)
+            way(20, &one, &[[20.0, 80.0], [20.0, 40.0], [50.0, 40.0]]),
+            way(21, &one, &[[20.0, 80.0], [70.0, 80.0], [70.0, 40.0], [50.0, 40.0]]),
+        ];
+        let (route, _) = route(&ways, "SS1").unwrap();
+        let centre: Vec<P2> = (0..=300).map(|i| [-100.0 + i as f64, 0.0]).collect();
+        let area = AreaShape::new(&ways, "town", [50.0, 50.0], 200.0, 5.0, &[]);
+        let lines = links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[]);
+        for id in [20, 21] {
+            let with: Vec<&LinkLine> = lines.iter().filter(|l| l.ways.contains(&id)).collect();
+            assert_eq!(with.len(), 1, "way {id}");
+            assert_eq!(with[0].ways, vec![id], "way {id} joined to another");
+            // built from where it starts, (20, 80)
+            assert!(dist(with[0].pts[0], [20.0, 80.0]) < 0.01, "way {id} reversed: {:?}", with[0].pts);
+        }
+    }
 }

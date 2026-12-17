@@ -17,6 +17,13 @@
   old harbour's quay. Stone monuments are drawn without a house's windows and doors.
   The rounds of comparison with the orthophoto and public photos are logged in
   `docs/building-a-town.md`.
+- Castel di Tusa streets: the lane from the station's parking to the street beside it is
+  built (it ended in sand, and the street beyond started with a step the cars jumped
+  off); the terrain is no longer cut along a village wall's line where the wall does not
+  cross it (pale marks and slivers across lanes and asphalt); one-way streets are no
+  longer joined into one where both leave the same junction. In the released scene pack
+  after the next rebake (Cefalù's Via Antonio Gramsci gains its last stretch with it, and
+  stays apart from Via Luigi Pirandello).
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
