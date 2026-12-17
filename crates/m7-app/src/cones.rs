@@ -37,9 +37,14 @@ const K_CAR: f64 = 3.0e4;
 const C_CAR: f64 = 150.0;
 /// PVC on painted steel or plastic (estimate: dry polymer-on-paint friction, 0.3-0.4).
 const MU_CAR: f64 = 0.3;
-/// Most a contact presses [N]: kept from before, not derived (a deep overlap, the car over
-/// a cone, does not throw it out at the full penalty force).
-const F_CAR_MAX: f64 = 2000.0;
+/// The most the cone's hollow wall carries before it folds [N], bounding the sum of the
+/// car's normal forces on it: the classical buckling load of a thin conical shell,
+/// 2 pi E t^2 cos^2 a / sqrt(3 (1 - nu^2)), with a = 18.8 deg (the half angle), a flexible
+/// PVC wall of E = 25 MPa (estimate: the middle of 10-50 MPa for plasticised PVC) and
+/// t = 3 mm (estimate for a 0.5 m cone), nu = 0.45: 819 N. An upper bound: real shells
+/// fold below the classical load, and a side load (a bumper on the flank, a car over a
+/// lying cone) folds it sooner. The figure spans 330-2900 N over those estimates' ranges.
+const F_FOLD: f64 = 819.0;
 
 #[derive(Clone, Debug)]
 pub struct Cone {
@@ -167,14 +172,29 @@ impl Cone {
         // Car contact: the cone against the car's outline, each piece a box from its
         // lower edge up (`CarShape::piece_y`, chassis frame), at the geometry's own points.
         if near {
-            for touch in car_touches(car, base, self.q, &points) {
+            let touches = car_touches(car, base, self.q, &points);
+            // Each contact's normal force, then all of them scaled down together where
+            // their sum would fold the cone's wall (`F_FOLD`).
+            // (At most 50: five pieces, nine points and one edge each.)
+            let mut normal = [0.0; 50];
+            let n_touch = touches.len().min(normal.len());
+            let mut sum = 0.0;
+            for (touch, f) in touches.iter().zip(normal.iter_mut()) {
+                let r = touch.point - self.x;
+                let rel =
+                    self.v + self.w.cross(&r) - car.point_velocity(&Point3::from(touch.point));
+                *f = (K_CAR * touch.depth - C_CAR * rel.dot(&touch.normal)).max(0.0);
+                sum += *f;
+            }
+            let scale = if sum > F_FOLD { F_FOLD / sum } else { 1.0 };
+            for (touch, fn_) in touches.iter().zip(&normal[..n_touch]) {
+                let fn_ = fn_ * scale;
                 let r = touch.point - self.x;
                 let vp = self.v + self.w.cross(&r);
                 let car_point = Point3::from(touch.point);
                 let rel = vp - car.point_velocity(&car_point);
                 let n = touch.normal; // pushes the cone away from the car
                 let vn = rel.dot(&n);
-                let fn_ = (K_CAR * touch.depth - C_CAR * vn).clamp(0.0, F_CAR_MAX);
                 // Friction in the contact's tangent plane (along the flank too: a bumper
                 // edge sliding up the flank drags the cone up with it).
                 let vt = rel - n * vn;
@@ -256,10 +276,13 @@ struct Touch {
 }
 
 /// The contacts of the cone (base centre `base`, attitude `q`, sample `points` in world)
-/// with the car's outline: per piece, every rim point or the tip inside the piece's box
-/// (pushed out through its nearest face, a side or the underside), and the deepest point of the box's lower edges
-/// inside the cone's flank. Pieces are boxes in the chassis frame from their lower edge
-/// (`piece_y.0`) to their top, with vertical sides.
+/// with the car's outline: per piece, every rim point or the tip inside the piece (pushed
+/// out through its nearest face, a side or the underside), and the deepest point of the
+/// piece's lower edges inside the cone's flank. Pieces are boxes in the chassis frame with
+/// vertical sides, up to their top (`piece_y.1`); their lower edge is `piece_y.0`, and
+/// ahead of the front wheels' front (the front wheel pieces' `x1`) the front lower edge,
+/// the fifth figure (`contact::CAR_PIECES`): a front apron above the sills, with a step
+/// down to the sills' level behind it.
 fn car_touches(
     car: &CarKin,
     base: Vector3<f64>,
@@ -286,21 +309,27 @@ fn car_touches(
         normal: car.pose.rotation * n,
         depth,
     };
+    let x_front = car.shape.pieces[1].1.max(car.shape.pieces[2].1);
     for (piece, &(y_lo, y_hi)) in car.shape.pieces.iter().zip(car.shape.piece_y.iter()) {
         if !reach(piece) {
             continue;
         }
-        let (x0, x1, z0, z1, _) = *piece;
-        // A rim point or the tip inside the box: out through its nearest face, a side or
-        // the underside (a cone tipping under a bumper is pressed down by it).
+        let (x0, x1, z0, z1, front) = *piece;
+        // The part ahead of the front wheels, if the piece reaches there, has its lower
+        // edge at `front` (never below the piece's own).
+        let x_ov = x_front.clamp(x0, x1);
+        let y_front = front.max(y_lo);
+        let lower = |x: f64| if x > x_ov { y_front } else { y_lo };
+        // A rim point or the tip inside the piece: out through its nearest face, a side
+        // or the underside (a cone tipping under a bumper is pressed down by it).
         for p in &pts {
-            if p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && p.y > y_lo && p.y < y_hi {
+            if p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && p.y > lower(p.x) && p.y < y_hi {
                 let faces = [
                     (p.x - x0, Vector3::new(-1.0, 0.0, 0.0)),
                     (x1 - p.x, Vector3::new(1.0, 0.0, 0.0)),
                     (p.z - z0, Vector3::new(0.0, 0.0, -1.0)),
                     (z1 - p.z, Vector3::new(0.0, 0.0, 1.0)),
-                    (p.y - y_lo, Vector3::new(0.0, -1.0, 0.0)),
+                    (p.y - lower(p.x), Vector3::new(0.0, -1.0, 0.0)),
                 ];
                 let (depth, n) = faces
                     .into_iter()
@@ -309,15 +338,25 @@ fn car_touches(
             }
         }
         // The lower edges against the flank: the deepest point of each, the deepest edge.
-        let c = [
-            Vector3::new(x0, y_lo, z0),
-            Vector3::new(x1, y_lo, z0),
-            Vector3::new(x1, y_lo, z1),
-            Vector3::new(x0, y_lo, z1),
+        // Behind the front part: the rear edge, the sides and the step's lower edge at
+        // `y_lo`; ahead: the sides and the front edge at `y_front`.
+        let at = |x: f64, y: f64, z: f64| Vector3::new(x, y, z);
+        let (y_ahead, step) = if x_ov < x1 && y_front > y_lo {
+            (y_front, Some((at(x_ov, y_lo, z0), at(x_ov, y_lo, z1))))
+        } else {
+            (y_lo, None)
+        };
+        let edges = [
+            (at(x0, y_lo, z1), at(x0, y_lo, z0)),
+            (at(x0, y_lo, z0), at(x_ov, y_lo, z0)),
+            (at(x0, y_lo, z1), at(x_ov, y_lo, z1)),
+            (at(x_ov, y_ahead, z0), at(x1, y_ahead, z0)),
+            (at(x_ov, y_ahead, z1), at(x1, y_ahead, z1)),
+            (at(x1, y_ahead, z0), at(x1, y_ahead, z1)),
         ];
         let mut best: Option<(f64, Vector3<f64>, Vector3<f64>)> = None;
-        for k in 0..4 {
-            if let Some((depth, p, n)) = edge_in_flank(c[k], c[(k + 1) % 4], b, u) {
+        for (p0, p1) in edges.into_iter().chain(step) {
+            if let Some((depth, p, n)) = edge_in_flank(p0, p1, b, u) {
                 if best.is_none_or(|x| depth > x.0) {
                     best = Some((depth, p, n));
                 }
@@ -380,4 +419,84 @@ fn edge_in_flank(
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cars::CarKind;
+    use crate::shaping::RawInput;
+    use crate::sim::Sim;
+    use bevy::prelude::Vec3;
+    use m7_physics::nalgebra::Point3;
+
+    /// The lowest point of a car's drawn body ahead of its front wheels (the front wheel
+    /// pieces' front, `CarShape`) across the middle 0.8 m of its width (where a cone met
+    /// nose-on touches: wider than the cone's 0.34 m base, inside every car's wheel arches
+    /// and skirts), on the settled car with the body where `car_view` places it: in the
+    /// chassis frame and in the model's own frame (the vehicle models'; the roadster's is
+    /// drawn in the chassis frame) [m].
+    pub(crate) fn drawn_front_edge(kind: CarKind) -> (f64, f64) {
+        let mut sim = Sim::new();
+        sim.set_car(kind);
+        for _ in 0..1500 {
+            sim.tick(&RawInput {
+                brake: 1.0,
+                ..Default::default()
+            });
+        }
+        let car = &sim.car;
+        let pose = car.chassis_pose();
+        let centre = |i: usize| {
+            let p =
+                pose.inverse_transform_point(&Point3::from(car.wheel_pose(i).translation.vector));
+            Vec3::new(p.x as f32, p.y as f32, p.z as f32)
+        };
+        let (pos, offset): (Vec<Vec3>, Vec3) = match kind.def().body {
+            crate::car_view::Body::Own(_) => (
+                crate::car_view::body_builder([centre(2), centre(3)])
+                    .pos
+                    .iter()
+                    .map(|p| Vec3::from(*p))
+                    .collect(),
+                Vec3::ZERO,
+            ),
+            crate::car_view::Body::Vehicle(vk, cabin) => {
+                let sp = crate::vehicles::spec(vk);
+                let phys: Vec3 = (0..4).map(centre).sum::<Vec3>() / 4.0;
+                let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
+                let offset = Vec3::new(phys.x - model.x, phys.y - model.y, 0.0);
+                let (vm, _) = (cabin.build)(vk, 0, offset);
+                (vm.body.pos.iter().map(|p| Vec3::from(*p)).collect(), offset)
+            }
+        };
+        let shape = kind.shape();
+        let ahead = shape.pieces[1].1.max(shape.pieces[2].1) as f32;
+        let low = pos
+            .iter()
+            .map(|p| *p + offset)
+            .filter(|p| p.x > ahead && p.z.abs() < 0.4)
+            .fold(f32::MAX, |a, p| a.min(p.y));
+        (low as f64, (low - offset.y) as f64)
+    }
+
+    /// Each car's front lower edge (the fifth figure of its body piece) is its drawn
+    /// body's (`drawn_front_edge`), within 5 mm (the settled car against the figures the
+    /// outline is built from).
+    #[test]
+    fn front_lower_edges_are_the_drawn_bodies() {
+        let mut off = Vec::new();
+        for k in CarKind::ALL {
+            let (y, model) = drawn_front_edge(k);
+            let sh = k.shape();
+            eprintln!(
+                "{k:?}: drawn front lower edge {y:.3} m (model frame {model:.3}); outline {:.3}, \
+                 sills {:.3}",
+                sh.pieces[0].4, sh.piece_y[0].0
+            );
+            if (sh.pieces[0].4 - y).abs() > 0.005 {
+                off.push(format!("{k:?}: {:.3} vs drawn {y:.3}", sh.pieces[0].4));
+            }
+        }
+        assert!(off.is_empty(), "{off:#?}");
+    }
 }

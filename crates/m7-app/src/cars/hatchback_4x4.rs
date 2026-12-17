@@ -67,16 +67,17 @@ pub static DEF: CarDef = CarDef {
 /// 1.254 / 1.258 m, 145-section tyres): the body is the whole box from bumper to bumper
 /// (overhangs 0.585 / 0.635 m), the body's width (1.485 m), from the sills (0.18 m off
 /// the ground) to the roof (1.46 m); the wheels sit inside it, so the wheel corners are
-/// only the tyres below the sills (where a low kerb or a step meets them first). Cones
-/// meet the same boxes (`cones`; the fifth figures, the bumper height and the tyres'
-/// mid-height, are no longer read).
+/// only the tyres below the sills (where a low kerb or a step meets them first). Ahead
+/// of the front wheels the body's lower edge is its front apron's, 0.285 m off the
+/// ground (the drawn body's lowest point there, measured: `cones::tests`), the tyres'
+/// the ground.
 const SHAPE: CarShape = CarShape {
     pieces: [
-        (-1.72, 1.67, -0.74, 0.74, 0.40),
-        (0.805, 1.365, -0.70, -0.555, 0.14),
-        (0.805, 1.365, 0.555, 0.70, 0.14),
-        (-1.365, -0.805, -0.70, -0.555, 0.14),
-        (-1.365, -0.805, 0.555, 0.70, 0.14),
+        (-1.72, 1.67, -0.74, 0.74, 0.285),
+        (0.805, 1.365, -0.70, -0.555, 0.0),
+        (0.805, 1.365, 0.555, 0.70, 0.0),
+        (-1.365, -0.805, -0.70, -0.555, 0.0),
+        (-1.365, -0.805, 0.555, 0.70, 0.0),
     ],
     piece_y: [
         (0.18, 1.40),

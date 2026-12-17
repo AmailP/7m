@@ -269,15 +269,16 @@ impl crate::tuning::PressureLaw for Pressure {
 /// 1.135 m, 125-section tyres of 0.255 m radius): the body is the whole box from bumper to
 /// bumper (2.97 m, overhangs 0.50 / 0.63 m), the body's width (1.32 m), from the sills
 /// (0.19 m off the ground) to the roof (1.32 m); the wheels sit inside it, so the wheel
-/// corners are only the tyres below the sills. Cones meet the same boxes (`cones`;
-/// the fifth figures, the bumper height and the tyres' mid-height, are no longer read).
+/// corners are only the tyres below the sills. Ahead of the front wheels the body's lower
+/// edge is its front apron's, 0.225 m off the ground (the drawn body's lowest point
+/// there, measured: `cones::tests`), the tyres' the ground.
 const SHAPE: CarShape = CarShape {
     pieces: [
-        (-1.55, 1.42, -0.66, 0.66, 0.35),
-        (0.665, 1.175, -0.625, -0.498, 0.13),
-        (0.665, 1.175, 0.498, 0.625, 0.13),
-        (-1.175, -0.665, -0.63, -0.505, 0.13),
-        (-1.175, -0.665, 0.505, 0.63, 0.13),
+        (-1.55, 1.42, -0.66, 0.66, 0.225),
+        (0.665, 1.175, -0.625, -0.498, 0.0),
+        (0.665, 1.175, 0.498, 0.625, 0.0),
+        (-1.175, -0.665, -0.63, -0.505, 0.0),
+        (-1.175, -0.665, 0.505, 0.63, 0.0),
     ],
     piece_y: [
         (0.19, 1.28),

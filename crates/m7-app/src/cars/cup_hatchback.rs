@@ -309,8 +309,9 @@ fn set_bar_mm(p: &mut CarParams, mm: f64) {
 /// prop's 0.25 m, as the driven body is); the wheels sit inside it, so the wheel corners
 /// are only the tyres below the sills. The frame's ground is the slick's: the bigger road
 /// tyre reaches below it by the difference of the radii (the axles do not move in the
-/// frame, the tyre lifts the car). Cones meet the same boxes (`cones`; the fifth
-/// figures, the bumper height and the tyres' mid-height, are no longer read).
+/// frame, the tyre lifts the car). Ahead of the front wheels the body's lower edge is its
+/// front spoiler's, 0.175 m over the prop's ground, moved the same way (the drawn body's
+/// lowest point there, measured: `cones::tests`), the tyres' their own lower edge.
 fn shape(set: TyreSet) -> &'static CarShape {
     static SHAPES: [std::sync::OnceLock<CarShape>; 2] =
         [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
@@ -322,18 +323,18 @@ fn shape(set: TyreSet) -> &'static CarShape {
         let hw = 0.5 * w;
         let xa = 0.5 * ch::WHEELBASE;
         let (tf, tr) = (0.5 * ch::TRACK_FRONT, 0.5 * ch::TRACK_REAR);
-        // (The prop's axle height, sills and roof [m]: `vehicles`, as drawn.)
+        // (The prop's axle height, sills, front spoiler and roof [m]: `vehicles`, as
+        // drawn.)
         let lift = ch::wheel_centre_y(ch::Trim::Cup) - 0.25;
-        let (sill, roof) = (0.17 + lift, 1.31 + lift);
+        let (sill, front, roof) = (0.17 + lift, 0.175 + lift, 1.31 + lift);
         let ground = ch::SLICK_RADIUS - r;
-        let mid = ground + 0.5 * r;
         CarShape {
             pieces: [
-                (-1.835, 1.993, -0.817, 0.817, 0.36),
-                (xa - r, xa + r, -tf - hw, -tf + hw, mid),
-                (xa - r, xa + r, tf - hw, tf + hw, mid),
-                (-xa - r, -xa + r, -tr - hw, -tr + hw, mid),
-                (-xa - r, -xa + r, tr - hw, tr + hw, mid),
+                (-1.835, 1.993, -0.817, 0.817, front),
+                (xa - r, xa + r, -tf - hw, -tf + hw, ground),
+                (xa - r, xa + r, tf - hw, tf + hw, ground),
+                (-xa - r, -xa + r, -tr - hw, -tr + hw, ground),
+                (-xa - r, -xa + r, tr - hw, tr + hw, ground),
             ],
             piece_y: [
                 (sill, roof),

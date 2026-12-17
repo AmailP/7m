@@ -218,12 +218,13 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
 /// front, 0.88 m behind: the parked van's shell, `vehicles::spec`, and the physics'), its
 /// half width over the bumpers' ends, its sills (the driven shell's own figure,
 /// `vehicles::BUS_SILL`: 0.300 m off the road on the physics' wheels, where the physics
-/// has its sill contact points), bumpers and roof over the model's ground, and the
-/// model's wheel-centre height.
+/// has its sill contact points), the front lower edge (the front bumper's lowest point
+/// across the middle of the width, measured on the driven mesh: `cones::tests`) and
+/// roof over the model's ground, and the model's wheel-centre height.
 const OVERHANG: (f64, f64) = (1.00, 0.88);
 const HALF_WIDTH: f64 = 0.86;
 const SILL: f64 = crate::vehicles::BUS_SILL as f64;
-const BUMPER: f64 = 0.44;
+const FRONT: f64 = 0.40;
 const ROOF: f64 = 1.94;
 const MODEL_AXLE: f64 = 0.335;
 
@@ -233,9 +234,8 @@ const MODEL_AXLE: f64 = 0.335;
 /// (`tests::outline_is_the_drawn_body`): the body is the whole box from bumper to bumper
 /// (4.28 m), 1.72 m wide, from the sills to the roof, moved by how much the physics' wheel
 /// centres sit below the model's (as the driven body is); the wheels sit inside it, so
-/// the wheel corners are only the tyres below the sills. Cones meet the same boxes
-/// (`cones`; the fifth figures, the bumper height and the tyres' mid-height, are no
-/// longer read). (The door mirrors stand 0.10 m out past
+/// the wheel corners are only the tyres below the sills. Ahead of the front wheels the
+/// body's lower edge is its front bumper's (`FRONT`), the tyres' the ground. (The door mirrors stand 0.10 m out past
 /// the box on each side and are not in it, as on the other cars. Under the tail the
 /// engine hangs below the sills' height between the wheels: against walls, rails and
 /// other cars the box covers it; against the ground the physics has its own points
@@ -248,7 +248,6 @@ fn shape() -> &'static CarShape {
         let (tf, tr) = (0.5 * bu::TRACK_FRONT, 0.5 * bu::TRACK_REAR);
         let lift = lift();
         let (sill, roof) = (SILL + lift, ROOF + lift);
-        let mid = 0.5 * r;
         CarShape {
             pieces: [
                 (
@@ -256,12 +255,12 @@ fn shape() -> &'static CarShape {
                     xa + OVERHANG.0,
                     -HALF_WIDTH,
                     HALF_WIDTH,
-                    BUMPER + lift,
+                    FRONT + lift,
                 ),
-                (xa - r, xa + r, -tf - hw, -tf + hw, mid),
-                (xa - r, xa + r, tf - hw, tf + hw, mid),
-                (-xa - r, -xa + r, -tr - hw, -tr + hw, mid),
-                (-xa - r, -xa + r, tr - hw, tr + hw, mid),
+                (xa - r, xa + r, -tf - hw, -tf + hw, 0.0),
+                (xa - r, xa + r, tf - hw, tf + hw, 0.0),
+                (-xa - r, -xa + r, -tr - hw, -tr + hw, 0.0),
+                (-xa - r, -xa + r, tr - hw, tr + hw, 0.0),
             ],
             piece_y: [
                 (sill, roof),

@@ -19,19 +19,23 @@ use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::Car;
 
-/// Simple car footprint: rectangles in the chassis frame, `(x0, x1, z0, z1, height)`.
-/// `height` (chassis frame Y: the bumper's or the nose's height on the body, the tyres'
-/// mid-height) was the old cone contact's single touch point and is no longer read: the
-/// cones, like the world contacts, meet each piece over its vertical extent, `PIECE_Y`.
+/// Simple car footprint: rectangles in the chassis frame, `(x0, x1, z0, z1, front)`.
+/// `front` is the front lower edge (chassis frame Y): the lower edge of the part of the
+/// piece ahead of the front wheels' front, where a cone met nose-on touches (`cones`);
+/// the rest of the piece reaches down to its `PIECE_Y` lower edge, as for the world
+/// contacts, which use the vertical extents only. On the body it is the drawn body's
+/// lowest point there across its middle (measured: `cones::tests`); on a tyre, the
+/// ground, its own lower edge.
 pub const CAR_PIECES: [(f64, f64, f64, f64, f64); 5] = [
-    // Body: nose cone tip to rear panel, cockpit width.
-    (-1.42, 1.72, -0.50, 0.50, 0.32),
+    // Body: nose cone tip to rear panel, cockpit width; the nose's underside, 0.12 m off
+    // the ground where it meets the bonnet (`car_view::body_mesh`).
+    (-1.42, 1.72, -0.50, 0.50, 0.12),
     // Front wheels / cycle wings.
-    (0.81, 1.41, -0.80, -0.54, 0.27),
-    (0.81, 1.41, 0.54, 0.80, 0.27),
+    (0.81, 1.41, -0.80, -0.54, 0.0),
+    (0.81, 1.41, 0.54, 0.80, 0.0),
     // Rear wheels / rear wings.
-    (-1.43, -0.79, -0.80, -0.50, 0.30),
-    (-1.43, -0.79, 0.50, 0.80, 0.30),
+    (-1.43, -0.79, -0.80, -0.50, 0.0),
+    (-1.43, -0.79, 0.50, 0.80, 0.0),
 ];
 
 /// Vertical extent of each piece (chassis frame Y, the ground at 0) [m]: the body from
