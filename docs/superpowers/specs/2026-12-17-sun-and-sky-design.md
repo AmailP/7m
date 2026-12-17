@@ -65,7 +65,7 @@ the sky's code open to a cloud layer.
   and shadow-map acne to watch for.
 - Every assumed value flagged with its basis (AGENTS.md).
 
-## Night until night lighting exists (call by Claude, open to correction)
+## Night until night lighting exists (call by Claude; the owner did not object)
 
 The sun's position is always the true one for the shown time, but the light is not let
 fall below its level at the end of civil twilight (sun 6 degrees below the horizon): after
@@ -90,6 +90,11 @@ the saved preset; the automatic quality governor never switches it mid-drive (ca
 Claude). If the Tusa road cannot hold 60 fps with it
 at the low and medium presets, those presets use the analytic dome instead (and the browser
 keeps its painted dome).
+
+## iPad (call by Claude)
+
+Not in this round: the iPad build keeps today's sky, like the browser, until its touch menu
+has room for the time shift.
 
 ## Left to the builder
 
