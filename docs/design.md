@@ -503,8 +503,8 @@ bars, and at the front two transverse tubes with torsion leaf packs, each carryi
 trailing arm per side (the twin trailing arms). `CarParams::bus()` is the bus with a 75 kg
 driver. The module header lists every figure with the kind of source (owner's manuals of
 two model years, specification database, reference, parts listing, forum, derived,
-estimate, assumed) and the simplifications. Physics only so far: the game does not offer
-it yet.
+estimate, assumed) and the simplifications. Its game side is described under
+[The bus as drawn](#the-bus-as-drawn).
 
 - Published (manual unless said): length 4.280 m, width 1.750 m, height 1.925 m,
   wheelbase 2.400 m, tracks 1.375 / 1.360 m, ground clearance 225 mm unladen; unladen
@@ -1893,6 +1893,80 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
 - The two dials' needles are `car_view::DialNeedle`, one mechanism for a speed or an
   engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
   speedometer and the cup hatchback's rev counter keep their own older needles.
+
+### The bus as drawn
+
+`cars/bus.rs` is the bus's game side; its limits:
+
+- The body is the parked van's shape and size, built again by a builder of its own
+  (`vehicles::build_driven_bus`): 4.28 m long as the physics, 1.72 m wide over the panels
+  and bumpers (the published width is 1.75 m) and 1.94 m high (1.925 m), on the physics'
+  wheelbase with tracks of 1.37 and 1.36 m (1.375 and 1.360 m). It is an original shape
+  made from published outside dimensions and by eye; no drawing was measured. The driven
+  shell (`vehicles::bus_shell`) is the parked one's sections with the sills at the
+  physics' 0.300 m (the parked van's are drawn at 0.24 m), the valances under the bumpers
+  at the physics' panel feet (0.40 m) and a front that rounds in more gently; the front
+  panel stands out 45 mm at its middle (by eye). The parked vans are unchanged (a hash
+  test holds every colour's mesh), and the driven body's own meshes are recorded the
+  same way.
+- It costs 1670 triangles without its wheels, more than the about 1500 asked of a body
+  (the parked van is 1477 with its wheels): the panes' frames and rubber, the rounded
+  front panel, the door lines and what is under the tail make the difference. Its cabin
+  is another 1490. An offscreen cockpit picture on the coast road ran at the same frame
+  rate as the saloon's from the same place (145 and 138 frames a second on the machine
+  it was made on); the frame-rate bench was not run.
+- Under the tail the gearbox and the engine are drawn as two blocks with their
+  undersides at the physics' contact points for them (0.34 and 0.25 m over the road) and
+  a silencer across behind; their shapes are placeholders. The lowest point of the bus
+  is the front axle's lower tube (0.22 m, the published 225 mm), which is drawn only as
+  the physics' links, as dark rods, like every car's suspension.
+- The wheels are parts on the physics' wheel poses, so the swing axles' camber shows:
+  the drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says`
+  prints the range over a short drive). The model's frame is put on the physics' wheel
+  centres at spawn; they sit 14 mm lower than the model's 0.335 m (the tyres'
+  deflection), so the driven body stands 14 mm lower than a parked one. The wheels are
+  drawn at the physics' tyre size (7.00-14).
+- The glass is the driven cars' one-sided blended glass with a tint of its own
+  (`vehicles::BUS_GLASS_TINT`, about a fifth opaque, by eye). The screen's corner
+  pillars are the parked van's: the cab doors' glass ends upright where the screen
+  leans back, which leaves a pillar that widens towards its foot.
+- The contact outline (`contact::CarShape`) is the drawn body's box from the sills to
+  the roof and the four tyres below it, measured on the mesh
+  (`outline_is_the_drawn_body`). The mirrors stand 0.10 m out past it on each side and
+  touch nothing. The physics' `skin` points (the outer skin's points for the body's own
+  contact) are still empty for this car: they were left to be measured from this mesh
+  and have not been set, since that is a change to the physics with its own review.
+- The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
+  drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
+  deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
+  (as the other cabins derive them) and 0.12 m behind the front axle (the physics has
+  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm) and its column's
+  angle (68 degrees from level), the lever's length, the dial's size and place. One
+  dial, the speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev
+  counter in the cabin, as in buses of the period, while the HUD's rev counter is the
+  game's own and stays, as for the city car. `the_road_shows_over_the_dashboard`
+  measures where level road first shows from the eyes, straight ahead: 4.5 m ahead, 3.4
+  m ahead of the front bumper, limited by the wiper lying along the screen's foot.
+- Tunables: `bus::k_radial` is the only thing in this car's tyre data that follows the
+  pressure, and the tunable says so. The springs are listed by their torsion rates. The
+  common coil spring rates (zero on this car) and the perch offsets are hidden: on a
+  torsion unit the perch offset would be an arc at the arm's end, set by turning the bar
+  in its splines, and no test has tried it on these two axles. The other common rows are
+  listed as on every car and have not been tried one by one on this car's two new axle
+  kinds beyond the registry's own test (each reaches the model within its range).
+- The self-test's figures differ from the physics tests' in two places, both as
+  measured: on the lot's 16 m circle the bus holds 0.59 g with the body's slip under 3
+  degrees and the run ends on its time limit, where the 40 m circle of the physics tests
+  gives 0.49 g; and a stamped full pedal from 60 km/h locks the front wheels 0.3 s
+  before the rear ones, where the slowly rising pedal of the physics tests locks the
+  rear ones first above about 0.75 g.
+- The engine's voice: the firing frequency follows from four cylinders firing every 180
+  degrees; the order weights (with a share at half the firing frequency for the unequal
+  pipes of a flat four), the edge, the hiss and the pulse are chosen by analogy with the
+  other cars'. They are assumed: no recording was used, and nobody has listened to it
+  yet.
+- The chase camera stands 8.4 m back and 3.5 m up and looks at a point 1.3 m over the
+  road (by eye, for a body 1.94 m high).
 
 ### Performance (`bench.rs`, `quality.rs`)
 

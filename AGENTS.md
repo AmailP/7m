@@ -29,7 +29,7 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   names and the models themselves use our own words and shapes: models carry plain
   surfaces, blank plates and blank number panels. The cars are original low-poly designs
   inspired by the cars of their period, and each is called by what it is: "roadster",
-  "hatchback 4x4", "city car", "saloon", "sports saloon", "van". Place names from the map
+  "hatchback 4x4", "city car", "saloon", "sports saloon", "van", "bus". Place names from the map
   and the names of tools and input devices are welcome.
 - **Say where every figure comes from.** In the code and the design notes, give each
   figure's basis by kind (factory dimension sheet, period road test, parts catalogue,
