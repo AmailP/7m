@@ -1,0 +1,1225 @@
+//! The ground set: ground surfaces made once, as triangles, that are both drawn and felt
+//! (the design: `docs/superpowers/specs/2026-12-17-drawn-is-felt-design.md`).
+//!
+//! Stage 1 carries one thing, the railway's bed: ballast, its shoulders, the bank's sides
+//! down to the ground, the sleepers and the rails, along every line of `Scene::railway`
+//! (the track on the ground and on its bridges; the lines stop at the tunnels). The game
+//! draws these triangles (`m7-app`, `road_view`) and the wheels feel them: `SceneTerrain`
+//! takes the higher of its own model and the set where the level it picks is the ground
+//! (as it does with the earth behind walls, `backfill`).
+//!
+//! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
+//! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same
+//! bits whatever asked for it first, in whatever order, on any thread, at any graphics
+//! setting. Lookups away from the track cost one slot load and a branch.
+//!
+//! The bed's shape is the one the game drew before this set existed (`road_view::railway`
+//! up to stage 1), offsets from the track's formation level (the line's points):
+//! - ballast top +0.45 m over +-1.5 m (the baker's rail top of +0.60 less the sleeper and
+//!   rail, 0.16 m: `bake::railway::RAIL_TOP`);
+//! - shoulders from there straight down to -0.30 m at +-2.6 m (the drawn bank);
+//! - the bank's sides from the shoulders' foot down to 0.5 m under the lowest ground at
+//!   the foot and 3.5 m out, at least 0.6 m (the drawn skirts' rule), none on a railway
+//!   bridge deck nor over ground more than 15 m down (an unmodelled structure);
+//! - sleepers' tops +0.49 m (0.04 m over the ballast), 2.6 m long, 0.26 m wide, every
+//!   0.6 m of track length (the drawn concrete sleepers);
+//! - rails' tops +0.61 m (0.16 m over the ballast), 8 cm wide, centred +-0.72 m (the drawn
+//!   rails: about the standard gauge's 1.435 m between the rails' centres).
+//!
+//! Vertical faces are ramps `FACE` wide in plan (the physics needs heights that change
+//! continuously, `m7_physics::terrain`): a rail's and a sleeper's sides fall from the top's
+//! drawn edge to `SINK` under the ballast's top, `FACE` further out; the bank's sides fall
+//! `FACE` outwards from the shoulders' foot. Changes from the old picture, by construction:
+//! at a bend the cross-sections of two segments meet on the bisector (mitred; the old
+//! quads overlapped on the inside of a bend and left a wedge open on the outside, up to
+//! 9 cm at the shoulders' foot at the sharpest bend of the scene's track, 0.036 rad), the
+//! sleepers keep their pitch along the whole line (they restarted at each 2 m segment),
+//! and a line's ends close with a ramp.
+
+use crate::format::{scenery, Scene};
+use crate::terrain::SceneTerrain;
+use std::sync::OnceLock;
+
+/// Size of a chunk [m] (the game streams its picture in the same squares).
+pub const CHUNK: f64 = 256.0;
+
+/// A chunk: (floor(x / CHUNK), floor(z / CHUNK)).
+pub type Key = (i32, i32);
+
+/// The chunk holding (x, z).
+#[inline]
+pub fn key_of(x: f64, z: f64) -> Key {
+    ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32)
+}
+
+/// What made a ground triangle (the picture's colour and layer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The ballast's top and shoulders.
+    Ballast,
+    /// The bank's sides under the shoulders' foot (drawn as the old skirts were: not on
+    /// `low`).
+    Bank,
+    Sleeper,
+    Rail,
+}
+
+/// One ground triangle (world coordinates). All of them face upwards (a face is a steep
+/// ramp, never vertical), so each is a height over its plan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundTri {
+    pub p: [[f64; 3]; 3],
+    pub part: Part,
+    /// Its track segment starts in this chunk: the picture draws each triangle once, in
+    /// its own chunk (a triangle reaching into other chunks is in their sets too).
+    pub own: bool,
+}
+
+/// Ballast top over the formation [m] (see the module notes).
+pub const BALLAST_TOP: f64 = 0.45;
+/// Half width of the ballast's flat top [m].
+pub const BALLAST_HALF: f64 = 1.5;
+/// Half width at the shoulders' foot [m] and its level under the formation [m].
+pub const SHOULDER_HALF: f64 = 2.6;
+pub const SHOULDER_FOOT: f64 = -0.30;
+/// Sleepers: top over the formation, half length (across the track), half width (along
+/// it), pitch along the track [m].
+pub const SLEEPER_TOP: f64 = 0.49;
+pub const SLEEPER_HALF: f64 = 1.3;
+pub const SLEEPER_HALF_W: f64 = 0.13;
+pub const SLEEPER_PITCH: f64 = 0.6;
+/// Rails: top over the formation, distance of each rail's centre from the track's centre
+/// line, half width of the head [m].
+pub const RAIL_TOP: f64 = 0.61;
+pub const RAIL_OFF: f64 = 0.72;
+pub const RAIL_HALF_W: f64 = 0.04;
+/// Width in plan of the ramp standing for a vertical face [m] (the physics' "about a
+/// centimetre", `m7_physics::terrain`).
+pub const FACE: f64 = 0.01;
+/// How far under the ballast's top a rail's or sleeper's side ramp ends [m] (so that the
+/// ballast covers its foot and the felt height has no step there; a choice, flagged: any
+/// depth over the 1.7 mm the ballast rises along a sleeper's width at the line's steepest
+/// 1.2 % works).
+const SINK: f64 = 0.01;
+/// The bank's sides (the drawn skirts' rule, `bank`): ground sampled this far out [m],
+/// the side reaching this far under it [m], at least this deep [m], none over ground
+/// deeper than this under the foot [m]; their end held this far off a deck's reach [m].
+const BANK_OUT: f64 = 3.5;
+const BANK_UNDER: f64 = 0.5;
+const BANK_MIN: f64 = 0.6;
+const BANK_MAX_DROP: f64 = 15.0;
+const DECK_GAP: f64 = 0.05;
+/// At a level crossing, how far a rail's head stands over the road's asphalt at most [m]:
+/// the bed's points there are held to it (rails laid flush in the road; the 1 cm is the
+/// old picture's, rails +0.61 m over the formation in a road the baker lays at +0.60 m,
+/// `bake::railway::RAIL_TOP`). Where the road's crossfall left it lower than that, the
+/// rails had been drawn up to 13 cm proud of it.
+pub const XING_PROUD: f64 = 0.01;
+/// Near a level crossing the bed is made in pieces this long, and where it reaches the
+/// crossing road's asphalt its ballast and sleepers are cut across into pieces this wide
+/// [m], so that where the bed leaves the road it rises to its own height within this of
+/// the asphalt's edge (a choice, flagged: the road's crossfall left the asphalt up to
+/// 13 cm under the rails' tops there; the smaller the piece, the steeper and closer to the
+/// edge the rise, and the more triangles).
+pub const XING_PIECE: f64 = 0.1;
+/// How far from a segment its bed reaches in plan [m]: the shoulders' foot 2.6 m, the
+/// bank's ramp 1 cm, a sleeper's corner 0.14 m along past the segment's end, mitring at
+/// the sharpest bend (0.036 rad: 0.04 %); rounded up.
+const REACH: f64 = 3.0;
+/// 1 m cells in blocks of 8 x 8 (as the earth behind walls is indexed, `backfill`).
+const CELL: f64 = 1.0;
+const SUB: usize = 8;
+const NB: usize = (CHUNK / CELL) as usize / SUB;
+
+/// The ballast's cross-section: (offset from the centre line, height over the formation).
+const BALLAST: [(f64, f64); 4] = [
+    (-SHOULDER_HALF, SHOULDER_FOOT),
+    (-BALLAST_HALF, BALLAST_TOP),
+    (BALLAST_HALF, BALLAST_TOP),
+    (SHOULDER_HALF, SHOULDER_FOOT),
+];
+
+/// A rail's cross-section around its centre `c`.
+fn rail_section(c: f64) -> [(f64, f64); 4] {
+    let foot = BALLAST_TOP - SINK;
+    [
+        (c - RAIL_HALF_W - FACE, foot),
+        (c - RAIL_HALF_W, RAIL_TOP),
+        (c + RAIL_HALF_W, RAIL_TOP),
+        (c + RAIL_HALF_W + FACE, foot),
+    ]
+}
+
+/// A segment's left normal in plan (x, z), unit; zero for a segment without length.
+fn normal(a: [f64; 3], b: [f64; 3]) -> [f64; 2] {
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let l = dx.hypot(dz);
+    if l < 1e-9 {
+        return [0.0, 0.0];
+    }
+    [-dz / l, dx / l]
+}
+
+/// Per point of a line, the vector (x, z) to offset its cross-section by: the segment's
+/// unit normal at the ends, the mitre between two segments elsewhere (on the bisector,
+/// scaled so that its component along either segment's normal is 1: the bed keeps its
+/// width across both). A segment without length takes its neighbour's normal.
+pub fn miters(pts: &[[f64; 3]]) -> Vec<[f64; 2]> {
+    let n = pts.len();
+    if n < 2 {
+        return vec![[0.0, 0.0]; n];
+    }
+    let mut ns: Vec<[f64; 2]> = pts.windows(2).map(|w| normal(w[0], w[1])).collect();
+    for i in 1..ns.len() {
+        if ns[i] == [0.0, 0.0] {
+            ns[i] = ns[i - 1];
+        }
+    }
+    for i in (0..ns.len() - 1).rev() {
+        if ns[i] == [0.0, 0.0] {
+            ns[i] = ns[i + 1];
+        }
+    }
+    (0..n)
+        .map(|i| {
+            if i == 0 {
+                return ns[0];
+            }
+            if i == n - 1 {
+                return ns[n - 2];
+            }
+            let (p, q) = (ns[i - 1], ns[i]);
+            let c = 1.0 + p[0] * q[0] + p[1] * q[1];
+            // (a turn of more than about 145 degrees: no mitre, the next segment's normal;
+            // the scene's sharpest is 2 degrees)
+            if c < 0.2 {
+                return q;
+            }
+            [(p[0] + q[0]) / c, (p[1] + q[1]) / c]
+        })
+        .collect()
+}
+
+/// The point of cross-section `(d, h)` at line point `a` with offset vector `m`.
+#[inline]
+fn at(a: [f64; 3], m: [f64; 2], d: f64, h: f64) -> [f64; 3] {
+    [a[0] + m[0] * d, a[1] + h, a[2] + m[1] * d]
+}
+
+/// The strip of cross-section `sec` between line points a and b.
+fn strip(
+    a: [f64; 3],
+    b: [f64; 3],
+    ma: [f64; 2],
+    mb: [f64; 2],
+    sec: &[(f64, f64)],
+    part: Part,
+    out: &mut Vec<([[f64; 3]; 3], Part)>,
+) {
+    for w in sec.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        let (a0, a1) = (at(a, ma, p.0, p.1), at(a, ma, q.0, q.1));
+        let (b0, b1) = (at(b, mb, p.0, p.1), at(b, mb, q.0, q.1));
+        out.push(([a0, b0, b1], part));
+        out.push(([a0, b1, a1], part));
+    }
+}
+
+/// The bed of one track segment a -> b (formation-level points) with the offset vectors
+/// of its ends (`miters`), `[s0, s1)` the distances along the line at a and b and `total`
+/// the line's length: the ballast and its shoulders, the rails, and the sleepers whose
+/// centre lies on it (at `SLEEPER_PITCH / 2 + k SLEEPER_PITCH` along the line, none
+/// sticking out of its ends). Ground faces only; the bank's sides need the ground (`bank`).
+/// The ballast's and the sleepers' tops are cut across into pieces no wider than `split`
+/// (`f64::INFINITY`: not cut; the shape is the same).
+#[allow(clippy::too_many_arguments)]
+pub fn bed_segment(
+    a: [f64; 3],
+    b: [f64; 3],
+    ma: [f64; 2],
+    mb: [f64; 2],
+    s0: f64,
+    s1: f64,
+    total: f64,
+    split: f64,
+    out: &mut Vec<([[f64; 3]; 3], Part)>,
+) {
+    let len = (b[0] - a[0]).hypot(b[2] - a[2]);
+    if len < 1e-9 || s1 <= s0 {
+        return;
+    }
+    let mut sec = vec![BALLAST[0]];
+    for w in BALLAST.windows(2) {
+        let k = ((w[1].0 - w[0].0).abs() / split).ceil().max(1.0) as usize;
+        for j in 1..=k {
+            let f = j as f64 / k as f64;
+            sec.push((
+                w[0].0 + f * (w[1].0 - w[0].0),
+                w[0].1 + f * (w[1].1 - w[0].1),
+            ));
+        }
+    }
+    strip(a, b, ma, mb, &sec, Part::Ballast, out);
+    for c in [-RAIL_OFF, RAIL_OFF] {
+        strip(a, b, ma, mb, &rail_section(c), Part::Rail, out);
+    }
+    let dir = [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
+    let n = [-dir[1], dir[0]];
+    let k0 = ((s0 - 0.5 * SLEEPER_PITCH) / SLEEPER_PITCH).ceil().max(0.0) as i64;
+    for k in k0.. {
+        let s = 0.5 * SLEEPER_PITCH + k as f64 * SLEEPER_PITCH;
+        if s >= s1 {
+            break;
+        }
+        if s < s0 || s - SLEEPER_HALF_W - FACE < 0.0 || s + SLEEPER_HALF_W + FACE > total {
+            continue;
+        }
+        let f = (s - s0) / (s1 - s0);
+        let c = [
+            a[0] + f * (b[0] - a[0]),
+            a[1] + f * (b[1] - a[1]),
+            a[2] + f * (b[2] - a[2]),
+        ];
+        sleeper(c, dir, n, (b[1] - a[1]) / len, split, out);
+    }
+}
+
+/// A sleeper centred over line point c (formation level), along `dir`, across `n`, lying
+/// on the line's `grade` as the ballast does: its top and four side ramps (a frustum), the
+/// top and the long sides cut across into pieces no wider than `split`.
+fn sleeper(
+    c: [f64; 3],
+    dir: [f64; 2],
+    n: [f64; 2],
+    grade: f64,
+    split: f64,
+    out: &mut Vec<([[f64; 3]; 3], Part)>,
+) {
+    let corner = |u: f64, v: f64, h: f64| {
+        [
+            c[0] + n[0] * u + dir[0] * v,
+            c[1] + h + grade * v,
+            c[2] + n[1] * u + dir[1] * v,
+        ]
+    };
+    let (u, v) = (SLEEPER_HALF, SLEEPER_HALF_W);
+    let (uf, vf) = (u + FACE, v + FACE);
+    let foot = BALLAST_TOP - SINK;
+    let top = [
+        corner(-u, -v, SLEEPER_TOP),
+        corner(u, -v, SLEEPER_TOP),
+        corner(u, v, SLEEPER_TOP),
+        corner(-u, v, SLEEPER_TOP),
+    ];
+    let low = [
+        corner(-uf, -vf, foot),
+        corner(uf, -vf, foot),
+        corner(uf, vf, foot),
+        corner(-uf, vf, foot),
+    ];
+    let k = (2.0 * u / split).ceil().max(1.0) as usize;
+    for i in 0..k {
+        let (f0, f1) = (i as f64 / k as f64, (i + 1) as f64 / k as f64);
+        let (u0, u1) = (-u + 2.0 * u * f0, -u + 2.0 * u * f1);
+        let (w0, w1) = (-uf + 2.0 * uf * f0, -uf + 2.0 * uf * f1);
+        let t = [
+            corner(u0, -v, SLEEPER_TOP),
+            corner(u1, -v, SLEEPER_TOP),
+            corner(u1, v, SLEEPER_TOP),
+            corner(u0, v, SLEEPER_TOP),
+        ];
+        out.push(([t[0], t[1], t[2]], Part::Sleeper));
+        out.push(([t[0], t[2], t[3]], Part::Sleeper));
+        // (the two long sides' ramps)
+        let (l0, l1) = (corner(w0, -vf, foot), corner(w1, -vf, foot));
+        out.push(([l0, l1, t[1]], Part::Sleeper));
+        out.push(([l0, t[1], t[0]], Part::Sleeper));
+        let (l2, l3) = (corner(w1, vf, foot), corner(w0, vf, foot));
+        out.push(([l2, l3, t[3]], Part::Sleeper));
+        out.push(([l2, t[3], t[2]], Part::Sleeper));
+    }
+    // (the two ends' ramps)
+    for (i, j) in [(1, 2), (3, 0)] {
+        out.push(([low[i], low[j], top[j]], Part::Sleeper));
+        out.push(([low[i], top[j], top[i]], Part::Sleeper));
+    }
+}
+
+/// The ramp closing a line's end at point p (offset vector m; `out_dir` the unit direction
+/// away from the line): the ballast's section falls `FACE` further out to under the ground
+/// there by the bank's rule (`bank`: `BANK_UNDER` under the lowest ground at the centre
+/// and the shoulders' foot, at least `BANK_MIN` under the foot), and the rails' heads to
+/// the same.
+fn line_end(
+    ground: &dyn Fn(f64, f64) -> f64,
+    p: [f64; 3],
+    m: [f64; 2],
+    out_dir: [f64; 2],
+    out: &mut Vec<([[f64; 3]; 3], Part)>,
+) {
+    let q = [p[0] + out_dir[0] * FACE, p[1], p[2] + out_dir[1] * FACE];
+    let foot = p[1] + SHOULDER_FOOT;
+    let g = [0.0, -SHOULDER_HALF, SHOULDER_HALF]
+        .map(|d| ground(p[0] + m[0] * d, p[2] + m[1] * d))
+        .into_iter()
+        .fold(f64::INFINITY, f64::min);
+    let bottom = SHOULDER_FOOT - (foot - g + BANK_UNDER).max(BANK_MIN);
+    for w in BALLAST.windows(2) {
+        let (a0, a1) = (at(p, m, w[0].0, w[0].1), at(p, m, w[1].0, w[1].1));
+        let (b0, b1) = (at(q, m, w[0].0, bottom), at(q, m, w[1].0, bottom));
+        out.push(([a0, b0, b1], Part::Ballast));
+        out.push(([a0, b1, a1], Part::Ballast));
+    }
+    for c in [-RAIL_OFF, RAIL_OFF] {
+        let s = rail_section(c);
+        // (the head's end and the two corners between it and the side ramps, down with the
+        // ballast's end)
+        let (h0, h1) = (at(p, m, s[1].0, s[1].1), at(p, m, s[2].0, s[2].1));
+        let (e0, e1) = (at(q, m, s[1].0, bottom), at(q, m, s[2].0, bottom));
+        out.push(([h0, e0, e1], Part::Rail));
+        out.push(([h0, e1, h1], Part::Rail));
+        out.push(([h0, at(p, m, s[0].0, s[0].1), e0], Part::Rail));
+        out.push(([h1, e1, at(p, m, s[3].0, s[3].1)], Part::Rail));
+    }
+}
+
+/// The railway's bridge decks (girder, arch and street decks) in plan: centre line and
+/// half width.
+pub fn rail_decks(scene: &Scene) -> Vec<(Vec<[f64; 2]>, f64)> {
+    scene
+        .scenery
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.kind,
+                scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK
+            ) && s.pts.len() >= 2
+        })
+        .map(|s| (s.pts.iter().map(|p| [p[0], p[2]]).collect(), s.half))
+        .collect()
+}
+
+/// Whether (x, z) lies on one of the railway's bridge decks (`rail_decks`, 1 m margin
+/// across, not past its ends).
+pub fn on_rail_deck(decks: &[(Vec<[f64; 2]>, f64)], x: f64, z: f64) -> bool {
+    decks.iter().any(|(l, half)| {
+        l.windows(2).any(|w| {
+            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            if l2 < 1e-12 {
+                return false;
+            }
+            let u = ((x - w[0][0]) * d[0] + (z - w[0][1]) * d[1]) / l2;
+            (0.0..=1.0).contains(&u)
+                && (x - w[0][0] - u * d[0]).hypot(z - w[0][1] - u * d[1]) < half + 1.0
+        })
+    })
+}
+
+#[inline]
+fn lerp3(a: [f64; 3], b: [f64; 3], f: f64) -> [f64; 3] {
+    [
+        a[0] + (b[0] - a[0]) * f,
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f,
+    ]
+}
+
+#[inline]
+fn lerp2(a: [f64; 2], b: [f64; 2], f: f64) -> [f64; 2] {
+    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+}
+
+/// Where along p(f), f in 0..1, the deck test `on` changes, approached from the side
+/// that is on it: (last f on the deck, first f off it), by halving (24 times).
+fn deck_edge(on: &dyn Fn(f64) -> bool, start_on: bool) -> (f64, f64) {
+    let (mut lo, mut hi) = if start_on {
+        (0.0f64, 1.0f64)
+    } else {
+        (1.0, 0.0)
+    };
+    for _ in 0..24 {
+        let m = 0.5 * (lo + hi);
+        if on(m) {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    (lo, hi)
+}
+
+/// The part of segment a-b off the railway's bridge decks that has a bank (its centre
+/// line): (from, to) as fractions along it, and where a segment running onto a deck is
+/// cut, the cut's fraction (the bank stops `DECK_GAP` short of the deck's reach). `None`
+/// when the whole segment is on a deck or both its ends are.
+pub fn bank_span(
+    decks: &[(Vec<[f64; 2]>, f64)],
+    a: [f64; 3],
+    b: [f64; 3],
+) -> Option<(f64, f64, Option<f64>)> {
+    let on = |f: f64| {
+        let p = lerp3(a, b, f);
+        on_rail_deck(decks, p[0], p[2])
+    };
+    match (on(0.0), on(1.0)) {
+        (false, false) => Some((0.0, 1.0, None)),
+        (true, true) => None,
+        (a_on, _) => {
+            let (lo, hi) = deck_edge(&on, a_on);
+            let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2))
+                .sqrt()
+                .max(1e-6);
+            let c = (hi + (hi - lo).signum() * DECK_GAP / len).clamp(0.0, 1.0);
+            Some(if a_on {
+                (c, 1.0, Some(c))
+            } else {
+                (0.0, c, Some(c))
+            })
+        }
+    }
+}
+
+/// The bank's side on side `sd` (-1 or 1, along the offset vectors) of the part a-b of a
+/// segment off the decks (`bank_span`; ma, mb the offset vectors there): from the
+/// shoulders' foot down to `BANK_UNDER` under the lowest ground (`ground`) at the foot and
+/// `BANK_OUT` out (at least `BANK_MIN`), its bottom `FACE` further out than its top; `None`
+/// with an end on a deck or over ground more than `BANK_MAX_DROP` down. Its top at a and b,
+/// then its bottom at b and a.
+pub fn bank(
+    ground: &dyn Fn(f64, f64) -> f64,
+    decks: &[(Vec<[f64; 2]>, f64)],
+    a: [f64; 3],
+    b: [f64; 3],
+    ma: [f64; 2],
+    mb: [f64; 2],
+    sd: f64,
+) -> Option<[[f64; 3]; 4]> {
+    let on = |p: [f64; 3]| on_rail_deck(decks, p[0], p[2]);
+    if on(a) || on(b) {
+        return None;
+    }
+    let (mut a, mut b, mut ma, mut mb) = (a, b, ma, mb);
+    let foot = |p: [f64; 3], m: [f64; 2]| at(p, m, SHOULDER_HALF * sd, SHOULDER_FOOT);
+    // (where the deck's end runs at a skew to the track, the foot's line reaches it before
+    // the centre line does: shortened on that side to `DECK_GAP` from the deck)
+    let (fa, fb) = (foot(a, ma), foot(b, mb));
+    match (on(fa), on(fb)) {
+        (true, true) => return None,
+        (false, false) => {}
+        (fa_on, _) => {
+            let (lo, hi) = deck_edge(&|f| on(lerp3(fa, fb, f)), fa_on);
+            let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2))
+                .sqrt()
+                .max(1e-6);
+            let f = (hi + (hi - lo).signum() * DECK_GAP / len).clamp(0.0, 1.0);
+            let (c, mc) = (lerp3(a, b, f), lerp2(ma, mb, f));
+            if fa_on {
+                (a, ma) = (c, mc);
+            } else {
+                (b, mb) = (c, mc);
+            }
+        }
+    }
+    let (fa, fb) = (foot(a, ma), foot(b, mb));
+    let g = |p: [f64; 3]| ground(p[0], p[2]);
+    let (ga, gb) = (
+        g(at(a, ma, BANK_OUT * sd, 0.0)).min(g(fa)),
+        g(at(b, mb, BANK_OUT * sd, 0.0)).min(g(fb)),
+    );
+    if fa[1] - ga > BANK_MAX_DROP || fb[1] - gb > BANK_MAX_DROP {
+        return None;
+    }
+    let (da, db) = (
+        (fa[1] - ga + BANK_UNDER).max(BANK_MIN),
+        (fb[1] - gb + BANK_UNDER).max(BANK_MIN),
+    );
+    let out = |m: [f64; 2]| {
+        let l = m[0].hypot(m[1]).max(1e-12);
+        [m[0] / l * sd * FACE, m[1] / l * sd * FACE]
+    };
+    let (oa, ob) = (out(ma), out(mb));
+    Some([
+        fa,
+        fb,
+        [fb[0] + ob[0], fb[1] - db, fb[2] + ob[1]],
+        [fa[0] + oa[0], fa[1] - da, fa[2] + oa[1]],
+    ])
+}
+
+/// A chunk's ground triangles and their index.
+pub struct GroundChunk {
+    x0: f64,
+    z0: f64,
+    tris: Vec<GroundTri>,
+    /// Per triangle: 1 / the determinant of its plan edges (barycentric weights).
+    inv: Vec<f64>,
+    /// Per 8 m block (row-major, z rows): its number among the occupied ones, `u32::MAX`
+    /// if empty.
+    block: Vec<u32>,
+    /// Per 1 m cell of the occupied blocks (`SUB * SUB` each, row-major): the start of its
+    /// run in `items`; one more at the end.
+    start: Vec<u32>,
+    items: Vec<u32>,
+}
+
+impl GroundChunk {
+    /// The index of `tris` over the chunk with corner (x0, z0) (triangles reaching out of
+    /// the chunk are kept whole and indexed where they lie in it).
+    pub fn new(x0: f64, z0: f64, tris: Vec<GroundTri>) -> GroundChunk {
+        let n = NB * SUB;
+        let inv: Vec<f64> = tris
+            .iter()
+            .map(|t| {
+                let p = &t.p;
+                let d = (p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
+                    - (p[2][0] - p[0][0]) * (p[1][2] - p[0][2]);
+                if d.abs() < 1e-14 {
+                    0.0
+                } else {
+                    1.0 / d
+                }
+            })
+            .collect();
+        // (the cells a triangle's plan box covers in the chunk, as (block, cell in it))
+        let span = |t: &GroundTri| -> Option<[usize; 4]> {
+            let xs = t.p.map(|q| q[0] - x0);
+            let zs = t.p.map(|q| q[2] - z0);
+            let (xl, xh) = (
+                xs.iter().copied().fold(f64::INFINITY, f64::min),
+                xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            );
+            let (zl, zh) = (
+                zs.iter().copied().fold(f64::INFINITY, f64::min),
+                zs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            );
+            if xh < 0.0 || zh < 0.0 || xl > CHUNK || zl > CHUNK {
+                return None;
+            }
+            let c = |v: f64| ((v / CELL).floor().max(0.0) as usize).min(n - 1);
+            Some([c(xl), c(xh), c(zl), c(zh)])
+        };
+        let spans: Vec<Option<[usize; 4]>> = tris
+            .iter()
+            .zip(&inv)
+            .map(|(t, &v)| if v == 0.0 { None } else { span(t) })
+            .collect();
+        let cells = |s: [usize; 4]| {
+            (s[2]..=s[3]).flat_map(move |k| {
+                (s[0]..=s[1]).map(move |i| ((k / SUB) * NB + i / SUB, (k % SUB) * SUB + i % SUB))
+            })
+        };
+        let mut block = vec![u32::MAX; NB * NB];
+        let mut nb = 0u32;
+        for s in spans.iter().flatten() {
+            for (b, _) in cells(*s) {
+                if block[b] == u32::MAX {
+                    block[b] = nb;
+                    nb += 1;
+                }
+            }
+        }
+        let m = nb as usize * SUB * SUB;
+        let mut start = vec![0u32; m + 1];
+        for s in spans.iter().flatten() {
+            for (b, k) in cells(*s) {
+                start[block[b] as usize * SUB * SUB + k + 1] += 1;
+            }
+        }
+        for k in 0..m {
+            start[k + 1] += start[k];
+        }
+        let mut fill = start.clone();
+        let mut items = vec![0u32; start[m] as usize];
+        for (j, s) in spans.iter().enumerate() {
+            let Some(s) = s else { continue };
+            for (b, k) in cells(*s) {
+                let c = block[b] as usize * SUB * SUB + k;
+                items[fill[c] as usize] = j as u32;
+                fill[c] += 1;
+            }
+        }
+        GroundChunk {
+            x0,
+            z0,
+            tris,
+            inv,
+            block,
+            start,
+            items,
+        }
+    }
+
+    /// Every triangle of the track segments that reach the chunk.
+    pub fn tris(&self) -> &[GroundTri] {
+        &self.tris
+    }
+
+    /// Highest ground at or under `ymax` at (x, z) (a point in the chunk), with its part.
+    #[inline]
+    pub fn top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, Part)> {
+        let n = NB * SUB;
+        let (fx, fz) = ((x - self.x0) / CELL, (z - self.z0) / CELL);
+        if !(fx >= 0.0 && fz >= 0.0 && fx < n as f64 + 1e-9 && fz < n as f64 + 1e-9) {
+            return None;
+        }
+        let (i, k) = ((fx as usize).min(n - 1), (fz as usize).min(n - 1));
+        let b = self.block[(k / SUB) * NB + i / SUB];
+        if b == u32::MAX {
+            return None;
+        }
+        let c = b as usize * SUB * SUB + (k % SUB) * SUB + i % SUB;
+        let (a, e) = (self.start[c] as usize, self.start[c + 1] as usize);
+        let mut best: Option<(f64, Part)> = None;
+        for &j in &self.items[a..e] {
+            let t = &self.tris[j as usize];
+            let p = &t.p;
+            let (dx, dz) = (x - p[0][0], z - p[0][2]);
+            let (e1x, e1z, e2x, e2z) = (
+                p[1][0] - p[0][0],
+                p[1][2] - p[0][2],
+                p[2][0] - p[0][0],
+                p[2][2] - p[0][2],
+            );
+            let inv = self.inv[j as usize];
+            let w1 = (dx * e2z - e2x * dz) * inv;
+            let w2 = (e1x * dz - dx * e1z) * inv;
+            const EPS: f64 = 1e-9;
+            if w1 >= -EPS && w2 >= -EPS && w1 + w2 <= 1.0 + EPS {
+                let y = p[0][1] + w1 * (p[1][1] - p[0][1]) + w2 * (p[2][1] - p[0][1]);
+                if y <= ymax && best.is_none_or(|q| y > q.0) {
+                    best = Some((y, t.part));
+                }
+            }
+        }
+        best
+    }
+
+    /// Bytes it takes (triangles and index).
+    pub fn bytes(&self) -> usize {
+        self.tris.capacity() * std::mem::size_of::<GroundTri>()
+            + 8 * self.inv.capacity()
+            + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity())
+    }
+}
+
+/// One railway line as the set reads it: its points, the distance along it at each, and
+/// the offset vectors (`miters`).
+struct LineRt {
+    pts: Vec<[f64; 3]>,
+    s: Vec<f64>,
+    m: Vec<[f64; 2]>,
+}
+
+/// The ground sets of a scene's chunks, built on first use: a flat grid of slots over the
+/// chunks the track reaches (empty ones filled from the start).
+pub struct GroundSets {
+    lines: Vec<LineRt>,
+    decks: Vec<(Vec<[f64; 2]>, f64)>,
+    k0: Key,
+    nx: usize,
+    nz: usize,
+    slots: Vec<OnceLock<Option<Box<GroundChunk>>>>,
+    /// Per slot: the (line, segment) pairs whose bed reaches it.
+    segs: Vec<Vec<(u32, u32)>>,
+}
+
+impl GroundSets {
+    /// No ground set (a scene without a railway, or a terrain built without it).
+    pub fn empty() -> GroundSets {
+        GroundSets {
+            lines: Vec::new(),
+            decks: Vec::new(),
+            k0: (0, 0),
+            nx: 0,
+            nz: 0,
+            slots: Vec::new(),
+            segs: Vec::new(),
+        }
+    }
+
+    /// The sets of `scene`'s chunks; cheap: only notes which chunks each segment reaches.
+    pub fn new(scene: &Scene) -> GroundSets {
+        let lines: Vec<LineRt> = scene
+            .railway
+            .iter()
+            .filter(|l| l.pts.len() >= 2)
+            .map(|l| {
+                let mut s = Vec::with_capacity(l.pts.len());
+                let mut acc = 0.0;
+                for (i, p) in l.pts.iter().enumerate() {
+                    if i > 0 {
+                        let q = l.pts[i - 1];
+                        acc += (p[0] - q[0]).hypot(p[2] - q[2]);
+                    }
+                    s.push(acc);
+                }
+                LineRt {
+                    pts: l.pts.clone(),
+                    s,
+                    m: miters(&l.pts),
+                }
+            })
+            .collect();
+        if lines.is_empty() {
+            return GroundSets::empty();
+        }
+        let bb = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[0].min(b[0]) - REACH,
+                a[0].max(b[0]) + REACH,
+                a[2].min(b[2]) - REACH,
+                a[2].max(b[2]) + REACH,
+            ]
+        };
+        let mut ext = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for l in &lines {
+            for w in l.pts.windows(2) {
+                let b = bb(w[0], w[1]);
+                ext = [
+                    ext[0].min(b[0]),
+                    ext[1].max(b[1]),
+                    ext[2].min(b[2]),
+                    ext[3].max(b[3]),
+                ];
+            }
+        }
+        let (k0, k1) = (key_of(ext[0], ext[2]), key_of(ext[1], ext[3]));
+        let (nx, nz) = ((k1.0 - k0.0 + 1) as usize, (k1.1 - k0.1 + 1) as usize);
+        let mut segs: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * nz];
+        for (li, l) in lines.iter().enumerate() {
+            for (si, w) in l.pts.windows(2).enumerate() {
+                let b = bb(w[0], w[1]);
+                let (lo, hi) = (key_of(b[0], b[2]), key_of(b[1], b[3]));
+                for kz in lo.1..=hi.1 {
+                    for kx in lo.0..=hi.0 {
+                        segs[(kz - k0.1) as usize * nx + (kx - k0.0) as usize]
+                            .push((li as u32, si as u32));
+                    }
+                }
+            }
+        }
+        let slots = segs
+            .iter()
+            .map(|v| {
+                if v.is_empty() {
+                    OnceLock::from(None)
+                } else {
+                    OnceLock::new()
+                }
+            })
+            .collect();
+        GroundSets {
+            lines,
+            decks: rail_decks(scene),
+            k0,
+            nx,
+            nz,
+            slots,
+            segs,
+        }
+    }
+
+    /// The railway's bridge decks (`rail_decks`).
+    pub fn decks(&self) -> &[(Vec<[f64; 2]>, f64)] {
+        &self.decks
+    }
+
+    #[inline]
+    fn slot(&self, kx: i64, kz: i64) -> Option<usize> {
+        let (i, k) = (kx - self.k0.0 as i64, kz - self.k0.1 as i64);
+        (i >= 0 && k >= 0 && (i as usize) < self.nx && (k as usize) < self.nz)
+            .then(|| k as usize * self.nx + i as usize)
+    }
+
+    /// Chunk `key`'s set (built now if it was not yet), `None` where the track does not
+    /// reach. `t` is the terrain the set belongs to (the bank's sides reach under its
+    /// ground, `SceneTerrain::ground_at`).
+    pub fn chunk(&self, t: &SceneTerrain, key: Key) -> Option<&GroundChunk> {
+        let c = self.slot(key.0 as i64, key.1 as i64)?;
+        self.slots[c]
+            .get_or_init(|| self.build(t, key, c))
+            .as_deref()
+    }
+
+    /// Highest ground of the set at or under `ymax` at (x, z), with its part.
+    #[inline]
+    pub fn top(&self, t: &SceneTerrain, x: f64, z: f64, ymax: f64) -> Option<(f64, Part)> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        let (fx, fz) = ((x * (1.0 / CHUNK)).floor(), (z * (1.0 / CHUNK)).floor());
+        if !(fx >= self.k0.0 as f64 && fz >= self.k0.1 as f64) {
+            return None;
+        }
+        let c = self.slot(fx as i64, fz as i64)?;
+        let ch = self.slots[c]
+            .get_or_init(|| self.build(t, (fx as i32, fz as i32), c))
+            .as_deref()?;
+        ch.top(x, z, ymax)
+    }
+
+    /// Chunks built so far and the bytes they take.
+    pub fn built(&self) -> (usize, usize) {
+        let v: Vec<&GroundChunk> = self
+            .slots
+            .iter()
+            .filter_map(|s| s.get().and_then(|c| c.as_deref()))
+            .collect();
+        (v.len(), v.iter().map(|c| c.bytes()).sum())
+    }
+
+    /// The keys of the chunks the track reaches.
+    pub fn keys(&self) -> Vec<Key> {
+        (0..self.slots.len())
+            .filter(|&c| !self.segs[c].is_empty())
+            .map(|c| {
+                (
+                    self.k0.0 + (c % self.nx) as i32,
+                    self.k0.1 + (c / self.nx) as i32,
+                )
+            })
+            .collect()
+    }
+
+    /// Every triangle of segment `si` of line `li` (its bed, its line's end ramps if it is
+    /// a first or last segment, and its banks). At a level crossing, every corner of them
+    /// on the road's asphalt or within `XING_PIECE` of its edge is held at most
+    /// `XING_PROUD` over the road there.
+    pub fn segment_tris(
+        &self,
+        t: &SceneTerrain,
+        li: usize,
+        si: usize,
+        out: &mut Vec<([[f64; 3]; 3], Part)>,
+    ) {
+        let from = out.len();
+        let l = &self.lines[li];
+        let (a, b) = (l.pts[si], l.pts[si + 1]);
+        let (ma, mb) = (l.m[si], l.m[si + 1]);
+        let total = *l.s.last().unwrap();
+        // (near a level crossing, in pieces of `XING_PIECE`, so that the bed's corners held
+        // to the road follow the asphalt's edge)
+        let near_xing = t.crossings().iter().any(|c| {
+            [a, b]
+                .iter()
+                .any(|p| p[0] >= c.bb[0] && p[0] <= c.bb[1] && p[2] >= c.bb[2] && p[2] <= c.bb[3])
+        });
+        let (s0, s1) = (l.s[si], l.s[si + 1]);
+        let k = if near_xing {
+            ((s1 - s0) / XING_PIECE).ceil().max(1.0) as usize
+        } else {
+            1
+        };
+        for j in 0..k {
+            let (fa, fb) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
+            // (a piece whose bed reaches a crossing road's asphalt: cut across too)
+            let split = if near_xing && {
+                let c = lerp3(a, b, 0.5 * (fa + fb));
+                t.crossing_road(c[0], c[2], c[1], REACH).is_some()
+            } {
+                XING_PIECE
+            } else {
+                f64::INFINITY
+            };
+            bed_segment(
+                lerp3(a, b, fa),
+                lerp3(a, b, fb),
+                lerp2(ma, mb, fa),
+                lerp2(ma, mb, fb),
+                s0 + fa * (s1 - s0),
+                s0 + fb * (s1 - s0),
+                total,
+                split,
+                out,
+            );
+        }
+        let last = l.pts.len() - 2;
+        let away = |p: [f64; 3], q: [f64; 3]| {
+            let d = (p[0] - q[0]).hypot(p[2] - q[2]).max(1e-12);
+            [(p[0] - q[0]) / d, (p[2] - q[2]) / d]
+        };
+        let ground = |x: f64, z: f64| t.ground_at(x, z);
+        if si == 0 {
+            line_end(&ground, a, ma, away(a, b), out);
+        }
+        if si == last {
+            line_end(&ground, b, mb, away(b, a), out);
+        }
+        if let Some((f0, f1, _)) = bank_span(&self.decks, a, b) {
+            let (pa, pb, qa, qb) = (
+                lerp3(a, b, f0),
+                lerp3(a, b, f1),
+                lerp2(ma, mb, f0),
+                lerp2(ma, mb, f1),
+            );
+            for sd in [-1.0, 1.0] {
+                if let Some([p, q, r, s]) = bank(&ground, &self.decks, pa, pb, qa, qb, sd) {
+                    out.push(([p, q, r], Part::Bank));
+                    out.push(([p, r, s], Part::Bank));
+                }
+            }
+        }
+        if !t.crossings().is_empty() {
+            for (tri, _) in &mut out[from..] {
+                for v in tri.iter_mut() {
+                    if let Some(r) = t.crossing_road(v[0], v[2], v[1], XING_PIECE) {
+                        v[1] = v[1].min(r + XING_PROUD);
+                    }
+                }
+            }
+        }
+    }
+
+    fn build(&self, t: &SceneTerrain, key: Key, c: usize) -> Option<Box<GroundChunk>> {
+        let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+        let mut tris = Vec::new();
+        let mut buf = Vec::new();
+        for &(li, si) in &self.segs[c] {
+            buf.clear();
+            self.segment_tris(t, li as usize, si as usize, &mut buf);
+            let a = self.lines[li as usize].pts[si as usize];
+            let own = key_of(a[0], a[2]) == key;
+            tris.extend(buf.iter().map(|&(p, part)| GroundTri { p, part, own }));
+        }
+        Some(Box::new(GroundChunk::new(x0, z0, tris)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chunk from hand-made segments over flat ground at `g` (banks included).
+    fn chunk_of(lines: &[Vec<[f64; 3]>], g: f64, key: Key) -> GroundChunk {
+        let mut tris = Vec::new();
+        for pts in lines {
+            let m = miters(pts);
+            let mut s = vec![0.0];
+            for w in pts.windows(2) {
+                s.push(s.last().unwrap() + (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2]));
+            }
+            let total = *s.last().unwrap();
+            let mut out = Vec::new();
+            let away = |p: [f64; 3], q: [f64; 3]| {
+                let d = (p[0] - q[0]).hypot(p[2] - q[2]);
+                [(p[0] - q[0]) / d, (p[2] - q[2]) / d]
+            };
+            let k = pts.len() - 1;
+            line_end(&|_, _| g, pts[0], m[0], away(pts[0], pts[1]), &mut out);
+            line_end(&|_, _| g, pts[k], m[k], away(pts[k], pts[k - 1]), &mut out);
+            for i in 0..pts.len() - 1 {
+                bed_segment(
+                    pts[i],
+                    pts[i + 1],
+                    m[i],
+                    m[i + 1],
+                    s[i],
+                    s[i + 1],
+                    total,
+                    f64::INFINITY,
+                    &mut out,
+                );
+                for sd in [-1.0, 1.0] {
+                    if let Some([p, q, r, w]) =
+                        bank(&|_, _| g, &[], pts[i], pts[i + 1], m[i], m[i + 1], sd)
+                    {
+                        out.push(([p, q, r], Part::Bank));
+                        out.push(([p, r, w], Part::Bank));
+                    }
+                }
+            }
+            tris.extend(
+                out.into_iter()
+                    .map(|(p, part)| GroundTri { p, part, own: true }),
+            );
+        }
+        GroundChunk::new(key.0 as f64 * CHUNK, key.1 as f64 * CHUNK, tris)
+    }
+
+    /// A straight line along +x at formation level 10 m from x = 10 to x = 30 (2 m
+    /// segments), z = 100.
+    fn straight() -> Vec<[f64; 3]> {
+        (0..=10)
+            .map(|i| [10.0 + 2.0 * i as f64, 10.0, 100.0])
+            .collect()
+    }
+
+    fn felt(c: &GroundChunk, x: f64, z: f64, g: f64) -> f64 {
+        c.top(x, z, f64::INFINITY).map_or(g, |q| q.0.max(g))
+    }
+
+    #[test]
+    fn heights_across_the_bed() {
+        let c = chunk_of(&[straight()], 10.0, (0, 0));
+        let h = |x: f64, d: f64| c.top(x, 100.0 + d, f64::INFINITY).map(|q| q.0 - 10.0);
+        // (sleepers' centres at 0.3 + 0.6 k along the line: x = 10.3, 10.9, ...)
+        let on_sleeper = 10.0 + 0.3 + 0.6 * 7.0;
+        let between = on_sleeper + 0.3;
+        assert!(
+            (h(on_sleeper, 0.0).unwrap() - SLEEPER_TOP).abs() < 1e-9,
+            "{:?}",
+            h(on_sleeper, 0.0)
+        );
+        assert!(
+            (h(between, 0.0).unwrap() - BALLAST_TOP).abs() < 1e-9,
+            "{:?}",
+            h(between, 0.0)
+        );
+        for d in [-RAIL_OFF, RAIL_OFF, RAIL_OFF + 0.03, -RAIL_OFF - 0.03] {
+            assert!(
+                (h(between, d).unwrap() - RAIL_TOP).abs() < 1e-9,
+                "{d}: {:?}",
+                h(between, d)
+            );
+            assert!((h(on_sleeper, d).unwrap() - RAIL_TOP).abs() < 1e-9);
+        }
+        // The shoulder: linear from +0.45 at 1.5 m to -0.30 at 2.6 m.
+        for d in [1.6f64, 2.0, 2.5, -1.8, -2.4] {
+            let want = BALLAST_TOP
+                + (SHOULDER_FOOT - BALLAST_TOP) * (d.abs() - BALLAST_HALF)
+                    / (SHOULDER_HALF - BALLAST_HALF);
+            assert!(
+                (h(between, d).unwrap() - want).abs() < 1e-9,
+                "{d}: {:?} want {want}",
+                h(between, d)
+            );
+        }
+        // Beyond the bank's ramp: nothing.
+        assert_eq!(h(between, 2.62), None);
+        assert_eq!(h(between, -2.62), None);
+        // Under the bed: nothing at or under a height below its lowest point.
+        assert_eq!(
+            c.top(between, 100.0, 10.0 + SHOULDER_FOOT - BANK_MIN - 0.01),
+            None
+        );
+        // At or under a height between the ballast and the rails' tops: the ballast.
+        let q = c.top(between, 100.0 + RAIL_OFF, 10.0 + 0.5).unwrap();
+        assert!(
+            (q.0 - 10.0 - BALLAST_TOP).abs() < 0.011 && q.1 == Part::Ballast,
+            "{q:?}"
+        );
+    }
+
+    /// Samples `f` from u0 to u1 every 1 mm: no step over 2 cm, except across a face's
+    /// ramp, which is checked again every 10 um there (a ramp 1 cm wide of up to 20 m
+    /// passes; a jump does not).
+    fn assert_continuous(f: &dyn Fn(f64) -> f64, u0: f64, u1: f64, what: &str) {
+        let n = ((u1 - u0) / 0.001).round() as usize;
+        let mut prev = f(u0);
+        for j in 1..=n {
+            let u = u0 + j as f64 * 0.001;
+            let y = f(u);
+            if (y - prev).abs() > 0.02 {
+                let mut p = prev;
+                for k in 1..=100 {
+                    let q = f(u - 0.001 + k as f64 * 0.00001);
+                    assert!((q - p).abs() <= 0.02, "{what}: jump {:.3} at {u:.5}", q - p);
+                    p = q;
+                }
+            }
+            prev = y;
+        }
+    }
+
+    #[test]
+    fn felt_height_is_continuous() {
+        // A rising line with a bend (0.03 rad per point, near the scene's sharpest), over
+        // ground under the bank's foot at the start and over it at the end.
+        let mut pts = vec![[10.0, 10.0, 100.0]];
+        let mut a: f64 = 0.0;
+        for _ in 0..20 {
+            let p = *pts.last().unwrap();
+            pts.push([p[0] + 2.0 * a.cos(), p[1] + 0.02, p[2] + 2.0 * a.sin()]);
+            a += 0.03;
+        }
+        let g = 9.8;
+        let c = chunk_of(&[pts.clone()], g, (0, 0));
+        // Across the track at many places along it (on sleepers, between them, at the
+        // joints between segments).
+        for k in 0..200 {
+            let i = k * 20 / 200;
+            let f = (k % 10) as f64 / 10.0;
+            let (p, q) = (pts[i], pts[i + 1]);
+            let o = [p[0] + f * (q[0] - p[0]), p[2] + f * (q[2] - p[2])];
+            let n = normal(p, q);
+            assert_continuous(
+                &|d| felt(&c, o[0] + n[0] * d, o[1] + n[1] * d, g),
+                -3.5,
+                3.5,
+                &format!("across at {k}"),
+            );
+        }
+        // Along the centre line, a rail, a rail's side ramp, the shoulder and near its
+        // foot, through the joints, and on past the line's ends (the end ramps).
+        let m = miters(&pts);
+        let along = |d: f64, u: f64| {
+            let i = ((u / 2.0).floor() as i64).clamp(0, pts.len() as i64 - 2) as usize;
+            let f = u / 2.0 - i as f64;
+            let (p, q) = (pts[i], pts[i + 1]);
+            let mm = lerp2(m[i], m[i + 1], f.clamp(0.0, 1.0));
+            felt(
+                &c,
+                p[0] + f * (q[0] - p[0]) + mm[0] * d,
+                p[2] + f * (q[2] - p[2]) + mm[1] * d,
+                g,
+            )
+        };
+        for d in [0.0, RAIL_OFF, -RAIL_OFF - 0.045, 2.0, -2.59] {
+            assert_continuous(&|u| along(d, u), -0.1, 40.1, &format!("along d {d}"));
+        }
+    }
+
+    #[test]
+    fn sleepers_keep_their_pitch_across_segments() {
+        // Segments of uneven length (1.7 and 2.3 m).
+        let pts: Vec<[f64; 3]> = vec![
+            [0.0, 5.0, 50.0],
+            [1.7, 5.0, 50.0],
+            [4.0, 5.0, 50.0],
+            [5.7, 5.0, 50.0],
+            [8.0, 5.0, 50.0],
+        ];
+        let c = chunk_of(&[pts], 5.0, (0, 0));
+        // Sleepers' centres: the middles of the runs at the sleepers' top level.
+        let mut runs = Vec::new();
+        let mut from: Option<f64> = None;
+        for j in 0..=8000 {
+            let x = j as f64 * 0.001;
+            let on = c
+                .top(x, 50.0, f64::INFINITY)
+                .is_some_and(|q| (q.0 - 5.0 - SLEEPER_TOP).abs() < 1e-6);
+            match (on, from) {
+                (true, None) => from = Some(x),
+                (false, Some(f)) => {
+                    runs.push(0.5 * (f + x - 0.001));
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+        assert!(runs.len() >= 12, "{runs:?}");
+        for w in runs.windows(2) {
+            assert!((w[1] - w[0] - SLEEPER_PITCH).abs() < 0.002, "{runs:?}");
+        }
+        assert!((runs[0] - 0.3).abs() < 0.002, "{runs:?}");
+    }
+
+    #[test]
+    fn bank_reaches_under_the_ground() {
+        // Ground 3 m under the formation beside the track: the bank's side reaches 0.5 m
+        // under it, 1 cm out from the shoulders' foot.
+        let c = chunk_of(&[straight()], 7.0, (0, 0));
+        let h = |d: f64| c.top(20.3, 100.0 + d, f64::INFINITY).map(|q| q.0);
+        let foot = 10.0 + SHOULDER_FOOT;
+        assert!((h(2.6).unwrap() - foot).abs() < 1e-6);
+        let y = h(2.605).unwrap();
+        assert!(y < foot && y > 7.0 - BANK_UNDER, "{y}");
+        assert!(h(2.611).is_none());
+    }
+}

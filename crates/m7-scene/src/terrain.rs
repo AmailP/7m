@@ -828,6 +828,9 @@ pub struct SceneTerrain {
     /// The earth behind walls that hold ground, as drawn: felt by `level_height` (see
     /// `backfill`).
     fill: crate::backfill::FillIndex,
+    /// Ground made once as triangles, as drawn (`ground`): the railway's bed, felt by
+    /// `level_height`.
+    ground: crate::ground::GroundSets,
 }
 
 /// Per road, a bounding-box tree over runs of consecutive open (not CLOSED) samples, for
@@ -1277,6 +1280,7 @@ impl SceneTerrain {
                 v
             },
             fill: crate::backfill::FillIndex::empty(),
+            ground: crate::ground::GroundSets::empty(),
         };
         // The bridge groups' end lines (`RoadRt::group_ends`).
         for (gi, g) in scene.bridge_groups.iter().enumerate() {
@@ -1303,7 +1307,35 @@ impl SceneTerrain {
         t.xings = t.find_crossings(scene);
         // (made against the bare ground: `fill` is still empty here)
         t.fill = crate::backfill::FillIndex::build(&t, scene);
+        // (after the earth: it is made against the ground without the set)
+        t.ground = crate::ground::GroundSets::new(scene);
         t
+    }
+
+    /// The same terrain without the ground set (`ground`): the model alone, as before the
+    /// railway's bed was felt. The baker samples this one, so that a rebake places what it
+    /// derives from the ground as before.
+    pub fn without_ground_set(mut self) -> SceneTerrain {
+        self.ground = crate::ground::GroundSets::empty();
+        self
+    }
+
+    /// The ground set (`ground`): chunks' triangles, built on first use.
+    pub fn ground_sets(&self) -> &crate::ground::GroundSets {
+        &self.ground
+    }
+
+    /// Chunk `key`'s ground set (built now if it was not yet), `None` where it holds
+    /// nothing.
+    pub fn ground_chunk(&self, key: crate::ground::Key) -> Option<&crate::ground::GroundChunk> {
+        self.ground.chunk(self, key)
+    }
+
+    /// The ground set's highest ground at or under `ymax` at (x, z), with its part (not felt
+    /// yet: `level_height` is the model's).
+    #[inline]
+    pub fn set_top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, crate::ground::Part)> {
+        self.ground.top(self, x, z, ymax)
     }
 
     /// The earth behind walls that hold ground (`backfill`): per scene wall its strip, as
@@ -1367,6 +1399,16 @@ impl SceneTerrain {
     /// The level crossings.
     pub fn crossings(&self) -> &[Crossing] {
         &self.xings
+    }
+
+    /// The crossing road's surface (the model's level nearest `y`) where (x, z) lies on the
+    /// asphalt of a level crossing's road (or within `reach` of its edge) within the
+    /// crossing's reach, else `None`.
+    pub fn crossing_road(&self, x: f64, z: f64, y: f64, reach: f64) -> Option<f64> {
+        let on = self.xings.iter().any(|c| {
+            x >= c.bb[0] && x <= c.bb[1] && z >= c.bb[2] && z <= c.bb[3] && self.hits(x, z).iter().flatten().any(|h| h.road == c.road && h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + reach)
+        });
+        on.then(|| self.level_height_model(x, z, y))
     }
 
     /// Highest ground allowed at (x, z) by the level crossings: the rails' tops (less 2 cm)
@@ -2491,6 +2533,13 @@ impl SceneTerrain {
     /// tunnel floor.
     #[inline]
     pub fn level_height(&self, x: f64, z: f64, y: f64) -> f64 {
+        self.level_with(x, z, y, self.fill.at(x, z))
+    }
+
+    /// `level_height` without the ground set (`ground`): the model's own level, with the
+    /// earth behind walls.
+    #[inline]
+    pub fn level_height_model(&self, x: f64, z: f64, y: f64) -> f64 {
         self.level_with(x, z, y, self.fill.at(x, z))
     }
 
