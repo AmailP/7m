@@ -130,33 +130,43 @@ pub const OUT_S: f64 = 10.0;
 pub const KEEP_CONES: f64 = 5.0;
 
 /// Which run follows: `None` to keep the one there is, `Some(place)` for a fresh run in
-/// that place or none. `here`: the place the car is in; `now`: the run's place; `jumped`:
-/// a teleport, reset or new car; `out_since`: since when the car has been out of the
-/// run's place; `t`: sim time.
+/// that place or none. `here`: the place the car is in; `now`: the run's place; `busy`:
+/// the run's clock is going; `jumped`: a teleport, reset or new car; `out_since`: since
+/// when the car has been out of the run's place; `t`: sim time.
+///
+/// Out of the run's place (in the lot, or in the other place while the clock is going:
+/// a wide line past the yard's slalom can touch the loop's ground) the run goes on for
+/// `OUT_S`, then ends, and a run in the place the car is in, if any, starts.
 pub fn follow(
     here: Option<usize>,
     now: Option<usize>,
+    busy: bool,
     jumped: bool,
     out_since: &mut Option<f64>,
     t: f64,
 ) -> Option<Option<usize>> {
-    if here.is_some() {
+    if jumped {
         *out_since = None;
+        return Some(here);
     }
-    if jumped || (here.is_some() && here != now) {
-        // Moved, or into the other place: a fresh run there (the furthest station
-        // reached is already in the bests).
-        *out_since = None;
-        Some(here)
-    } else if here.is_none() && now.is_some() {
-        // Out of the place: the run goes on for a while (off the track and back).
-        let since = *out_since.get_or_insert(t);
-        (t - since > OUT_S).then(|| {
+    match now {
+        None => here.map(Some),
+        Some(k) if here == Some(k) => {
             *out_since = None;
             None
-        })
-    } else {
-        None
+        }
+        // Into the other place, the clock not going: a run there at once.
+        Some(_) if here.is_some() && !busy => {
+            *out_since = None;
+            Some(here)
+        }
+        Some(_) => {
+            let since = *out_since.get_or_insert(t);
+            (t - since > OUT_S).then(|| {
+                *out_since = None;
+                here
+            })
+        }
     }
 }
 
@@ -203,7 +213,11 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     runs.last_tick = Some(key);
     let here = runs.courses.iter().position(|c| c.holds(o.pos));
     let now = runs.run.as_ref().map(|r| r.0);
-    if let Some(next) = follow(here, now, jumped, &mut runs.out_since, o.t) {
+    let busy = runs
+        .run
+        .as_ref()
+        .is_some_and(|r| r.1.phase == Phase::Running);
+    if let Some(next) = follow(here, now, busy, jumped, &mut runs.out_since, o.t) {
         runs.note = None;
         runs.run = next.and_then(|k| new_run(runs, k));
     }
@@ -374,37 +388,94 @@ mod tests {
     fn a_run_outlives_a_short_trip_out_of_its_place() {
         let mut out = None;
         // In place 0, running: kept.
-        assert_eq!(follow(Some(0), Some(0), false, &mut out, 1.0), None);
+        assert_eq!(follow(Some(0), Some(0), true, false, &mut out, 1.0), None);
         // Off the edge, into the lot: kept for `OUT_S`.
-        assert_eq!(follow(None, Some(0), false, &mut out, 2.0), None);
-        assert_eq!(follow(None, Some(0), false, &mut out, 2.0 + OUT_S), None);
-        // Back in: kept, and the time out starts again next time.
-        assert_eq!(follow(Some(0), Some(0), false, &mut out, 13.0), None);
-        assert_eq!(out, None);
-        assert_eq!(follow(None, Some(0), false, &mut out, 14.0), None);
-        // Out too long: ended.
+        assert_eq!(follow(None, Some(0), true, false, &mut out, 2.0), None);
         assert_eq!(
-            follow(None, Some(0), false, &mut out, 14.0 + OUT_S + 0.1),
+            follow(None, Some(0), true, false, &mut out, 2.0 + OUT_S),
+            None
+        );
+        // Back in: kept, and the time out starts again next time.
+        assert_eq!(follow(Some(0), Some(0), true, false, &mut out, 13.0), None);
+        assert_eq!(out, None);
+        // Into the other place with the clock going: out, kept for `OUT_S` too.
+        assert_eq!(follow(Some(1), Some(0), true, false, &mut out, 14.0), None);
+        assert_eq!(
+            follow(Some(1), Some(0), true, false, &mut out, 14.0 + OUT_S + 0.1),
+            Some(Some(1)),
+            "then a run where the car is"
+        );
+        // In the lot too long: ended.
+        let mut out = None;
+        assert_eq!(follow(None, Some(0), true, false, &mut out, 20.0), None);
+        assert_eq!(
+            follow(None, Some(0), true, false, &mut out, 20.0 + OUT_S + 0.1),
             Some(None)
         );
-        // Into the other place: a fresh run there at once.
+        // Into the other place with no clock going: a run there at once.
         assert_eq!(
-            follow(Some(1), Some(0), false, &mut out, 30.0),
+            follow(Some(1), Some(0), false, false, &mut out, 40.0),
+            Some(Some(1))
+        );
+        // Into a place from the lot: a run there.
+        assert_eq!(
+            follow(Some(1), None, false, false, &mut out, 41.0),
             Some(Some(1))
         );
         // A teleport: a fresh run wherever the car is.
         assert_eq!(
-            follow(Some(0), Some(0), true, &mut out, 31.0),
+            follow(Some(0), Some(0), true, true, &mut out, 42.0),
             Some(Some(0))
         );
     }
 
     #[test]
-    fn the_places_do_not_touch() {
+    fn the_places_meet_only_on_a_line_clear_of_the_slalom() {
         let (c, y) = (crate::circuit::BOUNDS, crate::test_yard::BOUNDS);
-        let apart_x = y[1] < c[0] || c[1] < y[0];
-        let apart_z = y[3] < c[2] || c[3] < y[2];
-        assert!(apart_x || apart_z, "circuit {c:?} yard {y:?}");
+        // Side by side: the yard's east edge the loop's west edge, no ground shared.
+        assert!(y[1] <= c[0], "circuit {c:?} yard {y:?}");
+        // The slalom's cones and the line past them well clear of the loop.
+        let yard = crate::test_yard::TestYard::new();
+        let sl = yard.challenges.iter().find(|c| c.key == "slalom").unwrap();
+        for ch in &sl.checks {
+            let crate::test_yard::Check::Gate { a, b } = ch else {
+                panic!()
+            };
+            assert!(c[0] - a[0].max(b[0]) >= 6.0, "slalom gate {a:?} {b:?}");
+        }
+    }
+
+    /// The reviewer's probe: a run under way in the yard, the car carried east to the
+    /// loop's edge and over it, stays the yard's run.
+    #[test]
+    fn a_wide_line_by_the_slalom_keeps_the_yard_run() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let y = crate::test_yard::TestYard::new();
+        let (p, yaw) = y.start("yard-slalom").unwrap();
+        sim.teleport(p, yaw);
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.courses[r.run.as_ref().unwrap().0].place, Place::Yard);
+        r.run.as_mut().unwrap().1.phase = Phase::Running;
+        let carry = |sim: &mut crate::sim::Sim, x: f64, z: f64| {
+            let pose = sim.car.chassis_pose();
+            let o = m7_physics::nalgebra::Vector3::new(x, pose.translation.y, z);
+            sim.car.set_pose(o, pose.rotation);
+        };
+        for x in [100.0, 101.0] {
+            carry(&mut sim, x, 100.0);
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+            let (k, run) = r.run.as_ref().unwrap();
+            assert_eq!(r.courses[*k].place, Place::Yard, "at x {x}");
+            assert_eq!(run.phase, Phase::Running, "at x {x}");
+        }
+        // Back in the yard: still the same run.
+        carry(&mut sim, 97.0, 100.0);
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
     }
 
     #[test]

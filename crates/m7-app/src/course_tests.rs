@@ -246,10 +246,11 @@ fn hill_run(kind: CarKind, lever: bool, stop_half_way: bool) -> HillRow {
     let mut ticks = 0usize;
     for _ in 0..(40.0 / DT) as usize {
         let q = pos(&sim);
-        if side(q).abs() <= crate::circuit::STD {
+        let on = side(q).abs() <= crate::circuit::STD;
+        if on {
             row.reach = row.reach.max(u(q));
         }
-        if u(q) >= u_box {
+        if on && u(q) >= u_box {
             row.stop_box = true;
             break;
         }
@@ -276,18 +277,19 @@ fn hill_run(kind: CarKind, lever: bool, stop_half_way: bool) -> HillRow {
     for i in 0..(60.0 / DT) as usize {
         let q = pos(&sim);
         low = low.min(u(q));
-        // (How far up the track: a car that has slid off it sideways onto the banks or
-        // the land beside the hill does not count.)
-        if side(q).abs() <= crate::circuit::STD {
+        // (How far up the track, and the stations passed: a car that has slid off it
+        // sideways onto the banks or the land beside the hill does not count.)
+        let on = side(q).abs() <= crate::circuit::STD;
+        if on {
             row.reach = row.reach.max(u(q));
         }
-        if u(q) > u_crest + 2.0 {
+        if on && u(q) > u_crest + 2.0 {
             row.crest = true;
         }
         if u(q) > u_ruts && u(q) < u_end {
             row.off = row.off.max(side(q).abs());
         }
-        if u(q) >= u_end {
+        if on && u(q) >= u_end {
             row.ruts = true;
             row.time = Some(i as f64 * DT);
             break;

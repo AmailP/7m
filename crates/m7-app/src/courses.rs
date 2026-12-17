@@ -97,11 +97,28 @@ pub struct Obs {
 
 /// One check of a course: what it asks, the line that moves the run on to it (passing
 /// any before), the label shown, and its station (index into `Course::stations`).
+/// `near` (a station's first step): a line the car crosses on coming to the station
+/// (the challenge's entry; a station's line, `NEAR` wider either side): a station the
+/// car came to and then missed costs penalties, one it never came to is a shortcut.
 #[derive(Clone, Debug)]
 pub struct Step {
     pub check: Check,
     pub entry: Option<[[f64; 2]; 2]>,
+    pub near: Option<[[f64; 2]; 2]>,
     pub station: usize,
+}
+
+/// How much wider than a Scrub Loop station's line (either side) its `near` line is [m]
+/// (a choice: wider than any line a driver takes round the track, narrower than the gaps
+/// between the loop's legs that a shortcut crosses).
+pub const NEAR: f64 = 15.0;
+
+/// The line a → b made `d` longer at either end.
+fn widen(a: [f64; 2], b: [f64; 2], d: f64) -> [[f64; 2]; 2] {
+    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+    let l = dx.hypot(dz).max(1e-9);
+    let (ux, uz) = (dx / l * d, dz / l * d);
+    [[a[0] - ux, a[1] - uz], [b[0] + ux, b[1] + uz]]
 }
 
 /// How the clock starts.
@@ -144,6 +161,7 @@ impl Course {
             steps.push(Step {
                 check: Check::Gate { a: s.a, b: s.b },
                 entry: None,
+                near: Some(widen(s.a, s.b, NEAR)),
                 station,
             });
             // The mud chicane's gates after its line.
@@ -153,6 +171,7 @@ impl Course {
                     steps.push(Step {
                         check: Check::Gate { a: g.a, b: g.b },
                         entry: None,
+                        near: None,
                         station,
                     });
                 }
@@ -164,6 +183,7 @@ impl Course {
         steps.push(Step {
             check: Check::Gate { a: s0.a, b: s0.b },
             entry: None,
+            near: None,
             station: stations.len() - 1,
         });
         Course {
@@ -190,6 +210,7 @@ impl Course {
                 steps.push(Step {
                     check: c.clone(),
                     entry: (j == 0).then_some(ch.entry),
+                    near: (j == 0).then_some(ch.entry),
                     station,
                 });
             }
@@ -272,8 +293,9 @@ pub struct Run {
     pub last_lap: Option<(f64, u32)>,
     pub result: Option<(f64, f64)>,
     cones_down: Vec<bool>,
-    /// Which of the steps were missed in this lap or run.
-    missed_steps: Vec<bool>,
+    /// Which stations the car came to in this lap or run (`Step::near`, or a check of
+    /// it passed).
+    entered: Vec<bool>,
     last: Option<Obs>,
     /// Per-check state: angle about one or two centres, a stop's time, over the line.
     acc: [f64; 2],
@@ -367,7 +389,7 @@ impl Run {
             last_lap: None,
             result: None,
             cones_down: vec![false; course.cones.len()],
-            missed_steps: vec![false; course.steps.len()],
+            entered: vec![false; course.stations.len()],
             last: None,
             acc: [0.0; 2],
             still_since: None,
@@ -405,7 +427,7 @@ impl Run {
         self.missed = 0;
         self.over = 0;
         self.result = None;
-        self.missed_steps.iter_mut().for_each(|m| *m = false);
+        self.entered.iter_mut().for_each(|m| *m = false);
         self.reset_check();
         ev.push(Event::Started);
     }
@@ -416,19 +438,18 @@ impl Run {
         self.crossed = false;
     }
 
-    /// Stations behind the run with every check missed (a shortcut past them).
+    /// Stations behind the run that the car never came to (a shortcut past them): all
+    /// their checks behind it, none passed and their `near` line never crossed.
     pub fn skipped(&self, course: &Course) -> u32 {
         let mut n = 0;
         let mut k = 0;
         while k < course.steps.len().min(self.step) {
             let st = course.steps[k].station;
-            let mut all = true;
             let mut j = k;
             while j < course.steps.len() && course.steps[j].station == st {
-                all &= j < self.step && self.missed_steps[j];
                 j += 1;
             }
-            n += all as u32;
+            n += (j <= self.step && !self.entered[st]) as u32;
             k = j;
         }
         n
@@ -505,27 +526,45 @@ impl Run {
         if self.phase != Phase::Running {
             return ev;
         }
+        // Came to the station of the next check.
+        if let Some(st) = course.steps.get(self.step) {
+            let first = course.steps.iter().position(|x| x.station == st.station);
+            if let Some(l) = first.and_then(|f| course.steps[f].near) {
+                if crosses(last.pos, o.pos, l[0], l[1]) {
+                    self.entered[st.station] = true;
+                }
+            }
+        }
         // A later check's line (or entry) crossed first: the ones before it are missed.
-        for j in self.step + 1..course.steps.len() {
+        // (The finish line of a lap only from the last station on: it is the start line,
+        // just crossed.)
+        let n = course.steps.len();
+        let last_station = course.steps[n - 1].station - 1;
+        let at_last = course.steps[self.step.min(n - 1)].station >= last_station;
+        for j in self.step + 1..n {
             let line = match (&course.steps[j].entry, &course.steps[j].check) {
                 (Some(e), _) => Some(*e),
-                (None, Check::Gate { a, b }) if !course.laps || j + 1 < course.steps.len() => {
+                (None, Check::Gate { a, b }) if !course.laps || j + 1 < n || at_last => {
                     Some([*a, *b])
                 }
                 _ => None,
             };
             if let Some(l) = line {
-                if crosses(last.pos, o.pos, l[0], l[1]) {
+                if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
                     self.missed += (j - self.step) as u32;
-                    for m in &mut self.missed_steps[self.step..j] {
-                        *m = true;
-                    }
+                    // At that station now (through its entry, or its gate).
+                    self.entered[course.steps[j].station] = true;
                     // Through a gate: that one is passed too.
                     let through = course.steps[j].entry.is_none();
                     self.step = j - 1;
                     self.advance(course, &mut ev);
                     if through {
                         self.advance(course, &mut ev);
+                        if self.step >= n {
+                            // Through the finish line.
+                            self.finish(course, time_at(&last, &o, f), &mut ev);
+                            return ev;
+                        }
                     }
                     break;
                 }
@@ -568,10 +607,14 @@ impl Run {
             }
             Check::StopLine { a, b, depth } => {
                 // Before the line: (b − a) × (nose − a) > 0. Stopped within `depth` of it
-                // on either side: met (over it: the over-the-line penalty). Driven on
-                // without stopping: the next check's line finds it missed.
-                let s = side(*a, *b, o.nose) / (b[0] - a[0]).hypot(b[1] - a[1]);
-                if o.speed < STOPPED && s.abs() <= *depth {
+                // on either side, the nose between the line's ends: met (over it: the
+                // over-the-line penalty). Driven on without stopping: the next check's
+                // line finds it missed.
+                let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let s = side(*a, *b, o.nose) / len;
+                let along =
+                    ((o.nose[0] - a[0]) * (b[0] - a[0]) + (o.nose[1] - a[1]) * (b[1] - a[1])) / len;
+                if o.speed < STOPPED && s.abs() <= *depth && (0.0..=len).contains(&along) {
                     if s < 0.0 {
                         self.over += 1;
                     }
@@ -605,28 +648,34 @@ impl Run {
             }
         };
         if let Some(t) = done {
+            self.entered[step.station] = true;
             self.advance(course, &mut ev);
             if self.step >= course.steps.len() {
-                let time = t - self.t0;
-                let pen = self.penalties();
-                let skipped = self.skipped(course);
-                ev.push(Event::Finished {
-                    time,
-                    penalties: pen,
-                    skipped,
-                });
-                if course.laps {
-                    self.lap += 1;
-                    self.last_lap = Some((time + pen, skipped));
-                    // The next lap from the line.
-                    self.begin(t, &mut ev);
-                } else {
-                    self.phase = Phase::Done;
-                    self.result = Some((time, pen));
-                }
+                self.finish(course, t, &mut ev);
             }
         }
         ev
+    }
+
+    /// The last check passed at `t`: the lap or the run ends.
+    fn finish(&mut self, course: &Course, t: f64, ev: &mut Vec<Event>) {
+        let time = t - self.t0;
+        let pen = self.penalties();
+        let skipped = self.skipped(course);
+        ev.push(Event::Finished {
+            time,
+            penalties: pen,
+            skipped,
+        });
+        if course.laps {
+            self.lap += 1;
+            self.last_lap = Some((time + pen, skipped));
+            // The next lap from the line.
+            self.begin(t, ev);
+        } else {
+            self.phase = Phase::Done;
+            self.result = Some((time, pen));
+        }
     }
 }
 
@@ -868,6 +917,10 @@ mod tests {
         over_hill_line: bool,
         /// Stopped a little over the hill start's line.
         past_hill_line: bool,
+        /// The drift exit's gate passed 3 m wide.
+        wide_drift: bool,
+        /// Over the stop box and on without stopping.
+        through_box: bool,
     }
 
     fn yard_run(f: Faults) -> (Drive<'static>, f64) {
@@ -915,22 +968,33 @@ mod tests {
             panic!()
         };
         let g = mid(a, b);
-        d.path(&[[pc[0] - 6.0, g[1]], [g[0] - 6.0, g[1]]]);
-        assert_eq!(d.run.next_label(course), "OFFSET GATES");
+        // (Wide: 3 m past the gate's end, which is 1.4 m off its middle.)
+        let gz = g[1] + if f.wide_drift { 4.4 } else { 0.0 };
+        d.path(&[[pc[0] - 6.0, gz], [g[0] - 6.0, gz]]);
+        if !f.wide_drift {
+            assert_eq!(d.run.next_label(course), "OFFSET GATES");
+        }
         // Offset gates.
         for c in &ch("gates").checks {
             let Check::Gate { a, b } = c else { panic!() };
             let m = mid(*a, *b);
             d.path(&[[m[0] + 3.0, m[1]], [m[0] - 3.0, m[1]]]);
         }
-        assert_eq!(d.run.missed, f.skip_gate as u32, "gates");
+        assert_eq!(
+            d.run.missed,
+            f.skip_gate as u32 + f.wide_drift as u32,
+            "gates"
+        );
         // Stop box: nose inside, or over the far line first.
         let Check::StopBox { far, near } = ch("stop-box").checks[0] else {
             panic!()
         };
         let zl = mid(far[0], far[1])[1];
         let inside = 0.5 * (far[0][0] + near[0][0]);
-        if f.over_box {
+        if f.through_box {
+            // Over the far line and on to the full turn without a stop.
+            d.go([far[0][0] - NOSE - 5.0, zl], false);
+        } else if f.over_box {
             d.go([far[0][0] - NOSE - 1.0, zl], false);
             d.go([inside + NOSE, zl], true);
             // (Backing up, the nose points east: turn it back west, still.)
@@ -940,7 +1004,7 @@ mod tests {
             d.go([inside + NOSE, zl], false);
             d.wait(0.5);
         }
-        assert_eq!(d.run.over, f.over_box as u32);
+        assert_eq!(d.run.over, (f.over_box || f.through_box) as u32);
         assert_eq!(d.run.next_label(course), "FULL TURN");
         // Full turn round the single cone.
         let Check::Round { c, .. } = ch("turn").checks[0] else {
@@ -977,10 +1041,16 @@ mod tests {
             d.wait(1.0);
         }
         d.go([top[0] + 4.0, zr], false);
-        assert_eq!(d.run.over, f.over_box as u32 + f.past_hill_line as u32);
+        assert_eq!(
+            d.run.over,
+            (f.over_box || f.through_box) as u32 + f.past_hill_line as u32
+        );
         assert_eq!(
             d.run.missed,
-            f.skip_gate as u32 + f.over_hill_line as u32,
+            f.skip_gate as u32
+                + f.over_hill_line as u32
+                + f.wide_drift as u32
+                + f.through_box as u32,
             "hill start"
         );
         assert_eq!(d.run.next_label(course), "REVERSE PARK");
@@ -1050,6 +1120,20 @@ mod tests {
             ),
             (
                 Faults {
+                    wide_drift: true,
+                    ..Default::default()
+                },
+                MISSED_S,
+            ),
+            (
+                Faults {
+                    through_box: true,
+                    ..Default::default()
+                },
+                MISSED_S + OVER_S,
+            ),
+            (
+                Faults {
                     cone: true,
                     skip_gate: true,
                     over_box: true,
@@ -1063,7 +1147,8 @@ mod tests {
             let f = d.finished();
             assert_eq!(f.len(), 1);
             assert_eq!(f[0].1, want_pen);
-            // A gate or a check missed is a penalty; no challenge is missed whole.
+            // A gate or a check missed, by any margin, is a penalty: no challenge was
+            // left out (the car came to each), so still a time.
             assert_eq!(f[0].2, 0);
         }
     }
@@ -1099,10 +1184,17 @@ mod tests {
         );
     }
 
-    fn circuit_lap(d: &mut Drive, c: &Circuit, skip_mud_gate: bool) {
+    /// A lap through every station's line; `wide`: that station's line passed 3 m beyond
+    /// its end.
+    fn circuit_lap(d: &mut Drive, c: &Circuit, skip_mud_gate: bool, wide: Option<&str>) {
         for s in c.stations.iter().skip(1).chain([&c.stations[0]]) {
             let f = dir(s.yaw);
-            let m = mid(s.a, s.b);
+            let m = if wide == Some(s.key) {
+                let half = 0.5 * (s.b[0] - s.a[0]).hypot(s.b[1] - s.a[1]);
+                add(mid(s.a, s.b), [-f[1], f[0]], half + 3.0)
+            } else {
+                mid(s.a, s.b)
+            };
             d.path(&[add(m, f, -3.0), add(m, f, 3.0)]);
             if s.key == "mud" {
                 for (j, g) in c.gates.iter().enumerate() {
@@ -1139,7 +1231,7 @@ mod tests {
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         let t0 = d.run.t0;
-        circuit_lap(&mut d, &c, false);
+        circuit_lap(&mut d, &c, false, None);
         let f = d.finished();
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].1, 0.0, "clean lap");
@@ -1151,12 +1243,65 @@ mod tests {
         assert!((f[0].0 - want).abs() < 1e-9);
         // A flying lap, a mud gate missed and a cone down.
         d.cones[0] = (1.0, 1.0);
-        circuit_lap(&mut d, &c, true);
+        circuit_lap(&mut d, &c, true, None);
         let f = d.finished();
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].1, MISSED_S + CONE_S);
         assert_eq!(f[1].2, 0, "a mud gate missed: a penalty, still a time");
         assert_eq!(d.run.lap, 2);
+    }
+
+    /// Wide past a station's line (the log steps', after the mud hairpin; the splash's):
+    /// a missed check, still a time.
+    #[test]
+    fn a_wide_line_past_a_station_is_a_penalty_not_no_time() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        for key in ["logs", "splash"] {
+            let s0 = &c.stations[0];
+            let f0 = dir(s0.yaw);
+            let m0 = mid(s0.a, s0.b);
+            let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+            d.go(add(m0, f0, 3.0), false);
+            circuit_lap(&mut d, &c, false, Some(key));
+            let f = d.finished();
+            assert_eq!(f.len(), 1, "{key}: the lap ends");
+            assert_eq!(f[0].1, MISSED_S, "{key}");
+            assert_eq!(f[0].2, 0, "{key}: a time");
+            assert_eq!(d.run.furthest, course.stations.len() - 1, "{key}");
+        }
+    }
+
+    /// The hill start's stop counts only with the nose between the painted line's ends:
+    /// not beside the ramp.
+    #[test]
+    fn the_hill_start_stop_is_on_the_ramp() {
+        let y = TestYard::new();
+        let course = Course::yard(&y, 0);
+        let h = y.challenges.iter().find(|c| c.key == "hill-start").unwrap();
+        let Check::StopLine { a, b, .. } = h.checks[0] else {
+            panic!()
+        };
+        let k = course
+            .steps
+            .iter()
+            .position(|s| matches!(s.check, Check::StopLine { .. }))
+            .unwrap();
+        // Beside the ramp, 0.5 m short of the line's continuation: no stop.
+        let zs = b[1] + 2.0;
+        let mut d = Drive::new(&course, [a[0] - 10.0, zs], [1.0, 0.0]);
+        d.run.phase = Phase::Running;
+        d.run.step = k;
+        d.go([a[0] - 0.5 - NOSE, zs], false);
+        d.wait(1.0);
+        assert_eq!(d.run.step, k, "beside the ramp");
+        // On the ramp, as far short of the line: the stop.
+        let zr = 0.5 * (a[1] + b[1]);
+        d.go([a[0] - 10.0, zr], false);
+        d.go([a[0] - 0.5 - NOSE, zr], false);
+        d.wait(1.0);
+        assert_eq!(d.run.step, k + 1, "on the ramp");
+        assert_eq!(d.run.over, 0);
     }
 
     #[test]

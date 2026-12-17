@@ -336,8 +336,9 @@ over the 40 % crest every car slides on its floor.
 ## The Scrub Loop
 
 Through the gate in the parking lot's east wall, just north of its middle (follow
-**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed off-road lap of 1.31 km on
-gravel through open scrub, with ten stations in order, each announced by a yellow board.
+**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed
+off-road lap of 1.31 km on gravel through open scrub, with ten stations in order, each
+announced by a yellow board.
 `--at circuit` starts 15 m before the start line, `--at circuit-STATION` (`splash`,
 `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) just before a
 station, facing the way round. The lap runs south down the home straight, east along the
@@ -376,14 +377,14 @@ lighter wheels spin): take the brow with way on.
 ## The Test Yard
 
 Through the gate at the east end of the lot's south wall (follow **TEST YARD** painted on
-the lot) lies the Test Yard (`--at yard`): an asphalt driving-school course with ten challenges on one
-line, marked with paint, numbers and cones. `--at yard` starts in the start box,
+the lot) lies the Test Yard (`--at yard`): an asphalt driving-school course with ten
+challenges on one line, marked with paint, numbers and cones. `--at yard` starts in the start box,
 `--at yard-CHALLENGE` (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`,
 `eight`, `hill-start`, `park`) just before a challenge.
 
 1. **Start box**: stop in it; the clock starts when you leave it.
-2. **Slalom**: four cones 15 m apart; pass the first on its right, the next on its left,
-   and so on.
+2. **Slalom**: four cones 15 m apart on a line a little west of the start box; pass the
+   first on its right, the next on its left, and so on.
 3. **Wet pad lap**: a 36 m square of wet asphalt with a ring of cones 14 m in radius on
    it. In through the gap at the north, one lap inside the ring, out through the gap at
    the west. The wet asphalt has 0.71 of the dry grip (published adhesion figures for wet
@@ -396,8 +397,8 @@ line, marked with paint, numbers and cones. `--at yard` starts in the start box,
 7. **Full turn**: once round a single cone, within 12 m of it.
 8. **Figure of eight**: round two cones 16 m apart, one way round one and the other way
    round the other.
-9. **Hill start**: a 12 % ramp 7 m wide; stop with the nose at most 1.5 m short of the
-   line half way up, then go on over the top.
+9. **Hill start**: a 12 % ramp 7 m wide; stop on the ramp with the nose at most 1.5 m
+   short of the line half way up, then go on over the top.
 10. **Reverse park**, the finish: back into the gap between the two parked cars (a bay
     3 m wide) and stand still, nose out.
 
@@ -418,17 +419,22 @@ clock, the penalties so far and the next station or challenge.
   line without stopping; 3 s for running the nose over the stop box's far line, or for
   stopping with it a little over the hill start's line (up to 1.5 m). These are the
   game's own choices.
-- **No time**: a lap or a run that leaves out a whole station or challenge (a shortcut)
-  shows its time with **NO TIME**, is never kept as a best, and the furthest station
-  counts only up to the first one left out.
+- **No time**: only a shortcut. A station or challenge the car never comes to (on the
+  Scrub Loop it never passes within 15 m of the station's line; in the Test Yard it
+  never crosses the challenge's way in) before going on to a later one is left out: the
+  lap or run shows its time with **NO TIME**, is never kept as a best, and the furthest
+  station counts only up to the first one left out. Anything missed at a station or
+  challenge the car came to (a gate passed wide, the stop box overshot, the hill start's
+  line run over, a station's line passed wide) is a 10 s penalty, and the time stands.
 - **Times** are taken where the car crosses a line, leaves the start box or comes to
   rest, not at the frame that sees it.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
   as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
   tab) puts the car at the place's start, stands the cones up and clears the clock. R,
-  Backspace or a new car end a run. Off the edge of the place the run goes on for 10 s
-  (run wide and come back); longer, or into the other place, and it ends. Pausing holds
+  Backspace or a new car end a run. Off the edge of the place, into the lot or onto the
+  other place's ground, a run under way goes on for 10 s (run wide and come back); after
+  that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
 - **Best times** per place and per car (the time with its penalties) and the furthest
   station on the loop are kept in `best_times.json` (see

@@ -1093,48 +1093,50 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
 
 - **Where.** The Scrub Loop (`--at circuit`) east of the lot (x 100.6 to 520, z −165 to
   150) through a 12 m gate in the east wall (z −14 to −2, clear of the self-test's run
-  into the wall at z 4); the Test Yard (`--at yard`) south of it (x −60 to 99.6, z 60.6
+  into the wall at z 4); the Test Yard (`--at yard`) south of it (x −60 to 100.6, z 60.6
   to 245) through a 7.5 m gate at the east end of the south wall (x 91.5 to 99, where the
-  lot's loop lane passes the bay rows' ends). The two never touch (1 m of the lot's
-  ground between them east of the yard), so the car is in one, the other or neither. The wall pieces past the gates are appended at the end of the obstacle
-  list, the circuit's start/finish posts, the yard's two parked cars and both places'
-  cones after the lot's own, so every existing index is kept. `LotTerrain` holds a list
-  of areas (`training::Area`, now with its own bounds and plain ground): a query goes to
-  the area holding the point, else to the lot exactly as before.
-- **The Scrub Loop's ground.** The lap is a turtle path of straight frames and arcs. An arc
-  is a new kind of piece frame (`ArcFrame`): the lattice's (s, w) map to an angle along
-  the bend and a radius across it, each cell a trapezoid between two rays and two chords,
-  looked up by angle and then by distance along the bisector, so the piece is still
-  planar over its world triangles and drawn and driven alike. Each frame is one lattice
-  with one height function over (s, w); its zones (track, banks, berms, stations) are
-  pieces cut from it, so neighbours share their edge nodes and the ground is continuous
-  (`ground_is_continuous`: between points 5 mm apart, at most the 6.25 cm of a log step's
-  face, walked up the steps every millimetre; everywhere else at most 1 cm, the ruts'
-  walls of 20 cm over 10 cm, held under 12 mm). Outside the pieces the land is flat scrub
-  at 0, soft: the scenes' sandy loam under scrub, as the road scenes map scrub; every
-  piece meets it at 0, and no piece dips below it within 3 m of its edge (the splash's
-  dip starts 3 m in from its ends and sides), so the land, drawn in 2 m cells, is never
-  drawn above the ground the wheels feel (`the_drawn_ground_is_never_above_the_physics_ground`,
-  for the Test Yard's asphalt too). The hill's banks fall from the track's edge to one
-  straight toe line either side, set by the 1 : 1.5 slope under the peak and gentler
-  where the hill is lower: a bank clamped at the land's level, its toe moving with the
-  height, met the land in a saw edge of 1 m teeth across the lattice. 48 pieces; the lap
-  measured on its centre line 1306.5 m; the crest 8.8 m above the land.
+  lot's loop lane passes the bay rows' ends). The two meet on the line x 100.6 (the east
+  wall's outer face) and share no ground; the yard is asphalt to that line, and its
+  slalom runs 6 m west of the gate's middle, so the gates to pass the cones on end 6.35 m
+  short of the loop's ground. The wall pieces past the gates are appended at the end of
+  the obstacle list, the circuit's start/finish posts, the yard's two parked cars and
+  both places' cones after the lot's own, so every existing index is kept. `LotTerrain`
+  holds a list of areas (`training::Area`, now with its own bounds and plain ground): a
+  query goes to the area holding the point, else to the lot exactly as before.
+- **The Scrub Loop's ground.** The lap is a turtle path of straight frames and arcs. An
+  arc is a new kind of piece frame (`ArcFrame`): the lattice's (s, w) map to an angle
+  along the bend and a radius across it, each cell a trapezoid between two rays and two
+  chords, looked up by angle and then by distance along the bisector, so the piece is
+  still planar over its world triangles and drawn and driven alike. Each frame is one
+  lattice with one height function over (s, w); its zones (track, banks, berms, stations)
+  are pieces cut from it, so neighbours share their edge nodes and the ground is
+  continuous (`ground_is_continuous`: between points 5 mm apart, at most the 6.25 cm of a
+  log step's face, walked up the steps every millimetre; everywhere else at most 1 cm,
+  the ruts' walls of 20 cm over 10 cm, held under 12 mm). Outside the pieces the land is
+  flat scrub at 0, soft: the scenes' sandy loam under scrub, as the road scenes map
+  scrub; every piece meets it at 0, and no piece dips below it within 3 m of its edge
+  (the splash's dip starts 3 m in from its ends and sides), so the land, drawn in 2 m
+  cells, is never drawn above the ground the wheels feel
+  (`the_drawn_ground_is_never_above_the_physics_ground`, for the Test Yard's asphalt
+  too). The hill's banks fall from the track's edge to one straight toe line either side,
+  set by the 1 : 1.5 slope under the peak and gentler where the hill is lower: a bank
+  clamped at the land's level, its toe moving with the height, met the land in a saw edge
+  of 1 m teeth across the lattice. 48 pieces; the lap measured on its centre line 1306.5
+  m; the crest 8.8 m above the land.
 - **Figures** (choices unless said; each flagged in `circuit.rs`): widths 12 / 7 / 3 m
-  (the brief's); gravel track (the scenes' gravel, 0.5, an estimate flagged there);
-  water splash a 30 cm dip with a rigid wet-gravel bed of the gravel's friction
-  (NOT MODELLED: water; ASSUMED: wet gravel as dry, no figure found); fill banks
-  1 : 1.5 (ESTIMATE, a common compacted-fill side slope); berms concave over 2 m to a
-  35° wall 1.5 m high, a 1 m top, the back at 1 : 1.5 (ESTIMATE after the brief's
-  30-40°, 1.5 m), tapering in over 5 m; hill sandy loam 10 cm deep over firm ground
-  (a choice); ruts, mud (15 cm over firm) and dry sand from the training area; moguls
-  the twister's pitch with the holes filled, 30 cm high (a choice); log faces of 15, 20,
-  25 cm over 2 cm.
+  (the brief's); gravel track (the scenes' gravel, 0.5, an estimate flagged there); water
+  splash a 30 cm dip with a rigid wet-gravel bed of the gravel's friction (NOT MODELLED:
+  water; ASSUMED: wet gravel as dry, no figure found); fill banks 1 : 1.5 (ESTIMATE, a
+  common compacted-fill side slope); berms concave over 2 m to a 35° wall 1.5 m high, a 1
+  m top, the back at 1 : 1.5 (ESTIMATE after the brief's 30-40°, 1.5 m), tapering in over
+  5 m; hill sandy loam 10 cm deep over firm ground (a choice); ruts, mud (15 cm over
+  firm) and dry sand from the training area; moguls the twister's pitch with the holes
+  filled, 30 cm high (a choice); log faces of 15, 20, 25 cm over 2 cm.
 - **The Test Yard's ground.** Plain asphalt (the tyre's reference surface, 1.0) with two
   pieces: the wet pad and the 12 % ramp (square sides over 2 cm). The wet pad's friction
   scale is wet over dry asphalt from a vehicle-dynamics textbook's table of average
-  adhesion coefficients (dry asphalt and concrete peak 0.8-0.9, wet asphalt 0.5-0.7):
-  0.6 / 0.85 = 0.706 at the middles, the source band 0.556 to 0.875. Checked by braking
+  adhesion coefficients (dry asphalt and concrete peak 0.8-0.9, wet asphalt 0.5-0.7): 0.6
+  / 0.85 = 0.706 at the middles, the source band 0.556 to 0.875. Checked by braking
   (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (roadster) and
   0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
@@ -1144,45 +1146,57 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   (station lines, cone gates, a challenge's entry line), a turn round a point (angle
   summed within a radius), a figure of eight (each cone's angle counted on its side of
   the middle, 0.7 of a turn each, opposite ways: a loop of 11 m round a cone 8 m from the
-  middle spends about 86° on the other side), a stop with the nose in a box or short of
-  a line, and the finish in the bay (backed in within 20°, still under 5 cm/s for 1 s).
+  middle spends about 86° on the other side), a stop with the nose in a box or short of a
+  line, and the finish in the bay (backed in within 20°, still under 5 cm/s for 1 s).
   Crossing a later check's line first misses the ones between; the hill start's line
-  driven over without a stop is missed too. Penalties 2 / 10 / 3 s are design choices. A
-  lap or run that misses every check of a station or challenge (a shortcut) is shown but
-  is no time: never a best, and the furthest station counts only up to the first one
-  missed. The yard's run is ready only once the car has stopped in the start box. The
-  run is fed once a frame, after the frame's ticks, and takes its times inside the
-  frame: where the path between two observations crosses the line, leaves the box, or
-  (the finish) where the speed falls through the threshold, linearly. The run only reads
-  the simulation, apart from the restart key (teleport and cones, as Backspace) and the
-  place's cones, stood up again as a run or lap starts (those within 5 m of the car left
-  as they lie, and not counted). Its clock is sim time, so pause holds it; rewind only
-  draws recorded frames (sim time never goes back) and the run is not fed meanwhile. A
-  teleport, a reset or a car change ends a run, as does driving into the other place or
-  staying out of the place for over 10 s (a choice: off the track and back). Best times
-  per place and car in `best_times.json` (data folder, through `store`, game runs only).
-  The places are built once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a
-  reset in the lot no longer builds them to find where the car is (0.15 ms to 0.005 ms
-  a teleport).
+  driven over without a stop is missed too (its stop counts only with the nose between
+  the painted line's ends, on the ramp). The lap's finish line counts as a later line
+  only from the last station on (it is the start line, just crossed). Penalties 2 / 10 /
+  3 s are design choices. A shortcut is no time: a station or challenge the car never
+  came to before going on (no check of it passed, and its `near` line never crossed: in
+  the Test Yard the challenge's entry line, on the Scrub Loop the station's line 15 m
+  longer at either end, a choice wider than any driving line and narrower than the gaps
+  between the loop's legs). Such a lap or run is shown but never a best, and the furthest
+  station counts only up to the first one left out. A check missed at a station the car
+  came to, by any margin, is the 10 s penalty and the time stands. The yard's run is
+  ready only once the car has stopped in the start box. The run is fed once a frame,
+  after the frame's ticks, and takes its times inside the frame: where the path between
+  two observations crosses the line, leaves the box, or (the finish) where the speed
+  falls through the threshold, linearly. The run only reads the simulation, apart from
+  two writes: the restart key (teleport and cones, as Backspace), and the place's cones,
+  stood up again when a run or lap starts, at the frame that sees the start (those within
+  5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
+  holds it; rewind only draws recorded frames (sim time never goes back) and the run is
+  not fed meanwhile. A teleport, a reset or a car change ends a run. Out of its place, in
+  the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
+  track and back), then ends and a run starts in the place the car is in; a run not under
+  way gives way to the other place at once. Best times per place and car in
+  `best_times.json` (data folder, through `store`, game runs only). The places are built
+  once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
+  longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
 - **Cost.** The two places are one mesh with the training area: about 37 000 triangles
   for the circuit (7 000 of them its land), about 2 000 for the yard; the lot's whole
-  world as spawned (every mesh entity once) about 93 000 (`lot_scene_triangles`, an
-  upper bound on one view's main pass), under the `low` budget's 300 k target. A tick
-  of the 4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread)
-  cost about the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as
-  much in the ruts (75 µs, the wet loam and rut walls: the training area's ruts too).
-  The worst case is the 4x4 stuck in the mud hairpin flat out with every wheel spinning
+  world as spawned (every mesh entity once) about 93 000 (`lot_scene_triangles`, an upper
+  bound on one view's main pass), under the `low` budget's 300 k target. A tick of the
+  4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
+  the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
+  ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case
+  is the 4x4 stuck in the mud hairpin flat out with every wheel spinning
   (`step_cost_stuck_in_the_mud`): 235 µs a tick on average, 509 µs at most, so 3.9 ms of
-  physics in a frame of 16.7 ms at 60 frames a second, with the machine lightly loaded
-  (load average about 9; under heavy load from other builds it measured up to 1 ms). A
-  tick dearer than 1 ms would not keep up with real time: a frame runs the ticks its
-  time asks for, at most 50 ms of them (`MAX_CATCH_UP`), so the frame rate falls, and
-  past that the game runs slower than real time rather than spiralling.
-- **Limits.** No water. Past the places' bounds the land is the lot's outer grass
-  (rigid, flat) as before. Station boards and the start/finish banner are scenery only
-  (the posts are obstacles). A station's line is crossed either way (a car driving the
-  loop backwards is caught by the stations it then misses whole). The log hairpin's berm
-  shows faint jagged shading where it tapers in.
+  physics in a frame of 16.7 ms at 60 frames a second, measured on the development
+  machine (an 18-core laptop) at a load average of about 9. A second run of the same test
+  by the reviewer, on that machine while other builds loaded it heavily, measured 737 µs
+  a tick on average (12.3 ms of physics a frame); the first runs, under load averages of
+  65 to 73, measured 0.3 to 1 ms. Wall times on a shared machine: the figure of an
+  unloaded one is nearer the lower end. A tick dearer than 1 ms would not keep up with
+  real time: a frame runs the ticks its time asks for, at most 50 ms of them
+  (`MAX_CATCH_UP`), so the frame rate falls, and past that the game runs slower than real
+  time rather than spiralling.
+- **Limits.** No water. Past the places' bounds the land is the lot's outer grass (rigid,
+  flat) as before. Station boards and the start/finish banner are scenery only (the posts
+  are obstacles). A station's line is crossed either way (a car driving the loop
+  backwards is caught by the stations it then misses whole). The log hairpin's berm shows
+  faint jagged shading where it tapers in.
 
 ### Performance (`bench.rs`, `quality.rs`)
 

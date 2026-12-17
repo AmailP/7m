@@ -27,10 +27,11 @@ pub const WALL_Z: f64 = 60.0;
 /// The gate in the south wall (x range) [m]: its east end, where the lot's loop lane
 /// runs past the bay rows' ends (x 91-100).
 pub const GATE_X: [f64; 2] = [91.5, 99.0];
-/// The place: x0, x1, z0, z1 (z0 the wall's outer face). Its east edge is 0.6 m past
-/// the gate, 1 m short of the Scrub Loop's west edge (x 100.6): the two places never
-/// touch, so a car is always in one, the other or neither.
-pub const BOUNDS: [f64; 4] = [-60.0, GATE_X[1] + 0.6, WALL_Z + 0.6, 245.0];
+/// The place: x0, x1, z0, z1 (z0 the wall's outer face). Asphalt east to the line of
+/// the lot's east wall's outer face (x 100.6), where the Scrub Loop's ground begins: the
+/// two meet on that line and share no ground (a run under way survives a wide line over
+/// it: `course_run::follow`).
+pub const BOUNDS: [f64; 4] = [-60.0, 100.6, WALL_Z + 0.6, 245.0];
 /// Wet over dry asphalt (see the module notes): the figure used and its source band.
 pub const WET_MU: f64 = 0.6 / 0.85;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -156,9 +157,11 @@ impl TestYard {
             yaw: south,
         });
 
-        // 2. Slalom: four cones 15 m apart on the line south; passed right, left, right,
-        //    left (each cone's gate runs from it 5 m out to the side to pass on).
-        let slalom_x = xg;
+        // 2. Slalom: four cones 15 m apart on a line south, 6 m west of the gate's middle
+        //    (the gates to pass on then end 6 m short of the Scrub Loop's ground); passed
+        //    right, left, right, left (each cone's gate runs from it 5 m out to the side
+        //    to pass on).
+        let slalom_x = xg - 6.0;
         let mut checks = Vec::new();
         for k in 0..4 {
             let z = 88.0 + 15.0 * k as f64;
@@ -172,7 +175,7 @@ impl TestYard {
             });
             lines.push(([slalom_x - 0.4, z], [slalom_x + 0.4, z]));
         }
-        labels.push(([xg, 80.0], south, "SLALOM"));
+        labels.push(([slalom_x, 80.0], south, "SLALOM"));
         ch.push(Challenge {
             key: "slalom",
             label: "SLALOM",
