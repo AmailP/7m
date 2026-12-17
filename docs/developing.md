@@ -67,9 +67,6 @@ Packages:
   What it does not cover, and stays a local run before a push:
   - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
     library differs in the last digits): run it on a Mac;
-  - one scene test, `chunk_terrain_tiles_its_square`, which fails on Linux for a like
-    reason (the terrain cut at a bend of a retaining wall is decided by the last digit
-    of a distance) until that cut is made independent of it;
   - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
     the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
