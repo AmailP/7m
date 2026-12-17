@@ -306,6 +306,8 @@ mod tests {
                     Feel::Grass,
                     Feel::Earth,
                     Feel::Mud,
+                    // (The mud chicane's clay lane.)
+                    Feel::Clay,
                     Feel::Rock,
                 ][..],
             ),

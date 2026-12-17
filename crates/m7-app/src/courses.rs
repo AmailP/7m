@@ -33,6 +33,7 @@
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
+use crate::training::Area;
 use std::f64::consts::TAU;
 
 /// Penalty per cone knocked over [s] (design choice).
@@ -42,6 +43,24 @@ pub const MISSED_S: f64 = 10.0;
 /// Penalty for running the nose over the stop box's far line, or stopping a little over
 /// the hill start's stop line [s] (design choice).
 pub const OVER_S: f64 = 3.0;
+/// Penalty per reset (the R key) while the clock runs [s] (the owner's choice).
+pub const RESET_S: f64 = 5.0;
+/// The R key's safe spot (choices, see `Course::safe_spot`): at least this far from a
+/// cone, a post or a parked car's body [m]; firm: no soil, or a layer at most this deep
+/// [m]; not in a dip deeper than this [m]; level: the ground under the car (`LEVEL_HALF`
+/// along and across its heading) within `LEVEL` of the spot's height [m]; and no step
+/// or wall: along the way `STEP_RUN` either side, at most `STEP_MAX` of height between
+/// points 5 cm apart (steeper than 1 : 1, a log's face or a berm's wall) [m].
+pub const RESET_CLEAR: f64 = 3.0;
+pub const FIRM_DEPTH: f64 = 0.10;
+pub const DIP: f64 = 0.05;
+pub const LEVEL: f64 = 0.15;
+pub const LEVEL_HALF: [f64; 2] = [2.6, 1.2];
+pub const STEP_RUN: f64 = 5.0;
+pub const STEP_MAX: f64 = 0.05;
+/// A parked car's body as an obstacle: a circle of this radius round its centre [m] (a
+/// choice: past the corners of a small car's 4.4 m by 1.7 m).
+pub const PARKED_R: f64 = 2.3;
 /// A cone counts as knocked over when tipped past 45° or moved off its spot by more than
 /// its base's width (0.34 m) (a choice).
 pub const CONE_TIP_UP_Y: f64 = std::f64::consts::FRAC_1_SQRT_2;
@@ -100,12 +119,25 @@ pub struct Obs {
 /// `near` (a station's first step): a line the car crosses on coming to the station
 /// (the challenge's entry; a station's line, `NEAR` wider either side): a station the
 /// car came to and then missed costs penalties, one it never came to is a shortcut.
+/// `alt` (a Scrub Loop station's line, a mud gate): its line across the B line beside
+/// it; crossing it counts as crossing the check's own (and as coming to the station).
 #[derive(Clone, Debug)]
 pub struct Step {
     pub check: Check,
     pub entry: Option<[[f64; 2]; 2]>,
     pub near: Option<[[f64; 2]; 2]>,
+    pub alt: Option<[[f64; 2]; 2]>,
     pub station: usize,
+}
+
+/// A spot the R key may put the car on: a point of a way round (`circuit::Route`, the
+/// yard's path), the heading along it (yaw), and the first step whose line is still
+/// ahead of it along that way (`tag_route`).
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub p: [f64; 2],
+    pub yaw: f64,
+    pub tag: usize,
 }
 
 /// How much longer than a Scrub Loop station's line (at either end) its `near` line is
@@ -150,6 +182,10 @@ pub struct Course {
     pub home: ([f64; 2], f64),
     /// The lap's length (the circuit) [m].
     pub length: f64,
+    /// Where the R key may put the car, and what it keeps clear of besides the cones
+    /// (posts, parked cars: centre and radius).
+    pub spots: Vec<Spot>,
+    pub obstacles: Vec<([f64; 2], f64)>,
 }
 
 impl Course {
@@ -164,6 +200,7 @@ impl Course {
                 check: Check::Gate { a: s.a, b: s.b },
                 entry: None,
                 near: Some(widen(s.a, s.b, NEAR)),
+                alt: s.alt,
                 station,
             });
             // The mud chicane's gates after its line.
@@ -174,6 +211,7 @@ impl Course {
                         check: Check::Gate { a: g.a, b: g.b },
                         entry: None,
                         near: None,
+                        alt: g.alt,
                         station,
                     });
                 }
@@ -186,8 +224,18 @@ impl Course {
             check: Check::Gate { a: s0.a, b: s0.b },
             entry: None,
             near: None,
+            alt: None,
             station: stations.len() - 1,
         });
+        // The ways round: the lap's from the start line, each B line from the tag of the
+        // lap's point nearest its start.
+        let main = &c.routes[0].pts;
+        let main_tags = tag_route(&steps, main, 0);
+        let mut spots = spots_of(main, &main_tags);
+        for r in &c.routes[1..] {
+            let k = nearest(main, r.pts[0]);
+            spots.extend(spots_of(&r.pts, &tag_route(&steps, &r.pts, main_tags[k])));
+        }
         Course {
             place: Place::Circuit,
             bounds: c.area.bounds,
@@ -199,6 +247,12 @@ impl Course {
             cone_offset,
             home: (s0.start, s0.yaw),
             length: c.length,
+            spots,
+            obstacles: c
+                .posts
+                .iter()
+                .map(|&p| (p, crate::circuit::POST_R))
+                .collect(),
         }
     }
 
@@ -213,11 +267,28 @@ impl Course {
                     check: c.clone(),
                     entry: (j == 0).then_some(ch.entry),
                     near: (j == 0).then_some(ch.entry),
+                    alt: None,
                     station,
                 });
             }
         }
         let home = (y.challenges[0].start, y.challenges[0].yaw);
+        // The R key's way: straight from each challenge's start point to the next's, a
+        // point every metre (the last one's, then the parking gap's middle).
+        let mut path = Vec::new();
+        let mut ends: Vec<[f64; 2]> = y.challenges.iter().map(|c| c.start).collect();
+        if let Some(Check::Park { c, .. }) = y.challenges.last().and_then(|c| c.checks.last()) {
+            ends.push(*c);
+        }
+        for w in ends.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let n = (b[0] - a[0]).hypot(b[1] - a[1]).ceil().max(1.0) as usize;
+            path.extend((0..n).map(|i| {
+                let f = i as f64 / n as f64;
+                [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
+            }));
+        }
+        let spots = spots_of(&path, &tag_route(&steps, &path, 0));
         Course {
             place: Place::Yard,
             bounds: y.area.bounds,
@@ -229,6 +300,8 @@ impl Course {
             cone_offset,
             home,
             length: 0.0,
+            spots,
+            obstacles: y.parked.iter().map(|&(p, _)| (p, PARKED_R)).collect(),
         }
     }
 
@@ -236,6 +309,174 @@ impl Course {
         let b = &self.bounds;
         p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3]
     }
+
+    /// The place's ground.
+    pub fn area(&self) -> &'static Area {
+        match self.place {
+            Place::Circuit => &Circuit::shared().area,
+            Place::Yard => &TestYard::shared().area,
+        }
+    }
+
+    /// Whether a spot tagged `tag` lies behind the run waiting at step `step` (not past
+    /// any line it has not crossed yet); every spot when no clock runs (`None`). On a lap:
+    /// the home straight before the line is behind the lap just begun, and the run-in past
+    /// the line is ahead of a lap waiting for the finish.
+    pub fn behind(&self, tag: usize, step: Option<usize>) -> bool {
+        let Some(k) = step else {
+            return true;
+        };
+        let n = self.steps.len();
+        if self.laps && k == 0 && tag == n - 1 {
+            return true;
+        }
+        if self.laps && k == n - 1 && tag == 0 {
+            return false;
+        }
+        tag <= k
+    }
+
+    /// Where the R key puts the car at `car`: the nearest spot (position and yaw) that is
+    /// behind the run (`behind`: R never carries the car past a line), clear of the cones
+    /// (`cones`, where they stand now), the posts and the parked cars by `RESET_CLEAR`,
+    /// on firm ground (no soil or a layer at most `FIRM_DEPTH` deep: not the mud, the sand
+    /// or the ruts' loam; not in a dip such as the ford) and level (`LEVEL` under the
+    /// car, no step or wall within `STEP_RUN` along the way). None if there is none.
+    pub fn safe_spot(
+        &self,
+        car: [f64; 2],
+        step: Option<usize>,
+        cones: &[[f64; 2]],
+    ) -> Option<([f64; 2], f64)> {
+        let area = self.area();
+        let d = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let mut near: Vec<(f64, &Spot)> = self
+            .spots
+            .iter()
+            .filter(|s| self.behind(s.tag, step))
+            .map(|s| (d(s.p, car), s))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.into_iter()
+            .map(|(_, s)| s)
+            .find(|s| {
+                cones.iter().all(|&c| d(c, s.p) >= RESET_CLEAR)
+                    && self
+                        .obstacles
+                        .iter()
+                        .all(|&(c, r)| d(c, s.p) >= RESET_CLEAR + r)
+                    && firm_and_level(area, s.p, s.yaw)
+            })
+            .map(|s| (s.p, s.yaw))
+    }
+}
+
+/// Firm and level for a car put down at `p` facing `yaw` (`Course::safe_spot`).
+pub fn firm_and_level(area: &Area, p: [f64; 2], yaw: f64) -> bool {
+    let h0 = area.height(p[0], p[1]);
+    if h0 < -DIP
+        || area
+            .ground(p[0], p[1])
+            .soil
+            .is_some_and(|s| s.depth > FIRM_DEPTH)
+    {
+        return false;
+    }
+    // Along the way and to its right (yaw turns +X towards −Z).
+    let f = [yaw.cos(), -yaw.sin()];
+    let r = [yaw.sin(), yaw.cos()];
+    let at = |u: f64, v: f64| area.height(p[0] + u * f[0] + v * r[0], p[1] + u * f[1] + v * r[1]);
+    let (nu, nv) = (
+        (LEVEL_HALF[0] / 0.1).round() as i32,
+        (LEVEL_HALF[1] / 0.1).round() as i32,
+    );
+    for i in -nu..=nu {
+        for k in -nv..=nv {
+            if (at(0.1 * i as f64, 0.1 * k as f64) - h0).abs() > LEVEL {
+                return false;
+            }
+        }
+    }
+    let n = (STEP_RUN / 0.05).round() as i32;
+    for v in [
+        -LEVEL_HALF[1],
+        -0.5 * LEVEL_HALF[1],
+        0.0,
+        0.5 * LEVEL_HALF[1],
+        LEVEL_HALF[1],
+    ] {
+        let mut last = at(-STEP_RUN, v);
+        for i in -n + 1..=n {
+            let h = at(0.05 * i as f64, v);
+            if (h - last).abs() > STEP_MAX {
+                return false;
+            }
+            last = h;
+        }
+    }
+    true
+}
+
+/// The steps' lines along a way (`pts`, in its way of travel) from `start` (the first
+/// step still ahead at its first point): at each point, the first step whose line is still
+/// ahead. An entry line crossed brings that step up; a gate's line (or its line across a
+/// B line), a stop box's far line or a stop line crossed puts the next one up. (Spots tagged
+/// later than the truth are only left out; never earlier.)
+pub fn tag_route(steps: &[Step], pts: &[[f64; 2]], start: usize) -> Vec<usize> {
+    let mut tag = start;
+    let mut out = Vec::with_capacity(pts.len());
+    for (i, &q) in pts.iter().enumerate() {
+        if i > 0 {
+            let p = pts[i - 1];
+            for (j, st) in steps.iter().enumerate().skip(tag) {
+                if st.entry.is_some_and(|e| crosses(p, q, e[0], e[1])) {
+                    tag = tag.max(j);
+                }
+                let line = match &st.check {
+                    Check::Gate { a, b } => Some([*a, *b]),
+                    Check::StopBox { far, .. } => Some(*far),
+                    Check::StopLine { a, b, .. } => Some([*a, *b]),
+                    _ => None,
+                };
+                if line
+                    .into_iter()
+                    .chain(st.alt)
+                    .any(|l| crosses(p, q, l[0], l[1]))
+                {
+                    tag = tag.max(j + 1);
+                }
+            }
+        }
+        out.push(tag);
+    }
+    out
+}
+
+/// A way's points as spots: each heading towards the next (the last as the one before).
+fn spots_of(pts: &[[f64; 2]], tags: &[usize]) -> Vec<Spot> {
+    (0..pts.len())
+        .map(|i| {
+            let (a, b) = if i + 1 < pts.len() {
+                (pts[i], pts[i + 1])
+            } else {
+                (pts[i.saturating_sub(1)], pts[i])
+            };
+            Spot {
+                p: pts[i],
+                // (Yaw turns +X towards −Z.)
+                yaw: -(b[1] - a[1]).atan2(b[0] - a[0]),
+                tag: tags[i],
+            }
+        })
+        .collect()
+}
+
+/// The index of the point of `pts` nearest `q`.
+fn nearest(pts: &[[f64; 2]], q: [f64; 2]) -> usize {
+    let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+    (0..pts.len())
+        .min_by(|&a, &b| d(&pts[a]).total_cmp(&d(&pts[b])))
+        .unwrap_or(0)
 }
 
 /// Both courses, with their cones' places in the lot's cone list (the circuit's right
@@ -288,6 +529,8 @@ pub struct Run {
     pub cones_hit: u32,
     pub missed: u32,
     pub over: u32,
+    /// Resets (the R key) while the clock ran.
+    pub resets: u32,
     /// The furthest station reached in order (none missed whole before it).
     pub furthest: usize,
     pub lap: u32,
@@ -386,6 +629,7 @@ impl Run {
             cones_hit: 0,
             missed: 0,
             over: 0,
+            resets: 0,
             furthest: 0,
             lap: 0,
             last_lap: None,
@@ -401,7 +645,20 @@ impl Run {
 
     /// Penalties so far [s].
     pub fn penalties(&self) -> f64 {
-        CONE_S * self.cones_hit as f64 + MISSED_S * self.missed as f64 + OVER_S * self.over as f64
+        CONE_S * self.cones_hit as f64
+            + MISSED_S * self.missed as f64
+            + OVER_S * self.over as f64
+            + RESET_S * self.resets as f64
+    }
+
+    /// The car was put down elsewhere by the R key (`Course::safe_spot`): a penalty while
+    /// the clock runs, and the move is not a path (no line counts as crossed by it). The
+    /// run goes on.
+    pub fn reset(&mut self) {
+        if self.phase == Phase::Running {
+            self.resets += 1;
+        }
+        self.last = None;
     }
 
     /// The running clock [s] (0 before the start).
@@ -428,6 +685,7 @@ impl Run {
         self.cones_hit = 0;
         self.missed = 0;
         self.over = 0;
+        self.resets = 0;
         self.result = None;
         self.entered.iter_mut().for_each(|m| *m = false);
         self.reset_check();
@@ -533,10 +791,16 @@ impl Run {
         // run waits at).
         if let Some(cur) = course.steps.get(self.step) {
             for st in &course.steps[self.step..] {
-                if let Some(l) = st.near.filter(|_| st.station >= cur.station) {
-                    if crosses(last.pos, o.pos, l[0], l[1]) {
-                        self.entered[st.station] = true;
-                    }
+                if st.station < cur.station {
+                    continue;
+                }
+                if st
+                    .near
+                    .into_iter()
+                    .chain(st.alt)
+                    .any(|l| crosses(last.pos, o.pos, l[0], l[1]))
+                {
+                    self.entered[st.station] = true;
                 }
             }
         }
@@ -554,8 +818,14 @@ impl Run {
                 }
                 _ => None,
             };
-            if let Some(l) = line {
-                if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
+            let at = line
+                .and_then(|l| cross_at(last.pos, o.pos, l[0], l[1]))
+                .or_else(|| {
+                    let l = course.steps[j].alt?;
+                    cross_at(last.pos, o.pos, l[0], l[1])
+                });
+            if line.is_some() {
+                if let Some(f) = at {
                     self.missed += (j - self.step) as u32;
                     // At that station now (through its entry, or its gate).
                     self.entered[course.steps[j].station] = true;
@@ -580,9 +850,9 @@ impl Run {
         };
         // When the check was met, if it was.
         let done: Option<f64> = match &step.check {
-            Check::Gate { a, b } => {
-                cross_at(last.pos, o.pos, *a, *b).map(|f| time_at(&last, &o, f))
-            }
+            Check::Gate { a, b } => cross_at(last.pos, o.pos, *a, *b)
+                .or_else(|| step.alt.and_then(|l| cross_at(last.pos, o.pos, l[0], l[1])))
+                .map(|f| time_at(&last, &o, f)),
             Check::Round { c, r } => {
                 let d = (o.pos[0] - c[0]).hypot(o.pos[1] - c[1]);
                 if d <= *r {

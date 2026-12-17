@@ -1562,7 +1562,58 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   m top, the back at 1 : 1.5 (ESTIMATE after the brief's 30-40°, 1.5 m), tapering in over
   5 m; hill sandy loam 10 cm deep over firm ground (a choice); ruts, mud (15 cm over
   firm) and dry sand from the training area; moguls the twister's pitch with the holes
-  filled, 30 cm high (a choice); log faces of 15, 20, 25 cm over 2 cm.
+  filled, 30 cm high (a choice); log faces of 15, 20, 25 cm over 2 cm; the mud hairpin
+  firm wet loam, 3 cm of the wet loam (Table 2.3's sandy loam at 43 % moisture) over a
+  firm base (a choice, measured: at the hill's 10 cm no two-wheel-drive car turned it at
+  full lock, at 5 cm all but the cup hatchback on slicks did). The mud chicane's 15 cm
+  over a firm bottom is in the manner of a vehicle test ground's mud trough: a LEAD
+  from memory, not a checked source, and no figure is taken from it.
+- **B lines** (`circuit.rs`; choices). Longer gravel lanes 3 m wide (the gravel track's
+  ground) beside the stations most cars cannot drive, legal, with no penalty. Each
+  station line it stands in for runs on across it (`Station::alt`, `Gate::alt`: the line
+  across the lane), so taking it counts as coming to the station and its gates
+  (`b_lines_count_as_their_stations`). The east bypass forks 23 m before the sand berm,
+  runs round the berm's outside and north 22 m east of the hill's centre line (the
+  track's edge, the lane and two corners of 8 m radius apart, so its shoulder's bank toes
+  meet the hill's), over a 2 m shoulder at the Test Yard ramp's 12 % (`RAMP_GRADE`),
+  and back onto the track at hill-frame 89 m, past the ruts; a link with 6 m corners
+  joins it from the hill's foot. The moguls lane is a U on their left (out 6 m, along
+  28 m, 8 m corners), about 30 m longer. The clay lane runs on the chicane's right from
+  10 m round the bend before it to an apron (6 by 5 m) inside the hairpin: Table 2.3's
+  clayey soil (38 % moisture) 5 cm deep over a firm base; it is as long as the chicane,
+  so it costs a car that could take the mud little or nothing. The logs lane runs on
+  their left with each step reached by a ramp at 12 % ending at its face, and a 0.9 m
+  blend to the steps' side; also as long as the steps. Which car crosses which station
+  is the game's own measurement (`scrub_loop_station_table`, ignored, slow: a scripted
+  driver over each section on the A line and on each B line). For the 4x4 with the lever
+  in, the one car that drives every A line, the moguls lane cost 4.8 s and the clay lane
+  3.2 s; the bypass was 2.6 s and the logs lane 7.4 s quicker than the scripted A line
+  (which takes the ruts and the logs at 2 m/s): those two cost time only against an A
+  line driven harder, an OPEN point. A lap per car on the B lines it needs
+  (`a_fair_lap_for_every_car`) takes 3:44 to 3:59; whether a
+  car should get through soft ground could be judged by the cone-index method of
+  off-road mobility (a vehicle's cone index against the soil's rating cone index), a
+  LEAD from memory, not used for any figure here.
+- **Reset on the places** (`courses.rs` `Course::safe_spot`, `course_run.rs`). R on the
+  Scrub Loop or in the Test Yard (the input asks the timed run when the car is on one of
+  them; elsewhere R is the reset where the car is, as before) teleports the car, stopped
+  and facing the way round, to the nearest spot of the place's way: a point every metre
+  of the lap's and the B lines' centre lines, or of straight lines through the yard's
+  challenges' start points to the bay. A spot qualifies when it is firm (no soil layer
+  deeper than 10 cm: not the mud, the dry sand or the ruts' wet loam; not 5 cm or more
+  below the land, as the splash's dip), level (every point within ±2.6 m along and ±1.2
+  m across within 15 cm of the middle; no step over 5 cm between points 5 cm apart within
+  5 m along), and at least 3 m from the cones (where they stand now), the posts (3 m
+  plus their radius) and the parked cars (plus 2.3 m); all choices. Each spot carries the
+  first step whose line is still ahead of it along its way (`tag_route`: an entry line
+  crossed brings that step up, a gate's, a stop box's far or a stop line, or its line
+  across a B line, puts the next one up); with a run going only spots not past the
+  run's step qualify, so R never carries the car past a line it has not crossed, and
+  pressing it again never moves it forward. No cap on the distance: the nearest spot
+  that qualifies wins (within a few metres on the track; tens on the hill, where the
+  spots on the climb and the crest are not level). The reset adds 5 s to the penalties
+  (the owner's figure) and is not a jump: the run goes on; a teleport is never a line
+  crossing (the run's last position is moved with the car).
 - **The Test Yard's ground.** Plain asphalt (the tyre's reference surface, 1.0) with two
   pieces: the wet pad and the 12 % ramp (square sides over 2 cm). The wet pad's friction
   scale is wet over dry asphalt from a vehicle-dynamics textbook's table of average
@@ -1601,7 +1652,8 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   stood up again when a run or lap starts, at the frame that sees the start (those within
   5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
   holds it; rewind only draws recorded frames (sim time never goes back) and the run is
-  not fed meanwhile. A teleport, a reset or a car change ends a run. Out of its place, in
+  not fed meanwhile. A teleport, a reset in place or a car change ends a run; the reset
+  to a safe spot (R on a place, above) does not. Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
   track and back), then ends and a run starts in the place the car is in; a run not under
   way gives way to the other place at once. Best times per place and car in
@@ -1615,10 +1667,13 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
   the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
   ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case
-  is the 4x4 stuck in the mud hairpin flat out with every wheel spinning
-  (`step_cost_stuck_in_the_mud`): 235 µs a tick on average, 509 µs at most, so 3.9 ms of
-  physics in a frame of 16.7 ms at 60 frames a second, measured on the development
-  machine (an 18-core laptop) at a load average of about 9. A second run of the same test
+  is the 4x4 stuck flat out with every wheel spinning on the banked hairpin after the mud
+  chicane (`step_cost_stuck_in_the_mud`): 235 µs a tick on average, 509 µs at most, so 3.9
+  ms of physics in a frame of 16.7 ms at 60 frames a second, measured on the development
+  machine (an 18-core laptop) at a load average of about 9, when the hairpin was mud.
+  With the hairpin firm wet loam it measured 187 µs (peak 413, 3.1 ms a frame) and in
+  the mud chicane 37 µs (peak 96), at a load average of about 26: the hairpin's banks,
+  not the mud, make it dear. A second run of the same test
   by the reviewer, on that machine while other builds loaded it heavily, measured 737 µs
   a tick on average (12.3 ms of physics a frame); the first runs, under load averages of
   65 to 73, measured 0.3 to 1 ms. Wall times on a shared machine: the figure of an

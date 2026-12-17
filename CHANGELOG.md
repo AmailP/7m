@@ -5,8 +5,12 @@
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
-  crest, 20 cm ruts down the far side, a 25 % camber, moguls, a mud chicane round a
-  banked hairpin, log steps of 15 to 25 cm and a banked hairpin home). Through the south
+  crest, 20 cm ruts down the far side, a 25 % camber, moguls, a mud chicane, a banked
+  hairpin of firm wet loam, log steps of 15 to 25 cm and a banked hairpin home). B lines,
+  longer gravel lanes with no penalty, go round the stations most cars cannot drive:
+  an east bypass round the sand berm's outside and beside the hill, crest and ruts (with
+  a link from the hill's foot), a lane beside the moguls, a clay lane beside the mud
+  chicane and a lane of ramped steps beside the logs. Every car gets round with a time. Through the south
   wall, the Test Yard: an asphalt driving-school course of ten challenges (start box,
   slalom, a lap of a wet pad with 0.71 of the dry grip, a drift exit gate, offset gates,
   a stop box, a full turn, a figure of eight, a hill start on a 12 % ramp, reversing
@@ -26,6 +30,10 @@
   stand up again for each run and lap. A run under way survives up to 10 s off its
   place's edge, in the lot or on the other place's ground. Y (gamepad d-pad up, or a
   wheel button bound to **restart run**) restarts the run.
+- R on the Scrub Loop and in the Test Yard puts the car down at the nearest safe spot on
+  the way (firm, level, clear of cones, posts and parked cars), facing the way round and
+  never past a line not yet crossed. With the clock running it costs 5 s and the run
+  goes on. Elsewhere R still puts the car back on its wheels where it is.
 - The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
   are unchanged (the same squeal, the same black marks). Off them there is no rubber
   squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,

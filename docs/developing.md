@@ -203,6 +203,14 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
+The Scrub Loop's report of every car over every section, on the A line and on each B line
+(slow, about three minutes on many cores; what the guide's [Scrub Loop](manual.md#the-scrub-loop)
+section quotes, with `a_fair_lap_for_every_car` for the lap times):
+
+```sh
+cargo test --release -p m7-app -- --ignored scrub_loop_station_table --nocapture
+```
+
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
 marks") have slow or file-writing checks of their own, all ignored by default. The
 `--autodrive` scripts keep process-wide state, so run these one at a time

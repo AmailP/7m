@@ -473,9 +473,37 @@ what a cross-track berm is).
 8. **Moguls**: 38 m of humps 30 cm high, set off one another so that they lift one wheel
    at a time.
 9. **Mud chicane**: 40 m of mud 15 cm deep over firm ground, through three cone gates
-   3 m wide set alternately left and right, then a tight banked right hairpin in the mud.
+   3 m wide set alternately left and right, then a tight banked right hairpin of firm
+   wet loam (3 cm of loose loam on a firm base).
 10. **Log steps**: three steps up of 15, 20 and 25 cm, 8 m apart, then a banked left
     hairpin down onto the home straight.
+
+**B lines.** Beside the stations most cars cannot drive there is a longer way round, a
+gravel lane 3 m wide: legal, with no penalty. A B line counts as coming to its
+station (each station's line runs on across it), so the lap keeps its time.
+
+- **East bypass** (the sand berm, the hill, the crest and the ruts): it forks right off
+  the straight 23 m before the berm, runs round the berm's outside and north beside the
+  hill, 22 m east of it, over a 2 m shoulder at 12 %, and comes back onto the track after
+  the ruts. A car that took the berm can join it from the hill's foot by a short link on
+  the right.
+- **Moguls lane**: a U-shaped lane left of the mogul field, about 30 m longer.
+- **Clay lane** (the mud chicane): a lane on the right of the chicane, 5 cm of clay over
+  a firm base, from the bend before it to the hairpin's inside.
+- **Logs lane**: a lane left of the log steps, the same three steps taken as ramps at 12 %.
+
+The splash and the camber have none: every car drives them.
+
+What the cars do, station by station (the game's own runs, `scrub_loop_station_table`
+and `a_fair_lap_for_every_car`, a cautious scripted driver, not a car's best): every car
+drives the splash, the camber and the moguls; the sand berm stops the cup hatchback on
+slicks and the saloon; only the 4x4 with the lever in climbs the hill and gets through
+the mud chicane; the logs stop the cup hatchback on either tyres. Every car drives every
+B line, the cup hatchback on slicks too (the clay lane's layer is thin, unlike the
+training area's clay strip). A lap on the B lines it needs took every car between about
+3:45 and 4:00. The moguls lane and the clay lane cost the 4x4 a few seconds over the A
+line; the bypass and the logs lane were as quick as that driver's careful A line, so
+whether they cost time depends on how hard the hill and the logs are driven.
 
 What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
 see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
@@ -543,11 +571,21 @@ clock, the penalties so far and the next station or challenge.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
   as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
-  tab) puts the car at the place's start, stands the cones up and clears the clock. R,
+  tab) puts the car at the place's start, stands the cones up and clears the clock.
   Backspace or a new car end a run. Off the edge of the place, into the lot or onto the
   other place's ground, a run under way goes on for 10 s (run wide and come back); after
   that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
+- **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
+  facing the way round, at the nearest safe spot on the way: on the centre line of the
+  track or of a B line (in the Test Yard on the way through the challenges' start
+  points), on firm level ground (not in the mud, the dry sand or the splash's dip, not
+  on a log step or the hill's slope) and at least 3 m from the cones, the posts and the
+  parked cars. That is usually within a few metres, at most a few tens. It never puts the
+  car past a station or challenge line it has not crossed, so pressing it again and again
+  never carries it forward. With the clock running each reset costs 5 s, counted in the
+  penalties, and the run goes on. Replay and rewind are unchanged. Elsewhere (the lot,
+  the training area, the roads) R puts the car back on its wheels where it is.
 - **Best times** per place and per car (the time with its penalties) and the furthest
   station on the loop are kept in `best_times.json` (see
   [Where your files live](#where-your-files-live)); the readout shows the best.
@@ -566,7 +604,8 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 
 That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
 row or the touch menu's) and Backspace (back to the start) put the car there, wherever
-you had driven to. R still puts the car back on its wheels where it is. The start
+you had driven to. R still puts the car back on its wheels where it is (on the Scrub
+Loop and in the Test Yard at a safe spot close by: see [Timed runs](#timed-runs)). The start
 belongs to the scene it was given for: on another scene (G) the car starts at that
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.

@@ -35,6 +35,7 @@ impl Plugin for CourseRunPlugin {
             note: None,
         })
         .init_resource::<RestartAsk>()
+        .init_resource::<ResetAsk>()
         .add_systems(
             Update,
             update_runs
@@ -48,6 +49,18 @@ impl Plugin for CourseRunPlugin {
 /// The restart key was pressed (set by `input`, taken here).
 #[derive(Resource, Default)]
 pub struct RestartAsk(pub bool);
+
+/// The reset key (R) was pressed with the car on the Scrub Loop's or the Test Yard's
+/// ground (set by `input`, taken here): the car goes to a safe spot nearby
+/// (`courses::Course::safe_spot`), a penalty if the clock runs, and the run goes on.
+#[derive(Resource, Default)]
+pub struct ResetAsk(pub bool);
+
+/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`).
+pub fn in_a_place(p: [f64; 2]) -> bool {
+    crate::circuit::Circuit::shared().area.holds(p[0], p[1])
+        || crate::test_yard::TestYard::shared().area.holds(p[0], p[1])
+}
 
 #[derive(Resource)]
 pub struct Runs {
@@ -174,16 +187,30 @@ fn new_run(runs: &Runs, k: usize) -> Option<(usize, Run)> {
     Some((k, Run::new(&runs.courses[k])))
 }
 
-/// One update after the physics (or a restart): pure apart from the resource.
+/// One update after the physics (or a restart): pure apart from the resource (tests).
+#[cfg(test)]
 pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
+    step_with(runs, sim, restart, false)
+}
+
+/// One update after the physics (or a restart, or the reset key (R) pressed on a place:
+/// `ResetAsk`): pure apart from the resource.
+pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, reset: bool) {
     if sim.road.is_some() {
         runs.run = None;
+        if reset {
+            sim.reset_in_place();
+        }
         return;
     }
     if runs.courses.is_empty() {
         runs.courses = courses::courses(sim.layout.lot_cones);
     }
     let o = observe(sim);
+    if reset {
+        reset_on_course(runs, sim, o.pos);
+        return;
+    }
     if restart {
         let k = runs
             .run
@@ -284,14 +311,47 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     }
 }
 
+/// R on a place: to the place's safe spot nearest the car (none past a line the run has
+/// not crossed), a penalty if its clock runs; the run goes on (the move ends nothing and
+/// crosses no line). Off the places: as anywhere else.
+fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
+    let Some(k) = runs.courses.iter().position(|c| c.holds(at)) else {
+        sim.reset_in_place();
+        return;
+    };
+    let course = &runs.courses[k];
+    let run = runs.run.as_mut().filter(|r| r.0 == k).map(|r| &mut r.1);
+    let step = run
+        .as_ref()
+        .filter(|r| r.phase == Phase::Running)
+        .map(|r| r.step);
+    let cones: Vec<[f64; 2]> = (0..course.cones.len())
+        .filter_map(|i| sim.cones.get(course.cone_offset + i))
+        .map(|c| [c.x.x, c.x.z])
+        .collect();
+    match course.safe_spot(at, step, &cones) {
+        Some((p, yaw)) => sim.teleport(p, yaw),
+        None => sim.reset_in_place(),
+    }
+    if let Some(run) = run {
+        run.reset();
+    }
+    // Not a jump: the run goes on.
+    runs.last_tick = Some((sim.ticks, sim.resets, sim.car_gen, sim.scene_gen));
+    runs.out_since = None;
+}
+
 fn update_runs(
     mut runs: ResMut<Runs>,
     mut sim: ResMut<SimRes>,
     mut ask: ResMut<RestartAsk>,
+    mut reset_ask: ResMut<ResetAsk>,
     flags: Res<crate::UiFlags>,
 ) {
-    let restart = std::mem::take(&mut ask.0) && !flags.paused && !flags.frozen;
-    step(&mut runs, &mut sim.0, restart);
+    let live = !flags.paused && !flags.frozen;
+    let restart = std::mem::take(&mut ask.0) && live;
+    let reset = std::mem::take(&mut reset_ask.0) && live;
+    step_with(&mut runs, &mut sim.0, restart, reset);
 }
 
 /// The readout's lines: place, clock and penalties, the next station, best and furthest.

@@ -2,8 +2,9 @@
 //! in it (plain data, no Bevy). A closed gravel lap of about 1.3 km with ten stations in
 //! order: the start/finish gate, a water splash, a sand berm, a 30 % hill climb with a
 //! stop box half way up, a blind 40 % crest, a rut valley down the far side, a 25 %
-//! camber traverse, a mogul field, a mud chicane round a banked hairpin and log steps
-//! with a banked hairpin onto the home straight.
+//! camber traverse, a mogul field, a mud chicane and a banked hairpin of firm wet loam,
+//! and log steps with a banked hairpin onto the home straight. B lines, longer gravel
+//! lanes, go round the stations most cars cannot drive (below).
 //!
 //! The ground is built from the training area's pieces (`training::Piece`): node
 //! lattices whose triangles are both the physics' ground and the drawn ground. The lap
@@ -40,10 +41,30 @@
 //! - Ruts: the training area's (`RUT_D` 20 cm, `RUT_TRACK`, `RUT_BOTTOM`) in its wet loam.
 //! - Moguls: humps of the training twister's pitch (`TWIST_P` along, `TWIST_T` across),
 //!   the holes filled: `MOGUL_A` high (a choice; checked to lift a wheel on the 4x4).
-//! - Mud: the training mud pit's (`SoilKind::Mud` 15 cm deep over firm ground).
+//! - Mud: the training mud pit's (`SoilKind::Mud` 15 cm deep over firm ground). In the
+//!   manner of a vehicle test ground's mud trough: a LEAD from memory, not a source; no
+//!   figure is taken from it.
+//! - Mud hairpin: firm wet loam, `HAIRPIN_LOAM` (3 cm) of `SoilKind::WetLoam` (Table
+//!   2.3's sandy loam at 43 %) over a firm base (a choice, measured: see the constant).
 //! - Sand berm: the dry sand (`SoilKind::DrySand`).
 //! - Log steps: 15, 20 and 25 cm, square faces over 2 cm as the training steps.
+//!
+//! B lines (all choices): 3 m gravel lanes (`LANE`), legal, with no penalty; each
+//! station line they stand in for runs on across them (`Station::alt`, `Gate::alt`).
+//! - East bypass (berm, hill, crest, ruts): forks `BYPASS_FORK` before the berm, round
+//!   its outside, north `BYPASS_W` east of the hill over a `SHOULDER` rise at the Test
+//!   Yard ramp's grade (12 %), back onto the track past the ruts (`BYPASS_BACK_S`); a link
+//!   from the hill's foot (`LINK_S`, corners `LINK_R`).
+//! - Moguls lane: a U on their left (`MOGUL_OUT`, `MOGUL_RUN`, corners `LANE_R`).
+//! - Clay lane (mud chicane): on its right, `SoilKind::Clay` (Table 2.3's clayey soil at
+//!   38 %) `CLAY_DEPTH` deep over firm ground, from `MUD_LANE_IN` round the bend before to
+//!   an apron inside the hairpin (`MUD_APRON`).
+//! - Logs lane: on their left, each step reached by a ramp at 12 % ending at its face.
+//! Whether a car should get through soft ground could be judged by the cone-index method
+//! of off-road mobility (vehicle against rating cone index): a LEAD from memory, not used
+//! for any figure here. Which car needs which line is measured (`course_tests`).
 
+use crate::test_yard::RAMP_GRADE;
 use crate::training::{
     ArcFrame, Area, Kind, Look, Piece, Turn, MUD_PIT_DEPTH, RUT_BOTTOM, RUT_D, RUT_TRACK, TWIST_P,
     TWIST_T,
@@ -92,6 +113,41 @@ pub const LOGS: [f64; 3] = [0.15, 0.20, 0.25];
 const FACE: f64 = 0.02;
 /// Radius of a start/finish post [m] (a steel post, as drawn).
 pub const POST_R: f64 = 0.15;
+/// B lines (see the module notes; choices): half width (3 m lanes), the radius of their
+/// corners' centre lines, and of the link's from the hill's foot.
+pub const LANE: f64 = 1.5;
+pub const LANE_R: f64 = 8.0;
+const LINK_R: f64 = 6.0;
+/// The east bypass's centre line, right of the hill's [m]: a lane off the track's edge,
+/// two corners and a metre between them. Its shoulder's bank toes then meet the hill's.
+pub const BYPASS_W: f64 = STD + LANE + 2.0 * LANE_R + 1.0;
+/// The bypass leaves the straight before the sand berm this far before it [m].
+const BYPASS_FORK: f64 = 23.0;
+/// Its shoulder: the rise [m] (a choice), at the Test Yard ramp's grade (`RAMP_GRADE`),
+/// from foot to foot along the hill's frame [m], the top between (where the crest's and
+/// the ruts' lines cross it).
+pub const SHOULDER: f64 = 2.0;
+const SHOULDER_S: [f64; 2] = [29.0, 79.0];
+/// Along the hill's frame [m]: the hill's line across the bypass (past the link's join),
+/// the bypass's way back onto the track (its corners clear of the ruts' banks), and the
+/// link's start.
+const HILL_ALT_S: f64 = 27.0;
+const BYPASS_BACK_S: f64 = 89.0;
+const LINK_S: f64 = 7.0;
+/// The mud chicane's B line: a clay layer this deep over firm ground [m] (a choice).
+pub const CLAY_DEPTH: f64 = 0.05;
+/// The loose loam on the mud hairpin's firm base [m]. A choice: at 10 cm (the hill's
+/// layer) no two-wheel-drive car turned the hairpin at full lock, at 5 cm all but the cup
+/// hatchback on slicks did (measured, the lap driver of `course_tests`); 3 cm.
+const HAIRPIN_LOAM: f64 = 0.03;
+/// The mud chicane's B line: from this far round the bend before it [m]; the mud
+/// hairpin's apron, where it joins: along, wide [m] (choices).
+const MUD_LANE_IN: f64 = 10.0;
+const MUD_APRON: (f64, f64) = (6.0, 5.0);
+/// The moguls' B line: the lane's run out from the track and along [m] (choices: it
+/// leaves in the wide run before the field and joins in the one after).
+const MOGUL_OUT: f64 = 6.0;
+const MOGUL_RUN: f64 = 28.0;
 
 /// One station of the lap: where its line crosses the track (from `a` on the left of
 /// the way round to `b` on the right) and the lap distance there.
@@ -108,13 +164,18 @@ pub struct Station {
     pub yaw: f64,
     /// The start point before it: on the centre line, facing along.
     pub start: [f64; 2],
+    /// Its line across its B line (left to right of the way along it), if it has one:
+    /// crossing it counts as crossing the station's line.
+    pub alt: Option<[[f64; 2]; 2]>,
 }
 
-/// A cone gate: two cones (left, right of the way through).
+/// A cone gate: two cones (left, right of the way through), and its line across the B
+/// line beside it (crossing it counts as going through), if there is one.
 #[derive(Clone, Copy, Debug)]
 pub struct Gate {
     pub a: [f64; 2],
     pub b: [f64; 2],
+    pub alt: Option<[[f64; 2]; 2]>,
 }
 
 /// The circuit: its ground, its stations in lap order, its cones and gates, its marks.
@@ -130,6 +191,18 @@ pub struct Circuit {
     pub posts: [[f64; 2]; 2],
     /// The lap's length along the centre line [m].
     pub length: f64,
+    /// The ways round, each a centre line with a point every metre in the way of travel:
+    /// the lap's (first, from the start line) and the B lines' (`Route`).
+    pub routes: Vec<Route>,
+}
+
+/// A way round: its centre line, a point every metre in the way of travel (the R key's
+/// safe spots lie on these: `courses::Course::safe_spot`).
+#[derive(Clone, Debug)]
+pub struct Route {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub key: &'static str,
+    pub pts: Vec<[f64; 2]>,
 }
 
 /// A zone of a frame: its s and w ranges and what it is.
@@ -167,6 +240,22 @@ fn mud() -> Ground {
     Ground::loose(
         Cover::Wetland.mu(),
         SoilKind::Mud.soil().with_depth(MUD_PIT_DEPTH),
+    )
+}
+/// The mud hairpin, firm wet loam: Table 2.3's sandy loam at 43 %, a layer
+/// `HAIRPIN_LOAM` deep over a driven-firm base.
+fn hairpin_loam() -> Ground {
+    Ground::loose(
+        Cover::Grass.mu(),
+        SoilKind::WetLoam.soil().with_depth(HAIRPIN_LOAM),
+    )
+}
+
+/// The mud chicane's B line: Table 2.3's clayey soil, `CLAY_DEPTH` deep over firm ground.
+fn lane_clay() -> Ground {
+    Ground::loose(
+        Cover::Wetland.mu(),
+        SoilKind::Clay.soil().with_depth(CLAY_DEPTH),
     )
 }
 
@@ -213,6 +302,8 @@ struct Turtle {
     th: f64,
     s: f64,
     pieces: Vec<Piece>,
+    /// The centre line every metre: (s, point, heading).
+    path: Vec<(f64, [f64; 2], f64)>,
 }
 
 /// A frame's geometry: straight, or bent `deg` degrees (+ right) on radius `r`.
@@ -307,6 +398,23 @@ impl Turtle {
                 arc,
             ));
         }
+        // The centre line every metre.
+        let m = len.ceil() as usize;
+        for i in 0..m {
+            let u = len * i as f64 / m as f64;
+            let (q, th) = match bend {
+                Bend::Straight => (self.ahead(u, 0.0), self.th),
+                Bend::Arc { r, deg } => {
+                    let a = arc.unwrap();
+                    let phi = a.phi0 + a.d * u / r;
+                    (
+                        [a.c[0] + r * phi.cos(), a.c[1] + r * phi.sin()],
+                        self.th + deg.signum() * u / r,
+                    )
+                }
+            };
+            self.path.push((self.s + u, q, th));
+        }
         // Advance.
         match bend {
             Bend::Straight => {
@@ -340,8 +448,69 @@ impl Turtle {
             // (Yaw turns +X towards −Z.)
             yaw: -self.th,
             start: self.ahead(ds - back, 0.0),
+            alt: None,
         }
     }
+
+    /// A turtle for a B line, at `p` heading `th`.
+    fn at(p: [f64; 2], th: f64) -> Turtle {
+        Turtle {
+            p,
+            th,
+            s: 0.0,
+            pieces: Vec::new(),
+            path: Vec::new(),
+        }
+    }
+
+    /// The centre line's points from `s0` to `s1` (along this turtle's way), moved `w` to
+    /// the right: a lane beside the track inside its frames.
+    fn beside(&self, s0: f64, s1: f64, w: f64) -> Vec<[f64; 2]> {
+        self.path
+            .iter()
+            .filter(|q| q.0 >= s0 - 1e-9 && q.0 <= s1 + 1e-9)
+            .map(|&(_, p, th)| [p[0] - w * th.sin(), p[1] + w * th.cos()])
+            .collect()
+    }
+
+    /// How far ahead of the turtle `q` is, along its heading.
+    fn along(&self, q: [f64; 2]) -> f64 {
+        (q[0] - self.p[0]) * self.th.cos() + (q[1] - self.p[1]) * self.th.sin()
+    }
+
+    /// The line across a straight at `ds` ahead from `w0` to `w1` (left to right).
+    fn across(&self, ds: f64, w0: f64, w1: f64) -> [[f64; 2]; 2] {
+        [self.ahead(ds, w0), self.ahead(ds, w1)]
+    }
+}
+
+/// A B line's flat lane, `LANE` either side, one ground: a straight or a bend.
+fn lane(t: &mut Turtle, bend: Bend, len: f64, key: &'static str, look: Look, ground: Ground) {
+    let ds = match bend {
+        Bend::Straight => len,
+        Bend::Arc { .. } => 1.5,
+    };
+    t.frame(
+        bend,
+        len,
+        ds,
+        &[],
+        &[],
+        |_, _| 0.0,
+        &[zone([0.0, len], [-LANE, LANE], key, look, ground)],
+    );
+}
+
+/// A B line's 90° corner: left (`deg` −90) or right (+90), on `LANE_R` unless given.
+fn corner(t: &mut Turtle, deg: f64, r: f64, key: &'static str) {
+    lane(
+        t,
+        Bend::Arc { r, deg },
+        r * deg.abs().to_radians(),
+        key,
+        Look::Gravel,
+        gravel(),
+    );
 }
 
 /// Flat track `half` either side, gravel, a straight or bend.
@@ -369,7 +538,10 @@ fn plain(t: &mut Turtle, bend: Bend, len: f64, half: f64) {
 }
 
 /// A banked bend: flat track `half` either side, the berm on the outside from `half − 1`
-/// (its toe), tapering in and out. `ground`/`look` for the whole width.
+/// (its toe), tapering in and out. `ground`/`look` for the whole width. `apron`: flat
+/// ground of the same kind on the inside, (along from the start, width past the track's
+/// edge), where a B line beside the way in joins.
+#[allow(clippy::too_many_arguments)]
 fn banked(
     t: &mut Turtle,
     r: f64,
@@ -379,6 +551,7 @@ fn banked(
     look: Look,
     ground: Ground,
     rise: Option<(f64, f64)>,
+    apron: Option<(f64, f64)>,
 ) {
     let len = r * deg.abs().to_radians();
     // Outside: +w on a left bend, −w on a right one.
@@ -432,15 +605,111 @@ fn banked(
         };
         plain + taper(s, len, BERM_TAPER) * (bermed - plain)
     };
-    t.frame(
-        Bend::Arc { r, deg },
+    let mut zones = vec![zone([0.0, len], [wmin, wmax], key, look, ground)];
+    let mut sb = vec![BERM_TAPER, len - BERM_TAPER];
+    if let Some((al, aw)) = apron {
+        // (Only on a level bend: no inside bank to meet.)
+        assert!(inner == 0.0 && al < len);
+        let wa = if out > 0.0 {
+            [-half - aw, -half]
+        } else {
+            [half, half + aw]
+        };
+        zones.push(zone([0.0, al], wa, key, look, ground));
+        sb.push(al);
+    }
+    t.frame(Bend::Arc { r, deg }, len, 1.0, &sb, &w, h, &zones);
+}
+
+/// The east bypass, the B line of the sand berm, the hill, the crest and the ruts: off
+/// the straight before the berm to the right, round the outside of the berm, north up
+/// the hill's east side over a shoulder at the Test Yard ramp's grade, and back onto the
+/// track past the ruts; and a link onto it from the track at the hill's foot, for a car
+/// that took the berm. `pre`: the turtle at the berm's start; `h0`: at the hill frame's.
+/// Its pieces into `pieces`, its ways into `routes`; returns the berm's line across it.
+fn east_bypass(
+    pieces: &mut Vec<Piece>,
+    routes: &mut Vec<Route>,
+    pre: &Turtle,
+    h0: &Turtle,
+) -> [[f64; 2]; 2] {
+    const KEY: &str = "circuit-b-east";
+    let flat = |t: &mut Turtle, len: f64| lane(t, Bend::Straight, len, KEY, Look::Gravel, gravel());
+    // Off the track's edge, a jog out past the berm's foot, east past the berm.
+    let mut e = Turtle::at(pre.ahead(-BYPASS_FORK, STD + LANE), pre.th);
+    flat(&mut e, 2.0);
+    corner(&mut e, 90.0, LANE_R, KEY);
+    flat(&mut e, 1.0);
+    corner(&mut e, -90.0, LANE_R, KEY);
+    let berm_line = e.across(BYPASS_FORK - 2.0 - 2.0 * LANE_R, -LANE - 1.0, LANE + 1.0);
+    let run = e.along(h0.ahead(0.0, BYPASS_W)) - LANE_R;
+    flat(&mut e, run);
+    corner(&mut e, -90.0, LANE_R, KEY);
+    // North beside the hill: flat, the shoulder (banks down to the land either side),
+    // flat again to the corners back.
+    let off = e.along(h0.p);
+    let len = e.along(h0.ahead(BYPASS_BACK_S, BYPASS_W));
+    let g = RAMP_GRADE;
+    let u = [
+        off + SHOULDER_S[0],
+        off + SHOULDER_S[0] + SHOULDER / g,
+        off + SHOULDER_S[1] - SHOULDER / g,
+        off + SHOULDER_S[1],
+    ];
+    let y = move |s: f64| {
+        SHOULDER
+            * ((s - u[0]) / (u[1] - u[0]))
+                .min((u[3] - s) / (u[3] - u[2]))
+                .clamp(0.0, 1.0)
+    };
+    let bw = SHOULDER / BANK;
+    e.frame(
+        Bend::Straight,
         len,
-        1.0,
-        &[BERM_TAPER, len - BERM_TAPER],
-        &w,
-        h,
-        &[zone([0.0, len], [wmin, wmax], key, look, ground)],
+        len,
+        &u,
+        &[],
+        move |s, w| y(s) * ((LANE + bw - w.abs()) / bw).clamp(0.0, 1.0),
+        &[
+            zone([0.0, len], [-LANE, LANE], KEY, Look::Gravel, gravel()),
+            zone(
+                [u[0], u[3]],
+                [-LANE - bw, -LANE],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ),
+            zone(
+                [u[0], u[3]],
+                [LANE, LANE + bw],
+                "circuit-bank",
+                Look::Scrub,
+                scrub(),
+            ),
+        ],
     );
+    // Back left onto the track and alongside it.
+    corner(&mut e, -90.0, LANE_R, KEY);
+    flat(&mut e, BYPASS_W - (STD + LANE) - 2.0 * LANE_R);
+    corner(&mut e, 90.0, LANE_R, KEY);
+    flat(&mut e, 2.0);
+    // The link: off the track's edge at the hill's foot, right, east, left, alongside
+    // the bypass's lane (sharing its edge) until before the shoulder.
+    let mut k = Turtle::at(h0.ahead(LINK_S, STD + LANE), h0.th);
+    flat(&mut k, 1.0);
+    corner(&mut k, 90.0, LINK_R, KEY);
+    flat(&mut k, BYPASS_W - 2.0 * LANE - (STD + LANE) - 2.0 * LINK_R);
+    corner(&mut k, -90.0, LINK_R, KEY);
+    flat(&mut k, HILL_ALT_S - 2.0 - LINK_S - 1.0 - 2.0 * LINK_R);
+    debug_assert!(HILL_ALT_S < SHOULDER_S[0]);
+    for (key, t) in [("b-east", e), ("b-link", k)] {
+        pieces.extend(t.pieces);
+        routes.push(Route {
+            key,
+            pts: t.path.iter().map(|q| q.1).collect(),
+        });
+    }
+    berm_line
 }
 
 impl Circuit {
@@ -456,11 +725,13 @@ impl Circuit {
             th: FRAC_PI_2,
             s: 0.0,
             pieces: Vec::new(),
+            path: Vec::new(),
         };
         let mut st = Vec::new();
         let mut cones = Vec::new();
         let mut gates = Vec::new();
         let mut lines = Vec::new();
+        let mut b_routes = Vec::new();
 
         // 1. Start/finish: the home straight south from the line.
         st.push(t.station("start", "START/FINISH", 0.0, WIDE, 15.0));
@@ -518,7 +789,9 @@ impl Circuit {
         plain(&mut t, Bend::Straight, to_berm, STD);
 
         // 3. Sand berm: a long banked left bend of dry sand.
+        let pre_berm = Turtle::at(t.p, t.th);
         st.push(t.station("sand-berm", "SAND BERM", 0.0, STD, 15.0));
+        let berm_at = st.len() - 1;
         banked(
             &mut t,
             35.0,
@@ -528,13 +801,20 @@ impl Circuit {
             Look::DrySand,
             Ground::loose(Cover::Sand.mu(), SoilKind::DrySand.soil()),
             None,
+            None,
         );
 
         // 4.-6. The hill: north, its foot 20 m on.
         let hill = Hill::new();
+        let h0 = Turtle::at(t.p, t.th);
+        // The stations' lines across the east bypass (`east_bypass`).
+        let by = |ds: f64| Some(h0.across(ds, BYPASS_W - LANE - 1.0, BYPASS_W + LANE + 1.0));
         st.push(t.station("hill", "HILL 30%", hill.foot, STD, 15.0));
+        st.last_mut().unwrap().alt = by(HILL_ALT_S);
         st.push(t.station("crest", "CREST 40%", hill.top - hill.crest_run, STD, 15.0));
+        st.last_mut().unwrap().alt = by(hill.top - hill.crest_run);
         st.push(t.station("ruts", "RUTS", hill.ruts[0], SINGLE, 2.0));
+        st.last_mut().unwrap().alt = by(hill.ruts[0]);
         // The stop box: half way up the 30 % run, 6 m long, the track's width.
         {
             let mid = hill.climb_mid();
@@ -546,6 +826,9 @@ impl Circuit {
             }
         }
         hill.build(&mut t);
+        // The sand berm's and the hill's B line: round the outside of the berm and up the
+        // hill's east side over a shoulder, with a link from the hill's foot.
+        st[berm_at].alt = Some(east_bypass(&mut t.pieces, &mut b_routes, &pre_berm, &h0));
         plain(
             &mut t,
             Bend::Arc {
@@ -616,6 +899,29 @@ impl Circuit {
         plain(&mut t, Bend::Straight, 15.0, WIDE);
         st.push(t.station("moguls", "MOGULS", 0.0, WIDE, 12.0));
         {
+            // Its B line: a lane round the left of the field, out and back.
+            const KEY: &str = "circuit-b-moguls";
+            let flat = |t: &mut Turtle, len: f64| {
+                lane(t, Bend::Straight, len, KEY, Look::Gravel, gravel())
+            };
+            let mut m = Turtle::at(t.ahead(-14.0, -WIDE - LANE), t.th);
+            flat(&mut m, 1.0);
+            corner(&mut m, -90.0, LANE_R, KEY);
+            flat(&mut m, MOGUL_OUT);
+            corner(&mut m, 90.0, LANE_R, KEY);
+            st.last_mut().unwrap().alt = Some(m.across(0.5 * MOGUL_RUN, -LANE - 1.0, LANE + 1.0));
+            flat(&mut m, MOGUL_RUN);
+            corner(&mut m, 90.0, LANE_R, KEY);
+            flat(&mut m, MOGUL_OUT);
+            corner(&mut m, -90.0, LANE_R, KEY);
+            flat(&mut m, 1.0);
+            t.pieces.extend(m.pieces);
+            b_routes.push(Route {
+                key: "b-moguls",
+                pts: m.path.iter().map(|q| q.1).collect(),
+            });
+        }
+        {
             let n = 16;
             let len = TWIST_P * n as f64;
             let half = 4.0 * TWIST_T;
@@ -667,26 +973,58 @@ impl Circuit {
         plain(&mut t, Bend::Straight, 15.0, WIDE);
         let to_turn = t.p[0] - 182.0;
         plain(&mut t, Bend::Straight, to_turn, STD);
-        plain(
-            &mut t,
-            Bend::Arc {
-                r: 20.0,
-                deg: -90.0,
-            },
-            20.0 * FRAC_PI_2,
-            STD,
-        );
+        // The bend into the mud, the mud chicane's B line on its outside over its last
+        // metres (gravel).
+        let mud_lane_s0 = t.s + 20.0 * FRAC_PI_2 - MUD_LANE_IN;
+        {
+            let len = 20.0 * FRAC_PI_2;
+            t.frame(
+                Bend::Arc {
+                    r: 20.0,
+                    deg: -90.0,
+                },
+                len,
+                1.5,
+                &[],
+                &[],
+                |_, _| 0.0,
+                &[
+                    zone(
+                        [0.0, len],
+                        [-STD, STD],
+                        "circuit-track",
+                        Look::Gravel,
+                        gravel(),
+                    ),
+                    zone(
+                        [len - MUD_LANE_IN, len],
+                        [STD, STD + 2.0 * LANE],
+                        "circuit-b-mud",
+                        Look::Gravel,
+                        gravel(),
+                    ),
+                ],
+            );
+        }
 
         // 9. Mud chicane: 40 m of mud 15 cm deep, three cone gates set off the line, then
         //    a tight banked right hairpin on 3 m single track.
         st.push(t.station("mud", "MUD CHICANE", 0.0, STD, 2.0));
+        // Its B line on the right: 3 m of clay beside the mud, joining the hairpin on its
+        // inside. Its lines across the lane: the station's and the gates'.
+        let mud_lane = |t: &Turtle, s: f64| Some(t.across(s, STD, STD + 2.0 * LANE + 1.0));
+        st.last_mut().unwrap().alt = mud_lane(&t, 0.5);
         {
             let len = 40.0;
             for (k, off) in [(0, -1.3), (1, 1.3), (2, -1.3)] {
                 let s = 10.0 + 10.0 * k as f64;
                 let (a, b) = (t.ahead(s, off - 1.5), t.ahead(s, off + 1.5));
                 cones.extend([a, b]);
-                gates.push(Gate { a, b });
+                gates.push(Gate {
+                    a,
+                    b,
+                    alt: mud_lane(&t, s),
+                });
             }
             t.frame(
                 Bend::Straight,
@@ -695,24 +1033,32 @@ impl Circuit {
                 &[],
                 &[],
                 |_, _| 0.0,
-                &[zone(
-                    [0.0, len],
-                    [-STD, STD],
-                    "circuit-mud",
-                    Look::Mud,
-                    mud(),
-                )],
+                &[
+                    zone([0.0, len], [-STD, STD], "circuit-mud", Look::Mud, mud()),
+                    zone(
+                        [0.0, len],
+                        [STD, STD + 2.0 * LANE],
+                        "circuit-b-mud",
+                        Look::Clay,
+                        lane_clay(),
+                    ),
+                ],
             );
         }
+        b_routes.push(Route {
+            key: "b-mud",
+            pts: t.beside(mud_lane_s0, t.s, STD + LANE),
+        });
         banked(
             &mut t,
             9.0,
             180.0,
             SINGLE,
             "circuit-mud-hairpin",
-            Look::Mud,
-            mud(),
+            Look::Loam,
+            hairpin_loam(),
             None,
+            Some(MUD_APRON),
         );
 
         // 10. Log steps up (15, 20, 25 cm) north, then a banked left hairpin falling back
@@ -730,16 +1076,53 @@ impl Circuit {
                 y
             };
             let top: f64 = LOGS.iter().sum();
+            // The B line on the left: a lane with each step ramped at the Test Yard
+            // ramp's grade, each ramp ending where its log's face does (level with the
+            // logs between), joined to the track by a strip as wide as the bank it
+            // replaces (sloping where a ramp runs ahead of a log). Past the last step it
+            // runs level with the top, then falls at the bank's slope to meet the log
+            // hairpin's inside bank at the frame's end: a car merges onto the top first.
+            let blend = top / BANK;
+            let lane_in = -STD - blend;
+            let lane_out = lane_in - 2.0 * LANE;
+            let yb = move |s: f64| {
+                let mut y = 0.0;
+                for (k, d) in LOGS.iter().enumerate() {
+                    let end = 8.0 * (k + 1) as f64 + FACE;
+                    let run = d / RAMP_GRADE;
+                    y += d * ((s - end + run) / run).clamp(0.0, 1.0);
+                }
+                y.min(BANK * (len - s)).max(0.0)
+            };
+            st.last_mut().unwrap().alt = Some(t.across(0.5, lane_out - 1.0, -STD));
             let mut sb = Vec::new();
-            let mut w: Vec<f64> = vec![-STD, STD];
+            let mut w: Vec<f64> = vec![-STD, STD, lane_in, lane_out, lane_out - blend];
             let mut acc = 0.0;
             for (k, d) in LOGS.iter().enumerate() {
                 let at = 8.0 * (k + 1) as f64;
-                sb.extend([at, at + FACE]);
+                sb.extend([at, at + FACE, at + FACE - d / RAMP_GRADE]);
                 acc += d;
-                w.extend([-STD - acc / BANK, STD + acc / BANK]);
+                w.push(STD + acc / BANK);
             }
-            let h = move |s: f64, w: f64| (y(s) - BANK * (w.abs() - STD).max(0.0)).max(0.0);
+            sb.extend([len - blend]);
+            let h = move |s: f64, w: f64| {
+                if w >= -STD {
+                    (y(s) - BANK * (w.abs() - STD).max(0.0)).max(0.0)
+                } else if w >= lane_in {
+                    let f = (-STD - w) / blend;
+                    y(s) * (1.0 - f) + yb(s) * f
+                } else {
+                    yb(s) * ((w - lane_out + blend) / blend).clamp(0.0, 1.0)
+                }
+            };
+            b_routes.push(Route {
+                key: "b-logs",
+                // (From a metre before the station's line, which its line across the
+                // lane crosses half a metre on.)
+                pts: (-1..=38)
+                    .map(|k| t.ahead(k as f64, lane_in - LANE))
+                    .collect(),
+            });
             let mut zones = Vec::new();
             let bank = STD + top / BANK;
             let mut s0 = 0.0;
@@ -770,7 +1153,14 @@ impl Circuit {
             ));
             zones.push(zone(
                 [0.0, len],
-                [-bank, -STD],
+                [lane_out, -STD],
+                "circuit-b-logs",
+                Look::Gravel,
+                gravel(),
+            ));
+            zones.push(zone(
+                [0.0, len],
+                [lane_out - blend, lane_out],
                 "circuit-bank",
                 Look::Scrub,
                 scrub(),
@@ -792,6 +1182,7 @@ impl Circuit {
                 Look::Gravel,
                 gravel(),
                 Some((top, 0.0)),
+                None,
             );
         }
         // Home straight back to the line.
@@ -826,6 +1217,12 @@ impl Circuit {
             lines,
             posts,
             length,
+            routes: std::iter::once(Route {
+                key: "main",
+                pts: t.path.iter().map(|q| q.1).collect(),
+            })
+            .chain(b_routes)
+            .collect(),
         }
     }
 
