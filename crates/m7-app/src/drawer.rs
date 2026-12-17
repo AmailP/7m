@@ -330,14 +330,18 @@ impl Default for DrawerModel {
             setups_dir: control::default_setups_dir(),
             kb: KeyEdit::default(),
             car_gen: 0,
-            kind: CarKind::Roadster,
+            kind: CarKind::default(),
         }
     }
 }
 
 impl DrawerModel {
-    fn current(p: &CarParams) -> Vec<f64> {
-        tuning::all().iter().map(|t| (t.get)(p)).collect()
+    /// Every entry's value on the driven car (another car's own: 0).
+    fn current(sim: &Sim) -> Vec<f64> {
+        let p = sim.car.params();
+        (0..tuning::all().len())
+            .map(|i| tuning::value_on(i, sim.kind, p))
+            .collect()
     }
 
     /// Value to show for entry `idx`: the pending value while a rebuild change is held.
@@ -367,7 +371,7 @@ impl DrawerModel {
         }
         let r = control::apply_changes(sim, &[(t.name, value)]);
         // Our own change: do not flash it.
-        self.seen = Self::current(sim.car.params());
+        self.seen = Self::current(sim);
         match r {
             Ok(_) => {
                 if self.message.as_ref().is_some_and(|m| m.2) {
@@ -419,10 +423,10 @@ impl DrawerModel {
             self.car_gen = sim.car_gen;
             self.kind = sim.kind;
             self.pending = None;
-            self.seen = Self::current(sim.car.params());
+            self.seen = Self::current(sim);
             self.setups_loaded = false;
             if let Tab::Group(g) = self.tab {
-                if !tuning::for_car(sim.car.params()).any(|(_, t)| t.group == g) {
+                if !tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| t.group == g) {
                     self.tab = Tab::Setups;
                 }
             }
@@ -432,7 +436,7 @@ impl DrawerModel {
                 self.flush(sim, now);
             }
         }
-        let cur = Self::current(sim.car.params());
+        let cur = Self::current(sim);
         if self.seen.len() == cur.len() {
             for (i, (a, b)) in self.seen.iter().zip(&cur).enumerate() {
                 if (a - b).abs() > 1e-12 * b.abs().max(1.0) {
@@ -467,7 +471,7 @@ impl DrawerModel {
         };
         let r = control::handle(&mut ctx, &req);
         // Changes made here are ours: do not flash every row after a load / reset.
-        self.seen = Self::current(sim.car.params());
+        self.seen = Self::current(sim);
         if r["ok"] == false {
             self.set_message(
                 r["error"].as_str().unwrap_or("error").to_string(),
@@ -490,12 +494,10 @@ impl DrawerModel {
         if sim.kind == kind {
             return;
         }
-        sim.set_car(kind);
+        let saved = crate::input::choose_car(sim, kind, persist);
         self.update(sim, now, false);
-        if persist {
-            if let Err(e) = crate::cars::save_to(&crate::cars::file(), kind) {
-                self.set_message(e, now, true);
-            }
+        if let Err(e) = saved {
+            self.set_message(e, now, true);
         }
     }
 }
@@ -503,14 +505,14 @@ impl DrawerModel {
 // ---------------------------------------------------------------------------------------
 // Look
 
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 140, 13);
-const YELLOW: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
-const TEXT: egui::Color32 = egui::Color32::from_rgb(242, 242, 247);
-const DIM: egui::Color32 = egui::Color32::from_rgb(178, 184, 204);
+pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 140, 13);
+pub(crate) const YELLOW: egui::Color32 = egui::Color32::from_rgb(255, 217, 51);
+pub(crate) const TEXT: egui::Color32 = egui::Color32::from_rgb(242, 242, 247);
+pub(crate) const DIM: egui::Color32 = egui::Color32::from_rgb(178, 184, 204);
 const REBUILD: egui::Color32 = egui::Color32::from_rgb(110, 170, 255);
 const ERROR: egui::Color32 = egui::Color32::from_rgb(255, 90, 70);
-const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 242);
-const WIDGET: egui::Color32 = egui::Color32::from_rgb(56, 60, 82);
+pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 242);
+pub(crate) const WIDGET: egui::Color32 = egui::Color32::from_rgb(56, 60, 82);
 
 fn setup_style(ctx: &egui::Context) {
     // The HUD's font (Bevy's default Fira Mono) first, egui's fonts as fallback for symbols.
@@ -576,6 +578,7 @@ pub(crate) fn drawer_ui(
     mut gfx: ResMut<crate::quality::Graphics>,
     flags: Res<crate::UiFlags>,
     choice: Res<crate::cars::CarChoice>,
+    touch: Res<crate::touch_view::TouchMode>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -584,6 +587,11 @@ pub(crate) fn drawer_ui(
         *styled = true;
     }
     let now = time.elapsed_secs_f64();
+    // On the touch layer the drawer stays shut (no Tab, F2 or edge handle): the touch menu
+    // has the car and scene choices, and the drawer's rows are not made for fingers.
+    if touch.enabled {
+        model.open = false;
+    }
     // The Keyboard tab waiting for a key: the next key pressed is the one (fixed keys are
     // refused there, Esc cancels), and no game key acts on it (`UiCapture`).
     if model.kb.capture.is_some() && (!model.open || model.tab != Tab::Keyboard) {
@@ -598,7 +606,7 @@ pub(crate) fn drawer_ui(
         }
     }
     // (Note mode has the keys.)
-    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing;
+    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing && !touch.enabled;
     if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
@@ -651,7 +659,7 @@ pub(crate) fn drawer_ui(
                         );
                     });
             });
-    } else {
+    } else if !touch.enabled {
         // Edge handle.
         egui::Area::new(egui::Id::new("setup_handle"))
             .anchor(egui::Align2::RIGHT_CENTER, [0.0, -60.0])
@@ -716,7 +724,7 @@ fn drawer_contents(
                 .color(YELLOW)
                 .strong(),
         );
-        let changed = tuning::for_car(sim.car.params())
+        let changed = tuning::for_car(sim.kind, sim.car.params())
             .filter(|(_, t)| control::differs(t, sim.car.params(), def.of(t)))
             .count();
         ui.label(
@@ -743,12 +751,12 @@ fn drawer_contents(
             // (A tab with nothing this car has is left out: the hatchback 4x4's open
             // differentials have no settings.)
             if let Tab::Group(g) = tab {
-                if !tuning::for_car(sim.car.params()).any(|(_, t)| t.group == g) {
+                if !tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| t.group == g) {
                     continue;
                 }
             }
             let changed = match tab {
-                Tab::Group(g) => tuning::for_car(sim.car.params()).any(|(_, t)| {
+                Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
                     t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
                 Tab::Setups | Tab::Controller => false,
@@ -780,7 +788,7 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (idx, t) in tuning::for_car(&sim.car.params().clone()) {
+                    for (idx, t) in tuning::for_car(sim.kind, &sim.car.params().clone()) {
                         if t.group == g {
                             row(ui, model, sim, idx, t, def.of(t), now);
                         }
@@ -943,8 +951,11 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
         ))
         .small(),
     );
-    // (The web build keeps them in browser storage: no folder to open.)
-    if !cfg!(target_arch = "wasm32") && ui.small_button("Open setups folder").clicked() {
+    // (The web build keeps them in browser storage: no folder to open. iOS has no opener:
+    // the Files app shows the folder.)
+    if !cfg!(any(target_arch = "wasm32", target_os = "ios"))
+        && ui.small_button("Open setups folder").clicked()
+    {
         let _ = std::fs::create_dir_all(&dir);
         let opener = if cfg!(target_os = "macos") {
             "open"
@@ -986,140 +997,40 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
             }
         });
     }
-    if sim.kind.crash_box() {
-        // The city car's options: who matches the revs, its paint (the cabin's
-        // dashboard is the body's colour) and its fabric roof. Saved with the car chosen.
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Gear changes").size(12.0));
-            let on = sim.shift_assist;
-            if ui
-                .selectable_label(on, "assisted")
-                .on_hover_text("no synchromesh: the car double-declutches and matches the revs for you (a change takes 1 to 2 s)")
-                .clicked()
-                && !on
+    // The car's own options (`cars::CarDef::options`: the city car's gear changes, tyres,
+    // paint and sunroof; the cup hatchback's tyres, engine and livery), one row each.
+    // Saved with the car chosen.
+    let mut changed = false;
+    for (i, o) in sim.kind.def().options.iter().enumerate() {
+        let row = |ui: &mut egui::Ui| {
+            ui.label(egui::RichText::new(o.label).size(12.0));
+            let cur = crate::cars::options::current(sim, i);
+            for (j, (label, hover)) in crate::cars::options::choices(sim, i)
+                .into_iter()
+                .enumerate()
             {
-                sim.set_shift_assist(true);
-                changed = true;
-            }
-            if ui
-                .selectable_label(!on, "by hand")
-                .on_hover_text("the lever does only what you do: shift once for neutral, bring the engine to the next gear's speed, shift again (see the manual)")
-                .clicked()
-                && on
-            {
-                sim.set_shift_assist(false);
-                changed = true;
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Tyres").size(12.0));
-            let cur = tuning::city_tyres(sim.car.params());
-            for set in tuning::CityTyres::ALL {
-                if ui
-                    .selectable_label(cur == Some(set), set.name())
-                    .on_hover_text("fit this set to all four wheels at the present pressures (kept in a saved setup)")
-                    .clicked()
-                    && cur != Some(set)
-                {
-                    let mut p = sim.car.params().clone();
-                    tuning::fit_city_tyres(&mut p, set);
-                    if let Err(e) = sim.apply_params(p) {
-                        model.set_message(e, now, true);
+                let r = ui.selectable_label(cur == Some(j), label);
+                let r = match hover {
+                    Some(h) => r.on_hover_text(h),
+                    None => r,
+                };
+                if r.clicked() && cur != Some(j) {
+                    match crate::cars::options::choose(sim, i, j) {
+                        Ok(save) => changed |= save,
+                        Err(e) => model.set_message(e, now, true),
                     }
                 }
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Paint").size(12.0));
-            let cur = crate::cars::city_car_colour();
-            for (i, (name, _)) in crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS].iter().enumerate() {
-                if ui.selectable_label(cur == i, name.replace('_', " ")).clicked() && cur != i {
-                    crate::cars::set_city_paint(i);
-                    changed = true;
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Sunroof").size(12.0));
-            let open = crate::cars::city_sunroof_open();
-            if ui
-                .selectable_label(!open, "closed")
-                .on_hover_text("the fabric roof drawn forward and clipped to the screen's top")
-                .clicked()
-                && open
-            {
-                crate::cars::set_city_sunroof(false);
-                changed = true;
-            }
-            if ui
-                .selectable_label(open, "open")
-                .on_hover_text("the fabric roof folded back over the rear seats (the sunroof key does the same)")
-                .clicked()
-                && !open
-            {
-                crate::cars::set_city_sunroof(true);
-                changed = true;
-            }
-        });
-        if changed && persist {
-            let o = crate::cars::city_options_now(sim.shift_assist);
-            if let Err(e) = crate::cars::save_options_to(&crate::cars::file(), o) {
-                model.set_message(e, now, true);
-            }
+        };
+        if o.wrap {
+            ui.horizontal_wrapped(row);
+        } else {
+            ui.horizontal(row);
         }
     }
-    if sim.kind == CarKind::CupHatchback {
-        // The cup hatchback's options: tyres, engine, livery. Saved with the car chosen.
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Tyres").size(12.0));
-            let cur = tuning::cup_tyres(sim.car.params());
-            for set in tuning::CupTyres::ALL {
-                if ui
-                    .selectable_label(cur == Some(set), set.name())
-                    .on_hover_text("fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)")
-                    .clicked()
-                    && cur != Some(set)
-                {
-                    // (Saved by `cars::save_cup_options_on_change`.)
-                    if let Err(e) = sim.set_cup_tyres(set) {
-                        model.set_message(e, now, true);
-                    }
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Engine").size(12.0));
-            let cur = control::engine_code(&sim.car.params().engine);
-            for &(code, text) in CarKind::CupHatchback.engines() {
-                if ui
-                    .selectable_label(cur == code, text)
-                    .on_hover_text("swap the engine (the engine key does the same; saved for the next run)")
-                    .clicked()
-                    && cur != code
-                {
-                    if let Err(e) = sim.set_cup_engine(code) {
-                        model.set_message(e, now, true);
-                    }
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Livery").size(12.0));
-            let cur = crate::cars::cup_livery();
-            for (i, (name, _)) in crate::vehicles::PALETTE.iter().enumerate() {
-                if ui.selectable_label(cur == i, name.replace('_', " ")).clicked() && cur != i {
-                    crate::cars::set_cup_livery(i);
-                    changed = true;
-                }
-            }
-        });
-        if changed && persist {
-            let o = crate::cars::cup_options_now(sim);
-            if let Err(e) = crate::cars::save_cup_options_to(&crate::cars::file(), o) {
-                model.set_message(e, now, true);
-            }
+    if changed && persist {
+        if let Err(e) = crate::cars::options::save_now(sim.kind, sim) {
+            model.set_message(e, now, true);
         }
     }
 }
@@ -1242,7 +1153,7 @@ fn setups_tab(
     ui.label(egui::RichText::new("Changed from default").color(DIM));
     let def = control::defaults(kind, sim.car.params());
     let mut any = false;
-    for (idx, t) in tuning::for_car(&sim.car.params().clone()) {
+    for (idx, t) in tuning::for_car(sim.kind, &sim.car.params().clone()) {
         if !control::differs(t, sim.car.params(), def.of(t)) {
             continue;
         }
@@ -2152,11 +2063,88 @@ mod tests {
         assert!(kb.message.as_ref().is_some_and(|x| x.0.contains("replay")));
     }
 
+    /// The rows an outside change flashes on car `kind` (`change`: through the MCP path).
+    fn flashed_after(kind: CarKind, change: (&str, f64)) -> Vec<usize> {
+        let mut sim = Sim::new();
+        sim.set_car(kind);
+        let mut m = DrawerModel {
+            setups_dir: std::env::temp_dir().join(format!("m7-drawer-own-{}", std::process::id())),
+            ..Default::default()
+        };
+        m.update(&mut sim, 0.0, false);
+        m.update(&mut sim, 1.0, false);
+        control::apply_changes(&mut sim, &[change]).unwrap();
+        m.update(&mut sim, 2.0, false);
+        (0..tuning::all().len())
+            .filter(|&i| m.flash_until[i] > 2.0)
+            .collect()
+    }
+
+    #[test]
+    fn an_outside_change_flashes_only_the_driven_cars_rows() {
+        let pressure = |i: usize| tuning::is_pressure(&tuning::all()[i]);
+        // On the cup hatchback: its own front pressure, never the city car's of that name.
+        let kind = CarKind::CupHatchback;
+        let flashed = flashed_after(kind, ("tyre.front.pressure", 1.2));
+        let p = kind.params();
+        let own: Vec<usize> = tuning::for_car(kind, &p).map(|(i, _)| i).collect();
+        let front = tuning::for_car(kind, &p)
+            .find(|(_, t)| t.name == "tyre.front.pressure")
+            .unwrap()
+            .0;
+        assert!(flashed.contains(&front), "{flashed:?}");
+        // (Of the cars' own rows, after the common ones, only the cup's: the common ones
+        // its pressure moves, such as the radial rates, flash as before.)
+        let common = tuning::registry().len();
+        assert!(
+            flashed
+                .iter()
+                .filter(|&&i| i >= common)
+                .all(|i| own.contains(i)),
+            "{flashed:?}: another car's own row flashed"
+        );
+        assert_eq!(
+            flashed.iter().filter(|&&i| pressure(i)).count(),
+            1,
+            "{flashed:?}"
+        );
+        // On the roadster (no pressures of its own): a radial rate flashes no pressure row.
+        let flashed = flashed_after(
+            CarKind::Roadster,
+            ("tyre.front.radial_stiffness", 150_000.0),
+        );
+        assert!(
+            flashed.contains(&idx("tyre.front.radial_stiffness")),
+            "{flashed:?}"
+        );
+        assert!(!flashed.iter().any(|&i| pressure(i)), "{flashed:?}");
+    }
+
     fn idx(name: &str) -> usize {
         tuning::registry()
             .iter()
             .position(|t| t.name == name)
             .unwrap()
+    }
+
+    /// The car row (characterisation, written before it went through the shared
+    /// `input::choose_car`): the same car does nothing; another is built at the start and
+    /// the drawer follows it.
+    #[test]
+    fn car_row_switches_cars() {
+        let mut sim = Sim::new();
+        let mut m = DrawerModel::default();
+        m.update(&mut sim, 0.0, false);
+        let (gen, (p, _)) = (sim.car_gen, sim.layout.spawn);
+        sim.teleport([p[0] + 30.0, p[1]], 0.0);
+        m.choose_car(&mut sim, CarKind::Roadster, false, 1.0);
+        assert_eq!(sim.car_gen, gen, "the same car is left alone");
+        assert!(sim.car.chassis_pose().translation.x - p[0] > 20.0);
+        m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
+        assert_eq!((sim.kind, m.kind), (CarKind::CityCar, CarKind::CityCar));
+        assert_eq!(m.car_gen, sim.car_gen);
+        assert!((sim.car.chassis_pose().translation.x - p[0]).abs() < 0.5);
+        assert!(m.message.is_none());
     }
 
     #[test]

@@ -98,9 +98,11 @@ pub enum Func {
     Handbrake,
     Reset,
     Camera,
+    /// The timed run's restart (circuit, yard); unbound until the driver binds it.
+    RestartRun,
 }
 
-pub const NFUNC: usize = 9;
+pub const NFUNC: usize = 10;
 
 impl Func {
     pub const ALL: [Func; NFUNC] = [
@@ -113,6 +115,7 @@ impl Func {
         Func::Handbrake,
         Func::Reset,
         Func::Camera,
+        Func::RestartRun,
     ];
 
     pub fn idx(self) -> usize {
@@ -130,6 +133,7 @@ impl Func {
             Func::Handbrake => "handbrake",
             Func::Reset => "reset",
             Func::Camera => "camera",
+            Func::RestartRun => "restart_run",
         }
     }
 
@@ -144,6 +148,7 @@ impl Func {
             Func::Handbrake => "Handbrake",
             Func::Reset => "Reset car",
             Func::Camera => "Camera",
+            Func::RestartRun => "Restart run",
         }
     }
 
@@ -1386,7 +1391,9 @@ mod tests {
     #[test]
     fn pad_role_prefers_real_pad_and_recent_use() {
         let mut w = WheelState::default();
-        let g = dev(&mut w, 1, "G29 Driving Force Racing Wheel");
+        // A wheel without built-in bindings: on Linux a G29 gets its built-in profile
+        // (`default_profile`), so it would be bound and never offered the pad role.
+        let g = dev(&mut w, 1, "Some Racing Wheel");
         let x = dev(&mut w, 2, "Xbox Series Controller");
         let y = dev(&mut w, 3, "Other Pad");
         assert_eq!(

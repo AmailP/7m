@@ -95,25 +95,29 @@ impl Defaults {
 }
 
 pub fn defaults(kind: CarKind, current: &CarParams) -> Defaults {
+    defaults_on(kind, current, tuning::tyres_of(kind, current))
+}
+
+/// `defaults` with the tyre set fitted (None: the car has one set): the factory's on that
+/// set, and those at the present pressures, which set the tyres' stiffnesses.
+fn defaults_on(kind: CarKind, current: &CarParams, set: Option<tuning::TyreChoice>) -> Defaults {
     let mut factory = kind.params();
-    let mut now = factory.clone();
-    if let Some(set) = tuning::tyres_of(current) {
+    if let Some(set) = set {
         tuning::fit_tyres(&mut factory, set);
-        now = factory.clone();
-        for t in tuning::all().iter().filter(|t| tuning::is_pressure(t)) {
-            (t.set)(&mut now, (t.get)(current));
-        }
+    }
+    let mut now = factory.clone();
+    for (_, t) in tuning::for_car(kind, current).filter(|(_, t)| tuning::is_pressure(t)) {
+        (t.set)(&mut now, (t.get)(current));
     }
     Defaults { factory, now }
 }
 
 fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::TyreChoice, String> {
-    let p = kind.params();
-    let sets = tuning::tyre_choices(&p);
+    let sets = tuning::tyre_choices(kind);
     if sets.is_empty() {
         return Err(format!("the {} has one set of tyres", kind.label()));
     }
-    tuning::tyres_by_key(&p, key).ok_or_else(|| {
+    tuning::tyres_by_key(kind, key).ok_or_else(|| {
         format!(
             "unknown tyres '{key}'; the {} has: {}",
             kind.label(),
@@ -146,14 +150,11 @@ fn check_change(
     name: &str,
     v: &Value,
 ) -> Result<(&'static Tunable, f64), String> {
-    let t = tuning::find(name)
-        .ok_or_else(|| format!("unknown tunable '{name}' (see list_tunables)"))?;
-    if !tuning::applies(t, p) {
-        return Err(format!(
-            "the {} has no '{name}' (see list_tunables)",
-            kind.label()
-        ));
+    if tuning::named(name).next().is_none() {
+        return Err(format!("unknown tunable '{name}' (see list_tunables)"));
     }
+    let t = tuning::find_on(kind, p, name)
+        .ok_or_else(|| format!("the {} has no '{name}' (see list_tunables)", kind.label()))?;
     let x = v
         .as_f64()
         .ok_or_else(|| format!("{name}: value must be a number, got {v}"))?;
@@ -184,7 +185,7 @@ pub fn apply_changes(
     let pressures_first = |first: bool| {
         changes
             .iter()
-            .filter(move |(name, _)| tuning::find(name).is_some_and(tuning::is_pressure) == first)
+            .filter(move |(name, _)| tuning::named(name).any(tuning::is_pressure) == first)
     };
     for &(name, x) in pressures_first(true).chain(pressures_first(false)) {
         let (t, x) = check_change(sim.kind, &p, name, &json!(x))?;
@@ -222,7 +223,7 @@ fn status(sim: &Sim) -> Value {
         })
         .collect();
     let def = defaults(sim.kind, sim.car.params());
-    let changed: Vec<&str> = tuning::for_car(sim.car.params())
+    let changed: Vec<&str> = tuning::for_car(sim.kind, sim.car.params())
         .filter(|(_, tn)| differs(tn, sim.car.params(), def.of(tn)))
         .map(|(_, tn)| tn.name)
         .collect();
@@ -250,7 +251,7 @@ fn status(sim: &Sim) -> Value {
     if sim.kind.has_transfer() {
         v["four_wheel_drive"] = json!(sim.car.transfer_engaged());
     }
-    if let Some(set) = tuning::tyres_of(sim.car.params()) {
+    if let Some(set) = tuning::tyres_of(sim.kind, sim.car.params()) {
         v["tyres"] = json!(set.key());
     }
     if sim.kind.crash_box() {
@@ -307,12 +308,10 @@ pub fn builtin_setup(name: &str) -> Option<&'static str> {
     builtin_setup_for(CarKind::Roadster, name)
 }
 
-/// The built-in setups of a car (the roadster's `BUILTIN_SETUPS`; none for the others).
+/// The built-in setups of a car (`cars::CarDef::builtin_setups`: the roadster's
+/// `BUILTIN_SETUPS`; none for the others).
 pub fn builtins(kind: CarKind) -> &'static [(&'static str, &'static str)] {
-    match kind {
-        CarKind::Roadster => BUILTIN_SETUPS,
-        _ => &[],
-    }
+    kind.def().builtin_setups
 }
 
 pub fn builtin_setup_for(kind: CarKind, name: &str) -> Option<&'static str> {
@@ -365,7 +364,7 @@ pub fn setup_from_json_for(
     let doc: Value =
         serde_json::from_str(text).map_err(|e| format!("setup '{name}' is not valid JSON: {e}"))?;
     let for_car = match doc.get("car").and_then(Value::as_str) {
-        None => CarKind::Roadster,
+        None => crate::cars::ORIGINAL,
         Some(c) => CarKind::parse(c)
             .ok_or_else(|| format!("setup '{name}': unknown car '{c}'"))?,
     };
@@ -390,7 +389,7 @@ pub fn setup_from_json_for(
             .as_object()
             .ok_or_else(|| format!("setup '{name}': 'values' must be an object"))?;
         // (Pressures first, as in `apply_changes`.)
-        let pressure = |k: &str| tuning::find(k).is_some_and(tuning::is_pressure);
+        let pressure = |k: &str| tuning::named(k).any(tuning::is_pressure);
         for first in [true, false] {
             for (k, v) in values.iter().filter(|(k, _)| pressure(k) == first) {
                 let (t, x) =
@@ -499,7 +498,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             let filter = req.get("filter").and_then(Value::as_str).unwrap_or("");
             let p = ctx.sim.car.params();
             let def = defaults(kind, p);
-            let list: Vec<Value> = tuning::for_car(p)
+            let list: Vec<Value> = tuning::for_car(kind, p)
                 .filter(|(_, t)| t.name.contains(filter))
                 .map(|(_, t)| {
                     let (min, max) = tuning::range(t, kind);
@@ -511,7 +510,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                 })
                 .collect();
             let mut v = json!({"engine": p.engine.name, "count": list.len(), "tunables": list});
-            if kind != CarKind::Roadster {
+            if !kind.is_original() {
                 v["car"] = json!(kind.key());
             }
             Ok(v)
@@ -556,14 +555,9 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             if !kind.engine_swap() {
                 return Err(format!("the {} has one engine: no engine swap", kind.label()));
             }
-            let e = engine_by_code(kind, code)?;
             let old = ctx.sim.car.params().engine.name;
-            if kind == CarKind::CupHatchback {
-                // (Kept for the next time the car is chosen.)
-                ctx.sim.set_cup_engine(code)?;
-            } else {
-                ctx.sim.car.set_engine(e);
-            }
+            // (A car that keeps its engine keeps this one for the next time it is chosen.)
+            ctx.sim.set_engine(code)?;
             let new = ctx.sim.car.params().engine.name;
             ctx.toasts.push(format!("engine: {new}"));
             Ok(json!({"old": old, "new": new, "car_kept_motion": true}))
@@ -572,7 +566,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "set_tyres" => {
             let set = tyres_by_key(kind, str_arg(req, "tyres")?)?;
             let mut p = ctx.sim.car.params().clone();
-            let old = tuning::tyres_of(&p).map(|s| s.key());
+            let old = tuning::tyres_of(kind, &p).map(|s| s.key());
             tuning::fit_tyres(&mut p, set);
             // (The cup hatchback's choice follows, `Sim::apply_params`.)
             let kept = apply(ctx, p)?;
@@ -586,18 +580,18 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             let p = ctx.sim.car.params();
             let def = defaults(kind, p);
             let mut values = Map::new();
-            for (_, t) in tuning::for_car(p) {
+            for (_, t) in tuning::for_car(kind, p) {
                 if differs(t, p, def.of(t)) {
                     values.insert(t.name.into(), json!(sig((t.get)(p))));
                 }
             }
             // (A roadster setup is written as before there was a second car: no "car".)
-            let mut doc = if kind == CarKind::Roadster {
+            let mut doc = if kind.is_original() {
                 json!({"engine": engine_code(&p.engine), "values": values})
             } else {
                 json!({"car": kind.key(), "engine": engine_code(&p.engine), "values": values})
             };
-            if let Some(set) = tuning::tyres_of(p) {
+            if let Some(set) = tuning::tyres_of(kind, p) {
                 doc["tyres"] = json!(set.key());
             }
             crate::store::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -821,6 +815,30 @@ mod tests {
         let mut s = Sim::new();
         s.log = Some(Box::default());
         s
+    }
+
+    /// A car with pressures of its own and one set of tyres (none to fit): after a
+    /// pressure change only the pressure reads as changed from the defaults, not the
+    /// stiffnesses it sets. (The city car stands in for such a car.)
+    #[test]
+    fn defaults_follow_pressures_without_tyre_sets() {
+        let kind = CarKind::CityCar;
+        let mut current = kind.params();
+        let front = tuning::find_on(kind, &current, "tyre.front.pressure").unwrap();
+        (front.set)(&mut current, 1.0);
+        let d = defaults_on(kind, &current, None);
+        for (_, t) in tuning::for_car(kind, &current) {
+            let (want, got) = ((t.get)(d.of(t)), (t.get)(&current));
+            if std::ptr::eq(t, front) {
+                assert!((want - got).abs() > 0.1, "the pressure reads as changed");
+            } else {
+                assert!(
+                    (want - got).abs() <= 1e-9 * got.abs().max(1.0),
+                    "{}: {want} vs {got}",
+                    t.name
+                );
+            }
+        }
     }
 
     fn call(sim: &mut Sim, dir: &Path, req: Value) -> Value {
@@ -1089,11 +1107,18 @@ mod tests {
     /// options the next choice of the car and `car.json` take, and marks them for saving.
     #[test]
     fn cup_options_follow_setups_and_the_control_channel() {
-        use crate::tuning::CupTyres;
+        use m7_physics::cars::cup_hatchback::TyreSet as CupTyres;
         let dir = tmpdir("cup-options");
         let mut s = sim();
+        // (The options' tyres and engine as the sim holds them, and the change mark.)
+        let cup = CarKind::CupHatchback;
+        let held = |s: &Sim| {
+            let v = crate::cars::options::now(cup, s);
+            let at = |r| v[crate::cars::options::find(cup, r).unwrap()];
+            (CupTyres::ALL[at(crate::cars::options::Role::Tyres)], cup.engines()[at(crate::cars::options::Role::Engine)].0)
+        };
         s.set_car(CarKind::CupHatchback);
-        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Slick, "1.6c", false));
+        assert_eq!((held(&s).0, held(&s).1, s.kept.changed(cup)), (CupTyres::Slick, "1.6c", false));
         // A setup on road tyres with the free intake, saved; then the car reset to its
         // default setup with the cup engine (`reset_setup` keeps the tyres fitted) and
         // put back on slicks.
@@ -1105,27 +1130,27 @@ mod tests {
             let v = call(&mut s, &dir, req);
             assert_eq!(v["ok"], true, "{v}");
         }
-        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Road, "1.6f", true));
-        s.cup_options_changed = false;
+        assert_eq!((held(&s).0, held(&s).1, s.kept.changed(cup)), (CupTyres::Road, "1.6f", true));
+        crate::cars::options::clear_changed(&mut s);
         let v = call(&mut s, &dir, json!({"cmd": "reset_setup", "engine": "1.6c"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(CupTyres::Road));
-        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Road, "1.6c", true));
+        assert_eq!(tuning::tyres_of(cup, s.car.params()).map(|t| t.key()), Some("road"));
+        assert_eq!((held(&s).0, held(&s).1, s.kept.changed(cup)), (CupTyres::Road, "1.6c", true));
         let v = call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "slick"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!((s.cup_tyres, s.cup_engine), (CupTyres::Slick, "1.6c"));
-        s.cup_options_changed = false;
+        assert_eq!(held(&s), (CupTyres::Slick, "1.6c"));
+        crate::cars::options::clear_changed(&mut s);
         // Loading the setup fits its tyres and engine, and the options follow.
         let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "wet_free"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(CupTyres::Road));
+        assert_eq!(tuning::tyres_of(cup, s.car.params()).map(|t| t.key()), Some("road"));
         assert_eq!(s.car.params().engine.id, "1.6f");
-        assert_eq!((s.cup_tyres, s.cup_engine, s.cup_options_changed), (CupTyres::Road, "1.6f", true));
+        assert_eq!((held(&s).0, held(&s).1, s.kept.changed(cup)), (CupTyres::Road, "1.6f", true));
         assert_eq!(crate::cars::cup_options_now(&s).engine, "1.6f");
         // Away and back: the car comes back as it was left.
         s.set_car(CarKind::Roadster);
         s.set_car(CarKind::CupHatchback);
-        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(CupTyres::Road));
+        assert_eq!(tuning::tyres_of(cup, s.car.params()).map(|t| t.key()), Some("road"));
         assert_eq!(s.car.params().engine.id, "1.6f");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1177,7 +1202,7 @@ mod tests {
         assert!(s.car.params().tyre_rear.muy > grip, "the radials grip more");
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "soft-rear"}))["ok"], true);
         assert_eq!(value_of(&mut s, &dir, "tyre.rear.pressure"), 1.3);
-        assert_eq!(tuning::city_tyres(s.car.params()), Some(tuning::CityTyres::CrossPly));
+        assert_eq!(tuning::tyres_of(CarKind::CityCar, s.car.params()).map(|t| t.key()), Some("cross-ply"));
         assert_eq!(s.car.params().tyre_rear.muy, grip);
         // Not on another car; its setup is not the roadster's.
         s.set_car(CarKind::Roadster);
@@ -1186,6 +1211,42 @@ mod tests {
         assert_eq!(v["ok"], false, "{v}");
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "soft-rear"}))["ok"], false);
         assert!(call(&mut s, &dir, json!({"cmd": "status"})).get("tyres").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saloon setup with the two spring rows changed (its own tunables: rates at the
+    /// springs, which set the physics' rates through the lever ratios) is saved in the
+    /// saloon's folder, and loaded back after a reset it gives the same springs.
+    #[test]
+    fn saloon_setup_with_its_spring_rows() {
+        use m7_physics::cars::saloon as sa;
+        let dir = tmpdir("saloon");
+        let mut s = sim();
+        s.set_car(CarKind::Saloon);
+        let stock = (s.car.params().front_coilover.rate, s.car.params().rear_coilover.rate);
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.coil_spring_rate": 60e3, "rear.coil_spring_rate": 30e3}}));
+        assert_eq!(v["ok"], true, "{v}");
+        let want = (sa::front_rate() * 60e3 / sa::FRONT_SPRING, sa::rear_rate() * 30e3 / sa::REAR_SPRING);
+        let rates = |s: &Sim| (s.car.params().front_coilover.rate, s.car.params().rear_coilover.rate);
+        let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+        assert!(close(rates(&s), want), "{:?} {want:?}", rates(&s));
+        let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "stiff"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert!(v["path"].as_str().unwrap().contains("saloon"), "{v}");
+        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["engine"].as_str()), (Some("saloon"), Some("2.3v6")), "{v}");
+        assert!(v["setup"].get("tyres").is_none(), "one set of tyres: none named ({v})");
+        let values = v["setup"]["values"].as_object().unwrap();
+        assert_eq!(values.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["front.coil_spring_rate", "rear.coil_spring_rate"], "{v}");
+        assert!((values["front.coil_spring_rate"].as_f64().unwrap() - 60e3).abs() < 1e-6 && (values["rear.coil_spring_rate"].as_f64().unwrap() - 30e3).abs() < 1e-6, "{v}");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
+        assert!(close(rates(&s), stock), "{:?} {stock:?}", rates(&s));
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stiff"}))["ok"], true);
+        assert!(close(rates(&s), want), "{:?} {want:?}", rates(&s));
+        assert_eq!(value_of(&mut s, &dir, "front.coil_spring_rate"), 60e3);
+        assert_eq!(value_of(&mut s, &dir, "rear.coil_spring_rate"), 30e3);
+        // Not another car's.
+        s.set_car(CarKind::Roadster);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stiff"}))["ok"], false);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

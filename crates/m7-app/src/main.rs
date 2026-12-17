@@ -1,49 +1,7 @@
 //! 7m. Bevy front end for `m7-physics`.
 //!
-//! `7m`                                windowed game
-//! `7m --help` / `7m --version`        usage / version
-//! `7m --selftest`                     headless scripted run with checks (no window)
-//! `7m --screenshot <path.png> [--frames N] [--autodrive] [--camera chase|cockpit|orbit|top]
-//!            [--body solid|translucent|frame] [--flex 1|20|100] [--at x,z,yaw_deg]
-//!            [--orbit yaw_deg,pitch_deg,dist]`
-//!                                     render N frames (default 240), save a screenshot, exit
-//!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
-//!                      brakes|aero_steering|driveline|frame|setups|controller|keyboard]
-//! `7m --car roadster|hatchback-4x4|city-car|cup-hatchback`  drive this car this run (default: the one
-//!                                     last chosen in the game, `car.json`; see `cars`);
-//!                                     the city car's options for this run: `--paint NAME`
-//!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`,
-//!                                     `--sunroof open|closed`
-//!                                     the cup hatchback's for this run: `--livery N|NAME`
-//!                                     (a palette colour, two-tone with white),
-//!                                     `--tyres slick|road`, `--engine 1.6c|1.6f`
-//! `7m --eye ex,ey,ez,tx,ty,tz[,fov]`  screenshots: a camera fixed in the car (chassis
-//!                                     frame), looking from the eye to the target
-//! `7m --scene lot|tusa-cefalu`        start in the parking lot (default) or on a real road
-//!                                     (needs the baked `assets/scenes/<name>.m7scene`)
-//! `7m --road-roughness K`             road surface roughness scale on the real roads (default 1)
-//! `7m --setup NAME`                   start on a saved or built-in setup (`road`, `drift`)
-//! `7m --at STATION|TOWN`              on a road scene: start at that station of the route [m]
-//!                                     or at a town on it, right-hand lane, facing west
-//! `7m --at offroad|KEY`               in the lot: start in the training area outside the west
-//!                                     gate, or before one of its pieces (`ramp-20`, `dry-sand`, ...)
-//! `7m --control` / `7m --control-port N`
-//!                                     open the live-tuning control channel on 127.0.0.1
-//!                                     (default port 47777; closed unless asked for)
-//! `7m --ffb-test [--invert]`          open the wheel, play a 20 % left then right pulse, exit
-//! `7m --no-ffb`                       no force feedback (no HID access)
-//! `7m --pad-debug`                    log controller connections, raw axis changes and buttons
-//!                                     (bindings: `controls.json`, Controller tab / F2)
-//! `7m [--telemetry] [--telemetry-window 10|30|60] [--rewind S] [--size WxH]`
-//!                                     open the telemetry panel (F3); with `--screenshot`,
-//!                                     `--rewind S` pauses 30 frames before the capture and
-//!                                     puts the replay cursor S seconds back; `--size` sets
-//!                                     the window / screenshot size (default 1600x900)
-//! `7m --quality low|medium|high|auto` graphics quality for this run (see `quality`)
-//! `7m --bench [S] [--bench-speed KMH] [--bench-off LIST] [--bench-stress] ...`
-//!                                     frame-rate measurement on autodrive, vsync off (see `bench`)
-//! `7m --replay [file.csv] [--raw]`    headless open-loop replay of a recorded drive
-//! `7m --where [file.csv]`             where the drive's off-road excursions and impacts were
+//! `7m` opens the game; the command-line options are listed, checked and explained in one
+//! list, `cli::all()` (`7m --help` prints it): the game's own options and the cars'.
 //!
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
@@ -52,10 +10,17 @@ mod bench;
 mod camera;
 mod car_view;
 mod cars;
+mod circuit;
+mod circuit_view;
 mod city_cabin;
+mod cli;
 mod cup_cabin;
 mod cones;
 mod contact;
+mod course_run;
+#[cfg(test)]
+mod course_tests;
+mod courses;
 mod control;
 #[cfg(test)]
 mod crash_tests;
@@ -64,7 +29,53 @@ mod drawer;
 mod drift_eval;
 mod drivelog;
 mod effects;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
+mod feel;
+
+/// Tests: the heap allocations made on the current thread (a counting allocator over the
+/// system's; `audio`'s `no_allocation_in_the_audio_callback`).
+#[cfg(test)]
+mod alloc_count {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static COUNT: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn count() {
+        let _ = COUNT.try_with(|c| c.set(c.get() + 1));
+    }
+
+    struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc(l) }
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc_zeroed(l) }
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+            count();
+            unsafe { System.realloc(p, l, new) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: Counting = Counting;
+
+    /// Allocations so far on this thread.
+    pub fn here() -> u64 {
+        COUNT.with(|c| c.get())
+    }
+}
+// (No HID on the web or iOS.)
+#[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
 mod ground_look;
 mod help;
@@ -73,6 +84,9 @@ mod hud;
 mod impact_tests;
 mod incidents;
 mod input;
+// Controllers through GameController: the poller on iOS, its pure part tested everywhere.
+#[cfg(any(test, target_os = "ios"))]
+mod ios_pad;
 mod junction_view;
 mod keymap;
 mod layout;
@@ -100,8 +114,13 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod test_yard;
+mod test_yard_view;
 mod training;
 mod training_view;
+mod touch;
+mod touch_menu;
+mod touch_view;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
@@ -112,8 +131,8 @@ mod wheel;
 mod world;
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
-use bevy::window::{PresentMode, WindowResolution};
+use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
+use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
 use shaping::RawInput;
 use sim::Sim;
 
@@ -173,47 +192,15 @@ struct ScreenshotPlan {
 #[derive(Resource, Default)]
 struct ScreenshotDone(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
-/// `--at`: a station of the route [m] or a town on it, a start point of the lot's training
-/// area (`offroad`, a piece's key), or `x,z[,yaw_deg][,free]` (on a road scene snapped to
-/// the nearest right-hand lane facing the way of travel closest to `yaw_deg`, unless
-/// `,free`).
+/// A `--shots` line's place (`Sim::place`); a wrong one is reported and the shot taken
+/// where the car is.
 fn place_car(sim: &mut sim::Sim, at: &str) {
-    let v: Vec<f64> = at
-        .split(',')
-        .filter_map(|x| x.trim().parse().ok())
-        .collect();
-    let on_road = !at.contains(',') && sim.road.is_some();
-    if on_road {
-        match sim.place_at(at) {
-            Ok(what) => info!("--at: {what}"),
-            Err(e) => {
-                warn!("--at: {e}");
-                eprintln!("7m --at: {e}");
-            }
+    match sim.place(at) {
+        Ok(what) => info!("shot at {what}"),
+        Err(e) => {
+            warn!("shot at {at}: {e}");
+            eprintln!("7m --shots: {e}");
         }
-    } else if !at.contains(',') && sim.road.is_none() {
-        // The lot: a start point of the training area (`--at offroad`, `--at ramp-20`).
-        let area = training::Area::new();
-        match area.start(at) {
-            Some((p, yaw)) => sim.teleport(p, yaw),
-            None => {
-                let e = format!(
-                    "no start point '{at}' in the lot (known: {})",
-                    area.start_names().join(", ")
-                );
-                warn!("--at: {e}");
-                eprintln!("7m --at: {e}");
-            }
-        }
-    } else if v.len() >= 2 {
-        let yaw = v.get(2).copied().unwrap_or(0.0).to_radians();
-        let free = at.ends_with(",free");
-        match (free, sim.road_reset_point([v[0], v[1]], yaw)) {
-            (false, Some((p, y, level))) => sim.teleport_level(p, y, level),
-            _ => sim.teleport([v[0], v[1]], yaw),
-        }
-    } else {
-        warn!("--at needs x,z[,yaw_deg]");
     }
 }
 
@@ -317,7 +304,7 @@ fn shot_list_driver(
                 list.flag.store(false, Ordering::SeqCst);
                 let flag = list.flag.clone();
                 commands
-                    .spawn(Screenshot::image(offscreen.0.clone()))
+                    .spawn(offscreen.screenshot())
                     .observe(save_to_disk(shot[0].clone()))
                     .observe(move |_: On<ScreenshotCaptured>| {
                         flag.store(true, Ordering::SeqCst);
@@ -363,75 +350,8 @@ fn shot_look(shot: &[String; 4]) -> Option<([f64; 3], [f64; 3])> {
 }
 
 fn arg_value(args: &[String], name: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1).cloned())
+    cli::value(args, name)
 }
-
-const USAGE: &str = "\
-7m {VERSION}
-
-usage: 7m [options]
-
-  --control             open the live-tuning control channel on 127.0.0.1:47777
-                        (for the m7-mcp server); closed unless asked for
-  --control-port N      the same on port N
-  --car NAME            drive this car this run: roadster, hatchback-4x4, city-car or
-                        cup-hatchback
-                        (the default: the car last chosen in the game; saved from
-                        the drawer or the car key)
-  --paint NAME          the city car's paint this run: pastel-blue, ivory, red, ...
-                        (the default: the one last chosen in the drawer)
-  --no-shift-assist     the city car's gearbox by hand this run: the lever does only
-                        what you do, you match the revs (see the manual)
-  --sunroof open|closed the city car's fabric roof this run (the default: as it
-                        was last left)
-  --livery NAME         the cup hatchback's livery this run: a palette colour by
-                        name or number (sea-blue, red, ...), two-tone with white
-                        (the default: the one last chosen in the drawer)
-  --tyres slick|road    the cup hatchback's tyres this run (the default: as last
-                        fitted)
-  --engine 1.6c|1.6f    the cup hatchback's engine this run: the cup engine or the
-                        free intake (the default: as last fitted)
-  --scene NAME          start in the parking lot (lot, default) or on a real road in
-                        Sicily: tusa-cefalu (the SS113 from Castel di Tusa to Cefalù,
-                        29 km); needs the baked scene, see docs/real-roads.md
-  --at X,Z[,YAW] | --at STATION | --at TOWN | --at offroad | --at PIECE
-                        start there: a position, or on a road scene a station of the
-                        route in metres or a town's name (facing west), or in the
-                        lot's off-road training area (offroad: outside the gate;
-                        or before a piece: dry-sand, ramp-20, twister, ...)
-  --road-roughness K    road surface roughness on the real road: 0 = glass smooth,
-                        1 = as baked (default), 2 = twice as rough
-  --setup NAME          start on a saved setup or a built-in one (road: for the real
-                        roads, rough asphalt and keyboard driving; drift: more steering
-                        lock and caster for holding a slide)
-  --no-ffb              no force feedback (no access to the wheel's HID device)
-  --telemetry           open the telemetry panel at start (F3)
-  --telemetry-window S  telemetry window: 10, 30 or 60 s
-  --size WxH            window size (default 1600x900)
-  --quality Q           graphics quality for this run: low, medium, high or auto (the
-                        default: picked from the graphics adapter, lowered by itself
-                        when the frame rate stays under 55 fps); saved from the drawer
-  --bench [S]           measure the frame rate for S seconds (default 30) on autodrive,
-                        vsync off, print the report and exit (docs/manual.md)
-  --pad-debug           log controller connections, raw axes and buttons
-  --ffb-test [--invert] play a short left / right force pulse on the wheel and exit
-  --selftest            headless physics and input checks, no window
-  --replay [FILE] [--raw]
-                        headless open-loop replay of a recorded drive
-                        (default: the last drive's telemetry.csv)
-  --where [FILE]        list where the recorded drive left the asphalt or hit
-                        something: road station, side, offset, speed, duration
-                        (default: the last drive's telemetry.csv)
-  --screenshot FILE     render, save a PNG and exit (options: docs/developing.md)
-  --shots FILE          many screenshots in one run: lines `OUT AT CAMERA [YAW,PITCH,DIST]`
-                        or `OUT AT look EX,EY,EZ,TX,TY,TZ` (a fixed world camera)
-  --version, --help
-
-files: {FILES}
-(set M7_HOME to keep everything in one folder of your choice)
-";
 
 fn main() {
     // In a browser the page's address gives the options, and a road scene is downloaded
@@ -447,18 +367,25 @@ fn main() {
 
 /// The game with these command-line arguments (the first is the program name).
 fn run(args: Vec<String>) {
+    // (macOS may hand a bundled app a `-psn_...` process serial number on a Finder launch:
+    // not an option of ours, and not a reason to refuse to start)
+    let args: Vec<String> = args
+        .into_iter()
+        .enumerate()
+        .filter(|(i, a)| *i == 0 || !a.starts_with("-psn_"))
+        .map(|(_, a)| a)
+        .collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("7m {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        print!(
-            "{}",
-            USAGE
-                .replace("{VERSION}", env!("CARGO_PKG_VERSION"))
-                .replace("{FILES}", &paths::describe())
-        );
+        print!("{}", cli::help_text());
         return;
+    }
+    // An unknown option, a missing value or a wrong value: say so and stop (exit 2).
+    if let Err(cli::Wrong(m)) = cli::check(&args) {
+        cli::fail(&m);
     }
     if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
         // Never touch the player's folders from the self-test.
@@ -508,13 +435,7 @@ fn run(args: Vec<String>) {
         .unwrap_or(240);
     let autodrive = args.iter().any(|a| a == "--autodrive") || bench.is_some();
     let (width, height) = arg_value(&args, "--size")
-        .and_then(|v| {
-            let (w, h) = v.split_once('x')?;
-            Some((
-                w.trim().parse::<u32>().ok()?.max(320),
-                h.trim().parse::<u32>().ok()?.max(240),
-            ))
-        })
+        .and_then(|v| cli::size_from(&v))
         .unwrap_or((1600, 900));
     let rewind_s: Option<f64> = arg_value(&args, "--rewind").and_then(|v| v.parse().ok());
     let tele_window = arg_value(&args, "--telemetry-window")
@@ -522,31 +443,54 @@ fn run(args: Vec<String>) {
         .filter(|w| telemetry::WINDOWS.contains(w))
         .unwrap_or(30.0);
 
+    // The car: `--car` for this run, else the saved choice (tool runs: the roadster unless
+    // `--car`); a choice made in a tool run is not saved.
+    let tool_run = screenshot.is_some() || bench.is_some();
+    let car_kind = cars::from_args(&args, tool_run);
+    // A flag two cars share goes to the run's car: its value must be one of that car's.
+    // (Checked here, with only the saved choice read: a refused run touches no folder.)
+    if let Err(e) = cars::options::check_args(&args, car_kind) {
+        cli::fail(&e);
+    }
+
     paths::prepare();
     let graphics = quality::from_args(
         &args,
         screenshot.is_some() || bench.is_some(),
         screenshot.is_some(),
     );
-    // The car: `--car` for this run, else the saved choice (tool runs: the roadster unless
-    // `--car`); a choice made in a tool run is not saved.
-    let tool_run = screenshot.is_some() || bench.is_some();
-    let car_kind = cars::from_args(&args, tool_run);
-    // The city car's options: saved with the car chosen, or for this run (`--paint NAME`,
-    // `--no-shift-assist`, `--sunroof open|closed`).
-    let city_options = cars::options_from_args(&args, tool_run);
-    cars::set_city_paint(city_options.paint);
-    cars::set_city_sunroof(city_options.sunroof_open);
-    // The cup hatchback's options: saved with the car chosen, or for this run (`--livery`,
-    // `--tyres`, `--engine`).
-    let cup_options = cars::cup_options_from_args(&args, tool_run, car_kind);
-    cars::set_cup_livery(cup_options.livery);
+    // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
+    // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
+    // open|closed`; the cup hatchback's `--livery`, `--tyres`, `--engine`). Those of the
+    // run's store (paint, roof) now; the sim's below.
+    let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
+    for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
+        cars::options::put_stored(kind, values);
+    }
+
+    // The help: on the PC at every start (tool runs: with `--help-overlay`); on the touch
+    // layer at the first start only (`touch.json`), tool runs as on the PC.
+    let touch_on = cfg!(target_os = "ios") || args.iter().any(|a| a == "--touch");
+    let help_overlay = args.iter().any(|a| a == "--help-overlay");
+    let normal_run = screenshot.is_none() && bench.is_none();
+    let first_touch_help =
+        touch_on && normal_run && !touch_menu::load_help_seen(&touch_menu::touch_file());
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "7m".into(),
             resolution: WindowResolution::new(width, height),
+            // iOS: the whole screen. In windowed mode Bevy hands winit the resolution as the
+            // window's inner size, and winit 0.30.13 on iOS then makes the UIWindow that size
+            // instead of the screen's (`platform_impl/ios/window.rs` 505-520); borderless
+            // fullscreen passes no size, and winit takes the screen's bounds. (Elsewhere a
+            // window of `--size`, 1600x900 by default.)
+            mode: if cfg!(target_os = "ios") {
+                WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+            } else {
+                WindowMode::Windowed
+            },
             // The web build draws into the page's canvas and follows its size.
             canvas: cfg!(target_arch = "wasm32").then(|| "#m7-canvas".to_string()),
             fit_canvas_to_parent: cfg!(target_arch = "wasm32"),
@@ -557,6 +501,17 @@ fn run(args: Vec<String>) {
             } else {
                 PresentMode::AutoVsync
             },
+            // iOS: the steering area reaches down into the home indicator's strip and the
+            // PAUSE button sits near the Control Center corner, so a swipe there should go
+            // to the game first (iOS then wants a second swipe for its own gesture), and the
+            // indicator fades while the game runs. Elsewhere Bevy's defaults (no edge,
+            // indicator shown), which only iOS reads.
+            preferred_screen_edges_deferring_system_gestures: if cfg!(target_os = "ios") {
+                bevy::window::ScreenEdge::All
+            } else {
+                bevy::window::ScreenEdge::None
+            },
+            prefers_home_indicator_hidden: cfg!(target_os = "ios"),
             ..default()
         }),
         ..default()
@@ -586,13 +541,21 @@ fn run(args: Vec<String>) {
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
+    // The timed runs (circuit, yard): best times saved in game runs only.
+    .add_plugins(course_run::CourseRunPlugin {
+        persist: !tool_run,
+    })
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
     .init_resource::<UiCapture>()
+    .insert_resource(touch_menu::TouchHelp::first_start(first_touch_help))
     .insert_resource(UiFlags {
-        help: (screenshot.is_none() && bench.is_none())
-            || args.iter().any(|a| a == "--help-overlay"),
+        help: if touch_on {
+            first_touch_help || help_overlay
+        } else {
+            normal_run || help_overlay
+        },
         paused: false,
         autodrive,
         frozen: false,
@@ -611,7 +574,7 @@ fn run(args: Vec<String>) {
         ffb::FfbPlugin {
             enabled: screenshot.is_none()
                 && bench.is_none()
-                && !cfg!(target_arch = "wasm32")
+                && !cfg!(any(target_arch = "wasm32", target_os = "ios"))
                 && !args.iter().any(|a| a == "--no-ffb"),
             demo: args.iter().any(|a| a == "--demo-wheel"),
         },
@@ -620,6 +583,10 @@ fn run(args: Vec<String>) {
             demo: args.iter().any(|a| a == "--demo-wheel"),
         },
     ))
+    .add_plugins(touch_view::TouchPlugin {
+        forced: args.iter().any(|a| a == "--touch"),
+    })
+    .add_plugins(touch_menu::TouchMenuPlugin)
     .add_plugins(telemetry::TelemetryPlugin {
         open: args.iter().any(|a| a == "--telemetry") || rewind_s.is_some(),
         window_s: tele_window,
@@ -649,24 +616,41 @@ fn run(args: Vec<String>) {
             .in_set(Stage::Physics)
             .after(control::control_system),
     );
+    // `--touch-menu`: the touch menu opens as from a tap on its button, 30 frames before
+    // the screenshot's frame count ends (as `--rewind`), the car settled by then.
+    if touch_on && args.iter().any(|a| a == "--touch-menu") {
+        let at = frames.saturating_sub(30).max(1);
+        app.add_systems(
+            Update,
+            (move |mut n: Local<u32>, mut touch: ResMut<touch_view::TouchFrameRes>| {
+                *n += 1;
+                if *n == at {
+                    touch.0.menu = true;
+                }
+            })
+            .in_set(Stage::Input)
+            .after(touch_view::track_touches),
+        );
+    }
+    // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
+    // gamepad messages.
+    #[cfg(target_os = "ios")]
+    app.add_plugins(ios_pad::IosPadPlugin);
 
     // Live-tuning control channel (127.0.0.1 only): closed unless `--control` or
     // `--control-port N` is given. `--no-control` is accepted and does nothing.
     let port_arg = arg_value(&args, "--control-port");
     if args.iter().any(|a| a == "--control") || port_arg.is_some() {
-        match port_arg.map(|v| v.parse::<u16>()) {
-            None => control::install(&mut app, control::DEFAULT_PORT),
-            Some(Ok(port)) => control::install(&mut app, port),
-            Some(Err(_)) => {
-                warn!("--control-port needs a port number; control channel stays closed")
-            }
-        }
+        // (`cli::check` took only port numbers)
+        let port = port_arg.and_then(|v| v.parse::<u16>().ok());
+        control::install(&mut app, port.unwrap_or(control::DEFAULT_PORT));
     }
 
     // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
     // before anything samples the road scene's terrain (every baked road scene).
     if let Some(v) = arg_value(&args, "--road-roughness") {
         match v.parse::<f64>() {
+            // (`cli::check` took only numbers of 0 or more)
             Ok(k) if k.is_finite() && k >= 0.0 => {
                 let want = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n));
                 for id in scene::SceneId::ALL.into_iter().filter(|id| {
@@ -680,40 +664,33 @@ fn run(args: Vec<String>) {
                     }
                 }
             }
-            _ => warn!("--road-roughness needs a number >= 0"),
+            _ => {}
         }
     }
 
-    app.world_mut()
-        .resource_mut::<SimRes>()
-        .0
-        .set_shift_assist(city_options.shift_assist);
     {
+        // (The options the sim holds: who changes gear, the parts a car keeps.)
         let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
-        sim.cup_tyres = cup_options.tyres;
-        sim.cup_engine = cup_options.engine;
-    }
-    if car_kind != cars::CarKind::Roadster {
-        app.world_mut().resource_mut::<SimRes>().0.set_car(car_kind);
+        cars::options::start(sim, car_kind, &car_options);
     }
 
-    // `--scene lot|tusa-cefalu`.
-    if let Some(name) = arg_value(&args, "--scene") {
-        match scene::SceneId::parse(&name) {
-            Some(id) if id != scene::SceneId::Lot => {
-                if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene(id) {
-                    error!("{e}");
-                    eprintln!("7m: {e}; staying in the parking lot");
-                }
+    // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
+    // stops the run rather than starting somewhere else.
+    if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n)) {
+        if id != scene::SceneId::Lot {
+            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene(id) {
+                cli::fail(&format!("--scene {}: {e}", id.key()));
             }
-            Some(_) => {}
-            None => warn!("--scene must be lot or tusa-cefalu"),
         }
     }
 
-    // `--at x,z,yaw_deg`: start the car there (e.g. next to an island for a screenshot).
+    // `--at WHERE`: this run's start in this scene (`Sim::set_start`); a car change and the
+    // restart key bring the car back to it. A name the scene does not know stops the run.
     if let Some(at) = arg_value(&args, "--at") {
-        place_car(&mut app.world_mut().resource_mut::<SimRes>().0, &at);
+        match app.world_mut().resource_mut::<SimRes>().0.set_start(&at) {
+            Ok(what) => info!("--at: {what}"),
+            Err(e) => cli::fail(&format!("--at {at}: {e}")),
+        }
     }
 
     // `--setup NAME`: start on a saved or built-in setup (`road`, `drift`).
@@ -738,32 +715,36 @@ fn run(args: Vec<String>) {
             );
         } else {
             let e = r["error"].as_str().unwrap_or("error").to_string();
-            error!("--setup: {e}");
-            eprintln!("7m --setup: {e}; default setup");
+            let names = control::setup_names_for(&dir, sim.0.kind);
+            cli::fail(&format!(
+                "--setup {name}: {e}; the {}'s setups: {}",
+                sim.0.kind.label(),
+                if names.is_empty() {
+                    "none saved".to_string()
+                } else {
+                    names.join(", ")
+                }
+            ));
         }
     }
     // (Options the command line set, `--setup` among them, are for this run: not saved.)
-    app.world_mut().resource_mut::<SimRes>().0.cup_options_changed = false;
+    cars::options::clear_changed(&mut app.world_mut().resource_mut::<SimRes>().0);
 
     // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
     // controller, keyboard).
     if let Some(key) = arg_value(&args, "--drawer") {
         let mut m = app.world_mut().resource_mut::<drawer::DrawerModel>();
         m.open = true;
-        match drawer::Tab::from_key(&key) {
-            Some(tab) => m.tab = tab,
-            None => warn!("unknown drawer tab '{key}'"),
+        // (a known tab: `cli::check`)
+        if let Some(tab) = drawer::Tab::from_key(&key) {
+            m.tab = tab;
         }
     }
 
     // Initial view options (handy for screenshots).
     let mut view = car_view::ViewSettings::default();
-    if let Some(b) = arg_value(&args, "--body") {
-        view.body_mode = match b.as_str() {
-            "translucent" => car_view::BodyMode::Translucent,
-            "frame" => car_view::BodyMode::FrameOnly,
-            _ => car_view::BodyMode::Solid,
-        };
+    if let Some(b) = arg_value(&args, "--body").and_then(|b| cli::body_from_name(&b)) {
+        view.body_mode = b;
     }
     if let Some(f) = arg_value(&args, "--flex") {
         view.flex_idx = car_view::FLEX_STEPS
@@ -773,17 +754,13 @@ fn run(args: Vec<String>) {
     }
     app.insert_resource(view);
     let mut cam = camera::CamState::default();
-    if let Some(c) = arg_value(&args, "--camera") {
-        cam.mode = match c.as_str() {
-            "high" => {
-                cam.top_height = 260.0;
-                camera::CamMode::TopDown
-            }
-            "cockpit" => camera::CamMode::Cockpit,
-            "orbit" => camera::CamMode::Orbit,
-            "top" => camera::CamMode::TopDown,
-            _ => camera::CamMode::Chase,
-        };
+    if let Some((mode, high)) =
+        arg_value(&args, "--camera").and_then(|c| cli::camera_from_name(&c))
+    {
+        cam.mode = mode;
+        if high {
+            cam.top_height = 260.0;
+        }
     }
     // `--orbit yaw_deg,pitch_deg,dist`: orbit camera angles and distance (screenshots).
     if let Some(o) = arg_value(&args, "--orbit") {
@@ -835,6 +812,9 @@ fn run(args: Vec<String>) {
                 bench::egui_end.after(drawer::drawer_ui),
             );
     }
+    // The screenshot image's scale factor: the iPad's on the touch layer, so the HUD, the
+    // overlay and the menus are laid out in its points.
+    let shot_scale = camera::shot_scale(touch_on);
     if let Some(file) = arg_value(&args, "--shots") {
         let shots: Vec<[String; 4]> = std::fs::read_to_string(&file)
             .unwrap_or_default()
@@ -848,7 +828,7 @@ fn run(args: Vec<String>) {
             Some(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb),
         );
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(camera::OffscreenTarget(handle));
+        app.insert_resource(camera::OffscreenTarget(handle, shot_scale));
         app.insert_resource(ShotList {
             shots,
             i: 0,
@@ -867,7 +847,7 @@ fn run(args: Vec<String>) {
             Some(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb),
         );
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(camera::OffscreenTarget(handle));
+        app.insert_resource(camera::OffscreenTarget(handle, shot_scale));
         app.insert_resource(ScreenshotPlan {
             path,
             frames,
@@ -997,7 +977,7 @@ fn screenshot_driver(
             sim.0.ticks as f64 * sim::DT
         );
         commands
-            .spawn(Screenshot::image(offscreen.0.clone()))
+            .spawn(offscreen.screenshot())
             .observe(save_to_disk(plan.path.clone()))
             .observe(move |_: On<ScreenshotCaptured>| {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);

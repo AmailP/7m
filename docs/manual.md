@@ -7,7 +7,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Four cars can be driven:
+Five cars can be driven:
 
 - the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -27,12 +27,19 @@ Four cars can be driven:
   differential, struts in front and a twist beam with a bar inside it behind, racing
   13-inch slicks, 106 mm off the ground. Stripped inside, with a roll cage and one seat on
   the left. It corners at about 1.3 g and rolls about 1.5 degrees per g.
+- the **saloon**: a mid-size three-box four-door family saloon of the mid 1970s, about
+  1200 kg with its driver, a 2.3 litre pushrod V6 of 108 PS in front, four gears, rear
+  drive through an open differential in a rigid axle on four links and coil springs,
+  double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
+  tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
+  tops out at about 176 km/h.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car` or
-`7m --car cup-hatchback` (the web build: `?car=hatchback-4x4`, `?car=city-car`,
-`?car=cup-hatchback`). O goes roadster, hatchback 4x4, city car, cup hatchback, and round.
+`7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car`,
+`7m --car cup-hatchback` or `7m --car saloon` (the web build: `?car=hatchback-4x4`,
+`?car=city-car`, `?car=cup-hatchback`, `?car=saloon`). O goes roadster, hatchback 4x4,
+city car, cup hatchback, saloon, and round.
 The car is rebuilt at the start of the scene you are in, on its default setup, and the
 replay buffer starts again. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
@@ -211,6 +218,75 @@ its kerb strip the lowest point of the body (the front subframe, left) stays abo
 60 mm clear; over its square 120 mm kerb at walking pace it clears by about 20 mm. It
 touches nothing there, but take high kerbs slowly and square on.
 
+### The saloon
+
+A family car of the mid 1970s: long bonnet, three boxes, four doors, a soft ride. The
+glass is clear all round, so the cabin shows from outside and you look out through every
+pane from the seat, also back through the rear window between the seats. Inside,
+tan vinyl seats and door linings, a wide flat dashboard with a black padded top and a
+wood-toned strip across its face, and in front of the driver a hooded binnacle with four
+plain dials: the speedometer on the left (0 to 200 km/h, a long mark every 20) and the
+rev counter on the right (0 to 7000 rpm, red from 5700; the engine is limited at 6000),
+both following the car, and between them a fuel gauge and a temperature gauge that stand
+still (the game has no fuel level and no coolant temperature). The thin-rimmed two-spoke
+wheel is 400 mm across and turns with the steering, four turns from lock to lock, so on
+a wheel controller with less rotation the road wheels turn further than your hands. The
+floor lever follows the gearbox: first and second on the driver's side, third and fourth
+beside them.
+
+The cockpit view is from a seated driver's eyes, on the left, 1.11 m over the road. The
+dashboard's top is no higher than the foot of the windscreen, and the binnacle's hood and
+the wheel's rim stay under your line of sight over the bonnet, so what hides the road
+close to the car is the bonnet alone: on a level road you see the surface from about 8 m
+ahead of your eyes (not quite 6 m ahead of the front bumper). For comparison, the cup
+hatchback, with its short nose, shows the road from about 6 m ahead of its driver's eyes.
+
+**Driving it.** Rear drive through an open differential, soft springs, tall tyres:
+
+- It leans: about 5.7 degrees per g, more than any other car here. Let it take its set
+  before asking for more; quick left-right changes (the slalom) make it sway.
+- At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
+  per g of understeer). Lifting off in a corner tightens the line without spinning the
+  car.
+- Full throttle out of a slow corner in first or second unloads the inside rear wheel,
+  and the open differential lets it spin: the engine runs up to its limiter, the car
+  stops accelerating and the outside wheel gets no more drive than the spinning one.
+  Ease the throttle until it hooks up. The keyboard's traction aid (T, on by default)
+  watches the rear wheels on this car; from a standstill the self-test reaches 38 km/h in
+  three seconds with it and 31 without.
+- The four gears are long: about 52, 96 and 139 km/h at the limiter in the first three,
+  and fourth pulls to the top speed of about 176 km/h (0 to 100 km/h takes about 11 s).
+- A full-pedal stop locks all four wheels (no anti-lock brakes); from 80 km/h it takes
+  about 31 m. The nose dips a lot: nearly 4 degrees in a hard stop.
+
+**The Car row** has one thing for this car: **Paint**, any of the palette's sixteen
+colours (mustard unless you choose another). Every second colour in the row (ivory,
+mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
+the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
+when the saloon is the car driven (with any other car `--paint` is the city car's).
+
+**Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
+this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
+rides softer on less air, and nothing else: grip and cornering stiffness stay as they are
+at the usual pressures). **Front spring (at the spring)** and **Rear spring (at the
+spring)** are the rates of the coil springs themselves (48.2 and 25 kN/m; the rear figure
+is an assumption); both springs sit part-way along their arms, so at the wheel they act
+softer (about 18 and 15 kN/m). Dampers, the front anti-roll bar (the car has no rear one,
+and there is no row for one on any car), brake balance (73 % front), front camber, toe and
+caster, the gears and the final drive (3.44) are as on the other cars. There is no rear
+camber or toe row: the rear wheels are on a rigid axle. The car has only its default
+setup; the ones you save live in a `saloon` folder inside the setups folder.
+
+The underbody: the sills and the crossmember under the engine, the lowest parts of the
+body, are 0.14 m off the road (144 mm, as drawn and as the car touches down), and the
+differential housing in the middle of the rear axle about 0.17 m. Over the lot's speed
+bump at 30 km/h, and with the front wheels driven up its square 120 mm kerb at walking
+pace (the self-test stops there: the rear wheels stay down), the self-test records no
+contact under the body. Walls, rails and other cars meet the body everywhere, under the
+tail too. The ground is different: the rear axle itself has no contact point (as on the
+hatchback 4x4), and the body touches down at a few points only, so a rock or a kerb's
+edge that would catch the axle's housing between the wheels is not felt.
+
 ### The 4x4 lever
 
 The hatchback drives its front wheels. X (remappable, **4x4 lever in / out**; on a
@@ -232,11 +308,13 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 ## Off the road
 
-Off the asphalt the ground can give way. Beach sand, grass, scrub, woodland, orchards and
+Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards and
 wetland are soil: the tyres sink in (you can see the wheels go down into it), the soil
 ahead of them slows the car as if the brakes were dragging, and grip builds up gently
-with wheelspin instead of peaking as it does on tarmac. Gravel, shingle, verges and rock
-stay firm but slippery.
+with wheelspin instead of peaking as it does on tarmac. Grass, bare earth and dirt
+tracks are firm ground: the grip peaks and falls off as on the road, at a little over
+half of it (0.55 of the tarmac's). Gravel, shingle, verges and rock stay firm and
+slippery as well.
 
 Wheelspin digs: a wheel spinning in soft sand digs itself a hole up to four times its
 normal depth within a second or two (faster the faster it spins), and the car then has
@@ -248,15 +326,48 @@ centimetre a second, so use the brakes.
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
 heavy corner sink deepest, wide light ones float; the hatchback 4x4 with the lever in
 gets furthest. On soft dry sand only the 4x4 with the lever in gets along, with a light
-foot, up gentle slopes too; the city car crawls a few metres, the other cars bog down.
+foot, up gentle slopes too; the city car crawls a few metres, the other cars (the saloon too) bog down.
 Keep to the firm wet sand near the water. The cup hatchback's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
 **Tyres**) it does about as well as the 4x4 with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
-The ground is dry; wet ground (softer loam, deep greasy mud in the wetlands, firmer
-sand) is in the physics but not yet in the game's settings.
+The ground is dry; wet ground (grass turning to a soft wet loam, softer loam elsewhere,
+deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
+settings.
+
+### What you hear and see off the asphalt
+
+Each wheel sounds and marks the ground under it, so you can hear and see which wheels
+have left the road. On asphalt and concrete (the Test Yard's wet pad too) nothing
+changes: the tyres are silent in normal driving, scrub near the limit and squeal past it,
+and a sliding tyre leaves a black rubber mark. Off it there is no rubber squeal; the
+ground makes the noise instead, louder the faster the wheel rolls, the harder it slides,
+the more load it carries and the deeper it sinks, each wheel on its own side (left wheels
+to the left):
+
+| Ground | Rolling | Sliding or spinning | What it leaves |
+| --- | --- | --- | --- |
+| gravel, verges, the training yard, the Scrub Loop's track and splash | a steady crunch | more crunch, stones pinging off the car | lines of pushed-aside stones, spread wider in a slide |
+| grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a swish and the odd thump | a louder swish | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards, the Scrub Loop's land and banks) | thumps of clods | swish and soil spraying | a brown print |
+| clay | a heavier thump | a sticky squelch | a dark brown print |
+| dry sand | a soft hiss | a loud hiss | a pale line of turned-over sand |
+| wet sand | a softer hiss | hiss and some squelch | a dark wet print |
+| mud | squelching, deeper as the tyre sinks | loud squelching | a dark wet rut |
+| bare rock, the Scrub Loop's log faces | a drumming roll | half the asphalt's squeal | faint dark scuffs |
+| railway ballast | a coarse crunch | crunch and stones thrown | faint pale scuffs |
+
+Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
+ground the tyre leaves a print whenever it rolls there loaded, not only when it slides:
+darker and wider the deeper it sinks, wider and scuffed when it slides. Crossing from one
+ground to another the sound changes over about a fifth of a second. The marks are only
+drawn: the car does not feel its own tracks (the physics keeps its own memory of a rut
+under a stopped wheel). Prints and rubber marks share the skid-mark pieces of the
+graphics preset (see "Graphics quality"), oldest first; a long straight print is one
+piece (three on gravel, one per line of stones). In a replay the ground's sound follows
+the replayed wheels, without the sinking and drumming, which are not recorded.
 
 ## The training area
 
@@ -296,7 +407,7 @@ clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand 
 test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
 seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
 roadster, the city car and the 4x4 with the lever in get across, the 4x4 with the lever
-out bogs down after about 25 m, the cup hatchback at once. The mud pit lets only the 4x4
+out bogs down after about 25 m, the saloon after about 14 m, the cup hatchback at once. The mud pit lets only the 4x4
 with the lever in through, its floor dragging; in the deep mud every car sinks onto its
 floor within a few metres.
 
@@ -306,8 +417,8 @@ easing, an 8 m flat top, and down the far side at the same grade or 20 %, whiche
 gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the middle.
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
-at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster gets
-up touching its floor, the cup hatchback gets up); at 50 % only the roadster and the 4x4
+at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster and
+the saloon get up touching their floors, the cup hatchback gets up); at 50 % only the roadster and the 4x4
 with the lever in get up. On dry sand only the 4x4 with the lever in
 climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
@@ -315,14 +426,14 @@ the other cars only 10 %, the roadster not even that.
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
 twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and the
-roadster touches its floor.
+roadster and the saloon touch their floors.
 
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the front-drive cars with open differentials (the 4x4 with the lever out, the cup
-hatchback) stop with a front wheel spinning in the air: put the lever in. A little
-faster they roll through.
+the 4x4 with the lever out, the cup hatchback and the saloon stop with a driven wheel
+spinning in the air (an open differential sends the drive to the wheel that is free): on
+the 4x4, put the lever in. A little faster they roll through.
 
 **Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 gets
 through, its floor brushing the crown between the ruts; the lower cars beach on the
@@ -338,22 +449,154 @@ with the lever in touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
 straight down, for approach, departure and breakover angles. The 4x4 and the city car
-clear the 20 % crest, the roadster and the cup hatchback ride over it on their floor;
+clear the 20 % crest, the roadster, the cup hatchback and the saloon ride over it on their floor;
 over the 40 % crest every car slides on its floor.
+
+## The Scrub Loop
+
+Through the gate in the parking lot's east wall, just north of its middle (follow
+**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed
+off-road lap of 1.31 km on gravel through open scrub, with ten stations in order, each
+announced by a yellow board.
+`--at circuit` starts 15 m before the start line, `--at circuit-STATION` (`splash`,
+`sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) just before a
+station, facing the way round. The lap runs south down the home straight, east along the
+south side, north over the hill, west along the north side and back through two hairpins.
+The track is 12 m wide on the start straight and through the moguls, 7 m elsewhere and
+3 m (single track) down the ruts and round the mud hairpin; the scrub beside it is soft
+sandy loam. The banked bends are berms about 1.5 m high with 35° walls (an estimate of
+what a cross-track berm is).
+
+1. **Start / finish**: the chequered banner over the line on the home straight.
+2. **Water splash**: a dip 30 cm deep with a firm wet gravel bed. There is no water: the
+   physics has none yet (no drag, no wading), so it drives as a dip.
+3. **Sand berm**: a long banked left bend of dry sand.
+4. **Hill 30 %**: a climb of 24 m at 30 % in 10 cm of loam over firm ground, with a
+   painted stop box half way up to stop and start again.
+5. **Crest 40 %**: the last 2.5 m up at 40 % to a blind brow 8.8 m above the land, and
+   2.5 m down at 40 % on the far side; low cars ground out on it.
+6. **Ruts**: down the far side at 20 % on single track, two ruts 20 cm deep in wet loam
+   (the training area's).
+7. **Camber 25 %**: 50 m leaning across at 25 %, the high side to the north.
+8. **Moguls**: 38 m of humps 30 cm high, set off one another so that they lift one wheel
+   at a time.
+9. **Mud chicane**: 40 m of mud 15 cm deep over firm ground, through three cone gates
+   3 m wide set alternately left and right, then a tight banked right hairpin in the mud.
+10. **Log steps**: three steps up of 15, 20 and 25 cm, 8 m apart, then a banked left
+    hairpin down onto the home straight.
+
+What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
+see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
+30 % loam stops every car but the 4x4 with the lever in, 8 to 12 m up it even with a
+run-up. The 4x4 with the lever in, taken at a run, gets up, over the brow with its floor
+dragging hard on the top, and down the ruts; stopped in the stop box and started again,
+it makes about 1.5 m/s and stalls 1.2 m onto the 40 % (its open differentials let the
+lighter wheels spin): take the brow with way on.
+
+## The Test Yard
+
+Through the gate at the east end of the lot's south wall (follow **TEST YARD** painted on
+the lot) lies the Test Yard (`--at yard`): an asphalt driving-school course with ten
+challenges on one line, marked with paint, numbers and cones. `--at yard` starts in the start box,
+`--at yard-CHALLENGE` (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`,
+`eight`, `hill-start`, `park`) just before a challenge.
+
+1. **Start box**: stop in it; the clock starts when you leave it.
+2. **Slalom**: four cones 15 m apart on a line a little west of the start box; pass the
+   first on its right, the next on its left, and so on.
+3. **Wet pad lap**: a 36 m square of wet asphalt with a ring of cones 14 m in radius on
+   it. In through the gap at the north, one lap inside the ring, out through the gap at
+   the west. The wet asphalt has 0.71 of the dry grip (published adhesion figures for wet
+   and dry asphalt; on the game's own runs the roadster brakes at 1.23 g on the dry
+   asphalt and 0.87 g on the pad, the city car 0.83 and 0.58 g).
+4. **Drift exit**: out of the ring through a two-cone gate 4 m wide set at 45°.
+5. **Offset gates**: three cone gates 3 m wide, 15 m apart, set 2.5 m off the line to
+   alternate sides.
+6. **Stop box**: 5 m long and 4 m wide; stop with the nose inside it.
+7. **Full turn**: once round a single cone, within 12 m of it.
+8. **Figure of eight**: round two cones 16 m apart, one way round one and the other way
+   round the other.
+9. **Hill start**: a 12 % ramp 7 m wide; stop on the ramp with the nose at most 1.5 m
+   short of the line half way up, then go on over the top.
+10. **Reverse park**, the finish: back into the gap between the two parked cars (a bay
+    3 m wide) and stand still, nose out.
+
+## Timed runs
+
+On the Scrub Loop and in the Test Yard a readout at the top of the screen shows the
+clock, the penalties so far and the next station or challenge.
+
+- **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
+  it again, after the ten stations in order; the next lap starts there (flying laps). A
+  car that cannot get round has the furthest station it reached as its result, kept with
+  the best times.
+- **The Test Yard**: come to a stop in the start box ("go when ready"; driving through
+  it does not start a run); the clock starts when you leave it and stops when you stand
+  still for a second backed into the parking gap.
+- **Penalties**: 2 s for each cone knocked over; 10 s for each gate or check missed
+  (passing it by: crossing a later one first), and for driving over the hill start's
+  line without stopping; 3 s for running the nose over the stop box's far line, or for
+  stopping with it a little over the hill start's line (up to 1.5 m). These are the
+  game's own choices.
+- **No time**: drive round a station or challenge and the lap or run doesn't count. On
+  the Scrub Loop that is passing a station more than 4.5 m off the track (3.5 m beyond
+  the end of its line); in the Test Yard, never crossing a challenge's way in before
+  going on to a later one. The lap or run shows its time with **NO TIME**, is never kept
+  as a best, and the furthest station counts only up to the first one left out.
+- **Run wide and it costs 10 s**: anything missed at a station or challenge the car came
+  to (a station's line passed wide, within those 4.5 m; a gate passed wide; the stop
+  box overshot; the hill start's line run over) is a 10 s penalty, and the time stands.
+- **Times** are taken where the car crosses a line, leaves the start box or comes to
+  rest, not at the frame that sees it.
+- **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
+  as they lie); a cone already down then is not counted.
+- **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
+  tab) puts the car at the place's start, stands the cones up and clears the clock. R,
+  Backspace or a new car end a run. Off the edge of the place, into the lot or onto the
+  other place's ground, a run under way goes on for 10 s (run wide and come back); after
+  that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
+  the clock; a replay does not change the run.
+- **Best times** per place and per car (the time with its penalties) and the furthest
+  station on the loop are kept in `best_times.json` (see
+  [Where your files live](#where-your-files-live)); the readout shows the best.
+
+## Where you start
+
+The game starts at the scene's own start: the west end of the parking lot, or on a road
+scene where its file says. `--at` picks another place for one run: a position
+(`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
+and a heading in degrees), and on a road scene a distance along the route in metres or a
+town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
+castel`). In the parking lot the names are the places outside it: `offroad` and the
+training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
+(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
+--help` lists the names each scene knows.
+
+That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
+row or the touch menu's) and Backspace (back to the start) put the car there, wherever
+you had driven to. R still puts the car back on its wheels where it is. The start
+belongs to the scene it was given for: on another scene (G) the car starts at that
+scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
+at once with a message saying what it takes, rather than starting somewhere else.
 
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
-  the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, with the speed in
+  the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, 0-200 on the
+  saloon, with the speed in
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
-  roadster, 5700 on the hatchback, 4700 on the city car, 6900 on the cup hatchback) with
+  roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
+  cup hatchback) with
   the gear in its centre.
+- Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
+  penalties, next station, best; see [Timed runs](#timed-runs)).
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
 - Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
-  coloured green to red by how much each tyre slides, with the frame's twist.
+  coloured green to red by how much each tyre slides, with the frame's twist (not on the
+  iPad, see [Touch (iPad)](#touch-ipad)).
 - Top line: engine (with the engine key on the roadster), the 4x4 lever on the hatchback
   (**4x4 in** / **4x4 out**, with its key), camera, flex, body, input device and aids, and
   tags while they apply:
@@ -380,6 +623,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | shift up / down | K / M, or E / Q |
 | neutral | N |
 | reset the car / back to the start | R / Backspace |
+| restart the timed run (Scrub Loop, Test Yard) | Y |
 | next scene | G |
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
@@ -392,8 +636,9 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | screenshot with notes | I (F12 too) |
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (quit; not in the browser). While replaying, Space, the
-arrows, [ ], Home and End work the replay (see [Telemetry and replay](#telemetry-and-replay)).
+(telemetry), F12 (screenshot), Esc (quit; not in the browser or on iOS). While replaying,
+Space, the arrows, [ ], Home and End work the replay (see
+[Telemetry and replay](#telemetry-and-replay)).
 
 To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
 keys: click a slot and press the key (Esc cancels); x removes the row's last key. A key
@@ -500,11 +745,20 @@ so holding it does not keep shifting. Clicking the stick selects neutral at once
 gear or in the middle of a change; from neutral the next shift up is first, the next shift
 down reverse. Like the other shifts, none of this acts while paused.
 
+**On the iPad** a controller paired in the system's Bluetooth settings is read through
+Apple's GameController framework (any controller with two sticks and two triggers). The
+stick, the triggers and the buttons drive as on the computer, with the same response and
+flick steering; the Controller tab is not on the iPad, so they keep what `controls.json`
+holds (the defaults on a fresh install). The Menu button opens the touch menu instead of
+the help (Help is one of its rows): the d-pad moves the outlined row, A picks it, B or Menu
+closes the menu. While the help shows, A or B closes it.
+
 ### Steering wheel and pedals
 
 Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
 axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
-shift up, shift down, handbrake, reset, camera. After **bind**, move the control: for an
+shift up, shift down, handbrake, reset, camera, restart run (the timed run; unbound
+until you bind it). After **bind**, move the control: for an
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
@@ -536,6 +790,76 @@ off. Strength, torque gain, damping, minimum force and slide rumble are saved pe
 The force is zeroed while paused, during a reset, when the window loses focus and if the
 frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
 it is replugged.
+
+### Touch (iPad)
+
+On the iPad the car is driven by touch, with nothing attached: the left thumb steers, the
+right thumb works the pedals, gears and handbrake. A touch shows the controls; a key, a
+controller button or a pushed stick hides them, and the next touch shows them again and
+already drives. A hardware keyboard and a controller (see [Gamepad](#gamepad)) work at the
+same time. `7m --touch` shows the same layout on a computer, for pictures.
+
+- **Steering.** Put the left thumb down anywhere on the left half of the screen (below
+  MENU and HELP) and slide it sideways. What counts is how far it has moved from where it
+  landed, not where it is on the screen: 220 pt either way (about 42 mm on the 11-inch
+  iPad) is full lock, half of that half lock, in a straight line (no response curve, and
+  no flick steering while a thumb steers). The travel goes through the stick law, so with
+  aids on it asks for a steering angle that depends on speed, as the stick does. The
+  220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
+  edge runs out of screen before full left lock: put it down a little way in from the
+  edge. A ring round the touch-down point shows the travel, drawn only within the
+  steering half (near its edges, and on a very small window such as split view, part of
+  it is cut off; steering still works). Lift the thumb and the steering goes back to the
+  centre.
+- **Pedals.** BRAKE and GAS at the bottom right, GAS on the outside. A pedal's travel is
+  the thumb's height on it, from nothing at the bottom to full at the top, in a straight
+  line. A thumb keeps its pedal when it slides off: above the top it stays full, below the
+  bottom at nothing. A thumb on one pedal alone lets the other go. Steering and a pedal
+  work together, one thumb each.
+- **UP** and **DOWN** above the pedals shift one gear per tap; **HANDBRAKE** above them
+  holds the handbrake while touched.
+- **Corner buttons.** Top left MENU (the touch menu, below) and HELP; top right CAM (next
+  camera), RESET (reset the car) and PAUSE (pause and replay, as P). On the city car a
+  ROOF button left of the brake opens and closes the sunroof, as J.
+- A touch that lands between two controls takes nothing, and sliding into a control later
+  does not take it: lift and touch again. A held steering or pedal key wins over
+  touch; touch wins over a controller only while a thumb is on the steering half or a
+  pedal.
+- While paused only MENU, HELP, CAM, PAUSE and ROOF show and work; RESET comes back when
+  the game runs again (a paused car is not reset). If the system takes a finger (a
+  swipe from the edge, a call, the app going to the background) its control lets go at
+  once.
+
+The HUD is scaled to the screen's height and kept clear of the controls and of the strip
+the system keeps for itself (the home bar); the g-g and tyre panel is left out on the
+iPad. Frame flex and body view have no button and are left off the status line, which
+shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
+Keyboard tab on the iPad).
+
+**The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
+It opens on the current car. Its rows:
+
+- **Car**: the five cars; **Scene**: the parking lot and the real road (when its scene is
+  installed). Picking one changes to it and drives on, as O and G.
+- **Replay**: closes the menu with the game paused and the replay bar up (below).
+- **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
+  engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
+- **Neutral** (as N) and **Back to the start** (as Backspace) close the menu and drive on.
+- **Help** shows the help picture; **Resume** closes the menu.
+
+Closing the menu with MENU again (or B on a controller) lets the game run only if the menu
+paused it: opened during a replay, it goes back to the replay.
+
+**The replay bar.** While paused (PAUSE, or Replay in the menu) a bar along the bottom
+works the last five minutes: Play / Pause, the time, a slider to drag through the
+recording, the speeds 0.25x, 0.5x and 1x, and Exit, which drives on from where you
+paused, as on the computer (see [Telemetry and replay](#telemetry-and-replay)).
+
+**The help picture** labels every control on the screen and pauses the game; a tap
+anywhere closes it. It shows by itself on the first start only (remembered in
+`touch.json`, see [Where your files live](#where-your-files-live)); HELP or the menu's
+Help shows it again. With a controller in use (the touch controls hidden) it is the
+controller's card instead.
 
 ### Screenshots and notes
 
@@ -703,9 +1027,10 @@ above 2 g). On the parking lot only impacts are listed, by position.
 
 ## Not spinning
 
-- Listen to the tyres. They are silent in normal driving; a broadband scrub means you are
-  nearing the limit, a squeal means you are past it. The rear tyres sound lower than the
-  fronts, so you can hear which end is going.
+- Listen to the tyres. On asphalt they are silent in normal driving; a broadband scrub
+  means you are nearing the limit, a squeal means you are past it. The rear tyres sound
+  lower than the fronts, so you can hear which end is going. Off the asphalt the ground
+  makes the noise instead (see "What you hear and see off the asphalt").
 - Watch the HUD: **SLIDE** appears when the rear axle slides (above 15 km/h). That is the
   moment to unwind the steering and ease the throttle, not to lift abruptly.
 - With force feedback on, the wheel rumbles when the rear lets go, and the steering torque
@@ -802,9 +1127,15 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
+
+An iOS build (see [developing.md](developing.md), not released yet) keeps all of them in
+`Documents/7m/` of the app, which the Files app shows. Deleting `touch.json` there shows
+the touch help picture at the next start again.
 
 Set `M7_HOME=/some/folder` to keep all of them in one folder instead. `7m --help` prints
 the folders in use. Folders are created when needed. If you ran a pre-release build that
@@ -825,3 +1156,7 @@ This is 0.2: the first release with a real road and a Windows build.
 - macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
+- The iPad build is not released and has been driven on one iPad Air 11-inch only; it
+  has not been tried on an iPhone. On the iPad there is no setup tuning (no setup
+  drawer), no steering wheel or force feedback, and, as on the computer, no controller
+  rumble.

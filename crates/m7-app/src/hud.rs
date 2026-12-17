@@ -32,6 +32,20 @@ pub fn rear_sliding(rear_alpha: f32, speed_h: f32) -> bool {
 }
 const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
 
+/// The HUD's four root nodes, for the touch layer to place or hide (`touch_view::fit_hud`);
+/// nothing reads it on the PC.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HudRoot {
+    /// Speedometer and rev counter, bottom left.
+    Dials,
+    /// Pedal and steering bars, bottom centre.
+    Centre,
+    /// g-g diagram, tyre loads and frame twist, bottom right.
+    Gg,
+    /// Status line, fps, toasts and tags, along the top.
+    TopBar,
+}
+
 #[derive(Component)]
 struct Needle;
 #[derive(Component)]
@@ -64,6 +78,12 @@ struct ToastText;
 struct McpText;
 #[derive(Component)]
 struct ReplayTag;
+/// The timed run's readout on the circuit and in the yard (`course_run`): the panel and
+/// its text.
+#[derive(Component)]
+pub struct RunPanel;
+#[derive(Component)]
+pub struct RunText;
 
 
 fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
@@ -136,7 +156,7 @@ fn respawn_dials(
     let first = shown.is_none();
     *shown = Some(gen);
     // (The panel is spawned with the start car's dials.)
-    if first && sim.0.kind == crate::cars::CarKind::Roadster {
+    if first && sim.0.kind == crate::cars::CarKind::default() {
         return;
     }
     let d = sim.0.kind.dials();
@@ -243,8 +263,8 @@ struct SpeedNeedle;
 
 fn spawn_hud(mut commands: Commands) {
     // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
-    // roadster's scales; `respawn_dials` changes them with the car).
-    let dials = crate::cars::CarKind::Roadster.dials();
+    // start car's scales, the roadster's; `respawn_dials` changes them with the car).
+    let dials = crate::cars::CarKind::default().dials();
     commands
         .spawn((
             Node {
@@ -259,6 +279,7 @@ fn spawn_hud(mut commands: Commands) {
             },
             BackgroundColor(PANEL),
             DialPanel,
+            HudRoot::Dials,
         ))
         .with_children(|p| spawn_dials(p, &dials));
     spawn_rest(&mut commands);
@@ -338,6 +359,7 @@ fn spawn_rest(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(PANEL),
+            HudRoot::Centre,
         ))
         .with_children(|p| {
             p.spawn(Node {
@@ -439,6 +461,7 @@ fn spawn_rest(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(PANEL),
+            HudRoot::Gg,
         ))
         .with_children(|p| {
             // g-g: ±1.5 g, rings at 0.5 / 1.0 g.
@@ -568,15 +591,18 @@ fn spawn_rest(commands: &mut Commands) {
     // and road block (right, below it), the toasts (centred, below both), the MCP tag and
     // the replay tag.
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: px(8),
-            left: px(12),
-            right: px(12),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4),
-            ..default()
-        })
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8),
+                left: px(12),
+                right: px(12),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                ..default()
+            },
+            HudRoot::TopBar,
+        ))
         .with_children(|bar| {
             bar.spawn((
                 Node {
@@ -613,6 +639,31 @@ fn spawn_rest(commands: &mut Commands) {
                 ))
                 .with_children(|t| {
                     t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
+                });
+            });
+            // The timed run (circuit, yard), centred under the toasts.
+            bar.spawn(Node {
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|p| {
+                p.spawn((
+                    Node {
+                        padding: UiRect::axes(px(12), px(6)),
+                        border_radius: BorderRadius::all(px(8)),
+                        display: Display::None,
+                        ..default()
+                    },
+                    BackgroundColor(PANEL),
+                    RunPanel,
+                ))
+                .with_children(|t| {
+                    t.spawn((
+                        text("", 16.0, Color::srgb(0.95, 0.95, 0.97)),
+                        TextLayout::justify(Justify::Center),
+                        RunText,
+                    ));
                 });
             });
             bar.spawn((
@@ -745,6 +796,60 @@ pub fn replay_tag(rel_s: f64, speed: f64, playing: bool) -> String {
     )
 }
 
+/// The input named on the status line. On the PC: `gather_input`'s own word for it
+/// ("keyboard", "pad", "touch" or the wheel). On the touch layer (`touch`) the source the
+/// player is using: a wheel by its name; touch while a finger drives or while the overlay
+/// shows (`overlay`: it shows after a touch and hides on a key or a controller); otherwise
+/// "controller" for a pad and "keyboard".
+pub fn input_label(active: &str, touch: bool, overlay: bool) -> String {
+    if !touch || active.starts_with("wheel") || active == "touch" {
+        active.to_string()
+    } else if overlay {
+        "touch".to_string()
+    } else if active == "pad" {
+        "controller".to_string()
+    } else {
+        active.to_string()
+    }
+}
+
+/// The end of the status line: the help key on the PC; nothing on the touch layer, where
+/// the help is the menu's Help row.
+pub fn help_hint(touch: bool) -> &'static str {
+    if touch {
+        ""
+    } else {
+        " | H help"
+    }
+}
+
+/// A key's hint on the status line (" (L)"): on the PC only. The touch layer's controls are
+/// buttons and the menu, so no keyboard letter is shown there.
+pub fn key_hint(touch: bool, hint: String) -> String {
+    if touch {
+        String::new()
+    } else {
+        hint
+    }
+}
+
+/// The frame-twist exaggeration and the body view on the status line: on the PC, where
+/// keys set them; left out on the touch layer, which has no control for either.
+pub fn flex_body(touch: bool, exaggeration: f64, body: &str) -> String {
+    if touch {
+        String::new()
+    } else {
+        format!(" | flex x{exaggeration:.0} | body {body}")
+    }
+}
+
+/// The REPLAY tag (and the replayed-input panel) shows while replaying, unless the pause
+/// is only the touch help picture's or the touch menu's (`ui_pause_only`,
+/// `touch_menu::ui_pause_only`): no replay was asked for.
+pub fn replay_tag_shows(replaying: bool, ui_pause_only: bool) -> bool {
+    replaying && !ui_pause_only
+}
+
 #[allow(clippy::type_complexity)]
 fn update_hud(
     sim: Res<SimRes>,
@@ -754,6 +859,11 @@ fn update_hud(
     cam: Res<CamState>,
     wheel: Res<crate::wheel::WheelState>,
     rewind: Res<crate::telemetry::Rewind>,
+    // (The touch layer's switches and its help picture's pause: not there in a bare test
+    // app.)
+    touch: Option<Res<crate::touch_view::TouchMode>>,
+    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
+    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -774,6 +884,8 @@ fn update_hud(
     )>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
+    let on_touch = touch.as_ref().is_some_and(|t| t.enabled);
+    let overlay = touch.as_ref().is_some_and(|t| t.visible);
     let s = &sim.0;
     let v = match rewind.shown() {
         Some(r) => Shown::replay(r),
@@ -824,11 +936,11 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{}{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
+            "{}{}{}{} | cam {}{} | input {}, aids {}{}{}{}{}{}",
             s.car.params().engine.name,
             // (The engine key only where there is a swap; the 4x4 lever where there is one.)
             if s.kind.engine_swap() {
-                wheel.keys.hint(crate::keymap::Action::Engine)
+                key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Engine))
             } else {
                 String::new()
             },
@@ -836,25 +948,28 @@ fn update_hud(
                 format!(
                     " | 4x4 {}{}",
                     if s.car.transfer_engaged() { "in" } else { "out" },
-                    wheel.keys.hint(crate::keymap::Action::Transfer)
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Transfer))
                 )
             } else {
                 String::new()
             },
-            // (The fabric roof on the city car.)
-            if s.kind == crate::cars::CarKind::CityCar {
+            // (A roof that opens: the fabric roof on the city car.)
+            if let Some(open) = crate::cars::options::roof_open(s.kind) {
                 format!(
                     " | roof {}{}",
-                    if crate::cars::city_sunroof_open() { "open" } else { "closed" },
-                    wheel.keys.hint(crate::keymap::Action::Sunroof)
+                    if open { "open" } else { "closed" },
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Sunroof))
                 )
             } else {
                 String::new()
             },
             cam.mode.label(),
-            view.exaggeration(),
-            view.body_mode.label(),
-            format!("{}{}", wheel.active, wheel.ffb_label),
+            flex_body(on_touch, view.exaggeration(), view.body_mode.label()),
+            format!(
+                "{}{}",
+                input_label(&wheel.active, on_touch, overlay),
+                wheel.ffb_label
+            ),
             if wheel.active.starts_with("wheel") {
                 "n/a"
             } else if s.shaper.traction_aid {
@@ -871,6 +986,7 @@ fn update_hud(
             if v.contact { " | CONTACT" } else { "" },
             if v.scrape { " | SCRAPE" } else { "" },
             if v.slide { " | SLIDE" } else { "" },
+            help_hint(on_touch),
         );
     }
     for mut n in &mut q_nodes.p0() {
@@ -896,7 +1012,8 @@ fn update_hud(
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
-    let tag = rewind.active.then(|| {
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
         replay_tag(
             rewind.cursor_rel(),
             rewind.head.speed(),
@@ -1215,6 +1332,55 @@ mod tests {
         assert_eq!(replay_tag(-12.34, 0.5, true), "REPLAY  -12.3 s  0.5x");
         assert_eq!(replay_tag(0.0, 1.0, false), "REPLAY  0.0 s  1x  paused");
         assert_eq!(replay_tag(-2.0, 0.25, true), "REPLAY  -2.0 s  0.25x");
+    }
+
+    #[test]
+    fn status_line_input_on_the_pc_is_unchanged() {
+        for a in ["keyboard", "pad", "touch", "wheel (G29)"] {
+            for overlay in [false, true] {
+                assert_eq!(input_label(a, false, overlay), a);
+            }
+        }
+        assert_eq!(help_hint(false), " | H help");
+    }
+
+    #[test]
+    fn status_line_input_on_the_touch_layer_names_the_source() {
+        // (gather_input's word, the overlay shows) -> label
+        assert_eq!(input_label("touch", true, true), "touch");
+        assert_eq!(input_label("touch", true, false), "touch");
+        assert_eq!(input_label("keyboard", true, true), "touch", "nothing attached");
+        assert_eq!(input_label("pad", true, true), "touch", "a finger came last");
+        assert_eq!(input_label("pad", true, false), "controller");
+        assert_eq!(input_label("keyboard", true, false), "keyboard");
+        assert_eq!(input_label("wheel (G29)", true, true), "wheel (G29)");
+        assert_eq!(help_hint(true), "", "no H key on the touch layer");
+    }
+
+    #[test]
+    fn status_line_keys_and_flex_on_the_pc_are_unchanged() {
+        assert_eq!(key_hint(false, " (L)".into()), " (L)");
+        assert_eq!(key_hint(false, String::new()), "");
+        assert_eq!(flex_body(false, 25.0, "solid"), " | flex x25 | body solid");
+        assert_eq!(flex_body(false, 1.4, "frame"), " | flex x1 | body frame");
+    }
+
+    #[test]
+    fn status_line_on_the_touch_layer_has_no_keys_and_no_flex() {
+        // (No keyboard letters there; no control for the twist view or the body view.)
+        assert_eq!(key_hint(true, " (L)".into()), "");
+        assert_eq!(key_hint(true, " (J)".into()), "");
+        assert_eq!(flex_body(true, 25.0, "solid"), "");
+    }
+
+    #[test]
+    fn replay_tag_hidden_under_the_help_pause_only() {
+        assert!(replay_tag_shows(true, false));
+        assert!(
+            !replay_tag_shows(true, true),
+            "the help or menu paused, no replay asked for"
+        );
+        assert!(!replay_tag_shows(false, false));
     }
 }
 

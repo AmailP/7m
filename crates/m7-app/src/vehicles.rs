@@ -286,6 +286,39 @@ pub struct VehicleMesh {
     /// as rods by the driven car: (end on the body in the model frame, end in the axle's
     /// frame, radius). Empty unless `axle` is a part of its own.
     pub tied: Vec<(Vec3, Vec3, f32)>,
+    /// How the glass material is tinted over the glass' own vertex colours when the
+    /// model is driven (`car_view`).
+    pub tint: GlassTint,
+    /// Suspension links of the physics (`m7_physics::Car::links`, by index) that the
+    /// driven car does not draw as rods: ones that stand for no part of the car as drawn.
+    pub hidden_links: &'static [usize],
+}
+
+/// The colour of a driven model's glass material, which multiplies the glass' vertex
+/// colours: in the solid body mode, and in the see-through ones (translucent, frame
+/// only), where the glass is fainter to show the frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassTint {
+    pub solid: Color,
+    pub see_through: Color,
+}
+
+impl GlassTint {
+    /// Dark glass: the colour is the model's own (its vertex colours), about two thirds
+    /// opaque.
+    pub const DARK: GlassTint = GlassTint {
+        solid: Color::srgba(1.0, 1.0, 1.0, 0.62),
+        see_through: Color::srgba(1.0, 1.0, 1.0, 0.15),
+    };
+
+    /// The material's colour in body `mode`.
+    pub fn colour(self, mode: crate::car_view::BodyMode) -> Color {
+        if mode == crate::car_view::BodyMode::Solid {
+            self.solid
+        } else {
+            self.see_through
+        }
+    }
 }
 
 impl VehicleMesh {
@@ -380,6 +413,8 @@ fn new_mesh(wheels: bool) -> VehicleMesh {
         wheels,
         axle: None,
         tied: Vec::new(),
+        tint: GlassTint::DARK,
+        hidden_links: &[],
     }
 }
 
@@ -1146,6 +1181,62 @@ pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>,
     smooth_normals_grouped(b, range, crease_deg, &|_| Some(0));
 }
 
+/// A lofted shell's panels (`Body::loft`, the builder's corners `range`) shaded as smooth
+/// surfaces, creases over `crease_deg` kept, clean round the wheel arches (at the axles
+/// `xs`, radius `ra`). Over each arch the flank below the widest point is short and leans
+/// in to the lip, more steeply the nearer the arch's top: sharing normals with it would
+/// carry that lean up the panel above as a dark smudge. So the faces over the arches lend
+/// their normals to none; the flank there takes the panel's own normal from its top edge
+/// down, so that the panel runs on unbroken to the lip, and the lip under it keeps its
+/// flat faces.
+fn smooth_panels(
+    b: &mut MeshBuilder,
+    body: &Body,
+    range: std::ops::Range<usize>,
+    crease_deg: f32,
+    xs: [f32; 2],
+    ra: f32,
+) {
+    let (n0, n1) = (range.start, range.end);
+    let split = |q: Vec3| {
+        let mut p = ring(&body.at(q.x))[2];
+        p.z = p.z.copysign(q.z);
+        p
+    };
+    let over_arch = |p: [Vec3; 3]| {
+        p.iter().all(|q| {
+            xs.iter().any(|&xa| (q.x - xa).abs() <= ra + 1e-3) && q.y <= split(*q).y + 1e-3
+        })
+    };
+    smooth_normals_grouped(b, n0..n1, crease_deg, &|p| {
+        (!over_arch(p)).then_some(0)
+    });
+    let tri = |b: &MeshBuilder, t: usize| [b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from);
+    let panel: Vec<(Vec3, Vec3)> = (n0..n1)
+        .step_by(3)
+        .filter(|&t| !over_arch(tri(b, t)))
+        .flat_map(|t| (t..t + 3).map(|i| (Vec3::from(b.pos[i]), Vec3::from(b.nor[i]))))
+        .collect();
+    for t in (n0..n1).step_by(3) {
+        let p = tri(b, t);
+        // (No corner on the widest line: a face of the lip itself.)
+        if !over_arch(p) || !p.iter().any(|q| q.distance(split(*q)) < 1e-3) {
+            continue;
+        }
+        for (k, q) in p.iter().enumerate() {
+            let top = split(*q);
+            let n: Vec3 = panel
+                .iter()
+                .filter(|(at, _)| at.distance(top) < 1e-3)
+                .map(|(_, n)| *n)
+                .sum();
+            if let Some(n) = n.try_normalize() {
+                b.nor[t + k] = n.into();
+            }
+        }
+    }
+}
+
 /// [`smooth_normals`] with the triangles sorted into groups by their corners: a corner
 /// takes only faces of its own group, and a triangle with no group (`None`) keeps its
 /// flat normal and lends it to none (a lip under a panel that must shade clean to its
@@ -1671,7 +1762,14 @@ pub fn build_driven_city(colour: usize) -> (VehicleMesh, MeshBuilder) {
         to.col.extend_from_slice(&b.col[t..t + 3]);
     }
     shell.colour = b.colour;
+    // The windows open into the cabin: no paint behind the side and rear glass, and the
+    // glass clear (the screen's too).
+    cut_city_windows(&mut shell, PALETTE[colour % PALETTE.len()].1);
     vm.body = shell;
+    for c in &mut vm.glass.col {
+        *c = CITY_CLEAR_GLASS;
+    }
+    vm.tint = CITY_GLASS_TINT;
     (vm, fabric)
 }
 
@@ -1783,6 +1881,74 @@ mod sunroof_tests {
             .collect()
     }
 
+    /// The windows of the driven city car are open: the painted shell facing out where a
+    /// window is loses just the area under its glass (flattened onto the window's plane),
+    /// no painted triangle is left inside a window, and the rest of the body, glass and
+    /// trim is as `build_driven` draws it.
+    #[test]
+    fn city_windows_are_cut_out_of_the_shell() {
+        let area = |t: &[Vec2; 3]| 0.5 * (t[1] - t[0]).perp_dot(t[2] - t[0]).abs();
+        let inside = |p: Vec2, t: &[Vec2; 3]| {
+            let s = (t[1] - t[0]).perp_dot(t[2] - t[0]).signum();
+            (0..3).all(|k| s * (t[(k + 1) % 3] - t[k]).perp_dot(p - t[k]) > 1e-6)
+        };
+        let holes = city_window_openings();
+        for colour in 0..PALETTE.len() {
+            let paint = PALETTE[colour].1;
+            let mut whole = build_driven(VehicleKind::CityCar, colour);
+            let before = whole.body.pos.len();
+            let flat_area =
+                |b: &MeshBuilder, (ax, out, _): &([usize; 2], Vec3, Vec<[Vec2; 3]>)| -> f32 {
+                    (0..b.pos.len())
+                        .step_by(3)
+                        .filter(|&t| b.col[t..t + 3].iter().all(|c| *c == paint))
+                        .map(|t| {
+                            let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.pos[t + k]));
+                            let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+                            if n.dot(*out) < 0.5 {
+                                return 0.0;
+                            }
+                            area(&p.map(|q| Vec2::new(q[ax[0]], q[ax[1]])))
+                        })
+                        .sum()
+                };
+            let was: Vec<f32> = holes.iter().map(|h| flat_area(&whole.body, h)).collect();
+            cut_city_windows(&mut whole.body, paint);
+            for (h, w) in holes.iter().zip(&was) {
+                // (Both windows on a side face the same way: the cut there is theirs.)
+                let glass: f32 = holes
+                    .iter()
+                    .filter(|g| g.1 == h.1)
+                    .flat_map(|g| g.2.iter())
+                    .map(area)
+                    .sum();
+                let gone = w - flat_area(&whole.body, h);
+                assert!(
+                    (gone - glass).abs() < 1e-5,
+                    "colour {colour}: cut {gone} m², glass {glass} m²"
+                );
+                for t in (0..whole.body.pos.len()).step_by(3) {
+                    let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(whole.body.pos[t + k]));
+                    let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+                    if whole.body.col[t] != paint || n.dot(h.1) < 0.5 {
+                        continue;
+                    }
+                    let m = (p[0] + p[1] + p[2]) / 3.0;
+                    let m = Vec2::new(m[h.0[0]], m[h.0[1]]);
+                    assert!(
+                        !h.2.iter().any(|f| inside(m, f)),
+                        "colour {colour}: paint left in a window at {m:?}"
+                    );
+                }
+            }
+            // (The cut adds triangles round the windows, and only there.)
+            assert!(
+                whole.body.pos.len() > before && whole.body.pos.len() < before + 3 * 400,
+                "colour {colour}"
+            );
+        }
+    }
+
     /// Whether a point is at the roof opening: over it or on the folds at its rear edge.
     fn at_roof(p: &[f32; 3]) -> bool {
         let (front, rear) = CITY_ROOF_OPENING;
@@ -1790,17 +1956,24 @@ mod sunroof_tests {
     }
 
     /// The driven city car in two parts is the driven city car: the body without its
-    /// fabric and the closed fabric are `build_driven`'s body triangle for triangle, in
-    /// every paint; glass and the rest untouched. Open and closed differ only at the roof:
-    /// the same body, and every point of the fabric (closed, opening, open) at the opening.
+    /// fabric and the closed fabric are `build_driven`'s body, its windows cut open,
+    /// triangle for triangle, in every paint; the glass the same but clear, the rest
+    /// untouched. Open and closed differ only at the roof: the same body, and every point
+    /// of the fabric (closed, opening, open) at the opening.
     #[test]
     fn city_roof_open_and_closed_differ_only_at_the_roof() {
         for colour in 0..PALETTE.len() {
-            let whole = build_driven(VehicleKind::CityCar, colour);
+            let mut whole = build_driven(VehicleKind::CityCar, colour);
             let (vm, closed) = build_driven_city(colour);
-            assert_eq!((&vm.glass.pos, &vm.glass.nor, &vm.glass.col), (&whole.glass.pos, &whole.glass.nor, &whole.glass.col));
+            assert_eq!(
+                (&vm.glass.pos, &vm.glass.nor),
+                (&whole.glass.pos, &whole.glass.nor)
+            );
+            assert!(vm.glass.col.iter().all(|c| *c == CITY_CLEAR_GLASS));
             assert!(vm.axle.is_none() && vm.tied.is_empty() && !vm.wheels);
-            // Split in order: merging the two back gives the body as it was.
+            // Split in order: merging the two back gives the body as it was, its windows
+            // cut (the cut leaves the fabric alone: it is not paint).
+            cut_city_windows(&mut whole.body, PALETTE[colour].1);
             let (all, shell, cloth) = (tris(&whole.body), tris(&vm.body), tris(&closed));
             assert_eq!(shell.len() + cloth.len(), all.len(), "colour {colour}");
             let (mut s, mut c) = (0, 0);
@@ -1903,6 +2076,207 @@ const CITY_REAR_GLASS: [(f32, f32); 9] = [
     (-0.79, 0.866),
 ];
 const CITY_WIPERS: [f32; 2] = [-0.30, 0.08];
+
+/// A point of a side window's outline on side `s`: on the shell, kept off the sill and the
+/// roof edge.
+fn city_on_side(body: &CityBody, x: f32, y: f32, s: f32) -> Vec3 {
+    let sec = body.at(x);
+    body.side_pt(x, y.clamp(sec.yb + 0.012, sec.ye - 0.014), s)
+}
+
+/// A side window (`CITY_DOOR_GLASS` or `CITY_REAR_GLASS`) on side `s` as its glass is drawn:
+/// (outline on the shell, the centre the glass is fanned from, its outward direction).
+fn city_side_window(body: &CityBody, outline: &[(f32, f32)], s: f32) -> (Vec<Vec3>, Vec3, Vec3) {
+    let out = Vec3::new(0.0, 0.2, s);
+    let q: Vec<Vec3> = outline
+        .iter()
+        .map(|&(x, y)| city_on_side(body, x, y, s))
+        .collect();
+    let c = q.iter().copied().sum::<Vec3>() / q.len() as f32 + out.normalize() * 0.004;
+    (q, c, out)
+}
+
+/// The rear window as its glass is drawn: (outline on the shell, a rounded rectangle; the
+/// centre the glass is fanned from; its outward direction).
+fn city_rear_window(body: &CityBody) -> (Vec<Vec3>, Vec3, Vec3) {
+    let (x0, x1, r) = (-0.815f32, -0.975f32, 0.05f32);
+    let hz = 0.335f32;
+    let mut q = Vec::new();
+    for (cx, cz, a0) in [
+        (x0 - r, hz - r, 0.0f32),
+        (x1 + r, hz - r, 90.0),
+        (x1 + r, -hz + r, 180.0),
+        (x0 - r, -hz + r, 270.0),
+    ] {
+        for k in 0..3 {
+            let a = (a0 + 45.0 * k as f32).to_radians();
+            q.push(body.top_pt(cx + r * a.cos(), cz + r * a.sin()));
+        }
+    }
+    let out = Vec3::new(-0.9, 1.0, 0.0);
+    let c = body.top_pt(0.5 * (x0 + x1), 0.0) + out.normalize() * 0.012;
+    (q, c, out)
+}
+
+/// The city car's window openings in the painted shell, each as the triangles its glass is
+/// fanned from, flattened onto the plane the shell is followed in there: (the axes of that
+/// plane, which way the shell faces there, the triangles). The side windows lie on the
+/// shell's side (x, y); the rear window on its top (x, z).
+fn city_window_openings() -> Vec<([usize; 2], Vec3, Vec<[Vec2; 3]>)> {
+    let body = city_body();
+    let fan = |q: &[Vec3], c: Vec3, ax: [usize; 2]| -> Vec<[Vec2; 3]> {
+        let f = |p: Vec3| Vec2::new(p[ax[0]], p[ax[1]]);
+        (0..q.len())
+            .map(|i| [f(c), f(q[i]), f(q[(i + 1) % q.len()])])
+            .collect()
+    };
+    let mut holes = Vec::new();
+    for s in [-1.0f32, 1.0] {
+        for outline in [&CITY_DOOR_GLASS[..], &CITY_REAR_GLASS[..]] {
+            let (q, c, out) = city_side_window(&body, outline, s);
+            holes.push(([0, 1], out.normalize(), fan(&q, c, [0, 1])));
+        }
+    }
+    let (q, c, out) = city_rear_window(&body);
+    holes.push(([0, 2], out.normalize(), fan(&q, c, [0, 2])));
+    holes
+}
+
+/// The parts of convex polygon `poly` (2D) outside convex polygon `hole`: convex pieces,
+/// in `poly`'s winding. None when the two do not overlap (more than a speck).
+fn convex_minus(poly: &[Vec2], hole: &[Vec2]) -> Option<Vec<Vec<Vec2>>> {
+    let area = |p: &[Vec2]| -> f32 {
+        (0..p.len())
+            .map(|i| p[i].perp_dot(p[(i + 1) % p.len()]))
+            .sum::<f32>()
+            * 0.5
+    };
+    // Keep the side of line a-b where `side` * cross >= 0.
+    let clip = |p: &[Vec2], a: Vec2, b: Vec2, side: f32| -> Vec<Vec2> {
+        let d = |q: Vec2| side * (b - a).perp_dot(q - a);
+        let mut out = Vec::new();
+        for i in 0..p.len() {
+            let (u, v) = (p[i], p[(i + 1) % p.len()]);
+            let (du, dv) = (d(u), d(v));
+            if du >= 0.0 {
+                out.push(u);
+            }
+            // (Strictly across: a corner on the line is kept once, not again as a crossing.)
+            if (du > 0.0 && dv < 0.0) || (du < 0.0 && dv > 0.0) {
+                out.push(u + (v - u) * (du / (du - dv)));
+            }
+        }
+        out
+    };
+    const SPECK: f32 = 1e-9; // [m²]
+    let turn = area(hole).signum();
+    let mut rest = poly.to_vec();
+    let mut pieces = Vec::new();
+    for i in 0..hole.len() {
+        let (a, b) = (hole[i], hole[(i + 1) % hole.len()]);
+        let outside = clip(&rest, a, b, -turn);
+        if outside.len() >= 3 && area(&outside).abs() > SPECK {
+            pieces.push(outside);
+        }
+        rest = clip(&rest, a, b, turn);
+        if rest.len() < 3 || area(&rest).abs() <= SPECK {
+            return None;
+        }
+    }
+    Some(pieces)
+}
+
+/// Cut the city car's window openings out of the painted shell in `b` (paint `paint`):
+/// every painted triangle facing out where a window is loses the part under the glass, so
+/// the cabin shows through it. The cut follows the glass' own outline; its bright frame
+/// covers the seam.
+fn cut_city_windows(b: &mut MeshBuilder, paint: [f32; 4]) {
+    let holes = city_window_openings();
+    let mut cut = MeshBuilder::new();
+    cut.colour = b.colour;
+    for t in (0..b.pos.len()).step_by(3) {
+        let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.pos[t + k]));
+        let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        let mut tri_pieces: Option<(usize, Vec<Vec<Vec2>>)> = None;
+        if b.col[t..t + 3].iter().all(|c| *c == paint) {
+            for (h, (ax, out, fan)) in holes.iter().enumerate() {
+                // (A triangle is cut in one plane: no triangle faces both a side window
+                // and the rear one.)
+                let other_plane = tri_pieces.as_ref().is_some_and(|(k, _)| holes[*k].0 != *ax);
+                if n.dot(*out) < 0.5 || other_plane {
+                    continue;
+                }
+                let flat = |q: Vec3| Vec2::new(q[ax[0]], q[ax[1]]);
+                let mut pieces = match &tri_pieces {
+                    Some((_, pc)) => pc.clone(),
+                    None => vec![p.map(flat).to_vec()],
+                };
+                let mut touched = false;
+                for f in fan {
+                    let mut next = Vec::new();
+                    for pc in &pieces {
+                        match convex_minus(pc, f) {
+                            Some(parts) => {
+                                touched = true;
+                                next.extend(parts);
+                            }
+                            None => next.push(pc.clone()),
+                        }
+                    }
+                    pieces = next;
+                }
+                if touched {
+                    tri_pieces = Some((h, pieces));
+                }
+            }
+        }
+        let Some((h, pieces)) = tri_pieces else {
+            cut.pos.extend_from_slice(&b.pos[t..t + 3]);
+            cut.nor.extend_from_slice(&b.nor[t..t + 3]);
+            cut.col.extend_from_slice(&b.col[t..t + 3]);
+            continue;
+        };
+        // Back onto the triangle: barycentric in its flattened frame.
+        let ax = holes[h].0;
+        let flat = |q: Vec3| Vec2::new(q[ax[0]], q[ax[1]]);
+        let (a, e1, e2) = (flat(p[0]), flat(p[1]) - flat(p[0]), flat(p[2]) - flat(p[0]));
+        let det = e1.perp_dot(e2);
+        let nor: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.nor[t + k]));
+        let lift = |q: Vec2| -> (Vec3, Vec3) {
+            let d = q - a;
+            let (v, w) = (d.perp_dot(e2) / det, e1.perp_dot(d) / det);
+            let u = 1.0 - v - w;
+            (
+                p[0] * u + p[1] * v + p[2] * w,
+                (nor[0] * u + nor[1] * v + nor[2] * w).normalize_or_zero(),
+            )
+        };
+        for pc in pieces {
+            for i in 1..pc.len() - 1 {
+                for q in [pc[0], pc[i], pc[i + 1]] {
+                    let (pos, nor) = lift(q);
+                    cut.pos.push(pos.into());
+                    cut.nor.push(nor.into());
+                    cut.col.push(paint);
+                }
+            }
+        }
+    }
+    *b = cut;
+}
+
+/// The driven city car's glass vertex colour (and the driven saloon's): plain white, so
+/// the material alone sets its tint and how much shows (`CITY_GLASS_TINT`,
+/// `SALOON_GLASS_TINT`).
+pub const CITY_CLEAR_GLASS: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// The driven city car's glass: clear in the model, a faint cool tint in the material,
+/// about a quarter opaque (an estimate by eye: the cabin shows through, the glass still
+/// reads as glass), fainter in the see-through modes to show the frame.
+pub const CITY_GLASS_TINT: GlassTint = GlassTint {
+    solid: Color::srgba(0.75, 0.82, 0.88, 0.25),
+    see_through: Color::srgba(0.75, 0.82, 0.88, 0.12),
+};
 
 /// The city car's arch radii, front (the wheels steer) and rear.
 const CITY_ARCH: [f32; 2] = [0.29, 0.28];
@@ -2323,22 +2697,7 @@ fn city_car(
 
     // Wide rear window with well rounded corners, a bright frame.
     {
-        let (x0, x1, r) = (-0.815f32, -0.975f32, 0.05f32);
-        let hz = 0.335f32;
-        let mut q = Vec::new();
-        for (cx, cz, a0) in [
-            (x0 - r, hz - r, 0.0f32),
-            (x1 + r, hz - r, 90.0),
-            (x1 + r, -hz + r, 180.0),
-            (x0 - r, -hz + r, 270.0),
-        ] {
-            for k in 0..3 {
-                let a = (a0 + 45.0 * k as f32).to_radians();
-                q.push(body.top_pt(cx + r * a.cos(), cz + r * a.sin()));
-            }
-        }
-        let out = Vec3::new(-0.9, 1.0, 0.0);
-        let c = body.top_pt(0.5 * (x0 + x1), 0.0) + out.normalize() * 0.012;
+        let (q, c, out) = city_rear_window(&body);
         surface_fan(&mut vm.glass, &q, c, out, 0.010);
         let b = &mut vm.body;
         b.colour = CHROME;
@@ -2352,14 +2711,9 @@ fn city_car(
     let door_glass = CITY_DOOR_GLASS;
     let rear_glass = CITY_REAR_GLASS;
     for s in [-1.0f32, 1.0] {
-        let out = Vec3::new(0.0, 0.2, s);
-        let on_side = |&(x, y): &(f32, f32)| {
-            let sec = body.at(x);
-            body.side_pt(x, y.clamp(sec.yb + 0.012, sec.ye - 0.014), s)
-        };
+        let on_side = |&(x, y): &(f32, f32)| city_on_side(&body, x, y, s);
         for outline in [&door_glass[..], &rear_glass[..]] {
-            let q: Vec<Vec3> = outline.iter().map(on_side).collect();
-            let c = q.iter().copied().sum::<Vec3>() / q.len() as f32 + out.normalize() * 0.004;
+            let (q, c, out) = city_side_window(&body, outline, s);
             surface_fan(&mut vm.glass, &q, c, out, 0.004);
             let b = &mut vm.body;
             b.colour = CHROME;
@@ -2367,6 +2721,7 @@ fn city_car(
             ring_pts.push(q[0]);
             line_lifted(b, &ring_pts, out, 0.014, 0.007);
         }
+        let out = Vec3::new(0.0, 0.2, s);
         let b = &mut vm.body;
         b.colour = CHROME;
         line_lifted(
@@ -2774,6 +3129,22 @@ pub fn wheel_part(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder 
 /// leaves it to the dark well (the hatchback 4x4's block tyre: the steered wheel shows it).
 pub fn wheel_part_driven(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
     let mut b = wheel_part_faces(kind, paint, side, true);
+    if kind == VehicleKind::Saloon {
+        // A pressed steel wheel's ventilation slots round the hub cap: the driven
+        // wheel's turning shows.
+        let sp = spec(kind);
+        let (r_rim, rim) = wheel_style(kind, paint);
+        b.colour = shade(rim, 0.25);
+        let face = Vec3::Z * side * (0.5 * sp.tyre_section - 0.010);
+        for k in 0..6 {
+            let a = k as f32 / 6.0 * std::f32::consts::TAU;
+            b.cuboid(
+                face + Vec3::new(a.cos(), a.sin(), 0.0) * (0.80 * r_rim),
+                Vec3::new(0.012, 0.030, 0.003),
+                Quat::from_rotation_z(a),
+            );
+        }
+    }
     if kind == VehicleKind::CityCar {
         // Round tyres and hubs as on the prop, whose wheels are smoothed in the body.
         let n = b.pos.len();
@@ -2959,9 +3330,18 @@ fn end_patch(
 /// wheels; a flat boot deck shorter than the bonnet; wide horizontal tail lamps. About
 /// half wear a black textured roof covering (`vinyl_roof`).
 fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
+    saloon_with(vm, paint, vinyl, false)
+}
+
+/// The saloon's wheel arch radius [m].
+const SALOON_ARCH: f32 = 0.335;
+
+/// The saloon's shell: its key sections and wheel arches (the parked two-door and the
+/// driven four-door share it).
+fn saloon_shell() -> Body {
     let sp = spec(VehicleKind::Saloon);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = 0.335;
+    let ra = SALOON_ARCH;
     // A crisp shoulder (hard crease at the widest point) from the wing to the tail.
     let k = |x: f32, yb: f32, ysplit: f32, ytop: f32, hw: f32, hwt: f32, crown: f32| Sec {
         x,
@@ -2978,7 +3358,7 @@ fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
         crown,
         soft: 0.0,
     };
-    let body = Body {
+    Body {
         keys: vec![
             // Nose: the bonnet's raised middle juts out above the grille.
             k(2.110, 0.42, 0.70, 0.790, 0.30, 0.24, 0.035),
@@ -2997,12 +3377,105 @@ fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
             k(-2.110, 0.26, 0.74, 0.870, 0.780, 0.68, 0.01),
         ],
         arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    }
+}
+
+/// The driven saloon's sills' underside over the model's ground [m]: 25 mm over the
+/// parked shell's 0.14 m. The driven body is put on the physics' loaded wheel centres,
+/// 21 mm lower than the model's (`car_view`), so this puts the sills 0.144 m over the
+/// road. Basis: assumed level with the lowest point under the front crossmember, 144 mm
+/// (no published ground clearance or sill height was found); the physics' sill contact
+/// points are at the same height by the same assumption
+/// (`m7_physics::cars::saloon::body`; `cars::saloon`'s test holds the two together).
+pub const SALOON_SILL: f32 = 0.165;
+
+/// The driven saloon's shell: the parked one's (`saloon_shell`) with the sills at
+/// `SALOON_SILL`, the valances under the bumpers turned under (the lower edge rises from
+/// the sill ahead of the front arch and behind the rear one to a short lip under each
+/// bumper, where the parked shell drops a deep flat panel to the sill's height), and the
+/// rear pillar one clean surface from the roof's end to the boot (without the parked
+/// shell's section half-way down the rear window, which kinks it).
+fn saloon_shell_driven() -> Body {
+    let mut body = saloon_shell();
+    let at = |keys: &[Sec], x: f32| keys.iter().position(|k| (k.x - x).abs() < 1e-4).unwrap();
+    let k = &mut body.keys;
+    let i = at(k, -1.040);
+    k.remove(i);
+    // (Two sections between the roof's end and the boot, on the straight line between
+    // them: the pillar and the wing under it turn in three short steps, not one long
+    // twisted panel.)
+    let (r0, r1) = (k[i - 1], k[i]);
+    for (n, x) in [-0.95f32, -1.14].into_iter().enumerate() {
+        let mut sec = Sec::lerp(&r0, &r1, (r0.x - x) / (r0.x - r1.x));
+        sec.x = x;
+        k.insert(i + n, sec);
+    }
+    // The front: a lip under the bumper, the edge back down to the sill by the arch.
+    let (a, b) = (at(k, 1.950), at(k, 0.800));
+    let mut chin = Sec::lerp(&k[a], &k[b], (1.950 - 1.740) / (1.950 - 0.800));
+    chin.x = 1.740;
+    let lip = at(k, 2.045);
+    k[lip].yb = 0.36;
+    k[a].yb = 0.30;
+    k.insert(b, chin);
+    // The tail the same.
+    let (a, b) = (at(k, -1.330), at(k, -2.030));
+    let mut tuck = Sec::lerp(&k[a], &k[b], (1.620 - 1.330) / (2.030 - 1.330));
+    tuck.x = -1.620;
+    k[b].yb = 0.31;
+    let last = at(k, -2.110);
+    k[last].yb = 0.33;
+    k.insert(b, tuck);
+    for s in k.iter_mut() {
+        s.yb = s.yb.max(SALOON_SILL);
+        // Slimmer pillars and rails round the cabin: the roof's corner radius, of which
+        // the pillar is the outer half, at six tenths of the parked shell's.
+        if s.x < 0.80 + 1e-3 && s.x > -1.33 - 1e-3 {
+            s.ct *= 0.6;
+        }
+    }
+    body
+}
+
+/// The driven saloon's glass: clear in the model (`CITY_CLEAR_GLASS`, as the driven city
+/// car's) with a light green tint in the material, about a quarter opaque (0.42 of the
+/// dark glass' 0.62 and 0.15, an estimate by eye), clearer than the parked cars' dark
+/// panes, so the cabin and the far windows show through.
+pub const SALOON_GLASS_TINT: GlassTint = GlassTint {
+    solid: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.62),
+    see_through: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.15),
+};
+
+/// [`saloon`], or with `driven` the driven car's body (`build_driven_saloon`): four doors
+/// (a slim centre pillar between two door windows, two door cuts and handles a side), the
+/// rear well left open under the boot floor for the rigid axle, which is a part of its
+/// own with its differential housing (`VehicleMesh::axle`), the propeller shaft tied to
+/// it, a floor under the cabin and the exhaust under the tail.
+fn saloon_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool) {
+    let sp = spec(VehicleKind::Saloon);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = SALOON_ARCH;
+    let body = if driven {
+        saloon_shell_driven()
+    } else {
+        saloon_shell()
     };
     // Two doors: one long door window, then a fixed quarter window; behind it the thick
-    // rear pillar leaning forward along the rear screen.
+    // rear pillar leaning forward along the rear screen. (Driven: four doors, the centre
+    // pillar between the two door windows.)
     let screen = [(0.80, 0.33)];
     let rear_window = [(-0.76, -1.33)];
-    let windows = [(0.80, -0.27), (-0.32, -0.80)];
+    // (Driven: the rear door's glass ends where the roof does, at the pillar's root.)
+    let windows = if driven {
+        [(0.80, SALOON_B_PILLAR.0), (SALOON_B_PILLAR.1, -0.76)]
+    } else {
+        [(0.80, -0.27), (-0.32, -0.80)]
+    };
+    let stations: Vec<f32> = if driven {
+        vec![SALOON_B_PILLAR.0, SALOON_B_PILLAR.1]
+    } else {
+        vec![-0.27, -0.32, -0.80]
+    };
     let cabin = [(0.80, -1.33)];
     let roof = [(0.33, -0.76)];
     let top_colour = if vinyl { MATT_BLACK } else { paint };
@@ -3016,17 +3489,27 @@ fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
         Band::Bottom => Fill::Skip,
         _ => Fill::Paint(paint),
     };
+    let n0 = vm.body.pos.len();
     body.loft(
         vm,
-        &[-0.27, -0.32, -0.80],
+        &stations,
         &fill,
         Fill::Paint(paint),
         Fill::Paint(paint),
     );
 
     let wheels = vm.wheels;
+    if driven {
+        // (The panels shaded as curved sheet, the shoulder and the edges kept crisp.)
+        let n1 = vm.body.pos.len();
+        smooth_panels(&mut vm.body, &body, n0..n1, 38.0, [xf, xr], ra);
+        saloon_underside(vm, &body, xf, xr, rw, ra);
+        saloon_trim(&mut vm.body, &body);
+    }
     let b = &mut vm.body;
-    wheels_and_wells(b, VehicleKind::Saloon, paint, ra, 0.12, wheels);
+    if !driven {
+        wheels_and_wells(b, VehicleKind::Saloon, paint, ra, 0.12, wheels);
+    }
 
     // Full-width matt black grille of thin bars in a thin bright surround, a big
     // rectangular lamp at each end, tall amber indicators round the wing corners.
@@ -3069,14 +3552,27 @@ fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
         line_lifted(b, &pts, Vec3::Y, 0.014, 0.008);
     }
     // One long door; shoulder line picked out; flat sills.
-    door_lines(
-        b,
-        &body,
-        &[0.78, -0.30],
-        &[0.22, 0.55, 0.72, 0.875],
-        shade(paint, 0.55),
-    );
-    handles(b, &body, &[(-0.16, 0.80)]);
+    if driven {
+        // (Two doors a side: the rear one's back edge down to the arch.)
+        door_lines(
+            b,
+            &body,
+            &[0.78, 0.5 * (SALOON_B_PILLAR.0 + SALOON_B_PILLAR.1)],
+            &[0.22, 0.55, 0.72, 0.875],
+            shade(paint, 0.55),
+        );
+        door_lines(b, &body, &[-0.78], &[0.50, 0.72, 0.875], shade(paint, 0.55));
+        handles(b, &body, &[(-0.02, 0.80), (-0.70, 0.80)]);
+    } else {
+        door_lines(
+            b,
+            &body,
+            &[0.78, -0.30],
+            &[0.22, 0.55, 0.72, 0.875],
+            shade(paint, 0.55),
+        );
+        handles(b, &body, &[(-0.16, 0.80)]);
+    }
     b.colour = shade(paint, 0.7);
     for s in [-1.0f32, 1.0] {
         let pts: Vec<Vec3> = [1.95, 0.80, -0.76, -1.33, -2.03]
@@ -3091,19 +3587,21 @@ fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
     // Chrome window surrounds (sill and the quarter window's divider), a small mirror.
     b.colour = CHROME;
     for s in [-1.0f32, 1.0] {
-        let pts: Vec<Vec3> = [0.80, -0.80]
+        let pts: Vec<Vec3> = [0.80, if driven { -0.76 } else { -0.80 }]
             .iter()
             .map(|&x| body.side_pt(x, 0.873, s))
             .collect();
         line(b, &pts, Vec3::new(0.0, 0.5, s), 0.014);
-        let y1 = ring(&body.at(-0.30))[BELT + 1].y;
-        let q = [
-            body.side_pt(-0.27, 0.875, s),
-            body.side_pt(-0.32, 0.875, s),
-            body.side_pt(-0.32, y1, s),
-            body.side_pt(-0.27, y1, s),
-        ];
-        patch(b, &q, Vec3::new(0.0, 0.3, s), 0.004);
+        if !driven {
+            let y1 = ring(&body.at(-0.30))[BELT + 1].y;
+            let q = [
+                body.side_pt(-0.27, 0.875, s),
+                body.side_pt(-0.32, 0.875, s),
+                body.side_pt(-0.32, y1, s),
+                body.side_pt(-0.27, y1, s),
+            ];
+            patch(b, &q, Vec3::new(0.0, 0.3, s), 0.004);
+        }
         let m = body.side_pt(0.70, 0.90, s);
         b.cuboid(
             m + Vec3::new(0.0, 0.02, -s * 0.005),
@@ -3140,6 +3638,236 @@ fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
     // Slim full-width chrome bumpers wrapped round the corners, body-colour valances below.
     end_bumper(b, 2.135, 0.45, 0.022, 0.70, 0.82, 0.30, CHROME);
     end_bumper(b, -2.135, 0.45, 0.022, 0.72, 0.82, 0.30, CHROME);
+}
+
+/// The driven saloon's centre pillar between its door windows (front, back) [m].
+const SALOON_B_PILLAR: (f32, f32) = (-0.13, -0.20);
+
+/// The driven saloon's rigid axle as drawn [m]: the tube's radius, the differential
+/// housing's radius (a crown wheel of about 0.19 m in its casing: estimate) and the
+/// height of the boot floor's underside over the model's ground. It clears the housing
+/// with the axle 92 mm up from rest: 79 mm to where the bump rubbers are met and 13 mm
+/// on, where three times the rear springs' load at rest (2294 N a side) puts it by the
+/// physics' own force laws (the springs' 14.7 kN/m at the lower arms' axle ends; the
+/// rubbers in the damper units, which shorten 1.016 mm for each millimetre of wheel
+/// travel, met after 80 mm of the unit's travel, starting at 100 kN/m and stiffening
+/// as they are pressed; `tests::driven_saloon_body` solves it): 0.295 + 0.092 + 0.105
+/// = 0.492, and 38 mm to spare. Three times the load at rest is assumed: a round
+/// figure for a hard bump, not one of this car's. The housing would reach the drawn
+/// floor 130 mm up, at about sixteen times the springs' load at rest (the same test
+/// prints it): the drawing does not limit the axle, the physics does.
+const SALOON_AXLE_TUBE: f32 = 0.034;
+const SALOON_DIFF: f32 = 0.105;
+const SALOON_BOOT_FLOOR: f32 = 0.53;
+
+/// Under the driven saloon: the dark wells (the rear one only above the axle's travel),
+/// a floor under the cabin and the boot so that nothing shows through the open shell,
+/// the rigid axle with its differential housing and the propeller shaft as parts that
+/// move with the wheels, and the exhaust (a silencer across under the boot, a tailpipe
+/// out under the bumper on the left).
+fn saloon_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
+    let sp = spec(VehicleKind::Saloon);
+    let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.01;
+    let b = &mut vm.body;
+    wheel_well(b, xf, ra, SALOON_SILL + 0.01, rw + ra - 0.01, hz);
+    wheel_well(b, xr, ra, SALOON_BOOT_FLOOR, rw + ra - 0.01, hz);
+    // The floor between the arches (facing down), the boot floor behind the axle, the
+    // panel under the nose.
+    b.colour = DARK;
+    let below = Vec3::new(0.0, 5.0, 0.0);
+    b.quad(
+        Vec3::new(2.045, 0.36, -0.70),
+        Vec3::new(2.045, 0.36, 0.70),
+        Vec3::new(xf + 0.95 * ra, 0.19, 0.74),
+        Vec3::new(xf + 0.95 * ra, 0.19, -0.74),
+        Some(Vec3::new(1.9, 5.0, 0.0)),
+    );
+    for (x0, x1, y) in [
+        (xf - 0.95 * ra, xr + 0.95 * ra, 0.19f32),
+        (xr - 0.95 * ra, -2.02, 0.30),
+    ] {
+        b.quad(
+            Vec3::new(x0, y, -0.74),
+            Vec3::new(x0, y, 0.74),
+            Vec3::new(x1, y, 0.74),
+            Vec3::new(x1, y, -0.74),
+            Some(below),
+        );
+    }
+    // Over each tyre, outboard of the well, a dark roof to the arch out to the skin: the
+    // open shell's inside (the sky through its back faces, the cabin's trim) does not
+    // show past the tyre from low down.
+    for xa in [xf, xr] {
+        let ts = [-0.95f32, -0.5, 0.0, 0.5, 0.95];
+        // (The skin at the roof's height: on the flank between the lip, at the arch's
+        // height there, and the widest line above it.)
+        let edge = |t: f32| {
+            let x = xa + ra * t;
+            let r = ring(&body.at(x));
+            let lip = rw + ra * (1.0 - t * t).max(0.0).sqrt();
+            let k = ((rw + ra - 0.01 - lip) / (r[2].y - lip).max(1e-3)).clamp(0.0, 1.0);
+            (x, r[0].z + (r[2].z - r[0].z) * k - 0.004)
+        };
+        for w in ts.windows(2) {
+            let ((x0, z0), (x1, z1)) = (edge(w[0]), edge(w[1]));
+            for s in [-1.0f32, 1.0] {
+                b.quad(
+                    Vec3::new(x0, rw + ra - 0.01, s * hz),
+                    Vec3::new(x1, rw + ra - 0.01, s * hz),
+                    Vec3::new(x1, rw + ra - 0.01, s * z1),
+                    Vec3::new(x0, rw + ra - 0.01, s * z0),
+                    Some(below),
+                );
+            }
+        }
+    }
+    // The inner arch walls beside the axle, from the floor up to the well.
+    for s in [-1.0f32, 1.0] {
+        for x in [xr + 0.95 * ra, xr - 0.95 * ra] {
+            b.quad(
+                Vec3::new(x, 0.19, s * 0.30),
+                Vec3::new(x, 0.19, s * hz),
+                Vec3::new(x, SALOON_BOOT_FLOOR, s * hz),
+                Vec3::new(x, SALOON_BOOT_FLOOR, s * 0.30),
+                Some(Vec3::new(xr, 0.3, 0.0)),
+            );
+        }
+    }
+    // Exhaust: the silencer across under the boot, the tailpipe to the left of the plate.
+    b.colour = shade(DARK, 1.6);
+    b.prism(Vec3::new(xr - 0.50, 0.27, -0.42), Vec3::new(xr - 0.50, 0.27, 0.10), 0.055);
+    b.prism(Vec3::new(xr - 0.50, 0.25, -0.38), Vec3::new(-2.05, 0.25, -0.38), 0.022);
+    b.colour = CHROME;
+    b.prism(Vec3::new(-2.03, 0.25, -0.38), Vec3::new(-2.10, 0.25, -0.38), 0.027);
+    if let Some(a) = vm.axle.as_mut() {
+        // In the axle's frame (centred between the rear wheel centres, X forward, Z
+        // right): the tube, the housing in the middle, its nose towards the gearbox.
+        a.colour = DARK;
+        let half = 0.5 * sp.track[1] - 0.5 * sp.tyre_section;
+        crate::meshes::cylinder(a, Vec3::Z * -half, Vec3::Z, 2.0 * half, SALOON_AXLE_TUBE, 8);
+        crate::meshes::ball(a, Vec3::ZERO, SALOON_DIFF, Vec3::new(1.0, 1.0, 0.9));
+        crate::meshes::cylinder(a, Vec3::ZERO, Vec3::X, 0.22, 0.045, 8);
+        // The propeller shaft's rear half, from the centre bearing to the pinion's nose.
+        vm.tied.push((Vec3::new(xr + 0.85, 0.27, 0.0), Vec3::new(0.22, 0.0, 0.0), 0.028));
+    }
+}
+
+/// The panes' surrounds and the bumpers' caps on the driven saloon: black rubber.
+const SALOON_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
+
+/// The driven saloon's trim, over what the parked one wears: a thin dark rubber surround
+/// to each pane, rubber caps on the bumpers' ends, the two
+/// wipers parked along the screen's foot.
+/// The width of the rubber surrounds round the driven saloon's panes [m].
+const SALOON_RUBBER_WIDTH: f32 = 0.016;
+
+fn saloon_trim(b: &mut MeshBuilder, body: &Body) {
+    let rubber = SALOON_RUBBER;
+    let edge = |x: f32, i: usize, s: f32| {
+        let r = ring(&body.at(x));
+        Vec3::new(r[i].x, r[i].y, r[i].z * s)
+    };
+    let (b0, b1) = SALOON_B_PILLAR;
+    b.colour = rubber;
+    for s in [-1.0f32, 1.0] {
+        let out = Vec3::new(0.0, 0.4, s);
+        // The side glass: along its top, down the centre pillar's two edges and the
+        // rear one.
+        let top: Vec<Vec3> = [0.80, 0.58, 0.33, b0, b1, -0.76].iter().map(|&x| edge(x, BELT + 1, s)).collect();
+        line(b, &top, out, SALOON_RUBBER_WIDTH);
+        for x in [b0, b1, -0.76] {
+            line(b, &[body.side_pt(x, 0.875, s), edge(x, BELT + 1, s)], out, SALOON_RUBBER_WIDTH);
+        }
+        // The screen's and the rear window's sides.
+        let up = Vec3::new(0.0, 1.0, 0.6 * s);
+        let side: Vec<Vec3> = [0.80, 0.58, 0.33].iter().map(|&x| edge(x, BELT + 2, s)).collect();
+        line(b, &side, up, SALOON_RUBBER_WIDTH);
+        line(b, &[edge(-0.76, BELT + 2, s), edge(-1.33, BELT + 2, s)], up, SALOON_RUBBER_WIDTH);
+    }
+    // Their top and bottom edges, across the car.
+    for (x, out) in [
+        (0.80, Vec3::new(0.3, 1.0, 0.0)),
+        (0.33, Vec3::new(0.5, 1.0, 0.0)),
+        (-0.76, Vec3::new(-0.5, 1.0, 0.0)),
+        (-1.33, Vec3::new(-0.3, 1.0, 0.0)),
+    ] {
+        let e = edge(x, BELT + 2, 1.0).z;
+        let pts: Vec<Vec3> = [-1.0f32, -0.5, 0.0, 0.5, 1.0].iter().map(|&t| body.top_pt(x, t * e)).collect();
+        line(b, &pts, out, SALOON_RUBBER_WIDTH);
+    }
+    // The wipers, parked along the screen's foot.
+    b.colour = DARK;
+    for (z0, z1) in [(-0.58f32, -0.10f32), (0.02, 0.50)] {
+        let lift = Vec3::new(0.008, 0.009, 0.0);
+        b.prism(body.top_pt(0.785, z0) + lift, body.top_pt(0.745, z1) + lift, 0.005);
+    }
+    // Rubber caps on the bumpers' wrapped ends.
+    b.colour = rubber;
+    for s in [-1.0f32, 1.0] {
+        for x in [2.135 - 0.30, -(2.135 - 0.30)] {
+            b.cuboid(Vec3::new(x, 0.45, s * 0.818), Vec3::new(0.012, 0.027, 0.012), Quat::IDENTITY);
+        }
+    }
+}
+
+/// The saloon's shell for its cabin (`cars::saloon::cabin`): points of the body as built,
+/// in the model's frame.
+pub struct SaloonShell(Body);
+
+impl SaloonShell {
+    /// The screen's foot and its top edge, the rear window's top and foot, the centre
+    /// pillar (front, back) along the length [m].
+    pub const SCREEN: (f32, f32) = (0.80, 0.33);
+    pub const REAR_WINDOW: (f32, f32) = (-0.76, -1.33);
+    pub const B_PILLAR: (f32, f32) = SALOON_B_PILLAR;
+    /// The window sills' height [m].
+    pub const SILL: f32 = 0.875;
+
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> SaloonShell {
+        SaloonShell(saloon_shell_driven())
+    }
+
+    /// A point on the body's side at (x, y), side +1 right / -1 left.
+    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
+        self.0.side_pt(x, y, side)
+    }
+
+    /// A point on the top (bonnet, screen, roof, rear window, boot) at (x, z).
+    pub fn top(&self, x: f32, z: f32) -> Vec3 {
+        self.0.top_pt(x, z)
+    }
+
+    /// The roof's edge at `x` on side `side`: the top of the side glass, where the screen
+    /// or the rear window begins beside its pillar, and where the roof panel begins
+    /// beside its rail.
+    pub fn roof_edge(&self, x: f32, side: f32) -> [Vec3; 3] {
+        let r = ring(&self.0.at(x));
+        [r[BELT + 1], r[BELT + 2], r[CROWN - 1]].map(|p| Vec3::new(p.x, p.y, p.z * side))
+    }
+}
+
+/// The driven saloon (`cars::saloon`): the parked saloon's shell as a four-door on the
+/// physics' wheels, with its rigid rear axle and differential housing as a part of its
+/// own (`VehicleMesh::axle`), the propeller shaft tied to it, a floor and the exhaust
+/// under it. The roof covering follows the colour as on the parked ones (`vinyl_roof`).
+/// The parked saloons are untouched.
+pub fn build_driven_saloon(colour: usize) -> VehicleMesh {
+    let mut vm = new_mesh(false);
+    vm.axle = Some(MeshBuilder::new());
+    // (The physics' front springs act at the ball joints, as rates at the arms' ends,
+    // from pickups 0.9 m up: rods along them would stand through the wings. The real
+    // springs sit on the arms inside the towers, out of sight. They are links 14 and 15
+    // of the saloon's physics, the first two spring units after the two axles' links:
+    // `car_view`'s test `saloon_drawn_where_physics_says` finds them by what they are
+    // and holds these indices to it. They are not drawn in any body mode, the frame-only
+    // view included.)
+    vm.hidden_links = &[14, 15];
+    vm.glass.colour = CITY_CLEAR_GLASS;
+    vm.tint = SALOON_GLASS_TINT;
+    let kind = VehicleKind::Saloon;
+    saloon_with(&mut vm, PALETTE[colour % PALETTE.len()].1, vinyl_roof(kind, colour), true);
+    vm
 }
 
 // ---- Mid-1980s small hatchback --------------------------------------------------------
@@ -3612,25 +4340,13 @@ fn side_moulding(
     }
 }
 
-/// 3.43 × 1.50 × 1.47 m, wheelbase 2.17 m, track 1.254 / 1.258 m, tall narrow tyres on
-/// 13-inch steel wheels (145 section, 0.56 m), overhangs 0.64 / 0.62 m, 0.18 m clear of the
-/// ground. The two-wheel-drive hatchback's family shape, later series, standing higher: a
-/// short bonnet rising to the scuttle with an air vent offset to the right, a screen raked
-/// about 42 degrees, a roof with pressed ribs rising a little to the back, a tailgate raked
-/// about 45 degrees down to an upright tail with slim upright lamps at the corners; one-piece
-/// door glass, a black B pillar, a rear side window with a raked rear edge; a crease under
-/// the level window line, a wide dark protective band low along the sides joining the lips
-/// of the wheel arches, deep dark bumpers wrapped round the corners to the arches; the
-/// face one band under the bonnet edge (plain black grille between near-square lamps,
-/// corner indicators); mud flaps behind every wheel; under the tail the rigid axle with
-/// its offset differential, leaf springs, the propeller shaft and a cross silencer.
-/// Lamp variants by colour index as the hatchback's (`hatch_variant`).
-fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
-    let (_, amber, fogs) = hatch_variant(colour);
-    let kind = VehicleKind::Hatchback4x4;
-    let sp = spec(kind);
-    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = 0.36;
+/// The hatchback 4x4's wheel-arch radius [m].
+const HATCH_4X4_ARCH: f32 = 0.36;
+
+/// The hatchback 4x4's key sections, front to back.
+fn hatch_4x4_keys() -> Vec<Sec> {
+    let [xf, xr] = spec(VehicleKind::Hatchback4x4).axle_x();
+    let ra = HATCH_4X4_ARCH;
     // (x, underside, [crease, window sill, top], [half width at the crease, the sill and
     // the roof edge], how much wider the foot of the side is than the crease, roof edge
     // radius, crown)
@@ -3649,7 +4365,7 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         crown,
         soft: 0.0,
     };
-    let keys = vec![
+    vec![
         // Upright face under the bonnet's leading edge.
         k(1.640, 0.58, [0.78, 2.0, 0.796], [0.672, 0.668, 0.660], 0.0, 0.03, 0.004),
         k(1.622, 0.34, [0.78, 2.0, 0.812], [0.680, 0.676, 0.668], 0.0, 0.03, 0.006),
@@ -3668,14 +4384,67 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         k(-1.235, 0.35, [0.925, 1.004, 1.437], [0.706, 0.668, 0.578], 0.016, 0.07, 0.006),
         k(-1.615, 0.40, [0.925, 1.000, 1.054], [0.697, 0.675, 0.590], 0.010, 0.05, 0.004),
         k(-1.652, 0.42, [0.925, 1.000, 0.985], [0.690, 0.686, 0.640], 0.010, 0.03, 0.0),
-    ];
-    let body = Body {
-        keys: keys.clone(),
-        arches: vec![(xf, ra, rw), (xr, ra, rw)],
+    ]
+}
+
+/// The hatchback 4x4's extra section stations: the window edges in front of and behind
+/// the B pillar's panel (the door glass's front edge, the rear side window's front edge).
+const HATCH_4X4_WINDOW_EDGES: [f32; 2] = [0.60, -0.494];
+
+/// The hatchback 4x4's body as lofted: its key sections and the arch cut-outs.
+fn hatch_4x4_body() -> Body {
+    let sp = spec(VehicleKind::Hatchback4x4);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    Body {
+        keys: hatch_4x4_keys(),
+        arches: vec![(xf, HATCH_4X4_ARCH, rw), (xr, HATCH_4X4_ARCH, rw)],
+    }
+}
+
+/// Where the hatchback 4x4's screen meets the bonnet (model frame x) [m]: a key section.
+pub fn hatch_4x4_screen_foot() -> f32 {
+    spec(VehicleKind::Hatchback4x4).axle_x()[0] - HATCH_4X4_ARCH
+}
+
+/// The hatchback 4x4's shell section at the station `x` (model frame): the ring of points
+/// from the right side's underside (+Z) up round the crown (index 8) and down the left,
+/// the very points the body lofts there. Only a station's ring is the skin: the loft joins
+/// neighbouring stations with straight quads, and a ring asked for between them would
+/// not lie on those (the heights' clamps kink across a span, as near x 0.66 between the
+/// screen's foot and the door glass's edge). So `x` must be one of the loft's stations
+/// (key sections, window edges, arch samples); anything else panics.
+pub fn hatch_4x4_ring(x: f32) -> Vec<Vec3> {
+    let body = hatch_4x4_body();
+    let secs = body.sections(&HATCH_4X4_WINDOW_EDGES);
+    let Some(s) = secs.iter().find(|s| (s.x - x).abs() < 1e-5) else {
+        panic!("x {x} is not one of the hatchback 4x4's section stations");
     };
+    ring(s).to_vec()
+}
+
+/// 3.43 × 1.50 × 1.47 m, wheelbase 2.17 m, track 1.254 / 1.258 m, tall narrow tyres on
+/// 13-inch steel wheels (145 section, 0.56 m), overhangs 0.64 / 0.62 m, 0.18 m clear of the
+/// ground. The two-wheel-drive hatchback's family shape, later series, standing higher: a
+/// short bonnet rising to the scuttle with an air vent offset to the right, a screen raked
+/// about 42 degrees, a roof with pressed ribs rising a little to the back, a tailgate raked
+/// about 45 degrees down to an upright tail with slim upright lamps at the corners; one-piece
+/// door glass, a black B pillar, a rear side window with a raked rear edge; a crease under
+/// the level window line, a wide dark protective band low along the sides joining the lips
+/// of the wheel arches, deep dark bumpers wrapped round the corners to the arches; the
+/// face one band under the bonnet edge (plain black grille between near-square lamps,
+/// corner indicators); mud flaps behind every wheel; under the tail the rigid axle with
+/// its offset differential, leaf springs, the propeller shaft and a cross silencer.
+/// Lamp variants by colour index as the hatchback's (`hatch_variant`).
+fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
+    let (_, amber, fogs) = hatch_variant(colour);
+    let kind = VehicleKind::Hatchback4x4;
+    let sp = spec(kind);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = HATCH_4X4_ARCH;
+    let body = hatch_4x4_body();
     // (the same shell without the arch cut-outs: the surface the mouldings lie on)
     let plain = Body {
-        keys,
+        keys: body.keys.clone(),
         arches: Vec::new(),
     };
     let panels = HatchPanels {
@@ -3685,7 +4454,7 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         windows: [(0.60, -0.40), (-0.494, -1.235)],
         b_pillar: (-0.40, -0.494),
     };
-    hatch_loft(vm, &body, &panels, &[0.60, -0.494], paint, MATT_BLACK);
+    hatch_loft(vm, &body, &panels, &HATCH_4X4_WINDOW_EDGES, paint, MATT_BLACK);
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
@@ -4440,51 +5209,9 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
         Fill::Paint(tone(-xn)),
     );
     // The panels shade as smooth surfaces; the bumpers' ledges and the edges of the open
-    // windows stay sharp. So do the arch lips. Over each arch the flank below the widest
-    // point is short and leans in to the lip, more steeply the nearer the arch's top:
-    // sharing normals with it would carry that lean up the panel above as a dark smudge.
-    // So the faces over the arches lend their normals to none; the flank there takes the
-    // panel's own normal from its top edge down, so that the panel runs on unbroken to
-    // the lip, and the lip under it keeps its flat faces.
+    // windows stay sharp. So do the arch lips (`smooth_panels`).
     let n1 = vm.body.pos.len();
-    let split = |q: Vec3| {
-        let mut p = ring(&body.at(q.x))[2];
-        p.z = p.z.copysign(q.z);
-        p
-    };
-    let over_arch = |p: [Vec3; 3]| {
-        p.iter().all(|q| {
-            [xf, xr].iter().any(|&xa| (q.x - xa).abs() <= ra + 1e-3) && q.y <= split(*q).y + 1e-3
-        })
-    };
-    smooth_normals_grouped(&mut vm.body, n0..n1, 42.0, &|p| {
-        (!over_arch(p)).then_some(0)
-    });
-    let b = &mut vm.body;
-    let tri = |b: &MeshBuilder, t: usize| [b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from);
-    let panel: Vec<(Vec3, Vec3)> = (n0..n1)
-        .step_by(3)
-        .filter(|&t| !over_arch(tri(b, t)))
-        .flat_map(|t| (t..t + 3).map(|i| (Vec3::from(b.pos[i]), Vec3::from(b.nor[i]))))
-        .collect();
-    for t in (n0..n1).step_by(3) {
-        let p = tri(b, t);
-        // (No corner on the widest line: a face of the lip itself.)
-        if !over_arch(p) || !p.iter().any(|q| q.distance(split(*q)) < 1e-3) {
-            continue;
-        }
-        for (k, q) in p.iter().enumerate() {
-            let top = split(*q);
-            let n: Vec3 = panel
-                .iter()
-                .filter(|(at, _)| at.distance(top) < 1e-3)
-                .map(|(_, n)| *n)
-                .sum();
-            if let Some(n) = n.try_normalize() {
-                b.nor[t + k] = n.into();
-            }
-        }
-    }
+    smooth_panels(&mut vm.body, &body, n0..n1, 42.0, [xf, xr], ra);
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
@@ -5526,6 +6253,62 @@ mod tests {
         println!("{}: {} triangles written to {dir}", kind.name(), vm.triangles());
     }
 
+    /// The hatchback 4x4 is the shape it was before its cockpit took points from its body
+    /// (`hatch_4x4_ring`): every paint's parked mesh and driven body (positions, normals,
+    /// colours, body then glass) and the driven car's rear axle hash as they did then, bit
+    /// for bit (FNV-1a, as `vehicle_dump` writes them). Recorded from the code at commit
+    /// 8f450b7, before the body's sections moved into `hatch_4x4_keys`.
+    #[test]
+    fn hatchback_4x4_is_unchanged() {
+        fn fnv(ms: &[&MeshBuilder]) -> u64 {
+            let mut h = 0xcbf29ce484222325u64;
+            for m in ms {
+                for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
+                    for f in p.iter().chain(n.iter()).chain(c.iter()) {
+                        for b in f.to_le_bytes() {
+                            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                }
+            }
+            h
+        }
+        let was: [((usize, u64), (usize, u64)); 16] = [
+            ((1484, 0x8bdf58917731b180), (1132, 0x622af39181fb3db1)),
+            ((1488, 0x88b7fff9fbf1cd48), (1136, 0xba1375923641afc9)),
+            ((1488, 0xb6a9adf71be5d9a8), (1136, 0x9a88aba50e80f8b9)),
+            ((1484, 0xa0194270df0066cc), (1132, 0x41e3d7cacd3bee25)),
+            ((1484, 0xdc06401db70880e4), (1132, 0x9b6f7577d8c15a4d)),
+            ((1488, 0x9ee1170d5a4a092c), (1136, 0xdd18a02542ff3c35)),
+            ((1488, 0x277bf2544931798c), (1136, 0x42f90da12d6c0565)),
+            ((1484, 0xdad2dbec7b00d0e4), (1132, 0x3cdde7463204b67d)),
+            ((1484, 0xeeaa6c67d029b008), (1132, 0x08d98af302be15b9)),
+            ((1488, 0x50e9ee875b986848), (1136, 0xfa566b51ff302699)),
+            ((1488, 0xc85ad426afd3d594), (1136, 0x82afb8f3de128cfd)),
+            ((1484, 0xe6b42a18cc73b2d4), (1132, 0x7301ebb04e33894d)),
+            ((1484, 0x260bf77fa9232178), (1132, 0x7b91e6c7a8f5d269)),
+            ((1488, 0x411e2d6793a1cf6c), (1136, 0x5c0153bb0922fed5)),
+            ((1488, 0x09452165b852e604), (1136, 0xf7c3a3081f69efdd)),
+            ((1484, 0x3a22e613d99d35ac), (1132, 0x1e3bf0491986b305)),
+        ];
+        for (colour, (parked, driven)) in was.into_iter().enumerate() {
+            let vm = build(VehicleKind::Hatchback4x4, colour);
+            assert_eq!(
+                (vm.triangles(), fnv(&[&vm.body, &vm.glass])),
+                parked,
+                "colour {colour}"
+            );
+            let d = build_driven(VehicleKind::Hatchback4x4, colour);
+            assert_eq!(
+                (d.triangles(), fnv(&[&d.body, &d.glass])),
+                driven,
+                "colour {colour}"
+            );
+            let axle = d.axle.as_ref().expect("the 4x4's rigid axle");
+            assert_eq!(fnv(&[axle]), 0xb8184647f31e72f5, "colour {colour}");
+        }
+    }
+
     /// The cup hatchback as it was fitted: every paint's mesh (positions, normals, colours,
     /// body then glass) hashes as it did then, bit for bit (FNV-1a, as `vehicle_dump`
     /// writes them).
@@ -5562,6 +6345,171 @@ mod tests {
                 }
             }
             assert_eq!((vm.triangles(), h), (triangles, hash), "colour {colour}");
+        }
+    }
+
+    /// The parked saloon is the shape it was before the saloon could be driven: every
+    /// colour's mesh (positions, normals, colours, body then glass) hashes as it did
+    /// then, bit for bit (FNV-1a, recorded from the code before the driven body was
+    /// added).
+    #[test]
+    fn saloon_prop_is_unchanged() {
+        let was: [(usize, u64); 16] = [
+            (1402, 0xfd207353874769b2),
+            (1402, 0xa02e0555d0735176),
+            (1402, 0x8ca84fc71d2810aa),
+            (1402, 0xc92be5c2c73b6bfe),
+            (1402, 0xa5d9c264f4e16812),
+            (1402, 0x1ee6183e37fbe0a6),
+            (1402, 0x9d8edbbdb7453922),
+            (1402, 0xdf64afcb5a7cc4f6),
+            (1402, 0x40aef4b41222828e),
+            (1402, 0x7a126c7c67affa0e),
+            (1402, 0xdb1214e7b776f8b6),
+            (1402, 0x7dbac4de02c0ee62),
+            (1402, 0x14cdcd738b767b42),
+            (1402, 0xac27e80e5e03b96a),
+            (1402, 0x60131efcccec48de),
+            (1402, 0xc88d6404b72b5a76),
+        ];
+        for (colour, (triangles, hash)) in was.into_iter().enumerate() {
+            let vm = build(VehicleKind::Saloon, colour);
+            let mut h = 0xcbf29ce484222325u64;
+            for m in [&vm.body, &vm.glass] {
+                for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
+                    for f in p.iter().chain(n.iter()).chain(c.iter()) {
+                        for b in f.to_le_bytes() {
+                            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                }
+            }
+            assert_eq!((vm.triangles(), h), (triangles, hash), "colour {colour}");
+        }
+    }
+
+    /// The driven saloon: the parked one's shell as a four-door (a centre pillar between
+    /// two door windows, where the parked two-door has its long door's glass), without
+    /// wheels (they are parts of their own), with the rigid axle as a part of its own and
+    /// the propeller shaft tied to it; within the triangle budget; the boot floor clears
+    /// the differential housing with the axle where three times the rear springs' load
+    /// at rest puts it (past the physics' 80 mm to the bump rubbers, by its own force
+    /// law) and the housing clears the road at rest; the roof covering follows the colour
+    /// as on the parked ones.
+    #[test]
+    fn driven_saloon_body() {
+        let sp = super::spec(VehicleKind::Saloon);
+        for colour in [0usize, 7] {
+            let vm = build_driven_saloon(colour);
+            let prop = build(VehicleKind::Saloon, colour);
+            assert!(!vm.wheels);
+            let tris = vm.triangles();
+            println!("driven saloon colour {colour}: {tris} triangles (parked, with its wheels: {})", prop.triangles());
+            assert!(tris <= 1500, "{tris}");
+            let axle = vm.axle.as_ref().expect("the axle is a part of its own");
+            assert!(!axle.pos.is_empty() && vm.tied.len() == 1);
+            // The parked one's length (the driven shell is its own, with raised sills
+            // and turned-under valances, between the same bumpers).
+            let ext = |m: &MeshBuilder, k: usize| m.pos.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[k]), a.1.max(p[k])));
+            let (x, xp) = (ext(&vm.body, 0), ext(&prop.body, 0));
+            assert!((x.0 - xp.0).abs() < 1e-4 && (x.1 - xp.1).abs() < 1e-4, "{x:?} {xp:?}");
+            // The painted roof as high as the parked one's. The panes' rubber surrounds
+            // stand over it by no more than their own size: the strips across the top
+            // of the screen and the rear window are lifted 4 mm off the shell (`line`)
+            // along a direction leaning (0.5, 1) from upright, half their width across
+            // it.
+            let top = |m: &MeshBuilder, rubber: bool| {
+                m.pos
+                    .iter()
+                    .zip(&m.col)
+                    .filter(|(_, c)| (**c == SALOON_RUBBER) == rubber)
+                    .fold(f32::MIN, |a, (p, _)| a.max(p[1]))
+            };
+            let (roof_y, rubber_y) = (top(&vm.body, false), top(&vm.body, true));
+            assert!((roof_y - ext(&prop.body, 1).1).abs() < 1e-4, "{roof_y}");
+            let lean = Vec2::new(0.5, 1.0).normalize();
+            let proud = 0.004 * lean.y + 0.5 * SALOON_RUBBER_WIDTH * lean.x;
+            assert!(rubber_y < roof_y + proud + 1e-4, "{rubber_y} {roof_y} {proud}");
+            // Glass: a pillar's width of the side glass is body now.
+            let glazed = |m: &MeshBuilder, x: f32| {
+                m.pos.chunks(3).any(|t| {
+                    let (lo, hi) = t.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+                    t.iter().all(|p| p[2] > 0.5 && p[1] > 0.85) && lo < x && x < hi
+                })
+            };
+            let mid = 0.5 * (SALOON_B_PILLAR.0 + SALOON_B_PILLAR.1);
+            assert!(glazed(&prop.glass, mid) && !glazed(&vm.glass, mid));
+            assert!(glazed(&vm.glass, 0.3) && glazed(&vm.glass, -0.5));
+            // The vinyl roof with the odd colours, as parked.
+            assert_eq!(vinyl_roof(VehicleKind::Saloon, colour), colour % 2 == 1);
+            // (The roof's colours are the parked one's, and the panes' rubber.)
+            let roof = |m: &MeshBuilder| {
+                let mut v: Vec<[u32; 4]> = m.pos.iter().zip(&m.col).filter(|(p, _)| p[1] > 1.30).map(|(_, c)| c.map(f32::to_bits)).collect();
+                v.sort();
+                v.dedup();
+                v
+            };
+            let (mine, parked) = (roof(&vm.body), roof(&prop.body));
+            assert!(parked.iter().all(|c| mine.contains(c)));
+            assert!(mine.iter().all(|c| parked.contains(c) || *c == SALOON_RUBBER.map(f32::to_bits)), "{mine:?}");
+            // The axle's housing: in the axle's frame at the wheel centres' height.
+            let low = ext(axle, 1).0;
+            assert!((low + SALOON_DIFF).abs() < 0.01, "{low}");
+            let rw = sp.axle_height();
+            assert!(rw + low > 0.15, "the housing {:.3} m off the road", rw + low);
+            // Nothing of the body within the housing's reach at full bump, between the
+            // wheels: the well's dark box and the boot floor are above it.
+            // (The axle's rise, both wheels together, at three times the rear springs'
+            // load at rest, by the physics' own force laws: the spring is a unit at the
+            // lower arm's axle end (`CoilOver::force`'s spring, at the unit's motion
+            // ratio from the car's own figures), the progressive bump rubber is in the
+            // damper unit (`CoilOver::damper_force`), which shortens 1.016 mm for each
+            // millimetre the wheel rises (the physics' suspension test prints this ratio
+            // from the axle's kinematics; taken as constant over the travel here).
+            // Three times is assumed: a round figure for a hard bump. The spring's load
+            // at rest is the wheel's less half the axle's weight.)
+            const DAMPER_RATIO: f64 = 1.016;
+            let p = m7_physics::CarParams::saloon();
+            let car = m7_physics::Car::new(p.clone());
+            let rest =
+                car.info().design_loads[2] - 0.5 * m7_physics::cars::saloon::REAR_AXLE_MASS * 9.81;
+            let c = &p.rear_coilover;
+            let ms = car.info().motion_ratio[2];
+            let free = 1.0 + rest / (ms * c.rate);
+            // (At the wheel: each unit's force times its own ratio.)
+            let carried = |rise: f64| {
+                let spring = (c.rate * (free - (1.0 - ms * rise))).max(0.0);
+                ms * spring + DAMPER_RATIO * c.damper_force(1.0, 1.0 - DAMPER_RATIO * rise, 0.0)
+            };
+            assert!((carried(0.0) / rest - 1.0).abs() < 1e-9);
+            let (mut lo, mut hi) = (0.0f64, 0.3f64);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if carried(mid) < 3.0 * rest {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            println!("rear spring unit's motion ratio {ms:.3}; the rubbers are met {:.1} mm up", 1e3 * c.bump_gap / DAMPER_RATIO);
+            let bump = hi as f32;
+            let reach = (SALOON_BOOT_FLOOR - rw - SALOON_DIFF) as f64;
+            println!(
+                "the housing reaches the drawn floor {:.0} mm up, at {:.1} times the springs' load at rest",
+                reach * 1e3,
+                carried(reach) / rest
+            );
+            println!("rear spring at rest {rest:.0} N; the axle {:.0} mm up at three times that; the floor {:.0} mm over the housing there", bump * 1e3, (SALOON_BOOT_FLOOR - rw - bump - SALOON_DIFF) * 1e3);
+            assert!(bump > (c.bump_gap / DAMPER_RATIO) as f32 && bump < 0.11, "{bump}");
+            assert!(SALOON_BOOT_FLOOR >= rw + bump + SALOON_DIFF + 0.01);
+            let xr = sp.axle_x()[1];
+            for t in vm.body.pos.chunks(3) {
+                let c = t.iter().fold(Vec3::ZERO, |a, p| a + Vec3::from(*p)) / 3.0;
+                let inboard = t.iter().all(|p| p[2].abs() < 0.45);
+                if inboard && (c.x - xr).abs() < SALOON_DIFF {
+                    assert!(c.y > rw + bump + SALOON_DIFF || c.y < 0.2, "body at {c:?} in the axle's travel");
+                }
+            }
         }
     }
 

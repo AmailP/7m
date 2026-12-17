@@ -6,7 +6,9 @@ use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
 use crate::SimRes;
-use crate::{ground_look, training, training_view};
+use crate::{
+    circuit, circuit_view, ground_look, test_yard, test_yard_view, training, training_view,
+};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use m7_physics::{Edge, Feature};
@@ -242,7 +244,8 @@ fn sync_world(
             FogBase::Exponential(ROAD_FOG_DENSITY)
         }
         None => {
-            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials);
+            let coarse = crate::quality::current().coarse_terrain();
+            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, coarse);
             // (The lot's grass ends 300 m out: it fades into the horizon before that.)
             FogBase::Linear(160.0, 520.0)
         }
@@ -699,11 +702,14 @@ pub fn cone_mesh() -> Mesh {
     b.build()
 }
 
+/// The lot's world; `coarse`: the `low` preset's lighter geometry (as the quality is when
+/// the lot is built).
 fn spawn_lot(
     commands: &mut Commands,
     sim: &crate::sim::Sim,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    coarse: bool,
 ) {
     let layout: &Layout = &sim.layout;
     let vcol = materials.add(StandardMaterial {
@@ -713,23 +719,38 @@ fn spawn_lot(
     });
     let (hx, hz) = (LOT_HALF_X as f32, LOT_HALF_Z as f32);
 
-    // Ground: grass around (not under the training area, whose holes go below it),
+    // Ground: grass around (not under the places outside the walls, which draw their
+    // own ground: the training area's holes and the circuit's dips go below it),
     // asphalt inside.
     let mut g = MeshBuilder::new();
     g.colour = GRASS_OUT;
-    let (gx0, gx1, gz0, gz1) = (-hx - 220.0, hx + 220.0, -hz - 220.0, hz + 220.0);
-    let (ax0, ax1, az) = (
-        training::AREA_X[0] as f32,
-        training::AREA_X[1] as f32,
-        training::AREA_HALF_Z as f32,
-    );
-    for (x0, z0, x1, z1) in [
-        (gx0, gz0, gx1, -az),
-        (gx0, az, gx1, gz1),
-        (gx0, -az, ax0, az),
-        (ax1, -az, gx1, az),
-    ] {
-        ground_quad(&mut g, x0, z0, x1, z1, -0.02);
+    let outer = [
+        -hx - 220.0,
+        circuit::BOUNDS[1] as f32 + 120.0,
+        -hz - 220.0,
+        test_yard::BOUNDS[3] as f32 + 120.0,
+    ];
+    let holes = place_rects();
+    let mut xs = vec![outer[0], outer[1]];
+    let mut zs = vec![outer[2], outer[3]];
+    for r in &holes {
+        xs.extend([r[0], r[1]]);
+        zs.extend([r[2], r[3]]);
+    }
+    for v in [&mut xs, &mut zs] {
+        v.sort_by(f32::total_cmp);
+        v.dedup();
+    }
+    for k in 0..zs.len() - 1 {
+        for i in 0..xs.len() - 1 {
+            let (xm, zm) = (0.5 * (xs[i] + xs[i + 1]), 0.5 * (zs[k] + zs[k + 1]));
+            if !holes
+                .iter()
+                .any(|r| xm > r[0] && xm < r[1] && zm > r[2] && zm < r[3])
+            {
+                ground_quad(&mut g, xs[i], zs[k], xs[i + 1], zs[k + 1], -0.02);
+            }
+        }
     }
     commands.spawn((
         WorldEntity,
@@ -738,9 +759,8 @@ fn spawn_lot(
     ));
     // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs and
     // the pad under the cone circle, and blended over those oil stains, sealed cracks and
-    // tyre marks. (Flat on the ground: casts no shadow.) On `low` (its lighter geometry,
-    // as the quality is when the lot is built) a coarser grid and the parked cars as boxes.
-    let coarse = crate::quality::current().coarse_terrain();
+    // tyre marks. (Flat on the ground: casts no shadow.) On `low` a coarser grid, no
+    // blended marks and the parked cars as boxes.
     let cc = Vec2::new(
         layout.circle_centre[0] as f32,
         layout.circle_centre[1] as f32,
@@ -775,12 +795,14 @@ fn spawn_lot(
         alpha_mode: AlphaMode::Blend,
         ..default()
     });
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(marks.build())),
-        MeshMaterial3d(blended),
-        bevy::light::NotShadowCaster,
-    ));
+    if !coarse {
+        commands.spawn((
+            WorldEntity,
+            Mesh3d(meshes.add(marks.build())),
+            MeshMaterial3d(blended),
+            bevy::light::NotShadowCaster,
+        ));
+    }
 
     // Paint.
     let mut p = MeshBuilder::new();
@@ -943,7 +965,32 @@ fn spawn_lot(
             1 => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, -az - off),
             _ => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, az + off),
         };
-        tree(&mut s, pos, 5.0 + rnd() * 6.0, k);
+        let h = 5.0 + rnd() * 6.0;
+        if !near_area(pos) {
+            tree(&mut s, pos, h, k);
+        }
+    }
+    // Trees round the circuit and the yard, outside them (their own sequence, so the
+    // lot's and the training area's trees stay where they were).
+    let mut seed2: u32 = 4242;
+    let mut rnd2 = move || {
+        seed2 = seed2.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed2 >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let [_, c, y] = place_rects();
+    for k in 0..90 {
+        let (t, off) = (rnd2(), 8.0 + rnd2() * 25.0);
+        let pos = match k % 5 {
+            0 => Vec3::new(c[1] + off, 0.0, c[2] + t * (c[3] - c[2])),
+            1 => Vec3::new(c[0] + t * (c[1] - c[0]), 0.0, c[2] - off),
+            2 => Vec3::new(c[0] + t * (c[1] - c[0]), 0.0, c[3] + off),
+            3 => Vec3::new(y[0] + t * (y[1] - y[0]), 0.0, y[3] + off),
+            _ => Vec3::new(y[0] - off, 0.0, y[2] + t * (y[3] - y[2])),
+        };
+        let h = 5.0 + rnd2() * 6.0;
+        if !near_area(pos) {
+            tree(&mut s, pos, h, k);
+        }
     }
     commands.spawn((
         WorldEntity,
@@ -993,19 +1040,32 @@ fn spawn_lot(
         ));
     }
 
-    // The training area outside the west gate.
+    // The places outside the gates: the training area (west), the circuit (east), the
+    // yard (south); their flat ground as indexed meshes of its own (no shadow).
     let mut a = MeshBuilder::new();
-    let flat = training_view::build(&mut a, &training::Area::new(), coarse);
+    let flat = training_view::build(&mut a, training::Area::shared(), coarse);
+    let n_area = a.pos.len() / 3;
+    let flat_c = circuit_view::build(&mut a, circuit::Circuit::shared(), terrain, coarse);
+    let n_circuit = a.pos.len() / 3 - n_area;
+    let flat_y = test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain, coarse);
     info!(
-        "training area: {} triangles of flat ground, {} of pieces, stones and paint",
+        "places: training area {} triangles of flat ground, {} of pieces, stones and paint; \
+         circuit {} flat, {} the rest; yard {} flat, {} the rest",
         flat.triangles(),
-        a.pos.len() / 3
+        n_area,
+        flat_c.triangles(),
+        n_circuit,
+        flat_y.triangles(),
+        a.pos.len() / 3 - n_area - n_circuit
     );
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(a.build())),
         MeshMaterial3d(vcol.clone()),
     ));
+    let mut flat = flat;
+    flat.append(flat_c);
+    flat.append(flat_y);
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(flat.build())),
@@ -1032,10 +1092,31 @@ fn spawn_lot(
     }
 }
 
-/// Whether a tree at `p` would stand in the training area (or within 6 m of it).
+/// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
+/// yard.
+fn place_rects() -> [[f32; 4]; 3] {
+    let (az, c, y) = (
+        training::AREA_HALF_Z as f32,
+        circuit::BOUNDS,
+        test_yard::BOUNDS,
+    );
+    [
+        [
+            training::AREA_X[0] as f32,
+            training::AREA_X[1] as f32,
+            -az,
+            az,
+        ],
+        [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32],
+        [y[0] as f32, y[1] as f32, y[2] as f32, y[3] as f32],
+    ]
+}
+
+/// Whether a tree at `p` would stand in a place outside the walls (or within 6 m of it).
 fn near_area(p: Vec3) -> bool {
-    let (x0, x1) = (training::AREA_X[0] as f32, training::AREA_X[1] as f32);
-    p.x > x0 - 6.0 && p.x < x1 + 6.0 && p.z.abs() < training::AREA_HALF_Z as f32 + 6.0
+    place_rects()
+        .iter()
+        .any(|r| p.x > r[0] - 6.0 && p.x < r[1] + 6.0 && p.z > r[2] - 6.0 && p.z < r[3] + 6.0)
 }
 
 /// Sun with shadows (shared by every scene).
@@ -1083,6 +1164,66 @@ fn update_cones(sim: Res<SimRes>, mut q: Query<(&ConeVis, &mut Transform)>) {
             let r = c.q.quaternion();
             t.translation = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
             t.rotation = Quat::from_xyzw(r.i as f32, r.j as f32, r.k as f32, r.w as f32);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::SystemState;
+
+    /// Every triangle the lot's world spawns (ground, markings, walls, lamps, trees, the
+    /// training area, the circuit, the yard), each entity counted with its mesh: an upper
+    /// bound on what one view draws in the main pass (the bench counts what is drawn, in
+    /// view, plus the shadow pass). Printed by group.
+    #[test]
+    fn lot_scene_triangles() {
+        // `low` (the budget's preset) is held to the target; `high` is printed.
+        for coarse in [true, false] {
+            lot_scene_triangles_at(coarse);
+        }
+    }
+
+    fn lot_scene_triangles_at(coarse: bool) {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let sim = crate::sim::Sim::new();
+        let mut st: SystemState<(
+            Commands,
+            ResMut<Assets<Mesh>>,
+            ResMut<Assets<StandardMaterial>>,
+        )> = SystemState::new(&mut world);
+        {
+            let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
+            spawn_lot(&mut c, &sim, &mut m, &mut mat, coarse);
+        }
+        st.apply(&mut world);
+        let tri = |m: &Mesh| -> usize {
+            match m.indices() {
+                Some(i) => i.len() / 3,
+                None => m.count_vertices() / 3,
+            }
+        };
+        let mut q = world.query::<&Mesh3d>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let mut total = 0;
+        let mut biggest = Vec::new();
+        for h in q.iter(&world) {
+            let n = meshes.get(&h.0).map_or(0, tri);
+            total += n;
+            biggest.push(n);
+        }
+        biggest.sort_unstable_by(|a, b| b.cmp(a));
+        biggest.truncate(8);
+        println!(
+            "lot scene ({}): {total} triangles in {} meshes drawn; largest: {biggest:?}",
+            if coarse { "low" } else { "medium, high" },
+            q.iter(&world).count()
+        );
+        if coarse {
+            assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
         }
     }
 }

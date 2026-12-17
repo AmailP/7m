@@ -46,6 +46,13 @@
 //!   bush by 3 plane rows, 1 coordinate; the two halves' poses depend on both wheels'
 //!   travels and are solved together (see [`crate::twist`]). Coil spring and separate
 //!   damper on each arm; the beam's torsion is the axle's own anti-roll stiffness.
+//! * [`FourLink`]: rigid (live) axle located by four pin-ended links, two lower trailing
+//!   arms and two upper arms angled inward to the differential housing (they give the
+//!   lateral location; no Panhard rod), 4 links, 2 coordinates. Coil springs on the lower
+//!   arms (each reaches the axle in the arm's lever ratio, the arm's front pivot taking
+//!   the rest), separate dampers on the axle. Anti-squat, wind-up, roll steer and the roll
+//!   centre follow from the links; with [`crate::driveline::DiffMount::Axle`] the drive
+//!   reaction acts on the axle and goes into the body through them.
 
 use crate::chassis::FlexTable;
 use crate::frame::FrameModel;
@@ -70,6 +77,10 @@ pub struct DoubleWishbone {
     pub tie_rod_inner_offset: Vector3<f64>,
     /// Coil-over: frame node at the top; the bottom is on the lower ball joint.
     pub coilover_node: String,
+    /// A spring seated on the lower arm inboard of the ball joint: the arm's inner node,
+    /// which shares the unit's reaction by the seat's lever ratio along chassis Z (the top
+    /// node straight above the seat; see `SpringMount`). None: all of it at the top.
+    pub coilover_second: Option<String>,
     /// Unsprung assembly (upright, hub, brake, wheel, tyre, share of links).
     pub mass: f64,
     pub cg: Vector3<f64>,
@@ -273,6 +284,45 @@ pub struct TwistBeam {
     pub inertia: Vector3<f64>,
 }
 
+/// Four-link rigid (live) axle (right-hand points given; mirrored where paired): two lower
+/// trailing arms from the body forward of the axle to brackets under the axle tubes, and
+/// two upper arms from the top of the differential housing forward and outward to the
+/// body. Every arm is a pin-ended link (its rubber bushes taken as spherical joints, their
+/// compliance left out). With the wheels' heights given, the four links fix the axle's
+/// fore-aft and lateral position, its pitch (wind-up) and its yaw (roll steer).
+///
+/// Coil spring on each lower arm: the arm is a lever about its front pivot, so the spring
+/// reaches the axle at the arm's axle end in the lever ratio `f` (the seat's distance from
+/// the pivot over the axle end's, along X) and the pivot takes the rest. The unit acts at
+/// the arm's axle end towards the point `(1 − w) top + w pivot`, `w = −(1 − f)/f` (see
+/// `SpringMount`), which with the spring's top node straight above its seat and the arm in
+/// one vertical plane along X is a vertical line through the axle end; its rate is the
+/// spring's referred there, k f² (`CoilOver::rate` of this axle). The reactions are the
+/// spring's own force at its top and −(1 − f)/f of it at the pivot. Damping and stops are
+/// in the separate dampers.
+#[derive(Clone, Debug)]
+pub struct FourLink {
+    pub wheel_centre: Vector3<f64>,
+    /// Lower arm: its bush on the axle and the frame node (base name) of its front pivot.
+    pub lower_axle: Vector3<f64>,
+    pub lower_node: String,
+    /// Upper arm: its bush on the differential housing and the frame node (base name) of
+    /// its body end.
+    pub upper_axle: Vector3<f64>,
+    pub upper_node: String,
+    /// Frame node (base name) of the coil spring's top, straight above its seat on the
+    /// lower arm, in the arm's vertical plane.
+    pub spring_node: String,
+    /// Damper: lower mount on the axle and top frame node (base name).
+    pub damper_body: Vector3<f64>,
+    pub damper_node: String,
+    /// Axle housing with the differential, half shafts, hubs, brakes, wheels and tyres,
+    /// shares of the links, springs and dampers.
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
 /// The kinds of suspension an axle can have.
 #[derive(Clone, Debug)]
 pub enum Suspension {
@@ -283,6 +333,7 @@ pub enum Suspension {
     TransverseLeaf(TransverseLeaf),
     SemiTrailing(SemiTrailing),
     TwistBeam(TwistBeam),
+    FourLink(FourLink),
 }
 
 /// One axle's suspension: its kind and the alignment settings every kind has.
@@ -363,6 +414,13 @@ impl Axle {
         }
     }
 
+    pub fn four_link(&self) -> Option<&FourLink> {
+        match &self.suspension {
+            Suspension::FourLink(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// Unsprung mass of the whole axle [kg].
     pub fn unsprung_mass(&self) -> f64 {
         match &self.suspension {
@@ -373,6 +431,7 @@ impl Axle {
             Suspension::TransverseLeaf(d) => 2.0 * d.mass,
             Suspension::SemiTrailing(d) => 2.0 * d.mass,
             Suspension::TwistBeam(d) => 2.0 * d.mass,
+            Suspension::FourLink(d) => d.mass,
         }
     }
 }
@@ -716,6 +775,37 @@ impl Axle {
                 }
                 out
             }
+            Suspension::FourLink(fl) => {
+                let lo = [false, true].map(|r| at.pickup(&side_name(&fl.lower_node, r)));
+                let up = [false, true].map(|r| at.pickup(&side_name(&fl.upper_node, r)));
+                let z = Vector3::zeros();
+                let pickups = [
+                    (lo[0].0, lo[0].1, z, false),
+                    (lo[1].0, lo[1].1, z, false),
+                    (up[0].0, up[0].1, z, false),
+                    (up[1].0, up[1].1, z, false),
+                ];
+                let body = [
+                    mirror(fl.lower_axle, false),
+                    fl.lower_axle,
+                    mirror(fl.upper_axle, false),
+                    fl.upper_axle,
+                ];
+                let def = build_assembly(
+                    &pickups,
+                    &body,
+                    &[mirror(fl.wheel_centre, false), fl.wheel_centre],
+                    fl.cg,
+                    fl.mass,
+                    Matrix3::from_diagonal(&fl.inertia),
+                );
+                vec![BuiltAssembly {
+                    def,
+                    name: if front { "front" } else { "rear" },
+                    sides: [false, true],
+                    strut: None,
+                }]
+            }
         }
     }
 
@@ -734,7 +824,19 @@ impl Axle {
         };
         match &self.suspension {
             Suspension::DoubleWishbone(fc) => [false, true]
-                .map(|right| coil(right as usize, right, mirror(fc.lower_ball_joint, right), side_name(&fc.coilover_node, right)))
+                .map(|right| {
+                    let mut m = coil(
+                        right as usize,
+                        right,
+                        mirror(fc.lower_ball_joint, right),
+                        side_name(&fc.coilover_node, right),
+                    );
+                    if let Some(n) = &fc.coilover_second {
+                        m.second = Some(side_name(n, right));
+                        m.lever_z = true;
+                    }
+                    m
+                })
                 .into(),
             Suspension::DeDion(rr) => {
                 [false, true].map(|right| coil(0, right, mirror(rr.coilover_body, right), side_name(&rr.coilover_node, right))).into()
@@ -816,6 +918,34 @@ impl Axle {
                 }
                 v
             }
+            Suspension::FourLink(fl) => {
+                let mut v: Vec<SpringMount> = Vec::new();
+                for right in [false, true] {
+                    // The spring on the lower arm, as a unit at the arm's axle end shared
+                    // between the spring's top and the arm's pivot (see `FourLink`).
+                    v.push(SpringMount {
+                        assembly: 0,
+                        right,
+                        body: mirror(fl.lower_axle, right),
+                        top: side_name(&fl.spring_node, right),
+                        second: Some(side_name(&fl.lower_node, right)),
+                        offset: Vector3::zeros(),
+                        lever_z: false,
+                        law: UnitLaw::Spring,
+                    });
+                }
+                for right in [false, true] {
+                    let mut d = coil(
+                        0,
+                        right,
+                        mirror(fl.damper_body, right),
+                        side_name(&fl.damper_node, right),
+                    );
+                    d.law = UnitLaw::Damper;
+                    v.push(d);
+                }
+                v
+            }
         }
     }
 
@@ -851,6 +981,8 @@ impl Axle {
             ]),
             // The twist beam's torsion is internal to the axle (see `crate::twist`).
             Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
+            // No rear bar on the four-link axle as built (a bar would need its own mounts).
+            Suspension::FourLink(_) => None,
         }
     }
 }

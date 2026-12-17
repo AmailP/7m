@@ -359,6 +359,21 @@ const ENV_STEP: f64 = 0.0005;
 /// Body contact points against the ground (frame nodes plus small offsets): the
 /// underbody, and the upper frame for a car on its side or roof (see `BodyContact`).
 const MAX_UNDER: usize = 40;
+/// Directions probed round a body contact point under the ground for a steep face
+/// (`Model::face`).
+const FACE_DIRS: usize = 8;
+/// How far out the face probe looks, in units of the point's depth under the ground
+/// straight above it: a slope gentler than 1 in 3 (18 degrees) is taken as level (its
+/// true depth across the slope is within 5 % of the depth straight down).
+const FACE_REACH: f64 = 3.0;
+/// The face probe's first step out along a direction, as a fraction of its reach; it
+/// doubles from there until the ground falls under the point (`FACE_STEPS` steps to the
+/// reach), so the crossing found is the nearest one to within a factor of 2 of its
+/// distance, never one beyond a nearer dip.
+const FACE_STEPS: usize = 6;
+/// Bisection steps between the last step that found ground and the first that did not
+/// (2^-7 of that interval: under 1 % of the distance).
+const FACE_BISECT: usize = 7;
 
 /// Flat-ground force of one station's radial elements vs deflection (unit element
 /// stiffness), used to map an enveloped force back to an equivalent deflection.
@@ -721,6 +736,96 @@ impl Model {
     /// Whether assembly `a` is a half of the twist-beam axle.
     fn twist_half(&self, a: usize) -> bool {
         self.twist.as_ref().is_some_and(|t| t.asm.contains(&a))
+    }
+
+    /// The nearest distance within `lim` along the horizontal direction `u` from `pw` at
+    /// which the ground (the level of `pw`) falls under the point: stepping out from
+    /// `lim / 2^FACE_STEPS`, doubling, then bisected (`FACE_BISECT` steps) between the last
+    /// step still in the ground and the first out of it. `None` if the ground is over the
+    /// point all the way to `lim`.
+    fn crossing(&self, pw: &Vector3<f64>, u: [f64; 2], lim: f64) -> Option<f64> {
+        let under = |d: f64| {
+            self.terrain
+                .height_near(pw.x + d * u[0], pw.z + d * u[1], pw.y)
+                < pw.y
+        };
+        let (mut lo, mut hi) = (0.0, lim / (1 << FACE_STEPS) as f64);
+        while !under(hi) {
+            if hi >= lim {
+                return None;
+            }
+            lo = hi;
+            hi = (2.0 * hi).min(lim);
+        }
+        for _ in 0..FACE_BISECT {
+            let m = 0.5 * (lo + hi);
+            if under(m) {
+                hi = m;
+            } else {
+                lo = m;
+            }
+        }
+        Some(hi)
+    }
+
+    /// A steep face beside body contact point `pw`, which is `pen` under the ground straight
+    /// above it: the horizontal distance from the point to the face and the face's
+    /// horizontal normal (x, z, pointing out of the ground). `None` on level ground or a
+    /// gentle slope (no crossing within `FACE_REACH * pen`). The nearest crossing over
+    /// `FACE_DIRS` directions (`Model::crossing`; each later direction only out to the
+    /// nearest found so far), then the crossing in the nearer of the two directions beside
+    /// it, out to 3 times the nearest (a straight face crosses the nearer of them within
+    /// 1.42 times, the other within 2.62): the face is the line through the two crossings,
+    /// its normal square to that line and the distance the point's to it. A face the two
+    /// directions do not both reach (a corner, a short face), or whose line lies further
+    /// than a straight face could, is taken square to the nearest direction.
+    /// Deterministic and allocation-free; 56 to about 140 height queries, asked only for a
+    /// point pressed in past its crush load.
+    fn face(&self, pw: &Vector3<f64>, pen: f64) -> Option<(f64, [f64; 2])> {
+        let dir = |k: usize| {
+            let a = (k % FACE_DIRS) as f64 * (std::f64::consts::TAU / FACE_DIRS as f64);
+            [a.cos(), a.sin()]
+        };
+        let reach = FACE_REACH * pen;
+        let mut best: Option<(f64, usize)> = None;
+        for k in 0..FACE_DIRS {
+            let lim = best.map_or(reach, |b| b.0);
+            if let Some(d) = self.crossing(pw, dir(k), lim) {
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, k));
+                }
+            }
+        }
+        let (s, k) = best?;
+        let lim = (3.0 * s).min(reach);
+        let side = [k + FACE_DIRS - 1, k + 1]
+            .into_iter()
+            .filter_map(|j| self.crossing(pw, dir(j), lim).map(|d| (d, j)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let u = dir(k);
+        let Some((s2, j)) = side else {
+            return Some((s, u));
+        };
+        let v = dir(j);
+        let (p, q) = ([s * u[0], s * u[1]], [s2 * v[0], s2 * v[1]]);
+        let t = [q[0] - p[0], q[1] - p[1]];
+        let l = t[0].hypot(t[1]);
+        if l < 1e-12 {
+            return Some((s, u));
+        }
+        // (square to the line through the crossings, pointing away from the point)
+        let mut n = [t[1] / l, -t[0] / l];
+        let mut d = n[0] * p[0] + n[1] * p[1];
+        if d < 0.0 {
+            n = [-n[0], -n[1]];
+            d = -d;
+        }
+        // (a straight face lies between cos 22.5 = 0.92 and 1 times the nearest crossing
+        // from the point; outside that, with 2 % for the bisection, not one face)
+        if !(0.9 * s..=1.02 * s).contains(&d) {
+            return Some((s, u));
+        }
+        Some((d.min(s), n))
     }
 
     /// State derivative. Err (and `dx` zeroed) where the model has no answer: a
@@ -1172,9 +1277,30 @@ impl Model {
         }
 
         // ---- Underbody contact: frame nodes as penalty points against the terrain -------
+        // Within its crush load (`BodyContact::max` / `k`) a point is pushed straight up by
+        // its depth under the ground straight above it. Past it, beside a steep face of the
+        // height field (a kerb's side, a wall's face with its top felt as ground, a steep
+        // bank: `Model::face`), the point has gone into the face, not under the ground on
+        // top of it: it is pushed back out across the face, along the normal of a plane
+        // through the ground straight above and the face found beside it, by its depth
+        // across that plane, with the damping and friction taken along and across that
+        // normal. (Pushed straight up by the face's height instead, a car's nose pressed
+        // a few centimetres into a 3.7 m wall felt 20 kN per point upward, and cars driven
+        // into it at 6-22 m/s were thrown 2-48 m up.) From the crush load's depth to twice
+        // it the push turns from straight up to across the face in proportion (direction
+        // and depth alike), so the force does not jump from about 20 kN up to a few kN
+        // sideways as a point passes the crush load's depth beside a kerb; the width of
+        // that blend is a choice. What a point keeps as a dent (`under_set`) is its depth
+        // along that same normal (straight down on level ground), and is taken off its
+        // depth along whatever normal it meets next (one set per point for every
+        // direction: a simplification). Straight up within the crush load, on any slope,
+        // is not physics but the regression's constraint: the roadster's sill grazes the
+        // corner of a chamfered block in its rough course 0.2-2 mm deep, and pushed along
+        // the face's normal there its trace changed.
         let bc = &p.body.contact;
         let mut under_fn = 0.0;
         let mut under_pen = [0.0; MAX_UNDER];
+        let record = out.is_some();
         for (i, &(idx, off)) in self.under[..self.n_under].iter().enumerate() {
             let rc = ppos[idx] + off;
             let pw = pos + rot * (rc - r_cg);
@@ -1183,21 +1309,57 @@ impl Model {
             if pen <= 0.0 {
                 continue;
             }
-            under_pen[i] = pen;
-            let pen = pen - inp.under_set[i];
-            if pen <= 0.0 {
-                continue;
-            }
             let vw = vel + rot * (om.cross(&(rc - r_cg)) + pvel[idx]);
-            let f_n = (bc.k * pen - bc.c * vw.y).clamp(0.0, bc.max);
-            let vh = Vector3::new(vw.x, 0.0, vw.z);
+            // Past the crush load: beside a steep face, the depth across it and its normal,
+            // blended in from straight up over the next crush load's depth.
+            let p0 = bc.max / bc.k;
+            let across = if pen > p0 {
+                self.face(&pw, pen).map(|(s, u)| {
+                    let l = pen.hypot(s);
+                    let (d, n) = (
+                        pen * s / l,
+                        Vector3::new(pen * u[0] / l, s / l, pen * u[1] / l),
+                    );
+                    let w = ((pen - p0) / p0).min(1.0);
+                    let nb = (Vector3::y() * (1.0 - w) + n * w).normalize();
+                    (pen * (1.0 - w) + d * w, nb)
+                })
+            } else {
+                None
+            };
+            // (a dent only past the crush load, only while the point goes into the
+            // surface: the step's recorded evaluation only)
+            if record && pen > bc.max / bc.k {
+                let (d, n) = across.unwrap_or((pen, Vector3::y()));
+                if vw.dot(&n) < 0.0 {
+                    under_pen[i] = d;
+                }
+            }
             // On soil the floor slides with steel's friction on that soil.
             let mu = match self.terrain.ground_near(pw.x, pw.z, pw.y).soil {
                 Some(soil) => soil.steel_mu,
                 None => bc.mu,
             };
-            let ft = -vh * (mu * f_n / (vh.norm_squared() + bc.v0 * bc.v0).sqrt());
-            let f_world = Vector3::new(ft.x, f_n, ft.z);
+            let (f_n, f_world) = if let Some((d, n)) = across {
+                let pen = d - inp.under_set[i];
+                if pen <= 0.0 {
+                    continue;
+                }
+                let vn = vw.dot(&n);
+                let f_n = (bc.k * pen - bc.c * vn).clamp(0.0, bc.max);
+                let vt = vw - n * vn;
+                let ft = -vt * (mu * f_n / (vt.norm_squared() + bc.v0 * bc.v0).sqrt());
+                (f_n, n * f_n + ft)
+            } else {
+                let pen = pen - inp.under_set[i];
+                if pen <= 0.0 {
+                    continue;
+                }
+                let f_n = (bc.k * pen - bc.c * vw.y).clamp(0.0, bc.max);
+                let vh = Vector3::new(vw.x, 0.0, vw.z);
+                let ft = -vh * (mu * f_n / (vh.norm_squared() + bc.v0 * bc.v0).sqrt());
+                (f_n, Vector3::new(ft.x, f_n, ft.z))
+            };
             let f_c = rot_t * f_world;
             fc += f_c;
             mc += (rc - r_cg).cross(&f_c);
@@ -1864,10 +2026,23 @@ impl Car {
         // Body contact points against the ground (see `BodyContact`).
         let mut under = [(0usize, Vector3::zeros()); MAX_UNDER];
         let mut n_under = 0;
-        assert!(2 * params.body.contact.points.len() <= MAX_UNDER, "at most {} body contact pairs", MAX_UNDER / 2);
-        for (name, dy) in &params.body.contact.points {
+        let bc = &params.body.contact;
+        assert!(
+            2 * (bc.points.len() + bc.skin.len()) <= MAX_UNDER,
+            "at most {} body contact pairs",
+            MAX_UNDER / 2
+        );
+        for (name, dy) in &bc.points {
             for right in [false, true] {
                 under[n_under] = (flex.add(&frame, node(&side_name(name, right))), Vector3::new(0.0, *dy, 0.0));
+                n_under += 1;
+            }
+        }
+        // (skin points after the frame's, so those keep their places)
+        for (name, o) in &bc.skin {
+            for right in [false, true] {
+                let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
+                under[n_under] = (flex.add(&frame, node(&side_name(name, right))), off);
                 n_under += 1;
             }
         }
@@ -2044,6 +2219,12 @@ impl Car {
             for w in 0..4 {
                 self.collapse[w] = self.collapse[w].max(out.rim_pen[w] - rim.max / rim.k);
             }
+            // A body point pressed in beyond its crush load keeps the excess as a dent: only
+            // while it goes into the ground (`under_pen` is left at 0 for a point sliding
+            // along or coming out), measured across the surface. All of it: the depth past
+            // the crush load is plastic however deep (capped at 127 mm, the depth beyond was
+            // a constant 20 kN spring that gave its energy back, and cars dropped on their
+            // roofs bounced metres high).
             for (set, pen) in self.under_set.iter_mut().zip(out.under_pen) {
                 *set = set.max(pen - bc.max / bc.k);
             }
@@ -2154,6 +2335,10 @@ impl Car {
             self.x[k] = 0.0;
         }
         self.cache = self.rest_cache;
+        let lift = self.reset_lift(ground, pos.y);
+        if lift > 0.0 {
+            self.x[P + 1] += lift;
+        }
         self.fault = None;
         self.collapse = [0.0; 4];
         self.under_set = [0.0; MAX_UNDER];
@@ -2164,6 +2349,48 @@ impl Car {
         self.ext_moment = Vector3::zeros();
         self.time = 0.0;
         self.step_inputs_telemetry();
+    }
+
+    /// How far to raise a car just reset to its rest pose `above` over `ground` (the
+    /// ground under its centre) so it starts clear of the ground under the rest of it: by as
+    /// much as the ground under any wheel stands over the ground under the centre less what
+    /// the caller already added (`above`, e.g. the road scenes' 0.12 m), or any body contact
+    /// point (frame and skin, at the frame's rest shape and that height) starts under the
+    /// ground, whichever is more; 0 on level ground. Each point asks for the ground at its
+    /// own height, as its contact does (`Terrain::height_near`): beside a bridge deck the
+    /// ground it stands on, not the deck over it. Before, only the ground under the centre
+    /// counted, and a car reset beside a kerb or a wall's felt top could start with a wheel
+    /// or its nose in it. The car is not tilted to the ground: on a street steeper than
+    /// about 10 % the uphill wheels still need lifting past the road scenes' 0.12 m (at
+    /// every lane reset point of the route, 2-5 % of them by 2 cm or more, the most
+    /// 0.45 m on a 17 % village street), and it drops that far onto its wheels.
+    fn reset_lift(&self, ground: f64, above: f64) -> f64 {
+        let p = &self.model.p;
+        let t = &self.model.terrain;
+        let pose = self.chassis_pose();
+        let mut lift: f64 = 0.0;
+        for i in 0..4 {
+            let w = self.wheel_pose(i).translation.vector;
+            lift = lift.max(t.height_near(w.x, w.z, w.y) - ground - above);
+        }
+        let f = &p.body.frame;
+        let bc = &p.body.contact;
+        let pts = bc
+            .points
+            .iter()
+            .map(|(n, dy)| (n, [0.0, *dy, 0.0]))
+            .chain(bc.skin.iter().map(|(n, o)| (n, *o)));
+        for (name, o) in pts {
+            for right in [false, true] {
+                let Some(i) = f.try_index(&side_name(name, right)) else {
+                    continue;
+                };
+                let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
+                let pw = pose * Point3::from(f.nodes[i] + off);
+                lift = lift.max(t.height_near(pw.x, pw.z, pw.y) - pw.y);
+            }
+        }
+        lift
     }
 
     /// Apply a world-space force at a world point during the next `step` only.

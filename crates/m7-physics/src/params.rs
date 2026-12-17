@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, TransverseLeaf, TwistBeam};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, TransverseLeaf, TwistBeam};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
@@ -100,8 +100,13 @@ pub struct Aero {
 #[derive(Clone, Debug)]
 pub struct BodyContact {
     /// Contact points: symmetric frame node pairs (base name, without side suffix) and a
-    /// vertical offset [m] (e.g. a sump hanging below the bottom rails). At most 20 pairs.
+    /// vertical offset [m] (e.g. a sump hanging below the bottom rails).
     pub points: Vec<(String, f64)>,
+    /// Points on the outer skin where it stands out past the frame (wing corners, the
+    /// front panel, the rear quarters, a bumper's corners): a frame node pair
+    /// (base name) carrying the point, and the point's offset from its right-hand node
+    /// [m], chassis axes (mirrored for the left). With `points`, at most 20 pairs.
+    pub skin: Vec<(String, [f64; 3])>,
     /// Stiffness [N/m] and damping [N s/m] per point (local crush of a steel tube / sump
     /// on asphalt), sliding friction and its regularisation speed [m/s].
     pub k: f64,
@@ -109,8 +114,8 @@ pub struct BodyContact {
     pub mu: f64,
     pub v0: f64,
     /// Largest normal force one point passes into the frame [N]: the crush strength of a
-    /// frame node bearing on the ground. A harder hit crushes the node, a permanent set
-    /// (`Car::under_set`) that is not given back.
+    /// frame node bearing on the ground. A harder hit going into the ground crushes the
+    /// node, a permanent set (`Car::under_set`) that is not given back.
     pub max: f64,
 }
 
@@ -204,6 +209,11 @@ impl CarParams {
 
     pub fn cup_hatchback() -> CarParams {
         crate::cars::cup_hatchback::params()
+    }
+
+    /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.
+    pub fn saloon() -> CarParams {
+        crate::cars::saloon::params()
     }
 
     pub fn axle(&self, axle: usize) -> &Axle {

@@ -54,6 +54,10 @@ pub struct Sim {
     /// Which world this is, and the road scene's data when it is one.
     pub scene: SceneId,
     pub road: Option<Arc<RoadScene>>,
+    /// This run's chosen start (`--at`) and the scene it was chosen in (`set_start`): in
+    /// that scene `reset_to_start` puts the car there instead of the scene's own start, so
+    /// a car change and the restart key keep it.
+    pub start_at: Option<(SceneId, String)>,
     /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
     pub cones: Vec<Cone>,
@@ -92,14 +96,11 @@ pub struct Sim {
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
     /// only what the driver does with it. Kept across car and setup changes.
     pub shift_assist: bool,
-    /// The cup hatchback's tyres and engine (`cars::CupOptions`): what it is fitted with
-    /// when chosen. Kept across car changes. While it is the car they follow what is
-    /// fitted, however that changed (`set_cup_tyres`, `set_cup_engine`, a setup loaded or
-    /// reset, the control channel: `apply_params`); `cup_options_changed` marks a change
-    /// for saving (`cars::save_cup_options_on_change`).
-    pub cup_tyres: crate::tuning::CupTyres,
-    pub cup_engine: &'static str,
-    pub cup_options_changed: bool,
+    /// The parts each car keeps from one choice of it to the next (`cars::options::Holder::Kept`:
+    /// the cup hatchback's tyres and engine). While a car that keeps parts is driven they
+    /// follow what is fitted, however that changed (`apply_params`, `set_engine`), and a
+    /// change is marked for saving (`cars::options::save_on_change`).
+    pub kept: crate::cars::options::KeptParts,
 }
 
 /// Low-pass cutoff for the force-feedback signals [Hz].
@@ -107,6 +108,19 @@ pub const FFB_CUTOFF_HZ: f64 = 35.0;
 
 /// Distance kept from an end barrier when the car is put back on the road [m].
 const RESET_CLEAR: f64 = 8.0;
+
+/// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
+/// start points, a road scene's places (read from its baked file, `scene::place_names`).
+pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
+    match id {
+        SceneId::Lot => Ok(Layout::parking_lot()
+            .starts
+            .into_iter()
+            .map(|s| s.0)
+            .collect()),
+        _ => crate::scene::place_names(id),
+    }
+}
 
 impl Sim {
     pub fn new() -> Sim {
@@ -117,11 +131,11 @@ impl Sim {
             .iter()
             .map(|&c| Cone::new(c, terrain.height(c[0], c[1])))
             .collect();
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarKind::default().params());
         car.set_terrain(terrain.clone());
         let mut sim = Sim {
             car,
-            kind: CarKind::Roadster,
+            kind: CarKind::default(),
             car_gen: 0,
             layout,
             terrain,
@@ -148,9 +162,8 @@ impl Sim {
             steer_rate: 0.0,
             resets: 0,
             shift_assist: true,
-            cup_tyres: crate::tuning::CupTyres::Slick,
-            cup_engine: "1.6c",
-            cup_options_changed: false,
+            kept: Default::default(),
+            start_at: None,
         };
         sim.reset_to_start();
         sim
@@ -208,10 +221,8 @@ impl Sim {
         if kind == self.kind {
             return;
         }
-        let mut p = match kind {
-            CarKind::CupHatchback => crate::cars::cup_params(self.cup_tyres, self.cup_engine),
-            _ => kind.params(),
-        };
+        // (A car that keeps parts from one choice to the next comes with them.)
+        let mut p = crate::cars::options::kept_params(kind, self);
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = self.shift_assist;
         }
@@ -225,50 +236,19 @@ impl Sim {
         self.reset_to_start();
     }
 
-    /// The cup hatchback's tyres: fitted now if it is the car (at the set's usual
-    /// pressures, the other settings kept), and whenever it is chosen.
-    pub fn set_cup_tyres(&mut self, set: crate::tuning::CupTyres) -> Result<(), String> {
-        if self.kind == CarKind::CupHatchback {
-            let mut p = self.car.params().clone();
-            crate::tuning::fit_cup_tyres(&mut p, set);
-            self.apply_params(p)?;
-        } else if self.cup_tyres != set {
-            self.cup_tyres = set;
-            self.cup_options_changed = true;
-        }
+    /// Swap the engine by code (one of the car's, `cars::CarKind::engines`); a car that
+    /// keeps its engine keeps this one.
+    pub fn set_engine(&mut self, code: &str) -> Result<(), String> {
+        let e = self.kind.engine(code)?;
+        self.car.set_engine(e);
+        self.follow_kept();
         Ok(())
     }
 
-    /// The cup hatchback's engine by code: swapped now if it is the car, and whenever it is
-    /// chosen.
-    pub fn set_cup_engine(&mut self, code: &str) -> Result<(), String> {
-        let e = CarKind::CupHatchback.engine(code)?;
-        if self.kind == CarKind::CupHatchback {
-            self.car.set_engine(e);
-            self.sync_cup_options();
-        } else if self.cup_engine != e.id {
-            self.cup_engine = crate::cars::cup_engine_by_code(e.id).unwrap_or("1.6c");
-            self.cup_options_changed = true;
-        }
-        Ok(())
-    }
-
-    /// While the cup hatchback is the car: its options take the tyres and engine now
-    /// fitted, and a change is marked for saving. The one place they follow the car, so
-    /// every way of changing them (key, drawer, control channel, setups) keeps them in
-    /// step.
-    fn sync_cup_options(&mut self) {
-        if self.kind != CarKind::CupHatchback {
-            return;
-        }
-        let p = self.car.params();
-        let tyres = crate::tuning::cup_tyres(p).unwrap_or(self.cup_tyres);
-        let engine = crate::cars::cup_engine_by_code(p.engine.id).unwrap_or(self.cup_engine);
-        if (tyres, engine) != (self.cup_tyres, self.cup_engine) {
-            self.cup_tyres = tyres;
-            self.cup_engine = engine;
-            self.cup_options_changed = true;
-        }
+    /// While a car that keeps parts is driven: they follow what is fitted now
+    /// (`cars::options::follow`).
+    fn follow_kept(&mut self) {
+        crate::cars::options::follow(self);
     }
 
     /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
@@ -281,9 +261,75 @@ impl Sim {
         self.car.transfer_engaged()
     }
 
+    /// Back to the start: this run's chosen start when there is one for this scene
+    /// (`set_start`), else the scene's own.
     pub fn reset_to_start(&mut self) {
+        if let Some((scene, at)) = self.start_at.clone() {
+            if scene == self.scene && self.place(&at).is_ok() {
+                return;
+            }
+        }
         let (p, yaw) = self.layout.spawn;
         self.teleport(p, yaw);
+    }
+
+    /// Put the car at `at` (`place`) and keep it as this run's start in this scene: a car
+    /// change, the restart key and a return to this scene bring the car back to it.
+    pub fn set_start(&mut self, at: &str) -> Result<String, String> {
+        let what = self.place(at)?;
+        self.start_at = Some((self.scene, at.to_string()));
+        Ok(what)
+    }
+
+    /// `--at`: put the car at `X,Z[,YAW_DEG][,free]` (on a road scene on the nearest
+    /// right-hand lane facing the way of travel closest to YAW_DEG, unless `,free`), at a
+    /// station of the route or a place on a road scene (`place_at`), or at one of the
+    /// scene's named start points (`Layout::starts`). Returns what was done, or why not
+    /// with the names this scene knows.
+    pub fn place(&mut self, at: &str) -> Result<String, String> {
+        if let Some(c) = crate::cli::at_coords(at) {
+            let (x, z, yaw_deg, free) = c?;
+            let yaw = yaw_deg.to_radians();
+            match (free, self.road_reset_point([x, z], yaw)) {
+                (false, Some((p, y, level))) => self.teleport_level(p, y, level),
+                _ => self.teleport([x, z], yaw),
+            }
+            return Ok(format!("at {x:.0}, {z:.0}"));
+        }
+        let norm = |n: &str| n.trim().to_lowercase().replace(['-', '_'], " ");
+        if let Some((name, p, yaw)) = self
+            .layout
+            .starts
+            .iter()
+            .find(|(n, _, _)| norm(n) == norm(at))
+            .cloned()
+        {
+            self.teleport(p, yaw);
+            return Ok(name);
+        }
+        if self.road.is_some() {
+            return self.place_at(at);
+        }
+        let names = self.start_names();
+        Err(format!(
+            "no start point '{at}' in the {}; {}",
+            self.scene.label(),
+            if names.is_empty() {
+                "it has no named ones: give X,Z[,YAW_DEG] in metres".to_string()
+            } else {
+                format!("known: {}; or X,Z[,YAW_DEG] in metres", names.join(", "))
+            }
+        ))
+    }
+
+    /// The names `--at` takes in this scene: its named start points and, on a road scene,
+    /// its places.
+    pub fn start_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
+        if let Some(r) = &self.road {
+            v.extend(r.scene.places.iter().map(|p| p.name.clone()));
+        }
+        v
     }
 
     /// Put the car back on its wheels where it is, same heading, stopped. On a road scene:
@@ -483,13 +529,12 @@ impl Sim {
     pub fn teleport_level(&mut self, p: [f64; 2], yaw: f64, level: f64) {
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
         // below a sloping surface.
-        // In the lot's training area: high enough that no wheel starts below a slope
-        // or a hump (the highest ground in a square of 2.6 m half side, past the cars'
-        // half wheelbase and half track).
+        // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
+        // high enough that no wheel starts below a slope or a hump (the highest ground in
+        // a square of 2.6 m half side, past the cars' half wheelbase and half track).
         let lift = if self.road.is_some() {
             0.12
-        } else if crate::training::Area::covers(p[0], p[1]) {
-            let area = crate::training::Area::new();
+        } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
             let h0 = area.height(p[0], p[1]);
             let top = area.highest_near(p[0], p[1], 2.6);
             if top > h0 {
@@ -527,7 +572,7 @@ impl Sim {
             cb.assist = self.shift_assist;
         }
         self.car.apply_params(p)?;
-        self.sync_cup_options();
+        self.follow_kept();
         Ok(true)
     }
 
@@ -550,6 +595,21 @@ impl Sim {
             .iter()
             .map(|&c| Cone::new(c, self.terrain.height(c[0], c[1])))
             .collect();
+    }
+
+    /// Stands the cones `range` (of the layout's list) up on their spots again, except
+    /// those within `keep` [m] of `near` (x, z): a cone under or beside the car stays.
+    pub fn reset_cones_in(&mut self, range: std::ops::Range<usize>, near: [f64; 2], keep: f64) {
+        for i in range {
+            let (Some(&c), Some(cone)) = (self.layout.cones.get(i), self.cones.get(i)) else {
+                continue;
+            };
+            let close = |p: [f64; 2]| (p[0] - near[0]).hypot(p[1] - near[1]) < keep;
+            if close(c) || close([cone.x.x, cone.x.z]) {
+                continue;
+            }
+            self.cones[i] = Cone::new(c, self.terrain.height(c[0], c[1]));
+        }
     }
 
     pub fn car_is_finite(&self) -> bool {
@@ -602,10 +662,9 @@ impl Sim {
             return;
         }
         let t = self.car.telemetry();
-        // The traction aid watches the rear wheels' spin; on the cup hatchback, the front
-        // ones it drives. (The hatchback 4x4 in front drive is still watched at the rear,
-        // as before: its tuning and self-test lines rest on that.)
-        let driven = if self.kind == CarKind::CupHatchback { 0..2 } else { 2..4 };
+        // The traction aid watches the spin of the wheels of the car's own axle
+        // (`cars::CarDef::traction_axle`).
+        let driven = self.kind.def().traction_axle.wheels();
         let rear_slip = driven.map(|i| t.wheels[i].kappa).fold(f64::NEG_INFINITY, f64::max);
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
         self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
@@ -633,11 +692,8 @@ impl Sim {
             self.pending_down -= 1;
         }
 
-        // (The cup hatchback's outline follows the tyres fitted.)
-        let shape = match crate::tuning::cup_tyres(self.car.params()) {
-            Some(set) => crate::contact::cup_hatch_shape(set),
-            None => self.kind.shape(),
-        };
+        // (The outline for the parameters fitted: the cup hatchback's follows its tyres.)
+        let shape = (self.kind.def().shape)(self.car.params());
         let kin = CarKin::with_shape(&self.car, shape);
 
         // Static world contacts.
@@ -866,5 +922,104 @@ mod tests {
                 assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
             }
         }
+    }
+
+    /// Where the car is (x, z) and which way it faces [rad].
+    fn pose(sim: &Sim) -> (f64, f64, f64) {
+        let p = sim.car.chassis_pose();
+        let f = p.rotation * Vector3::x();
+        (p.translation.x, p.translation.z, (-f.z).atan2(f.x))
+    }
+
+    fn near(a: (f64, f64, f64), b: (f64, f64, f64)) -> bool {
+        (a.0 - b.0).hypot(a.1 - b.1) < 0.3
+            && (a.2 - b.2).sin().abs() < 0.02
+            && (a.2 - b.2).cos() > 0.0
+    }
+
+    /// `--at` is this run's start: a car change, the restart key and a return to its scene
+    /// bring the car back there, not to the scene's own start; another scene has its own.
+    #[test]
+    fn the_chosen_start_survives_a_car_change() {
+        let mut sim = Sim::new();
+        let spawn = pose(&sim);
+        sim.set_start("-60,12,90").unwrap();
+        let chosen = pose(&sim);
+        assert!(
+            near(chosen, (-60.0, 12.0, 90f64.to_radians())),
+            "{chosen:?}"
+        );
+        assert!(!near(chosen, spawn));
+        // Driven away, then every car in turn: each starts at the chosen start.
+        for kind in CarKind::ALL.into_iter().skip(1).chain([CarKind::Roadster]) {
+            sim.teleport([10.0, -20.0], 0.0);
+            sim.set_car(kind);
+            assert_eq!(sim.kind, kind);
+            assert!(near(pose(&sim), chosen), "{kind:?} at {:?}", pose(&sim));
+        }
+        // The restart key: the chosen start too.
+        sim.teleport([10.0, -20.0], 0.0);
+        sim.reset_to_start();
+        assert!(near(pose(&sim), chosen));
+        // A start chosen in another scene does not apply here: the lot's own start.
+        sim.start_at = Some((SceneId::TusaCefalu, "-60,12,90".into()));
+        sim.set_car(CarKind::CityCar);
+        assert!(near(pose(&sim), spawn), "{:?}", pose(&sim));
+    }
+
+    /// A named start point of the scene (`Layout::starts`) is kept the same way; an
+    /// unknown name is an error that names what the scene has, and changes nothing.
+    #[test]
+    fn named_start_points_and_unknown_names() {
+        let mut sim = Sim::new();
+        let e = sim.set_start("nowhere").unwrap_err();
+        assert!(
+            e.contains("no start point 'nowhere' in the parking lot"),
+            "{e}"
+        );
+        assert!(e.contains("X,Z[,YAW_DEG]"), "{e}");
+        assert!(sim.start_at.is_none());
+        // The lot's own names are the training area's start points.
+        assert!(e.contains("offroad"), "{e}");
+        assert_eq!(sim.set_start("twister").unwrap(), "twister");
+        // A list of one, to check the error names exactly what the scene knows.
+        sim.layout.starts.clear();
+        sim.layout
+            .starts
+            .push(("North Corner".into(), [40.0, 30.0], 1.0));
+        let e = sim.set_start("south").unwrap_err();
+        assert!(e.contains("known: North Corner"), "{e}");
+        assert_eq!(sim.set_start("north-corner").unwrap(), "North Corner");
+        let chosen = pose(&sim);
+        assert!(near(chosen, (40.0, 30.0, 1.0)), "{chosen:?}");
+        sim.set_car(CarKind::Hatchback4x4);
+        assert!(near(pose(&sim), chosen));
+    }
+
+    /// On the road scene (when it is baked): a place's start is kept across a car change
+    /// and a trip to the lot and back.
+    #[test]
+    fn the_chosen_start_on_a_road_scene() {
+        let mut sim = Sim::new();
+        if sim.set_scene(SceneId::TusaCefalu).is_err() {
+            eprintln!("tusa-cefalu not baked: road part of the start test skipped");
+            return;
+        }
+        let names = start_names(SceneId::TusaCefalu).unwrap();
+        assert_eq!(names, sim.start_names());
+        let place = names.last().expect("the road has places").clone();
+        sim.set_start(&place).unwrap();
+        let chosen = pose(&sim);
+        sim.set_car(CarKind::CupHatchback);
+        assert!(near(pose(&sim), chosen), "{:?} vs {chosen:?}", pose(&sim));
+        sim.set_scene(SceneId::Lot).unwrap();
+        assert!(near(pose(&sim), (-80.0, 0.0, 0.0)), "the lot's own start");
+        sim.set_scene(SceneId::TusaCefalu).unwrap();
+        assert!(
+            near(pose(&sim), chosen),
+            "back on the road: the chosen start"
+        );
+        let e = sim.place("atlantis").unwrap_err();
+        assert!(e.contains(&place), "{e}");
     }
 }

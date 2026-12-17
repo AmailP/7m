@@ -5,12 +5,18 @@
 
 use crate::meshes::MeshBuilder;
 use crate::scenery_view::{glyph, text_cols};
-use crate::training::{Area, WALL_X};
+use crate::training::{Area, Piece, WALL_X};
 use bevy::prelude::*;
 
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 /// Paint over the ground [m] (as the lot's markings).
 const PAINT_Y: f32 = 0.004;
+
+/// Every triangle of a piece as the physics has them, cut fine and coloured with its
+/// look's grain (`ground_look::place_piece`); for the circuit and the yard.
+pub fn piece(b: &mut MeshBuilder, p: &Piece, coarse: bool) {
+    crate::ground_look::place_piece(b, p, coarse);
+}
 
 /// Lettering lying on the ground, read by a driver heading `fwd` (unit, on the ground):
 /// centred at `c`, pixels `px` m.
@@ -41,7 +47,7 @@ pub fn ground_text(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, s: &str, px: f32) {
 }
 
 /// A painted arrow on the ground pointing along `fwd`, `len` m long.
-fn ground_arrow(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, len: f32) {
+pub fn ground_arrow(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, len: f32) {
     let right = fwd.cross(Vec3::Y);
     let (w, head) = (0.25 * len / 4.0, 0.35 * len);
     let tail = c - fwd * (0.5 * len);

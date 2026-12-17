@@ -45,6 +45,7 @@ pub fn params() -> CarParams {
                 rack_node: "RK".into(),
                 tie_rod_inner_offset: v(0.0, -0.004, 0.120),
                 coilover_node: "CT".into(),
+                coilover_second: None,
                 mass: 22.0,
                 cg: v(xf, 0.255, 0.640),
                 inertia: v(0.35, 0.35, 0.10),
@@ -137,6 +138,14 @@ pub fn body() -> Body {
             ]
             .map(|(n, dy)| (n.to_string(), dy))
             .to_vec(),
+            // No points on the outer skin. Measured from our mesh (`car_view::body_mesh`,
+            // over 3000 directions the skin vertex furthest past these points and the
+            // tyres): the nose cone's tip stands 34.5 cm past them, the bodywork's top
+            // corner over the front suspension 20.4 cm, the tail 16.4 cm, the rear wings
+            // 16.2 cm on the car's side. Points at the first two were tried: each touches
+            // the ground in the regression's tumble and changes the roadster's trace,
+            // which must not change.
+            skin: Vec::new(),
             k: 3.0e5,
             c: 3.0e3,
             mu: 0.5,

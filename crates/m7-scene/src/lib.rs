@@ -4,9 +4,11 @@
 //!   orthophotos) and writes one compact `.m7scene` file (`m7-bake` binary).
 //! - [`format`]: the baked scene and its binary file format.
 //! - [`terrain`]: the physics height field over a baked scene (`m7_physics::Terrain`).
+//! - [`backfill`]: the earth behind walls that hold ground, drawn and felt alike.
 //! - [`geo`]: UTM projection and the local frame (X east, Y up, Z south).
 //! - [`mosaic`]: geographic raster tiles (the lidar terrain / surface models) as one sampler.
 
+pub mod backfill;
 pub mod bake;
 pub mod format;
 pub mod geo;

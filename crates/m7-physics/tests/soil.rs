@@ -65,6 +65,7 @@ fn cars() -> Vec<Entry> {
         Entry { name: "city car", params: CarParams::city_car(), lever: false, driven: [false, false, true, true] },
         Entry { name: "cup hatchback, slicks", params: CarParams::cup_hatchback(), lever: false, driven: [true, true, false, false] },
         Entry { name: "cup hatchback, road tyres", params: cup_on_road_tyres(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "saloon", params: CarParams::saloon(), lever: false, driven: [false, false, true, true] },
     ]
 }
 

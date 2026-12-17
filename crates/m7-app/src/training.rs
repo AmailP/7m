@@ -55,6 +55,12 @@ pub enum Look {
     Mud,
     DeepMud,
     Concrete,
+    /// The circuit's and the yard's own: wet asphalt (the yard's wet pad), the ford's wet
+    /// gravel bed, the scrub land and banks round the circuit, the logs' faces.
+    WetAsphalt,
+    WetGravel,
+    Scrub,
+    Wood,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +73,8 @@ pub enum Kind {
     Step,
     Ditch,
     Crest,
+    /// A piece of the circuit's or the yard's ground (`circuit`, `test_yard`).
+    Course,
 }
 
 /// One feature of the area.
@@ -86,6 +94,9 @@ pub struct Piece {
     /// A turned piece: its origin (world x, z) and the world directions of its own x and
     /// z axes (unit, on the ground). `None`: the node axes are the world's.
     pub turn: Option<Turn>,
+    /// A piece bent round a circle (`ArcFrame`): its own x is the distance along the
+    /// centre line, its own z the offset to the right of the way along. `None`: straight.
+    pub arc: Option<ArcFrame>,
     /// World bounding box (`rect`), kept: the broad phase asks for it on every query.
     bbox: [f64; 4],
     /// Node heights, `[i * zs.len() + k]` for node (xs[i], zs[k]) [m].
@@ -95,6 +106,21 @@ pub struct Piece {
     /// The lane's centre line (z) and the u of its start point.
     pub centre_z: f64,
     pub start_u: f64,
+}
+
+/// A piece bent round a circle (`Piece::arc`): the circle's centre, the angle of the
+/// piece's start seen from it, the way round (+1: the angle grows, a right-hand bend with
+/// X east and Z south; −1: a left-hand one) and the centre line's radius. Own (s, w) lies
+/// at angle `phi0 + d s / r` and radius `r − d w`. The nodes of one s stand on one ray
+/// from the centre, so a cell is a trapezoid between two rays and two chords: the drawn
+/// triangles are the world triangles between the nodes, and `Piece::height` finds them
+/// exactly (by the ray, then the chord), so the physics rolls on the drawn ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArcFrame {
+    pub c: [f64; 2],
+    pub phi0: f64,
+    pub d: f64,
+    pub r: f64,
 }
 
 /// Where a turned piece lies (`Piece::turn`).
@@ -142,6 +168,7 @@ impl Piece {
             xs,
             zs,
             turn: None,
+            arc: None,
             bbox: [0.0; 4],
             h,
             flat,
@@ -188,6 +215,46 @@ impl Piece {
         Piece::product(key, label, kind, look, ground, centre_z, &along, &across, f)
     }
 
+    /// A piece from its node lattice (own x, z ascending; heights `[i * zs.len() + k]`),
+    /// straight in world axes, turned (`turn`) or bent (`arc`). For the circuit and the
+    /// yard, which name their own start points (`centre_z`, `start_u` unused).
+    #[allow(clippy::too_many_arguments)]
+    pub fn grid(
+        key: &'static str,
+        kind: Kind,
+        look: Look,
+        ground: Ground,
+        xs: Vec<f64>,
+        zs: Vec<f64>,
+        h: Vec<f64>,
+        turn: Option<Turn>,
+        arc: Option<ArcFrame>,
+    ) -> Piece {
+        assert_eq!(h.len(), xs.len() * zs.len(), "{key}");
+        let h: Vec<f64> = h
+            .into_iter()
+            .map(|v| if v.abs() < 1e-12 { 0.0 } else { v })
+            .collect();
+        let flat = h.iter().all(|&v| v == 0.0);
+        Piece {
+            key,
+            label: "",
+            kind,
+            look,
+            ground,
+            xs,
+            zs,
+            turn,
+            arc,
+            bbox: [0.0; 4],
+            h,
+            flat,
+            centre_z: 0.0,
+            start_u: 0.0,
+        }
+        .with_bbox()
+    }
+
     /// The node rectangle in the piece's own axes: x0, x1, z0, z1.
     fn own_rect(&self) -> [f64; 4] {
         [
@@ -200,6 +267,11 @@ impl Piece {
 
     /// World position of the piece's own (x, z).
     pub fn world(&self, x: f64, z: f64) -> [f64; 2] {
+        if let Some(a) = self.arc {
+            let phi = a.phi0 + a.d * x / a.r;
+            let rad = a.r - a.d * z;
+            return [a.c[0] + rad * phi.cos(), a.c[1] + rad * phi.sin()];
+        }
         match self.turn {
             None => [x, z],
             Some(t) => [
@@ -245,7 +317,15 @@ impl Piece {
     }
 
     fn outline_box(&self) -> [f64; 4] {
-        let c = self.corners();
+        let c: Vec<[f64; 2]> = if self.arc.is_some() {
+            // (The outline is chords between nodes: its box is the nodes' box.)
+            let (nx, nz) = (self.xs.len(), self.zs.len());
+            (0..nx)
+                .flat_map(|i| [0, nz - 1].map(|k| self.world(self.xs[i], self.zs[k])))
+                .collect()
+        } else {
+            self.corners().to_vec()
+        };
         let mut r = [
             f64::INFINITY,
             f64::NEG_INFINITY,
@@ -263,7 +343,10 @@ impl Piece {
         r
     }
 
-    fn contains(&self, x: f64, z: f64) -> bool {
+    pub(crate) fn contains(&self, x: f64, z: f64) -> bool {
+        if self.arc.is_some() {
+            return self.arc_cell(x, z).is_some();
+        }
         let (x, z) = self.own(x, z);
         let r = self.own_rect();
         x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3]
@@ -278,6 +361,11 @@ impl Piece {
     pub fn height(&self, x: f64, z: f64) -> f64 {
         if self.flat {
             return 0.0;
+        }
+        if self.arc.is_some() {
+            return self
+                .arc_cell(x, z)
+                .map_or(0.0, |(i, k)| self.arc_height(i, k, x, z));
         }
         let (x, z) = self.own(x, z);
         let (nx, nz) = (self.xs.len(), self.zs.len());
@@ -296,6 +384,67 @@ impl Piece {
         }
     }
 
+    /// A bent piece: the cell (i, k) whose trapezoid holds (x, z), if any. The cell's
+    /// sides are the rays through its nodes and its ends the chords between them; a
+    /// chord between two nodes at radius ρ, Δ apart in angle, stands ρ cos(Δ/2) from the
+    /// centre along the bisector of the two rays.
+    fn arc_cell(&self, x: f64, z: f64) -> Option<(usize, usize)> {
+        let a = self.arc?;
+        let (vx, vz) = (x - a.c[0], z - a.c[1]);
+        let span = *self.xs.last().unwrap() / a.r;
+        let tau = std::f64::consts::TAU;
+        // Angle along the piece, wrapped round the piece's middle.
+        let raw = a.d * (vz.atan2(vx) - a.phi0) - 0.5 * span;
+        let t = raw - tau * ((raw + std::f64::consts::PI) / tau).floor() + 0.5 * span;
+        if !(0.0..=span).contains(&t) {
+            return None;
+        }
+        let s = t * a.r;
+        let nx = self.xs.len();
+        let i = self.xs.partition_point(|&v| v <= s).clamp(1, nx - 1) - 1;
+        let half = 0.5 * (self.xs[i + 1] - self.xs[i]) / a.r;
+        let bis = a.phi0 + a.d * 0.5 * (self.xs[i] + self.xs[i + 1]) / a.r;
+        let proj = vx * bis.cos() + vz * bis.sin();
+        let ch = |k: usize| (a.r - a.d * self.zs[k]) * half.cos();
+        // Distance of chord k from the centre: falls with k on a right-hand bend.
+        let (nz, eps) = (self.zs.len(), 1e-9);
+        let (lo, hi) = (ch(0).min(ch(nz - 1)), ch(0).max(ch(nz - 1)));
+        if proj < lo - eps || proj > hi + eps {
+            return None;
+        }
+        let k = if a.d > 0.0 {
+            (0..nz - 1).find(|&k| proj >= ch(k + 1) - eps)
+        } else {
+            (0..nz - 1).find(|&k| proj <= ch(k + 1) + eps)
+        }
+        .unwrap_or(nz - 2);
+        Some((i, k))
+    }
+
+    /// Height at (x, z) on the bent piece's cell (i, k): planar over the world triangle
+    /// of the cell that holds it, split along (i, k)-(i + 1, k + 1) as drawn.
+    fn arc_height(&self, i: usize, k: usize, x: f64, z: f64) -> f64 {
+        let p = |i: usize, k: usize| {
+            let w = self.world(self.xs[i], self.zs[k]);
+            [w[0], w[1], self.node(i, k)]
+        };
+        let (a, c) = (p(i, k), p(i + 1, k + 1));
+        // Barycentric weights of (x, z) in the triangle a, b, c (plane through them).
+        let bary = |b: [f64; 3]| {
+            let det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            let l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (z - c[1])) / det;
+            let l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (z - c[1])) / det;
+            (l1, l2, 1.0 - l1 - l2, b)
+        };
+        let first = bary(p(i + 1, k));
+        let (l1, l2, l3, b) = if first.0.min(first.1).min(first.2) >= -1e-9 {
+            first
+        } else {
+            bary(p(i, k + 1))
+        };
+        l1 * a[2] + l2 * b[2] + l3 * c[2]
+    }
+
     /// The start point: on the yard 4 m before the lane, facing west (x, z, yaw).
     pub fn start(&self) -> ([f64; 2], f64) {
         ([WALL_X - self.start_u, self.centre_z], std::f64::consts::PI)
@@ -312,10 +461,18 @@ pub fn yard() -> Ground {
     Ground::rigid(Cover::Gravel.mu())
 }
 
-/// The whole area: its pieces and a broad phase over them.
+/// A place outside the lot: its pieces, the ground between them (`yard`, flat at 0) and
+/// a broad phase over them. The training area (`Area::new`), the circuit and the yard
+/// (`circuit`, `test_yard`) are each one.
 #[derive(Clone, Debug)]
 pub struct Area {
     pub pieces: Vec<Piece>,
+    /// x0, x1, z0, z1: outside it the ground is the lot's.
+    pub bounds: [f64; 4],
+    /// The ground between the pieces.
+    pub yard: Ground,
+    /// How the ground between the pieces looks (the tyre sound and marks, `feel`).
+    pub yard_look: Look,
     /// Per `CELL` cell of the area: the pieces whose rectangle meets it.
     start: Vec<u32>,
     items: Vec<u32>,
@@ -473,6 +630,12 @@ pub const CRESTS: [(&str, &str, f64, f64); 2] = [
 pub const CREST_RUN: f64 = 3.0;
 
 impl Area {
+    /// The training area, built once (it never changes while the game runs).
+    pub fn shared() -> &'static Area {
+        static A: std::sync::OnceLock<Area> = std::sync::OnceLock::new();
+        A.get_or_init(Area::new)
+    }
+
     pub fn new() -> Area {
         let mut pieces = Vec::new();
         // Surface strips.
@@ -667,6 +830,7 @@ impl Area {
                     ax,
                     az,
                 }),
+                arc: None,
                 h,
                 flat: false,
                 centre_z: DITCH_Z,
@@ -704,14 +868,39 @@ impl Area {
             ));
         }
 
-        // Broad phase.
-        let nx = ((AREA_X[1] - AREA_X[0]) / CELL).ceil() as usize;
-        let nz = ((2.0 * AREA_HALF_Z) / CELL).ceil() as usize;
+        Area::with_pieces(
+            pieces,
+            [AREA_X[0], AREA_X[1], -AREA_HALF_Z, AREA_HALF_Z],
+            yard(),
+            Look::Gravel,
+        )
+    }
+
+    /// A place of these pieces inside `bounds` (x0, x1, z0, z1), `yard` between them,
+    /// looking like `yard_look`.
+    pub fn with_pieces(
+        pieces: Vec<Piece>,
+        bounds: [f64; 4],
+        yard: Ground,
+        yard_look: Look,
+    ) -> Area {
+        let nx = ((bounds[1] - bounds[0]) / CELL).ceil() as usize;
+        let nz = ((bounds[3] - bounds[2]) / CELL).ceil() as usize;
+        let mut a = Area {
+            pieces,
+            bounds,
+            yard,
+            yard_look,
+            start: Vec::new(),
+            items: Vec::new(),
+            nx,
+            nz,
+        };
         let mut lists: Vec<Vec<u32>> = vec![Vec::new(); nx * nz];
-        for (p, piece) in pieces.iter().enumerate() {
+        for (p, piece) in a.pieces.iter().enumerate() {
             let r = piece.rect();
-            let (i0, i1) = (Self::ix(r[0], nx), Self::ix(r[1], nx));
-            let (k0, k1) = (Self::kz(r[2], nz), Self::kz(r[3], nz));
+            let (i0, i1) = (a.ix(r[0]), a.ix(r[1]));
+            let (k0, k1) = (a.kz(r[2]), a.kz(r[3]));
             for i in i0..=i1 {
                 for k in k0..=k1 {
                     lists[i * nz + k].push(p as u32);
@@ -725,35 +914,41 @@ impl Area {
             items.extend_from_slice(l);
         }
         start.push(items.len() as u32);
-        Area {
-            pieces,
-            start,
-            items,
-            nx,
-            nz,
-        }
+        a.start = start;
+        a.items = items;
+        a
     }
 
-    fn ix(x: f64, nx: usize) -> usize {
-        (((x - AREA_X[0]) / CELL).floor().max(0.0) as usize).min(nx - 1)
+    #[inline]
+    fn ix(&self, x: f64) -> usize {
+        (((x - self.bounds[0]) / CELL).floor().max(0.0) as usize).min(self.nx - 1)
     }
-    fn kz(z: f64, nz: usize) -> usize {
-        (((z + AREA_HALF_Z) / CELL).floor().max(0.0) as usize).min(nz - 1)
+    #[inline]
+    fn kz(&self, z: f64) -> usize {
+        (((z - self.bounds[2]) / CELL).floor().max(0.0) as usize).min(self.nz - 1)
     }
 
-    /// Whether (x, z) is in the area (else the lot's ground applies).
+    /// Whether (x, z) is in the training area (else the lot's ground applies).
     #[inline]
     pub fn covers(x: f64, z: f64) -> bool {
         (AREA_X[0]..=AREA_X[1]).contains(&x) && z.abs() <= AREA_HALF_Z
     }
 
-    fn overlaps(x0: f64, x1: f64, z0: f64, z1: f64) -> bool {
-        x1 >= AREA_X[0] && x0 <= AREA_X[1] && z1 >= -AREA_HALF_Z && z0 <= AREA_HALF_Z
+    /// Whether (x, z) is in this place.
+    #[inline]
+    pub fn holds(&self, x: f64, z: f64) -> bool {
+        let b = &self.bounds;
+        x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3]
+    }
+
+    fn overlaps(&self, x0: f64, x1: f64, z0: f64, z1: f64) -> bool {
+        let b = &self.bounds;
+        x1 >= b[0] && x0 <= b[1] && z1 >= b[2] && z0 <= b[3]
     }
 
     /// The piece under (x, z) (in the area).
     pub fn piece_at(&self, x: f64, z: f64) -> Option<&Piece> {
-        let c = Self::ix(x, self.nx) * self.nz + Self::kz(z, self.nz);
+        let c = self.ix(x) * self.nz + self.kz(z);
         self.items[self.start[c] as usize..self.start[c + 1] as usize]
             .iter()
             .map(|&p| &self.pieces[p as usize])
@@ -771,7 +966,7 @@ impl Area {
 
     /// Ground at (x, z) in the area.
     pub fn ground(&self, x: f64, z: f64) -> Ground {
-        self.piece_at(x, z).map_or(yard(), |p| p.ground)
+        self.piece_at(x, z).map_or(self.yard, |p| p.ground)
     }
 
     /// The highest ground in the square of half side `r` round (x, z) (at least the
@@ -787,7 +982,7 @@ impl Area {
                     x - r + 2.0 * r * i as f64 / n as f64,
                     z - r + 2.0 * r * k as f64 / n as f64,
                 );
-                if Area::covers(px, pz) {
+                if self.holds(px, pz) {
                     top = top.max(self.height(px, pz));
                 }
             }
@@ -812,8 +1007,8 @@ impl Area {
 
     /// Whether the rectangle meets no piece with any height.
     fn flat(&self, x0: f64, x1: f64, z0: f64, z1: f64) -> bool {
-        let (i0, i1) = (Self::ix(x0, self.nx), Self::ix(x1, self.nx));
-        let (k0, k1) = (Self::kz(z0, self.nz), Self::kz(z1, self.nz));
+        let (i0, i1) = (self.ix(x0), self.ix(x1));
+        let (k0, k1) = (self.kz(z0), self.kz(z1));
         for i in i0..=i1 {
             for k in k0..=k1 {
                 let c = i * self.nz + k;
@@ -836,8 +1031,7 @@ impl Area {
         if name == "offroad" {
             return Some(([WALL_X - 6.0, 0.0], std::f64::consts::PI));
         }
-        let key = name.strip_prefix("offroad-").unwrap_or(&name);
-        self.piece(key).map(|p| p.start())
+        self.piece(&name).map(|p| p.start())
     }
 
     /// Every start point name.
@@ -848,54 +1042,77 @@ impl Area {
     }
 }
 
+/// The place outside the lot holding (x, z) (for a reset, not the hot path).
+pub fn place_at(x: f64, z: f64) -> Option<&'static Area> {
+    if Area::covers(x, z) {
+        return Some(Area::shared());
+    }
+    [
+        &crate::circuit::Circuit::shared().area,
+        &crate::test_yard::TestYard::shared().area,
+    ]
+    .into_iter()
+    .find(|a| a.holds(x, z))
+}
+
 impl Default for Area {
     fn default() -> Self {
         Area::new()
     }
 }
 
-/// The lot's ground (`Layout::terrain`) and the training area outside its west wall.
-/// Inside the lot every query goes straight to the lot's own terrain, so the lot drives
-/// exactly as before.
+/// The lot's ground (`Layout::terrain`) and the places outside its walls: the training
+/// area outside the west wall, the circuit outside the east wall, the yard outside the
+/// south wall (`areas`, in that order). Inside the lot every query goes straight to the
+/// lot's own terrain, so the lot drives exactly as before.
 pub struct LotTerrain {
     pub lot: Composite,
-    pub area: Area,
+    pub areas: Vec<Area>,
+}
+
+impl LotTerrain {
+    /// The place holding (x, z), if any.
+    #[inline]
+    pub fn area_at(&self, x: f64, z: f64) -> Option<&Area> {
+        self.areas.iter().find(|a| a.holds(x, z))
+    }
 }
 
 impl Terrain for LotTerrain {
     #[inline]
     fn height(&self, x: f64, z: f64) -> f64 {
-        if Area::covers(x, z) {
-            self.area.height(x, z)
-        } else {
-            self.lot.height(x, z)
+        match self.area_at(x, z) {
+            Some(a) => a.height(x, z),
+            None => self.lot.height(x, z),
         }
     }
     #[inline]
     fn mu_scale(&self, x: f64, z: f64) -> f64 {
-        if Area::covers(x, z) {
-            self.area.ground(x, z).mu_scale
-        } else {
-            self.lot.mu_scale(x, z)
+        match self.area_at(x, z) {
+            Some(a) => a.ground(x, z).mu_scale,
+            None => self.lot.mu_scale(x, z),
         }
     }
     fn flat_region(&self, x0: f64, x1: f64, z0: f64, z1: f64) -> Option<f64> {
         let lot = self.lot.flat_region(x0, x1, z0, z1);
-        if !Area::overlaps(x0, x1, z0, z1) {
-            return lot;
-        }
-        // (The lot's ground and the area's yard are both at 0.)
+        // (The lot's ground and the places' yards are all at 0.)
         match lot {
-            Some(h) if self.area.flat(x0, x1, z0, z1) => Some(h),
+            Some(h)
+                if self
+                    .areas
+                    .iter()
+                    .all(|a| !a.overlaps(x0, x1, z0, z1) || a.flat(x0, x1, z0, z1)) =>
+            {
+                Some(h)
+            }
             _ => None,
         }
     }
     #[inline]
     fn ground_near(&self, x: f64, z: f64, y: f64) -> Ground {
-        if Area::covers(x, z) {
-            self.area.ground(x, z)
-        } else {
-            self.lot.ground_near(x, z, y)
+        match self.area_at(x, z) {
+            Some(a) => a.ground(x, z),
+            None => self.lot.ground_near(x, z, y),
         }
     }
 }
@@ -1068,7 +1285,13 @@ mod tests {
 
     #[test]
     fn the_lot_is_unchanged() {
-        // Every query inside the lot (and anywhere outside the area) is the lot's own.
+        // Every query inside the lot (and anywhere outside the places: this area, the
+        // circuit and the yard, each checked by its own tests) is the lot's own.
+        let in_place = |x: f64, z: f64| {
+            [crate::circuit::BOUNDS, crate::test_yard::BOUNDS]
+                .iter()
+                .any(|b| x >= b[0] - 0.6 && x <= b[1] + 0.6 && z >= b[2] - 0.6 && z <= b[3] + 0.6)
+        };
         let l = Layout::parking_lot();
         let lot = Composite::new(0.0, &l.ground.iter().map(|g| g.feature).collect::<Vec<_>>());
         let t = l.terrain();
@@ -1077,6 +1300,10 @@ mod tests {
         while x < 130.0 {
             let mut z = -80.0;
             while z < 80.0 {
+                if in_place(x, z) {
+                    z += 0.37;
+                    continue;
+                }
                 assert_eq!(
                     t.height(x, z).to_bits(),
                     lot.height(x, z).to_bits(),
@@ -1092,7 +1319,7 @@ mod tests {
             }
             x += 0.41;
         }
-        assert!(n > 200_000);
+        assert!(n > 150_000, "{n}");
         // Rectangles reaching into the area from the gate: flat (the yard is flat there).
         assert_eq!(t.flat_region(-101.0, -99.0, -1.0, 1.0), Some(0.0));
         // Near a piece: not flat.
@@ -1126,7 +1353,6 @@ mod tests {
             assert_eq!(a.height(p[0], p[1]), 0.0, "{name} starts on flat ground");
             assert_eq!(yaw, std::f64::consts::PI);
         }
-        assert_eq!(a.start("offroad-ramp-20"), a.start("ramp-20"));
         assert!(a.start("nowhere").is_none());
     }
 
@@ -1139,12 +1365,13 @@ mod tests {
     use crate::sim::{Sim, DT};
     use m7_physics::nalgebra::Point3;
 
-    const CARS: [(&str, CarKind, bool); 5] = [
+    const CARS: [(&str, CarKind, bool); 6] = [
         ("roadster", CarKind::Roadster, false),
         ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
         ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
         ("city car", CarKind::CityCar, false),
         ("cup hatchback", CarKind::CupHatchback, false),
+        ("saloon", CarKind::Saloon, false),
     ];
 
     fn sim_for(kind: CarKind, lever: bool) -> Sim {

@@ -2,6 +2,8 @@
 //! controls in sections, keys drawn as keycaps. Drawn with egui, in the setup drawer's
 //! look (`drawer::setup_style` sets the fonts and colours on the shared context). Rows for
 //! remappable actions show the keys bound now (`keymap`, the drawer's Keyboard tab).
+//! On the touch layer (iOS, `--touch`) `touch_menu::touch_help_ui` draws instead: labels
+//! over the touch controls, or the `IOS_PAD` card while a controller is in use.
 
 use crate::keymap::CAP_UP as UP;
 use crate::keymap::{Action, KeyMap, CAP_DOWN as DOWN, CAP_LEFT as LEFT, CAP_RIGHT as RIGHT};
@@ -94,6 +96,8 @@ pub enum On {
     All,
     Desktop,
     Web,
+    /// Where the game can end itself: not in a browser tab, not on iOS.
+    Quit,
 }
 
 #[derive(Debug)]
@@ -155,12 +159,16 @@ pub const CAR: Section = Section {
     title: "CAR & SCENE",
     note: None,
     rows: &[
-        row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4 / city car / cup hatchback"),
+        row(&[Act(Action::Car)], "next car: roadster / hatchback 4x4 / city car / cup hatchback / saloon"),
         row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
         row(&[Act(Action::Reset)], "reset the car where it is"),
         row(
             &[Act(Action::Restart)],
             "back to the start, reset the cones",
+        ),
+        row(
+            &[Act(Action::RestartRun)],
+            "restart the timed run (circuit, yard)",
         ),
         row(
             &[Act(Action::NextScene)],
@@ -200,7 +208,11 @@ pub const PANELS: Section = Section {
             "copy where you are, then pin notes",
         ),
         row(&[Cap("H"), Or, Cap("F1")], "this help"),
-        desktop(&[Cap("Esc")], "quit"),
+        Row {
+            keys: &[Cap("Esc")],
+            what: "quit",
+            on: On::Quit,
+        },
     ],
 };
 
@@ -229,8 +241,33 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
+        row(&[Word("d-pad up")], "restart the timed run"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
+    ],
+};
+
+/// The controller on the iPad (the touch help shows it while a controller is in use): the
+/// gamepad rows, but its Menu button (mapped to Start) opens the touch menu, where the help
+/// is, instead of the help itself. Kept row for row with `GAMEPAD` (tested).
+pub const IOS_PAD: Section = Section {
+    title: "CONTROLLER",
+    note: None,
+    rows: &[
+        row(&[Word("left stick")], "steer; flick it for small steps"),
+        row(&[Cap("RT"), Cap("LT")], "throttle, brake"),
+        row(&[Cap("B"), Or, Cap("RB")], "shift up"),
+        row(&[Cap("A"), Or, Cap("LB")], "shift down"),
+        row(&[Cap("X")], "handbrake"),
+        row(&[Cap("Y")], "camera"),
+        row(&[Cap("Back")], "reset the car"),
+        row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
+        row(&[Word("d-pad up")], "restart the timed run"),
+        row(&[Word("right stick")], "up / down: shift; click: neutral"),
+        row(
+            &[Cap("Menu")],
+            "touch menu (help is in it); d-pad and A in it, B closes",
+        ),
     ],
 };
 
@@ -258,7 +295,13 @@ pub fn shown(r: &Row) -> bool {
         On::All => true,
         On::Desktop => !cfg!(target_arch = "wasm32"),
         On::Web => cfg!(target_arch = "wasm32"),
+        On::Quit => can_quit(),
     }
+}
+
+/// Esc ends the game (see `On::Quit`).
+pub const fn can_quit() -> bool {
+    !cfg!(any(target_arch = "wasm32", target_os = "ios"))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -267,8 +310,8 @@ pub fn shown(r: &Row) -> bool {
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 140, 13);
 const TEXT: egui::Color32 = egui::Color32::from_rgb(242, 242, 247);
 const DIM: egui::Color32 = egui::Color32::from_rgb(150, 156, 178);
-const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 245);
-const EDGE: egui::Color32 = egui::Color32::from_rgb(52, 56, 76);
+pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 245);
+pub(crate) const EDGE: egui::Color32 = egui::Color32::from_rgb(52, 56, 76);
 const CAP_FILL: egui::Color32 = egui::Color32::from_rgb(38, 42, 60);
 const CAP_EDGE: egui::Color32 = egui::Color32::from_rgb(92, 98, 128);
 
@@ -280,8 +323,10 @@ fn help_ui(
     mut contexts: EguiContexts,
     flags: Res<UiFlags>,
     wheel: Res<crate::wheel::WheelState>,
+    mode: Res<crate::touch_view::TouchMode>,
 ) -> Result {
-    if !flags.help || flags.frozen {
+    // (On the touch layer the touch help draws instead, `touch_menu::touch_help_ui`.)
+    if !flags.help || flags.frozen || mode.enabled {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -372,7 +417,12 @@ fn card(ui: &mut egui::Ui, screen: egui::Rect, map: &KeyMap) {
     ui.label(egui::RichText::new(CREDITS).size(10.5).color(DIM));
 }
 
-fn spaced(s: &str, size: f32, colour: egui::Color32, spacing: f32) -> egui::text::LayoutJob {
+pub(crate) fn spaced(
+    s: &str,
+    size: f32,
+    colour: egui::Color32,
+    spacing: f32,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.append(
         s,
@@ -387,7 +437,7 @@ fn spaced(s: &str, size: f32, colour: egui::Color32, spacing: f32) -> egui::text
     job
 }
 
-fn section(ui: &mut egui::Ui, s: &Section, map: &KeyMap) {
+pub(crate) fn section(ui: &mut egui::Ui, s: &Section, map: &KeyMap) {
     ui.label(spaced(s.title, 11.5, ACCENT, 2.0));
     if let Some(n) = s.note {
         ui.label(egui::RichText::new(n).size(11.5).color(DIM));
@@ -409,7 +459,7 @@ fn section(ui: &mut egui::Ui, s: &Section, map: &KeyMap) {
     }
 }
 
-fn keys(ui: &mut egui::Ui, ks: &[Item]) {
+pub(crate) fn keys(ui: &mut egui::Ui, ks: &[Item]) {
     ui.spacing_mut().item_spacing.x = 4.0;
     for k in ks {
         match k {
@@ -522,6 +572,34 @@ mod tests {
                 "{a:?} is not on the help card"
             );
         }
+    }
+
+    #[test]
+    fn ios_pad_card_names_menu() {
+        assert!(IOS_PAD
+            .rows
+            .iter()
+            .any(|r| r.keys.first() == Some(&Cap("Menu"))));
+        // Not the PC's Start: help (on iOS the Menu button opens the touch menu).
+        assert!(!IOS_PAD.rows.iter().any(|r| r.keys.contains(&Cap("Start"))));
+    }
+
+    #[test]
+    fn ios_pad_card_is_the_gamepad_card_otherwise() {
+        let pc: Vec<_> = GAMEPAD
+            .rows
+            .iter()
+            .filter(|r| r.keys != [Cap("Start")])
+            .map(|r| (r.keys, r.what, r.on))
+            .collect();
+        let ios: Vec<_> = IOS_PAD
+            .rows
+            .iter()
+            .filter(|r| r.keys != [Cap("Menu")])
+            .map(|r| (r.keys, r.what, r.on))
+            .collect();
+        assert_eq!(pc, ios);
+        assert_eq!(IOS_PAD.rows.len(), GAMEPAD.rows.len());
     }
 
     #[test]

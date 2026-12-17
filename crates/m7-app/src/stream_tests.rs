@@ -1392,6 +1392,11 @@ fn resolution_borders_are_closed() {
 /// the mesh is, every foot that reached under the surface of the 2 m lattice of terrain
 /// heights (props' foot vertices, shelter posts; walls' foot columns from `wall_mesh` on
 /// natural ground) reaches under the mesh, and nothing of a prop above its foot moves.
+/// The earth drawn behind walls that hold ground (`scenery_view::wall_backfill`, in the
+/// same chunks, every geometry setting) never stands over the ground the physics feels
+/// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
+/// and corners. (The other surfaces a car can stand on are surveyed, with what still
+/// stands over the felt ground, by `drawn_surfaces_over_felt_along_the_route`.)
 #[test]
 fn drawn_ground_is_never_over_the_physics_ground() {
     let Some((road, sh)) = scene() else {
@@ -1477,6 +1482,8 @@ fn drawn_ground_is_never_over_the_physics_ground() {
         // more than 1 cm whatever the lattice, as built before as well: count, worst; not
         // asserted)
         let mut float = [(0usize, 0.0f64); 2];
+        // (the earth behind walls: points checked, the most over the felt ground)
+        let mut earth = (0usize, f64::NEG_INFINITY);
         let names = [
             "trees",
             "tuft ground points",
@@ -1588,6 +1595,52 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                                 "low {low}: a vertex beside a road at ({}, {}) dropped {dr:.3} m",
                                 ax + i as f64 * 2.0,
                                 az + k as f64 * 2.0
+                            );
+                        }
+                    }
+                }
+            }
+            // The earth behind walls as drawn: never over the ground felt there.
+            {
+                use m7_physics::Terrain;
+                let mut wt = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+                for (wi, w) in road.scene.walls.iter().enumerate() {
+                    if w.pts.len() >= 2 && w.pts.iter().any(|p| in_chunk(p[0], p[1])) {
+                        crate::scenery_view::wall_backfill(&mut wt, t, wi, w);
+                    }
+                }
+                for (_, m) in wt.into_layers() {
+                    for tri in tops(&m) {
+                        let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
+                        let c = [
+                            (q[0][0] + q[1][0] + q[2][0]) / 3.0,
+                            (q[0][1] + q[1][1] + q[2][1]) / 3.0,
+                            (q[0][2] + q[1][2] + q[2][2]) / 3.0,
+                        ];
+                        let mut pts = vec![c];
+                        for v in q {
+                            let d = (c[0] - v[0]).hypot(c[2] - v[2]);
+                            if d > 0.02 {
+                                let k = 0.01 / d;
+                                pts.push([
+                                    v[0] + k * (c[0] - v[0]),
+                                    v[1] + k * (c[1] - v[1]),
+                                    v[2] + k * (c[2] - v[2]),
+                                ]);
+                            }
+                        }
+                        for p in pts {
+                            let over = p[1] - t.height_near(p[0], p[2], p[1] + 0.05);
+                            earth.0 += 1;
+                            earth.1 = earth.1.max(over);
+                            // (5 mm: the vertices are f32 world positions, about 1 mm at
+                            // 10 km, on strips up to about 2:1 steep)
+                            assert!(
+                                over < 5e-3,
+                                "low {low}: earth behind a wall drawn {over:.3} m over the felt ground at ({:.2}, {:.2}, {:.2})",
+                                p[0],
+                                p[1],
+                                p[2]
                             );
                         }
                     }
@@ -1847,6 +1900,11 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             "  over the mesh by more than 1 cm whatever the lattice (not checked): {} props' lowest vertex off the roads (up to {:.3} m), {} shelter posts (up to {:.3} m)",
             float[0].0, float[0].1, float[1].0, float[1].1
         );
+        eprintln!(
+            "  earth behind walls: {} points checked, at most {:.4} m over the felt ground",
+            earth.0, earth.1
+        );
+        assert!(earth.0 > 1000, "{} points of earth behind walls", earth.0);
         // (full geometry draws few pieces coarser than 2 m, and few trees stand on them)
         assert!(coarse > 30_000, "{coarse} nodes under coarse triangles");
         assert!(
@@ -1862,6 +1920,150 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             sc[4]
         );
         assert!(low || sc[1].0 > 50, "{:?} tuft ground points", sc[1]);
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
+}
+
+/// Every drawn surface a car could stand on against the ground the physics feels, in every
+/// chunk along road 0 (both sides, 60 m out), full and `low`: per upward-facing triangle
+/// (normal 60 degrees or less off the vertical) of the ground-like layers (terrain,
+/// ribbons with their verges, shoulders and pavements, junction patches and their paint,
+/// the wall layer, structures and the minor layers) at its centroid and its corners pulled
+/// 1 cm in, how far it stands over `height_near` at that point (the level a point there
+/// belongs to). Counts over 2 cm, 10 cm and 50 cm, and the worst, by kind; the wall layer
+/// split into kerbs' tops, walls' tops and copings (within 1.25 half thicknesses of a
+/// wall's line) and the earth behind walls (the rest). Printed only (slow, a survey for
+/// the record): `cargo test --release -p m7-app -- --ignored drawn_surfaces_over_felt
+/// --nocapture`.
+#[test]
+#[ignore]
+fn drawn_surfaces_over_felt_along_the_route() {
+    use m7_physics::Terrain;
+    use m7_scene::format::wall;
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let len = t.road_length(0);
+    let mut keys = BTreeSet::new();
+    let mut s = 0.0;
+    while s <= len {
+        for d in [-60.0, -30.0, 0.0, 30.0, 60.0] {
+            let (c, _, _) = t.road_point(0, s, d);
+            keys.insert(key_of(c[0], c[1]));
+        }
+        s += 20.0;
+    }
+    let walls: Vec<&m7_scene::format::Wall> = road
+        .scene
+        .walls
+        .iter()
+        .filter(|w| w.pts.len() >= 2)
+        .collect();
+    let near_wall = |x: f64, z: f64| -> Option<bool> {
+        walls.iter().find_map(|w| {
+            let r = 1.25 * 0.5 * w.thick + 0.01;
+            w.pts
+                .windows(2)
+                .any(|g| {
+                    let (a, b) = (g[0], g[1]);
+                    let d = [b[0] - a[0], b[1] - a[1]];
+                    let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+                    let u = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+                    (x - a[0] - u * d[0]).hypot(z - a[1] - u * d[1]) <= r
+                })
+                .then_some(w.kind == wall::KERB)
+        })
+    };
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        // kind -> (points, over 2 cm, over 10 cm, over 50 cm, worst, where)
+        let mut tally: std::collections::BTreeMap<
+            String,
+            (usize, usize, usize, usize, f64, [f64; 3]),
+        > = std::collections::BTreeMap::new();
+        for &key in &keys {
+            let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+                if ![0u8, 1, 2, 5, 7, 8, 9].contains(&layer) {
+                    continue;
+                }
+                let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
+                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
+                else {
+                    continue;
+                };
+                for c in p.chunks(3) {
+                    let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
+                    let (a, b, cc) = (v(c[0]), v(c[1]), v(c[2]));
+                    let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                    let e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
+                    let n = [
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
+                    ];
+                    let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    if nl < 1e-9 || n[1] / nl < 0.5 {
+                        continue;
+                    }
+                    let m = [
+                        (a[0] + b[0] + cc[0]) / 3.0,
+                        (a[1] + b[1] + cc[1]) / 3.0,
+                        (a[2] + b[2] + cc[2]) / 3.0,
+                    ];
+                    let mut pts = vec![m];
+                    for q in [a, b, cc] {
+                        let d = ((m[0] - q[0]).powi(2) + (m[2] - q[2]).powi(2)).sqrt();
+                        if d > 0.02 {
+                            let k = 0.01 / d;
+                            pts.push([
+                                q[0] + k * (m[0] - q[0]),
+                                q[1] + k * (m[1] - q[1]),
+                                q[2] + k * (m[2] - q[2]),
+                            ]);
+                        }
+                    }
+                    for q in pts {
+                        let kind = match layer {
+                            0 => "terrain".to_string(),
+                            1 => "ribbons, verges, shoulders, pavements".to_string(),
+                            7 | 8 => "junction patches and paint".to_string(),
+                            5 => match near_wall(q[0], q[2]) {
+                                Some(true) => "kerbs' tops".to_string(),
+                                Some(false) => "walls' tops and copings".to_string(),
+                                None => "earth behind walls (wall layer)".to_string(),
+                            },
+                            l => format!("layer {l} (structures, railway, minor roads)"),
+                        };
+                        let over = q[1] - t.height_near(q[0], q[2], q[1] + 0.05);
+                        let e =
+                            tally
+                                .entry(kind)
+                                .or_insert((0, 0, 0, 0, f64::NEG_INFINITY, [0.0; 3]));
+                        e.0 += 1;
+                        e.1 += (over > 0.02) as usize;
+                        e.2 += (over > 0.10) as usize;
+                        e.3 += (over > 0.50) as usize;
+                        if over > e.4 {
+                            e.4 = over;
+                            e.5 = q;
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "low {low}: {} chunks along road 0 ({len:.0} m), drawn over felt:",
+            keys.len()
+        );
+        for (k, e) in &tally {
+            eprintln!(
+                "  {k}: {} points, over 2 cm {}, over 10 cm {}, over 50 cm {}; worst {:.3} m at ({:.1}, {:.2}, {:.1})",
+                e.0, e.1, e.2, e.3, e.4, e.5[0], e.5[1], e.5[2]
+            );
+        }
     }
     road_view::LOW_HERE.with(|c| c.set(false));
 }

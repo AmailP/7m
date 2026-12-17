@@ -17,7 +17,7 @@
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use bevy::platform::time::Instant;
-#[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
+#[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(unused_imports))]
 use std::time::Duration;
 
 pub const LOGITECH: u16 = 0x046d;
@@ -440,7 +440,7 @@ impl Drop for Ffb {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 struct Open {
     dev: hidapi::HidDevice,
     range: RangeCmd,
@@ -449,7 +449,7 @@ struct Open {
     last: Option<[u8; 7]>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn write(dev: &hidapi::HidDevice, r: &[u8; 7]) -> Result<usize, String> {
     // No report id on this device: hidapi wants 0x00 first and strips it.
     let mut buf = [0u8; 8];
@@ -458,7 +458,7 @@ fn write(dev: &hidapi::HidDevice, r: &[u8; 7]) -> Result<usize, String> {
 }
 
 /// First supported Logitech wheel: (device, key, description, range command).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn open_wheel(
     api: &mut hidapi::HidApi,
 ) -> Result<(hidapi::HidDevice, String, String, RangeCmd), String> {
@@ -496,7 +496,7 @@ fn open_wheel(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn writer(sh: Arc<Shared>) {
     let mut api: Option<hidapi::HidApi> = None;
     let mut open: Option<Open> = None;
@@ -644,7 +644,7 @@ fn writer(sh: Arc<Shared>) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 /// `--ffb-test`: list Logitech HID devices, open the wheel, play the direction pulses at
 /// 20 %, stop, restore the spring. Returns success.
 pub fn cli_test(invert: bool) -> bool {
@@ -718,11 +718,11 @@ pub fn cli_test(invert: bool) -> bool {
     ok
 }
 
-/// The web build: no HID access, so no writer and no wheel test.
-#[cfg(target_arch = "wasm32")]
+/// The web build and iOS: no HID access, so no writer and no wheel test.
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
 fn writer(_sh: Arc<Shared>) {}
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
 pub fn cli_test(_invert: bool) -> bool {
     false
 }

@@ -282,9 +282,17 @@ pub struct Layout {
     pub cones: Vec<[f64; 2]>,
     /// Slalom cone positions are the first `slalom_cones` entries of `cones`.
     pub slalom_cones: usize,
+    /// The lot's own cones are the first `lot_cones` entries of `cones` (the circuit's
+    /// and the yard's follow).
+    pub lot_cones: usize,
     pub circle_centre: [f64; 2],
     pub circle_radius: f64,
     pub spawn: ([f64; 2], f64),
+    /// Named start points for `--at NAME` (name, position (x, z) [m], yaw [rad] as `spawn`'s,
+    /// not `--at X,Z,YAW`'s degrees): the scene's own list, which `--help` and `--at`'s
+    /// error message show. In the lot: the training area's (`training::Area::start`); a road
+    /// scene's places are its own (`Sim::place_at`), and `sim::start_names` lists the lot's only.
+    pub starts: Vec<(String, [f64; 2], f64)>,
     /// Wall thickness and height (for drawing).
     pub wall_thickness: f64,
     /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
@@ -313,15 +321,24 @@ impl Layout {
         };
         let (hx, hz, t) = (LOT_HALF_X, LOT_HALF_Z, l.wall_thickness);
 
-        // Perimeter walls (low concrete), the west one with a gate out to the training
-        // area (`training`): its north part here, in the west wall's place in the list,
-        // its south part at the end, so every other obstacle keeps its index.
+        // Perimeter walls (low concrete), with gates out to the places outside: the
+        // west one to the training area (`training`), the east one to the circuit
+        // (`circuit`), the south one's east end to the yard (`test_yard`). Each wall's
+        // first part here, in the wall's place in the list, its part past the gate at
+        // the end, so every other obstacle keeps its index.
         let gate = crate::training::GATE_Z;
         let west_north = (-hz - t + gate[0]) / 2.0;
+        let (east_gate, south_gate) = (crate::circuit::GATE_Z, crate::test_yard::GATE_X);
         for (c, half) in [
-            ([0.0, hz + t / 2.0], [hx + t, t / 2.0]),
+            (
+                [(-hx - t + south_gate[0]) / 2.0, hz + t / 2.0],
+                [(south_gate[0] + hx + t) / 2.0, t / 2.0],
+            ),
             ([0.0, -hz - t / 2.0], [hx + t, t / 2.0]),
-            ([hx + t / 2.0, 0.0], [t / 2.0, hz + t]),
+            (
+                [hx + t / 2.0, (-hz - t + east_gate[0]) / 2.0],
+                [t / 2.0, (east_gate[0] + hz + t) / 2.0],
+            ),
             (
                 [-hx - t / 2.0, west_north],
                 [t / 2.0, (gate[0] + hz + t) / 2.0],
@@ -545,6 +562,79 @@ impl Layout {
             },
             kind: ObstacleKind::Wall,
         });
+        // The east wall past the circuit's gate, the south wall past the yard's gate.
+        for (c, half) in [
+            (
+                [hx + t / 2.0, (east_gate[1] + hz + t) / 2.0],
+                [t / 2.0, (hz + t - east_gate[1]) / 2.0],
+            ),
+            (
+                [(south_gate[1] + hx + t) / 2.0, hz + t / 2.0],
+                [(hx + t - south_gate[1]) / 2.0, t / 2.0],
+            ),
+        ] {
+            l.obstacles.push(Obstacle {
+                shape: Shape::Aabb { c, half },
+                kind: ObstacleKind::Wall,
+            });
+        }
+        // The circuit's start/finish posts and cones; the yard's cones and parked cars
+        // (after every cone and obstacle of the lot's own).
+        let circuit = crate::circuit::Circuit::shared();
+        for &c in &circuit.posts {
+            l.obstacles.push(Obstacle {
+                shape: Shape::Circle {
+                    c,
+                    r: crate::circuit::POST_R,
+                },
+                kind: ObstacleKind::Pole,
+            });
+        }
+        l.lot_cones = l.cones.len();
+        l.cones.extend(circuit.cones.iter().copied());
+        let yard = crate::test_yard::TestYard::shared();
+        l.cones.extend(yard.cones.iter().copied());
+        for &(c, yaw) in &yard.parked {
+            // As the lot's: kind and colour from `lot_vehicle`, the tail on the box's
+            // end towards the aisle (the nose's other end), the box the stand-in's.
+            let (kind, colour) = lot_vehicle(l.parked.len());
+            let len = crate::vehicles::spec(kind).length as f64;
+            let fwd = [yaw.cos(), -yaw.sin()];
+            let off = 0.5 * len - PARKED_HALF[1];
+            l.parked.push(ParkedCar {
+                c,
+                yaw,
+                kind,
+                colour,
+                at: [c[0] + fwd[0] * off, c[1] + fwd[1] * off],
+            });
+            l.obstacles.push(Obstacle {
+                shape: Shape::Aabb {
+                    c,
+                    half: PARKED_HALF,
+                },
+                kind: ObstacleKind::ParkedCar,
+            });
+        }
+        // The named start points (`--at`): the training area's (`offroad`, `ramp-20`,
+        // ...), the Scrub Loop's (`circuit`, `circuit-hill`, ...) and the Test Yard's
+        // (`yard`, `yard-park`, ...).
+        let area = crate::training::Area::shared();
+        l.starts = area
+            .start_names()
+            .into_iter()
+            .filter_map(|n| area.start(n).map(|(p, yaw)| (n.to_string(), p, yaw)))
+            .collect();
+        for n in circuit.start_names() {
+            if let Some((p, yaw)) = circuit.start(&n) {
+                l.starts.push((n, p, yaw));
+            }
+        }
+        for n in yard.start_names() {
+            if let Some((p, yaw)) = yard.start(&n) {
+                l.starts.push((n, p, yaw));
+            }
+        }
         l
     }
 
@@ -573,12 +663,17 @@ impl Layout {
     }
 
     /// The road surface: flat asphalt at Y = 0 plus every raised feature, and the
-    /// training area outside the west wall.
+    /// places outside the walls: the training area (west), the circuit (east), the yard
+    /// (south).
     pub fn terrain(&self) -> crate::training::LotTerrain {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
         crate::training::LotTerrain {
             lot: Composite::new(0.0, &f),
-            area: crate::training::Area::new(),
+            areas: vec![
+                crate::training::Area::shared().clone(),
+                crate::circuit::Circuit::shared().area.clone(),
+                crate::test_yard::TestYard::shared().area.clone(),
+            ],
         }
     }
 
@@ -720,7 +815,7 @@ mod tests {
             prev = h;
         }
         // Cones and the selftest start points are on flat ground.
-        for c in &l.cones {
+        for c in l.cones.iter().filter(|c| l.inside(**c)) {
             assert_eq!(t.height(c[0], c[1]), 0.0);
         }
     }

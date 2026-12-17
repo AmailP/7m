@@ -149,6 +149,14 @@ impl FlatMesh {
         self.idx.len() / 3
     }
 
+    /// `other`'s triangles added to these (one mesh, one draw call).
+    pub fn append(&mut self, other: FlatMesh) {
+        let base = self.pos.len() as u32;
+        self.pos.extend(other.pos);
+        self.col.extend(other.col);
+        self.idx.extend(other.idx.into_iter().map(|i| i + base));
+    }
+
     pub fn build(self) -> Mesh {
         // (sRGB colours to linear vertex colours, as `MeshBuilder::build`.)
         let col: Vec<[f32; 4]> = self
@@ -376,14 +384,7 @@ fn bay_share(x: f32, z: f32) -> f32 {
 /// darker, a fine mottle; bleached and its stone showing in the bays, which cars stand
 /// on but do not drive over; dark wheel paths down the aisles.
 pub fn lot_asphalt(x: f32, z: f32) -> [f32; 4] {
-    let big = noise(x, z, 26.0, 301);
-    let mid = noise(x, z, 6.5, 302);
-    let fine = noise(x, z, 1.7, 303);
-    let grain = noise(x, z, 0.75, 304);
-    let c = shade(
-        ASPHALT,
-        0.93 + 0.14 * big + 0.12 * (mid - 0.5) + 0.14 * (fine - 0.5) + 0.16 * (grain - 0.5),
-    );
+    let (c, mid, fine, grain) = asphalt_tone(x, z);
     let bay = bay_share(x, z);
     let c = mix(
         c,
@@ -417,6 +418,20 @@ const PATCHES: [[f32; 4]; 10] = [
     [-12.0, -9.0, 6.0, 8.5],
     [93.0, 96.5, 30.0, 33.0],
 ];
+
+/// Old asphalt's tone at (x, z) without any wear (the lot's, the Test Yard's and the
+/// training area's asphalt are one surface), and its mid, fine and grain noises.
+fn asphalt_tone(x: f32, z: f32) -> ([f32; 4], f32, f32, f32) {
+    let big = noise(x, z, 26.0, 301);
+    let mid = noise(x, z, 6.5, 302);
+    let fine = noise(x, z, 1.7, 303);
+    let grain = noise(x, z, 0.75, 304);
+    let c = shade(
+        ASPHALT,
+        0.93 + 0.14 * big + 0.12 * (mid - 0.5) + 0.14 * (fine - 0.5) + 0.16 * (grain - 0.5),
+    );
+    (c, mid, fine, grain)
+}
 
 /// The lot's asphalt as a grid (nodes every 0.75 m, closer across the straight wheel
 /// paths so their lines stay sharp; `coarse`, the `low` preset's lighter geometry: every
@@ -769,21 +784,50 @@ fn lane_wear(x: f32, z: f32, centre_z: f32) -> f32 {
 /// The colour of a surface at a point `p` with face normal `n` (on a piece whose lane
 /// runs along `centre_z`): each recognisable at a glance by its tone and grain, darker
 /// where the wheels run, the soil faces of steps and banks a shade darker.
-pub fn surface_colour(look: Look, p: Vec3, n: Vec3, centre_z: f32) -> [f32; 4] {
+pub fn surface_colour(look: Look, p: Vec3, n: Vec3, centre_z: Option<f32>) -> [f32; 4] {
     let (x, z) = (p.x, p.z);
-    let wear = lane_wear(x, z, centre_z);
+    let wear = centre_z.map_or(0.0, |cz| lane_wear(x, z, cz));
     let big = noise(x, z, 12.0, 701);
     let mid = noise(x, z, 3.0, 702);
     let grain = noise(x, z, 0.5, 703);
     let fine = noise(x, z, 0.33, 704);
     let wall = n.y.abs() < 0.5;
     let c = match look {
-        Look::Asphalt => {
+        Look::Asphalt => mix(asphalt_tone(x, z).0, POLISHED, 0.55 * wear),
+        Look::WetAsphalt => {
+            // The same asphalt wet: darker, darkest where the water stands in its
+            // hollows.
+            let c = shade(asphalt_tone(x, z).0, 0.68);
+            let pool = smooth01((0.38 - noise(x, z, 3.4, 706)) / 0.15);
+            mix(c, [0.10, 0.11, 0.14, 1.0], 0.5 * pool)
+        }
+        Look::WetGravel => {
+            // Gravel wet: the grain darker and less sharp.
             let c = shade(
-                ASPHALT,
-                0.90 + 0.10 * big + 0.07 * (mid - 0.5) + 0.08 * (grain - 0.5),
+                [0.38, 0.37, 0.35, 1.0],
+                0.90 + 0.08 * big + 0.08 * (mid - 0.5) + 0.22 * (grain - 0.5),
             );
-            mix(c, POLISHED, 0.55 * wear)
+            mix(c, [0.26, 0.25, 0.24, 1.0], 0.55 * wear)
+        }
+        Look::Scrub => {
+            // Rough grass, as outside the lot's walls on average: drier and greener
+            // tufts, a few bare patches.
+            let c = mix(
+                [0.36, 0.66, 0.25, 1.0],
+                [0.52, 0.62, 0.30, 1.0],
+                smooth01((big - 0.4) / 0.4) * 0.5,
+            );
+            let c = shade(c, 0.97 + 0.10 * (mid - 0.5) + 0.12 * (grain - 0.5));
+            let bare = smooth01((0.2 - noise(x, z, 9.0, 707)) / 0.15);
+            mix(c, [0.46, 0.46, 0.30, 1.0], 0.35 * bare)
+        }
+        Look::Wood => {
+            // Weathered logs: grey-brown, streaked.
+            let streak = noise(x * 0.2, z * 0.2, 0.15, 708);
+            shade(
+                [0.42, 0.33, 0.24, 1.0],
+                0.90 + 0.16 * (streak - 0.5) + 0.10 * (grain - 0.5),
+            )
         }
         Look::Concrete => {
             // Brushed concrete: pale, a faint mottle, rubber in the wheel lines; the
@@ -1005,7 +1049,7 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area, coarse: bool) -> FlatMesh {
     // cut fine.
     for p in &area.pieces {
         let cz = p.centre_z as f32;
-        let colour = |q: Vec3, n: Vec3| surface_colour(p.look, q, n, cz);
+        let colour = |q: Vec3, n: Vec3| surface_colour(p.look, q, n, Some(cz));
         if p.flat && p.turn.is_none() {
             let r = p.rect();
             let (x0, x1, z0, z1) = (r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32);
@@ -1039,13 +1083,25 @@ pub fn area_ground(b: &mut MeshBuilder, area: &Area, coarse: bool) -> FlatMesh {
     flat
 }
 
+/// A piece of the circuit or the yard: its physics triangles cut fine, coloured with its
+/// look's grain (no lane wear: their pieces are not straight lanes).
+pub fn place_piece(b: &mut MeshBuilder, p: &Piece, coarse: bool) {
+    piece(b, p, coarse, &|q, n| surface_colour(p.look, q, n, None));
+}
+
+/// The colour of a look on flat ground at (x, z), no lane wear.
+pub fn flat_colour(look: Look, x: f32, z: f32) -> [f32; 4] {
+    surface_colour(look, Vec3::new(x, 0.0, z), Vec3::Y, None)
+}
+
 /// Every triangle of a piece as the physics has them (`Piece::height`), cut fine.
 fn piece(b: &mut MeshBuilder, p: &Piece, coarse: bool, colour: &dyn Fn(Vec3, Vec3) -> [f32; 4]) {
     // (Grassy and sandy ground needs its grain finer than concrete's mottle; the ruts'
     // lattice is already fine across, so along them a metre does.)
     let max = match (p.look, p.kind) {
         _ if coarse => 2.0,
-        (Look::Concrete, _) => 1.2,
+        (Look::Concrete | Look::Asphalt | Look::WetAsphalt, _) => 1.2,
+        (Look::Gravel | Look::WetGravel | Look::Scrub | Look::Wood, _) => 1.0,
         (_, crate::training::Kind::Ruts) => 1.0,
         _ => 0.7,
     };
@@ -1159,7 +1215,7 @@ mod tests {
                         l,
                         Vec3::new(i as f32 * 0.7, 0.0, k as f32 * 0.7 + 3.0),
                         Vec3::Y,
-                        0.0,
+                        Some(0.0),
                     );
                     for j in 0..3 {
                         s[j] += c[j] / (n * n) as f32;
