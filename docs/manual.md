@@ -728,6 +728,11 @@ at once with a message saying what it takes, rather than starting somewhere else
   obstacle), **SCRAPE** (the underbody touches the ground), **PAUSED**. Top right: frame
   rate and physics rate; on a road scene also the kilometre along the route and the next
   place.
+- Top right, below them: the minimap, the ground seen from straight above the car with
+  the car's heading up, 400 m from edge to edge; the yellow arrow in the middle is the
+  car. It turns with the car and is redrawn 20 times a second (the 3D view keeps its own
+  frame rate). It is a quarter of the view's height, smaller with the telemetry panel
+  open, and not on the iPad.
 
 ## Controls
 
@@ -970,8 +975,8 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   once.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
-the system keeps for itself (the home bar); the g-g and tyre panel is left out on the
-iPad. Frame flex and body view have no button and are left off the status line, which
+the system keeps for itself (the home bar); the g-g and tyre panel and the minimap are
+left out on the iPad. Frame flex and body view have no button and are left off the status line, which
 shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
 Keyboard tab on the iPad).
 

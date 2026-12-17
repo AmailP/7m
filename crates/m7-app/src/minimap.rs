@@ -1,0 +1,318 @@
+//! The minimap: a small square in the HUD's top-right corner, under the frame-rate block
+//! (`hud`), showing the scene from straight above the car with its heading up. A second 3D
+//! camera draws it into an image of its own with an orthographic projection; a flat arrow
+//! on a render layer only that camera sees marks the car.
+//!
+//! It is redrawn `RATE` times a second, not every frame: in between the camera is
+//! switched off, Bevy skips its culling, shadow cascades and drawing, and the image keeps
+//! the last picture. It is paced by the game's (virtual) clock, so it holds still with the
+//! notes and redraws on the same frames in every screenshot run.
+//!
+//! Not shown on the touch layer (its corner buttons hold that corner), for the fixed
+//! cameras of `--shots look` and `--eye` (no car to follow), and not built at all for the
+//! hole detector (`world::hole_check`), whose pictures are scanned for flag colours.
+
+use crate::camera::{CamState, HudCamera};
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{RenderTarget, ScalingMode};
+use bevy::prelude::*;
+
+pub struct MinimapPlugin;
+
+impl Plugin for MinimapPlugin {
+    fn build(&self, app: &mut App) {
+        if crate::world::hole_check() > 0 {
+            return;
+        }
+        app.add_systems(PreStartup, setup)
+            .add_systems(Update, follow.in_set(crate::Stage::Camera));
+    }
+}
+
+/// Ground shown from edge to edge [m] (choice: a village street and the next bend or two
+/// of the coast road; 1 px is about 2 m at the usual size).
+pub const SPAN: f32 = 400.0;
+/// Camera height above the car [m]. An orthographic view does not change with height;
+/// it only has to clear the ground in view (more than 300 m above the car within 280 m
+/// of it is steeper than anything on the scenes: choice), and the distance-based detail
+/// ranges (`road_view::layer_range`) count from it, so it is kept low.
+const HEIGHT: f32 = 300.0;
+/// Depth of view below the camera [m]: down to the sea from any road on the scenes.
+const DEPTH: f32 = HEIGHT + 1500.0;
+/// Redraws per second (choice: the car moves at most about 3 m between two at 200 km/h,
+/// under 2 px).
+pub const RATE: f64 = 20.0;
+/// The square's side: this share of the HUD's height, within `MIN_SIDE..MAX_SIDE` UI px
+/// (choice: about 220 px in a 900 px window, small enough to stay clear of the g-g panel
+/// with the telemetry panel open).
+const SHARE: f32 = 0.25;
+const MIN_SIDE: f32 = 120.0;
+const MAX_SIDE: f32 = 240.0;
+/// The render layer of the car marker (only the minimap camera sees it).
+const MARK_LAYER: usize = 1;
+/// The marker's length and width as shares of `SPAN` (about 20 x 14 px at the usual
+/// size), and its height above the car [m]: over the trees and roofs around the car, so
+/// nothing in its footprint covers it.
+const MARK_LEN: f32 = 0.09;
+const MARK_WIDTH: f32 = 0.065;
+const MARK_UP: f32 = 150.0;
+
+/// The image the minimap camera draws into (shown by the HUD's `MinimapView`).
+#[derive(Resource, Clone)]
+pub struct MinimapImage(pub Handle<Image>);
+
+#[derive(Component)]
+struct MinimapCamera;
+
+#[derive(Component)]
+struct Marker;
+
+/// The minimap's frame in the HUD: its side and whether it shows are set here.
+#[derive(Component)]
+pub struct MinimapFrame;
+
+/// The image node inside the frame: the image follows its size in pixels.
+#[derive(Component)]
+pub struct MinimapView;
+
+fn setup(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let image = images.add(Image::new_target_texture(
+        256,
+        256,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        None,
+    ));
+    commands.insert_resource(MinimapImage(image.clone()));
+    commands.spawn((
+        MinimapCamera,
+        Camera3d::default(),
+        Camera {
+            // (before the 3D view, -1, and the HUD, 0, which shows the image)
+            order: -2,
+            is_active: false,
+            ..default()
+        },
+        RenderTarget::Image(image.into()),
+        Projection::Orthographic(OrthographicProjection {
+            near: 0.0,
+            far: DEPTH,
+            scaling_mode: ScalingMode::FixedVertical {
+                viewport_height: SPAN,
+            },
+            ..OrthographicProjection::default_3d()
+        }),
+        // (Its own target, so its own MSAA: 4x costs little at this size, and the roads'
+        // edges would crawl as the map turns without it.)
+        Msaa::Sample4,
+        RenderLayers::from_layers(&[0, MARK_LAYER]),
+        Transform::from_xyz(0.0, HEIGHT, 0.0).looking_at(Vec3::ZERO, Vec3::X),
+    ));
+    commands.spawn((
+        Marker,
+        Mesh3d(meshes.add(marker_mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        })),
+        Transform::default(),
+        RenderLayers::layer(MARK_LAYER),
+        bevy::light::NotShadowCaster,
+        bevy::light::NotShadowReceiver,
+    ));
+}
+
+/// The car marker: an arrowhead pointing along +X (the car's forward), flat in the
+/// horizontal plane, a dark outline under a bright fill.
+fn marker_mesh() -> Mesh {
+    let mut b = crate::meshes::MeshBuilder::new();
+    let below = Some(Vec3::new(0.0, -10.0, 0.0));
+    let mut arrow = |k: f32, y: f32, colour: [f32; 4]| {
+        let (l, w) = (MARK_LEN * SPAN * k, MARK_WIDTH * SPAN * k);
+        let tip = Vec3::new(0.5 * l, y, 0.0);
+        let notch = Vec3::new(-0.2 * l, y, 0.0);
+        let (bl, br) = (
+            Vec3::new(-0.5 * l, y, -0.5 * w),
+            Vec3::new(-0.5 * l, y, 0.5 * w),
+        );
+        b.colour = colour;
+        b.tri(tip, bl, notch, below);
+        b.tri(tip, notch, br, below);
+    };
+    arrow(1.35, 0.0, [0.05, 0.06, 0.10, 1.0]);
+    arrow(1.0, 1.0, [1.0, 0.85, 0.3, 1.0]);
+    b.build()
+}
+
+/// The square's side [UI px] for a HUD `hud_h` UI px high.
+pub fn side(hud_h: f32) -> f32 {
+    (hud_h * SHARE).clamp(MIN_SIDE, MAX_SIDE)
+}
+
+/// Whether a redraw is due at `now` [s] after the last one at `last`.
+pub fn due(last: Option<f64>, now: f64) -> bool {
+    // (A thousandth of the period early: frame times jitter about a 1/RATE multiple.)
+    last.is_none_or(|t| now - t >= (1.0 - 1e-3) / RATE || now < t)
+}
+
+/// The camera and the marker over the car `car` (render space), heading up.
+pub fn placed(car: &Transform) -> (Transform, Transform) {
+    let fwd = car.rotation * Vec3::X;
+    let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
+    let p = car.translation;
+    let cam = Transform::from_translation(p + Vec3::Y * HEIGHT).looking_at(p, flat);
+    let mark = Transform::from_translation(p + Vec3::Y * MARK_UP)
+        .with_rotation(Quat::from_rotation_y((-flat.z).atan2(flat.x)));
+    (cam, mark)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn follow(
+    time: Res<Time>,
+    sim: Res<crate::SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
+    cam_state: Res<CamState>,
+    touch: Option<Res<crate::touch_view::TouchMode>>,
+    ui_scale: Res<UiScale>,
+    image: Option<Res<MinimapImage>>,
+    mut images: ResMut<Assets<Image>>,
+    hud: Query<&Camera, (With<HudCamera>, Without<MinimapCamera>)>,
+    mut cam: Query<(&mut Camera, &mut Transform), (With<MinimapCamera>, Without<Marker>)>,
+    mut marker: Query<&mut Transform, (With<Marker>, Without<MinimapCamera>)>,
+    mut frame: Query<&mut Node, With<MinimapFrame>>,
+    view: Query<&ComputedNode, With<MinimapView>>,
+    mut last: Local<Option<f64>>,
+) {
+    let Ok((mut camera, mut ct)) = cam.single_mut() else {
+        return;
+    };
+    let show = !touch.is_some_and(|t| t.enabled)
+        && cam_state.fixed.is_none()
+        && cam_state.car_eye.is_none();
+    // The frame: shown or not, its side from the HUD's height (assigned only on a change,
+    // so a HUD at rest is not laid out again).
+    let hud_h = hud
+        .single()
+        .ok()
+        .and_then(|c| c.logical_viewport_size())
+        .map_or(900.0, |s| s.y / ui_scale.0.max(1e-3));
+    let s = px(side(hud_h));
+    let display = if show { Display::Flex } else { Display::None };
+    for mut n in &mut frame {
+        if (n.display, n.width, n.height) != (display, s, s) {
+            (n.display, n.width, n.height) = (display, s, s);
+        }
+    }
+    if !show {
+        if camera.is_active {
+            camera.is_active = false;
+        }
+        *last = None;
+        return;
+    }
+    // The image at the node's size in pixels (sharp at any window scale).
+    let mut resized = false;
+    if let (Some(img), Ok(node)) = (image.as_ref(), view.single()) {
+        let want = node.size().round().as_uvec2();
+        if want.min_element() >= 16 && images.get(&img.0).is_some_and(|i| i.size() != want) {
+            if let Some(mut i) = images.get_mut(&img.0) {
+                i.resize(bevy::render::render_resource::Extent3d {
+                    width: want.x,
+                    height: want.y,
+                    depth_or_array_layers: 1,
+                });
+                resized = true;
+            }
+        }
+    }
+    let now = time.elapsed_secs_f64();
+    if !(due(*last, now) || resized) {
+        if camera.is_active {
+            camera.is_active = false;
+        }
+        return;
+    }
+    *last = Some(now);
+    let (car, _) = crate::camera::shown_car(&sim.0, &rewind);
+    let (c, m) = placed(&car);
+    *ct = c;
+    if let Ok(mut t) = marker.single_mut() {
+        *t = m;
+    }
+    camera.is_active = true;
+    // (The camera's target size is recomputed only when the camera changes; switching it
+    // on marks it changed.)
+    if resized {
+        camera.set_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn side_follows_the_hud_within_bounds() {
+        assert_eq!(side(900.0), 225.0);
+        assert_eq!(side(300.0), MIN_SIDE);
+        assert_eq!(side(2000.0), MAX_SIDE);
+    }
+
+    #[test]
+    fn redraws_at_the_rate() {
+        // 60 frames a second for 10 s: one redraw in three frames, `RATE` a second.
+        let mut last = None;
+        let mut n = 0;
+        for f in 0..600 {
+            let now = f as f64 / 60.0;
+            if due(last, now) {
+                last = Some(now);
+                n += 1;
+            }
+        }
+        assert_eq!(n, 200);
+        // A clock that went back (a new run of the virtual clock) redraws at once.
+        assert!(due(Some(5.0), 1.0));
+        assert!(due(None, 0.0));
+    }
+
+    #[test]
+    fn heading_up_and_marker_along_the_car() {
+        for deg in [0.0f32, 37.0, 90.0, 180.0, -120.0] {
+            let yaw = deg.to_radians();
+            let car = Transform::from_xyz(10.0, 5.0, -3.0)
+                .with_rotation(Quat::from_rotation_y(yaw) * Quat::from_rotation_z(0.1));
+            let fwd = Quat::from_rotation_y(yaw) * Vec3::X;
+            let (cam, mark) = placed(&car);
+            // Straight above the car, looking down, the car's heading up the picture.
+            assert!((cam.translation - (car.translation + Vec3::Y * HEIGHT)).length() < 1e-3);
+            assert!((cam.forward().as_vec3() - Vec3::NEG_Y).length() < 1e-5);
+            assert!((cam.up().as_vec3() - fwd).length() < 1e-4, "{deg}");
+            // The car's right is the picture's right (not mirrored).
+            let right = Quat::from_rotation_y(yaw) * Vec3::Z;
+            assert!((cam.right().as_vec3() - right).length() < 1e-4, "{deg}");
+            // The marker points along the heading, flat.
+            assert!((mark.rotation * Vec3::X - fwd).length() < 1e-4, "{deg}");
+            assert!((mark.translation.y - (car.translation.y + MARK_UP)).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn marker_faces_the_camera() {
+        // Flat, facing up (the camera looks down; one-sided triangles would vanish).
+        let m = marker_mesh();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(n)) =
+            m.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("no normals");
+        };
+        assert!(!n.is_empty() && n.iter().all(|v| v[1] > 0.999));
+    }
+}
