@@ -483,6 +483,46 @@ pub struct Options<'a> {
     pub features: Option<&'a Path>,
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
+    /// The raw inputs read by an earlier bake of the same data (`m7-bake --watch`): each
+    /// bake takes fresh copies, so it gives the same bytes as one reading them itself.
+    pub inputs: Option<&'a InputCache>,
+}
+
+/// The OSM extracts and the lidar as read from the data folder, kept between the bakes of
+/// a watch (`m7-bake --watch`), so a pass after an edit of the feature file skips reading
+/// them. Each bake gets copies (it edits them: the made-up ways join the OSM ways, the
+/// streets under short railway decks are dug into the terrain model). The lidar is kept
+/// for the window it was read for (a region's cut); a change of the OSM files or the
+/// window needs a new cache.
+#[derive(Default)]
+pub struct InputCache {
+    osm: std::sync::Mutex<Option<(Vec<input::Way>, Vec<input::Node>)>>,
+    lidar: std::sync::Mutex<Option<([f64; 4], String, String, input::Lidar)>>,
+}
+
+impl InputCache {
+    /// Forget what was read (the data folder changed).
+    pub fn clear(&self) {
+        *self.osm.lock().unwrap() = None;
+        *self.lidar.lock().unwrap() = None;
+    }
+
+    fn osm(&self, dir: &Path, frame: &LocalFrame) -> Result<(Vec<input::Way>, Vec<input::Node>), String> {
+        let mut g = self.osm.lock().unwrap();
+        if g.is_none() {
+            *g = Some(input::read_osm_all(dir, frame)?);
+        }
+        Ok(g.clone().unwrap())
+    }
+
+    fn lidar(&self, dir: &Path, frame: &LocalFrame, m: &input::Manifest) -> Result<input::Lidar, String> {
+        let mut g = self.lidar.lock().unwrap();
+        let fits = |c: &([f64; 4], String, String, input::Lidar)| c.0 == m.bbox && c.1 == m.dtm_dir && c.2 == m.dsm_dir;
+        if !g.as_ref().is_some_and(fits) {
+            *g = Some((m.bbox, m.dtm_dir.clone(), m.dsm_dir.clone(), input::read_lidar(dir, frame, m)?));
+        }
+        Ok(g.as_ref().unwrap().3.clone())
+    }
 }
 
 pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, String> {
@@ -494,7 +534,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
     let frame = LocalFrame { origin: m.origin_utm, zone: m.zone };
-    let (mut ways, mut nodes) = input::read_osm_all(dir, &frame)?;
+    let (mut ways, mut nodes) = match o.inputs {
+        Some(c) => c.osm(dir, &frame)?,
+        None => input::read_osm_all(dir, &frame)?,
+    };
     // The landmarks' made-up ways (Torre Selichente's drive), built as the spec's streets.
     let (feats, feats_from) = feature_file::for_bake(spec.name, o.features)?;
     eprintln!("m7-bake: hand-placed features from {feats_from}");
@@ -519,7 +562,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => (None, (0, 0)),
     };
     prog("reading the lidar");
-    let mut lidar = input::read_lidar(dir, &frame, &m)?;
+    let mut lidar = match o.inputs {
+        Some(c) => c.lidar(dir, &frame, &m)?,
+        None => input::read_lidar(dir, &frame, &m)?,
+    };
     // (Before anything reads the ground model: the streets under short railway decks.)
     let underpasses = {
         // (within reach of a place without an outline; inside the outline of one with it)

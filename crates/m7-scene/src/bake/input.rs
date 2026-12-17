@@ -154,6 +154,7 @@ fn read_osm_file(p: &Path, frame: &LocalFrame) -> Result<(Vec<Way>, Vec<Node>), 
 }
 
 /// The DEM as a local-frame grid of pixel-centre samples (NaN = no data).
+#[derive(Clone)]
 pub struct Dem {
     pub x0: f64,
     pub z0: f64,
@@ -227,6 +228,7 @@ pub fn resample(mosaic: &Mosaic, frame: &LocalFrame, x0: f64, z0: f64, cell: f64
 }
 
 /// The lidar models of the window on one local grid.
+#[derive(Clone)]
 pub struct Lidar {
     /// Bare-earth terrain model.
     pub dtm: Dem,

@@ -21,6 +21,10 @@
 //! from the cache, and `--ortho-cache-nearest` lets a value missing from it be the nearest
 //! cached one within 3 m, else no photo (an approximate bake, reported; without it the bake
 //! fails, naming the value).
+//! `--watch` keeps running after the bake and bakes again whenever the feature file or the
+//! data folder's `osm.json`, `osm_extra.json` or `window.json` change, reading the lidar and
+//! the OSM again only when those changed (`bake::InputCache`); every file is written whole
+//! through a temporary file, so a game watching it (`7m --watch-scene`) never reads half.
 //! `--compare-sitr` (comparison only) also compares the lidar terrain model with the old
 //! regional model `dem_2m.tif` if it is in the data folder (with `--views`, also a map of
 //! the differences).
@@ -28,7 +32,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box -> tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
+        println!("usage: m7-bake [--scene tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--watch]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box -> tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole; `7m --watch-scene` shows the change)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
@@ -129,14 +133,71 @@ fn main() {
         nearest: flag("--ortho-cache-nearest"),
         path: opt("--ortho-cache").map(std::path::PathBuf::from),
     };
-    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho };
-    let baked = match m7_scene::bake::bake_with_options(&dir, spec, &options) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("m7-bake: {e}");
+    let watch = flag("--watch");
+    let inputs = m7_scene::bake::InputCache::default();
+    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho, inputs: watch.then_some(&inputs) };
+    if let Err(e) = bake_and_write(&dir, spec, &options, &out, features.as_deref(), views.as_deref(), t0, args.iter().any(|a| a == "--compare-sitr")) {
+        eprintln!("m7-bake: {e}");
+        if !watch {
             std::process::exit(1);
         }
-    };
+    }
+    if !watch {
+        return;
+    }
+    // `--watch`: bake again whenever the feature file or the data folder's OSM extracts and
+    // window change (polled twice a second), reading the lidar and the OSM again only when
+    // those changed. A pass that fails (a bad entry) leaves the last file in place.
+    let feature_file = features.clone().or_else(|| m7_scene::bake::feature_file::source_path(spec.name));
+    let data_files: Vec<std::path::PathBuf> = ["osm.json", "osm_extra.json", "window.json"].iter().map(|f| dir.join(f)).collect();
+    let stamp = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let stamps = |ps: &[std::path::PathBuf]| ps.iter().map(|p| stamp(p)).collect::<Vec<_>>();
+    let mut seen_feat = feature_file.as_deref().and_then(stamp);
+    let mut seen_data = stamps(&data_files);
+    println!(
+        "watching {} and {}'s osm.json, osm_extra.json, window.json (Ctrl-C to stop)",
+        feature_file.as_ref().map_or("no feature file".to_string(), |p| p.display().to_string()),
+        dir.display()
+    );
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let (f, d) = (feature_file.as_deref().and_then(stamp), stamps(&data_files));
+        if f == seen_feat && d == seen_data {
+            continue;
+        }
+        // (an editor saving in steps: wait until the files are quiet)
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let (f, d) = (feature_file.as_deref().and_then(stamp), stamps(&data_files));
+        let data_changed = d != seen_data;
+        (seen_feat, seen_data) = (f, d);
+        if data_changed {
+            println!("-- the data changed: reading it again");
+            inputs.clear();
+        }
+        println!("-- baking again");
+        let t = std::time::Instant::now();
+        match bake_and_write(&dir, spec, &options, &out, features.as_deref(), views.as_deref(), t, false) {
+            Ok(()) => println!("-- done in {:.1} s; watching", t.elapsed().as_secs_f64()),
+            Err(e) => println!("-- failed: {e}\n-- the last good file stays; watching"),
+        }
+    }
+}
+
+/// One bake: the scene written to `out` through a temporary file renamed into place (a
+/// game watching the file never reads half of it), its parking rows beside it, then the
+/// comparisons and views asked for. Prints the report and a summary.
+#[allow(clippy::too_many_arguments)]
+fn bake_and_write(
+    dir: &std::path::Path,
+    spec: &m7_scene::bake::spec::Spec,
+    options: &m7_scene::bake::Options,
+    out: &std::path::Path,
+    features: Option<&std::path::Path>,
+    views: Option<&str>,
+    t0: std::time::Instant,
+    compare_sitr: bool,
+) -> Result<(), String> {
+    let baked = m7_scene::bake::bake_with_options(dir, spec, options)?;
     for l in &baked.report {
         println!("{l}");
     }
@@ -144,24 +205,14 @@ fn main() {
     if let Some(parent) = out.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Err(e) = std::fs::write(&out, &bytes) {
-        eprintln!("m7-bake: {}: {e}", out.display());
-        std::process::exit(1);
-    }
+    let part = out.with_extension("m7scene.part");
+    std::fs::write(&part, &bytes).map_err(|e| format!("{}: {e}", part.display()))?;
+    std::fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;
     // The parking rows beside the scene, for the game (`feature_file::sidecar`).
-    match m7_scene::bake::feature_file::for_bake(spec.name, features.as_deref()) {
-        Ok((f, _)) if !f.parking_rows.is_empty() || !f.nose_in_rows.is_empty() => match m7_scene::bake::feature_file::write_sidecar(&out, &f.parking()) {
-            Ok(p) => println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), f.parking_rows.len(), f.nose_in_rows.len()),
-            Err(e) => {
-                eprintln!("m7-bake: {e}");
-                std::process::exit(1);
-            }
-        },
-        Ok(_) => {}
-        Err(e) => {
-            eprintln!("m7-bake: {e}");
-            std::process::exit(1);
-        }
+    let (f, _) = m7_scene::bake::feature_file::for_bake(spec.name, features)?;
+    if !f.parking_rows.is_empty() || !f.nose_in_rows.is_empty() {
+        let p = m7_scene::bake::feature_file::write_sidecar(out, &f.parking())?;
+        println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), f.parking_rows.len(), f.nose_in_rows.len());
     }
     println!(
         "wrote {} ({:.2} MB, fnv1a {:016x}) in {:.1} s",
@@ -170,15 +221,15 @@ fn main() {
         m7_scene::format::fnv1a(&bytes),
         t0.elapsed().as_secs_f64()
     );
-    if args.iter().any(|a| a == "--compare-sitr") {
-        match m7_scene::bake::compare::compare_sitr(&dir, &baked.scene) {
+    if compare_sitr {
+        match m7_scene::bake::compare::compare_sitr(dir, &baked.scene) {
             Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
             Err(e) => eprintln!("m7-bake: compare: {e}"),
         }
-        if let Some(v) = &views {
+        if let Some(v) = views {
             let p = std::path::PathBuf::from(v).join("diff_mase_minus_sitr.jpg");
             let _ = std::fs::create_dir_all(v);
-            match m7_scene::bake::compare::diff_map(&dir, &p) {
+            match m7_scene::bake::compare::diff_map(dir, &p) {
                 Ok(()) => println!("view: {}", p.display()),
                 Err(e) => eprintln!("m7-bake: compare: {e}"),
             }
@@ -187,7 +238,7 @@ fn main() {
     if let Some(v) = views {
         let vdir = std::path::PathBuf::from(v);
         let _ = std::fs::create_dir_all(&vdir);
-        match m7_scene::bake::debug_views(&dir, &baked.scene, &vdir) {
+        match m7_scene::bake::debug_views(dir, &baked.scene, &vdir) {
             Ok(files) => {
                 for f in files {
                     println!("view: {}", f.display());
@@ -196,4 +247,5 @@ fn main() {
             Err(e) => eprintln!("m7-bake: views: {e}"),
         }
     }
+    Ok(())
 }
