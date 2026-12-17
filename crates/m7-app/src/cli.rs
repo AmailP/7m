@@ -1591,6 +1591,8 @@ mod tests {
             &["--paint", "pastel-blue"],
             &["--quality", "AUTO"],
             &["--orbit", "30, 15, 8"],
+            &["--time", "16:46"],
+            &["--time", "2026-06-21T12:48"],
         ] {
             assert_eq!(check(&args(a)), Ok(()), "{a:?}");
         }
@@ -1623,6 +1625,8 @@ mod tests {
         assert!(m.contains("'12x' is not a whole number"), "{m}");
         let m = wrong(&["--size", "big"]);
         assert!(m.contains("WIDTHxHEIGHT"), "{m}");
+        let m = wrong(&["--time", "25:00"]);
+        assert!(m.contains("--time") && m.contains("HH:MM"), "{m}");
         let m = wrong(&["--at", "10,abc"]);
         assert!(m.contains("'abc' is not a number"), "{m}");
         let m = wrong(&["--at", "1,2,3,4"]);
