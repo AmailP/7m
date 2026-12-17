@@ -957,10 +957,12 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   aids on it asks for a steering angle that depends on speed, as the stick does. The
   220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
   edge runs out of screen before full left lock: put it down a little way in from the
-  edge. A ring round the touch-down point shows the travel, drawn only within the
-  steering half (near its edges, and on a very small window such as split view, part of
-  it is cut off; steering still works). Lift the thumb and the steering goes back to the
-  centre.
+  edge. A soft horizontal track through the touch-down point shows the travel, from full
+  left lock to full right lock, with a tick at straight ahead and a dot that follows the
+  thumb sideways (and stops at the track's end past full lock). The track is drawn only
+  within the steering half (near its edges, and on a very small window such as split
+  view, part of it is cut off; steering still works). Lift the thumb and the steering
+  goes back to the centre.
 - **Pedals.** BRAKE and GAS at the bottom right, GAS on the outside. A pedal's travel is
   the thumb's height on it, from nothing at the bottom to full at the top, in a straight
   line. A thumb keeps its pedal when it slides off: above the top it stays full, below the
