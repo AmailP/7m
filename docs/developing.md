@@ -76,8 +76,10 @@ Packages:
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
 
-  Cost at list price ($0.005 a minute, the two jobs' minutes added up): about $0.15 a
-  run (estimate from the single job's step times: 13 to 20 min and 13 min side by side).
+  Cost at list price ($0.005 a minute, the two jobs' minutes added up), measured with a
+  cold cache: the game job 20.4 min, the crates job 14.5 min, billed as 36 min, $0.18 a
+  run. With the cache the game's build step is shorter (its dependencies are not built
+  again); the tests take the same time.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 

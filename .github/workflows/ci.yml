@@ -13,9 +13,10 @@
 # read it, or when the run on main failed: start the workflow by hand on main then.
 #
 # Actions minutes are paid: these are Linux ARM runners (cheaper than x86-64, $0.005 a
-# minute at list price), and two jobs are billed as the sum of their minutes. As one job
-# the same work took 24 to 26 min ($0.13). macOS, Windows, iOS and the packages stay in
-# release.yml.
+# minute at list price), and two jobs are billed as the sum of their minutes. Measured
+# with a cold cache: game 20.4 min, crates 14.5 min, billed as 36 min ($0.18). As one job
+# the same work took 24 to 26 min ($0.13) and left the scene tests out. macOS, Windows,
+# iOS and the packages stay in release.yml.
 #
 # The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
