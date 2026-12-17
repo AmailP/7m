@@ -40,8 +40,13 @@ Change car with O (the next car; remappable, **next car** in the Keyboard tab), 
 `7m --car cup-hatchback` or `7m --car saloon` (the web build: `?car=hatchback-4x4`,
 `?car=city-car`, `?car=cup-hatchback`, `?car=saloon`). O goes roadster, hatchback 4x4,
 city car, cup hatchback, saloon, and round.
-The car is rebuilt at the start of the scene you are in, on its default setup, and the
-replay buffer starts again. The choice made in the game is remembered for the next start
+The new car takes the old one's place: where it stood, facing the same way, stopped, on
+its default setup, set down on the ground there (on a road scene and in the places
+outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
+road scene it stays where it was, not moved to a lane as R moves it). The cones stay as
+they lie, the replay buffer starts again, and Backspace still takes you back to the
+start. On the Scrub Loop and the Test Yard a run under way ends: the new car starts a
+fresh one from the start line or box. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -599,9 +604,10 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
 --help` lists the names each scene knows.
 
-That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
-row or the touch menu's) and Backspace (back to the start) put the car there, wherever
-you had driven to. R still puts the car back on its wheels where it is. The start
+That place is the start for the rest of the run. Backspace (back to the start) puts the
+car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
+touch menu's) leaves the new car where the old one stood, and R puts the car back on its
+wheels where it is. The start
 belongs to the scene it was given for: on another scene (G) the car starts at that
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.

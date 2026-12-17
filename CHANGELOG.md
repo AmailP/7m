@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A car change (O, the drawer's Car row, the touch menu) leaves the new car where the old
+  one stood, facing the same way, stopped and set down on the ground there; the cones
+  stay as they lie. Until now it went back to the scene's start (or the `--at` start).
+  Backspace (back to the start) still goes to the start, `--at`'s included. On the Scrub
+  Loop and the Test Yard a run under way still ends with the change: the new car begins
+  a fresh run.
 - A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
   saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
   did on the roadster, and the fronts keep turning, so the handbrake turn works on

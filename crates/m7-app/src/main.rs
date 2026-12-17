@@ -683,8 +683,8 @@ fn run(args: Vec<String>) {
         }
     }
 
-    // `--at WHERE`: this run's start in this scene (`Sim::set_start`); a car change and the
-    // restart key bring the car back to it. A name the scene does not know stops the run.
+    // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
+    // the car back to it. A name the scene does not know stops the run.
     if let Some(at) = arg_value(&args, "--at") {
         match app.world_mut().resource_mut::<SimRes>().0.set_start(&at) {
             Ok(what) => info!("--at: {what}"),

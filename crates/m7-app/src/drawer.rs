@@ -488,8 +488,9 @@ impl DrawerModel {
         self.setups_loaded = true;
     }
 
-    /// Switch to car `kind` (the drawer's car row): the car is rebuilt at the scene's
-    /// start; the choice is saved unless `persist` is off (tool runs).
+    /// Switch to car `kind` (the drawer's car row), the same as the next-car key: the new
+    /// car stands where the old one was; the choice is saved unless `persist` is off (tool
+    /// runs).
     pub fn choose_car(&mut self, sim: &mut Sim, kind: CarKind, persist: bool, now: f64) {
         if sim.kind == kind {
             return;
@@ -970,15 +971,15 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
     }
 }
 
-/// The car: one button per car; choosing one rebuilds it at the scene's start and saves
-/// the choice (`car.json`). The hatchback 4x4's lever is shown under it.
+/// The car: one button per car; choosing one puts it where the old one stands (as the
+/// next-car key does) and saves the choice (`car.json`). The hatchback 4x4's lever is shown under it.
 fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: bool, now: f64) {
     ui.label(egui::RichText::new("Car").color(DIM));
     ui.horizontal(|ui| {
         for k in CarKind::ALL {
             if ui
                 .selectable_label(sim.kind == k, k.label())
-                .on_hover_text("drive this car (back to the start of the scene; saved for the next run)")
+                .on_hover_text("drive this car (where this one stands; saved for the next run)")
                 .clicked()
             {
                 model.choose_car(sim, k, persist, now);
@@ -2127,9 +2128,8 @@ mod tests {
             .unwrap()
     }
 
-    /// The car row (characterisation, written before it went through the shared
-    /// `input::choose_car`): the same car does nothing; another is built at the start and
-    /// the drawer follows it.
+    /// The car row goes through the shared `input::choose_car`, as O does: the same car
+    /// does nothing; another is built where the old one stands and the drawer follows it.
     #[test]
     fn car_row_switches_cars() {
         let mut sim = Sim::new();
@@ -2143,7 +2143,7 @@ mod tests {
         m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
         assert_eq!((sim.kind, m.kind), (CarKind::CityCar, CarKind::CityCar));
         assert_eq!(m.car_gen, sim.car_gen);
-        assert!((sim.car.chassis_pose().translation.x - p[0]).abs() < 0.5);
+        assert!((sim.car.chassis_pose().translation.x - (p[0] + 30.0)).abs() < 1e-6);
         assert!(m.message.is_none());
     }
 

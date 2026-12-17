@@ -56,7 +56,7 @@ pub struct Sim {
     pub road: Option<Arc<RoadScene>>,
     /// This run's chosen start (`--at`) and the scene it was chosen in (`set_start`): in
     /// that scene `reset_to_start` puts the car there instead of the scene's own start, so
-    /// a car change and the restart key keep it.
+    /// the restart key keeps it.
     pub start_at: Option<(SceneId, String)>,
     /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
@@ -217,9 +217,38 @@ impl Sim {
 
     /// Switch cars: a new car model of that kind on its default setup, at the current
     /// scene's start (cones back, rails stay bent). Nothing happens for the same kind.
+    /// (Runs and tests that build a car to start from; the player's car change is
+    /// `change_car_in_place`.)
     pub fn set_car(&mut self, kind: CarKind) {
-        if kind == self.kind {
+        if !self.rebuild_car(kind) {
             return;
+        }
+        self.reset_cones();
+        self.reset_to_start();
+    }
+
+    /// The player's car change (O, the drawer's Car row, the touch menu): a new car model
+    /// of that kind on its default setup where the old one stands, with its heading,
+    /// stopped and put down on the ground there (`teleport_level` on the level the old
+    /// car was on: a bridge deck, a tunnel floor; the road scenes' and the places' reset
+    /// lift). The chassis origin is mid-wheelbase on every car, so the new car is centred
+    /// on the old one's footprint. Cones and rails stay as they are. Nothing happens for
+    /// the same kind.
+    pub fn change_car_in_place(&mut self, kind: CarKind) {
+        let pose = self.car.chassis_pose();
+        let fwd = pose.rotation * Vector3::x();
+        let yaw = (-fwd.z).atan2(fwd.x);
+        let (p, level) = ([pose.translation.x, pose.translation.z], pose.translation.y);
+        if self.rebuild_car(kind) {
+            self.teleport_level(p, yaw, level);
+        }
+    }
+
+    /// A new car model of `kind` in place of this one (at its rest pose, not yet put
+    /// anywhere). False, and nothing changed, for the same kind.
+    fn rebuild_car(&mut self, kind: CarKind) -> bool {
+        if kind == self.kind {
+            return false;
         }
         // (A car that keeps parts from one choice to the next comes with them.)
         let mut p = crate::cars::options::kept_params(kind, self);
@@ -232,8 +261,7 @@ impl Sim {
         self.kind = kind;
         self.car_gen = self.car_gen.wrapping_add(1);
         self.contacts.clear();
-        self.reset_cones();
-        self.reset_to_start();
+        true
     }
 
     /// Swap the engine by code (one of the car's, `cars::CarKind::engines`); a car that
@@ -273,8 +301,9 @@ impl Sim {
         self.teleport(p, yaw);
     }
 
-    /// Put the car at `at` (`place`) and keep it as this run's start in this scene: a car
-    /// change, the restart key and a return to this scene bring the car back to it.
+    /// Put the car at `at` (`place`) and keep it as this run's start in this scene: the
+    /// restart key, a return to this scene and `set_car` bring the car back to it (the
+    /// player's car change keeps the car where it is).
     pub fn set_start(&mut self, at: &str) -> Result<String, String> {
         let what = self.place(at)?;
         self.start_at = Some((self.scene, at.to_string()));
@@ -921,6 +950,156 @@ mod tests {
                 eprintln!("full sim ticks/s (car + contacts), first 3 s from the start: tusa-cefalu {road_rate:.0}, lot {lot_rate:.0}");
                 assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
             }
+        }
+    }
+
+    /// The player's car change keeps the car where it stands, facing the same way, and
+    /// puts it down clear of the ground: every wheel centre over the ground under it, no
+    /// body contact point under it, and it settles without a jump. Checked in the lot, at
+    /// every named start point outside it (the training area, the Scrub Loop, the Test
+    /// Yard) and 6 m on into the piece there (on its slope, ramp, ruts or steps), with
+    /// and without a chosen start (`--at`), for every car in turn; Backspace still goes to
+    /// the start.
+    #[test]
+    fn a_car_change_keeps_the_car_in_place() {
+        let mut spots: Vec<(String, [f64; 2], f64)> = vec![("lot".into(), [10.0, -20.0], 0.7)];
+        let lot = Sim::new();
+        for (n, p, yaw) in &lot.layout.starts {
+            spots.push((n.clone(), *p, *yaw));
+            let on = [p[0] + 6.0 * yaw.cos(), p[1] - 6.0 * yaw.sin()];
+            spots.push((format!("{n} +6 m"), on, *yaw));
+        }
+        // (Held on the brake: a car put down on a slope stays there.)
+        let hold = RawInput {
+            brake: 1.0,
+            direct_pedals: true,
+            ..Default::default()
+        };
+        for chosen in [None, Some("-60,12,90")] {
+            let mut sim = Sim::new();
+            if let Some(at) = chosen {
+                sim.set_start(at).unwrap();
+            }
+            let start = pose(&sim);
+            for (name, p, yaw) in &spots {
+                sim.teleport(*p, *yaw);
+                for _ in 0..100 {
+                    sim.tick(&hold);
+                }
+                let was = pose(&sim);
+                let kind = sim.kind.next();
+                sim.change_car_in_place(kind);
+                assert_eq!(sim.kind, kind);
+                let now = pose(&sim);
+                assert!(
+                    (now.0 - was.0).hypot(now.1 - was.1) < 1e-9
+                        && (now.2 - was.2).sin().abs() < 1e-3,
+                    "{name}, {kind:?}: {now:?} vs {was:?}"
+                );
+                assert_clear(&sim, &format!("{name}, {kind:?}"));
+                for _ in 0..200 {
+                    sim.tick(&hold);
+                }
+                assert!(sim.car_is_finite(), "{name}, {kind:?}");
+                assert!(sim.fault.is_none(), "{name}, {kind:?}: {:?}", sim.fault);
+                assert!(
+                    sim.car.telemetry().speed < 4.0,
+                    "{name}, {kind:?}: {} m/s after 2 s",
+                    sim.car.telemetry().speed
+                );
+            }
+            // Backspace: the start (the chosen one when there is one).
+            sim.reset_to_start();
+            assert!(near(pose(&sim), start), "{chosen:?}: {:?}", pose(&sim));
+        }
+    }
+
+    /// Every wheel centre over the ground under it, and no body contact point under it.
+    fn assert_clear(sim: &Sim, what: &str) {
+        let t = &sim.terrain;
+        for i in 0..4 {
+            let w = sim.car.wheel_pose(i).translation.vector;
+            let g = t.height_near(w.x, w.z, w.y);
+            assert!(
+                w.y > g + 0.1,
+                "{what}: wheel {i} centre {:.3} over ground {g:.3}",
+                w.y
+            );
+        }
+        // (The physics' own check, `reset_lift`, asks nothing more of a car just put down.)
+        let pose = sim.car.chassis_pose();
+        let p = sim.car.params();
+        let f = &p.body.frame;
+        for (n, dy) in &p.body.contact.points {
+            for right in [false, true] {
+                let name = format!("{n}_{}", if right { "r" } else { "l" });
+                let Some(i) = f.try_index(&name) else {
+                    continue;
+                };
+                let q = pose * Point3::from(f.nodes[i] + Vector3::new(0.0, *dy, 0.0));
+                let g = t.height_near(q.x, q.z, q.y);
+                assert!(
+                    q.y >= g - 1e-6,
+                    "{what}: {name} at {:.3} under ground {g:.3}",
+                    q.y
+                );
+            }
+        }
+    }
+
+    /// On a road scene (when it is baked): a car change keeps the car where it is, off
+    /// the lane too, on the level it was on; Backspace goes to the start.
+    #[test]
+    fn a_car_change_in_place_on_a_road_scene() {
+        let mut sim = Sim::new();
+        if sim.set_scene(SceneId::TusaCefalu).is_err() {
+            eprintln!("tusa-cefalu not baked: the road part of the in-place test skipped");
+            return;
+        }
+        let hold = RawInput {
+            brake: 1.0,
+            direct_pedals: true,
+            ..Default::default()
+        };
+        for chosen in [None, Some("2000")] {
+            if let Some(at) = chosen {
+                sim.set_start(at).unwrap();
+            }
+            let start = {
+                sim.reset_to_start();
+                pose(&sim)
+            };
+            for station in ["1000", "5000", "12000"] {
+                sim.place(station).unwrap();
+                // Off the lane by a metre, turned a little: kept as it is, not snapped.
+                let (x, z, yaw) = pose(&sim);
+                sim.teleport([x + 1.0 * yaw.sin(), z + 1.0 * yaw.cos()], yaw + 0.2);
+                for _ in 0..100 {
+                    sim.tick(&hold);
+                }
+                let was = pose(&sim);
+                let y = sim.car.chassis_pose().translation.y;
+                let kind = sim.kind.next();
+                sim.change_car_in_place(kind);
+                let now = pose(&sim);
+                assert!(
+                    (now.0 - was.0).hypot(now.1 - was.1) < 1e-9
+                        && (now.2 - was.2).sin().abs() < 1e-3,
+                    "{station}, {kind:?}: {now:?} vs {was:?}"
+                );
+                let dy = sim.car.chassis_pose().translation.y - y;
+                assert!((0.0..0.5).contains(&dy), "{station}, {kind:?}: {dy} m up");
+                assert_clear(&sim, &format!("{station}, {kind:?}"));
+                for _ in 0..200 {
+                    sim.tick(&hold);
+                }
+                assert!(
+                    sim.car_is_finite() && sim.fault.is_none(),
+                    "{station}, {kind:?}"
+                );
+            }
+            sim.reset_to_start();
+            assert!(near(pose(&sim), start), "{chosen:?}");
         }
     }
 

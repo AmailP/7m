@@ -270,7 +270,7 @@ pub(crate) fn gather_input(
         next_engine(&mut sim.0);
     }
     if just(Action::Car) && !flags.paused {
-        // Next car, rebuilt at the scene's start; the choice is saved for the next run.
+        // Next car, where this one stands; the choice is saved for the next run.
         let next = sim.0.kind.next();
         if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
             warn!("{e}");
@@ -311,10 +311,10 @@ fn scene_msg_now(time: &Time) -> f64 {
     time.elapsed_secs_f64()
 }
 
-/// Car `kind`, rebuilt at the scene's start (cones back), its choice saved for the next
-/// run unless `persist` is off (tool runs). The same car does nothing. The next-car key,
-/// the drawer's car row and the touch menu come here; an error is the save's, the car is
-/// changed all the same.
+/// Car `kind` where the old one stands, same heading, stopped (`Sim::change_car_in_place`),
+/// its choice saved for the next run unless `persist` is off (tool runs). The same car
+/// does nothing. The next-car key, the drawer's car row and the touch menu come here; an
+/// error is the save's, the car is changed all the same.
 pub(crate) fn choose_car(
     sim: &mut crate::sim::Sim,
     kind: crate::cars::CarKind,
@@ -323,7 +323,7 @@ pub(crate) fn choose_car(
     if sim.kind == kind {
         return Ok(());
     }
-    sim.set_car(kind);
+    sim.change_car_in_place(kind);
     info!("car: {}", kind.label());
     if persist {
         crate::cars::save_to(&crate::cars::file(), kind)?;
@@ -716,20 +716,41 @@ mod tests {
                 .all(|(a, b)| (a.x - b.x).norm() < 1e-9)
     }
 
-    // Characterisation of the O, G and Backspace paths, written before they were moved
-    // into `choose_car`, `choose_scene` and `back_to_start` (they pin what the keys did).
+    // Characterisation of the G and Backspace paths, written before they were moved into
+    // `choose_scene` and `back_to_start` (they pin what the keys did).
 
+    /// O: the next car where this one stands, facing the same way; the cones stay as they
+    /// lie; Backspace still goes to the start.
     #[test]
-    fn o_key_takes_the_next_car_at_the_start() {
+    fn o_key_takes_the_next_car_in_place() {
         let mut w = world(moved());
+        let before = w.resource::<crate::SimRes>().0.car.chassis_pose();
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next());
-        assert!(at_start(sim), "the new car starts at the scene's start");
-        assert!(cones_back(sim), "the cones are put back");
+        let after = sim.car.chassis_pose();
+        let d = after.translation.vector - before.translation.vector;
+        assert!(
+            d.x.hypot(d.z) < 1e-6,
+            "the new car stands where the old one stood"
+        );
+        // (The heading: the new car stands at its own rest pitch and roll.)
+        let yaw = |q: &m7_physics::nalgebra::UnitQuaternion<f64>| {
+            let f = q * m7_physics::nalgebra::Vector3::x();
+            (-f.z).atan2(f.x)
+        };
+        let d = yaw(&after.rotation) - yaw(&before.rotation);
+        assert!(d.sin().abs() < 1e-3 && d.cos() > 0.0, "same heading");
+        assert!(!at_start(sim));
+        assert!(!cones_back(sim), "the cones stay as they lie");
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next().next());
+        assert!(!at_start(sim));
+        press(&mut w, bevy::prelude::KeyCode::Backspace);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert!(at_start(sim), "Backspace: back to the start");
+        assert!(cones_back(sim));
     }
 
     #[test]
