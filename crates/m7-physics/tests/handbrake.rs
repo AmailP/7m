@@ -1,8 +1,6 @@
 //! The handbrake on every car: it works on the rear wheels only, and a full pull at speed
 //! in a straight line on dry tarmac locks both of them and leaves the front wheels turning
-//! (in a turn too, but for the race-trim cup hatchback, a miss its test states). One test
-//! per car
-//! (the cup hatchback in both trims); each prints its numbers (`-- --nocapture`), and the
+//! (in a turn too). One test per car (the cup hatchback in both trims); each prints its numbers (`-- --nocapture`), and the
 //! figures in the manual's "The handbrake" are these.
 //!
 //! What "locks" needs, for the figure printed beside the torque: a wheel under load `fz`
@@ -170,10 +168,8 @@ struct Bands {
     in_gear: f64,
     clutch_down: f64,
     front_slip: f64,
-    /// The turn at 60 km/h with 30 % of the lock: whether both rears stop in it (false:
-    /// only the inside one is asked for, a miss the car's test explains) and the least
-    /// heading change after the two seconds [deg].
-    turn_locks_both: bool,
+    /// The turn at 60 km/h with 30 % of the lock, where both rears must stop too: the
+    /// least heading change after the two seconds [deg].
     turn_deg: f64,
     /// The slowing on the locked rears in the straight pulls [g]: the band round the
     /// printed figures.
@@ -228,13 +224,6 @@ fn check(name: &str, p: &CarParams, speeds: &[f64], b: &Bands) {
     // In the turn the wheels get a second to stop (the loaded outside one is the late
     // one) and must stay stopped, as in the straight pulls.
     for i in 0..2 {
-        if i == 0 && !b.turn_locks_both {
-            assert!(
-                r.t_lock[0].is_none(),
-                "{name}: the outside rear locked in the turn: the miss is gone, say so"
-            );
-            continue;
-        }
         let t = r.t_lock[i]
             .unwrap_or_else(|| panic!("{name}: rear wheel {i} did not lock in the turn"));
         assert!(
@@ -284,7 +273,6 @@ fn roadster_handbrake_locks_the_rears_only() {
             in_gear: 0.75,
             clutch_down: 0.35,
             front_slip: 0.02,
-            turn_locks_both: true,
             turn_deg: 120.0,
             decel: (0.50, 0.80),
         },
@@ -309,7 +297,6 @@ fn hatchback_4x4_handbrake_locks_the_rears_only() {
             in_gear: 0.35,
             clutch_down: 0.35,
             front_slip: 0.08,
-            turn_locks_both: true,
             turn_deg: 120.0,
             decel: (0.27, 0.45),
         },
@@ -386,7 +373,6 @@ fn city_car_handbrake_locks_the_rears_only() {
             in_gear: 0.3,
             clutch_down: 0.3,
             front_slip: 0.02,
-            turn_locks_both: true,
             turn_deg: 120.0,
             decel: (0.40, 0.55),
         },
@@ -394,16 +380,16 @@ fn city_car_handbrake_locks_the_rears_only() {
 }
 
 /// The cup hatchback, the race car on slicks: 180 mm drums with race linings. In a
-/// straight line both rears lock at every speed. In the turn it is a miss, reported as
-/// one: the slick on the loaded outside wheel (the handbrake is 0.87 of what a rear
-/// wheel holds off at rest, and less of it with the cornering load on) keeps turning,
-/// only the inside rear locks, and the car turns about 70 degrees in the two seconds
-/// where the others turn about 135 to 190. The linkage's figures are not moved to cover it.
+/// straight line both rears lock at every speed, and in the turn too, with the race
+/// car's own handbrake lever (9 to 1, an assumed part: `brake_hw::HANDBRAKE_LEVER_RACE`).
+/// With the production lever (7 to 1, 791 Nm, 0.87 of what a rear wheel holds off at
+/// rest) the slick on the loaded outside wheel kept turning in the turn and the car
+/// turned about 70 degrees; the last test pins that.
 #[test]
 fn cup_hatchback_handbrake_locks_the_rears_only() {
     let p = CarParams::cup_hatchback();
     assert!(
-        (p.brakes.handbrake_max - 791.2).abs() < 0.5,
+        (p.brakes.handbrake_max - 1017.2).abs() < 0.5,
         "{}",
         p.brakes.handbrake_max
     );
@@ -412,11 +398,10 @@ fn cup_hatchback_handbrake_locks_the_rears_only() {
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
-            in_gear: 0.5,
-            clutch_down: 0.5,
+            in_gear: 0.3,
+            clutch_down: 0.3,
             front_slip: 0.08,
-            turn_locks_both: false,
-            turn_deg: 50.0,
+            turn_deg: 150.0,
             decel: (0.30, 0.48),
         },
     );
@@ -439,7 +424,6 @@ fn cup_hatchback_road_trim_handbrake_locks_the_rears_only() {
             in_gear: 0.6,
             clutch_down: 0.6,
             front_slip: 0.08,
-            turn_locks_both: true,
             turn_deg: 120.0,
             decel: (0.30, 0.45),
         },
@@ -464,7 +448,6 @@ fn saloon_handbrake_locks_the_rears_only() {
             in_gear: 0.9,
             clutch_down: 0.5,
             front_slip: 0.02,
-            turn_locks_both: true,
             turn_deg: 120.0,
             decel: (0.30, 0.47),
         },
@@ -493,4 +476,31 @@ fn a_tenth_weaker_linkage_reported() {
             println!("{name} at 0.9 of its handbrake ({:.0} Nm), {kmh} km/h in gear: both rears locked and held: {both} ({:.2} / {:.2} s)", p.brakes.handbrake_max, r.t_lock[0].unwrap_or(f64::NAN), r.t_lock[1].unwrap_or(f64::NAN));
         }
     }
+}
+
+/// Why the race car has a lever of its own: with the production lever (7 to 1, 791 Nm)
+/// the slick on its loaded outside rear wheel does not stop in the turn at 60 km/h with
+/// 30 % of the lock, and the car turns less than half as far as the others.
+#[test]
+fn cup_hatchback_race_trim_with_the_production_lever_does_not_lock_the_outside_rear() {
+    let mut p = CarParams::cup_hatchback();
+    p.brakes.handbrake_max =
+        hw::drum_torque(cup::brake_hw::SHOE_FACTOR_RACE, cup::brake_hw::DRUM_RADIUS);
+    assert!(
+        (p.brakes.handbrake_max - 791.2).abs() < 0.5,
+        "{}",
+        p.brakes.handbrake_max
+    );
+    let r = pull(&p, false, 60.0, 0.0, 0.3);
+    println!(
+        "cup hatchback (race) with the production lever, {:.0} Nm: {r:?}",
+        p.brakes.handbrake_max
+    );
+    assert!(
+        r.t_lock[0].is_none(),
+        "the outside rear locked: {:?}",
+        r.t_lock
+    );
+    assert!(r.t_lock[1].is_some(), "the inside rear did not lock");
+    assert!(r.yaw_deg.abs() < 100.0, "turned {:.0} deg", r.yaw_deg);
 }

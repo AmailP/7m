@@ -298,7 +298,8 @@ pub struct BrakeParams {
 /// `handbrake_max` on the cars whose handbrake works in the rear drums. No drawing or
 /// measurement of any one car's linkage was found, so the three linkage figures are
 /// estimates of what such linkages usually are, the same for every car; each car puts in
-/// its own drum radius and shoe factor. A maker sizes the linkage to the car, so the
+/// its own drum radius and shoe factor (and the race-trim cup hatchback a hand lever of
+/// its own, an assumed part). A maker sizes the linkage to the car, so the
 /// lighter cars probably get more here than they had. Not modelled: cable stretch,
 /// linings that fade, a linkage out of adjustment.
 pub mod handbrake_hw {
@@ -324,13 +325,21 @@ pub mod handbrake_hw {
     /// Force on each shoe of each drum at full lever, referred to the shoe's tip [N]:
     /// the cable pull, halved by the equaliser, through the lever in the drum (3822 N).
     pub fn shoe_force() -> f64 {
-        HAND_FORCE * LEVER_RATIO * CABLE_EFFICIENCY / 2.0 * SHOE_LEVER
+        shoe_force_with(LEVER_RATIO)
+    }
+    /// The same with a hand lever of another ratio (a car that fits its own lever).
+    pub fn shoe_force_with(lever_ratio: f64) -> f64 {
+        HAND_FORCE * lever_ratio * CABLE_EFFICIENCY / 2.0 * SHOE_LEVER
     }
     /// Handbrake torque per wheel at full lever [Nm]: shoe factor x shoe force x drum
     /// radius, as the foot brake's with the wheel cylinder's force (`shoe_factor`: drum
     /// torque over one shoe's actuating force times the drum radius).
     pub fn drum_torque(shoe_factor: f64, drum_radius: f64) -> f64 {
-        shoe_factor * shoe_force() * drum_radius
+        drum_torque_with(LEVER_RATIO, shoe_factor, drum_radius)
+    }
+    /// The same with a hand lever of another ratio.
+    pub fn drum_torque_with(lever_ratio: f64, shoe_factor: f64, drum_radius: f64) -> f64 {
+        shoe_factor * shoe_force_with(lever_ratio) * drum_radius
     }
 }
 

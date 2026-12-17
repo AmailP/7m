@@ -1069,6 +1069,12 @@ pub mod brake_hw {
     pub const MU_RACE: f64 = 0.48;
     pub const SHOE_FACTOR_ROAD: f64 = 2.0;
     pub const SHOE_FACTOR_RACE: f64 = 2.3;
+    /// The race car's handbrake lever, grip to cable pin (spec, an assumed part: an
+    /// upright competition lever in place of the production floor lever, its grip about
+    /// 400 mm from the pivot and the pin about 45 mm, on the production cables and
+    /// drums). The production lever (`handbrake_hw::LEVER_RATIO`, 7 to 1) does not lock
+    /// the loaded outside slick in a turn; the road trim keeps it.
+    pub const HANDBRAKE_LEVER_RACE: f64 = 9.0;
 
     fn area(d: f64) -> f64 {
         std::f64::consts::PI / 4.0 * d * d
@@ -1142,21 +1148,26 @@ pub fn brakes(trim: Trim) -> BrakeParams {
     use brake_hw as b;
     // Road car: one line pressure front and rear (its load-sensing rear valve is not
     // modelled; the front wheels lock first anyway, see the braking test). Race car: the
-    // rear line through the proportioning valve. Handbrake on the rear drums by lever and cables
-    // (`handbrake_hw`, an estimated linkage; the valve is in the hydraulic line and does
-    // not touch it): about 688 Nm per wheel on the road linings, 791 Nm on the race
-    // linings. The race car on slicks locks both rears with it in a straight line and
-    // only the inside one in a turn (a miss, see `tests/handbrake.rs`).
-    let (f, r, shoe) = match trim {
-        Trim::Road => (b::front_torque(b::MU_ROAD), b::rear_torque(b::SHOE_FACTOR_ROAD), b::SHOE_FACTOR_ROAD),
-        Trim::Cup => {
-            (b::front_torque(b::MU_RACE), CUP_REAR_VALVE * b::rear_torque(b::SHOE_FACTOR_RACE), b::SHOE_FACTOR_RACE)
-        }
+    // rear line through the proportioning valve. Handbrake on the rear drums by lever and
+    // cables (`handbrake_hw`, an estimated linkage; the valve is in the hydraulic line and
+    // does not touch it): about 688 Nm per wheel on the road linings with the production
+    // lever, about 1017 Nm on the race linings with the race car's longer lever
+    // (`HANDBRAKE_LEVER_RACE`, an assumed part), which locks both rear slicks in a turn
+    // as well (see `tests/handbrake.rs`).
+    use crate::driveline::handbrake_hw as h;
+    let (f, r, shoe, lever) = match trim {
+        Trim::Road => (b::front_torque(b::MU_ROAD), b::rear_torque(b::SHOE_FACTOR_ROAD), b::SHOE_FACTOR_ROAD, h::LEVER_RATIO),
+        Trim::Cup => (
+            b::front_torque(b::MU_RACE),
+            CUP_REAR_VALVE * b::rear_torque(b::SHOE_FACTOR_RACE),
+            b::SHOE_FACTOR_RACE,
+            b::HANDBRAKE_LEVER_RACE,
+        ),
     };
     BrakeParams {
         front_max: f,
         rear_max: r,
-        handbrake_max: crate::driveline::handbrake_hw::drum_torque(shoe, b::DRUM_RADIUS),
+        handbrake_max: h::drum_torque_with(lever, shoe, b::DRUM_RADIUS),
         handbrake_axle: 1,
     }
 }

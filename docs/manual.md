@@ -317,16 +317,16 @@ there) and down when released.
 
 - With the rears locked the tail has almost no side grip: with any steering on, the car
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
-  30 % of the lock on, the cars have turned about 135 to 190 degrees two seconds later. The
-  cup hatchback in race trim is the exception: on its slicks only the inside rear
-  locks, the loaded outside one keeps turning, and the car turns about 70 degrees. As
-  the road car on road tyres it locks both and turns 155.
+  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later.
+  The cup hatchback in race trim has a longer handbrake lever than the road car: with
+  the road car's lever its slicks grip too well, and the loaded outside rear would
+  keep turning in a turn.
 - In a straight line the locked rears slow the car at 0.3 to 0.5 g (the roadster at
   0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
   seconds (the city car 45 to 70 at 80 km/h).
 - How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
-  4x4, 0.1 to 0.4 s on the cup hatchback (to 0.55 s as the road car), later the faster
+  4x4 and the cup hatchback (0.15 to 0.55 s as the road car), later the faster
   the car goes. The saloon and the roadster drive their rear wheels, and in gear the
   engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon and about
   0.55 s on the roadster, against 0.15 to 0.45 s with the clutch pedal down. The game
@@ -337,7 +337,7 @@ there) and down when released.
   in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
   lever. The defaults are 900 Nm on the roadster, 707 on the hatchback 4x4, 650 on the
-  city car, 791 on the cup hatchback (688 as the road car) and 874 on the saloon. A
+  city car, 1017 on the cup hatchback (688 as the road car) and 874 on the saloon. A
   saved setup holds only the values that were changed, so one that set this row keeps
   its own figure and every other setup gets the new default.
 
