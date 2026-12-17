@@ -198,7 +198,7 @@ impl Sim {
                 self.terrain = Arc::new(self.layout.terrain());
                 self.road = None;
             }
-            SceneId::TusaCefalu | SceneId::TusaVillage => {
+            SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown => {
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();

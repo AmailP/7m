@@ -763,6 +763,335 @@ pub fn lidar_buildings(t: &SceneTerrain, dtm: &super::input::Dem, dsm: &super::i
     (out, rep)
 }
 
+/// Lot frontage along a block's street side [m]: drawn per lot between these. Estimate:
+/// the old town's terraced houses, measured on the orthophoto as roof widths between the
+/// party walls (most 5-8 m; the palazzi are wider and are their own OSM buildings).
+const LOT_FRONT: [f64; 2] = [5.0, 8.0];
+/// Depth beyond which a lot is two houses back to back [m] (the orthophoto shows the old
+/// town's blocks two houses deep between parallel lanes, 20-30 m; a single house rarely
+/// runs deeper than 15 m).
+const LOT_DEEP: f64 = 16.0;
+
+/// The houses of a town's built-up blocks that OSM does not have, from the lidar, for an
+/// area drawn as an outline (`outline`, the local frame): Cefalù's old town has a few
+/// hundred mapped buildings among more than a thousand houses, and its blocks would stand
+/// empty. Cells of the 2 m grid inside the outline that stand more than 2.5 m above the
+/// bare ground, 1 m or more clear of every road formation, of the rails and walls
+/// (`avoid`) and of the buildings already placed (`osm`), not under the orthophoto's
+/// trees (`cover`) and not over a bridge, make blocks (4-connected). A block is cut into
+/// lots along its longer side (frontage 5-8 m, `LOT_FRONT`), and a deep one across it into
+/// houses back to back (`LOT_DEEP`); each lot is the rectangle its cells span within its
+/// strip, trimmed clear of the roads. Heights from the lidar as for the OSM buildings
+/// (`lidar_heights`); the ridge runs along the block, so the roofs slope down to the lanes
+/// as the orthophoto shows. Lots of a block share their party walls exactly.
+#[allow(clippy::too_many_arguments)]
+pub fn town_blocks(
+    t: &SceneTerrain,
+    dtm: &super::input::Dem,
+    dsm: &super::input::Dem,
+    name: &str,
+    outline: &[P2],
+    cover: &CoverGrid,
+    osm: &[Building],
+    avoid: &[Vec<P2>],
+) -> (Vec<Building>, Vec<String>) {
+    let (nx, nz, c) = (dtm.nx, dtm.nz, dtm.cell);
+    let pos = |i: usize, k: usize| [dtm.x0 + i as f64 * c, dtm.z0 + k as f64 * c];
+    let bb = outline.iter().fold(
+        [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].max(p[0]),
+                b[2].min(p[1]),
+                b[3].max(p[1]),
+            ]
+        },
+    );
+    let ix = |x: f64| ((x - dtm.x0) / c).round().clamp(1.0, (nx - 2) as f64) as usize;
+    let kz = |z: f64| ((z - dtm.z0) / c).round().clamp(1.0, (nz - 2) as f64) as usize;
+    let (i0, i1, k0, k1) = (ix(bb[0]), ix(bb[1]), kz(bb[2]), kz(bb[3]));
+    let w = i1 - i0 + 1;
+    let at = |i: usize, k: usize| (k - k0) * w + (i - i0);
+    let n = w * (k1 - k0 + 1);
+    // What is already there: the placed buildings (grown 1 m) and the lines to keep clear
+    // of, marked on the grid.
+    let mut taken = vec![false; n];
+    let mark = |p: P2, r: f64, taken: &mut Vec<bool>| {
+        let (a0, a1) = (ix(p[0] - r - c), ix(p[0] + r + c));
+        let (b0, b1) = (kz(p[1] - r - c), kz(p[1] + r + c));
+        for k in b0.max(k0)..=b1.min(k1) {
+            for i in a0.max(i0)..=a1.min(i1) {
+                if line::dist(pos(i, k), p) <= r {
+                    taken[at(i, k)] = true;
+                }
+            }
+        }
+    };
+    for b in osm {
+        let (x0, x1, z0, z1) = b.pts.iter().fold(
+            (
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ),
+            |a, p| (a.0.min(p[0]), a.1.max(p[0]), a.2.min(p[1]), a.3.max(p[1])),
+        );
+        if x1 < bb[0] || x0 > bb[1] || z1 < bb[2] || z0 > bb[3] {
+            continue;
+        }
+        for k in kz(z0 - 1.0).max(k0)..=kz(z1 + 1.0).min(k1) {
+            for i in ix(x0 - 1.0).max(i0)..=ix(x1 + 1.0).min(i1) {
+                let p = pos(i, k);
+                let m = b.pts.len();
+                if inside(&b.pts, p)
+                    || (0..m).any(|j| seg_dist(b.pts[j], b.pts[(j + 1) % m], p) < 1.0)
+                {
+                    taken[at(i, k)] = true;
+                }
+            }
+        }
+    }
+    for l in avoid {
+        for s in l.windows(2) {
+            let len = line::dist(s[0], s[1]);
+            let steps = (len / 0.5).ceil().max(1.0) as usize;
+            for j in 0..=steps {
+                let f = j as f64 / steps as f64;
+                mark(
+                    [
+                        s[0][0] + f * (s[1][0] - s[0][0]),
+                        s[0][1] + f * (s[1][1] - s[0][1]),
+                    ],
+                    1.5,
+                    &mut taken,
+                );
+            }
+        }
+    }
+    let green = |p: P2| {
+        let (ci, ck) = (
+            ((p[0] - cover.x0) / cover.cell).floor(),
+            ((p[1] - cover.z0) / cover.cell).floor(),
+        );
+        ci >= 0.0
+            && ck >= 0.0
+            && matches!(
+                cover.class(ci as usize, ck as usize),
+                Some(Cover::Trees | Cover::Scrub | Cover::Orchard | Cover::Sea | Cover::Wetland)
+            )
+    };
+    let mut built = vec![false; n];
+    for k in k0..=k1 {
+        for i in i0..=i1 {
+            let p = pos(i, k);
+            built[at(i, k)] = !taken[at(i, k)]
+                && dsm.at(i, k) - dtm.at(i, k) > 2.5
+                && inside(outline, p)
+                && t.formation_gap(p[0], p[1]) >= 1.0
+                && !green(p)
+                && t.level_at(p[0], p[1])
+                    .is_none_or(|l| l <= t.ground_at(p[0], p[1]) + 1.0);
+        }
+    }
+    let mut seen = vec![false; n];
+    let mut out: Vec<Building> = Vec::new();
+    let (mut n_blocks, mut small, mut no_h, mut trimmed_away) = (0, 0, 0, 0);
+    let mut block_area = 0.0;
+    for start in 0..n {
+        if !built[start] || seen[start] {
+            continue;
+        }
+        let mut cells = vec![start];
+        seen[start] = true;
+        let mut q = 0;
+        while q < cells.len() {
+            let j = cells[q];
+            q += 1;
+            let (i, k) = (i0 + j % w, k0 + j / w);
+            for (di, dk) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                let (ii, kk) = (i as i64 + di, k as i64 + dk);
+                if ii < i0 as i64 || kk < k0 as i64 || ii > i1 as i64 || kk > k1 as i64 {
+                    continue;
+                }
+                let o = at(ii as usize, kk as usize);
+                if built[o] && !seen[o] {
+                    seen[o] = true;
+                    cells.push(o);
+                }
+            }
+        }
+        // (A block smaller than a small house: a car, a shed, a tree the photo calls paved.)
+        if (cells.len() as f64) * c * c < 30.0 {
+            small += 1;
+            continue;
+        }
+        n_blocks += 1;
+        block_area += cells.len() as f64 * c * c;
+        let cps: Vec<P2> = cells.iter().map(|&j| pos(i0 + j % w, k0 + j / w)).collect();
+        let mut corners = Vec::with_capacity(cps.len() * 4);
+        for p in &cps {
+            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                corners.push([p[0] + a * c, p[1] + b * c]);
+            }
+        }
+        let (ang, _, _) = min_rect(&corners);
+        let u = dir_of(ang);
+        let v = [-u[1], u[0]];
+        let uv: Vec<(f64, f64)> = cps
+            .iter()
+            .map(|p| (p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]))
+            .collect();
+        let (u0, u1) = uv.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| {
+            (a.0.min(p.0), a.1.max(p.0))
+        });
+        let cen = centroid(&cps);
+        let mut rng = Rng((cen[0] * 1000.0) as i64 as u64
+            ^ ((cen[1] * 1000.0) as i64 as u64).rotate_left(32)
+            ^ 0x70E1_B10C);
+        // Strips along the block: frontages drawn between LOT_FRONT, the last one taking
+        // what is left (merged into the one before when under the smaller frontage).
+        let mut cuts = vec![u0 - 0.5 * c];
+        loop {
+            let last = *cuts.last().unwrap();
+            let f = LOT_FRONT[0] + (LOT_FRONT[1] - LOT_FRONT[0]) * rng.next();
+            if last + f + LOT_FRONT[0] > u1 + 0.5 * c {
+                cuts.push(u1 + 0.5 * c);
+                break;
+            }
+            cuts.push(last + f);
+        }
+        for s in cuts.windows(2) {
+            let (ua, ub) = (s[0], s[1]);
+            // The cells of the strip, as runs along v (a gap of a cell or more: a courtyard
+            // or a lane the roads do not have).
+            let mut vs: Vec<f64> = uv
+                .iter()
+                .filter(|p| p.0 >= ua && p.0 < ub)
+                .map(|p| p.1)
+                .collect();
+            vs.sort_by(|a, b| a.total_cmp(b));
+            vs.dedup_by(|a, b| (*a - *b).abs() < 0.5 * c);
+            let mut runs: Vec<(f64, f64)> = Vec::new();
+            for &x in &vs {
+                match runs.last_mut() {
+                    Some(r) if x - r.1 <= 1.5 * c => r.1 = x,
+                    _ => runs.push((x, x)),
+                }
+            }
+            for (va, vb) in runs {
+                let (va, vb) = (va - 0.5 * c, vb + 0.5 * c);
+                let parts = ((vb - va) / LOT_DEEP).ceil().max(1.0) as usize;
+                for p in 0..parts {
+                    let (mut a, mut b) = (
+                        va + (vb - va) * p as f64 / parts as f64,
+                        va + (vb - va) * (p + 1) as f64 / parts as f64,
+                    );
+                    let rect = |a: f64, b: f64| -> Vec<P2> {
+                        let mut r: Vec<P2> = [(ua, a), (ub, a), (ub, b), (ua, b)]
+                            .iter()
+                            .map(|&(pu, pv)| [pu * u[0] + pv * v[0], pu * u[1] + pv * v[1]])
+                            .collect();
+                        if area_ccw(&r) < 0.0 {
+                            r.reverse();
+                        }
+                        r
+                    };
+                    // Trimmed clear of the roads and the buildings already there: the
+                    // end that clashes moves in by 0.5 m at a time.
+                    let clash = |pts: &[P2], mid: f64| -> (bool, bool) {
+                        let bad = |q: &P2| {
+                            t.formation_gap(q[0], q[1]) < 0.3
+                                || osm.iter().any(|o| inside(&o.pts, *q))
+                        };
+                        let ss = footprint_samples(pts);
+                        let (mut lo, mut hi) = (false, false);
+                        for q in ss.iter().filter(|q| bad(q)) {
+                            let qv = q[0] * v[0] + q[1] * v[1];
+                            if qv < mid {
+                                lo = true;
+                            } else {
+                                hi = true;
+                            }
+                        }
+                        (lo, hi)
+                    };
+                    let mut pts = rect(a, b);
+                    let mut ok = false;
+                    for _ in 0..8 {
+                        let (lo, hi) = clash(&pts, 0.5 * (a + b));
+                        if !lo && !hi {
+                            ok = true;
+                            break;
+                        }
+                        if lo {
+                            a += 0.5;
+                        }
+                        if hi {
+                            b -= 0.5;
+                        }
+                        if b - a < 3.0 {
+                            break;
+                        }
+                        pts = rect(a, b);
+                    }
+                    if !ok || (b - a) < 3.0 || (ub - ua) * (b - a) < 15.0 {
+                        trimmed_away += 1;
+                        continue;
+                    }
+                    let samples = footprint_samples(&pts);
+                    let hs: Vec<f64> = samples.iter().map(|q| t.height_at(q[0], q[1])).collect();
+                    let foot = hs.iter().copied().fold(f64::INFINITY, f64::min);
+                    let floor = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let ndsm = |x: f64, z: f64| dsm.sample(x, z) - dtm.sample(x, z);
+                    let over = |x: f64, z: f64| dsm.sample(x, z) - floor;
+                    let (Some(above), Some(qq)) =
+                        (footprint_ndsm(&pts, &ndsm), footprint_ndsm(&pts, &over))
+                    else {
+                        no_h += 1;
+                        continue;
+                    };
+                    let wall_rgb = pick(&WALLS, rng.next());
+                    let r = rng.next();
+                    let roof_rgb = if r < 0.15 {
+                        pick(&TAN_TILES, r / 0.15)
+                    } else {
+                        pick(&TILES, (r - 0.15) / 0.85)
+                    };
+                    let mut bl = Building {
+                        pts,
+                        foot,
+                        floor,
+                        height: 6.0,
+                        roof: roof::GABLE,
+                        roof_h: 1.5,
+                        ridge: ang,
+                        wall_rgb,
+                        roof_rgb,
+                    };
+                    if !lidar_heights(&mut bl, above, qq) {
+                        no_h += 1;
+                        continue;
+                    }
+                    out.push(bl);
+                }
+            }
+        }
+    }
+    let area: f64 = out.iter().map(|b| area_ccw(&b.pts)).sum();
+    let rep = vec![format!(
+        "houses of {name}'s blocks from the lidar (not in OSM): {} ({area:.0} m2) in {n_blocks} blocks ({block_area:.0} m2 of raised cells); {small} raised patches under 30 m2 left out, {trimmed_away} lots trimmed away by the roads or the buildings there, {no_h} without usable heights",
+        out.len()
+    )];
+    (out, rep)
+}
+
 // ---------------------------------------------------------------------------------------
 // Walls
 // ---------------------------------------------------------------------------------------

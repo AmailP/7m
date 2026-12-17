@@ -3,9 +3,10 @@
 //! Bake a scene (`tusa-cefalu`, the default and only one; see `bake::spec`) from its raw
 //! data folder (default `data/NAME`) into one `.m7scene` file (default
 //! `assets/scenes/NAME.m7scene`; given a folder, `NAME.m7scene` in it). `--region R` bakes
-//! only a box of the scene (`bake::region`): R is a preset of the spec (`village` for
-//! tusa-cefalu) or `X0,Z0,X1,Z1` in scene metres; the result is written under the region's
-//! own scene name (`tusa-village`), never the full scene's. Its railway takes its level from
+//! only a box of the scene (`bake::region`): R is a preset of the spec (`village` or
+//! `cefalu` for tusa-cefalu) or `X0,Z0,X1,Z1` in scene metres; the result is written under
+//! the region's own scene name (`tusa-village`, `cefalu-town`; a box: `tusa-village`),
+//! never the full scene's. Its railway takes its level from
 //! the full scene baked before (`--reference FILE`, default `NAME.m7scene` beside the output
 //! or in `assets/scenes`). The hand-placed features come from the scene's feature file
 //! (`--features FILE`, default `crates/m7-scene/features/NAME.ron`, `bake::feature_file`);
@@ -27,7 +28,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
+        println!("usage: m7-bake [--scene tusa-cefalu] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box -> tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());

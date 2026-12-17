@@ -41,9 +41,22 @@ pub struct AreaShape {
 }
 
 impl AreaShape {
-    pub fn new(ways: &[Way], name: &str, centre: P2, radius: f64, grow: f64) -> AreaShape {
+    /// The area of a place: the residential polygons within `radius` of `centre`, or the
+    /// drawn `outline` (local frame) when it has points; grown by `grow`.
+    pub fn new(
+        ways: &[Way],
+        name: &str,
+        centre: P2,
+        radius: f64,
+        grow: f64,
+        outline: &[P2],
+    ) -> AreaShape {
         let mut polys = Vec::new();
-        for w in ways {
+        if outline.len() >= 3 {
+            let bb = outline.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
+            polys.push((outline.to_vec(), bb));
+        }
+        for w in ways.iter().filter(|_| outline.len() < 3) {
             if w.tag("landuse") != Some("residential") || w.pts.len() < 4 || dist(w.pts[0], w.pts[w.pts.len() - 1]) > 0.01 {
                 continue;
             }

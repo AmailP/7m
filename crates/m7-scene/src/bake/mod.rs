@@ -522,8 +522,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut lidar = input::read_lidar(dir, &frame, &m)?;
     // (Before anything reads the ground model: the streets under short railway decks.)
     let underpasses = {
-        let centres: Vec<(P2, f64)> = spec.areas.iter().map(|a| (frame.latlon_to_local(a.latlon[0], a.latlon[1]), a.radius + a.grow)).collect();
-        ground::rail_underpasses(&mut lidar.dtm, &ways, &|p| centres.iter().any(|(c, r)| line::dist(*c, p) < *r))
+        // (within reach of a place without an outline; inside the outline of one with it)
+        let centres: Vec<(P2, f64)> = spec.areas.iter().filter(|a| a.outline.is_empty()).map(|a| (frame.latlon_to_local(a.latlon[0], a.latlon[1]), a.radius + a.grow)).collect();
+        let outlined: Vec<network::AreaShape> = spec.areas.iter().filter(|a| !a.outline.is_empty()).map(|a| area_shape(&ways, &frame, a)).collect();
+        ground::rail_underpasses(&mut lidar.dtm, &ways, &|p| centres.iter().any(|(c, r)| line::dist(*c, p) < *r) || outlined.iter().any(|a| a.contains(p)))
     };
     let (dem, dsm, tiles) = (&lidar.dtm, lidar.dsm.as_ref(), &lidar.tiles);
     prog("reading the orthophotos");
@@ -677,10 +679,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let areas: Vec<network::AreaShape> = spec
         .areas
         .iter()
-        .map(|a| network::AreaShape::new(&ways, a.name, frame.latlon_to_local(a.latlon[0], a.latlon[1]), a.radius, a.grow))
+        .map(|a| area_shape(&ways, &frame, a))
         .collect();
-    for a in &areas {
-        report.push(format!("drivable area {}: {} landuse=residential polygons ({:.2} km2) grown by {:.0} m", a.name, a.polys.len(), a.polys.iter().map(|(r, _)| features::area_ccw(r).abs()).sum::<f64>() / 1e6, spec.areas.iter().find(|s| s.name == a.name).map_or(0.0, |s| s.grow)));
+    for (a, s) in areas.iter().zip(spec.areas) {
+        let km2 = a.polys.iter().map(|(r, _)| features::area_ccw(r).abs()).sum::<f64>() / 1e6;
+        if s.outline.is_empty() {
+            report.push(format!("drivable area {}: {} landuse=residential polygons ({km2:.2} km2) grown by {:.0} m", a.name, a.polys.len(), s.grow));
+        } else {
+            report.push(format!("drivable area {}: its drawn outline ({} points, {km2:.2} km2) grown by {:.0} m", a.name, s.outline.len(), s.grow));
+        }
     }
     let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named);
     if let Some(r) = &o.region {
@@ -1402,6 +1409,27 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
         report.extend(rep);
         buildings.extend(more);
+        // (Only the areas drawn as an outline: a town whose blocks OSM leaves mostly empty.
+        // The villages of residential polygons keep their buildings as they were.)
+        for a in spec.areas.iter().filter(|a| !a.outline.is_empty()) {
+            let outline: Vec<P2> = a
+                .outline
+                .iter()
+                .map(|ll| frame.latlon_to_local(ll[0], ll[1]))
+                .collect();
+            let (more, rep) = features::town_blocks(
+                &t,
+                dem,
+                d,
+                a.name,
+                &outline,
+                &scene.cover,
+                &buildings,
+                &avoid,
+            );
+            report.extend(rep);
+            buildings.extend(more);
+        }
     }
     let (mut osm_walls, rep) = features::osm_walls(&ways, &t);
     report.extend(rep);
@@ -1858,4 +1886,25 @@ fn digitised_walls(feats: &feature_file::Features, frame: &crate::geo::LocalFram
         walls.push(Wall { pts, foot, top: j.top.to_vec(), thick: j.width, kind: wall::PARAPET });
     }
     rep
+}
+
+/// The shape of a drivable area of the spec (`spec::Area`) in the local frame.
+fn area_shape(
+    ways: &[input::Way],
+    frame: &crate::geo::LocalFrame,
+    a: &spec::Area,
+) -> network::AreaShape {
+    let outline: Vec<P2> = a
+        .outline
+        .iter()
+        .map(|p| frame.latlon_to_local(p[0], p[1]))
+        .collect();
+    network::AreaShape::new(
+        ways,
+        a.name,
+        frame.latlon_to_local(a.latlon[0], a.latlon[1]),
+        a.radius,
+        a.grow,
+        &outline,
+    )
 }

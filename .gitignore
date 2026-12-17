@@ -31,6 +31,7 @@ controls.json
 # Web build output (web/build.sh)
 /web/dist/
 
-# Local tool settings and personal backups
-/.claude/
+# Local tool settings and personal backups (the project's agent skills are kept)
+/.claude/*
+!/.claude/skills/
 /assets.backup*/

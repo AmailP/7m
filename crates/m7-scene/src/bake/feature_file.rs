@@ -70,10 +70,10 @@ pub struct ParkingRows {
 /// The feature files built into the binary: (scene, text).
 const BUILT_IN: [(&str, &str); 1] = [("tusa-cefalu", include_str!("../../features/tusa-cefalu.ron"))];
 
-/// The scene whose feature file a scene uses: a region bake's (`Spec::region_scene`) is its
-/// source scene's.
+/// The scene whose feature file a scene uses: a region bake's (`Spec::region_scene`, a
+/// preset's `RegionPreset::scene`) is its source scene's.
 fn source_scene(scene: &str) -> &str {
-    super::spec::ALL.iter().find(|s| s.region_scene == Some(scene)).map_or(scene, |s| s.name)
+    super::spec::ALL.iter().find(|s| s.region_scene == Some(scene) || s.regions.iter().any(|r| r.scene == scene)).map_or(scene, |s| s.name)
 }
 
 /// The feature file of a scene in this crate's source folder, if there is one.

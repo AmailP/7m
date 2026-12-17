@@ -241,7 +241,11 @@ for r in ${missing[@]+"${missing[@]}"}; do
     IFS=$'\t' read -r path bytes sha need src <<< "$r"
     case "$src" in
         manual:*) continue ;;
-        http://*|https://*|file://*) download "$src" "$root/$path" "$bytes" "$sha" "$need" || failed=$((failed + 1)) ;;
+        http://*|https://*|file://*)
+            # One request at a time with a pause: the hosts are public services, not mirrors.
+            [ "${fetched:-0}" -gt 0 ] && sleep 2
+            fetched=$(( ${fetched:-0} + 1 ))
+            download "$src" "$root/$path" "$bytes" "$sha" "$need" || failed=$((failed + 1)) ;;
     esac
 done
 

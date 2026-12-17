@@ -15,11 +15,14 @@ pub enum SceneId {
     /// A region bake of Tusa - Cefalu (`m7-bake --region village`: the village of Castel
     /// di Tusa only, for quick map edits; not in the shipped scenes).
     TusaVillage,
+    /// A region bake of Tusa - Cefalu (`m7-bake --region cefalu`: the drivable streets of
+    /// Cefal\u{f9} only, for quick map edits; not in the shipped scenes).
+    CefaluTown,
 }
 
 impl SceneId {
     /// Every scene, in the order the N key cycles through them.
-    pub const ALL: [SceneId; 3] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage];
+    pub const ALL: [SceneId; 4] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::CefaluTown];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
@@ -29,6 +32,7 @@ impl SceneId {
             SceneId::Lot => "lot",
             SceneId::TusaCefalu => "tusa-cefalu",
             SceneId::TusaVillage => "tusa-village",
+            SceneId::CefaluTown => "cefalu-town",
         }
     }
     pub fn label(self) -> &'static str {
@@ -36,6 +40,7 @@ impl SceneId {
             SceneId::Lot => "parking lot",
             SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
+            SceneId::CefaluTown => "Cefal\u{f9} town (region bake)",
         }
     }
     /// The baked file of a road scene.
