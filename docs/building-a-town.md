@@ -104,3 +104,14 @@ changed.
   openings, battlements and small spires; the terrace's broad stair, its retaining wall
   and railing with statues, and the palms are missing; the cloister on the north side
   and the bishop's palace beside the terrace are generic blocks.
+- Round 5 (the owner: "with palm trees and stairs"): the terrace's front from the photos,
+  its heights from the lidar (`bake::cefalu`, constants with their basis; no new entry
+  kind in the feature file). The lidar's ground rises 3.7 m from the square to the
+  terrace over a 12-16 m slope (the model's ground is smoothed there); on the north half
+  of the west face a flight of 26 steps of 0.15 m (estimates) from the terrace's level to
+  where it meets that slope, 15 m wide; on the south half a stone face to the terrace's
+  level; a railing along the front, open at the stair's head; three palms (two on the
+  terrace, one in the square). Still wrong: an asphalt patch with grass edges between the
+  square and the terrace, where the photos show a curved paved forecourt; the stair's
+  side flight and the statues on the railing's posts are missing; the windows, the
+  towers' tops, the cloister and the bishop's palace as in round 4.

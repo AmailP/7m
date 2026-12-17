@@ -3,6 +3,7 @@
 //! The scene specifics (which road the route follows, where the stretch ends, where the
 //! car starts, the drivable areas) are in [`spec`]; everything else is generic.
 
+pub mod cefalu;
 pub mod chain;
 pub mod compare;
 pub mod debug;
@@ -1601,6 +1602,14 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     if let Some(lm) = lm {
         report.extend(landmarks::conifers(lm, &t, &mut trees, &buildings, &scene.railway));
         report.push(landmarks::station_palm(&t, &mut trees));
+    }
+    {
+        let (more, palms, line) = cefalu::duomo_terrace(&t);
+        if !line.is_empty() {
+            report.push(line);
+        }
+        walls.extend(more);
+        trees.extend(palms);
     }
     scene.buildings = buildings;
     walls.extend(portal_walls);
