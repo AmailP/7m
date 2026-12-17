@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
+  retaining walls. The ground was cut along a wall's line carried on for metres past the
+  wall's bends and ends, and at a bend the side of the wall a point stood on was left to
+  the last digit of a distance, so the Linux and macOS builds drew that ground
+  differently. It is now cut only where the wall itself crosses it, the same on both.
 - A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
   saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
   did on the roadster, and the fronts keep turning, so the handbrake turn works on
