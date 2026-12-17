@@ -2176,11 +2176,12 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
 ## Real-road scenes (`m7-scene`)
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
-(magic `M7SCENE`, format v3, little-endian, FNV-1a checksum trailer): a 2 m height grid
-stored sparsely in 256 m tiles (u16 cm; only tiles within 500 m of a road, building or
+(magic `M7SCENE`, format v8, older ones still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
+stored sparsely in 256 m tiles (u16 cm over a base per tile; only tiles within 500 m of a road, building or
 minor road; a 16 m far field everywhere else), a 4 m ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
 junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,
-railway, minor roads, trees, scenery, places, a 60 m panorama height field, the
+railway, minor roads, trees, scenery, places, a 60 m panorama height field, the lakes
+with their levels and a 60 m grid of which lies where, the
 roughness spec, start pose and attribution. The game reads only this file. The only
 per-scene input besides the data is `bake/spec.rs` (route number, extent: half length
 around the origin or two end points; start: the origin or a point and a direction;

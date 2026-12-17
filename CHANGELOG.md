@@ -6,9 +6,14 @@
   at the head of Lake Garda. The SS45bis round Riva del Garda and Arco (10.1 km) and the
   streets of Riva's centre, from the Province of Trento's lidar and OpenStreetMap; the
   car starts in Viale Giancarlo Maroni by the lake. `7m --scene busa` once it is baked
-  (`m7-bake --scene busa`, see docs/real-roads.md). The lake is still drawn as ground.
+  (`m7-bake --scene busa`, see docs/real-roads.md).
   For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
   stray road-number tags, take a circle as a drivable area and start on a side street.
+- Lakes: a road scene can have lakes and reservoirs, each at its own level, measured from
+  the terrain data (Lake Garda at 64.93 m, Lago di Tenno at 573.73 m, 83 more in the
+  distance round the Busa), with a shore band of shallow water like the sea's. A scene
+  need not have a sea. Scene files are now format v8, which also holds ground above
+  605 m (the old limit); files of older formats are still read.
 - A minimap in the top right corner: the ground seen from straight above the car, heading
   up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
   through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a

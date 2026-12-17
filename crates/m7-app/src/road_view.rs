@@ -253,7 +253,7 @@ pub(crate) fn terrain_colour(
     );
     // A darker wet band on the beaches at the waterline (up to about 0.6 m over the sea).
     let beach = 1.0 - (dist3(base, cover_rgb(Cover::Sand)).min(dist3(base, cover_rgb(Cover::Ballast))) / 0.12).min(1.0);
-    let above = c.y - t.sea_level() as f32;
+    let above = c.y - water_level(t, x, z) as f32;
     let wet = beach * (1.0 - smooth01((above - 0.25) / 0.45)) * smooth01((above + 0.5) / 0.4);
     if wet > 0.0 {
         return mix(c0, [0.46, 0.43, 0.38, 1.0], 0.75 * wet);
@@ -870,7 +870,89 @@ pub(crate) fn build_chunk(
     out
 }
 
-/// The scene's static, always-present meshes: the sea plane (render-space, rebased).
+/// The level of the water a point is by: the lake or reservoir within
+/// `m7_scene::terrain::WATER_SHORE` of it, else the sea (far below everything in a scene
+/// with none).
+pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
+    t.water_near(x, z).unwrap_or(t.sea_level())
+}
+
+/// The surfaces of the scene's lakes and reservoirs, each flat at its own level, as
+/// quads: inside the scene's grid over the land cover's water cells (4 m) and the cells
+/// round them, outside it over the coarse water cells (`Scene::water`, 60 m). The quads
+/// reach a cell past the water: the shore is where the ground rises through them.
+fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
+    let t = road.terrain.as_ref();
+    if t.waters().is_empty() {
+        return 0;
+    }
+    let before = sea.pos.len();
+    let mut run = |x0: f64, x1: f64, z0: f64, z1: f64, y: f64| {
+        sea.quad(v3(x0, y, z0), v3(x1, y, z0), v3(x1, y, z1), v3(x0, y, z1), Some(v3(0.5 * (x0 + x1), y - 1.0, 0.5 * (z0 + z1))));
+    };
+    // Rows of cells: a run is the cells in a row with the same level, one after another.
+    let mut rows = |x0: f64, z0: f64, cell: f64, nx: usize, nz: usize, level: &dyn Fn(usize, usize) -> f32| {
+        for k in 0..nz {
+            let mut i = 0;
+            while i < nx {
+                let l = level(i, k);
+                if l.is_nan() {
+                    i += 1;
+                    continue;
+                }
+                let a = i;
+                while i < nx && level(i, k) == l {
+                    i += 1;
+                }
+                run(x0 + a as f64 * cell, x0 + i as f64 * cell, z0 + k as f64 * cell, z0 + (k + 1) as f64 * cell, l as f64);
+            }
+        }
+    };
+    // Inside the grid: the cover's water cells by a lake, and the cells touching them.
+    let cg = &road.scene.cover;
+    let g = t.grid();
+    let (cell, nx, nz) = (cg.cells.cell, cg.cells.nx, cg.cells.nz);
+    let (cx0, cz0) = (cg.cells.x0, cg.cells.z0);
+    let mut lv = vec![f32::NAN; nx * nz];
+    for k in 0..nz {
+        for i in 0..nx {
+            let (x, z) = (cx0 + (i as f64 + 0.5) * cell, cz0 + (k as f64 + 0.5) * cell);
+            if cg.at(x, z) == Cover::Sea {
+                if let Some(l) = t.water_near(x, z) {
+                    lv[k * nx + i] = l as f32;
+                }
+            }
+        }
+    }
+    let grown: Vec<f32> = (0..nx * nz)
+        .map(|j| {
+            let (i, k) = (j % nx, j / nx);
+            let mut l = lv[j];
+            for kk in k.saturating_sub(1)..=(k + 1).min(nz - 1) {
+                for ii in i.saturating_sub(1)..=(i + 1).min(nx - 1) {
+                    l = l.max(lv[kk * nx + ii]);
+                }
+            }
+            l
+        })
+        .collect();
+    rows(cx0, cz0, cell, nx, nz, &|i, k| grown[k * nx + i]);
+    // Outside it: the coarse cells, each a square round its node.
+    let w = t.water_cells();
+    let inside = |x: f64, z: f64| x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
+    rows(w.x0 - 0.5 * w.cell, w.z0 - 0.5 * w.cell, w.cell, w.nx, w.nz, &|i, k| {
+        let id = w.h[k * w.nx + i] as usize;
+        if id == 0 || inside(w.x0 + i as f64 * w.cell, w.z0 + k as f64 * w.cell) {
+            f32::NAN
+        } else {
+            t.waters()[id - 1].level as f32
+        }
+    });
+    (sea.pos.len() - before) / 6
+}
+
+/// The scene's static, always-present meshes: the sea plane and the lakes' surfaces
+/// (render-space, rebased).
 pub fn spawn_road(
     commands: &mut Commands,
     road: &RoadScene,
@@ -882,7 +964,13 @@ pub fn spawn_road(
     sea.colour = SEA;
     let sl = t.sea_level();
     let (a, b) = (-60_000.0, 60_000.0);
-    if crate::world::hole_check() > 0 {
+    let lakes = lake_quads(road, &mut sea);
+    if lakes > 0 {
+        info!("{} lakes and reservoirs: {} surface quads", t.waters().len(), lakes);
+    }
+    if !t.has_sea() {
+        // (a scene with no sea: the lakes' surfaces only)
+    } else if crate::world::hole_check() > 0 {
         // (the hole detector: no sea under land - the plane showed through every hole in the
         // ground as water; over the scene's grid 32 m cells where any of their corners or
         // their centre lies less than 0.5 m above the sea, the plane outside the grid)
@@ -2196,8 +2284,11 @@ fn terrain_mesh_on(
                 let tg = ids.map(|(i, k)| tags[k * (n + 1) + i]);
                 tg.contains(&0) && (tg.contains(&-1) || tg.contains(&1))
             };
-            // (shallow-water triangles: their own layer, drawn over the sea plane)
+            // (shallow-water triangles: their own layer, drawn over the sea plane or the
+            // lake's surface; the water of this piece is the lake near it, else the sea)
             let mut water: Vec<([[f32; 4]; 3], [Vec3; 3])> = Vec::new();
+            let piece_lake = t.water_near(c[0], c[1]).is_some();
+            let piece_water = water_level(t, c[0], c[1]);
             let b = tiles.at(c[0], c[1], 0);
             for k in 0..n {
                 for i in 0..n {
@@ -2220,12 +2311,19 @@ fn terrain_mesh_on(
                         let centre = (tri[0] + tri[1] + tri[2]) / 3.0;
                         // Shallow water (`shallow_water`): over every triangle with a vertex
                         // in it, the colour and opacity smooth across the triangle.
-                        let sl = t.sea_level() as f32;
+                        let sl = piece_water as f32;
                         let depth = tri.map(|v| sl - v.y);
                         // (on `low`, only over the shore's own triangles: the band past
                         // them costs more triangles than the low budget has)
                         let fade = if low_geometry() { 0.0 } else { WATER_FADE };
-                        if depth.iter().any(|&d| d > 0.0) && depth.iter().any(|&d| d < fade.max(1e-3)) {
+                        // (by a lake only where the land cover has water: ground under its
+                        // level behind the shore is dry)
+                        // (water within 6 m of the triangle: the cover's cells are 4 m, the
+                        // ground's nodes 2 m, and other land cover may lie over a shore cell)
+                        let in_water = !piece_lake
+                            || (depth.iter().any(|&d| d > 0.0)
+                                && (-2..=2).any(|a| (-2..=2).any(|b| scene.cover.at(centre.x as f64 + 3.0 * a as f64, centre.z as f64 + 3.0 * b as f64) == Cover::Sea)));
+                        if in_water && depth.iter().any(|&d| d > 0.0) && depth.iter().any(|&d| d < fade.max(1e-3)) {
                             water.push((depth.map(shallow_water), tri.map(|v| v.with_y(sl + 0.03))));
                         }
                         if centre.y < sl - 3.0 {
@@ -2546,7 +2644,7 @@ fn hill_cover(
                     if hash(gi * 7 + 11, gk * 3 + 13) >= p_keep * hill {
                         continue;
                     }
-                    if y < t.sea_level() + 1.5
+                    if y < water_level(t, x, z) + 1.5
                         || t.formation_gap(x, z) < 3.0
                         || blds
                             .iter()

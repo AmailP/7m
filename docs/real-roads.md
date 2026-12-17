@@ -254,7 +254,8 @@ setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the 
 yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
-refuses a v7 file); the game still reads v3 files.
+refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making));
+the game still reads v3 files.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
@@ -330,6 +331,9 @@ baked; it is not published and not in the packages.
   2 x 2 m block (`crates/m7-scene/src/ascgrid.rs`), a plain mean with no filter.
 - `osm.json`, `osm_extra.json`: OpenStreetMap extracts of the window (ODbL), made like
   Tusa's. They are 54 MB as fetched and not in the repository yet.
+- `osm_water.json`: OpenStreetMap's water areas (`natural=water`, ways and multipolygon
+  relations with their geometry, shorelines over 300 m) over the whole panorama, 73 x 73 km
+  (ODbL, 4 MB, not in the repository yet). Without the file a scene has no lakes.
 - The panorama: Copernicus GLO-30 tiles N45 and N46, E010 and E011 in
   `data/panorama/copernicus/`.
 - No orthophotos: widths come from OSM tags and class defaults, the ground cover from
@@ -348,13 +352,50 @@ baked; it is not published and not in the packages.
   OSM way.
 
 **Baking**: `cargo run --release -p m7-scene --bin m7-bake -- --scene busa` takes about
-two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (79 MB).
+two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (83 MB).
+`m7-bake --info FILE` lists the scene's lakes with their levels.
 
-**What is missing** (first bake, looked at in six pictures, not driven):
+**Lakes** (`bake/water.rs`). A scene may have lakes and reservoirs, each a body of water at
+its own level, beside the sea or without one (the Busa has no sea: `sea_level` is then
+`format::NO_SEA` and no sea is drawn).
 
-- The lakes. The baker knows one water level, the sea at 0 m; Lake Garda (64.9 m in the
-  lidar's terrain model) is drawn as ground. Water bodies with their own levels are the
-  next step.
+- *Which.* OSM's water areas, without flowing water (rivers, streams, canals) and
+  anything under a hectare. An area touching a larger one (a marina mapped on its own) is
+  part of it. 85 in the Busa's panorama.
+- *Their levels* are measured, not read from a tag: where the lidar covers a lake, the
+  median of the terrain model's nodes inside its outline (the model has the water's
+  surface as the survey saw it, flat: Lake Garda 64.93 m over 1.6 million nodes, Lago di
+  Tenno 573.73 m); elsewhere the median of the Copernicus model inside the outline, with
+  the scene's lidar - Copernicus offset (Lago di Ledro 650.5 m, Lago d'Idro 365.0 m, Lago
+  di Cavedine 238.0 m, Lago di Toblino 242.5 m). An outline whose inside is not flat in
+  the model that measures it is not made a lake (a reservoir drawn down when surveyed, an
+  often-dry karst lake).
+- *In the scene's grid* the water is the nodes inside the outline at the level and the
+  nodes at the level joined to them up to 60 m outside it: the outline is a drawing, the
+  shore is where the terrain model rises from the water. The ground under them becomes a
+  bed. No depths are known: the bed is drawn as the sea's is, 0.5 m under the surface at
+  the shore and 5 cm deeper per metre from it, to 8 m. It is not the lake's real bottom.
+- *In the panorama* the water cells (60 m) lie 1 m under their level, and dry cells within
+  two cells of them are raised to 0.5 m over it where the Copernicus model has them lower
+  (it is another model than the one a lake's level may come from, and metres off it; the
+  ground below a dam that close to its reservoir is raised too).
+- *In the scene file* (format v8): the list of waters with their levels, and which one
+  lies where as a grid with the panorama's geometry.
+- *In the game* each lake has a flat surface at its level, with the sea's shallow-water
+  band along its shore; far shores are kept from sinking under their lake by the earth's
+  curvature as the sea's are; parked vehicles and grass tufts keep off the water. The car
+  can drive into a lake and along its bed, as into the sea: no water is simulated.
+
+**Ground above 605 m.** Up to format v7 the height grid held centimetres in 16 bits from
+-50 m, so nothing above 605.34 m; 23 % of the Busa's window is higher (to 1,578 m). From
+v8 each 256 m tile of the grid has a base of its own (655 m of relief per tile at any
+height, still to the centimetre) and the coarse grid holds 32 bits.
+
+**What is missing** (looked at in a dozen pictures, not driven):
+
+- Lago di Tenno lies on the window's north edge: its last 100 m are drawn from the
+  panorama's 60 m cells and show as blocks beside the lake.
+- The rivers are still drawn as dry gravel beds, the Sarca included.
 - The look is the Sicilian one: ground colours, trees and house colours are not adapted.
 - Only Riva's centre has drivable streets; Arco, Torbole and the other numbered roads
   (SS240, SS421, SS249) are not built beyond 260 m from the route.
