@@ -824,6 +824,7 @@ pub(crate) fn build_chunk(
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
+    crate::course_view::draw(&mut tiles, road);
     let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
     let mut out = Vec::new();
     // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'

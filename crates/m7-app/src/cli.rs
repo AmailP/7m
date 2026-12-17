@@ -388,6 +388,19 @@ pub static OPTIONS: &[Opt] = &[
         example: "--setup drift",
     },
     Opt {
+        name: "--driver",
+        short: None,
+        takes: Takes::Value("NAME"),
+        group: Group::Start,
+        about: "Drive under this name this run (not saved): the timed run on the coast road keeps\n\
+                its records by driver and by car. The Records tab of the drawer sets the saved name.",
+        values: none,
+        default: "the name last set in the Records tab, else Player",
+        needs: None,
+        check: not_empty,
+        example: "--scene tusa-cefalu --at lampare --driver Mia",
+    },
+    Opt {
         name: "--road-roughness",
         short: None,
         takes: Takes::Value("K"),

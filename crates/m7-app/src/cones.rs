@@ -32,6 +32,10 @@ pub struct Cone {
     pub asleep: bool,
     quiet: f64,
     pub hit: bool,
+    /// Standing on a road scene (the coast road's route hints, `Cone::on_road`): the car
+    /// meets it by its height above the ground under it, and no lot wall holds it. The
+    /// lot's cones keep their world-height test and walls as they were.
+    on_road: bool,
 }
 
 /// Body-frame inertia about the CoM (Y is the cone axis).
@@ -61,6 +65,15 @@ impl Cone {
             asleep: true,
             quiet: 0.0,
             hit: false,
+            on_road: false,
+        }
+    }
+
+    /// A cone standing upright at `at` on a road scene's ground of height `ground`.
+    pub fn on_road(at: [f64; 2], ground: f64) -> Cone {
+        Cone {
+            on_road: true,
+            ..Cone::new(at, ground)
         }
     }
 
@@ -132,7 +145,13 @@ impl Cone {
 
         // Car contact: the cone is a vertical circle of radius R_CAR against each footprint
         // piece, acting at mid-height of the cone if it is below the car's body top.
-        if near && self.x.y < 0.9 {
+        // (The lot's ground is at height 0; a road scene's at its own height.)
+        let up = if self.on_road {
+            self.x.y - ground
+        } else {
+            self.x.y
+        };
+        if near && up < 0.9 {
             for piece in &car.shape.pieces {
                 let lc = car.to_local2([self.x.x, self.x.z], piece.4);
                 let (q, nrm, dist) = rect_closest(piece, lc);
@@ -190,14 +209,14 @@ impl Cone {
         let dq = wq * self.q.quaternion() * (0.5 * dt);
         self.q = UnitQuaternion::from_quaternion(self.q.quaternion() + dq);
 
-        // Keep inside the lot walls.
+        // Keep inside the lot walls (the lot's cones).
         let lim_x = LOT_HALF_X - 0.2;
         let lim_z = LOT_HALF_Z - 0.2;
-        if self.x.x.abs() > lim_x {
+        if !self.on_road && self.x.x.abs() > lim_x {
             self.x.x = self.x.x.clamp(-lim_x, lim_x);
             self.v.x *= -0.3;
         }
-        if self.x.z.abs() > lim_z {
+        if !self.on_road && self.x.z.abs() > lim_z {
             self.x.z = self.x.z.clamp(-lim_z, lim_z);
             self.v.z *= -0.3;
         }

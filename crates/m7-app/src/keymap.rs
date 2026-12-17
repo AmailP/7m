@@ -279,7 +279,7 @@ impl Action {
             Action::Transfer => "4x4 lever in / out",
             Action::Car => "next car",
             Action::Sunroof => "sunroof open / closed",
-            Action::RestartRun => "restart the run (circuit, yard)",
+            Action::RestartRun => "restart the run (circuit, yard, coast road)",
             Action::Minimap => "minimap near / wide / off",
         }
     }
