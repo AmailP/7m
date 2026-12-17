@@ -943,45 +943,6 @@ fn tagged_clips() {
     std::fs::write(dir.join("manifest.csv"), rows.join("\n") + "\n").unwrap();
 }
 
-#[test]
-#[ignore]
-fn sand_probe() {
-    let g = surfaces().into_iter().find(|s| s.0 == "dry-sand").unwrap();
-    let mut sim = crate::sim::Sim::new();
-    sim.set_car(CarKind::Hatchback4x4);
-    sim.car.set_terrain(Arc::new(Uniform(g.1)));
-    launch(&mut sim, 15.0 / 3.6);
-    let mut cruise = Cruise {
-        v: 15.0 / 3.6,
-        i: 0.3,
-    };
-    let mut foot = Feather(1.0);
-    for k in 0..9000 {
-        let th = cruise.pedal(sim.car.telemetry().speed);
-        let th = foot.cap(&sim, th);
-        sim.tick(&pedal(th, 0.0, 0.0));
-        if k % 500 == 0 {
-            let t = sim.car.telemetry();
-            println!(
-                "t {:.1} v {:.2} gear {} rpm {:.0} thr {:.2} kappa {:?} sink {:?}",
-                k as f64 * crate::sim::DT,
-                t.speed,
-                t.gear,
-                t.rpm,
-                th,
-                t.wheels
-                    .iter()
-                    .map(|w| (w.kappa * 100.0).round() / 100.0)
-                    .collect::<Vec<_>>(),
-                t.wheels
-                    .iter()
-                    .map(|w| (w.sinkage * 1000.0).round())
-                    .collect::<Vec<_>>()
-            );
-        }
-    }
-}
-
 /// Second by second through a few clips: speed, slide, the ground layers' intensities and
 /// the levels of engine, tyres and ground; the ground's spectrum.
 /// `cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture`
@@ -995,7 +956,7 @@ fn sound_diagnose() {
     let by = |n: &str| grounds.iter().find(|(k, _)| *k == n).unwrap().1;
     let show = |name: &str, lab: &Lab| {
         println!("{name}");
-        println!("   t   v m/s slide  crunch scatt  hiss swish  thud squel  drum | engine tyres ground dBFS | ground centroid, >1k share | engine ground dB(A)");
+        println!("   t   v m/s slide  layers ({LAYERS}) | engine tyres ground dBFS | ground centroid, >1k share | engine ground dB(A)");
         let per = 2 * 735 * 30;
         for (k, w) in lab.log.chunks(30).enumerate() {
             let l = &lab.layers[k * 30..k * 30 + w.len()];
@@ -1006,18 +967,12 @@ fn sound_diagnose() {
             }
             let seg = |i: usize| cut(&lab.out[i], k * per, (k + 1) * per);
             let (c, bands) = spectrum(seg(2));
+            let layers: String = (0..LAYERS).map(|i| format!(" {:5.2}", lm(i))).collect();
             println!(
-                "{:4.1} {:6.2} {:5.2}  {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} | {:6.1} {:6.1} {:6.1} | {:5.0} {:.2} | {:6.1} {:6.1}",
+                "{:4.1} {:6.2} {:5.2} {layers} | {:6.1} {:6.1} {:6.1} | {:5.0} {:.2} | {:6.1} {:6.1}",
                 k as f64 * 0.5,
                 m(0),
                 m(1),
-                lm(0),
-                lm(1),
-                lm(2),
-                lm(3),
-                lm(4),
-                lm(5),
-                lm(6),
                 db(power(seg(0))),
                 db(power(seg(1))),
                 db(power(seg(2))),
@@ -1044,5 +999,103 @@ fn sound_diagnose() {
             Move::Steady(k) | Move::Corner(k) | Move::Brake(k) => k,
         };
         show(&format!("{n} steady {k}"), &lab);
+    }
+}
+
+/// The ground voice alone, all four wheels rolling straight at 50 km/h on each kind of
+/// ground at the nominal load: its dB(A) against asphalt's, and each layer's share (the
+/// recipe's calibration, `RECIPE`).
+/// `cargo test --release -p m7-app ground_levels -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn ground_levels() {
+    let v = 50.0 / 3.6;
+    let level = |f: Feel, only: Option<usize>| {
+        let gp = Arc::new(GroundAudioParams::default());
+        store(&gp.volume, GROUND_VOLUME);
+        let mut gd = GroundSound { params: gp.clone() }.decoder();
+        let g = WheelGround {
+            mix: crate::feel::Mix::pure(f),
+            v,
+            slide: 0.0,
+            load: 1.0,
+            sink: 0.0,
+            bump: 0.0,
+        };
+        let inp = WheelInputs {
+            slip: [WheelSlip::default(); 4],
+            ground: [g; 4],
+            v,
+        };
+        store_wheels(&TyreAudioParams::default(), &gp, &inp);
+        if let Some(l) = only {
+            for w in 0..4 {
+                for i in 0..LAYERS {
+                    if i != l {
+                        store(&gp.wheel[w][i], 0.0);
+                    }
+                }
+            }
+        }
+        let mut x = Vec::new();
+        for k in 0..(3 * 44_100) {
+            let (a, b) = (gd.next().unwrap(), gd.next().unwrap());
+            if k >= 44_100 {
+                x.push(a);
+                x.push(b);
+            }
+        }
+        (a_weighted(&x), spectrum(&x).0)
+    };
+    let (asphalt, _) = level(Feel::Rubber, None);
+    println!("ground: dB(A) against asphalt at 50 km/h, centroid Hz; each layer alone dB(A)");
+    for f in Feel::ALL {
+        let (a, c) = level(f, None);
+        let layers: String = (0..LAYERS)
+            .map(|l| format!(" {:6.1}", level(f, Some(l)).0 - asphalt))
+            .collect();
+        println!("  {f:8?} {:+5.1} {c:5.0} |{layers}", a - asphalt);
+    }
+}
+
+/// The table of ground against engine: the hatchback 4x4 (lever in on dry sand and mud)
+/// holding 5, 30 and 60 km/h on each strip ground, from 3 s to 9 s: the engine's dB(A),
+/// the road's (tyre and ground voices together) and the difference.
+/// `cargo test --release -p m7-app ground_vs_engine -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn ground_vs_engine() {
+    let grounds: Vec<_> = surfaces()
+        .into_iter()
+        .map(|(n, g, f)| (n, (g, f)))
+        .collect();
+    let by = |n: &str| grounds.iter().find(|(k, _)| *k == n).unwrap().1;
+    println!("ground, km/h (held): engine dB(A), road dB(A), road - engine");
+    for n in ["asphalt", "gravel", "grass", "dry-sand", "mud"] {
+        let four = matches!(n, "dry-sand" | "mud");
+        for kmh in [5.0, 30.0, 50.0, 60.0] {
+            let (lab, _) = tagged(
+                CarKind::Hatchback4x4,
+                four,
+                by(n),
+                by(n),
+                None,
+                Move::Steady(kmh),
+            );
+            let from = 2 * 44_100 * 3;
+            let road: Vec<f32> = lab.out[1][from..]
+                .iter()
+                .zip(&lab.out[2][from..])
+                .map(|(a, b)| a + b)
+                .collect();
+            let held =
+                lab.log[180..].iter().map(|r| r[0]).sum::<f32>() / (lab.log.len() - 180) as f32;
+            let (e, r) = (a_weighted(&lab.out[0][from..]), a_weighted(&road));
+            println!(
+                "  {n:9} {kmh:3.0} ({:5.1}) {e:6.1} {r:6.1} {:+6.1}",
+                held * 3.6,
+                r - e
+            );
+        }
     }
 }
