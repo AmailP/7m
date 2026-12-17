@@ -3,7 +3,6 @@
 //! equal and opposite force through `add_external_force`.
 
 use crate::contact::{rect_closest, CarKin};
-use crate::layout::{LOT_HALF_X, LOT_HALF_Z};
 use m7_physics::nalgebra::{Matrix3, Point3, Quaternion, UnitQuaternion, Vector3};
 use m7_physics::Terrain;
 
@@ -32,6 +31,8 @@ pub struct Cone {
     pub asleep: bool,
     quiet: f64,
     pub hit: bool,
+    /// The walls of its own place (x0, x1, z0, z1): lot, yard or loop.
+    bounds: [f64; 4],
 }
 
 /// Body-frame inertia about the CoM (Y is the cone axis).
@@ -51,8 +52,9 @@ fn sample_points() -> [Vector3<f64>; 9] {
 }
 
 impl Cone {
-    /// A cone standing upright at `at` on ground of height `ground`.
-    pub fn new(at: [f64; 2], ground: f64) -> Cone {
+    /// A cone standing upright at `at` on ground of height `ground`, kept inside `bounds`
+    /// (x0, x1, z0, z1: its place's, `layout::place_bounds`).
+    pub fn new(at: [f64; 2], ground: f64, bounds: [f64; 4]) -> Cone {
         Cone {
             x: Vector3::new(at[0], ground + COM_Y, at[1]),
             q: UnitQuaternion::identity(),
@@ -61,6 +63,7 @@ impl Cone {
             asleep: true,
             quiet: 0.0,
             hit: false,
+            bounds,
         }
     }
 
@@ -190,15 +193,18 @@ impl Cone {
         let dq = wq * self.q.quaternion() * (0.5 * dt);
         self.q = UnitQuaternion::from_quaternion(self.q.quaternion() + dq);
 
-        // Keep inside the lot walls.
-        let lim_x = LOT_HALF_X - 0.2;
-        let lim_z = LOT_HALF_Z - 0.2;
-        if self.x.x.abs() > lim_x {
-            self.x.x = self.x.x.clamp(-lim_x, lim_x);
+        // Keep inside its own place's walls (lot, yard or loop), from its spot in the
+        // layout: 0.2 m in from each side, a light bounce off the wall (the 0.2 m and the
+        // 0.3 rebound are the lot clamp's figures, kept: design choices, not measured).
+        let [x0, x1, z0, z1] = self.bounds;
+        let (lo_x, hi_x) = (x0 + 0.2, x1 - 0.2);
+        let (lo_z, hi_z) = (z0 + 0.2, z1 - 0.2);
+        if self.x.x < lo_x || self.x.x > hi_x {
+            self.x.x = self.x.x.clamp(lo_x, hi_x);
             self.v.x *= -0.3;
         }
-        if self.x.z.abs() > lim_z {
-            self.x.z = self.x.z.clamp(-lim_z, lim_z);
+        if self.x.z < lo_z || self.x.z > hi_z {
+            self.x.z = self.x.z.clamp(lo_z, hi_z);
             self.v.z *= -0.3;
         }
 

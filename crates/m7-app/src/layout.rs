@@ -784,10 +784,33 @@ impl Layout {
     }
 }
 
+/// The bounds (x0, x1, z0, z1) of the place a ground spot is in: the Test Yard's or the
+/// Scrub Loop's when inside theirs, else the lot's (between its walls' inner faces).
+pub fn place_bounds(at: [f64; 2]) -> [f64; 4] {
+    let inside = |b: [f64; 4]| at[0] >= b[0] && at[0] <= b[1] && at[1] >= b[2] && at[1] <= b[3];
+    if inside(crate::test_yard::BOUNDS) {
+        crate::test_yard::BOUNDS
+    } else if inside(crate::circuit::BOUNDS) {
+        crate::circuit::BOUNDS
+    } else {
+        [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use m7_physics::Terrain;
+
+    #[test]
+    fn place_bounds_by_spot() {
+        assert_eq!(
+            place_bounds([0.0, 0.0]),
+            [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
+        );
+        assert_eq!(place_bounds([50.0, 100.0]), crate::test_yard::BOUNDS);
+        assert_eq!(place_bounds([200.0, 0.0]), crate::circuit::BOUNDS);
+    }
 
     #[test]
     fn terrain_matches_features() {

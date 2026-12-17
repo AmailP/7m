@@ -129,7 +129,13 @@ impl Sim {
         let cones = layout
             .cones
             .iter()
-            .map(|&c| Cone::new(c, terrain.height(c[0], c[1])))
+            .map(|&c| {
+                Cone::new(
+                    c,
+                    terrain.height(c[0], c[1]),
+                    crate::layout::place_bounds(c),
+                )
+            })
             .collect();
         let mut car = Car::new(CarKind::default().params());
         car.set_terrain(terrain.clone());
@@ -622,7 +628,13 @@ impl Sim {
             .layout
             .cones
             .iter()
-            .map(|&c| Cone::new(c, self.terrain.height(c[0], c[1])))
+            .map(|&c| {
+                Cone::new(
+                    c,
+                    self.terrain.height(c[0], c[1]),
+                    crate::layout::place_bounds(c),
+                )
+            })
             .collect();
     }
 
@@ -637,7 +649,11 @@ impl Sim {
             if close(c) || close([cone.x.x, cone.x.z]) {
                 continue;
             }
-            self.cones[i] = Cone::new(c, self.terrain.height(c[0], c[1]));
+            self.cones[i] = Cone::new(
+                c,
+                self.terrain.height(c[0], c[1]),
+                crate::layout::place_bounds(c),
+            );
         }
     }
 
@@ -787,7 +803,11 @@ impl Sim {
         for (i, cone) in self.cones.iter_mut().enumerate() {
             if !cone.is_finite() {
                 let c = self.layout.cones[i];
-                *cone = Cone::new(c, self.terrain.height(c[0], c[1]));
+                *cone = Cone::new(
+                    c,
+                    self.terrain.height(c[0], c[1]),
+                    crate::layout::place_bounds(c),
+                );
             }
         }
     }
@@ -890,6 +910,32 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A knocked cone keeps to its own place: a loop or yard cone is not thrown back to
+    /// the lot's walls (the owner's "cones fly away!").
+    #[test]
+    fn knocked_cones_stay_in_their_place() {
+        let sim = Sim::new();
+        let kin = crate::contact::CarKin::of(&sim.car); // the car in the lot, far from these cones
+        let n_loop = crate::circuit::Circuit::shared().cones.len();
+        for (what, i) in [
+            ("lot", 0),
+            ("loop", sim.layout.lot_cones),
+            ("yard", sim.layout.lot_cones + n_loop),
+        ] {
+            let spot = sim.layout.cones[i];
+            let mut c = sim.cones[i].clone();
+            c.asleep = false;
+            c.v.x = 1.0;
+            c.v.z = 1.0;
+            let mut f = Vec::new();
+            for _ in 0..1000 {
+                c.step(DT, &kin, sim.terrain.as_ref(), &mut f);
+            }
+            let d = (c.x.x - spot[0]).hypot(c.x.z - spot[1]);
+            assert!(d < 2.0, "{what} cone {i} ended {d:.1} m from its spot");
+        }
+    }
 
     /// Lot -> Tusa-Cefalù -> lot. Without the baked scene the switch must fail cleanly and leave
     /// the lot as it was.
