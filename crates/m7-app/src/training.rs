@@ -1365,13 +1365,14 @@ mod tests {
     use crate::sim::{Sim, DT};
     use m7_physics::nalgebra::Point3;
 
-    const CARS: [(&str, CarKind, bool); 6] = [
+    const CARS: [(&str, CarKind, bool); 7] = [
         ("roadster", CarKind::Roadster, false),
         ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
         ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
         ("city car", CarKind::CityCar, false),
         ("cup hatchback", CarKind::CupHatchback, false),
         ("saloon", CarKind::Saloon, false),
+        ("bus", CarKind::Bus, false),
     ];
 
     fn sim_for(kind: CarKind, lever: bool) -> Sim {
