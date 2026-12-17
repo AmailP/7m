@@ -485,6 +485,29 @@ git commit -m "runs: a start box on the loop, runs armed from the box, no lap wi
 
 ---
 
+### Task 4b: A challenge comes alive at its start (spec addendum, goals 11-13)
+
+Runs after Task 4 (needs `Phase::Armed` and `arm`). Read the spec's addendum first; its three goals are this task's requirements.
+
+**Files:**
+- Modify: `crates/m7-app/src/sim.rs` (cones present per place), `crates/m7-app/src/course_run.rs` (arming waits for the fade), `crates/m7-app/src/courses.rs` (if a phase flag is needed), `crates/m7-app/src/world.rs` (cone fade, chequered lines, the start marker), `crates/m7-app/src/test_yard.rs` and `crates/m7-app/src/circuit.rs` (the line positions as data), the minimap module (gold start dots)
+- Test: those files' tests modules
+
+**Interfaces:**
+- Produces:
+  ```rust
+  // courses or course_run
+  pub const CONE_FADE_S: f64 = 1.0; // design choice
+  /// Whether a place's challenge cones are out, and how far they have faded in (0..1).
+  pub fn cones_out(runs: &Runs, place: Place) -> Option<f64>;
+  ```
+- Physics: a cone that is not out is neither stepped nor touched by the car (it does not exist for contact); it becomes touchable when its fade starts (rising from 0.5 m below the ground to its spot; it cannot hurt a car standing in the box because no challenge cone is within the start box). The lot's cones never change. The self-test drives in the lot only: its lines must not change.
+
+- [ ] **Step 1: Failing tests:** `challenge_cones_wait_for_the_run` (yard cones absent while Idle and Ready; arming starts the fade; Armed only after `CONE_FADE_S`; a car driven through a yard cone's spot while Idle feels nothing), `knocked_cones_stay_until_you_leave` (after Done, a knocked cone stays; leaving the yard's bounds fades them out and puts them back), `restart_puts_cones_back_at_once`, `lot_cones_are_always_out`, and a mesh or data test that the yard and loop each have one chequered start line and one chequered finish line (the loop's being the same line).
+- [ ] **Step 2: Implement.** Fade: per-cone alpha and a rise; materials alpha-blended only while fading, opaque otherwise (no cost when idle). Start marker: a vertical additive light column (a cylinder or crossed quads, gold, alpha falling with height) over each start box and a small board mesh with "START" (painted texture or the existing label painter), visible while the place's run is Idle or Ready, pulsing in Ready. Chequered lines: squares of 0.5 m in black and white paint across the line's width, replacing the plain line at those spots. Minimap: a gold dot at each start box.
+- [ ] **Step 3: Verify:** the tests above, the full m7-app suite, the self-test diffed against the baseline (no line may change), the web build compiles. Render offscreen pictures (1600x900, `M7_SNAPSHOT_AT_FRAME=999999`): the yard's start box from the car, the loop's start, and a frame mid-fade; look at each and fix until right. Report frame cost of the marker and the fade.
+- [ ] **Step 4: Commit** `runs: start markers, chequered lines, challenge cones fade in` with the trailer.
+
 ### Task 5: "Who's driving?" prompt
 
 **Files:**

@@ -174,3 +174,30 @@ it compares, and want another go. Knocked cones also vanish, which looks broken.
 - Keys: start on Y and D-pad down, car's own control on X (and J) and D-pad left, restart
   on D-pad up. Proposed in conversation, not yet confirmed.
 - The record is computed from the cars' rows, not stored.
+
+## Addendum, 18 Dec: a challenge comes alive at its start
+
+The owner's goal for the finished feature: spots where the challenges can start, start and
+finish lines, and the cones appearing with a fade-in as the challenge begins; fun graphics,
+informative, clean, complete, helpful.
+
+11. **A start spot you can find.** Each place's start box (yard and loop) carries a marker
+    seen from a distance while no run is under way: a soft column of light over the box and
+    a "START" board beside it, both in the HUD's gold. It pulses gently when the car is
+    stopped in the box (Ready), and goes away while the run is Armed or Running. The
+    minimap shows a gold dot at each start box.
+12. **Start and finish lines.** Painted chequered lines: the yard's start line at the box's
+    exit edge and its finish across the last bay (the gap between the parked cars); the
+    loop's start/finish line between its posts. The existing plain lines there are replaced,
+    not doubled.
+13. **The cones come with the challenge.** A challenge's own cones (yard and loop; never the
+    lot's training cones) are not there while no run is armed: not drawn, not touched. When
+    the run is armed (after "Who's driving?"), they rise out of the ground and fade in over
+    about one second (`CONE_FADE_S`, a design choice), and only then is the run Armed and
+    the readout says go. After the finish, knocked cones stay where they lie until the
+    driver leaves the place (out of its bounds) or arms a new run; then they fade out and
+    are put back. The restart key puts them back at once, as now.
+
+Calls made without the owner for this addendum: the column of light and the board (rather
+than an arch or flags), gold to match the HUD, one second of fade, cones fading out on
+leaving rather than staying out for good.
