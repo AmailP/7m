@@ -159,6 +159,13 @@ pub fn car_names() -> Vec<String> {
 pub fn scene_names() -> Vec<String> {
     SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
 }
+fn reverse_view_names() -> Vec<String> {
+    crate::camera::ReverseView::ALL
+        .iter()
+        .map(|r| r.key().to_string())
+        .collect()
+}
+
 fn quality_names() -> Vec<String> {
     let mut v: Vec<String> = crate::quality::Preset::ALL
         .iter()
@@ -405,6 +412,19 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| one_of(v, &quality_names(), v.trim().eq_ignore_ascii_case("auto") || crate::quality::Preset::parse(v).is_some()),
         example: "--quality low",
+    },
+    Opt {
+        name: "--reverse-view",
+        short: None,
+        takes: Takes::Value("V"),
+        group: Group::Window,
+        about: "What the chase camera does while reversing, this run: turn round to look the\n\
+                way the car goes, rise overhead, or stay behind the car (off).",
+        values: || reverse_view_names().join(", "),
+        default: "the choice last made in the drawer, else turn; screenshot and bench runs: turn",
+        needs: None,
+        check: |v| one_of(v, &reverse_view_names(), crate::camera::ReverseView::parse(v).is_some()),
+        example: "--reverse-view overhead",
     },
     Opt {
         name: "--size",
@@ -716,6 +736,19 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: any,
         example: "--screenshot out.png --autodrive --frames 900",
+    },
+    Opt {
+        name: "--autodrive-reverse",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Shots,
+        about: "The car selects reverse and backs straight up at about 1.5 m/s (pictures of the\n\
+                reverse view).",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--screenshot out.png --at 26,222,90,free --autodrive-reverse --frames 360",
     },
     Opt {
         name: "--rewind",

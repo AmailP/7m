@@ -432,7 +432,9 @@ fn run(args: Vec<String>) {
     let frames: u32 = arg_value(&args, "--frames")
         .and_then(|v| v.parse().ok())
         .unwrap_or(240);
-    let autodrive = args.iter().any(|a| a == "--autodrive") || bench.is_some();
+    let reverse_drive = args.iter().any(|a| a == "--autodrive-reverse");
+    input::set_autodrive_reverse(reverse_drive);
+    let autodrive = args.iter().any(|a| a == "--autodrive") || reverse_drive || bench.is_some();
     let (width, height) = arg_value(&args, "--size")
         .and_then(|v| cli::size_from(&v))
         .unwrap_or((1600, 900));
@@ -789,6 +791,7 @@ fn run(args: Vec<String>) {
     if let Some(h) = arg_value(&args, "--top-height").and_then(|v| v.parse::<f32>().ok()) {
         cam.top_height = h.clamp(5.0, 3000.0);
     }
+    cam.reverse_from_args(&args, tool_run);
     app.insert_resource(cam);
     // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4|cup_hatchback`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
