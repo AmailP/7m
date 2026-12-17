@@ -254,7 +254,9 @@ the competent pace, straight across at 6, 9 and 14 m/s), with the windrows and, 
 time before them, without (`M7_TEST_NO_ROWS`, test builds only: no windrows, the land
 the old bottomless loam). `M7_TEST_ROW_H`, `M7_TEST_ROW_W` and `M7_TEST_ROW_VERGE` try
 other windrow sizes [m], `M7_TEST_RUT_D` another depth for the loop's ruts [m] (with
-`the_4x4_drives_the_loops_ruts_either_lever`):
+`the_4x4_drives_the_loops_ruts_either_lever`). These switches hold for the whole test
+process: the loop is built once (`Circuit::shared()`), so run them with a test filter
+and never mix two settings in one run:
 
 ```sh
 cargo test --release -p m7-app -- --ignored cuts_across_the_land --nocapture

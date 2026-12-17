@@ -141,11 +141,11 @@ const ROW_CLEAR: f64 = 4.0;
 /// photo: gravel and soil). The sandy loam stands in for it (no tabled gravel soil).
 const INFIELD_DEPTH: f64 = 0.05;
 /// The loop's ruts' depth [m], with the training area's track and bottoms (`RUT_TRACK`,
-/// `RUT_BOTTOM`) in its wet loam. ESTIMATE, chosen by test: the hatchback 4x4 (about
-/// 180 mm clearance) at the careful pace, lever in or out, drives them without its floor
-/// touching; at the training area's 20 cm it beached with the lever out, at 10 cm its
-/// floor scrapes (`course_tests::the_4x4_drives_the_loops_ruts_either_lever`). Ruts a
-/// hand's depth, as a dry track's are, rather than the training area's deep wet ones.
+/// `RUT_BOTTOM`) in its wet loam. A course-design choice, after the owner's note "too
+/// deep": the hatchback 4x4 (about 180 mm clearance) at the careful pace, lever in or
+/// out, drives them without its floor touching
+/// (`course_tests::the_4x4_drives_the_loops_ruts_either_lever`). Ruts a hand's depth, as
+/// a dry track's are, rather than the training area's deep wet ones.
 pub const LOOP_RUT_D: f64 = 0.08;
 /// Hill: loam layer depth [m] (a choice), grades, lengths.
 pub const LOAM_DEPTH: f64 = 0.10;

@@ -120,8 +120,9 @@ pub struct Runs {
     /// Where the car was at the last tick seen (x, z).
     last_pos: Option<[f64; 2]>,
     /// The line the car was last on in a place (`Course::line_at`; R from the land puts
-    /// it back on that one).
-    was_on: Option<&'static str>,
+    /// it back on that one), with the car's resets, car and scene counts then: any
+    /// teleport, reset, new car or scene since forgets it.
+    was_on: Option<(&'static str, (u32, u32, u32))>,
     /// Since when the car has been out of its run's place (sim time).
     out_since: Option<f64>,
     /// The cones' states (kept to fill each frame without allocating).
@@ -400,6 +401,7 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     }
     runs.built = Some(sim.scene_gen);
     runs.run = None;
+    runs.was_on = None;
     runs.note = None;
     runs.live = None;
     runs.coast = None;
@@ -447,13 +449,17 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
         return;
     }
     let o = observe(sim);
+    let stamp = (sim.resets, sim.car_gen, sim.scene_gen);
+    if runs.was_on.is_some_and(|w| w.1 != stamp) {
+        runs.was_on = None;
+    }
     if let Some(b) = runs
         .courses
         .iter()
         .find(|c| c.holds(o.pos))
         .and_then(|c| c.line_at(o.pos))
     {
-        runs.was_on = Some(b);
+        runs.was_on = Some((b, stamp));
     }
     if frame.reset {
         reset_on_course(runs, sim, o.pos);
@@ -498,6 +504,7 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
             runs.last_tick = None;
             runs.last_pos = None;
             runs.out_since = None;
+            runs.was_on = None;
             runs.coast_best = coast_best(runs, sim);
         }
         return;
@@ -812,7 +819,7 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         .filter_map(|i| sim.cones.get(course.cone_offset + i))
         .map(|c| [c.x.x, c.x.z])
         .collect();
-    let spot = course.safe_spot(at, step, &cones, runs.was_on);
+    let spot = course.safe_spot(at, step, &cones, runs.was_on.map(|w| w.0));
     match spot {
         Some((p, yaw, _)) => sim.teleport(p, yaw),
         None => sim.reset_in_place(),
@@ -853,7 +860,10 @@ fn update_runs(
     let frame = Frame {
         autodrive: flags.autodrive,
         wall_dt: if live { real.delta_secs_f64() } else { 0.0 },
-        reset: std::mem::take(&mut reset_ask.0) && live,
+        // (Paused too, as R off the places: the car is put down and, with a clock
+        // running, the 5 s counted; the clock stays held. Note mode and replays queue
+        // no R: `input`.)
+        reset: std::mem::take(&mut reset_ask.0) && !flags.frozen,
     };
     step_with(&mut runs, &mut sim.0, restart, frame);
 }

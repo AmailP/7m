@@ -1973,11 +1973,10 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   common compacted-fill side slope); berms concave over 2 m to a 35° wall 1.5 m high, a 1
   m top, the back at 1 : 1.5 (ESTIMATE after the brief's 30-40°, 1.5 m), tapering in over
   5 m; hill sandy loam 10 cm deep over firm ground (a choice); ruts with the training
-  area's track and bottoms in its wet loam but 8 cm deep (`LOOP_RUT_D`, ESTIMATE chosen
-  by test, after the owner's note "too deep": at the careful pace the 4x4, lever in or
+  area's track and bottoms in its wet loam but 8 cm deep (`LOOP_RUT_D`, a course-design
+  choice after the owner's note "too deep": at the careful pace the 4x4, lever in or
   out, drives them with its floor clear, `the_4x4_drives_the_loops_ruts_either_lever`;
-  20 cm beached it with the lever out, 10 cm scrapes its floor; the training area's own
-  20 cm ruts it gets through either way, scraping, about 1.6 kN on the floor, and keep
+  the training area's own 20 cm ruts it gets through either way, scraping, and they keep
   their depth); mud (15 cm over firm) and dry sand from the training area; moguls the twister's pitch with the holes
   filled, 30 cm high (a choice); log faces of 15, 20, 25 cm over 2 cm; the mud hairpin
   firm wet loam, 3 cm of the wet loam (Table 2.3's sandy loam at 43 % moisture) over a

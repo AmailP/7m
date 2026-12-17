@@ -803,7 +803,9 @@ challenge or split.
   that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
 - **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
-  facing the way round, at the nearest safe spot on the way: on the centre line of the
+  facing the way round, on the line it last drove (the track, or the B lane it was on),
+  at the safe spot nearest where the car is now, and never past a line it has not
+  crossed. In detail: the spot is on the centre line of the
   track or of a B line (in the Test Yard on the way through the challenges' start
   points), on firm level ground (not in the mud, the dry sand, the hill's loam or the
   splash's dip, not on a log step or the hill's slope; the clay lane and the hairpin's
@@ -819,7 +821,10 @@ challenge or split.
   out past the end and the station counts. Short of the next line it may put the car
   further along the way than it was: on the log steps' B line, for one, at a spot
   further along its own lane, still before the joker whose line counts. With the clock running each reset costs 5 s, counted in the
-  penalties, and the run goes on. Replay and rewind are unchanged. Elsewhere (the lot,
+  penalties, and the run goes on. R works while paused too, as everywhere: the car is
+  put down and the 5 s counted, the clock still held. After the car was moved some other
+  way (back to the start, a new car or scene) the line it drove before is forgotten: R
+  from the land then goes to the nearest line. Replay and rewind are unchanged. Elsewhere (the lot,
   the training area, the roads) R puts the car back on its wheels where it is.
 - **Best times** per place and per car (the time with its penalties) and the furthest
   station on the loop are kept in `best_times.json` (see
