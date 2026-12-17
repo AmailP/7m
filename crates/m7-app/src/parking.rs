@@ -546,20 +546,19 @@ impl<'a> Ctx<'a> {
             return None;
         }
         let plane = pose.4;
-        // (all four wheels on the ground: a long wheelbase over a dip or a crown rocks)
+        // (all four wheels on the ground: a long wheelbase over a dip or a crown rocks;
+        // each wheel where the tilted body puts it, a few centimetres in from its flat
+        // position on a slope, as it is drawn)
         let (xf, xr, track) = kind.axles();
+        let origin = Vec3::new(pose.0[0] as f32, pose.0[1] as f32, pose.0[2] as f32);
         for (a, b) in [
             (xf, -0.5 * track),
             (xf, 0.5 * track),
             (xr, -0.5 * track),
             (xr, 0.5 * track),
         ] {
-            let (a, b) = (a as f64, b as f64);
-            let q = [
-                c[0] + a * yaw.cos() + b * yaw.sin(),
-                c[1] - a * yaw.sin() + b * yaw.cos(),
-            ];
-            if (t.height_at(q[0], q[1]) - plane(q[0], q[1])).abs() > 0.025 {
+            let w = pose.1 * Vec3::new(a, 0.0, b) + origin;
+            if (t.height_at(w.x as f64, w.z as f64) - w.y as f64).abs() > 0.025 {
                 return None;
             }
         }
