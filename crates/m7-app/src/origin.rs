@@ -3,7 +3,8 @@
 //! render origin (x, z) kept near the car, so the GPU (f32) only ever sees coordinates
 //! within a couple of kilometres. When the car gets `REBASE_AT` from the origin it moves
 //! to the car's position snapped to `SNAP` m, and every drawn thing in render space is
-//! shifted by the difference in the same frame (no visible jump).
+//! shifted by the difference in the same frame (no visible jump). In the parking lot the
+//! origin stays at (0, 0) instead (`target`): the lot's own world is drawn unshifted.
 //!
 //! Static scene geometry is built in f32 world coordinates and made chunk-relative
 //! (exact), so its vertices are quantised to f32 world steps (at most 2 mm at 16 km).
@@ -69,8 +70,10 @@ pub fn snapped(x: f64, z: f64) -> [f64; 2] {
 /// scene: the car's snapped position, when the car is `REBASE_AT` from the origin or the
 /// scene changed. In the parking lot it stays at (0, 0): the lot's own world (`world`) is
 /// drawn in world coordinates, not shifted, and the lot and the places outside its walls
-/// lie within about 600 m of the centre, where f32 keeps 0.1 mm. (A start far out, such
-/// as `--at circuit-sand-berm` at x 440, used to move the origin under the lot's world.)
+/// lie within about 600 m of the centre, where f32 keeps 0.1 mm. A car driven several km
+/// out of the lot loses some render precision (f32 steps of about 0.24 mm at 2 km, 1 mm
+/// at 8 km): harmless, nothing is drawn out there. (A start far out, such as
+/// `--at circuit-sand-berm` at x 440, used to move the origin under the lot's world.)
 pub fn target(road: bool, x: f64, z: f64, o: [f64; 2], new_scene: bool) -> Option<[f64; 2]> {
     let n = if !road {
         [0.0, 0.0]
@@ -83,7 +86,7 @@ pub fn target(road: bool, x: f64, z: f64, o: [f64; 2], new_scene: bool) -> Optio
 }
 
 /// Move the origin when the car is far from it (or the scene changed) and shift the
-/// render-space state: tagged entities and the camera (the replay buffer and the skid
+/// render-space state (on a road scene; in the lot it stays at (0, 0), `target`): tagged entities and the camera (the replay buffer and the skid
 /// marks keep world coordinates and are placed again for the new origin).
 pub fn rebase(
     sim: Res<crate::SimRes>,
@@ -141,5 +144,10 @@ mod tests {
             Some([1024.0, 0.0])
         );
         assert_eq!(target(true, 1100.0, 0.0, [1024.0, 0.0], true), None);
+        // Far out on a road scene, the scene unchanged: the snap is a new origin.
+        assert_eq!(
+            target(true, 15_200.0, -2_300.0, [14_080.0, -2_048.0], false),
+            Some([15_104.0, -2_304.0])
+        );
     }
 }

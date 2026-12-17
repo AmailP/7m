@@ -1,7 +1,7 @@
 //! 7m. Bevy front end for `m7-physics`.
 //!
 //! `7m` opens the game; the command-line options are listed, checked and explained in one
-//! table, `cli::OPTIONS` (`7m --help` prints it).
+//! list, `cli::all()` (`7m --help` prints it): the game's own options and the cars'.
 //!
 //! User files (bindings, setups, last drive) live in a per-user folder, see `paths`.
 
@@ -442,25 +442,30 @@ fn run(args: Vec<String>) {
         .filter(|w| telemetry::WINDOWS.contains(w))
         .unwrap_or(30.0);
 
+    // The car: `--car` for this run, else the saved choice (tool runs: the roadster unless
+    // `--car`); a choice made in a tool run is not saved.
+    let tool_run = screenshot.is_some() || bench.is_some();
+    let car_kind = cars::from_args(&args, tool_run);
+    // A flag two cars share goes to the run's car: its value must be one of that car's.
+    // (Checked here, with only the saved choice read: a refused run touches no folder.)
+    if let Err(e) = cars::options::check_args(&args, car_kind) {
+        cli::fail(&e);
+    }
+
     paths::prepare();
     let graphics = quality::from_args(
         &args,
         screenshot.is_some() || bench.is_some(),
         screenshot.is_some(),
     );
-    // The car: `--car` for this run, else the saved choice (tool runs: the roadster unless
-    // `--car`); a choice made in a tool run is not saved.
-    let tool_run = screenshot.is_some() || bench.is_some();
-    let car_kind = cars::from_args(&args, tool_run);
-    // The city car's options: saved with the car chosen, or for this run (`--paint NAME`,
-    // `--no-shift-assist`, `--sunroof open|closed`).
-    let city_options = cars::options_from_args(&args, tool_run);
-    cars::set_city_paint(city_options.paint);
-    cars::set_city_sunroof(city_options.sunroof_open);
-    // The cup hatchback's options: saved with the car chosen, or for this run (`--livery`,
-    // `--tyres`, `--engine`).
-    let cup_options = cars::cup_options_from_args(&args, tool_run, car_kind);
-    cars::set_cup_livery(cup_options.livery);
+    // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
+    // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
+    // open|closed`; the cup hatchback's `--livery`, `--tyres`, `--engine`). Those of the
+    // run's store (paint, roof) now; the sim's below.
+    let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
+    for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
+        cars::options::put_stored(kind, values);
+    }
 
     // The help: on the PC at every start (tool runs: with `--help-overlay`); on the touch
     // layer at the first start only (`touch.json`), tool runs as on the PC.
@@ -662,17 +667,10 @@ fn run(args: Vec<String>) {
         }
     }
 
-    app.world_mut()
-        .resource_mut::<SimRes>()
-        .0
-        .set_shift_assist(city_options.shift_assist);
     {
+        // (The options the sim holds: who changes gear, the parts a car keeps.)
         let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
-        sim.cup_tyres = cup_options.tyres;
-        sim.cup_engine = cup_options.engine;
-    }
-    if car_kind != cars::CarKind::Roadster {
-        app.world_mut().resource_mut::<SimRes>().0.set_car(car_kind);
+        cars::options::start(sim, car_kind, &car_options);
     }
 
     // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
@@ -729,7 +727,7 @@ fn run(args: Vec<String>) {
         }
     }
     // (Options the command line set, `--setup` among them, are for this run: not saved.)
-    app.world_mut().resource_mut::<SimRes>().0.cup_options_changed = false;
+    cars::options::clear_changed(&mut app.world_mut().resource_mut::<SimRes>().0);
 
     // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
     // controller, keyboard).

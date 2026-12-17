@@ -1,14 +1,18 @@
-//! The command line: one table of every option, `OPTIONS`. The same table checks the
-//! arguments before the game starts (`check`: an unknown option, a missing value or a bad
-//! value is an error, never ignored) and writes `--help` (`help_text`), so the two cannot
-//! drift apart. The names an option accepts come from the code that reads them (the car
-//! list, the scene list, the palette, the drawer's tabs, ...), not from a copy here.
+//! The command line: one list of every option, `all()`: the game's own in the table
+//! `OPTIONS`, and the cars' option flags (`--paint`, `--tyres`, ...) from the cars'
+//! descriptors (`cars::options::Flag`: a car's flag, its value names, its help lines and
+//! its example are written with the car, never here). The same list checks the arguments
+//! before the game starts (`check`: an unknown option, a missing value or a bad value is
+//! an error, never ignored) and writes `--help` (`help_text`), so the two cannot drift
+//! apart. The names an option accepts come from the code that reads them (the car list,
+//! the scene list, the palette, the drawer's tabs, ...), not from a copy here.
 //!
 //! Checks that need the game's world (an `--at` place name on a road scene, a `--setup`
 //! name, a road scene's file) are made when the world is built, in `main`, and fail the
 //! same way (`fail`).
 
-use crate::cars::{self, CarKind};
+use crate::cars::options::{self, Flag};
+use crate::cars::CarKind;
 use crate::scene::SceneId;
 
 /// What an option takes after it.
@@ -154,31 +158,6 @@ pub fn car_names() -> Vec<String> {
 }
 pub fn scene_names() -> Vec<String> {
     SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
-}
-fn paint_names() -> Vec<String> {
-    crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS]
-        .iter()
-        .map(|(n, _)| n.replace('_', "-"))
-        .collect()
-}
-fn palette_names() -> Vec<String> {
-    crate::vehicles::PALETTE
-        .iter()
-        .map(|(n, _)| n.replace('_', "-"))
-        .collect()
-}
-fn cup_engine_names() -> Vec<String> {
-    CarKind::CupHatchback
-        .engines()
-        .iter()
-        .map(|(c, _)| c.to_string())
-        .collect()
-}
-fn cup_tyre_names() -> Vec<String> {
-    crate::tuning::CupTyres::ALL
-        .iter()
-        .map(|t| crate::tuning::cup_tyres_key(*t).to_string())
-        .collect()
 }
 fn quality_names() -> Vec<String> {
     let mut v: Vec<String> = crate::quality::Preset::ALL
@@ -342,9 +321,9 @@ fn scene_values() -> String {
         .join("\n")
 }
 
-/// Every option the game reads. Add a new option here, with its check and example: the
-/// help and the checks follow, and a test fails for an option read in the code but missing
-/// here.
+/// Every option the game reads, bar the cars' option flags (`all` adds those from the
+/// cars' descriptors). Add a new option here, with its check and example: the help and the
+/// checks follow, and a test fails for an option read in the code but missing from `all`.
 pub static OPTIONS: &[Opt] = &[
     // --- where and how to start
     Opt {
@@ -412,81 +391,6 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: not_negative,
         example: "--scene tusa-cefalu --road-roughness 0.5",
-    },
-    // --- the car's options
-    Opt {
-        name: "--paint",
-        short: None,
-        takes: Takes::Value("NAME"),
-        group: Group::Car,
-        about: "The city car's paint this run.",
-        values: || paint_names().join(", "),
-        default: "the paint last chosen in the drawer",
-        needs: None,
-        check: |v| one_of(v, &paint_names(), cars::paint_by_name(&v.replace('-', "_")).is_some()),
-        example: "--car city-car --paint ivory",
-    },
-    Opt {
-        name: "--no-shift-assist",
-        short: None,
-        takes: Takes::Nothing,
-        group: Group::Car,
-        about: "The city car's gearbox by hand this run: the lever does only what you do, you\n\
-                match the revs (docs/manual.md).",
-        values: none,
-        default: "the shift assist as last left in the drawer",
-        needs: None,
-        check: any,
-        example: "--car city-car --no-shift-assist",
-    },
-    Opt {
-        name: "--sunroof",
-        short: None,
-        takes: Takes::Value("STATE"),
-        group: Group::Car,
-        about: "The city car's fabric roof this run.",
-        values: || "open, closed".into(),
-        default: "as it was last left",
-        needs: None,
-        check: |v| one_of(v, &["open".into(), "closed".into()], cars::sunroof_by_name(v).is_some()),
-        example: "--car city-car --sunroof open",
-    },
-    Opt {
-        name: "--livery",
-        short: None,
-        takes: Takes::Value("COLOUR"),
-        group: Group::Car,
-        about: "The cup hatchback's livery this run: a palette colour by name or number\n\
-                (0 to 15; a larger number goes round again), two-tone with white.",
-        values: || palette_names().join(", "),
-        default: "the livery last chosen in the drawer (red)",
-        needs: None,
-        check: |v| one_of(v, &palette_names(), cars::livery_by_name(v).is_some()),
-        example: "--car cup-hatchback --livery sea-blue",
-    },
-    Opt {
-        name: "--tyres",
-        short: None,
-        takes: Takes::Value("SET"),
-        group: Group::Car,
-        about: "The cup hatchback's tyres this run.",
-        values: || cup_tyre_names().join(", "),
-        default: "as last fitted (slick)",
-        needs: None,
-        check: |v| one_of(v, &cup_tyre_names(), crate::tuning::cup_tyres_by_key(v).is_some()),
-        example: "--car cup-hatchback --tyres road",
-    },
-    Opt {
-        name: "--engine",
-        short: None,
-        takes: Takes::Value("CODE"),
-        group: Group::Car,
-        about: "The cup hatchback's engine this run: the cup engine or the free intake.",
-        values: || cup_engine_names().join(", "),
-        default: "as last fitted (1.6c)",
-        needs: None,
-        check: |v| one_of(v, &cup_engine_names(), cars::cup_engine_by_code(v).is_some()),
-        example: "--car cup-hatchback --engine 1.6f",
     },
     // --- window, graphics and panels
     Opt {
@@ -1096,13 +1000,142 @@ pub static OPTIONS: &[Opt] = &[
     },
 ];
 
+/// An option as the command line lists and checks it: one of `OPTIONS`, or an option
+/// flag of the cars (`cars::options::Flag`).
+pub struct Listed {
+    pub name: &'static str,
+    pub short: Option<&'static str>,
+    pub takes: Takes,
+    pub group: Group,
+    pub about: String,
+    pub default: String,
+    pub needs: Option<&'static str>,
+    pub example: String,
+    /// The table's entry; None: a flag of the cars' options, read from their descriptors.
+    fixed: Option<&'static Opt>,
+}
+
+/// `values` joined without repeats, in order.
+fn joined(values: impl Iterator<Item = &'static str>, with: &str) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for v in values {
+        if !seen.contains(&v) {
+            seen.push(v);
+        }
+    }
+    seen.join(with)
+}
+
+impl Listed {
+    fn fixed(o: &'static Opt) -> Listed {
+        Listed {
+            name: o.name,
+            short: o.short,
+            takes: o.takes,
+            group: o.group,
+            about: o.about.to_string(),
+            default: o.default.to_string(),
+            needs: o.needs,
+            example: o.example.to_string(),
+            fixed: Some(o),
+        }
+    }
+
+    /// The cars' option flag `name`: what each car that has it says about it, in the
+    /// table's order (one car: its own words as they are).
+    fn flag(name: &'static str) -> Listed {
+        let owners = options::flag_owners(name);
+        let help = || owners.iter().map(|(_, f)| f.help());
+        Listed {
+            name,
+            short: None,
+            takes: match owners[0].1 {
+                Flag::Value { value, .. } => Takes::Value(value),
+                Flag::Switch { .. } => Takes::Nothing,
+            },
+            group: Group::Car,
+            about: joined(help().map(|h| h.about), "\n"),
+            default: joined(help().map(|h| h.default), "; "),
+            needs: None,
+            example: help().next().map_or("", |h| h.example).to_string(),
+            fixed: None,
+        }
+    }
+
+    /// The values a car flag takes: (car, names) for each car that has it.
+    fn flag_values(&self) -> Vec<(CarKind, Vec<String>)> {
+        options::flag_owners(self.name)
+            .into_iter()
+            .filter_map(|(k, f)| match f {
+                Flag::Value { names, .. } => Some((k, names(k))),
+                Flag::Switch { .. } => None,
+            })
+            .collect()
+    }
+
+    /// The values it accepts, as the help lists them (empty: see `about`). A flag two
+    /// cars share: one line per car.
+    pub fn values(&self) -> String {
+        if let Some(o) = self.fixed {
+            return (o.values)();
+        }
+        let per_car = self.flag_values();
+        match per_car.as_slice() {
+            [(_, names)] => names.join(", "),
+            _ => per_car
+                .iter()
+                .map(|(k, names)| format!("{}: {}", k.key(), names.join(", ")))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    }
+
+    /// Checks a value: `Err` says what is wrong. A car flag's value must be one that a
+    /// car with the flag takes (which car it goes to is settled once the run's car is
+    /// known, `cars::options::check_args`).
+    pub fn check(&self, v: &str) -> Result<(), String> {
+        if let Some(o) = self.fixed {
+            return (o.check)(v);
+        }
+        let taken = options::flag_owners(self.name)
+            .iter()
+            .any(|(_, f)| matches!(f, Flag::Value { parse, .. } if parse(v).is_some()));
+        let per_car = self.flag_values();
+        match per_car.as_slice() {
+            [(_, names)] => one_of(v, names, taken),
+            _ if taken => Ok(()),
+            _ => Err(format!(
+                "'{v}' is not one of: {}",
+                per_car
+                    .iter()
+                    .map(|(k, names)| format!("{}: {}", k.key(), names.join(", ")))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )),
+        }
+    }
+}
+
+/// Every option: the table's, then the cars' option flags (each name once; the help
+/// lists them under their own heading, in the cars' order).
+pub fn all() -> &'static [Listed] {
+    static ALL: std::sync::OnceLock<Vec<Listed>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        OPTIONS
+            .iter()
+            .map(Listed::fixed)
+            .chain(options::flag_names().into_iter().map(Listed::flag))
+            .collect()
+    })
+}
+
 /// Options whose values `--help` reads from files (the baked scenes, the setups folder):
 /// a missing value's message does not read them.
 const LISTED_FROM_FILES: [&str; 3] = ["--at", "--setup", "--scene"];
 
 /// The option called `name` (long or short form).
-pub fn find(name: &str) -> Option<&'static Opt> {
-    OPTIONS
+pub fn find(name: &str) -> Option<&'static Listed> {
+    all()
         .iter()
         .find(|o| o.name == name || o.short == Some(name))
 }
@@ -1125,7 +1158,7 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// The nearest option names to a mistyped one.
 fn suggest(name: &str) -> String {
-    let mut near: Vec<(usize, &str)> = OPTIONS
+    let mut near: Vec<(usize, &str)> = all()
         .iter()
         .map(|o| (distance(name, o.name), o.name))
         .filter(|(d, n)| *d <= 2 || (name.len() > 3 && n.starts_with(name)))
@@ -1138,7 +1171,7 @@ fn suggest(name: &str) -> String {
 }
 
 /// An option's argument as the help shows it: `--car NAME`, `--bench [S]`.
-fn usage_of(o: &Opt) -> String {
+fn usage_of(o: &Listed) -> String {
     let short = o.short.map(|s| format!("{s}, ")).unwrap_or_default();
     match o.takes {
         Takes::Nothing => format!("{short}{}", o.name),
@@ -1196,7 +1229,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
                     let values = if LISTED_FROM_FILES.contains(&o.name) {
                         String::new()
                     } else {
-                        (o.values)()
+                        o.values()
                     };
                     return Err(Wrong(format!(
                         "{} needs a value: {} {m}{}",
@@ -1219,7 +1252,8 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             },
         };
         if let Some(v) = value {
-            (o.check)(v).map_err(|e| Wrong(format!("{} {v}: {e}", o.name)))?;
+            o.check(v)
+                .map_err(|e| Wrong(format!("{} {v}: {e}", o.name)))?;
         }
     }
     for name in &seen {
@@ -1263,12 +1297,12 @@ pub fn help_text() -> String {
     );
     for g in Group::ALL {
         out += &format!("\n{}\n", g.title());
-        for o in OPTIONS.iter().filter(|o| o.group == g) {
+        for o in all().iter().filter(|o| o.group == g) {
             out += &format!("\n  {}\n", usage_of(o));
             for l in o.about.lines() {
                 out += &format!("      {}\n", l.trim());
             }
-            let values = (o.values)();
+            let values = o.values();
             if !values.is_empty() {
                 let mut lines = values.lines();
                 out += &format!("      values: {}\n", lines.next().unwrap_or(""));
@@ -1329,7 +1363,7 @@ mod tests {
     #[test]
     fn every_option_is_in_the_help_and_its_example_checks() {
         let help = help_text();
-        for o in OPTIONS {
+        for o in all() {
             assert!(
                 help.contains(&format!("\n  {}", usage_of(o))),
                 "{} missing from --help",
@@ -1346,12 +1380,53 @@ mod tests {
             }
         }
         // (names unique)
-        for (i, o) in OPTIONS.iter().enumerate() {
+        for (i, o) in all().iter().enumerate() {
             assert!(
-                OPTIONS[i + 1..].iter().all(|p| p.name != o.name),
+                all()[i + 1..].iter().all(|p| p.name != o.name),
                 "{} twice",
                 o.name
             );
+        }
+    }
+
+    /// Every flag of every car's options is in the list, under the cars' heading, with
+    /// the words its car gives it; cars that share a flag agree on whether it takes a
+    /// value.
+    #[test]
+    fn the_cars_flags_come_from_their_descriptors() {
+        for kind in CarKind::ALL {
+            for (_, flag) in options::flags(kind) {
+                let o = find(flag.name()).expect("a car's flag is listed");
+                assert_eq!(o.group, Group::Car, "{}", flag.name());
+                assert!(o.about.contains(flag.help().about), "{}", flag.name());
+                assert_eq!(
+                    matches!(flag, Flag::Value { .. }),
+                    o.takes != Takes::Nothing,
+                    "{}: the cars that share it differ on its value",
+                    flag.name()
+                );
+                if let Flag::Value { names, parse, .. } = flag {
+                    for n in names(kind) {
+                        assert!(parse(&n).is_some(), "{} {n}", flag.name());
+                        assert!(o.check(&n).is_ok(), "{} {n}", flag.name());
+                    }
+                    assert!(o.check("no-such-value").is_err(), "{}", flag.name());
+                }
+                // (the car's own example passes the whole check)
+                let ex: Vec<&str> = flag.help().example.split_whitespace().collect();
+                assert!(ex.contains(&flag.name()));
+                assert_eq!(check(&args(&ex)), Ok(()), "{}", flag.help().example);
+                assert_eq!(
+                    options::check_args(&args(&ex), kind),
+                    Ok(()),
+                    "{}",
+                    flag.help().example
+                );
+            }
+        }
+        // (none of them is written in the table)
+        for name in options::flag_names() {
+            assert!(OPTIONS.iter().all(|o| o.name != name), "{name}");
         }
     }
 
@@ -1362,13 +1437,15 @@ mod tests {
         for n in car_names()
             .into_iter()
             .chain(scene_names())
-            .chain(paint_names())
-            .chain(palette_names())
             .chain(quality_names())
             .chain(drawer_names())
             .chain(vehicle_names())
-            .chain(cup_engine_names())
-            .chain(cup_tyre_names())
+            .chain(
+                all()
+                    .iter()
+                    .flat_map(|o| o.flag_values())
+                    .flat_map(|(_, names)| names),
+            )
             .chain(CAMERAS.map(String::from))
             .chain(BODIES.map(String::from))
             .chain(crate::bench::OFF.map(String::from))
@@ -1380,7 +1457,7 @@ mod tests {
     }
 
     /// Every option the code reads (a `"--name"` literal anywhere in the game's sources)
-    /// is in the table, so in the help and the checks.
+    /// is in the list, so in the help and the checks.
     #[test]
     fn every_option_read_in_the_code_is_in_the_table() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1419,7 +1496,7 @@ mod tests {
         }
         assert!(
             missing.is_empty(),
-            "read in the code, not in cli::OPTIONS: {missing:?}"
+            "read in the code, not in cli::all(): {missing:?}"
         );
     }
 

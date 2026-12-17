@@ -1,16 +1,41 @@
 //! The cars a player can drive, and what the app needs to know about each beyond its
 //! physics (`m7_physics::cars`): its name, contact outline, camera positions, dials, engine
-//! note, steering-wheel turns, the engines it can take, its setups and how it is drawn.
+//! note, steering-wheel turns, the engines it can take, its setups, its options and how it
+//! is drawn.
+//!
+//! Each car is one descriptor (`CarDef`), built in the car's own file (`roadster`,
+//! `hatchback_4x4`, `city_car`, `cup_hatchback`, with its part of the self-test in its own
+//! folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
+//! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
 //!
 //! The choice is saved in `car.json` next to `graphics.json` (see `paths`) when made in the
 //! game (drawer row or the car key); `--car` (and the web page's `?car=`) applies to one
 //! run only, as `--quality` does. Tool runs (`--screenshot`, `--bench`, `--selftest`)
-//! never read or write it.
+//! never read or write it. The cars' options (`options`) are kept in the same file.
 
-use crate::contact::{cup_hatch_shape, CarShape, CITY_CAR_SHAPE, HATCH_4X4_SHAPE, ROADSTER_SHAPE};
+mod city_car;
+mod cup_hatchback;
+mod hatchback_4x4;
+pub mod options;
+mod roadster;
+#[cfg(test)]
+mod test_views;
+
+use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
+
+#[cfg(test)]
+pub use city_car::{paint_by_name, sunroof_by_name};
+#[cfg(test)]
+pub use cup_hatchback::livery_by_name;
+#[cfg(test)]
+pub use test_views::{
+    city_car_colour, city_options_now, city_sunroof_open, cup_options_from_args, cup_options_now,
+    load_cup_options_from, load_options_from, options_from_args, save_cup_options_to,
+    save_options_to, set_city_paint, set_city_sunroof, CityOptions, CupOptions,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CarKind {
@@ -28,6 +53,110 @@ pub enum CarKind {
     /// (unibody with a roll cage, struts in front, a twist-beam rear axle, an open
     /// differential, slicks).
     CupHatchback,
+}
+
+/// The car of files written before there was a choice of car (a setup or a recording
+/// without a `car`; the setups folder itself): the first, the roadster.
+pub const ORIGINAL: CarKind = CarKind::Roadster;
+
+/// The descriptors, in `CarKind::ALL`'s order (the car key and the drawer's Car row go
+/// round them in this order; the self-test runs them in it).
+static TABLE: [&CarDef; CarKind::ALL.len()] = [
+    &roadster::DEF,
+    &hatchback_4x4::DEF,
+    &city_car::DEF,
+    &cup_hatchback::DEF,
+];
+
+/// Everything the game knows about one car beyond its physics.
+pub struct CarDef {
+    pub kind: CarKind,
+    /// The name in `car.json`, `--car`, setups, recordings and the control channel.
+    pub key: &'static str,
+    /// The name shown to the player.
+    pub label: &'static str,
+    /// Its default setup (`m7_physics::cars`).
+    pub params: fn() -> CarParams,
+    /// The engines it can take: (code, label). The first is its default; a car with one
+    /// engine has no engine swap.
+    pub engines: &'static [(&'static str, &'static str)],
+    /// One of its engines by code (None: not one of its engines).
+    pub engine: fn(&str) -> Option<EngineParams>,
+    /// Its engines as named in the message for an unknown code (`CarKind::engine`).
+    pub engine_hint: &'static str,
+    /// Its choice of tyre sets (None: one set).
+    pub tyre_sets: Option<TyreSets>,
+    /// The contact outline (`contact`) for the parameters fitted.
+    pub shape: fn(&CarParams) -> &'static CarShape,
+    /// Where the cameras sit.
+    pub camera: fn() -> CarCamera,
+    /// The speedometer's full scale and its numbered step [km/h] (the rev counter's come
+    /// from the engine, `CarKind::dials`).
+    pub speedo: (f32, f32),
+    /// The synthesised engine note.
+    pub voice: EngineVoice,
+    /// Steering-wheel rotation lock to lock [deg] for the parameters fitted.
+    pub wheel_turn: fn(&CarParams) -> f64,
+    /// The road-wheel angle at full lock the autodrive steers by [rad] (None: the physics'
+    /// own, `Car::info().full_lock_deg`).
+    pub autodrive_full_lock: Option<fn(&CarParams) -> f64>,
+    /// Its own folder in the setups folder (None: the folder itself).
+    pub setups_subdir: Option<&'static str>,
+    /// Its built-in setups: (name, JSON text).
+    pub builtin_setups: &'static [(&'static str, &'static str)],
+    /// How it is drawn (`car_view`).
+    pub body: crate::car_view::Body,
+    /// Its palette colour (`vehicles::PALETTE`) when drawn from a vehicle model without a
+    /// paint option of its own (None: its paint option's, or its own model's).
+    pub paint: Option<usize>,
+    /// The tyre its wheels are drawn as, (radius, section width) [m] (None: the vehicle
+    /// model's wheels, which are the physics' size).
+    pub drawn_tyre: Option<fn(&CarParams) -> (f32, f32)>,
+    /// The axle whose wheel spin the traction aid watches.
+    pub traction_axle: Axle,
+    /// The tunables only it has (`tuning::all` adds them after the common ones, in the
+    /// table's order; shared ones such as `tuning::pressure_tunables` are built by the
+    /// same function for every car that has them).
+    pub tunables: fn() -> Vec<crate::tuning::Tunable>,
+    /// Common tunables it does not have beyond those `tuning::for_car` leaves out by its
+    /// parameters (its suspension, gearbox and differentials).
+    pub hidden_tunables: &'static [&'static str],
+    /// Tunables whose allowed range differs on it: (name, min, max).
+    pub tunable_ranges: &'static [(&'static str, f64, f64)],
+    /// Its options (`options`): the drawer's rows under the Car row, in this order.
+    pub options: &'static [options::CarOption],
+    /// Its part of the self-test (None: the run's own lines, the roadster's).
+    pub selftest: Option<fn(&mut crate::sim::Sim, &mut crate::selftest::Checker, CarKind)>,
+}
+
+/// A car's choice of tyre sets (`CarDef::tyre_sets`, `tuning::TyreChoice`): fitted parts
+/// like the engine, kept in a setup as `"tyres"`.
+pub struct TyreSets {
+    /// Each set's key in setups, `car.json` and on the control channel, in order (the
+    /// first is on its default setup).
+    pub keys: &'static [&'static str],
+    /// A set's name shown to the player.
+    pub name: fn(usize) -> &'static str,
+    /// The set on these parameters.
+    pub on: fn(&CarParams) -> usize,
+    /// Fit a set to these parameters.
+    pub fit: fn(&mut CarParams, usize),
+}
+
+/// An axle: the front wheels are 0 and 1, the rear 2 and 3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axle {
+    Front,
+    Rear,
+}
+
+impl Axle {
+    pub fn wheels(self) -> std::ops::Range<usize> {
+        match self {
+            Axle::Front => 0..2,
+            Axle::Rear => 2..4,
+        }
+    }
 }
 
 /// Where the cameras sit, in the chassis frame (X forward, Y up, Z right) [m].
@@ -70,6 +199,12 @@ pub struct EngineVoice {
     pub pulse: f32,
 }
 
+/// Steering-wheel turn from the steering gear: rack travel each way over rack per radian
+/// of steering wheel [deg lock to lock].
+pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
+    (2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs()).to_degrees()
+}
+
 impl CarKind {
     pub const ALL: [CarKind; 4] = [
         CarKind::Roadster,
@@ -78,24 +213,19 @@ impl CarKind {
         CarKind::CupHatchback,
     ];
 
+    /// The car's descriptor.
+    pub fn def(self) -> &'static CarDef {
+        TABLE[self as usize]
+    }
+
     /// The name in `car.json`, `--car` and the control channel.
     pub fn key(self) -> &'static str {
-        match self {
-            CarKind::Roadster => "roadster",
-            CarKind::Hatchback4x4 => "hatchback-4x4",
-            CarKind::CityCar => "city-car",
-            CarKind::CupHatchback => "cup-hatchback",
-        }
+        self.def().key
     }
 
     /// The name shown to the player.
     pub fn label(self) -> &'static str {
-        match self {
-            CarKind::Roadster => "roadster",
-            CarKind::Hatchback4x4 => "hatchback 4x4",
-            CarKind::CityCar => "city car",
-            CarKind::CupHatchback => "cup hatchback",
-        }
+        self.def().label
     }
 
     /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback` (also with `_` or a space).
@@ -110,25 +240,20 @@ impl CarKind {
         CarKind::ALL[(i + 1) % CarKind::ALL.len()]
     }
 
+    /// Whether this is the car of files written before there was a choice (`ORIGINAL`).
+    pub fn is_original(self) -> bool {
+        self == ORIGINAL
+    }
+
     /// The car's default setup.
     pub fn params(self) -> CarParams {
-        match self {
-            CarKind::Roadster => CarParams::roadster(),
-            CarKind::Hatchback4x4 => CarParams::hatchback_4x4(),
-            CarKind::CityCar => CarParams::city_car(),
-            CarKind::CupHatchback => CarParams::cup_hatchback(),
-        }
+        (self.def().params)()
     }
 
     /// The engines the car can take: (code, label). The first is its default; a car with
     /// one engine has no engine swap.
     pub fn engines(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            CarKind::Roadster => &[("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")],
-            CarKind::Hatchback4x4 => &[("0.97", "965 cc / 48 CV")],
-            CarKind::CityCar => &[("0.5", "499.5 cc twin / 18 CV")],
-            CarKind::CupHatchback => &[("1.6c", "1.6 cup / 130 bhp"), ("1.6f", "1.6 free intake / 168 bhp")],
-        }
+        self.def().engines
     }
 
     /// Whether the engine key and the drawer's engine row do anything.
@@ -138,84 +263,27 @@ impl CarKind {
 
     /// One of the car's engines by code.
     pub fn engine(self, code: &str) -> Result<EngineParams, String> {
-        match (self, code) {
-            (CarKind::Roadster, "2.0") => Ok(EngineParams::i4_2000()),
-            (CarKind::Roadster, "1.6") => Ok(EngineParams::i4_1600()),
-            (CarKind::Roadster, _) => Err(format!(
-                "unknown engine '{code}': use \"2.0\" (2.0 l / 180 bhp) or \"1.6\" (1.6 l / 135 bhp)"
-            )),
-            (CarKind::Hatchback4x4, "0.97") => Ok(m7_physics::cars::hatchback_4x4::engine()),
-            (CarKind::Hatchback4x4, _) => Err(format!(
-                "the hatchback 4x4 has one engine (\"0.97\", 965 cc / 48 CV), not '{code}'"
-            )),
-            (CarKind::CityCar, "0.5") => Ok(m7_physics::cars::city_car::engine()),
-            (CarKind::CityCar, _) => Err(format!(
-                "the city car has one engine (\"0.5\", 499.5 cc twin / 18 CV), not '{code}'"
-            )),
-            (CarKind::CupHatchback, "1.6c") => Ok(m7_physics::cars::cup_hatchback::cup_engine()),
-            (CarKind::CupHatchback, "1.6f") => Ok(m7_physics::cars::cup_hatchback::cup_engine_free_intake()),
-            (CarKind::CupHatchback, _) => Err(format!(
-                "unknown engine '{code}': use \"1.6c\" (cup, 130 bhp) or \"1.6f\" (free intake, 168 bhp)"
-            )),
-        }
+        let d = self.def();
+        (d.engine)(code).ok_or_else(|| {
+            if self.engine_swap() {
+                format!("unknown engine '{code}': use {}", d.engine_hint)
+            } else {
+                format!(
+                    "the {} has one engine ({}), not '{code}'",
+                    d.label, d.engine_hint
+                )
+            }
+        })
     }
 
-    /// The contact outline (`contact`).
+    /// The contact outline (`contact`) on its default setup (`CarDef::shape` follows the
+    /// parameters fitted: the cup hatchback's tyres).
     pub fn shape(self) -> &'static CarShape {
-        match self {
-            CarKind::Roadster => &ROADSTER_SHAPE,
-            CarKind::Hatchback4x4 => &HATCH_4X4_SHAPE,
-            CarKind::CityCar => &CITY_CAR_SHAPE,
-            // (On its default slicks; `Sim` asks for the set fitted.)
-            CarKind::CupHatchback => cup_hatch_shape(crate::tuning::CupTyres::Slick),
-        }
+        (self.def().shape)(&self.params())
     }
 
     pub fn camera(self) -> CarCamera {
-        match self {
-            // Driver's eyes in the right-hand seat, inside the helmet.
-            CarKind::Roadster => CarCamera {
-                chase_back: 6.0,
-                chase_up: 2.1,
-                chase_look: 0.7,
-                chase_ahead: 2.0,
-                eye: [-0.27, 0.97, 0.24],
-            },
-            // A taller car: the chase camera a little further back and higher. The driver
-            // sits on the left (left-hand drive), eyes about 1.17 m off the ground under
-            // the 1.46 m roof, 0.5 m behind the windscreen's top and 0.6 m behind the
-            // steering wheel (`car_view`).
-            CarKind::Hatchback4x4 => CarCamera {
-                chase_back: 6.6,
-                chase_up: 2.4,
-                chase_look: 0.9,
-                chase_ahead: 2.0,
-                eye: [-0.28, 1.17, -0.33],
-            },
-            // A very small car: the chase camera closer and lower. The driver sits on the
-            // left, low and close to the screen: the eyes about 1.11 m off the ground
-            // under the 1.32 m roof, 0.44 m behind the screen's top edge and 0.67 m behind
-            // its base (`car_view::city`; the model's frame is 0.065 m ahead of the
-            // chassis frame and 0.015 m above it).
-            CarKind::CityCar => CarCamera {
-                chase_back: 5.2,
-                chase_up: 1.9,
-                chase_look: 0.7,
-                chase_ahead: 2.0,
-                eye: crate::car_view::CITY_EYE,
-            },
-            // A low car: the chase camera a little lower than the hatchback's. The driver
-            // sits on the left in a race seat, low and back: the eyes about 1.05 m off the
-            // ground under the 1.34 m roof (helmet clear of the cage's roof bars), about
-            // 0.5 m behind the steering wheel's centre (`cup_cabin`).
-            CarKind::CupHatchback => CarCamera {
-                chase_back: 6.3,
-                chase_up: 2.1,
-                chase_look: 0.8,
-                chase_ahead: 2.0,
-                eye: crate::cup_cabin::eye(),
-            },
-        }
+        (self.def().camera)()
     }
 
     /// The dials, from the car's default engine and gearbox: the rev counter's full scale
@@ -224,16 +292,7 @@ impl CarKind {
     pub fn dials(self) -> Dials {
         let p = self.params();
         let lim = p.engine.limiter_rpm as f32;
-        let (speedo_max, speedo_major) = match self {
-            CarKind::Roadster => (240.0, 40.0),
-            // Top speed about 135 km/h.
-            CarKind::Hatchback4x4 => (160.0, 20.0),
-            // Top speed about 95 km/h; the car's own speedometer reads to 120.
-            CarKind::CityCar => (120.0, 20.0),
-            // Top speed about 213 km/h on the cup engine (power-limited; fifth reaches
-            // about 226 at the limiter).
-            CarKind::CupHatchback => (240.0, 40.0),
-        };
+        let (speedo_max, speedo_major) = self.def().speedo;
         Dials {
             tacho_max: ((lim + 400.0) / 1000.0).ceil() * 1000.0,
             redline: lim - 300.0,
@@ -244,83 +303,34 @@ impl CarKind {
     }
 
     pub fn voice(self) -> EngineVoice {
-        match self {
-            // The 2.0 l twin-cam on open exhausts: deep, burbling, hard-edged on load.
-            CarKind::Roadster => EngineVoice {
-                orders: [0.55, 0.30, 0.18, 0.15],
-                edge: 3.0,
-                hiss: 0.25,
-                volume: 0.18,
-                pulse: 0.0,
-            },
-            // A small pushrod four on a silenced exhaust: thinner and buzzier (more of the
-            // higher orders), hardly any burble, softer on load, quieter.
-            CarKind::Hatchback4x4 => EngineVoice {
-                orders: [0.50, 0.40, 0.24, 0.05],
-                edge: 1.6,
-                hiss: 0.14,
-                volume: 0.15,
-                pulse: 0.0,
-            },
-            // The air-cooled twin, both pistons rising together: one firing each crank
-            // revolution, so the note sits an octave under a four's at the same speed, each
-            // beat heard on its own at low speed (the pulses), with the fan's and the
-            // valve gear's clatter over it (more hiss), soft on load.
-            CarKind::CityCar => EngineVoice {
-                // (Firing evenly: nothing at half the firing frequency.)
-                orders: [0.62, 0.34, 0.20, 0.0],
-                edge: 2.2,
-                hiss: 0.30,
-                volume: 0.17,
-                pulse: 0.55,
-            },
-            // The race four on a free tubular exhaust: the roadster's open-pipe hardness and
-            // more (a rasp on load), louder, more induction noise through the single
-            // throttle; firing evenly (no half order).
-            CarKind::CupHatchback => EngineVoice {
-                orders: [0.55, 0.36, 0.24, 0.0],
-                edge: 3.6,
-                hiss: 0.30,
-                volume: 0.21,
-                pulse: 0.0,
-            },
-        }
+        self.def().voice
     }
 
-    /// Steering-wheel rotation lock to lock [deg]: the roadster keeps the input shaping's
-    /// own figure (`shaping::WHEEL_TURN`); the others from their steering gear (rack travel
-    /// each way over rack per radian of steering wheel), about 3.5 turns on the hatchback.
+    /// Steering-wheel rotation lock to lock [deg].
     pub fn wheel_turn_deg(self, p: &CarParams) -> f64 {
-        match self {
-            CarKind::Roadster => crate::shaping::WHEEL_TURN,
-            _ => (2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs()).to_degrees(),
-        }
+        (self.def().wheel_turn)(p)
     }
 
     /// The car's own folder in the setups folder (the roadster's setups are the folder
     /// itself, as before there was a second car).
     pub fn setups_subdir(self) -> Option<&'static str> {
-        match self {
-            CarKind::Roadster => None,
-            CarKind::Hatchback4x4 => Some("hatchback-4x4"),
-            CarKind::CityCar => Some("city-car"),
-            CarKind::CupHatchback => Some("cup-hatchback"),
+        self.def().setups_subdir
+    }
+
+    /// The vehicle model it is drawn from (`vehicles`), and in which palette colour; None:
+    /// its own model (`car_view`).
+    pub fn prop(self) -> Option<(VehicleKind, usize)> {
+        match self.def().body {
+            crate::car_view::Body::Vehicle(kind, _) => Some((kind, self.paint())),
+            crate::car_view::Body::Own(_) => None,
         }
     }
 
-    /// The vehicle prop it is drawn from (`vehicles`), and in which palette colour; None:
-    /// its own model (`car_view`).
-    pub fn prop(self) -> Option<(VehicleKind, usize)> {
-        match self {
-            CarKind::Roadster => None,
-            // Red.
-            CarKind::Hatchback4x4 => Some((VehicleKind::Hatchback4x4, 2)),
-            // Red too (`CITY_CAR_COLOUR`; `M7_CAR_COLOUR` paints a screenshot run's car
-            // another palette colour).
-            CarKind::CityCar => Some((VehicleKind::CityCar, city_car_colour())),
-            // Its livery by palette index (`vehicles::cup_livery`; `cup_livery`).
-            CarKind::CupHatchback => Some((VehicleKind::CupHatchback, cup_livery())),
-        }
+    /// Its paint for this run: its paint option's (`options::Role::Paint`), else its own.
+    pub fn paint(self) -> usize {
+        options::paint(self)
+            .or(self.def().paint)
+            .unwrap_or_default()
     }
 
     /// The gearbox has no synchromesh (`m7_physics::driveline::CrashBox`).
@@ -353,7 +363,7 @@ pub fn load_saved_from(path: &std::path::Path) -> Option<CarKind> {
     from_json(&crate::store::read_to_string(path).ok()?)
 }
 
-/// Save the car chosen; the file's other entries (the options below) are kept.
+/// Save the car chosen; the file's other entries (the options) are kept.
 pub fn save_to(path: &std::path::Path, kind: CarKind) -> Result<(), String> {
     save_entry(path, "car", serde_json::json!(kind.key()))
 }
@@ -379,180 +389,21 @@ fn save_entry(path: &std::path::Path, key: &str, value: serde_json::Value) -> Re
     crate::store::write(path, &text).map_err(|e| format!("cannot save {}: {e}", path.display()))
 }
 
-/// The city car's options, kept in `car.json` with the car chosen: whether its gearbox is
-/// shifted for the driver (double declutching and matching the revs; on unless turned
-/// off), its paint (a `vehicles::PALETTE` name) and whether its fabric roof is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CityOptions {
-    pub shift_assist: bool,
-    pub paint: usize,
-    pub sunroof_open: bool,
+/// The sunroof key on a car of `kind`: a roof that opens (`options::Role::Roof`) opens or
+/// closes (true); a car without one has none and nothing changes (false).
+pub fn toggle_sunroof(kind: CarKind) -> bool {
+    options::toggle_roof(kind)
 }
 
-impl Default for CityOptions {
-    fn default() -> Self {
-        CityOptions {
-            shift_assist: true,
-            paint: CITY_CAR_COLOUR,
-            sunroof_open: false,
-        }
-    }
-}
-
-/// The city car's paint unless another is chosen: red.
-pub const CITY_CAR_COLOUR: usize = 2;
-
-/// The saved options (the defaults for anything missing or unreadable). A paint outside
-/// the city car's period colours (`vehicles::CLASSIC_COLOURS`) is not taken.
-pub fn load_options_from(path: &std::path::Path) -> CityOptions {
-    let mut o = CityOptions::default();
-    let Some(v) = crate::store::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-    else {
-        return o;
-    };
-    if let Some(a) = v["shift_assist"].as_bool() {
-        o.shift_assist = a;
-    }
-    if let Some(i) = v["city_car_paint"].as_str().and_then(paint_by_name) {
-        o.paint = i;
-    }
-    if let Some(open) = v["sunroof"].as_str().and_then(sunroof_by_name) {
-        o.sunroof_open = open;
-    }
-    o
-}
-
-/// The fabric roof's state by name: `open` or `closed`.
-pub fn sunroof_by_name(name: &str) -> Option<bool> {
-    match name.trim() {
-        "open" => Some(true),
-        "closed" => Some(false),
-        _ => None,
-    }
-}
-
-/// One of the city car's period paints by name.
-pub fn paint_by_name(name: &str) -> Option<usize> {
-    crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS]
-        .iter()
-        .position(|(n, _)| *n == name.trim())
-}
-
-pub fn save_options_to(path: &std::path::Path, o: CityOptions) -> Result<(), String> {
-    save_entry(path, "shift_assist", serde_json::json!(o.shift_assist))?;
-    save_entry(
-        path,
-        "city_car_paint",
-        serde_json::json!(crate::vehicles::PALETTE[o.paint % crate::vehicles::PALETTE.len()].0),
-    )?;
-    save_entry(
-        path,
-        "sunroof",
-        serde_json::json!(if o.sunroof_open { "open" } else { "closed" }),
-    )
-}
-
-/// Whether the city car's fabric roof is open, for this run (closed until
-/// `set_city_sunroof`): the drawn car follows it (`car_view`), folding the cloth back or
-/// drawing it forward.
-static CITY_SUNROOF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn city_sunroof_open() -> bool {
-    CITY_SUNROOF.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_city_sunroof(open: bool) {
-    CITY_SUNROOF.store(open, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Tests that open and close the roof take this first (the state is the run's, not a
-/// test's).
+/// Tests that change the run's option store (open and close the roof, repaint) take this
+/// first (the state is the run's, not a test's).
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Whether a car of `kind` has a roof that opens: the city car's fabric roof (the sunroof
-/// key works on it, and the touch layer shows its ROOF button).
+/// Whether a car of `kind` has a roof that opens (`options::Role::Roof`: the city car's
+/// fabric roof): the sunroof key works on it, and the touch layer shows its ROOF button.
 pub fn has_sunroof(kind: CarKind) -> bool {
-    kind == CarKind::CityCar
-}
-
-/// The sunroof key on a car of `kind`: the city car's fabric roof opens or closes (true);
-/// the other cars have none and nothing changes (false).
-pub fn toggle_sunroof(kind: CarKind) -> bool {
-    if !has_sunroof(kind) {
-        return false;
-    }
-    set_city_sunroof(!city_sunroof_open());
-    true
-}
-
-/// The city car's options as they stand in this run (to save them): `shift_assist` is
-/// the sim's, the paint and the roof are the drawn car's.
-pub fn city_options_now(shift_assist: bool) -> CityOptions {
-    CityOptions {
-        shift_assist,
-        paint: city_car_colour(),
-        sunroof_open: city_sunroof_open(),
-    }
-}
-
-/// The city car's paint for this run (`CITY_CAR_COLOUR` until `set_city_paint`): the
-/// drawn car follows it (`car_view`).
-static CITY_PAINT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(CITY_CAR_COLOUR);
-
-pub fn city_car_colour() -> usize {
-    CITY_PAINT.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_city_paint(colour: usize) {
-    CITY_PAINT.store(
-        colour % crate::vehicles::CLASSIC_COLOURS,
-        std::sync::atomic::Ordering::Relaxed,
-    );
-}
-
-/// The city car's options for this run: the saved ones (not in tool runs), then
-/// `--paint NAME`, `--no-shift-assist` and `--sunroof open|closed` for this run only.
-/// Unknown paints and roof states are reported and ignored.
-pub fn options_from_args(args: &[String], tool_run: bool) -> CityOptions {
-    let mut o = if tool_run {
-        CityOptions::default()
-    } else {
-        load_options_from(&file())
-    };
-    if let Some(a) = args
-        .iter()
-        .position(|a| a == "--paint")
-        .and_then(|i| args.get(i + 1))
-    {
-        match paint_by_name(&a.replace('-', "_")) {
-            Some(i) => o.paint = i,
-            None => eprintln!(
-                "7m: --paint must be one of {}, not '{a}'",
-                crate::vehicles::PALETTE[..crate::vehicles::CLASSIC_COLOURS]
-                    .iter()
-                    .map(|(n, _)| n.replace('_', "-"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
-    }
-    if args.iter().any(|a| a == "--no-shift-assist") {
-        o.shift_assist = false;
-    }
-    if let Some(a) = args
-        .iter()
-        .position(|a| a == "--sunroof")
-        .and_then(|i| args.get(i + 1))
-    {
-        match sunroof_by_name(a) {
-            Some(open) => o.sunroof_open = open,
-            None => eprintln!("7m: --sunroof must be open or closed, not '{a}'"),
-        }
-    }
-    o
+    options::find(kind, options::Role::Roof).is_some()
 }
 
 /// The car for this run: `--car` (this run only), else the saved choice (not in tool
@@ -565,183 +416,17 @@ pub fn from_args(args: &[String], tool_run: bool) -> CarKind {
     if let Some(a) = arg {
         match CarKind::parse(&a) {
             Some(k) => return k,
-            None => eprintln!("7m: --car must be roadster, hatchback-4x4, city-car or cup-hatchback, not '{a}'"),
+            None => {
+                let keys: Vec<&str> = CarKind::ALL.iter().map(|k| k.key()).collect();
+                let (last, rest) = keys.split_last().expect("at least one car");
+                eprintln!("7m: --car must be {} or {last}, not '{a}'", rest.join(", "));
+            }
         }
     }
     if tool_run {
-        return CarKind::Roadster;
+        return CarKind::default();
     }
     load_saved_from(&file()).unwrap_or_default()
-}
-
-/// The cup hatchback's livery for this run (a `vehicles::PALETTE` index, `CUP_LIVERY`
-/// until `set_cup_livery`): the drawn car follows it (`car_view`).
-static CUP_LIVERY_NOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(CUP_LIVERY);
-
-/// The cup hatchback's livery unless another is chosen: red and white.
-pub const CUP_LIVERY: usize = 2;
-
-pub fn cup_livery() -> usize {
-    CUP_LIVERY_NOW.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_cup_livery(colour: usize) {
-    CUP_LIVERY_NOW.store(
-        colour % crate::vehicles::PALETTE.len(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-}
-
-/// The cup hatchback's options, kept in `car.json` with the car chosen: its tyres, its
-/// engine (a `CarKind::engines` code) and its livery (a `vehicles::PALETTE` index).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CupOptions {
-    pub tyres: crate::tuning::CupTyres,
-    pub engine: &'static str,
-    pub livery: usize,
-}
-
-impl Default for CupOptions {
-    fn default() -> Self {
-        CupOptions {
-            tyres: crate::tuning::CupTyres::Slick,
-            engine: "1.6c",
-            livery: CUP_LIVERY,
-        }
-    }
-}
-
-/// One of the cup hatchback's engines by code (`1.6c`, `1.6f`).
-pub fn cup_engine_by_code(code: &str) -> Option<&'static str> {
-    CarKind::CupHatchback
-        .engines()
-        .iter()
-        .map(|(c, _)| *c)
-        .find(|c| *c == code.trim())
-}
-
-/// A livery by palette index or name (`vehicles::palette_index`; `-` reads as `_`).
-pub fn livery_by_name(name: &str) -> Option<usize> {
-    crate::vehicles::palette_index(&name.trim().replace('-', "_"))
-}
-
-/// The saved cup hatchback options (the defaults for anything missing or unreadable).
-pub fn load_cup_options_from(path: &std::path::Path) -> CupOptions {
-    let mut o = CupOptions::default();
-    let Some(v) = crate::store::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-    else {
-        return o;
-    };
-    if let Some(t) = v["cup_tyres"].as_str().and_then(crate::tuning::cup_tyres_by_key) {
-        o.tyres = t;
-    }
-    if let Some(e) = v["cup_engine"].as_str().and_then(cup_engine_by_code) {
-        o.engine = e;
-    }
-    if let Some(i) = v["cup_livery"]
-        .as_str()
-        .and_then(|n| crate::vehicles::PALETTE.iter().position(|(p, _)| *p == n))
-    {
-        o.livery = i;
-    }
-    o
-}
-
-pub fn save_cup_options_to(path: &std::path::Path, o: CupOptions) -> Result<(), String> {
-    save_entry(path, "cup_tyres", serde_json::json!(crate::tuning::cup_tyres_key(o.tyres)))?;
-    save_entry(path, "cup_engine", serde_json::json!(o.engine))?;
-    save_entry(
-        path,
-        "cup_livery",
-        serde_json::json!(crate::vehicles::PALETTE[o.livery % crate::vehicles::PALETTE.len()].0),
-    )
-}
-
-/// The cup hatchback's options as they stand in this run (to save them): the tyres and
-/// engine the sim fits to it, the livery the drawn car's.
-pub fn cup_options_now(sim: &crate::sim::Sim) -> CupOptions {
-    CupOptions {
-        tyres: sim.cup_tyres,
-        engine: sim.cup_engine,
-        livery: cup_livery(),
-    }
-}
-
-/// The cup hatchback's options for this run: the saved ones (not in tool runs), then
-/// `--livery N|NAME`, `--tyres slick|road` and `--engine 1.6c|1.6f` for this run only.
-/// Unknown values are reported (in words that fit `kind`, the car of this run) and
-/// ignored.
-pub fn cup_options_from_args(args: &[String], tool_run: bool, kind: CarKind) -> CupOptions {
-    let mut o = if tool_run {
-        CupOptions::default()
-    } else {
-        load_cup_options_from(&file())
-    };
-    let arg = |name: &str| {
-        args.iter()
-            .position(|a| a == name)
-            .and_then(|i| args.get(i + 1))
-    };
-    let bad = |option: &str, values: &str, a: &str| {
-        if kind == CarKind::CupHatchback {
-            eprintln!("7m: {option} must be {values}, not '{a}'");
-        } else {
-            eprintln!(
-                "7m: {option} is the cup hatchback's option ({values}), not the {}'s: '{a}' ignored",
-                kind.label()
-            );
-        }
-    };
-    if let Some(a) = arg("--livery") {
-        match livery_by_name(a) {
-            Some(i) => o.livery = i,
-            None => bad("--livery", "a palette index or colour name: red, sea-blue, ...", a),
-        }
-    }
-    if let Some(a) = arg("--tyres") {
-        match crate::tuning::cup_tyres_by_key(a) {
-            Some(t) => o.tyres = t,
-            None => bad("--tyres", "slick or road", a),
-        }
-    }
-    if let Some(a) = arg("--engine") {
-        match cup_engine_by_code(a) {
-            Some(e) => o.engine = e,
-            None => bad("--engine", "1.6c or 1.6f", a),
-        }
-    }
-    o
-}
-
-/// The cup hatchback's parameters with its options' tyres and engine (its default setup
-/// otherwise).
-pub fn cup_params(tyres: crate::tuning::CupTyres, engine: &str) -> CarParams {
-    let mut p = CarKind::CupHatchback.params();
-    crate::tuning::fit_cup_tyres(&mut p, tyres);
-    if let Ok(e) = CarKind::CupHatchback.engine(engine) {
-        p.engine = e;
-    }
-    p
-}
-
-/// Save the cup hatchback's tyres and engine whenever they change in a game run, however
-/// they were changed (the engine key, the drawer, the control channel, a setup loaded or
-/// reset: `Sim::cup_options_changed`). Tool runs save nothing.
-pub fn save_cup_options_on_change(
-    mut sim: bevy::prelude::ResMut<crate::SimRes>,
-    choice: Option<bevy::prelude::Res<CarChoice>>,
-) {
-    if !sim.0.cup_options_changed {
-        return;
-    }
-    sim.0.cup_options_changed = false;
-    if choice.is_some_and(|c| c.persist) {
-        if let Err(e) = save_cup_options_to(&file(), cup_options_now(&sim.0)) {
-            bevy::log::warn!("{e}");
-        }
-    }
 }
 
 /// Whether a car choice made in the game is saved (`car.json`): not in tool runs.
@@ -766,7 +451,11 @@ mod tests {
         assert_eq!(CarKind::Roadster.next(), CarKind::Hatchback4x4);
         assert_eq!(CarKind::Hatchback4x4.next(), CarKind::CityCar);
         assert_eq!(CarKind::CityCar.next(), CarKind::CupHatchback);
-        assert_eq!(CarKind::CupHatchback.next(), CarKind::Roadster);
+        // (Round the table, the last back to the first.)
+        for w in CarKind::ALL.windows(2) {
+            assert_eq!(w[0].next(), w[1]);
+        }
+        assert_eq!(CarKind::ALL[CarKind::ALL.len() - 1].next(), CarKind::Roadster);
         assert_eq!(CarKind::parse("city-car"), Some(CarKind::CityCar));
         assert_eq!(CarKind::parse("City Car"), Some(CarKind::CityCar));
         assert_eq!(CarKind::default(), CarKind::Roadster);
@@ -777,7 +466,6 @@ mod tests {
     /// overwrites the other.
     #[test]
     fn every_car_and_the_city_cars_options_round_trip() {
-        assert_eq!(CarKind::ALL.len(), 4);
         let dir = std::env::temp_dir().join(format!("m7-car-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
@@ -861,12 +549,12 @@ mod tests {
             }
             assert!(toggle_sunroof(CarKind::CityCar));
             assert_eq!(city_sunroof_open(), !start);
-            assert_eq!(city_options_now(false).sunroof_open, !start);
+            assert_eq!(city_options_now(&crate::sim::Sim::new()).sunroof_open, !start);
             assert!(toggle_sunroof(CarKind::CityCar));
             assert_eq!(city_sunroof_open(), start);
         }
         set_city_sunroof(false);
-        let o = city_options_now(true);
+        let o = city_options_now(&crate::sim::Sim::new());
         assert_eq!((o.shift_assist, o.paint, o.sunroof_open), (true, city_car_colour(), false));
         assert_eq!((sunroof_by_name("open"), sunroof_by_name(" closed "), sunroof_by_name("Open")), (Some(true), Some(false), None));
     }
@@ -961,9 +649,9 @@ mod tests {
     /// `--engine` override them for one run (tool runs ignore the saved ones). Its dials
     /// come from its engine's limits; the options act only on it.
     #[test]
-    fn four_cars_and_the_cup_hatchbacks_options_round_trip() {
+    fn every_car_and_the_cup_hatchbacks_options_round_trip() {
         let mut k = CarKind::Roadster;
-        for _ in 0..4 {
+        for _ in 0..CarKind::ALL.len() {
             k = k.next();
         }
         assert_eq!(k, CarKind::Roadster);
@@ -979,7 +667,7 @@ mod tests {
         let city = CityOptions { shift_assist: false, paint: 3, sunroof_open: true };
         save_options_to(&path, city).unwrap();
         let o = CupOptions {
-            tyres: crate::tuning::CupTyres::Road,
+            tyres: m7_physics::cars::cup_hatchback::TyreSet::Road,
             engine: "1.6f",
             livery: livery_by_name("sea-blue").unwrap(),
         };
@@ -994,20 +682,26 @@ mod tests {
 
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let o = cup_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true, CarKind::CupHatchback);
-        assert_eq!((o.livery, o.tyres, o.engine), (1, crate::tuning::CupTyres::Road, "1.6f"));
+        assert_eq!((o.livery, o.tyres, o.engine), (1, m7_physics::cars::cup_hatchback::TyreSet::Road, "1.6f"));
         assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::CupHatchback), CupOptions::default());
 
         // The sim fits them when the car is chosen, and only to it.
+        let tyres = |s: &crate::sim::Sim| crate::tuning::tyres_of(CarKind::CupHatchback, s.car.params()).map(|t| t.key());
         let mut s = crate::sim::Sim::new();
-        s.set_cup_tyres(crate::tuning::CupTyres::Road).unwrap();
-        s.set_cup_engine("1.6f").unwrap();
+        let row = |r| options::find(CarKind::CupHatchback, r).unwrap();
+        let mut v = options::defaults(CarKind::CupHatchback);
+        (v[row(options::Role::Tyres)], v[row(options::Role::Engine)]) = (1, 1);
+        options::put_held(CarKind::CupHatchback, &mut s, &v);
         assert_eq!(s.car.params().engine.id, CarKind::Roadster.params().engine.id);
         s.set_car(CarKind::CupHatchback);
         assert_eq!(s.car.params().engine.id, "1.6f");
-        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(crate::tuning::CupTyres::Road));
-        s.set_cup_tyres(crate::tuning::CupTyres::Slick).unwrap();
-        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(crate::tuning::CupTyres::Slick));
+        assert_eq!(tyres(&s), Some("road"));
+        options::choose(&mut s, row(options::Role::Tyres), 0).unwrap();
+        assert_eq!(tyres(&s), Some("slick"));
         s.set_car(CarKind::CityCar);
-        assert_eq!(crate::tuning::cup_tyres(s.car.params()), None);
+        // (The city car as it comes, on its own tyres, rims and engine, none of the cup
+        // hatchback's.)
+        assert_eq!(format!("{:?}", s.car.params()), format!("{:?}", CarKind::CityCar.params()));
+        assert_eq!(s.car.params().engine.id, "0.5");
     }
 }

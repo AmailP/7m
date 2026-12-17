@@ -10,7 +10,7 @@
 //! two low black seats with red piping; a long thin gear lever and the handbrake on the
 //! floor between them.
 //!
-//! The fabric roof opens (`cars::city_sunroof_open`, drawn by `car_view`): `cabin_open` is
+//! The fabric roof opens (`cars::options::roof_open`, drawn by `car_view`): `cabin_open` is
 //! the cabin without the lining over the roof's opening, `roof_frame` the opening's painted
 //! edge, `fabric_lining` the cloth's underside while it moves, and `sky_lit` the daylight
 //! that an open roof lets in (the cabin is drawn unshadowed, so the sun is there already;
@@ -974,4 +974,133 @@ mod tests {
         });
         assert_eq!((again.pos.len(), trim_again.pos.len()), (painted.pos.len(), trim.pos.len()), "the trim is still the trim");
     }
+}
+
+// The cabin in the drawn car (`car_view::Body::Vehicle`).
+
+use crate::car_view::{
+    BodyPart, Cabin, CabinParts, GearLeverVis, RoofPart, SpeedoNeedle, SteeringWheelVis, Sunroof,
+};
+
+/// The model's frame (ground, footprint centre) in its chassis frame: the
+/// driven car's wheel centres on the physics model's at rest (`spawn_prop_car` works the
+/// same out for any car; the test `city_car_drawn_where_physics_says` holds this to it).
+pub const MODEL_OFFSET: [f32; 2] = [-0.065, -0.014];
+
+/// The driver's eyes in the chassis frame (`EYE` in the model's).
+pub const CHASSIS_EYE: [f32; 3] = [
+    EYE.x + MODEL_OFFSET[0],
+    EYE.y + MODEL_OFFSET[1],
+    EYE.z,
+];
+
+/// The city car's cabin as drawn (`cars::CarDef::body`): its dashboard, instruments and lever, and the fabric roof that
+/// opens (`cars::options::Role::Roof`).
+pub const CABIN: Cabin = Cabin {
+    build: |_, colour, _| {
+        let (vm, fabric) = crate::vehicles::build_driven_city(colour);
+        (vm, Some(fabric))
+    },
+    wheel_place,
+    own_materials: true,
+    spawn,
+};
+
+fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
+    use crate::vehicles;
+    let CabinParts {
+        sim,
+        meshes,
+        body_mat,
+        cabin_mats,
+        offset,
+        at,
+        wheel: (wheel_c, axis, base),
+        paint,
+        extra,
+        ..
+    } = parts;
+    let Some(cabin_mat) = cabin_mats.first() else {
+        return;
+    };
+    use bevy::light::NotShadowReceiver;
+    let mat = || MeshMaterial3d(cabin_mat.clone());
+    // The roof as it stands (no folding when the car is put down), and what
+    // follows it: the cloth, and the cabin under a closed roof or an open one.
+    let open = if crate::cars::options::roof_open(sim.kind).unwrap_or(false) {
+        1.0
+    } else {
+        0.0
+    };
+    let closed = meshes.add(extra.unwrap_or_default().build());
+    let moving = meshes.add(vehicles::city_fabric(1.0).build());
+    let lining = meshes.add(fabric_lining(0.5).build());
+    let cloth = if open > 0.0 { moving.clone() } else { closed.clone() };
+    let (painted, trim) = split_trim(cabin(paint));
+    let (mut painted_open, mut trim_open) = split_trim(cabin_open(paint));
+    sky_lit(&mut painted_open);
+    sky_lit(&mut trim_open);
+    let mut frame = roof_frame(paint);
+    sky_lit(&mut frame);
+    p.spawn((BodyPart, Sunroof { car: sim.kind, open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
+        .with_children(|r| {
+            let part = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
+            r.spawn((part(RoofPart::Fabric), Mesh3d(cloth), MeshMaterial3d(body_mat.clone())));
+            r.spawn((part(RoofPart::Lining), NotShadowReceiver, Mesh3d(lining), mat()));
+            r.spawn((part(RoofPart::CabinClosed), NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat()));
+            r.spawn((
+                part(RoofPart::CabinClosed),
+                NotShadowReceiver,
+                Mesh3d(meshes.add(trim.build())),
+                MeshMaterial3d(cabin_mats[1].clone()),
+            ));
+            for m in [painted_open, frame] {
+                r.spawn((part(RoofPart::CabinOpen), NotShadowReceiver, Mesh3d(meshes.add(m.build())), mat()));
+            }
+            r.spawn((
+                part(RoofPart::CabinOpen),
+                NotShadowReceiver,
+                Mesh3d(meshes.add(trim_open.build())),
+                MeshMaterial3d(cabin_mats[1].clone()),
+            ));
+        });
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        SteeringWheelVis {
+            centre: wheel_c + offset,
+            axis,
+            base,
+        },
+        Mesh3d(meshes.add(steering_wheel().build())),
+        mat(),
+        Transform::from_translation(wheel_c + offset).with_rotation(base),
+    ));
+    let (centre, axis, base) = speedo_place();
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        SpeedoNeedle {
+            centre: centre + offset,
+            axis,
+            base,
+        },
+        Mesh3d(meshes.add(needle().build())),
+        mat(),
+        Transform::from_translation(centre + offset).with_rotation(base),
+    ));
+    let (pivot, base) = lever_place();
+    p.spawn((
+        BodyPart,
+        NotShadowReceiver,
+        GearLeverVis {
+            pivot: pivot + offset,
+            base,
+            lean: Vec2::ZERO,
+            gate: lever_lean,
+        },
+        Mesh3d(meshes.add(gear_lever().build())),
+        mat(),
+        Transform::from_translation(pivot + offset).with_rotation(base),
+    ));
 }

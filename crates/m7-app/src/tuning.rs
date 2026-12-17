@@ -582,82 +582,25 @@ fn build() -> Vec<Tunable> {
     v
 }
 
-/// The pressure of a city car tyre [bar], from its radial rate (proportional to it).
-fn city_pressure(t: &m7_physics::tyre::TyreParams) -> f64 {
-    t.k_radial / m7_physics::cars::city_car::k_radial(1.0)
-}
-
-/// Which set a city car tyre is of (the carcass' fore-aft rate tells them apart; no
-/// tunable changes it).
-fn city_set_of(t: &m7_physics::tyre::TyreParams) -> CityTyres {
-    let cross = CityTyres::CrossPly.tyres().0.carcass_kx;
-    if (t.carcass_kx - cross).abs() < 1e-6 * cross {
-        CityTyres::CrossPly
-    } else {
-        CityTyres::Radial
-    }
-}
-
-/// The city car's tyre sets (`m7_physics::cars::city_car::TyreSet`): a fitted part like
-/// the engine, chosen in the drawer and kept in a setup as `"tyres"`.
-pub use m7_physics::cars::city_car::TyreSet as CityTyres;
-
 /// Whether a tunable is a tyre's inflation pressure (the tyre's stiffnesses follow it).
 pub fn is_pressure(t: &Tunable) -> bool {
     t.unit == "bar"
 }
 
-/// A tyre set's name in a setup file and on the control channel.
-pub fn city_tyres_key(set: CityTyres) -> &'static str {
-    match set {
-        CityTyres::Radial => "radial",
-        CityTyres::CrossPly => "cross-ply",
-    }
+/// A tyre whose radial rate is its inflation pressure's (`pressure_tunables`): the law a
+/// car's own pressures follow, in the car's own file.
+pub trait PressureLaw {
+    /// The pressure of this tyre [bar], read back from it.
+    fn pressure(t: &m7_physics::tyre::TyreParams) -> f64;
+    /// Inflate it to `bar`: everything the pressure sets in its model follows by the
+    /// law; the other tyre settings stay as they are.
+    fn inflate(t: &mut m7_physics::tyre::TyreParams, bar: f64);
 }
 
-pub fn city_tyres_by_key(key: &str) -> Option<CityTyres> {
-    CityTyres::ALL.into_iter().find(|s| city_tyres_key(*s) == key.trim())
-}
-
-/// The tyre set on these parameters (None: not the city car, which alone has a choice).
-pub fn city_tyres(p: &CarParams) -> Option<CityTyres> {
-    is_city(p).then(|| city_set_of(&p.tyre_front))
-}
-
-/// Fit a tyre set to the city car: every tyre setting of both axles goes to that set's own
-/// values at the present pressures. Nothing on another car.
-pub fn fit_city_tyres(p: &mut CarParams, set: CityTyres) {
-    if is_city(p) {
-        let (f, r) = set.tyres_at(city_pressure(&p.tyre_front), city_pressure(&p.tyre_rear));
-        p.tyre_front = f;
-        p.tyre_rear = r;
-    }
-}
-
-/// The city car's own tunables: its tyre pressures (its tyre model takes the inflation
-/// pressure, `m7_physics::cars::city_car`; the other cars' tyres have none). They read 0
-/// and ignore writes on another car.
-fn build_city() -> Vec<Tunable> {
-    use m7_physics::cars::city_car as cc;
-    use m7_physics::tyre::TyreParams;
-    /// Inflate to `bar`: everything the pressure sets in the tyre's model (radial rate,
-    /// cornering stiffness and the carcass' side rate, rolling resistance) follows by its
-    /// own law; the other tyre settings stay as they are.
-    fn inflate(t: &mut TyreParams, bar: f64) {
-        let old = city_pressure(t);
-        if old <= 0.0 || bar <= 0.0 {
-            return;
-        }
-        let exponent = match city_set_of(t) {
-            cc::TyreSet::Radial => 0.4,
-            cc::TyreSet::CrossPly => 0.5,
-        };
-        let k = cc::cornering_pressure_factor(bar, exponent) / cc::cornering_pressure_factor(old, exponent);
-        t.k_radial = cc::k_radial(bar);
-        t.ky1 *= k;
-        t.carcass_ky *= k;
-        t.rolling_resistance *= cc::rolling_resistance_at(1.0, bar) / cc::rolling_resistance_at(1.0, old);
-    }
+/// The front and rear tyre pressures of a car whose tyres follow law `L` (a car's own
+/// tunables, `cars::CarDef::tunables`: the city car's, the cup hatchback's). A car with
+/// them has no radial rate of its own to set (`for_car`).
+pub fn pressure_tunables<L: PressureLaw>() -> Vec<Tunable> {
     let pressure_desc = "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.";
     vec![
         Tunable {
@@ -669,14 +612,8 @@ fn build_city() -> Vec<Tunable> {
             min: 0.8,
             max: 2.4,
             desc: pressure_desc,
-            get: |p| if is_city(p) { city_pressure(&p.tyre_front) } else if is_cup(p) { cup_pressure(&p.tyre_front) } else { 0.0 },
-            set: |p, v| {
-                if is_city(p) {
-                    inflate(&mut p.tyre_front, v)
-                } else if is_cup(p) {
-                    inflate_cup(&mut p.tyre_front, v)
-                }
-            },
+            get: |p| L::pressure(&p.tyre_front),
+            set: |p, v| L::inflate(&mut p.tyre_front, v),
         },
         Tunable {
             name: "tyre.rear.pressure",
@@ -687,258 +624,168 @@ fn build_city() -> Vec<Tunable> {
             min: 0.8,
             max: 2.4,
             desc: pressure_desc,
-            get: |p| if is_city(p) { city_pressure(&p.tyre_rear) } else if is_cup(p) { cup_pressure(&p.tyre_rear) } else { 0.0 },
-            set: |p, v| {
-                if is_city(p) {
-                    inflate(&mut p.tyre_rear, v)
-                } else if is_cup(p) {
-                    inflate_cup(&mut p.tyre_rear, v)
-                }
-            },
+            get: |p| L::pressure(&p.tyre_rear),
+            set: |p, v| L::inflate(&mut p.tyre_rear, v),
         },
     ]
 }
 
-/// Whether these are the city car's parameters (its engine).
-fn is_city(p: &CarParams) -> bool {
-    p.engine.id == "0.5"
-}
-
-/// Whether these are the cup hatchback's parameters (one of its engines: cup, free
-/// intake, or the road car's).
-pub fn is_cup(p: &CarParams) -> bool {
-    matches!(p.engine.id, "1.6c" | "1.6f" | "1.6r")
-}
-
-/// The cup hatchback's tyre sets (`m7_physics::cars::cup_hatchback::TyreSet`): a fitted
-/// part, chosen in the drawer (and saved with the car's options) and kept in a setup as
-/// `"tyres"`.
-pub use m7_physics::cars::cup_hatchback::TyreSet as CupTyres;
-
-/// Which set a cup hatchback tyre is of (their radii differ; no tunable changes it).
-fn cup_set_of(t: &m7_physics::tyre::TyreParams) -> CupTyres {
-    use m7_physics::cars::cup_hatchback as ch;
-    if (t.radius - ch::ROAD_RADIUS).abs() < 1e-6 {
-        CupTyres::Road
-    } else {
-        CupTyres::Slick
-    }
-}
-
-/// The pressure of a cup hatchback tyre [bar], from its radial rate (`slick_k_radial`,
-/// `k_radial`: the inverse of each set's law).
-fn cup_pressure(t: &m7_physics::tyre::TyreParams) -> f64 {
-    use m7_physics::cars::cup_hatchback as ch;
-    match cup_set_of(t) {
-        // (Both laws are straight lines in the pressure: read back from two points.)
-        CupTyres::Slick => {
-            let k0 = ch::slick_k_radial(0.0);
-            (t.k_radial - k0) / (ch::slick_k_radial(1.0) - k0)
-        }
-        CupTyres::Road => t.k_radial / ch::k_radial(1.0, ch::ROAD_WIDTH, ch::ROAD_RADIUS),
-    }
-}
-
-/// Inflate a cup hatchback tyre to `bar`: what the pressure sets in its model (radial rate,
-/// cornering stiffness and the carcass' side rate, rolling resistance) follows by the set's
-/// own laws (`m7_physics::cars::cup_hatchback::slick_tyre`, `road_tyre`); the other tyre
-/// settings stay as they are.
-fn inflate_cup(t: &mut m7_physics::tyre::TyreParams, bar: f64) {
-    use m7_physics::cars::cup_hatchback as ch;
-    let old = cup_pressure(t);
-    if old <= 0.0 || bar <= 0.0 {
-        return;
-    }
-    let (k, exponent) = match cup_set_of(t) {
-        CupTyres::Slick => (ch::slick_k_radial(bar), 0.3),
-        CupTyres::Road => (ch::k_radial(bar, ch::ROAD_WIDTH, ch::ROAD_RADIUS), 0.4),
-    };
-    let f = ch::pressure_factor(bar, old, exponent);
-    t.k_radial = k;
-    t.ky1 *= f;
-    t.carcass_ky *= f;
-    t.rolling_resistance *= ch::pressure_factor(bar, old, -0.4);
-}
-
-/// The tyre set on these parameters (None: not the cup hatchback).
-pub fn cup_tyres(p: &CarParams) -> Option<CupTyres> {
-    is_cup(p).then(|| cup_set_of(&p.tyre_front))
-}
-
-/// Fit a tyre set to the cup hatchback: every tyre setting of both axles goes to that
-/// set's own values at its usual pressures (a slick and a road tyre run at different
-/// ones), the rims' bottoming with the tyre's section. Nothing on another car, nor when
-/// the set is already on.
-pub fn fit_cup_tyres(p: &mut CarParams, set: CupTyres) {
-    use m7_physics::cars::cup_hatchback as ch;
-    if !is_cup(p) || cup_set_of(&p.tyre_front) == set {
-        return;
-    }
-    let (f, r) = set.tyres();
-    let rim = ch::params_with(ch::Trim::Cup, set, ch::SLICK_PRESSURE, ch::SLICK_PRESSURE).rim;
-    p.tyre_front = f;
-    p.tyre_rear = r;
-    p.rim = rim;
-}
-
-/// A cup hatchback tyre set's name in a setup file, `car.json` and on the control channel.
-pub fn cup_tyres_key(set: CupTyres) -> &'static str {
-    match set {
-        CupTyres::Slick => "slick",
-        CupTyres::Road => "road",
-    }
-}
-
-pub fn cup_tyres_by_key(key: &str) -> Option<CupTyres> {
-    CupTyres::ALL.into_iter().find(|s| cup_tyres_key(*s) == key.trim())
-}
-
-/// A tyre set of a car that has a choice (the city car's or the cup hatchback's).
+/// A tyre set of a car that has a choice of them (`cars::CarDef::tyre_sets`): a fitted
+/// part like the engine, chosen in the drawer and kept in a setup as `"tyres"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TyreChoice {
-    City(CityTyres),
-    Cup(CupTyres),
+pub struct TyreChoice {
+    pub kind: crate::cars::CarKind,
+    /// Its place in the car's list.
+    pub index: usize,
 }
 
 impl TyreChoice {
+    fn sets(self) -> &'static crate::cars::TyreSets {
+        self.kind
+            .def()
+            .tyre_sets
+            .as_ref()
+            .expect("a tyre set of a car with a choice")
+    }
+
+    /// Its name in a setup file, `car.json` and on the control channel.
     pub fn key(self) -> &'static str {
-        match self {
-            TyreChoice::City(s) => city_tyres_key(s),
-            TyreChoice::Cup(s) => cup_tyres_key(s),
-        }
+        self.sets().keys[self.index]
     }
 
+    /// Its name shown to the player.
     pub fn name(self) -> &'static str {
-        match self {
-            TyreChoice::City(s) => s.name(),
-            TyreChoice::Cup(s) => s.name(),
-        }
+        (self.sets().name)(self.index)
     }
 }
 
-/// The tyre set on these parameters (None: a car with one set).
-pub fn tyres_of(p: &CarParams) -> Option<TyreChoice> {
-    city_tyres(p)
-        .map(TyreChoice::City)
-        .or_else(|| cup_tyres(p).map(TyreChoice::Cup))
+/// The tyre set on car `kind` with these parameters (None: a car with one set).
+pub fn tyres_of(kind: crate::cars::CarKind, p: &CarParams) -> Option<TyreChoice> {
+    let sets = kind.def().tyre_sets.as_ref()?;
+    Some(TyreChoice {
+        kind,
+        index: (sets.on)(p),
+    })
 }
 
-/// The sets the car with these parameters can wear (empty: one set).
-pub fn tyre_choices(p: &CarParams) -> Vec<TyreChoice> {
-    if is_city(p) {
-        CityTyres::ALL.map(TyreChoice::City).to_vec()
-    } else if is_cup(p) {
-        CupTyres::ALL.map(TyreChoice::Cup).to_vec()
-    } else {
-        Vec::new()
-    }
+/// The sets car `kind` can wear (empty: one set).
+pub fn tyre_choices(kind: crate::cars::CarKind) -> Vec<TyreChoice> {
+    let n = kind.def().tyre_sets.as_ref().map_or(0, |s| s.keys.len());
+    (0..n).map(|index| TyreChoice { kind, index }).collect()
 }
 
-/// One of the car's sets by key.
-pub fn tyres_by_key(p: &CarParams, key: &str) -> Option<TyreChoice> {
-    if is_city(p) {
-        city_tyres_by_key(key).map(TyreChoice::City)
-    } else if is_cup(p) {
-        cup_tyres_by_key(key).map(TyreChoice::Cup)
-    } else {
-        None
-    }
+/// One of car `kind`'s sets by key.
+pub fn tyres_by_key(kind: crate::cars::CarKind, key: &str) -> Option<TyreChoice> {
+    tyre_choices(kind)
+        .into_iter()
+        .find(|s| s.key() == key.trim())
 }
 
-/// Fit a set (nothing if it is not this car's).
+/// Fit a set to parameters of its car.
 pub fn fit_tyres(p: &mut CarParams, set: TyreChoice) {
-    match set {
-        TyreChoice::City(s) => fit_city_tyres(p, s),
-        TyreChoice::Cup(s) => fit_cup_tyres(p, s),
-    }
+    (set.sets().fit)(p, set.index)
 }
 
-/// The diameter [mm] of the cup hatchback's twist beam's welded-in anti-roll bar, read
-/// back from the beam's torsion rate (`m7_physics::cars::cup_hatchback::bar_rate`: a solid
-/// bar the beam's length; 0: none, the plain beam).
-fn cup_bar_mm(p: &CarParams) -> f64 {
-    use m7_physics::cars::cup_hatchback as ch;
-    use m7_physics::params::Suspension;
-    match &p.rear.suspension {
-        Suspension::TwistBeam(t) if is_cup(p) => {
-            let extra = (t.torsion_rate - ch::beam_torsion_rate()).max(0.0);
-            1000.0 * (extra / ch::bar_rate(1.0, ch::BEAM_LENGTH)).powf(0.25)
-        }
-        _ => 0.0,
-    }
-}
-
-fn set_cup_bar_mm(p: &mut CarParams, mm: f64) {
-    use m7_physics::cars::cup_hatchback as ch;
-    use m7_physics::params::Suspension;
-    if !is_cup(p) {
-        return;
-    }
-    if let Suspension::TwistBeam(t) = &mut p.rear.suspension {
-        t.torsion_rate = ch::beam_torsion_rate() + ch::bar_rate(mm.max(0.0) / 1000.0, ch::BEAM_LENGTH);
-    }
-}
-
-/// The cup hatchback's own tunables beyond the pressures: the bar inside its twist beam.
-/// It reads 0 and ignores writes on another car.
-fn build_cup() -> Vec<Tunable> {
-    vec![Tunable {
-        name: "rear.beam_bar_mm",
-        label: "Rear bar in the beam",
-        group: Group::RollAlignment,
-        rebuild: true,
-        unit: "mm",
-        min: 0.0,
-        max: 32.0,
-        desc: "Diameter of the solid anti-roll bar welded inside the rear twist beam (0: the plain beam). The beam's own torsion is already a rear anti-roll bar; the bar adds to it as the fourth power of its diameter (the default bar about quadruples it). More: less rear grip, more turn-in and lift-off rotation, the inside rear wheel goes light sooner. Geometry change: brief hitch.",
-        get: cup_bar_mm,
-        set: set_cup_bar_mm,
-    }]
-}
-
-/// Every tunable: the common ones (`registry`), then the ones only one car has.
+/// Every tunable: the common ones (`registry`), then each car's own
+/// (`cars::CarDef::tunables`, in the table's order; two cars may have one of the same
+/// name, each its own).
 pub fn all() -> &'static [Tunable] {
-    &tables().0
+    &tables().all
 }
 
-fn tables() -> &'static (Vec<Tunable>, usize) {
-    static ALL: OnceLock<(Vec<Tunable>, usize)> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut v = build();
-        let n = v.len();
-        v.extend(build_city());
-        v.extend(build_cup());
-        (v, n)
+struct Tables {
+    all: Vec<Tunable>,
+    /// The car whose own each one is (None: a common one).
+    owner: Vec<Option<crate::cars::CarKind>>,
+    /// How many are common.
+    common: usize,
+}
+
+fn tables() -> &'static Tables {
+    static TABLES: OnceLock<Tables> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let mut all = build();
+        let common = all.len();
+        let mut owner = vec![None; common];
+        for kind in crate::cars::CarKind::ALL {
+            let own = (kind.def().tunables)();
+            owner.extend(own.iter().map(|_| Some(kind)));
+            all.extend(own);
+        }
+        Tables { all, owner, common }
     })
 }
 
 /// The tunables every car is described with (the roadster has them all); `all` adds those
 /// only one car has.
 pub fn registry() -> &'static [Tunable] {
-    let (v, n) = tables();
-    &v[..*n]
+    let t = tables();
+    &t.all[..t.common]
 }
 
+/// A common tunable by name (a car's own: `find_on`, on that car). The game looks one up
+/// on the driven car (`find_on`, `named`); the tests by name.
+#[cfg(test)]
 pub fn find(name: &str) -> Option<&'static Tunable> {
-    all().iter().find(|t| t.name == name)
+    registry().iter().find(|t| t.name == name)
 }
 
-/// Whether a tunable exists on the car with these parameters: the limited-slip settings
-/// only with a limited-slip differential, the caster adjustment only on a double-wishbone
-/// front (shimmed upper ball joint), a spring rate only where the axle has coil springs
-/// (a leaf-sprung axle's rate is in the leaf), a gear only if the gearbox has it, the
-/// timings of a synchromesh change only with synchromesh, tyre pressures only on the city
-/// car and the cup hatchback (whose radial rates are the pressure's), the bar in the
-/// twist beam on the cup hatchback. The others are on every car.
-pub fn applies(t: &Tunable, p: &CarParams) -> bool {
+/// Every tunable of that name: the common one, or each car's own (two cars may have one
+/// of the same name).
+pub fn named(name: &str) -> impl Iterator<Item = &'static Tunable> + '_ {
+    all().iter().filter(move |t| t.name == name)
+}
+
+/// Entry `i` of `all` read on car `kind`: 0 for another car's own one, which it does not
+/// have (as each car's own read on the others before they were each car's own).
+pub fn value_on(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> f64 {
+    match tables().owner[i] {
+        Some(owner) if owner != kind => 0.0,
+        _ => (all()[i].get)(p),
+    }
+}
+
+/// The tunable of that name on car `kind` with these parameters (None: it has none).
+pub fn find_on(kind: crate::cars::CarKind, p: &CarParams, name: &str) -> Option<&'static Tunable> {
+    for_car(kind, p)
+        .find(|(_, t)| t.name == name)
+        .map(|(_, t)| t)
+}
+
+/// Whether a tunable exists on car `kind` with these parameters: a car's own tunables on
+/// that car only; of the common ones, the limited-slip settings only with a limited-slip
+/// differential, the caster adjustment only on a double-wishbone front (shimmed upper
+/// ball joint), a spring rate only where the axle has coil springs (a leaf-sprung axle's
+/// rate is in the leaf), a gear only if the gearbox has it, the timings of a synchromesh
+/// change only with synchromesh, a radial rate only on a car without tyre pressures of
+/// its own (theirs is the pressure's), and none the car leaves out
+/// (`cars::CarDef::hidden_tunables`). The others are on every car. (`i`: its index in
+/// `all`.)
+fn applies_at(i: usize, kind: crate::cars::CarKind, p: &CarParams) -> bool {
     use m7_physics::driveline::DiffKind;
     use m7_physics::params::Suspension;
+    let tables = tables();
+    if let Some(owner) = tables.owner[i] {
+        return owner == kind;
+    }
+    let t = &tables.all[i];
+    if kind.def().hidden_tunables.contains(&t.name) {
+        return false;
+    }
     let lsd = |p: &CarParams| {
         p.drive.drive.diff == DiffKind::ClutchLsd
             || p.drive
                 .transfer
                 .as_ref()
                 .is_some_and(|t| t.drive.diff == DiffKind::ClutchLsd)
+    };
+    // (A car's own pressures set its tyres' radial rates.)
+    let own_pressures = || {
+        tables
+            .all
+            .iter()
+            .zip(&tables.owner)
+            .any(|(t, o)| *o == Some(kind) && is_pressure(t))
     };
     match t.name {
         n if n.starts_with("lsd.") => lsd(p),
@@ -951,39 +798,31 @@ pub fn applies(t: &Tunable, p: &CarParams) -> bool {
         "driveline.ratio_5" => p.driveline.ratios.len() >= 5,
         // (Without synchromesh a change takes as long as matching the speeds takes.)
         "driveline.upshift_cut" => p.driveline.crash_box.is_none(),
-        "tyre.front.pressure" | "tyre.rear.pressure" => is_city(p) || is_cup(p),
-        "rear.beam_bar_mm" => is_cup(p),
-        // (The city car's rear springs sit on its swinging arms: the physics does not
-        // settle the car on a moved perch there.)
-        "rear.perch_offset" => !is_city(p),
-        // (The city car's radial rate is its inflation pressure's.)
-        "tyre.front.radial_stiffness" | "tyre.rear.radial_stiffness" => !is_city(p) && !is_cup(p),
+        "tyre.front.radial_stiffness" | "tyre.rear.radial_stiffness" => !own_pressures(),
         _ => true,
     }
 }
 
-/// The tunables of a car (those that `applies` to its parameters), with their registry
-/// index (the drawer's rows).
-pub fn for_car(p: &CarParams) -> impl Iterator<Item = (usize, &'static Tunable)> + '_ {
+/// The tunables of car `kind` with these parameters (those that exist on it), with
+/// their index in `all` (the drawer's rows).
+pub fn for_car(
+    kind: crate::cars::CarKind,
+    p: &CarParams,
+) -> impl Iterator<Item = (usize, &'static Tunable)> + '_ {
     all()
         .iter()
         .enumerate()
-        .filter(move |(_, t)| applies(t, p))
+        .filter(move |(i, _)| applies_at(*i, kind, p))
 }
 
 /// A tunable's allowed range on a car: the registry's, except where a car's own default
-/// lies outside it (the small hatchback's clutch).
+/// lies outside it (`cars::CarDef::tunable_ranges`: the small hatchback's clutch).
 pub fn range(t: &Tunable, kind: crate::cars::CarKind) -> (f64, f64) {
-    use crate::cars::CarKind;
-    match (kind, t.name) {
-        (CarKind::Hatchback4x4, "driveline.clutch_capacity") => (60.0, 400.0),
-        (CarKind::CityCar, "driveline.clutch_capacity") => (30.0, 200.0),
-        (CarKind::CityCar, "brakes.max_torque") => (500.0, 4000.0),
-        // (The race car's rear-line valve puts over 90 % of the braking in front:
-        // `m7_physics::cars::cup_hatchback::CUP_REAR_VALVE`.)
-        (CarKind::CupHatchback, "brakes.bias") => (0.70, 0.98),
-        _ => (t.min, t.max),
-    }
+    kind.def()
+        .tunable_ranges
+        .iter()
+        .find(|(name, _, _)| *name == t.name)
+        .map_or((t.min, t.max), |&(_, min, max)| (min, max))
 }
 
 /// Checks across fields after a set of changes (the per-entry range is checked first).
@@ -1117,7 +956,7 @@ mod tests {
     fn tunables_list_per_car() {
         use crate::cars::CarKind;
         let names = |k: CarKind| -> Vec<&str> {
-            for_car(&k.params()).map(|(_, t)| t.name).collect()
+            for_car(k, &k.params()).map(|(_, t)| t.name).collect()
         };
         assert_eq!(names(CarKind::Roadster).len(), registry().len(), "the roadster has them all");
         let h = names(CarKind::Hatchback4x4);
@@ -1131,7 +970,7 @@ mod tests {
             let p = k.params();
             validate(&p).unwrap();
             let mut car = m7_physics::Car::new(p.clone());
-            for (_, t) in for_car(&p) {
+            for (_, t) in for_car(k, &p) {
                 let (lo, hi) = range(t, k);
                 let v = (t.get)(&p);
                 assert!(v >= lo - 1e-9 && v <= hi + 1e-9, "{k:?} {} default {v} outside [{lo}, {hi}]", t.name);
@@ -1151,7 +990,7 @@ mod tests {
     }
 
     /// The city car's own tunables: tyre pressures, on that car only; the common list is
-    /// what it was (the roadster's). Its tyre set is a fitted part (`fit_city_tyres`). A
+    /// what it was (the roadster's). Its tyre set is a fitted part (`fit_tyres`). A
     /// pressure or a set chosen here gives the very tyres the physics builds for it,
     /// whichever is chosen first.
     #[test]
@@ -1159,21 +998,46 @@ mod tests {
         use crate::cars::CarKind;
         use m7_physics::cars::city_car as cc;
         let extra = ["tyre.front.pressure", "tyre.rear.pressure"];
-        // (And the cup hatchback's bar in its twist beam.)
-        assert_eq!(all().len(), registry().len() + extra.len() + 1);
+        // (Every car's own come after the common ones: the city car's are its pressures,
+        // the cup hatchback's its pressures and its rear beam's bar.)
+        let own =
+            |k: CarKind| -> Vec<&str> { (k.def().tunables)().iter().map(|t| t.name).collect() };
+        assert_eq!(own(CarKind::CityCar), extra);
+        assert_eq!(
+            own(CarKind::CupHatchback),
+            [
+                "tyre.front.pressure",
+                "tyre.rear.pressure",
+                "rear.beam_bar_mm"
+            ]
+        );
+        assert!(own(CarKind::Roadster).is_empty() && own(CarKind::Hatchback4x4).is_empty());
+        // (The cars added since pin their own in their own tests.)
+        let later: usize = CarKind::ALL.iter().skip(4).map(|&k| own(k).len()).sum();
+        assert_eq!(all().len(), registry().len() + 2 + 3 + later);
+        // How many each car lists (the drawer's rows).
+        let count = |k: CarKind| for_car(k, &k.params()).count();
+        assert_eq!(
+            [CarKind::Roadster, CarKind::Hatchback4x4, CarKind::CityCar, CarKind::CupHatchback]
+                .map(|k| (k, count(k))),
+            [
+                (CarKind::Roadster, 109),
+                (CarKind::Hatchback4x4, 104),
+                (CarKind::CityCar, 101),
+                (CarKind::CupHatchback, 106)
+            ]
+        );
         assert!(registry().iter().all(|t| !extra.contains(&t.name)));
         let city = CarKind::CityCar.params();
-        let listed: Vec<&str> = for_car(&city).map(|(_, t)| t.name).collect();
+        let listed: Vec<&str> = for_car(CarKind::CityCar, &city).map(|(_, t)| t.name).collect();
         for n in extra {
             assert!(listed.contains(&n), "{n} missing on the city car");
-            let t = find(n).unwrap();
+            let t = find_on(CarKind::CityCar, &city, n).unwrap();
             for other in [CarKind::Roadster, CarKind::Hatchback4x4] {
                 let p = other.params();
-                assert!(!applies(t, &p), "{n} listed on {other:?}");
-                // (And writing it there changes nothing.)
-                let mut q = p.clone();
-                (t.set)(&mut q, 1.0);
-                assert_eq!(format!("{q:?}"), format!("{p:?}"));
+                assert!(!for_car(other, &p).any(|(_, x)| std::ptr::eq(x, t)), "{n} listed on {other:?}");
+                // (And it cannot be reached there to be written.)
+                assert!(find_on(other, &p, n).is_none(), "{n} on {other:?}");
             }
         }
         // What the city car does not have: a fifth gear, a front coil rate (a transverse
@@ -1184,16 +1048,19 @@ mod tests {
         for n in ["driveline.ratio_4", "rear.spring_rate", "brakes.bias", "rear.bump_damping"] {
             assert!(listed.contains(&n), "{n} missing on the city car");
         }
-        let get = |p: &CarParams, n: &str| (find(n).unwrap().get)(p);
-        let set = |p: &mut CarParams, n: &str, v: f64| (find(n).unwrap().set)(p, v);
+        let get = |p: &CarParams, n: &str| (find_on(CarKind::CityCar, p, n).unwrap().get)(p);
+        let set = |p: &mut CarParams, n: &str, v: f64| (find_on(CarKind::CityCar, p, n).unwrap().set)(p, v);
         assert!((get(&city, "tyre.front.pressure") - cc::PRESSURE_FRONT).abs() < 1e-12);
         assert!((get(&city, "tyre.rear.pressure") - cc::PRESSURE_REAR).abs() < 1e-12);
-        assert_eq!(city_tyres(&city), Some(CityTyres::Radial));
-        assert_eq!(city_tyres(&CarKind::Roadster.params()), None);
-        for set in CityTyres::ALL {
-            assert_eq!(city_tyres_by_key(city_tyres_key(set)), Some(set));
+        let key = |p: &CarParams| tyres_of(CarKind::CityCar, p).map(|s| s.key());
+        assert_eq!(key(&city), Some("radial"));
+        assert_eq!(tyres_of(CarKind::Roadster, &CarKind::Roadster.params()), None);
+        assert_eq!(tyre_choices(CarKind::CityCar).len(), cc::TyreSet::ALL.len());
+        for set in tyre_choices(CarKind::CityCar) {
+            assert_eq!(tyres_by_key(CarKind::CityCar, set.key()), Some(set));
+            assert_eq!(set.name(), cc::TyreSet::ALL[set.index].name());
         }
-        assert_eq!(city_tyres_by_key("slicks"), None);
+        assert_eq!(tyres_by_key(CarKind::CityCar, "slicks"), None);
         let same = |a: &m7_physics::tyre::TyreParams, b: &m7_physics::tyre::TyreParams, what: &str| {
             for (x, y) in [
                 (a.k_radial, b.k_radial),
@@ -1211,23 +1078,24 @@ mod tests {
                 assert!((x - y).abs() <= 1e-9 * y.abs(), "{what}: {x} vs {y}");
             }
         };
-        for tyre_set in CityTyres::ALL {
+        for (i, tyre_set) in cc::TyreSet::ALL.into_iter().enumerate() {
+            let choice = TyreChoice { kind: CarKind::CityCar, index: i };
             for (pf, pr) in [(1.2, 1.6), (0.9, 2.2), (2.0, 1.0)] {
                 // Pressures first, then the set; and the set first, then the pressures.
                 for set_first in [false, true] {
                     let mut p = city.clone();
                     if set_first {
-                        fit_city_tyres(&mut p, tyre_set);
+                        fit_tyres(&mut p, choice);
                     }
                     set(&mut p, "tyre.front.pressure", pf);
                     set(&mut p, "tyre.rear.pressure", pr);
                     if !set_first {
-                        fit_city_tyres(&mut p, tyre_set);
+                        fit_tyres(&mut p, choice);
                     }
                     let want = cc::params_with(tyre_set, pf, pr);
                     same(&p.tyre_front, &want.tyre_front, "front");
                     same(&p.tyre_rear, &want.tyre_rear, "rear");
-                    assert_eq!(city_tyres(&p), Some(tyre_set));
+                    assert_eq!(tyres_of(CarKind::CityCar, &p), Some(choice));
                     assert!((get(&p, "tyre.front.pressure") - pf).abs() < 1e-9);
                     assert!((get(&p, "tyre.rear.pressure") - pr).abs() < 1e-9);
                     validate(&p).unwrap();
@@ -1297,23 +1165,25 @@ mod tests {
         use crate::cars::CarKind;
         use m7_physics::cars::cup_hatchback as ch;
         let mut p = CarKind::CupHatchback.params();
-        let get = |p: &CarParams, n: &str| (find(n).unwrap().get)(p);
+        let cup = CarKind::CupHatchback;
+        let t = |p: &CarParams, n: &str| find_on(cup, p, n).unwrap();
+        let get = |p: &CarParams, n: &str| (t(p, n).get)(p);
         assert!((get(&p, "tyre.front.pressure") - ch::SLICK_PRESSURE).abs() < 1e-6);
         assert!((get(&p, "rear.beam_bar_mm") - 1000.0 * ch::REAR_BAR).abs() < 1e-6);
-        (find("tyre.rear.pressure").unwrap().set)(&mut p, 1.6);
+        (t(&p, "tyre.rear.pressure").set)(&mut p, 1.6);
         assert!((get(&p, "tyre.rear.pressure") - 1.6).abs() < 1e-6);
-        (find("rear.beam_bar_mm").unwrap().set)(&mut p, 18.0);
+        (t(&p, "rear.beam_bar_mm").set)(&mut p, 18.0);
         assert!((get(&p, "rear.beam_bar_mm") - 18.0).abs() < 1e-6);
-        (find("rear.beam_bar_mm").unwrap().set)(&mut p, 0.0);
+        (t(&p, "rear.beam_bar_mm").set)(&mut p, 0.0);
         assert!(get(&p, "rear.beam_bar_mm").abs() < 1e-6);
         validate(&p).unwrap();
         let r = p.tyre_front.radius;
-        fit_cup_tyres(&mut p, CupTyres::Road);
-        assert_eq!(cup_tyres(&p), Some(CupTyres::Road));
+        fit_tyres(&mut p, tyres_by_key(cup, "road").unwrap());
+        assert_eq!(tyres_of(cup, &p).map(|s| s.key()), Some("road"));
         assert!((p.tyre_front.radius - ch::ROAD_RADIUS).abs() < 1e-9 && p.tyre_front.radius != r);
         assert!((get(&p, "tyre.front.pressure") - ch::ROAD_PRESSURE_FRONT).abs() < 1e-6);
         let p = CarKind::CupHatchback.params();
-        let names: Vec<&str> = for_car(&p).map(|(_, t)| t.name).collect();
+        let names: Vec<&str> = for_car(cup, &p).map(|(_, t)| t.name).collect();
         for n in ["tyre.front.pressure", "rear.beam_bar_mm", "brakes.bias", "driveline.final_drive"] {
             assert!(names.contains(&n), "{n} missing: {names:?}");
         }
@@ -1323,7 +1193,7 @@ mod tests {
         assert!(!names.contains(&"tyre.front.radial_stiffness"));
         for k in [CarKind::Roadster, CarKind::Hatchback4x4, CarKind::CityCar] {
             let p = k.params();
-            let names: Vec<&str> = for_car(&p).map(|(_, t)| t.name).collect();
+            let names: Vec<&str> = for_car(k, &p).map(|(_, t)| t.name).collect();
             assert!(!names.contains(&"rear.beam_bar_mm"), "{k:?}");
             assert_eq!(names.contains(&"tyre.front.pressure"), k == CarKind::CityCar, "{k:?}");
         }

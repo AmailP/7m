@@ -72,13 +72,33 @@ Workspace:
 
 Design notes: [design.md](design.md).
 
+On the game side each car is one descriptor, a `CarDef` built in its own file in
+`crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,
+`cup_hatchback.rs`), with its part of the self-test in its own folder
+(`cars/<name>/selftest.rs`), and listed in the table in `cars/mod.rs`. It holds what the
+game needs to know about the car: its name, parameters and engines, contact outline,
+cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin, tyre
+sets and their pressure law, its own tunables and ranges and the common ones it hides, and
+its options (drawer row, command-line flag and key in `car.json` for each, read and saved
+by `cars/options.rs` for every car alike; where an option lives decides whether it is
+saved when chosen, kept with the car or only fitted). The rest of the game reads the
+descriptor. `AGENTS.md` ("Adding a car") lists every file a new car takes, the few
+hand-written texts among them (the `?car=` notes in `web.rs`, the help card, the MCP
+server's tool descriptions, the web page's car links). A car's command-line entries come
+from its descriptor too: `--car` takes the table's names, and each option's flag carries
+its value names, its `--help` lines, its default and its example (`cars::options::Flag`,
+`FlagHelp`). Cars may share a command-line flag: it goes to the driven car if it has one,
+otherwise to the first car in the table that does.
+
 Command-line options of `7m`. `7m --help` lists every one of them, by group, one block
 each: its argument, what it does, the values it takes (the cars, the scenes, each scene's
 `--at` names, the setups of each car, the drawer's tabs, ...), its default and an example.
-It is written from the same table, `cli::OPTIONS` in `crates/m7-app/src/cli.rs`, that
-checks the command line, so it cannot fall behind: a new option goes into that table with
-its check and example, and a test fails for any `"--name"` the code reads that is not in
-it. Options are written in full with the value after a space (`--car city-car`).
+It is written from the same list, `cli::all()` in `crates/m7-app/src/cli.rs`, that
+checks the command line, so it cannot fall behind: the game's own options are the table
+`cli::OPTIONS`, where a new option goes with its check and example, and the cars' option
+flags are read from the cars' descriptors; a test fails for any `"--name"` the code reads
+that is not in the list. Options are written in full with the value after a space
+(`--car city-car`).
 
 A wrong command line stops 7m before anything opens, with one line on standard error
 naming the problem and the valid choices, and exit status 2: an unknown option (with the
@@ -157,8 +177,8 @@ The game can take setup commands from an AI assistant while you drive:
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
 
-The cup hatchback's tyres and engine are one state in the game (`Sim::cup_tyres`,
-`cup_engine`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
+The cup hatchback's tyres and engine are one state in the game (parts it keeps,
+`Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
 drawer and the engine key do, and a game run saves it to `car.json` for the next run.
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.

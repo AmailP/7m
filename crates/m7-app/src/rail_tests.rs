@@ -14,12 +14,7 @@ use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
-const KINDS: [CarKind; 4] = [
-    CarKind::Roadster,
-    CarKind::Hatchback4x4,
-    CarKind::CityCar,
-    CarKind::CupHatchback,
-];
+const KINDS: [CarKind; CarKind::ALL.len()] = CarKind::ALL;
 
 fn none() -> RawInput {
     RawInput {

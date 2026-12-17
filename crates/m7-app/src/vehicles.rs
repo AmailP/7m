@@ -286,6 +286,36 @@ pub struct VehicleMesh {
     /// as rods by the driven car: (end on the body in the model frame, end in the axle's
     /// frame, radius). Empty unless `axle` is a part of its own.
     pub tied: Vec<(Vec3, Vec3, f32)>,
+    /// How the glass material is tinted over the glass' own vertex colours when the
+    /// model is driven (`car_view`).
+    pub tint: GlassTint,
+}
+
+/// The colour of a driven model's glass material, which multiplies the glass' vertex
+/// colours: in the solid body mode, and in the see-through ones (translucent, frame
+/// only), where the glass is fainter to show the frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassTint {
+    pub solid: Color,
+    pub see_through: Color,
+}
+
+impl GlassTint {
+    /// Dark glass: the colour is the model's own (its vertex colours), about two thirds
+    /// opaque.
+    pub const DARK: GlassTint = GlassTint {
+        solid: Color::srgba(1.0, 1.0, 1.0, 0.62),
+        see_through: Color::srgba(1.0, 1.0, 1.0, 0.15),
+    };
+
+    /// The material's colour in body `mode`.
+    pub fn colour(self, mode: crate::car_view::BodyMode) -> Color {
+        if mode == crate::car_view::BodyMode::Solid {
+            self.solid
+        } else {
+            self.see_through
+        }
+    }
 }
 
 impl VehicleMesh {
@@ -380,6 +410,7 @@ fn new_mesh(wheels: bool) -> VehicleMesh {
         wheels,
         axle: None,
         tied: Vec::new(),
+        tint: GlassTint::DARK,
     }
 }
 
@@ -1678,6 +1709,7 @@ pub fn build_driven_city(colour: usize) -> (VehicleMesh, MeshBuilder) {
     for c in &mut vm.glass.col {
         *c = CITY_CLEAR_GLASS;
     }
+    vm.tint = CITY_GLASS_TINT;
     (vm, fabric)
 }
 
@@ -2174,8 +2206,16 @@ fn cut_city_windows(b: &mut MeshBuilder, paint: [f32; 4]) {
 }
 
 /// The driven city car's glass vertex colour: plain white, so the material alone sets its
-/// tint and how much shows (`car_view::glass_colour`).
+/// tint and how much shows (`CITY_GLASS_TINT`).
 pub const CITY_CLEAR_GLASS: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// The driven city car's glass: clear in the model, a faint cool tint in the material,
+/// about a quarter opaque (an estimate by eye: the cabin shows through, the glass still
+/// reads as glass), fainter in the see-through modes to show the frame.
+pub const CITY_GLASS_TINT: GlassTint = GlassTint {
+    solid: Color::srgba(0.75, 0.82, 0.88, 0.25),
+    see_through: Color::srgba(0.75, 0.82, 0.88, 0.12),
+};
 
 /// The city car's arch radii, front (the wheels steer) and rear.
 const CITY_ARCH: [f32; 2] = [0.29, 0.28];

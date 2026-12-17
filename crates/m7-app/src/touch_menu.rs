@@ -82,8 +82,8 @@ pub enum MenuOutcome {
     Help,
 }
 
-/// Does `item` to the sim (the choice of car saved unless `persist` is off; a cup engine
-/// saved by `cars::save_cup_options_on_change`)
+/// Does `item` to the sim (the choice of car saved unless `persist` is off; an engine a
+/// car keeps saved by `cars::options::save_on_change`)
 /// or to the engine sound (`audio`, absent without an audio device) and says what the menu
 /// does next. On an error the caller shows it and the menu stays: a scene that cannot be
 /// loaded changes nothing; a car whose choice cannot be saved is changed all the same.
@@ -1199,7 +1199,7 @@ mod tests {
             activate(MenuItem::Engine, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
-        assert_eq!(sim.cup_engine, "1.6f");
+        assert_eq!(sim.car.params().engine.id, "1.6f");
         assert_eq!(engine_label(&sim), "1.6 free intake / 168 bhp");
         let mut sim = Sim::new();
         assert_eq!(engine_label(&sim), "2.0 l / 180 bhp");

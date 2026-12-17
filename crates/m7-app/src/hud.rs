@@ -156,7 +156,7 @@ fn respawn_dials(
     let first = shown.is_none();
     *shown = Some(gen);
     // (The panel is spawned with the start car's dials.)
-    if first && sim.0.kind == crate::cars::CarKind::Roadster {
+    if first && sim.0.kind == crate::cars::CarKind::default() {
         return;
     }
     let d = sim.0.kind.dials();
@@ -263,8 +263,8 @@ struct SpeedNeedle;
 
 fn spawn_hud(mut commands: Commands) {
     // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
-    // roadster's scales; `respawn_dials` changes them with the car).
-    let dials = crate::cars::CarKind::Roadster.dials();
+    // start car's scales, the roadster's; `respawn_dials` changes them with the car).
+    let dials = crate::cars::CarKind::default().dials();
     commands
         .spawn((
             Node {
@@ -953,11 +953,11 @@ fn update_hud(
             } else {
                 String::new()
             },
-            // (The fabric roof on the city car.)
-            if s.kind == crate::cars::CarKind::CityCar {
+            // (A roof that opens: the fabric roof on the city car.)
+            if let Some(open) = crate::cars::options::roof_open(s.kind) {
                 format!(
                     " | roof {}{}",
-                    if crate::cars::city_sunroof_open() { "open" } else { "closed" },
+                    if open { "open" } else { "closed" },
                     key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Sunroof))
                 )
             } else {
