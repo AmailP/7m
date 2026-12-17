@@ -78,6 +78,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod ground_look;
 mod help;
 mod hud;
 #[cfg(test)]

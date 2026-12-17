@@ -161,6 +161,82 @@ impl MeshBuilder {
     }
 }
 
+/// Triangles `tris` of `b` as one indexed mesh: corners with the same position, colour
+/// and normal share a vertex. With `smooth` (the cosine of a crease angle), each corner's
+/// normal is first the area-weighted mean of the faces round its position within that
+/// angle of its own face, over all of `b` (soft ground; a sharper edge stays sharp).
+/// Returns the mesh and
+/// its vertex count.
+pub fn indexed(
+    b: &MeshBuilder,
+    tris: impl Iterator<Item = usize>,
+    smooth: Option<f32>,
+) -> (Mesh, usize) {
+    use std::collections::HashMap;
+    let tris: Vec<usize> = tris.collect();
+    let key3 = |v: [f32; 3], q: f32| -> [i64; 3] { v.map(|x| (x * q).round() as i64) };
+    // Face normals (unnormalised: area-weighted) round each position.
+    let mut round: HashMap<[i64; 3], Vec<Vec3>> = HashMap::new();
+    if smooth.is_some() {
+        // (Over every triangle of `b`, so meshes cut from one builder meet with the same
+        // normals.)
+        for t in 0..b.pos.len() / 3 {
+            let p: [Vec3; 3] = std::array::from_fn(|k| Vec3::from(b.pos[3 * t + k]));
+            let n = (p[1] - p[0]).cross(p[2] - p[0]);
+            for q in p {
+                round.entry(key3(q.into(), 1e4)).or_default().push(n);
+            }
+        }
+    }
+    let mut map: HashMap<([i64; 3], [u32; 4], [i64; 3]), u32> = HashMap::new();
+    let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for &t in &tris {
+        for k in 0..3 {
+            let i = 3 * t + k;
+            let own = Vec3::from(b.nor[i]);
+            let n = match smooth {
+                Some(cos) => {
+                    let sum: Vec3 = round[&key3(b.pos[i], 1e4)]
+                        .iter()
+                        .filter(|m| m.normalize_or_zero().dot(own) >= cos)
+                        .sum();
+                    let n = sum.normalize_or_zero();
+                    if n == Vec3::ZERO {
+                        own
+                    } else {
+                        n
+                    }
+                }
+                None => own,
+            };
+            let c = b.col[i];
+            let key = (
+                key3(b.pos[i], 1e4),
+                c.map(f32::to_bits),
+                key3(n.into(), 1e5),
+            );
+            let v = *map.entry(key).or_insert_with(|| {
+                pos.push(b.pos[i]);
+                nor.push(<[f32; 3]>::from(n));
+                let l = Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
+                col.push([l.red, l.green, l.blue, l.alpha]);
+                (pos.len() - 1) as u32
+            });
+            idx.push(v);
+        }
+    }
+    let n = pos.len();
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+    .with_inserted_indices(bevy::mesh::Indices::U32(idx));
+    (mesh, n)
+}
+
 /// Unit cylinder along +Y from y=0 to y=1, radius 1 (for rods scaled per frame).
 pub fn unit_rod(segments: usize) -> Mesh {
     let mut b = MeshBuilder::new();

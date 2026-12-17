@@ -2,7 +2,24 @@
 
 ## Unreleased
 
-- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
+- The Test Yard shows its way round: faint tyre marks of the intended line through each
+  challenge in order (darker before the stops, dashed for the reverse into the gap), and
+  a weathered board beside the start box with a plan of the yard, the same line dashed
+  on it and small arrows where the way could be read two ways. The start box has its
+  "1". Drawing only.
+- The parking lot's parked cars are now the vans, saloons and sports saloons parked on
+  the coast road, in their period colours, instead of blocky stand-ins; they stand where
+  the stand-ins stood, and hitting one feels as before.
+- The parking lot's asphalt and the training area's grounds look like real surfaces:
+  old asphalt with lighter and darker patches, bleached bays, dark wheel paths down the
+  aisles, repairs, sealed cracks, oil stains in the bays, tyre marks round the cone
+  circle and through the slalom, and worn paint; on the training area a rolled gravel
+  yard with wheel lines along its track, and each strip and ramp in its own tone and
+  grain (stones on the gravel, puddles on the mud). The Test Yard's asphalt is the lot's,
+  its wet pad darker with standing water. The Scrub Loop looks like a motocross track:
+  packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
+  patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
+  every surface grips and rides exactly as before.
   castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
   Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
   crossing of Santa Maria, Bivio Castelbuono, the level crossing of Sant'Ambrogio, Fiume

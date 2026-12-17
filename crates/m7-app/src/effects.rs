@@ -192,7 +192,7 @@ pub(crate) fn mark_style(w: &WheelMark) -> Option<MarkStyle> {
             let half =
                 0.5 * w.width.clamp(0.1, 0.4) * (1.0 + 0.5 * deep as f64) * (1.0 + 0.8 * spread);
             // (colour, opacity of a shallow print, opacity added by a deep one); lit
-            // colours, as the ground's palette (`training_view::colour`).
+            // colours, as the ground's own (`ground_look::surface_colour`).
             let (c, a0, a1): ([f32; 3], f32, f32) = match f {
                 // Stones pushed aside: lines of the darker bed under the loose top.
                 Feel::Gravel => ([0.30, 0.29, 0.27], 0.55, 0.2),

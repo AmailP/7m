@@ -6,7 +6,9 @@ use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
 use crate::SimRes;
-use crate::{circuit, circuit_view, test_yard, test_yard_view, training, training_view};
+use crate::{
+    circuit, circuit_view, ground_look, test_yard, test_yard_view, training, training_view,
+};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use m7_physics::{Edge, Feature};
@@ -225,12 +227,23 @@ fn sync_world(
     mut materials: ResMut<Assets<StandardMaterial>>,
     old: Query<Entity, With<WorldEntity>>,
     mut fog: Query<&mut DistanceFog>,
-    mut shown: Local<Option<u32>>,
+    mut shown: Local<Option<(u32, bool)>>,
+    graphics: Option<Res<crate::quality::Graphics>>,
 ) {
-    if *shown == Some(sim.0.scene_gen) {
+    // On `auto` the preset is picked from the adapter in the first frame's HUD stage:
+    // the world waits for it, rather than building the lot finely and again for `low`.
+    if graphics.is_some_and(|g| g.detect) {
         return;
     }
-    *shown = Some(sim.0.scene_gen);
+    let key = world_key(
+        sim.0.scene_gen,
+        sim.0.road.is_some(),
+        crate::quality::current(),
+    );
+    if *shown == Some(key) {
+        return;
+    }
+    *shown = Some(key);
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -242,7 +255,7 @@ fn sync_world(
             FogBase::Exponential(ROAD_FOG_DENSITY)
         }
         None => {
-            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials);
+            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, key.1);
             // (The lot's grass ends 300 m out: it fades into the horizon before that.)
             FogBase::Linear(160.0, 520.0)
         }
@@ -252,6 +265,15 @@ fn sync_world(
         f.falloff = base.falloff(0.0);
     }
     commands.insert_resource(base);
+}
+
+/// What the world is built for: the scene, and on the lot whether its geometry is the
+/// `low` preset's lighter one. A change rebuilds the world: on the lot also when the
+/// quality changes (the governor's steps; auto's first pick is waited for). The cones are drawn again where the simulation has them; the car, the marks
+/// and the runs are not the world's. A road scene follows the quality itself
+/// (`stream`).
+fn world_key(scene_gen: u32, road: bool, q: crate::quality::Preset) -> (u32, bool) {
+    (scene_gen, !road && q.coarse_terrain())
 }
 
 /// The scene's fog (the top-down camera thins it with its height).
@@ -281,7 +303,6 @@ impl FogBase {
 #[derive(Component)]
 struct ConeVis(usize);
 
-const ASPHALT: [f32; 4] = [0.24, 0.25, 0.30, 1.0];
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 const PAINT_Y: [f32; 4] = [1.0, 0.82, 0.1, 1.0];
 const CONCRETE: [f32; 4] = [0.78, 0.76, 0.72, 1.0];
@@ -292,14 +313,6 @@ const KERB_W: [f32; 4] = [0.96, 0.96, 0.96, 1.0];
 const POLE: [f32; 4] = [0.35, 0.38, 0.45, 1.0];
 const LAMP: [f32; 4] = [1.0, 0.95, 0.6, 1.0];
 const BOLLARD: [f32; 4] = [1.0, 0.78, 0.05, 1.0];
-const CAR_COLOURS: [[f32; 4]; 6] = [
-    [0.95, 0.30, 0.25, 1.0],
-    [0.20, 0.45, 0.95, 1.0],
-    [0.98, 0.85, 0.20, 1.0],
-    [0.95, 0.95, 0.97, 1.0],
-    [0.55, 0.25, 0.75, 1.0],
-    [0.15, 0.75, 0.70, 1.0],
-];
 
 fn ground_quad(b: &mut MeshBuilder, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
     b.quad(
@@ -312,17 +325,26 @@ fn ground_quad(b: &mut MeshBuilder, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) 
 }
 
 /// Painted strip from `a` to `b` (ground XZ), width `w`.
+/// A painted line from `a` to `c`, `w` wide, in pieces of half a metre at most (so its
+/// wear can vary along it, `ground_look::worn_paint`).
 fn paint_line(b: &mut MeshBuilder, a: Vec2, c: Vec2, w: f32, y: f32) {
     let d = (c - a).normalize_or_zero();
     let n = Vec2::new(-d.y, d.x) * (w * 0.5);
     let p = |v: Vec2| Vec3::new(v.x, y, v.y);
-    b.quad(
-        p(a + n),
-        p(c + n),
-        p(c - n),
-        p(a - n),
-        Some(Vec3::new(a.x, y - 1.0, a.y)),
-    );
+    let pieces = (a.distance(c) / 0.5).ceil().max(1.0) as usize;
+    for k in 0..pieces {
+        let (a, c) = (
+            a.lerp(c, k as f32 / pieces as f32),
+            a.lerp(c, (k + 1) as f32 / pieces as f32),
+        );
+        b.quad(
+            p(a + n),
+            p(c + n),
+            p(c - n),
+            p(a - n),
+            Some(Vec3::new(a.x, y - 1.0, a.y)),
+        );
+    }
 }
 
 fn arrow(b: &mut MeshBuilder, c: Vec2, yaw: f32, y: f32) {
@@ -342,35 +364,6 @@ fn arrow(b: &mut MeshBuilder, c: Vec2, yaw: f32, y: f32) {
         Some(below),
     );
     b.tri(p(1.0, -0.8), p(2.6, 0.0), p(1.0, 0.8), Some(below));
-}
-
-fn parked_car(b: &mut MeshBuilder, c: Vec2, yaw: f32, colour: [f32; 4]) {
-    let rot = Quat::from_rotation_y(yaw);
-    let at = |x: f32, y: f32, z: f32| Vec3::new(c.x, 0.0, c.y) + rot * Vec3::new(x, y, z);
-    b.colour = colour;
-    b.cuboid(at(0.0, 0.62, 0.0), Vec3::new(2.08, 0.30, 0.88), rot);
-    b.cuboid(at(-0.25, 1.12, 0.0), Vec3::new(1.15, 0.24, 0.80), rot);
-    // Glass band.
-    b.colour = [0.15, 0.2, 0.3, 1.0];
-    b.cuboid(at(-0.25, 1.10, 0.0), Vec3::new(1.17, 0.14, 0.81), rot);
-    // Bumpers, lights.
-    b.colour = [0.2, 0.2, 0.22, 1.0];
-    b.cuboid(at(2.1, 0.45, 0.0), Vec3::new(0.05, 0.08, 0.86), rot);
-    b.cuboid(at(-2.1, 0.45, 0.0), Vec3::new(0.05, 0.08, 0.86), rot);
-    b.colour = [1.0, 1.0, 0.8, 1.0];
-    for s in [-1.0f32, 1.0] {
-        b.cuboid(at(2.09, 0.66, s * 0.65), Vec3::new(0.03, 0.06, 0.13), rot);
-    }
-    b.colour = [0.9, 0.1, 0.1, 1.0];
-    for s in [-1.0f32, 1.0] {
-        b.cuboid(at(-2.09, 0.66, s * 0.65), Vec3::new(0.03, 0.06, 0.13), rot);
-    }
-    // Wheels.
-    b.colour = [0.06, 0.06, 0.07, 1.0];
-    for (x, z) in [(1.35, 0.8), (1.35, -0.8), (-1.35, 0.8), (-1.35, -0.8)] {
-        let axis = rot * Vec3::Z;
-        cylinder(b, at(x, 0.32, z) - axis * 0.1, axis, 0.2, 0.32, 10);
-    }
 }
 
 fn light_pole(b: &mut MeshBuilder, c: Vec2, ground: f32, base_r: f32, on_island: bool) {
@@ -728,11 +721,13 @@ pub fn cone_mesh() -> Mesh {
     b.build()
 }
 
+/// The lot's world; `coarse`: the `low` preset's lighter geometry (`world_key`).
 fn spawn_lot(
     commands: &mut Commands,
     sim: &crate::sim::Sim,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    coarse: bool,
 ) {
     let layout: &Layout = &sim.layout;
     let vcol = materials.add(StandardMaterial {
@@ -775,39 +770,57 @@ fn spawn_lot(
             }
         }
     }
-    g.colour = ASPHALT;
-    ground_quad(&mut g, -hx, -hz, hx, hz, 0.0);
-    // Slightly lighter patches for the bay rows (worn asphalt), for a bit of texture.
-    g.colour = [0.28, 0.29, 0.34, 1.0];
-    for s in [-1.0f32, 1.0] {
-        let (a, c) = (s * 41.5, s * 28.5);
-        ground_quad(&mut g, -69.0, a.min(c), 69.0, a.max(c), 0.001);
-        let (a, c) = (s * 54.7, s * 59.7);
-        ground_quad(&mut g, -91.0, a.min(c), 91.0, a.max(c), 0.001);
-    }
-    // Donut circle pad.
-    g.colour = [0.36, 0.33, 0.42, 1.0];
-    let cc = Vec2::new(
-        layout.circle_centre[0] as f32,
-        layout.circle_centre[1] as f32,
-    );
-    let rr = layout.circle_radius as f32 + 6.0;
-    for k in 0..32 {
-        let a0 = k as f32 / 32.0 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / 32.0 * std::f32::consts::TAU;
-        let p = |a: f32| Vec3::new(cc.x + rr * a.cos(), 0.001, cc.y + rr * a.sin());
-        g.tri(
-            Vec3::new(cc.x, 0.001, cc.y),
-            p(a0),
-            p(a1),
-            Some(Vec3::new(cc.x, -1.0, cc.y)),
-        );
-    }
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(g.build())),
         MeshMaterial3d(vcol.clone()),
     ));
+    // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs and
+    // the pad under the cone circle, and blended over those oil stains, sealed cracks and
+    // tyre marks. (Flat on the ground: casts no shadow.) On `low` a coarser grid, no
+    // blended marks and the parked cars as boxes.
+    let cc = Vec2::new(
+        layout.circle_centre[0] as f32,
+        layout.circle_centre[1] as f32,
+    );
+    let circle = (cc, layout.circle_radius as f32);
+    let rr = layout.circle_radius as f32 + ground_look::PAD_MARGIN;
+    let asphalt = ground_look::lot_grid(hx, hz, coarse);
+    let mut flat = ground_look::FlatMesh::default();
+    asphalt.emit(&mut flat, 0.0, |_, _| true);
+    let slalom: Vec<Vec2> = layout.cones[..layout.slalom_cones]
+        .iter()
+        .map(|c| Vec2::new(c[0] as f32, c[1] as f32))
+        .collect();
+    let (details, marks) = ground_look::lot_details(circle, &slalom);
+    info!(
+        "lot asphalt: {} triangles in the grid, {} laid over it, {} of marks",
+        flat.triangles(),
+        details.pos.len() / 3,
+        marks.pos.len() / 3
+    );
+    for m in [flat.build(), details.build()] {
+        commands.spawn((
+            WorldEntity,
+            Mesh3d(meshes.add(m)),
+            MeshMaterial3d(vcol.clone()),
+            bevy::light::NotShadowCaster,
+        ));
+    }
+    let blended = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.85,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    });
+    if !coarse {
+        commands.spawn((
+            WorldEntity,
+            Mesh3d(meshes.add(marks.build())),
+            MeshMaterial3d(blended),
+            bevy::light::NotShadowCaster,
+        ));
+    }
 
     // Paint.
     let mut p = MeshBuilder::new();
@@ -874,10 +887,23 @@ fn spawn_lot(
             0.005,
         );
     }
+    // Worn: each piece of paint a little thinner or thicker, the asphalt under it
+    // showing through, most in the wheel paths.
+    for t in (0..p.pos.len()).step_by(3) {
+        let m = (Vec3::from(p.pos[t]) + Vec3::from(p.pos[t + 1]) + Vec3::from(p.pos[t + 2])) / 3.0;
+        let c = ground_look::worn_paint(
+            p.col[t],
+            ground_look::lot_under(&asphalt, circle, m.x, m.z),
+            m.x,
+            m.z,
+        );
+        p.col[t..t + 3].fill(c);
+    }
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(p.build())),
         MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
     ));
 
     // Walls, islands, kerbs, poles, parked cars, trees.
@@ -922,14 +948,6 @@ fn spawn_lot(
             h,
             *r as f32,
             *on_island,
-        );
-    }
-    for pc in &layout.parked {
-        parked_car(
-            &mut s,
-            Vec2::new(pc.c[0] as f32, pc.c[1] as f32),
-            pc.yaw as f32,
-            CAR_COLOURS[pc.colour % CAR_COLOURS.len()],
         );
     }
     // Trees outside the walls.
@@ -998,16 +1016,120 @@ fn spawn_lot(
         MeshMaterial3d(vcol.clone()),
     ));
 
+    // The parked cars: the real-road scenes' vehicles (`parking::mesh`), merged into one
+    // body mesh and one glass mesh with the scenes' two vehicle materials.
+    // (On `low`: two boxes each, as the road scenes draw them, in the body mesh.)
+    let (mut body, mut glass) = (MeshBuilder::new(), MeshBuilder::new());
+    for pc in &layout.parked {
+        let pos = Vec3::new(pc.at[0] as f32, 0.0, pc.at[1] as f32);
+        let rot = Quat::from_rotation_y(pc.yaw as f32);
+        if coarse {
+            for (c, h, col) in crate::vehicles::low_boxes(pc.kind, pc.colour) {
+                body.colour = col;
+                body.cuboid(pos + rot * c, h, rot);
+            }
+            continue;
+        }
+        let vm = crate::parking::mesh(pc.kind, pc.colour);
+        crate::parking::append(&mut body, &vm.body, pos, rot);
+        crate::parking::append(&mut glass, &vm.glass, pos, rot);
+    }
+    info!(
+        "lot: {} parked cars, {} triangles, 2 draw calls",
+        layout.parked.len(),
+        (body.pos.len() + glass.pos.len()) / 3
+    );
+    let paint = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.5,
+        ..default()
+    });
+    let glass_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.12,
+        reflectance: 0.7,
+        ..default()
+    });
+    // (Indexed: corners of one flat face share their vertices.)
+    let mut verts = 0;
+    for (m, mat) in [(body, paint), (glass, glass_mat)] {
+        let (mesh, v) = crate::meshes::indexed(&m, 0..m.pos.len() / 3, None);
+        verts += v;
+        commands.spawn((WorldEntity, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
+    }
+    info!("lot: parked cars on {verts} vertices");
+
     // The places outside the gates: the training area (west), the circuit (east), the
-    // yard (south).
+    // yard (south); their flat ground as indexed meshes of its own (no shadow).
     let mut a = MeshBuilder::new();
-    training_view::build(&mut a, training::Area::shared());
-    circuit_view::build(&mut a, circuit::Circuit::shared(), terrain);
-    test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain);
+    let flat = training_view::build(&mut a, training::Area::shared(), coarse);
+    let n_area = a.pos.len() / 3;
+    let flat_c = circuit_view::build(&mut a, circuit::Circuit::shared(), terrain, coarse);
+    let n_circuit = a.pos.len() / 3 - n_area;
+    let flat_y = test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain, coarse);
+    info!(
+        "places: training area {} triangles of flat ground, {} of pieces, stones and paint; \
+         circuit {} flat, {} the rest; yard {} flat, {} the rest",
+        flat.triangles(),
+        n_area,
+        flat_c.triangles(),
+        n_circuit,
+        flat_y.triangles(),
+        a.pos.len() / 3 - n_area - n_circuit
+    );
+    // Indexed, the ground's normals smoothed over creases under 35° (the pieces are cut
+    // into many triangles sharing their corners; flat-shaded, a bumpy piece showed every
+    // physics facet). Triangles lying flat within 15 cm of the land's level cast no
+    // shadow: they have nothing to shade but the ground they are.
+    let low_flat = |t: usize| {
+        let p = &a.pos[3 * t..3 * t + 3];
+        p.iter().all(|v| v[1].abs() < 0.15) && a.nor[3 * t][1] > 0.95
+    };
+    let n = a.pos.len() / 3;
+    let crease = Some(35f32.to_radians().cos());
+    let (casting, v0) = crate::meshes::indexed(&a, (0..n).filter(|&t| !low_flat(t)), crease);
+    let (lying, v1) = crate::meshes::indexed(&a, (0..n).filter(|&t| low_flat(t)), crease);
+    info!(
+        "places: {} triangles of pieces, stones and paint on {} vertices (3 a triangle \
+         unindexed), {} of them casting shadows",
+        n,
+        v0 + v1,
+        (0..n).filter(|&t| !low_flat(t)).count()
+    );
     commands.spawn((
         WorldEntity,
-        Mesh3d(meshes.add(a.build())),
+        Mesh3d(meshes.add(casting)),
         MeshMaterial3d(vcol.clone()),
+    ));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(lying)),
+        MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
+    ));
+    // The Test Yard's guide marks: faint tyre lines of the way round, blended over the
+    // asphalt (drawing only; on every preset).
+    let guide = test_yard_view::guide_marks(test_yard::TestYard::shared(), terrain);
+    info!("yard: guide marks {} triangles", guide.triangles());
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(guide.build())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.85,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        })),
+        bevy::light::NotShadowCaster,
+    ));
+    let mut flat = flat;
+    flat.append(flat_c);
+    flat.append(flat_y);
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(flat.build())),
+        MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
     ));
 
     // Cones.
@@ -1110,12 +1232,31 @@ mod tests {
     use super::*;
     use bevy::ecs::system::SystemState;
 
+    /// The lot is rebuilt when the quality crosses to or from `low` (its geometry), not
+    /// for a step that keeps it; a road scene is not rebuilt for the quality.
+    #[test]
+    fn the_lot_rebuilds_when_the_quality_changes_its_geometry() {
+        use crate::quality::Preset::{High, Low, Medium};
+        assert_ne!(world_key(3, false, High), world_key(3, false, Low));
+        assert_ne!(world_key(3, false, Low), world_key(3, false, Medium));
+        assert_eq!(world_key(3, false, High), world_key(3, false, Medium));
+        assert_eq!(world_key(3, true, High), world_key(3, true, Low));
+        assert_ne!(world_key(3, false, High), world_key(4, false, High));
+    }
+
     /// Every triangle the lot's world spawns (ground, markings, walls, lamps, trees, the
     /// training area, the circuit, the yard), each entity counted with its mesh: an upper
     /// bound on what one view draws in the main pass (the bench counts what is drawn, in
     /// view, plus the shadow pass). Printed by group.
     #[test]
     fn lot_scene_triangles() {
+        // `low` (the budget's preset) is held to the target; `high` is printed.
+        for coarse in [true, false] {
+            lot_scene_triangles_at(coarse);
+        }
+    }
+
+    fn lot_scene_triangles_at(coarse: bool) {
         let mut world = World::new();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
@@ -1127,7 +1268,7 @@ mod tests {
         )> = SystemState::new(&mut world);
         {
             let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
-            spawn_lot(&mut c, &sim, &mut m, &mut mat);
+            spawn_lot(&mut c, &sim, &mut m, &mut mat, coarse);
         }
         st.apply(&mut world);
         let tri = |m: &Mesh| -> usize {
@@ -1148,9 +1289,12 @@ mod tests {
         biggest.sort_unstable_by(|a, b| b.cmp(a));
         biggest.truncate(8);
         println!(
-            "lot scene: {total} triangles in {} meshes drawn; largest: {biggest:?}",
+            "lot scene ({}): {total} triangles in {} meshes drawn; largest: {biggest:?}",
+            if coarse { "low" } else { "medium, high" },
             q.iter(&world).count()
         );
-        assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
+        if coarse {
+            assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
+        }
     }
 }
