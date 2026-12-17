@@ -244,6 +244,19 @@ name comes from):
 cargo test --release -p m7-app road_course -- --nocapture
 ```
 
+The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
+(`road_course::mouths`: a row of cones across each side road meeting the route, out only
+while a run's clock is going, `Sim::hint_cones`) are found from the same resolved course,
+so they move with it. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
+The log has one `timed run:` line for the start, each split, the finish (with its verdict)
+and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the
+timer, printing what the panel showed and when:
+
+```sh
+M7_TRACE=~/Library/Application\ Support/7m/telemetry.csv \
+  cargo test --release -p m7-app replay_a_drive_recording -- --ignored --nocapture
+```
+
 A split that ends up within 1 km of the start, of the split before it or of the finish,
 or past the finish, is left out with a line in the log (`timed run: split ... left
 out`). The course version (an FNV-1a fingerprint of the points' names and stations to the

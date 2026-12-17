@@ -61,6 +61,13 @@ pub struct Sim {
     /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
     pub cones: Vec<Cone>,
+    /// The coast road's route hints: cones across the side roads' mouths while a timed
+    /// run's clock is going (`course_run`, `road_course::mouths`), with their spots; they
+    /// are hit as the lot's cones are. Empty otherwise.
+    pub hint_cones: Vec<Cone>,
+    hint_spots: Vec<[f64; 2]>,
+    /// Bumped when the hint cones are put out or taken in (the view follows).
+    pub hint_gen: u32,
     pub shaper: InputShaper,
     /// Controls sent to the physics in the last tick.
     pub controls: Controls,
@@ -92,6 +99,9 @@ pub struct Sim {
     pub steer_rate: f64,
     /// Count of teleports / resets (FFB fades out across them).
     pub resets: u32,
+    /// Of those, the resets in place (the reset key, `reset_in_place`): the coast road's
+    /// timed run goes on across one (`course_run`).
+    pub resets_in_place: u32,
     /// A gearbox without synchromesh is shifted for the driver (double declutching and
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
     /// only what the driver does with it. Kept across car and setup changes.
@@ -147,6 +157,9 @@ impl Sim {
             road: None,
             scene_gen: 0,
             cones,
+            hint_cones: Vec::new(),
+            hint_spots: Vec::new(),
+            hint_gen: 0,
             shaper: InputShaper::default(),
             controls: Controls::default(),
             pending_up: 0,
@@ -165,6 +178,7 @@ impl Sim {
             steer_torque: 0.0,
             steer_rate: 0.0,
             resets: 0,
+            resets_in_place: 0,
             shift_assist: true,
             kept: Default::default(),
             start_at: None,
@@ -210,6 +224,7 @@ impl Sim {
             }
         }
         self.scene = id;
+        self.take_in_hint_cones();
         // New obstacles: no rail is bent yet.
         self.contact_state = ContactState::default();
         self.scene_gen = self.scene_gen.wrapping_add(1);
@@ -384,11 +399,11 @@ impl Sim {
         let fwd = pose.rotation * Vector3::x();
         let yaw = (-fwd.z).atan2(fwd.x);
         let p = [pose.translation.x, pose.translation.z];
-        if let Some((q, y, level)) = self.road_reset_point(p, yaw) {
-            self.teleport_level(q, y, level);
-            return;
+        match self.road_reset_point(p, yaw) {
+            Some((q, y, level)) => self.teleport_level(q, y, level),
+            None => self.teleport(p, yaw),
         }
-        self.teleport(p, yaw);
+        self.resets_in_place = self.resets_in_place.wrapping_add(1);
     }
 
     /// Nearest right-hand lane point, heading and the height of that road's own level there
@@ -631,6 +646,25 @@ impl Sim {
         }
     }
 
+    /// Put out the route hints' cones, upright on their spots (`hint_cones`).
+    pub fn put_out_hint_cones(&mut self, spots: &[[f64; 2]]) {
+        self.hint_spots = spots.to_vec();
+        self.hint_cones = spots
+            .iter()
+            .map(|c| Cone::on_road(*c, self.terrain.height(c[0], c[1])))
+            .collect();
+        self.hint_gen = self.hint_gen.wrapping_add(1);
+    }
+
+    /// Take the route hints' cones in (none out: nothing happens).
+    pub fn take_in_hint_cones(&mut self) {
+        if !self.hint_cones.is_empty() {
+            self.hint_cones.clear();
+            self.hint_spots.clear();
+            self.hint_gen = self.hint_gen.wrapping_add(1);
+        }
+    }
+
     /// Put all cones back where they started.
     pub fn reset_cones(&mut self) {
         self.cones = self
@@ -769,7 +803,7 @@ impl Sim {
 
         // Cones (they also push back on the car).
         self.cone_forces.clear();
-        for cone in &mut self.cones {
+        for cone in self.cones.iter_mut().chain(&mut self.hint_cones) {
             cone.step(DT, &kin, self.terrain.as_ref(), &mut self.cone_forces);
         }
         for (f, p) in &self.cone_forces {
@@ -803,6 +837,11 @@ impl Sim {
             if !cone.is_finite() {
                 let c = self.layout.cones[i];
                 *cone = Cone::new(c, self.terrain.height(c[0], c[1]));
+            }
+        }
+        for (cone, c) in self.hint_cones.iter_mut().zip(&self.hint_spots) {
+            if !cone.is_finite() {
+                *cone = Cone::on_road(*c, self.terrain.height(c[0], c[1]));
             }
         }
     }

@@ -428,6 +428,12 @@ impl Run {
         }
     }
 
+    /// The car was put down elsewhere between the last observation and the next (a reset
+    /// in place on the coast road): no line counts across the move, the clock goes on.
+    pub fn forget_last(&mut self) {
+        self.last = None;
+    }
+
     /// Penalties so far [s].
     pub fn penalties(&self) -> f64 {
         CONE_S * self.cones_hit as f64 + MISSED_S * self.missed as f64 + OVER_S * self.over as f64

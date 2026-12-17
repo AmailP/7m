@@ -140,7 +140,7 @@ with ten splits at named places on the way, and keeps records by car and by driv
 (`7m --scene tusa-cefalu --at lampare`; see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
-![The timed run on the coast road, 30 m before the Galleria Tonnara split](docs/img/coast-run.png)
+![The timed run on the coast road: 10 m before the start gate at Lampare](docs/img/coast-run.png)
 
 ![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
 

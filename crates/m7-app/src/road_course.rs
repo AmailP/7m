@@ -155,6 +155,42 @@ pub const OFF_ROUTE: f64 = 60.0;
 /// choice: covers the scene's own start, 0.2 km before the line, and the town above).
 pub const SHOW_BEFORE: f64 = 1500.0;
 
+/// Route hints: a side road's end within this of the route's formation edge meets the
+/// route [m] (a choice: a junction's mapped end lies on the route's centre line or in its
+/// mouth, a lane or two off).
+pub const MOUTH_MEET: f64 = 12.0;
+/// ... and within this height of the route there (else it passes over or under it) [m] (a
+/// choice: a junction's mouth is graded to the road; an overpass clears it by 5 m).
+pub const MOUTH_LEVEL: f64 = 3.0;
+/// The row of cones across a side road stands where its centre line is this far beyond
+/// the route's formation edge [m] (a choice: past the mouth's flare, clear of a car on
+/// the route running wide onto the verge).
+pub const MOUTH_IN: f64 = 4.0;
+/// A side road that does not get that far from the route within this length of its end
+/// runs beside the route (a lay-by, a frontage lane): no row [m] (a choice).
+pub const MOUTH_WALK: f64 = 80.0;
+/// Cone centres across a side road are at most this far apart [m] (a choice: 1.6 m less
+/// a cone's 0.34 m base leaves a gap narrower than any car), the outer ones
+/// `CONE_EDGE` inside the edges of its formation (asphalt, verges, pavements).
+pub const CONE_GAP: f64 = 1.6;
+pub const CONE_EDGE: f64 = 0.3;
+/// A cone nearer than this to one already placed is left out (a side road mapped as two
+/// ribbons over each other, a chain of short ones) [m] (a choice: half the gap).
+pub const CONE_APART: f64 = 0.8;
+
+/// A side road meeting the route on the course, and the row of cones across it (the
+/// route hint shown while a run's clock is going).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mouth {
+    /// The side road (index in the scene's roads) and its name.
+    pub road: usize,
+    pub name: String,
+    /// Where it meets the route: from the start along the route [m].
+    pub m: f64,
+    /// The cones' spots (x, z).
+    pub cones: Vec<[f64; 2]>,
+}
+
 /// A course point found in the scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point {
@@ -174,6 +210,11 @@ pub struct Resolved {
     pub finish: Point,
     /// Splits left out: name and why.
     pub dropped: Vec<(String, String)>,
+    /// The side roads meeting the route between the start and the finish, with their
+    /// rows of cones (`mouths`), and how many ends near the route got none because the
+    /// road runs beside the route there.
+    pub mouths: Vec<Mouth>,
+    pub beside: usize,
     /// +1 when the run goes the way the station grows, -1 when against it.
     pub dir: f64,
     /// The course's version: its points and the route between start and finish
@@ -406,15 +447,121 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
         }
     }
     let version = version_of(scene, &start, &splits, &finish);
+    let (mouths, beside) = mouths(scene, t, s0, dir, finish.m);
     Ok(Resolved {
         start,
         splits,
         finish,
         dropped,
+        mouths,
+        beside,
         dir,
         version,
         scene: scene_id(scene),
     })
+}
+
+/// The route's formation half width on the side `d` is on at station `s` [m] (asphalt,
+/// verge, kerbed pavement).
+fn edge(t: &SceneTerrain, s: f64, d: f64) -> f64 {
+    let ss = t.samples(0);
+    let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
+    let k = (d > 0.0) as usize;
+    smp.hw[k] + smp.verge + smp.kerb[k]
+}
+
+/// The side roads that meet the route between the start (station `s0`, the run going
+/// `dir`) and the finish (`len` along), found from the scene's roads: every end of
+/// another road within `MOUTH_MEET` of the route's formation and `MOUTH_LEVEL` of its
+/// height. Each gets a row of cones across it where it has left the route by `MOUTH_IN`
+/// (a road that does not within `MOUTH_WALK` runs beside the route: counted, no row).
+/// A cone within `CONE_APART` of one already placed is left out.
+pub fn mouths(scene: &Scene, t: &SceneTerrain, s0: f64, dir: f64, len: f64) -> (Vec<Mouth>, usize) {
+    let mut out: Vec<Mouth> = Vec::new();
+    let mut beside = 0;
+    for (ri, road) in scene.roads.iter().enumerate().skip(1) {
+        let ss = &road.samples;
+        if ss.len() < 2 {
+            continue;
+        }
+        for from_end in [false, true] {
+            let at = |k: usize| {
+                if from_end {
+                    &ss[ss.len() - 1 - k]
+                } else {
+                    &ss[k]
+                }
+            };
+            let e = at(0);
+            let Some((s, d, _)) = t.nearest_on(0, e.p[0], e.p[1]) else {
+                continue;
+            };
+            let m = (s - s0) * dir;
+            if !(0.0..=len).contains(&m)
+                || d.abs() > edge(t, s, d) + MOUTH_MEET
+                || (e.y - t.design_y(0, s, d.clamp(-edge(t, s, -1.0), edge(t, s, 1.0)))).abs()
+                    > MOUTH_LEVEL
+            {
+                continue;
+            }
+            // Along the side road until it has left the route.
+            let mut row = None;
+            for k in 0..ss.len() {
+                let q = at(k);
+                if (q.s - e.s).abs() > MOUTH_WALK {
+                    break;
+                }
+                let Some((sq, dq, _)) = t.nearest_on(0, q.p[0], q.p[1]) else {
+                    break;
+                };
+                // (Nearest another stretch of the route: the side road has left this one.
+                // The margin over `MOUTH_WALK` is for a side road at a slant, a choice.)
+                if (sq - s).abs() > MOUTH_WALK + 20.0 {
+                    break;
+                }
+                if dq.abs() >= edge(t, sq, dq) + MOUTH_IN {
+                    row = Some(q);
+                    break;
+                }
+            }
+            let Some(q) = row else {
+                beside += 1;
+                continue;
+            };
+            // Across the side road's formation at that sample.
+            // (Its verges and pavements too: a car could go round a row on them.)
+            let (l, r) = (
+                -(q.hw[0] + q.verge + q.kerb[0]) + CONE_EDGE,
+                q.hw[1] + q.verge + q.kerb[1] - CONE_EDGE,
+            );
+            let n = (((r - l) / CONE_GAP).ceil().max(1.0)) as usize;
+            let cones: Vec<[f64; 2]> = (0..=n)
+                .map(|i| l + (r - l) * i as f64 / n as f64)
+                .map(|w| [q.p[0] + q.n[0] * w, q.p[1] + q.n[1] * w])
+                // (None on the route's own formation.)
+                .filter(|c| {
+                    t.nearest_on(0, c[0], c[1])
+                        .is_none_or(|(sc, dc, _)| dc.abs() > edge(t, sc, dc))
+                })
+                .filter(|c| {
+                    !out.iter()
+                        .flat_map(|o| &o.cones)
+                        .any(|o| (o[0] - c[0]).hypot(o[1] - c[1]) < CONE_APART)
+                })
+                .collect();
+            if cones.is_empty() {
+                continue;
+            }
+            out.push(Mouth {
+                road: ri,
+                name: road.name.clone(),
+                m,
+                cones,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.m.total_cmp(&b.m));
+    (out, beside)
 }
 
 /// The line across the route at station `s`, oriented for a one-way course (the side

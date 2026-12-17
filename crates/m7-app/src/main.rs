@@ -18,6 +18,7 @@ mod cup_cabin;
 mod cones;
 mod contact;
 mod course_run;
+mod course_view;
 #[cfg(test)]
 mod course_tests;
 mod courses;

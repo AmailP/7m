@@ -693,6 +693,20 @@ with ten splits on the way.
   line in the westbound lane; the scene's own start, at Castel di Tusa, is 0.2 km before
   it too. Near the start the readout says how far the line is. The clock starts as you
   cross it going west, and stops at the finish line in Cefalù.
+- **On the road**: the start line and the finish line are chequered bands across the
+  carriageway under a gate over the road (two grey posts beyond the verges and a banner
+  5 m over the road: green at the start, chequered at the finish); each split is a
+  yellow band across the carriageway. The gates are drawn only: a car does not hit them.
+  Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
+- **Route hints**: while the clock is going, every side road that meets the route on the
+  way (27 of them on this scene, most in Cefalù) has a row of cones across it, about 4 m
+  in from the edge of the main road, across its verges and pavements too, no more than
+  1.6 m apart, so the way on is the
+  one left open. They are real cones, knocked over like the lot's, and with no penalty:
+  a hint, not a rule. They stand up at the start line and are taken in at the finish or
+  when the run ends. The side roads are found from the scene's own roads, so a new scene
+  file moves them; one that runs beside the main road for its first 80 m (a lay-by, a
+  frontage lane) gets none.
 - **Splits**: at each one the readout shows its time and, when this car has a record on
   this course, the difference to that record's time at the same split (minus: ahead).
   Between splits it shows the next one and how far it is.
@@ -723,8 +737,14 @@ with ten splits on the way.
   finish is the scene's own Cefalù. A new scene file with more of Cefalù can move the
   finish or a split; the course then has a new **version**, and the drawer's Records tab
   shows which version each record belongs to.
-- **Fair runs**: a teleport, R, Backspace, a new car or a new scene ends the run, as on
-  the lot; so does more than 60 m off the road for 10 s. A run that finishes is a record
+- **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run,
+  and the readout says so and why for 30 s (`RUN ENDED: car moved`, with the key that
+  starts again). R does not: the car is put back on its wheels on the road where it was
+  (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
+  the cost. (A reset that would put it down more than 30 m along the route from where it
+  was, on another leg of a hairpin, ends the run.) Nor does a wrong turn: off
+  the route by more than 60 m the readout says `OFF THE ROUTE` until you are back, and
+  the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the
   car's setup unchanged all the way from the start line to the finish (changed and put
   back counts as changed), and with the clock not slowed:
@@ -780,7 +800,9 @@ at once with a message saying what it takes, rather than starting somewhere else
 - Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
   penalties, next station, best; see [Timed runs](#timed-runs)). On the coast road near
   the start and during the run: the clock, the next split and how far, each split's time
-  and difference, and this car's record (see
+  and difference, the finish's distance in the last 1.5 km, `OFF THE ROUTE` while the car
+  is more than 60 m from it, `RUN ENDED` and why when a run stops on the way, and this
+  car's record (see
   [The coast road](#the-coast-road-lampare-to-cefalù)).
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).

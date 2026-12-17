@@ -15,7 +15,15 @@
   splits, the day and the game's version, in `road_records.json`; the drawer's new
   **Records** tab shows them and sets the driver's name (`--driver` for one run). A run
   with a split missed, autodrive, a setup change on the way or a slowed clock (under
-  20 frames a second) is shown but not kept.
+  20 frames a second) is shown but not kept. On the road: chequered bands and a gate
+  over the road at the start and the finish, a yellow band at each split, and while the
+  clock is going a row of cones across each of the 27 side roads that meet the route
+  (found from the scene's roads). The readout calls the finish in the last 1.5 km, says
+  when the car is off the route, and when a run ends on the way says why for 30 s. R
+  keeps the clock going on the coast road, and so does a wrong turn (a run used to end
+  without a word after 10 s more than 60 m from the route: a wrong turn 1.1 km before
+  Cefalù lost a whole run). The log has a line for the start, each split, the finish and
+  a run's end.
 - A minimap in the top right corner: the ground seen from straight above the car, heading
   up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
   through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a
