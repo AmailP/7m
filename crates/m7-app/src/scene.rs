@@ -39,7 +39,7 @@ impl SceneId {
             SceneId::Lot => "parking lot",
             SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
-            SceneId::Busa => "Busa: SS45bis Riva del Garda \u{2013} Arco (real road)",
+            SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
         }
     }
     /// The baked file of a road scene.

@@ -169,4 +169,5 @@ city car's sunroof has its own button. A controller paired with the iPad works t
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT licence](LICENSE-MIT), at your option. The road scene files are offered under the
 ODbL 1.0, with credits to OpenStreetMap contributors, the Italian Ministry of the
-Environment's lidar and Copernicus: see [SCENE-LICENCE.md](SCENE-LICENCE.md).
+Environment's lidar, the Autonomous Province of Trento's lidar and Copernicus: see
+[SCENE-LICENCE.md](SCENE-LICENCE.md).

@@ -129,7 +129,7 @@ pub const TUSA_CEFALU: Spec = Spec {
 };
 
 const ATTRIBUTION_BUSA: &[&str] = &[
-    "Terrain: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018 (terrain and first-return surface models), CC BY 4.0; averaged onto the scene grid, road carved in",
+    "Terrain: Provincia Autonoma di Trento \u{2014} LiDAR PAT 2014 / 2018 (terrain and first-return surface models), CC BY 4.0; averaged onto the scene grid, roads carved in, lake beds drawn",
     "\u{a9} OpenStreetMap contributors (ODbL)",
     "This scene file is a database derived from OpenStreetMap, offered under the Open Database License (ODbL) 1.0; see SCENE-LICENCE.md",
 ];
