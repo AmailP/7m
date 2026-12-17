@@ -1516,11 +1516,11 @@ mod tests {
         assert!((t.x - p[0]).hypot(t.z - p[1]) < 0.5);
     }
 
-    /// The start chosen with `--at` is kept as the O key keeps it (`Sim::reset_to_start`):
-    /// a car picked in the menu and Back to the start put the car there, not at the
+    /// As the O key: a car picked in the menu stands where the old one stood; Back to the
+    /// start goes to the start chosen with `--at` (`Sim::reset_to_start`), not to the
     /// scene's own start.
     #[test]
-    fn menu_car_change_and_back_to_start_keep_the_chosen_start() {
+    fn menu_car_change_in_place_and_back_to_the_chosen_start() {
         let mut sim = Sim::new();
         sim.set_start("-60,12,90").unwrap();
         let at = |sim: &Sim| {
@@ -1532,7 +1532,8 @@ mod tests {
             sim.teleport([10.0, -20.0], 0.0);
             activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
             assert_eq!(sim.kind, kind);
-            assert!(at(&sim) < 0.3, "{kind:?}: {}", at(&sim));
+            let t = sim.car.chassis_pose().translation;
+            assert!((t.x - 10.0).hypot(t.z + 20.0) < 1e-6, "{kind:?}: {t:?}");
         }
         sim.teleport([10.0, -20.0], 0.0);
         activate(MenuItem::BackToStart, &mut sim, false, None).unwrap();
