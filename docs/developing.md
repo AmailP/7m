@@ -77,6 +77,9 @@ Packages:
   cold cache: the game job 20.4 min, the crates job 14.5 min, billed as 36 min, $0.18 a
   run. With the cache the game's build step is shorter (its dependencies are not built
   again); the tests take the same time.
+  A third job of a few seconds, `build, test, self-test, web check`, passes only when
+  both passed: it is the one check main's rule requires, so the two jobs can be split
+  or renamed without touching the rule. It is billed as one more minute.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
