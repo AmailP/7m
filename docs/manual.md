@@ -352,7 +352,7 @@ the left). At walking pace all of it is quiet:
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
 | asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
-| gravel, verges, the training yard, the Scrub Loop's track and splash | a brighter, louder roar with the stones clicking under the tread | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
+| gravel, verges, the training yard, the Scrub Loop's track and splash | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
 | grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
 | earth (scrub, woods, orchards, the Scrub Loop's land and banks) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
 | clay | a dull rumble and clods | soil thrown, a sticky suck | a dark brown print |
@@ -360,7 +360,7 @@ the left). At walking pace all of it is quiet:
 | wet sand | lower still | a softer rush, a little suck | a dark wet print |
 | mud | a thick low rumble and irregular sucks and slaps, more the deeper the tyre sinks | thrown mud and more sucking | a dark wet rut |
 | bare rock, the Scrub Loop's log faces | a louder rough roar and a drumming | half the asphalt's squeal | faint dark scuffs |
-| railway ballast | a loud coarse roar, coarser clicks | stones thrown against the car | faint pale scuffs |
+| railway ballast | a loud, coarser crunch | stones thrown against the car | faint pale scuffs |
 
 Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
 ground the tyre leaves a print whenever it rolls there loaded, not only when it slides:

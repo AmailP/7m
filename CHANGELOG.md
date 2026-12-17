@@ -30,13 +30,13 @@
   a rolling roar on every ground, asphalt included, growing with speed (about 9 dB a
   doubling) and fading to nothing at a standstill; at a steady 50 km/h on asphalt it
   sits a little under the engine. Asphalt and concrete keep the same squeal and the same
-  black marks. Off them there is no rubber squeal: gravel is louder and brighter, its
-  stones clicking under the tread and thudding against the floor when the tyre slips;
-  grass, sand and mud are quieter and low, dry sand rushes only when a tyre really
-  spins or slides, mud sucks and slaps irregularly (more the deeper the tyre sinks),
-  bare rock roars and keeps half the squeal, and a wheel bouncing through ruts drums.
-  Nothing hisses or rings, and at walking pace all of it is quiet. All the sounds are
-  synthesised.
+  black marks. Off them there is no rubber squeal: gravel is louder, a dense crunch of
+  stones under the tread with the odd bigger one standing out, and stones thud against
+  the floor when the tyre slips; grass, sand and mud are quieter and low, dry sand
+  rushes only when a tyre really spins or slides, mud sucks and slaps irregularly (more
+  the deeper the tyre sinks), bare rock roars and keeps half the squeal, and a wheel
+  bouncing through ruts drums. Nothing hisses or rings, and at walking pace all of it
+  is quiet. All the sounds are synthesised.
   Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
   stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
   sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;

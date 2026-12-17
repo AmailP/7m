@@ -1396,14 +1396,34 @@ the voice with recordings of these grounds.
     times the centre, then a band-pass of Q 0.8): no tone, nothing above it. Amplitude
     as speed^1.5 (30 log10 of the speed, silent standing; close-proximity and coast-by
     measurements of car tyres give 25-40 log10). Centres: asphalt 900 Hz (published
-    tyre/road spectra peak near 0.8-1.25 kHz), gravel 1 kHz, rock 700 Hz, ballast
+    tyre/road spectra peak near 0.8-1.25 kHz), gravel 550 Hz (under its crunch), rock 700 Hz, ballast
     650 Hz, earth 400 Hz, clay 320 Hz, sand 300 Hz, wet sand 260 Hz, grass 250 Hz, mud
     220 Hz (soft grounds damp the tread's impacts and the air pumping that make the
     upper part), lower by up to a third as the wheel sinks 8 cm.
-  - tick: stones under the tread, 40 a metre of travel (5-20 mm stones under a contact
-    patch of about 100 mm), each a 1 ms burst of noise (2 ms on coarse stone) through a
-    broad band-pass (Q 0.7) at 0.9-2.1 kHz (40 % lower on coarse stone) and a low-pass
-    at 3 kHz: a click, not a ping. Bigger stones rarer (amplitude 0.2 + 0.8 u^2).
+  - tick: the crunch of stones under the tread, a dense stream of overlapping grains
+    (up to four at once per wheel, each with its own noise), 100 a metre of travel (5-20
+    mm stones under a tread 100-150 mm wide and long, a new row every 10 mm or so, not
+    all heard), the rate wandering between 0.4 and 1.6 of that in patches about 8 times
+    a second, at most 6000 a second. Each is a burst of noise dying in 0.4-1 ms (twice
+    that on coarse stone) through its own band-pass, Q 0.7-1.4, anywhere in 350-2000 Hz
+    (log-uniform; 40 % lower on coarse stone; 0.75 of that at walking pace rising to
+    1.15 at 75 km/h), then a low-pass at 3.5 kHz: crackle without pitch. Loudness
+    log-normal from stone to stone (sigma 1.1, cut at 21 dB over the median, which about
+    one stone in seventy reaches). The first sound pass made these clicks at 0.9-2.1 kHz,
+    40 a metre, nearly equal in size, over a smooth bed; the owner heard it as
+    synthetic. The band, decay, spread, patches and density now are estimates after
+    listening to a recording of a car on gravel (owner's reference, not in the
+    repository), checked against coarse figures read off it: its power sits at
+    0.25-2 kHz, highest near 0.5-1 kHz, the 4 kHz octave about 13 dB and the 8 kHz one
+    about 22 dB under the loudest; a dense crackle whose quiet and loud 5 ms stretches
+    differ by only 5-8 dB; a loud stone 18 dB over the floor in about one click in
+    seventy; clicks falling 10 dB in about 1 ms, centred at 0.4-1.4 kHz, higher at speed.
+    Nothing of the recording is used. Measured the same way on the full mix at a steady
+    60 km/h (engine, tyres, ground), the new voice comes close on the high octaves (4 and
+    8 kHz at -12 and -22 dB), the loud clicks' centre (0.9 kHz), their length (0.8-0.9
+    ms) and the spread of quiet to loud (-6 dB); it misses on the loudest stones (the
+    top hundredth of clicks 14-17 dB over the floor against 18-20) and its clicks come a
+    little more evenly (interval spread 0.65-0.7 against 0.76-0.86).
   - knock: stones and clods against the floor and arches, 0.15 a metre rolled and 3 a
     metre slid, each 8-20 ms of noise through a band-pass of Q 1.7 at 150-400 Hz.
   - spray: sand and mud thrown by a slipping tyre: low-passed noise below 2.5 times the
@@ -1426,7 +1446,7 @@ the voice with recordings of these grounds.
   comparisons of road surfaces and the softness of the ground, ±2 dB): gravel +6,
   ballast +5, rock +4, earth -2, clay -3, mud -3 (more with sinking), grass -6, sand
   and wet sand -6. The bed amplitudes are set from these by measurement
-  (`ground_levels` in the sound lab: gravel +6.0, ballast +4.5, rock +3.8, earth -2.4,
+  (`ground_levels` in the sound lab: gravel +5.8, ballast +4.2, rock +3.6, earth -1.6,
   clay -3.7, grass -6.1, sand -6.0, wet sand -6.4; mud misses at -5.3 on firm ground
   and reaches its level only sunk in, where the suck grows).
 - Level against the engine: the ground voices' master level puts the asphalt bed about
@@ -1445,8 +1465,8 @@ the voice with recordings of these grounds.
   3.2 ms. Against the tyre voices in the same run: 1.6 times them, against 2.3 before.
 - Measured with the hatchback 4x4 holding a steady speed (`ground_vs_engine`; road is
   the tyre and ground voices together, in dB(A) against the engine voice at 5 / 30 /
-  50 / 60 km/h): asphalt -17.5 / -7.8 / -2.8 / -2.5 (silent before); gravel -11.8 /
-  -1.7 / +3.1 / +3.4 (before +8.8 / +7.0 / +8.4 / +7.7); grass -25.4 / -15.8 / -11.3 /
+  50 / 60 km/h): asphalt -17.5 / -7.8 / -2.8 / -2.5 (silent before); gravel -12.4 /
+  -2.5 / +3.1 / +3.7 (before +8.8 / +7.0 / +8.4 / +7.7); grass -25.4 / -15.8 / -11.3 /
   -10.9 (before +10.1 / +4.5 / +5.5 / +5.0); dry sand -31.5 / -21.7 / -17.9 / -17.4
   (before +19.5 / +9.5 / +9.2 / +8.7); mud -19.8 / -8.2 / -5.2 / -5.3 (before +17.6 /
   +8.5 / +9.3 / +8.1; the car holds only 29 / 46 / 54 km/h there). Dry sand at a steady

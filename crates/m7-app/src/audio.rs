@@ -539,13 +539,22 @@ impl Decodable for TyreSound {
 //   30 log10 of the speed: amplitude as speed^1.5, silent at a standstill (estimate:
 //   close-proximity and coast-by measurements of passenger-car tyres give 25-40 log10 of
 //   speed, spectra peaking near 0.8-1.25 kHz on dense asphalt).
-// - tick: the stones of gravel, ballast and grit under the tread. Each stone is a damped
-//   burst of noise (1 ms, 2 ms on coarse stone) through a broad band-pass (Q 0.7) at
-//   0.9-2.1 kHz (lower on coarse stone) and a low-pass at 3 kHz: a click with no pitch.
-//   40 stones a metre of tread travel, rolling or sliding (estimate: 5-20 mm stones under a
-//   contact patch about 100 mm long), the larger ones rarer (amplitude 0.2 + 0.8 u^2).
-//   Energy per stone as the speed squared, stones per second as the speed: power as speed
-//   cubed, the bed's law.
+// - tick: the crunch of the stones of gravel, ballast and grit under the tread, a dense
+//   stream of overlapping grains (up to four sounding at once per wheel). Each stone is a
+//   burst of noise dying in 0.4-1 ms (twice that on coarse stone) through a band-pass of
+//   its own, Q 0.7-1.4, centred anywhere in 350-2000 Hz (log-uniform; 40 % lower on
+//   coarse stone; lower when slow, 0.75 of it at walking pace, 1.15 at 75 km/h and over),
+//   then a low-pass at 3.5 kHz: crackle with no pitch, its power mostly at 0.25-2 kHz and
+//   falling about 10 dB an octave above. Loudness from stone to stone is log-normal
+//   (sigma 1.1, cut at 21 dB over the median): most grains are small, about one in
+//   seventy reaches that cut. Stones come in patches: the rate wanders
+//   between 0.4 and 1.6 of its mean, a new patch about 8 times a second. 100 stones a metre of tread travel, rolling or sliding (estimate: 5-20 mm
+//   stones under a tread 100-150 mm wide and long, a new row of them every 10 mm or
+//   so, not all of them heard), at most 6000 a second. Energy per stone as the speed
+//   squared, stones per second as the speed: power as speed cubed, the bed's law. The
+//   band, the decay, the loudness spread and the density are estimates after listening
+//   to a reference recording of a car on gravel (the owner's, not in the repository):
+//   coarse figures read off it, not a fit to it.
 // - knock: stones and clods thrown against the floor and the wheel arch. Damped bursts of
 //   noise (8-20 ms) through a band-pass of Q 1.7 at 150-400 Hz: the thump of a panel, not
 //   a ring. 0.15 a metre rolled and 3 a metre slid (estimates: a stone big enough to be
@@ -615,7 +624,8 @@ struct Recipe {
 /// (see the section's head; measured in `ground_levels`, all within 1 dB except mud,
 /// which misses: -5.3 against -3 on firm ground, reaching its level only sunk in, where
 /// the suck grows); centres and weights are estimates by kind of ground, from the size
-/// of what is under the tyre.
+/// of what is under the tyre. A weight above 1 (gravel's crunch) reaches the
+/// intensities' ceiling of 1 only above about 32 m/s of rolling and sliding together.
 const RECIPE: [Recipe; FEELS] = [
     // Rubber (asphalt, concrete): the tyre's rolling noise, 0 dB(A) (estimate: dense
     // asphalt, close-proximity spectra peaking near 1 kHz).
@@ -633,7 +643,7 @@ const RECIPE: [Recipe; FEELS] = [
     Recipe {
         bed: 1.75,
         bed_hz: 700.0,
-        tick: 0.25,
+        tick: 0.35,
         knock: 0.3,
         spray: 0.0,
         suck: 0.0,
@@ -643,19 +653,20 @@ const RECIPE: [Recipe; FEELS] = [
     Recipe {
         bed: 1.45,
         bed_hz: 650.0,
-        tick: 0.9,
+        tick: 0.8,
         knock: 0.8,
         spray: 0.0,
         suck: 0.0,
         drum: 0.3,
     },
     // Gravel: +6 dB(A) (estimate: unbound gravel roads against dense asphalt, in-car and
-    // coast-by comparisons give +5-10 dB(A)), the stones' ticks over a bed a little
-    // brighter than asphalt's.
+    // coast-by comparisons give +5-10 dB(A)), the stones' crunch above all, over a bed
+    // duller than asphalt's (estimate after listening to a reference recording: its
+    // power sits at 0.25-2 kHz, highest near 0.5-1 kHz).
     Recipe {
-        bed: 1.25,
-        bed_hz: 1000.0,
-        tick: 0.9,
+        bed: 1.1,
+        bed_hz: 550.0,
+        tick: 1.25,
         knock: 0.6,
         spray: 0.0,
         suck: 0.0,
@@ -676,7 +687,7 @@ const RECIPE: [Recipe; FEELS] = [
     Recipe {
         bed: 1.65,
         bed_hz: 400.0,
-        tick: 0.15,
+        tick: 0.18,
         knock: 0.4,
         spray: 0.4,
         suck: 0.0,
@@ -858,12 +869,11 @@ struct GroundVoice {
     bed_bp: Svf,
     bed_hz: f32,
     bed_k: [f32; 3],
-    /// Tick: band-pass, low-pass, burst envelope and its decay.
-    tick: Svf,
+    /// Tick: the sounding grains and the low-pass after them.
+    grains: [Grain; GRAINS],
     tick_lp: Svf,
-    tick_env: f32,
-    tick_k: f32,
-    tick_d: f32,
+    /// The stones' rate now against its mean (patches of stones).
+    patch: f32,
     /// Knock: band-pass, envelope, decay.
     knock: Svf,
     knock_env: f32,
@@ -882,19 +892,31 @@ struct GroundVoice {
     suck_d: f32,
     suck_burst: f32,
     drum: Svf,
-    /// Fixed coefficients: tick low-pass, drum low-pass; per-sample decays: the fine and
-    /// coarse tick, the suck's clustering.
+    /// Fixed coefficients: tick low-pass, drum low-pass; per-sample decays: the suck's
+    /// clustering. The sample rate's inverse (grain decays).
     tick_lp_k: f32,
     drum_k: f32,
-    d_tick_fine: f32,
-    d_tick_coarse: f32,
+    inv_fs: f32,
     d_burst: f32,
+}
+
+/// Grains of the tick layer sounding at once, per wheel.
+const GRAINS: usize = 4;
+
+/// One stone's burst: its band-pass, envelope, coefficient, damping and decay.
+#[derive(Clone, Copy, Default)]
+struct Grain {
+    f: Svf,
+    env: f32,
+    k: f32,
+    q: f32,
+    d: f32,
 }
 
 /// Output gains of the layers: each alone at full intensity comes out about as loud as
 /// the others, the bursts a little quieter so their peaks stay under the soft limit
 /// (`ground_layers_bounded_and_balanced`).
-const LAYER_GAIN: [f32; LAYERS] = [3.1, 2.8, 7.0, 1.5, 8.0, 5.0];
+const LAYER_GAIN: [f32; LAYERS] = [3.1, 2.2, 7.0, 1.5, 8.0, 5.0];
 
 impl GroundVoice {
     fn new(seed: u32, pan: [f32; 2], fs: f32) -> GroundVoice {
@@ -906,11 +928,9 @@ impl GroundVoice {
             bed_bp: Svf::default(),
             bed_hz: 0.0,
             bed_k: [0.0; 3],
-            tick: Svf::default(),
+            grains: [Grain::default(); GRAINS],
             tick_lp: Svf::default(),
-            tick_env: 0.0,
-            tick_k: svf_k(1500.0, fs),
-            tick_d: 0.0,
+            patch: 1.0,
             knock: Svf::default(),
             knock_env: 0.0,
             knock_k: svf_k(250.0, fs),
@@ -926,10 +946,9 @@ impl GroundVoice {
             suck_d: 0.0,
             suck_burst: 0.0,
             drum: Svf::default(),
-            tick_lp_k: svf_k(3000.0, fs),
+            tick_lp_k: svf_k(3500.0, fs),
             drum_k: svf_k(55.0, fs),
-            d_tick_fine: (-1.0 / (0.001 * fs)).exp(),
-            d_tick_coarse: (-1.0 / (0.002 * fs)).exp(),
+            inv_fs: 1.0 / fs,
             d_burst: (-1.0 / (0.1 * fs)).exp(),
         }
     }
@@ -957,13 +976,12 @@ impl GroundVoice {
             // Silent: reset the filters and bursts (they would only ring down).
             self.bed_lp = Svf::default();
             self.bed_bp = Svf::default();
-            self.tick = Svf::default();
+            self.grains = [Grain::default(); GRAINS];
             self.tick_lp = Svf::default();
             self.knock = Svf::default();
             self.spray = Svf::default();
             self.suck = Svf::default();
             self.drum = Svf::default();
-            self.tick_env = 0.0;
             self.knock_env = 0.0;
             self.suck_env = 0.0;
             self.suck_burst = 0.0;
@@ -993,16 +1011,44 @@ impl GroundVoice {
             s += l[BED] * LAYER_GAIN[BED] * self.bed_bp.bp(x, self.bed_k[1], 1.2);
         }
         if l[TICK] > 1e-5 {
-            if self.event((40.0 * (v + slide)).min(4000.0), fs) {
-                let u = self.uni();
-                self.tick_env = 0.2 + 0.8 * u * u;
-                let fc = (900.0 + 1200.0 * self.uni()) * (1.0 - 0.4 * coarse);
-                self.tick_k = svf_k(fc, fs);
-                self.tick_d = self.d_tick_fine + (self.d_tick_coarse - self.d_tick_fine) * coarse;
+            // Stones come in patches: the rate wanders between 0.4 and 1.6 of its mean, a
+            // new patch about 8 times a second.
+            if self.event(8.0, fs) {
+                self.patch = 0.4 + 1.2 * self.uni();
             }
-            let x = self.tick.bp(n * self.tick_env, self.tick_k, 1.4);
-            s += l[TICK] * LAYER_GAIN[TICK] * self.tick_lp.lp(x, self.tick_lp_k, 0.9);
-            self.tick_env *= self.tick_d;
+            if self.event((100.0 * (v + slide) * self.patch).min(6000.0), fs) {
+                // The quietest grain makes way for the new stone.
+                let mut q = 0;
+                for (i, g) in self.grains.iter().enumerate() {
+                    if g.env < self.grains[q].env {
+                        q = i;
+                    }
+                }
+                // Log-normal loudness, sigma 1.1 (an approximate normal from three uniforms,
+                // cut at 2.2 sigma: the loudest stone 21 dB over the median), its mean
+                // power about 1.
+                let z = 2.0 * (self.uni() + self.uni() + self.uni() - 1.5);
+                let env = (1.1 * z.min(2.2) - 1.21).exp();
+                let pace = 0.75 + 0.4 * ((v + slide) / 21.0).min(1.0);
+                let fc = 350.0 * (1.743 * self.uni()).exp() * pace * (1.0 - 0.4 * coarse);
+                let tau = (0.0004 + 0.0006 * self.uni()) * (1.0 + coarse);
+                let q_damp = 0.7 + 0.7 * self.uni();
+                let g = &mut self.grains[q];
+                g.env = env;
+                g.k = svf_k(fc, fs);
+                g.q = q_damp;
+                g.d = (-self.inv_fs / tau).exp();
+            }
+            // (each grain its own noise: stones do not ring together)
+            let mut x = 0.0;
+            for g in self.grains.iter_mut() {
+                if g.env > 1e-4 {
+                    let e = self.noise.next();
+                    x += g.f.bp(e * g.env, g.k, g.q);
+                    g.env *= g.d;
+                }
+            }
+            s += l[TICK] * LAYER_GAIN[TICK] * self.tick_lp.lp(x, self.tick_lp_k, 1.0);
         }
         if l[KNOCK] > 1e-5 {
             if self.event((0.15 * v + 3.0 * slide).min(40.0), fs) {
@@ -1903,10 +1949,10 @@ mod tests {
         // Suck only on wet ground, more as the wheel sinks in.
         assert_eq!(at(Feel::Gravel, 3.0, 0.0, 0.0)[SUCK], 0.0);
         assert!(at(Feel::Mud, 3.0, 0.0, 0.06)[SUCK] > 2.0 * at(Feel::Mud, 3.0, 0.0, 0.0)[SUCK]);
-        // The bed's centre: bright on gravel, dull on grass and mud, lower sunk in.
+        // The bed's centre: brightest on asphalt, dull on grass and mud, lower sunk in.
         let hz = |f: Feel| bed_centre(&Mix::pure(f), 0.0);
-        assert!(hz(Feel::Gravel) > hz(Feel::Rubber));
-        assert!(hz(Feel::Rubber) > hz(Feel::Earth));
+        assert!(hz(Feel::Rubber) > hz(Feel::Gravel));
+        assert!(hz(Feel::Gravel) > hz(Feel::Earth));
         assert!(hz(Feel::Earth) > hz(Feel::Grass));
         assert!(hz(Feel::Grass) > hz(Feel::Mud));
         assert!(bed_centre(&Mix::pure(Feel::Mud), 0.08) < 0.7 * hz(Feel::Mud));
@@ -2012,9 +2058,12 @@ mod tests {
             // The front left wheel: louder on the left.
             assert!(rms(&l[n / 2..]) > 1.5 * rms(&r[n / 2..]), "layer {layer}");
         }
-        for (lv, pk) in levels.iter().zip(&peaks) {
+        for (layer, (lv, pk)) in levels.iter().zip(&peaks).enumerate() {
             assert!(*lv > 0.1 && *lv < 0.5, "levels {levels:?}");
-            assert!(*pk < 1.3, "peaks {peaks:?}");
+            // (the crunch's loud stones, a heavy tail by design, may round off a little
+            // at full intensity, which it reaches only above about 32 m/s)
+            let most = if layer == TICK { 1.45 } else { 1.3 };
+            assert!(*pk < most, "levels {levels:?} peaks {peaks:?}");
         }
         // All four wheels, every layer full: still bounded.
         let (l, r) = render_ground(
