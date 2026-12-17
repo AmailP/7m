@@ -1972,6 +1972,12 @@ pub(crate) fn terrain_y(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> f64 {
 /// behind it.
 pub(crate) type Curtain = ([Vec3; 4], Vec3);
 
+/// How far from a wall's line a crossing of it may be found and still be on the wall [m]:
+/// the crossing is found by interpolating signed distances, exact (0) along a straight
+/// segment; 0.3 m is a chosen margin for the error by a bend (a stray cut's crossing lies
+/// metres off the wall).
+const WALL_CROSS_TOL: f64 = 0.3;
+
 /// A terrain triangle across a village retaining wall's line (`terrain_y`), cut along it:
 /// the parts either side (each a convex polygon), the points on the line at the low
 /// side's level 0.15 m under it on the low side and at the ground 1 m behind the line
@@ -2015,7 +2021,22 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
             .filter(|w| !done.contains(w))
             .filter_map(|&wall| {
                 let f: Vec<f64> = poly.iter().map(|&v| signed(wall, v).map(|q| q.0)).collect::<Option<_>>()?;
-                (signed(wall, m)?.1 && f.iter().any(|&a| a > 1e-6) && f.iter().any(|&a| a < -1e-6)).then(|| (wall, f, dist(near(wall, m.x as f64, m.z as f64).unwrap(), m.x as f64, m.z as f64)))
+                if !(signed(wall, m)?.1 && f.iter().any(|&a| a > 1e-6) && f.iter().any(|&a| a < -1e-6)) {
+                    return None;
+                }
+                // (the line crosses the polygon only where its crossing points are on the
+                // wall: the signs come from each vertex's nearest segment, and by a bend or
+                // past the wall's end they differ metres away from it)
+                let n = poly.len();
+                let on_wall = (0..n).all(|j| {
+                    let k = (j + 1) % n;
+                    if !((f[j] > 0.0 && f[k] < 0.0) || (f[j] < 0.0 && f[k] > 0.0)) {
+                        return true;
+                    }
+                    let q = poly[j].lerp(poly[k], (f[j] / (f[j] - f[k])) as f32);
+                    near(wall, q.x as f64, q.z as f64).is_some_and(|w| dist(w, q.x as f64, q.z as f64) < WALL_CROSS_TOL)
+                });
+                on_wall.then(|| (wall, f, dist(near(wall, m.x as f64, m.z as f64).unwrap(), m.x as f64, m.z as f64)))
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(w, f, _)| (w, f))
