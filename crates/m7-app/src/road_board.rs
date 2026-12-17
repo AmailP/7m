@@ -73,9 +73,13 @@ pub fn records_tab(ui: &mut egui::Ui, runs: &mut Runs, sim: &Sim, toasts: &mut V
             } else {
                 "the parking lot"
             };
+            let key =
+                |k: &Option<String>, none: &str| k.clone().unwrap_or_else(|| none.to_string());
             ui.label(
                 egui::RichText::new(format!(
-                    "The timed run is on the coast road, from the Lampare at Castel di Tusa to Cefalù (scene tusa-cefalu; N, then --at lampare or the restart key). You are on {on}."
+                    "The timed run is on the coast road, from the Lampare at Castel di Tusa to Cefalù: {} for the next scene until the coast road, then {} for the start line. You are on {on}.",
+                    key(&runs.next_scene_key, "the next-scene key"),
+                    key(&runs.restart_key, "the restart key"),
                 ))
                 .color(DIM),
             );

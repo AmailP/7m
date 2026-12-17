@@ -9,8 +9,9 @@
 //! replaying, and a rewind cannot leave a run with a wrong time.
 //!
 //! The coast road's fair-run rules (`coast_verdict`): a teleport (the back-to-start key
-//! among them), a new car or a new scene ends the run, and the panel says so and why for
-//! `ENDED_NOTE_S` (on the lot a run ends as before, without a word). The reset key does
+//! among them), a new car or a new scene ends the run. For the first three the panel says
+//! so and why for `ENDED_NOTE_S`; a new scene has no coast panel, and the log says why
+//! (on the lot a run ends as before, without a word). The reset key does
 //! not end it: the car is put down beside where it was, stopped, and the clock goes on
 //! (the time lost is the cost; no line counts across the move, `Run::forget_last`). Nor
 //! does leaving the route: a wrong turn costs the time it takes to come back, the panel
@@ -128,6 +129,8 @@ pub struct Runs {
     off_route: Option<f64>,
     /// The restart key's name for the panel (the key map's, set by `show_run`).
     pub restart_key: Option<String>,
+    /// The next-scene key's name, for the Records tab (the key map's, set by `show_run`).
+    pub next_scene_key: Option<String>,
     /// The route hints' cones of the coast course (`road_course::mouths`): put out when a
     /// run's clock starts, taken in when it stops.
     hint_spots: Vec<[f64; 2]>,
@@ -180,6 +183,7 @@ impl Runs {
             coast_best: None,
             off_route: None,
             restart_key: Some("Y".to_string()),
+            next_scene_key: Some("G".to_string()),
             hint_spots: Vec::new(),
         }
     }
@@ -856,8 +860,8 @@ fn coast_readout(runs: &Runs, run: &Run) -> Option<String> {
         Phase::Idle | Phase::Ready => {
             let (n, _) = runs.note.as_ref().filter(|n| n.0.starts_with(ENDED))?;
             let how = match &runs.restart_key {
-                Some(k) => format!("{k}: back to the start line"),
-                None => "the restart key: back to the start line".to_string(),
+                Some(k) => format!("{k}: restart at the start line"),
+                None => "the restart key: restart at the start line".to_string(),
             };
             return Some(format!(
                 "{}   {}\n{n}\n{how}",
@@ -922,6 +926,10 @@ fn show_run(
         let k = w.keys.first(crate::keymap::Action::RestartRun);
         if runs.restart_key != k {
             runs.restart_key = k;
+        }
+        let k = w.keys.first(crate::keymap::Action::NextScene);
+        if runs.next_scene_key != k {
+            runs.next_scene_key = k;
         }
     }
     let now = sim.0.ticks as f64 * crate::sim::DT;

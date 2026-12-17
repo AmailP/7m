@@ -5,8 +5,8 @@
 - A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
   castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places
   (Camping Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi,
-  the level crossings of Santa Maria and Sant'Ambrogio, Bivio Castelbuono, Fiume Carbone,
-  Contrada San Cosimo), about 2 km apart. `--at lampare` or Y puts the car at the start.
+  the level crossing of Santa Maria, Bivio Castelbuono, the level crossing of
+  Sant'Ambrogio, Fiume Carbone, Contrada San Cosimo), about 2 km apart. `--at lampare` or Y puts the car at the start.
   Each split shows its time and the difference to the car's record. The course's points
   are found by name in the scene when it loads, so a new scene file that moves the
   finish moves the line; each record notes the course version it was set on, older
@@ -20,9 +20,7 @@
   clock is going a row of cones across each of the 27 side roads that meet the route
   (found from the scene's roads). The readout calls the finish in the last 1.5 km, says
   when the car is off the route, and when a run ends on the way says why for 30 s. R
-  keeps the clock going on the coast road, and so does a wrong turn (a run used to end
-  without a word after 10 s more than 60 m from the route: a wrong turn 1.1 km before
-  Cefalù lost a whole run). The log has a line for the start, each split, the finish and
+  keeps the clock going on the coast road, and so does a wrong turn. The log has a line for the start, each split, the finish and
   a run's end.
 - A minimap in the top right corner: the ground seen from straight above the car, heading
   up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
@@ -33,7 +31,8 @@
   stay as they lie. Until now it went back to the scene's start (or the `--at` start).
   Back to the start still goes to the start, `--at`'s included. On the Scrub
   Loop and the Test Yard a run under way still ends with the change: the new car begins
-  a fresh run.
+  a fresh run. On the coast road it ends too and the readout says why; the new car stays
+  where it stood, and the run starts again from the Lampare line (the restart key).
 - Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
   Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
   keys for its page reload). R alone is still the reset where you are, and does not

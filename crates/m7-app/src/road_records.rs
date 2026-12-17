@@ -326,10 +326,40 @@ impl Records {
         out
     }
 
+    /// The records in `path`; none when there is no file. A file that is not a JSON
+    /// object (damaged, or edited by hand and broken) counts as none too, but is first
+    /// kept beside it as `road_records.damaged-N.json` (the first N not taken), so the
+    /// next record written does not lose the old ones.
     pub fn load(path: &std::path::Path) -> Records {
-        crate::store::read_to_string(path)
-            .map(|t| Records::from_json(&t))
-            .unwrap_or_default()
+        let Ok(text) = crate::store::read_to_string(path) else {
+            return Records::default();
+        };
+        let whole = serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object());
+        if !whole && !text.trim().is_empty() {
+            match Records::keep_damaged(path, &text) {
+                Ok(kept) => bevy::log::warn!(
+                    "{} cannot be read: kept as {}, records start empty",
+                    path.display(),
+                    kept.display()
+                ),
+                Err(e) => bevy::log::warn!("{} cannot be read, nor kept: {e}", path.display()),
+            }
+        }
+        Records::from_json(&text)
+    }
+
+    /// Writes `text` beside `path` under the first free damaged-N name.
+    fn keep_damaged(path: &std::path::Path, text: &str) -> std::io::Result<std::path::PathBuf> {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("records");
+        let kept = (1..)
+            .map(|n| path.with_file_name(format!("{stem}.damaged-{n}.json")))
+            .find(|p| !crate::store::exists(p))
+            .expect("a free name");
+        crate::store::write(&kept, text)?;
+        Ok(kept)
     }
 
     pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
@@ -553,6 +583,29 @@ mod tests {
         assert!(text.contains("\"finish\": \"Cefalù\""), "{text}");
         // Unreadable: no records, not an error.
         assert_eq!(Records::from_json("{nope"), Records::default());
+        // A damaged file: no records, and it is kept under the first free name before
+        // anything can overwrite it.
+        let good = std::fs::read_to_string(&path).unwrap();
+        let broken = &good[..good.len() / 2];
+        std::fs::write(&path, broken).unwrap();
+        assert_eq!(Records::load(&path), Records::default());
+        let kept = dir.join("road_records.damaged-1.json");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), broken);
+        std::fs::write(&path, "[1, 2").unwrap();
+        assert_eq!(Records::load(&path), Records::default());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("road_records.damaged-2.json")).unwrap(),
+            "[1, 2"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&kept).unwrap(),
+            broken,
+            "the first kept"
+        );
+        // A good file is not copied.
+        r.save(&path).unwrap();
+        assert_eq!(Records::load(&path), r);
+        assert!(!dir.join("road_records.damaged-3.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

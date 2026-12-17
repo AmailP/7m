@@ -542,7 +542,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert_eq!(g.phase(), Some(Phase::Idle));
     let shown = g.shown();
     assert!(shown.contains("RUN ENDED: car moved"), "{shown}");
-    assert!(shown.contains("Y: back to the start line"), "{shown}");
+    assert!(shown.contains("Y: restart at the start line"), "{shown}");
     // The back-to-start key under way.
     let mut g = Road::new(&r);
     g.go(st(-15.0), st(800.0), 30.0, -1.8);
@@ -555,7 +555,28 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
         "{}",
         g.shown()
     );
-    // A new car under way.
+    // A new car under way, as the player changes it (O, the drawer, the touch menu): in
+    // place. The car stays where it stood, the run ends with a word, the hints come in.
+    let mut g = Road::new(&r);
+    g.go(st(-15.0), st(800.0), 30.0, -1.8);
+    assert!(!g.sim.hint_cones.is_empty(), "the hints are out under way");
+    let before = g.sim.car.chassis_pose().translation;
+    g.sim.change_car_in_place(crate::cars::CarKind::CityCar);
+    g.t += 0.05;
+    g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
+    step(&mut g.runs, &mut g.sim, false);
+    let t = g.sim.car.chassis_pose().translation;
+    assert!(
+        (t.x - before.x).hypot(t.z - before.z) < 0.05,
+        "in place: moved {:.2} m",
+        (t.x - before.x).hypot(t.z - before.z)
+    );
+    assert_ne!(g.phase(), Some(Phase::Running));
+    let shown = g.shown();
+    assert!(shown.contains("RUN ENDED: car changed"), "{shown}");
+    assert!(shown.contains("Y: restart at the start line"), "{shown}");
+    assert!(g.sim.hint_cones.is_empty(), "the hints taken in");
+    // The same through the tools' path (`set_car`, which also goes back to the start).
     let mut g = Road::new(&r);
     g.go(st(-15.0), st(800.0), 30.0, -1.8);
     g.sim.set_car(crate::cars::CarKind::CityCar);
@@ -567,6 +588,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
         "{}",
         g.shown()
     );
+    assert!(g.sim.hint_cones.is_empty(), "the hints taken in");
     // Nothing ends a run that is not going: no word.
     let mut g = Road::new(&r);
     g.sim.place("milianni").unwrap();

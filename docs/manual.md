@@ -53,7 +53,9 @@ road scene it stays where it was, not moved to a lane as R moves it). The cones 
 they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) still
 takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends; the new car stays
 where it is, and its run starts afresh when it crosses the start line or leaves the
-start box. The choice made in the game is remembered for the next start
+start box. On the coast road a run under way ends too, and the readout says why
+(`RUN ENDED: car changed`); the new car stays where it stood, and the run starts again
+from the Lampare line (the restart key, Y). The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -646,8 +648,10 @@ challenges on one line, marked with paint, numbers and cones. `--at yard` starts
 
 ## Timed runs
 
-On the Scrub Loop and in the Test Yard a readout at the top of the screen shows the
-clock, the penalties so far and the next station or challenge.
+On the Scrub Loop, in the Test Yard and on the coast road (see
+[the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
+shows the clock, the penalties so far (none on the coast road) and the next station,
+challenge or split.
 
 - **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
   it again, after the ten stations in order; the next lap starts there (flying laps). A
@@ -685,7 +689,7 @@ clock, the penalties so far and the next station or challenge.
 
 ### The coast road: Lampare to Cefalù
 
-On the real road (`--scene tusa-cefalu`, or N) there is a timed run along the SS113 from
+On the real road (`--scene tusa-cefalu`, or G) there is a timed run along the SS113 from
 the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefalù: 22.6 km
 with ten splits on the way.
 
@@ -737,9 +741,10 @@ with ten splits on the way.
   finish is the scene's own Cefalù. A new scene file with more of Cefalù can move the
   finish or a split; the course then has a new **version**, and the drawer's Records tab
   shows which version each record belongs to.
-- **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run,
-  and the readout says so and why for 30 s (`RUN ENDED: car moved`, with the key that
-  starts again). R does not: the car is put back on its wheels on the road where it was
+- **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
+  For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
+  `Y: restart at the start line`); a new scene has no coast readout, and the log says
+  why. R does not: the car is put back on its wheels on the road where it was
   (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
   the cost. (A reset that would put it down more than 30 m along the route from where it
   was, on another leg of a hairpin, ends the run.) Nor does a wrong turn: off
@@ -766,7 +771,9 @@ with ten splits on the way.
   best run per car and per driver on the course as it is now with their splits, and the
   records of older course versions under their notes. They are kept in
   `road_records.json` (see [Where your files live](#where-your-files-live); the web build
-  keeps them in the browser's storage, as its settings).
+  keeps them in the browser's storage, as its settings). A file that cannot be read is
+  kept beside it as `road_records.damaged-1.json` (then `-2`, ...) and the records start
+  empty, so nothing in it is overwritten.
 
 ## Where you start
 
@@ -777,7 +784,8 @@ and a heading in degrees), and on a road scene a distance along the route in met
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
-(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
+(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
+coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
