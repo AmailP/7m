@@ -222,6 +222,17 @@ cargo test --release -p m7-app -- the_b_lines_are_slower --nocapture
 cargo test --release -p m7-app -- --ignored competent_pace_sweep --nocapture
 ```
 
+The Scrub Loop's cuts across the land against the track (the 4x4 with the lever in at
+the competent pace, straight across at 6, 9 and 14 m/s), with the windrows and, for the
+time before them, without (`M7_TEST_NO_ROWS`, test builds only: no windrows, the land
+the old bottomless loam). `M7_TEST_ROW_H`, `M7_TEST_ROW_W` and `M7_TEST_ROW_VERGE` try
+other windrow sizes [m]:
+
+```sh
+cargo test --release -p m7-app -- --ignored cuts_across_the_land --nocapture
+M7_TEST_NO_ROWS=1 cargo test --release -p m7-app -- --ignored cuts_across_the_land --nocapture
+```
+
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
 marks") have slow or file-writing checks of their own, all ignored by default. The
 `--autodrive` scripts keep process-wide state, so run these one at a time

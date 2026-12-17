@@ -1544,8 +1544,10 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   continuous (`ground_is_continuous`: between points 5 mm apart, at most the 6.25 cm of a
   log step's face, walked up the steps every millimetre; everywhere else at most 1 cm,
   the ruts' walls of 20 cm over 10 cm, held under 12 mm). Outside the pieces the land is
-  flat scrub at 0, soft: the scenes' sandy loam under scrub, as the road scenes map
-  scrub; every piece meets it at 0, and no piece dips below it within 3 m of its edge
+  flat at 0, loose gravel and soil over a firm bed (`infield`: the sandy loam 5 cm deep,
+  `INFIELD_DEPTH`, ESTIMATE after the owner's reading of the photo, gravel and soil; the
+  physics has no tabled gravel soil, so the loam stands in, with the scrub's grip; the
+  banks and fills keep the scenes' bottomless sandy loam under scrub); every piece meets it at 0, and no piece dips below it within 3 m of its edge
   (the splash's dip starts 3 m in from its ends and sides), so the land, drawn in 2 m
   cells, is never drawn above the ground the wheels feel
   (`the_drawn_ground_is_never_above_the_physics_ground`, for the Test Yard's asphalt
@@ -1610,9 +1612,10 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   `the_lines_beside_and_across_b_lines_are_pinned`; the reviewer measured the lane
   without the joker, with the missed line's 10 s, as quicker than the whole B line, and
   the cut at the steps at 30.2 s against 57.1 s for the city car). The east bypass forks 23 m before
-  the sand berm, runs round the berm's outside and north 22 m east of the hill's centre
-  line (the track's edge, the lane and two corners of 8 m radius apart, so its
-  shoulder's bank toes meet the hill's), over a 2 m shoulder at the Test Yard ramp's 12 %
+  the sand berm, runs round the berm's outside and north 25.5 m east of the hill's centre
+  line (the track's edge, the lane, two corners of 8 m radius and 1 m apart, and its
+  windrow and verge on the hill's side of the shoulder, so its shoulder's bank toes meet
+  the hill's), over a 2 m shoulder at the Test Yard ramp's 12 %
   (`RAMP_GRADE`), and back onto the track at hill-frame 89 m, past the ruts; a link with
   6 m corners joins it from the hill's foot. The moguls lane is a U on their left (out
   56 m, along 28 m, 8 m corners). Where there is no room beside a station, a joker: a
@@ -1637,14 +1640,16 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   hardest run over eight paces now takes 39.6 s before its penalty) and on the log steps' (10.0 s). An A time counts only with no line missed (a
   car missing the A line's gates does not drive it). The other B lines needed no
   change: the bypass and the link cost the 4x4 with the lever in, the one car that
-  drives their A line, 20.7 and 11.5 s. Each
+  drives their A line, 20.7 and 11.5 s. (Those figures are from before the windrows and
+  the lap driver's bend-radius fix, below; the table now: closest the link, 7.0 s, then
+  the mud chicane's 11.3 s, all at least 3 s.) Each
   time in that table is what the lap's clock would charge: the section's time with the
   penalties of its cones down and lines missed, counted only where a timed run fed the
   car's way comes to every station of the section (`counted`); a run that never comes
   to one, a lane with its joker left out for one, gives no time. Which car crosses which
   station is the game's own measurement (`scrub_loop_station_table`, ignored, slow: the
   careful driver over each section on each line). A careful lap per car on the B lines
-  it needs (`a_fair_lap_for_every_car`) takes 3:49 to 4:47; whether a car should get
+  it needs (`a_fair_lap_for_every_car`) takes 3:48 to 4:49; whether a car should get
   through soft ground could be judged by the cone-index method of off-road mobility (a
   vehicle's cone index against the soil's rating cone index), a LEAD from memory, not
   used for any figure here.
@@ -1679,6 +1684,51 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   5 m/s or more in the mud, it ran wide off that bend onto the B lane and into the scrub;
   at 4 it got through, slower than at the steady pedal. These are a scripted driver's
   choices, flagged as such; the times are regression bands, not what a car can do.
+  The drivers' bend speed, at most √(a R), took R from the change of heading between
+  the chords over four points either side; those chords' headings differ by the arc
+  between their middles, half the length used, so R came out twice the bend's and the
+  "3 m/s²" drivers cornered at about 6. Fixed (`lap_plan_at`): the competent driver ran
+  wide onto the windrows before the splash and into the camber, and the careful one
+  through the mud joker's U, before it; none touches one since (`windrow_touches`,
+  every car's careful lap and the competent 4x4 on every B line).
+- **Windrows** (`circuit.rs` `lay_rows`, `Row`; the owner's call over timing lines
+  against cuts across the land). Both edges of every way round (track, lanes, jokers)
+  carry a windrow, a rounded bank of loose dirt as a grader leaves beside a dirt track:
+  `ROW_H` 0.40 m high on a `ROW_W` 2.5 m base, a full cosine across (27° at its
+  steepest), `ROW_VERGE` 1 m out from the edge on flat land of the infield's ground, of
+  loose sandy loam 10 cm deep (`ROW_DEPTH`) under grass grip, drawn as loose dirt
+  (`Look::Windrow`, lighter than the track; it sounds as earth). ESTIMATES: club practice a few tens of centimetres high and 1 to
+  2 m wide (the owner's aerial photo the look reference, never copied); 0.30 m on 1.6 m
+  did not make the cuts lose (the 4x4 at 14 m/s jumped it), and 0.35-0.45 m on 2 m was
+  steep enough to trap a car running wide: 2.5 m, wider than the photo's, the owner
+  accepted. The verge: with none, the careful driver's wheels found the windrows of the
+  3 m lanes dozens of times a lap. Each frame records its two outer edges (`Row`, at its
+  nodes, every metre on a straight, the edge's height under it, falling evenly to the
+  land at the outer foot); laid at the end where no other piece, earlier windrow or the
+  place's edge lies, held `ROW_CLEAR` 4 m from where one does (at 1 m the roadster beached
+  on the tapered end before the mud joker's fork), rising over `ROW_TAPER` 2 m from an
+  end, carried on without a taper where the next frame's goes on. The bypass's shoulder
+  has its windrow built into its own frame on the hill's side (the hill's fill bank
+  meets the shoulder's, no room for a piece of its own), and none on the place's edge.
+  Cuts across the land (the 4x4 lever in, the competent pace on the track, the best of
+  6, 9 and 14 m/s straight across; `cuts_across_the_land`, ignored, `M7_TEST_NO_ROWS`
+  for before): start straight to the splash 17.0 s on the track, 13.7 across before,
+  18.6 now (stuck at 14 m/s); ruts' end to the camber 23.8, 26.0 before, 34.3 now; the
+  mud hairpin 23.6, 24.6, 24.5; the bypass's corners stuck across before and now. Three
+  still gain time, so they carry lines: the moguls lane (out 26.3 against 20.8 before,
+  24.8 now; back 18.6 against 14.2, 15.6) has a lane line 2 m into its far run and its
+  line 2 m before that run's end (`MOGUL_LANE_AT`), and the bypass's way back (20.6
+  against 15.4 before, 14.2 now down the hill's bank) a lane line for the ruts across its
+  leg back west (`cutting_the_b_lanes_is_missed`). Every car gets over a windrow running
+  off at 8 m/s turned 20 and 45° off the way, and back from the land from rest with a
+  25 m run-up, easing off the line under a quarter throttle to 3 m/s
+  (`windrows_are_crossed_and_climbed`; the cup hatchback on slicks only on that quarter
+  throttle, at 15 m not at all). Left astride the crest, its floor on it, the 4x4 and the
+  city car drive off and the roadster, the cup hatchback and the saloon stay beached, an
+  unloaded driven wheel spinning on its open differential (`a_car_left_on_a_windrow_gets_off`,
+  `BEACHED_ASTRIDE`; OPEN, the owner's call: no careful run leaves a car there). Lined
+  stretches run up to 493 m along one side (the home straight through the splash), so a
+  car on the land can be some 250 m from a gap along it (OPEN).
 - **The mud hairpin's loam** (3 cm, `HAIRPIN_LOAM`) is a course-design choice, picked so
   every car gets round (at the hill's 10 cm no two-wheel-drive car turned it at full
   lock, at 5 cm all but the cup hatchback on slicks did), not a figure of any car or

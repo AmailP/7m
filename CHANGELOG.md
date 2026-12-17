@@ -15,7 +15,11 @@
   and a lane of ramped steps beside the logs with a joker loop off the home straight. A
   lane taken without its joker, a way beside a station, or a station left before its end
   line gives no time; a wide line round a joker costs 10 s, as on the A line. Every car
-  gets round with a time. Through the south
+  gets round with a time. Windrows, low banks of loose dirt 40 cm high and 2.5 m across,
+  line both edges of the track, lanes and jokers a metre off the edge, open where lanes
+  fork and join; the land beside the track is loose gravel and soil. Cutting across the
+  land between stations is slower than the track, or misses the moguls lane's or the
+  bypass's lane line. Through the south
   wall, the Test Yard: an asphalt driving-school course of ten challenges (start box,
   slalom, a lap of a wet pad with 0.71 of the dry grip, a drift exit gate, offset gates,
   a stop box, a full turn, a figure of eight, a hill start on a 12 % ramp, reversing

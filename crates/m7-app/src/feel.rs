@@ -126,8 +126,8 @@ pub fn of_look(l: Option<Look>) -> Feel {
         // (The Test Yard's wet pad: wet asphalt, rubber on a hard fine surface still.)
         Some(Look::Asphalt | Look::Concrete | Look::WetAsphalt) => Feel::Rubber,
         // The Scrub Loop's land and banks: sandy loam under scrub, as a road scene's
-        // scrub cover.
-        Some(Look::Scrub) => Feel::Earth,
+        // scrub cover; its windrows, loose dirt.
+        Some(Look::Scrub | Look::Windrow) => Feel::Earth,
         // The log steps' faces: hard and rough, as bare rock to the ear (a choice; a tyre
         // is on a 2 cm face only while it climbs it).
         Some(Look::Wood) => Feel::Rock,

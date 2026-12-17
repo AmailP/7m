@@ -61,6 +61,8 @@ pub enum Look {
     WetGravel,
     Scrub,
     Wood,
+    /// The Scrub Loop's windrows: loose graded dirt, lighter than the track.
+    Windrow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -106,6 +106,40 @@ pub const BERM_DEG: f64 = 35.0;
 pub const BERM_H: f64 = 1.5;
 pub const BERM_TOP: f64 = 1.0;
 pub const BERM_TAPER: f64 = 5.0;
+/// Windrows: the low rounded banks of loose graded dirt along both edges of every way
+/// round (the spoil a grader pushes to the sides of a motocross track), height and
+/// width at the base [m]. ESTIMATE: club motocross and grass-track practice puts them a
+/// few tens of centimetres high and 1 to 2 m wide (the owner's aerial photo of a track is
+/// the look reference: lighter, looser dirt than the packed track). 0.4 m on a 2.5 m base
+/// (27 degrees at the steepest), wider than the photo's: measured, 0.30 m on 1.6 m did not
+/// make the cuts across the land lose time against the track (the 4x4 at 14 m/s jumps
+/// it), and narrower bases of 0.35-0.45 m were steep enough to trap a car running wide
+/// (`cuts_across_the_land`, `windrows_are_crossed_and_climbed`; the owner accepted the
+/// size).
+pub const ROW_H: f64 = 0.40;
+pub const ROW_W: f64 = 2.5;
+/// Flat verge between a way's edge and its windrow's foot [m]. ESTIMATE (a choice): the
+/// spoil lies a little off the running line's edge; measured, with none the careful
+/// test driver's wheels found the windrows of the 3 m lanes in their 8 m bends and
+/// beached there (`a_fair_lap_for_every_car`).
+pub const ROW_VERGE: f64 = 1.0;
+/// A windrow's lattice: cells across its cosine, nodes along a straight [m] (choices:
+/// the loop's mesh within its triangle budget, `circuit_mesh_size`).
+const ROW_CELLS: usize = 6;
+const ROW_STEP: f64 = 2.0;
+/// Loose dirt depth of a windrow [m] (ESTIMATE: graded spoil, not compacted).
+const ROW_DEPTH: f64 = 0.10;
+/// Along which a windrow rises from nothing at a gap's edge [m] (a choice).
+const ROW_TAPER: f64 = 2.0;
+/// Clear of another piece by this much along the way where a windrow stops for it [m]
+/// (a choice: a B line's fork or a lane's join stays open for a car swinging into it;
+/// measured, at 1 m the roadster at the careful pace beached on the tapered end before
+/// the mud joker's fork, `every_car_on_every_b_line`).
+const ROW_CLEAR: f64 = 4.0;
+/// The land's loose layer [m]. ESTIMATE: graded ground beside a dirt track, loose gravel
+/// and soil a few centimetres deep over the compacted bed (the owner's reading of the
+/// photo: gravel and soil). The sandy loam stands in for it (no tabled gravel soil).
+const INFIELD_DEPTH: f64 = 0.05;
 /// Hill: loam layer depth [m] (a choice), grades, lengths.
 pub const LOAM_DEPTH: f64 = 0.10;
 pub const CLIMB: f64 = 0.30;
@@ -126,8 +160,9 @@ pub const LANE: f64 = 1.5;
 pub const LANE_R: f64 = 8.0;
 const LINK_R: f64 = 6.0;
 /// The east bypass's centre line, right of the hill's [m]: a lane off the track's edge,
-/// two corners and a metre between them. Its shoulder's bank toes then meet the hill's.
-pub const BYPASS_W: f64 = STD + LANE + 2.0 * LANE_R + 1.0;
+/// two corners and a metre between them, and room for its windrow and verge on the
+/// shoulder's side towards the hill. Its shoulder's bank toes then meet the hill's.
+pub const BYPASS_W: f64 = STD + LANE + 2.0 * LANE_R + 1.0 + ROW_VERGE + ROW_W;
 /// The bypass leaves the straight before the sand berm this far before it [m].
 const BYPASS_FORK: f64 = 23.0;
 /// Its shoulder: the rise [m] (a choice), at the Test Yard ramp's grade (`RAMP_GRADE`),
@@ -160,6 +195,9 @@ const MUD_EXIT: f64 = 38.0;
 /// what it costs, `B_MARGIN` in `course_tests`).
 const MOGUL_OUT: f64 = 56.0;
 const MOGUL_RUN: f64 = 28.0;
+/// The moguls' B line's lane line and its line across it, this far from the run's start
+/// and end [m] (a choice: clear of the corners).
+const MOGUL_LANE_AT: f64 = 2.0;
 /// The jokers, out-and-back loops that make a B line cost time where there is no room
 /// beside its station (choices): the radius of their corners (the link's, which every
 /// car turns) [m]; the mud chicane's run north of the track before the bend into it [m]
@@ -323,6 +361,14 @@ pub fn gravel() -> Ground {
 pub fn scrub() -> Ground {
     Ground::loose(Cover::Scrub.mu(), SoilKind::SandyLoam.soil())
 }
+/// The land inside and around the lap, off the track: loose gravel and soil over a firm
+/// bed (the sandy loam as a layer `INFIELD_DEPTH` deep, the scrub's grip).
+fn infield() -> Ground {
+    Ground::loose(
+        Cover::Scrub.mu(),
+        SoilKind::SandyLoam.soil().with_depth(INFIELD_DEPTH),
+    )
+}
 fn hill_loam() -> Ground {
     Ground::loose(
         Cover::Grass.mu(),
@@ -397,6 +443,226 @@ struct Turtle {
     pieces: Vec<Piece>,
     /// The centre line every metre: (s, point, heading).
     path: Vec<(f64, [f64; 2], f64)>,
+    /// The windrows along its frames' edges, laid when the whole place is built
+    /// (`lay_rows`: where nothing else lies).
+    rows: Vec<Row>,
+}
+
+/// A windrow along one edge of a frame: the frame's nodes along it, the edge (w) and the
+/// side it lies on (+1 right, −1 left), the frame's height at the edge at each node.
+struct Row {
+    s: Vec<f64>,
+    edge: f64,
+    side: f64,
+    base: Vec<f64>,
+    turn: Option<Turn>,
+    arc: Option<ArcFrame>,
+}
+
+impl Row {
+    /// World point of (s, w) in the row's frame.
+    fn at(&self, s: f64, w: f64) -> [f64; 2] {
+        match (self.turn, self.arc) {
+            (Some(t), _) => [
+                t.origin[0] + s * t.ax[0] + w * t.az[0],
+                t.origin[1] + s * t.ax[1] + w * t.az[1],
+            ],
+            (_, Some(a)) => {
+                let phi = a.phi0 + a.d * s / a.r;
+                let rr = a.r - a.d * w;
+                [a.c[0] + rr * phi.cos(), a.c[1] + rr * phi.sin()]
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+/// The windrows' ground: loose dirt (`ROW_DEPTH`) on the scrub's sandy loam.
+fn row_ground() -> Ground {
+    Ground::loose(
+        Cover::Grass.mu(),
+        SoilKind::SandyLoam.soil().with_depth(ROW_DEPTH),
+    )
+}
+
+/// The windrows' pieces, each where no other piece lies (`ROW_CLEAR` short of it) and
+/// inside the place: a windrow stops where a B line forks or joins, at a gate, beside a
+/// lane, and rises again `ROW_TAPER` from its end. Across: a rounded bank `ROW_H` high on
+/// the frame's edge height, falling to the land (0) at its outer foot.
+fn lay_rows(pieces: &mut Vec<Piece>, rows: &[Row], bounds: [f64; 4]) {
+    // (Tests try other sizes.)
+    let env = |k: &str, v: f64| {
+        if cfg!(test) {
+            std::env::var(k)
+                .ok()
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(v)
+        } else {
+            v
+        }
+    };
+    let (row_h, row_w) = (env("M7_TEST_ROW_H", ROW_H), env("M7_TEST_ROW_W", ROW_W));
+    let verge = env("M7_TEST_ROW_VERGE", ROW_VERGE);
+    let full = verge + row_w;
+    // Across, out from the edge [m]: the verge (two points), then the windrow.
+    let bank: Vec<f64> = (0..=ROW_CELLS)
+        .map(|k| verge + row_w * k as f64 / ROW_CELLS as f64)
+        .collect();
+    let flat: Vec<f64> = vec![0.0, verge];
+    let side_ws = |r: &Row, d: &[f64]| -> Vec<f64> {
+        if r.side > 0.0 {
+            d.iter().map(|u| r.edge + u).collect()
+        } else {
+            d.iter().rev().map(|u| r.edge - u).collect()
+        }
+    };
+    let ws = |r: &Row| side_ws(r, &bank);
+    // A run of cells [i0, i1) of a row as a piece (heights by `hs`, flat for a test);
+    // `on_verge`: the flat strip inside it.
+    let piece_at = |r: &Row, i0: usize, i1: usize, hs: Vec<f64>, on_verge: bool| {
+        let xs: Vec<f64> = r.s[i0..=i1].to_vec();
+        let s0 = xs[0];
+        // (A bent piece's lattice starts at its frame's angle: moved to the run's.)
+        let (xs, arc) = match r.arc {
+            Some(a) => (
+                xs.iter().map(|v| v - s0).collect(),
+                Some(ArcFrame {
+                    phi0: a.phi0 + a.d * s0 / a.r,
+                    ..a
+                }),
+            ),
+            None => (xs, None),
+        };
+        let w = if on_verge { side_ws(r, &flat) } else { ws(r) };
+        let n = xs.len() * w.len();
+        let (key, look, ground) = if on_verge {
+            ("circuit-verge", Look::Scrub, infield())
+        } else {
+            ("circuit-windrow", Look::Windrow, row_ground())
+        };
+        Piece::grid(
+            key,
+            Kind::Course,
+            look,
+            ground,
+            xs,
+            w,
+            if hs.is_empty() { vec![0.0; n] } else { hs },
+            r.turn,
+            arc,
+        )
+    };
+    let piece = |r: &Row, i0: usize, i1: usize, hs: Vec<f64>| piece_at(r, i0, i1, hs, false);
+    let runs = |open: &[bool]| {
+        let mut v = Vec::new();
+        let mut i = 0;
+        while i < open.len() {
+            if !open[i] {
+                i += 1;
+                continue;
+            }
+            let i0 = i;
+            while i < open.len() && open[i] {
+                i += 1;
+            }
+            v.push((i0, i));
+        }
+        v
+    };
+    // Which cells are clear of the other pieces, of the windrows laid before, and inside
+    // the place (sampled just inside each cell: its ends are shared with the next
+    // frame's); then held `ROW_CLEAR` from a closed one.
+    let mut laid: Vec<Piece> = Vec::new();
+    let mut open: Vec<Vec<bool>> = Vec::new();
+    for r in rows {
+        let n = r.s.len();
+        let free = |s: f64| {
+            [0.02, 0.5, 0.98].iter().all(|&u| {
+                let q = r.at(s, r.edge + r.side * u * full);
+                q[0] > bounds[0] + 0.5
+                    && q[0] < bounds[1] - 0.5
+                    && q[1] > bounds[2] + 0.5
+                    && q[1] < bounds[3] - 0.5
+                    && !pieces.iter().chain(&laid).any(|p| p.contains(q[0], q[1]))
+            })
+        };
+        let mut o: Vec<bool> = (0..n.saturating_sub(1))
+            .map(|i| {
+                let (a, b) = (r.s[i], r.s[i + 1]);
+                let e = 0.02 * (b - a);
+                free(a + e) && free(b - e) && free(0.5 * (a + b))
+            })
+            .collect();
+        let shut: Vec<(f64, f64)> = (0..o.len())
+            .filter(|&i| !o[i])
+            .map(|i| (r.s[i], r.s[i + 1]))
+            .collect();
+        for (i, c) in o.iter_mut().enumerate() {
+            let (a, b) = (r.s[i], r.s[i + 1]);
+            if shut
+                .iter()
+                .any(|&(c0, c1)| a < c1 + ROW_CLEAR && b > c0 - ROW_CLEAR)
+            {
+                *c = false;
+            }
+        }
+        for (i0, i1) in runs(&o) {
+            laid.push(piece(r, i0, i1, Vec::new()));
+            laid.push(piece_at(r, i0, i1, Vec::new(), true));
+        }
+        open.push(o);
+    }
+    // Where a row goes on into the next frame's (the same edge and side, its ends at the
+    // same points, the cells either side laid): no taper there.
+    let ends = |r: &Row, s: f64| (r.at(s, r.edge), r.at(s, r.edge + r.side * full));
+    let same = |a: ([f64; 2], [f64; 2]), b: ([f64; 2], [f64; 2])| {
+        let d = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        d(a.0, b.0) < 1e-6 && d(a.1, b.1) < 1e-6
+    };
+    let first = |k: usize| open[k].first().copied().unwrap_or(false);
+    let last = |k: usize| open[k].last().copied().unwrap_or(false);
+    for (k, r) in rows.iter().enumerate() {
+        let n = r.s.len();
+        if n < 2 {
+            continue;
+        }
+        let join0 = first(k)
+            && (0..rows.len()).any(|o| {
+                last(o) && same(ends(&rows[o], *rows[o].s.last().unwrap()), ends(r, r.s[0]))
+            });
+        let join1 = last(k)
+            && (0..rows.len()).any(|o| {
+                first(o) && same(ends(&rows[o], rows[o].s[0]), ends(r, *r.s.last().unwrap()))
+            });
+        for (i0, i1) in runs(&open[k]) {
+            let (s0, s1) = (r.s[i0], r.s[i1]);
+            let (open0, open1) = (i0 == 0 && join0, i1 == n - 1 && join1);
+            if s1 - s0 < 2.0 * ROW_TAPER && !(open0 || open1) {
+                continue;
+            }
+            // Across: the edge's height falling evenly to the land at the outer foot,
+            // the bank on it beyond the verge.
+            let (mut hs, mut hv) = (Vec::new(), Vec::new());
+            for (m, &sv) in r.s[i0..=i1].iter().enumerate() {
+                let base = r.base[i0 + m];
+                let d0 = if open0 { f64::INFINITY } else { sv - s0 };
+                let d1 = if open1 { f64::INFINITY } else { s1 - sv };
+                let rise = (d0.min(d1) / ROW_TAPER).min(1.0);
+                let h = |w: f64| {
+                    let d = (w - r.edge).abs();
+                    let u = ((d - verge) / row_w).clamp(0.0, 1.0);
+                    let bump = 0.5 * (1.0 - (2.0 * PI * u).cos());
+                    base * (1.0 - d / full) + rise * row_h * bump
+                };
+                hs.extend(ws(r).into_iter().map(h));
+                hv.extend(side_ws(r, &flat).into_iter().map(h));
+            }
+            pieces.push(piece(r, i0, i1, hs));
+            if verge > 0.0 {
+                pieces.push(piece_at(r, i0, i1, hv, true));
+            }
+        }
+    }
 }
 
 /// A frame's geometry: straight, or bent `deg` degrees (+ right) on radius `r`.
@@ -508,6 +774,37 @@ impl Turtle {
             };
             self.path.push((self.s + u, q, th));
         }
+        // Its windrows, along the outer edges of its outermost zones: at the frame's own
+        // nodes (on a bend, its chords), on a straight every `ROW_STEP` as well; the edge's
+        // height there as the frame's lattice has it (linear between its nodes).
+        if !zones.is_empty() {
+            let lo = zones.iter().map(|z| z.w[0]).fold(f64::MAX, f64::min);
+            let hi = zones.iter().map(|z| z.w[1]).fold(f64::MIN, f64::max);
+            let mut sr = s.clone();
+            if arc.is_none() {
+                sr.extend((1..(len / ROW_STEP).ceil() as usize).map(|k| ROW_STEP * k as f64));
+                sr = sorted(sr.into_iter().filter(|&v| v <= len).collect());
+            }
+            for (edge, side) in [(lo, -1.0), (hi, 1.0)] {
+                let at_node: Vec<f64> = s.iter().map(|&a| h(a, edge)).collect();
+                let base = sr
+                    .iter()
+                    .map(|&v| {
+                        let i = s.partition_point(|&a| a <= v).clamp(1, s.len() - 1) - 1;
+                        let f = (v - s[i]) / (s[i + 1] - s[i]);
+                        at_node[i] + f * (at_node[i + 1] - at_node[i])
+                    })
+                    .collect();
+                self.rows.push(Row {
+                    s: sr.clone(),
+                    edge,
+                    side,
+                    base,
+                    turn,
+                    arc,
+                });
+            }
+        }
         // Advance.
         match bend {
             Bend::Straight => {
@@ -558,6 +855,7 @@ impl Turtle {
             s: 0.0,
             pieces: Vec::new(),
             path: Vec::new(),
+            rows: Vec::new(),
         }
     }
 
@@ -724,13 +1022,15 @@ fn banked(
 /// the hill's east side over a shoulder at the Test Yard ramp's grade, and back onto the
 /// track past the ruts; and a link onto it from the track at the hill's foot, for a car
 /// that took the berm. `pre`: the turtle at the berm's start; `h0`: at the hill frame's.
-/// Its pieces into `pieces`, its ways into `routes`; returns the berm's line across it.
+/// Its pieces into `pieces`, its ways into `routes`; returns the berm's line across it
+/// and its lane line on the way back (across the leg back west to the track).
 fn east_bypass(
     pieces: &mut Vec<Piece>,
+    rows: &mut Vec<Row>,
     routes: &mut Vec<Route>,
     pre: &Turtle,
     h0: &Turtle,
-) -> [[f64; 2]; 2] {
+) -> ([[f64; 2]; 2], [[f64; 2]; 2]) {
     const KEY: &str = "circuit-b-east";
     let flat = |t: &mut Turtle, len: f64| lane(t, Bend::Straight, len, KEY, Look::Gravel, gravel());
     // Off the track's edge, a jog out past the berm's foot, east past the berm.
@@ -761,18 +1061,52 @@ fn east_bypass(
                 .clamp(0.0, 1.0)
     };
     let bw = SHOULDER / BANK;
+    // Its windrow on the shoulder's top on the hill's side (left), beyond a verge, from
+    // past the link's end (which shares the lane's edge) on, rising over `ROW_TAPER` from
+    // its ends: the bank of the hill's fill meets the shoulder's, no room for it as a
+    // piece of its own. (None on the right: the place's edge, nothing to cut across.)
+    let top = LANE + ROW_VERGE + ROW_W;
+    let west = off + HILL_ALT_S + 1.0;
+    let edge = move |w: f64| if w < 0.0 { top } else { LANE };
+    let bump = move |s: f64, w: f64| {
+        if w >= 0.0 || s < west {
+            return 0.0;
+        }
+        let r = ((s - west).min(len - s) / ROW_TAPER).clamp(0.0, 1.0);
+        let u = ((-w - LANE - ROW_VERGE) / ROW_W).clamp(0.0, 1.0);
+        r * ROW_H * 0.5 * (1.0 - (2.0 * PI * u).cos())
+    };
+    let mut wn: Vec<f64> = vec![LANE, LANE + bw, -LANE, -top - bw];
+    wn.extend((0..=ROW_CELLS).map(|k| -(LANE + ROW_VERGE + ROW_W * k as f64 / ROW_CELLS as f64)));
+    let mut sb = u.to_vec();
+    sb.extend([len - ROW_TAPER, west, west + ROW_TAPER]);
+    let n_rows = e.rows.len();
     e.frame(
         Bend::Straight,
         len,
         len,
-        &u,
-        &[],
-        move |s, w| y(s) * ((LANE + bw - w.abs()) / bw).clamp(0.0, 1.0),
+        &sb,
+        &wn,
+        move |s, w| y(s) * ((edge(w) + bw - w.abs()) / bw).clamp(0.0, 1.0) + bump(s, w),
         &[
             zone([0.0, len], [-LANE, LANE], KEY, Look::Gravel, gravel()),
             zone(
+                [west, len],
+                [-LANE - ROW_VERGE, -LANE],
+                "circuit-verge",
+                Look::Scrub,
+                infield(),
+            ),
+            zone(
+                [west, len],
+                [-top, -LANE - ROW_VERGE],
+                "circuit-windrow",
+                Look::Windrow,
+                row_ground(),
+            ),
+            zone(
                 [u[0], u[3]],
-                [-LANE - bw, -LANE],
+                [-top - bw, -top],
                 "circuit-bank",
                 Look::Scrub,
                 scrub(),
@@ -786,9 +1120,13 @@ fn east_bypass(
             ),
         ],
     );
+    // (Its windrows are its own: none laid along its outer edges.)
+    e.rows.truncate(n_rows);
     // Back left onto the track and alongside it.
     corner(&mut e, -90.0, LANE_R, KEY);
-    flat(&mut e, BYPASS_W - (STD + LANE) - 2.0 * LANE_R);
+    let back = BYPASS_W - (STD + LANE) - 2.0 * LANE_R;
+    let back_line = e.across(0.5 * back, -LANE - 1.0, LANE + 1.0);
+    flat(&mut e, back);
     corner(&mut e, 90.0, LANE_R, KEY);
     flat(&mut e, 2.0);
     // The link: off the track's edge at the hill's foot, right, east, left, alongside
@@ -802,12 +1140,13 @@ fn east_bypass(
     debug_assert!(HILL_ALT_S < SHOULDER_S[0]);
     for (key, t) in [("b-east", e), ("b-link", k)] {
         pieces.extend(t.pieces);
+        rows.extend(t.rows);
         routes.push(Route {
             key,
             pts: t.path.iter().map(|q| q.1).collect(),
         });
     }
-    berm_line
+    (berm_line, back_line)
 }
 
 impl Circuit {
@@ -824,6 +1163,7 @@ impl Circuit {
             s: 0.0,
             pieces: Vec::new(),
             path: Vec::new(),
+            rows: Vec::new(),
         };
         let mut st = Vec::new();
         let mut cones = Vec::new();
@@ -944,7 +1284,14 @@ impl Circuit {
         hill.build(&mut t);
         // The sand berm's and the hill's B line: round the outside of the berm and up the
         // hill's east side over a shoulder, with a link from the hill's foot.
-        st[berm_at].alt = Some(east_bypass(&mut t.pieces, &mut b_routes, &pre_berm, &h0));
+        let (berm_line, back_line) =
+            east_bypass(&mut t.pieces, &mut t.rows, &mut b_routes, &pre_berm, &h0);
+        st[berm_at].alt = Some(berm_line);
+        // The ruts' lane line on the bypass: across its leg back west to the track (a car
+        // that left the bypass for the land before it, down the hill's bank, missed it;
+        // `courses::Rule::lane`).
+        st[berm_at + 3].lane = Some(back_line);
+        debug_assert_eq!(st[berm_at + 3].key, "ruts");
         plain(
             &mut t,
             Bend::Arc {
@@ -1031,7 +1378,12 @@ impl Circuit {
             corner(&mut m, -90.0, LANE_R, KEY);
             flat(&mut m, MOGUL_OUT);
             corner(&mut m, 90.0, LANE_R, KEY);
-            st.last_mut().unwrap().alt = Some(m.across(0.5 * MOGUL_RUN, -LANE - 1.0, LANE + 1.0));
+            // Its lane line at the run's start and its line near the run's end: a car
+            // that left the lane before the run's end, or came onto it after the run's
+            // start, missed it (`courses::Rule::lane`).
+            st.last_mut().unwrap().lane = Some(m.across(MOGUL_LANE_AT, -LANE - 1.0, LANE + 1.0));
+            st.last_mut().unwrap().alt =
+                Some(m.across(MOGUL_RUN - MOGUL_LANE_AT, -LANE - 1.0, LANE + 1.0));
             // (Its left outward, its right towards the field.)
             st.last_mut().unwrap().alt_reach = [ALT_OUT, ALT_IN];
             flat(&mut m, MOGUL_RUN);
@@ -1042,6 +1394,7 @@ impl Circuit {
             corner(&mut m, -90.0, LANE_R, KEY);
             flat(&mut m, 1.0);
             t.pieces.extend(m.pieces);
+            t.rows.extend(m.rows);
             b_routes.push(Route {
                 key: "b-moguls",
                 pts: m.path.iter().map(|q| q.1).collect(),
@@ -1125,6 +1478,7 @@ impl Circuit {
             flat(&mut j, MUD_JOKER_OUT + WIDE - STD);
             corner(&mut j, 90.0, r, KEY);
             t.pieces.extend(j.pieces);
+            t.rows.extend(j.rows);
             (j.path.iter().map(|q| q.1).collect::<Vec<_>>(), line)
         };
         // The bend into the mud, the mud chicane's B line on its outside (gravel).
@@ -1422,6 +1776,7 @@ impl Circuit {
                 .chain(j.path.iter().map(|q| q.1))
                 .collect();
             t.pieces.extend(j.pieces);
+            t.rows.extend(j.rows);
             b_routes.push(Route { key: "b-logs", pts });
         }
 
@@ -1445,7 +1800,17 @@ impl Circuit {
             [START[0] + WIDE + 1.5, START[1]],
         ];
         Circuit {
-            area: Area::with_pieces(t.pieces, BOUNDS, scrub(), Look::Scrub),
+            area: {
+                let mut pieces = t.pieces;
+                // (Tests measure the cuts across the land as it was too: no windrows, the
+                // land the scrub's bottomless loam.)
+                if cfg!(test) && std::env::var_os("M7_TEST_NO_ROWS").is_some() {
+                    Area::with_pieces(pieces, BOUNDS, scrub(), Look::Scrub)
+                } else {
+                    lay_rows(&mut pieces, &t.rows, BOUNDS);
+                    Area::with_pieces(pieces, BOUNDS, infield(), Look::Scrub)
+                }
+            },
             stations: st,
             cones,
             gates,
@@ -1855,11 +2220,12 @@ mod tests {
         let xl = 0.5 * (lg.a[0] + lg.b[0]);
         let top = t.height(xl, lg.a[1] - 30.0);
         assert!((top - 0.60).abs() < 1e-9, "{top}");
-        // Mud 15 cm deep, the land scrub (sandy loam), the track rigid gravel.
+        // Mud 15 cm deep, the land loose gravel and soil (a sandy loam layer), the track
+        // rigid gravel.
         let md = at("mud");
         let g = t.ground_near(0.5 * (md.a[0] + md.b[0]), md.a[1] + 20.0, 0.0);
         assert_eq!(g.soil.unwrap().depth, MUD_PIT_DEPTH);
-        assert_eq!(t.ground_near(300.0, 0.0, 0.0), scrub());
+        assert_eq!(t.ground_near(300.0, 0.0, 0.0), infield());
         assert_eq!(t.ground_near(START[0], START[1] + 20.0, 0.0), gravel());
     }
 

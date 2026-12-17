@@ -809,7 +809,9 @@ fn lap_plan_at(c: &Circuit, b: &[&str], pace: &Pace) -> Vec<([f64; 2], Ask)> {
             - std::f64::consts::PI;
         let len = (b[0] - a[0]).hypot(b[1] - a[1]) + (q[0] - b[0]).hypot(q[1] - b[1]);
         if turn.abs() > 1e-3 {
-            let cap = (pace.lat * len / turn.abs()).sqrt().max(2.0);
+            // (The chords' headings differ by the arc between their middles, half of
+            // `len`.)
+            let cap = (pace.lat * 0.5 * len / turn.abs()).sqrt().max(2.0);
             if let Ask::Speed(v) = out[i].1 {
                 out[i].1 = Ask::Speed(v.min(cap));
             }
@@ -1105,6 +1107,9 @@ fn a_fair_lap_for_every_car() {
             .unwrap_or_else(|| panic!("{name}: {:?}", lap.stuck));
         assert_eq!(skipped, 0, "{name}");
         assert_eq!(lap.missed, 0, "{name}");
+        // The careful driver never touches a windrow.
+        let t = windrow_touches(&lap.trace);
+        assert!(t.is_empty(), "{name} on a windrow at {t:.0?}");
     }
 }
 
@@ -2041,5 +2046,479 @@ fn competent_pace_sweep() {
             l.floor,
             if pass { "" } else { "  (fails)" }
         );
+    }
+}
+
+/// The cuts across the land between stations that save the most ground (each a straight
+/// line between two points of a way with no check between them): the way, its points.
+const CUTS: [(&str, &str, [f64; 2], [f64; 2]); 7] = [
+    ("start to splash", "main", [120.0, 10.0], [171.0, 120.0]),
+    (
+        "ruts' end to camber",
+        "main",
+        [490.0, -25.0],
+        [446.0, -130.0],
+    ),
+    ("mud hairpin", "main", [162.0, -72.0], [144.0, -69.0]),
+    ("bypass corners", "b-east", [455.0, 142.0], [512.0, 84.0]),
+    ("bypass, back", "b-east", [515.5, 29.0], [495.0, -21.0]),
+    (
+        "moguls lane, out",
+        "b-moguls",
+        [259.0, -123.0],
+        [229.0, -51.0],
+    ),
+    (
+        "moguls lane, back",
+        "b-moguls",
+        [228.0, -51.0],
+        [206.0, -86.0],
+    ),
+];
+
+/// One cut by the 4x4 with the lever in at the competent pace: the time from 30 points
+/// before it to 20 after on the way, and across (straight at `v` m/s; None: stuck).
+fn cut_times(way: &str, a: [f64; 2], b: [f64; 2], v: f64) -> (Option<f64>, Option<f64>) {
+    let c = Circuit::shared();
+    let bs: Vec<&str> = if way == "main" { vec![] } else { vec![way] };
+    let plan = lap_plan_at(c, &bs, &COMPETENT);
+    let near = |q: [f64; 2], lo: usize| {
+        let d = |p: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        (lo..plan.len())
+            .min_by(|&x, &y| d(plan[x].0).total_cmp(&d(plan[y].0)))
+            .unwrap()
+    };
+    let ia = near(a, 0);
+    let ib = near(b, ia);
+    let (i0, i1) = (ia.saturating_sub(30), ib + 20);
+    let go = |plan: &[([f64; 2], Ask)], until: usize| {
+        let (p, q) = (plan[i0].0, plan[i0 + 1].0);
+        let mut sim = sim_for(CarKind::Hatchback4x4, true);
+        sim.teleport(p, -(q[1] - p[1]).atan2(q[0] - p[0]));
+        settle(&mut sim);
+        let mut r = runs();
+        let l = drive_way_at(&mut sim, &mut r, plan, i0, Some(until), true, &[]);
+        l.done.map(|d| d.0)
+    };
+    let track = go(&plan, i1);
+    let n = ((b[0] - a[0]).hypot(b[1] - a[1])).ceil() as usize;
+    let mut cut: Vec<([f64; 2], Ask)> = plan[..ia].to_vec();
+    cut.extend((0..n).map(|k| {
+        let f = k as f64 / n as f64;
+        (
+            [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])],
+            Ask::Speed(v),
+        )
+    }));
+    let off = cut.len() as isize - ib as isize;
+    cut.extend_from_slice(&plan[ib..]);
+    let across = go(&cut, (i1 as isize + off) as usize);
+    (track, across)
+}
+
+#[test]
+#[ignore]
+fn cuts_across_the_land() {
+    // The cuts at 6, 9 and 14 m/s against the track. Run with and without the windrows
+    // (`M7_TEST_NO_ROWS`) for the before and after.
+    let rows: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = CUTS
+            .iter()
+            .flat_map(|&(name, way, a, b)| [6.0, 9.0, 14.0].map(move |v| (name, way, a, b, v)))
+            .map(|(name, way, a, b, v)| sc.spawn(move || (name, v, cut_times(way, a, b, v))))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (name, v, (track, across)) in rows {
+        println!("CUT {name:22} at {v:4.0} m/s: track {track:?} s, across {across:?}");
+    }
+}
+
+/// A straight of the lap with a windrow along both edges for 30 m: its point and
+/// direction.
+fn windrow_straight() -> ([f64; 2], [f64; 2]) {
+    let c = Circuit::shared();
+    let main = &c.routes[0].pts;
+    let on_row = |q: [f64; 2]| {
+        c.area
+            .piece_at(q[0], q[1])
+            .is_some_and(|p| p.key == "circuit-windrow")
+    };
+    let w = crate::circuit::STD + crate::circuit::ROW_VERGE + 0.5 * crate::circuit::ROW_W;
+    (100..main.len() - 40)
+        .find_map(|k| {
+            let (p, q) = (main[k], main[k + 30]);
+            let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if (l - 30.0).abs() > 0.05 {
+                return None;
+            }
+            let f = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+            let r = [-f[1], f[0]];
+            let all = (0..=30).all(|s| {
+                let m = [p[0] + s as f64 * f[0], p[1] + s as f64 * f[1]];
+                [-w, w]
+                    .iter()
+                    .all(|&o| on_row([m[0] + o * r[0], m[1] + o * r[1]]))
+            });
+            all.then_some(([p[0] + 15.0 * f[0], p[1] + 15.0 * f[1]], f))
+        })
+        .expect("a straight lined both sides")
+}
+
+/// A car driven over the windrow beside that straight: `out` off the track onto the land
+/// (up to `v` m/s along the track's middle, then turned `deg` off the way, towards the
+/// windrow: a car running off), else from the land onto the track, from rest 25 m past
+/// the windrow's foot (a run-up; at 15 m the cup hatchback on slicks did not climb it) at `deg` off square to it, on throttle `v` (a careful
+/// driver easing off the line, at most a quarter throttle under 3 m/s; the speed held
+/// under 8 m/s). The time it took from
+/// the turn or the start to get across (None: not across in 30 s, stuck), the most force
+/// on its floor [N].
+fn over_a_windrow(
+    kind: CarKind,
+    lever: bool,
+    road: bool,
+    out: bool,
+    deg: f64,
+    v: f64,
+) -> (Option<f64>, f64) {
+    let (m, f) = windrow_straight();
+    let r = [-f[1], f[0]];
+    let edge = crate::circuit::STD;
+    let foot = edge + crate::circuit::ROW_VERGE + crate::circuit::ROW_W;
+    let a = deg.to_radians();
+    // Out: along the way, then `a` off it towards the windrow (+r). Back: square to the
+    // windrow inwards (−r), turned `a` towards the way.
+    let d = if out {
+        [
+            f[0] * a.cos() + r[0] * a.sin(),
+            f[1] * a.cos() + r[1] * a.sin(),
+        ]
+    } else {
+        [
+            -r[0] * a.cos() + f[0] * a.sin(),
+            -r[1] * a.cos() + f[1] * a.sin(),
+        ]
+    };
+    // (Out: turned where the way at `d` meets the windrow's inner foot at the straight's
+    // middle; back: the car's centre 3 m past the outer foot.)
+    let turn = [m[0] - edge / a.tan() * f[0], m[1] - edge / a.tan() * f[1]];
+    let (start, head) = if out {
+        ([turn[0] - 60.0 * f[0], turn[1] - 60.0 * f[1]], f)
+    } else {
+        let w = foot + 25.0;
+        ([m[0] + w * r[0], m[1] + w * r[1]], d)
+    };
+    let mut sim = sim_for(kind, lever);
+    if road {
+        on_road_tyres(&mut sim);
+    }
+    sim.teleport(start, -head[1].atan2(head[0]));
+    settle(&mut sim);
+    let mut st = (0.0, 1.0);
+    let mut floor: f64 = 0.0;
+    let across = |q: [f64; 2]| {
+        let w = (q[0] - m[0]) * r[0] + (q[1] - m[1]) * r[1];
+        if out {
+            w > foot + 1.5
+        } else {
+            w < edge - 1.5
+        }
+    };
+    let mut turned = !out;
+    let mut t0 = 0;
+    for k in 0..(60.0 / DT) as usize {
+        let q = pos(&sim);
+        if !turned && (q[0] - turn[0]) * f[0] + (q[1] - turn[1]) * f[1] >= 0.0 {
+            turned = true;
+            t0 = k;
+        }
+        if turned && k - t0 > (30.0 / DT) as usize {
+            break;
+        }
+        if turned && across(q) {
+            return (Some((k - t0) as f64 * DT), floor);
+        }
+        let aim = if turned {
+            [q[0] + 20.0 * d[0], q[1] + 20.0 * d[1]]
+        } else {
+            let along = (q[0] - m[0]) * f[0] + (q[1] - m[1]) * f[1];
+            [m[0] + (along + 20.0) * f[0], m[1] + (along + 20.0) * f[1]]
+        };
+        let raw = if out {
+            drive(&sim, aim, v, &mut st)
+        } else {
+            let speed = sim.car.telemetry().speed;
+            RawInput {
+                steer: steer_to(&sim, aim),
+                throttle: if speed > 8.0 {
+                    0.0
+                } else if speed < 3.0 {
+                    v.min(0.25)
+                } else {
+                    v
+                },
+                direct_pedals: true,
+                ..Default::default()
+            }
+        };
+        sim.tick(&raw);
+        floor = floor.max(sim.car.telemetry().underbody_force);
+    }
+    (None, floor)
+}
+
+#[test]
+fn windrows_are_crossed_and_climbed() {
+    // Every car over a windrow: from the track out onto the land at the careful pace's
+    // 8 m/s (a car running off), turned 20 and 45 degrees off the way, and back from the
+    // land onto the track, square and at 45 degrees, on 0.15 to full throttle.
+    // None is left on the windrow: each gets out at both angles, and climbs back in one of
+    // these ways at least (a low car scraping its floor, at an angle if need be).
+    let cases = [
+        (true, 20.0, 8.0),
+        (true, 45.0, 8.0),
+        (false, 0.0, 0.15),
+        (false, 0.0, 0.25),
+        (false, 0.0, 0.4),
+        (false, 0.0, 0.6),
+        (false, 0.0, 1.0),
+        (false, 45.0, 0.15),
+        (false, 45.0, 0.25),
+        (false, 45.0, 0.4),
+        (false, 45.0, 0.6),
+        (false, 45.0, 1.0),
+    ];
+    let rows: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = LOOP_CARS
+            .iter()
+            .flat_map(|&(name, kind, lever, road)| {
+                cases.map(move |(out, deg, v)| (name, kind, lever, road, out, deg, v))
+            })
+            .map(|(name, kind, lever, road, out, deg, v)| {
+                sc.spawn(move || {
+                    (
+                        name,
+                        out,
+                        deg,
+                        over_a_windrow(kind, lever, road, out, deg, v),
+                        v,
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut fails = Vec::new();
+    for &(name, ..) in &LOOP_CARS {
+        let mine: Vec<_> = rows.iter().filter(|r| r.0 == name).collect();
+        for (_, out, deg, (t, floor), v) in &mine {
+            let way = if *out { "out " } else { "back" };
+            println!(
+                "  {name:26} {way} {deg:2.0} deg {v:4.2}: {} floor {floor:6.0} N",
+                t.map_or("STUCK   ".to_string(), |t| format!("{t:5.1} s "))
+            );
+        }
+        if mine.iter().any(|r| r.1 && r.3 .0.is_none()) {
+            fails.push((name, "stuck going out"));
+        }
+        if mine.iter().all(|r| r.1 || r.3 .0.is_none()) {
+            fails.push((name, "cannot climb back"));
+        }
+    }
+    assert!(fails.is_empty(), "{fails:?}");
+}
+
+/// Where a car's trace touched a windrow: the first point of each touch (the car's middle
+/// or a point 0.8 m either side of it, across its way, on a windrow).
+fn windrow_touches(trace: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let c = Circuit::shared();
+    let on = |q: [f64; 2]| {
+        c.area
+            .piece_at(q[0], q[1])
+            .is_some_and(|p| p.key == "circuit-windrow")
+    };
+    let mut out = Vec::new();
+    let mut was = false;
+    for w in trace.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let n = if l > 1e-6 {
+            [-(q[1] - p[1]) / l, (q[0] - p[0]) / l]
+        } else {
+            [0.0, 0.0]
+        };
+        let now = [-0.8, 0.0, 0.8]
+            .iter()
+            .any(|&o| on([q[0] + o * n[0], q[1] + o * n[1]]));
+        if now && !was {
+            out.push(q);
+        }
+        was = now;
+    }
+    out
+}
+
+/// Along each way, each side: the stretches lined by a windrow without a break (outward
+/// from the way's points, the first ground off the way's own pieces a windrow), [m] and
+/// where each starts.
+fn lined_stretches() -> Vec<(&'static str, f64, f64, [f64; 2])> {
+    let c = Circuit::shared();
+    let mut out = Vec::new();
+    for r in &c.routes {
+        let p = &r.pts;
+        for side in [-1.0, 1.0] {
+            let lined = |i: usize| {
+                let (a, b) = (p[i.saturating_sub(1)], p[(i + 1).min(p.len() - 1)]);
+                let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                let n = [-(b[1] - a[1]) / l * side, (b[0] - a[0]) / l * side];
+                let mut o = 0.5;
+                while o < 14.0 {
+                    let q = [p[i][0] + o * n[0], p[i][1] + o * n[1]];
+                    match c.area.piece_at(q[0], q[1]).map(|p| p.key) {
+                        Some("circuit-windrow") => return true,
+                        None => return false,
+                        _ => {}
+                    }
+                    o += 0.25;
+                }
+                false
+            };
+            let mut run: Option<(usize, f64)> = None;
+            let mut s = 0.0;
+            for i in 0..p.len() {
+                if i > 0 {
+                    s += (p[i][0] - p[i - 1][0]).hypot(p[i][1] - p[i - 1][1]);
+                }
+                match (lined(i), run) {
+                    (true, None) => run = Some((i, s)),
+                    (false, Some((i0, s0))) => {
+                        out.push((r.key, side, s - s0, p[i0]));
+                        run = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((i0, s0)) = run {
+                out.push((r.key, side, s - s0, p[i0]));
+            }
+        }
+    }
+    out
+}
+
+/// A car left on a windrow lengthwise, astride its crest (the floor on it): the driver
+/// steers off towards the track on a light throttle, and if it has not moved off in 10 s
+/// reverses, steering the other way, and tries again (twice). The time until it is off
+/// the windrow and its verge (None: still on it after both tries).
+fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
+    let (m, f) = windrow_straight();
+    let r = [-f[1], f[0]];
+    let edge = crate::circuit::STD;
+    let (v, w) = (crate::circuit::ROW_VERGE, crate::circuit::ROW_W);
+    let crest = edge + v + 0.5 * w;
+    let mut sim = sim_for(kind, lever);
+    if road {
+        on_road_tyres(&mut sim);
+    }
+    sim.teleport(
+        [m[0] + crest * r[0], m[1] + crest * r[1]],
+        -f[1].atan2(f[0]),
+    );
+    settle(&mut sim);
+    let off = |sim: &Sim| {
+        let q = pos(sim);
+        let w = (q[0] - m[0]) * r[0] + (q[1] - m[1]) * r[1];
+        w < edge - 0.5 || w > edge + v + crate::circuit::ROW_W + 1.5
+    };
+    let mut t = 0.0;
+    for _ in 0..2 {
+        for back in [false, true] {
+            // (Into reverse or first, waiting for the box.)
+            let want = if back { -1 } else { 1 };
+            for _ in 0..3000 {
+                let g = sim.car.telemetry().gear;
+                if g == want {
+                    break;
+                }
+                if !sim.shift_busy() {
+                    sim.queue_shift(g < want);
+                }
+                sim.tick(&RawInput {
+                    brake: 0.3,
+                    direct_pedals: true,
+                    ..Default::default()
+                });
+                t += DT;
+            }
+            for _ in 0..(10.0 / DT) as usize {
+                if off(&sim) {
+                    return Some(t);
+                }
+                let speed = sim.car.telemetry().speed.abs();
+                // Forward: towards the track, 8 m on and 4 m in; back: the wheel the
+                // other way.
+                let q = pos(&sim);
+                let aim = [
+                    q[0] + 8.0 * f[0] - 4.0 * r[0],
+                    q[1] + 8.0 * f[1] - 4.0 * r[1],
+                ];
+                let steer = steer_to(&sim, aim);
+                sim.tick(&RawInput {
+                    steer: if back { -steer.signum() } else { steer },
+                    throttle: if speed > 3.0 { 0.0 } else { 0.4 },
+                    direct_pedals: true,
+                    ..Default::default()
+                });
+                t += DT;
+            }
+        }
+    }
+    None
+}
+
+/// The cars that stay beached astride a windrow's crest (measured, an open diff's
+/// unloaded driven wheel spinning: the roadster, the cup hatchback on either tyres, the
+/// saloon). None of the careful pace's laps, sections or crossings leaves a car astride
+/// one (`a_fair_lap_for_every_car`, `every_car_on_every_b_line`,
+/// `windrows_are_crossed_and_climbed`); OPEN: the owner decides whether this stands.
+const BEACHED_ASTRIDE: [&str; 4] = [
+    "roadster",
+    "cup hatchback, slicks",
+    "cup hatchback, road tyres",
+    "saloon",
+];
+
+#[test]
+fn a_car_left_on_a_windrow_gets_off() {
+    // A car left astride a windrow's crest (beached, its floor on it): which get off it
+    // on their own, forward or backing off first (`BEACHED_ASTRIDE` do not).
+    let rows: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = LOOP_CARS
+            .iter()
+            .map(|&(name, kind, lever, road)| {
+                sc.spawn(move || (name, off_a_windrow(kind, lever, road)))
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (name, t) in &rows {
+        println!(
+            "  {name:26} off the windrow: {}",
+            t.map_or("STUCK".into(), |t| format!("{t:.1} s"))
+        );
+    }
+    let stuck: Vec<_> = rows.iter().filter(|r| r.1.is_none()).map(|r| r.0).collect();
+    assert_eq!(stuck, BEACHED_ASTRIDE);
+}
+
+#[test]
+#[ignore]
+fn windrow_gap_survey() {
+    // The longest stretches lined by a windrow without a gap, way by way and side by
+    // side: a car on the land is up to half the longest from a gap along it.
+    let mut v = lined_stretches();
+    v.sort_by(|a, b| b.2.total_cmp(&a.2));
+    for (k, side, l, at) in v.iter().take(15) {
+        println!("  {k:9} side {side:+}: {l:4.0} m lined from {at:.0?}");
     }
 }

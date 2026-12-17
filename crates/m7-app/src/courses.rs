@@ -2023,6 +2023,72 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cutting_the_b_lanes_is_missed() {
+        // The moguls' B line is a lane out and back round the field; cut across the land
+        // inside it, out to its far run's middle or back from there, the station is
+        // missed (the lane line at the run's start, the line near its end). The bypass
+        // left on the shoulder for the land down the hill's bank, back to its last leg
+        // beside the track: the ruts missed (the lane line on its leg back west).
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let route = |k: &str| c.routes.iter().find(|r| r.key == k).unwrap().pts.clone();
+        let main = route("main");
+        let b = route("b-moguls");
+        let near = |pts: &[[f64; 2]], q: [f64; 2]| {
+            let d = |p: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+            (0..pts.len())
+                .min_by(|&a, &b| d(&pts[a]).total_cmp(&d(&pts[b])))
+                .unwrap()
+        };
+        let s0 = &c.stations[0];
+        let (f0, m0) = (dir(s0.yaw), mid(s0.a, s0.b));
+        let to = near(&main, add(m0, f0, -6.0));
+        let lap = |upto: usize, way: &[[f64; 2]]| {
+            let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+            d.go(add(m0, f0, 3.0), false);
+            let from = near(&main, add(m0, f0, 6.0));
+            d.path(&main[from..=upto]);
+            d.path(way);
+            let back = way.last().map_or(upto, |q| near(&main, *q)).max(upto);
+            d.path(&main[back + 1..=to]);
+            d.go(add(m0, f0, 3.0), false);
+            let f = d.finished();
+            assert_eq!(f.len(), 1, "the lap ends");
+            (f[0].2, d.run.missed)
+        };
+        let mg = c.stations.iter().find(|s| s.key == "moguls").unwrap();
+        let at = near(&main, add(mid(mg.a, mg.b), dir(mg.yaw), -20.0));
+        assert_eq!(lap(at, &b), (0, 0), "the B line");
+        // (The cuts measured in `course_tests::CUTS`.)
+        let (start, far, back) = (
+            near(&b, [259.0, -123.0]),
+            near(&b, [229.0, -51.0]),
+            near(&b, [206.0, -86.0]),
+        );
+        let mut out = b[..=start].to_vec();
+        out.extend_from_slice(&b[far..]);
+        assert_ne!(lap(at, &out), (0, 0), "out across the land to the far run");
+        let mut home = b[..=far].to_vec();
+        home.extend_from_slice(&b[back..]);
+        assert_ne!(
+            lap(at, &home),
+            (0, 0),
+            "back across the land from the far run"
+        );
+        let e = route("b-east");
+        let at = near(&main, e[0]) - 1;
+        assert_eq!(lap(at, &e), (0, 0), "the bypass");
+        let (top, last) = (near(&e, [515.5, 29.0]), near(&e, [495.0, -21.0]));
+        let mut cut = e[..=top].to_vec();
+        cut.extend_from_slice(&e[last..]);
+        assert_ne!(
+            lap(at, &cut),
+            (0, 0),
+            "off the shoulder down the hill's bank"
+        );
+    }
+
     /// Where a station's line ends beside a B lane, and how far a line across a B line
     /// counts. Each case: the run waiting at the station's line, one crossing.
     #[test]
