@@ -306,9 +306,9 @@ clear all round, so the benches show from outside and you look out through every
 
 Inside, the cab's bench stands on a box over the front wheels, with two more benches
 behind it and a deck over the engine at the back. The dashboard is painted metal in the
-body's colour, and its one instrument is a round speedometer in front of the driver (0 to
-120 km/h, a long mark every 20) that follows the car. There is no rev counter in the
-cabin, as in buses of the period; the HUD's rev counter stays (0 to 5000 rpm, red from
+body's colour, and its one instrument is a round speedometer in a pod in front of the
+driver (0 to 120 km/h, a long mark every 20) that follows the car. There is no rev
+counter in the cabin, as in buses of the period; the HUD's rev counter stays (0 to 5000 rpm, red from
 4300; the engine's torque fades from 4600). The thin-rimmed two-spoke wheel is 430 mm
 across and lies nearly flat on a steep column; it turns with the steering, 2.8 turns from
 lock to lock. The long floor lever follows the gearbox: first and second on the driver's
@@ -318,7 +318,9 @@ The cockpit view is from a seated driver's eyes, on the left, just behind the fr
 and 1.61 m over the road, with nothing ahead but the dashboard and the screen. On a
 level road you see the surface from about 4.5 m ahead of your eyes, which is 3.4 m ahead
 of the front bumper: nearer than in any car here with a bonnet (the saloon: about 8 m).
-The dial sits low, under the wheel's rim. The screen's pillars are close to your eyes and
+The speedometer stands in a pod on the dashboard's top edge and is read through the
+upper half of the wheel, clear of the HUD's panels; with the wheel turned a quarter turn
+or more a spoke passes over it. The screen's pillars are close to your eyes and
 wide for it, and the roof is low over the screen: you look out under it. The chase camera
 stands further back and higher than the other cars', to see over the roof.
 

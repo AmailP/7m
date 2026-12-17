@@ -3331,7 +3331,9 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
                 let r = ring(&body.at(x));
                 Vec3::new(x, r[BELT + 1].y, r[BELT + 1].z * s)
             };
-            let at = |x: f32, y: f32| body.side_pt(x, y, s) + out * 0.002;
+            // (The frame's faces 8 mm off the skin: the lofted glass under them is not flat
+            // near the screen, where the roof's edge climbs.)
+            let at = |x: f32, y: f32| body.side_pt(x, y, s) + out * 0.008;
             b.colour = WHITE;
             let o = Some(Vec3::new(0.5 * (x0 + x1), 1.4, 0.0));
             b.quad(
@@ -3344,8 +3346,8 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
             b.quad(
                 at(x0, py1),
                 at(x1, py1),
-                top(x1) + out * 0.002,
-                top(x0) + out * 0.002,
+                top(x1) + out * 0.008,
+                top(x0) + out * 0.008,
                 o,
             );
             // (The rubber: a strip round the pane, filled in at the corners.)
@@ -3357,15 +3359,17 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
             }
             let outline = [(x1, py0), (x0, py0), (x0, py1), (x1, py1), (x1, py0)]
                 .map(|(x, y)| body.side_pt(x, y, s));
-            line(b, &outline, out, 0.014);
+            // (13 mm off the skin: well clear of the frame's faces.)
+            line_lifted(b, &outline, out, 0.014, 0.013);
             if i == 0 {
                 // The quarter light's upright.
                 b.colour = CHROME;
-                line(
+                line_lifted(
                     b,
                     &[body.side_pt(1.58, py0, s), body.side_pt(1.58, py1, s)],
                     out,
                     0.012,
+                    0.013,
                 );
             }
         }
@@ -3412,9 +3416,10 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
         // Deepest in the middle, running out at the corners.
         let taper = |p: Vec3| fwd * (1.0 - 0.7 * (p.z / 0.8).powi(2)).max(0.2);
         let (a2, c2) = (a + taper(a), c + taper(c));
+        // (Its underside back to the screen's top edge on the skin: it stays outside.)
         let (a3, c3) = (
-            a + Vec3::new(0.0, -0.06, 0.0),
-            c + Vec3::new(0.0, -0.06, 0.0),
+            head[i] + Vec3::new(0.0, 0.006, 0.0),
+            head[i + 1] + Vec3::new(0.0, 0.006, 0.0),
         );
         b.quad(a, c, c2, a2, None);
         b.quad(a2, c2, c3, a3, None);
@@ -3429,7 +3434,8 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
                 Vec3::new(x, r[BELT + 1].y, r[BELT + 1].z * s)
             })
             .collect();
-        line(b, &pts, Vec3::new(0.0, 0.3, s), 0.016);
+        // (Clear of the window frames' faces under it.)
+        line_lifted(b, &pts, Vec3::new(0.0, 0.3, s), 0.016, 0.012);
     }
 
     // ---- Doors: the cab doors (their rear edge from the arch up, their sill), the two
@@ -3560,11 +3566,13 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
     line(b, &lid, -Vec3::X, 0.012);
     // (The hatch over the lid: its lower edge across the panel.)
     b.colour = shade(WHITE, 0.50);
-    line(
+    // (Clear of the white panel's face, which stands 3 mm off the outline.)
+    line_lifted(
         b,
         &[Vec3::new(xb, 1.09, -0.58), Vec3::new(xb, 1.09, 0.58)],
         -Vec3::X,
         0.010,
+        0.007,
     );
     b.colour = CHROME;
     b.cuboid(
@@ -3642,8 +3650,9 @@ fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
 /// ground [m]: the rear well's dark box and the deck in the cabin begin above it.
 const BUS_ENGINE_TOP: f32 = 0.60;
 
-/// Under the driven bus: the dark wells over the wheels (the rear one above the swing
-/// axles' travel), the floor from the front panel's foot to the rear axle, and behind the
+/// Under the driven bus: the dark wells between the wheels (the rear one above the swing
+/// axles' travel; open at the top, under the cabin's floor), the floor from the front
+/// panel's foot to the rear axle, and behind the
 /// axle what hangs under the tail: the gearbox between the wheels and the flat engine
 /// behind it, their undersides where the physics has its contact points for them (0.34
 /// and 0.25 m over the road: `m7_physics::cars::bus`), the silencer across under the
@@ -3652,9 +3661,39 @@ fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, r
     let sp = spec(VehicleKind::Van);
     let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.02;
     let b = &mut vm.body;
-    wheel_well(b, xf, ra, BUS_SILL + 0.01, rw + ra - 0.01, hz);
-    wheel_well(b, xr, ra, BUS_ENGINE_TOP, rw + ra - 0.01, hz);
+    // (The dark box between each pair of wheels without its top: the cabin's floor is
+    // lower than the arches' tops, and the box's top would stand in the cabin.)
     b.colour = DARK;
+    for (xa, y0) in [(xf, BUS_SILL + 0.01), (xr, BUS_ENGINE_TOP)] {
+        let (x0, x1, y1) = (xa - 0.95 * ra, xa + 0.95 * ra, rw + ra - 0.01);
+        let mid = Vec3::new(xa, 0.5 * (y0 + y1), 0.0);
+        let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        b.quad(
+            p(x0, y0, -hz),
+            p(x0, y0, hz),
+            p(x1, y0, hz),
+            p(x1, y0, -hz),
+            Some(mid),
+        );
+        for s in [-1.0f32, 1.0] {
+            b.quad(
+                p(x0, y0, s * hz),
+                p(x1, y0, s * hz),
+                p(x1, y1, s * hz),
+                p(x0, y1, s * hz),
+                Some(mid),
+            );
+        }
+        for x in [x0, x1] {
+            b.quad(
+                p(x, y0, -hz),
+                p(x, y0, hz),
+                p(x, y1, hz),
+                p(x, y1, -hz),
+                Some(mid),
+            );
+        }
+    }
     let below = Vec3::new(0.0, 5.0, 0.0);
     let y = BUS_SILL + 0.006;
     // The panel under the cab, the floor between the arches, the bay's roof behind.
@@ -7154,12 +7193,12 @@ mod tests {
     #[test]
     fn driven_bus_body() {
         let was: [(usize, u64); CLASSIC_COLOURS] = [
-            (1670, 0xee8373ea471dc0a6),
-            (1670, 0x68f4c6401bd0c86d),
-            (1670, 0x71e9bd7757cb744e),
-            (1670, 0xb6f0ac27969bfe28),
-            (1670, 0xae7a9fbaca687a09),
-            (1670, 0xab078789e30f8282),
+            (1666, 0x9cf3ff35b7e8d330),
+            (1666, 0x1c06439e09263e0f),
+            (1666, 0x818641d31efcb528),
+            (1666, 0x1c673f3f3f9dabf6),
+            (1666, 0xbdc73914e28a8c2b),
+            (1666, 0x46418e2b58d96e8c),
         ];
         let ext = |m: &MeshBuilder, k: usize, keep: &dyn Fn(&[f32; 3]) -> bool| {
             m.pos

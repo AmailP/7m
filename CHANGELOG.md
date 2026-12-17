@@ -140,8 +140,8 @@
   white V down the front panel, a split screen, clear glass all round in rubber
   surrounds with the benches showing through, door lines, louvres, mirrors, wipers, the
   engine and its silencer under the tail. Its own cockpit, left-hand drive, the driver
-  over the front wheels: a painted metal dashboard with one round speedometer (to 120
-  km/h) that follows the car and no rev counter (the HUD keeps its own, to 5000, red
+  over the front wheels: a painted metal dashboard with one round speedometer in a pod on
+  its top edge, read through the wheel (to 120 km/h), that follows the car and no rev counter (the HUD keeps its own, to 5000, red
   from 4300), a large thin-rimmed wheel lying nearly flat that turns 2.8 turns lock to
   lock, a long floor lever that follows the gearbox. The road shows from about 4.5 m
   ahead of the driver's eyes. A flat-four note, a higher and more distant chase camera,

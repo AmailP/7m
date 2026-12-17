@@ -1963,12 +1963,13 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   panel stands out 45 mm at its middle (by eye). The parked vans are unchanged (a hash
   test holds every colour's mesh), and the driven body's own meshes are recorded the
   same way.
-- It costs 1670 triangles without its wheels, more than the about 1500 asked of a body
+- It costs 1666 triangles without its wheels, more than the about 1500 asked of a body
   (the parked van is 1477 with its wheels): the panes' frames and rubber, the rounded
   front panel, the door lines and what is under the tail make the difference. Its cabin
-  is another 1490. An offscreen cockpit picture on the coast road ran at the same frame
-  rate as the saloon's from the same place (145 and 138 frames a second on the machine
-  it was made on); the frame-rate bench was not run.
+  is another 1648 (the reveals round every pane and the floor's step are in it). An
+  offscreen cockpit picture on the coast road ran at the same frame rate as the saloon's
+  from the same place (145 and 138 frames a second on the machine it was made on); the
+  frame-rate bench was not run.
 - Under the tail the gearbox and the engine are drawn as two blocks with their
   undersides at the physics' contact points for them (0.34 and 0.25 m over the road) and
   a silencer across behind; their shapes are placeholders. The lowest point of the bus
@@ -1996,8 +1997,20 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
   deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
   (as the other cabins derive them) and 0.12 m behind the front axle (the physics has
-  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm) and its column's
-  angle (68 degrees from level), the lever's length, the dial's size and place. One
+  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's
+  angle (66 degrees from level) and its height, the lever's length, the dial's size and
+  place, the step in the floor under the rear bench (0.62 m, over the drawn gearbox).
+  The wheel and the dial are placed for reading: at 1600 x 900 with the HUD on, the
+  dial's pod stands 11 px over the HUD's pedal panel and 15 px under the rim's inner
+  edge, and the rim's top stays under the line from the eyes over the screen's foot
+  (`the_dial_shows`, `the_road_shows_over_the_dashboard`); with the wheel turned more
+  than about 84 degrees a spoke passes over it. The HUD's panels in that test are
+  measured on a picture, so another window size or HUD layout is not covered by it.
+  The shell and the glass are drawn from outside only, so the cabin closes itself:
+  `the_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them and from a
+  passenger's eyes in every direction and finds a face of the cabin or a pane first
+  (each pane has a reveal from the lining out to the skin); `nothing_flickers` finds no
+  two faces of different colours in one plane, in the cabin or on the body. One
   dial, the speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev
   counter in the cabin, as in buses of the period, while the HUD's rev counter is the
   game's own and stays, as for the city car. `the_road_shows_over_the_dashboard`

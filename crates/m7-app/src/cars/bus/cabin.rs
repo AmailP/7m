@@ -19,7 +19,15 @@
 //! The road from the driver's seat: nothing stands ahead of the driver but the dashboard
 //! and the screen's foot, 1.0 m ahead of the eyes and 0.4 m under them, so level road
 //! shows from about 4.5 m ahead of the eyes (`tests::the_road_shows_over_the_dashboard`);
-//! the wheel's rim and the speedometer's housing lie under that line.
+//! the wheel's rim and the speedometer's housing lie under that line. The speedometer
+//! stands in a pod on the dashboard's top edge and is read through the wheel's upper
+//! half, clear of the HUD's panels (`tests::the_dial_shows`).
+//!
+//! The cabin closes itself: every pane has a reveal from the lining out to the skin, the
+//! floors and the boxes cover what the body draws under them (the dark wells between the
+//! wheels, the gearbox), and from the driver's and a passenger's eyes every direction
+//! ends on a face of the cabin or on a pane (`tests::the_cabin_is_closed`). No two faces
+//! of different colours share a plane, here or on the body (`tests::nothing_flickers`).
 //!
 //! All in the model's frame (ground, footprint centre; X forward, Y up, Z right). The
 //! moving parts (steering wheel, needle, gear lever) are meshes of their own in their own
@@ -61,6 +69,9 @@ pub const SEAT_Z: f32 = 0.40;
 /// air space and the lid over it.
 const CAB_FLOOR: f32 = 0.58;
 const FLOOR: f32 = 0.50;
+/// The step under the rear bench: the floor rises over the gearbox between the rear
+/// wheels (drawn under the body with its top 0.57 m up, under a bay roof at 0.60 m).
+const STEP: f32 = 0.62;
 const DECK: f32 = 0.98;
 const DECK_X: f32 = -1.45;
 
@@ -96,13 +107,15 @@ pub fn eye() -> [f32; 3] {
     [EYE_MODEL.x + o[0], EYE_MODEL.y + o[1], EYE_MODEL.z]
 }
 
-/// The column's rise from level [deg] (a steep column: the wheel lies 22 degrees from
+/// The column's rise from level [deg] (a steep column: the wheel lies 24 degrees from
 /// flat), the rim's outer radius and its half thickness [m]: a thin-rimmed 430 mm wheel
 /// (estimates: no figure was found for the wheel or the column's angle; the turns lock to
-/// lock are the physics').
-const COLUMN_DEG: f32 = 68.0;
+/// lock are the physics'). The wheel stands where the speedometer is read through its
+/// upper half: the rim's top just under the line from the eyes over the screen's foot,
+/// the dial under the rim and over the HUD's pedal panel (`tests::the_dial_shows`).
+const COLUMN_DEG: f32 = 66.0;
 pub const WHEEL_R: f32 = 0.215;
-const WHEEL_RIM: f32 = 0.011;
+const WHEEL_RIM: f32 = 0.010;
 
 /// A frame for a part turning about `axis` (unit): its X along the axis, its Y the nearest
 /// to `up` square to it, its Z to the driver's left when the axis points at the driver.
@@ -113,11 +126,11 @@ fn frame(axis: Vec3, up: Vec3) -> Quat {
 
 /// The steering wheel's place: the centre of its rim, the column's axis (towards the
 /// driver: up and a little back) and the wheel's frame at rest (X along the axis, +Y up
-/// the rim, which here is forwards). 0.56 m ahead of the eyes and 0.42 m under them.
+/// the rim, which here is forwards). 0.56 m ahead of the eyes and 0.37 m under them.
 pub fn wheel_place() -> (Vec3, Vec3, Quat) {
     let a = COLUMN_DEG.to_radians();
     let axis = Vec3::new(-a.cos(), a.sin(), 0.0);
-    (Vec3::new(1.58, 1.20, -SEAT_Z), axis, frame(axis, Vec3::Y))
+    (Vec3::new(1.58, 1.252, -SEAT_Z), axis, frame(axis, Vec3::Y))
 }
 
 /// The wheel in its own frame: a thin black rim, two flat spokes drooping towards the
@@ -196,13 +209,16 @@ pub fn dial_angle(value: f32, max: f32) -> f32 {
     crate::car_view::dial_angle(value, max)
 }
 
-/// The radius of the speedometer's face [m].
-const DIAL_R: f32 = 0.056;
+/// The radius of the speedometer's face and the width of the bright ring round it [m]
+/// (the housing is as wide as the ring).
+const DIAL_R: f32 = 0.052;
+const DIAL_RING: f32 = 0.005;
 
-/// The speedometer's plane in its housing on the dashboard: its centre, facing the
-/// driver's eyes.
+/// The speedometer's plane in its housing, a pod standing out of the dashboard's rolled
+/// top edge before the driver: its centre, facing the driver's eyes. High on the
+/// dashboard, where it shows through the wheel's upper half over the HUD's panels.
 fn panel_frame() -> (Vec3, Quat) {
-    let c = Vec3::new(1.862, 1.135, -SEAT_Z);
+    let c = Vec3::new(1.862, 1.206, -SEAT_Z);
     let n = (EYE_MODEL - c).normalize();
     (c, frame(n, Vec3::Y))
 }
@@ -217,7 +233,7 @@ fn on_panel(left: f32, up: f32, lift: f32) -> Vec3 {
 /// driver) and the needle's frame pointing straight up the face.
 pub fn speedo_place() -> (Vec3, Vec3, Quat) {
     let (_, f) = panel_frame();
-    (on_panel(0.0, 0.0, 0.003), f * Vec3::X, f)
+    (on_panel(0.0, 0.0, 0.004), f * Vec3::X, f)
 }
 
 /// The needle in its own frame: pivoting about X at the origin, pointing up +Y, a little
@@ -230,8 +246,8 @@ pub fn needle() -> MeshBuilder {
     b.quad(
         Vec3::new(x, -0.010, -0.003),
         Vec3::new(x, -0.010, 0.003),
-        Vec3::new(x, 0.049, 0.0011),
-        Vec3::new(x, 0.049, -0.0011),
+        Vec3::new(x, 0.046, 0.0011),
+        Vec3::new(x, 0.046, -0.0011),
         Some(behind),
     );
     b.colour = BLACK;
@@ -250,23 +266,25 @@ pub fn instruments(speedo_max: f32, speedo_major: f32, paint: [f32; 4]) -> MeshB
     let behind = c - n;
     // The housing: a short drum behind the face, in the dashboard's paint.
     b.colour = paint;
-    cylinder(&mut b, c - n * 0.075, n, 0.075, DIAL_R + 0.008, 14);
+    // (Its rim 2 mm under the ring and the face, which lie side by side; the marks 2 mm
+    // over the face, the needle 3 mm over the marks: nothing shares a plane.)
+    cylinder(&mut b, c - n * 0.075, n, 0.075, DIAL_R + DIAL_RING, 14);
     let at = |r: f32, ang: f32, lift: f32| on_panel(-r * ang.sin(), r * ang.cos(), lift);
     for k in 0..20 {
         let (a0, a1) = (k as f32 / 20.0 * TAU, (k + 1) as f32 / 20.0 * TAU);
         b.colour = BRIGHT;
         b.quad(
-            at(DIAL_R, a0, 0.0008),
-            at(DIAL_R, a1, 0.0008),
-            at(DIAL_R + 0.005, a1, 0.0008),
-            at(DIAL_R + 0.005, a0, 0.0008),
+            at(DIAL_R, a0, 0.002),
+            at(DIAL_R, a1, 0.002),
+            at(DIAL_R + DIAL_RING, a1, 0.002),
+            at(DIAL_R + DIAL_RING, a0, 0.002),
             Some(behind),
         );
         b.colour = FACE;
         b.tri(
-            on_panel(0.0, 0.0, 0.0012),
-            at(DIAL_R, a0, 0.0012),
-            at(DIAL_R, a1, 0.0012),
+            on_panel(0.0, 0.0, 0.002),
+            at(DIAL_R, a0, 0.002),
+            at(DIAL_R, a1, 0.002),
             Some(behind),
         );
     }
@@ -279,7 +297,7 @@ pub fn instruments(speedo_max: f32, speedo_major: f32, paint: [f32; 4]) -> MeshB
         } else {
             (0.84, 0.0016)
         };
-        let (p, q) = (at(DIAL_R * r0, ang, 0.002), at(DIAL_R * 0.95, ang, 0.002));
+        let (p, q) = (at(DIAL_R * r0, ang, 0.004), at(DIAL_R * 0.95, ang, 0.004));
         let side = (f * Vec3::new(0.0, ang.sin(), ang.cos())) * w;
         b.quad(p - side, q - side, q + side, p + side, Some(behind));
     }
@@ -349,7 +367,8 @@ fn bench(b: &mut MeshBuilder, x: f32, y: f32, z0: f32, z1: f32, floor: Option<f3
     let lean = Quat::from_rotation_z(0.13);
     b.cuboid(
         Vec3::new(x - 0.40, y + 0.34, zc),
-        Vec3::new(0.042, 0.27, hz),
+        // (A little narrower than the cushion: their ends do not share a plane.)
+        Vec3::new(0.042, 0.27, hz - 0.004),
         lean,
     );
     b.colour = PIPING;
@@ -381,11 +400,25 @@ fn bench(b: &mut MeshBuilder, x: f32, y: f32, z0: f32, z1: f32, floor: Option<f3
 pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     let shell = BusShell::new();
     let mut b = MeshBuilder::new();
-    // A facing-in quad.
+    // A facing-in quad, as two triangles that each face the cabin's middle: a quad of the
+    // lining is often twisted (the screen's pillars most), and one normal for both halves
+    // would turn one of them outwards, where it is not drawn.
     let lined = |b: &mut MeshBuilder, q: [Vec3; 4]| {
-        let mid = 0.25 * (q[0] + q[1] + q[2] + q[3]);
-        let out = mid + (mid - Vec3::new(mid.x, 1.15, 0.0)) * 3.0;
-        b.quad(q[0], q[1], q[2], q[3], Some(out));
+        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            let mid = (t[0] + t[1] + t[2]) / 3.0;
+            let out = mid + (mid - Vec3::new(mid.x, 1.15, 0.0)) * 3.0;
+            b.tri(t[0], t[1], t[2], Some(out));
+        }
+    };
+    // A reveal: the strip from the lining's edge out to the skin round an opening (a pane's
+    // ledge, jambs and lintel), facing the opening's middle `c`. Without them the eye
+    // looks past the lining's edge, which stands 12 mm inside the skin, at the back of
+    // the skin beside the pane, which is not drawn.
+    let reveal = |b: &mut MeshBuilder, q: [Vec3; 4], c: Vec3| {
+        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            let mid = (t[0] + t[1] + t[2]) / 3.0;
+            b.tri(t[0], t[1], t[2], Some(mid + (mid - c)));
+        }
     };
     let metal = [paint[0] * 0.92, paint[1] * 0.92, paint[2] * 0.92, 1.0];
     let (sc0, sc1) = BusShell::SCREEN;
@@ -396,24 +429,46 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
         let sp = crate::vehicles::spec(crate::vehicles::VehicleKind::Van);
         (sp.axle_x()[0], sp.axle_x()[1])
     };
-    // The cab's bench stands on a box over the front wheels, from the cab's back wall.
-    let (box0, box1) = (1.25f32, 0.84f32);
+    // The cab's bench stands on a box over the front wheels, from the cab's back wall: the
+    // box holds the dark well the body draws between the front wheels (its ends 0.37 m
+    // either side of the axle, its top 0.715 m up), which would otherwise stand in the
+    // footwell and in the load space.
+    let (box0, box1) = (
+        xf + 0.95 * BusShell::ARCH + 0.02,
+        xf - 0.95 * BusShell::ARCH - 0.02,
+    );
 
     // ---- Floors: the cab's, the box under its bench, the load floor, the deck over the
     // engine; the boxes over the wheels. -------------------------------------------------
     b.colour = MAT;
-    b.quad(
-        Vec3::new(2.04, CAB_FLOOR, -0.80),
-        Vec3::new(2.04, CAB_FLOOR, 0.80),
-        Vec3::new(box0, CAB_FLOOR, 0.80),
-        Vec3::new(box0, CAB_FLOOR, -0.80),
-        Some(up),
-    );
+    // (The cab's floor out to the side panels and forward under the front panel's foot,
+    // narrower where the body rounds in.)
+    for (x0, z0, x1, z1) in [
+        (2.05f32, 0.76f32, 1.95f32, 0.815f32),
+        (1.95, 0.815, box0, 0.815),
+    ] {
+        b.quad(
+            Vec3::new(x0, CAB_FLOOR, -z0),
+            Vec3::new(x0, CAB_FLOOR, z0),
+            Vec3::new(x1, CAB_FLOOR, z1),
+            Vec3::new(x1, CAB_FLOOR, -z1),
+            Some(up),
+        );
+    }
+    // (The load floor to the step before the rear wheels, the step's top to the deck.)
+    let step_x = xr + BusShell::ARCH + 0.05;
     b.quad(
         Vec3::new(box1, FLOOR, -0.82),
         Vec3::new(box1, FLOOR, 0.82),
-        Vec3::new(DECK_X, FLOOR, 0.82),
-        Vec3::new(DECK_X, FLOOR, -0.82),
+        Vec3::new(step_x, FLOOR, 0.82),
+        Vec3::new(step_x, FLOOR, -0.82),
+        Some(up),
+    );
+    b.quad(
+        Vec3::new(step_x, STEP, -0.82),
+        Vec3::new(step_x, STEP, 0.82),
+        Vec3::new(DECK_X, STEP, 0.82),
+        Vec3::new(DECK_X, STEP, -0.82),
         Some(up),
     );
     b.quad(
@@ -428,11 +483,18 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     // (The box's front, facing the driver's legs; the cab's back wall under the bench's
     // back, facing the load space; the deck's front.)
     b.quad(
-        Vec3::new(box0, CAB_FLOOR, -0.80),
-        Vec3::new(box0, CAB_FLOOR, 0.80),
-        Vec3::new(box0, SEAT_BASE_Y, 0.80),
-        Vec3::new(box0, SEAT_BASE_Y, -0.80),
+        Vec3::new(box0, CAB_FLOOR, -0.815),
+        Vec3::new(box0, CAB_FLOOR, 0.815),
+        Vec3::new(box0, SEAT_BASE_Y, 0.815),
+        Vec3::new(box0, SEAT_BASE_Y, -0.815),
         Some(-ahead),
+    );
+    b.quad(
+        Vec3::new(box0, SEAT_BASE_Y, -0.815),
+        Vec3::new(box0, SEAT_BASE_Y, 0.815),
+        Vec3::new(box1, SEAT_BASE_Y, 0.815),
+        Vec3::new(box1, SEAT_BASE_Y, -0.815),
+        Some(up),
     );
     b.quad(
         Vec3::new(box1, FLOOR, -0.82),
@@ -442,8 +504,15 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
         Some(ahead),
     );
     b.quad(
-        Vec3::new(DECK_X, FLOOR, -0.82),
-        Vec3::new(DECK_X, FLOOR, 0.82),
+        Vec3::new(step_x, FLOOR, -0.82),
+        Vec3::new(step_x, FLOOR, 0.82),
+        Vec3::new(step_x, STEP, 0.82),
+        Vec3::new(step_x, STEP, -0.82),
+        Some(-ahead),
+    );
+    b.quad(
+        Vec3::new(DECK_X, STEP, -0.82),
+        Vec3::new(DECK_X, STEP, 0.82),
         Vec3::new(DECK_X, DECK, 0.82),
         Vec3::new(DECK_X, DECK, -0.82),
         Some(-ahead),
@@ -493,11 +562,12 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     };
     for s in [-1.0f32, 1.0] {
         for (xs, floor) in [
-            (&[sc0, sc1, box1][..], CAB_FLOOR),
+            (&[2.06, sc0, sc1, box1][..], CAB_FLOOR),
             (&[box1, -0.50, rw0][..], FLOOR),
         ] {
             for w in xs.windows(2) {
-                for (k, h) in [floor, floor + 0.12, py0].windows(2).enumerate() {
+                // (From a little under the floor, whose edge stands off the panel.)
+                for (k, h) in [floor - 0.05, floor + 0.12, py0].windows(2).enumerate() {
                     b.colour = if k == 0 {
                         [0.34, 0.34, 0.33, 1.0]
                     } else {
@@ -529,7 +599,9 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     for w in BusShell::WINDOWS.windows(2) {
         posts.push((w[0].1, w[1].0));
     }
-    posts.push((BusShell::WINDOWS[3].1, rw0));
+    // (The last one in two: the roof's edge comes down over its rear part.)
+    posts.push((BusShell::WINDOWS[3].1, -1.88));
+    posts.push((-1.88, rw0));
     b.colour = INNER;
     for s in [-1.0f32, 1.0] {
         for &(x0, x1) in &posts {
@@ -544,20 +616,102 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
                 ],
             );
         }
-        // The screen's pillar: the corner from the cab door's glass round to the screen.
+        // The screen's pillar: the corner from the cab door's glass round to the screen,
+        // over the roof edge's rounding in the two steps the rails behind it take (one
+        // chord across them left a three-cornered hole where the two met).
         let (e0, e1) = (edge(sc0, s), edge(sc1, s));
-        lined(
+        let pillar_foot = glass(sc0, py0.min(e0[0].y), s);
+        lined(&mut b, [pillar_foot, glass(sc1, py0, s), e1[0], e0[0]]);
+        lined(&mut b, [e0[0], e1[0], e1[1], e0[1]]);
+        lined(&mut b, [e0[1], e1[1], e1[2], e0[2]]);
+        // Each pane's reveal: the ledge from the panel's top out to the skin, the lintel,
+        // the two jambs. Under the posts and the pillar, the ledge from the panel's top to
+        // the lining's foot.
+        // (To 2 mm outside the skin, under the frames' faces: no slit at the pane's edge.)
+        let skin = |x: f32, y: f32| inset(shell.side(x, y, s), -0.002);
+        for &(x0, x1) in &BusShell::WINDOWS {
+            let top = |x: f32| py1.min(edge(x, s)[0].y);
+            let c = glass(0.5 * (x0 + x1), 0.5 * (py0 + py1), s);
+            reveal(
+                &mut b,
+                [
+                    wall(x0, py0, s),
+                    wall(x1, py0, s),
+                    skin(x1, py0),
+                    skin(x0, py0),
+                ],
+                c,
+            );
+            reveal(
+                &mut b,
+                [
+                    glass(x0, top(x0), s),
+                    glass(x1, top(x1), s),
+                    skin(x1, top(x1)),
+                    skin(x0, top(x0)),
+                ],
+                c,
+            );
+            for x in [x0, x1] {
+                reveal(
+                    &mut b,
+                    [
+                        glass(x, py0, s),
+                        glass(x, top(x), s),
+                        skin(x, top(x)),
+                        skin(x, py0),
+                    ],
+                    c,
+                );
+            }
+        }
+        for &(x0, x1) in &posts {
+            let q = [
+                wall(x0, py0, s),
+                wall(x1, py0, s),
+                glass(x1, py0, s),
+                glass(x0, py0, s),
+            ];
+            reveal(&mut b, q, 0.5 * (q[0] + q[2]) + Vec3::Y);
+        }
+        let q = [
+            wall(sc0, py0, s),
+            wall(sc1, py0, s),
+            glass(sc1, py0, s),
+            pillar_foot,
+        ];
+        reveal(&mut b, q, 0.5 * (q[0] + q[2]) + Vec3::Y);
+        // The screen's reveal on this side: along the pillar and along the header.
+        let (r0, r1) = (
+            shell.roof_edge(sc0, s).map(|p| inset(p, -0.002)),
+            shell.roof_edge(sc1, s).map(|p| inset(p, -0.002)),
+        );
+        let c = shell.top(0.5 * (sc0 + sc1), s * 0.35);
+        reveal(&mut b, [e0[2], e1[2], r1[2], r0[2]], c);
+        reveal(
             &mut b,
             [
-                glass(sc0, py0.min(e0[0].y), s),
-                glass(sc1, py0, s),
-                e1[0],
-                e0[0],
+                e1[2],
+                inset(shell.top(sc1, 0.0), 0.012),
+                inset(shell.top(sc1, 0.0), -0.002),
+                r1[2],
             ],
+            c,
         );
-        lined(&mut b, [e0[0], e1[0], e1[2], e0[2]]);
     }
-    let xs = [sc1, 1.76, 1.60, 0.90, 0.0, -0.85, -1.70, -1.88, rw0];
+    // (A station at the cab door's pane, where the first post's top meets the rail.)
+    let xs = [
+        sc1,
+        BusShell::WINDOWS[0].0,
+        1.76,
+        1.60,
+        0.90,
+        0.0,
+        -0.85,
+        -1.70,
+        -1.88,
+        rw0,
+    ];
     let l0 = b.pos.len();
     for w in xs.windows(2) {
         for s in [-1.0f32, 1.0] {
@@ -580,7 +734,12 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     let back = Vec3::new(-0.014, -0.004, 0.0);
     b.cuboid(
         0.5 * (foot + head) + back,
-        Vec3::new(0.5 * (head - foot).length(), 0.009, BusShell::SCREEN_PILLAR),
+        // (A little wider than the body's own pillar outside the glass, which it hides.)
+        Vec3::new(
+            0.5 * (head - foot).length(),
+            0.009,
+            BusShell::SCREEN_PILLAR + 0.004,
+        ),
         Quat::from_rotation_arc(Vec3::X, (head - foot).normalize()),
     );
     b.colour = LINER;
@@ -596,7 +755,7 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     let lean = Quat::from_rotation_y(-0.25);
     b.cuboid(mirror, Vec3::new(0.008, 0.028, 0.10), lean);
     b.colour = MIRROR;
-    let m = |y: f32, z: f32| mirror + lean * Vec3::new(-0.0095, y, z);
+    let m = |y: f32, z: f32| mirror + lean * Vec3::new(-0.010, y, z);
     b.quad(
         m(-0.023, -0.095),
         m(-0.023, 0.095),
@@ -622,9 +781,34 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
         let (z0, z1) = (BusShell::REAR_PANE, shell.roof_edge(rw0, 1.0)[2].z);
         let z2 = shell.roof_edge(rw1, 1.0)[2].z;
         b.quad(p(rw0, z0), p(rw0, z1), p(rw1, z2), p(rw1, z0), Some(behind));
+        // (The rear window's reveal: its side, its top, its foot from the panel's top.)
+        let raw = |x: f32, z: f32| inset(shell.top(x, s * z), -0.002);
+        let c = shell.top(0.5 * (rw0 + rw1), s * 0.2);
+        reveal(
+            &mut b,
+            [p(rw0, z0), p(rw1, z0), raw(rw1, z0), raw(rw0, z0)],
+            c,
+        );
+        reveal(
+            &mut b,
+            [p(rw0, 0.0), p(rw0, z0), raw(rw0, z0), raw(rw0, 0.0)],
+            c,
+        );
+        reveal(
+            &mut b,
+            [
+                Vec3::new(rw1 + 0.015, foot_y, 0.0),
+                Vec3::new(rw1 + 0.015, foot_y, s * 0.74),
+                raw(rw1, z0),
+                raw(rw1, 0.0),
+            ],
+            c,
+        );
         // (The rear corners beside it, from the side's last post round to the window.)
         let (e0, e1) = (edge(rw0, s), edge(rw1, s));
-        lined(&mut b, [e0[0], e1[0], e1[2], e0[2]]);
+        // (Over the roof edge's rounding in its two steps, as at the screen's pillar.)
+        lined(&mut b, [e0[0], e1[0], e1[1], e0[1]]);
+        lined(&mut b, [e0[1], e1[1], e1[2], e0[2]]);
         lined(
             &mut b,
             [
@@ -640,8 +824,20 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     // screen's foot rolled over to a face; a parcel shelf under it. ------------------------
     b.colour = metal;
     let dash_top = shell.top(sc0, 0.0).y - 0.015;
+    // (Its top from the screen's foot, along the skin's own line there, back to the edge
+    // it rolls over: no slot under the glass.)
+    let mut foot: Vec<Vec3> = Vec::new();
+    let on_skin = |s: f32| shell.roof_edge(sc0, s).map(|p| inset(p, -0.001));
+    let (el, er) = (on_skin(-1.0), on_skin(1.0));
+    foot.extend([el[0], el[1], el[2]]);
+    foot.extend([-0.35f32, 0.0, 0.35].map(|z| inset(shell.top(sc0, z), -0.001)));
+    foot.extend([er[2], er[1], er[0]]);
+    for w in foot.windows(2) {
+        let at = |p: Vec3| Vec3::new(1.90, dash_top - 0.010, p.z.clamp(-0.80, 0.80));
+        let q = [w[0], w[1], at(w[1]), at(w[0])];
+        reveal(&mut b, q, 0.5 * (q[0] + q[2]) + Vec3::new(-0.3, 1.0, 0.0));
+    }
     let section = [
-        (sc0 + 0.02, dash_top),
         (1.90, dash_top - 0.010),
         (1.874, dash_top - 0.032),
         (1.868, 1.07),
@@ -700,7 +896,7 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
         0.007,
     );
     for z in [0.26f32, 0.56] {
-        b.prism(face(1.14, z), face(1.14, z) - Vec3::X * 0.035, 0.006);
+        b.prism(face(1.14, z), face(1.14, z) - Vec3::X * 0.035, 0.004);
     }
 
     // ---- The steering column down to the floor, the pedals standing from it, the
@@ -708,7 +904,9 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     let (hub, axis, _) = wheel_place();
     b.colour = BLACK;
     let len = (hub.y - CAB_FLOOR) / axis.y;
-    cylinder(&mut b, hub - axis * len, axis, len - 0.03, 0.020, 8);
+    // (It ends inside the wheel's boss, 0.09 m under the rim's plane: its end is not seen,
+    // and lies in no plane of the boss or its button.)
+    cylinder(&mut b, hub - axis * len, axis, len - 0.09, 0.020, 8);
     for (z, h) in [(-0.56f32, 0.035f32), (-0.44, 0.035), (-0.30, 0.055)] {
         b.cuboid(
             Vec3::new(1.93, 0.72 + h, z),
@@ -742,9 +940,9 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
 
     // ---- The benches: the cab's on its box, the middle one leaving the way in from the
     // side doors, the rear one ahead of the deck between the wheel boxes. ----------------
-    bench(&mut b, box0 + 0.01, SEAT_BASE_Y, -0.76, 0.76, None);
+    bench(&mut b, 1.26, SEAT_BASE_Y, -0.76, 0.76, None);
     bench(&mut b, 0.10, FLOOR + 0.36, -0.78, 0.30, Some(FLOOR));
-    bench(&mut b, -1.02, FLOOR + 0.36, -0.54, 0.54, Some(FLOOR));
+    bench(&mut b, -1.02, FLOOR + 0.36, -0.54, 0.54, Some(STEP));
     b
 }
 
@@ -917,10 +1115,11 @@ mod tests {
         assert!((3.8..4.8).contains(&d), "{d}");
         // The limit is at the screen's foot: the wiper lying along it.
         assert!(p.x > 1.9 && (p.y - 1.23).abs() < 0.05, "{p:?}");
-        // The dial and the wheel alone would let the road show nearer.
+        // The dial and the wheel alone would let the road show nearer: the rim's top, the
+        // highest of them, is under the line over the wiper.
         let (d_parts, q) = road_first_seen(EYE_MODEL, &all[2..]);
         println!("bus: the dial and the wheel alone {d_parts:.2} m, over {q:?}");
-        assert!(d_parts < d - 0.5, "{d_parts} against {d}, at {q:?}");
+        assert!(d_parts < d - 0.10, "{d_parts} against {d}, at {q:?}");
     }
 
     /// The driver sits where the physics has him: the eyes over the left of the bench,
@@ -981,6 +1180,350 @@ mod tests {
             (e[0] - (EYE_MODEL.x + o[0])).abs() < 1e-6
                 && (e[1] - (EYE_MODEL.y + o[1])).abs() < 1e-6
         );
+    }
+
+    /// The triangles of a mesh, placed, with their colours.
+    fn painted(m: &MeshBuilder, at: Vec3, rot: Quat) -> Vec<([Vec3; 3], [f32; 4])> {
+        tris(m, at, rot)
+            .into_iter()
+            .zip(m.col.chunks(3).map(|c| c[0]))
+            .collect()
+    }
+
+    /// The triangles of a mesh, placed.
+    fn tris(m: &MeshBuilder, at: Vec3, rot: Quat) -> Vec<[Vec3; 3]> {
+        m.pos
+            .chunks(3)
+            .map(|t| [0, 1, 2].map(|k| at + rot * Vec3::from(t[k])))
+            .collect()
+    }
+
+    /// Where the ray from `o` along `d` meets a triangle: the distance along it, and
+    /// whether the triangle faces the ray's origin (its front is seen).
+    fn ray_hit(o: Vec3, d: Vec3, t: &[Vec3; 3]) -> Option<(f32, bool)> {
+        let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+        let p = d.cross(e2);
+        let det = e1.dot(p);
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let s = o - t[0];
+        let u = s.dot(p) / det;
+        let q = s.cross(e1);
+        let v = d.dot(q) / det;
+        if u < 0.0 || v < 0.0 || u + v > 1.0 {
+            return None;
+        }
+        let dist = e2.dot(q) / det;
+        (dist > 1e-4).then_some((dist, e1.cross(e2).dot(d) < 0.0))
+    }
+
+    /// The first thing a ray from `o` meets among triangles seen from their front only:
+    /// its distance, or None.
+    fn first_hit(o: Vec3, d: Vec3, one_sided: &[[Vec3; 3]]) -> Option<f32> {
+        one_sided
+            .iter()
+            .filter_map(|t| ray_hit(o, d, t))
+            .filter(|h| h.1)
+            .map(|h| h.0)
+            .min_by(|a, b| a.total_cmp(b))
+    }
+
+    /// The cockpit camera's picture of a point of the model's frame in a 1600 x 900
+    /// window [px]: `camera.rs` puts the camera at the eyes, looking along the car pitched
+    /// 0.08 rad down, 75 degrees high.
+    fn px(p: Vec3) -> Vec2 {
+        let d = Quat::from_rotation_z(0.08) * (p - EYE_MODEL);
+        let f = 450.0 / 37.5f32.to_radians().tan();
+        Vec2::new(800.0 + f * d.z / d.x, 450.0 - f * d.y / d.x)
+    }
+
+    /// The HUD's panels along the bottom of a 1600 x 900 window (left, top, right) [px]:
+    /// the two dials, the pedals and the steering bar, the g-g box with the wheel loads.
+    /// Measured on a picture of the game at that size; they reach the window's foot.
+    const HUD: [(f32, f32, f32); 3] = [
+        (16.0, 684.0, 406.0),
+        (680.0, 736.0, 920.0),
+        (1179.0, 716.0, 1585.0),
+    ];
+
+    /// The speedometer is read from the seat with the HUD on (the owner's note: the dial
+    /// was half behind the wheel's hub and the HUD's pedal panel). Seen from the eyes
+    /// through the cockpit camera at 1600 x 900: the whole dial, housing and all, stands
+    /// in the picture clear of the HUD's panels; with the wheel straight nothing is
+    /// between the eyes and any point of it (the wheel's rim passes over it, the spokes
+    /// and the boss under it, the lever beside it); the rim and the boss stay off it at
+    /// every angle of the wheel, and a spoke crosses it only with the wheel turned well
+    /// away from straight. The test prints the figures.
+    #[test]
+    fn the_dial_shows() {
+        use std::f32::consts::TAU;
+        let paint = crate::vehicles::PALETTE[0].1;
+        let cab = tris(&cabin(paint), Vec3::ZERO, Quat::IDENTITY);
+        let (lp, lq) = lever_place();
+        let lever = tris(&gear_lever(), lp, lq);
+        let (wc, axis, wq) = wheel_place();
+        // Points all over the dial: its centre, rings out to the housing's edge.
+        let outer = DIAL_R + DIAL_RING;
+        let mut pts = vec![on_panel(0.0, 0.0, 0.002)];
+        for r in [0.35, 0.7, 1.0] {
+            for k in 0..24 {
+                let a = k as f32 / 24.0 * TAU;
+                pts.push(on_panel(outer * r * a.sin(), outer * r * a.cos(), 0.002));
+            }
+        }
+        let edge: Vec<Vec2> = pts[pts.len() - 24..].iter().map(|p| px(*p)).collect();
+        let (top, foot) = edge
+            .iter()
+            .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.y), a.1.max(p.y)));
+        let (left, right) = edge
+            .iter()
+            .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.x), a.1.max(p.x)));
+        println!("bus dial in the picture: x {left:.0} to {right:.0}, y {top:.0} to {foot:.0} px");
+        assert!(left > 0.0 && right < 1600.0 && top > 0.0 && foot < 900.0);
+        for (x0, y0, x1) in HUD {
+            let gap = if right < x0 {
+                x0 - right
+            } else if left > x1 {
+                left - x1
+            } else {
+                y0 - foot
+            };
+            println!("  off the HUD panel at x {x0:.0} to {x1:.0}: {gap:.0} px");
+            assert!(gap >= 8.0, "{gap}");
+        }
+        // The wheel straight: nothing before any point of the dial.
+        let hidden = |parts: &[&[[Vec3; 3]]], p: Vec3| {
+            let d = p - EYE_MODEL;
+            let (len, d) = (d.length(), d.normalize());
+            parts
+                .iter()
+                .any(|m| first_hit(EYE_MODEL, d, m).is_some_and(|t| t < len - 0.004))
+        };
+        let wheel_at = |turn: f32| {
+            tris(
+                &steering_wheel(),
+                wc,
+                Quat::from_axis_angle(axis, turn) * wq,
+            )
+        };
+        let straight = wheel_at(0.0);
+        for p in &pts {
+            assert!(
+                !hidden(&[&cab, &lever, &straight], *p),
+                "{p:?} {:?}",
+                px(*p)
+            );
+        }
+        // The rim's inner edge over the dial, in the picture.
+        let rim_top = px(wc + wq * Vec3::Y * (WHEEL_R - 2.0 * WHEEL_RIM));
+        println!(
+            "  the rim's inner edge {:.0} px over the dial's top ({:.0} px)",
+            top - rim_top.y,
+            rim_top.y
+        );
+        assert!(top - rim_top.y >= 8.0);
+        // Turned: the rim and the boss never, a spoke only well away from straight.
+        let (mut first, mut steps) = (f32::MAX, 0);
+        for k in -180..=180 {
+            let turn = (k as f32 * 3.0).to_radians();
+            let w = wheel_at(turn);
+            let rim_and_boss: Vec<[Vec3; 3]> = w
+                .iter()
+                .filter(|t| {
+                    let r = t
+                        .iter()
+                        .map(|p| (*p - wc - axis * (*p - wc).dot(axis)).length())
+                        .fold(f32::MAX, f32::min);
+                    r > WHEEL_R - 2.5 * WHEEL_RIM
+                        || t.iter()
+                            .all(|p| (*p - wc - axis * (*p - wc).dot(axis)).length() < 0.05)
+                })
+                .copied()
+                .collect();
+            for p in &pts {
+                assert!(!hidden(&[&rim_and_boss], *p), "turn {k}: {p:?}");
+            }
+            if pts.iter().any(|p| hidden(&[&w], *p)) {
+                first = first.min(turn.abs().to_degrees());
+                steps += 1;
+            }
+        }
+        println!(
+            "  a spoke crosses the dial from {first:.0} deg of wheel on ({steps} of 361 positions over 3 turns)"
+        );
+        assert!(first >= 40.0, "{first}");
+    }
+
+    /// The cabin is closed (the owner's note: the outside showed between the screen's
+    /// corner pillar and the roof). The shell and the glass are one-sided, so from inside
+    /// only this cabin's faces stand between the driver and the outside. From the eyes in
+    /// every direction (2 degree steps), the first thing drawn in the way is a face of the
+    /// cabin seen from its front, or a pane; never a face of the body's own (its
+    /// underside's boxes would stand in the cabin), never nothing. Then the same from a
+    /// second point, the head moved 0.10 m towards the middle and 0.05 m forward, for
+    /// what only shows off the line, and from a passenger's eyes on the middle bench.
+    #[test]
+    fn the_cabin_is_closed() {
+        let vm = crate::vehicles::build_driven_bus(0);
+        let paint = crate::vehicles::PALETTE[0].1;
+        let o = (Vec3::ZERO, Quat::IDENTITY);
+        let mut cab = tris(&cabin(paint), o.0, o.1);
+        cab.extend(tris(&instruments(120.0, 20.0, paint), o.0, o.1));
+        let (body, glass) = (tris(&vm.body, o.0, o.1), tris(&vm.glass, o.0, o.1));
+        let eyes = [
+            EYE_MODEL,
+            EYE_MODEL + Vec3::new(0.05, 0.0, 0.10),
+            Vec3::new(-0.25, 1.50, 0.0),
+        ];
+        let mut all = 0;
+        for eye in eyes {
+            let mut open = Vec::new();
+            let mut n = 0;
+            for pitch in -44..=44 {
+                for yaw in -90..90 {
+                    let (p, y) = (
+                        (pitch as f32 * 2.0).to_radians(),
+                        // (A little off the car's middle plane, where faces meet edge to edge.)
+                        (yaw as f32 * 2.0 + 0.37).to_radians(),
+                    );
+                    let d = Vec3::new(p.cos() * y.cos(), p.sin(), p.cos() * y.sin());
+                    n += 1;
+                    let near = |m: &[[Vec3; 3]], fronts: bool| {
+                        m.iter()
+                            .filter_map(|t| ray_hit(eye, d, t))
+                            .filter(|h| h.1 || !fronts)
+                            .map(|h| h.0)
+                            .min_by(|a, b| a.total_cmp(b))
+                            .unwrap_or(f32::MAX)
+                    };
+                    // (What is drawn: the cabin's and the body's faces from their fronts,
+                    // the panes from both sides.)
+                    let (lined, pane, skin) =
+                        (near(&cab, true), near(&glass, false), near(&body, true));
+                    if lined.min(pane) > skin || lined.min(pane) == f32::MAX {
+                        let back = near(&body, false);
+                        open.push((pitch * 2, yaw * 2, eye + d * skin.min(back).min(9.0)));
+                    }
+                }
+            }
+            println!(
+                "bus cabin from {eye:?}: open in {} of {n} directions",
+                open.len()
+            );
+            for (p, y, at) in open.iter().take(400) {
+                println!("  pitch {p} yaw {y}: {:.2} {:.2} {:.2}", at.x, at.y, at.z);
+            }
+            all += open.len();
+        }
+        assert_eq!(all, 0);
+    }
+
+    /// Nothing flickers (the owner's note: the wheel's boss did, the column's end lying in
+    /// the plane of its button). Two faces of different colours that look the same way,
+    /// lie over each other and are less than 1.5 mm apart fight for the same pixels:
+    /// there is no such pair among the cabin's parts as they stand (cabin, dial, needle,
+    /// wheel, lever), and none between the driven body's own faces or its glass. (Faces
+    /// of one colour may share a plane, as the strips of a pane's rubber do where they
+    /// meet: nothing shows.) The pairs are printed.
+    #[test]
+    fn nothing_flickers() {
+        let vm = crate::vehicles::build_driven_bus(0);
+        let paint = crate::vehicles::PALETTE[0].1;
+        let o = (Vec3::ZERO, Quat::IDENTITY);
+        let (wc, _, wq) = wheel_place();
+        let (lp, lq) = lever_place();
+        let (dc, _, dq) = speedo_place();
+        let mut inside = painted(&cabin(paint), o.0, o.1);
+        inside.extend(painted(&instruments(120.0, 20.0, paint), o.0, o.1));
+        inside.extend(painted(&needle(), dc, dq));
+        inside.extend(painted(&steering_wheel(), wc, wq));
+        inside.extend(painted(&gear_lever(), lp, lq));
+        let mut outside = painted(&vm.body, o.0, o.1);
+        outside.extend(painted(&vm.glass, o.0, o.1));
+        for (name, m) in [("cabin", &inside), ("body", &outside)] {
+            let found = fighting(m, 0.0015);
+            println!("bus {name}: {} pairs of faces fighting", found.len());
+            for (a, b, gap) in found.iter().take(40) {
+                println!("  {gap:.5} m apart: {a:?} and {b:?}");
+            }
+            assert!(found.is_empty(), "{name}");
+        }
+    }
+
+    /// The pairs of triangles of `m` of different colours that face the same way within
+    /// 2.5 degrees, lie less
+    /// than `gap` apart and overlap by more than 2 mm seen square on: (a corner of each,
+    /// how far apart).
+    fn fighting(m: &[([Vec3; 3], [f32; 4])], gap: f32) -> Vec<(Vec3, Vec3, f32)> {
+        let cols: Vec<[f32; 4]> = m.iter().map(|t| t.1).collect();
+        let m: Vec<[Vec3; 3]> = m.iter().map(|t| t.0).collect();
+        let info: Vec<(Vec3, Vec3, f32)> = m
+            .iter()
+            .map(|t| {
+                let n = (t[1] - t[0]).cross(t[2] - t[0]);
+                let c = (t[0] + t[1] + t[2]) / 3.0;
+                let r = t.iter().map(|p| (*p - c).length()).fold(0.0, f32::max);
+                (
+                    n.normalize_or_zero(),
+                    c,
+                    if n.length() < 1e-9 { -1.0 } else { r },
+                )
+            })
+            .collect();
+        let mut found = Vec::new();
+        for i in 0..m.len() {
+            let (n, c, r) = info[i];
+            if r < 0.0 {
+                continue;
+            }
+            // (An axis pair in the triangle's plane.)
+            let u = (m[i][1] - m[i][0]).normalize();
+            let v = n.cross(u);
+            let flat = |p: Vec3| Vec2::new((p - c).dot(u), (p - c).dot(v));
+            let a = m[i].map(flat);
+            for j in i + 1..m.len() {
+                let (n2, c2, r2) = info[j];
+                if r2 < 0.0 || cols[i] == cols[j] || n.dot(n2) < 0.999 || (c - c2).length() > r + r2
+                {
+                    continue;
+                }
+                let off = m[j].map(|p| (p - c).dot(n));
+                let far = off.iter().fold(0.0f32, |a, d| a.max(d.abs()));
+                if far >= gap {
+                    continue;
+                }
+                let b = m[j].map(flat);
+                if overlap(&a, &b) > 0.002 {
+                    found.push((m[i][0], m[j][0], far));
+                }
+            }
+        }
+        found
+    }
+
+    /// How deep two triangles in a plane overlap [m]: the least, over the directions
+    /// square to their edges, of how far their shadows on that direction overlap
+    /// (negative or zero: apart or only touching).
+    fn overlap(a: &[Vec2; 3], b: &[Vec2; 3]) -> f32 {
+        let mut least = f32::MAX;
+        for t in [a, b] {
+            for k in 0..3 {
+                let e = t[(k + 1) % 3] - t[k];
+                let axis = Vec2::new(-e.y, e.x).normalize_or_zero();
+                if axis == Vec2::ZERO {
+                    continue;
+                }
+                let span = |t: &[Vec2; 3]| {
+                    t.iter().fold((f32::MAX, f32::MIN), |s, p| {
+                        (s.0.min(p.dot(axis)), s.1.max(p.dot(axis)))
+                    })
+                };
+                let (sa, sb) = (span(a), span(b));
+                least = least.min(sa.1.min(sb.1) - sa.0.max(sb.0));
+            }
+        }
+        least
     }
 
     /// The dial reads on its scale: 0 at the lower left, full scale at the lower right,
