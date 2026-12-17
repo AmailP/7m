@@ -23,13 +23,6 @@
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
 # (seen on both x86-64 and ARM runners). It is run on a Mac before every change, as
 # AGENTS.md asks.
-#
-# One scene test of the game is skipped too, stream::tests::chunk_terrain_tiles_its_square:
-# it fails on Linux and passes on a Mac. Where a retaining wall bends, the terrain cut
-# (road_view.rs, wall_cut_tri) takes the nearer of the two segments meeting at the bend, and
-# beyond the bend both are equally near, so the last digit of hypot decides, and the two
-# systems' maths libraries differ there. To be taken back in when the cut no longer
-# depends on that.
 name: ci
 
 on:
@@ -97,7 +90,7 @@ jobs:
       - name: Build (no warnings)
         run: cargo build --release -p m7-app
       - name: Tests
-        run: cargo test --release -p m7-app --no-fail-fast -- --skip chunk_terrain_tiles_its_square
+        run: cargo test --release -p m7-app --no-fail-fast
       - name: Self-test
         run: target/release/7m --selftest | tee "$RUNNER_TEMP/selftest.txt" && tail -n 1 "$RUNNER_TEMP/selftest.txt" | grep -qx "SELFTEST PASSED"
 
