@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, TransverseLeaf, TwistBeam};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
@@ -105,7 +105,7 @@ pub struct BodyContact {
     /// Points on the outer skin where it stands out past the frame (wing corners, the
     /// front panel, the rear quarters, a bumper's corners): a frame node pair
     /// (base name) carrying the point, and the point's offset from its right-hand node
-    /// [m], chassis axes (mirrored for the left). With `points`, at most 20 pairs.
+    /// [m], chassis axes (mirrored for the left). With `points`, at most 24 pairs.
     pub skin: Vec<(String, [f64; 3])>,
     /// Stiffness [N/m] and damping [N s/m] per point (local crush of a steel tube / sump
     /// on asphalt), sliding friction and its regularisation speed [m/s].
@@ -214,6 +214,11 @@ impl CarParams {
     /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.
     pub fn saloon() -> CarParams {
         crate::cars::saloon::params()
+    }
+
+    /// The forward-control rear-engined bus of the 1960s, unladen with its driver.
+    pub fn bus() -> CarParams {
+        crate::cars::bus::params()
     }
 
     pub fn axle(&self, axle: usize) -> &Axle {

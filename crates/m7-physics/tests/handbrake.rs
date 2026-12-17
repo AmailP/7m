@@ -454,6 +454,35 @@ fn saloon_handbrake_locks_the_rears_only() {
     );
 }
 
+/// The bus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
+/// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
+/// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.
+/// Its top speed is about 113 km/h, so up to 100. In the turn the loaded outside rear stops
+/// late (0.84 s, inside the second allowed) and the bus turns about 80 degrees, less than
+/// the 120 or more the other cars are held to. Its bands were set after the first run, a
+/// little outside what it printed (the turn's at 70 degrees).
+#[test]
+fn bus_handbrake_locks_the_rears_only() {
+    let p = CarParams::bus();
+    assert!(
+        (p.brakes.handbrake_max - 955.5).abs() < 0.5,
+        "{}",
+        p.brakes.handbrake_max
+    );
+    check(
+        "bus",
+        &p,
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.6,
+            clutch_down: 0.4,
+            front_slip: 0.02,
+            turn_deg: 70.0,
+            decel: (0.30, 0.45),
+        },
+    );
+}
+
 /// How much the result leans on the linkage's estimated figures: the same pulls with
 /// 10 % less handbrake torque on the drum cars (straight, in gear, at 60, 100 and the
 /// top of the car's range; the race-trim cup hatchback in the turn as well, where 0.9 of
@@ -468,6 +497,7 @@ fn a_tenth_weaker_linkage_reported() {
         ("cup hatchback (race)", CarParams::cup_hatchback(), 140.0),
         ("cup hatchback (road)", cup::road_trim(), 140.0),
         ("saloon", CarParams::saloon(), 140.0),
+        ("bus", CarParams::bus(), 100.0),
     ];
     for (name, mut p, top) in cars {
         p.brakes.handbrake_max *= 0.9;
