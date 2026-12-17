@@ -86,7 +86,7 @@ this car.
 ### The city car's sunroof
 
 The city car you drive has a fabric roof, in every paint. J (remappable, **sunroof open /
-closed** in the Keyboard tab) or the **Car** row's **Sunroof: closed / open** unclips it
+closed** in the Keyboard tab), d-pad left on a gamepad or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
 of folds across the rear edge of the opening, over the rear seats; the same again draws
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
