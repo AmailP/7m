@@ -45,6 +45,7 @@ pub fn params() -> CarParams {
                 rack_node: "RK".into(),
                 tie_rod_inner_offset: v(0.0, -0.004, 0.120),
                 coilover_node: "CT".into(),
+                coilover_second: None,
                 mass: 22.0,
                 cg: v(xf, 0.255, 0.640),
                 inertia: v(0.35, 0.35, 0.10),

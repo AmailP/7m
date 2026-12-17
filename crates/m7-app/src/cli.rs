@@ -1228,6 +1228,9 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
                     // from the scene files or the setups folder)
                     let values = if LISTED_FROM_FILES.contains(&o.name) {
                         String::new()
+                    } else if o.fixed.is_none() {
+                        // (a flag two cars share: each car's values, on the one line)
+                        o.values().replace('\n', "; ")
                     } else {
                         o.values()
                     };
@@ -1428,6 +1431,58 @@ mod tests {
         for name in options::flag_names() {
             assert!(OPTIONS.iter().all(|o| o.name != name), "{name}");
         }
+    }
+
+    /// A flag two cars share (`--paint`: the city car's and the saloon's): the help has
+    /// both cars' lines and values under the one entry, a value neither takes is refused
+    /// with both lists, and a value only the other car takes is refused once the run's
+    /// car is known, with that car's list.
+    #[test]
+    fn a_flag_two_cars_share() {
+        let paint = find("--paint").unwrap();
+        assert!(paint.about.contains("city car") && paint.about.contains("saloon"));
+        let values = paint.values();
+        assert!(values.contains("city-car: pastel-blue") && values.contains("\nsaloon: "));
+        assert!(help_text().contains("        saloon: pastel-blue, ivory"));
+        for ok in [
+            &["--car", "saloon"][..],
+            &["--car", "saloon", "--paint", "bronze"],
+            &["--car", "city-car", "--paint", "ivory"],
+            // (bronze is the saloon's alone: which car it goes to is not known yet)
+            &["--paint", "bronze"],
+        ] {
+            assert_eq!(check(&args(ok)), Ok(()), "{ok:?}");
+        }
+        let m = wrong(&["--car", "saloon", "--paint", "tartan"]);
+        assert!(
+            m.starts_with("--paint tartan: 'tartan' is not one of: city-car: pastel-blue")
+                && m.contains("; saloon: pastel-blue")
+                && m.contains("burgundy"),
+            "{m}"
+        );
+        let m = wrong(&["--paint"]);
+        assert!(
+            m.starts_with("--paint needs a value: --paint NAME (city-car: ")
+                && m.contains("; saloon: "),
+            "{m}"
+        );
+        // The run's car settles it: the saloon takes every palette colour, the city car
+        // its own six, and with another car driven the flag is the city car's (the first
+        // in the table that has it).
+        let bronze = args(&["--paint", "bronze"]);
+        assert_eq!(options::check_args(&bronze, CarKind::Saloon), Ok(()));
+        for other in [CarKind::CityCar, CarKind::Roadster] {
+            let e = options::check_args(&bronze, other).unwrap_err();
+            assert!(
+                e.starts_with("--paint bronze: 'bronze' is not one of the city car's: pastel-blue")
+                    && !e.contains("bronze,"),
+                "{e}"
+            );
+        }
+        assert_eq!(
+            options::check_args(&args(&["--paint", "ivory"]), CarKind::CityCar),
+            Ok(())
+        );
     }
 
     /// The names an option accepts are listed in the help.

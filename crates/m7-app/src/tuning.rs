@@ -1198,4 +1198,77 @@ mod tests {
             assert_eq!(names.contains(&"tyre.front.pressure"), k == CarKind::CityCar, "{k:?}");
         }
     }
+    /// The saloon's tunables: its pressures read 1.8 / 2.0 bar and round-trip, moving the
+    /// radial rate and nothing else; its springs are listed by their rates at the springs
+    /// themselves (48.2 and 25 kN/m), which set the unit rates the physics uses through
+    /// the lever ratios, and round-trip; the common "at the unit" rates and a rear camber
+    /// or toe (a rigid axle) are not listed; dampers, the front bar, the brake balance
+    /// and the front alignment are. Its own are on no other car.
+    #[test]
+    fn saloon_tunables() {
+        use crate::cars::CarKind;
+        use m7_physics::cars::saloon as sa;
+        let k = CarKind::Saloon;
+        let p0 = k.params();
+        let mut p = p0.clone();
+        let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();
+        let get = |p: &CarParams, n: &str| (t(p, n).get)(p);
+        assert!((get(&p, "tyre.front.pressure") - 1.8).abs() < 1e-9);
+        assert!((get(&p, "tyre.rear.pressure") - 2.0).abs() < 1e-9);
+        (t(&p, "tyre.front.pressure").set)(&mut p, 2.2);
+        assert!((get(&p, "tyre.front.pressure") - 2.2).abs() < 1e-9);
+        assert!((p.tyre_front.k_radial - sa::k_radial(2.2)).abs() < 1e-6);
+        // (Nothing else of the tyre follows the pressure: said in the tunable's text.)
+        let mut q = p.clone();
+        q.tyre_front.k_radial = p0.tyre_front.k_radial;
+        assert_eq!(format!("{:?}", q.tyre_front), format!("{:?}", p0.tyre_front));
+        assert!(t(&p, "tyre.front.pressure").desc.contains("radial rate only"));
+        // The springs, at the spring.
+        assert!((get(&p, "front.coil_spring_rate") - sa::FRONT_SPRING).abs() < 1.0, "{}", get(&p, "front.coil_spring_rate"));
+        assert!((get(&p, "rear.coil_spring_rate") - sa::REAR_SPRING).abs() < 1.0, "{}", get(&p, "rear.coil_spring_rate"));
+        assert!((p.front_coilover.rate - sa::front_rate()).abs() < 1e-6 && (p.rear_coilover.rate - sa::rear_rate()).abs() < 1e-6);
+        (t(&p, "rear.coil_spring_rate").set)(&mut p, 30e3);
+        assert!((get(&p, "rear.coil_spring_rate") - 30e3).abs() < 1e-6);
+        assert!((p.rear_coilover.rate - sa::rear_rate() * 30e3 / sa::REAR_SPRING).abs() < 1e-6);
+        (t(&p, "front.coil_spring_rate").set)(&mut p, 60e3);
+        assert!((p.front_coilover.rate - sa::front_rate() * 60e3 / sa::FRONT_SPRING).abs() < 1e-6);
+        validate(&p).unwrap();
+        // The figures the texts give: the lever ratios and what the springs come to.
+        assert!((sa::FRONT_SPRING_LEVER - 0.61).abs() < 0.01 && (sa::rear_spring_lever() - 0.77).abs() < 0.01);
+        assert!((sa::front_rate() / 1e3 - 18.0).abs() < 0.5 && (sa::rear_rate() / 1e3 - 14.7).abs() < 0.2);
+        // Its own, in their order after the common ones, and how many it lists in all (the
+        // drawer's rows), as `city_car_tyre_pressures_and_set` pins the first four cars'.
+        let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
+        assert_eq!(own, ["tyre.front.pressure", "tyre.rear.pressure", "front.coil_spring_rate", "rear.coil_spring_rate"]);
+        let names: Vec<&str> = for_car(k, &p0).map(|(_, t)| t.name).collect();
+        assert_eq!(names[names.len() - 4..], own[..], "its own come last");
+        assert_eq!(for_car(k, &p0).count(), 103);
+        for n in ["front.spring_rate", "rear.spring_rate", "rear.camber_deg", "rear.toe_in_deg", "tyre.front.radial_stiffness"] {
+            assert!(!names.contains(&n), "{n} listed on the saloon");
+        }
+        for n in [
+            "tyre.front.pressure",
+            "tyre.rear.pressure",
+            "front.coil_spring_rate",
+            "rear.coil_spring_rate",
+            "front.bump_damping",
+            "rear.rebound_damping",
+            "front.arb_rate",
+            "brakes.bias",
+            "front.camber_deg",
+            "front.toe_in_deg",
+            "driveline.ratio_4",
+            "driveline.final_drive",
+        ] {
+            assert!(names.contains(&n), "{n} missing on the saloon: {names:?}");
+        }
+        assert!(!names.contains(&"driveline.ratio_5"));
+        for other in CarKind::ALL {
+            if other != k {
+                let p = other.params();
+                let names: Vec<&str> = for_car(other, &p).map(|(_, t)| t.name).collect();
+                assert!(!names.iter().any(|n| n.contains("coil_spring_rate")), "{other:?}");
+            }
+        }
+    }
 }

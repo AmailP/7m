@@ -22,7 +22,7 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, spawn_car)
             .add_systems(
                 Update,
-                (respawn_car, update_car, update_cabin, update_sunroof, apply_body_mode)
+                (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
             );
@@ -115,6 +115,40 @@ pub(crate) struct SpeedoNeedle {
     pub(crate) axis: Vec3,
     /// The needle's frame pointing straight up the dial.
     pub(crate) base: Quat,
+}
+
+/// What a dial shows (`DialNeedle`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DialSource {
+    /// The road speed [km/h].
+    Speed,
+    /// The engine speed [rpm].
+    Revs,
+}
+
+/// A dial's needle, the mechanism for a new car's cabin (the saloon's two dials): it turns
+/// about `axis` through `centre` from 0 to `max` of its `source` over `DIAL_SWEEP_DEG`
+/// (`dial_angle`), in the replay too. (The city car's `SpeedoNeedle` and the cup
+/// hatchback's `RevNeedle` came first, each with its own law and tests, and stay as they
+/// are.)
+#[derive(Component)]
+pub(crate) struct DialNeedle {
+    pub(crate) centre: Vec3,
+    pub(crate) axis: Vec3,
+    /// The needle's frame pointing straight up the dial.
+    pub(crate) base: Quat,
+    pub(crate) max: f32,
+    pub(crate) source: DialSource,
+}
+
+/// A `DialNeedle`'s sweep [deg]: 0 at the lower left, full scale at the lower right.
+pub(crate) const DIAL_SWEEP_DEG: f32 = 270.0;
+
+/// Where a `DialNeedle` points at `value` on a scale to `max`: the angle clockwise from
+/// straight up [rad] as the driver sees it, held at the scale's ends.
+pub(crate) fn dial_angle(value: f32, max: f32) -> f32 {
+    let k = if value.is_finite() && max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };
+    (DIAL_SWEEP_DEG * (k - 0.5)).to_radians()
 }
 
 /// The city car's gear lever: leans about its `pivot` (chassis frame) into the gear's
@@ -948,7 +982,7 @@ fn spawn_prop_car(
     }
     let mut links = Vec::new();
     car.links(&mut links);
-    for k in 0..links.len() {
+    for k in (0..links.len()).filter(|k| !vm.hidden_links.contains(k)) {
         commands.spawn((
             CarVisual,
             LinkRod(k),
@@ -1588,6 +1622,34 @@ fn update_cabin(
     }
 }
 
+/// The dials' needles (`DialNeedle`) on the road speed and the engine speed (the replay:
+/// the recorded ones).
+fn update_dials(
+    sim: Res<SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
+    mut q_needle: Query<(&DialNeedle, &mut Transform)>,
+) {
+    if q_needle.is_empty() {
+        return;
+    }
+    let (kmh, rpm) = match rewind.shown() {
+        Some(v) => (v.ch[crate::rewind::ch::SPEED], v.ch[crate::rewind::ch::RPM]),
+        None => {
+            let t = sim.0.car.telemetry();
+            ((t.speed * 3.6) as f32, t.rpm as f32)
+        }
+    };
+    for (n, mut t) in &mut q_needle {
+        *t = dial_transform(n, if n.source == DialSource::Speed { kmh.abs() } else { rpm });
+    }
+}
+
+/// A dial's needle at `value`: clockwise as the driver sees it.
+fn dial_transform(n: &DialNeedle, value: f32) -> Transform {
+    let ang = dial_angle(value, n.max);
+    Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
+}
+
 /// The needle at `kmh`: clockwise as the driver sees it (negative about the dial's normal,
 /// which points at the driver).
 fn needle_transform(n: &SpeedoNeedle, kmh: f32) -> Transform {
@@ -1705,7 +1767,7 @@ mod tests {
             .init_resource::<ViewSettings>()
             .init_resource::<crate::telemetry::Rewind>()
             .add_systems(Startup, spawn_car)
-            .add_systems(Update, (respawn_car, update_car, update_cabin, update_sunroof, apply_body_mode).chain());
+            .add_systems(Update, (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();
         sim.set_car(kind);
         app.insert_resource(SimRes(sim));
@@ -2182,6 +2244,160 @@ mod tests {
         assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
         // (Not required: the physics may keep the inside rear on the road.)
         println!("inside rear drawn off the ground in {lifted} frames, up to {:.1} mm", lift_max * 1000.0);
+    }
+
+    /// The saloon as drawn: four wheels at the physics' poses in every frame of a drive
+    /// (pulling away, up through its gears, a turn, a stop), the rigid axle with its
+    /// differential housing between the rear wheel centres, its body on the chassis at
+    /// the physics' ride height (the model's frame on the physics' wheel centres), the
+    /// cabin's eye where `saloon_cabin::eye` says; the thin-rimmed wheel turns with the
+    /// steering (lock to lock what the steering gear gives: 4 turns), its two dials'
+    /// needles (`DialNeedle`) show the engine speed to 7000 rpm and the road speed to
+    /// 200 km/h.
+    #[test]
+    fn saloon_drawn_where_physics_says() {
+        use crate::cars::saloon_cabin as sc;
+        let mut app = app(CarKind::Saloon);
+        {
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<(), With<WheelVis>>();
+            assert_eq!(q.iter(w).count(), 4);
+            let mut q = w.query_filtered::<(), With<AxleVis>>();
+            assert_eq!(q.iter(w).count(), 1);
+            let mut q = w.query_filtered::<(), With<TiedRod>>();
+            assert_eq!(q.iter(w).count(), 1, "the propeller shaft");
+            let mut q = w.query::<&DialNeedle>();
+            let mut dials: Vec<(DialSource, f32)> = q.iter(w).map(|d| (d.source, d.max)).collect();
+            dials.sort_by(|a, b| a.1.total_cmp(&b.1));
+            assert_eq!(dials, [(DialSource::Speed, 200.0), (DialSource::Revs, 7000.0)]);
+            let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
+            assert_eq!(q.iter(w).count(), 0, "no needle on the city car's or the cup hatchback's scale");
+            let mut q = w.query_filtered::<(), With<GearLeverVis>>();
+            assert_eq!(q.iter(w).count(), 1);
+            let mut q = w.query::<&SteeringWheelVis>();
+            let sw = q.single(w).unwrap();
+            let off = sw.centre - sc::wheel_place().0;
+            let sim = &w.resource::<SimRes>().0;
+            let pose = sim.car.chassis_pose();
+            let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Saloon).wheel_centres().iter().sum::<Vec3>() / 4.0;
+            let want = phys - model;
+            let o = sc::model_offset();
+            assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
+            assert!((o[0] - want.x).abs() < 0.004 && (o[1] - want.y).abs() < 0.004, "{o:?} {want:?}");
+            // The body's height: the model's ground within 25 mm of the road under the
+            // settled car (the physics' loaded wheel centres against the model's 0.295 m).
+            let ground = pose.translation.vector.y as f32 + o[1];
+            println!("saloon: model offset {o:?}, the model's ground {:.1} mm over the lot", ground * 1000.0);
+            assert!(ground.abs() < 0.025, "{ground}");
+            let eye = Vec3::from_array(sc::eye()) - Vec3::new(o[0], o[1], 0.0);
+            assert!((eye - sc::EYE_MODEL).length() < 1e-6);
+            // The camera's eye is the cabin's.
+            assert_eq!(CarKind::Saloon.camera().eye, sc::eye());
+            // The links not drawn are the front springs, found by what they are: the
+            // only links from pickups high in the wings (over 0.8 m, ahead of the
+            // cabin), one a side.
+            let mut links = Vec::new();
+            sim.car.links(&mut links);
+            let ends = |k: usize| {
+                let (a, b) = links[k];
+                [a, b].map(|p| pose.inverse_transform_point(&p))
+            };
+            let springs: Vec<usize> = (0..links.len())
+                .filter(|&k| ends(k).iter().any(|p| p.y > 0.8 && p.x > 1.0))
+                .collect();
+            assert_eq!(springs, crate::vehicles::build_driven_saloon(0).hidden_links);
+            assert!(ends(springs[0])[0].z * ends(springs[1])[0].z < 0.0, "one a side");
+        }
+        let (mut turned, mut max_rpm, mut max_kmh) = (0.0f32, 0.0f32, 0.0f32);
+        let (mut travel, mut gears) = ([f32::INFINITY, f32::NEG_INFINITY], Vec::new());
+        for frame in 0..1300 {
+            let t = frame as f64 / 60.0;
+            {
+                let mut sim = app.world_mut().resource_mut::<SimRes>();
+                let tl = *sim.0.car.telemetry();
+                // Up through three gears, slow to 45 km/h, a hard half turn held at that
+                // speed, and a stop.
+                let hold = (0.3 + 0.5 * (45.0 / 3.6 - tl.speed)).clamp(0.0, 1.0);
+                let raw = RawInput {
+                    throttle: if t < 9.0 { 1.0 } else if (10.5..13.5).contains(&t) { hold } else { 0.0 },
+                    brake: if (9.0..10.5).contains(&t) && tl.speed > 45.0 / 3.6 || t >= 13.5 { 1.0 } else { 0.0 },
+                    steer: if (10.5..13.5).contains(&t) { 0.5 } else { 0.0 },
+                    direct_steer: true,
+                    direct_pedals: true,
+                    ..Default::default()
+                };
+                if (1..3).contains(&tl.gear) && tl.rpm > 5400.0 && t < 9.0 {
+                    sim.0.queue_shift(true);
+                }
+                for _ in 0..17 {
+                    sim.0.tick(&raw);
+                }
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
+            assert!(sim.car_is_finite());
+            let tl = *sim.car.telemetry();
+            if gears.last() != Some(&tl.gear) {
+                gears.push(tl.gear);
+            }
+            let want: [Transform; 4] = std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.car.chassis_pose());
+            let steer = sim.controls.steer;
+            let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
+            let root = *q.single(w).unwrap();
+            assert!(close(&root, &chassis));
+            let mut q = w.query::<(&WheelVis, &Transform)>();
+            for (wv, t) in q.iter(w) {
+                assert!(close(t, &want[wv.0]), "frame {frame}: wheel {} at {:?}, physics {:?}", wv.0, t, want[wv.0]);
+            }
+            // The axle between the rear wheel centres, along the line through them; its
+            // height in the body's frame is the rear wheels' travel as drawn.
+            let mut q = w.query_filtered::<&Transform, With<AxleVis>>();
+            let axle = q.single(w).unwrap();
+            let mid = 0.5 * (want[2].translation + want[3].translation);
+            assert!((axle.translation - mid).length() < 1e-4, "frame {frame}: axle {:?}, wheels' middle {mid:?}", axle.translation);
+            let across = (want[3].translation - want[2].translation).normalize();
+            assert!((axle.rotation * Vec3::Z).dot(across) > 0.9999);
+            let mid = root.compute_affine().inverse().transform_point3(mid);
+            travel = [travel[0].min(mid.y), travel[1].max(mid.y)];
+            let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
+            let (sw, t) = q.single(w).unwrap();
+            let ang = (t.rotation * sw.base.inverse()).to_axis_angle();
+            turned = turned.max(ang.1.abs());
+            if steer.abs() < 1e-9 {
+                assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
+            }
+            let kmh = (tl.speed * 3.6) as f32;
+            let mut q = w.query::<(&DialNeedle, &Transform)>();
+            for (n, t) in q.iter(w) {
+                let value = if n.source == DialSource::Speed { kmh.abs() } else { tl.rpm as f32 };
+                let want_n = dial_transform(n, value);
+                assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: {:?} needle {t:?} at {value}", n.source);
+                // (From its rest at the lower left, clockwise with the value: 270 degrees
+                // for the full scale.)
+                let rest = dial_transform(n, 0.0).rotation;
+                let swept = (t.rotation * rest.inverse()).to_axis_angle().1.to_degrees();
+                assert!((swept - 270.0 * (value / n.max).clamp(0.0, 1.0)).abs() < 0.05, "frame {frame}: {:?} {swept} deg at {value}", n.source);
+            }
+            max_rpm = max_rpm.max(tl.rpm as f32);
+            max_kmh = max_kmh.max(kmh);
+        }
+        assert!(gears.len() >= 3, "gears {gears:?}");
+        assert!(max_rpm > 5000.0 && max_kmh > 70.0, "{max_rpm} rpm, {max_kmh} km/h");
+        // A quarter of the wheel's turn lock to lock for half the steering.
+        let p = CarKind::Saloon.params();
+        let lock = CarKind::Saloon.wheel_turn_deg(&p);
+        assert!((lock - 4.0 * 360.0).abs() < 30.0, "{lock} deg lock to lock");
+        let half = 0.25 * lock.to_radians() as f32;
+        assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
+        println!(
+            "saloon: gears {gears:?}, up to {max_kmh:.0} km/h and {max_rpm:.0} rpm, the axle's middle from {:.0} to {:.0} mm in the body's frame",
+            travel[0] * 1000.0,
+            travel[1] * 1000.0
+        );
     }
 
     /// What the player sees of the cup hatchback's body roll and pitch, next to the

@@ -2,7 +2,7 @@
 //!
 //! The page's address gives what the command line gives natively: `?scene=tusa-cefalu`
 //! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
-//! governor), and `?car=hatchback-4x4`, `?car=city-car` or `?car=cup-hatchback`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
+//! governor), and `?car=hatchback-4x4`, `?car=city-car`, `?car=cup-hatchback` or `?car=saloon`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
 //! `--at` (without `?car=` the car last chosen in the game, kept in the browser). A road scene's file is
 //! downloaded from `assets/scenes/<name>.m7scene` next to the page first, with its progress
 //! on the page's loading line, and handed to `scene` as bytes; then the game starts as

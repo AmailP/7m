@@ -324,6 +324,174 @@ under 2.3 deg. Trail braking from 100 km/h does not spin; out of a hairpin at fu
 in 2nd the inside front wheel spins up (slip 2.2) while the outside one holds about 2 %
 slip.
 
+## Vehicle data (the saloon: `crates/m7-physics/src/cars/saloon.rs`)
+
+A mid-size three-box family saloon of the mid 1970s, an original design inspired by the
+four-door saloons of its period: steel unibody, a 2.3 litre 60-degree pushrod V6 in front,
+a four-speed box, a two-piece propeller shaft (sprung) to a live rear axle on four links
+with the open differential in it (unsprung). `CarParams::saloon()` is the car with a 75 kg
+driver. The module header lists every figure with the kind of source (specification
+database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
+assumed). The game side (`crates/m7-app/src/cars/saloon.rs`) draws it in the parked
+saloon's shell as a four-door: see [The saloon as drawn](#the-saloon-as-drawn).
+
+- Published (database or reference unless said): length 4.340 m, width 1.700 m, height
+  1.362 m (the game's parked body is 4.27 m long and 1.36 m high; the physics uses the
+  published figures), wheelbase 2.579 m, tracks 1.422 / 1.422 m; kerb mass 1130 kg (the
+  four-door in both trims), taken in the period definition, ready to drive with a full
+  54 l tank and no driver (assumed: the definition is not stated with the figure); the
+  75 kg driver is added once, as a mass item; 2294 cc, 90.0 × 60.14 mm, 79 kW (108 PS)
+  at 5000 rpm, 177 Nm at 3000 rpm; four speeds 3.65, 1.97, 1.37, 1.00 (a brochure's
+  figures for the 2.0 as quoted, and a forum's: weak, not confirmed for the 2.3), final
+  drive 3.44 (forum, and a second database for the sister car: secondary); 185/70 R13
+  radials; front discs 247.5 mm, rear drums 228.6 mm, servo; maker's top speed 173 km/h,
+  0-100 km/h 11.5 s; turning circle 10.6 m (the rack travel is set from it; 4.0 turns
+  lock to lock assumed).
+- Engine: a torque table through the two published points, shaped like period curves of
+  two-valve pushrod engines with one carburettor (the points between them estimates;
+  below idle and above the published power point extrapolated, marked in the table).
+  Past the power peak power falls to about 93 % at 1.1, 80 % at 1.2 and 57 % at 1.3
+  times its speed, the same fall as the city car's table, derived from that shape and
+  not from the top speed. Six cylinders firing every 120 degrees. No limiter was fitted;
+  the valve train's limit is taken as 6000 rpm, a plain assumption (no period red line
+  found), modelled as a fuel cut over a 200 rpm band. Gearbox efficiency 0.92 in the
+  indirect gears and 0.95 in the direct top, as the roadster's in-line box; rolling
+  resistance constant with speed (0.013), as for every car.
+- Masses item by item (`MASS_ITEMS`, each against an independent band in the test): the
+  body in white 280 kg (assumed, steel four-doors of the time 250-310), engine 160,
+  gearbox 32, doors, glazing, interior, fuel, spare, exhaust, propeller shaft, bumpers;
+  front corners 38 kg each and the axle 105 kg unsprung (estimates from the parts). The
+  remainder to the published kerb mass is 32 kg (3 %). Total with the driver 1205 kg,
+  front share 55.3 %, CG height 0.496 m (no published figures: from the items). The steel
+  shell's share is spread over the beam frame's nodes; its sections are sized to an
+  assumed torsional stiffness of about 7000 Nm/deg (no figure found; the model gives
+  7900, within the test's 15 %).
+- Front (estimate from the layout, not measured): double wishbones, the lower one a
+  single transverse arm with a tie bar running forward to the body; both pin-ended at the
+  ball joint, so the arm and the bar make the lower wishbone (the real bar's rubber-bushed
+  ends are taken as rigid). Both arms' pivot axes level in side view: no anti-dive and no
+  pro-dive (no drawing or workshop figure found; level axes are the neutral choice, not
+  fitted to a number). Kingpin inclination 8.5 deg, caster 2.0 deg, scrub +36 mm, camber
+  −0.027 deg per mm of bump, roll centre 109 mm, the tie rod's inner joint placed for
+  least bump steer (toe change under 0.2 deg over ±60 mm). The coil spring sits on the
+  lower arm with the damper inside it: a 275 lb/in (48.2 kN/m, parts catalogue, weak)
+  spring at 0.61 of the arm's length, modelled at the ball joint with its rate referred
+  there (k f²); its reaction goes to the spring's top in the tower and, pulled the other
+  way, to the arm's inner bush (`DoubleWishbone::coilover_second`), as on the real arm.
+  An 18 mm bar (parts catalogue) on drop links.
+- Rear (estimate from the layout): the live axle on two lower trailing arms (0.515 m,
+  their front pivots 45 mm above the axle brackets: an estimate, no drawing or workshop
+  figure found) and two upper arms angled inward to the differential housing; no Panhard
+  rod and no bar (the parts listings show none; one reference also mentions a rear bar:
+  left out, flagged). Coil springs on the lower arms at 0.77 of their length, 25 kN/m at
+  the spring (assumed for about 1.3 Hz: no rate found for this car, so the rear
+  ride-frequency check is circular; forum figures for replacement springs of the later
+  sister car, 145-190 lb/in, put it at the bottom of that range), the dampers separate,
+  on the axle.
+- Tyres: a period 185/70 R13 radial on the hatchback 4x4's road-tyre basis (peak 1.00
+  lateral at 3000 N, 0.20 per degree, rolling resistance 0.013), radial rate by the city
+  car's law (137 / 152 kN/m at 1.8 / 2.0 bar, assumed pressures). Only the radial rate
+  follows the pressure; the cornering stiffness does not vary with it. On loose ground
+  (see Loose ground): contact width 150 mm, tread factor 0.30 (a road radial's
+  rib-and-groove pattern, about 30 % void: an estimate, as the hatchback 4x4's road
+  tyre). Rear drive through an open differential on road tyres: it bogs down on dry
+  sand (0.4 m in 10 s from rest), climbs 10 % on wet sand and 5 % on sandy loam, and
+  rests on its floor in deep mud (the soil tables below).
+- Body contact: 14 pairs of frame points (underbody, front panel, roof, pillars, boot)
+  and 6 pairs on the outer skin, measured from the drawn body as the other cars' (see
+  *Points on the outer skin*): the front wings' top front corners, the rear wings' top
+  rear corners, the rear valance's lower edge, the bumpers' ends, the bonnet's front
+  edge. The skin stood up to 26.2 cm past the frame points before; 6.2 cm is left (the
+  front wing's lower edge ahead of the wheel).
+- Brakes: two-piston fixed calipers (54 mm, assumed) on the 247.5 mm discs, leading and
+  trailing shoes in the 9 in drums (19.05 mm cylinders, assumed), 100 bar at full pedal
+  with the servo (assumed); one line pressure front and rear, no rear pressure valve
+  (assumed, not verified either way): 1762 / 652 Nm per wheel, 73 % front (the ideal at
+  0.8 g is 71 %). Drag: Cd 0.45 (estimate; no published figure, three-box saloons of the
+  time measured 0.42-0.48) on 0.81 × width × height = 1.88 m².
+
+The four-link axle's kinematics, from the linkage (the test checks each against the
+geometry's construction): the upper arms cross 108 mm behind the axle at 420 mm, so the
+roll axis runs through that point parallel to the lower arms: roll centre 429 mm at the
+axle. The lower arms rise to the front, so the bump wheel moves back: roll steer 0.087
+deg of axle yaw per deg of roll, out of the turn (roll oversteer); it equals the lower
+arms' slope, which is an estimate: with level arms it would be none. Side-view instant
+centre 2.80 m ahead of the axle and 0.42 m up: anti-squat 78 % at ride height, rising to
+114 % at 75 mm of droop and falling to 75 % at 30 mm of bump. With rigid links the axle's
+wind-up is kinematic: its pinion angle turns 0.20 deg nose-down per 10 mm of bump (−0.79
+deg at 30 mm, +0.44 at −30 mm). No camber change in heave (a rigid axle).
+
+Against the published figures: 0-100 km/h 10.9 s (maker 11.5 s: 5 % quicker); top speed
+176 km/h at 5650 rpm in 4th against the maker's 173 km/h (+1.8 %, a hit), power-limited
+below the assumed valve-train limit; quarter mile 17.9 s (no figure found); gear speeds
+at 6000 rpm 52, 96, 139, 190 km/h; turning circle 10.5 m (published 10.6). No measured
+figures were found for the rest; the model's: stop from 100 km/h 44.5 m (0.88 g), the
+fronts lock first, the body pitching 3.9 deg nose-down (no anti-dive); on a 40 m radius
+understeer 1.0 deg/g, below the 1.5-5 deg/g band set before running: a miss, not tuned.
+About half a degree per g is taken away by the axle's roll oversteer, which comes from
+the estimated lower-arm slope alone (with level arms about 1.5 deg/g). Roll 5.7 deg/g
+over 0.1-0.5 g (5.3 at 0.3 g: roll grows faster than the lateral g), limit 0.78 g,
+lateral load transfer 58 % front.
+
+Roll by hand: springs and bar against the sprung mass alone give 4.2 deg/g; with the
+tyres' vertical rates under the whole transfer, the sprung mass leaning over and the
+unsprung masses' own transfer the hand estimate is 5.0 deg/g, with 55 % of the transfer
+on the front. In steady cornering (`roll_and_transfer_in_steady_cornering`: 0.3 g on a
+40 m circle, wheels rolling) the model rolls 5.3 deg/g, 4 % over the hand estimate, with
+side forces 57 / 43 and 57 % of the transfer on the front. Each axle's transfer is also
+set against an accounting from the model's own parts (springs and bar times the measured
+suspension roll, the axle's measured side force at its roll centre, the unsprung masses
+at hub height), within 5 %: front 4 % high, rear 1 %. That accounting is a consistency
+check of the model, not a prediction: it uses the run's own roll and side forces.
+
+How that test came to pass, in order: the bands (roll within 10 %, each axle within 5 %)
+stood before the first run. That run missed: the accounting and the hand estimate then
+had a term for the tyres' lateral deflection (each axle's load times the deflection, as
+if the contact patches stayed behind while the car moved over them), worth 0.14 deg/g of
+roll and 354 and 216 Nm per g of transfer at the front and rear, and with it the axles
+came out 14 % and 8 % high. The term was then taken out of the accounting and the
+estimate, for this reason: the model puts a tyre's forces at the contact point under the
+wheel and keeps the carcass deflection as a state of the force, so the term does not
+belong in a comparison with it. The passing run came after that change. It is a limit of
+the tyre model: a real tyre's patch shift would add about that much.
+
+A second probe pushes the car sideways at rest (`quasi_static_roll_under_a_lateral_force`:
+the whole car's side force at 0.3 g put on the sprung centre of gravity, so the unsprung
+masses get none), in three runs: flexible and rigid frame with the brakes on, rigid frame
+with the wheels free. Its prediction is a hand estimate of its own from geometry, masses
+and hand rates only: 5.8 deg/g, 3748 Nm per g of transfer in front and 2878 behind, with
+the bands as above. With the wheels free it holds and is asserted: the car rolls
+5.5 deg/g (5.6 % under), the front transfer is 0.6 % under and the rear 2.9 % over. With
+the brakes on it is a miss, printed as one and not asserted: 5.0 deg/g (15 % under, the
+same with a rigid frame), the front transfer 9 % under (3400 Nm per g) and the rear 13 %
+over (3256). The locked wheels hold fore-aft forces of about 200 N at 0.3 g, opposite
+left and right, against the car's turning, and the side force is shared 51 / 49 instead
+of the sprung mass's 58 / 42; more of it then goes through the rear axle's high roll
+centre (429 mm; front 109 mm, from the contact path in heave and in roll alike). Fed
+with that share the estimate is 5.4 deg/g and the model 9 % under it: a diagnostic only,
+since the share is the run's own. The accounting (the consistency check, as in the
+cornering test but without the unsprung term) holds within 5 % on every run: front
+within 1 %, rear 4.9 % short with the brakes on, on the band's edge, and 2.7 % short
+with the wheels free.
+
+Open after this: the braked miss against the plain estimate (the fore-aft forces' path
+into the wheel loads through the rear links is in neither the estimate nor the
+accounting), and the accounting's 2.7 % at the rear with the wheels free, unexplained.
+Ruled out by runs: the frame's flexibility, the tyres' lateral deflection. An earlier
+version of the at-rest accounting gave the unsprung masses a side force they do not get
+in this probe, which made the rear look 10 % short.
+
+Lift-off at 0.90 and 0.95 of the limit: the yaw rate rises 16 % and 20 % of its steady
+value above a speed-matched reference, sideslip under 3.5 deg, no spin; with a dab of
+brake 32 % and 39 %. Trail braking does not spin. Full throttle in 1st out of an 11 m
+radius: the unloaded inside rear wheel spins up (slip 0.7) while the outside one holds
+7 %, the two drive forces equal within 4 % (open differential). Axle tramp cannot appear
+(rigid links, no bush compliance). A full-throttle start at 0.41 g pitches the body 0.91
+deg nose-up (0.89 by hand from the load transfer and the 78 % anti-squat), and the
+propeller shaft's torque reaction loads the left rear wheel 490 N more than the right
+(430 by hand: the shaft torque times the front's share of the roll stiffness, over the
+track).
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
@@ -347,9 +515,10 @@ description, so a new car needs no change to the stepping code. The parts:
   coordinate), `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates),
   `TransverseLeaf` (a transverse leaf as lower locating member and spring, with upper
   wishbones; 1 coordinate per corner), `SemiTrailing` (an arm turning about the axis
-  through two body pivots; 1 coordinate per corner) and `TwistBeam` (two trailing arms
+  through two body pivots; 1 coordinate per corner), `TwistBeam` (two trailing arms
   joined by a beam soft in torsion; one assembly per half, held at its bush, 1 coordinate
-  each, the two halves solved together: see Suspension).
+  each, the two halves solved together: see Suspension) and `FourLink` (a live axle on
+  two lower trailing arms and two upper arms angled inward; 4 links, 2 coordinates).
   Spring/damper rates and stops (`front_coilover`, `rear_coilover`) and bar rates
   (`front_arb`, `rear_arb`) are per axle; the kind says where they act. A kind may give
   more units than one per wheel: each unit has a law (coil-over: spring, damper and stops;
@@ -446,7 +615,10 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
 
 - **Front corner (×2)**: upright with 5 links (lower wishbone, upper wishbone, tie rod
   whose inner end moves with the steering rack); 1 generalised coordinate (wheel travel).
-  Coil-over from the lower wishbone to the frame. The anti-roll bar couples left and right.
+  Coil-over from the lower wishbone to the frame; a spring seated on the lower arm
+  inboard of the ball joint (`coilover_second`) acts at the joint with its rate referred
+  there, its reaction shared between its top and the arm's inner bush by the seat's
+  lever ratio. The anti-roll bar couples left and right.
 - **Rear de Dion (×1)**: axle tube carrying both rear wheels, located by an A-frame and
   two radius arms; 2 generalised coordinates (heave, roll). Two coil-overs.
 - **Strut front corner (×2)**: the strut and hub are one assembly located by the lower
@@ -490,6 +662,21 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   rate less the heave rate, is a coupling of the two eyes' vertical travel reacted at the
   mounts and the crossmember: the anti-roll stiffness comes from the two-point mounting,
   with no bar. Separate dampers.
+- **Four-link live axle (×1)** (`FourLink`): the axle tube with the differential and
+  both hubs is one assembly located by four pin-ended links: two lower trailing arms and
+  two upper arms angled inward from the body to brackets on the differential housing
+  (no Panhard rod): 2 coordinates (heave, roll). The upper arms' angle takes the side
+  load, and the four together set the axle's motion: the roll axis runs through the
+  upper arms' crossing in plan, parallel to the lower arms in side view, so the roll
+  centre and roll steer come from their heights; anti-squat and the pinion angle from the
+  side-view instant centre of the lower and upper arms. With rigid links the axle cannot
+  wind up under torque beyond what its travel gives (no bush compliance), so axle tramp
+  is not represented. A coil spring sits on each lower arm between its pivot and the
+  axle: a spring-only unit acting at the arm's axle end with the rate k f² (f the
+  spring's lever ratio along the arm), its top a weighted point between the spring's top
+  node and the arm's pivot node (weight −(1 − f)/f) so the body takes the spring's load
+  at its seat and the arm's pivot its reaction. Separate dampers from the axle. The final
+  drive sits in the axle (`DiffMount::Axle`).
 - **Semi-trailing arm (×2)**: the arm, hub and wheel turn about the axis through two body
   pivots: three plane rows (normals x, y, z) hold the inner pivot, two with normals
   square to the axis hold the outer one on it (a revolute joint). Camber and toe change
@@ -719,6 +906,8 @@ km/h with the wheels locked and with the worst wheel held at 15 % slip):
 | city car | 0.58 g, 11.9 m, 13.4 m | 0.36 g, 26.7 m, 34.9 m | 0.43 g, 21.4 m, 34.9 m | 0.43 g, 21.9 m, 27.3 m |
 | cup hatchback, slicks | 1.29 g, 11.1 m, 10.5 m | 0.68 g, 22.3 m, 30.8 m | 0.22 g, 24.0 m, 36.4 m | 0.81 g, 19.2 m, 24.2 m |
 
+(The saloon came after this probe and has no row: not probed.)
+
 The locked stops on grass now average 0.45-0.69 g (50 km/h over 14-22 m), against the
 0.36-0.38 measured for one test car on dry rye-grass: the scale keeps each car's own
 tyres, which slide at 0.82-1.25 g on our asphalt against the table's 0.65. The city car's
@@ -773,30 +962,31 @@ flat, the car's own figures agreeing (−4 to +1 %).
 Climbing from rest (best of a driver feathering the throttle against wheelspin and
 three fixed throttles, 1st gear, 3 m in 10 s counts):
 
-| ground | roadster | 4x4 lever out | 4x4 lever in | city car | cup hatchback, slicks | cup hatchback, road tyres |
-|---|---|---|---|---|---|---|
-| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) |
-| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) |
-| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) |
+| ground | roadster | 4x4 lever out | 4x4 lever in | city car | cup hatchback, slicks | cup hatchback, road tyres | saloon |
+|---|---|---|---|---|---|---|---|
+| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) |
+| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) |
+| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) |
 
 In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
 model's steady state, not a published figure). On the flat, metres in 10 s from rest:
 
-| ground | roadster | 4x4 lever out | 4x4 lever in | city car | cup, slicks | cup, road tyres |
-|---|---|---|---|---|---|---|
-| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 |
-| wet sand | 45 | 59 | 68 | 56 | 56 | 76 |
-| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 |
-| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 |
-| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 |
-| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 |
-| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 |
+| ground | roadster | 4x4 lever out | 4x4 lever in | city car | cup, slicks | cup, road tyres | saloon |
+|---|---|---|---|---|---|---|---|
+| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 |
+| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 |
+| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 |
+| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 |
+| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 |
+| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 |
 
 In deep mud no car moves: the cars rest on their floors. The cup hatchback on its slicks
 is the worst of all off the road (no grooves, the heaviest wheel loads of the
 front-drive cars); on the road car's tyres it does about as well as the 4x4 with the
-lever out. An open differential spins the wheel in the mud and leaves the one on firm
+lever out. The saloon, rear-driven on road tyres, does about as the roadster on the
+loams and better on wet sand, and bogs down on the dry sand. An open differential spins the wheel in the mud and leaves the one on firm
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
 the driver feathers the throttle.
 
@@ -893,8 +1083,9 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   then let fall from its centre of mass h over its rest height; the rebound is how high
   the centre of mass comes back over its rest height, the restitution the vertical speed
   it leaves the first impact with over the speed it came down with; dropped on their
-  sides the roadster and the city car go over onto their wheels, so their side rebound is
-  not a bounce):
+  sides the roadster, the city car and the saloon go over onto their wheels, so their
+  side rebound is not a bounce; the saloon came after the dent's cap was lifted, so it
+  has no capped runs):
 
   | car, h = 1 / 3 / 6 / 10 m | roof, set capped at 127 mm | roof now | side, capped | side now |
   |---|---|---|---|---|
@@ -902,6 +1093,7 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   | hatchback 4x4 | 0.12 / 0.25 / 1.17 / 2.35 m | 0.12 / 0.18 / 0.22 / 0.31 m | 0.23 / 0.39 / 1.03 / 2.03 m | 0.23 / 0.39 / 0.75 / 1.07 m |
   | city car | 0.13 / 0.08 / 1.32 / 3.79 m | 0.13 / 0.08 / -0.02 / 0.06 m | 0.25 / 0.66 / 0.90 / 1.26 m | the same |
   | cup hatchback | 0.12 / 0.39 / 1.25 / 2.43 m | 0.12 / 0.17 / 0.29 / 0.18 m | 0.11 / 0.37 / 1.20 / 2.44 m | 0.11 / 0.20 / 0.26 / 0.19 m |
+  | saloon | not run | 0.06 / 0.01 / -0.04 / -0.07 m | not run | 0.20 / 0.59 / 1.12 / 1.43 m |
 
   Bands: restitution under 0.6 (found 0.19-0.58, the most from the side at 1 m, landing
   on the sidewalls), the roof rebound under 0.15 h + 0.2 m; no fault. Car bodies in
@@ -916,11 +1108,19 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
   wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
   city car 9.3 cm, 5.6 left (rear wing's flare, front wing's lower front corner, rear
-  wing's lower rear corner); the hatchback 4x4 now uses all 40 points (16 frame pairs
-  and 4 skin pairs), the most `MAX_UNDER` allows. A skin point's force is applied at the
-  skin to the body as a whole (its moment about the centre of mass is the skin's), but to
-  the flexing frame at its node only, as a force without the moment of its offset (a
-  simplification: the node's frame modes do not feel that lever, 0.16-0.48 m). Door
+  wing's lower rear corner); saloon 26.2 cm, 6.2 left (front wing's top front corner,
+  rear wing's top rear corner, rear valance's lower edge, both bumpers' ends, the
+  bonnet's front edge; to make room four of its frame points that lie 13 to 29 cm
+  inside the others were given up: spring tower tops, scuttle ends, rear arch tops, C
+  pillar feet); the hatchback 4x4 and the saloon now use all 40 points (16 frame pairs
+  and 4 skin pairs; the saloon 14 and 6), the most `MAX_UNDER` allows. The saloon's
+  bonnet-edge pair is on the centreline, so its two points share one place: that spot is
+  twice as stiff and carries twice the load of any other (40 kN), accepted as the bonnet
+  edge's one point. A skin point's force is applied at the skin to the body as a whole
+  (its moment about the centre of mass is the skin's), but to the flexing frame at its
+  node only, as a force without the moment of its offset (a simplification: the node's
+  frame modes do not feel that lever, 0.16-0.48 m, and up to 0.57 m for the saloon's
+  centreline pair). Door
   mirror heads get none (they fold or break away at a
   small fraction of the 20 kN a point carries): on its side the 4x4's stands 10.2 cm and
   the cup hatchback's 15.7 cm past the points. The roadster gets none: its nose cone's
@@ -1086,6 +1286,30 @@ camber's fraction of a rigid axle's, roll steer, roll centre; the beam's torsion
 printed), energy over the free-falling, spinning car's closed suspension cycles with the
 beam twisting (no damping; strut friction only dissipates), the tyres' curves and the
 slick's pressure dependence, the step cost against the other cars and abusive driving.
+
+`tests/saloon.rs` checks the saloon: rest state (mass against the kerb mass, distribution,
+corner loads, ride height, clearance, ride frequencies, torsional stiffness), the mass
+items against independent bands, the engine against the published power and torque and its
+firing intervals, the front wishbones' steering axis and curves (inclination, caster,
+scrub, anti-dive, camber gain, bump steer, roll centre), the four-link axle's curves in
+heave and roll (pinion angle, wheelbase change, anti-squat, roll steer, roll centre) each
+against the geometry's own construction, the suspension at the wheel (wheel rates, damping
+ratios, the roll stiffness split and the roll gradient by hand, the brakes' split against
+the ideal), a quasi-static roll test (the whole car's side force at the sprung centre
+of gravity of the car at rest, in three runs: flexible and rigid frame with the brakes
+on, rigid frame with the wheels free; roll and each axle's transfer against a hand
+estimate, asserted with the wheels free and reported as a miss with the brakes on, and
+each axle against an accounting with the model's own roll and side forces, a consistency
+check), 0-100 km/h, the quarter mile, top speed and
+the gear speeds against the published figures (misses printed with the drag area the
+maker's figure would need), braking from 100 km/h and the lock order, a constant 40 m
+radius, lift-off and trail braking, full throttle out of a slow corner (the inside rear
+wheel's spin, the open differential's equal drive forces), squat and axle wind-up in a
+start and a stop (the squat against the load transfer and anti-squat, the rear wheels'
+load difference against the shaft torque and the roll stiffness split), steering sign and
+turning circle, energy over closed travel cycles of the free-falling, spinning car (no
+damping; rigid body bounded against the energy stored in the springs, the flexing body
+printed), the tyre curves, the step cost against the other cars and abusive driving.
 
 `tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up
@@ -1407,6 +1631,84 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   are obstacles). A station's line is crossed either way (a car driving the loop
   backwards is caught by the stations it then misses whole). The log hairpin's berm shows
   faint jagged shading where it tapers in.
+
+### The saloon as drawn
+
+`cars/saloon.rs` is the saloon's game side; its limits:
+
+- The body has the parked saloon's size (4.27 m long, 1.70 m wide, 1.36 m high) and is
+  built as a four-door, where the physics uses the published 4.34 m. The 70 mm are in
+  the overhangs: the model's wheelbase and tracks (2.58 m, 1.42 m) are within 2 mm of the
+  physics' (2.579 m, 1.422 m). The contact outline follows what is drawn, so it is 70 mm
+  shorter than the published car. The driven shell (`vehicles::saloon_shell_driven`) is
+  the parked one's with the sills 25 mm higher, the valances turned under the bumpers
+  and one section less in the rear pillar; the parked two-door saloons are unchanged (a
+  hash test holds every colour's mesh).
+- Ground clearance: no figure was found for this car. The physics' lowest point is the
+  crossmember under the engine, 144 mm off the road at rest, an estimate from the
+  suspension's pivots. The sills are assumed level with it: the driven shell's sills are
+  drawn there (0.165 m in the model's frame, which stands 21 mm lower on the loaded
+  tyres) and the physics' three sill contact points a side were moved from the sill
+  sections' centres (0.22 to 0.24 m) down to their undersides (0.145 m). Drawing, contact
+  outline and contact points now agree on 0.14 m; before, the body was drawn 0.12 m off
+  the road and touched down at 0.14 m in front and 0.22 m along the sills.
+- The glass of the driven car is the driven cars' one-sided blended glass (`car_view`):
+  clear from inside, each pane seen only from outside, so no pane is sorted against
+  another. It is tinted the way the driven city car's clear glass is: the panes are
+  plain white in the model and the model carries the tint of its glass material
+  (`vehicles::GlassTint`: a light green, a quarter opaque, fainter in the see-through
+  body modes), so the cabin and the far side show through; each pane has a thin dark
+  rubber surround.
+- The model's frame is put on the physics' wheel centres at spawn, as for the cup
+  hatchback. The physics' loaded wheel centres sit 21 mm lower than the model's 0.295 m
+  (the tyres' deflection under the car), so the driven body stands 21 mm lower than a
+  parked one.
+- The rear axle is drawn as a tube with a differential housing of 105 mm radius (an
+  estimate: no dimension was used) between the physics' rear wheel centres, and the
+  propeller shaft's rear half as a rod tied to it. The boot floor's underside is drawn
+  0.53 m over the model's ground. It clears the housing by 38 mm with the axle 92 mm up,
+  which is where three times the rear springs' load at rest puts it by the physics' own
+  force laws: 79 mm to where the bump rubbers are met and 13 mm on (springs 14.7 kN/m at
+  the lower arms' axle ends; the rubbers are in the damper units, which shorten 1.016 mm
+  for each millimetre of wheel travel, start at 100 kN/m and stiffen as they are
+  pressed); the body test solves this with the physics' functions. Three times the load
+  is assumed, a round figure for a hard bump. The housing would reach the drawn floor
+  130 mm up, at about sixteen times the springs'
+  load at rest: the drawing does not limit the axle, the physics does. The physics' links
+  are drawn as dark rods, as on every car (the front arms and tie bars, the rear axle's
+  four links, the rear springs and dampers), except the two front springs: the physics has
+  them as rates at the ball joints with pickups 0.9 m up, and rods along them would stand
+  through the wings (`vehicles::VehicleMesh::hidden_links`; in no body mode, the
+  frame-only view included). From the chase camera the
+  axle and the exhaust are hidden by the tail; they show from low behind and when the car
+  is on its side.
+- The contact outline (`contact::CarShape`) has five pieces, the body and four wheel
+  corners. Against walls, rails and other cars that leaves no gap under the tail: the
+  body's box spans the whole footprint from the sills (0.14 m) up, below the axle. The
+  gap is against the ground: the rigid axle has no contact point of its own (the same
+  as the hatchback 4x4's), and the physics' underbody points are a few on the body, so
+  a rock or a kerb's edge between the wheels that would catch the differential housing
+  (about 0.17 m off the road) is not felt.
+- The cabin (`cars/saloon/cabin.rs`) is an original interior. Estimates, none from a
+  drawing: seat base 0.16 m over a floor 0.20 m over the model's ground, the eyes 0.75 m
+  over the seat base (as the cup hatchback's cabin derives them), the wheel's diameter
+  (400 mm), the dials' sizes and places. The speedometer's and the rev counter's needles
+  follow the sim; the fuel and temperature gauges are fixed (the sim has neither).
+  `the_road_shows_over_the_dashboard` measures where level road first shows from the
+  eyes, straight ahead: 7.9 m ahead for the saloon, limited by the bonnet's front edge
+  (the cabin's parts alone would allow 5.7 m), and 5.8 m for the cup hatchback, limited
+  by its scuttle.
+- Tyre pressures: `saloon::k_radial` is the only thing in this car's tyre data that
+  follows the pressure, and the tunable says so. The spring tunables hold the rates at
+  the springs; `front_coilover.rate` and `rear_coilover.rate` are those times the lever
+  ratios squared (the rates at the arms' outer ends).
+- The engine's voice: the firing frequency follows from six cylinders firing every 120
+  degrees; the order weights, edge and hiss are chosen by analogy with the other cars'
+  (a smooth six: no half order, no pulse, less edge than the fours). They are assumed:
+  no recording was used, and nobody has listened to it yet.
+- The two dials' needles are `car_view::DialNeedle`, one mechanism for a speed or an
+  engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
+  speedometer and the cup hatchback's rev counter keep their own older needles.
 
 ### Performance (`bench.rs`, `quality.rs`)
 

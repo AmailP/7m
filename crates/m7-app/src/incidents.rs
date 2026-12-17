@@ -15,7 +15,7 @@ use m7_scene::{SceneTerrain, Surface};
 /// Columns appended to the drive recorder's row: CG position [m], scene id (`lot`,
 /// `tusa-cefalu`), on a road scene the road index, station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
-/// force since the previous row [N] and the car (`roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`).
+/// force since the previous row [N] and the car (`roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`).
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 
 /// The appended fields for one row (same order as [`HEADER`]).

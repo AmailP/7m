@@ -82,6 +82,30 @@
   drawer's Car row) and Backspace put the car there, not at the scene's own start. On
   another scene the car starts at that scene's start; back on the first, at the chosen
   one.
+- A fifth car to drive: the saloon, a mid-size three-box four-door family saloon of the
+  mid 1970s (a 2.3 litre V6 of 108 PS in front, four gears, rear drive, an open
+  differential in a rigid axle on four links). O cycles roadster, hatchback 4x4, city
+  car, cup hatchback, saloon; `--car saloon`, `?car=saloon` on the web, or the drawer's
+  **Car** row. Drawn as a four-door of the parked saloon's size with the wheels and the
+  axle where the physics puts them, clear glass all round with the cabin showing
+  through it (seats, door linings, dashboard, parcel shelf), wipers, an exhaust tip.
+  Its own cockpit, left-hand drive: a wide flat
+  dashboard under the screen's foot, a hooded binnacle with a speedometer (to 200 km/h)
+  and a rev counter (to 7000, red from 5700) that follow the car, a fuel and a
+  temperature gauge that do not, a thin-rimmed two-spoke wheel that turns four turns
+  lock to lock, a floor lever that follows the gearbox. The road shows from about 8 m
+  ahead of the driver's eyes, hidden nearer only by the bonnet. A smooth six-cylinder
+  note, cameras, contact outline, setups (folder `saloon`). The Car row has **Paint**
+  (any palette colour, every second one with a black vinyl roof; saved in `car.json`;
+  `--paint` for one run when the saloon is driven). New tunables: its tyre pressures
+  (they set the tyres' radial rate only) and its front and rear springs by their rates at
+  the spring. The keyboard traction aid watches its rear wheels. The self-test drives
+  it: launch with and without the aid, up through the four gears and a stop, slalom, a
+  stop from 80 km/h (with the order the wheels lock in), a constant-radius lap with the
+  inside rear wheel's slip, the speed bump and the kerb (front wheels). Off the
+  road it is a rear-drive car on road tyres with an open differential: what it manages
+  in the training area is in the guide with the other cars.
+- The web page's car links now include the cup hatchback (it was missing) and the saloon.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).

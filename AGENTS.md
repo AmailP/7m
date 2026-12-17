@@ -119,19 +119,19 @@ tests first and follow them.
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
    follow `cars/city_car.rs` and `cars/cup_hatchback.rs`.
-   - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact
-     outline and underbody (the outline here, the underbody in its physics; the
-     roadster's outline is `contact.rs`'s `ROADSTER_SHAPE`, the contact model's
-     default), cameras,
-     the speedometer (the rev counter comes from the engine's own limits), the engine
-     voice (pitched from the engine's cylinders and firing intervals), the
-     steering-wheel turn, its setups folder `setups/<car>/`, its body (`VehicleKind`)
-     and cabin, its tyre sets and their pressure law (`tuning::PressureLaw`), its own
-     tunables and ranges and the common ones it hides (`hidden_tunables`), and its
-     options: one `CarOption` each, with its drawer row, command-line flag and key in
-     `car.json`. Where an option lives (`Holder`) decides how it behaves: a setting is
-     saved when chosen, a part the car keeps is fitted whenever the car is chosen and
-     saved when it changes, a part only fitted is the setup's.
+   - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
+     and underbody (the outline here, the underbody in its physics; the roadster's outline
+     is `contact.rs`'s `ROADSTER_SHAPE`, the contact model's default), cameras, the
+     speedometer (the rev counter comes from the engine's own limits), the engine voice
+     (pitched from the engine's cylinders and firing intervals), the steering-wheel turn,
+     its setups folder `setups/<car>/`, its body (`VehicleKind`) and cabin, its tyre sets
+     and their pressure law (`tuning::PressureLaw`; a car whose pressure does not do what
+     the shared law's text says writes its own pressure tunables with its own text, as the
+     saloon does), its own tunables and ranges and the common ones it hides
+     (`hidden_tunables`), and its options: one `CarOption` each, with its drawer row,
+     command-line flag and key in `car.json`. Where an option lives (`Holder`) decides how
+     it behaves: a setting is saved when chosen, a part the car keeps is fitted whenever
+     the car is chosen and saved when it changes, a part only fitted is the setup's.
    - Its command-line entries come from the same descriptor: `--car <key>` from the
      table, and each option's `Flag` carries the flag's name, the name of its value, the
      values it takes (`names`), and its `--help` lines, default and example
@@ -142,9 +142,18 @@ tests first and follow them.
      car does not take stops the run. How the glass of its body is tinted is the
      model's (`vehicles::GlassTint` on its `VehicleMesh`).
    - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
-   - Its cabin for the cockpit camera, a `car_view::Cabin` in a module of its own,
-     `<name>_cabin.rs` beside `city_cabin.rs` and `cup_cabin.rs`, with its `mod` line in
-     `main.rs`.
+   - Its cabin for the cockpit camera, a `car_view::Cabin` in `cars/<name>/cabin.rs`
+     (the place for new cars, as the saloon's; the two older cabins, `city_cabin.rs`
+     and `cup_cabin.rs`, stay beside each other at the top).
+   - `vehicles.rs`: the driven body's builder (wheels as parts, glass apart) and its
+     rows in the hash tests; a parked kind's mesh is not edited, the driven body is a
+     code path of its own. `--show-vehicle` shows the parked kinds only (with
+     `,body`, a parked kind without its wheels); a driven body with a builder of its
+     own (the saloon's four-door) is seen by driving it: `--screenshot --car <name>`.
+   - `car_view.rs`: only when the cabin needs a mechanism the others lack. Dials on any
+     scale are `DialNeedle` (speed or engine speed, 270 degrees); the wheel, the lever
+     and the tied parts are there already.
+   - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
    - `cars/mod.rs`, the table: its `mod` line, its `CarKind`, and the same place in the
      enum, `ALL` and `TABLE`; `--car`, the O cycle, the drawer's rows, the saved choice
      and the touch menu's car row come with it. The touch menu's 4x4 and engine rows and

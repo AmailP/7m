@@ -4,8 +4,8 @@
 //! is drawn.
 //!
 //! Each car is one descriptor (`CarDef`), built in the car's own file (`roadster`,
-//! `hatchback_4x4`, `city_car`, `cup_hatchback`, with its part of the self-test in its own
-//! folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
+//! `hatchback_4x4`, `city_car`, `cup_hatchback`, `saloon`, with its part of the self-test in
+//! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
 //! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
 //!
 //! The choice is saved in `car.json` next to `graphics.json` (see `paths`) when made in the
@@ -18,6 +18,7 @@ mod cup_hatchback;
 mod hatchback_4x4;
 pub mod options;
 mod roadster;
+mod saloon;
 #[cfg(test)]
 mod test_views;
 
@@ -30,6 +31,8 @@ use m7_physics::CarParams;
 pub use city_car::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use cup_hatchback::livery_by_name;
+#[cfg(test)]
+pub use saloon::cabin as saloon_cabin;
 #[cfg(test)]
 pub use test_views::{
     city_car_colour, city_options_now, city_sunroof_open, cup_options_from_args, cup_options_now,
@@ -53,6 +56,10 @@ pub enum CarKind {
     /// (unibody with a roll cage, struts in front, a twist-beam rear axle, an open
     /// differential, slicks).
     CupHatchback,
+    /// The mid-size three-box family saloon of the mid 1970s (unibody, a V6 in front, four
+    /// speeds, rear drive, double wishbones in front, a rigid rear axle on four links with
+    /// an open differential).
+    Saloon,
 }
 
 /// The car of files written before there was a choice of car (a setup or a recording
@@ -66,6 +73,7 @@ static TABLE: [&CarDef; CarKind::ALL.len()] = [
     &hatchback_4x4::DEF,
     &city_car::DEF,
     &cup_hatchback::DEF,
+    &saloon::DEF,
 ];
 
 /// Everything the game knows about one car beyond its physics.
@@ -206,11 +214,12 @@ pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
 }
 
 impl CarKind {
-    pub const ALL: [CarKind; 4] = [
+    pub const ALL: [CarKind; 5] = [
         CarKind::Roadster,
         CarKind::Hatchback4x4,
         CarKind::CityCar,
         CarKind::CupHatchback,
+        CarKind::Saloon,
     ];
 
     /// The car's descriptor.
@@ -228,7 +237,8 @@ impl CarKind {
         self.def().label
     }
 
-    /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback` (also with `_` or a space).
+    /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon` (also with `_` or a
+    /// space).
     pub fn parse(s: &str) -> Option<CarKind> {
         let s = s.trim().to_lowercase().replace(['_', ' '], "-");
         CarKind::ALL.into_iter().find(|k| k.key() == s)
@@ -494,7 +504,7 @@ mod tests {
             assert!(std::fs::read_to_string(&path).unwrap().ends_with('\n'));
         }
         save_options_to(&path, CityOptions::default()).unwrap();
-        assert_eq!(load_saved_from(&path), Some(CarKind::CupHatchback));
+        assert_eq!(load_saved_from(&path), Some(CarKind::ALL[CarKind::ALL.len() - 1]));
         assert_eq!(load_options_from(&path), CityOptions::default());
         std::fs::write(&path, "{\"car\": \"city-car\", \"city_car_paint\": \"tartan\", \"shift_assist\": 3, \"sunroof\": \"ajar\"}").unwrap();
         assert_eq!(load_options_from(&path), CityOptions::default());
@@ -601,6 +611,90 @@ mod tests {
             assert!(d.redline < lim && lim < d.tacho_max, "{k:?}");
             assert_eq!((d.speedo_max / d.speedo_major).fract(), 0.0);
         }
+    }
+
+    /// The saloon: its dials from its engine's limiter (6000 rpm: a dial to 7000, red from
+    /// 5700), four gears and a speedometer to 200 for a top speed of about 176 km/h; one
+    /// engine, no lever, a synchromesh gearbox; its steering wheel 4 turns lock to lock;
+    /// its engine's voice from six cylinders firing evenly; the traction aid on the rear
+    /// wheels; the camera's eye in its cabin, on the left.
+    #[test]
+    fn saloon_dials_and_fittings() {
+        let k = CarKind::Saloon;
+        assert_eq!((k.key(), k.label()), ("saloon", "saloon"));
+        assert_eq!(CarKind::parse("saloon"), Some(k));
+        let d = k.dials();
+        assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.speedo_major, d.gears), (7000.0, 5700.0, 200.0, 20.0, 4));
+        let p = k.params();
+        assert_eq!(p.engine.limiter_rpm, 6000.0);
+        assert!(!k.crash_box() && !k.engine_swap() && !k.has_transfer());
+        assert!(k.engine("2.3v6").is_ok() && k.engine("2.0").is_err());
+        assert!((k.wheel_turn_deg(&p) / 360.0 - 4.0).abs() < 0.05);
+        assert_eq!((p.engine.cylinders, p.engine.firing_deg.len()), (6, 6));
+        assert!(p.engine.firing_deg.windows(2).all(|w| (w[1] - w[0] - 120.0).abs() < 1e-9), "{:?}", p.engine.firing_deg);
+        assert!(matches!(k.def().traction_axle, Axle::Rear));
+        assert!(k.camera().eye[2] < 0.0, "left-hand drive");
+        // Its contact outline: the wheels inside the body's box, the box as long as the
+        // drawn body (4.27 m; the physics' published length is 4.34 m).
+        let sh = (k.def().shape)(&p);
+        let body = sh.pieces[0];
+        assert!((body.1 - body.0 - 4.27).abs() < 0.005, "{body:?}");
+        assert!(((body.3 - body.2) as f64 - m7_physics::cars::saloon::WIDTH).abs() < 1e-6);
+        assert!((m7_physics::cars::saloon::LENGTH - (body.1 - body.0) as f64 - 0.07).abs() < 0.005);
+        for w in &sh.pieces[1..] {
+            assert!(w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3, "{w:?}");
+        }
+        assert!(k.def().builtin_setups.is_empty());
+        assert_eq!(k.setups_subdir(), Some("saloon"));
+    }
+
+    /// The saloon's paint: any palette colour, saved under its own key beside the city
+    /// car's and read back; `--paint` is the saloon's when the saloon is driven and the
+    /// city car's otherwise; the odd colours come with the vinyl roof, as parked.
+    #[test]
+    fn saloon_paint_round_trip_and_flag() {
+        use crate::vehicles::{vinyl_roof, VehicleKind, PALETTE};
+        let k = CarKind::Saloon;
+        let i = options::find(k, options::Role::Paint).unwrap();
+        assert_eq!(k.def().options.len(), 1);
+        let def = options::defaults(k)[i];
+        assert_eq!(PALETTE[def].0, "mustard");
+        assert!(!vinyl_roof(VehicleKind::Saloon, def) && vinyl_roof(VehicleKind::Saloon, def + 1));
+        let dir = std::env::temp_dir().join(format!("m7-saloon-options-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("car.json");
+        assert_eq!(options::load_from(&path, k), options::defaults(k));
+        let city = CityOptions {
+            shift_assist: false,
+            paint: paint_by_name("ivory").unwrap(),
+            sunroof_open: false,
+        };
+        save_options_to(&path, city).unwrap();
+        for (n, (name, _)) in PALETTE.iter().enumerate() {
+            options::save_to(&path, k, &[n]).unwrap();
+            assert_eq!(options::load_from(&path, k), vec![n], "{name}");
+            assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("\"saloon_paint\":\"{name}\"")));
+        }
+        assert_eq!(load_options_from(&path), city, "the city car's options are kept");
+        std::fs::write(&path, "{\"car\": \"saloon\", \"saloon_paint\": \"tartan\"}").unwrap();
+        assert_eq!(options::load_from(&path, k), options::defaults(k));
+        assert_eq!(load_saved_from(&path), Some(k));
+        let _ = std::fs::remove_dir_all(&dir);
+        // The flag.
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let a = args(&["7m", "--car", "saloon", "--paint", "dark-green"]);
+        assert_eq!(from_args(&a, true), k);
+        assert_eq!(PALETTE[options::from_args(&a, true, k, k)[i]].0, "dark_green");
+        assert_eq!(options_from_args(&a, true), CityOptions::default(), "not the city car's this run");
+        // (Driving another car, `--paint` is the city car's, as it was.)
+        let a = args(&["7m", "--paint", "ivory"]);
+        assert_eq!(options::from_args(&a, true, k, CarKind::Roadster), options::defaults(k));
+        assert_eq!(PALETTE[options_from_args(&a, true).paint].0, "ivory");
+        // An unknown colour: the default.
+        let a = args(&["7m", "--car", "saloon", "--paint", "tartan"]);
+        assert_eq!(options::from_args(&a, true, k, k), options::defaults(k));
+        // The drawn car wears the stored choice.
+        assert_eq!(k.paint(), options::stored(k, i));
     }
 
     /// The 4x4 lever: nothing on the roadster (no transfer), in and out on the hatchback.

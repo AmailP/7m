@@ -1214,6 +1214,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A saloon setup with the two spring rows changed (its own tunables: rates at the
+    /// springs, which set the physics' rates through the lever ratios) is saved in the
+    /// saloon's folder, and loaded back after a reset it gives the same springs.
+    #[test]
+    fn saloon_setup_with_its_spring_rows() {
+        use m7_physics::cars::saloon as sa;
+        let dir = tmpdir("saloon");
+        let mut s = sim();
+        s.set_car(CarKind::Saloon);
+        let stock = (s.car.params().front_coilover.rate, s.car.params().rear_coilover.rate);
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.coil_spring_rate": 60e3, "rear.coil_spring_rate": 30e3}}));
+        assert_eq!(v["ok"], true, "{v}");
+        let want = (sa::front_rate() * 60e3 / sa::FRONT_SPRING, sa::rear_rate() * 30e3 / sa::REAR_SPRING);
+        let rates = |s: &Sim| (s.car.params().front_coilover.rate, s.car.params().rear_coilover.rate);
+        let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+        assert!(close(rates(&s), want), "{:?} {want:?}", rates(&s));
+        let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "stiff"}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert!(v["path"].as_str().unwrap().contains("saloon"), "{v}");
+        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["engine"].as_str()), (Some("saloon"), Some("2.3v6")), "{v}");
+        assert!(v["setup"].get("tyres").is_none(), "one set of tyres: none named ({v})");
+        let values = v["setup"]["values"].as_object().unwrap();
+        assert_eq!(values.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["front.coil_spring_rate", "rear.coil_spring_rate"], "{v}");
+        assert!((values["front.coil_spring_rate"].as_f64().unwrap() - 60e3).abs() < 1e-6 && (values["rear.coil_spring_rate"].as_f64().unwrap() - 30e3).abs() < 1e-6, "{v}");
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
+        assert!(close(rates(&s), stock), "{:?} {stock:?}", rates(&s));
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stiff"}))["ok"], true);
+        assert!(close(rates(&s), want), "{:?} {want:?}", rates(&s));
+        assert_eq!(value_of(&mut s, &dir, "front.coil_spring_rate"), 60e3);
+        assert_eq!(value_of(&mut s, &dir, "rear.coil_spring_rate"), 30e3);
+        // Not another car's.
+        s.set_car(CarKind::Roadster);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stiff"}))["ok"], false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn hatchback_tunables_and_setups_per_car() {
         let dir = tmpdir("hatch");

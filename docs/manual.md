@@ -7,7 +7,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Four cars can be driven:
+Five cars can be driven:
 
 - the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -27,12 +27,19 @@ Four cars can be driven:
   differential, struts in front and a twist beam with a bar inside it behind, racing
   13-inch slicks, 106 mm off the ground. Stripped inside, with a roll cage and one seat on
   the left. It corners at about 1.3 g and rolls about 1.5 degrees per g.
+- the **saloon**: a mid-size three-box four-door family saloon of the mid 1970s, about
+  1200 kg with its driver, a 2.3 litre pushrod V6 of 108 PS in front, four gears, rear
+  drive through an open differential in a rigid axle on four links and coil springs,
+  double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
+  tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
+  tops out at about 176 km/h.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car` or
-`7m --car cup-hatchback` (the web build: `?car=hatchback-4x4`, `?car=city-car`,
-`?car=cup-hatchback`). O goes roadster, hatchback 4x4, city car, cup hatchback, and round.
+`7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car`,
+`7m --car cup-hatchback` or `7m --car saloon` (the web build: `?car=hatchback-4x4`,
+`?car=city-car`, `?car=cup-hatchback`, `?car=saloon`). O goes roadster, hatchback 4x4,
+city car, cup hatchback, saloon, and round.
 The car is rebuilt at the start of the scene you are in, on its default setup, and the
 replay buffer starts again. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
@@ -211,6 +218,75 @@ its kerb strip the lowest point of the body (the front subframe, left) stays abo
 60 mm clear; over its square 120 mm kerb at walking pace it clears by about 20 mm. It
 touches nothing there, but take high kerbs slowly and square on.
 
+### The saloon
+
+A family car of the mid 1970s: long bonnet, three boxes, four doors, a soft ride. The
+glass is clear all round, so the cabin shows from outside and you look out through every
+pane from the seat, also back through the rear window between the seats. Inside,
+tan vinyl seats and door linings, a wide flat dashboard with a black padded top and a
+wood-toned strip across its face, and in front of the driver a hooded binnacle with four
+plain dials: the speedometer on the left (0 to 200 km/h, a long mark every 20) and the
+rev counter on the right (0 to 7000 rpm, red from 5700; the engine is limited at 6000),
+both following the car, and between them a fuel gauge and a temperature gauge that stand
+still (the game has no fuel level and no coolant temperature). The thin-rimmed two-spoke
+wheel is 400 mm across and turns with the steering, four turns from lock to lock, so on
+a wheel controller with less rotation the road wheels turn further than your hands. The
+floor lever follows the gearbox: first and second on the driver's side, third and fourth
+beside them.
+
+The cockpit view is from a seated driver's eyes, on the left, 1.11 m over the road. The
+dashboard's top is no higher than the foot of the windscreen, and the binnacle's hood and
+the wheel's rim stay under your line of sight over the bonnet, so what hides the road
+close to the car is the bonnet alone: on a level road you see the surface from about 8 m
+ahead of your eyes (not quite 6 m ahead of the front bumper). For comparison, the cup
+hatchback, with its short nose, shows the road from about 6 m ahead of its driver's eyes.
+
+**Driving it.** Rear drive through an open differential, soft springs, tall tyres:
+
+- It leans: about 5.7 degrees per g, more than any other car here. Let it take its set
+  before asking for more; quick left-right changes (the slalom) make it sway.
+- At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
+  per g of understeer). Lifting off in a corner tightens the line without spinning the
+  car.
+- Full throttle out of a slow corner in first or second unloads the inside rear wheel,
+  and the open differential lets it spin: the engine runs up to its limiter, the car
+  stops accelerating and the outside wheel gets no more drive than the spinning one.
+  Ease the throttle until it hooks up. The keyboard's traction aid (T, on by default)
+  watches the rear wheels on this car; from a standstill the self-test reaches 38 km/h in
+  three seconds with it and 31 without.
+- The four gears are long: about 52, 96 and 139 km/h at the limiter in the first three,
+  and fourth pulls to the top speed of about 176 km/h (0 to 100 km/h takes about 11 s).
+- A full-pedal stop locks all four wheels (no anti-lock brakes); from 80 km/h it takes
+  about 31 m. The nose dips a lot: nearly 4 degrees in a hard stop.
+
+**The Car row** has one thing for this car: **Paint**, any of the palette's sixteen
+colours (mustard unless you choose another). Every second colour in the row (ivory,
+mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
+the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
+when the saloon is the car driven (with any other car `--paint` is the city car's).
+
+**Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
+this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
+rides softer on less air, and nothing else: grip and cornering stiffness stay as they are
+at the usual pressures). **Front spring (at the spring)** and **Rear spring (at the
+spring)** are the rates of the coil springs themselves (48.2 and 25 kN/m; the rear figure
+is an assumption); both springs sit part-way along their arms, so at the wheel they act
+softer (about 18 and 15 kN/m). Dampers, the front anti-roll bar (the car has no rear one,
+and there is no row for one on any car), brake balance (73 % front), front camber, toe and
+caster, the gears and the final drive (3.44) are as on the other cars. There is no rear
+camber or toe row: the rear wheels are on a rigid axle. The car has only its default
+setup; the ones you save live in a `saloon` folder inside the setups folder.
+
+The underbody: the sills and the crossmember under the engine, the lowest parts of the
+body, are 0.14 m off the road (144 mm, as drawn and as the car touches down), and the
+differential housing in the middle of the rear axle about 0.17 m. Over the lot's speed
+bump at 30 km/h, and with the front wheels driven up its square 120 mm kerb at walking
+pace (the self-test stops there: the rear wheels stay down), the self-test records no
+contact under the body. Walls, rails and other cars meet the body everywhere, under the
+tail too. The ground is different: the rear axle itself has no contact point (as on the
+hatchback 4x4), and the body touches down at a few points only, so a rock or a kerb's
+edge that would catch the axle's housing between the wheels is not felt.
+
 ### The 4x4 lever
 
 The hatchback drives its front wheels. X (remappable, **4x4 lever in / out**; on a
@@ -250,7 +326,7 @@ centimetre a second, so use the brakes.
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
 heavy corner sink deepest, wide light ones float; the hatchback 4x4 with the lever in
 gets furthest. On soft dry sand only the 4x4 with the lever in gets along, with a light
-foot, up gentle slopes too; the city car crawls a few metres, the other cars bog down.
+foot, up gentle slopes too; the city car crawls a few metres, the other cars (the saloon too) bog down.
 Keep to the firm wet sand near the water. The cup hatchback's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
 **Tyres**) it does about as well as the 4x4 with the lever out. In deep mud every car bogs down and can settle on its floor. With the
@@ -323,7 +399,7 @@ clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand 
 test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
 seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
 roadster, the city car and the 4x4 with the lever in get across, the 4x4 with the lever
-out bogs down after about 25 m, the cup hatchback at once. The mud pit lets only the 4x4
+out bogs down after about 25 m, the saloon after about 14 m, the cup hatchback at once. The mud pit lets only the 4x4
 with the lever in through, its floor dragging; in the deep mud every car sinks onto its
 floor within a few metres.
 
@@ -333,8 +409,8 @@ easing, an 8 m flat top, and down the far side at the same grade or 20 %, whiche
 gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the middle.
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
-at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster gets
-up touching its floor, the cup hatchback gets up); at 50 % only the roadster and the 4x4
+at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster and
+the saloon get up touching their floors, the cup hatchback gets up); at 50 % only the roadster and the 4x4
 with the lever in get up. On dry sand only the 4x4 with the lever in
 climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
@@ -342,14 +418,14 @@ the other cars only 10 %, the roadster not even that.
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
 twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and the
-roadster touches its floor.
+roadster and the saloon touch their floors.
 
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the front-drive cars with open differentials (the 4x4 with the lever out, the cup
-hatchback) stop with a front wheel spinning in the air: put the lever in. A little
-faster they roll through.
+the 4x4 with the lever out, the cup hatchback and the saloon stop with a driven wheel
+spinning in the air (an open differential sends the drive to the wheel that is free): on
+the 4x4, put the lever in. A little faster they roll through.
 
 **Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 gets
 through, its floor brushing the crown between the ruts; the lower cars beach on the
@@ -365,7 +441,7 @@ with the lever in touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
 straight down, for approach, departure and breakover angles. The 4x4 and the city car
-clear the 20 % crest, the roadster and the cup hatchback ride over it on their floor;
+clear the 20 % crest, the roadster, the cup hatchback and the saloon ride over it on their floor;
 over the 40 % crest every car slides on its floor.
 
 ## The Scrub Loop
@@ -498,9 +574,11 @@ at once with a message saying what it takes, rather than starting somewhere else
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
-  the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, with the speed in
+  the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, 0-200 on the
+  saloon, with the speed in
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
-  roadster, 5700 on the hatchback, 4700 on the city car, 6900 on the cup hatchback) with
+  roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
+  cup hatchback) with
   the gear in its centre.
 - Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
   penalties, next station, best; see [Timed runs](#timed-runs)).
@@ -753,7 +831,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the four cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the five cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
