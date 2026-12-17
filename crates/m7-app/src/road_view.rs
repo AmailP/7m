@@ -1976,8 +1976,8 @@ pub(crate) type Curtain = ([Vec3; 4], Vec3);
 /// A terrain triangle across a village retaining wall's line (`terrain_y`), cut along it:
 /// the parts either side (each a convex polygon), the points on the line at the low
 /// side's level 0.15 m under it on the low side and at the ground 1 m behind the line
-/// (at most the wall's top) on the high side. `None` where no wall's line crosses it (of
-/// those that do, the segment nearest its middle, within the wall's ends). A part that
+/// (at most the wall's top) on the high side. `None` where no wall crosses one of its
+/// edges (of those that do, the segment nearest its middle, within the wall's ends). A part that
 /// another wall's line crosses in turn (two walls a metre or two apart, one ending in front
 /// of the other) is cut along that one too, and so on: cut along the nearer wall only, the
 /// part behind it kept the ground behind the farther wall up to the farther wall's line
@@ -1997,7 +1997,21 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
     // nearest of its segments - the same at a vertex for every triangle sharing it, so the
     // cuts of neighbouring triangles meet on their shared edges (cut by each one's own
     // nearest segment, they parted at a bend of the wall: cracks to the sky).
-    let near = |wall: usize, x: f64, z: f64| street.iter().filter(|w| w.wall == wall).min_by(|a, b| dist(a, x, z).total_cmp(&dist(b, x, z))).copied();
+    // Beyond a bend, on its outer side, the two segments meeting there are equally near (both
+    // nearest at the shared corner) over a whole region, not on a line: left to the last
+    // digit of the distance, the choice differed from vertex to vertex and between maths
+    // libraries (macOS and Linux cut chunk (40, 5) differently, the Linux one with two layers
+    // of terrain at one point). Of the segments as near as the nearest, to within a
+    // nanometre per metre, the one the point stands farthest off the line of: the one it
+    // faces, the usual choice for the side of a point by a polyline's corner (of two
+    // equally far off their lines, the earlier along the wall).
+    let near = |wall: usize, x: f64, z: f64| {
+        let of_wall = || street.iter().filter(|w| w.wall == wall).copied();
+        let least = of_wall().map(|w| dist(w, x, z)).min_by(f64::total_cmp)?;
+        of_wall()
+            .filter(|w| dist(w, x, z) <= least + 1e-9 * (1.0 + least))
+            .max_by(|a, b| a.locate(x, z).1.abs().total_cmp(&b.locate(x, z).1.abs()).then(std::cmp::Ordering::Greater))
+    };
     let signed = |wall: usize, v: Vec3| {
         near(wall, v.x as f64, v.z as f64).map(|w| {
             let (u, sd) = w.locate(v.x as f64, v.z as f64);
@@ -2007,8 +2021,8 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
     let mut walls: Vec<usize> = street.iter().map(|w| w.wall).collect();
     walls.sort_unstable();
     walls.dedup();
-    // The wall to cut polygon `poly` (middle `m`) along: the nearest to its middle whose
-    // line crosses it, its middle abreast of it (past the wall's end the step's face below
+    // The wall to cut polygon `poly` (middle `m`) along: the nearest to its middle that
+    // crosses one of its edges, its middle abreast of it (past the wall's end the step's face below
     // closes the slot), of those not in `done`; with the signed distances of the vertices.
     let pick = |poly: &[Vec3], m: Vec3, done: &[usize]| {
         walls
@@ -2016,7 +2030,17 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
             .filter(|w| !done.contains(w))
             .filter_map(|&wall| {
                 let f: Vec<f64> = poly.iter().map(|&v| signed(wall, v).map(|q| q.0)).collect::<Option<_>>()?;
-                (signed(wall, m)?.1 && f.iter().any(|&a| a > 1e-6) && f.iter().any(|&a| a < -1e-6)).then(|| (wall, f, dist(near(wall, m.x as f64, m.z as f64).unwrap(), m.x as f64, m.z as f64)))
+                // The wall itself must cross the polygon, not only a segment's line carried
+                // on past a bend (a step in the ground metres from any wall): a wall across
+                // an edge is no farther from its two ends together than the edge is long.
+                let d: Vec<f64> = poly.iter().map(|&v| near(wall, v.x as f64, v.z as f64).map(|w| dist(w, v.x as f64, v.z as f64))).collect::<Option<_>>()?;
+                let n = poly.len();
+                let crossed = (0..n).any(|j| {
+                    let k = (j + 1) % n;
+                    let len = (poly[k].x as f64 - poly[j].x as f64).hypot(poly[k].z as f64 - poly[j].z as f64);
+                    ((f[j] > 1e-6 && f[k] < -1e-6) || (f[j] < -1e-6 && f[k] > 1e-6)) && d[j] + d[k] <= len + 1e-6
+                });
+                (signed(wall, m)?.1 && crossed).then(|| (wall, f, dist(near(wall, m.x as f64, m.z as f64).unwrap(), m.x as f64, m.z as f64)))
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(w, f, _)| (w, f))

@@ -51,12 +51,35 @@ Packages:
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
   self-test on Windows.
-- Pull requests into main get one quick Linux ARM job, `.github/workflows/ci.yml`: the
-  workspace build with warnings as errors, the tests, the self-test and a check that the
-  web build compiles. A newer push cancels the run in progress; it never runs on a
-  schedule. It skips the roadster's regression trace, whose hashes are of a macOS build
-  (Linux's maths library differs in the last digits): run that one on a Mac. Estimate: about 25 min with a cold cache, 8-12
-  min with it, roughly $0.05-0.15 a run. iOS, macOS and Windows stay in `release.yml`.
+- Pull requests into main get two Linux ARM jobs side by side,
+  `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
+  job builds the game with warnings as errors, runs its tests and the self-test (its
+  last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
+  the scene crate and the MCP server, with warnings as errors too, and checks that the
+  web build compiles. Both fetch the scene pack first (`scripts/fetch-scenes.sh`),
+  so the tests that drive on the baked road run there; without the scene they pass
+  without doing anything. A newer push cancels the run in progress; it never runs on a
+  schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
+  to save the build cache where every pull request can read it (a cache saved by a pull
+  request is read by that pull request alone); that cache is missing after a new stable
+  Rust, after a week in which nothing read it or when the run on main failed, and the
+  workflow is then started by hand on main.
+  What it does not cover, and stays a local run before a push:
+  - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
+    library differs in the last digits): run it on a Mac;
+  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
+    the other `#[ignore]` tests;
+  - linking the web build (`cargo check` only) and running it in a browser;
+  - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
+  - macOS, Windows and iOS, which stay in `release.yml`.
+
+  Cost at list price ($0.005 a minute, the two jobs' minutes added up), measured with a
+  cold cache: the game job 20.4 min, the crates job 14.5 min, billed as 36 min, $0.18 a
+  run. With the cache the game's build step is shorter (its dependencies are not built
+  again); the tests take the same time.
+  A third job of a few seconds, `build, test, self-test, web check`, passes only when
+  both passed: it is the one check main's rule requires, so the two jobs can be split
+  or renamed without touching the rule. It is billed as one more minute.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
@@ -216,9 +239,26 @@ M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-t
     # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
 cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
     # the lot drive's tyre sound is the same, sample for sample, as before the ground
-    # voices (a hash); with M7_FEEL_RAW=FILE also written there as raw samples
+    # voices, and its ground voices (the asphalt's rolling noise) as when they came
+    # (hashes); with M7_FEEL_RAW=FILE the tyre sound is also written there as raw samples
 cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-threads=1 --nocapture
     # what the voices cost the audio thread, and the marks the main thread
+```
+
+The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
+flat plane of one ground (the training strips' and the Scrub Loop's physics grounds) and
+renders the game's three sources (engine, tyres, ground) as `feed` feeds them:
+
+```sh
+M7_SOUND_DIR=DIR cargo test --release -p m7-app tagged_clips -- --ignored --nocapture
+    # 48 kHz WAVs of the full mix named by car, ground, manoeuvre and speed
+    # (4x4_gravel_steady30.wav, ...), with manifest.csv (speeds held, events, levels);
+    # M7_SOUND_ONLY=TEXT keeps the clips whose name contains it
+cargo test --release -p m7-app -- --ignored ground_levels ground_vs_engine --nocapture
+    # the grounds' dB(A) against asphalt at 50 km/h, layer by layer, and the table of
+    # road against engine in dB(A) at 5, 30, 50 and 60 km/h
+cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
+    # half-second rows through a few clips: speed, slide, layers, levels, spectrum
 ```
 
 `--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
