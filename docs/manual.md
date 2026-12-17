@@ -44,8 +44,8 @@ The new car takes the old one's place: where it stood, facing the same way, stop
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
 road scene it stays where it was, not moved to a lane as R moves it). The cones stay as
-they lie, the replay buffer starts again, and Backspace still takes you back to the
-start. On the Scrub Loop and the Test Yard a run under way ends: the new car starts a
+they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) still
+takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends: the new car starts a
 fresh one from the start line or box. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
@@ -415,7 +415,7 @@ Through the gate in the middle of the parking lot's west wall (turn round from t
 box) lies an off-road training area, with every kind of ground and slope side by side so
 you can try a car on each and compare. `--at offroad` starts outside the gate, `--at`
 with a piece's name (below) just before that piece, facing into it. R puts the car back
-on its wheels where it is (on a slope too), Backspace back in the lot.
+on its wheels where it is (on a slope too), Cmd-R (Ctrl-R) back in the lot.
 
 Leaving the gate you face west across a gravel yard. Straight ahead are the surface
 strips, beyond them the slope ramps; to the right (north) the side slopes, the axle
@@ -584,7 +584,7 @@ clock, the penalties so far and the next station or challenge.
   as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
   tab) puts the car at the place's start, stands the cones up and clears the clock. R,
-  Backspace or a new car end a run. Off the edge of the place, into the lot or onto the
+  back to the start or a new car end a run. Off the edge of the place, into the lot or onto the
   other place's ground, a run under way goes on for 10 s (run wide and come back); after
   that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
@@ -604,7 +604,7 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
 --help` lists the names each scene knows.
 
-That place is the start for the rest of the run. Backspace (back to the start) puts the
+That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
 car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
 touch menu's) leaves the new car where the old one stood, and R puts the car back on its
 wheels where it is. The start
@@ -655,7 +655,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | handbrake | Space |
 | shift up / down | K / M, or E / Q |
 | neutral | N |
-| reset the car / back to the start | R / Backspace |
+| reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | restart the timed run (Scrub Loop, Test Yard) | Y |
 | next scene | G |
 | camera / body view / frame flex | C / B / F |
@@ -673,8 +673,19 @@ Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller 
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
+Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
+command key held; R alone stays the reset where you are, and does not also fire while Cmd
+or Ctrl is held). In the browser it is Cmd-R on a Mac and Ctrl-R elsewhere, and
+Backspace as well: the game keeps the browser from reloading the page on Cmd-R or Ctrl-R
+while the game has the keyboard, but a browser that keeps those keys for itself would
+reload, so Backspace is there for those. Back to the start was Backspace on its own until
+now: a `controls.json` saved with that old default gets the new one; any other choice
+saved for it is kept.
+
 To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
-keys: click a slot and press the key (Esc cancels); x removes the row's last key. A key
+keys: click a slot and press the key, or hold Cmd (Ctrl on Windows and Linux) and press
+the key for a Cmd- (Ctrl-) key; Cmd or Ctrl pressed and let go alone is bound as a key of
+its own (Esc cancels); x removes the row's last key. A key
 that another action has is named and moves only after a click on **take it**. Throttle,
 brake and steering always keep at least one key; the other actions may have none. H, F1,
 Tab, Esc and the F keys cannot be given to an action. An action other than Pause whose key
@@ -684,7 +695,9 @@ screen, the engine hint on the HUD and the telemetry panel's buttons show the ke
 bound.
 
 The keys are saved in `controls.json` under `"keyboard"`, one list of key names per
-action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...):
+action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...;
+`"Mod+"` before a name for the key with Cmd or Ctrl, `"Mod+KeyR"`, which reads as Cmd on
+Apple systems and Ctrl elsewhere, so the file means the same everywhere):
 `{"throttle": ["ArrowUp", "KeyW"], "brake": [...], "steer_left": [...], "steer_right":
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
@@ -877,7 +890,7 @@ It opens on the current car. Its rows:
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
   engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
-- **Neutral** (as N) and **Back to the start** (as Backspace) close the menu and drive on.
+- **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
 
 Closing the menu with MENU again (or B on a controller) lets the game run only if the menu

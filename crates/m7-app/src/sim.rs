@@ -74,7 +74,7 @@ pub struct Sim {
     pub nan_resets: u32,
     /// Physics faults (steps the car model refused, see `m7_physics::Fault`) since start:
     /// should stay 0. While `fault` is set the car is frozen at its last good state until
-    /// it is reset (R / Backspace).
+    /// it is reset (R, or back to the start).
     pub faults: u32,
     pub fault: Option<String>,
     contacts: Vec<ContactForce>,
@@ -958,7 +958,7 @@ mod tests {
     /// body contact point under it, and it settles without a jump. Checked in the lot, at
     /// every named start point outside it (the training area, the Scrub Loop, the Test
     /// Yard) and 6 m on into the piece there (on its slope, ramp, ruts or steps), with
-    /// and without a chosen start (`--at`), for every car in turn; Backspace still goes to
+    /// and without a chosen start (`--at`), for every car in turn; back to the start still goes to
     /// the start.
     #[test]
     fn a_car_change_keeps_the_car_in_place() {
@@ -1008,7 +1008,7 @@ mod tests {
                     sim.car.telemetry().speed
                 );
             }
-            // Backspace: the start (the chosen one when there is one).
+            // Back to the start: the start (the chosen one when there is one).
             sim.reset_to_start();
             assert!(near(pose(&sim), start), "{chosen:?}: {:?}", pose(&sim));
         }
@@ -1048,7 +1048,7 @@ mod tests {
     }
 
     /// On a road scene (when it is baked): a car change keeps the car where it is, off
-    /// the lane too, on the level it was on; Backspace goes to the start.
+    /// the lane too, on the level it was on; back to the start goes to the start.
     #[test]
     fn a_car_change_in_place_on_a_road_scene() {
         let mut sim = Sim::new();

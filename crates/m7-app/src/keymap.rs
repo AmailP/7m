@@ -3,6 +3,12 @@
 //! under `"keyboard"` (with the controller bindings, see `wheel`), by key name: Bevy's
 //! `KeyCode` names such as `"KeyW"` or `"ArrowUp"`.
 //!
+//! A binding may also ask for the command modifier held with its key (`Bind::cmd`): Cmd
+//! on macOS and iOS, Ctrl on Windows and Linux, and in a browser the one of the platform
+//! it runs on. It is saved as `"Mod+KeyR"`, so a `controls.json` means the same on every
+//! platform. While the command modifier is held, a plain key that some action also has
+//! with the modifier does not fire (Cmd-R is back to the start, not also R's reset).
+//!
 //! Some keys are fixed and cannot be given to an action: H and F1 (help), every F key
 //! (F2 drawer, F3 telemetry, F12 screenshot), Tab (drawer) and Esc (quit; it also cancels
 //! a key capture). The telemetry replay keys (Space, arrows, brackets, Home, End) are not
@@ -14,6 +20,77 @@ use serde_json::{Map, Value};
 
 /// Keys per action.
 pub const SLOTS: usize = 2;
+
+/// One binding: a key, alone or with the command modifier held (`cmd_keys`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Bind {
+    pub key: KeyCode,
+    pub cmd: bool,
+}
+
+impl Bind {
+    /// The key alone.
+    pub const fn key(key: KeyCode) -> Bind {
+        Bind { key, cmd: false }
+    }
+
+    /// The key with the command modifier.
+    pub const fn cmd(key: KeyCode) -> Bind {
+        Bind { key, cmd: true }
+    }
+}
+
+impl From<KeyCode> for Bind {
+    fn from(key: KeyCode) -> Bind {
+        Bind::key(key)
+    }
+}
+
+/// Whether the command modifier is the Cmd (Super) key: on macOS and iOS, and in a
+/// browser on an Apple system (from the browser's user agent); else it is Ctrl.
+pub fn cmd_is_super() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        static APPLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *APPLE.get_or_init(|| {
+            web_sys::window()
+                .and_then(|w| w.navigator().user_agent().ok())
+                .is_some_and(|ua| ["Mac", "iPhone", "iPad"].iter().any(|n| ua.contains(n)))
+        })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        cfg!(any(target_os = "macos", target_os = "ios"))
+    }
+}
+
+/// The two keys of the command modifier here (left and right).
+pub fn cmd_keys() -> [KeyCode; 2] {
+    if cmd_is_super() {
+        [KeyCode::SuperLeft, KeyCode::SuperRight]
+    } else {
+        [KeyCode::ControlLeft, KeyCode::ControlRight]
+    }
+}
+
+/// The command modifier's name here: "Cmd" or "Ctrl".
+pub fn cmd_name() -> &'static str {
+    if cmd_is_super() {
+        "Cmd"
+    } else {
+        "Ctrl"
+    }
+}
+
+/// Whether `k` is one of the command modifier's keys here.
+pub fn is_cmd_key(k: KeyCode) -> bool {
+    cmd_keys().contains(&k)
+}
+
+/// Whether the command modifier is held.
+pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
+    input.any_pressed(cmd_keys())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -182,8 +259,15 @@ impl Action {
     }
 
     /// The default keys.
-    pub fn defaults(self) -> [Option<KeyCode>; SLOTS] {
+    pub fn defaults(self) -> [Option<Bind>; SLOTS] {
         use KeyCode as K;
+        if self == Action::Restart {
+            // Cmd-R (Ctrl-R off Apple systems): R's reset with the modifier. In a browser
+            // also Backspace, should the browser keep Cmd-R / Ctrl-R (page reload) for
+            // itself; the game asks it not to (the canvas's key events are not passed on).
+            let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Backspace));
+            return [Some(Bind::cmd(K::KeyR)), web];
+        }
         let (a, b) = match self {
             Action::Throttle => (K::ArrowUp, Some(K::KeyW)),
             Action::Brake => (K::ArrowDown, Some(K::KeyS)),
@@ -196,7 +280,7 @@ impl Action {
             Action::Engine => (K::KeyL, None),
             Action::Aids => (K::KeyT, None),
             Action::Reset => (K::KeyR, None),
-            Action::Restart => (K::Backspace, None),
+            Action::Restart => unreachable!("above"),
             Action::NextScene => (K::KeyG, None),
             Action::Camera => (K::KeyC, None),
             Action::Flex => (K::KeyF, None),
@@ -212,7 +296,14 @@ impl Action {
             // Y: free, by T and U above the driving keys.
             Action::RestartRun => (K::KeyY, None),
         };
-        [Some(a), b]
+        [Some(Bind::key(a)), b.map(Bind::key)]
+    }
+
+    /// Defaults this action had before (a saved file holding exactly these was saved with
+    /// the defaults of its day and gets today's): back to the start was Backspace until
+    /// it became Cmd-R / Ctrl-R.
+    fn old_defaults(self) -> Option<[Option<Bind>; SLOTS]> {
+        (self == Action::Restart).then_some([Some(Bind::key(KeyCode::Backspace)), None])
     }
 }
 
@@ -497,6 +588,51 @@ pub fn parse_key(s: &str) -> Option<KeyCode> {
     NAMED.iter().copied().find(|k| format!("{k:?}") == s)
 }
 
+/// The prefix of a binding with the command modifier in `controls.json`.
+const MOD: &str = "Mod+";
+
+/// A binding's name in `controls.json`: the key's name, `"Mod+"` before it with the
+/// command modifier.
+pub fn bind_name(b: Bind) -> Option<String> {
+    key_name(b.key).map(|n| if b.cmd { format!("{MOD}{n}") } else { n })
+}
+
+pub fn parse_bind(s: &str) -> Option<Bind> {
+    match s.strip_prefix(MOD) {
+        Some(n) => parse_key(n).filter(|k| !is_cmd_key_any(*k)).map(Bind::cmd),
+        None => parse_key(s).map(Bind::key),
+    }
+}
+
+/// A Ctrl or Cmd (Super) key, on any platform (no binding puts the modifier on one).
+fn is_cmd_key_any(k: KeyCode) -> bool {
+    use KeyCode as K;
+    matches!(
+        k,
+        K::ControlLeft | K::ControlRight | K::SuperLeft | K::SuperRight
+    )
+}
+
+/// A binding's keycap label: the key's (`cap_label`), "Cmd+" or "Ctrl+" before it with
+/// the command modifier.
+pub fn bind_cap(b: Bind) -> String {
+    with_cmd(b, cap_label(b.key))
+}
+
+/// A binding's name for a sentence: the key's (`text_label`), "Cmd+" or "Ctrl+" before
+/// it with the command modifier.
+pub fn bind_text(b: Bind) -> String {
+    with_cmd(b, text_label(b.key))
+}
+
+fn with_cmd(b: Bind, s: String) -> String {
+    if b.cmd {
+        format!("{}+{s}", cmd_name())
+    } else {
+        s
+    }
+}
+
 // Arrow keys as keycap labels: the help card and the drawer draw them as triangles (the
 // HUD font has no arrow glyphs).
 pub const CAP_UP: &str = "up";
@@ -588,7 +724,7 @@ pub fn text_label(k: KeyCode) -> String {
 /// Why a key cannot be given to an action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// H, F1, every F key, Tab, Esc.
+    /// H, F1, every F key, Tab, Esc (with the command modifier too).
     Fixed(KeyCode),
     /// A key without a stable name (cannot be saved).
     Unnamed,
@@ -618,7 +754,7 @@ pub enum Outcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyMap {
-    pub binds: [[Option<KeyCode>; SLOTS]; NACT],
+    pub binds: [[Option<Bind>; SLOTS]; NACT],
 }
 
 impl Default for KeyMap {
@@ -630,48 +766,70 @@ impl Default for KeyMap {
 }
 
 impl KeyMap {
-    /// An action's keys, in slot order.
-    pub fn keys(&self, a: Action) -> impl Iterator<Item = KeyCode> + '_ {
+    /// An action's bindings, in slot order.
+    pub fn bound(&self, a: Action) -> impl Iterator<Item = Bind> + '_ {
         self.binds[a.idx()].iter().flatten().copied()
     }
 
+    /// An action's keys, in slot order (without their modifier; the tests' shorthand).
+    #[cfg(test)]
+    pub fn keys(&self, a: Action) -> impl Iterator<Item = KeyCode> + '_ {
+        self.bound(a).map(|b| b.key)
+    }
+
     pub fn count(&self, a: Action) -> usize {
-        self.keys(a).count()
+        self.bound(a).count()
     }
 
-    /// Any of the action's keys held.
+    /// Whether the modifier state lets binding `b` act: with the command modifier held
+    /// for a `cmd` binding; for a plain one, unless the modifier is held and some action
+    /// has the same key with it (so Cmd-R does not also fire R).
+    fn modifier_fits(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
+        let held = cmd_held(input);
+        if b.cmd {
+            held
+        } else {
+            !(held && self.owner(Bind::cmd(b.key)).is_some())
+        }
+    }
+
+    /// Any of the action's keys held (with its modifier).
     pub fn pressed(&self, input: &ButtonInput<KeyCode>, a: Action) -> bool {
-        self.keys(a).any(|k| input.pressed(k))
+        self.bound(a)
+            .any(|b| input.pressed(b.key) && self.modifier_fits(input, b))
     }
 
-    /// Any of the action's keys pressed this frame (`skip`: keys that do not count now).
+    /// Any of the action's keys pressed this frame, with its modifier (`skip`: keys that
+    /// do not count now).
     pub fn just_pressed(
         &self,
         input: &ButtonInput<KeyCode>,
         a: Action,
         skip: impl Fn(KeyCode) -> bool,
     ) -> bool {
-        self.keys(a).any(|k| input.just_pressed(k) && !skip(k))
+        self.bound(a)
+            .any(|b| input.just_pressed(b.key) && !skip(b.key) && self.modifier_fits(input, b))
     }
 
-    /// The action holding `k` (and its slot).
-    pub fn owner(&self, k: KeyCode) -> Option<(Action, usize)> {
+    /// The action holding binding `b` (and its slot).
+    pub fn owner(&self, b: impl Into<Bind>) -> Option<(Action, usize)> {
+        let b = b.into();
         Action::ALL.iter().find_map(|&a| {
             self.binds[a.idx()]
                 .iter()
-                .position(|s| *s == Some(k))
+                .position(|s| *s == Some(b))
                 .map(|i| (a, i))
         })
     }
 
-    /// The keycap labels of an action ("up", "W").
+    /// The keycap labels of an action ("up", "W", "Cmd+R").
     pub fn caps(&self, a: Action) -> Vec<String> {
-        self.keys(a).map(cap_label).collect()
+        self.bound(a).map(bind_cap).collect()
     }
 
-    /// The action's keys for a sentence: "R", "K or E", "unbound".
+    /// The action's keys for a sentence: "R", "K or E", "Ctrl+R", "unbound".
     pub fn label(&self, a: Action) -> String {
-        let v: Vec<String> = self.keys(a).map(text_label).collect();
+        let v: Vec<String> = self.bound(a).map(bind_text).collect();
         if v.is_empty() {
             "unbound".into()
         } else {
@@ -681,7 +839,7 @@ impl KeyMap {
 
     /// The first key's label, for a short hint such as "(P)" (`None` if unbound).
     pub fn first(&self, a: Action) -> Option<String> {
-        self.keys(a).next().map(text_label)
+        self.bound(a).next().map(bind_text)
     }
 
     /// " (P)" with the action's first key, empty when it has none (button and HUD hints).
@@ -691,7 +849,7 @@ impl KeyMap {
 
     /// Whether the replay should act on `k`: a replay key, not bound to Pause (Pause wins).
     pub fn replay_uses(&self, k: KeyCode) -> bool {
-        is_replay_key(k) && !self.keys(Action::Pause).any(|x| x == k)
+        is_replay_key(k) && !self.bound(Action::Pause).any(|x| x == Bind::key(k))
     }
 
     /// Move a key in slot 1 to an empty slot 0.
@@ -702,14 +860,21 @@ impl KeyMap {
         }
     }
 
-    /// A key pressed while capturing `slot` of `a`. Refuses fixed and unnamed keys and,
-    /// for a key another action holds, asks for a confirmation (`Outcome::Conflict`)
-    /// unless that key is the other action's last driving key (refused).
-    pub fn assign(&mut self, a: Action, slot: usize, k: KeyCode) -> Result<Outcome, Refusal> {
-        if is_fixed(k) {
-            return Err(Refusal::Fixed(k));
+    /// A key (with or without the command modifier) pressed while capturing `slot` of
+    /// `a`. Refuses fixed and unnamed keys and, for a binding another action holds, asks
+    /// for a confirmation (`Outcome::Conflict`) unless that is the other action's last
+    /// driving key (refused).
+    pub fn assign(
+        &mut self,
+        a: Action,
+        slot: usize,
+        k: impl Into<Bind>,
+    ) -> Result<Outcome, Refusal> {
+        let k = k.into();
+        if is_fixed(k.key) {
+            return Err(Refusal::Fixed(k.key));
         }
-        if key_name(k).is_none() {
+        if bind_name(k).is_none() || k.cmd && is_cmd_key_any(k.key) {
             return Err(Refusal::Unnamed);
         }
         match self.owner(k) {
@@ -731,11 +896,12 @@ impl KeyMap {
 
     /// The confirmed takeover: `k` leaves the action that had it and goes to `slot` of
     /// `a`. The same checks as `assign`.
-    pub fn take_over(&mut self, a: Action, slot: usize, k: KeyCode) -> Result<(), Refusal> {
-        if is_fixed(k) {
-            return Err(Refusal::Fixed(k));
+    pub fn take_over(&mut self, a: Action, slot: usize, k: impl Into<Bind>) -> Result<(), Refusal> {
+        let k = k.into();
+        if is_fixed(k.key) {
+            return Err(Refusal::Fixed(k.key));
         }
-        if key_name(k).is_none() {
+        if bind_name(k).is_none() || k.cmd && is_cmd_key_any(k.key) {
             return Err(Refusal::Unnamed);
         }
         if let Some((o, i)) = self.owner(k) {
@@ -771,13 +937,13 @@ impl KeyMap {
         *self == KeyMap::default()
     }
 
-    /// `{"throttle": ["ArrowUp", "KeyW"], ...}`
+    /// `{"throttle": ["ArrowUp", "KeyW"], "back_to_start": ["Mod+KeyR"], ...}`
     pub fn to_json(&self) -> Value {
         let mut m = Map::new();
         for a in Action::ALL {
             let v: Vec<Value> = self
-                .keys(a)
-                .filter_map(key_name)
+                .bound(a)
+                .filter_map(bind_name)
                 .map(Value::String)
                 .collect();
             m.insert(a.key().into(), Value::Array(v));
@@ -786,20 +952,21 @@ impl KeyMap {
     }
 
     /// Per action: its saved keys, or its defaults when the entry is missing, is not a
-    /// list of at most two known key names, names a fixed key, or leaves a driving action
-    /// without a key. A key saved for two actions stays with the first (in `Action::ALL`
+    /// list of at most two known key names, names a fixed key, leaves a driving action
+    /// without a key, or is exactly an earlier default (`old_defaults`: Backspace for back
+    /// to the start). A key saved for two actions stays with the first (in `Action::ALL`
     /// order).
     pub fn from_json(v: &Value) -> KeyMap {
         let mut m = KeyMap::default();
-        let parse = |a: Action| -> Option<[Option<KeyCode>; SLOTS]> {
+        let parse = |a: Action| -> Option<[Option<Bind>; SLOTS]> {
             let arr = v.get(a.key())?.as_array()?;
             if arr.len() > SLOTS {
                 return None;
             }
             let mut out = [None; SLOTS];
             for (i, x) in arr.iter().enumerate() {
-                let k = parse_key(x.as_str()?)?;
-                if is_fixed(k) {
+                let k = parse_bind(x.as_str()?)?;
+                if is_fixed(k.key) {
                     return None;
                 }
                 out[i] = Some(k);
@@ -807,9 +974,12 @@ impl KeyMap {
             if a.driving() && out.iter().all(|k| k.is_none()) {
                 return None;
             }
+            if a.old_defaults() == Some(out) {
+                return None;
+            }
             Some(out)
         };
-        let mut taken: Vec<KeyCode> = Vec::new();
+        let mut taken: Vec<Bind> = Vec::new();
         for a in Action::ALL {
             let mut b = parse(a).unwrap_or_else(|| a.defaults());
             if b[0] == b[1] {
@@ -841,7 +1011,8 @@ mod tests {
     #[test]
     fn defaults_are_the_approved_layout() {
         let m = KeyMap::default();
-        let want: [(Action, &[KeyCode]); NACT] = [
+        // (Back to the start, with its modifier, below.)
+        let want: [(Action, &[KeyCode]); NACT - 1] = [
             (Action::Throttle, &[K::ArrowUp, K::KeyW]),
             (Action::Brake, &[K::ArrowDown, K::KeyS]),
             (Action::SteerLeft, &[K::ArrowLeft, K::KeyA]),
@@ -851,7 +1022,6 @@ mod tests {
             (Action::ShiftDown, &[K::KeyM, K::KeyQ]),
             (Action::Neutral, &[K::KeyN]),
             (Action::Reset, &[K::KeyR]),
-            (Action::Restart, &[K::Backspace]),
             (Action::NextScene, &[K::KeyG]),
             (Action::Camera, &[K::KeyC]),
             (Action::Body, &[K::KeyB]),
@@ -867,11 +1037,21 @@ mod tests {
             (Action::RestartRun, &[K::KeyY]),
         ];
         for (a, ks) in want {
-            assert_eq!(m.keys(a).collect::<Vec<_>>(), ks, "{a:?}");
+            assert_eq!(
+                m.bound(a).collect::<Vec<_>>(),
+                ks.iter().map(|&k| Bind::key(k)).collect::<Vec<_>>(),
+                "{a:?}"
+            );
         }
-        // Every action once, no key twice, no fixed key.
-        let mut all: Vec<KeyCode> = Action::ALL.iter().flat_map(|&a| m.keys(a)).collect();
-        assert!(all.iter().all(|&k| !is_fixed(k)));
+        // Back to the start: Cmd-R (Ctrl-R off Apple systems); in a browser Backspace too.
+        let mut restart = vec![Bind::cmd(K::KeyR)];
+        if cfg!(target_arch = "wasm32") {
+            restart.push(Bind::key(K::Backspace));
+        }
+        assert_eq!(m.bound(Action::Restart).collect::<Vec<_>>(), restart);
+        // Every action once, no binding twice, no fixed key.
+        let mut all: Vec<Bind> = Action::ALL.iter().flat_map(|&a| m.bound(a)).collect();
+        assert!(all.iter().all(|k| !is_fixed(k.key)));
         let n = all.len();
         all.sort();
         all.dedup();
@@ -901,6 +1081,89 @@ mod tests {
         let m = KeyMap::default();
         assert_eq!(m.label(Action::ShiftUp), "K or E");
         assert_eq!(m.first(Action::Pause).as_deref(), Some("P"));
+        let c = cmd_name();
+        assert_eq!(m.first(Action::Restart), Some(format!("{c}+R")));
+        assert_eq!(bind_cap(Bind::cmd(K::ArrowUp)), format!("{c}+{CAP_UP}"));
+        assert_eq!(bind_name(Bind::cmd(K::KeyR)).as_deref(), Some("Mod+KeyR"));
+        assert_eq!(parse_bind("Mod+KeyR"), Some(Bind::cmd(K::KeyR)));
+        assert_eq!(parse_bind("KeyR"), Some(Bind::key(K::KeyR)));
+        assert_eq!(parse_bind("Mod+ControlLeft"), None);
+        assert_eq!(parse_bind("Mod+Bogus"), None);
+    }
+
+    /// Cmd-R / Ctrl-R is back to the start and not R's reset; R alone is the reset; the
+    /// modifier held with a key no action has with it leaves that key alone.
+    #[test]
+    fn the_command_modifier() {
+        let m = KeyMap::default();
+        let cmd = cmd_keys()[1];
+        let mut input = ButtonInput::<KeyCode>::default();
+        input.press(K::KeyR);
+        assert!(m.just_pressed(&input, Action::Reset, |_| false));
+        assert!(!m.just_pressed(&input, Action::Restart, |_| false));
+        input.release(K::KeyR);
+        input.clear();
+        input.press(cmd);
+        input.clear();
+        input.press(K::KeyR);
+        assert!(m.just_pressed(&input, Action::Restart, |_| false));
+        assert!(!m.just_pressed(&input, Action::Reset, |_| false));
+        input.press(K::KeyO);
+        assert!(m.just_pressed(&input, Action::Car, |_| false));
+        assert!(m.pressed(&input, Action::Restart) && !m.pressed(&input, Action::Reset));
+        // The other platform's modifier is a plain key here.
+        let other = if cmd_is_super() {
+            K::ControlLeft
+        } else {
+            K::SuperLeft
+        };
+        let mut input = ButtonInput::<KeyCode>::default();
+        input.press(other);
+        input.press(K::KeyR);
+        assert!(m.just_pressed(&input, Action::Reset, |_| false));
+        assert!(!m.just_pressed(&input, Action::Restart, |_| false));
+        // A binding with the modifier is its own: R and Cmd-R do not conflict.
+        let mut m = KeyMap::default();
+        assert_eq!(m.owner(Bind::cmd(K::KeyR)), Some((Action::Restart, 0)));
+        assert_eq!(m.owner(K::KeyR), Some((Action::Reset, 0)));
+        assert_eq!(
+            m.assign(Action::Camera, 1, Bind::cmd(K::KeyC)),
+            Ok(Outcome::Bound)
+        );
+        assert_eq!(
+            m.assign(Action::Camera, 1, Bind::cmd(K::Tab)),
+            Err(Refusal::Fixed(K::Tab))
+        );
+        assert_eq!(
+            m.assign(Action::Body, 1, Bind::cmd(K::ControlLeft)),
+            Err(Refusal::Unnamed)
+        );
+    }
+
+    /// A saved file from before: back to the start saved as Backspace (then its default)
+    /// gets today's default; any other choice is kept, and a saved Cmd-R loads.
+    #[test]
+    fn old_backspace_default_moves_to_the_new_one() {
+        let m = KeyMap::from_json(&json!({"back_to_start": ["Backspace"], "reset": ["KeyR"]}));
+        assert_eq!(m, KeyMap::default());
+        let m = KeyMap::from_json(&json!({"back_to_start": ["Backspace", "KeyZ"]}));
+        assert_eq!(
+            m.bound(Action::Restart).collect::<Vec<_>>(),
+            [Bind::key(K::Backspace), Bind::key(K::KeyZ)]
+        );
+        let m = KeyMap::from_json(&json!({"back_to_start": ["Mod+KeyZ"]}));
+        assert_eq!(
+            m.bound(Action::Restart).collect::<Vec<_>>(),
+            [Bind::cmd(K::KeyZ)]
+        );
+        assert_eq!(
+            KeyMap::from_json(&KeyMap::default().to_json()),
+            KeyMap::default()
+        );
+        assert_eq!(
+            KeyMap::default().to_json()["back_to_start"][0],
+            json!("Mod+KeyR")
+        );
     }
 
     #[test]
@@ -971,7 +1234,7 @@ mod tests {
         assert_eq!(m.count(Action::Camera), 0);
         // A free key binds at once; into slot 1 of an empty action it lands in slot 0.
         assert_eq!(m.assign(Action::Camera, 1, K::KeyU), Ok(Outcome::Bound));
-        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyU), None]);
+        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyU.into()), None]);
         // Its own key again: nothing to do.
         assert_eq!(m.assign(Action::Camera, 0, K::KeyU), Ok(Outcome::Bound));
         // A driving action's second key can be taken; it keeps the other.
@@ -1031,7 +1294,7 @@ mod tests {
         }
         // Extras may be left without a key; clearing slot 0 moves slot 1 up.
         assert_eq!(m.clear(Action::ShiftUp, 0), Ok(()));
-        assert_eq!(m.binds[Action::ShiftUp.idx()], [Some(K::KeyE), None]);
+        assert_eq!(m.binds[Action::ShiftUp.idx()], [Some(K::KeyE.into()), None]);
         assert_eq!(m.clear(Action::ShiftUp, 0), Ok(()));
         assert_eq!(m.count(Action::ShiftUp), 0);
         assert_eq!(m.clear(Action::Handbrake, 0), Ok(()));

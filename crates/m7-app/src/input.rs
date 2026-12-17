@@ -691,6 +691,19 @@ mod tests {
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
     }
 
+    /// One frame with key `k` just pressed while the command modifier is held (Cmd-R on
+    /// macOS, Ctrl-R elsewhere: back to the start).
+    fn press_cmd(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let cmd = crate::keymap::cmd_keys()[0];
+        w.resource_mut::<ButtonInput<KeyCode>>().press(cmd);
+        w.resource_mut::<ButtonInput<KeyCode>>().clear();
+        w.resource_mut::<ButtonInput<KeyCode>>().press(k);
+        w.run_system_once(super::gather_input).unwrap();
+        w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    }
+
     /// The car away from the start, and a cone knocked over (moved 3 m up).
     fn moved() -> crate::sim::Sim {
         let mut sim = crate::sim::Sim::new();
@@ -716,11 +729,12 @@ mod tests {
                 .all(|(a, b)| (a.x - b.x).norm() < 1e-9)
     }
 
-    // Characterisation of the G and Backspace paths, written before they were moved into
-    // `choose_scene` and `back_to_start` (they pin what the keys did).
+    // Characterisation of the G and back-to-the-start paths, written before they were moved
+    // into `choose_scene` and `back_to_start` (they pin what the keys did; back to the
+    // start was Backspace then, Cmd-R / Ctrl-R now).
 
     /// O: the next car where this one stands, facing the same way; the cones stay as they
-    /// lie; Backspace still goes to the start.
+    /// lie; back to the start (Cmd-R / Ctrl-R) still goes to the start.
     #[test]
     fn o_key_takes_the_next_car_in_place() {
         let mut w = world(moved());
@@ -747,23 +761,20 @@ mod tests {
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next().next());
         assert!(!at_start(sim));
-        press(&mut w, bevy::prelude::KeyCode::Backspace);
+        press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert!(at_start(sim), "Backspace: back to the start");
+        assert!(at_start(sim), "Cmd-R / Ctrl-R: back to the start");
         assert!(cones_back(sim));
     }
 
     #[test]
-    fn o_g_and_backspace_hold_still_while_paused() {
+    fn o_g_and_back_to_the_start_hold_still_while_paused() {
         let mut w = world(moved());
         w.resource_mut::<crate::UiFlags>().paused = true;
-        for k in [
-            bevy::prelude::KeyCode::KeyO,
-            bevy::prelude::KeyCode::KeyG,
-            bevy::prelude::KeyCode::Backspace,
-        ] {
+        for k in [bevy::prelude::KeyCode::KeyO, bevy::prelude::KeyCode::KeyG] {
             press(&mut w, k);
         }
+        press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
         assert_eq!(sim.scene, SceneId::Lot);
@@ -822,14 +833,23 @@ mod tests {
         );
     }
 
+    /// Cmd-R (Ctrl-R off Apple systems) puts the car and the cones back at the start,
+    /// and is not also R's reset in place; Backspace does nothing now (outside a browser).
     #[test]
-    fn backspace_puts_car_and_cones_back_at_the_start() {
+    fn cmd_r_puts_car_and_cones_back_at_the_start() {
         let mut w = world(moved());
+        let resets = w.resource::<crate::SimRes>().0.resets;
         press(&mut w, bevy::prelude::KeyCode::Backspace);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.resets, resets, "Backspace: nothing");
+        assert!(!at_start(sim));
+        press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
         assert!(at_start(sim));
         assert!(cones_back(sim));
+        // One teleport: the start's, not also R's reset (which would count two).
+        assert_eq!(sim.resets, resets.wrapping_add(1));
     }
 
     /// G goes to the next available scene (the road when it is baked, else the lot again)
