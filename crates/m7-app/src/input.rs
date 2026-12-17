@@ -48,11 +48,12 @@ pub(crate) fn gather_input(
     mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
-    // (One parameter for the three: a system takes at most 16.)
-    (touch, menu, mut run_ask): (
+    // (One parameter for these: a system takes at most 16.)
+    (touch, menu, mut run_ask, mut minimap): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
         ResMut<crate::course_run::RestartAsk>,
+        ResMut<crate::minimap::MinimapMode>,
     ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
@@ -104,6 +105,8 @@ pub(crate) fn gather_input(
     let mut neutral = just(Action::Neutral);
     let mut lever = just(Action::Transfer);
     let mut restart_run = just(Action::RestartRun);
+    let mut sunroof = just(Action::Sunroof);
+    let mut map_toggle = just(Action::Minimap);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel
@@ -153,10 +156,14 @@ pub(crate) fn gather_input(
         // menu, `touch_menu`, whose Help row is the help.)
         help |= pad.just_pressed(GamepadButton::Start) && !touch.0.enabled;
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
-        // D-pad down: the 4x4 lever (the D-pad has nothing else).
+        // D-pad down: the 4x4 lever.
         lever |= pad.just_pressed(GamepadButton::DPadDown);
         // D-pad up: restart the timed run (circuit, yard).
         restart_run |= pad.just_pressed(GamepadButton::DPadUp);
+        // D-pad left: the sunroof (city car), as J.
+        sunroof |= pad.just_pressed(GamepadButton::DPadLeft);
+        // D-pad right: the minimap near / wide / off.
+        map_toggle |= pad.just_pressed(GamepadButton::DPadRight);
         // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
         let ry = pad.get(GamepadAxis::RightStickY).unwrap_or(0.0);
         if !*rstick_held && ry.abs() > 0.6 {
@@ -270,14 +277,14 @@ pub(crate) fn gather_input(
         next_engine(&mut sim.0);
     }
     if just(Action::Car) && !flags.paused {
-        // Next car, rebuilt at the scene's start; the choice is saved for the next run.
+        // Next car, where this one stands; the choice is saved for the next run.
         let next = sim.0.kind.next();
         if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
             warn!("{e}");
         }
     }
-    // (The touch layer's ROOF button: the same.)
-    if just(Action::Sunroof) || touch.0.sunroof {
+    // (The gamepad's d-pad left and the touch layer's ROOF button: the same.)
+    if sunroof || touch.0.sunroof {
         open_close_sunroof(&sim.0, choice.persist);
     }
     if just(Action::NextScene) && !flags.paused {
@@ -300,6 +307,9 @@ pub(crate) fn gather_input(
     if just(Action::Mute) {
         engine_sound(audio.as_deref_mut());
     }
+    if map_toggle {
+        *minimap = minimap.next();
+    }
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
     // do not quit themselves.)
     if crate::help::can_quit() && fixed(&[KeyCode::Escape]) {
@@ -311,10 +321,10 @@ fn scene_msg_now(time: &Time) -> f64 {
     time.elapsed_secs_f64()
 }
 
-/// Car `kind`, rebuilt at the scene's start (cones back), its choice saved for the next
-/// run unless `persist` is off (tool runs). The same car does nothing. The next-car key,
-/// the drawer's car row and the touch menu come here; an error is the save's, the car is
-/// changed all the same.
+/// Car `kind` where the old one stands, same heading, stopped (`Sim::change_car_in_place`),
+/// its choice saved for the next run unless `persist` is off (tool runs). The same car
+/// does nothing. The next-car key, the drawer's car row and the touch menu come here; an
+/// error is the save's, the car is changed all the same.
 pub(crate) fn choose_car(
     sim: &mut crate::sim::Sim,
     kind: crate::cars::CarKind,
@@ -323,7 +333,7 @@ pub(crate) fn choose_car(
     if sim.kind == kind {
         return Ok(());
     }
-    sim.set_car(kind);
+    sim.change_car_in_place(kind);
     info!("car: {}", kind.label());
     if persist {
         crate::cars::save_to(&crate::cars::file(), kind)?;
@@ -594,11 +604,59 @@ fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
     }
 }
 
+static AUTODRIVE_REVERSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--autodrive-reverse`: the script backs the car straight up instead.
+pub fn set_autodrive_reverse(on: bool) {
+    AUTODRIVE_REVERSE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `--autodrive-reverse` (pictures of the reverse view): select reverse, one gear down at
+/// a time once the car is still, then back straight up at a parking pace, the throttle and
+/// brake on a simple speed loop. A picture tool, not a driver model: every figure below
+/// is an estimate, set by eye on the roadster and the lot's asphalt.
+fn autodrive_reverse(sim: &mut crate::sim::Sim) -> RawInput {
+    // Target speed backwards [m/s] (a parking pace, about 5 km/h).
+    const PACE: f64 = 1.5;
+    // Held still for the gear changes: below this speed [m/s], a shift every 30 ticks
+    // (0.5 s at 60 Hz, time for a change), on this much brake.
+    const STILL: f64 = 0.2;
+    const HOLD_BRAKE: f64 = 0.3;
+    // Speed loop: throttle per m/s of error plus a base that keeps the car rolling at idle
+    // load, brake per m/s over the pace, both capped to keep the start gentle.
+    const THR_GAIN: f64 = 0.4;
+    const THR_BASE: f64 = 0.15;
+    const BRK_GAIN: f64 = 0.5;
+    const CAP: f64 = 0.6;
+    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    let mut r = RawInput {
+        direct_pedals: true,
+        ..Default::default()
+    };
+    if gear >= 0 {
+        if speed.abs() < STILL && sim.ticks % 30 == 0 && !sim.shift_busy() {
+            sim.queue_shift(false);
+        }
+        r.brake = HOLD_BRAKE;
+        return r;
+    }
+    let err = -PACE - speed;
+    if err < 0.0 {
+        r.throttle = (-err * THR_GAIN + THR_BASE).clamp(0.0, CAP);
+    } else {
+        r.brake = (err * BRK_GAIN).clamp(0.0, CAP);
+    }
+    r
+}
+
 /// Scripted driving for `--autodrive` (demo / screenshots): pull away, take second, turn
 /// in and hold a power slide on the throttle with opposite lock. Inputs go in directly,
 /// like a steering wheel and pedals (no shaping, no aids). On a road scene: follow the
 /// road instead (`autodrive_road`).
 pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
+    if AUTODRIVE_REVERSE.load(std::sync::atomic::Ordering::Relaxed) {
+        return autodrive_reverse(sim);
+    }
     if let Some(road) = sim.road.clone() {
         return autodrive_road(sim, &road);
     }
@@ -679,6 +737,7 @@ mod tests {
         w.insert_resource(crate::touch_view::TouchFrameRes::default());
         w.init_resource::<crate::touch_menu::TouchMenu>();
         w.init_resource::<crate::course_run::RestartAsk>();
+        w.init_resource::<crate::minimap::MinimapMode>();
         w
     }
 
@@ -686,6 +745,19 @@ mod tests {
     fn press(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
+        w.resource_mut::<ButtonInput<KeyCode>>().press(k);
+        w.run_system_once(super::gather_input).unwrap();
+        w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    }
+
+    /// One frame with key `k` just pressed while the command modifier is held (Cmd-R on
+    /// macOS, Ctrl-R elsewhere: back to the start).
+    fn press_cmd(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let cmd = crate::keymap::cmd_keys()[0];
+        w.resource_mut::<ButtonInput<KeyCode>>().press(cmd);
+        w.resource_mut::<ButtonInput<KeyCode>>().clear();
         w.resource_mut::<ButtonInput<KeyCode>>().press(k);
         w.run_system_once(super::gather_input).unwrap();
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
@@ -716,33 +788,52 @@ mod tests {
                 .all(|(a, b)| (a.x - b.x).norm() < 1e-9)
     }
 
-    // Characterisation of the O, G and Backspace paths, written before they were moved
-    // into `choose_car`, `choose_scene` and `back_to_start` (they pin what the keys did).
+    // Characterisation of the G and back-to-the-start paths, written before they were moved
+    // into `choose_scene` and `back_to_start` (they pin what the keys did; back to the
+    // start was Backspace then, Cmd-R / Ctrl-R now).
 
+    /// O: the next car where this one stands, facing the same way; the cones stay as they
+    /// lie; back to the start (Cmd-R / Ctrl-R) still goes to the start.
     #[test]
-    fn o_key_takes_the_next_car_at_the_start() {
+    fn o_key_takes_the_next_car_in_place() {
         let mut w = world(moved());
+        let before = w.resource::<crate::SimRes>().0.car.chassis_pose();
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next());
-        assert!(at_start(sim), "the new car starts at the scene's start");
-        assert!(cones_back(sim), "the cones are put back");
+        let after = sim.car.chassis_pose();
+        let d = after.translation.vector - before.translation.vector;
+        assert!(
+            d.x.hypot(d.z) < 1e-6,
+            "the new car stands where the old one stood"
+        );
+        // (The heading: the new car stands at its own rest pitch and roll.)
+        let yaw = |q: &m7_physics::nalgebra::UnitQuaternion<f64>| {
+            let f = q * m7_physics::nalgebra::Vector3::x();
+            (-f.z).atan2(f.x)
+        };
+        let d = yaw(&after.rotation) - yaw(&before.rotation);
+        assert!(d.sin().abs() < 1e-3 && d.cos() > 0.0, "same heading");
+        assert!(!at_start(sim));
+        assert!(!cones_back(sim), "the cones stay as they lie");
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next().next());
+        assert!(!at_start(sim));
+        press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert!(at_start(sim), "Cmd-R / Ctrl-R: back to the start");
+        assert!(cones_back(sim));
     }
 
     #[test]
-    fn o_g_and_backspace_hold_still_while_paused() {
+    fn o_g_and_back_to_the_start_hold_still_while_paused() {
         let mut w = world(moved());
         w.resource_mut::<crate::UiFlags>().paused = true;
-        for k in [
-            bevy::prelude::KeyCode::KeyO,
-            bevy::prelude::KeyCode::KeyG,
-            bevy::prelude::KeyCode::Backspace,
-        ] {
+        for k in [bevy::prelude::KeyCode::KeyO, bevy::prelude::KeyCode::KeyG] {
             press(&mut w, k);
         }
+        press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
         assert_eq!(sim.scene, SceneId::Lot);
@@ -770,10 +861,15 @@ mod tests {
 
     /// One frame with the controller's Start (Menu) button just pressed on a pad entity.
     fn press_start(w: &mut bevy::prelude::World) {
+        press_pad(w, bevy::prelude::GamepadButton::Start);
+    }
+
+    /// One frame with a controller button just pressed on a pad entity.
+    fn press_pad(w: &mut bevy::prelude::World, b: bevy::prelude::GamepadButton) {
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut pad = Gamepad::default();
-        pad.digital_mut().press(GamepadButton::Start);
+        pad.digital_mut().press(b);
         let e = w.spawn(pad).id();
         w.run_system_once(super::gather_input).unwrap();
         w.despawn(e);
@@ -801,14 +897,23 @@ mod tests {
         );
     }
 
+    /// Cmd-R (Ctrl-R off Apple systems) puts the car and the cones back at the start,
+    /// and is not also R's reset in place; Backspace does nothing now (outside a browser).
     #[test]
-    fn backspace_puts_car_and_cones_back_at_the_start() {
+    fn cmd_r_puts_car_and_cones_back_at_the_start() {
         let mut w = world(moved());
+        let resets = w.resource::<crate::SimRes>().0.resets;
         press(&mut w, bevy::prelude::KeyCode::Backspace);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.resets, resets, "Backspace: nothing");
+        assert!(!at_start(sim));
+        press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
         assert!(at_start(sim));
         assert!(cones_back(sim));
+        // One teleport: the start's, not also R's reset (which would count two).
+        assert_eq!(sim.resets, resets.wrapping_add(1));
     }
 
     /// G goes to the next available scene (the road when it is baked, else the lot again)
@@ -888,6 +993,30 @@ mod tests {
         cars::set_city_sunroof(was);
     }
 
+    /// The gamepad's d-pad left goes the J key's way.
+    #[test]
+    fn dpad_left_works_the_sunroof_as_j_does() {
+        use crate::cars::{self, CarKind};
+        use bevy::prelude::GamepadButton;
+        let _lock = cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let was = cars::city_sunroof_open();
+        let mut w = world(sim_with(CarKind::CityCar));
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert_eq!(cars::city_sunroof_open(), !was);
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert_eq!(cars::city_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Roadster));
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert_eq!(
+            cars::city_sunroof_open(),
+            was,
+            "the roadster has no roof to open"
+        );
+        cars::set_city_sunroof(was);
+    }
+
     #[test]
     fn l_key_swaps_the_engine_on_two_engine_cars_only() {
         use crate::cars::CarKind;
@@ -924,6 +1053,29 @@ mod tests {
         assert!(w.resource::<crate::audio::EngineAudio>().muted);
         press(&mut w, KeyCode::KeyV);
         assert!(!w.resource::<crate::audio::EngineAudio>().muted);
+    }
+
+    /// U and the gamepad's D-pad right step the minimap through near, wide and off (it
+    /// starts near), also while paused (it is part of the view).
+    #[test]
+    fn u_key_and_d_pad_right_step_the_minimap() {
+        use crate::minimap::MinimapMode as M;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        let mode = |w: &World| *w.resource::<M>();
+        assert_eq!(mode(&w), M::Near);
+        press(&mut w, KeyCode::KeyU);
+        assert_eq!(mode(&w), M::Wide);
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyU);
+        assert_eq!(mode(&w), M::Off);
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::DPadRight);
+        let e = w.spawn(pad).id();
+        w.run_system_once(super::gather_input).unwrap();
+        w.despawn(e);
+        assert_eq!(mode(&w), M::Near);
     }
 
     #[test]

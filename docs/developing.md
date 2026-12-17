@@ -97,9 +97,9 @@ Design notes: [design.md](design.md).
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,
-`cup_hatchback.rs`, `saloon.rs`), with its part of the self-test in its own folder
+`cup_hatchback.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder
 (`cars/<name>/selftest.rs`; a new car's cabin goes there too, `cars/<name>/cabin.rs`, as
-the saloon's), and listed in the table in `cars/mod.rs`. It holds what the
+the saloon's and the bus's), and listed in the table in `cars/mod.rs`. It holds what the
 game needs to know about the car: its name, parameters and engines, contact outline,
 cameras, dials, engine voice, steering-wheel turn, setups folder, body and cabin, tyre
 sets and their pressure law, its own tunables and ranges and the common ones it hides, and
@@ -150,10 +150,11 @@ macOS may add when Finder opens the app, is ignored.
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
+| `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
-| `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
+| `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
-| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: a car change and Backspace (back to the start) bring the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
+| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: back to the start (Cmd-R, Ctrl-R) brings the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
@@ -164,9 +165,9 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
-| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. A colour the run's car does not have stops the run with that car's list |
+| `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
@@ -196,7 +197,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description |
 | `set_tunables` | change several values at once (validated, all or nothing) |
 | `reset_setup` | back to the default setup (keeps the engine unless told) |
-| `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`) |
+| `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`, the bus's `"1.5"`) |
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |

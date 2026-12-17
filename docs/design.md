@@ -492,6 +492,176 @@ propeller shaft's torque reaction loads the left rear wheel 490 N more than the 
 (430 by hand: the shaft torque times the front's share of the roll stiffness, over the
 track).
 
+## Vehicle data (the bus: `crates/m7-physics/src/cars/bus.rs`)
+
+A forward-control bus of the mid 1960s with a row of side windows, an original design
+inspired by the window buses of its period: the cab over the front axle, three benches,
+an air-cooled 1.5 litre flat four behind the rear axle with a four-speed transaxle ahead
+of it (final drive and open differential bolted to the body), swing half-axles with spur
+reduction gears in the hubs, located by trailing spring plates on transverse torsion
+bars, and at the front two transverse tubes with torsion leaf packs, each carrying a
+trailing arm per side (the twin trailing arms). `CarParams::bus()` is the bus with a 75 kg
+driver. The module header lists every figure with the kind of source (owner's manuals of
+two model years, specification database, reference, parts listing, forum, derived,
+estimate, assumed) and the simplifications. Its game side is described under
+[The bus as drawn](#the-bus-as-drawn).
+
+- Published (manual unless said): length 4.280 m, width 1.750 m, height 1.925 m,
+  wheelbase 2.400 m, tracks 1.375 / 1.360 m, ground clearance 225 mm unladen; unladen
+  mass 1150 kg with the driver (the manual's definition), gross 2070 kg, axle limits 950 /
+  1150 kg; 1493 cc, 83 × 69 mm, 32.4 kW (44 PS) at 4000 rpm, 102 Nm at 2000 rpm
+  (reference); four speeds 3.80, 2.06, 1.22, 0.82, final drive 4.375 and hub gears 1.26;
+  7.00-14 cross-plies at 2.0 / 2.3 atü; drums all round, no servo; top speed 105 km/h;
+  climbing at the gross mass 28 %, 14.5 %, 7.5-8 %, 4-4.5 % in the four gears; turning
+  circle about 12 m (the track rods' travel is set from it), 2.8 turns lock to lock.
+- Engine: a torque table through the two published points in the shape of period curves
+  (estimates between, extrapolated outside; the point at 3500 rpm no steeper than the
+  power peak's own line, so the peak stays at 4000 rpm), power falling past the peak as
+  the other cars' tables. No governor or limit figure found: the torque fades from 4600
+  rpm (assumed). Four cylinders firing every 180 degrees.
+- Masses item by item (`MASS_ITEMS`): body in white 330 kg (assumed), engine dressed 110,
+  transaxle 38, benches, glass, doors, fuel, the front beam with its leaves 38; front
+  corners 36 kg and rear half-axles 50 kg each unsprung (estimates). The remainder to the
+  published mass is 24 kg. Total 1148 kg, front 45.5 %, CG height 0.72 m (from the items;
+  no axle loads published). Body torsional stiffness about 6000 Nm/deg (assumed; the
+  model gives 5885).
+- Front, twin trailing arms (`TwinTrailingArm`): arms 0.28 m long, level at rest, the
+  tubes 0.20 m apart (estimates, no drawing found); kingpin inclination 4°20' and caster
+  2°30' (an enthusiast site's figures for the earlier bus, weak), scrub +71 mm, kingpin
+  offset 95 mm at the hub. Two packs of 9 leaves (parts), 0.50 m active (estimate). No
+  leaf dimensions, front wheel rate, ride frequency or laden ride height of this bus were
+  found (the manual's 200 mm loaded clearance is the heavier one-ton model's, on other
+  springs), so the front rate is set by a design rule and is the car's weakest figure:
+  the flat-ride guideline of vehicle dynamics texts (after Olley: the rear's ride
+  frequency 10 to 20 % above the front's), with the middle of its range, 1.15, on the
+  rear's 1.71 Hz: 1.49 Hz, 19.6 kN/m at the wheel, 1539 Nm/rad per wheel. The same rule
+  applied at the gross load instead gives 19.0 kN/m, so the choice of load hardly
+  matters. The leaves are then 4.17 mm thick at an assumed 25 mm width (derived, not a
+  measurement), wound 24 deg at rest, 275 MPa. A 15 mm bar on the lower arms (fitted per
+  the manual, size assumed). The first version had an assumed 25 × 2.9 mm leaf section
+  (sized for 500 MPa at rest): 6.9 kN/m, 0.88 Hz, about 320 mm of static deflection; a
+  stop above about 0.3 g put the front on its bump rubbers and a full-throttle start in
+  first nearly lifted a front wheel (191 N), which the reviewer found.
+- Rear, swing axles (`SwingAxle`): joints 0.10 m either side of the centreline at the
+  half shafts' height, the half shafts 75 mm above the wheel centre (the hub gears' centre
+  distance, assumed); spring plates 0.45 m long (estimate); bars 590 mm (parts), 29 mm
+  (one retailer, weak), 0.54 m active. The plate's root is free sideways, so each wheel
+  turns about the line from its tube's joint to its plate's root: a diagonal at about 45
+  deg in plan with these estimates. Motion ratio 0.78, wheel rate 30.3 kN/m, ride 1.71 Hz.
+- Tyres: a period light-truck cross-ply (own estimates on the cross-ply basis: 0.13 per
+  degree at 3500 N, peak 0.80 lateral, 0.85 longitudinal, rolling resistance 0.015, radial
+  rate by the city car's law, 157 / 180 kN/m), loaded radius 0.32 m.
+- Brakes: two leading shoes in front with 25.4 mm cylinders (parts), leading and trailing
+  at the rear; master cylinder, rear cylinders, pedal ratio and force assumed: 1144 / 625
+  Nm per wheel at full pedal, 65 % front. Handbrake through the shared linkage
+  (`driveline::handbrake_hw`) on the rear drums: 2.0 × 3822 N × 0.125 m, 956 Nm per wheel.
+  The drums sit on the wheels' side of the hub gears (the wheel's bolts go through the
+  drum to the hub on the gears' output shaft: the layout of such hubs, general knowledge
+  not checked in a document), so they turn with the wheels and no ratio comes between.
+  Drag: Cd 0.44 (a period wind-tunnel test of a scale model, reference) on 2.98 m²
+  (estimate from the front view's sections).
+- Drive efficiency (`DRIVELINE_EFFICIENCY`), stage by stage at the middle of the usual
+  textbook ranges for a gear stage with its shafts' bearings (recalled, not re-read):
+  every gear one spur mesh, as in two-shaft transaxles of the kind, 0.985 (0.98-0.99);
+  the spiral-bevel final drive 0.965 (0.95-0.98); the hubs' spur gears 0.985
+  (0.98-0.99): 0.936 in every gear; the churning is the separate `spin_loss`, the seals
+  are left out. (The first version took the city car's 0.87 times 0.98, 0.853, with no
+  basis of its own.) Open: the city car, with a transaxle of the same kind, uses a
+  whole-driveline textbook figure of 0.87 (its note says two meshes a gear); the two
+  methods differ by about 8 %, and the top speed and 1st-gear climbing misses below
+  follow from this figure.
+
+The twin trailing arms, from the linkage (the test checks each against its hand figure):
+the arms and the carrier make a parallelogram, so the stub axle rides an arc of the arms'
+length without turning: no camber, caster or track change from the arms, the roll centre
+on the ground. The track rods' inner ends sit at the swing lever on the centreline: in
+bump and droop alike their arc pulls the steering arms in and both wheels toe out, 0.37
+deg at ±30 mm, 1.5 deg at ±60 mm (within 3 % of the arc's hand figure). Turning about the
+kingpin, that toe tilts the wheel by caster × steer (0.07 deg at ±60 mm) and swings its
+centre back by the kingpin offset × steer.
+
+The swing axle, from its rotation about the joint-to-root line: camber gain one swing
+radius (0.58 m: 0.99 deg per cm, positive camber in droop); the contact moves out 0.7 mm
+per mm of bump (half-track change −46 / +39 mm at −60 / +60 mm); toe change −0.3 deg at
+±60 mm; roll centre 484 mm, on the line from the contact through the joint. Because the
+line runs diagonally, the half-axle also pitches as it swings: 1.72 rad per m of travel.
+
+The hub gears: the half shaft turns the other way from the wheel and carries the wheel's
+torque over the ratio, and the gear case on the half-axle takes the rest, the wheel's
+torque × (1 + 1/1.26) against the wheel's sense; the body's share at the differential
+changes by the same amount, so the total is unchanged (`Axle::hub_reduction`, the
+final-drive reactions in `car.rs`). Through the case's pitch this pushes the wheels down
+and lifts the rear under power: at full throttle 26 mm in 3rd and 18 mm in 4th, the
+gears' own share 33 and 22 mm (hand figures from the torque, the pitch and the wheel rate
+within 6 %), on coasting the rear squats. With the wheels drooped the rear leans out at the top (about +1.3 deg at full
+throttle at the top speed).
+
+Against the published figures: top speed 113 km/h at 4140 rpm in 4th, power-limited,
+against the manual's 105 km/h: a miss by +7.8 % (a database gives 110; with the earlier
+efficiency of 0.853 it was 110 km/h, +4.9 %); climbing at the gross mass 32.3 %, 15.5 %,
+8.7 % and 4.0 % against 28, 14.5, 7.5-8 and 4-4.5 %: 1st is a miss (16 % over), the rest
+within 10 % (with 0.853: 29.1, 13.8, 7.8 and 3.3 %, 4th then the miss); the hand figures
+before running were 26.5, 13.3, 6.7 and 3.4 % at 0.85. The gross load is placed within
+both axle limits (930 / 1135 kg; the first placing put 1166 kg on the 1150 kg rear axle).
+Turning circle 11.96 m. No period times were found: 0-50 km/h 7.0 s, 0-80 km/h 16.4 s,
+quarter mile 23.4 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
+km/h 32.3 m (0.78 g). The brakes' 65 % front is under the ideal 69 % at about 0.75 g, so a
+progressively pressed pedal (nothing to full in 4 s,
+`progressive_pedal_which_wheels_lock_first`) takes the right rear past 50 % slip first at
+0.83 g, then the left rear, then the fronts; the braking test's fixed pedals show the same
+at 0.8 (one rear locks), while a full pedal from the start locks the fronts first ([1, 0,
+3, 2]): before the load moves forward the front brakes have about 1.6 times the torque the
+front tyres hold off at their rest loads, the rears about 0.75 times. A firm stop at 0.49
+g from 60 km/h puts 42 mm on the front wheels; their bump rubbers touch at 72 mm. A
+full-throttle start in 1st leaves the front wheels 1230 N of their 2560 N, 58 mm drooped.
+On a 40 m radius: understeer 0.84 deg/g over 0.1-0.3 g; roll 8.2 deg/g, inside the 4-9
+deg/g band set before running at the rule's middle (the springs, bar and roll axis alone about 6, the tyres,
+the body's twist and the CG's sideways shift the rest); the rear jacks up 38 mm/g, a miss
+against the 40-100 mm/g band (hand 72 mm/g at small g); past 0.3 g the steer drops under
+Ackermann on the slow run up the circle (oversteer from about 0.35 g), while held steady
+at each level it stays 0.2-1.4 deg over Ackermann but for one level near neutral at 0.45
+g; the limit, 0.554 g, inside the 0.55-0.80 g band at the rule's middle, 0.004 g from
+its lower edge: the high rear roll centre
+leaves the inner rear wheel little of its load, and the open differential gives the outer
+no more drive than the inner can take, so the inner wheel spins up and the bus drifts
+wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 4 %, sideslip at
+most 5.2 deg, no spin, the rear settling as the gears' lift goes. Trail braking does not
+spin. With the first front springs (6.9 kN/m) the roll was 10.6 deg/g and the limit 0.49
+g, both misses; those springs were not chosen for any of these figures, nor are the
+present ones. Across the rule's range (`flat_ride_ratio_sensitivity`, printed): at 1.10
+(1.56 Hz, 21.5 kN/m) understeer 0.85 deg/g, roll 7.97 deg/g, limit 0.5640 g; at 1.15
+0.84, 8.21, 0.5544; at 1.20 (1.43 Hz, 18.0 kN/m) 0.83, 8.43, 0.5502. Roll is inside its
+band over the whole range; the limit is inside it over the whole range too, but at 1.20
+by only 0.0002 g, on its lower edge, so the limit's hit rests on the rule's middle or
+stiffer. Understeer hardly moves.
+
+At the gross load the model trims its springs to the design height, as for every car; on
+the unladen bus's springs (`gross_load_on_the_unladen_springs`) the gross load settles the
+front 75 mm, onto its bump rubbers (2000 N more a wheel would take 102 mm on the springs
+alone), and the rear 84 mm; the front axle's tube then clears the road by 139 mm against
+224 unladen. No laden height of this model was found to compare with; a bus fully laden on
+its bump rubbers is a limitation of the rule's front rate and of the estimated bump gap,
+not a checked result.
+
+Straight ahead with the steering held still the bus holds its line at full and at part
+throttle, with and without the hub gears' reaction (the yaw rate does not grow in 20 s).
+With the first, soft front springs it wandered off at full throttle near the top speed in
+a slowly growing curve (the yaw rate doubling in about 12 s).
+
+Limits: the front spring rate is a design rule's, not a measurement: the car's weakest
+figure, and roll, the limit, the jacking and the front's travel follow it. The swing
+line's direction, and with it the hub lift, the camber and the jacking, follows from
+three estimated figures (the plate's length, the joints' spacing and the plate's root out
+from the centreline); the front arms' length and the bump rubbers' gaps are estimates
+too. The torsion bar's couple on the floor, the leaves' friction, the box's
+ratio curve and the steering damper are left out. In soft sand a clutch dropped at full
+throttle steps the rear loads up from 3.1 to 5.4 kN in 30 ms (the gears' reaction on the
+half-axles), which breaks the soil test's smoothness bounds (0.5 mm and 2 % a step) in
+that onset: 0.81 mm and 3.3 %, printed as a miss; the bounds hold after it. The torsion
+units' reaction reaches the flexing frame as a force at the pivot node without its couple
+(front and rear); the flexing body's energy drift is printed only, as for the other cars
+(it gains up to 64 J now, 542 J with the soft front springs).
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
@@ -542,7 +712,7 @@ description, so a new car needs no change to the stepping code. The parts:
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
-  lever. On the four cars with rear drums the torque comes from an estimated
+  lever. On the five cars with rear drums the torque comes from an estimated
   lever-and-cable linkage, the same for all of them but for the race-trim cup
   hatchback's hand lever (`driveline::handbrake_hw`), and
   each car's own drums: 400 N at the grip (assumed as a hard one-armed pull; it is the
@@ -553,7 +723,8 @@ description, so a new car needs no change to the stepping code. The parts:
   about 5 in the drum, the strut just below the wheel cylinder; the mean of the two
   shoes): 3822 N a shoe, against the 1560 to 2850 N the wheel cylinders give at full
   pedal. Times the car's shoe factor and drum radius: 707 Nm on the hatchback 4x4, 650
-  on the city car, 688 on the cup hatchback's road trim, 874 on the saloon. The race-trim
+  on the city car, 688 on the cup hatchback's road trim, 874 on the saloon, 955 on the bus
+  (its drums sit on the wheel side of the hub gears, so no gear ratio multiplies it). The race-trim
   cup hatchback has a lever of its own, 9 to 1 (an assumed part of its spec: an upright
   competition lever, grip about 400 mm from the pivot, pin about 45 mm, on the
   production cables and drums): 4914 N a shoe and 1017 Nm on its race linings (the
@@ -567,7 +738,7 @@ description, so a new car needs no change to the stepping code. The parts:
   What this rests on. No drawing or measurement of any of these linkages was found: the
   three linkage figures are what such linkages usually are, not one car's, and the
   torque moves in proportion to each. A maker sizes the linkage to the car; one linkage
-  for four cars makes the torque follow the drum radius alone, so the light city car
+  for five cars makes the torque follow the drum radius alone, so the light city car
   (3.2 times what holding it on a 20 % slope takes with four people aboard, 820 kg)
   probably gets more than it had. The only outside check is a floor, not a confirmation: the rules ask a
   hand-operated parking brake to hold the laden car on a slope (20 % today, 18 % in
@@ -578,17 +749,18 @@ description, so a new car needs no change to the stepping code. The parts:
   what a rear wheel holds off at its rest load, and a full pull in a straight line
   locked neither rear wheel on the city car, the cup hatchback and the saloon and one
   on the hatchback 4x4. Now it locks both on every car in a straight line from 30 to
-  140 km/h (130 on the 4x4, 80 on the city car), in gear and with the clutch pedal
-  down. At
+  140 km/h (130 on the 4x4, 80 on the city car, 100 on the bus), in gear and with the
+  clutch pedal down. At
   the rest loads the torque is 1.39 of the need on the city car, 1.38 on the 4x4, 1.28
-  on the roadster, 1.12 on the race-trim cup hatchback on slicks, 0.99 on the saloon and 0.92 on the cup
-  hatchback's road trim: on the last two the wheels lock as the car slows and
+  on the roadster, 1.12 on the race-trim cup hatchback on slicks, 1.04 on the bus, 0.99 on
+  the saloon and 0.92 on the cup hatchback's road trim: on the last two the wheels lock as the car slows and
   the weight leaves them. With 10 % less torque all of them still lock both rears in a
-  straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car), the saloon
-  after up to 1.1 s (the handbrake test prints it; the turn was rerun for the race-trim cup hatchback
-  only).
-  In a turn (60 km/h, 30 % of the lock) every car locks both and turns about 135 to 200
-  degrees in two seconds. With the production lever (791 Nm, 0.87 of the rest-load
+  straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car, 100 on the
+  bus), the saloon after up to 1.1 s, the bus after 0.55 to 0.68 s at 860 Nm (the
+  handbrake test prints it; the turn was rerun for the race-trim cup hatchback only).
+  In a turn (60 km/h, 30 % of the lock) every car locks both. The other cars turn about
+  135 to 200 degrees in two seconds; the bus turns 83 (one rear stops after 0.30 s, the
+  other after 0.84 s; why it turns less has not been measured). With the production lever (791 Nm, 0.87 of the rest-load
   need) the race-trim cup hatchback locked only its inside rear there: the slick on
   the loaded outside wheel held the torque off and the car turned about 70 degrees
   (a test keeps that case). With the 4x4's lever in, the rigid transfer shares the torque over four tyres
@@ -1159,7 +1331,8 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   from our meshes (at rest on the physics' wheel centres; over 3000 directions, the skin
   vertex furthest past the contact points and the tyres' centre planes), and points added
   in turn at the worst (a node pair and an offset to the skin, `BodyContact::skin`; no
-  new frame nodes, so masses and modes are as before; 20 pairs in all at most): hatchback
+  new frame nodes, so masses and modes are as before; 24 pairs in all at most, 20 before
+  the bus): hatchback
   4x4, 23.5 cm before, 7.2 cm left (front wing's top front corner, the front corner low,
   rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
   wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
@@ -1168,11 +1341,17 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   rear wing's top rear corner, rear valance's lower edge, both bumpers' ends, the
   bonnet's front edge; to make room four of its frame points that lie 13 to 29 cm
   inside the others were given up: spring tower tops, scuttle ends, rear arch tops, C
-  pillar feet); the hatchback 4x4 and the saloon now use all 40 points (16 frame pairs
-  and 4 skin pairs; the saloon 14 and 6), the most `MAX_UNDER` allows. The saloon's
+  pillar feet); bus 18.2 cm, 3.9 left (the roof's front edge over the windscreen, both
+  bumpers' ends, the valance under the tail, the roof's front corner, the rear panel at
+  the engine lid, the roof's crown by its two ends: 8 pairs). The hatchback 4x4 and the
+  saloon use 40 points (16 frame pairs and 4 skin pairs; the saloon 14 and 6), the most
+  `MAX_UNDER` allowed before the bus; it is 48 since, for the bus's 16 and 8 (a bigger
+  fixed array; only the points a car lists are visited, so the other cars' results are
+  unchanged, the roadster's to the bit). The saloon's
   bonnet-edge pair is on the centreline, so its two points share one place: that spot is
   twice as stiff and carries twice the load of any other (40 kN), accepted as the bonnet
-  edge's one point. A skin point's force is applied at the skin to the body as a whole
+  edge's one point; the bus's roof front edge and the two ends of its crown are the
+  same. A skin point's force is applied at the skin to the body as a whole
   (its moment about the centre of mass is the skin's), but to the flexing frame at its
   node only, as a force without the moment of its offset (a simplification: the node's
   frame modes do not feel that lever, 0.16-0.48 m, and up to 0.57 m for the saloon's
@@ -1399,7 +1578,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
 - Cameras: chase, cockpit, orbit, top-down.
 - HUD: speedometer and rev counter as twin dials with the gear, g-g dot, tyre-load bars,
-  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags. The key help (`help.rs`) is an
+  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
   the one place the keys are documented; rows of remappable actions show the keys bound
   now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls.json`).
@@ -1664,7 +1843,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   frame's ticks, and takes its times inside the frame: where the path between two
   observations crosses the line, leaves the box, or (the finish) where the speed falls
   through the threshold, linearly. The run only reads the simulation, apart from two
-  writes: the restart key (teleport and cones, as Backspace), and the place's cones,
+  writes: the restart key (teleport and cones, as back to the start), and the place's cones,
   stood up again when a run or lap starts, at the frame that sees the start (those within
   5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
   holds it; rewind only draws recorded frames (sim time never goes back) and the run is
@@ -1777,6 +1956,105 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
   speedometer and the cup hatchback's rev counter keep their own older needles.
 
+### The bus as drawn
+
+`cars/bus.rs` is the bus's game side; its limits:
+
+- The body is the parked van's shape and size, built again by a builder of its own
+  (`vehicles::build_driven_bus`): 4.28 m long as the physics, 1.72 m wide over the panels
+  and bumpers (the published width is 1.75 m) and 1.94 m high (1.925 m), on the physics'
+  wheelbase with tracks of 1.37 and 1.36 m (1.375 and 1.360 m). It is an original shape
+  made from published outside dimensions and by eye; no drawing was measured. The driven
+  shell (`vehicles::bus_shell`) is the parked one's sections with the sills at the
+  physics' 0.300 m (the parked van's are drawn at 0.24 m), the valances under the bumpers
+  at the physics' panel feet (0.40 m) and a front that rounds in more gently; the front
+  panel stands out 45 mm at its middle (by eye). The parked vans are unchanged (a hash
+  test holds every colour's mesh), and the driven body's own meshes are recorded the
+  same way.
+- It costs 1666 triangles without its wheels, more than the about 1500 asked of a body
+  (the parked van is 1477 with its wheels): the panes' frames and rubber, the rounded
+  front panel, the door lines and what is under the tail make the difference. Its cabin
+  is another 1648 (the reveals round every pane and the floor's step are in it). An
+  offscreen cockpit picture on the coast road ran at the same frame rate as the saloon's
+  from the same place (145 and 138 frames a second on the machine it was made on); the
+  frame-rate bench was not run.
+- Under the tail the gearbox and the engine are drawn as two blocks with their
+  undersides at the physics' contact points for them (0.34 and 0.25 m over the road) and
+  a silencer across behind; their shapes are placeholders. The lowest point of the bus
+  is the front axle's lower tube (0.22 m, the published 225 mm), which is drawn only as
+  the physics' links, as dark rods, like every car's suspension.
+- The wheels are parts on the physics' wheel poses, so the swing axles' camber shows:
+  the drawn rear wheels lean as the tail rises and falls (`bus_drawn_where_physics_says`
+  prints the range over a short drive). The model's frame is put on the physics' wheel
+  centres at spawn; they sit 14 mm lower than the model's 0.335 m (the tyres'
+  deflection), so the driven body stands 14 mm lower than a parked one. The wheels are
+  drawn at the physics' tyre size (7.00-14).
+- The glass is the driven cars' one-sided blended glass with a tint of its own
+  (`vehicles::BUS_GLASS_TINT`, about a fifth opaque, by eye). The screen's corner
+  pillars are the parked van's: the cab doors' glass ends upright where the screen
+  leans back, which leaves a pillar that widens towards its foot.
+- The contact outline (`contact::CarShape`) is the drawn body's box from the sills to
+  the roof and the four tyres below it, measured on the mesh
+  (`outline_is_the_drawn_body`). The mirrors stand 0.10 m out past it on each side and
+  touch nothing. The physics' `skin` points (the outer skin's points for the body's own
+  contact) are measured from this mesh, as the other cars' (see the body contact notes):
+  eight pairs, three of them on the centreline; the skin stands at most 3.9 cm past the
+  contact points and tyres (it was 18.2 cm). If the mesh changes they are to be measured
+  again (`skin_points_at_their_measured_places` holds the measured places).
+- The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
+  drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
+  deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
+  (as the other cabins derive them) and 0.12 m behind the front axle (the physics has
+  the driver's mass 0.20 m behind it), the wheel's diameter (430 mm), its column's
+  angle (66 degrees from level) and its height, the lever's length, the dial's size and
+  place, the step in the floor under the rear bench (0.62 m, over the drawn gearbox).
+  The wheel and the dial are placed for reading: at 1600 x 900 with the HUD on, the
+  dial's pod stands 11 px over the HUD's pedal panel and 15 px under the rim's inner
+  edge, and the rim's top stays under the line from the eyes over the screen's foot
+  (`the_dial_shows`, `the_road_shows_over_the_dashboard`); with the wheel turned more
+  than about 84 degrees a spoke passes over it. The HUD's panels in that test are
+  measured on a picture, so another window size or HUD layout is not covered by it.
+  The shell and the glass are drawn from outside only, so the cabin closes itself:
+  `the_cabin_is_closed` looks from the driver's eyes, from 0.1 m beside them and from a
+  passenger's eyes in every direction and finds a face of the cabin or a pane first
+  (each pane has a reveal from the lining out to the skin); `nothing_flickers` finds no
+  two faces of different colours in one plane, in the cabin or on the body. One
+  dial, the speedometer, whose needle follows the sim (`car_view::DialNeedle`); no rev
+  counter in the cabin, as in buses of the period, while the HUD's rev counter is the
+  game's own and stays, as for the city car. `the_road_shows_over_the_dashboard`
+  measures where level road first shows from the eyes, straight ahead: 4.5 m ahead, 3.4
+  m ahead of the front bumper, limited by the wiper lying along the screen's foot.
+- Tunables: `bus::k_radial` is the only thing in this car's tyre data that follows the
+  pressure, and the tunable says so. The springs are listed by their torsion rates. The
+  common coil spring rates (zero on this car) and the perch offsets are hidden: on a
+  torsion unit the perch offset would be an arc at the arm's end, set by turning the bar
+  in its splines, and no test has tried it on these two axles. The other common rows are
+  listed as on every car and have not been tried one by one on this car's two new axle
+  kinds beyond the registry's own test (each reaches the model within its range).
+- The self-test's figures and the physics tests' measure different things, so they are
+  not compared figure for figure. On the lot's 16 m circle the self-test's 0.69 g is the
+  sideways acceleration an accelerometer in the body reads (it includes g times the sine
+  of the roll, about 0.08 g at 4.5 deg) held within 1 m of the line with the body's slip
+  under 6 deg; the physics test's limit is the centripetal acceleration with the rear
+  wheels' slip under 0.15: 0.543 g on a 16 m circle, 0.554 g on 40 m (both printed by
+  `steady_state_cornering_and_jacking`). The roll term explains about half of the
+  difference; the rest is the two runs' different ends (the body's slip against the
+  rear wheels' slip). In braking the self-test stamps the pedal fully
+  at 60 km/h and counts a wheel locked at 50 % slip: the fronts lock first, at 0.21 s,
+  the rears at 0.47 and 0.59 s (before the load moves forward the front brakes have about
+  1.6 times what the front tyres hold off at rest, the rears about 0.75 times). The
+  physics tests hold each fixed pedal from the start (at full pedal the fronts lock
+  first too) and count a wheel locked when it has stopped; a pedal pressed from nothing
+  to full in 4 s takes a rear wheel past 50 % slip first, at 0.83 g
+  (`progressive_pedal_which_wheels_lock_first`).
+- The engine's voice: the firing frequency follows from four cylinders firing every 180
+  degrees; the order weights (with a share at half the firing frequency for the unequal
+  pipes of a flat four), the edge, the hiss and the pulse are chosen by analogy with the
+  other cars'. They are assumed: no recording was used, and nobody has listened to it
+  yet.
+- The chase camera stands 8.4 m back and 3.5 m up and looks at a point 1.3 m over the
+  road (by eye, for a body 1.94 m high).
+
 ### Performance (`bench.rs`, `quality.rs`)
 
 - **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)
@@ -1839,6 +2117,29 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   left the 3D view blank in screenshots); target and size changes mark the camera changed
   before Bevy's camera update so its depth buffer follows in the same frame. Nothing
   projects through the window size: the camera's aspect comes from its target.
+- **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
+  car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
+  (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
+  image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
+  120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
+  arrow 150 m above it on render layer 1, which only this camera sees. The camera is
+  switched on 20 times a second on the game's clock and off in between: an inactive
+  camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
+  keeps the last picture. Bevy has no way to give a camera no shadow cascades: the sun's
+  cascades for this view still run, over air (they reach 100-140 m from a camera 300 m up,
+  from the code; not timed apart), and `low`, with no shadows, cost about the same. One redraw
+  cost 0.4-1.7 ms of frame time on an M5 Max (`high`, `medium` and `low`, Finale and the
+  km 3 hillside, offscreen 1600x900, every-frame build against the base, best of three;
+  another game was running, so the figures are rough), so at 60 fps one frame in three
+  carries at most about 2 ms more; at 20 Hz the frame rate was within the runs' noise of
+  the base (380 against 407 and 194 against 211 fps on `high`, unchanged on `low`). The
+  detail ranges count from this camera too, so on `low` the trees thin out towards the
+  map's corners; wide reaches past the loaded chunks at its corners on `low`, where the far
+  field shows. U (`keymap::Action::Minimap`) or the gamepad's D-pad right steps it through
+  near, wide and off for the session (`minimap::MinimapMode`, not saved; D-pad up is the
+  timed run's restart); the arrow is scaled with the span, so it keeps its size on screen.
+  Not shown on the touch layer (its corner buttons), for the fixed cameras of `--shots
+  look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of
   25-91 ms and the governor stepped `high` to `low` on a machine that runs the scene at
   500 fps. `--bench-vsync --bench-trace` (every frame: its time, main-thread split,

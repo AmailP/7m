@@ -7,7 +7,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Five cars can be driven:
+Six cars can be driven:
 
 - the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -33,15 +33,27 @@ Five cars can be driven:
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
+- the **bus**: a forward-control bus of the early 1960s with a row of side windows, 4.28 m
+  long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
+  of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
+  hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
+  lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
+  corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car`,
-`7m --car cup-hatchback` or `7m --car saloon` (the web build: `?car=hatchback-4x4`,
-`?car=city-car`, `?car=cup-hatchback`, `?car=saloon`). O goes roadster, hatchback 4x4,
-city car, cup hatchback, saloon, and round.
-The car is rebuilt at the start of the scene you are in, on its default setup, and the
-replay buffer starts again. The choice made in the game is remembered for the next start
+`7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus` (the web build:
+`?car=hatchback-4x4`, `?car=city-car`, `?car=cup-hatchback`, `?car=saloon`, `?car=bus`).
+O goes roadster, hatchback 4x4, city car, cup hatchback, saloon, bus, and round.
+The new car takes the old one's place: where it stood, facing the same way, stopped, on
+its default setup, set down on the ground there (on a road scene and in the places
+outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
+road scene it stays where it was, not moved to a lane as R moves it). The cones stay as
+they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) still
+takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends; the new car stays
+where it is, and its run starts afresh when it crosses the start line or leaves the
+start box. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -74,7 +86,7 @@ this car.
 ### The city car's sunroof
 
 The city car you drive has a fabric roof, in every paint. J (remappable, **sunroof open /
-closed** in the Keyboard tab) or the **Car** row's **Sunroof: closed / open** unclips it
+closed** in the Keyboard tab), d-pad left on a gamepad or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
 of folds across the rear edge of the opening, over the rear seats; the same again draws
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
@@ -243,7 +255,7 @@ hatchback, with its short nose, shows the road from about 6 m ahead of its drive
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
-- It leans: about 5.7 degrees per g, more than any other car here. Let it take its set
+- It leans: about 5.7 degrees per g, more than any car here but the bus. Let it take its set
   before asking for more; quick left-right changes (the slalom) make it sway.
 - At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
   per g of understeer). Lifting off in a corner tightens the line without spinning the
@@ -263,7 +275,8 @@ hatchback, with its short nose, shows the road from about 6 m ahead of its drive
 colours (mustard unless you choose another). Every second colour in the row (ivory,
 mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
 the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
-when the saloon is the car driven (with any other car `--paint` is the city car's).
+when the saloon is the car driven (with the bus driven it is the bus's, with any other
+car the city car's).
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
 this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
@@ -286,6 +299,85 @@ contact under the body. Walls, rails and other cars meet the body everywhere, un
 tail too. The ground is different: the rear axle itself has no contact point (as on the
 hatchback 4x4), and the body touches down at a few points only, so a rock or a kerb's
 edge that would catch the axle's housing between the wheels is not felt.
+
+### The bus
+
+A small bus of the early 1960s: a tall box on a short wheelbase, the driver in front of
+everything, the engine under a lid at the very back. Two colours, the paint below and
+white above, with the white running down the front panel in a V between the round
+headlamps; a split windscreen with a pillar down its middle, four windows a side in
+rubber surrounds, louvres for the engine's air high on the rear quarters, cab doors, two
+side doors on the right, painted bumpers, mirrors on stalks, blank plates. The glass is
+clear all round, so the benches show from outside and you look out through every pane.
+
+Inside, the cab's bench stands on a box over the front wheels, with two more benches
+behind it and a deck over the engine at the back. The dashboard is painted metal in the
+body's colour, and its one instrument is a round speedometer in a pod in front of the
+driver (0 to 120 km/h, a long mark every 20) that follows the car. There is no rev counter
+in the cabin, as in buses of the period; the HUD's rev counter stays (0 to 5000 rpm, red
+from 4300; the engine's torque fades from 4600). The thin-rimmed two-spoke wheel is 430 mm
+across and lies nearly flat on a steep column; it turns with the steering, 2.8 turns from
+lock to lock. The long floor lever follows the gearbox: first and second on the driver's
+side, third and fourth beside them.
+
+The cockpit view is from a seated driver's eyes, on the left, just behind the front axle
+and 1.61 m over the road, with nothing ahead but the dashboard and the screen. On a
+level road you see the surface from about 4.5 m ahead of your eyes, which is 3.4 m ahead
+of the front bumper: nearer than in any car here with a bonnet (the saloon: about 8 m).
+The speedometer stands in a pod on the dashboard's top edge and is read through the
+upper half of the wheel, clear of the HUD's panels; with the wheel turned a quarter turn
+or more a spoke passes over it. The screen's pillars are close to your eyes and
+wide for it, and the roof is low over the screen: you look out under it. The chase camera
+stands further back and higher than the other cars', to see over the roof.
+
+**Driving it.** 44 PS for over a tonne, a high centre of gravity (0.72 m) and swing axles
+behind:
+
+- It is slow: 0 to 50 km/h takes about 7 s, 0 to 80 about 16.5 s, and it tops out at
+  about 113 km/h in fourth (the maker's figure is 105). Change up early; the engine pulls
+  best around 2000 to 3400 rpm.
+- It leans a great deal: about 8 degrees per g, well over the saloon's 5.7. Turn in early
+  and gently and let it take its set.
+- The rear wheels swing on half-axles pivoted at the gearbox. In a corner the outside
+  wheel pushes the tail up (about 38 mm per g), the wheels lean out at the top and the
+  rear loses grip: up to about 0.3 g the bus understeers a little; past it, speeding up
+  slowly round a corner, the tail starts to lead from about 0.35 g and you hold the
+  corner with less steering than the corner needs. The limit is about 0.55 g. Brake
+  before the corner, not in it, and keep the speed down: 45 km/h round a 30 m bend is
+  near the limit.
+- Lifting off in a corner near the limit lets the tail settle (30 to 40 mm) and turn in
+  a little more; it does not spin from that alone.
+- Under power the reduction gears in the hubs lift the tail: about 26 mm at full
+  throttle in third, 18 mm in fourth. With the steering held still it keeps its line.
+- The brakes are drums without a servo. A pedal pressed progressively locks a rear
+  wheel first, above about 0.8 g, and the tail then wants to come round; a pedal
+  stamped on at 60 km/h locks the fronts first, after about 0.2 s, and the rears after
+  about half a second (0.47 and 0.59 s in the self-test). From
+  80 km/h it takes about 32 m.
+- Fully laden (nine aboard and luggage, 2070 kg) the bus sits about 75 mm lower at the
+  front and 85 mm at the back, the front on its bump rubbers. The game's runs are with
+  the driver alone.
+
+**The Car row** has one thing for this car: **Paint**, one of the six period colours for
+the lower body (pastel blue, ivory, red, mint, yellow, sea blue; sea blue unless you
+choose another), the same six the parked vans along the road wear. The choice is
+remembered in `car.json`; `--paint mint` sets it for one run when the bus is the car
+driven.
+
+**Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.96 and 2.26 bar,
+the maker's 2.0 and 2.3 in the old gauge unit; on this car the pressure changes how stiff
+the tyre is as a spring and nothing else, as on the saloon). **Front torsion leaves** and
+**Rear torsion bar** are the springs' own torsion rates (1539 Nm/rad and about 10.2
+kNm/rad; 19.6 and 30 kN/m at the wheels). The rows for coil spring rates and spring
+perches are not there: the bus has neither. Dampers, the front anti-roll bar, brake
+balance (65 % front), camber and toe, the gears and the final drive (5.51 with the hub
+gears) are as on the other cars. The car has only its default setup; the ones you save
+live in a `bus` folder inside the setups folder.
+
+The underbody: the sills are 0.30 m off the road, the engine behind the rear axle 0.25 m
+and the lowest part, the front axle's lower tube, 0.22 m. Over the lot's speed bump at 30
+km/h and with the front wheels up its square 120 mm kerb the self-test records no contact
+under the body.
 
 ### The 4x4 lever
 
@@ -310,34 +402,38 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80); the
-front wheels keep turning. Keys, buttons and the touch bar are all or
+them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80, the bus
+to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
 
 - With the rears locked the tail has almost no side grip: with any steering on, the car
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
-  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later.
+  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later
+  (the bus about 80).
   The cup hatchback in race trim has a longer handbrake lever than the road car: with
   the road car's lever its slicks grip too well, and the loaded outside rear would
   keep turning in a turn.
 - In a straight line the locked rears slow the car at 0.3 to 0.5 g (the roadster at
   0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
-  seconds (the city car 45 to 70 at 80 km/h).
+  seconds (the city car 45 to 70 at 80 km/h; the bus only a few degrees).
 - How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
   4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
-  the car goes. The saloon and the roadster drive their rear wheels, and in gear the
-  engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon and about
-  0.55 s on the roadster, against 0.15 to 0.45 s with the clutch pedal down. The game
-  lets the clutch go for you as the engine slows; with a clutch pedal, press it first.
+  the car goes. The saloon, the roadster and the bus drive their rear wheels, and in
+  gear the engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon,
+  about 0.55 s on the roadster and 0.35 to 0.5 s on the bus. With the clutch pedal down
+  it is 0.15 to 0.45 s on the saloon, 0.13 to 0.3 s on the roadster and 0.1 to 0.3 s on
+  the bus. The game lets the clutch go for you as the engine slows; with a clutch
+  pedal, press it first.
 - The hatchback 4x4 with the lever **in** is another exception. Its rear axle is tied
   rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
   force is shared by all four tyres, none locks, and the car just brakes, harder than
   in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
   lever. The defaults are 900 Nm on the roadster, 707 on the hatchback 4x4, 650 on the
-  city car, 1017 on the cup hatchback (688 as the road car) and 874 on the saloon. A
+  city car, 1017 on the cup hatchback (688 as the road car), 874 on the saloon and 956 on
+  the bus. A
   saved setup holds only the values that were changed, so one that set this row keeps
   its own figure and every other setup gets the new default.
 
@@ -410,7 +506,7 @@ Through the gate in the middle of the parking lot's west wall (turn round from t
 box) lies an off-road training area, with every kind of ground and slope side by side so
 you can try a car on each and compare. `--at offroad` starts outside the gate, `--at`
 with a piece's name (below) just before that piece, facing into it. R puts the car back
-on its wheels where it is (on a slope too), Backspace back in the lot.
+on its wheels where it is (on a slope too), Cmd-R (Ctrl-R) back to the start.
 
 Leaving the gate you face west across a gravel yard. Straight ahead are the surface
 strips, beyond them the slope ramps; to the right (north) the side slopes, the axle
@@ -433,9 +529,9 @@ bottom, the deep mud has no bottom. Every car gets across the grass, the wet san
 clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand is the
 test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
 seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
-roadster, the city car and the 4x4 with the lever in get across, the 4x4 with the lever
+roadster, the city car, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
 out bogs down after about 25 m, the saloon after about 14 m, the cup hatchback at once. The mud pit lets only the 4x4
-with the lever in through, its floor dragging; in the deep mud every car sinks onto its
+with the lever in through, its floor dragging (the bus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
 **Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
@@ -445,8 +541,8 @@ gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the mid
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
 at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster and
-the saloon get up touching their floors, the cup hatchback gets up); at 50 % only the roadster and the 4x4
-with the lever in get up. On dry sand only the 4x4 with the lever in
+the saloon get up touching their floors, the cup hatchback and the bus get up); at 50 % only the roadster, the bus
+(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only the 4x4 with the lever in
 climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
 the other cars only 10 %, the roadster not even that.
@@ -458,16 +554,16 @@ roadster and the saloon touch their floors.
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the 4x4 with the lever out, the cup hatchback and the saloon stop with a driven wheel
+the 4x4 with the lever out, the cup hatchback, the saloon and the bus stop with a driven wheel
 spinning in the air (an open differential sends the drive to the wheel that is free): on
 the 4x4, put the lever in. A little faster they roll through.
 
-**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 gets
-through, its floor brushing the crown between the ruts; the lower cars beach on the
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the bus get
+through, their floors brushing the crown between the ruts; the lower cars beach on the
 crown and stop.
 
 **Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
-down. Every car gets up both; on the 25 cm step every car but the 4x4 with the lever in
+down. Every car gets up both; on the 25 cm step every car but the bus and the 4x4 with the lever in
 hits its floor.
 
 **Ditch** (`ditch`): 0.5 m deep, 1 m wide at the bottom and 3 m at the top, crossing
@@ -475,7 +571,7 @@ the lane at 45° so the wheels drop in one at a time. Every car crosses; all but
 with the lever in touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
-straight down, for approach, departure and breakover angles. The 4x4 and the city car
+straight down, for approach, departure and breakover angles. The 4x4, the city car and the bus
 clear the 20 % crest, the roadster, the cup hatchback and the saloon ride over it on their floor;
 over the 40 % crest every car slides on its floor.
 
@@ -579,7 +675,7 @@ clock, the penalties so far and the next station or challenge.
   as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
   tab) puts the car at the place's start, stands the cones up and clears the clock. R,
-  Backspace or a new car end a run. Off the edge of the place, into the lot or onto the
+  back to the start or a new car end a run. Off the edge of the place, into the lot or onto the
   other place's ground, a run under way goes on for 10 s (run wide and come back); after
   that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
@@ -599,9 +695,10 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
 --help` lists the names each scene knows.
 
-That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
-row or the touch menu's) and Backspace (back to the start) put the car there, wherever
-you had driven to. R still puts the car back on its wheels where it is. The start
+That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
+car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
+touch menu's) leaves the new car where the old one stood, and R puts the car back on its
+wheels where it is. The start
 belongs to the scene it was given for: on another scene (G) the car starts at that
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
@@ -610,10 +707,10 @@ at once with a message saying what it takes, rather than starting somewhere else
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
   the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, 0-200 on the
-  saloon, with the speed in
+  saloon, 0-120 on the bus, with the speed in
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
   roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
-  cup hatchback) with
+  cup hatchback, 4300 on the bus) with
   the gear in its centre.
 - Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
   penalties, next station, best; see [Timed runs](#timed-runs)).
@@ -631,6 +728,13 @@ at once with a message saying what it takes, rather than starting somewhere else
   obstacle), **SCRAPE** (the underbody touches the ground), **PAUSED**. Top right: frame
   rate and physics rate; on a road scene also the kilometre along the route and the next
   place.
+- Top right, below them: the minimap, the ground seen from straight above the car with
+  the car's heading up; the yellow arrow in the middle is the car. It turns with the car
+  and is redrawn 20 times a second (the 3D view keeps its own frame rate). U
+  (remappable, **minimap near / wide / off** in the Keyboard tab) or the gamepad's D-pad
+  right steps it through near (400 m from edge to edge), wide (1200 m) and off; every
+  start begins near. It is a quarter of the view's height, smaller with the telemetry
+  panel open, and not on the iPad.
 
 ## Controls
 
@@ -649,7 +753,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | handbrake | Space |
 | shift up / down | K / M, or E / Q |
 | neutral | N |
-| reset the car / back to the start | R / Backspace |
+| reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | restart the timed run (Scrub Loop, Test Yard) | Y |
 | next scene | G |
 | camera / body view / frame flex | C / B / F |
@@ -660,6 +764,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | next car | O |
 | sunroof open / closed (city car) | J |
 | engine sound on / off | V |
+| minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
@@ -667,8 +772,21 @@ Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller 
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
+Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
+command key held; R alone stays the reset where you are, and does not also fire while Cmd
+or Ctrl is held). A Ctrl or Cmd key that you have bound on its own to an action (a Ctrl
+handbrake, say) is that action's key and not the modifier: holding it, R is still R;
+use the other Ctrl or Cmd key for Ctrl-R. In the browser it is Cmd-R on a Mac and Ctrl-R elsewhere, and
+Backspace as well: the game keeps the browser from reloading the page on Cmd-R or Ctrl-R
+while the game has the keyboard, but a browser that keeps those keys for itself would
+reload, so Backspace is there for those. Back to the start was Backspace on its own until
+now: a `controls.json` saved with that old default gets the new one; any other choice
+saved for it is kept.
+
 To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
-keys: click a slot and press the key (Esc cancels); x removes the row's last key. A key
+keys: click a slot and press the key, or hold Cmd (Ctrl on Windows and Linux) and press
+the key for a Cmd- (Ctrl-) key; Cmd or Ctrl pressed and let go alone is bound as a key of
+its own (Esc cancels); x removes the row's last key. A key
 that another action has is named and moves only after a click on **take it**. Throttle,
 brake and steering always keep at least one key; the other actions may have none. H, F1,
 Tab, Esc and the F keys cannot be given to an action. An action other than Pause whose key
@@ -678,12 +796,14 @@ screen, the engine hint on the HUD and the telemetry panel's buttons show the ke
 bound.
 
 The keys are saved in `controls.json` under `"keyboard"`, one list of key names per
-action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...):
+action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...;
+`"Mod+"` before a name for the key with Cmd or Ctrl, `"Mod+KeyR"`, which reads as Cmd on
+Apple systems and Ctrl elsewhere, so the file means the same everywhere):
 `{"throttle": ["ArrowUp", "KeyW"], "brake": [...], "steer_left": [...], "steer_right":
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
 "camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
-[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...], "sunroof": [...]}`. A file without the section, a missing action or an entry
+[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...], "sunroof": [...], "minimap": [...]}`. A file without the section, a missing action or an entry
 that does not make sense (an unknown name, a fixed key, more than two keys) gives that
 action its default keys.
 
@@ -858,20 +978,20 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   once.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
-the system keeps for itself (the home bar); the g-g and tyre panel is left out on the
-iPad. Frame flex and body view have no button and are left off the status line, which
+the system keeps for itself (the home bar); the g-g and tyre panel and the minimap are
+left out on the iPad. Frame flex and body view have no button and are left off the status line, which
 shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
 Keyboard tab on the iPad).
 
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the five cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
   engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
-- **Neutral** (as N) and **Back to the start** (as Backspace) close the menu and drive on.
+- **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
 
 Closing the menu with MENU again (or B on a controller) lets the game run only if the menu
@@ -921,7 +1041,38 @@ rear perch; its rows for gear changes, tyres and paint are in the **Car** row. S
 are per car: the roadster's are the files in the setups folder, the hatchback's those in
 its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are the roadster's.
-It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
+It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate))
+and the **Reverse view** row (below).
+
+### Reverse view
+
+When you reverse, the chase camera swings round the car in about 0.7 s to look the way
+the car is going, and swings back when you go forwards again. The gear decides, with a
+little allowance for a car that has not quite stopped:
+
+- it turns round once R is engaged and the car is not going forwards faster than
+  3 km/h (backing up, standing still, or still creeping forwards when you chose R), for
+  0.3 s;
+- it turns back, the mirror image, once a forward gear is engaged and the car is not
+  going backwards faster than 3 km/h, for 0.3 s;
+- anything else leaves the view as it is: neutral, R while the car still rolls forwards
+  faster than 3 km/h, a forward gear while it still rolls back faster.
+
+So a car rolling back in first on a hill start keeps the usual view (only R turns it
+round), and a quick shift through R does not turn it. The camera swings round the side
+with more room and is pulled in at once past a wall beside the car, so in a narrow
+street it comes closer for a moment instead of going through a house.
+
+The **Reverse view** row in the drawer's **Engine & setups** tab chooses: **turn round**
+(the default), **overhead** (the camera rises to straight above the car, 12 m up, nose
+at the top of the screen; handy for a parking gap), or **off** (the camera stays behind
+the car). Backing up to a building, when the overhead spot would be inside it or hidden
+behind it, the camera turns round instead until you go forwards again. The choice is
+saved with the graphics quality; `--reverse-view turn|overhead|off` sets it for one run,
+and changing it while reversing eases from one view to the other. Only the chase camera
+changes: the cockpit, orbit and top-down views stay as they are. A replay turns the
+camera where the drive did, from the recorded gear and speed. On the iPad the drawer is
+shut and the touch menu has no row for it, so the camera turns round.
 
 ### Setups
 
@@ -1152,7 +1303,7 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | | macOS | Linux |
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| graphics quality (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| graphics quality and reverse view (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
