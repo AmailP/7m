@@ -20,6 +20,47 @@
   packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
   patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
   every surface grips and rides exactly as before.
+- A minimap in the top right corner: the ground seen from straight above the car, heading
+  up, with a yellow arrow for the car. U (remappable) or the gamepad's D-pad right steps it
+  through near (400 m across), wide (1200 m) and off. A second camera draws it 20 times a
+  second, so it costs little frame rate. Not on the iPad.
+- A car change (O, the drawer's Car row, the touch menu) leaves the new car where the old
+  one stood, facing the same way, stopped and set down on the ground there; the cones
+  stay as they lie. Until now it went back to the scene's start (or the `--at` start).
+  Back to the start still goes to the start, `--at`'s included. On the Scrub
+  Loop and the Test Yard a run under way still ends with the change: the new car begins
+  a fresh run.
+- Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
+  Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
+  keys for its page reload). R alone is still the reset where you are, and does not
+  also fire with Cmd or Ctrl held. Keys in the Keyboard tab can now be bound with Cmd or
+  Ctrl (saved as `"Mod+KeyR"` in `controls.json`). A saved `controls.json` holding the
+  old default, Backspace, gets the new one. The touch menu, gamepad and wheel buttons
+  for it are unchanged.
+- The chase camera turns round when you reverse: once reverse is engaged and the car is
+  not going forwards faster than 3 km/h it swings round the car in about 0.7 s to look
+  the way the car goes, and swings back, the mirror image, when a forward gear is engaged
+  and the car is not going backwards faster than 3 km/h. Neutral changes nothing. A
+  short delay and the gear, not the speed alone, keep it still on a hill start rolling
+  back or a quick shift through R. It swings round the side with more room and comes
+  in at once past a wall beside the car; the overhead view turns round instead when its
+  spot is inside or behind a building. The drawer's new **Reverse view** row chooses
+  **turn round** (the default), **overhead** (straight above the car, nose up) or
+  **off**, saved with the graphics quality; `--reverse-view` sets it for one run. Replays
+  turn the camera where the drive did. `--autodrive-reverse` backs the car straight up,
+  for pictures.
+- A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
+  saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
+  did on the roadster, and the fronts keep turning, so the handbrake turn works on
+  them. Their handbrake was an assumed 250 to 400 Nm per wheel, about half of what
+  locking takes; it now comes from an estimated lever-and-cable linkage (400 N at the
+  grip) and each car's own rear drums: 707, 650, 688 (the cup hatchback as the road
+  car) and 874 Nm. The race-trim cup hatchback has a longer lever of its own (9 to 1
+  against 7 to 1, an assumed part) for 1017 Nm: with the road car's lever its loaded
+  outside slick kept turning in a turn. The roadster is unchanged. One exception: with
+  the 4x4's lever in nothing locks (the coupled axles share the handbrake over four
+  tyres). A saved setup that set the drawer's **Handbrake torque** itself keeps
+  its figure.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
@@ -96,8 +137,9 @@
   know, a `--setup` the car does not have, a road scene not baked) stops 7m with a message
   naming the problem and the valid choices, exit status 2; before, most of these were
   ignored and the game started anyway.
-- The start chosen with `--at` stays the start for the run: changing cars (O, the
-  drawer's Car row) and Backspace put the car there, not at the scene's own start. On
+- The start chosen with `--at` stays the start for the run: back to the start puts the
+  car there, not at the scene's own start (a car change keeps the car where it is, see
+  above). On
   another scene the car starts at that scene's start; back on the first, at the chosen
   one.
 - A fifth car to drive: the saloon, a mid-size three-box four-door family saloon of the
@@ -124,6 +166,32 @@
   road it is a rear-drive car on road tyres with an open differential: what it manages
   in the training area is in the guide with the other cars.
 - The web page's car links now include the cup hatchback (it was missing) and the saloon.
+- A sixth car to drive: the bus, a forward-control bus of the early 1960s with a row of
+  side windows (an air-cooled 1.5 litre flat four of 44 PS behind the rear axle, four
+  gears, swing half-axles with reduction gears in the hubs, torsion bars all round, drum
+  brakes, cross-ply tyres). O cycles roadster, hatchback 4x4, city car, cup hatchback,
+  saloon, bus; `--car bus`, `?car=bus` on the web, or the drawer's **Car** row. Drawn in
+  the parked van's size by a builder of its own, on the wheels where the physics puts
+  them (the rear wheels lean as their swing axles rise and fall): two-tone with the
+  white V down the front panel, a split screen, clear glass all round in rubber
+  surrounds with the benches showing through, door lines, louvres, mirrors, wipers, the
+  engine and its silencer under the tail. Its own cockpit, left-hand drive, the driver
+  over the front wheels: a painted metal dashboard with one round speedometer in a pod on
+  its top edge, read through the wheel (to 120 km/h), that follows the car and no rev counter (the HUD keeps its own, to 5000, red
+  from 4300), a large thin-rimmed wheel lying nearly flat that turns 2.8 turns lock to
+  lock, a long floor lever that follows the gearbox. The road shows from about 4.5 m
+  ahead of the driver's eyes. A flat-four note, a higher and more distant chase camera,
+  contact outline, setups (folder `bus`). The Car row has **Paint** (six period colours
+  under the white upper half; saved in `car.json`; `--paint` for one run when the bus is
+  driven). New tunables: its tyre pressures (they set the tyres' radial rate only) and
+  its front and rear torsion springs by their rates; the coil spring and perch rows are
+  not shown for it. The keyboard traction aid watches its rear wheels. The self-test
+  drives it: launch with and without the aid, up through the four gears and a stop,
+  slalom, a stop from 60 km/h (with the order the wheels lock in), a constant-radius lap
+  until the tail steps out (with how far the swing axles lift the tail), the speed bump
+  and the kerb. It is slow (0 to 80 km/h in about 16.5 s, about 113 km/h flat out), rolls
+  about 8 degrees per g and corners at about 0.55 g, the tail leading from about 0.35
+  g: the guide says how to drive it.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).

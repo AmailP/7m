@@ -159,6 +159,13 @@ pub fn car_names() -> Vec<String> {
 pub fn scene_names() -> Vec<String> {
     SceneId::ALL.iter().map(|s| s.key().to_string()).collect()
 }
+fn reverse_view_names() -> Vec<String> {
+    crate::camera::ReverseView::ALL
+        .iter()
+        .map(|r| r.key().to_string())
+        .collect()
+}
+
 fn quality_names() -> Vec<String> {
     let mut v: Vec<String> = crate::quality::Preset::ALL
         .iter()
@@ -356,8 +363,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("WHERE"),
         group: Group::Start,
-        about: "Start the car there. It stays this run's start: a car change and the restart\n\
-                key bring the car back to it (in this scene; another scene has its own start).",
+        about: "Start the car there. It stays this run's start: the restart key brings the car\n\
+                back to it (in this scene; another scene has its own start).",
         values: at_values,
         default: "the scene's own start",
         needs: None,
@@ -405,6 +412,19 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| one_of(v, &quality_names(), v.trim().eq_ignore_ascii_case("auto") || crate::quality::Preset::parse(v).is_some()),
         example: "--quality low",
+    },
+    Opt {
+        name: "--reverse-view",
+        short: None,
+        takes: Takes::Value("V"),
+        group: Group::Window,
+        about: "What the chase camera does while reversing, this run: turn round to look the\n\
+                way the car goes, rise overhead, or stay behind the car (off).",
+        values: || reverse_view_names().join(", "),
+        default: "the choice last made in the drawer, else turn; screenshot and bench runs: turn",
+        needs: None,
+        check: |v| one_of(v, &reverse_view_names(), crate::camera::ReverseView::parse(v).is_some()),
+        example: "--reverse-view overhead",
     },
     Opt {
         name: "--size",
@@ -716,6 +736,19 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: any,
         example: "--screenshot out.png --autodrive --frames 900",
+    },
+    Opt {
+        name: "--autodrive-reverse",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Shots,
+        about: "The car selects reverse and backs straight up at about 1.5 m/s (pictures of the\n\
+                reverse view).",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--screenshot out.png --at 26,222,90,free --autodrive-reverse --frames 360",
     },
     Opt {
         name: "--rewind",
@@ -1433,10 +1466,10 @@ mod tests {
         }
     }
 
-    /// A flag two cars share (`--paint`: the city car's and the saloon's): the help has
-    /// both cars' lines and values under the one entry, a value neither takes is refused
-    /// with both lists, and a value only the other car takes is refused once the run's
-    /// car is known, with that car's list.
+    /// A flag cars share (`--paint`: the city car's, the saloon's and the bus's): the
+    /// help has each car's lines and values under the one entry, a value none takes is
+    /// refused with every list, and a value only another car takes is refused once the
+    /// run's car is known, with that car's list.
     #[test]
     fn a_flag_two_cars_share() {
         let paint = find("--paint").unwrap();
@@ -1444,6 +1477,13 @@ mod tests {
         let values = paint.values();
         assert!(values.contains("city-car: pastel-blue") && values.contains("\nsaloon: "));
         assert!(help_text().contains("        saloon: pastel-blue, ivory"));
+        assert!(paint.about.contains("bus") && values.contains("\nbus: pastel-blue"));
+        assert_eq!(check(&args(&["--car", "bus", "--paint", "mint"])), Ok(()));
+        let e = options::check_args(&args(&["--paint", "bronze"]), CarKind::Bus).unwrap_err();
+        assert!(
+            e.starts_with("--paint bronze: 'bronze' is not one of the bus's: pastel-blue"),
+            "{e}"
+        );
         for ok in [
             &["--car", "saloon"][..],
             &["--car", "saloon", "--paint", "bronze"],
@@ -1594,9 +1634,9 @@ mod tests {
         );
         let m = wrong(&["--car", "--scene", "lot"]);
         assert!(m.contains("--car needs a value"), "{m}");
-        let m = wrong(&["--car", "bus"]);
+        let m = wrong(&["--car", "tram"]);
         assert!(
-            m.contains("--car bus: 'bus' is not one of: roadster"),
+            m.contains("--car tram: 'tram' is not one of: roadster"),
             "{m}"
         );
         let m = wrong(&["--scene", "moon"]);
