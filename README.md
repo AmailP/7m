@@ -116,11 +116,24 @@ course from slalom and wet pad to a hill start and reversing into a parking gap
 
 ![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
 
+![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car and the cup
 hatchback came after version 0.2.1: until the next release they are in a build from source
 ([developing](docs/developing.md)), not in the packages above.
 
 ![The help screen](docs/img/help.png)
+
+On the iPad the car is driven by touch: a thumb on the left of the screen steers, the
+right thumb works the brake, throttle, gears and handbrake, and a menu picks the car,
+the scene and the replay, swaps the engine, turns the sound off and takes neutral. The
+city car's sunroof has its own button. A controller paired with the iPad works too.
+
+![Touch controls on the iPad](docs/img/ipad-touch.png)
+
+![The touch menu](docs/img/ipad-menu.png)
+
+![The touch help](docs/img/ipad-help.png)
 
 ## More
 

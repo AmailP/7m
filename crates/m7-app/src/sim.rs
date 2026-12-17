@@ -54,6 +54,10 @@ pub struct Sim {
     /// Which world this is, and the road scene's data when it is one.
     pub scene: SceneId,
     pub road: Option<Arc<RoadScene>>,
+    /// This run's chosen start (`--at`) and the scene it was chosen in (`set_start`): in
+    /// that scene `reset_to_start` puts the car there instead of the scene's own start, so
+    /// a car change and the restart key keep it.
+    pub start_at: Option<(SceneId, String)>,
     /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
     pub cones: Vec<Cone>,
@@ -108,6 +112,19 @@ pub const FFB_CUTOFF_HZ: f64 = 35.0;
 /// Distance kept from an end barrier when the car is put back on the road [m].
 const RESET_CLEAR: f64 = 8.0;
 
+/// The names `--at` takes in scene `id` without building it (`--help`): the lot's named
+/// start points, a road scene's places (read from its baked file, `scene::place_names`).
+pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
+    match id {
+        SceneId::Lot => Ok(Layout::parking_lot()
+            .starts
+            .into_iter()
+            .map(|s| s.0)
+            .collect()),
+        _ => crate::scene::place_names(id),
+    }
+}
+
 impl Sim {
     pub fn new() -> Sim {
         let layout = Layout::parking_lot();
@@ -151,6 +168,7 @@ impl Sim {
             cup_tyres: crate::tuning::CupTyres::Slick,
             cup_engine: "1.6c",
             cup_options_changed: false,
+            start_at: None,
         };
         sim.reset_to_start();
         sim
@@ -281,9 +299,75 @@ impl Sim {
         self.car.transfer_engaged()
     }
 
+    /// Back to the start: this run's chosen start when there is one for this scene
+    /// (`set_start`), else the scene's own.
     pub fn reset_to_start(&mut self) {
+        if let Some((scene, at)) = self.start_at.clone() {
+            if scene == self.scene && self.place(&at).is_ok() {
+                return;
+            }
+        }
         let (p, yaw) = self.layout.spawn;
         self.teleport(p, yaw);
+    }
+
+    /// Put the car at `at` (`place`) and keep it as this run's start in this scene: a car
+    /// change, the restart key and a return to this scene bring the car back to it.
+    pub fn set_start(&mut self, at: &str) -> Result<String, String> {
+        let what = self.place(at)?;
+        self.start_at = Some((self.scene, at.to_string()));
+        Ok(what)
+    }
+
+    /// `--at`: put the car at `X,Z[,YAW_DEG][,free]` (on a road scene on the nearest
+    /// right-hand lane facing the way of travel closest to YAW_DEG, unless `,free`), at a
+    /// station of the route or a place on a road scene (`place_at`), or at one of the
+    /// scene's named start points (`Layout::starts`). Returns what was done, or why not
+    /// with the names this scene knows.
+    pub fn place(&mut self, at: &str) -> Result<String, String> {
+        if let Some(c) = crate::cli::at_coords(at) {
+            let (x, z, yaw_deg, free) = c?;
+            let yaw = yaw_deg.to_radians();
+            match (free, self.road_reset_point([x, z], yaw)) {
+                (false, Some((p, y, level))) => self.teleport_level(p, y, level),
+                _ => self.teleport([x, z], yaw),
+            }
+            return Ok(format!("at {x:.0}, {z:.0}"));
+        }
+        let norm = |n: &str| n.trim().to_lowercase().replace(['-', '_'], " ");
+        if let Some((name, p, yaw)) = self
+            .layout
+            .starts
+            .iter()
+            .find(|(n, _, _)| norm(n) == norm(at))
+            .cloned()
+        {
+            self.teleport(p, yaw);
+            return Ok(name);
+        }
+        if self.road.is_some() {
+            return self.place_at(at);
+        }
+        let names = self.start_names();
+        Err(format!(
+            "no start point '{at}' in the {}; {}",
+            self.scene.label(),
+            if names.is_empty() {
+                "it has no named ones: give X,Z[,YAW_DEG] in metres".to_string()
+            } else {
+                format!("known: {}; or X,Z[,YAW_DEG] in metres", names.join(", "))
+            }
+        ))
+    }
+
+    /// The names `--at` takes in this scene: its named start points and, on a road scene,
+    /// its places.
+    pub fn start_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
+        if let Some(r) = &self.road {
+            v.extend(r.scene.places.iter().map(|p| p.name.clone()));
+        }
+        v
     }
 
     /// Put the car back on its wheels where it is, same heading, stopped. On a road scene:
@@ -880,5 +964,104 @@ mod tests {
                 assert_eq!(sim.layout.spawn, Layout::parking_lot().spawn);
             }
         }
+    }
+
+    /// Where the car is (x, z) and which way it faces [rad].
+    fn pose(sim: &Sim) -> (f64, f64, f64) {
+        let p = sim.car.chassis_pose();
+        let f = p.rotation * Vector3::x();
+        (p.translation.x, p.translation.z, (-f.z).atan2(f.x))
+    }
+
+    fn near(a: (f64, f64, f64), b: (f64, f64, f64)) -> bool {
+        (a.0 - b.0).hypot(a.1 - b.1) < 0.3
+            && (a.2 - b.2).sin().abs() < 0.02
+            && (a.2 - b.2).cos() > 0.0
+    }
+
+    /// `--at` is this run's start: a car change, the restart key and a return to its scene
+    /// bring the car back there, not to the scene's own start; another scene has its own.
+    #[test]
+    fn the_chosen_start_survives_a_car_change() {
+        let mut sim = Sim::new();
+        let spawn = pose(&sim);
+        sim.set_start("-60,12,90").unwrap();
+        let chosen = pose(&sim);
+        assert!(
+            near(chosen, (-60.0, 12.0, 90f64.to_radians())),
+            "{chosen:?}"
+        );
+        assert!(!near(chosen, spawn));
+        // Driven away, then every car in turn: each starts at the chosen start.
+        for kind in CarKind::ALL.into_iter().skip(1).chain([CarKind::Roadster]) {
+            sim.teleport([10.0, -20.0], 0.0);
+            sim.set_car(kind);
+            assert_eq!(sim.kind, kind);
+            assert!(near(pose(&sim), chosen), "{kind:?} at {:?}", pose(&sim));
+        }
+        // The restart key: the chosen start too.
+        sim.teleport([10.0, -20.0], 0.0);
+        sim.reset_to_start();
+        assert!(near(pose(&sim), chosen));
+        // A start chosen in another scene does not apply here: the lot's own start.
+        sim.start_at = Some((SceneId::TusaCefalu, "-60,12,90".into()));
+        sim.set_car(CarKind::CityCar);
+        assert!(near(pose(&sim), spawn), "{:?}", pose(&sim));
+    }
+
+    /// A named start point of the scene (`Layout::starts`) is kept the same way; an
+    /// unknown name is an error that names what the scene has, and changes nothing.
+    #[test]
+    fn named_start_points_and_unknown_names() {
+        let mut sim = Sim::new();
+        let e = sim.set_start("nowhere").unwrap_err();
+        assert!(
+            e.contains("no start point 'nowhere' in the parking lot"),
+            "{e}"
+        );
+        assert!(e.contains("X,Z[,YAW_DEG]"), "{e}");
+        assert!(sim.start_at.is_none());
+        // The lot's own names are the training area's start points.
+        assert!(e.contains("offroad"), "{e}");
+        assert_eq!(sim.set_start("twister").unwrap(), "twister");
+        // A list of one, to check the error names exactly what the scene knows.
+        sim.layout.starts.clear();
+        sim.layout
+            .starts
+            .push(("North Corner".into(), [40.0, 30.0], 1.0));
+        let e = sim.set_start("south").unwrap_err();
+        assert!(e.contains("known: North Corner"), "{e}");
+        assert_eq!(sim.set_start("north-corner").unwrap(), "North Corner");
+        let chosen = pose(&sim);
+        assert!(near(chosen, (40.0, 30.0, 1.0)), "{chosen:?}");
+        sim.set_car(CarKind::Hatchback4x4);
+        assert!(near(pose(&sim), chosen));
+    }
+
+    /// On the road scene (when it is baked): a place's start is kept across a car change
+    /// and a trip to the lot and back.
+    #[test]
+    fn the_chosen_start_on_a_road_scene() {
+        let mut sim = Sim::new();
+        if sim.set_scene(SceneId::TusaCefalu).is_err() {
+            eprintln!("tusa-cefalu not baked: road part of the start test skipped");
+            return;
+        }
+        let names = start_names(SceneId::TusaCefalu).unwrap();
+        assert_eq!(names, sim.start_names());
+        let place = names.last().expect("the road has places").clone();
+        sim.set_start(&place).unwrap();
+        let chosen = pose(&sim);
+        sim.set_car(CarKind::CupHatchback);
+        assert!(near(pose(&sim), chosen), "{:?} vs {chosen:?}", pose(&sim));
+        sim.set_scene(SceneId::Lot).unwrap();
+        assert!(near(pose(&sim), (-80.0, 0.0, 0.0)), "the lot's own start");
+        sim.set_scene(SceneId::TusaCefalu).unwrap();
+        assert!(
+            near(pose(&sim), chosen),
+            "back on the road: the chosen start"
+        );
+        let e = sim.place("atlantis").unwrap_err();
+        assert!(e.contains(&place), "{e}");
     }
 }

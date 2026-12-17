@@ -12,7 +12,9 @@
   a stop box, a full turn, a figure of eight, a hill start on a 12 % ramp, reversing
   into a gap between two parked cars). `--at circuit`, `--at yard` and `--at` with a
   station's or challenge's name (`circuit-hill`, `yard-park`, ...). The water splash is
-  a dip with a wet bed: there is no water in the physics yet.
+  a dip with a wet bed: there is no water in the physics yet. The tyres sound and mark
+  the loop's gravel, sand, loam, scrub and mud and the yard's asphalt as they do the
+  training area's (the logs' faces sound as bare rock).
 - Timed runs on both: the clock, penalties (2 s a cone knocked over, 10 s a gate or
   check missed or the hill start's line run over, 3 s over the stop box's line or
   stopped a little over the hill start's) and the next station at the top of the
@@ -24,6 +26,35 @@
   stand up again for each run and lap. A run under way survives up to 10 s off its
   place's edge, in the lot or on the other place's ground. Y (gamepad d-pad up, or a
   wheel button bound to **restart run**) restarts the run.
+- The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
+  are unchanged (the same squeal, the same black marks). Off them there is no rubber
+  squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,
+  clay and mud squelch (more the deeper the tyre sinks), bare rock drums and keeps half
+  the squeal, and a wheel bouncing through ruts drums. All the sounds are synthesised.
+  Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
+  stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
+  sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;
+  rock and ballast keep only faint scuffs. Prints lie on the drawn ground and share the
+  skid-mark budget of the graphics preset. `--autodrive` started on a training strip
+  drives down it.
+- The hatchback 4x4, the city car and the cup hatchback rest on their outer skin's
+  corners (wing corners, the front panel, the rear quarters) when on their side, roof
+  or nose, so the drawn body no longer sinks up to 24 cm into the ground there. Door
+  mirrors still go into the ground, as they would fold. The roadster is unchanged.
+- A car rolling down a bank no longer comes out of it with its body pushed in by up to
+  0.7 m: a body point keeps a dent only while it is pressed into the ground, by its depth
+  across the surface (not by the height of a slope it slid into). A body point pressed
+  past its crush load into a steep face (a kerb's side, a wall's face) is pushed back out
+  square to the face, whichever way it lies, not up over it. A car dropped on its roof
+  from 10 m comes back up at most about 1 m.
+- A car put back on the road (reset, or a new start) is lifted clear of a kerb or wall
+  under its wheels or body, not just of the ground under its centre.
+- The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
+  where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
+  setting now draws it behind every wall, as the others do.
+- A start in the parking lot more than about 130 m from its centre (`--at ramp-20`,
+  `--at circuit-sand-berm`, `--at yard-park`) no longer draws the car and the camera away
+  from the lot's world: the lot keeps its drawing origin at its centre.
 - An off-road training area outside the parking lot, through a new gate in the middle
   of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
   clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10
@@ -33,6 +64,24 @@
   `--at offroad` starts at the gate, `--at` with a piece's name (`dry-sand`, `ramp-20`,
   `twister`, ...) before it. What every car manages on each is in the guide. The lot
   itself drives exactly as before.
+- The city car you drive has clear glass: its side windows and rear window are cut out
+  of the paint behind them, so the cabin shows through every window, and all its glass
+  has a light tint instead of the dark one. Parked city cars are unchanged.
+- Hatchback 4x4 cockpit: the road and the cones ahead no longer show through the car
+  between the dash and the bonnet, or beside the feet of the screen pillars. The dash top
+  now runs forward to the foot of the screen, following the bonnet's curve across the
+  car, and the pillars' feet are lined inside.
+- `7m --help` lists every option, by group: its argument, what it does, the values it
+  takes (cars, scenes, each scene's `--at` names, each car's setups, the drawer's tabs,
+  cameras, qualities, ...), its default and an example. A wrong command line (an unknown
+  option, a missing or wrong value, an option twice, an `--at` name the scene does not
+  know, a `--setup` the car does not have, a road scene not baked) stops 7m with a message
+  naming the problem and the valid choices, exit status 2; before, most of these were
+  ignored and the game started anyway.
+- The start chosen with `--at` stays the start for the run: changing cars (O, the
+  drawer's Car row) and Backspace put the car there, not at the scene's own start. On
+  another scene the car starts at that scene's start; back on the first, at the chosen
+  one.
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).
@@ -60,8 +109,8 @@
   triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere, and dry land is never
   drawn under the sea); trees stand on the ground as drawn, and the feet of walls,
   buildings, posts and signs reach down to it.
-- Off the road the ground gives way: beach sand, grass, scrub, woodland, orchards and
-  wetland are soil (published terramechanics values: sand, sandy loam, clay, mud). The
+- Off the road the ground gives way: beach sand, scrub, woodland, orchards and wetland
+  are soil (published terramechanics values: sand, sandy loam, clay, mud). The
   tyres sink in by their size, stiffness and load, the soil keeps the ruts pressed into
   it, wheelspin digs the wheels in, the soil ahead slows the car, grip builds up with
   slip without a peak, a car whose wheels sink past its ground clearance rests on its
@@ -69,13 +118,37 @@
   gets furthest and is the only car that gets along on soft dry sand (with a light
   foot). The cup hatchback's slicks are the worst off the road; its road tyres do about
   as well as the 4x4 with the lever out.
-  Gravel, verges and rock stay firm. Roads, the parking lot and the self-test drive
-  exactly as before. Wet ground is in the physics, not yet in the settings.
+  Grass, bare earth and dirt tracks are firm ground with 0.55 of the asphalt's grip, from
+  published locked-wheel slides of cars on dry grass and dirt roads against dry asphalt
+  (it was 0.45 without a source); wet, they turn to the soft wet loam. A body sliding on
+  dry grass has steel's friction on a hard surface. Gravel, verges and rock stay firm.
+  Roads, the parking lot and the self-test drive exactly as before. Wet ground is in the
+  physics, not yet in the settings.
 - `low`'s triangle budget is now a target of 300 k and a hard limit of 360 k (it was 300 k):
   keeping the off-road ground close to what the wheels roll on costs triangles, and Cefalù
   (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
   312 k there before). The benchmark reports a run over the target and fails only over the
   limit.
+- Groundwork for iOS: the game compiles for iOS, and `scripts/package-ios.sh` bundles it
+  as an app for a device or the simulator. On iOS the files live in `Documents/7m/` (shown
+  in the Files app), Esc does not quit, and there is no wheel force feedback.
+- The iPad can be driven with nothing attached. The left thumb steers by sliding sideways
+  from where it touched down (full lock at 220 pt, about 42 mm, linear, set from a drive
+  on the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
+  them; MENU, HELP, CAM, RESET and PAUSE in the top corners; ROOF on the city car. Steering
+  and a pedal work together, and a finger the system takes lets its control go. A touch
+  menu (it pauses the game) picks the car and the scene, starts the replay, and has the
+  4x4 lever, the traction aid, the engine, the sound, neutral, back to the start and the
+  help. A replay bar (play, scrub, speed, exit) stands in for the telemetry panel, and a
+  help picture labels the controls on the first start (`touch.json`). The HUD is scaled to
+  the screen and kept in its safe area; the g-g panel and the setup drawer are left out.
+  A controller paired with the iPad is read through Apple's GameController framework and
+  drives as on the computer; its Menu button opens the touch menu (d-pad, A, B). `--touch`
+  and `--touch-menu` show all this on a computer, for pictures. The new dependency is
+  `objc2-game-controller`, iOS only. Driven on one iPad Air 11-inch; not tried on an
+  iPhone. On iOS 27 the build script stamps the app with an earlier SDK version so that
+  it starts there (the scene life cycle is not done yet). The
+  drawer's Car row now logs the change of car, as O does.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.

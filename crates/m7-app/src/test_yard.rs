@@ -396,7 +396,7 @@ impl TestYard {
         });
 
         TestYard {
-            area: Area::with_pieces(pieces, BOUNDS, asphalt()),
+            area: Area::with_pieces(pieces, BOUNDS, asphalt(), Look::Asphalt),
             cones,
             lines,
             parked,
@@ -408,13 +408,14 @@ impl TestYard {
     }
 
     /// Named start points: "yard" (in the start box, facing south) and "yard-KEY"
-    /// before each challenge.
+    /// before each challenge after the start box (one name for each place: the start
+    /// box's is "yard").
     pub fn start(&self, name: &str) -> Option<([f64; 2], f64)> {
         let name = name.trim().to_ascii_lowercase();
         let key = if name == "yard" {
             "start"
         } else {
-            name.strip_prefix("yard-")?
+            name.strip_prefix("yard-").filter(|k| *k != "start")?
         };
         self.challenges
             .iter()
@@ -424,7 +425,12 @@ impl TestYard {
 
     pub fn start_names(&self) -> Vec<String> {
         std::iter::once("yard".to_string())
-            .chain(self.challenges.iter().map(|c| format!("yard-{}", c.key)))
+            .chain(
+                self.challenges
+                    .iter()
+                    .filter(|c| c.key != "start")
+                    .map(|c| format!("yard-{}", c.key)),
+            )
             .collect()
     }
 }

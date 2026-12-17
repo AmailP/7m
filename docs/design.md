@@ -681,9 +681,48 @@ as tabled by Vattiata 2020, above the compacted limit), mud 2.5 cm (soft, distur
 K is held constant, as the book does (it may depend on normal pressure, in a way not
 determined). The
 scene's covers map onto them (`Surface::soil_of`): beach sand dry (wet: LETE sand),
-grass, scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil
-(wet: mud). Gravel, shingle, ballast and verges stay rigid with their friction scale;
-rock and paved ground are rigid. `SceneTerrain::set_moisture` switches dry and wet
+scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil (wet: mud).
+Dry grass (meadows, bare earth, dirt tracks: the bake's default land) is rigid with
+friction scale 0.55 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
+their friction scale; rock and paved ground are rigid. Scrub, woodland and orchards on
+the loam are a choice (tilled orchard earth and the litter under scrub and trees taken
+as soft; no car figure found for them).
+
+*Grass is firm ground.* On the sandy loam, the grip at a driver's slips (5-10 %
+longitudinal, 2-8 degrees of slip angle) was 0.13-0.37 of the load with no peak: snow's
+level, on what is mostly dry grass over hard ground. Published car figures for that
+ground are slides of a rubber tyre on a firm surface: locked-wheel stops of a car from
+35-45 km/h on dry rye-grass over ground made very hard by a dry spell, 0.36 (long) and
+0.38 (short) of the load on average over the slide (Cenek, Jamieson and McLarin,
+"Frictional Characteristics of Roadside Grass Types", 2005, Table 4; on white clover
+0.21), and an accident-reconstruction table they reproduce (their Table 1, after Noon
+1994): gravel and dirt road 0.35, dry asphaltic concrete 0.65. Over the dry asphalt
+that is 0.54-0.58; taken as 0.55 (`Cover::mu`, scaling the tyre's own asphalt grip,
+peak and slide alike: an assumption, the measurements being slides). Both figures are
+at the hard end for such ground: the paper's grass is over ground made very hard by a
+dry spell, and the table it reproduces gives one figure for gravel and dirt roads, while
+Noon's table lists loose moist dirt at 0.60-0.65; softer or damper grass would grip
+differently. A body point sliding on dry grass now has the body's own sliding
+friction, steel on asphalt (0.5, `BodyContact::mu`), as on every rigid surface: it had
+the sandy loam's steel friction before. The wet values
+(0.21-0.24, water sprayed on the same hard ground) are not used: wet grass in the game
+stands for a soaked field and takes the wet loam (a choice).
+
+Dry grass, per car (a scratch probe, not a test: constant radius 30 m with the speed
+raised slowly until the circle is lost, highest lateral acceleration held; stops from 50
+km/h with the wheels locked and with the worst wheel held at 15 % slip):
+
+| car | asphalt: R30, locked, threshold | grass as 0.45 (main) | grass on the sandy loam | grass now, 0.55 |
+|---|---|---|---|---|
+| roadster | 1.19 g, 7.9 m, 8.5 m | 0.54 g, 17.4 m, 20.6 m | 0.34 g, 23.7 m, 36.1 m | 0.65 g, 14.2 m, 16.0 m |
+| hatchback 4x4 | 0.75 g, 12.0 m, 13.8 m | 0.38 g, 26.4 m, 31.8 m | 0.31 g, 18.5 m, 27.6 m | 0.45 g, 21.6 m, 25.1 m |
+| city car | 0.58 g, 11.9 m, 13.4 m | 0.36 g, 26.7 m, 34.9 m | 0.43 g, 21.4 m, 34.9 m | 0.43 g, 21.9 m, 27.3 m |
+| cup hatchback, slicks | 1.29 g, 11.1 m, 10.5 m | 0.68 g, 22.3 m, 30.8 m | 0.22 g, 24.0 m, 36.4 m | 0.81 g, 19.2 m, 24.2 m |
+
+The locked stops on grass now average 0.45-0.69 g (50 km/h over 14-22 m), against the
+0.36-0.38 measured for one test car on dry rye-grass: the scale keeps each car's own
+tyres, which slide at 0.82-1.25 g on our asphalt against the table's 0.65. The city car's
+loam figure is reached at 19-20 degrees of slip angle, a slide no driver holds. `SceneTerrain::set_moisture` switches dry and wet
 (nothing in the game sets it yet). Every scene soil is taken as deeper than a wheel can
 reach.
 
@@ -802,6 +841,92 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
 - *Body on the ground.* Each underbody / upper-frame contact point passes at most 20 kN
   normal force into the frame (the crush strength of a tube node or the sump); a harder
   hit crushes that point, a permanent set kept until the car is reset (as the rim's).
+  The set grows only while the point goes into the ground (its velocity into the
+  surface), by all of its depth across the surface beyond the crush load's (20 kN at
+  3e5 N/m: 67 mm): past the crush load the body folds at that load, however far (an
+  assumption: one crush load for the skin, the node and the structure behind it). It was
+  capped for a while at 127 mm (the plate travel of the 1973 US roof-crush rule, FMVSS
+  216, taken as how far skin and frame member fold before the structure takes the load),
+  with the comment that the point then bears on the structure behind; nothing did, and
+  the depth past the cap was a constant 20 kN that gave back all its energy. Dropped on
+  their roofs the cars bounced: the centre of mass rose again 2.3-3.8 m after a 10 m fall
+  (table below); with all of it plastic, 0.06-0.96 m. The depth across the surface:
+  straight down on level ground; beside a steep face of the height field (a kerb's side,
+  the drop at a wall's foot, a bank steeper than 1 in 3) it is taken across a plane
+  through the ground straight above the point and the face beside it (`Model::face`):
+  the nearest place where the ground falls under the point, over 8 directions (stepping
+  out from 1/64 of the reach, doubling, then bisected to 1 %, so a dip further out is not
+  taken before a nearer one), then the same in the nearer of the two directions beside
+  that one; the face is the line through the two places, and the push is square to it
+  whatever way it lies on the map. (Taken along the nearest of the 8 directions, a face
+  between them was pushed on up to 22.5 degrees off its normal, a sideways force along it
+  of up to 0.38 of the push: a car driven square into a face 10-30 degrees off the map's
+  axes slid up to 17 cm along it and turned up to 2.7 degrees, against within 0.3 cm and
+  0.05 degrees of the square case now.) A corner, a face too short for both
+  directions, or two places that do not lie on one straight face are pushed along the
+  nearest direction. Near a corner the two places can lie on its two faces and still pass
+  that check: the push then goes diagonally, up to about 15 degrees towards the second
+  face. In a raised band thinner than about twice a point's depth in it (a thin wall's
+  felt top, a narrow kerb), the nearest way out flips from one side to the other as the
+  point passes the band's middle, and so does the push: no fix, as a point that deep in a
+  band that thin has gone through it. The set is one figure per point, made along the normal it met and
+  taken off its depth along whatever normal it meets next (a simplification: a dent made
+  on the roof is felt again pressed into a wall's face). Before, any
+  depth past 67 mm became a set, however the point got there: a car rolling down a grass
+  bank slid its body points sideways into the slope and kept sets up to 0.73 m (the note
+  at Cefalù). Within its crush load a point is pushed straight up by its depth straight
+  down, on any slope. Past it, beside such a face, it is pushed back out across the face
+  (along that plane's normal, by its depth across it, with damping and friction along and
+  across the normal): the point has gone into the face, not under the ground on top of
+  it. Pushed straight up by the face's height instead, a car's nose pressed a few
+  centimetres into a retaining wall whose top is felt as ground (3.7 m over the grass at
+  the Cefalù note) felt up to 20 kN per point upward, and cars driven into the wall at
+  6-22 m/s were thrown 2-48 m up; across the face they stop against it (largest rise of
+  the centre of mass 0.81 m, against 1.8 m before the earth behind walls was felt).
+  Straight up within the crush load, on any slope, is not physics: it is kept for the
+  roadster's regression trace, whose sill grazes a chamfered block's corner by 0.2-2 mm
+  (pushed along the face's normal there too, its trace changed). So that the push does
+  not jump at 67 mm (from about 20 kN up to a few kN sideways, beside a kerb), it turns
+  from straight up to across the face in proportion from 67 to 133 mm (direction and
+  depth; the width is a choice), which leaves the trace as it was.
+  *Dropped on roof and side* (`tests/body_drop.rs`; the car settled in that attitude,
+  then let fall from its centre of mass h over its rest height; the rebound is how high
+  the centre of mass comes back over its rest height, the restitution the vertical speed
+  it leaves the first impact with over the speed it came down with; dropped on their
+  sides the roadster and the city car go over onto their wheels, so their side rebound is
+  not a bounce):
+
+  | car, h = 1 / 3 / 6 / 10 m | roof, set capped at 127 mm | roof now | side, capped | side now |
+  |---|---|---|---|---|
+  | roadster | 0.18 / 0.42 / 1.66 / 2.80 m | 0.18 / 0.36 / 0.71 / 0.96 m | 0.22 / 0.54 / 0.95 / 1.55 m | the same |
+  | hatchback 4x4 | 0.12 / 0.25 / 1.17 / 2.35 m | 0.12 / 0.18 / 0.22 / 0.31 m | 0.23 / 0.39 / 1.03 / 2.03 m | 0.23 / 0.39 / 0.75 / 1.07 m |
+  | city car | 0.13 / 0.08 / 1.32 / 3.79 m | 0.13 / 0.08 / -0.02 / 0.06 m | 0.25 / 0.66 / 0.90 / 1.26 m | the same |
+  | cup hatchback | 0.12 / 0.39 / 1.25 / 2.43 m | 0.12 / 0.17 / 0.29 / 0.18 m | 0.11 / 0.37 / 1.20 / 2.44 m | 0.11 / 0.20 / 0.26 / 0.19 m |
+
+  Bands: restitution under 0.6 (found 0.19-0.58, the most from the side at 1 m, landing
+  on the sidewalls), the roof rebound under 0.15 h + 0.2 m; no fault. Car bodies in
+  crashes give back far less than 0.6: the bands are regression bands, not a figure.
+  *Points on the outer skin.* Where the drawn body stands out past the frame's contact
+  points, a car resting on its side or rolling drew its skin into the ground. Measured
+  from our meshes (at rest on the physics' wheel centres; over 3000 directions, the skin
+  vertex furthest past the contact points and the tyres' centre planes), and points added
+  in turn at the worst (a node pair and an offset to the skin, `BodyContact::skin`; no
+  new frame nodes, so masses and modes are as before; 20 pairs in all at most): hatchback
+  4x4, 23.5 cm before, 7.2 cm left (front wing's top front corner, the front corner low,
+  rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
+  wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
+  city car 9.3 cm, 5.6 left (rear wing's flare, front wing's lower front corner, rear
+  wing's lower rear corner); the hatchback 4x4 now uses all 40 points (16 frame pairs
+  and 4 skin pairs), the most `MAX_UNDER` allows. A skin point's force is applied at the
+  skin to the body as a whole (its moment about the centre of mass is the skin's), but to
+  the flexing frame at its node only, as a force without the moment of its offset (a
+  simplification: the node's frame modes do not feel that lever, 0.16-0.48 m). Door
+  mirror heads get none (they fold or break away at a
+  small fraction of the 20 kN a point carries): on its side the 4x4's stands 10.2 cm and
+  the cup hatchback's 15.7 cm past the points. The roadster gets none: its nose cone's
+  tip stands 34.5 cm past its points, the bodywork over the front suspension 20.4 cm, the
+  rear wings 16.2 cm on its side; points at the first two each touched the ground in the
+  regression's tumble and changed the roadster's trace.
   Before, a car tumbling over roadside walls at 100-140 km/h landed on a few frame nodes
   with up to 300 kN; the linear frame twisted up to 96 degrees and carried the suspension
   pickups with it, so wheel travel (measured in chassis axes) reached 0.5-0.6 m and the
@@ -1006,6 +1131,88 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   verge, the whole route); `road_setup_beats_default_on_the_road` keeps it ahead of the
   default. A real-road scene loaded on the default setup shows a one-line hint, never
   an automatic switch.
+
+### The ground's sound and marks (`feel.rs`, `audio.rs`, `effects.rs`)
+
+Each wheel in contact is given a ground kind (`Feel`): rubber (asphalt, paint, kerbs,
+pavement, concrete), rock, ballast, gravel (also the drawn verges and the training yard),
+grass (also the training area's loam strip), earth (scrub, woods, orchards), clay, sand,
+wet sand, mud. On a road scene it comes from `surface_near` at the contact point and the
+scene's moisture (wet sand, wetland mud); in the places outside the lot's walls
+(`training::place_at`) from the piece's look (`Area::piece_at`), between the pieces from
+the place's own (`Area::yard_look`: the training yard gravel, the Scrub Loop's land
+earth, the Test Yard asphalt); elsewhere on the lot it is rubber. The Scrub Loop's wet
+splash bed is gravel, its log faces rock (a choice: hard and rough), the Test Yard's wet
+pad rubber. The kind is a look-and-sound class only: the physics keeps its own surface
+and soil model, and nothing here feeds back to it. Per wheel a `Mix` of weights over the
+ten kinds follows the kind with a first-order lag of 60 ms (sum 1, each in 0..1): a wheel
+crossing a border crossfades, two thirds of the way in 60 ms and 95 % in about 0.2 s. A
+contact point that jumps more than 3 m in a frame (a reset, a teleport) starts afresh on
+its new ground, and after a silent stretch (paused, muted) the wheel travel is forgotten,
+so neither crossfades nor drums from the old place.
+
+**Sound.** All procedural (filtered noise, impulses and short glides from a seeded LCG),
+no recorded material. The recipes are sound-design choices, not measurements of real
+ground; nobody has compared them with recordings or listened to them on a car yet.
+
+- The rubber voices (scrub, squeal, spin and slide per axle) are those of asphalt,
+  scaled per wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On
+  asphalt the output is bit-identical to before: a lot drive rendered with the old code
+  gave the hash that `lot_drive_raw` checks.
+- A ground voice per wheel (four, panned to the wheel's side) mixes seven layers:
+  crunch (dense band-passed noise grains, 1.2-3.8 kHz, lower on coarse stones),
+  scatter (sparse ringing pings 2.5-6.5 kHz: stones hitting the body), hiss (noise
+  band-passed at 3.5 kHz, slowly modulated: sand pouring), swish (noise at about 1.9 kHz
+  with a flutter: blades and leaves), thud (low resonant impulses 60-120 Hz: clods and
+  bumps), squelch (grains gliding from 450-850 Hz down to 110 Hz in 40 ms: suction
+  breaking) and drum (rumble low-passed at 55 Hz: the tyre drumming on hard rough
+  ground).
+- Each kind sets each layer's share of three drives: rolling (load times a rise with
+  wheel speed from 0.3 m/s), sliding (load times a rise with the contact patch's slip
+  speed from 0.3 m/s) and sinking (load times sinkage over 6 cm). Load is the wheel's
+  vertical force over the mean of the four (at least 500 N). The slip speed is the
+  tread's speed against the ground along the wheel (its spin against the car's signed
+  forward speed, so reversing is rolling) and across it (slip angle). A wheel moving its
+  suspension fast off the asphalt adds to the drum (ruts, rough ground). Gravel crunches
+  rolling and sliding and throws stones when sliding; sand hisses; grass and earth swish
+  and thud; clay and mud squelch, mud more the deeper the tyre goes; rock drums and
+  keeps half the squeal.
+- The audio thread reads the layer levels from atomics, smooths them per sample and
+  allocates nothing (a test counts allocations while every layer plays). Rendering one
+  second of all four ground voices with every layer on takes 4.4 to 6 ms on the
+  development machine under load (about half a percent of one core), 0.5 to 0.6 ms when
+  silent; the tyre voices take 1.9 to 2.6 ms.
+- Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
+  share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
+  (squeal and scrub, mostly 1-4 kHz); gravel 5.6 kHz (.09/.01/.36/.54); loam 3.7 kHz;
+  dry sand 8.1 kHz (.72 above 4 kHz: the hiss); wet sand 7.3 kHz; clay 1.4 kHz
+  (.37/.42 below 1 kHz); mud pit 0.66 kHz (.68 between 250 Hz and 1 kHz: the squelch).
+- Limits: a replay has no sinkage and no suspension speed, so replayed mud squelches
+  less and replayed ruts do not drum. The ground voices do not know the tyre's tread or
+  width. The kinds are coarse: a grass verge is gravel where the scene draws a verge.
+
+**Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
+colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
+unlit, laid where a tyre slides on rubber. On loose ground a loaded wheel (over 300 N)
+leaves a print whether or not it slides: half width from the tyre's width, wider by up
+to half with sinkage (6 cm is deep) and by up to 80 % when sliding, colour per kind
+(dark brown earth, darker flattened grass turning to earth as it sinks, a pale line in
+dry sand, dark wet sand, dark mud, three thin lines of pushed-aside stones on gravel),
+more opaque with sinkage, a little less when sliding. Prints are drawn in a second mesh
+with a lit, alpha-blended material so they take the scene's light like the ground under
+them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
+sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
+piece, within 1.8 degrees of the piece's first step so a bend is not cut, and within 4 mm
+of the ground at a quarter, half and three quarters of its length), so long tracks cost
+few pieces. Points lie on the drawn ground: the physics' level height under the contact
+(`height_near`) goes through the scene's drawn-ground lowering (`mark_ground`, which on
+the road scenes follows the ground drawn up to a few cm lower beside the road); in the
+training area it is the area's own height. Rubber and prints share the graphics preset's
+budget of quads (800 / 2000 / 3000), oldest first: a gravel print is three quads, any
+other piece one. A piece is 80 bytes in memory, at most 240 KB at the high budget.
+Rebuilding both meshes with 3000 quads takes 0.24 to 0.36 ms; laying marks takes under a
+microsecond per frame. The marks are look-only: the physics' own rut memory is separate
+and does not see them.
 
 ### The training area (`training.rs`, `training_view.rs`)
 
@@ -1521,7 +1728,9 @@ reach of the side roads).
   get the texture only. A global scale (`set_roughness`, `--road-roughness`) applies to
   physics and rendering alike.
 - **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, verge 0.6, kerb and island
-  0.5, grass and scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3.
+  0.5, grass 0.55, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
+  road most of these grounds are soil, `Surface::soil_of`, where the soil's strength sets
+  the forces instead).
   `flat_region` stays `None` (nothing is flat), so every tyre uses the enveloping contact.
 - **Speed.** A lookup locates the point on every road in its cell (closed-form quad
   inversion, cross-section cached in the hit); cells with one road and no patch take a
@@ -1672,13 +1881,13 @@ reach of the side roads).
   points stood over the ground beside them). The end faces also go 0.3 m under the
   lowest level 0.3 m past the end (`end_ground`: a wall ending at a drop left a slot under
   its end). Behind every wall that holds ground (retaining, railway abutment and terrace
-  walls; on `low` only the village street walls, as before, for its triangle budget:
-  299 k of the then 300 k budget at km 26, by the earlier count) an earth strip runs from the wall's top at its back face to the
-  ground `BACKFILL` = 2.4 m behind, 5 cm under it (`backfill`, `wall_backfill`): where the
+  walls, on every geometry setting) an earth strip runs from the wall's top at its back face to the
+  ground `BACKFILL` = 2.4 m behind, 5 cm under it (`m7_scene::backfill`, drawn by
+  `wall_backfill`, felt by the physics: see *The earth behind walls is felt* below): where the
   wall stands over the ground behind (about 10 k points of 369 walls more than 0.6 m)
   the retained earth now reaches the coping instead of leaving a slot showing the wall's
   back or nothing; where the ground bends away under the strip's straight outer edge by
-  more than 0.1 m it is drawn in 1.5 m (or 0.5 m) pieces (not on `low`), its edge on the
+  more than 0.1 m it is drawn in 1.5 m pieces, its edge on the
   lowest ground within 0.3 m; a segment holding no ground (sampled every metre) gets none. The strip never crosses paving: every 0.5 m along the wall it reaches only as far back
   as no road or junction formation, deck, building or kerb wall lies under it (`Paving`,
   walked out in 0.1 m steps, eroded by its neighbours), so it ends at the paving's edge;
@@ -1694,6 +1903,38 @@ reach of the side roads).
   them; wherever a wall holds ground, the earth 2 m behind 0.5 m or more over its open
   side, the drawn earth meets the back of its top within 5 cm and does not stand more
   than 0.15 m over the ground at the strip's outer edge).
+- **The earth behind walls is felt (`m7_scene::backfill`, `SceneTerrain::level_height`).**
+  The strip above is one definition in the scene crate: made once when the scene loads,
+  against the ground without it (`level_height_bare`), drawn from it
+  (`Backfill::surface`, the same triangles split the same way) and felt by the physics:
+  where the level a point picks is the ground, the ground is the higher of the two. The
+  wall's top band between its faces is felt too (`Backfill::top`, where the segment has
+  a strip); the coping, 8 cm higher and 5 cm wider, is not (a cap, not ground). A point
+  in the earth is in it, not in a tunnel bored under the hill beneath (the strip is
+  applied after the level pick, not before it). Roads, junctions, paint, shelter posts
+  and the bridge decks' level stay on the ground without the strip (`height_at_bare`),
+  as drawn before. Before, the strip stood up to 4.5 m over the ground the tyres felt
+  (the wall's foot pulled the terrain down; the note at Cefalù: a car sank through the
+  drawn earth beside a wall and rolled down the hill under it). The low preset now draws
+  every strip, like the others (the physics is the same on every preset): its worst view
+  on the route rose from 345.5 k to 349.4 k triangles (limit 360 k, target 300 k; over the
+  target at the same 3 km as before). Index: the 118 764 felt triangles on 8 m blocks of
+  2 m cells, 18.3 MB, built in about 0.2 s at load; a height query costs the same away
+  from walls and about 39 ns more over the strips (cache-cold random points: 102 to
+  141 ns), with an 8 m cell it was about 95 ns. Along the route the physics steps 7-8 %
+  slower than before in the village throughput test (Via Nazario Sauro 17 443 / 17 268
+  steps a second against 19 063 / 18 612, Castello 15 014 / 14 739 against 16 171 /
+  16 122, Via Messina 9 128 / 9 458 against 9 836 / 10 126; two runs each, the test alone
+  on a loaded machine). Memory at Cefalù: the index 19.2 MB (triangles in f64 and the
+  grid) and the walls' strips, kept for the drawing, 6.0 MB more (`FillIndex::stats`).
+  Triangles stored in f32 relative to their block would about halve the index; not done.
+  Load time and memory in the web build are not measured.
+  Tests: `drawn_ground_is_never_over_the_physics_ground` checks every upward triangle of
+  the strips in its chunks (centroid and corners) against the felt ground on full and low
+  (at most 4.4 mm over: f32 vertices); `drawn_surfaces_over_felt_along_the_route`
+  (ignored, about 2 min) surveys every kind of drawn surface along the whole route both
+  ways and reports how much of it stands over the felt ground (earth behind walls: 39 411
+  of 107 578 points more than 2 cm over before, worst 4.52 m; none after).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
@@ -2398,4 +2639,6 @@ position, so the result does not depend on the order chunks are built in.
   car re-derived), so scrubbing back across a rebase shows them exactly where the live
   car was. Car, links, telemetry and replay go through `origin::to_render`. Static
   geometry is f32 world coordinates made chunk-relative: quantised to f32 world steps (at
-  most 2 mm at 16 km).
+  most 2 mm at 16 km). In the parking lot the origin stays at (0, 0) (`origin::target`):
+  the lot's world is drawn in world coordinates and not shifted, and everything there
+  lies within about 600 m of the centre.

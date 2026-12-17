@@ -115,9 +115,42 @@ impl CamState {
 }
 
 /// When set (screenshot mode), the camera renders into this offscreen image instead of
-/// the window, so captures work even when the display is asleep or locked.
+/// the window, so captures work even when the display is asleep or locked. The second
+/// field is the image's scale factor (physical pixels per logical point): 1 on the PC,
+/// `TOUCH_SHOT_SCALE` with `--touch`, so the HUD, the touch overlay and egui are laid out
+/// in points as on the iPad and drawn at its pixel density.
 #[derive(Resource, Clone)]
-pub struct OffscreenTarget(pub Handle<Image>);
+pub struct OffscreenTarget(pub Handle<Image>, pub f32);
+
+/// The scale factor of a `--touch` screenshot: the iPad Air 11-inch's, 2 pixels a point
+/// (Apple's published display scale), so 2360 x 1640 pixels is its 1180 x 820 pt screen.
+pub const TOUCH_SHOT_SCALE: f32 = 2.0;
+
+/// The screenshot image's scale factor: `TOUCH_SHOT_SCALE` on the touch layer, 1 on the PC.
+pub fn shot_scale(touch: bool) -> f32 {
+    if touch {
+        TOUCH_SHOT_SCALE
+    } else {
+        1.0
+    }
+}
+
+impl OffscreenTarget {
+    /// The render target a camera draws into: the image, at its scale factor.
+    pub fn target(&self) -> bevy::camera::RenderTarget {
+        bevy::camera::RenderTarget::Image(bevy::camera::ImageRenderTarget {
+            handle: self.0.clone(),
+            scale_factor: self.1,
+        })
+    }
+
+    /// A capture of the image. It names the same target as the cameras, scale included:
+    /// Bevy keys a capture's output by the target, and `Screenshot::image` (scale 1) would
+    /// miss cameras drawing at another scale and capture an empty image.
+    pub fn screenshot(&self) -> bevy::render::view::screenshot::Screenshot {
+        bevy::render::view::screenshot::Screenshot(self.target())
+    }
+}
 
 /// The 3D view's own image: drawn at the quality's render scale (`quality::Preset::
 /// pixel_cap`), shown scaled up to the view's size under the HUD, which (with egui) stays
@@ -192,7 +225,7 @@ fn spawn_camera(
         IsDefaultUiCamera,
     ));
     if let Some(t) = &offscreen {
-        hud.insert(bevy::camera::RenderTarget::Image(t.0.clone().into()));
+        hud.insert(t.target());
     }
     // The 3D view under everything else of the HUD.
     commands.spawn((
@@ -219,7 +252,7 @@ fn spawn_camera(
         bevy_egui::PrimaryEguiContext,
     ));
     if let Some(t) = &offscreen {
-        ui.insert(bevy::camera::RenderTarget::Image(t.0.clone().into()));
+        ui.insert(t.target());
     }
 }
 
@@ -280,7 +313,7 @@ fn fit_view(
         }
         if *direct_was != Some(direct) {
             *target = match (direct, &offscreen) {
-                (true, Some(t)) => bevy::camera::RenderTarget::Image(t.0.clone().into()),
+                (true, Some(t)) => t.target(),
                 (true, None) => {
                     bevy::camera::RenderTarget::Window(bevy::window::WindowRef::Primary)
                 }
@@ -646,6 +679,25 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    #[test]
+    fn touch_screenshots_draw_at_the_ipad_scale() {
+        assert_eq!(shot_scale(false), 1.0);
+        assert_eq!(shot_scale(true), TOUCH_SHOT_SCALE);
+        let h = Handle::<Image>::default();
+        for k in [1.0, TOUCH_SHOT_SCALE] {
+            match OffscreenTarget(h.clone(), k).target() {
+                bevy::camera::RenderTarget::Image(t) => {
+                    assert_eq!(t.handle, h);
+                    assert_eq!(t.scale_factor, k);
+                }
+                _ => panic!("not an image target"),
+            }
+        }
+        // (The PC's target is what `Handle::into` gave before: scale 1.)
+        let before: bevy::camera::ImageRenderTarget = h.into();
+        assert_eq!(before.scale_factor, shot_scale(false));
     }
 
     #[test]

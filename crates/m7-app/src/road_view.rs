@@ -2734,7 +2734,7 @@ fn gap_at(t: &SceneTerrain, ri: usize, s: f64) -> Option<&m7_scene::terrain::Gap
 /// Height of road `ri`'s own level at (s, d) and its point (x, z): the deck on a bridge,
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
 fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
-    t.level_height(x, z, t.design_y(ri, s, d) + 0.3)
+    t.level_height_bare(x, z, t.design_y(ri, s, d) + 0.3)
 }
 
 /// Road surface (asphalt and verges) of road `ri` as 1 m ruled quads with exact heights,
@@ -3304,7 +3304,11 @@ fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 
         // (On the surface as driven: the street's, or a junction patch's.)
         let at = |u: f64, v: f64| {
             let (p, _, y) = t.road_point(ri, s + u, v);
-            v3(p[0], t.level_height(p[0], p[1], y + 0.5) + PAINT_LIFT, p[1])
+            v3(
+                p[0],
+                t.level_height_bare(p[0], p[1], y + 0.5) + PAINT_LIFT,
+                p[1],
+            )
         };
         let bld = tiles.at(c[0], c[1], 1);
         bld.colour = PAINT;
@@ -3678,7 +3682,7 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
     let rt = c.road_dir;
     let sin = (rt[0] * td[1] - rt[1] * td[0]).abs().max(0.3);
     let hw = c.hw[0].max(c.hw[1]);
-    let ground = |p: [f64; 2]| t.height_at(p[0], p[1]);
+    let ground = |p: [f64; 2]| t.height_at_bare(p[0], p[1]);
     for dir in [-1.0f64, 1.0] {
         // (traffic approaching from this side drives along -dir * rt; its right)
         let right = [dir * rt[1], -dir * rt[0]];
@@ -4095,7 +4099,7 @@ fn minor_road(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]]) {
         }
         let at = |p: [f64; 2], d: f64| {
             let q = [p[0] + d * n[0], p[1] + d * n[1]];
-            v3(q[0], t.height_at(q[0], q[1]) + 0.12, q[1])
+            v3(q[0], t.height_at_bare(q[0], q[1]) + 0.12, q[1])
         };
         let bld = tiles.at(a[0], a[1], 2);
         bld.colour = [0.47, 0.46, 0.45, 1.0];

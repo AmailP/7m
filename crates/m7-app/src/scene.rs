@@ -70,9 +70,9 @@ pub struct RoadScene {
 }
 
 /// Where a baked scene file may be: `$M7_SCENES/`, `./assets/scenes/`, `assets/scenes/`
-/// next to (or above) the executable, the packaged places (`Resources/scenes/` of the
-/// macOS bundle, `share/7m/scenes/` of the Linux AppDir), and `scenes/` in the user data
-/// folder.
+/// next to (or above) the executable (also the iOS bundle, `7m.app/assets/scenes/`), the
+/// packaged places (`Resources/scenes/` of the macOS bundle, `share/7m/scenes/` of the
+/// Linux AppDir), and `scenes/` in the user data folder.
 pub fn candidates(file: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(d) = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()) {
@@ -90,6 +90,23 @@ pub fn candidates(file: &str) -> Vec<PathBuf> {
     }
     out.push(crate::paths::dirs().data.join("scenes").join(file));
     out
+}
+
+/// The names of a road scene's places (`--at NAME`, `--help`), read from its baked file
+/// (no physics surface built; in the browser from the scene handed over).
+pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
+    #[cfg(target_arch = "wasm32")]
+    return road(id).map(|r| r.scene.places.iter().map(|p| p.name.clone()).collect());
+    #[allow(unreachable_code)]
+    let Some(file) = id.file() else {
+        return Err("the parking lot is not a road scene".into());
+    };
+    let path = candidates(&file)
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| format!("{file} not found"))?;
+    let scene = Scene::load(&path)?;
+    Ok(scene.places.into_iter().map(|p| p.name).collect())
 }
 
 /// A road scene, loaded once (later calls return the same result).

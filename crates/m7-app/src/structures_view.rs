@@ -463,7 +463,7 @@ fn group_bridge(
         0.5 * (secs[secs.len() / 2].1[0] + secs[secs.len() / 2].1[1]),
     );
     let bld = tiles.at(mid[0], mid[1], LAYER_STRUCTURES);
-    let lvl = |p: [f64; 2], y: f64| t.level_height(p[0], p[1], y + 0.3);
+    let lvl = |p: [f64; 2], y: f64| t.level_height_bare(p[0], p[1], y + 0.3);
     // On a member's asphalt (`hw`, not its widened deck half): the surface the car feels.
     let _ = (members, scene);
     let on_asphalt = |p: [f64; 2], y: f64| {
@@ -2508,11 +2508,10 @@ mod tests {
         }
         // Walls near the portals (a wall holding ground has the earth drawn up to its top
         // behind it where a segment holds ground: `scenery_view::backfill`).
-        let pav = crate::scenery_view::Paving::new(scene, &|_| true);
         let mut nw = 0;
         // (the walls of a portal's cutting and approach: not the parapets on the decks over
         // them nor the free field and garden walls beside them)
-        for wl in scene.walls.iter().filter(|w| {
+        for (wi, wl) in scene.walls.iter().enumerate().filter(|(_, w)| {
             w.pts.len() >= 2 && matches!(w.kind, wall::RETAINING | wall::RAIL | wall::HEADWALL)
         }) {
             if !wl.pts.iter().any(|p| {
@@ -2525,7 +2524,7 @@ mod tests {
             nw += 1;
             let m = wl.pts.len();
             let fill = if wall::holds_ground(wl.kind) {
-                crate::scenery_view::backfill(t, wl, &pav)
+                t.backfill().walls[wi].as_ref()
             } else {
                 None
             };

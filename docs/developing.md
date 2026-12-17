@@ -33,11 +33,30 @@ Packages:
   (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
   (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
   cannot be run or tested there.
-- All three scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
+- `scripts/package-ios.sh [device|sim]`: an iOS build, not yet a release package. Makes
+  `dist/ios/7m.app` for a device (`aarch64-apple-ios`) or `dist/ios-sim/7m.app` for the
+  simulator, from the plain `7m` binary without an Xcode project. Needs macOS with Xcode
+  and the Rust target. The simulator app is ad-hoc signed; a device build is signed, and
+  put into `dist/7m-<version>-ios.ipa`, when `M7_IOS_IDENTITY` (a codesign identity) and
+  `M7_IOS_PROFILE` (a provisioning profile for `M7_IOS_BUNDLE_ID`, default
+  `io.github.baol.m7`) are set. On iOS the game keeps its files in `Documents/7m/`, which
+  the Files app shows; there is no wheel force feedback (no HID), no OS clipboard, and Esc
+  does not quit. It is driven by touch, a controller or a hardware keyboard (see
+  [iPad build](#ipad-build)).
+  The iOS code can be type-checked from Linux with `cargo check --target
+  aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
+  two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
+- All four scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
   self-test on Windows.
+- Pull requests into main get one quick Linux ARM job, `.github/workflows/ci.yml`: the
+  workspace build with warnings as errors, the tests, the self-test and a check that the
+  web build compiles. A newer push cancels the run in progress; it never runs on a
+  schedule. It skips the roadster's regression trace, whose hashes are of a macOS build
+  (Linux's maths library differs in the last digits): run that one on a Mac. Estimate: about 25 min with a cold cache, 8-12
+  min with it, roughly $0.05-0.15 a run. iOS, macOS and Windows stay in `release.yml`.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
@@ -53,7 +72,26 @@ Workspace:
 
 Design notes: [design.md](design.md).
 
-Command-line options of `7m` (`7m --help` lists the main ones):
+Command-line options of `7m`. `7m --help` lists every one of them, by group, one block
+each: its argument, what it does, the values it takes (the cars, the scenes, each scene's
+`--at` names, the setups of each car, the drawer's tabs, ...), its default and an example.
+It is written from the same table, `cli::OPTIONS` in `crates/m7-app/src/cli.rs`, that
+checks the command line, so it cannot fall behind: a new option goes into that table with
+its check and example, and a test fails for any `"--name"` the code reads that is not in
+it. Options are written in full with the value after a space (`--car city-car`).
+
+A wrong command line stops 7m before anything opens, with one line on standard error
+naming the problem and the valid choices, and exit status 2: an unknown option (with the
+nearest name, `did you mean --car?`), a missing value, a value that is not one of the
+option's names or not a number of the right form, an option given twice, a sub-option
+without its option (`--raw` without `--replay`), `--opt=value`, and a word that is not an
+option. Checks that need the world are made when it is built and fail the same way: a
+road scene whose baked file is missing, an `--at` name the scene does not know, a
+`--setup` the car does not have. In the browser the message goes to the page's loading
+line and the game does not start; that includes `?setup=NAME` for a setup saved in
+another browser (each browser keeps its own). When the page cannot download the road
+scene it still starts in the parking lot, without `?at=`. A `-psn_...` argument, which
+macOS may add when Finder opens the app, is ignored.
 
 | Option | Effect |
 | --- | --- |
@@ -65,12 +103,14 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900) |
+| `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
+| `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
-| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE` |
+| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
-| `--at x,z,yaw_deg` | start the car somewhere else (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
-| `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west |
+| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: a car change and Backspace (back to the start) bring the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
+| `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
@@ -80,11 +120,12 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
-| `--version`, `--help` | |
+| `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
+| `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output).
@@ -141,6 +182,25 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
+The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
+marks") have slow or file-writing checks of their own, all ignored by default. The
+`--autodrive` scripts keep process-wide state, so run these one at a time
+(`--test-threads=1`):
+
+```sh
+M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-threads=1 --nocapture
+    # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
+cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
+    # the lot drive's tyre sound is the same, sample for sample, as before the ground
+    # voices (a hash); with M7_FEEL_RAW=FILE also written there as raw samples
+cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-threads=1 --nocapture
+    # what the voices cost the audio thread, and the marks the main thread
+```
+
+`--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
+down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
+braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 
@@ -170,3 +230,51 @@ Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?qu
 (default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.
+
+## iPad build
+
+The touch layer (`touch.rs` for the layout and the fingers, `touch_view.rs` for the
+overlay and the HUD's fit, `touch_menu.rs` for the menu, the replay bar and the help
+picture) is on only on iOS or with `--touch`; elsewhere its systems do not run and the PC
+game is as before. Controllers on iOS are read by `ios_pad.rs`, because gilrs has no iOS
+backend: it polls Apple's GameController framework each frame and writes Bevy's own
+gamepad messages, so the rest of the game takes an iOS controller as any other. That is
+the one dependency the iPad adds, `objc2-game-controller` 0.3, iOS only; it is built on
+`objc2` 0.6 and `objc2-foundation` 0.3, which the tree already compiles for iOS.
+
+Pictures of the iPad layout come from the Mac:
+
+```sh
+M7_SNAPSHOT_AT_FRAME=999999 ./target/release/7m --touch --size 2360x1640 \
+    --screenshot ipad-touch.png              # add --touch-menu for the menu
+```
+
+To try it on an iPad (landscape, connected by cable, Developer Mode on; the layout is made
+for the iPad Air 11-inch):
+
+```sh
+rustup target add aarch64-apple-ios
+cargo check --release --target aarch64-apple-ios -p m7-app   # must give no warnings
+M7_IOS_IDENTITY="Apple Development: ..." M7_IOS_PROFILE=path/to.mobileprovision \
+    scripts/package-ios.sh device
+xcrun devicectl list devices
+xcrun devicectl device install app --device <device id> dist/ios/7m.app
+```
+
+On the iPad check: the help picture at the first start, pausing the game; steering and
+throttle with two thumbs at once; a thumb sliding off a pedal; every menu row, the replay
+bar and HELP; a swipe into Control Center while holding the throttle lets it go; the HUD
+inside the screen's safe area, and a tap at the very corner of each corner button and at
+the bottom of each pedal lands on it. With a controller: stick, triggers and buttons
+drive, the Menu button opens the menu, the d-pad, A and B work in it, and the touch
+controls hide. Read the frame rate on the HUD's fps line with the touch controls shown and
+hidden: 60 fps is the floor. `xcrun devicectl device process launch --console --device
+<device id> io.github.baol.m7` starts the app with its log in the terminal; a warning
+there that the window is not the screen means the touches may be offset.
+
+iOS 27: the app does not use UIKit's scene life cycle (winit 0.30 has none), and iOS 27
+stops at launch an app linked against its own SDK without it. `scripts/package-ios.sh`
+therefore stamps the binary as built with the iOS 18 SDK (`xcrun vtool
+-set-build-version`), which the system runs the old way; this was tried on an iPad with
+iOS 27. `M7_IOS_SDK_STAMP=0` skips the stamp. An App Store build would need the real scene
+life cycle.

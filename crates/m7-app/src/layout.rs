@@ -234,6 +234,11 @@ pub struct Layout {
     pub circle_centre: [f64; 2],
     pub circle_radius: f64,
     pub spawn: ([f64; 2], f64),
+    /// Named start points for `--at NAME` (name, position (x, z) [m], yaw [rad] as `spawn`'s,
+    /// not `--at X,Z,YAW`'s degrees): the scene's own list, which `--help` and `--at`'s
+    /// error message show. In the lot: the training area's (`training::Area::start`); a road
+    /// scene's places are its own (`Sim::place_at`), and `sim::start_names` lists the lot's only.
+    pub starts: Vec<(String, [f64; 2], f64)>,
     /// Wall thickness and height (for drawing).
     pub wall_thickness: f64,
     /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
@@ -536,6 +541,25 @@ impl Layout {
                 },
                 kind: ObstacleKind::ParkedCar,
             });
+        }
+        // The named start points (`--at`): the training area's (`offroad`, `ramp-20`,
+        // ...), the Scrub Loop's (`circuit`, `circuit-hill`, ...) and the Test Yard's
+        // (`yard`, `yard-park`, ...).
+        let area = crate::training::Area::shared();
+        l.starts = area
+            .start_names()
+            .into_iter()
+            .filter_map(|n| area.start(n).map(|(p, yaw)| (n.to_string(), p, yaw)))
+            .collect();
+        for n in circuit.start_names() {
+            if let Some((p, yaw)) = circuit.start(&n) {
+                l.starts.push((n, p, yaw));
+            }
+        }
+        for n in yard.start_names() {
+            if let Some((p, yaw)) = yard.start(&n) {
+                l.starts.push((n, p, yaw));
+            }
         }
         l
     }

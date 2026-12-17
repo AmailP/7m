@@ -707,6 +707,19 @@ pub fn body() -> Body {
             ]
             .map(|(n, dy)| (n.to_string(), dy))
             .to_vec(),
+            // Outer skin where it stands out past the frame (measured from our mesh,
+            // `vehicles::build_driven_city` on the physics' wheel centres at rest: over
+            // 3000 directions the skin vertex furthest past these points and the tyres,
+            // taken in turn): the rear wing's flare over the wheel (9.3 cm past before),
+            // the front wing's lower front corner (9.1), the rear wing's lower rear corner
+            // (5.8). Furthest left: 5.6 cm (the rear panel's lower edge).
+            skin: [
+                ("WA", [-0.195, -0.117, 0.079]),
+                ("FB", [-0.158, 0.031, 0.176]),
+                ("RB", [0.179, -0.034, 0.107]),
+            ]
+            .map(|(n, o)| (n.to_string(), o))
+            .to_vec(),
             k: 3.0e5,
             c: 3.0e3,
             mu: 0.5,

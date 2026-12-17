@@ -471,6 +471,8 @@ pub struct Area {
     pub bounds: [f64; 4],
     /// The ground between the pieces.
     pub yard: Ground,
+    /// How the ground between the pieces looks (the tyre sound and marks, `feel`).
+    pub yard_look: Look,
     /// Per `CELL` cell of the area: the pieces whose rectangle meets it.
     start: Vec<u32>,
     items: Vec<u32>,
@@ -870,17 +872,25 @@ impl Area {
             pieces,
             [AREA_X[0], AREA_X[1], -AREA_HALF_Z, AREA_HALF_Z],
             yard(),
+            Look::Gravel,
         )
     }
 
-    /// A place of these pieces inside `bounds` (x0, x1, z0, z1), `yard` between them.
-    pub fn with_pieces(pieces: Vec<Piece>, bounds: [f64; 4], yard: Ground) -> Area {
+    /// A place of these pieces inside `bounds` (x0, x1, z0, z1), `yard` between them,
+    /// looking like `yard_look`.
+    pub fn with_pieces(
+        pieces: Vec<Piece>,
+        bounds: [f64; 4],
+        yard: Ground,
+        yard_look: Look,
+    ) -> Area {
         let nx = ((bounds[1] - bounds[0]) / CELL).ceil() as usize;
         let nz = ((bounds[3] - bounds[2]) / CELL).ceil() as usize;
         let mut a = Area {
             pieces,
             bounds,
             yard,
+            yard_look,
             start: Vec::new(),
             items: Vec::new(),
             nx,
@@ -1021,8 +1031,7 @@ impl Area {
         if name == "offroad" {
             return Some(([WALL_X - 6.0, 0.0], std::f64::consts::PI));
         }
-        let key = name.strip_prefix("offroad-").unwrap_or(&name);
-        self.piece(key).map(|p| p.start())
+        self.piece(&name).map(|p| p.start())
     }
 
     /// Every start point name.
@@ -1344,7 +1353,6 @@ mod tests {
             assert_eq!(a.height(p[0], p[1]), 0.0, "{name} starts on flat ground");
             assert_eq!(yaw, std::f64::consts::PI);
         }
-        assert_eq!(a.start("offroad-ramp-20"), a.start("ramp-20"));
         assert!(a.start("nowhere").is_none());
     }
 

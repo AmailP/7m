@@ -819,7 +819,7 @@ impl Circuit {
             [START[0] + WIDE + 1.5, START[1]],
         ];
         Circuit {
-            area: Area::with_pieces(t.pieces, BOUNDS, scrub()),
+            area: Area::with_pieces(t.pieces, BOUNDS, scrub(), Look::Scrub),
             stations: st,
             cones,
             gates,
@@ -830,14 +830,16 @@ impl Circuit {
     }
 
     /// Named start points: "circuit" (on the home straight before the line, facing
-    /// south) and "circuit-KEY" before each station.
+    /// south) and "circuit-KEY" before each station after the start line (one name for
+    /// each place: the line's own is "circuit").
     pub fn start(&self, name: &str) -> Option<([f64; 2], f64)> {
         let name = name.trim().to_ascii_lowercase();
-        if name == "circuit" {
-            let s = &self.stations[0];
-            return Some((s.start, s.yaw));
-        }
-        let key = name.strip_prefix("circuit-")?;
+        let key = if name == "circuit" {
+            self.stations[0].key
+        } else {
+            name.strip_prefix("circuit-")
+                .filter(|k| *k != self.stations[0].key)?
+        };
         self.stations
             .iter()
             .find(|s| s.key == key)
@@ -846,7 +848,11 @@ impl Circuit {
 
     pub fn start_names(&self) -> Vec<String> {
         std::iter::once("circuit".to_string())
-            .chain(self.stations.iter().map(|s| format!("circuit-{}", s.key)))
+            .chain(
+                self.stations[1..]
+                    .iter()
+                    .map(|s| format!("circuit-{}", s.key)),
+            )
             .collect()
     }
 }
@@ -1233,5 +1239,8 @@ mod tests {
             assert!(c.area.piece_at(p[0], p[1]).is_some(), "{n} at {p:?}");
         }
         assert!(c.start("circuit-nowhere").is_none());
+        // One name for each place: the start line's is "circuit".
+        assert!(c.start("circuit-start").is_none());
+        assert!(!c.start_names().iter().any(|n| n == "circuit-start"));
     }
 }
