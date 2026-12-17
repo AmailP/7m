@@ -1460,6 +1460,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let ndsm: Option<&dyn Fn(f64, f64) -> f64> = if dsm.is_some() { Some(&ndsm_fn) } else { None };
     let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)));
     report.extend(rep);
+    if let Some(f) = ndsm {
+        let (towers, rep) = features::cathedral_towers(&ways, &t, f);
+        report.extend(rep);
+        buildings.extend(towers);
+    }
     if let Some(d) = dsm {
         let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
         report.extend(rep);

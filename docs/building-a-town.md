@@ -78,3 +78,11 @@ changed.
   raised terrace between the square and the church is grass inside a wall, not paving
   with steps. A region bake now keeps only the squares that reach into its box (before,
   every square of the route was paved, over no lidar, in every region).
+- Round 3: the cathedral's two west towers, which the map does not draw, found in the
+  lidar (`features::cathedral_towers`: clusters standing more than 8 m over the nave; the
+  towers' tops at 39-40 m, the nave 24-25 m) and drawn as square stone towers, 37 m to
+  their tops. From the square the view now has the towers over the square and La Rocca
+  behind them. Still wrong: the main block rises to the nave's height right to its west
+  edge, where the lidar shows the lower porch between the towers (13 m); the towers are
+  flat-topped (their small pyramid caps are missing); the windows and the terrace as
+  in round 2.

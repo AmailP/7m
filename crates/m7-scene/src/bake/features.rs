@@ -458,6 +458,97 @@ pub fn lidar_heights(b: &mut Building, above: [f64; 3], q: [f64; 3]) -> bool {
     true
 }
 
+/// A cathedral's towers (`building=cathedral`: Cefalù's, the only one on the route), which
+/// the map does not draw: compact clusters of the lidar surface standing more than 8 m over
+/// the median of the footprint (the nave), each a square stone tower (`roof::KEEP`) round
+/// its cluster, set square to the church, its walls to the median top of the cluster (the
+/// few points of a spire above it left out). A long cluster (a transept over the whole
+/// width) is not a tower. Lidar: Cefalù's west towers stand 39-40 m over the ground at
+/// their tops, the nave 24-25 m, the transept 31-33 m.
+pub fn cathedral_towers(ways: &[Way], t: &SceneTerrain, ndsm: &dyn Fn(f64, f64) -> f64) -> (Vec<Building>, Vec<String>) {
+    const CELL: f64 = 1.0;
+    let (mut out, mut rep) = (Vec::new(), Vec::new());
+    for w in ways.iter().filter(|w| w.tag("building") == Some("cathedral")) {
+        let Some(b) = building_shape(w) else { continue };
+        let bb = b.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |q, p| [q[0].min(p[0]), q[1].max(p[0]), q[2].min(p[1]), q[3].max(p[1])]);
+        let (nx, nz) = (((bb[1] - bb[0]) / CELL) as usize + 1, ((bb[3] - bb[2]) / CELL) as usize + 1);
+        let at = |i: usize, k: usize| [bb[0] + (i as f64 + 0.5) * CELL, bb[2] + (k as f64 + 0.5) * CELL];
+        let mut h = vec![f64::NAN; nx * nz];
+        for k in 0..nz {
+            for i in 0..nx {
+                let p = at(i, k);
+                if inside(&b.pts, p) {
+                    h[k * nx + i] = ndsm(p[0], p[1]);
+                }
+            }
+        }
+        let mut all: Vec<f64> = h.iter().copied().filter(|v| v.is_finite()).collect();
+        if all.is_empty() {
+            continue;
+        }
+        all.sort_by(|a, b| a.total_cmp(b));
+        let nave = all[all.len() / 2];
+        let high = nave + 8.0;
+        let mut seen = vec![false; nx * nz];
+        for start in 0..nx * nz {
+            if seen[start] || !(h[start] >= high) {
+                continue;
+            }
+            let mut cells = vec![start];
+            seen[start] = true;
+            let mut j = 0;
+            while j < cells.len() {
+                let c = cells[j];
+                j += 1;
+                let (i, k) = (c % nx, c / nx);
+                for (di, dk) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                    let (a, z) = (i as i64 + di, k as i64 + dk);
+                    if a < 0 || z < 0 || a >= nx as i64 || z >= nz as i64 {
+                        continue;
+                    }
+                    let n = z as usize * nx + a as usize;
+                    if !seen[n] && h[n] >= high {
+                        seen[n] = true;
+                        cells.push(n);
+                    }
+                }
+            }
+            let pts: Vec<P2> = cells.iter().map(|&c| at(c % nx, c / nx)).collect();
+            // (along and across the church)
+            let (u, v) = ([b.ridge.cos(), b.ridge.sin()], [-b.ridge.sin(), b.ridge.cos()]);
+            let c = centroid(&pts);
+            let span = |d: [f64; 2]| {
+                let s: Vec<f64> = pts.iter().map(|p| (p[0] - c[0]) * d[0] + (p[1] - c[1]) * d[1]).collect();
+                s.iter().copied().fold(f64::NEG_INFINITY, f64::max) - s.iter().copied().fold(f64::INFINITY, f64::min) + CELL
+            };
+            let (su, sv) = (span(u), span(v));
+            if cells.len() < 20 || su.max(sv) > 1.8 * su.min(sv) || su.max(sv) > 16.0 {
+                continue;
+            }
+            // (a square of the cluster's larger side, at least 8 m: the cluster is the
+            // tower's top seen from above, its walls no narrower)
+            let half = 0.5 * su.max(sv).max(8.0);
+            let sq: Vec<P2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|&(a, z)| [c[0] + half * (a * u[0] + z * v[0]), c[1] + half * (a * u[1] + z * v[1])]).collect();
+            let mut sq = sq;
+            if area_ccw(&sq) < 0.0 {
+                sq.reverse();
+            }
+            let samples = footprint_samples(&sq);
+            let hs: Vec<f64> = samples.iter().map(|p| t.height_at(p[0], p[1])).collect();
+            let (foot, floor) = (hs.iter().copied().fold(f64::INFINITY, f64::min), hs.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+            let mut tops: Vec<f64> = pts.iter().map(|p| ndsm(p[0], p[1]) + t.height_at(p[0], p[1])).collect();
+            tops.sort_by(|a, b| a.total_cmp(b));
+            let height = (tops[tops.len() / 2] - floor).max(10.0);
+            rep.push(format!("  {} tower at ({:.0}, {:.0}): {:.0} x {:.0} m on the lidar's top, walls {:.1} m over its floor (nave {:.1} m)", w.tag("name").unwrap_or("cathedral"), c[0], c[1], su, sv, height, nave));
+            out.push(Building { pts: sq, foot, floor, height, roof: roof::KEEP, roof_h: 0.0, ridge: b.ridge, wall_rgb: b.wall_rgb, roof_rgb: b.wall_rgb });
+        }
+    }
+    if !out.is_empty() {
+        rep.insert(0, format!("cathedral towers from the lidar: {}", out.len()));
+    }
+    (out, rep)
+}
+
 /// Buildings from the OSM footprints, standing on the final surface. Footprints that
 /// reach into a road formation are skipped (and counted). `ndsm`: height above ground from
 /// the lidar surface and terrain models, if available (see `lidar_heights`).
