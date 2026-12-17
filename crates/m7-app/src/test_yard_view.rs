@@ -226,11 +226,13 @@ fn number_spots(y: &TestYard, t: &dyn Terrain) -> Vec<(usize, Vec3, Vec3)> {
     v
 }
 
-/// The board's place: inside the yard just west of the gate, beside the way in, facing
-/// a car arriving through it (north).
+/// The board's place: beside the start box, just outside its west line (the board's
+/// edge 0.3 m clear of the line), level with a car waiting in the box, facing a car
+/// arriving through the gate (north). Where the owner asked for it (note of
+/// 2026-12-17).
 pub const BOARD_AT: [f32; 2] = [
-    GATE_X[0] as f32 - 3.0,
-    crate::test_yard::WALL_Z as f32 + 3.0,
+    (0.5 * (GATE_X[0] + GATE_X[1]) - 3.0 - 0.3 - 0.95) as f32,
+    67.0,
 ];
 
 /// A weathered board at the entrance with a plan of the yard: its outline, the wet pad,

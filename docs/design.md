@@ -1684,7 +1684,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
   one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
   no shadow, on every preset. The start box has its "1" painted in it like the other
-  numbers. A board on two leaning posts just inside the gate (`entrance_board`) shows
+  numbers. A board on two leaning posts beside the start box, west of it (`entrance_board`) shows
   the yard's plan at 1 : 114 with the same way round dashed, small arrowheads where the
   way is not plain (which way round the wet pad, the full turn and each loop of the
   eight, on past the parking gap; the reverse into it hollow and paler), taken from

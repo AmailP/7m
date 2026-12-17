@@ -527,7 +527,7 @@ the hill start's line (where they end, the longest car's nose is just short of t
 line), and lighter dashes for the reverse into the parking gap. They are
 only a hint, below the paint: the run is judged by the cones, lines and boxes alone.
 
-Just inside the gate, on the right as you drive in, an old board shows a plan of the
+Beside the start box, on its right as you drive in, an old board shows a plan of the
 yard: the wet pad, the ramp, the bays, the cones, the challenges' numbers as painted on
 the ground, the same way round as a dashed red line with small arrows where the way could
 be read two ways (round the wet pad, the full turn and the eight; past the parking gap,
