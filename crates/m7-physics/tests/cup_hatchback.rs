@@ -19,6 +19,9 @@ use m7_physics::nalgebra::{Isometry3, Vector3};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls};
 
+mod par;
+use par::par_map;
+
 const DT: f64 = 0.001;
 const WB: f64 = ch::WHEELBASE;
 
@@ -810,11 +813,14 @@ fn stab_stop(params: &CarParams, v_kmh: f64, in_gear: bool, rise: f64) -> Stab {
 /// The twelve stab stops of the valve rule: from 100 and 80 km/h, in gear and in neutral,
 /// the pedal at once, in 0.05 s (a pad) and in 0.2 s (the keyboard).
 fn stab_set(params: &CarParams, name: &str, print: bool) -> Vec<(String, Stab)> {
+    // (Every stop in its own thread: the stops are independent.)
+    let jobs: Vec<(f64, bool, f64)> = [100.0, 80.0].into_iter().flat_map(|v| [true, false].into_iter().flat_map(move |g| [0.0, 0.05, 0.2].map(|r| (v, g, r)))).collect();
+    let mut stops = par_map(&jobs, |&(v, in_gear, rise)| stab_stop(params, v, in_gear, rise)).into_iter();
     let mut out = Vec::new();
     for v in [100.0, 80.0] {
         for in_gear in [true, false] {
             for rise in [0.0, 0.05, 0.2] {
-                let st = stab_stop(params, v, in_gear, rise);
+                let st = stops.next().unwrap();
                 let label = format!("{name}, {v:.0} km/h, {}, pedal in {rise:.2} s", if in_gear { "in gear" } else { "neutral" });
                 if print {
                     println!(
@@ -1122,9 +1128,25 @@ fn lift_run(mut car: Car, thr0: f64, steer: f64, brake: f64, follow: Option<&[(f
 fn lift_off_near_the_limit() {
     let (_, limit, _) = constant_radius(cup(), 40.0);
     println!("limit on the 40 m circle {limit:.3} g");
+    // (Each fraction's steady state and each lift-off with its reference in its own
+    // thread: the runs are independent.)
+    let fracs = [0.90, 0.95];
+    let brakes = [0.0, 0.15];
+    let lifts: Vec<(f64, f64)> = fracs.iter().flat_map(|&f| brakes.map(|b| (f, b))).collect();
+    let (steady, lifts) = std::thread::scope(|sc| {
+        let steady = sc.spawn(|| par_map(&fracs, |&frac| steady_on_circle(frac, limit)));
+        let lifts = par_map(&lifts, |&(frac, brake)| {
+            // `Car` is not `Clone`: the steady state is rebuilt for each run (deterministic).
+            let (car, thr0, steer) = steady_on_circle(frac, limit);
+            let lift = lift_run(car, thr0, steer, brake, None);
+            let reference = lift_run(steady_on_circle(frac, limit).0, thr0, steer, 0.0, Some(&lift));
+            (lift, reference)
+        });
+        (steady.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), lifts)
+    });
+    let mut lifts = lifts.into_iter();
     let mut res = Vec::new();
-    for frac in [0.90, 0.95] {
-        let (car, thr0, steer) = steady_on_circle(frac, limit);
+    for (frac, (car, thr0, steer)) in fracs.into_iter().zip(steady) {
         let tl = *car.telemetry();
         let (r0, v0, b0) = (tl.yaw_rate, tl.speed, sideslip(&car));
         let ay = centripetal_g(&tl);
@@ -1137,10 +1159,8 @@ fn lift_off_near_the_limit() {
         );
         // The steady state is at the fraction asked for within 0.02.
         assert!((ay / limit - frac).abs() < 0.02, "{} vs {frac}", ay / limit);
-        for brake in [0.0, 0.15] {
-            // `Car` is not `Clone`: the steady state is rebuilt for each run (deterministic).
-            let lift = lift_run(steady_on_circle(frac, limit).0, thr0, steer, brake, None);
-            let reference = lift_run(steady_on_circle(frac, limit).0, thr0, steer, 0.0, Some(&lift));
+        for brake in brakes {
+            let (lift, reference) = lifts.next().unwrap();
             let mut excess: f64 = 0.0;
             let mut beta: f64 = 0.0;
             let mut beta_ref: f64 = 0.0;

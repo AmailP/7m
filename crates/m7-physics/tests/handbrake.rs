@@ -18,6 +18,9 @@ use m7_physics::cars::cup_hatchback as cup;
 use m7_physics::driveline::handbrake_hw as hw;
 use m7_physics::{Car, CarParams, Controls};
 
+mod par;
+use par::par_map;
+
 const DT: f64 = 0.001;
 /// How long the lever is held [s].
 const HOLD: f64 = 2.0;
@@ -191,9 +194,19 @@ fn check(name: &str, p: &CarParams, speeds: &[f64], b: &Bands) {
     let need = lock_torque_at_rest(p);
     let hb = p.brakes.handbrake_max;
     println!("{name}: handbrake {hb:.0} Nm per rear wheel; a rear wheel at its rest load holds off {:.0} / {:.0} Nm (the handbrake is {:.2} of the larger)", need[0], need[1], hb / need[0].max(need[1]));
+    // (Every pull in its own thread, the turn's too: the runs are independent.)
+    let mut jobs: Vec<(f64, f64, f64)> = speeds
+        .iter()
+        .flat_map(|&kmh| [0.0, 1.0].map(|c| (kmh, c, 0.0)))
+        .collect();
+    jobs.push((60.0, 0.0, 0.3));
+    let mut pulls = par_map(&jobs, |&(kmh, clutch, steer)| {
+        pull(p, false, kmh, clutch, steer)
+    })
+    .into_iter();
     for &kmh in speeds {
         for clutch in [0.0, 1.0] {
-            let r = pull(p, false, kmh, clutch, 0.0);
+            let r = pulls.next().unwrap();
             show(&r, clutch, 0.0);
             let within = if clutch > 0.5 {
                 b.clutch_down
@@ -219,7 +232,7 @@ fn check(name: &str, p: &CarParams, speeds: &[f64], b: &Bands) {
             );
         }
     }
-    let r = pull(p, false, 60.0, 0.0, 0.3);
+    let r = pulls.next().unwrap();
     show(&r, 0.0, 0.3);
     // In the turn the wheels get a second to stop (the loaded outside one is the late
     // one) and must stay stopped, as in the straight pulls.
@@ -499,10 +512,18 @@ fn a_tenth_weaker_linkage_reported() {
         ("saloon", CarParams::saloon(), 140.0),
         ("bus", CarParams::bus(), 100.0),
     ];
-    for (name, mut p, top) in cars {
+    let cars = cars.map(|(name, mut p, top)| {
         p.brakes.handbrake_max *= 0.9;
-        for kmh in [60.0, 100.0f64.min(top), top] {
-            let r = pull(&p, false, kmh, 0.0, 0.0);
+        (name, p, [60.0, 100.0f64.min(top), top])
+    });
+    // (Every pull in its own thread: the runs are independent.)
+    let jobs: Vec<(usize, f64)> = (0..cars.len())
+        .flat_map(|c| cars[c].2.map(|kmh| (c, kmh)))
+        .collect();
+    let mut pulls = par_map(&jobs, |&(c, kmh)| pull(&cars[c].1, false, kmh, 0.0, 0.0)).into_iter();
+    for (name, p, speeds) in &cars {
+        for kmh in speeds {
+            let r = pulls.next().unwrap();
             let both = r.t_lock.iter().all(Option::is_some) && r.held.iter().all(|&h| h > 0.98);
             println!("{name} at 0.9 of its handbrake ({:.0} Nm), {kmh} km/h in gear: both rears locked and held: {both} ({:.2} / {:.2} s)", p.brakes.handbrake_max, r.t_lock[0].unwrap_or(f64::NAN), r.t_lock[1].unwrap_or(f64::NAN));
         }

@@ -96,6 +96,8 @@ mod minimap;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
 mod origin;
+#[cfg(test)]
+mod par;
 mod parking;
 mod paths;
 mod quality;

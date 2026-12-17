@@ -18,6 +18,9 @@ use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls};
 
+mod par;
+use par::par_map;
+
 const DT: f64 = 0.001;
 const WB: f64 = sa::WHEELBASE;
 
@@ -1576,9 +1579,36 @@ fn lift_run(
 fn lift_off_near_the_limit() {
     let (_, limit) = constant_radius(car(), 40.0);
     println!("limit on the 40 m circle {limit:.3} g");
+    // (Each fraction's steady state and each lift-off with its reference in its own
+    // thread: the runs are independent.)
+    let fracs = [0.90, 0.95];
+    let brakes = [0.0, 0.15];
+    let lifts: Vec<(f64, f64)> = fracs.iter().flat_map(|&f| brakes.map(|b| (f, b))).collect();
+    let (steady, lifts) = std::thread::scope(|sc| {
+        let steady = sc.spawn(|| par_map(&fracs, |&frac| steady_on_circle(frac, limit)));
+        let lifts = par_map(&lifts, |&(frac, brake)| {
+            // `Car` is not `Clone`: the steady state is rebuilt for each run (deterministic).
+            let (car, thr0, steer) = steady_on_circle(frac, limit);
+            let lift = lift_run(car, thr0, steer, brake, None);
+            let reference = lift_run(
+                steady_on_circle(frac, limit).0,
+                thr0,
+                steer,
+                0.0,
+                Some(&lift),
+            );
+            (lift, reference)
+        });
+        (
+            steady
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            lifts,
+        )
+    });
+    let mut lifts = lifts.into_iter();
     let mut res = Vec::new();
-    for frac in [0.90, 0.95] {
-        let (car, thr0, steer) = steady_on_circle(frac, limit);
+    for (frac, (car, thr0, steer)) in fracs.into_iter().zip(steady) {
         let tl = *car.telemetry();
         let (r0, v0, b0) = (tl.yaw_rate, tl.speed, sideslip(&car));
         let ay = centripetal_g(&tl);
@@ -1590,15 +1620,8 @@ fn lift_off_near_the_limit() {
             b0.to_degrees()
         );
         assert!((ay / limit - frac).abs() < 0.03, "{} vs {frac}", ay / limit);
-        for brake in [0.0, 0.15] {
-            let lift = lift_run(steady_on_circle(frac, limit).0, thr0, steer, brake, None);
-            let reference = lift_run(
-                steady_on_circle(frac, limit).0,
-                thr0,
-                steer,
-                0.0,
-                Some(&lift),
-            );
+        for brake in brakes {
+            let (lift, reference) = lifts.next().unwrap();
             let mut excess: f64 = 0.0;
             let mut beta: f64 = 0.0;
             let mut beta_ref: f64 = 0.0;

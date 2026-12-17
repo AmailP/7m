@@ -187,16 +187,26 @@ fn check(name: &str, h: &Hit) {
 /// containment checks.
 #[test]
 fn rail_side_hits_every_car_and_a_lower_rail() {
+    let hits = [
+        (100.0, 15.0, 0.0),
+        (100.0, 20.0, 0.0),
+        (130.0, 15.0, 0.0),
+        (130.0, 20.0, 0.0),
+        (100.0, 25.0, -0.15),
+        (130.0, 25.0, -0.15),
+    ];
+    // (Every hit in its own thread: the runs are independent.)
+    let jobs: Vec<_> = KINDS
+        .iter()
+        .flat_map(|&kind| hits.map(|(kmh, angle, base)| (kind, kmh, angle, base)))
+        .collect();
+    let mut runs = crate::par::par_map(&jobs, |&(kind, kmh, angle, base)| {
+        flat(kind, kmh, angle, base)
+    })
+    .into_iter();
     for kind in KINDS {
-        for (kmh, angle, base) in [
-            (100.0, 15.0, 0.0),
-            (100.0, 20.0, 0.0),
-            (130.0, 15.0, 0.0),
-            (130.0, 20.0, 0.0),
-            (100.0, 25.0, -0.15),
-            (130.0, 25.0, -0.15),
-        ] {
-            let h = flat(kind, kmh, angle, base);
+        for (kmh, angle, base) in hits {
+            let h = runs.next().unwrap();
             check(
                 &format!("{kind:?} {kmh} km/h {angle} deg, rail base {base:+.2} m"),
                 &h,
@@ -227,7 +237,8 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
                 kind,
             })
             .collect();
-        for car in KINDS {
+        // (Each car in its own thread: the runs are independent.)
+        let runs = crate::par::par_map(&KINDS, |&car| {
             let mut sim = Sim::new();
             sim.layout = Layout {
                 grid: Some(ObstacleGrid::build(&obstacles)),
@@ -258,11 +269,14 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
                     break;
                 }
             }
+            (sim.faults, floor_kn, ground)
+        });
+        for (car, (faults, floor_kn, ground)) in KINDS.into_iter().zip(runs) {
             let name = format!("{car:?} dropped across a {what}");
             eprintln!(
                 "{name}: floor on the top {floor_kn:.1} kN, ground speed at most {ground:.2} m/s"
             );
-            assert_eq!(sim.faults, 0, "{name}: physics fault");
+            assert_eq!(faults, 0, "{name}: physics fault");
             assert!(floor_kn > 0.0, "{name}: the floor never rested on the top");
             assert!(ground < 2.4, "{name}: thrown sideways at {ground:.2} m/s");
         }

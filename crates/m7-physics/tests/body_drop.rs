@@ -8,6 +8,9 @@ use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
 
+mod par;
+use par::par_map;
+
 const DT: f64 = 0.001;
 
 fn cars() -> [(&'static str, CarParams); 6] {
@@ -103,10 +106,16 @@ fn car_cg_for(car: &mut Car, pose: &m7_physics::nalgebra::Isometry3<f64>) -> f64
 #[test]
 fn dropped_on_roof_and_side_the_body_does_not_bounce() {
     let mut bad = Vec::new();
-    for (name, p) in cars() {
-        for (how, roll) in [("roof", std::f64::consts::PI), ("side", std::f64::consts::FRAC_PI_2)] {
-            for h in [1.0, 3.0, 6.0, 10.0] {
-                let d = drop(&p, roll, h);
+    let all = cars();
+    let hows = [("roof", std::f64::consts::PI), ("side", std::f64::consts::FRAC_PI_2)];
+    let heights = [1.0, 3.0, 6.0, 10.0];
+    // (Every drop in its own thread: the runs are independent.)
+    let jobs: Vec<(usize, f64, f64)> = (0..all.len()).flat_map(|c| hows.iter().flat_map(move |&(_, roll)| heights.map(|h| (c, roll, h)))).collect();
+    let mut drops = par_map(&jobs, |&(c, roll, h)| drop(&all[c].1, roll, h)).into_iter();
+    for (name, _) in &all {
+        for (how, _) in hows {
+            for h in heights {
+                let d = drops.next().unwrap();
                 println!(
                     "{name} on its {how} from {h} m: rebound {:.2} m, restitution {:.2}, body up.y at the top {:+.2}{}",
                     d.rebound,
@@ -172,10 +181,16 @@ fn into_face(p: &CarParams, angle: f64) -> (f64, f64, Option<String>) {
 #[test]
 fn pushed_out_of_a_face_square_whatever_its_angle_on_the_map() {
     let mut bad = Vec::new();
-    for (name, p) in cars() {
-        let (along0, turn0, _) = into_face(&p, 0.0);
-        for angle in [0.0, 10.0, 20.0, 30.0, 45.0] {
-            let (along, turn, fault) = into_face(&p, angle);
+    let all = cars();
+    let angles = [0.0, 10.0, 20.0, 30.0, 45.0];
+    // (Every run in its own thread: the runs are independent. The square run, angle 0,
+    // is the reference: a run is deterministic, so it is run once.)
+    let jobs: Vec<(usize, f64)> = (0..all.len()).flat_map(|c| angles.map(|a| (c, a))).collect();
+    let runs = par_map(&jobs, |&(c, a)| into_face(&all[c].1, a));
+    for ((name, _), runs) in all.iter().zip(runs.chunks(angles.len())) {
+        let (along0, turn0, _) = runs[0];
+        for (&angle, (along, turn, fault)) in angles.iter().zip(runs) {
+            let (along, turn) = (*along, *turn);
             println!("{name} into a face at {angle} deg: {along:+.3} m along it, turned {turn:+.2} deg{}", fault.as_deref().map_or(String::new(), |f| format!(", fault {f}")));
             if fault.is_some() || (along - along0).abs() > 0.03 || (turn - turn0).abs() > 0.5 {
                 bad.push(format!("{name} {angle} deg: along {along:+.3} m, turn {turn:+.2} deg, fault {fault:?}"));
