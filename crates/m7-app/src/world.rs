@@ -26,8 +26,8 @@ impl Plugin for WorldPlugin {
             srgb(HORIZON)
         }))
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.75, 0.85, 1.0),
-            brightness: if real_sky { 0.0 } else { 350.0 },
+            color: AMBIENT_COLOUR,
+            brightness: if real_sky { 0.0 } else { PAINTED_AMBIENT },
             ..default()
         })
         .add_systems(Startup, (spawn_sun, spawn_sky))
@@ -50,6 +50,12 @@ impl Plugin for WorldPlugin {
 /// horizon's colour, so far terrain and the sea fade into the sky's lowest band.
 pub const ZENITH: [f32; 3] = [0.13, 0.35, 0.78];
 const MID_SKY: [f32; 3] = [0.38, 0.62, 0.92];
+/// The painted midday's sun [lux] and ambient light [cd/m^2] and the ambient's colour (the
+/// look the minimap keeps under the real sky, `minimap.rs`).
+pub const PAINTED_SUN_LUX: f32 = 9000.0;
+pub const PAINTED_AMBIENT: f32 = 350.0;
+pub const AMBIENT_COLOUR: Color = Color::srgb(0.75, 0.85, 1.0);
+
 pub const HORIZON: [f32; 3] = [0.80, 0.85, 0.88];
 /// Just above the horizon: a faint warm haze line.
 const HAZE: [f32; 3] = [0.86, 0.87, 0.85];
@@ -1075,7 +1081,7 @@ fn spawn_sun(mut commands: Commands) {
             illuminance: if real_sky {
                 bevy::light::light_consts::lux::RAW_SUNLIGHT
             } else {
-                9000.0
+                PAINTED_SUN_LUX
             },
             shadow_maps_enabled: true,
             color: if real_sky {
