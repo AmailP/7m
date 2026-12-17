@@ -167,6 +167,10 @@ pub const CAR: Section = Section {
             "back to the start, reset the cones",
         ),
         row(
+            &[Act(Action::RestartRun)],
+            "restart the timed run (circuit, yard)",
+        ),
+        row(
             &[Act(Action::NextScene)],
             "next scene: parking lot / real road",
         ),
@@ -237,6 +241,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
+        row(&[Word("d-pad up")], "restart the timed run"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
     ],
@@ -257,6 +262,7 @@ pub const IOS_PAD: Section = Section {
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
+        row(&[Word("d-pad up")], "restart the timed run"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(
             &[Cap("Menu")],

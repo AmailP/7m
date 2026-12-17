@@ -264,22 +264,23 @@ settings.
 ### What you hear and see off the asphalt
 
 Each wheel sounds and marks the ground under it, so you can hear and see which wheels
-have left the road. On asphalt and concrete nothing changes: the tyres are silent in
-normal driving, scrub near the limit and squeal past it, and a sliding tyre leaves a
-black rubber mark. Off it there is no rubber squeal; the ground makes the noise instead,
-louder the faster the wheel rolls, the harder it slides, the more load it carries and the
-deeper it sinks, each wheel on its own side (left wheels to the left):
+have left the road. On asphalt and concrete (the Test Yard's wet pad too) nothing
+changes: the tyres are silent in normal driving, scrub near the limit and squeal past it,
+and a sliding tyre leaves a black rubber mark. Off it there is no rubber squeal; the
+ground makes the noise instead, louder the faster the wheel rolls, the harder it slides,
+the more load it carries and the deeper it sinks, each wheel on its own side (left wheels
+to the left):
 
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
-| gravel, verges, the training yard | a steady crunch | more crunch, stones pinging off the car | lines of pushed-aside stones, spread wider in a slide |
-| grass | a swish and the odd thump | a louder swish | flattened darker grass; earth showing where the tyre sinks in |
-| earth (scrub, woods, orchards) | thumps of clods | swish and soil spraying | a brown print |
+| gravel, verges, the training yard, the Scrub Loop's track and splash | a steady crunch | more crunch, stones pinging off the car | lines of pushed-aside stones, spread wider in a slide |
+| grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a swish and the odd thump | a louder swish | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards, the Scrub Loop's land and banks) | thumps of clods | swish and soil spraying | a brown print |
 | clay | a heavier thump | a sticky squelch | a dark brown print |
 | dry sand | a soft hiss | a loud hiss | a pale line of turned-over sand |
 | wet sand | a softer hiss | hiss and some squelch | a dark wet print |
 | mud | squelching, deeper as the tyre sinks | loud squelching | a dark wet rut |
-| bare rock | a drumming roll | half the asphalt's squeal | faint dark scuffs |
+| bare rock, the Scrub Loop's log faces | a drumming roll | half the asphalt's squeal | faint dark scuffs |
 | railway ballast | a coarse crunch | crunch and stones thrown | faint pale scuffs |
 
 Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
@@ -367,6 +368,114 @@ straight down, for approach, departure and breakover angles. The 4x4 and the cit
 clear the 20 % crest, the roadster and the cup hatchback ride over it on their floor;
 over the 40 % crest every car slides on its floor.
 
+## The Scrub Loop
+
+Through the gate in the parking lot's east wall, just north of its middle (follow
+**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed
+off-road lap of 1.31 km on gravel through open scrub, with ten stations in order, each
+announced by a yellow board.
+`--at circuit` starts 15 m before the start line, `--at circuit-STATION` (`splash`,
+`sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) just before a
+station, facing the way round. The lap runs south down the home straight, east along the
+south side, north over the hill, west along the north side and back through two hairpins.
+The track is 12 m wide on the start straight and through the moguls, 7 m elsewhere and
+3 m (single track) down the ruts and round the mud hairpin; the scrub beside it is soft
+sandy loam. The banked bends are berms about 1.5 m high with 35° walls (an estimate of
+what a cross-track berm is).
+
+1. **Start / finish**: the chequered banner over the line on the home straight.
+2. **Water splash**: a dip 30 cm deep with a firm wet gravel bed. There is no water: the
+   physics has none yet (no drag, no wading), so it drives as a dip.
+3. **Sand berm**: a long banked left bend of dry sand.
+4. **Hill 30 %**: a climb of 24 m at 30 % in 10 cm of loam over firm ground, with a
+   painted stop box half way up to stop and start again.
+5. **Crest 40 %**: the last 2.5 m up at 40 % to a blind brow 8.8 m above the land, and
+   2.5 m down at 40 % on the far side; low cars ground out on it.
+6. **Ruts**: down the far side at 20 % on single track, two ruts 20 cm deep in wet loam
+   (the training area's).
+7. **Camber 25 %**: 50 m leaning across at 25 %, the high side to the north.
+8. **Moguls**: 38 m of humps 30 cm high, set off one another so that they lift one wheel
+   at a time.
+9. **Mud chicane**: 40 m of mud 15 cm deep over firm ground, through three cone gates
+   3 m wide set alternately left and right, then a tight banked right hairpin in the mud.
+10. **Log steps**: three steps up of 15, 20 and 25 cm, 8 m apart, then a banked left
+    hairpin down onto the home straight.
+
+What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
+see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
+30 % loam stops every car but the 4x4 with the lever in, 8 to 12 m up it even with a
+run-up. The 4x4 with the lever in, taken at a run, gets up, over the brow with its floor
+dragging hard on the top, and down the ruts; stopped in the stop box and started again,
+it makes about 1.5 m/s and stalls 1.2 m onto the 40 % (its open differentials let the
+lighter wheels spin): take the brow with way on.
+
+## The Test Yard
+
+Through the gate at the east end of the lot's south wall (follow **TEST YARD** painted on
+the lot) lies the Test Yard (`--at yard`): an asphalt driving-school course with ten
+challenges on one line, marked with paint, numbers and cones. `--at yard` starts in the start box,
+`--at yard-CHALLENGE` (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`,
+`eight`, `hill-start`, `park`) just before a challenge.
+
+1. **Start box**: stop in it; the clock starts when you leave it.
+2. **Slalom**: four cones 15 m apart on a line a little west of the start box; pass the
+   first on its right, the next on its left, and so on.
+3. **Wet pad lap**: a 36 m square of wet asphalt with a ring of cones 14 m in radius on
+   it. In through the gap at the north, one lap inside the ring, out through the gap at
+   the west. The wet asphalt has 0.71 of the dry grip (published adhesion figures for wet
+   and dry asphalt; on the game's own runs the roadster brakes at 1.23 g on the dry
+   asphalt and 0.87 g on the pad, the city car 0.83 and 0.58 g).
+4. **Drift exit**: out of the ring through a two-cone gate 4 m wide set at 45°.
+5. **Offset gates**: three cone gates 3 m wide, 15 m apart, set 2.5 m off the line to
+   alternate sides.
+6. **Stop box**: 5 m long and 4 m wide; stop with the nose inside it.
+7. **Full turn**: once round a single cone, within 12 m of it.
+8. **Figure of eight**: round two cones 16 m apart, one way round one and the other way
+   round the other.
+9. **Hill start**: a 12 % ramp 7 m wide; stop on the ramp with the nose at most 1.5 m
+   short of the line half way up, then go on over the top.
+10. **Reverse park**, the finish: back into the gap between the two parked cars (a bay
+    3 m wide) and stand still, nose out.
+
+## Timed runs
+
+On the Scrub Loop and in the Test Yard a readout at the top of the screen shows the
+clock, the penalties so far and the next station or challenge.
+
+- **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
+  it again, after the ten stations in order; the next lap starts there (flying laps). A
+  car that cannot get round has the furthest station it reached as its result, kept with
+  the best times.
+- **The Test Yard**: come to a stop in the start box ("go when ready"; driving through
+  it does not start a run); the clock starts when you leave it and stops when you stand
+  still for a second backed into the parking gap.
+- **Penalties**: 2 s for each cone knocked over; 10 s for each gate or check missed
+  (passing it by: crossing a later one first), and for driving over the hill start's
+  line without stopping; 3 s for running the nose over the stop box's far line, or for
+  stopping with it a little over the hill start's line (up to 1.5 m). These are the
+  game's own choices.
+- **No time**: drive round a station or challenge and the lap or run doesn't count. On
+  the Scrub Loop that is passing a station more than 4.5 m off the track (3.5 m beyond
+  the end of its line); in the Test Yard, never crossing a challenge's way in before
+  going on to a later one. The lap or run shows its time with **NO TIME**, is never kept
+  as a best, and the furthest station counts only up to the first one left out.
+- **Run wide and it costs 10 s**: anything missed at a station or challenge the car came
+  to (a station's line passed wide, within those 4.5 m; a gate passed wide; the stop
+  box overshot; the hill start's line run over) is a 10 s penalty, and the time stands.
+- **Times** are taken where the car crosses a line, leaves the start box or comes to
+  rest, not at the frame that sees it.
+- **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
+  as they lie); a cone already down then is not counted.
+- **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
+  tab) puts the car at the place's start, stands the cones up and clears the clock. R,
+  Backspace or a new car end a run. Off the edge of the place, into the lot or onto the
+  other place's ground, a run under way goes on for 10 s (run wide and come back); after
+  that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
+  the clock; a replay does not change the run.
+- **Best times** per place and per car (the time with its penalties) and the furthest
+  station on the loop are kept in `best_times.json` (see
+  [Where your files live](#where-your-files-live)); the readout shows the best.
+
 ## Where you start
 
 The game starts at the scene's own start: the west end of the parking lot, or on a road
@@ -374,7 +483,10 @@ scene where its file says. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
 and a heading in degrees), and on a road scene a distance along the route in metres or a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
-castel`). `7m --help` lists the names each scene knows.
+castel`). In the parking lot the names are the places outside it: `offroad` and the
+training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
+(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). `7m
+--help` lists the names each scene knows.
 
 That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
 row or the touch menu's) and Backspace (back to the start) put the car there, wherever
@@ -390,6 +502,8 @@ at once with a message saying what it takes, rather than starting somewhere else
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
   roadster, 5700 on the hatchback, 4700 on the city car, 6900 on the cup hatchback) with
   the gear in its centre.
+- Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
+  penalties, next station, best; see [Timed runs](#timed-runs)).
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
@@ -423,6 +537,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | shift up / down | K / M, or E / Q |
 | neutral | N |
 | reset the car / back to the start | R / Backspace |
+| restart the timed run (Scrub Loop, Test Yard) | Y |
 | next scene | G |
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
@@ -556,7 +671,8 @@ closes the menu. While the help shows, A or B closes it.
 
 Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
 axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
-shift up, shift down, handbrake, reset, camera. After **bind**, move the control: for an
+shift up, shift down, handbrake, reset, camera, restart run (the timed run; unbound
+until you bind it). After **bind**, move the control: for an
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
@@ -927,6 +1043,7 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

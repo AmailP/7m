@@ -4,9 +4,11 @@
 //! A wheel's ground comes from a pure query of the world at the contact point the physics
 //! reported for the wheel in its last step (`WheelTelemetry::contact`): on a road scene the
 //! scene's own surface classification (`SceneTerrain::surface_near`, the query the
-//! physics' `ground_near` is built on), and its wetness; in the lot the training area's
-//! piece under the point (`training::Area::piece_at`, the query `LotTerrain::ground_near`
-//! makes), else the lot's asphalt. The physics state is read, never written, and the
+//! physics' `ground_near` is built on), and its wetness; in the lot the piece under the
+//! point of the place outside the walls that holds it (the training area, the Scrub Loop,
+//! the Test Yard: `training::place_at`, `Area::piece_at`, the queries
+//! `LotTerrain::ground_near` makes), that place's own ground between its pieces, else the
+//! lot's asphalt. The physics state is read, never written, and the
 //! queries allocate nothing.
 //!
 //! A wheel crossing from one ground to another does not switch its sound at once: each
@@ -14,7 +16,7 @@
 //! with a time constant of `CROSSFADE_S`. The weights stay a convex combination (each in
 //! 0..1, summing to 1).
 
-use crate::training::{Area, Look};
+use crate::training::Look;
 use m7_scene::{Cover, Surface};
 
 /// The kinds of ground a tyre can tell apart by ear and by the mark it leaves.
@@ -115,25 +117,28 @@ pub fn of_surface(s: Surface, wet: bool) -> Feel {
     }
 }
 
-/// A training-area piece's look as a `Feel` (`None`: the yard between the pieces, rigid
+/// A piece's look as a `Feel` (`None`: the training area's yard between the pieces, rigid
 /// with the scenes' gravel friction and drawn as packed gravel).
 pub fn of_look(l: Option<Look>) -> Feel {
     match l {
-        None | Some(Look::Gravel) => Feel::Gravel,
-        Some(Look::Asphalt | Look::Concrete) => Feel::Rubber,
-        // The strip labelled GRASS, the loam ramps and the ruts: grassed loam.
+        // (The Scrub Loop's water splash: a firm bed of wet gravel.)
+        None | Some(Look::Gravel | Look::WetGravel) => Feel::Gravel,
+        // (The Test Yard's wet pad: wet asphalt, rubber on a hard fine surface still.)
+        Some(Look::Asphalt | Look::Concrete | Look::WetAsphalt) => Feel::Rubber,
+        // The Scrub Loop's land and banks: sandy loam under scrub, as a road scene's
+        // scrub cover.
+        Some(Look::Scrub) => Feel::Earth,
+        // The log steps' faces: hard and rough, as bare rock to the ear (a choice; a tyre
+        // is on a 2 cm face only while it climbs it).
+        Some(Look::Wood) => Feel::Rock,
+        // The strip labelled GRASS, the loam ramps and the ruts, the Scrub Loop's hill and
+        // ruts: grassed loam.
         Some(Look::Loam) => Feel::Grass,
         Some(Look::WetSand) => Feel::WetSand,
         Some(Look::DrySand) => Feel::Sand,
         Some(Look::Clay) => Feel::Clay,
         Some(Look::Mud | Look::DeepMud) => Feel::Mud,
     }
-}
-
-/// The training area, built once (`Area::new` allocates; its queries do not).
-fn area() -> &'static Area {
-    static AREA: std::sync::OnceLock<Area> = std::sync::OnceLock::new();
-    AREA.get_or_init(Area::new)
 }
 
 /// The ground at world (x, z) for a point at height `y` (a tyre's contact point).
@@ -150,8 +155,11 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
                 t.moisture() == m7_physics::Moisture::Wet,
             )
         }
-        None if Area::covers(x, z) => of_look(area().piece_at(x, z).map(|p| p.look)),
-        None => Feel::Rubber,
+        // (The places are built once; their queries allocate nothing.)
+        None => match crate::training::place_at(x, z) {
+            Some(a) => of_look(Some(a.piece_at(x, z).map_or(a.yard_look, |p| p.look))),
+            None => Feel::Rubber,
+        },
     }
 }
 
@@ -226,7 +234,7 @@ mod tests {
     #[test]
     fn each_wheel_on_the_training_strips() {
         let mut sim = Sim::new();
-        let area = Area::new();
+        let area = crate::training::Area::shared();
         for (key, want) in [
             ("asphalt", Feel::Rubber),
             ("gravel", Feel::Gravel),
@@ -277,6 +285,61 @@ mod tests {
         );
         assert_eq!(at(&sim, -50.0, 0.0, 0.0), Feel::Rubber);
         assert_eq!(at(&sim, f64::NAN, 0.0, 0.0), Feel::Rubber);
+    }
+
+    /// The Scrub Loop's and the Test Yard's ground reaches the tyres: every piece's middle
+    /// gives its own look's kind, the ground between the pieces is the place's own, and
+    /// the loop's gravel, sand, loam, scrub, mud and logs and the yard's asphalt are all
+    /// told apart.
+    #[test]
+    fn the_scrub_loop_and_the_test_yard() {
+        use std::collections::HashSet;
+        let sim = Sim::new();
+        let circuit = &crate::circuit::Circuit::shared().area;
+        let yard = &crate::test_yard::TestYard::shared().area;
+        for (a, want) in [
+            (
+                circuit,
+                &[
+                    Feel::Gravel,
+                    Feel::Sand,
+                    Feel::Grass,
+                    Feel::Earth,
+                    Feel::Mud,
+                    Feel::Rock,
+                ][..],
+            ),
+            (yard, &[Feel::Rubber][..]),
+        ] {
+            let mut seen = HashSet::new();
+            // (A point of each piece's rectangle the piece is on top at: a bend's middle
+            // is off the bend.)
+            for p in &a.pieces {
+                let r = p.rect();
+                let Some((x, z)) = (0..=16 * 16).find_map(|n| {
+                    let (u, v) = ((n % 17) as f64 / 16.0, (n / 17) as f64 / 16.0);
+                    let (x, z) = (r[0] + (r[1] - r[0]) * u, r[2] + (r[3] - r[2]) * v);
+                    a.piece_at(x, z)
+                        .is_some_and(|q| std::ptr::eq(q, p))
+                        .then_some((x, z))
+                }) else {
+                    continue;
+                };
+                let f = at(&sim, x, z, p.height(x, z));
+                assert_eq!(f, of_look(Some(p.look)), "{} at {x:.1}, {z:.1}", p.key);
+                seen.insert(f);
+            }
+            for f in want {
+                assert!(seen.contains(f), "{f:?} not reached");
+            }
+            assert_eq!(seen.len(), want.len(), "{seen:?}");
+        }
+        // Between the pieces: the loop's scrub land, the yard's asphalt.
+        assert_eq!(of_look(Some(circuit.yard_look)), Feel::Earth);
+        assert_eq!(of_look(Some(yard.yard_look)), Feel::Rubber);
+        // The wet pad and the splash's bed.
+        assert_eq!(of_look(Some(Look::WetAsphalt)), Feel::Rubber);
+        assert_eq!(of_look(Some(Look::WetGravel)), Feel::Gravel);
     }
 
     #[test]

@@ -10,11 +10,17 @@ mod bench;
 mod camera;
 mod car_view;
 mod cars;
+mod circuit;
+mod circuit_view;
 mod city_cabin;
 mod cli;
 mod cup_cabin;
 mod cones;
 mod contact;
+mod course_run;
+#[cfg(test)]
+mod course_tests;
+mod courses;
 mod control;
 #[cfg(test)]
 mod crash_tests;
@@ -107,6 +113,8 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod test_yard;
+mod test_yard_view;
 mod training;
 mod training_view;
 mod touch;
@@ -530,6 +538,10 @@ fn run(args: Vec<String>) {
     )
     .insert_resource(SimRes(Sim::new()))
     .insert_resource(cars::CarChoice {
+        persist: !tool_run,
+    })
+    // The timed runs (circuit, yard): best times saved in game runs only.
+    .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
     })
     .init_resource::<RawInputRes>()

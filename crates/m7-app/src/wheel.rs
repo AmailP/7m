@@ -98,9 +98,11 @@ pub enum Func {
     Handbrake,
     Reset,
     Camera,
+    /// The timed run's restart (circuit, yard); unbound until the driver binds it.
+    RestartRun,
 }
 
-pub const NFUNC: usize = 9;
+pub const NFUNC: usize = 10;
 
 impl Func {
     pub const ALL: [Func; NFUNC] = [
@@ -113,6 +115,7 @@ impl Func {
         Func::Handbrake,
         Func::Reset,
         Func::Camera,
+        Func::RestartRun,
     ];
 
     pub fn idx(self) -> usize {
@@ -130,6 +133,7 @@ impl Func {
             Func::Handbrake => "handbrake",
             Func::Reset => "reset",
             Func::Camera => "camera",
+            Func::RestartRun => "restart_run",
         }
     }
 
@@ -144,6 +148,7 @@ impl Func {
             Func::Handbrake => "Handbrake",
             Func::Reset => "Reset car",
             Func::Camera => "Camera",
+            Func::RestartRun => "Restart run",
         }
     }
 
