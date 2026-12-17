@@ -1610,6 +1610,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         }
         walls.extend(more);
         trees.extend(palms);
+        let (more, line) = cefalu::lungomare_trees(&t);
+        if !line.is_empty() {
+            report.push(line);
+        }
+        trees.extend(more);
     }
     scene.buildings = buildings;
     walls.extend(portal_walls);

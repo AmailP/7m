@@ -168,3 +168,12 @@ changed.
   Still wrong: the promenade has no trees and is the asphalt's grey, the round lookout
   and the lidos are not drawn, the car park is empty, and the promenade's west half
   (past the road's change of OSM way at x -10697) is not done.
+- Round 10: the promenade's edge and trees. A closer look at the orthophoto (8 pixels a
+  metre) showed round 9's beach edge 8 m short at the west end: there the paving, more
+  parked cars and a line of trees run out to a second walkway along the lidos (OSM
+  244696244). The edge now follows that walkway at the west end and 244696235 east of
+  it, 1.5 m out from either line (424 m of parapet). The line of trees between the two
+  walkways is placed in `bake::cefalu` (13 broad trees 8.5 m apart, measured from the
+  orthophoto; their kind and 7 m height estimated). Lesson: check an outline over the
+  orthophoto at full resolution before baking; at 2 pixels a metre the two walkways
+  looked like one.

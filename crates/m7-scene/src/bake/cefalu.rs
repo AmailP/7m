@@ -1,9 +1,10 @@
 //! Cefalù's own pieces the map does not hold: the cathedral terrace's stair, railing and
-//! palms. Their places come from the terrace's OSM ring (way 316419981) and the lidar
-//! ground and the mapped stair; what OSM leaves out (the stair's width, the railing along
-//! the terrace's front, the palms) from public photos and aerial pictures, look references
-//! only, placed by eye within a few metres. Nothing is built where the
-//! terrain does not reach (a region bake elsewhere).
+//! palms, and the Lungomare's line of trees. Their places come from OSM (the terrace's ring,
+//! way 316419981, its mapped stair, the Lungomare's walkways) and the lidar ground; what OSM
+//! leaves out (the stair's width, the railing along the terrace's front, the palms, the
+//! trees) from the orthophoto and public photos and aerial pictures, look references only,
+//! placed by eye within a few metres. Nothing is built where the terrain does not reach (a
+//! region bake elsewhere).
 
 use super::line::P2;
 use crate::format::{wall, Tree, Wall};
@@ -157,4 +158,36 @@ pub fn duomo_terrace(t: &SceneTerrain) -> (Vec<Wall>, Vec<Tree>, String) {
         trees.len()
     );
     (walls, trees, msg)
+}
+
+/// The line of trees on the Lungomare's sea side at its west end, between the inner walkway
+/// (OSM pedestrian way 244696235) and the one along the beach's edge (244696244): their
+/// line is midway between the two, from (-10681.1, -1773.0)/(-10686.7, -1782.4) to
+/// (-10594.6, -1828.1)/(-10600.5, -1836.0) in the local frame. On the orthophoto broad
+/// round crowns about 5 m across, about 8.5 m apart (measured, to a metre or two; the
+/// species not told from above, drawn as kind 0). Their height, 7 m, is an estimate.
+const PROMENADE_TREES: [P2; 2] = [[-10683.9, -1777.7], [-10597.6, -1832.0]];
+const PROMENADE_TREE_GAP: f64 = 8.5;
+const PROMENADE_TREE_H: f64 = 7.0;
+
+/// The Lungomare's line of trees (`PROMENADE_TREES`), with a line for the report (none
+/// outside the terrain).
+pub fn lungomare_trees(t: &SceneTerrain) -> (Vec<Tree>, String) {
+    let g = t.grid();
+    let reach = |p: P2| p[0] > g.x0 + 20.0 && p[0] < g.x_max() - 20.0 && p[1] > g.z0 + 20.0 && p[1] < g.z_max() - 20.0;
+    let [a, b] = PROMENADE_TREES;
+    if !reach(a) || !reach(b) {
+        return (vec![], String::new());
+    }
+    let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let n = (len / PROMENADE_TREE_GAP).round() as usize;
+    let trees: Vec<Tree> = (0..=n)
+        .map(|k| {
+            let f = k as f64 / n as f64;
+            let p = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
+            Tree { p: [p[0] as f32, t.ground_at(p[0], p[1]) as f32, p[1] as f32], height: PROMENADE_TREE_H as f32, kind: 0 }
+        })
+        .collect();
+    let msg = format!("Lungomare, Cefalù: {} trees in a line {len:.0} m long between the walkways at its west end", trees.len());
+    (trees, msg)
 }
