@@ -517,6 +517,14 @@ twister and the ruts; to the left (south) the steps, the ditch and the crests. E
 labelled on the yard before it. Everything that is not soil is concrete, taken as grippy
 as dry asphalt; the yard is gravel.
 
+Each ground has its own look so you can tell them apart at a glance: grey speckled gravel
+with stones lying on it, grass worn to earth in the wheel lines, tan wet sand with darker
+damp patches, pale rippled dry sand, red-brown clay with a paler crust, dark mud with
+puddles in its hollows (the deep mud darker and wetter). The tracks, puddles and stones
+are only drawn: each strip grips the same all over, and the stones do not move the car.
+The same goes for the parking lot: its repairs, cracks, oil stains, tyre marks and worn
+paint are only drawn on level asphalt, which grips the same everywhere.
+
 What each car managed below comes from the game's own runs, see
 [developing](developing.md): mostly `course_table`, a steady driver starting 4 m before
 each piece, asking for 9 km/h (22 km/h on the strips), feathering the throttle on soil,
@@ -646,6 +654,19 @@ challenges on one line, marked with paint, numbers and cones. `--at yard` starts
    short of the line half way up, then go on over the top.
 10. **Reverse park**, the finish: back into the gap between the two parked cars (a bay
     3 m wide) and stand still, nose out.
+
+Faint tyre marks on the asphalt show one way to drive it: a pair of wheel lines from the
+start box through every challenge in order, darker where you brake for the stop box and
+the hill start's line (where they end, the longest car's nose is just short of the
+line), and lighter dashes for the reverse into the parking gap. They are
+only a hint, below the paint: the run is judged by the cones, lines and boxes alone.
+
+Beside the start box, on its right as you drive in, an old board shows a plan of the
+yard: the wet pad, the ramp, the bays, the cones, the challenges' numbers as painted on
+the ground, the same way round as a dashed red line with small arrows where the way could
+be read two ways (round the wet pad, the full turn and the eight; past the parking gap,
+then a hollow arrow backing into it), and a red dot where you stand. It
+is drawn only: the car passes through it.
 
 ## Timed runs
 
@@ -1263,7 +1284,8 @@ hitches, frames in which scenery was loaded or the preset changed, and time with
 window unfocused or resized do not count); on an adapter that picked `high` it stops at
 `medium` unless the median frame itself is slower than 60 fps. It tries one step up
 again after two quiet minutes (at most twice per preset). Its steps last for the session
-only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. The
+only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. In the parking lot and its places a step to or from `low` rebuilds the
+drawn ground, which can freeze the picture for up to about a second on the way up. The
 choice is saved in `graphics.json` beside `controls.json`. The game keeps its full frame
 rate when another window has the focus (a wheel still drives it).
 
