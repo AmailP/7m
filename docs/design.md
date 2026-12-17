@@ -1820,26 +1820,26 @@ the voice with recordings of these grounds.
 
 **Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
 colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
-unlit, laid where a tyre slides on rubber. On loose ground a loaded wheel (over 300 N)
-leaves a print whether or not it slides: half width from the tyre's width, wider by up
-to half with sinkage (6 cm is deep) and by up to 80 % when sliding, colour per kind
-(dark brown earth, darker flattened grass turning to earth as it sinks, a pale line in
-dry sand, dark wet sand, dark mud, three thin lines of pushed-aside stones on gravel),
-more opaque with sinkage, a little less when sliding. Prints are drawn in a second mesh
-with a lit, alpha-blended material so they take the scene's light like the ground under
-them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
-sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
-piece, within 1.8 degrees of the piece's first step so a bend is not cut, and within 4 mm
-of the ground at a quarter, half and three quarters of its length), so long tracks cost
-few pieces. Points lie on the drawn ground: the physics' level height under the contact
-(`height_near`) goes through the scene's drawn-ground lowering (`mark_ground`, which on
-the road scenes follows the ground drawn up to a few cm lower beside the road); in the
-training area it is the area's own height. Rubber and prints share the graphics preset's
-budget of quads (800 / 2000 / 3000), oldest first: a gravel print is three quads, any
-other piece one. A piece is 80 bytes in memory, at most 240 KB at the high budget.
-Rebuilding both meshes with 3000 quads takes 0.24 to 0.36 ms; laying marks takes under a
-microsecond per frame. The marks are look-only: the physics' own rut memory is separate
-and does not see them.
+unlit (lit under the real sky, see the sky's limits), laid where a tyre slides on rubber.
+On loose ground a loaded wheel (over 300 N) leaves a print whether or not it slides: half
+width from the tyre's width, wider by up to half with sinkage (6 cm is deep) and by up to
+80 % when sliding, colour per kind (dark brown earth, darker flattened grass turning to
+earth as it sinks, a pale line in dry sand, dark wet sand, dark mud, three thin lines of
+pushed-aside stones on gravel), more opaque with sinkage, a little less when sliding.
+Prints are drawn in a second mesh with a lit, alpha-blended material so they take the
+scene's light like the ground under them; rubber marks keep their own mesh, unlit under
+the painted sky. Rock and ballast leave only faint scuffs when sliding. A print grows
+while the wheel goes straight on the same kind (up to 3 m a piece, within 1.8 degrees of
+the piece's first step so a bend is not cut, and within 4 mm of the ground at a quarter,
+half and three quarters of its length), so long tracks cost few pieces. Points lie on the
+drawn ground: the physics' level height under the contact (`height_near`) goes through
+the scene's drawn-ground lowering (`mark_ground`, which on the road scenes follows the
+ground drawn up to a few cm lower beside the road); in the training area it is the area's
+own height. Rubber and prints share the graphics preset's budget of quads (800 / 2000 /
+3000), oldest first: a gravel print is three quads, any other piece one. A piece is 80
+bytes in memory, at most 240 KB at the high budget. Rebuilding both meshes with 3000
+quads takes 0.24 to 0.36 ms; laying marks takes under a microsecond per frame. The marks
+are look-only: the physics' own rut memory is separate and does not see them.
 
 ### The training area (`training.rs`, `training_view.rs`)
 

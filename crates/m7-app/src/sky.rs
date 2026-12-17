@@ -35,9 +35,9 @@ const METER_STOPS: f32 = -2.47;
 /// default, EV100 9.7, the disc overflowed it and the sky was above the filter's knee, so
 /// the sun could not stand out. The meter (`AutoExposure`) corrects from here, so once it
 /// has settled the lit scene, the sky and the sun look as at Bevy's default; unlit
-/// materials (skid marks, tunnel lamps, the cup cabin's shift lamps) are not scaled by the
+/// materials (the tunnel lamps, the cup cabin's shift lamps) are not scaled by the
 /// exposure and come out 5.3 stops brighter than at Bevy's default (still below their
-/// painted-sky brightness at noon).
+/// painted-sky brightness at noon). The skid marks are drawn lit here (`effects.rs`).
 const BASE_EV100: f32 = bevy::camera::Exposure::EV100_SUNLIGHT;
 
 /// Bevy's default base exposure (`Exposure::default()`, the Blender value) [EV100], which
