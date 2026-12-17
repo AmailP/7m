@@ -204,11 +204,20 @@ pub struct CamState {
     /// Reversing, and the time of the car it was last stepped at (`None`: settle afresh).
     watch: ReverseWatch,
     watch_t: Option<f64>,
-    /// How far the reverse view has come in (0 behind the car .. 1 turned round or
-    /// overhead), moved linearly over `SWING_S`, and the turn already applied to
-    /// `chase_pos` (eased, times pi).
-    swing: f32,
+    /// How far the chase camera has turned round and risen overhead (0 .. 1 each), moved
+    /// linearly over `SWING_S` so a change of the option while reversing eases too; the
+    /// turn already applied to `chase_pos` [rad, signed], and the way round it turns
+    /// (+1 or -1, the side with more room, chosen as each swing starts).
+    swing_turn: f32,
+    swing_over: f32,
     turned: f32,
+    side: f32,
+    /// The overhead spot was found inside or behind a wall in this reversal: turned round
+    /// instead until the car goes forwards again.
+    over_fallback: bool,
+    /// The live car's teleport / reset count and car generation last seen (a change snaps
+    /// the camera instead of easing).
+    seen: Option<(u32, u32)>,
 }
 
 impl CamState {
@@ -238,8 +247,12 @@ impl Default for CamState {
             save_reverse: false,
             watch: ReverseWatch::default(),
             watch_t: None,
-            swing: 0.0,
+            swing_turn: 0.0,
+            swing_over: 0.0,
             turned: 0.0,
+            side: 1.0,
+            over_fallback: false,
+            seen: None,
         }
     }
 }
@@ -286,9 +299,41 @@ impl CamState {
         self.save_reverse = arg.is_none() && !tool_run;
     }
 
-    /// The chase camera is turned round or overhead (fully or on its way).
-    pub fn reverse_swing(&self) -> f32 {
-        smoothstep(0.0, 1.0, self.swing)
+    /// How far the chase camera is turned round and how far overhead (eased, 0 .. 1 each).
+    pub fn reverse_swing(&self) -> (f32, f32) {
+        (
+            smoothstep(0.0, 1.0, self.swing_turn),
+            smoothstep(0.0, 1.0, self.swing_over),
+        )
+    }
+
+    /// Move the reverse swings one frame towards what the car wants: `on` reversing,
+    /// `over_blocked` tells whether the overhead spot is inside or behind a wall (asked
+    /// only while the overhead view is wanted), `snap` jumps there.
+    fn step_swings(&mut self, on: bool, snap: bool, dt: f32, over_blocked: impl FnOnce() -> bool) {
+        if !on {
+            self.over_fallback = false;
+        } else if self.reverse_view == ReverseView::Overhead && !self.over_fallback {
+            self.over_fallback = over_blocked();
+        }
+        let over = self.reverse_view == ReverseView::Overhead && !self.over_fallback;
+        let turn_to = if on && (self.reverse_view == ReverseView::Turn || self.over_fallback) {
+            1.0
+        } else {
+            0.0
+        };
+        let over_to = if on && over { 1.0 } else { 0.0 };
+        let step = |x: f32, to: f32| {
+            if snap {
+                to
+            } else if to > x {
+                (x + dt / SWING_S).min(to)
+            } else {
+                (x - dt / SWING_S).max(to)
+            }
+        };
+        self.swing_turn = step(self.swing_turn, turn_to);
+        self.swing_over = step(self.swing_over, over_to);
     }
 }
 
@@ -608,7 +653,7 @@ fn base_target(flat_fwd: Vec3, vel_h: Vec3, e: f32) -> Vec3 {
 
 /// One frame of the chase camera before walls are considered: the eased heading and
 /// position follow the car, turned round by `e` (0..1, eased) of a half turn about the
-/// car's vertical, the position swung round with it at its distance from the car (so it
+/// car's vertical (the way `st.side` says), the position swung round with it at its distance from the car (so it
 /// goes round the car and never across it), and kept `0.4` m over the ground (`ground`:
 /// the ground height under a point). Returns the direction the camera looks along.
 #[allow(clippy::too_many_arguments)]
@@ -620,13 +665,13 @@ fn chase_follow(
     e: f32,
     dt: f32,
     cc: &crate::cars::CarCamera,
-    ground: impl Fn(Vec3) -> f32,
+    ground: &impl Fn(Vec3) -> f32,
 ) -> Vec3 {
     // Look along the direction of travel (heading when slow or going backwards), smoothed:
     // body slip shows as the car angled on screen.
     let k_dir = 1.0 - (-dt * 3.0).exp();
     st.chase_dir = ease_dir(st.chase_dir, base_target(flat_fwd, vel_h, e), k_dir);
-    let a = std::f32::consts::PI * e;
+    let a = st.side * std::f32::consts::PI * e;
     if a != st.turned {
         st.chase_pos = car_pos + turn(st.chase_pos - car_pos, a - st.turned);
         st.turned = a;
@@ -688,8 +733,9 @@ fn blocked(sim: &crate::sim::Sim, p: Vec3, pad: f64) -> bool {
 }
 
 /// How far from `from` towards `to` a camera can go before it meets the ground or a wall
-/// (`to`'s distance when the line is clear), checked every 0.2 m.
-fn clear_reach(sim: &crate::sim::Sim, from: Vec3, to: Vec3) -> f32 {
+/// (`to`'s distance when the line is clear), checked every 0.2 m; `wall` says whether a
+/// point is within the camera's pad of the ground or a wall.
+fn clear_reach_by(wall: &impl Fn(Vec3) -> bool, from: Vec3, to: Vec3) -> f32 {
     let d = to - from;
     let len = d.length();
     if len < 1e-3 {
@@ -698,13 +744,13 @@ fn clear_reach(sim: &crate::sim::Sim, from: Vec3, to: Vec3) -> f32 {
     let n = (len / 0.2).ceil() as usize;
     for k in 1..=n {
         let t = len * k as f32 / n as f32;
-        if blocked(sim, from + d * (t / len), 0.3) {
+        if wall(from + d * (t / len)) {
             // (the exact edge inside this step, so the length changes smoothly as the
             // car moves and not in 0.2 m jumps)
             let (mut lo, mut hi) = (len * (k - 1) as f32 / n as f32, t);
             for _ in 0..6 {
                 let mid = 0.5 * (lo + hi);
-                if blocked(sim, from + d * (mid / len), 0.3) {
+                if wall(from + d * (mid / len)) {
                     hi = mid;
                 } else {
                     lo = mid;
@@ -720,12 +766,17 @@ fn clear_reach(sim: &crate::sim::Sim, from: Vec3, to: Vec3) -> f32 {
 /// into the ground or a wall, raised (up to `max_pitch` above the target) until at least
 /// 60 % of the distance is clear, else pulled in to the clearest line found.
 fn unblocked(sim: &crate::sim::Sim, target: Vec3, want: Vec3, max_pitch: f32) -> Vec3 {
+    unblocked_by(&|p| blocked(sim, p, 0.3), target, want, max_pitch)
+}
+
+/// `unblocked` with `wall` as in `clear_reach_by`.
+fn unblocked_by(wall: &impl Fn(Vec3) -> bool, target: Vec3, want: Vec3, max_pitch: f32) -> Vec3 {
     let off = want - target;
     let dist = off.length();
     if dist < 1e-3 {
         return want;
     }
-    let reach = clear_reach(sim, target, want);
+    let reach = clear_reach_by(wall, target, want);
     if reach >= dist - 1e-3 {
         return want;
     }
@@ -737,12 +788,102 @@ fn unblocked(sim: &crate::sim::Sim, target: Vec3, want: Vec3, max_pitch: f32) ->
     while best.0 < 0.6 * dist && p < max_pitch {
         p = (p + 0.12).min(max_pitch);
         let dir = yaw_dir * p.cos() + Vec3::Y * p.sin();
-        let r = clear_reach(sim, target, target + dir * dist);
+        let r = clear_reach_by(wall, target, target + dir * dist);
         if r > best.0 + 0.05 {
             best = (r, dir);
         }
     }
     target + best.1 * best.0.max(1.2).min(dist)
+}
+
+/// The chase camera for one frame, walls and all: `chase_follow`, then the view pulled in
+/// past a wall or a bank between it and the car, then the rise overhead (`e_over`).
+/// `ground` is the ground height under a point, `wall` whether a point is within the
+/// camera's pad of the ground or a wall. The way round a turn goes is chosen as the swing
+/// starts: the side with more room beside the car. While the swing moves (sideways at up
+/// to some 40 m/s) the pull-in past a wall applies at once, not eased, so the view never
+/// goes into a wall beside the car.
+#[allow(clippy::too_many_arguments)]
+fn chase_view(
+    st: &mut CamState,
+    car_pos: Vec3,
+    flat_fwd: Vec3,
+    vel_h: Vec3,
+    e_turn: f32,
+    e_over: f32,
+    dt: f32,
+    cc: &crate::cars::CarCamera,
+    ground: impl Fn(Vec3) -> f32,
+    wall: impl Fn(Vec3) -> bool,
+) -> Transform {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let anchor = car_pos + Vec3::Y * cc.chase_look;
+    let was = st.turned.abs() / PI;
+    if (was == 0.0 || was == 1.0) && e_turn != was {
+        // A swing starts: round the side with more room (`side` +1 passes the car's left,
+        // -1 its right). At either end a flip changes nothing on screen (0 = -0, pi = -pi).
+        let right = turn(flat_fwd, FRAC_PI_2);
+        let r = clear_reach_by(&wall, anchor, anchor + right * cc.chase_back);
+        let l = clear_reach_by(&wall, anchor, anchor - right * cc.chase_back);
+        let side = if r > l + 0.05 {
+            -1.0
+        } else if l > r + 0.05 {
+            1.0
+        } else {
+            st.side
+        };
+        if side != st.side {
+            st.side = side;
+            st.turned = -st.turned;
+        }
+    }
+    let view = chase_follow(st, car_pos, flat_fwd, vel_h, e_turn, dt, cc, &ground);
+    // (The eased position stays as it is; only the view is pulled in past a wall or a
+    // bank between it and the car.)
+    let pos = unblocked_by(&wall, anchor, st.chase_pos, f32::NEG_INFINITY);
+    // (Pulled in quickly, let out slowly: no flicker when the clear length hovers about a
+    // wall's edge; while the swing moves, pulled in at once.)
+    let full = (st.chase_pos - anchor).length().max(1e-3);
+    let want = ((pos - anchor).length() / full).clamp(0.0, 1.0);
+    let swinging = e_turn > 0.0 && e_turn < 1.0;
+    if swinging && want < st.chase_pull {
+        st.chase_pull = want;
+    } else {
+        let rate = if want < st.chase_pull { 14.0 } else { 2.5 };
+        st.chase_pull += (want - st.chase_pull) * (1.0 - (-dt * rate).exp());
+    }
+    let pos = anchor + (st.chase_pos - anchor) * st.chase_pull;
+    let mut cam =
+        Transform::from_translation(pos).looking_at(anchor + view * cc.chase_ahead, Vec3::Y);
+    if e_over > 0.0 {
+        // Overhead while reversing: up from the chase view to straight above the car,
+        // nose at the top of the screen; on the way and at the end in clear sight of the
+        // car (pulled in towards it past a wall) and over the ground.
+        let above = overhead_spot(car_pos, flat_fwd);
+        let down = Transform::from_translation(above).looking_at(above - Vec3::Y, flat_fwd);
+        let p = cam.translation.lerp(above, e_over);
+        let d = p - anchor;
+        let mut p =
+            anchor + d.normalize_or_zero() * clear_reach_by(&wall, anchor, p).min(d.length());
+        p.y = p.y.max(ground(p) + 0.4);
+        cam = Transform {
+            translation: p,
+            rotation: cam.rotation.slerp(down.rotation, e_over),
+            scale: Vec3::ONE,
+        };
+    }
+    cam
+}
+
+/// The overhead reverse view's eye: `OVERHEAD_H` over a point `OVERHEAD_BEHIND` behind
+/// the car.
+fn overhead_spot(car_pos: Vec3, flat_fwd: Vec3) -> Vec3 {
+    car_pos - flat_fwd * OVERHEAD_BEHIND + Vec3::Y * OVERHEAD_H
+}
+
+/// Whether the overhead spot is inside a wall or behind one as seen from the car.
+fn overhead_blocked(wall: &impl Fn(Vec3) -> bool, anchor: Vec3, spot: Vec3) -> bool {
+    clear_reach_by(wall, anchor, spot) < (spot - anchor).length() - 1e-3
 }
 
 fn update_camera(
@@ -792,8 +933,6 @@ fn update_camera(
     // Where the cameras sit on this car.
     let cc = sim.0.kind.camera();
 
-    // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
-    // steps, entering / leaving replay.
     // Reversing: from the gear and speed of the car shown, stepped in its own
     // time (sim or replay time), so a replay turns the camera where the drive did.
     let (drive, car_t) = match rewind.shown() {
@@ -815,7 +954,12 @@ fn update_camera(
             )
         }
     };
-    let snap = !st.initialised || rewind.snap_camera;
+    // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
+    // steps, entering / leaving replay, a reset, a teleport or another car.
+    let seen = (sim.0.resets, sim.0.car_gen);
+    let jumped = rewind.shown().is_none() && st.seen.is_some_and(|s| s != seen);
+    st.seen = Some(seen);
+    let snap = !st.initialised || rewind.snap_camera || jumped;
     match st.watch_t {
         Some(t0) if !snap && car_t >= t0 => {
             st.watch.step(drive, (car_t - t0).min(0.1) as f32);
@@ -823,31 +967,17 @@ fn update_camera(
         _ => st.watch.settle(drive),
     }
     st.watch_t = Some(car_t);
-    let swing_to = if st.watch.on && st.reverse_view != ReverseView::Off {
-        1.0
-    } else {
-        0.0
-    };
-    st.swing = if snap {
-        swing_to
-    } else if swing_to > st.swing {
-        (st.swing + dt / SWING_S).min(swing_to)
-    } else {
-        (st.swing - dt / SWING_S).max(swing_to)
-    };
-    let e = st.reverse_swing();
-    let (e_turn, e_over) = match st.reverse_view {
-        ReverseView::Turn => (e, 0.0),
-        ReverseView::Overhead => (0.0, e),
-        ReverseView::Off => (0.0, 0.0),
-    };
+    let wall = |p: Vec3| blocked(&sim.0, p, 0.3);
+    let anchor = car_pos + Vec3::Y * cc.chase_look;
+    let on = st.watch.on;
+    st.step_swings(on, snap, dt, || {
+        overhead_blocked(&wall, anchor, overhead_spot(car_pos, flat_fwd))
+    });
+    let (e_turn, e_over) = st.reverse_swing();
     let vel_h = Vec3::new(vel.x, 0.0, vel.z);
-
-    // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
-    // steps, entering / leaving replay.
     if snap {
         st.chase_dir = base_target(flat_fwd, vel_h, e_turn);
-        st.turned = std::f32::consts::PI * e_turn;
+        st.turned = st.side * std::f32::consts::PI * e_turn;
         st.chase_pos =
             car_pos - turn(st.chase_dir, st.turned) * cc.chase_back + Vec3::Y * cc.chase_up;
         st.initialised = true;
@@ -886,38 +1016,19 @@ fn update_camera(
     }
     let fov: f32 = match st.mode {
         CamMode::Chase => {
-            let view = chase_follow(&mut st, car_pos, flat_fwd, vel_h, e_turn, dt, &cc, |p| {
-                ground_at(&sim.0, p)
-            });
-            // (The eased position stays as it is; only the view is pulled in past a wall
-            // or a bank between it and the car.)
-            let anchor = car_pos + Vec3::Y * cc.chase_look;
-            let pos = unblocked(&sim.0, anchor, st.chase_pos, f32::NEG_INFINITY);
-            // (Pulled in quickly, let out slowly: no flicker when the clear length
-            // hovers about a wall's edge.)
-            let full = (st.chase_pos - anchor).length().max(1e-3);
-            let want = ((pos - anchor).length() / full).clamp(0.0, 1.0);
-            let rate = if want < st.chase_pull { 14.0 } else { 2.5 };
-            st.chase_pull += (want - st.chase_pull) * (1.0 - (-dt * rate).exp());
-            let pos = anchor + (st.chase_pos - anchor) * st.chase_pull;
-            *cam = Transform::from_translation(pos).looking_at(
-                car_pos + Vec3::Y * cc.chase_look + view * cc.chase_ahead,
-                Vec3::Y,
+            *cam = chase_view(
+                &mut st,
+                car_pos,
+                flat_fwd,
+                vel_h,
+                e_turn,
+                e_over,
+                dt,
+                &cc,
+                |p| ground_at(&sim.0, p),
+                wall,
             );
             if e_over > 0.0 {
-                // Overhead while reversing: up from the chase view to straight above the
-                // car, nose at the top of the screen; the line between stays over the
-                // ground.
-                let centre = car_pos - flat_fwd * OVERHEAD_BEHIND;
-                let above = centre + Vec3::Y * OVERHEAD_H;
-                let down = Transform::from_translation(above).looking_at(centre, flat_fwd);
-                let mut p = cam.translation.lerp(above, e_over);
-                p.y = p.y.max(ground_at(&sim.0, p) + 0.4);
-                *cam = Transform {
-                    translation: p,
-                    rotation: cam.rotation.slerp(down.rotation, e_over),
-                    scale: Vec3::ONE,
-                };
                 if let (Some(base), Ok(mut f)) = (fog_base.as_ref(), fog.single_mut()) {
                     f.falloff = base.falloff(OVERHEAD_H * e_over);
                 }
@@ -963,7 +1074,7 @@ fn update_camera(
     // Keep the chase camera warm while in other modes so switching back is smooth.
     if st.mode != CamMode::Chase {
         st.chase_dir = base_target(flat_fwd, flat_fwd, e_turn);
-        st.turned = std::f32::consts::PI * e_turn;
+        st.turned = st.side * std::f32::consts::PI * e_turn;
         st.chase_pos =
             car_pos - turn(st.chase_dir, st.turned) * cc.chase_back + Vec3::Y * cc.chase_up;
     }
@@ -1188,13 +1299,9 @@ mod tests {
                 let check = |st: &mut CamState, to: f32| {
                     let mut view = fwd;
                     for _ in 0..90 {
-                        st.swing = if to > st.swing {
-                            (st.swing + dt / SWING_S).min(to)
-                        } else {
-                            (st.swing - dt / SWING_S).max(to)
-                        };
-                        let e = st.reverse_swing();
-                        view = chase_follow(st, car, fwd, Vec3::ZERO, e, dt, &cc, ground);
+                        st.step_swings(to > 0.5, false, dt, || false);
+                        let e = st.reverse_swing().0;
+                        view = chase_follow(st, car, fwd, Vec3::ZERO, e, dt, &cc, &ground);
                         let p = st.chase_pos;
                         let flat = Vec3::new(p.x, 0.0, p.z).length();
                         assert!(
@@ -1237,7 +1344,7 @@ mod tests {
             let fwd = dir_of(0.3 * t);
             let vel = dir_of(0.4 * t) * 8.0;
             let dt = 1.0 / 60.0;
-            let view = chase_follow(&mut st, car, fwd, vel, 0.0, dt, &cc, |_| 0.0);
+            let view = chase_follow(&mut st, car, fwd, vel, 0.0, dt, &cc, &|_| 0.0);
             // (The chase update as it was written before.)
             dir = ease_dir(dir, chase_target_dir(fwd, vel), 1.0 - (-dt * 3.0).exp());
             let target = car - dir * cc.chase_back + Vec3::Y * cc.chase_up;
@@ -1280,5 +1387,142 @@ mod tests {
         save_setting(&path, "reverse_view", "off");
         assert_eq!(saved_setting(&path, "reverse_view").as_deref(), Some("off"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A still car at the origin facing +X, the chase camera settled behind it; then
+    /// `secs` of frames reversing (`on`) or not, `check` seeing every frame's camera.
+    fn drive_frames(
+        st: &mut CamState,
+        cc: &crate::cars::CarCamera,
+        wall: &impl Fn(Vec3) -> bool,
+        on: bool,
+        secs: f32,
+        mut check: impl FnMut(&CamState, Vec3),
+    ) {
+        let (car, fwd, dt) = (Vec3::ZERO, Vec3::X, 1.0 / 60.0);
+        let anchor = car + Vec3::Y * cc.chase_look;
+        for _ in 0..(secs * 60.0) as usize {
+            st.step_swings(on, false, dt, || {
+                overhead_blocked(wall, anchor, overhead_spot(car, fwd))
+            });
+            let (e_turn, e_over) = st.reverse_swing();
+            let cam = chase_view(
+                st,
+                car,
+                fwd,
+                Vec3::ZERO,
+                e_turn,
+                e_over,
+                dt,
+                cc,
+                |_| 0.0,
+                wall,
+            );
+            check(st, cam.translation);
+        }
+    }
+
+    fn settled(cc: &crate::cars::CarCamera, view: ReverseView) -> CamState {
+        let mut st = CamState {
+            reverse_view: view,
+            ..Default::default()
+        };
+        st.chase_dir = Vec3::X;
+        st.chase_pos = -Vec3::X * cc.chase_back + Vec3::Y * cc.chase_up;
+        st
+    }
+
+    /// A house wall 2-4 m beside the car (a village street): the swing goes round the side
+    /// away from it, and with walls on both sides it is pulled in at once; the camera is
+    /// never in a wall, on any frame, either way round.
+    #[test]
+    fn the_swing_stays_out_of_walls_beside_the_car() {
+        // (the camera's pad, as `blocked` uses it)
+        let pad = 0.3;
+        for kind in crate::cars::CarKind::ALL {
+            let cc = kind.camera();
+            for (right, left) in [(Some(2.0), None), (None, Some(3.0)), (Some(2.5), Some(4.0))] {
+                let wall = move |p: Vec3| {
+                    p.y < pad
+                        || right.is_some_and(|z: f32| p.z > z - pad)
+                        || left.is_some_and(|z: f32| p.z < -z + pad)
+                };
+                let inside = |p: Vec3| {
+                    right.is_some_and(|z: f32| p.z > z) || left.is_some_and(|z: f32| p.z < -z)
+                };
+                let mut st = settled(&cc, ReverseView::Turn);
+                drive_frames(&mut st, &cc, &wall, false, 0.5, |_, _| {});
+                let widest = std::cell::Cell::new(0f32);
+                let look = |st: &CamState, p: Vec3| {
+                    assert!(
+                        !inside(p),
+                        "{kind:?} {right:?} {left:?}: in a wall at {p:?}"
+                    );
+                    if st.swing_turn > 0.3 && st.swing_turn < 0.7 {
+                        if p.z.abs() > widest.get().abs() {
+                            widest.set(p.z);
+                        }
+                    }
+                };
+                drive_frames(&mut st, &cc, &wall, true, 1.5, look);
+                let widest = widest.get();
+                assert_eq!(st.reverse_swing().0, 1.0);
+                // One wall: round the other side, at the full distance.
+                if left.is_none() {
+                    assert!(widest < -0.9 * cc.chase_back, "{kind:?}: {widest}");
+                }
+                if right.is_none() {
+                    assert!(widest > 0.9 * cc.chase_back, "{kind:?}: {widest}");
+                }
+                drive_frames(&mut st, &cc, &wall, false, 1.5, look);
+                assert_eq!(st.reverse_swing().0, 0.0);
+            }
+        }
+    }
+
+    /// Backing towards a building taller than the overhead view: with the overhead spot
+    /// inside it the view turns round instead; with the building further back the rise
+    /// stays in front of its face. Never inside it, on any frame.
+    #[test]
+    fn the_overhead_view_stays_out_of_a_tall_building() {
+        let pad = 0.3;
+        for kind in crate::cars::CarKind::ALL {
+            let cc = kind.camera();
+            for face in [-2.0f32, -4.5] {
+                let wall = move |p: Vec3| p.y < pad || p.x < face + pad;
+                let mut st = settled(&cc, ReverseView::Overhead);
+                drive_frames(&mut st, &cc, &wall, false, 1.0, |_, _| {});
+                let check = |_: &CamState, p: Vec3| {
+                    assert!(p.x > face, "{kind:?} face {face}: inside at {p:?}");
+                };
+                drive_frames(&mut st, &cc, &wall, true, 1.5, check);
+                let (t, o) = st.reverse_swing();
+                if face > -OVERHEAD_BEHIND {
+                    assert!(t == 1.0 && o == 0.0, "{kind:?}: no fallback ({t}, {o})");
+                } else {
+                    assert!(t == 0.0 && o == 1.0, "{kind:?}: ({t}, {o})");
+                }
+                drive_frames(&mut st, &cc, &wall, false, 1.5, check);
+                assert_eq!(st.reverse_swing(), (0.0, 0.0));
+            }
+        }
+    }
+
+    /// Changing the option while reversing eases from one view to the other.
+    #[test]
+    fn changing_the_option_while_reversing_eases() {
+        let cc = crate::cars::CarKind::ALL[0].camera();
+        let open = |p: Vec3| p.y < 0.3;
+        let mut st = settled(&cc, ReverseView::Turn);
+        drive_frames(&mut st, &cc, &open, true, 1.5, |_, _| {});
+        st.reverse_view = ReverseView::Overhead;
+        let mut last: Option<Vec3> = None;
+        drive_frames(&mut st, &cc, &open, true, 1.5, |_, p| {
+            if let Some(q) = last {
+                assert!((p - q).length() < 1.0, "jump {q:?} -> {p:?}");
+            }
+            last = Some(p);
+        });
+        assert_eq!(st.reverse_swing(), (0.0, 1.0));
     }
 }

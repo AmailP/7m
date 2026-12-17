@@ -892,22 +892,32 @@ and the **Reverse view** row (below).
 ### Reverse view
 
 When you reverse, the chase camera swings round the car in about 0.7 s to look the way
-the car is going, and swings back when you go forwards again. It turns once reverse is
-engaged and the car is not going forwards faster than 3 km/h (backing up, standing
-still, or still creeping forwards when you chose R), for 0.3 s. It turns back the same
-way round: a forward gear engaged and the car not going backwards faster than 3 km/h,
-for 0.3 s. Anything else leaves the view as it is: neutral, R while the car still rolls
-forwards faster than 3 km/h, a forward gear while it still rolls back faster. Only R
-turns the view round, so a car rolling back in first on a hill start keeps the usual
-view, and a quick shift through R does not turn it.
+the car is going, and swings back when you go forwards again. The gear decides, with a
+little allowance for a car that has not quite stopped:
+
+- it turns round once R is engaged and the car is not going forwards faster than
+  3 km/h (backing up, standing still, or still creeping forwards when you chose R), for
+  0.3 s;
+- it turns back, the mirror image, once a forward gear is engaged and the car is not
+  going backwards faster than 3 km/h, for 0.3 s;
+- anything else leaves the view as it is: neutral, R while the car still rolls forwards
+  faster than 3 km/h, a forward gear while it still rolls back faster.
+
+So a car rolling back in first on a hill start keeps the usual view (only R turns it
+round), and a quick shift through R does not turn it. The camera swings round the side
+with more room and is pulled in at once past a wall beside the car, so in a narrow
+street it comes closer for a moment instead of going through a house.
+
 The **Reverse view** row in the drawer's **Engine & setups** tab chooses: **turn round**
 (the default), **overhead** (the camera rises to straight above the car, 12 m up, nose
 at the top of the screen; handy for a parking gap), or **off** (the camera stays behind
-the car). The choice is saved with the graphics quality; `--reverse-view
-turn|overhead|off` sets it for one run. Only the chase camera changes: the cockpit,
-orbit and top-down views stay as they are. A replay turns the camera where the drive
-did, from the recorded gear and speed. On the iPad, which has no drawer, the camera
-turns round.
+the car). Backing up to a building, when the overhead spot would be inside it or hidden
+behind it, the camera turns round instead until you go forwards again. The choice is
+saved with the graphics quality; `--reverse-view turn|overhead|off` sets it for one run,
+and changing it while reversing eases from one view to the other. Only the chase camera
+changes: the cockpit, orbit and top-down views stay as they are. A replay turns the
+camera where the drive did, from the recorded gear and speed. On the iPad the drawer is
+shut and the touch menu has no row for it, so the camera turns round.
 
 ### Setups
 

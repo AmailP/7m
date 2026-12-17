@@ -7,7 +7,9 @@
   the way the car goes, and swings back, the mirror image, when a forward gear is engaged
   and the car is not going backwards faster than 3 km/h. Neutral changes nothing. A
   short delay and the gear, not the speed alone, keep it still on a hill start rolling
-  back or a quick shift through R. The drawer's new **Reverse view** row chooses
+  back or a quick shift through R. It swings round the side with more room and comes
+  in at once past a wall beside the car; the overhead view turns round instead when its
+  spot is inside or behind a building. The drawer's new **Reverse view** row chooses
   **turn round** (the default), **overhead** (straight above the car, nose up) or
   **off**, saved with the graphics quality; `--reverse-view` sets it for one run. Replays
   turn the camera where the drive did. `--autodrive-reverse` backs the car straight up,

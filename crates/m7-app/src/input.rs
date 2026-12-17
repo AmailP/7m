@@ -602,26 +602,39 @@ pub fn set_autodrive_reverse(on: bool) {
 }
 
 /// `--autodrive-reverse` (pictures of the reverse view): select reverse, one gear down at
-/// a time once the car is still, then back straight up at about 1.5 m/s (a parking pace:
-/// an estimate), the throttle and brake on a simple speed loop.
+/// a time once the car is still, then back straight up at a parking pace, the throttle and
+/// brake on a simple speed loop. A picture tool, not a driver model: every figure below
+/// is an estimate, set by eye on the roadster and the lot's asphalt.
 fn autodrive_reverse(sim: &mut crate::sim::Sim) -> RawInput {
+    // Target speed backwards [m/s] (a parking pace, about 5 km/h).
+    const PACE: f64 = 1.5;
+    // Held still for the gear changes: below this speed [m/s], a shift every 30 ticks
+    // (0.5 s at 60 Hz, time for a change), on this much brake.
+    const STILL: f64 = 0.2;
+    const HOLD_BRAKE: f64 = 0.3;
+    // Speed loop: throttle per m/s of error plus a base that keeps the car rolling at idle
+    // load, brake per m/s over the pace, both capped to keep the start gentle.
+    const THR_GAIN: f64 = 0.4;
+    const THR_BASE: f64 = 0.15;
+    const BRK_GAIN: f64 = 0.5;
+    const CAP: f64 = 0.6;
     let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
     let mut r = RawInput {
         direct_pedals: true,
         ..Default::default()
     };
     if gear >= 0 {
-        if speed.abs() < 0.2 && sim.ticks % 30 == 0 && !sim.shift_busy() {
+        if speed.abs() < STILL && sim.ticks % 30 == 0 && !sim.shift_busy() {
             sim.queue_shift(false);
         }
-        r.brake = 0.3;
+        r.brake = HOLD_BRAKE;
         return r;
     }
-    let err = -1.5 - speed;
+    let err = -PACE - speed;
     if err < 0.0 {
-        r.throttle = (-err * 0.4 + 0.15).clamp(0.0, 0.6);
+        r.throttle = (-err * THR_GAIN + THR_BASE).clamp(0.0, CAP);
     } else {
-        r.brake = (err * 0.5).clamp(0.0, 0.6);
+        r.brake = (err * BRK_GAIN).clamp(0.0, CAP);
     }
     r
 }
