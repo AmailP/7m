@@ -29,6 +29,11 @@
 //! `LEVEL_MARGIN` above `y` (else the lowest): a wheel on a deck stays on the deck, a car
 //! that drops off it lands on the ground below, a car in a tunnel drives on the tunnel
 //! floor under the hill. Parapets and bore walls are solid through the app's wall contact.
+//!
+//! Ground made once as triangles (`ground`, stage 1: the railway's bed) is one more level:
+//! its highest ground at or under `y + LEVEL_MARGIN` is felt where it is higher than the
+//! level picked. A car on a rail bridge's bed rides on it, a car on the road under the
+//! bridge does not feel the bed over it.
 
 use crate::format::{flags, surf, Cover, CoverGrid, Grid, Island, Patch, RoadKind, RoadSample, Scene, StructKind};
 use crate::rough::Roughness;
@@ -1331,8 +1336,7 @@ impl SceneTerrain {
         self.ground.chunk(self, key)
     }
 
-    /// The ground set's highest ground at or under `ymax` at (x, z), with its part (not felt
-    /// yet: `level_height` is the model's).
+    /// The ground set's highest ground at or under `ymax` at (x, z), with its part.
     #[inline]
     pub fn set_top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, crate::ground::Part)> {
         self.ground.top(self, x, z, ymax)
@@ -2080,7 +2084,7 @@ impl SceneTerrain {
                 let (px, pz) = (x + d * dx, z + d * dz);
                 if paving(px, pz) {
                     *rk = d;
-                    let y = self.height_at(px, pz);
+                    let y = self.height_at_model(px, pz);
                     (lo, hi) = (lo.min(y), hi.max(y));
                     break;
                 }
@@ -2531,9 +2535,18 @@ impl SceneTerrain {
     /// Height of the level a point at height `y` belongs to (see the module notes): the
     /// ground (with the earth drawn behind walls that hold ground, `backfill`), a deck or a
     /// tunnel floor.
+    ///
+    /// The ground set's highest ground at or under `y + LEVEL_MARGIN` is a level like the
+    /// others: the higher of it and the level picked (the bed over the valley on a rail
+    /// bridge, the rails standing proud of a road's deck at a level crossing on a culvert;
+    /// not the bed over a road under a rail bridge, nor over a tunnel).
     #[inline]
     pub fn level_height(&self, x: f64, z: f64, y: f64) -> f64 {
-        self.level_with(x, z, y, self.fill.at(x, z))
+        let model = self.level_with(x, z, y, self.fill.at(x, z));
+        match self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+            Some((g, _)) => model.max(g),
+            None => model,
+        }
     }
 
     /// `level_height` without the ground set (`ground`): the model's own level, with the
@@ -2630,10 +2643,17 @@ impl SceneTerrain {
         self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z)).reduce(f64::max)
     }
 
-    /// Height of the top level (decks over valleys, hills over tunnels).
+    /// Height of the top level (decks over valleys, hills over tunnels, the railway's bed
+    /// on its bridges over roads).
     #[inline]
     pub fn height_at(&self, x: f64, z: f64) -> f64 {
         self.level_height(x, z, f64::INFINITY)
+    }
+
+    /// `height_at` without the ground set (`level_height_model`).
+    #[inline]
+    pub fn height_at_model(&self, x: f64, z: f64) -> f64 {
+        self.level_height_model(x, z, f64::INFINITY)
     }
 
     /// `height_at` without the earth behind walls (`level_height_bare`): what the roads,
@@ -2951,6 +2971,14 @@ impl SceneTerrain {
     /// The surface kind at (x, z) on the level a point at height `y` belongs to, and the
     /// road hit if it is on a road's formation.
     pub fn surface_near(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
+        // The ground set's surface where it is the felt top. Every part of the railway's
+        // bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
+        // apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm).
+        if let Some((g, _)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+            if g >= self.level_height_model(x, z, y) {
+                return (Surface::Ground(Cover::Ballast), None);
+            }
+        }
         let (sf, h) = self.surface_near_unpainted(x, z, y);
         if sf == Surface::Asphalt && self.zebras.iter().any(|zb| zb.on_bar(x, z)) {
             return (Surface::Paint, h);
