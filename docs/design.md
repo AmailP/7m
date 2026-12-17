@@ -1389,22 +1389,32 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
   about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`); the
   Scrub Loop's flat land about 55 000 and the rest 271 000 (`circuit_mesh_size`), the
-  Test Yard's flat asphalt about 59 000 and the rest 8 000 (`yard_mesh_size`). On `low`
+  Test Yard's flat asphalt about 59 000 and the rest 11 000 (`yard_mesh_size`; the entrance board 3 300), its guide marks 6 500. On `low`
   the grids are coarser (lot 1.5 m, training yard and Test Yard 2 m, strips 1 m, pieces
   cut to 2 m), with no stones, no blended marks and the loop's flat land in plain runs:
   the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
-  the cars 1 300; the lot's whole world 213 000 (`lot_scene_triangles`). Before, the lot's ground was a few hundred triangles, its
+  the cars 1 300; the lot's whole world 223 000 (`lot_scene_triangles`). Before, the lot's ground was a few hundred triangles, its
   stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
-  Six more draw calls in the main pass (the lot's grid, details and marks, the cars'
-  body and glass, the places' flat ground in one mesh) and one more shadow caster (the
-  cars are two meshes where the stand-ins were part of the scenery mesh; the paint now
-  casts none). Offscreen at 1600x900 on `high` (`--screenshot --frames 3000`, two runs
-  a view alternating with the build before, the machine at a load of 11 to 16): in the
-  lot from the start 258-267 fps against 283-293 before, over the lot from 30 m up
-  231-258 against 302-303, at the training area's gate 261-268 against 289-298, over the
-  area 229-240 against 287-297, at the loop's start 270-279 against 293-295, at the
-  yard's 273-288 against 292-293: about 1 ms more a frame at worst, all well above 60.
-  Not measured on `low` or in the browser.
+  The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
+  on 163 000 vertices before the Scrub Loop's motocross look, 378 000 on 226 000 with it;
+  unindexed they were three vertices a triangle), their normals smoothed across creases
+  under 35° (`meshes::indexed`: a bumpy piece such as the twister no longer shows each
+  physics facet); the triangles lying flat within 15 cm of the land's level are a
+  second mesh that casts no shadow, so only about 151 000 cast. The parked cars are
+  indexed too (159 000 vertices for 78 000 triangles). Nine more draw calls in the main
+  pass than before (the lot's grid, details and marks, the cars' body and glass, the
+  places' flat ground, their lying pieces, the yard's guide marks) and one more shadow
+  caster (the cars; the paint casts none). Offscreen at 1600x900
+  (`--screenshot --frames 3000`, two readings a view, the build before and this one in
+  turn, the machine at a load of 11 to 20 with other work on it, so a reading varies by
+  some 10 %): on `high` in the lot 228-234 fps against 304-307 before, over it 207-222
+  against 276-306, at the training area's gate 197-199 against 289-294, over the area
+  220-221 against 263-280, at the loop's start 221-237 against 242-259, on its hill
+  259-262 against 256-267, at the yard 202-253 against 232-267, at its slalom 230-231
+  against 228-242: at worst about 1.7 ms more a frame (the training area). On `low`
+  236-264 against 235-286 at the same places, the yard 214-229 against 240-263: within
+  the noise but at the yard (about 0.4 ms). All well above 60. Not measured in the
+  browser.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
@@ -1709,9 +1719,9 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
 - **Cost.** The two places' pieces are one mesh with the training area's, their flat
   ground one indexed mesh with the area's (see "The ground's look"): on `medium` and
-  `high` about 202 000 triangles for the circuit (55 000 of them its flat land), about
-  67 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
-  849 000 on `medium` and `high`, 213 000 on `low` (`lot_scene_triangles`, an upper
+  `high` about 326 000 triangles for the circuit (55 000 of them its flat land), about
+  77 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
+  983 000 on `medium` and `high`, 223 000 on `low` (`lot_scene_triangles`, an upper
   bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
   target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
   the quality crosses to or from `low` (`world_key`): auto's first pick, made after the
