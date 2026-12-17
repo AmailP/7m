@@ -9,7 +9,8 @@ use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    key_of, Key, Part, BALLAST_TOP, CHUNK, RAIL_OFF, RAIL_TOP, SLEEPER_TOP, XING_PIECE, XING_PROUD,
+    key_of, Key, Part, BALLAST_TOP, CHUNK, RAIL_OFF, RAIL_TOP, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    XING_PROUD,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -222,8 +223,8 @@ fn chunk_borders_agree() {
 /// wherever the model's own ground does not stand over the bed there (a cutting, a road,
 /// a platform beside it) and no other line's bed reaches (sidings, turnouts): both
 /// counted and printed. In a level crossing's road the felt height is the road's or the
-/// rails' standing at most 2 cm over it (`XING_PROUD` at the bed's corners, the plan's
-/// bound between them); within `2 XING_PIECE` of its asphalt's edge the bed rises from
+/// rails' standing at most `XING_PROUD` over it (1 mm more: the road is curved under the
+/// bed's flat triangles); within `XING_HOLD + XING_PIECE` of its asphalt's edge the bed rises from
 /// the road to its own height.
 #[test]
 fn the_bed_is_felt_along_the_track() {
@@ -289,13 +290,13 @@ fn the_bed_is_felt_along_the_track() {
                         xing += 1;
                         worst_xing = worst_xing.max(y - r);
                         assert!(
-                            y >= r && y <= r + 0.02,
+                            y >= r && y <= r + XING_PROUD + 0.001,
                             "at a level crossing ({x:.2}, {z:.2}) d {d}: felt {:.4} over the road",
                             y - r
                         );
                         continue;
                     }
-                    if let Some(r) = t.crossing_road(x, z, c[1] + 0.3, 2.0 * XING_PIECE) {
+                    if let Some(r) = t.crossing_road(x, z, c[1] + 0.3, XING_HOLD + XING_PIECE) {
                         // (just off the crossing's asphalt: the bed rises from the road to
                         // its own height, or the road stands over it)
                         edge += 1;
@@ -374,7 +375,7 @@ fn roads_feel_as_before() {
                 let e = felt - model;
                 if near_xing(p[0], p[1]) {
                     at_xing += 1;
-                    if !(-1e-12..=0.02).contains(&e) {
+                    if !(-1e-12..=XING_PROUD + 0.001).contains(&e) {
                         bad.push((ri, smp.s, d, e));
                     }
                     worst = worst.max(e);

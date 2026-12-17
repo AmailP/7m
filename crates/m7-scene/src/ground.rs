@@ -110,11 +110,12 @@ const BANK_MIN: f64 = 0.6;
 const BANK_MAX_DROP: f64 = 15.0;
 const DECK_GAP: f64 = 0.05;
 /// At a level crossing, how far a rail's head stands over the road's asphalt at most [m]:
-/// the bed's points there are held to it (rails laid flush in the road; the 1 cm is the
-/// old picture's, rails +0.61 m over the formation in a road the baker lays at +0.60 m,
-/// `bake::railway::RAIL_TOP`). Where the road's crossfall left it lower than that, the
-/// rails had been drawn up to 13 cm proud of it.
-pub const XING_PROUD: f64 = 0.01;
+/// the bed's points there are held to it. The 2 cm is the model's own allowance at a
+/// crossing (`SceneTerrain::xing_cap` keeps the ground beside the asphalt 2 cm under the
+/// rails' tops) and the bound the design allows; the old picture had the rails 1 cm over
+/// a road the baker lays at +0.60 m, and up to 13 cm proud where the road's crossfall left
+/// it lower. (At 1 cm the rails were barely seen across the asphalt; a choice, flagged.)
+pub const XING_PROUD: f64 = 0.02;
 /// Near a level crossing the bed is made in pieces this long, and where it reaches the
 /// crossing road's asphalt its ballast and sleepers are cut across into pieces this wide
 /// [m], so that where the bed leaves the road it rises to its own height within this of
@@ -122,6 +123,9 @@ pub const XING_PROUD: f64 = 0.01;
 /// 13 cm under the rails' tops there; the smaller the piece, the steeper and closer to the
 /// edge the rise, and the more triangles).
 pub const XING_PIECE: f64 = 0.1;
+/// The bed's corners within this of a crossing road's asphalt are held to it [m]: two
+/// pieces, so that every piece reaching over the asphalt has all its corners held.
+pub const XING_HOLD: f64 = 2.0 * XING_PIECE;
 /// How far from a segment its bed reaches in plan [m]: the shoulders' foot 2.6 m, the
 /// bank's ramp 1 cm, a sleeper's corner 0.14 m along past the segment's end, mitring at
 /// the sharpest bend (0.036 rad: 0.04 %); rounded up.
@@ -230,8 +234,9 @@ fn strip(
 /// the line's length: the ballast and its shoulders, the rails, and the sleepers whose
 /// centre lies on it (at `SLEEPER_PITCH / 2 + k SLEEPER_PITCH` along the line, none
 /// sticking out of its ends). Ground faces only; the bank's sides need the ground (`bank`).
-/// The ballast's and the sleepers' tops are cut across into pieces no wider than `split`
-/// (`f64::INFINITY`: not cut; the shape is the same).
+/// Within the ranges of offsets `fine` (from the centre line, across), the ballast's and
+/// the sleepers' tops are cut across every `XING_PIECE` (none: not cut; the shape is the
+/// same).
 #[allow(clippy::too_many_arguments)]
 pub fn bed_segment(
     a: [f64; 3],
@@ -241,7 +246,7 @@ pub fn bed_segment(
     s0: f64,
     s1: f64,
     total: f64,
-    split: f64,
+    fine: &[(f64, f64)],
     out: &mut Vec<([[f64; 3]; 3], Part)>,
 ) {
     let len = (b[0] - a[0]).hypot(b[2] - a[2]);
@@ -250,14 +255,11 @@ pub fn bed_segment(
     }
     let mut sec = vec![BALLAST[0]];
     for w in BALLAST.windows(2) {
-        let k = ((w[1].0 - w[0].0).abs() / split).ceil().max(1.0) as usize;
-        for j in 1..=k {
-            let f = j as f64 / k as f64;
-            sec.push((
-                w[0].0 + f * (w[1].0 - w[0].0),
-                w[0].1 + f * (w[1].1 - w[0].1),
-            ));
+        for d in cuts(w[0].0, w[1].0, fine) {
+            let f = (d - w[0].0) / (w[1].0 - w[0].0);
+            sec.push((d, w[0].1 + f * (w[1].1 - w[0].1)));
         }
+        sec.push(w[1]);
     }
     strip(a, b, ma, mb, &sec, Part::Ballast, out);
     for c in [-RAIL_OFF, RAIL_OFF] {
@@ -280,19 +282,40 @@ pub fn bed_segment(
             a[1] + f * (b[1] - a[1]),
             a[2] + f * (b[2] - a[2]),
         ];
-        sleeper(c, dir, n, (b[1] - a[1]) / len, split, out);
+        sleeper(c, dir, n, (b[1] - a[1]) / len, fine, out);
     }
+}
+
+/// The offsets strictly between `lo` and `hi` (lo < hi) at multiples of `XING_PIECE` that
+/// lie within one of the ranges `fine`, in order.
+fn cuts(lo: f64, hi: f64, fine: &[(f64, f64)]) -> Vec<f64> {
+    let mut v = Vec::new();
+    if fine.is_empty() {
+        return v;
+    }
+    let mut k = (lo / XING_PIECE).floor() as i64 + 1;
+    loop {
+        let d = k as f64 * XING_PIECE;
+        if d >= hi - 1e-9 {
+            break;
+        }
+        if d > lo + 1e-9 && fine.iter().any(|r| d >= r.0 && d <= r.1) {
+            v.push(d);
+        }
+        k += 1;
+    }
+    v
 }
 
 /// A sleeper centred over line point c (formation level), along `dir`, across `n`, lying
 /// on the line's `grade` as the ballast does: its top and four side ramps (a frustum), the
-/// top and the long sides cut across into pieces no wider than `split`.
+/// top and the long sides cut across as `bed_segment`'s `fine` says.
 fn sleeper(
     c: [f64; 3],
     dir: [f64; 2],
     n: [f64; 2],
     grade: f64,
-    split: f64,
+    fine: &[(f64, f64)],
     out: &mut Vec<([[f64; 3]; 3], Part)>,
 ) {
     let corner = |u: f64, v: f64, h: f64| {
@@ -317,11 +340,12 @@ fn sleeper(
         corner(uf, vf, foot),
         corner(-uf, vf, foot),
     ];
-    let k = (2.0 * u / split).ceil().max(1.0) as usize;
-    for i in 0..k {
-        let (f0, f1) = (i as f64 / k as f64, (i + 1) as f64 / k as f64);
-        let (u0, u1) = (-u + 2.0 * u * f0, -u + 2.0 * u * f1);
-        let (w0, w1) = (-uf + 2.0 * uf * f0, -uf + 2.0 * uf * f1);
+    let mut us = vec![-u];
+    us.extend(cuts(-u, u, fine));
+    us.push(u);
+    for w in us.windows(2) {
+        let (u0, u1) = (w[0], w[1]);
+        let (w0, w1) = (u0 * uf / u, u1 * uf / u);
         let t = [
             corner(u0, -v, SLEEPER_TOP),
             corner(u1, -v, SLEEPER_TOP),
@@ -889,8 +913,9 @@ impl GroundSets {
 
     /// Every triangle of segment `si` of line `li` (its bed, its line's end ramps if it is
     /// a first or last segment, and its banks). At a level crossing, every corner of them
-    /// on the road's asphalt or within `XING_PIECE` of its edge is held at most
-    /// `XING_PROUD` over the road there.
+    /// on the road's asphalt or within `XING_HOLD` of its edge is held at most
+    /// `XING_PROUD` over the road there, and those wholly on or under the road are left
+    /// out.
     pub fn segment_tris(
         &self,
         t: &SceneTerrain,
@@ -903,30 +928,78 @@ impl GroundSets {
         let (a, b) = (l.pts[si], l.pts[si + 1]);
         let (ma, mb) = (l.m[si], l.m[si + 1]);
         let total = *l.s.last().unwrap();
-        // (near a level crossing, in pieces of `XING_PIECE`, so that the bed's corners held
-        // to the road follow the asphalt's edge)
+        // Near a level crossing, in pieces of `XING_PIECE` along, and cut across every
+        // `XING_PIECE` where they lie on the crossing road's asphalt (within `XING_HOLD`
+        // of it; sampled every `XING_PIECE` across, at both ends), so that the bed held to
+        // the road follows the asphalt's edge and its crown; runs of pieces wholly on the
+        // asphalt joined up to 1 m, runs wholly off it joined whole.
         let near_xing = t.crossings().iter().any(|c| {
             [a, b]
                 .iter()
                 .any(|p| p[0] >= c.bb[0] && p[0] <= c.bb[1] && p[2] >= c.bb[2] && p[2] <= c.bb[3])
         });
         let (s0, s1) = (l.s[si], l.s[si + 1]);
-        let k = if near_xing {
-            ((s1 - s0) / XING_PIECE).ceil().max(1.0) as usize
-        } else {
-            1
-        };
-        for j in 0..k {
-            let (fa, fb) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-            // (a piece whose bed reaches a crossing road's asphalt: cut across too)
-            let split = if near_xing && {
-                let c = lerp3(a, b, 0.5 * (fa + fb));
-                t.crossing_road(c[0], c[2], c[1], REACH).is_some()
-            } {
-                XING_PIECE
-            } else {
-                f64::INFINITY
+        // (pieces: from, to (fractions of the segment), the ranges cut across)
+        let mut pieces: Vec<(f64, f64, Vec<(f64, f64)>)> = Vec::new();
+        if near_xing {
+            let k = ((s1 - s0) / XING_PIECE).ceil().max(1.0) as usize;
+            let on = |f: f64, d: f64| {
+                let (p, m) = (lerp3(a, b, f), lerp2(ma, mb, f));
+                let (x, z) = (p[0] + m[0] * d, p[2] + m[1] * d);
+                t.crossing_road(x, z, p[1], XING_HOLD).is_some()
             };
+            // (0: wholly off, 1: wholly on, 2: partly)
+            let mut prev: Option<(u8, f64)> = None;
+            for j in 0..k {
+                let (fa, fb) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
+                let n = [(fa, -1.0), (fa, 1.0), (fb, -1.0), (fb, 1.0)]
+                    .iter()
+                    .filter(|&&(f, sd)| on(f, sd * SHOULDER_HALF))
+                    .count();
+                let kind = match n {
+                    0 => 0u8,
+                    4 => 1,
+                    _ => 2,
+                };
+                match (prev, pieces.last_mut()) {
+                    (Some((pk, from)), Some(last))
+                        if pk == kind
+                            && kind != 2
+                            && (kind == 0 || (fb - from) * (s1 - s0) <= 1.0 + 1e-9) =>
+                    {
+                        last.1 = fb;
+                    }
+                    _ => {
+                        let mut fine = Vec::new();
+                        if kind == 1 {
+                            fine.push((-SHOULDER_HALF - 1e-6, SHOULDER_HALF + 1e-6));
+                        }
+                        if kind == 2 {
+                            let n = (2.0 * SHOULDER_HALF / XING_PIECE).round() as i64;
+                            let d = |i: i64| -SHOULDER_HALF + i as f64 * XING_PIECE;
+                            for f in [fa, fb] {
+                                let st: Vec<bool> = (0..=n).map(|i| on(f, d(i))).collect();
+                                for i in 0..n as usize {
+                                    if st[i] || st[i + 1] {
+                                        let (lo, hi) = (
+                                            d(i as i64) - XING_PIECE,
+                                            d(i as i64 + 1) + XING_PIECE,
+                                        );
+                                        fine.push((lo - 1e-6, hi + 1e-6));
+                                    }
+                                }
+                            }
+                        }
+                        pieces.push((fa, fb, fine));
+                        prev = Some((kind, fa));
+                    }
+                }
+            }
+        } else {
+            pieces.push((0.0, 1.0, Vec::new()));
+        }
+        for (fa, fb, fine) in &pieces {
+            let (fa, fb) = (*fa, *fb);
             bed_segment(
                 lerp3(a, b, fa),
                 lerp3(a, b, fb),
@@ -935,7 +1008,7 @@ impl GroundSets {
                 s0 + fa * (s1 - s0),
                 s0 + fb * (s1 - s0),
                 total,
-                split,
+                fine,
                 out,
             );
         }
@@ -966,13 +1039,26 @@ impl GroundSets {
             }
         }
         if !t.crossings().is_empty() {
-            for (tri, _) in &mut out[from..] {
+            // (a triangle with every corner on or under the road is neither felt nor seen
+            // there: left out)
+            let mut keep = Vec::with_capacity(out.len() - from);
+            for &(mut tri, part) in &out[from..] {
+                let mut under = true;
                 for v in tri.iter_mut() {
-                    if let Some(r) = t.crossing_road(v[0], v[2], v[1], XING_PIECE) {
-                        v[1] = v[1].min(r + XING_PROUD);
+                    match t.crossing_road(v[0], v[2], v[1], XING_HOLD) {
+                        Some(r) => {
+                            under &= v[1] <= r;
+                            v[1] = v[1].min(r + XING_PROUD);
+                        }
+                        None => under = false,
                     }
                 }
+                if !under {
+                    keep.push((tri, part));
+                }
             }
+            out.truncate(from);
+            out.extend(keep);
         }
     }
 
@@ -1022,7 +1108,7 @@ mod tests {
                     s[i],
                     s[i + 1],
                     total,
-                    f64::INFINITY,
+                    &[],
                     &mut out,
                 );
                 for sd in [-1.0, 1.0] {

@@ -1396,7 +1396,7 @@ fn resolution_borders_are_closed() {
 /// same chunks, every geometry setting) never stands over the ground the physics feels
 /// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
 /// and corners. (The other surfaces a car can stand on are surveyed, with what still
-/// stands over the felt ground, by `drawn_surfaces_over_felt_along_the_route`.)
+/// stands over the felt ground, by `drawn_against_felt_survey`.)
 #[test]
 fn drawn_ground_is_never_over_the_physics_ground() {
     let Some((road, sh)) = scene() else {
@@ -1924,146 +1924,113 @@ fn drawn_ground_is_never_over_the_physics_ground() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// Every drawn surface a car could stand on against the ground the physics feels, in every
-/// chunk along road 0 (both sides, 60 m out), full and `low`: per upward-facing triangle
-/// (normal 60 degrees or less off the vertical) of the ground-like layers (terrain,
-/// ribbons with their verges, shoulders and pavements, junction patches and their paint,
-/// the wall layer, structures and the minor layers) at its centroid and its corners pulled
-/// 1 cm in, how far it stands over `height_near` at that point (the level a point there
-/// belongs to). Counts over 2 cm, 10 cm and 50 cm, and the worst, by kind; the wall layer
-/// split into kerbs' tops, walls' tops and copings (within 1.25 half thicknesses of a
-/// wall's line) and the earth behind walls (the rest). Printed only (slow, a survey for
-/// the record): `cargo test --release -p m7-app -- --ignored drawn_surfaces_over_felt
-/// --nocapture`.
+/// The railway's bed is drawn where it is felt (`m7_scene::ground`): in every chunk the
+/// ground set holds, built as the game builds it, full and `low`, every upward-facing
+/// triangle (normal 60 degrees or less off the vertical) of the railway's layers (2 and 6)
+/// in the bed's colours (ballast, sleepers, rails; not the masts and wires over it) whose
+/// centroid lies within 2.7 m of a track's line stands, at its centroid, within 1 mm
+/// of the level felt there (`level_height` at its own height: not a road deck or the hill
+/// over a covered stretch) or under it where something else is felt over it (the
+/// model's ground in a cutting, at a platform or a crossing's road; the ballast under its
+/// own sleepers and rails, another line's bed at a turnout; counted and printed by area
+/// in plan). Never over it.
 #[test]
-#[ignore]
-fn drawn_surfaces_over_felt_along_the_route() {
-    use m7_physics::Terrain;
-    use m7_scene::format::wall;
+fn drawn_railway_is_felt() {
     let Some((road, sh)) = scene() else {
         eprintln!("tusa-cefalu not baked: skipped");
         return;
     };
     let t = road.terrain.as_ref();
-    let len = t.road_length(0);
-    let mut keys = BTreeSet::new();
-    let mut s = 0.0;
-    while s <= len {
-        for d in [-60.0, -30.0, 0.0, 30.0, 60.0] {
-            let (c, _, _) = t.road_point(0, s, d);
-            keys.insert(key_of(c[0], c[1]));
+    let mut track = SegGrid::new();
+    for l in &road.scene.railway {
+        for g in l.pts.windows(2) {
+            track.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 3.0);
         }
-        s += 20.0;
     }
-    let walls: Vec<&m7_scene::format::Wall> = road
-        .scene
-        .walls
+    let keys = t.ground_sets().keys();
+    let bed: Vec<[f32; 4]> = [road_view::BALLAST_RGB, road_view::SLEEPER_RGB, road_view::RAIL_RGB]
         .iter()
-        .filter(|w| w.pts.len() >= 2)
-        .collect();
-    let near_wall = |x: f64, z: f64| -> Option<bool> {
-        walls.iter().find_map(|w| {
-            let r = 1.25 * 0.5 * w.thick + 0.01;
-            w.pts
-                .windows(2)
-                .any(|g| {
-                    let (a, b) = (g[0], g[1]);
-                    let d = [b[0] - a[0], b[1] - a[1]];
-                    let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-                    let u = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
-                    (x - a[0] - u * d[0]).hypot(z - a[1] - u * d[1]) <= r
-                })
-                .then_some(w.kind == wall::KERB)
+        .map(|c| {
+            let l = bevy::color::Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
+            [l.red, l.green, l.blue, l.alpha]
         })
-    };
+        .collect();
+    let is_bed = |c: &[f32; 4]| bed.iter().any(|b| (0..4).all(|i| (b[i] - c[i]).abs() < 1e-6));
     for low in [false, true] {
         road_view::LOW_HERE.with(|c| c.set(low));
-        // kind -> (points, over 2 cm, over 10 cm, over 50 cm, worst, where)
-        let mut tally: std::collections::BTreeMap<
-            String,
-            (usize, usize, usize, usize, f64, [f64; 3]),
-        > = std::collections::BTreeMap::new();
+        // (triangles checked; their area in plan [m2]: all, felt within 1 mm, under the
+        // model's ground, under another bed; the worst over the felt top and where)
+        let mut n = 0usize;
+        let (mut all, mut on, mut model, mut other) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let mut worst = (f64::NEG_INFINITY, [0.0; 3]);
         for &key in &keys {
             let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
             for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
-                if ![0u8, 1, 2, 5, 7, 8, 9].contains(&layer) {
+                if !matches!(layer, 2 | 6) {
                     continue;
                 }
-                let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
-                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
+                let (
+                    Some(bevy::mesh::VertexAttributeValues::Float32x3(p)),
+                    Some(bevy::mesh::VertexAttributeValues::Float32x4(col)),
+                ) = (
+                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION),
+                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_COLOR),
+                )
                 else {
                     continue;
                 };
-                for c in p.chunks(3) {
+                for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
+                    if !is_bed(&cc[0]) {
+                        continue;
+                    }
                     let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
-                    let (a, b, cc) = (v(c[0]), v(c[1]), v(c[2]));
-                    let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-                    let e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
-                    let n = [
+                    let q = [v(c[0]), v(c[1]), v(c[2])];
+                    let e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+                    let e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+                    let nm = [
                         e1[1] * e2[2] - e1[2] * e2[1],
                         e1[2] * e2[0] - e1[0] * e2[2],
                         e1[0] * e2[1] - e1[1] * e2[0],
                     ];
-                    let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-                    if nl < 1e-9 || n[1] / nl < 0.5 {
+                    let nl = (nm[0] * nm[0] + nm[1] * nm[1] + nm[2] * nm[2]).sqrt();
+                    if nl < 1e-9 || nm[1] / nl < 0.5 {
                         continue;
                     }
-                    let m = [
-                        (a[0] + b[0] + cc[0]) / 3.0,
-                        (a[1] + b[1] + cc[1]) / 3.0,
-                        (a[2] + b[2] + cc[2]) / 3.0,
-                    ];
-                    let mut pts = vec![m];
-                    for q in [a, b, cc] {
-                        let d = ((m[0] - q[0]).powi(2) + (m[2] - q[2]).powi(2)).sqrt();
-                        if d > 0.02 {
-                            let k = 0.01 / d;
-                            pts.push([
-                                q[0] + k * (m[0] - q[0]),
-                                q[1] + k * (m[1] - q[1]),
-                                q[2] + k * (m[2] - q[2]),
-                            ]);
-                        }
+                    let m = [0, 1, 2].map(|i| (q[0][i] + q[1][i] + q[2][i]) / 3.0);
+                    if track.near(m[0], m[2]).is_none_or(|d| d.0 > 2.7) {
+                        continue;
                     }
-                    for q in pts {
-                        let kind = match layer {
-                            0 => "terrain".to_string(),
-                            1 => "ribbons, verges, shoulders, pavements".to_string(),
-                            7 | 8 => "junction patches and paint".to_string(),
-                            5 => match near_wall(q[0], q[2]) {
-                                Some(true) => "kerbs' tops".to_string(),
-                                Some(false) => "walls' tops and copings".to_string(),
-                                None => "earth behind walls (wall layer)".to_string(),
-                            },
-                            l => format!("layer {l} (structures, railway, minor roads)"),
-                        };
-                        let over = q[1] - t.height_near(q[0], q[2], q[1] + 0.05);
-                        let e =
-                            tally
-                                .entry(kind)
-                                .or_insert((0, 0, 0, 0, f64::NEG_INFINITY, [0.0; 3]));
-                        e.0 += 1;
-                        e.1 += (over > 0.02) as usize;
-                        e.2 += (over > 0.10) as usize;
-                        e.3 += (over > 0.50) as usize;
-                        if over > e.4 {
-                            e.4 = over;
-                            e.5 = q;
-                        }
+                    n += 1;
+                    let area = 0.5 * nm[1].abs();
+                    all += area;
+                    let d = m[1] - t.level_height(m[0], m[2], m[1]);
+                    if d > worst.0 {
+                        worst = (d, m);
+                    }
+                    if d.abs() <= 0.001 {
+                        on += area;
+                    } else if d < 0.0 && t.level_height_model(m[0], m[2], m[1]) > m[1] + 0.001 {
+                        model += area;
+                    } else if d < 0.0 {
+                        other += area;
                     }
                 }
             }
         }
         eprintln!(
-            "low {low}: {} chunks along road 0 ({len:.0} m), drawn over felt:",
-            keys.len()
+            "{}: {n} drawn railway triangles within 2.7 m of a track, {all:.0} m2: {on:.0} m2 felt within 1 mm, {model:.0} m2 under the model's ground, {other:.0} m2 under the bed's own sleepers and rails or another line's bed; the most over the felt top {:+.4} m at ({:.1}, {:.2}, {:.1})",
+            if low { "low" } else { "full" },
+            worst.0,
+            worst.1[0],
+            worst.1[1],
+            worst.1[2]
         );
-        for (k, e) in &tally {
-            eprintln!(
-                "  {k}: {} points, over 2 cm {}, over 10 cm {}, over 50 cm {}; worst {:.3} m at ({:.1}, {:.2}, {:.1})",
-                e.0, e.1, e.2, e.3, e.4, e.5[0], e.5[1], e.5[2]
-            );
-        }
+        assert!(n > 100_000, "{n} triangles");
+        assert!(worst.0 <= 0.001, "drawn {:+.4} m over the felt top", worst.0);
+        // (regression band: on the scene as baked, 89 % of the area is felt or under the
+        // set's own higher parts, 11 % under the model's ground: the shoulders under a
+        // crossing's road, platforms, cuttings)
+        assert!(on + other > 0.85 * all, "{:.0} of {all:.0} m2 felt", on + other);
     }
     road_view::LOW_HERE.with(|c| c.set(false));
 }
