@@ -140,3 +140,11 @@ changed.
   buildings of its old town; Castel di Tusa has none. Still wrong: the porch's three arches,
   the towers' tops (arched openings, battlements, small spires), the statues on the
   railing, the cloister and the bishop's palace.
+- Round 7: the towers' tops. A keep 25 m or taller is drawn as a bell tower
+  (`scenery_view::belfry`; Castel di Tusa's keep, 14 m, is unchanged): two openings side
+  by side on each face at three storeys under the top, merlons round the rim, a small
+  lantern with a pyramid spire (sizes estimated from public photos). From the square the
+  view now has the towers, the stone front between them, the stair and the palms in the
+  places the owner's photo shows them. Still wrong: the porch's three arches (its west
+  face is plain), the statues on the railing, the cloister and the bishop's palace; the
+  two towers' spires are the same, where one is square and the other octagonal.

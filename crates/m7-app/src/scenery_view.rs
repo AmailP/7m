@@ -2590,6 +2590,64 @@ fn watchtower(bld: &mut MeshBuilder, b: &Building) {
 }
 
 /// A small dark opening on the wall a -> c (outward normal `o`) at `u` along it.
+/// A keep this tall or taller is a church's bell tower (`belfry`): Cefalù's cathedral
+/// towers, 37 m; Castel di Tusa's keep, 14 m, stays a keep.
+const BELFRY_MIN: f64 = 25.0;
+
+/// A church's bell tower (`roof::KEEP`, `BELFRY_MIN` or taller): plain stone faces, two
+/// arched openings side by side on each face at three storeys under the top, merlons round
+/// the rim, and a small square lantern with a pyramid spire in the middle of the top.
+/// Sizes are estimates from public photos of Cefalù's towers (look references): the
+/// openings 2.4 m tall, the storeys 6 m apart, merlons 0.9 m tall every 1.5 m, the lantern
+/// 0.4 of the tower's side and 3 m tall, its spire 4 m.
+fn belfry(bld: &mut MeshBuilder, b: &Building) {
+    let wall_c = rgb(b.wall_rgb);
+    let top = b.floor + b.height;
+    let n = b.pts.len();
+    let c2 = centroid(&b.pts);
+    let inside = v3(c2[0], b.floor + 0.5 * b.height, c2[1]);
+    for i in 0..n {
+        let (a, c) = (b.pts[i], b.pts[(i + 1) % n]);
+        bld.colour = shade(wall_c, 0.94 + 0.05 * (i % 2) as f32);
+        bld.quad(v3(a[0], b.foot - SKIRT_DEPTH, a[1]), v3(c[0], b.foot - SKIRT_DEPTH, c[1]), v3(c[0], top, c[1]), v3(a[0], top, a[1]), Some(inside));
+        bld.colour = WINDOW;
+        let len = dist(a, c);
+        for storey in 0..3 {
+            let y1 = top - 2.0 - 6.0 * storey as f64;
+            for f in [0.36, 0.64] {
+                opening(bld, a, c, f * len, y1 - 2.4, y1, 0.3, inside);
+            }
+        }
+        // Merlons on the rim, flush with the face.
+        bld.colour = shade(wall_c, 0.88);
+        let d = [(c[0] - a[0]) / len, (c[1] - a[1]) / len];
+        let o = out_normal(a, c);
+        let rot = Quat::from_rotation_y(-(d[1].atan2(d[0])) as f32);
+        let m = (len / 1.5).floor().max(1.0) as usize;
+        for j in 0..m {
+            let u = len * (j as f64 + 0.5) / m as f64;
+            let p = [a[0] + u * d[0] - 0.25 * o[0], a[1] + u * d[1] - 0.25 * o[1]];
+            bld.cuboid(v3(p[0], top + 0.45, p[1]), Vec3::new(0.3, 0.45, 0.25), rot);
+        }
+    }
+    bld.colour = shade(wall_c, 0.9);
+    for tri in triangulate(&b.pts) {
+        let p = tri.map(|j| v3(b.pts[j][0], top, b.pts[j][1]));
+        bld.tri(p[0], p[1], p[2], Some(v3(c2[0], top - 1.0, c2[1])));
+    }
+    // The lantern and its spire, square to the tower.
+    let lantern: Vec<P2> = b.pts.iter().map(|p| [c2[0] + 0.4 * (p[0] - c2[0]), c2[1] + 0.4 * (p[1] - c2[1])]).collect();
+    let (l0, l1, apex) = (top, top + 3.0, v3(c2[0], top + 7.0, c2[1]));
+    let mid = v3(c2[0], top + 1.5, c2[1]);
+    for i in 0..n {
+        let (a, c) = (lantern[i], lantern[(i + 1) % n]);
+        bld.colour = shade(wall_c, 0.92 + 0.05 * (i % 2) as f32);
+        bld.quad(v3(a[0], l0, a[1]), v3(c[0], l0, c[1]), v3(c[0], l1, c[1]), v3(a[0], l1, a[1]), Some(mid));
+        bld.colour = shade(wall_c, 0.8 + 0.08 * (i % 2) as f32);
+        bld.tri(v3(a[0], l1, a[1]), v3(c[0], l1, c[1]), apex, Some(mid));
+    }
+}
+
 fn opening(bld: &mut MeshBuilder, a: P2, c: P2, u: f64, y0: f64, y1: f64, hw: f64, inside: Vec3) {
     let len = dist(a, c);
     let (d, o) = ([(c[0] - a[0]) / len, (c[1] - a[1]) / len], out_normal(a, c));
@@ -2610,6 +2668,9 @@ fn opening(bld: &mut MeshBuilder, a: P2, c: P2, u: f64, y0: f64, y1: f64, hw: f6
 /// A plain tall stone keep: straight closed walls from under the ground to the top, a few
 /// small dark openings high up, a slightly darker coping band and a flat top.
 fn keep(bld: &mut MeshBuilder, b: &Building) {
+    if b.height >= BELFRY_MIN {
+        return belfry(bld, b);
+    }
     let wall_c = rgb(b.wall_rgb);
     let top = b.floor + b.height;
     let n = b.pts.len();
