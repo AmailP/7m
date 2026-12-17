@@ -148,3 +148,12 @@ changed.
   places the owner's photo shows them. Still wrong: the porch's three arches (its west
   face is plain), the statues on the railing, the cloister and the bishop's palace; the
   two towers' spires are the same, where one is square and the other octagonal.
+- Round 8: the porch's arches. A flat stone monument whose two ends touch bell towers is
+  a church porch (`scenery_view::church_porches`, worked out once from the scene's
+  buildings): three round arches on each long wall, from its floor to two thirds of its
+  height, dark under them (Cefalù's: three arches on four columns in public photos;
+  proportions estimated). The porch's outline has a corner on its front, so a wall is
+  taken as a run of edges within 5 degrees of each other. The view from the square now
+  has the towers, the arched porch, the front above it, the stair and the palms. Still
+  wrong: the arches are all round (the outer two are pointed), the statues on the
+  railing, the spires alike, the cloister and the bishop's palace.

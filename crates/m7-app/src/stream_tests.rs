@@ -1852,7 +1852,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     continue;
                 }
                 let mut b1 = MeshBuilder::new();
-                crate::scenery_view::building_mesh(&mut b1, b, 0, None, t, &below);
+                crate::scenery_view::building_mesh(&mut b1, b, 0, None, t, &below, false);
                 for p in m7_scene::bake::features::shelter_posts(b) {
                     if !in_chunk(p[0], p[1]) {
                         continue;
