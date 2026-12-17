@@ -31,7 +31,7 @@ pub enum Feel {
     /// Railway ballast: loose coarse stone (a loud coarse roar and clicks, faint scuffs).
     Ballast,
     /// Gravel, shingle, the road's verges and the training area's yard (a louder roar,
-    /// clicking stones, stones thrown; lines of pushed-aside stones).
+    /// a dense crunch of stones, stones thrown; lines of pushed-aside stones).
     Gravel,
     /// Grass and the grassed loam of the training area (a soft low rumble, flattened
     /// grass).

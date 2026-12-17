@@ -540,21 +540,24 @@ impl Decodable for TyreSound {
 //   close-proximity and coast-by measurements of passenger-car tyres give 25-40 log10 of
 //   speed, spectra peaking near 0.8-1.25 kHz on dense asphalt).
 // - tick: the crunch of the stones of gravel, ballast and grit under the tread, a dense
-//   stream of overlapping grains (up to four sounding at once per wheel). Each stone is a
-//   burst of noise dying in 0.4-1 ms (twice that on coarse stone) through a band-pass of
-//   its own, Q 0.7-1.4, centred anywhere in 350-2000 Hz (log-uniform; 40 % lower on
-//   coarse stone; lower when slow, 0.75 of it at walking pace, 1.15 at 75 km/h and over),
-//   then a low-pass at 3.5 kHz: crackle with no pitch, its power mostly at 0.25-2 kHz and
-//   falling about 10 dB an octave above. Loudness from stone to stone is log-normal
-//   (sigma 1.1, cut at 21 dB over the median): most grains are small, about one in
-//   seventy reaches that cut. Stones come in patches: the rate wanders
-//   between 0.4 and 1.6 of its mean, a new patch about 8 times a second. 100 stones a metre of tread travel, rolling or sliding (estimate: 5-20 mm
-//   stones under a tread 100-150 mm wide and long, a new row of them every 10 mm or
-//   so, not all of them heard), at most 6000 a second. Energy per stone as the speed
-//   squared, stones per second as the speed: power as speed cubed, the bed's law. The
-//   band, the decay, the loudness spread and the density are estimates after listening
-//   to a reference recording of a car on gravel (the owner's, not in the repository):
-//   coarse figures read off it, not a fit to it.
+//   stream of overlapping grains (four per wheel, the quietest making way for the next
+//   stone; each with its own noise). Each stone is a burst of noise dying in 0.4-1 ms
+//   (twice that on coarse stone) through a band-pass of its own, Q about 0.7-1.4,
+//   centred anywhere in 350-2000 Hz (log-uniform; 40 % lower on coarse stone; lower when
+//   slow, 0.75 of it standing, 1.15 at 75 km/h and over), then a low-pass at 3.5 kHz:
+//   crackle with no pitch, its power mostly at 0.25-2 kHz and falling about 10 dB an
+//   octave above. Loudness from stone to stone is roughly log-normal (sigma 1.1, cut at
+//   21 dB over the median): most grains are small, about one in ninety reaches that cut.
+//   Stones come in patches: the rate jumps to a new value between 0.4 and 1.6 of its
+//   mean about 8 times a second. 100 stones a metre of tread travel, rolling or sliding
+//   (estimate: 5-20 mm stones under a tread 100-150 mm wide and long, a new row of them
+//   every 10 mm or so, not all of them heard), at most 6000 a second. Energy per stone
+//   as the speed squared, stones per second as the speed: power as speed cubed, the
+//   bed's law. The band, the decay, the loudness spread, the patches and the density are
+//   estimates after listening to a reference recording of a car on gravel (the owner's,
+//   not in the repository): coarse figures read off it, not a fit to it. The crunch has
+//   a soft limit of its own, at 4 (the other layers share one at 1.5), so the loud
+//   stones keep their edge.
 // - knock: stones and clods thrown against the floor and the wheel arch. Damped bursts of
 //   noise (8-20 ms) through a band-pass of Q 1.7 at 150-400 Hz: the thump of a panel, not
 //   a ring. 0.15 a metre rolled and 3 a metre slid (estimates: a stone big enough to be
@@ -574,8 +577,9 @@ impl Decodable for TyreSound {
 //   metre slid, at most 12 a second before clustering (estimates). Louder as the wheel
 //   sinks in.
 // - drum: the rumble of rough ground and ruts through the wheel into the body. Noise
-//   through a low-pass at 55 Hz (Q 1.7: a gentle peak there), from the wheel's vertical travel off the asphalt and the
-//   rolling of rough rigid ground (rock, ballast).
+//   through a low-pass at 55 Hz (Q 1.7: a gentle peak there), from the wheel's
+//   vertical travel off the asphalt and the rolling of rough rigid ground (rock,
+//   ballast).
 //
 // Levels: each layer's synthesis is normalised so it alone at intensity 1 has the same
 // loudness (`ground_layers_bounded_and_balanced`); the ground's recipe and the speed laws
@@ -625,7 +629,9 @@ struct Recipe {
 /// which misses: -5.3 against -3 on firm ground, reaching its level only sunk in, where
 /// the suck grows); centres and weights are estimates by kind of ground, from the size
 /// of what is under the tyre. A weight above 1 (gravel's crunch) reaches the
-/// intensities' ceiling of 1 only above about 32 m/s of rolling and sliding together.
+/// intensities' ceiling of 1 only above about 32 m/s of rolling and sliding together at
+/// the nominal load (26 m/s at the most load counted, 1.5 times it); above that it stops
+/// growing with the speed.
 const RECIPE: [Recipe; FEELS] = [
     // Rubber (asphalt, concrete): the tyre's rolling noise, 0 dB(A) (estimate: dense
     // asphalt, close-proximity spectra peaking near 1 kHz).
@@ -995,7 +1001,7 @@ impl GroundVoice {
         );
         let l = [lv[0], lv[1], lv[2], lv[3], lv[4], lv[5]];
         let n = self.noise.next();
-        let mut s = 0.0;
+        let (mut s, mut tick) = (0.0, 0.0);
         // (the bed's and the spray's coefficients again only when the centre has moved by
         // more than 1 %)
         if (hz - self.bed_hz).abs() > 0.01 * self.bed_hz {
@@ -1018,22 +1024,23 @@ impl GroundVoice {
             }
             if self.event((100.0 * (v + slide) * self.patch).min(6000.0), fs) {
                 // The quietest grain makes way for the new stone.
-                let mut q = 0;
+                let mut slot = 0;
                 for (i, g) in self.grains.iter().enumerate() {
-                    if g.env < self.grains[q].env {
-                        q = i;
+                    if g.env < self.grains[slot].env {
+                        slot = i;
                     }
                 }
                 // Log-normal loudness, sigma 1.1 (an approximate normal from three uniforms,
                 // cut at 2.2 sigma: the loudest stone 21 dB over the median), its mean
-                // power about 1.
+                // power about 0.66 (the layer's gain is set by measurement).
                 let z = 2.0 * (self.uni() + self.uni() + self.uni() - 1.5);
                 let env = (1.1 * z.min(2.2) - 1.21).exp();
                 let pace = 0.75 + 0.4 * ((v + slide) / 21.0).min(1.0);
                 let fc = 350.0 * (1.743 * self.uni()).exp() * pace * (1.0 - 0.4 * coarse);
                 let tau = (0.0004 + 0.0006 * self.uni()) * (1.0 + coarse);
                 let q_damp = 0.7 + 0.7 * self.uni();
-                let g = &mut self.grains[q];
+                let g = &mut self.grains[slot];
+                g.f = Svf::default();
                 g.env = env;
                 g.k = svf_k(fc, fs);
                 g.q = q_damp;
@@ -1048,7 +1055,7 @@ impl GroundVoice {
                     g.env *= g.d;
                 }
             }
-            s += l[TICK] * LAYER_GAIN[TICK] * self.tick_lp.lp(x, self.tick_lp_k, 1.0);
+            tick = l[TICK] * LAYER_GAIN[TICK] * self.tick_lp.lp(x, self.tick_lp_k, 1.0);
         }
         if l[KNOCK] > 1e-5 {
             if self.event((0.15 * v + 3.0 * slide).min(40.0), fs) {
@@ -1095,8 +1102,12 @@ impl GroundVoice {
         if l[DRUM] > 1e-5 {
             s += l[DRUM] * LAYER_GAIN[DRUM] * self.drum.lp(n, self.drum_k, 0.6);
         }
-        // A soft limit at 1.5 (the bursts' peaks round off instead of clipping).
-        let s = 1.5 * (s / 1.5).tanh();
+        // A soft limit at 1.5 (the bursts' peaks round off instead of clipping); the
+        // crunch's own at 4, added only where it sounds (asphalt's output unchanged).
+        let mut s = 1.5 * (s / 1.5).tanh();
+        if tick != 0.0 {
+            s += 4.0 * (tick / 4.0).tanh();
+        }
         [s * self.pan[0], s * self.pan[1]]
     }
 }
@@ -2051,8 +2062,8 @@ mod tests {
             assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() <= 1.0));
             let level = rms(&l[n / 2..]) / GROUND_VOLUME;
             levels.push(level);
-            // Hardly touched by the voice's soft limit (1.5 before the volume and the
-            // pan).
+            // Hardly touched by the voice's soft limits (1.5 before the volume and the
+            // pan; the crunch's own at 4).
             let peak = l.iter().fold(0.0f32, |m, x| m.max(x.abs())) / GROUND_VOLUME;
             peaks.push(peak);
             // The front left wheel: louder on the left.
@@ -2060,9 +2071,9 @@ mod tests {
         }
         for (layer, (lv, pk)) in levels.iter().zip(&peaks).enumerate() {
             assert!(*lv > 0.1 && *lv < 0.5, "levels {levels:?}");
-            // (the crunch's loud stones, a heavy tail by design, may round off a little
-            // at full intensity, which it reaches only above about 32 m/s)
-            let most = if layer == TICK { 1.45 } else { 1.3 };
+            // (the crunch's loud stones, a heavy tail by design, have a limit of their own
+            // at 4: by its tanh, a peak of 2.7 there is squashed by about 1.5 dB)
+            let most = if layer == TICK { 2.7 } else { 1.3 };
             assert!(*pk < most, "levels {levels:?} peaks {peaks:?}");
         }
         // All four wheels, every layer full: still bounded.
