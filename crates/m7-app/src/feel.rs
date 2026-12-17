@@ -147,8 +147,8 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
         return Feel::Rubber;
     }
     #[cfg(test)]
-    if let Some(f) = FORCE.with(|c| c.get()) {
-        return f;
+    if let Some((a, b, x0)) = FORCE.with(|c| c.get()) {
+        return if x < x0 { a } else { b };
     }
     match &sim.road {
         Some(road) => {
@@ -169,8 +169,10 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests (the sound lab): every wheel on this ground, wherever it is.
-    pub static FORCE: std::cell::Cell<Option<Feel>> = const { std::cell::Cell::new(None) };
+    /// Tests (the sound lab): every wheel on the first ground west of the world x given,
+    /// on the second east of it, wherever it is.
+    pub static FORCE: std::cell::Cell<Option<(Feel, Feel, f64)>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Time constant of a wheel's crossfade from one ground to the next [s] (a choice: long

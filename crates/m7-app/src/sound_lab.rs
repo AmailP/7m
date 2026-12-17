@@ -45,6 +45,8 @@ struct Lab {
     out: [Vec<f32>; 4],
     /// Per frame: speed [m/s], largest wheel slide speed [m/s], mean sinkage [m].
     log: Vec<[f32; 3]>,
+    /// Per frame: the ground layers' intensities, the mean of the four wheels.
+    layers: Vec<[f32; LAYERS]>,
 }
 
 impl Lab {
@@ -62,6 +64,7 @@ impl Lab {
             st: GroundState::default(),
             out: Default::default(),
             log: Vec::new(),
+            layers: Vec::new(),
         }
     }
 
@@ -95,6 +98,13 @@ impl Lab {
         let slide = inp.ground.iter().map(|g| g.slide).fold(0.0f32, f32::max);
         let sink = t.wheels.iter().map(|w| w.sinkage as f32).sum::<f32>() / 4.0;
         self.log.push([inp.v, slide, sink]);
+        let mut m = [0.0; LAYERS];
+        for g in &inp.ground {
+            for (a, b) in m.iter_mut().zip(ground_voice(g)) {
+                *a += 0.25 * b;
+            }
+        }
+        self.layers.push(m);
         for _ in 0..(44_100 / 60) {
             let e = self.ed.next().unwrap();
             let (tl, tr) = (self.td.next().unwrap(), self.td.next().unwrap());
@@ -155,8 +165,25 @@ struct Cruise {
 impl Cruise {
     fn pedal(&mut self, speed: f64) -> f64 {
         let e = self.v - speed;
-        self.i = (self.i + e * crate::sim::DT * 0.3).clamp(0.0, 0.8);
-        (0.25 * e + self.i).clamp(0.0, 1.0)
+        self.i = (self.i + e * crate::sim::DT * 0.5).clamp(0.0, 1.0);
+        (0.4 * e + self.i).clamp(0.0, 1.0)
+    }
+}
+
+/// A driver's foot on soft ground: the throttle eased while the driven wheels spin
+/// (any wheel's slip ratio over 0.25), given back slowly (as `input::autodrive_area` does).
+struct Feather(f64);
+
+impl Feather {
+    fn cap(&mut self, sim: &crate::sim::Sim, throttle: f64) -> f64 {
+        let t = sim.car.telemetry();
+        let spin = t.wheels.iter().map(|w| w.kappa).fold(0.0f64, f64::max);
+        if spin > 0.25 {
+            self.0 = (self.0 - 2.0 * crate::sim::DT).max(0.15);
+        } else {
+            self.0 = (self.0 + 0.4 * crate::sim::DT).min(1.0);
+        }
+        throttle.min(self.0)
     }
 }
 
@@ -183,7 +210,7 @@ fn run(
 fn clip(kind: CarKind, ground: Ground, feel: Feel, v: f64) -> Lab {
     let mut sim = crate::sim::Sim::new();
     sim.set_car(kind);
-    crate::feel::FORCE.with(|c| c.set(Some(feel)));
+    crate::feel::FORCE.with(|c| c.set(Some((feel, feel, 0.0))));
     let mut lab = Lab::new();
     // Warm the decoders up (their parameters glide in): one silent second at idle.
     for _ in 0..60 {
@@ -378,6 +405,37 @@ fn spectrum(x: &[f32]) -> (f64, [f64; 4]) {
     (c, b)
 }
 
+/// A-weighted level [dB re full scale] of interleaved stereo (the IEC 61672 A curve on
+/// the spectrum: how loud to the ear at moderate levels, where low tones count less).
+fn a_weighted(x: &[f32]) -> f64 {
+    let mono: Vec<f64> = x.chunks(2).map(|c| 0.5 * (c[0] + c[1]) as f64).collect();
+    const N: usize = 2048;
+    let a = |f: f64| {
+        let f2 = f * f;
+        let r = 12194.0f64.powi(2) * f2 * f2
+            / ((f2 + 20.6f64.powi(2))
+                * ((f2 + 107.7f64.powi(2)) * (f2 + 737.9f64.powi(2))).sqrt()
+                * (f2 + 12194.0f64.powi(2)));
+        (r * 10f64.powf(2.0 / 20.0)).powi(2)
+    };
+    let (mut acc, mut n) = (0.0, 0);
+    for w in mono.chunks_exact(N) {
+        let mut re: Vec<f64> = w
+            .iter()
+            .enumerate()
+            .map(|(i, v)| v * (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos()))
+            .collect();
+        let mut im = vec![0.0; N];
+        fft(&mut re, &mut im);
+        for k in 1..N / 2 {
+            acc += a(k as f64 * 44_100.0 / N as f64) * (re[k] * re[k] + im[k] * im[k]);
+        }
+        n += 1;
+    }
+    // (Hann window power 3/8; one-sided spectrum doubled; Parseval's 1/N².)
+    db(acc * 2.0 / (0.375 * (N * N) as f64 * n.max(1) as f64))
+}
+
 fn fft(re: &mut [f64], im: &mut [f64]) {
     let n = re.len();
     let mut j = 0;
@@ -495,5 +553,496 @@ fn sound_lab() {
                 );
             }
         }
+    }
+}
+
+// ---- Tagged clips for listening ---------------------------------------------------------
+
+/// Two physics grounds: `west` where x < `x0`, `east` beyond.
+struct Split {
+    west: Ground,
+    east: Ground,
+    x0: f64,
+}
+
+impl Terrain for Split {
+    fn height(&self, _x: f64, _z: f64) -> f64 {
+        0.0
+    }
+    fn mu_scale(&self, x: f64, _z: f64) -> f64 {
+        self.ground_near(x, 0.0, 0.0).mu_scale
+    }
+    fn flat_region(&self, _x0: f64, _x1: f64, _z0: f64, _z1: f64) -> Option<f64> {
+        Some(0.0)
+    }
+    fn ground_near(&self, x: f64, _z: f64, _y: f64) -> Ground {
+        if x < self.x0 {
+            self.west
+        } else {
+            self.east
+        }
+    }
+}
+
+/// Resample interleaved stereo from 44.1 to 48 kHz (windowed sinc, 32 taps a side, a
+/// Blackman window; the output device's resampling, near enough).
+fn to_48k(x: &[f32]) -> Vec<f32> {
+    let n_in = x.len() / 2;
+    let ratio = 44_100.0 / 48_000.0;
+    let n_out = (n_in as f64 / ratio) as usize;
+    let mut out = Vec::with_capacity(n_out * 2);
+    const A: isize = 32;
+    for j in 0..n_out {
+        let t = j as f64 * ratio;
+        let i0 = t.floor() as isize;
+        let (mut l, mut r) = (0.0f64, 0.0f64);
+        for k in (i0 - A + 1)..=(i0 + A) {
+            if k < 0 || k as usize >= n_in {
+                continue;
+            }
+            let d = t - k as f64;
+            let sinc = if d.abs() < 1e-9 {
+                1.0
+            } else {
+                (std::f64::consts::PI * d).sin() / (std::f64::consts::PI * d)
+            };
+            let u = (d / A as f64 + 1.0) * 0.5; // 0..1 over the window
+            let w = 0.42 - 0.5 * (std::f64::consts::TAU * u).cos()
+                + 0.08 * (2.0 * std::f64::consts::TAU * u).cos();
+            let c = sinc * w;
+            l += c * x[2 * k as usize] as f64;
+            r += c * x[2 * k as usize + 1] as f64;
+        }
+        out.push(l as f32);
+        out.push(r as f32);
+    }
+    out
+}
+
+/// 16-bit stereo WAV at 48 kHz.
+fn write_wav48(path: &std::path::Path, x: &[f32]) {
+    let n = x.len() as u32 * 2;
+    let mut b = Vec::with_capacity(44 + n as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + n).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&48_000u32.to_le_bytes());
+    b.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
+    b.extend_from_slice(&4u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&n.to_le_bytes());
+    for v in x {
+        b.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+    }
+    std::fs::write(path, b).unwrap();
+}
+
+/// A manoeuvre of a tagged clip.
+#[derive(Clone, Copy)]
+enum Move {
+    /// Hold the speed [km/h] 9 s.
+    Steady(f64),
+    /// 2 s straight at the speed, then the lock for 12 m/s² on the kinematic radius,
+    /// throttle holding the speed (the tyres slide), to 9 s.
+    Corner(f64),
+    /// 2 s at the speed, then the brake pedal at 0.8 to a stop, standing to 9 s.
+    Brake(f64),
+}
+
+/// Warm the decoders up at idle (their parameters glide in), not recorded.
+fn warm(lab: &mut Lab, sim: &crate::sim::Sim) {
+    for _ in 0..60 {
+        lab.frame(sim, false);
+        for _ in 0..(44_100 / 60) {
+            lab.ed.next();
+            lab.td.next();
+            lab.td.next();
+            lab.gd.next();
+            lab.gd.next();
+        }
+    }
+}
+
+fn pedal(throttle: f64, brake: f64, steer: f64) -> crate::shaping::RawInput {
+    crate::shaping::RawInput {
+        throttle,
+        brake,
+        steer,
+        direct_pedals: true,
+        direct_steer: true,
+        ..Default::default()
+    }
+}
+
+/// A tagged clip on the plane: `a` until `change` s (if any) into the clip, then `b`.
+/// Returns the lab and the events (time, what).
+fn tagged(
+    kind: CarKind,
+    four: bool,
+    a: (Ground, Feel),
+    b: (Ground, Feel),
+    change: Option<f64>,
+    mv: Move,
+) -> (Lab, Vec<(f64, String)>) {
+    let mut sim = crate::sim::Sim::new();
+    sim.set_car(kind);
+    if four {
+        sim.car.set_transfer(true);
+    }
+    let mut lab = Lab::new();
+    warm(&mut lab, &sim);
+    let kmh = match mv {
+        Move::Steady(k) | Move::Corner(k) | Move::Brake(k) => k,
+    };
+    let v = kmh / 3.6;
+    sim.car.set_terrain(Arc::new(Uniform(a.0)));
+    crate::feel::FORCE.with(|c| c.set(Some((a.1, a.1, 0.0))));
+    launch(&mut sim, v);
+    // Which way the car runs along x, and where the change lies on its path.
+    let fwd = sim.car.chassis_pose().rotation * Vector3::x();
+    let x = sim.car.cg_position().x;
+    let mut events = vec![(0.0, String::new())];
+    if let Some(tc) = change {
+        let x0 = x + fwd.x.signum() * v * tc;
+        let (west, east) = if fwd.x > 0.0 { (a, b) } else { (b, a) };
+        sim.car.set_terrain(Arc::new(Split {
+            west: west.0,
+            east: east.0,
+            x0,
+        }));
+        crate::feel::FORCE.with(|c| c.set(Some((west.1, east.1, x0))));
+    }
+    lab.st = GroundState::default();
+    let mut cruise = Cruise { v, i: 0.3 };
+    let mut foot = Feather(1.0);
+    let mut hold = move |s: &crate::sim::Sim| {
+        let th = cruise.pedal(s.car.telemetry().speed);
+        foot.cap(s, th)
+    };
+    match mv {
+        Move::Steady(_) => {
+            events[0].1 = format!("steady {kmh:.0} km/h");
+            run(&mut sim, &mut lab, 9.0, |s, _| pedal(hold(s), 0.0, 0.0));
+        }
+        Move::Corner(_) => {
+            events[0].1 = format!("straight {kmh:.0} km/h");
+            events.push((2.0, "hard corner, throttle holding speed".into()));
+            let p = sim.car.params();
+            let lock = sim.car.info().full_lock_deg.abs().to_radians().max(0.1);
+            let steer = ((p.wheelbase / (v * v / 12.0)).atan() / lock).min(1.0);
+            run(&mut sim, &mut lab, 9.0, |s, t| {
+                let st = steer * ((t - 2.0) / 0.3).clamp(0.0, 1.0);
+                pedal(hold(s), 0.0, st)
+            });
+        }
+        Move::Brake(_) => {
+            events[0].1 = format!("steady {kmh:.0} km/h");
+            events.push((2.0, "brake 0.8 to a stop".into()));
+            let mut stopped = None;
+            let mut t_now = 0.0;
+            run(&mut sim, &mut lab, 9.0, |s, t| {
+                t_now = t;
+                if t < 2.0 {
+                    pedal(hold(s), 0.0, 0.0)
+                } else {
+                    if stopped.is_none() && s.car.telemetry().speed.abs() < 0.1 {
+                        stopped = Some(t);
+                    }
+                    pedal(0.0, 0.8, 0.0)
+                }
+            });
+            if let Some(ts) = stopped {
+                events.push((ts, "stopped".into()));
+            }
+        }
+    }
+    if let Some(tc) = change {
+        events.push((tc, "ground change".into()));
+    }
+    crate::feel::FORCE.with(|c| c.set(None));
+    events.sort_by(|p, q| p.0.total_cmp(&q.0));
+    (lab, events)
+}
+
+/// The owner's spot: the training area's yard at (−113.2, −117.1), beside the dry-sand
+/// strip; the hatchback 4x4 (lever out) in first, idle for 1 s, creeping at about 4 km/h
+/// to 6 s, then up to 10 km/h, along the yard (north-south, staying on it). The real
+/// lot ground and sounds (no override).
+fn yard_spot() -> (Lab, Vec<(f64, String)>, String) {
+    let mut sim = crate::sim::Sim::new();
+    sim.set_car(CarKind::Hatchback4x4);
+    let mut lab = Lab::new();
+    warm(&mut lab, &sim);
+    let p = [-113.2, -117.1];
+    // The yaw that heads along z (the yard runs north-south between the wall and the
+    // strips' starts).
+    sim.teleport(p, std::f64::consts::FRAC_PI_2);
+    let fwd = sim.car.chassis_pose().rotation * Vector3::x();
+    let yaw = if fwd.z.abs() > 0.9 {
+        std::f64::consts::FRAC_PI_2
+    } else {
+        0.0
+    };
+    sim.teleport(p, yaw);
+    let hold = pedal(0.0, 1.0, 0.0);
+    for _ in 0..500 {
+        sim.tick(&hold);
+    }
+    while sim.car.telemetry().gear != 1 {
+        let g = sim.car.telemetry().gear;
+        sim.queue_shift(g < 1);
+        for _ in 0..600 {
+            sim.tick(&hold);
+        }
+    }
+    let feel = {
+        let c = sim.car.cg_position();
+        format!("{:?}", crate::feel::at(&sim, c.x, c.z, c.y))
+    };
+    lab.st = GroundState::default();
+    let mut cruise = Cruise { v: 0.0, i: 0.0 };
+    run(&mut sim, &mut lab, 9.0, |s, t| {
+        cruise.v = if t < 1.0 {
+            0.0
+        } else if t < 6.0 {
+            4.0 / 3.6
+        } else {
+            10.0 / 3.6
+        };
+        if t < 1.0 {
+            pedal(0.0, 0.3, 0.0)
+        } else {
+            pedal(cruise.pedal(s.car.telemetry().speed), 0.0, 0.0)
+        }
+    });
+    let c = sim.car.cg_position();
+    let end = format!("{:?}", crate::feel::at(&sim, c.x, c.z, c.y));
+    let events = vec![
+        (0.0, "standing in first, idle".to_string()),
+        (1.0, "creep about 4 km/h".to_string()),
+        (6.0, "up to 10 km/h".to_string()),
+    ];
+    (
+        lab,
+        events,
+        format!("yard ({feel} sound, {end} at the end)"),
+    )
+}
+
+#[test]
+#[ignore]
+fn tagged_clips() {
+    let Some(dir) = std::env::var_os("M7_SOUND_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let grounds: Vec<_> = surfaces()
+        .into_iter()
+        .map(|(n, g, f)| (n, (g, f)))
+        .collect();
+    let by = |n: &str| grounds.iter().find(|(k, _)| *k == n).unwrap().1;
+    let only = std::env::var("M7_SOUND_ONLY").ok();
+    let mut rows = vec![
+        "file,car,ground,manoeuvre,speed_kmh_min,speed_kmh_max,events,rms_dbfs,peak".to_string(),
+    ];
+    let mut emit = |file: String,
+                    car: &str,
+                    ground: &str,
+                    manoeuvre: &str,
+                    lab: &Lab,
+                    events: &[(f64, String)]| {
+        let x = to_48k(&lab.out[3]);
+        write_wav48(&dir.join(&file), &x);
+        let (lo, hi) = lab.log.iter().fold((f32::MAX, 0.0f32), |(lo, hi), r| {
+            (lo.min(r[0]), hi.max(r[0]))
+        });
+        let rms = db(power(&x));
+        let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let ev: Vec<String> = events
+            .iter()
+            .map(|(t, w)| format!("{t:.2} s {w}"))
+            .collect();
+        let row = format!(
+            "{file},{car},{ground},{manoeuvre},{:.0},{:.0},\"{}\",{rms:.1},{peak:.2}",
+            lo * 3.6,
+            hi * 3.6,
+            ev.join("; ")
+        );
+        println!("{row}");
+        rows.push(row);
+    };
+    for (car, kind) in [
+        ("4x4", CarKind::Hatchback4x4),
+        ("roadster", CarKind::Roadster),
+    ] {
+        for (name, g) in &grounds {
+            let mut moves = vec![
+                ("steady30", Move::Steady(30.0)),
+                ("steady60", Move::Steady(60.0)),
+                ("corner35", Move::Corner(35.0)),
+                ("brake40", Move::Brake(40.0)),
+            ];
+            if *name == "dry-sand" {
+                moves.insert(0, ("steady15", Move::Steady(15.0)));
+                moves.insert(0, ("steady5", Move::Steady(5.0)));
+            }
+            // The hatchback 4x4 with its rear drive engaged on sand and mud (front drive
+            // alone cannot hold 15 km/h in the dry sand: it digs in).
+            let four = kind == CarKind::Hatchback4x4 && matches!(*name, "dry-sand" | "mud");
+            let carname = if four { "4x4-lever-in" } else { car };
+            for (tag, mv) in moves {
+                let file = format!("{carname}_{name}_{tag}.wav");
+                if only.as_deref().is_some_and(|o| !file.contains(o)) {
+                    continue;
+                }
+                let (lab, ev) = tagged(kind, four, *g, *g, None, mv);
+                if let (Move::Steady(k), "steady60") = (mv, tag) {
+                    // Only where the ground lets the car hold the speed (the last 3 s
+                    // within 15 % of it).
+                    let tail = &lab.log[lab.log.len() - 180..];
+                    let mean = tail.iter().map(|r| r[0]).sum::<f32>() / tail.len() as f32;
+                    if (mean as f64) < 0.85 * k / 3.6 {
+                        println!("skip {car}_{name}_{tag}: holds only {:.0} km/h", mean * 3.6);
+                        continue;
+                    }
+                }
+                let man = tag.trim_end_matches(char::is_numeric);
+                emit(file, carname, name, man, &lab, &ev);
+            }
+        }
+        for (a, b) in [
+            ("asphalt", "gravel"),
+            ("gravel", "dry-sand"),
+            ("grass", "mud"),
+        ] {
+            let (lab, ev) = tagged(kind, false, by(a), by(b), Some(4.0), Move::Steady(40.0));
+            emit(
+                format!("{car}_{a}-to-{b}_steady40.wav"),
+                car,
+                &format!("{a} to {b}"),
+                "steady",
+                &lab,
+                &ev,
+            );
+        }
+    }
+    let (lab, ev, ground) = yard_spot();
+    emit(
+        "4x4_yard-by-dry-sand_creep0-10.wav".into(),
+        "4x4",
+        &ground,
+        "creep",
+        &lab,
+        &ev,
+    );
+    std::fs::write(dir.join("manifest.csv"), rows.join("\n") + "\n").unwrap();
+}
+
+#[test]
+#[ignore]
+fn sand_probe() {
+    let g = surfaces().into_iter().find(|s| s.0 == "dry-sand").unwrap();
+    let mut sim = crate::sim::Sim::new();
+    sim.set_car(CarKind::Hatchback4x4);
+    sim.car.set_terrain(Arc::new(Uniform(g.1)));
+    launch(&mut sim, 15.0 / 3.6);
+    let mut cruise = Cruise {
+        v: 15.0 / 3.6,
+        i: 0.3,
+    };
+    let mut foot = Feather(1.0);
+    for k in 0..9000 {
+        let th = cruise.pedal(sim.car.telemetry().speed);
+        let th = foot.cap(&sim, th);
+        sim.tick(&pedal(th, 0.0, 0.0));
+        if k % 500 == 0 {
+            let t = sim.car.telemetry();
+            println!(
+                "t {:.1} v {:.2} gear {} rpm {:.0} thr {:.2} kappa {:?} sink {:?}",
+                k as f64 * crate::sim::DT,
+                t.speed,
+                t.gear,
+                t.rpm,
+                th,
+                t.wheels
+                    .iter()
+                    .map(|w| (w.kappa * 100.0).round() / 100.0)
+                    .collect::<Vec<_>>(),
+                t.wheels
+                    .iter()
+                    .map(|w| (w.sinkage * 1000.0).round())
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+/// Second by second through a few clips: speed, slide, the ground layers' intensities and
+/// the levels of engine, tyres and ground; the ground's spectrum.
+/// `cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn sound_diagnose() {
+    let grounds: Vec<_> = surfaces()
+        .into_iter()
+        .map(|(n, g, f)| (n, (g, f)))
+        .collect();
+    let by = |n: &str| grounds.iter().find(|(k, _)| *k == n).unwrap().1;
+    let show = |name: &str, lab: &Lab| {
+        println!("{name}");
+        println!("   t   v m/s slide  crunch scatt  hiss swish  thud squel  drum | engine tyres ground dBFS | ground centroid, >1k share | engine ground dB(A)");
+        let per = 2 * 735 * 30;
+        for (k, w) in lab.log.chunks(30).enumerate() {
+            let l = &lab.layers[k * 30..k * 30 + w.len()];
+            let m = |i: usize| w.iter().map(|r| r[i]).sum::<f32>() / w.len() as f32;
+            let lm = |i: usize| l.iter().map(|r| r[i]).sum::<f32>() / l.len() as f32;
+            fn cut(b: &[f32], a: usize, e: usize) -> &[f32] {
+                &b[a..e.min(b.len())]
+            }
+            let seg = |i: usize| cut(&lab.out[i], k * per, (k + 1) * per);
+            let (c, bands) = spectrum(seg(2));
+            println!(
+                "{:4.1} {:6.2} {:5.2}  {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} | {:6.1} {:6.1} {:6.1} | {:5.0} {:.2} | {:6.1} {:6.1}",
+                k as f64 * 0.5,
+                m(0),
+                m(1),
+                lm(0),
+                lm(1),
+                lm(2),
+                lm(3),
+                lm(4),
+                lm(5),
+                lm(6),
+                db(power(seg(0))),
+                db(power(seg(1))),
+                db(power(seg(2))),
+                c,
+                bands[2] + bands[3],
+                a_weighted(seg(0)),
+                a_weighted(seg(2))
+            );
+        }
+    };
+    let (lab, _, g) = yard_spot();
+    show(&format!("yard spot ({g})"), &lab);
+    for (n, kind, four, mv) in [
+        ("dry-sand", CarKind::Hatchback4x4, true, Move::Steady(5.0)),
+        ("dry-sand", CarKind::Hatchback4x4, true, Move::Steady(15.0)),
+        ("dry-sand", CarKind::Hatchback4x4, true, Move::Steady(30.0)),
+        ("grass", CarKind::Hatchback4x4, false, Move::Steady(30.0)),
+        ("gravel", CarKind::Hatchback4x4, false, Move::Steady(30.0)),
+        ("mud", CarKind::Hatchback4x4, true, Move::Steady(30.0)),
+        ("gravel", CarKind::Hatchback4x4, false, Move::Steady(5.0)),
+    ] {
+        let (lab, _) = tagged(kind, four, by(n), by(n), None, mv);
+        let k = match mv {
+            Move::Steady(k) | Move::Corner(k) | Move::Brake(k) => k,
+        };
+        show(&format!("{n} steady {k}"), &lab);
     }
 }
