@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The sun stands where it really stands over the coast at the shown time, and the sky
+  follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
+  the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that
+  adapts as an eye does. The shown time is the computer's clock in Italian time, moved by
+  the drawer's new **Time of day** row (-12 to +12 hours in 15-minute steps, saved in
+  `sky.json`), which also shows that day's sunrise and sunset. `--time HH:MM` or
+  `--time YYYY-MM-DDTHH:MM` fixes the sky's time for a run; a screenshot's `.txt` keeps
+  it. No night yet: after dusk the light stays at the end of civil twilight. Desktop
+  only: the web build and the iPad keep the painted midday sky.
 - A stronger handbrake on the hatchback 4x4, the city car, the cup hatchback and the
   saloon: a full pull now locks both rear wheels at speed on dry tarmac, as it already
   did on the roadster, and the fronts keep turning, so the handbrake turn works on

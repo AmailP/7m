@@ -1777,6 +1777,40 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
   speedometer and the cup hatchback's rev counter keep their own older needles.
 
+### The sky of the real day (`solar.rs`, `sky_clock.rs`, `sky.rs`)
+
+- **The sun's place.** `solar::sun_position` uses NOAA's solar calculator equations (after
+  Meeus, *Astronomical Algorithms*, chapter 25 and 28): apparent longitude, obliquity,
+  declination and the equation of time, about 0.01 degree, checked against Meeus' example
+  25.a. Refraction from Bennett's formula (Meeus 16.4, standard air); a degree below the
+  horizon and lower its value there is held, the sun being out of sight. Sunrise and
+  sunset are the true centre crossing -0.833 degree (34' refraction, 16' semi-diameter),
+  scanned by the minute and bisected. The place is the road scene's map origin
+  (`origin_latlon`); the parking lot uses the tusa-cefalu origin (38.02 N, 14.137 E).
+- **Time.** The computer's clock, read only in `sky_clock::now_unix`, plus the drawer's
+  shift; `--time` fixes it. Italian time follows the EU rule (UTC+2 from the last Sunday
+  of March to the last Sunday of October, 01:00 UTC), written here, no time-zone crate.
+- **Sky and light.** Bevy's atmosphere (Hillaire 2020: transmittance, multiple scattering,
+  sky view and aerial perspective tables computed on the GPU; Earth's radius, Rayleigh
+  and Mie scattering with 8 km and 1.2 km scale heights). The sun is a directional light
+  of 130 000 lux, the light above the air, which the atmosphere dims and colours on its
+  way down; the atmosphere's environment light replaces the ambient light and the
+  shaded-side fill, and its aerial perspective replaces the distance fog. The clear
+  colour is black (space): the atmosphere adds its light over it, and the old horizon
+  colour behind it washed the whole sky grey. Tonemapping `TonyMcMapface` (AgX greyed
+  the blue).
+- **Exposure.** Bevy's auto exposure meters the frame and sets it as a reflected-light
+  meter does: the average to an 18 % grey (a flat compensation of -2.47 stops, the
+  meter calibration, not a look). At noon on the coast road it lands where a hand-set
+  EV100 14 did; at dusk it opens up, as an eye adapts.
+- **Limits.** No night: the light and the sky use the sun's true azimuth and its
+  elevation held at -6 degrees (end of civil twilight) once it is lower, a stand-in until
+  street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
+  compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
+  detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
+  the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the
+  atmosphere and the meter has not been measured on a real graphics card.
+
 ### Performance (`bench.rs`, `quality.rs`)
 
 - **Measuring.** `7m --bench` (vsync off, autodrive, timed after the scene has loaded)
