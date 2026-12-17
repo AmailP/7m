@@ -37,8 +37,8 @@ Six cars can be driven:
   long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
   of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
-  lock. Left-hand drive, the driver over the front wheels. It tops out at about 110 km/h,
-  corners at about 0.5 g and rolls about 10.6 degrees per g (see [The bus](#the-bus)).
+  lock. Left-hand drive, the driver over the front wheels. It tops out at about 113 km/h,
+  corners at about 0.55 g and rolls about 8 degrees per g (see [The bus](#the-bus)).
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
@@ -322,29 +322,32 @@ The dial sits low, under the wheel's rim. The screen's pillars are close to your
 wide for it, and the roof is low over the screen: you look out under it. The chase camera
 stands further back and higher than the other cars', to see over the roof.
 
-**Driving it.** 44 PS for over a tonne, a high centre of gravity (0.72 m), soft front
-springs and swing axles behind:
+**Driving it.** 44 PS for over a tonne, a high centre of gravity (0.72 m) and swing axles
+behind:
 
-- It is slow: 0 to 50 km/h takes about 7.5 s, 0 to 80 about 18 s, and it tops out at
-  about 110 km/h in fourth (the maker's figure is 105). Change up early; the engine pulls
+- It is slow: 0 to 50 km/h takes about 7 s, 0 to 80 about 16.5 s, and it tops out at
+  about 113 km/h in fourth (the maker's figure is 105). Change up early; the engine pulls
   best around 2000 to 3400 rpm.
-- It leans a great deal: about 10.6 degrees per g, nearly twice the saloon's. Turn in
-  early and gently and let it take its set.
+- It leans a great deal: about 8 degrees per g, well over the saloon's 5.7. Turn in early
+  and gently and let it take its set.
 - The rear wheels swing on half-axles pivoted at the gearbox. In a corner the outside
-  wheel pushes the tail up (about 44 mm per g), the wheels lean out at the top and the
-  rear loses grip: up to about 0.3 g the bus understeers a little, then it goes neutral,
-  and from about 0.35 g the tail leads and you hold the corner with less steering than
-  the corner needs. The limit is about 0.5 g. Brake before the corner, not in it, and
-  keep the speed down: 40 km/h round a 30 m bend is already near the limit.
-- Lifting off in a corner near the limit lets the tail settle (about 30 mm) and turn in a
-  little more; it does not spin from that alone.
-- Under power the reduction gears in the hubs lift the tail: about 30 mm at full
-  throttle in third, 20 mm in fourth. At full throttle near the top speed, with the
-  steering held still, the bus slowly wanders off line; small corrections hold it.
-- The brakes are drums without a servo. A pedal pressed progressively locks the rear
-  wheels first, above about 0.75 g, and the tail then wants to come round; a stamped
-  pedal locks all four within half a second (the front ones a moment sooner). From 80
-  km/h it takes about 32 m.
+  wheel pushes the tail up (about 38 mm per g), the wheels lean out at the top and the
+  rear loses grip: up to about 0.3 g the bus understeers a little; past it, speeding up
+  slowly round a corner, the tail starts to lead from about 0.35 g and you hold the
+  corner with less steering than the corner needs. The limit is about 0.55 g. Brake
+  before the corner, not in it, and keep the speed down: 45 km/h round a 30 m bend is
+  near the limit.
+- Lifting off in a corner near the limit lets the tail settle (30 to 40 mm) and turn in
+  a little more; it does not spin from that alone.
+- Under power the reduction gears in the hubs lift the tail: about 26 mm at full
+  throttle in third, 18 mm in fourth. With the steering held still it keeps its line.
+- The brakes are drums without a servo. A pedal pressed progressively locks a rear
+  wheel first, above about 0.8 g, and the tail then wants to come round; a pedal
+  stamped on locks all four within half a second, the front ones a moment sooner. From
+  80 km/h it takes about 32 m.
+- Fully laden (nine aboard and luggage, 2070 kg) the bus sits about 75 mm lower at the
+  front and 85 mm at the back, the front on its bump rubbers. The game's runs are with
+  the driver alone.
 
 **The Car row** has one thing for this car: **Paint**, one of the six period colours for
 the lower body (pastel blue, ivory, red, mint, yellow, sea blue; sea blue unless you
@@ -355,8 +358,8 @@ driven.
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.96 and 2.26 bar,
 the maker's 2.0 and 2.3 in the old gauge unit; on this car the pressure changes how stiff
 the tyre is as a spring and nothing else, as on the saloon). **Front torsion leaves** and
-**Rear torsion bar** are the springs' own torsion rates (538 Nm/rad and about 10.2
-kNm/rad; 6.9 and 30 kN/m at the wheels). The rows for coil spring rates and spring
+**Rear torsion bar** are the springs' own torsion rates (1539 Nm/rad and about 10.2
+kNm/rad; 19.6 and 30 kN/m at the wheels). The rows for coil spring rates and spring
 perches are not there: the bus has neither. Dampers, the front anti-roll bar, brake
 balance (65 % front), camber and toe, the gears and the final drive (5.51 with the hub
 gears) are as on the other cars. The car has only its default setup; the ones you save
@@ -390,26 +393,28 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80); the
-front wheels keep turning. Keys, buttons and the touch bar are all or
+them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80, the bus
+to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
 
 - With the rears locked the tail has almost no side grip: with any steering on, the car
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
-  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later.
+  30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later
+  (the bus, tall and long in the wheelbase, about 80).
   The cup hatchback in race trim has a longer handbrake lever than the road car: with
   the road car's lever its slicks grip too well, and the loaded outside rear would
   keep turning in a turn.
 - In a straight line the locked rears slow the car at 0.3 to 0.5 g (the roadster at
   0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
-  seconds (the city car 45 to 70 at 80 km/h).
+  seconds (the city car 45 to 70 at 80 km/h; the bus only a few degrees).
 - How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
   4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
   the car goes. The saloon and the roadster drive their rear wheels, and in gear the
-  engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon and about
-  0.55 s on the roadster, against 0.15 to 0.45 s with the clutch pedal down. The game
+  engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon, about
+  0.55 s on the roadster and 0.35 to 0.5 s on the bus, against 0.1 to 0.45 s with the
+  clutch pedal down. The game
   lets the clutch go for you as the engine slows; with a clutch pedal, press it first.
 - The hatchback 4x4 with the lever **in** is another exception. Its rear axle is tied
   rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
@@ -417,7 +422,8 @@ there) and down when released.
   in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
   lever. The defaults are 900 Nm on the roadster, 707 on the hatchback 4x4, 650 on the
-  city car, 1017 on the cup hatchback (688 as the road car) and 874 on the saloon. A
+  city car, 1017 on the cup hatchback (688 as the road car), 874 on the saloon and 956 on
+  the bus. A
   saved setup holds only the values that were changed, so one that set this row keeps
   its own figure and every other setup gets the new default.
 

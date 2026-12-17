@@ -395,8 +395,9 @@ const N_ST: usize = 3;
 const ENV_N: usize = 400;
 const ENV_STEP: f64 = 0.0005;
 /// Body contact points against the ground (frame nodes plus small offsets): the
-/// underbody, and the upper frame for a car on its side or roof (see `BodyContact`).
-const MAX_UNDER: usize = 40;
+/// underbody, and the upper frame for a car on its side or roof (see `BodyContact`). 48:
+/// the bus's 16 frame pairs and 8 skin pairs (only the points a car lists are visited).
+const MAX_UNDER: usize = 48;
 /// Directions probed round a body contact point under the ground for a steep face
 /// (`Model::face`).
 const FACE_DIRS: usize = 8;

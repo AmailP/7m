@@ -56,8 +56,11 @@
 //! | shoe width | 55 mm front, 45 mm rear | parts |
 //! | front wheel cylinders | 25.4 mm | parts |
 //! | rear wheel cylinder, master cylinder, pedal ratio, shoe factors | see `brake_hw` | assumed |
+//! | handbrake | lever and cables to the rear drums, the drums on the wheels' side of the hub gears | manual (kind); the shared estimated linkage (`driveline::handbrake_hw`); the drums' place general knowledge |
+//! | drive efficiency | 0.936 in every gear: one gear mesh, the bevel final drive, the hub gears | estimate (textbook ranges per stage, see `DRIVELINE_EFFICIENCY`) |
 //! | front torsion leaves | two packs of 9 leaves (one per tube), anchored at the centre | parts |
-//! | leaf section | 25 × 2.9 mm | assumed (sized for about 500 MPa of shear at rest, see `LEAF_*`) |
+//! | front spring rate | 1.49 Hz unladen, 19.6 kN/m at the wheel: the rear's 1.71 Hz over 1.15 | estimate, the car's weakest figure (no leaf dimensions, rate or laden height found; a textbook ride guideline, see `FRONT_RIDE_HZ`) |
+//! | leaf section | 25 mm wide (assumed), about 4.2 mm thick (derived from the rate) | assumed / derived |
 //! | front arms | 0.28 m long, level at rest, tubes 0.20 m apart | estimate (no drawing found) |
 //! | kingpin | inclination 4°20', caster 2°30' (the earlier bus's figures); 0 toe unladen | forum-grade enthusiast site for the angles (weak, earlier years); manual (toe) |
 //! | front anti-roll bar | on the lower arms | manual (fitted); 15 mm and its length assumed |
@@ -277,13 +280,50 @@ pub fn lower_pivot() -> Vector3<f64> {
 
 /// Torsion leaves: two packs of 9 (parts), one in each tube, anchored at the tube's centre
 /// by a screw; each half works one arm, 0.50 m from the anchor to the arm (the tube's
-/// half length, estimate). Leaf section 25 × 2.9 mm (assumed: no dimensions found; the
-/// thickness that gives about 500 MPa of shear in the leaves at rest, a usual design
-/// stress for torsion springs; the rest test prints it).
+/// half length, estimate). No leaf dimensions, front wheel rate, ride frequency or laden
+/// ride height of this bus were found (the manual's loaded clearance of 200 mm is the
+/// heavier one-ton model's, on other springs), so the front rate is set by a design
+/// rule, not measured: the car's weakest figure. The rule (estimate, textbook: the
+/// "flat ride" guideline of vehicle dynamics texts after Olley, a rear ride frequency
+/// 10 to 20 % above the front's) with the middle of its range, 1.15, on the rear's ride
+/// frequency from its bars (`REAR_RIDE_HZ`, from parts figures): `FRONT_RIDE_HZ`. The
+/// leaves' thickness is then what gives that rate at an assumed width of 25 mm
+/// (`leaf_thickness`, about 4.2 mm: a consequence, printed by the rest test with its
+/// stress, not a measurement).
 pub const LEAVES: f64 = 9.0;
 pub const LEAF_WIDTH: f64 = 0.025;
-pub const LEAF_THICKNESS: f64 = 0.0029;
 pub const LEAF_LENGTH: f64 = 0.500;
+/// The rear's ride frequency unladen [Hz]: the model's from the rear bars and the swing
+/// axle's motion (the rest test checks the model against it within 2 %).
+pub const REAR_RIDE_HZ: f64 = 1.71;
+/// Rear over front ride frequency (estimate: the middle of the flat-ride guideline's 1.10
+/// to 1.20).
+pub const FLAT_RIDE_RATIO: f64 = 1.15;
+pub const FRONT_RIDE_HZ: f64 = REAR_RIDE_HZ / FLAT_RIDE_RATIO;
+/// Sprung mass on a front wheel unladen [kg]: the mean corner load less the corner's
+/// unsprung mass.
+pub fn front_sprung_corner() -> f64 {
+    FRONT_CORNER_LOAD / 9.81 - FRONT_CORNER_MASS
+}
+/// Front wheel rate [N/m] for `FRONT_RIDE_HZ` on that mass.
+pub fn front_wheel_rate() -> f64 {
+    (std::f64::consts::TAU * FRONT_RIDE_HZ).powi(2) * front_sprung_corner()
+}
+/// The leaves' thickness that gives `front_torsion_rate` with 9 leaves of `LEAF_WIDTH` in
+/// each of the two packs [m] (derived; bisection on `leaf_pack_rate`).
+pub fn leaf_thickness() -> f64 {
+    let want = 0.5 * front_torsion_rate();
+    let (mut lo, mut hi) = (0.001, 0.010);
+    for _ in 0..60 {
+        let t = 0.5 * (lo + hi);
+        if leaf_pack_rate(LEAVES, LEAF_WIDTH, t, LEAF_LENGTH) < want {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    0.5 * (lo + hi)
+}
 
 /// Torsion rate of a pack of `n` thin rectangular leaves `b` × `t`, length `l`, each
 /// twisting on its own (no friction between them) [Nm/rad]: n G β b t³ / l, β = (1 −
@@ -297,9 +337,10 @@ pub fn leaf_shear(t: f64, l: f64, theta: f64) -> f64 {
     G_SPRING_STEEL * t * theta / l
 }
 
-/// Both packs acting on one wheel (upper and lower arm turn together) [Nm/rad].
+/// Both packs acting on one wheel (upper and lower arm turn together) [Nm/rad]: the
+/// front wheel rate times the arm's length squared (the wheel moves with the arms' ends).
 pub fn front_torsion_rate() -> f64 {
-    2.0 * leaf_pack_rate(LEAVES, LEAF_WIDTH, LEAF_THICKNESS, LEAF_LENGTH)
+    front_wheel_rate() * ARM_LENGTH * ARM_LENGTH
 }
 
 /// Front anti-roll bar (manual: fitted, on the lower arms): 15 mm, 1.0 m between its
@@ -644,6 +685,24 @@ pub fn engine() -> EngineParams {
     }
 }
 
+/// Efficiency of the drive from the clutch to the wheels at full load, stage by stage
+/// (estimate: the usual ranges for a gear stage with its shafts' rolling bearings in
+/// transmission textbooks, recalled, not re-read here; a bare spur mesh alone is 0.99 or
+/// better; the middle of each range). Seals and the oil's churning are not in these
+/// figures: the churning is `spin_loss` (speed-dependent), the seals are left out. The
+/// city car, with a transaxle of the same kind, has a whole-driveline textbook figure of
+/// 0.87 instead (its own basis): the two methods differ by about 8 %, and which is nearer
+/// is not settled.
+/// - the gearbox: a two-shaft box, the input shaft's gears meshing with the pinion
+///   shaft's, so every forward gear is one spur (helical) mesh and none is direct
+///   (the layout of the transaxles of the kind; general knowledge, not checked in a
+///   document): 0.985 (0.98-0.99);
+/// - the final drive, a spiral-bevel crown wheel and pinion: 0.965 (0.95-0.98);
+/// - the hubs' spur reduction gears: 0.985 (0.98-0.99).
+///
+/// The product, 0.936; the oil's churning is `spin_loss`, apart.
+pub const DRIVELINE_EFFICIENCY: f64 = 0.985 * 0.965 * 0.985;
+
 pub fn driveline() -> DrivelineParams {
     DrivelineParams {
         // Manual: 3.80, 2.06, 1.22, 0.82, reverse 3.88; final drive 4.375 and the hubs'
@@ -651,11 +710,9 @@ pub fn driveline() -> DrivelineParams {
         ratios: vec![3.80, 2.06, 1.22, 0.82],
         reverse: 3.88,
         final_drive: 4.375 * HUB_RATIO,
-        // Every gear indirect (two meshes; no direct drive in a transaxle), a bevel final
-        // drive, the swing axles' shafts and the hubs' spur gears: the city car's 0.87 for
-        // the transaxle times 0.98 for one more spur mesh (estimate).
-        efficiency_indirect: 0.87 * 0.98,
-        efficiency_direct: 0.87 * 0.98,
+        // Mesh by mesh (`DRIVELINE_EFFICIENCY`): every gear one mesh, the same in all.
+        efficiency_indirect: DRIVELINE_EFFICIENCY,
+        efficiency_direct: DRIVELINE_EFFICIENCY,
         direct_gear: None,
         spin_loss: 0.03,
         // About twice the engine's peak torque (assumed).
@@ -736,11 +793,19 @@ pub mod brake_hw {
 
 pub fn brakes() -> BrakeParams {
     // Unassisted, no pressure limiting valve found: one line pressure front and rear.
-    // Handbrake on the rear drums by cables (manual), 700 Nm per wheel (assumed).
+    // Handbrake on the rear drums by lever and cables (manual: kind), through the shared
+    // estimated linkage (`driveline::handbrake_hw`) with the rear drums' radius and shoe
+    // factor: about 956 Nm per wheel. The rear drum is on the wheel's side of the hub
+    // gears (the wheel's bolts go through the drum to the hub on the gears' output
+    // shaft: the layout of such hubs, general knowledge, not checked in a document), so
+    // it turns with the wheel and its torque is the wheel's: no hub ratio between them.
     BrakeParams {
         front_max: brake_hw::front_torque(),
         rear_max: brake_hw::rear_torque(),
-        handbrake_max: 700.0,
+        handbrake_max: crate::driveline::handbrake_hw::drum_torque(
+            brake_hw::REAR_FACTOR,
+            brake_hw::DRUM_RADIUS,
+        ),
         handbrake_axle: 1,
     }
 }
@@ -796,10 +861,31 @@ pub fn body() -> Body {
             ]
             .map(|(n, dy)| (n.to_string(), dy))
             .to_vec(),
-            // The body is a box on the frame's outer nodes: no skin points past them yet
-            // (to be measured from the driven body's mesh when it exists, as the other
-            // cars').
-            skin: vec![],
+            // Outer skin where it stands out past the frame (measured from our mesh,
+            // `vehicles::build_driven_bus` on the physics' wheel centres at rest, the
+            // mirrors left out: over 3000 directions the skin vertex furthest past these
+            // points and the tyres, taken in turn): the roof's front edge over the
+            // windscreen (18.2 cm past before), the front bumper's end (12.6), the rear
+            // bumper's end at the corner (11.8), the valance under the tail (11.3), the
+            // roof's front corner (10.0), the rear panel at the engine lid (8.5); then the
+            // roof's crown, flat at 1.926 m from x -1.64 to +1.66 m and 4.6 cm over the
+            // roof's edge points, by its two ends. Furthest left: 3.9 cm (the roof's
+            // front corner, low). The roof's front edge and the crown's two ends are on
+            // the centreline (`A2` and `E2` are at z = 0.800), so each pair's two points
+            // share one place: twice the stiffness and twice the load limit of any other
+            // point there, as the saloon's bonnet edge.
+            skin: [
+                ("A2", [0.250, -0.049, -0.800]),
+                ("FB", [-0.112, -0.014, 0.148]),
+                ("E0", [0.002, -0.014, 0.008]),
+                ("RB", [-0.014, -0.131, -0.317]),
+                ("A2", [0.188, -0.043, -0.139]),
+                ("RT", [-0.035, -0.194, -0.180]),
+                ("A2", [-0.080, 0.046, -0.800]),
+                ("E2", [0.230, 0.046, -0.800]),
+            ]
+            .map(|(n, o)| (n.to_string(), o))
+            .to_vec(),
             k: 3.0e5,
             c: 3.0e3,
             mu: 0.5,

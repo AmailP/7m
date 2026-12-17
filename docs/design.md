@@ -528,10 +528,20 @@ estimate, assumed) and the simplifications. Its game side is described under
 - Front, twin trailing arms (`TwinTrailingArm`): arms 0.28 m long, level at rest, the
   tubes 0.20 m apart (estimates, no drawing found); kingpin inclination 4°20' and caster
   2°30' (an enthusiast site's figures for the earlier bus, weak), scrub +71 mm, kingpin
-  offset 95 mm at the hub. Two packs of 9 leaves (parts), section 25 × 2.9 mm and 0.50 m
-  active (assumed: sized for about 500 MPa of shear at rest; the model's 547 MPa with the
-  packs wound 68 deg at rest), 538 Nm/rad per wheel; a 15 mm bar on the lower arms
-  (fitted per the manual, size assumed). Wheel rate 6.9 kN/m: ride 0.88 Hz.
+  offset 95 mm at the hub. Two packs of 9 leaves (parts), 0.50 m active (estimate). No
+  leaf dimensions, front wheel rate, ride frequency or laden ride height of this bus were
+  found (the manual's 200 mm loaded clearance is the heavier one-ton model's, on other
+  springs), so the front rate is set by a design rule and is the car's weakest figure:
+  the flat-ride guideline of vehicle dynamics texts (after Olley: the rear's ride
+  frequency 10 to 20 % above the front's), with the middle of its range, 1.15, on the
+  rear's 1.71 Hz: 1.49 Hz, 19.6 kN/m at the wheel, 1539 Nm/rad per wheel. The same rule
+  applied at the gross load instead gives 19.0 kN/m, so the choice of load hardly
+  matters. The leaves are then 4.17 mm thick at an assumed 25 mm width (derived, not a
+  measurement), wound 24 deg at rest, 275 MPa. A 15 mm bar on the lower arms (fitted per
+  the manual, size assumed). The first version had an assumed 25 × 2.9 mm leaf section
+  (sized for 500 MPa at rest): 6.9 kN/m, 0.88 Hz, about 320 mm of static deflection; a
+  stop above about 0.3 g put the front on its bump rubbers and a full-throttle start in
+  first nearly lifted a front wheel (191 N), which the reviewer found.
 - Rear, swing axles (`SwingAxle`): joints 0.10 m either side of the centreline at the
   half shafts' height, the half shafts 75 mm above the wheel centre (the hub gears' centre
   distance, assumed); spring plates 0.45 m long (estimate); bars 590 mm (parts), 29 mm
@@ -543,8 +553,23 @@ estimate, assumed) and the simplifications. Its game side is described under
   rate by the city car's law, 157 / 180 kN/m), loaded radius 0.32 m.
 - Brakes: two leading shoes in front with 25.4 mm cylinders (parts), leading and trailing
   at the rear; master cylinder, rear cylinders, pedal ratio and force assumed: 1144 / 625
-  Nm per wheel at full pedal, 65 % front. Drag: Cd 0.44 (a period wind-tunnel test of a
-  scale model, reference) on 2.98 m² (estimate from the front view's sections).
+  Nm per wheel at full pedal, 65 % front. Handbrake through the shared linkage
+  (`driveline::handbrake_hw`) on the rear drums: 2.0 × 3822 N × 0.125 m, 956 Nm per wheel.
+  The drums sit on the wheels' side of the hub gears (the wheel's bolts go through the
+  drum to the hub on the gears' output shaft: the layout of such hubs, general knowledge
+  not checked in a document), so they turn with the wheels and no ratio comes between.
+  Drag: Cd 0.44 (a period wind-tunnel test of a scale model, reference) on 2.98 m²
+  (estimate from the front view's sections).
+- Drive efficiency (`DRIVELINE_EFFICIENCY`), stage by stage at the middle of the usual
+  textbook ranges for a gear stage with its shafts' bearings (recalled, not re-read):
+  every gear one spur mesh, as in two-shaft transaxles of the kind, 0.985 (0.98-0.99);
+  the spiral-bevel final drive 0.965 (0.95-0.98); the hubs' spur gears 0.985
+  (0.98-0.99): 0.936 in every gear; the churning is the separate `spin_loss`, the seals
+  are left out. (The first version took the city car's 0.87 times 0.98, 0.853, with no
+  basis of its own.) Open: the city car, with a transaxle of the same kind, uses a
+  whole-driveline textbook figure of 0.87 (its note says two meshes a gear); the two
+  methods differ by about 8 %, and the top speed and 1st-gear climbing misses below
+  follow from this figure.
 
 The twin trailing arms, from the linkage (the test checks each against its hand figure):
 the arms and the carrier make a parallelogram, so the stub axle rides an arc of the arms'
@@ -566,48 +591,70 @@ torque over the ratio, and the gear case on the half-axle takes the rest, the wh
 torque × (1 + 1/1.26) against the wheel's sense; the body's share at the differential
 changes by the same amount, so the total is unchanged (`Axle::hub_reduction`, the
 final-drive reactions in `car.rs`). Through the case's pitch this pushes the wheels down
-and lifts the rear under power: at full throttle 30 mm in 3rd and 20 mm in 4th (hand
-figures from the torque, the pitch and the wheel rate within 6 %), on coasting the rear
-squats. With the wheels drooped the rear leans out at the top (about +1.3 deg at full
+and lifts the rear under power: at full throttle 26 mm in 3rd and 18 mm in 4th, the
+gears' own share 33 and 22 mm (hand figures from the torque, the pitch and the wheel rate
+within 6 %), on coasting the rear squats. With the wheels drooped the rear leans out at the top (about +1.3 deg at full
 throttle at the top speed).
 
-Against the published figures: top speed 110 km/h at 4020 rpm in 4th, power-limited,
-against the manual's 105 km/h (+4.9 %, inside the ±5 % band, at its edge; a database
-gives 110); climbing at the gross mass 29.1 %, 13.8 %, 7.8 % and 3.3 % against 28,
-14.5, 7.5-8 and 4-4.5 %: 4th is a miss (17 % under), the rest within 10 %; the hand
-figures before running were 26.5, 13.3, 6.7 and 3.4 %. Turning circle 11.96 m. No period
-times were found: 0-50 km/h 7.4 s, 0-80 km/h 17.9 s, quarter mile 24.0 s (hand 0-80 about
-20 s). The rest has no published figure: stop from 80 km/h 32.3 m (0.78 g), the rears
-locking first above about 0.75 g (the brakes' 65 % front is under the ideal 69 %; hand
-figure before running). On a 40 m radius: understeer 0.69 deg/g over 0.1-0.3 g; roll
-10.6 deg/g, a miss against the 4-9 deg/g band set before running (the springs, bar and
-roll axis give about 7.5; the tyres, the body's twist and the CG's sideways shift on the
-soft springs the rest; the front rate rests on the assumed leaf section, the likeliest
-figure behind it); the rear jacks up 44 mm/g (hand 72 mm/g at small g); past 0.3 g
-the bus goes through neutral to oversteer, held with less steer than Ackermann from 0.35
-g; the limit, 0.49 g, is a miss against the 0.55-0.80 g band: the high rear roll centre
-leaves the inner rear wheel about a quarter of its load, and the open differential gives
-the outer no more drive than the inner can take, so the inner wheel spins up and the bus
-drifts wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 2 %,
-sideslip under 4.2 deg, no spin, the rear settling 30 mm as the gears' lift goes. Trail
-braking does not spin.
+Against the published figures: top speed 113 km/h at 4140 rpm in 4th, power-limited,
+against the manual's 105 km/h: a miss by +7.8 % (a database gives 110; with the earlier
+efficiency of 0.853 it was 110 km/h, +4.9 %); climbing at the gross mass 32.3 %, 15.5 %,
+8.7 % and 4.0 % against 28, 14.5, 7.5-8 and 4-4.5 %: 1st is a miss (16 % over), the rest
+within 10 % (with 0.853: 29.1, 13.8, 7.8 and 3.3 %, 4th then the miss); the hand figures
+before running were 26.5, 13.3, 6.7 and 3.4 % at 0.85. The gross load is placed within
+both axle limits (930 / 1135 kg; the first placing put 1166 kg on the 1150 kg rear axle).
+Turning circle 11.96 m. No period times were found: 0-50 km/h 7.0 s, 0-80 km/h 16.4 s,
+quarter mile 23.4 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
+km/h 32.3 m (0.78 g). The brakes' 65 % front is under the ideal 69 % at about 0.75 g, so a
+progressively pressed pedal (nothing to full in 4 s,
+`progressive_pedal_which_wheels_lock_first`) takes the right rear past 50 % slip first at
+0.83 g, then the left rear, then the fronts; the braking test's fixed pedals show the same
+at 0.8 (one rear locks), while a full pedal from the start locks the fronts first ([1, 0,
+3, 2]): before the load moves forward the front brakes have about 1.6 times the torque the
+front tyres hold off at their rest loads, the rears about 0.75 times. A firm stop at 0.49
+g from 60 km/h puts 42 mm on the front wheels; their bump rubbers touch at 72 mm. A
+full-throttle start in 1st leaves the front wheels 1230 N of their 2560 N, 58 mm drooped.
+On a 40 m radius: understeer 0.84 deg/g over 0.1-0.3 g; roll 8.2 deg/g, inside the 4-9
+deg/g band set before running (the springs, bar and roll axis alone about 6, the tyres,
+the body's twist and the CG's sideways shift the rest); the rear jacks up 38 mm/g, a miss
+against the 40-100 mm/g band (hand 72 mm/g at small g); past 0.3 g the steer drops under
+Ackermann on the slow run up the circle (oversteer from about 0.35 g), while held steady
+at each level it stays 0.2-1.4 deg over Ackermann but for one level near neutral at 0.45
+g; the limit, 0.55 g, at the lower edge of the 0.55-0.80 g band: the high rear roll centre
+leaves the inner rear wheel little of its load, and the open differential gives the outer
+no more drive than the inner can take, so the inner wheel spins up and the bus drifts
+wide. Lift-off at 0.90 and 0.95 of that limit: the yaw rate rises at most 4 %, sideslip at
+most 5.2 deg, no spin, the rear settling as the gears' lift goes. Trail braking does not
+spin. With the first front springs (6.9 kN/m) the roll was 10.6 deg/g and the limit 0.49
+g, both misses; those springs were not chosen for any of these figures, nor are the
+present ones.
 
-Straight ahead with the steering held still the bus holds its line at part throttle; at
-full throttle near the top speed it wanders off in a slowly growing curve (the yaw rate
-doubling in about 12 s), from the hub gears' lift and the rear's positive camber with it:
-without the gears' reaction the same run holds (94 s). A driver corrects it without
-effort; the top speed run holds the heading.
+At the gross load the model trims its springs to the design height, as for every car; on
+the unladen bus's springs (`gross_load_on_the_unladen_springs`) the gross load settles the
+front 75 mm, onto its bump rubbers (2000 N more a wheel would take 102 mm on the springs
+alone), and the rear 84 mm; the front axle's tube then clears the road by 139 mm against
+224 unladen. No laden height of this model was found to compare with; a bus fully laden on
+its bump rubbers is a limitation of the rule's front rate and of the estimated bump gap,
+not a checked result.
 
-Limits: the swing line's direction, and with it the hub lift, the camber and the jacking,
-follows from three estimated figures (the plate's length, the joints' spacing and the
-plate's root out from the centreline); the front arms' length and the leaves' section are
-estimates too. The torsion bar's couple on the floor, the leaves' friction, the box's
+Straight ahead with the steering held still the bus holds its line at full and at part
+throttle, with and without the hub gears' reaction (the yaw rate does not grow in 20 s).
+With the first, soft front springs it wandered off at full throttle near the top speed in
+a slowly growing curve (the yaw rate doubling in about 12 s).
+
+Limits: the front spring rate is a design rule's, not a measurement: the car's weakest
+figure, and roll, the limit, the jacking and the front's travel follow it. The swing
+line's direction, and with it the hub lift, the camber and the jacking, follows from
+three estimated figures (the plate's length, the joints' spacing and the plate's root out
+from the centreline); the front arms' length and the bump rubbers' gaps are estimates
+too. The torsion bar's couple on the floor, the leaves' friction, the box's
 ratio curve and the steering damper are left out. In soft sand a clutch dropped at full
 throttle steps the rear loads up from 3.1 to 5.4 kN in 30 ms (the gears' reaction on the
 half-axles), which breaks the soil test's smoothness bounds (0.5 mm and 2 % a step) in
-that onset: 0.77 mm and 3 %, printed as a miss; the bounds hold after it. The torsion
+that onset: 0.81 mm and 3.3 %, printed as a miss; the bounds hold after it. The torsion
 units' reaction reaches the flexing frame as a force at the pivot node without its couple
-(front and rear); the flexing body's energy drift is printed only, as for the other cars.
+(front and rear); the flexing body's energy drift is printed only, as for the other cars
+(it gains up to 64 J now, 542 J with the soft front springs).
 
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
@@ -1276,7 +1323,8 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   from our meshes (at rest on the physics' wheel centres; over 3000 directions, the skin
   vertex furthest past the contact points and the tyres' centre planes), and points added
   in turn at the worst (a node pair and an offset to the skin, `BodyContact::skin`; no
-  new frame nodes, so masses and modes are as before; 20 pairs in all at most): hatchback
+  new frame nodes, so masses and modes are as before; 24 pairs in all at most, 20 before
+  the bus): hatchback
   4x4, 23.5 cm before, 7.2 cm left (front wing's top front corner, the front corner low,
   rear quarter's top rear corner, front panel); cup hatchback 17.7 cm, 10.1 left (front
   wing's top corner, bumper's front top and lower corner, rear quarter's top corner);
@@ -1285,11 +1333,17 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   rear wing's top rear corner, rear valance's lower edge, both bumpers' ends, the
   bonnet's front edge; to make room four of its frame points that lie 13 to 29 cm
   inside the others were given up: spring tower tops, scuttle ends, rear arch tops, C
-  pillar feet); the hatchback 4x4 and the saloon now use all 40 points (16 frame pairs
-  and 4 skin pairs; the saloon 14 and 6), the most `MAX_UNDER` allows. The saloon's
+  pillar feet); bus 18.2 cm, 3.9 left (the roof's front edge over the windscreen, both
+  bumpers' ends, the valance under the tail, the roof's front corner, the rear panel at
+  the engine lid, the roof's crown by its two ends: 8 pairs). The hatchback 4x4 and the
+  saloon use 40 points (16 frame pairs and 4 skin pairs; the saloon 14 and 6), the most
+  `MAX_UNDER` allowed before the bus; it is 48 since, for the bus's 16 and 8 (a bigger
+  fixed array; only the points a car lists are visited, so the other cars' results are
+  unchanged, the roadster's to the bit). The saloon's
   bonnet-edge pair is on the centreline, so its two points share one place: that spot is
   twice as stiff and carries twice the load of any other (40 kN), accepted as the bonnet
-  edge's one point. A skin point's force is applied at the skin to the body as a whole
+  edge's one point; the bus's roof front edge and the two ends of its crown are the
+  same. A skin point's force is applied at the skin to the body as a whole
   (its moment about the centre of mass is the skin's), but to the flexing frame at its
   node only, as a force without the moment of its offset (a simplification: the node's
   frame modes do not feel that lever, 0.16-0.48 m, and up to 0.57 m for the saloon's
@@ -1934,8 +1988,10 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   the roof and the four tyres below it, measured on the mesh
   (`outline_is_the_drawn_body`). The mirrors stand 0.10 m out past it on each side and
   touch nothing. The physics' `skin` points (the outer skin's points for the body's own
-  contact) are still empty for this car: they were left to be measured from this mesh
-  and have not been set, since that is a change to the physics with its own review.
+  contact) are measured from this mesh, as the other cars' (see the body contact notes):
+  eight pairs, three of them on the centreline; the skin stands at most 3.9 cm past the
+  contact points and tyres (it was 18.2 cm). If the mesh changes they are to be measured
+  again (`skin_points_where_the_drawn_body_is` holds the measured places).
 - The cabin (`cars/bus/cabin.rs`) is an original interior. Estimates, none from a
   drawing: the cab's floor 0.58 m and the load floor 0.50 m over the model's ground, the
   deck over the engine 0.98 m, the seat base 0.87 m, the eyes 0.75 m over the seat base
@@ -1954,12 +2010,22 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   in its splines, and no test has tried it on these two axles. The other common rows are
   listed as on every car and have not been tried one by one on this car's two new axle
   kinds beyond the registry's own test (each reaches the model within its range).
-- The self-test's figures differ from the physics tests' in two places, both as
-  measured: on the lot's 16 m circle the bus holds 0.59 g with the body's slip under 3
-  degrees and the run ends on its time limit, where the 40 m circle of the physics tests
-  gives 0.49 g; and a stamped full pedal from 60 km/h locks the front wheels 0.3 s
-  before the rear ones, where the slowly rising pedal of the physics tests locks the
-  rear ones first above about 0.75 g.
+- The self-test's figures and the physics tests' measure different things, so they are
+  not compared figure for figure. On the lot's 16 m circle the self-test's 0.69 g is the
+  sideways acceleration an accelerometer in the body reads (it includes g times the sine
+  of the roll, about 0.08 g at 4.5 deg) held within 1 m of the line with the body's slip
+  under 6 deg; the physics test's limit is the centripetal acceleration with the rear
+  wheels' slip under 0.15: 0.543 g on a 16 m circle, 0.554 g on 40 m (both printed by
+  `steady_state_cornering_and_jacking`). The roll term explains about half of the
+  difference; the rest is the two runs' different ends (the body's slip against the
+  rear wheels' slip). In braking the self-test stamps the pedal fully
+  at 60 km/h and counts a wheel locked at 50 % slip: the fronts lock first, at 0.21 s,
+  the rears at 0.47 and 0.59 s (before the load moves forward the front brakes have about
+  1.6 times what the front tyres hold off at rest, the rears about 0.75 times). The
+  physics tests hold each fixed pedal from the start (at full pedal the fronts lock
+  first too) and count a wheel locked when it has stopped; a pedal pressed from nothing
+  to full in 4 s takes a rear wheel past 50 % slip first, at 0.83 g
+  (`progressive_pedal_which_wheels_lock_first`).
 - The engine's voice: the firing frequency follows from four cylinders firing every 180
   degrees; the order weights (with a share at half the firing frequency for the unequal
   pipes of a flat four), the edge, the hiss and the pulse are chosen by analogy with the

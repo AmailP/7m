@@ -1305,7 +1305,7 @@ mod tests {
         assert!((get(&p, "front.torsion_rate") - bu::front_torsion_rate()).abs() < 1e-9);
         assert!((get(&p, "rear.torsion_rate") - bu::rear_torsion_rate()).abs() < 1e-9);
         assert!(
-            (bu::front_torsion_rate() - 538.0).abs() < 1.0,
+            (bu::front_torsion_rate() - 1539.0).abs() < 1.0,
             "{}",
             bu::front_torsion_rate()
         );
@@ -1316,7 +1316,7 @@ mod tests {
         );
         // (At the wheel, as the texts say: over the arm's length squared in front; behind,
         // over the plate's length squared and the wheel's motion ratio squared.)
-        assert!((bu::front_torsion_rate() / 0.28f64.powi(2) / 1e3 - 6.9).abs() < 0.1);
+        assert!((bu::front_torsion_rate() / 0.28f64.powi(2) / 1e3 - 19.6).abs() < 0.1);
         assert!(
             (bu::rear_torsion_rate() / 0.45f64.powi(2) / 1.28f64.powi(2) / 1e3 - 30.0).abs() < 1.5
         );
