@@ -631,6 +631,12 @@ fn run(args: Vec<String>) {
             .after(touch_view::track_touches),
         );
     }
+    // A browser on a Mac: keys pressed with Cmd are let go with it (`keymap`).
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(
+        PreUpdate,
+        keymap::release_cmd_chords.after(bevy::input::InputSystems),
+    );
     // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
     // gamepad messages.
     #[cfg(target_os = "ios")]

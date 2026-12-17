@@ -92,6 +92,29 @@ pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
     input.any_pressed(cmd_keys())
 }
 
+/// In a browser on an Apple system: a key pressed while Cmd is held is let go when Cmd
+/// is. Browsers there often send no key-up for a key released while Cmd is down, so R
+/// would stay held after Cmd-R and the next Cmd-R or R would not count as a press. (Runs
+/// after Bevy's keyboard input; the native macOS build gets its key-ups from winit.)
+#[cfg(target_arch = "wasm32")]
+pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
+    if !cmd_is_super() {
+        return;
+    }
+    if cmd_held(&input) {
+        let new: Vec<KeyCode> = input
+            .get_just_pressed()
+            .copied()
+            .filter(|k| !is_cmd_key(*k))
+            .collect();
+        held.extend(new);
+    } else {
+        for k in held.drain(..) {
+            input.release(k);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Throttle,
@@ -785,12 +808,21 @@ impl KeyMap {
     /// for a `cmd` binding; for a plain one, unless the modifier is held and some action
     /// has the same key with it (so Cmd-R does not also fire R).
     fn modifier_fits(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
-        let held = cmd_held(input);
+        let held = self.cmd_down(input);
         if b.cmd {
             held
         } else {
             !(held && self.owner(Bind::cmd(b.key)).is_some())
         }
+    }
+
+    /// Whether the command modifier is held as a modifier: a Ctrl or Cmd key that is bound
+    /// on its own to an action (a Ctrl handbrake) does not count, so holding it does not
+    /// turn R into Ctrl-R.
+    fn cmd_down(&self, input: &ButtonInput<KeyCode>) -> bool {
+        cmd_keys()
+            .into_iter()
+            .any(|k| input.pressed(k) && self.owner(k).is_none())
     }
 
     /// Any of the action's keys held (with its modifier).
@@ -1122,6 +1154,16 @@ mod tests {
         input.press(K::KeyR);
         assert!(m.just_pressed(&input, Action::Reset, |_| false));
         assert!(!m.just_pressed(&input, Action::Restart, |_| false));
+        // A Ctrl / Cmd key bound on its own (a Ctrl handbrake) is not the modifier: held,
+        // R is still R.
+        let mut h = KeyMap::default();
+        h.take_over(Action::Handbrake, 1, cmd).unwrap();
+        let mut input = ButtonInput::<KeyCode>::default();
+        input.press(cmd);
+        input.press(K::KeyR);
+        assert!(h.just_pressed(&input, Action::Reset, |_| false));
+        assert!(!h.just_pressed(&input, Action::Restart, |_| false));
+        assert!(h.pressed(&input, Action::Handbrake));
         // A binding with the modifier is its own: R and Cmd-R do not conflict.
         let mut m = KeyMap::default();
         assert_eq!(m.owner(Bind::cmd(K::KeyR)), Some((Action::Restart, 0)));

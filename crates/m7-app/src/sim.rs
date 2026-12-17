@@ -1116,8 +1116,10 @@ mod tests {
             && (a.2 - b.2).cos() > 0.0
     }
 
-    /// `--at` is this run's start: a car change, the restart key and a return to its scene
-    /// bring the car back there, not to the scene's own start; another scene has its own.
+    /// `--at` is this run's start: `set_car` (a run's car built at the start), the restart
+    /// key and a return to its scene bring the car back there, not to the scene's own
+    /// start; another scene has its own. (The player's car change keeps the car where it
+    /// is: `a_car_change_keeps_the_car_in_place`.)
     #[test]
     fn the_chosen_start_survives_a_car_change() {
         let mut sim = Sim::new();

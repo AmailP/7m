@@ -45,8 +45,9 @@ its default setup, set down on the ground there (on a road scene and in the plac
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
 road scene it stays where it was, not moved to a lane as R moves it). The cones stay as
 they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) still
-takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends: the new car starts a
-fresh one from the start line or box. The choice made in the game is remembered for the next start
+takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends; the new car stays
+where it is, and its run starts afresh when it crosses the start line or leaves the
+start box. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -415,7 +416,7 @@ Through the gate in the middle of the parking lot's west wall (turn round from t
 box) lies an off-road training area, with every kind of ground and slope side by side so
 you can try a car on each and compare. `--at offroad` starts outside the gate, `--at`
 with a piece's name (below) just before that piece, facing into it. R puts the car back
-on its wheels where it is (on a slope too), Cmd-R (Ctrl-R) back in the lot.
+on its wheels where it is (on a slope too), Cmd-R (Ctrl-R) back to the start.
 
 Leaving the gate you face west across a gravel yard. Straight ahead are the surface
 strips, beyond them the slope ramps; to the right (north) the side slopes, the axle
@@ -675,7 +676,9 @@ Space, the arrows, [ ], Home and End work the replay (see
 
 Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
 command key held; R alone stays the reset where you are, and does not also fire while Cmd
-or Ctrl is held). In the browser it is Cmd-R on a Mac and Ctrl-R elsewhere, and
+or Ctrl is held). A Ctrl or Cmd key that you have bound on its own to an action (a Ctrl
+handbrake, say) is that action's key and not the modifier: holding it, R is still R;
+use the other Ctrl or Cmd key for Ctrl-R. In the browser it is Cmd-R on a Mac and Ctrl-R elsewhere, and
 Backspace as well: the game keeps the browser from reloading the page on Cmd-R or Ctrl-R
 while the game has the keyboard, but a browser that keeps those keys for itself would
 reload, so Backspace is there for those. Back to the start was Backspace on its own until
