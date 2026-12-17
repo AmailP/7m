@@ -735,15 +735,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             spec::Outline::Circle => format!("drivable area {}: a circle of {:.0} m round the place ({:.2} km2) grown by {:.0} m", a.name, sa.radius, km2, sa.grow),
         });
     }
-    let arms: Vec<network::ArmBox> = spec
+    let arms: Vec<network::ArmEnds> = spec
         .arms
         .iter()
-        .map(|a| {
-            let (p, q) = (frame.latlon_to_local(a.ends[0][0], a.ends[0][1]), frame.latlon_to_local(a.ends[1][0], a.ends[1][1]));
-            network::ArmBox { name: a.name.into(), road_ref: a.road_ref.into(), bbox: [p[0].min(q[0]) - 30.0, p[0].max(q[0]) + 30.0, p[1].min(q[1]) - 30.0, p[1].max(q[1]) + 30.0] }
-        })
+        .map(|a| network::ArmEnds { name: a.name.into(), road_ref: a.road_ref.into(), ends: [frame.latlon_to_local(a.ends[0][0], a.ends[0][1]), frame.latlon_to_local(a.ends[1][0], a.ends[1][1])] })
         .collect();
-    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms);
+    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
     if !arms.is_empty() {
         let on: Vec<&network::LinkLine> = lines.iter().filter(|l| l.arm > 0.0).collect();
         report.push(format!(

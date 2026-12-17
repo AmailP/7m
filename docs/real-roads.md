@@ -313,7 +313,10 @@ and north towards Dro, 10.1 km between the end barriers, with the streets of Riv
 (104 streets, 6.7 km) and the lake road from Riva to Torbole: the SS240 from Riva's Largo
 Bensheim roundabout along the shore (Viale Rovereto), through the two tunnels under the
 foot of Monte Brione (109 and 246 m), along Via Gardesana, over the Sarca and through
-Torbole to the roundabout where the east shore road leaves it, 4.0 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
+Torbole to the roundabout where the east shore road leaves it, 4.0 km. From there the
+SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Nago, 2.1 km,
+and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
+bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
 club on the lake shore, facing north. `7m --scene busa` starts there once the scene is
 baked; it is not published and not in the packages.
 
@@ -354,11 +357,12 @@ baked; it is not published and not in the packages.
 - `Start::On`: the start on a named street off the route, by place, compass bearing and
   OSM way.
 - `arms`: other numbered roads built whole. The baker cuts every road joining the route
-  260 m from it; an arm names a road number and two places, and the ways carrying that
-  number inside the box the places span are built however far from the route they are (a
-  number in a list such as `SS240;SS249` counts), with their own side roads to 260 m. An
-  arm is not one ribbon like the route: it is the chain of ribbons its OSM ways make,
-  joined by junction surfaces, and has no kilometre readout. The lake road is 30 ribbons.
+  260 m from it; an arm names a road number and two places, and the stretch of the ways
+  carrying that number between the places (going along those ways only; a number in a
+  list such as `SS240;SS249` counts, and so do both carriageways of a divided stretch) is
+  built however far from the route it is, with its own side roads to 260 m. An arm is not
+  one ribbon like the route: it is the chain of ribbons its OSM ways make, joined by
+  junction surfaces, and has no kilometre readout. The three arms are 47 ribbons, 11.1 km.
 
 **Baking**: `cargo run --release -p m7-scene --bin m7-bake -- --scene busa` takes about
 two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (83 MB).
@@ -407,9 +411,9 @@ height, still to the centimetre) and the coarse grid holds 32 bits.
 - The rivers are still drawn as dry gravel beds, the Sarca included: under the lake
   road's bridge at Torbole it is a wide pale strip where the river should be.
 - The look is the Sicilian one: ground colours, trees and house colours are not adapted.
-- Only Riva's centre has drivable streets; Arco's and Torbole's streets and the other
-  numbered roads (the SS240 up to Nago, the SS421 to Tenno, the SS249 down the east shore
-  and to Arco) are not built beyond 260 m from the route and the lake road.
+- Only Riva's centre has drivable streets; the streets of Arco, Torbole and Nago and the
+  other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
+  shore and Via Linfano to Arco) are not built beyond 260 m from the route and the arms.
 - The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
   how they look along the roads has not been checked.
 - No parking rows, no hand-placed features, no village drives, no frame-rate figure.

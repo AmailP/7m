@@ -604,19 +604,42 @@ pub struct LinkLine {
     pub max_grade: Option<f64>,
 }
 
-/// A numbered road built whole between two places (`spec::Arm`): the ways carrying its
-/// number inside a box are followed whatever their distance from the route.
-pub struct ArmBox {
+/// A numbered road built whole between two places (`spec::Arm`): the stretch of the ways
+/// carrying its number between the places is followed whatever its distance from the route.
+pub struct ArmEnds {
     pub name: String,
     pub road_ref: String,
-    /// [x_min, x_max, z_min, z_max] in the local frame.
-    pub bbox: [f64; 4],
+    /// The two places, in the local frame.
+    pub ends: [P2; 2],
 }
 
-impl ArmBox {
-    /// Whether a way carries the arm's number (alone or in a `;` list) with `mid` in its box.
-    fn holds(&self, w: &Way, mid: P2) -> bool {
-        mid[0] >= self.bbox[0] && mid[0] <= self.bbox[1] && mid[1] >= self.bbox[2] && mid[1] <= self.bbox[3] && w.tag("ref").is_some_and(|r| r.split(';').any(|x| x.trim() == self.road_ref))
+/// An edge lies between an arm's two places when going through it lengthens the way from
+/// one to the other, along the numbered ways only, by no more than this [m]: the other
+/// carriageway of a divided stretch and the far half of a roundabout are part of the arm.
+const ARM_SLACK: f64 = 150.0;
+
+impl ArmEnds {
+    fn carries(&self, w: &Way) -> bool {
+        w.tag("ref").is_some_and(|r| r.split(';').any(|x| x.trim() == self.road_ref))
+    }
+
+    /// The edges of `net` on the arm: those of the ways carrying its number (alone or in a
+    /// `;` list) that lie between the numbered nodes nearest its two places (see
+    /// `ARM_SLACK`). None when the number does not run from one to the other.
+    pub fn edges(&self, net: &Net, ways: &[Way]) -> Option<Vec<bool>> {
+        let on: Vec<bool> = net.edges.iter().map(|e| self.carries(&ways[e.way])).collect();
+        let nearest = |p: P2| (0..net.nodes.len()).filter(|&v| net.adj[v].iter().any(|&e| on[e])).min_by(|&a, &b| dist(net.nodes[a], p).total_cmp(&dist(net.nodes[b], p)));
+        let (a, b) = (nearest(self.ends[0])?, nearest(self.ends[1])?);
+        let along = |e: usize, _: bool| on[e];
+        let (da, _) = net.dijkstra(a, &along);
+        let (db, _) = net.dijkstra(b, &along);
+        if !da[b].is_finite() {
+            return None;
+        }
+        Some((0..net.edges.len()).map(|ei| {
+            let e = &net.edges[ei];
+            on[ei] && (da[e.a] + e.len + db[e.b]).min(da[e.b] + e.len + db[e.a]) <= da[b] + ARM_SLACK
+        }).collect())
     }
 }
 
@@ -625,7 +648,7 @@ pub const NAMED_MAX_GRADE: f64 = 0.12;
 
 /// Links and side roads connected to the route near `centre` (within `near` of it),
 /// followed up to path distance `reach` from the route.
-pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64], arms: &[ArmBox]) -> Vec<LinkLine> {
+pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64], arms: &[ArmEnds]) -> Result<Vec<LinkLine>, String> {
     let route_ids: Vec<u64> = route.ways.clone();
     let in_area = |p: P2| areas.iter().any(|a| a.contains(p));
     // Streets inside an area, then streets sharing a node with those (leaving the area).
@@ -673,7 +696,13 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
     let inside_node: Vec<bool> = (0..net.nodes.len()).map(|v| net.adj[v].iter().any(|&e| ins[e] && !is_route(e))).collect();
     // Edges of an arm, and edges that cost nothing: inside an area or on an arm (the reach
     // counts from an arm as it does from the route).
-    let arm: Vec<bool> = net.edges.iter().map(|e| !arms.is_empty() && arms.iter().any(|a| a.holds(&ways[e.way], line::resample_n(&e.pts, 2)[1]))).collect();
+    let mut arm = vec![false; net.edges.len()];
+    for a in arms {
+        let on = a.edges(&net, ways).ok_or(format!("arm {} {}: no ways with that number run from one of its places to the other", a.road_ref, a.name))?;
+        for (x, y) in arm.iter_mut().zip(on) {
+            *x |= y;
+        }
+    }
     let free: Vec<bool> = (0..net.edges.len()).map(|e| ins[e] || arm[e]).collect();
     let route_node: Vec<bool> = (0..net.nodes.len()).map(|v| net.adj[v].iter().any(|&e| is_route(e))).collect();
     // Multi-source Dijkstra from route nodes near the centre line, over link edges.
@@ -915,24 +944,41 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             }
         })
     });
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
 mod arm_tests {
     use super::*;
 
-    /// An arm holds the ways with its number (alone or in a list) inside its box.
+    /// An arm is the numbered road between its two places: both carriageways of a divided
+    /// stretch, not the road beyond the places, not a road with another number.
     #[test]
-    fn an_arm_holds_its_number_inside_its_box() {
-        let arm = ArmBox { name: "a".into(), road_ref: "SS240".into(), bbox: [0.0, 100.0, -50.0, 50.0] };
-        let way = |r: &str| Way { id: 1, tags: vec![("highway".into(), "primary".into()), ("ref".into(), r.into())], pts: vec![[0.0, 0.0], [10.0, 0.0]] };
-        assert!(arm.holds(&way("SS240"), [50.0, 0.0]));
-        assert!(arm.holds(&way("SS240;SS249"), [50.0, 0.0]));
-        assert!(arm.holds(&way("SS249; SS240"), [50.0, 0.0]));
-        assert!(!arm.holds(&way("SS240dir"), [50.0, 0.0]));
-        assert!(!arm.holds(&way("SS249"), [50.0, 0.0]));
-        assert!(!arm.holds(&way("SS240"), [150.0, 0.0]));
-        assert!(!arm.holds(&Way { id: 2, tags: vec![("highway".into(), "primary".into())], pts: vec![[0.0, 0.0], [10.0, 0.0]] }, [50.0, 0.0]));
+    fn an_arm_is_its_road_between_its_places() {
+        let way = |id: u64, r: &str, pts: &[P2]| Way { id, tags: vec![("highway".into(), "primary".into()), ("ref".into(), r.into())], pts: pts.to_vec() };
+        let ways = vec![
+            // West of the first place, the stretch between the places (bowing 400 m north,
+            // with a divided part), east of the second place.
+            way(1, "SS240", &[[-500.0, 0.0], [0.0, 0.0]]),
+            way(2, "SS240", &[[0.0, 0.0], [300.0, -400.0], [600.0, 0.0]]),
+            way(3, "SS240;SS249", &[[600.0, 0.0], [700.0, -8.0], [800.0, 0.0]]),
+            way(4, "SS249; SS240", &[[600.0, 0.0], [700.0, 8.0], [800.0, 0.0]]),
+            way(5, "SS240", &[[800.0, 0.0], [1000.0, 0.0]]),
+            way(6, "SS240", &[[1000.0, 0.0], [1500.0, 0.0]]),
+            // Other numbers leaving it.
+            way(7, "SS240dir", &[[300.0, -400.0], [300.0, -900.0]]),
+            way(8, "SS249", &[[800.0, 0.0], [800.0, 500.0]]),
+        ];
+        let pick: Vec<usize> = (0..ways.len()).collect();
+        let net = Net::new(&ways, &pick);
+        let arm = ArmEnds { name: "a".into(), road_ref: "SS240".into(), ends: [[5.0, 10.0], [995.0, -10.0]] };
+        let on = arm.edges(&net, &ways).unwrap();
+        let ids: std::collections::BTreeSet<u64> = (0..net.edges.len()).filter(|&e| on[e]).map(|e| ways[net.edges[e].way].id).collect();
+        assert_eq!(ids.into_iter().collect::<Vec<_>>(), [2, 3, 4, 5]);
+        // A number that does not join the two places.
+        let none = ArmEnds { name: "n".into(), road_ref: "SS240dir".into(), ends: [[0.0, 0.0], [1000.0, 0.0]] };
+        assert!(none.edges(&net, &ways).is_some_and(|on| on.iter().filter(|x| **x).count() <= 1));
+        let gone = ArmEnds { name: "g".into(), road_ref: "SS1".into(), ends: [[0.0, 0.0], [1000.0, 0.0]] };
+        assert!(gone.edges(&net, &ways).is_none());
     }
 }
