@@ -1007,6 +1007,11 @@ mod tests {
         );
         assert!(e.contains("X,Z[,YAW_DEG]"), "{e}");
         assert!(sim.start_at.is_none());
+        // The lot's own names are the training area's start points.
+        assert!(e.contains("offroad"), "{e}");
+        assert_eq!(sim.set_start("twister").unwrap(), "twister");
+        // A list of one, to check the error names exactly what the scene knows.
+        sim.layout.starts.clear();
         sim.layout
             .starts
             .push(("North Corner".into(), [40.0, 30.0], 1.0));

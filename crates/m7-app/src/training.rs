@@ -836,8 +836,7 @@ impl Area {
         if name == "offroad" {
             return Some(([WALL_X - 6.0, 0.0], std::f64::consts::PI));
         }
-        let key = name.strip_prefix("offroad-").unwrap_or(&name);
-        self.piece(key).map(|p| p.start())
+        self.piece(&name).map(|p| p.start())
     }
 
     /// Every start point name.
@@ -1126,7 +1125,6 @@ mod tests {
             assert_eq!(a.height(p[0], p[1]), 0.0, "{name} starts on flat ground");
             assert_eq!(yaw, std::f64::consts::PI);
         }
-        assert_eq!(a.start("offroad-ramp-20"), a.start("ramp-20"));
         assert!(a.start("nowhere").is_none());
     }
 
