@@ -51,26 +51,33 @@ Packages:
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
   self-test on Windows.
-- Pull requests into main get one Linux ARM job, `.github/workflows/ci.yml`: the
-  workspace build with warnings as errors, the tests, the self-test (its last line must
-  be `SELFTEST PASSED`) and a check that the web build compiles. It fetches the scene
-  pack first (`scripts/fetch-scenes.sh`), so the tests that drive on the baked road run
-  there; without the scene they pass without doing anything. A newer push cancels the
-  run in progress; it never runs on a schedule. It also runs on main for a push that
-  changes `Cargo.lock` or the workflow, to save the build cache where every pull request
-  can read it (a cache saved by a pull request is read by that pull request alone);
-  that cache is missing after a new stable Rust, after a week in which nothing read it
-  or when the run on main failed, and the workflow is then started by hand on main.
+- Pull requests into main get two Linux ARM jobs side by side,
+  `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
+  job builds the game with warnings as errors, runs its tests and the self-test (its
+  last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
+  the scene crate and the MCP server, with warnings as errors too, and checks that the
+  web build compiles. Both fetch the scene pack first (`scripts/fetch-scenes.sh`),
+  so the tests that drive on the baked road run there; without the scene they pass
+  without doing anything. A newer push cancels the run in progress; it never runs on a
+  schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
+  to save the build cache where every pull request can read it (a cache saved by a pull
+  request is read by that pull request alone); that cache is missing after a new stable
+  Rust, after a week in which nothing read it or when the run on main failed, and the
+  workflow is then started by hand on main.
   What it does not cover, and stays a local run before a push:
   - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
     library differs in the last digits): run it on a Mac;
+  - one scene test, `chunk_terrain_tiles_its_square`, which fails on Linux for a like
+    reason (the terrain cut at a bend of a retaining wall is decided by the last digit
+    of a distance) until that cut is made independent of it;
   - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
     the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
-  Cost at list price ($0.005 a minute), before the scene was fetched: about 26 min cold
-  ($0.13), about 20 min with the cache ($0.10).
+
+  Cost at list price ($0.005 a minute, the two jobs' minutes added up): about $0.15 a
+  run (estimate from the single job's step times: 13 to 20 min and 13 min side by side).
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
