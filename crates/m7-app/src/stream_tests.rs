@@ -65,6 +65,61 @@ fn tops(b: &MeshBuilder) -> Vec<[Vec3; 3]> {
         .collect()
 }
 
+/// The highest of the triangles' surfaces over a point (xz), bucketed in 4 m cells from
+/// `o` (the terrain mesh as built).
+struct MeshHeight {
+    o: [f64; 2],
+    cells: HashMap<(i64, i64), Vec<[[f64; 3]; 3]>>,
+}
+
+impl MeshHeight {
+    fn new(tris: &[[Vec3; 3]], o: [f64; 2]) -> MeshHeight {
+        let mut cells: HashMap<(i64, i64), Vec<[[f64; 3]; 3]>> = HashMap::new();
+        for tri in tris {
+            let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
+            let (xa, xb) = (
+                q.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min),
+                q.iter().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
+            );
+            let (za, zb) = (
+                q.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min),
+                q.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max),
+            );
+            for i in ((xa - o[0]) / 4.0).floor() as i64..=((xb - o[0]) / 4.0).floor() as i64 {
+                for k in ((za - o[1]) / 4.0).floor() as i64..=((zb - o[1]) / 4.0).floor() as i64 {
+                    cells.entry((i, k)).or_default().push(q);
+                }
+            }
+        }
+        MeshHeight { o, cells }
+    }
+
+    fn at(&self, x: f64, z: f64) -> Option<f64> {
+        let key = (
+            ((x - self.o[0]) / 4.0).floor() as i64,
+            ((z - self.o[1]) / 4.0).floor() as i64,
+        );
+        let mut best: Option<f64> = None;
+        for q in self.cells.get(&key)? {
+            let d = (q[1][0] - q[0][0]) * (q[2][2] - q[0][2])
+                - (q[2][0] - q[0][0]) * (q[1][2] - q[0][2]);
+            if d.abs() < 1e-9 {
+                continue;
+            }
+            let w1 =
+                ((x - q[0][0]) * (q[2][2] - q[0][2]) - (q[2][0] - q[0][0]) * (z - q[0][2])) / d;
+            let w2 =
+                ((q[1][0] - q[0][0]) * (z - q[0][2]) - (x - q[0][0]) * (q[1][2] - q[0][2])) / d;
+            let w0 = 1.0 - w1 - w2;
+            if w0 > -1e-6 && w1 > -1e-6 && w2 > -1e-6 {
+                let y = w0 * q[0][1] + w1 * q[1][1] + w2 * q[2][1];
+                best = Some(best.map_or(y, |b: f64| b.max(y)));
+            }
+        }
+        best
+    }
+}
+
 /// Coverage counts of sample points (x0 + (i + fx) step, z0 + (k + fz) step) by the
 /// triangles' xz projections (+ `off`); points within 1e-6 of an edge are marked -1
 /// (ambiguous, ignored).
@@ -230,7 +285,7 @@ fn chunk_terrain_tiles_its_square() {
                 if p[0] < ext[0] || p[0] > ext[1] || p[1] < ext[2] || p[1] > ext[3] {
                     continue;
                 }
-                let y = road_view::terrain_y(t, sh, p[0], p[1]);
+                let y = road_view::drawn_y(t, sh, p[0], p[1]);
                 let v = road_view::v3(p[0], y, p[1]);
                 match verts.get(&(v.x.to_bits(), v.z.to_bits())) {
                     Some(&yb) => assert_eq!(
@@ -588,6 +643,12 @@ fn streaming_keeps_up_at_200_kmh() {
             st.worst_margin * speed,
             st.worst_at,
         );
+        // (the terrain pieces' memos are bounded: `road_view::MEMO_GEN`)
+        let (entries, bytes) = road_view::memo_size(sh);
+        eprintln!(
+            "  LOD memos after it: {entries} entries, about {:.1} MB",
+            bytes as f64 / 1e6
+        );
         assert!(st.rebases > 10);
         assert_eq!(st.misses, 0, "chunks not shown in time");
         assert!(st.worst_margin > 0.0);
@@ -698,7 +759,7 @@ fn check_seam(
                 continue;
             }
             seam += 1;
-            let want = road_view::v3(x, road_view::terrain_y(t, sh, x, z), z);
+            let want = road_view::v3(x, road_view::drawn_y(t, sh, x, z), z);
             assert_eq!(
                 p.y.to_bits(),
                 want.y.to_bits(),
@@ -733,7 +794,7 @@ fn check_seam(
                     }
                 };
                 let lin = at(a) + (at(a + 64.0) - at(a)) * f;
-                old = old.max((lin - road_view::terrain_y(t, sh, p[0], p[1])).abs());
+                old = old.max((lin - road_view::drawn_y(t, sh, p[0], p[1])).abs());
             }
         }
     }
@@ -857,79 +918,221 @@ fn seam_colours_match() {
     assert!(mean < 0.05, "mean colour step {mean}");
 }
 
-/// What `low` quality submits in the main pass around a point, from the scene data alone
-/// (no window): the chunks within the `low` load radius whose square meets the chase
-/// camera's horizontal view (the 62 deg vertical field of view at 16:9 is about 95 deg
-/// across; 110 deg is taken), and of those the draw groups within their visibility range.
-/// Returns (mesh draws, triangles). The terrain is counted at its full resolution (`low`
-/// coarsens it away from the roads by itself), so this errs on the high side.
-fn low_view_load(
-    road: &RoadScene,
-    sh: &road_view::Shared,
-    p: [f64; 2],
-    dir: [f64; 2],
-    cache: &mut HashMap<Key, Vec<(u8, usize)>>,
-) -> (usize, usize) {
-    let preset = crate::quality::Preset::Low;
-    let (load, _) = preset.radii();
-    // The chase camera's 60 degrees vertical at 16:9: 45.7 degrees each side.
-    let half = 46f64.to_radians();
-    let mut draws = 0;
-    let mut tris = 0;
-    for k in wanted_from(grid_box(road), p[0], p[1], load, p) {
-        // In view when a point of the square's edges (every 32 m) is within the wedge (or
-        // the camera is inside it).
-        let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
-        let pts: Vec<[f64; 2]> = (0..8)
-            .flat_map(|i| {
-                let u = i as f64 * 32.0;
-                [
-                    [x0 + u, z0],
-                    [x0 + CHUNK, z0 + u],
-                    [x0 + CHUNK - u, z0 + CHUNK],
-                    [x0, z0 + CHUNK - u],
-                ]
-            })
-            .collect();
-        let inside = dist_to(k, p[0], p[1]) == 0.0;
-        let seen = inside
-            || pts.iter().any(|q| {
-                let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
-                let l = dx.hypot(dz).max(1e-9);
-                ((dx * dir[0] + dz * dir[1]) / l).acos() <= half
-            });
-        if !seen {
-            continue;
-        }
-        let groups = cache.entry(k).or_insert_with(|| {
-            merge_groups(road_view::build_chunk(road, sh, k))
-                .into_iter()
-                .map(|(g, _, n)| (g, n))
-                .collect()
-        });
-        for &(g, n) in groups.iter() {
-            if let Some(r) = preset.range(g) {
-                // The visibility range's far end, measured to the chunk's square.
-                if dist_to(k, p[0], p[1]) > (r + 240.0) as f64 {
-                    continue;
-                }
+/// A chunk draw group as the renderer culls it: (draw group, triangles, its bounding box
+/// on the ground in world coordinates: x0, z0, x1, z1).
+type GroupBox = (u8, usize, [f64; 4]);
+
+/// The draw groups of chunk `k` on `low`, with their meshes' bounding boxes (what Bevy's
+/// frustum culling and the visibility ranges, `use_aabb`, are measured against).
+fn group_boxes(road: &RoadScene, sh: &road_view::Shared, k: Key) -> Vec<GroupBox> {
+    let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+    merge_groups(road_view::build_chunk(road, sh, k))
+        .into_iter()
+        .filter_map(|(g, m, n)| {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) =
+                m.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                return None;
+            };
+            // (A mesh without vertices has no box and is not drawn.)
+            let mut r = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for v in pos {
+                let (x, z) = (x0 + v[0] as f64, z0 + v[2] as f64);
+                r = [r[0].min(x), r[1].min(z), r[2].max(x), r[3].max(z)];
             }
-            draws += 1;
-            tris += n;
-        }
-    }
-    // The far field (one draw, about 20 k triangles in view on `low`).
-    (draws + 1, tris + FAR_LOW_TRIS)
+            (!pos.is_empty()).then_some((g, n, r))
+        })
+        .collect()
 }
 
-/// The far field's triangles in view on `low` (the bench's "other": far field and car).
-const FAR_LOW_TRIS: usize = 20_000;
+/// Builds the draw groups of `keys` not in `cache` on all cores (`low` geometry).
+fn build_boxes(
+    road: &RoadScene,
+    sh: &road_view::Shared,
+    keys: Vec<Key>,
+    cache: &mut HashMap<Key, Vec<GroupBox>>,
+) {
+    let keys: Vec<Key> = keys
+        .into_iter()
+        .filter(|k| !cache.contains_key(k))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out = Mutex::new(Vec::new());
+    let n = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|sc| {
+        for _ in 0..n {
+            sc.spawn(|| {
+                road_view::LOW_HERE.with(|c| c.set(true));
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&k) = keys.get(i) else { break };
+                    let b = group_boxes(road, sh, k);
+                    out.lock().unwrap().push((k, b));
+                }
+            });
+        }
+    });
+    cache.extend(out.into_inner().unwrap());
+}
 
-/// The `low` preset's per-frame budget in the main pass, checked without a window at every
-/// named place on the route (the villages and Cefalù included) and every 2 km between,
-/// looking both ways along the road. `low` draws no shadows, so the main pass is all. The
-/// count is pessimistic: a chunk group counts whole once any of it is in view.
-/// `cargo test --release -p m7-app low_quality_budget -- --nocapture` prints the table.
+/// Whether the box `r` (x0, z0, x1, z1) meets the camera's horizontal view: the wedge of
+/// half-angle `half` from `cam` along `dir` (unit). Exact for a box and an unbounded
+/// wedge: the camera inside the box, a corner inside the wedge, or an edge ray through
+/// the box.
+fn wedge_meets(cam: [f64; 2], dir: [f64; 2], half: f64, r: [f64; 4]) -> bool {
+    if (r[0]..=r[2]).contains(&cam[0]) && (r[1]..=r[3]).contains(&cam[1]) {
+        return true;
+    }
+    let cos_half = half.cos();
+    let corners = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+    if corners.iter().any(|q| {
+        let (dx, dz) = (q[0] - cam[0], q[1] - cam[1]);
+        (dx * dir[0] + dz * dir[1]) >= cos_half * dx.hypot(dz)
+    }) {
+        return true;
+    }
+    [half, -half].iter().any(|&a| {
+        let d = [
+            dir[0] * a.cos() - dir[1] * a.sin(),
+            dir[0] * a.sin() + dir[1] * a.cos(),
+        ];
+        // Slab test of the ray cam + t d (t >= 0) against the box.
+        let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+        for j in 0..2 {
+            let (lo, hi) = (r[j], r[j + 2]);
+            if d[j].abs() < 1e-12 {
+                if cam[j] < lo || cam[j] > hi {
+                    return false;
+                }
+            } else {
+                let (a, b) = ((lo - cam[j]) / d[j], (hi - cam[j]) / d[j]);
+                t0 = t0.max(a.min(b));
+                t1 = t1.min(a.max(b));
+            }
+        }
+        t0 <= t1
+    })
+}
+
+/// One position of a `low` drive: road position s [m], mesh draws and triangles of the
+/// chunks in the main pass, and the triangles by draw group.
+struct LowView {
+    s: f64,
+    draws: usize,
+    tris: usize,
+    by: [usize; 32],
+}
+
+/// What `low` quality draws in the main pass on a drive along road 0 (every 2 m, one
+/// way), counted the way `--bench` counts it, from the scene data alone (no window):
+/// - the chunks loaded: those within the `low` load radius at the start, then every chunk
+///   entering the load radius, dropped beyond the unload radius (`Plan`'s hysteresis,
+///   with instant builds: never fewer than the game has);
+/// - the chase camera, `chase_back` behind the car (the longest of the cars), looking
+///   along the road; its horizontal view from the 62 degree vertical field of view at
+///   16:9 (`camera.rs`, the `low` view's 1280x720): atan(tan 31 deg x 16/9) = 46.9 deg
+///   each side, against each draw group's mesh bounding box (the frustum culling);
+/// - the visibility ranges as the game sets them (`stream::style_chunk_entity`: drawn
+///   up to `range + 240 m` from the camera to the box's centre), measured on the ground
+///   (never longer than the 3D distance, so never fewer groups than the game draws).
+///
+/// Errs high: no frustum top or bottom, no far plane, chunks built at once.
+fn low_drive(
+    road: &RoadScene,
+    sh: &road_view::Shared,
+    forward: bool,
+    cache: &mut HashMap<Key, Vec<GroupBox>>,
+) -> Vec<LowView> {
+    let preset = crate::quality::Preset::Low;
+    let (load, unload) = preset.radii();
+    let t = road.terrain.as_ref();
+    let grid = grid_box(road);
+    let len = t.road_length(0);
+    let back = crate::cars::CarKind::ALL
+        .iter()
+        .map(|c| c.camera().chase_back as f64)
+        .fold(0.0, f64::max);
+    let half = (31f64.to_radians().tan() * 16.0 / 9.0).atan();
+    // The loaded chunks along the drive (first pass), then their groups (built once).
+    let step = 2.0;
+    let mut loaded: BTreeSet<Key> = BTreeSet::new();
+    let mut at: Vec<(f64, [f64; 2], [f64; 2], Vec<Key>)> = Vec::new();
+    let mut s = if forward { 0.0 } else { len };
+    while (0.0..=len).contains(&s) {
+        let (p, yaw, _) = t.road_point(0, s, 0.0);
+        let y = if forward {
+            yaw
+        } else {
+            yaw + std::f64::consts::PI
+        };
+        let dir = [y.cos(), -y.sin()];
+        loaded.extend(wanted_from(grid, p[0], p[1], load, p));
+        loaded.retain(|k| dist_to(*k, p[0], p[1]) <= unload);
+        let cam = [p[0] - dir[0] * back, p[1] - dir[1] * back];
+        at.push((s, cam, dir, loaded.iter().copied().collect()));
+        s += if forward { step } else { -step };
+    }
+    let all: BTreeSet<Key> = at.iter().flat_map(|a| a.3.iter().copied()).collect();
+    build_boxes(road, sh, all.into_iter().collect(), cache);
+    at.into_iter()
+        .map(|(s, cam, dir, keys)| {
+            let mut v = LowView {
+                s,
+                draws: 0,
+                tris: 0,
+                by: [0; 32],
+            };
+            for k in keys {
+                for &(g, n, r) in &cache[&k] {
+                    if let Some(range) = preset.range(g) {
+                        let c = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+                        if (c[0] - cam[0]).hypot(c[1] - cam[1]) > (range + 240.0) as f64 {
+                            continue;
+                        }
+                    }
+                    if !wedge_meets(cam, dir, half, r) {
+                        continue;
+                    }
+                    v.draws += 1;
+                    v.tris += n;
+                    v.by[(g as usize).min(31)] += n;
+                }
+            }
+            v
+        })
+        .collect()
+}
+
+/// Everything else the bench counts in the main pass on `low` (its "other": the far
+/// field, the car, smoke and marks): 23 k at the worst frame of both bench runs of
+/// 2026-12-16 at Cefalù, on main and on 6962626 (measured; the far field alone was
+/// 19.6-20.3 k triangles by the streaming log). The far field's and the car's draws are
+/// left out of the draw count (far below its budget).
+const OTHER_LOW_TRIS: usize = 23_000;
+
+/// The stretch of road 0 the `low` bench drives, towards Tusa [m]: the bench's
+/// autodrive passed s 26 443, 26 310 and 26 181 at 10, 20 and 30 s (bench runs of
+/// 2026-12-16), from about 26 570 at the start; widened to 26 100-26 700.
+const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
+
+/// The `low` preset's per-frame budget in the main pass (`low` draws no shadows), counted
+/// without a window the way `--bench` counts it (`low_drive`) on a drive along the whole
+/// route both ways, every 2 m. Checked against the bench at Cefalù: on 6962626 the
+/// bench's worst frame had 303.2 k (terrain, group 0, 162 k; road 33 k; group 2 22 k;
+/// trees 20 k; buildings 35 k; other 23 k) and this count 302.4 k on the same stretch,
+/// every group within 1 k.
+///
+/// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
+/// 360 k; the worst view is in Cefalù, about 345.5 k at s 27 028 towards Tusa). The target
+/// (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre over it is
+/// printed with its margin (only Cefalù, km 26-27). The bench's drive (`BENCH_DRIVE`) is
+/// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
+/// low_quality_budget -- --nocapture` prints the worst of every kilometre.
 #[test]
 fn low_quality_budget() {
     let Some((road, sh)) = scene() else {
@@ -937,56 +1140,87 @@ fn low_quality_budget() {
         return;
     };
     road_view::LOW_HERE.with(|c| c.set(true));
-    let t = road.terrain.as_ref();
-    let ss = t.samples(0);
-    let (s0, s1) = (
-        ss.first().map_or(0.0, |q| q.s) + 100.0,
-        ss.last().map_or(0.0, |q| q.s) - 100.0,
-    );
-    let mut at: Vec<(String, f64)> = road
-        .scene
-        .places
-        .iter()
-        .map(|p| (p.name.clone(), p.s))
-        .collect();
-    let mut s = s0;
-    while s < s1 {
-        at.push((format!("km {:.0}", s / 1000.0), s));
-        s += 2000.0;
-    }
+    let target = crate::bench::BUDGET_TRIS_TARGET as usize;
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    let mut over_target: Vec<String> = Vec::new();
     let mut cache = HashMap::new();
-    let mut tri_at: Vec<(String, usize)> = Vec::new();
-    let (mut worst_d, mut worst_t) = ((0, String::new()), (0, String::new()));
-    for (name, s) in &at {
-        let (p, yaw, _) = t.road_point(0, s.clamp(s0, s1), 0.0);
-        for flip in [0.0, std::f64::consts::PI] {
-            let y = yaw + flip;
-            let (d, n) = low_view_load(road, sh, p, [y.cos(), -y.sin()], &mut cache);
-            eprintln!(
-                "low budget: {name:>22} yaw {:4.0}: {d:3} draws, {:4}k triangles",
-                y.to_degrees(),
-                n / 1000
-            );
-            tri_at.push((name.clone(), n));
-            if d > worst_d.0 {
-                worst_d = (d, name.clone());
+    let mut worst: Option<(usize, String)> = None;
+    let mut worst_d = (0, String::new());
+    for forward in [true, false] {
+        let way = if forward {
+            "towards Cefalu"
+        } else {
+            "towards Tusa"
+        };
+        let views = low_drive(road, sh, forward, &mut cache);
+        let mut km: std::collections::BTreeMap<i64, &LowView> = Default::default();
+        for v in &views {
+            let e = km.entry((v.s / 1000.0) as i64).or_insert(v);
+            if v.tris > e.tris {
+                *e = v;
             }
-            if n > worst_t.0 {
-                worst_t = (n, name.clone());
+            if v.draws > worst_d.0 {
+                worst_d = (v.draws, format!("s {:.0} {way}", v.s));
             }
         }
+        for (k, v) in &km {
+            let n = v.tris + OTHER_LOW_TRIS;
+            let note = if n > limit {
+                " OVER the limit".to_string()
+            } else if n > target {
+                format!(" over the target by {:.1}k", (n - target) as f64 / 1000.0)
+            } else {
+                String::new()
+            };
+            eprintln!(
+                "low budget {way}: km {k:2} worst at s {:5.0}: {:3} draws, {:3}k triangles{note}",
+                v.s,
+                v.draws,
+                n / 1000,
+            );
+            if n > target {
+                over_target.push(format!("km {k} {way} (s {:.0}){note}", v.s));
+            }
+        }
+        let by = |v: &LowView| {
+            v.by.iter()
+                .enumerate()
+                .filter(|(_, n)| **n >= 500)
+                .map(|(g, n)| format!("g{g} {}", (n + 500) / 1000))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let v = views.iter().max_by_key(|v| v.tris).unwrap();
+        if worst.as_ref().is_none_or(|w| v.tris + OTHER_LOW_TRIS > w.0) {
+            worst = Some((v.tris + OTHER_LOW_TRIS, format!("s {:.0} {way}", v.s)));
+        }
+        eprintln!(
+            "low budget {way}: worst {}k triangles at s {:.0} (by group, k: {}, other {})",
+            (v.tris + OTHER_LOW_TRIS) / 1000,
+            v.s,
+            by(v),
+            OTHER_LOW_TRIS / 1000
+        );
+        if !forward {
+            let b = views
+                .iter()
+                .filter(|v| BENCH_DRIVE.contains(&v.s))
+                .max_by_key(|v| v.tris)
+                .unwrap();
+            eprintln!(
+                "low budget on the bench's drive: worst {:.1}k triangles at s {:.0} (by group, k: {}, other {})",
+                (b.tris + OTHER_LOW_TRIS) as f64 / 1000.0,
+                b.s,
+                by(b),
+                OTHER_LOW_TRIS / 1000
+            );
+        }
     }
-    let over: Vec<&(String, usize)> = tri_at
-        .iter()
-        .filter(|(_, n)| *n as u64 > crate::bench::BUDGET_TRIS)
-        .collect();
     eprintln!(
-        "low budget: worst {} draws ({}), {}k triangles ({}); over {}k triangles: {over:?}",
+        "low budget: worst {} draws ({}), budget {}",
         worst_d.0,
         worst_d.1,
-        worst_t.0 / 1000,
-        worst_t.1,
-        crate::bench::BUDGET_TRIS / 1000
+        crate::bench::BUDGET_DRAWS
     );
     assert!(
         worst_d.0 as u64 <= crate::bench::BUDGET_DRAWS,
@@ -994,12 +1228,16 @@ fn low_quality_budget() {
         worst_d.0,
         worst_d.1
     );
-    assert!(
-        worst_t.0 as u64 <= crate::bench::BUDGET_TRIS,
-        "triangles {} at {} over the low budget",
-        worst_t.0,
-        worst_t.1
+    let (w, at) = worst.unwrap();
+    eprintln!(
+        "low budget: worst {:.1}k triangles ({at}), limit {}k, margin {:.1}k; target {}k, over it at {} km: {over_target:?}",
+        w as f64 / 1000.0,
+        limit / 1000,
+        (limit as f64 - w as f64) / 1000.0,
+        target / 1000,
+        over_target.len()
     );
+    assert!(w <= limit, "triangles {w} at {at} over the low limit");
 }
 
 /// Wherever two terrain pieces of different resolution meet (inside a chunk or across a
@@ -1008,7 +1246,9 @@ fn low_quality_budget() {
 /// coarser edge where the finer vertex stands over it, the coarser piece's under the finer
 /// vertex where the coarser edge runs over it (`road_view::skirt_depth`; thin cracks of sky
 /// on steep hillsides under the 3 m skirts were the cause; `low` only over 0.25 m). Pieces
-/// within 384 m of road 0 every 1 km.
+/// within 384 m of road 0 every 1 km. The heights are the drawn ones (`road_view::drawn_y`):
+/// pieces lowered by different drops meet at their shared vertices' largest drop, and the
+/// test sees such borders, at the same and at different resolutions.
 #[test]
 fn resolution_borders_are_closed() {
     let Some((road, sh)) = scene() else {
@@ -1021,6 +1261,8 @@ fn resolution_borders_are_closed() {
     let mut seen = std::collections::HashSet::new();
     let (mut pairs, mut checked, mut open) =
         (std::collections::BTreeMap::new(), 0usize, Vec::new());
+    // (borders between pieces lowered by different drops, `road_view::Lod`, full and `low`)
+    let mut offset = [0usize; 2];
     for low in [false, true] {
         road_view::LOW_HERE.with(|c| c.set(low));
         seen.clear();
@@ -1040,11 +1282,16 @@ fn resolution_borders_are_closed() {
                     {
                         continue;
                     }
-                    let ra = road_view::piece_res(t, sh, ax, az);
+                    let la = road_view::piece_lod(t, sh, ax, az);
+                    let ra = la.res;
                     // (edge 1 of this piece against edge 0 of the one at z + P; edge 3
                     // against edge 2 of the one at x + P)
                     for (ka, kb, bx, bz) in [(1usize, 0usize, ax, az + P), (3, 2, ax + P, az)] {
-                        let rb = road_view::piece_res(t, sh, bx, bz);
+                        let lb = road_view::piece_lod(t, sh, bx, bz);
+                        let rb = lb.res;
+                        if la.max_drop() != lb.max_drop() {
+                            offset[low as usize] += 1;
+                        }
                         if ra == rb {
                             continue;
                         }
@@ -1062,7 +1309,7 @@ fn resolution_borders_are_closed() {
                             2 => [x0, z0 + u],
                             _ => [x0 + P, z0 + u],
                         };
-                        let hy = |q: [f64; 2]| road_view::terrain_y(t, sh, q[0], q[1]);
+                        let hy = |q: [f64; 2]| road_view::drawn_y(t, sh, q[0], q[1]);
                         let mut u = 0.0;
                         while u <= P + 1e-9 {
                             let hf = hy(at(fine.3, fine.0, fine.1, u));
@@ -1111,14 +1358,712 @@ fn resolution_borders_are_closed() {
     }
     road_view::LOW_HERE.with(|c| c.set(false));
     eprintln!(
-        "resolution pairs (fine, coarse, low): {pairs:?}; {checked} border vertices; open {}: {:?}",
+        "resolution pairs (fine, coarse, low): {pairs:?}; {checked} border vertices; borders between different drops (full, low) {offset:?}; open {}: {:?}",
         open.len(),
         &open[..open.len().min(8)]
     );
     assert!(checked > 1000, "too few border vertices");
     assert!(
+        offset.iter().all(|&n| n > 100),
+        "too few borders between different drops"
+    );
+    assert!(
         open.is_empty(),
         "{} border vertices with a gap no skirt covers",
         open.len()
     );
+}
+
+/// Off the road the drawn terrain never stands over the ground the tyres feel
+/// (`SceneTerrain::natural`, the 2 m lattice) and runs at most its piece's bound under it
+/// (`road_view::piece_rule`: `GROUND_BOUND`; on `low` `LOW_ROAD_BOUND` or `LOW_BOUND`),
+/// borders included: at every 2 m lattice node under every terrain triangle of up to 64
+/// chunks with coarse pieces (0-750 m either side of road 0) and of one chunk at the
+/// road every 3 km, on
+/// natural ground (the node and the triangle's corners on no embankment, cut, deck,
+/// junction or tunnel portal and not pulled under a formation's edge or a wall's top by
+/// `terrain_y`). The difference of the two surfaces is planar over each 2 m triangle, so
+/// the nodes are where it is largest. Also, at every node under every lattice-aligned
+/// triangle, natural or not: dry land is drawn over the sea (the shallow water is drawn
+/// from the same triangles). In the pieces a road runs by no vertex drops more than their
+/// bound (no ledge beside a road). Scenery as drawn against the terrain mesh as built: on
+/// natural ground, trees as `build_chunk` places them stand as far over it as over the
+/// lattice, and the ground under tufts beyond a road's ground strip is the mesh; anywhere
+/// the mesh is, every foot that reached under the surface of the 2 m lattice of terrain
+/// heights (props' foot vertices, shelter posts; walls' foot columns from `wall_mesh` on
+/// natural ground) reaches under the mesh, and nothing of a prop above its foot moves.
+/// The earth drawn behind walls that hold ground (`scenery_view::wall_backfill`, in the
+/// same chunks, every geometry setting) never stands over the ground the physics feels
+/// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
+/// and corners. (The other surfaces a car can stand on are surveyed, with what still
+/// stands over the felt ground, by `drawn_surfaces_over_felt_along_the_route`.)
+#[test]
+fn drawn_ground_is_never_over_the_physics_ground() {
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let sea = t.sea_level();
+    let len = t.road_length(0);
+    let ext = road_view::near_extent(t.grid());
+    const P: f64 = road_view::PIECE;
+    let plain = |x: f64, z: f64| {
+        let g = t.ground_at(x, z);
+        (g - t.natural(x, z)).abs() < 1e-6
+            && (road_view::terrain_y(t, sh, x, z) - g).abs() < 1e-6
+            && t.level_at(x, z).is_none()
+            && t.patch_sdf(x, z).is_none()
+            && !road_view::near_portal(sh, x, z)
+            && g > sea - 3.0
+    };
+    let corner = |x: f64, z: f64| ((x / P).floor() * P, (z / P).floor() * P);
+    // (natural ground at (x, z) and at the corners of its cell of the piece's mesh)
+    let cell_plain = |x: f64, z: f64| {
+        let (ax, az) = corner(x, z);
+        let res = road_view::piece_res(t, sh, ax, az);
+        let (x0, z0) = (
+            ax + ((x - ax) / res).floor() * res,
+            az + ((z - az) / res).floor() * res,
+        );
+        plain(x, z)
+            && [(0.0, 0.0), (res, 0.0), (0.0, res), (res, res)]
+                .iter()
+                .all(|&(dx, dz)| plain(x0 + dx, z0 + dz))
+    };
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        // (chunks 0 to 750 m either side of road 0 every 1 km, those with at least 8 of
+        // their 64 pieces coarser than 2 m, up to 64; and every 3 km one at the road)
+        let mut keys = BTreeSet::new();
+        let mut cand = BTreeSet::new();
+        let mut s = 500.0;
+        while s < len {
+            for side in [-750.0, -500.0, -250.0, 0.0, 250.0, 500.0, 750.0] {
+                let (c, _, _) = t.road_point(0, s, side);
+                if c[0] > ext[0] && c[0] < ext[1] && c[1] > ext[2] && c[1] < ext[3] {
+                    if side == 0.0 && (s - 500.0) % 3000.0 == 0.0 {
+                        keys.insert(key_of(c[0], c[1]));
+                    } else {
+                        cand.insert(key_of(c[0], c[1]));
+                    }
+                }
+            }
+            s += 1000.0;
+        }
+        let per = (CHUNK / P) as usize;
+        let mut coarse_keys = 0;
+        for k in cand {
+            let (kx, kz) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+            let nc = (0..per * per)
+                .filter(|j| {
+                    let (ax, az) = (kx + (j % per) as f64 * P, kz + (j / per) as f64 * P);
+                    road_view::piece_res(t, sh, ax, az) > 2.0
+                })
+                .count();
+            if nc >= 8 && coarse_keys < 64 && !keys.contains(&k) {
+                keys.insert(k);
+                coarse_keys += 1;
+            }
+        }
+        // (the coast the second review found drawn under the sea on `low`)
+        keys.insert(key_of(-11126.0, -1632.0));
+        // (nodes checked, of them under coarse triangles, most over, most under its bound
+        // as a share of it, most under at all)
+        let (mut n, mut coarse, mut over, mut share, mut under) =
+            (0usize, 0usize, 0.0f64, 0.0f64, 0.0f64);
+        let mut dry = 0usize;
+        let mut road_drop = 0.0f64;
+        // Scenery against the terrain mesh as built: (checked, on coarse cells or lowered
+        // ground, worst miss) for trees, tufts' ground, wall foot columns, prop feet and
+        // shelter posts.
+        let mut sc = [(0usize, 0usize, f64::NEG_INFINITY); 5];
+        // (props' lowest vertex off the roads' ribbons and shelter posts over the mesh by
+        // more than 1 cm whatever the lattice, as built before as well: count, worst; not
+        // asserted)
+        let mut float = [(0usize, 0.0f64); 2];
+        // (the earth behind walls: points checked, the most over the felt ground)
+        let mut earth = (0usize, f64::NEG_INFINITY);
+        let names = [
+            "trees",
+            "tuft ground points",
+            "wall foot columns",
+            "prop foot vertices",
+            "shelter posts",
+        ];
+        for &key in &keys {
+            let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            let in_chunk = |x: f64, z: f64| x >= kx && x < kx + CHUNK && z >= kz && z < kz + CHUNK;
+            let mut tiles = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+            road_view::terrain_mesh(&mut tiles, t, &road.scene, sh, key);
+            let ground = road_view::ChunkGround::new(t, sh, key);
+            let mut all = MeshBuilder::new();
+            for ((_, _, l), m) in tiles.into_layers() {
+                if l == 0 {
+                    all.pos.extend(m.pos);
+                    all.nor.extend(m.nor);
+                }
+            }
+            let tris = tops(&all);
+            let mesh = MeshHeight::new(&tris, [kx, kz]);
+            for tri in &tris {
+                let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
+                // (only the lattice's own triangles: not those cut at a wall's line)
+                if q.iter()
+                    .any(|v| v[0] != v[0].round() || v[2] != v[2].round())
+                {
+                    continue;
+                }
+                let all_plain = q.iter().all(|v| plain(v[0], v[2]));
+                let c = [
+                    (q[0][0] + q[1][0] + q[2][0]) / 3.0,
+                    (q[0][2] + q[1][2] + q[2][2]) / 3.0,
+                ];
+                let (ax, az) = corner(c[0], c[1]);
+                let res = ground.lod(ax, az).map_or(2.0, |l| l.res);
+                let bound = road_view::piece_rule(sh, ax, az).1;
+                let bb = [
+                    q.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min),
+                    q.iter().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
+                    q.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min),
+                    q.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max),
+                ];
+                let d = (q[1][0] - q[0][0]) * (q[2][2] - q[0][2])
+                    - (q[2][0] - q[0][0]) * (q[1][2] - q[0][2]);
+                let mut x = bb[0];
+                while x <= bb[1] + 1e-9 {
+                    let mut z = bb[2];
+                    while z <= bb[3] + 1e-9 {
+                        // (barycentric weights of the node; on the edges included)
+                        let w1 = ((x - q[0][0]) * (q[2][2] - q[0][2])
+                            - (q[2][0] - q[0][0]) * (z - q[0][2]))
+                            / d;
+                        let w2 = ((q[1][0] - q[0][0]) * (z - q[0][2])
+                            - (x - q[0][0]) * (q[1][2] - q[0][2]))
+                            / d;
+                        let w0 = 1.0 - w1 - w2;
+                        if w0 > -1e-9 && w1 > -1e-9 && w2 > -1e-9 {
+                            let y = w0 * q[0][1] + w1 * q[1][1] + w2 * q[2][1];
+                            // Dry land stays dry, at every node.
+                            if road_view::terrain_y(t, sh, x, z) >= sea {
+                                dry += 1;
+                                assert!(
+                                    y >= sea as f32 as f64 - 1e-3,
+                                    "low {low}: dry land at ({x}, {z}) drawn {:.3} m under the sea (piece at {res} m)",
+                                    sea - y
+                                );
+                            }
+                            if all_plain && plain(x, z) {
+                                let e = y - t.natural(x, z);
+                                n += 1;
+                                coarse += (res > 2.0) as usize;
+                                over = over.max(e);
+                                under = under.max(-e);
+                                share = share.max(-e / bound);
+                                assert!(
+                                    e < 1e-3,
+                                    "low {low}: drawn terrain {e:.3} m over the ground at ({x}, {z}) (piece at {res} m)"
+                                );
+                                assert!(
+                                    -e < bound + 1e-3,
+                                    "low {low}: drawn terrain {:.3} m under the ground at ({x}, {z}) (piece at {res} m, bound {bound})",
+                                    -e
+                                );
+                            }
+                        }
+                        z += 2.0;
+                    }
+                    x += 2.0;
+                }
+            }
+            // No ledge beside a road: the pieces a road runs by (2 m by the rule) drop no
+            // vertex more than their bound.
+            for pk in 0..per {
+                for pi in 0..per {
+                    let (ax, az) = (kx + pi as f64 * P, kz + pk as f64 * P);
+                    let (rule, bound) = road_view::piece_rule(sh, ax, az);
+                    if rule > 2.0 {
+                        continue;
+                    }
+                    for k in 0..=16 {
+                        for i in 0..=16 {
+                            let dr =
+                                ground.node_drop(t, sh, ax + i as f64 * 2.0, az + k as f64 * 2.0);
+                            road_drop = road_drop.max(dr);
+                            assert!(
+                                dr <= bound + 1e-9,
+                                "low {low}: a vertex beside a road at ({}, {}) dropped {dr:.3} m",
+                                ax + i as f64 * 2.0,
+                                az + k as f64 * 2.0
+                            );
+                        }
+                    }
+                }
+            }
+            // The earth behind walls as drawn: never over the ground felt there.
+            {
+                use m7_physics::Terrain;
+                let mut wt = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
+                for (wi, w) in road.scene.walls.iter().enumerate() {
+                    if w.pts.len() >= 2 && w.pts.iter().any(|p| in_chunk(p[0], p[1])) {
+                        crate::scenery_view::wall_backfill(&mut wt, t, wi, w);
+                    }
+                }
+                for (_, m) in wt.into_layers() {
+                    for tri in tops(&m) {
+                        let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
+                        let c = [
+                            (q[0][0] + q[1][0] + q[2][0]) / 3.0,
+                            (q[0][1] + q[1][1] + q[2][1]) / 3.0,
+                            (q[0][2] + q[1][2] + q[2][2]) / 3.0,
+                        ];
+                        let mut pts = vec![c];
+                        for v in q {
+                            let d = (c[0] - v[0]).hypot(c[2] - v[2]);
+                            if d > 0.02 {
+                                let k = 0.01 / d;
+                                pts.push([
+                                    v[0] + k * (c[0] - v[0]),
+                                    v[1] + k * (c[1] - v[1]),
+                                    v[2] + k * (c[2] - v[2]),
+                                ]);
+                            }
+                        }
+                        for p in pts {
+                            let over = p[1] - t.height_near(p[0], p[2], p[1] + 0.05);
+                            earth.0 += 1;
+                            earth.1 = earth.1.max(over);
+                            // (5 mm: the vertices are f32 world positions, about 1 mm at
+                            // 10 km, on strips up to about 2:1 steep)
+                            assert!(
+                                over < 5e-3,
+                                "low {low}: earth behind a wall drawn {over:.3} m over the felt ground at ({:.2}, {:.2}, {:.2})",
+                                p[0],
+                                p[1],
+                                p[2]
+                            );
+                        }
+                    }
+                }
+            }
+            let res_at = |x: f64, z: f64| {
+                let (ax, az) = corner(x, z);
+                ground.lod(ax, az).map_or(2.0, |l| l.res)
+            };
+            // Trees as `build_chunk` places them: as far over the terrain mesh as over the
+            // lattice (raised out of the ground as there).
+            for tr in &road.scene.trees {
+                let (x, z) = (tr.p[0] as f64, tr.p[2] as f64);
+                if !in_chunk(x, z) || !cell_plain(x, z) {
+                    continue;
+                }
+                let Some(placed) = road_view::place_tree(t, sh, &ground, tr) else {
+                    continue;
+                };
+                let Some(m) = mesh.at(x, z) else { continue };
+                let g = t.ground_at(x, z);
+                let raised = if g > tr.p[1] as f64 + 0.3 {
+                    g
+                } else {
+                    tr.p[1] as f64
+                };
+                let off = (placed.p[1] as f64 - m) - (raised - t.natural(x, z));
+                let e = &mut sc[0];
+                e.0 += 1;
+                e.1 += (res_at(x, z) > 2.0) as usize;
+                e.2 = e.2.max(off.abs());
+                assert!(
+                    off.abs() < 5e-3,
+                    "low {low}: tree at ({x}, {z}) {off:.3} m off the terrain mesh against the lattice"
+                );
+            }
+            // Tufts' and shrubs' ground beyond a road's ground strip (`verge_detail`; not on
+            // `low`): the terrain mesh.
+            if !low {
+                for ri in 0..t.road_count() {
+                    for q in t.samples(ri) {
+                        for sg in [-1.0, 1.0] {
+                            let side = (sg > 0.0) as usize;
+                            let edge = q.hw[side] + q.verge;
+                            let dd = edge + road_view::STRIP + 0.9;
+                            let p = [q.p[0] + sg * dd * q.n[0], q.p[1] + sg * dd * q.n[1]];
+                            if !in_chunk(p[0], p[1]) || !cell_plain(p[0], p[1]) {
+                                continue;
+                            }
+                            let Some(m) = mesh.at(p[0], p[1]) else {
+                                continue;
+                            };
+                            let y = road_view::verge_ground_y(
+                                t,
+                                sh,
+                                &ground,
+                                ri,
+                                q.s,
+                                sg * dd,
+                                edge,
+                                p,
+                            );
+                            let e = &mut sc[1];
+                            e.0 += 1;
+                            e.1 += (ground.below(t, sh, p[0], p[1]) > 1e-3) as usize;
+                            e.2 = e.2.max((y - m).abs());
+                            assert!(
+                                (y - m).abs() < 5e-3,
+                                "tuft ground at {p:?} {:.3} m off the terrain mesh",
+                                y - m
+                            );
+                        }
+                    }
+                }
+            }
+            let below = |x: f64, z: f64| ground.below(t, sh, x, z);
+            // (the surface of the 2 m lattice of terrain heights, `terrain_y`)
+            let lattice = |x: f64, z: f64| {
+                let (x0, z0) = ((x / 2.0).floor() * 2.0, (z / 2.0).floor() * 2.0);
+                let (u, v) = ((x - x0) / 2.0, (z - z0) / 2.0);
+                let h = |a: f64, b: f64| road_view::terrain_y(t, sh, x0 + a, z0 + b);
+                if u >= v {
+                    h(0.0, 0.0) + (h(2.0, 0.0) - h(0.0, 0.0)) * u + (h(2.0, 2.0) - h(2.0, 0.0)) * v
+                } else {
+                    h(0.0, 0.0) + (h(2.0, 2.0) - h(0.0, 2.0)) * u + (h(0.0, 2.0) - h(0.0, 0.0)) * v
+                }
+            };
+            // Walls as drawn: each foot column (its vertices' lowest at a point) that
+            // reached under the lattice reaches under the terrain mesh.
+            for w in &road.scene.walls {
+                use m7_scene::format::wall;
+                if [wall::BORE, wall::KERB, wall::RAILING].contains(&w.kind)
+                    || w.pts.len() < 2
+                    || !w.pts.iter().any(|p| in_chunk(p[0], p[1]))
+                {
+                    continue;
+                }
+                // (each column's lowest vertex: the wall drawn with `sink`)
+                let columns = |sink: &dyn Fn(f64, f64) -> f64| {
+                    let mut wt =
+                        Tiles::chunk([kx - 64.0, kx + CHUNK + 64.0, kz - 64.0, kz + CHUNK + 64.0]);
+                    crate::scenery_view::wall_mesh(&mut wt, t, w, sink);
+                    let mut lowest: HashMap<(i64, i64), (f64, f64)> = HashMap::new();
+                    for (_, m) in wt.into_layers() {
+                        for v in m.pos {
+                            let k = (
+                                (v[0] as f64 * 100.0).round() as i64,
+                                (v[2] as f64 * 100.0).round() as i64,
+                            );
+                            let e = lowest.entry(k).or_insert((0.0, f64::INFINITY));
+                            e.1 = e.1.min(v[1] as f64);
+                        }
+                    }
+                    lowest
+                };
+                let lowest = columns(&below);
+                let mut flat: HashMap<(i64, i64), f64> = columns(&|_, _| 0.0)
+                    .into_iter()
+                    .map(|(k, v)| (k, v.1))
+                    .collect();
+                for ((kx2, kz2), (_, y)) in lowest {
+                    let (x, z) = (kx2 as f64 / 100.0, kz2 as f64 / 100.0);
+                    // (on natural ground: beside a wall the terrain is cut at its line and
+                    // drawn at each side's level, the wall's own test)
+                    if !in_chunk(x, z) || !cell_plain(x, z) {
+                        continue;
+                    }
+                    let Some(m) = mesh.at(x, z) else { continue };
+                    // (the same column unlowered: in the lattice?)
+                    let Some(y0) = flat.remove(&(kx2, kz2)) else {
+                        continue;
+                    };
+                    if y0 >= lattice(x, z) {
+                        continue;
+                    }
+                    let e = &mut sc[2];
+                    e.0 += 1;
+                    e.1 += (y0 - y > 1e-3) as usize;
+                    e.2 = e.2.max(y - m);
+                    assert!(
+                        y < m + 2e-3,
+                        "low {low}: wall foot at ({x}, {z}) {:.3} m over the terrain mesh",
+                        y - m
+                    );
+                }
+            }
+            // Props as drawn: where a foot vertex reached under the lattice it reaches
+            // under the terrain mesh; nothing above the foot moves.
+            for p in &road.scene.props {
+                if !in_chunk(p.p[0], p.p[2]) || p.kind == m7_scene::format::prop::BOAT {
+                    continue;
+                }
+                let d = below(p.p[0], p.p[2]);
+                let mut b0 = MeshBuilder::new();
+                crate::scenery_view::placed_prop(&mut b0, p, None, 0.0, sea);
+                let mut b1 = MeshBuilder::new();
+                crate::scenery_view::placed_prop(&mut b1, p, None, d, sea);
+                assert_eq!(b0.pos.len(), b1.pos.len());
+                // (off the roads' ribbons: on one it stands on the verge as drawn)
+                let on_ribbon = t
+                    .hits(p.p[0], p.p[2])
+                    .into_iter()
+                    .flatten()
+                    .next()
+                    .is_some();
+                if let Some(v) = b1
+                    .pos
+                    .iter()
+                    .min_by(|a, b| a[1].total_cmp(&b[1]))
+                    .filter(|_| !on_ribbon)
+                {
+                    if let Some(m) = mesh.at(v[0] as f64, v[2] as f64) {
+                        let o = v[1] as f64 - m;
+                        if o > 0.01 {
+                            float[0] = (float[0].0 + 1, float[0].1.max(o));
+                        }
+                    }
+                }
+                for (v0, v1) in b0.pos.iter().zip(&b1.pos) {
+                    if v0[1] as f64 > p.p[1] + 1e-3 {
+                        assert_eq!(v0, v1, "low {low}: prop {} at {:?} moved", p.kind, p.p);
+                        continue;
+                    }
+                    let (x, z) = (v1[0] as f64, v1[2] as f64);
+                    if (v0[1] as f64) >= lattice(x, z) {
+                        continue;
+                    }
+                    let Some(m) = mesh.at(x, z) else { continue };
+                    let e = &mut sc[3];
+                    e.0 += 1;
+                    e.1 += (d > 1e-3) as usize;
+                    e.2 = e.2.max(v1[1] as f64 - m);
+                    assert!(
+                        (v1[1] as f64) < m + 2e-3,
+                        "low {low}: prop {} at {:?}: foot {:.3} m over the terrain mesh",
+                        p.kind,
+                        p.p,
+                        v1[1] as f64 - m
+                    );
+                }
+            }
+            // Shelter posts as drawn: a foot that reached under the lattice reaches under
+            // the terrain mesh.
+            for b in &road.scene.buildings {
+                if b.roof != m7_scene::format::roof::SHELTER
+                    || !b.pts.iter().any(|p| in_chunk(p[0], p[1]))
+                {
+                    continue;
+                }
+                let mut b1 = MeshBuilder::new();
+                crate::scenery_view::building_mesh(&mut b1, b, 0, None, t, &below);
+                for p in m7_scene::bake::features::shelter_posts(b) {
+                    if !in_chunk(p[0], p[1]) {
+                        continue;
+                    }
+                    let foot = b1
+                        .pos
+                        .iter()
+                        .filter(|v| (v[0] as f64 - p[0]).hypot(v[2] as f64 - p[1]) < 0.2)
+                        .map(|v| v[1] as f64)
+                        .fold(f64::INFINITY, f64::min);
+                    let Some(m) = mesh.at(p[0], p[1]) else {
+                        continue;
+                    };
+                    if foot - m > 0.01 {
+                        float[1] = (float[1].0 + 1, float[1].1.max(foot - m));
+                    }
+                    if t.height_at(p[0], p[1]) - 0.2 >= lattice(p[0], p[1]) {
+                        continue;
+                    }
+                    let e = &mut sc[4];
+                    e.0 += 1;
+                    e.1 += (below(p[0], p[1]) > 1e-3) as usize;
+                    e.2 = e.2.max(foot - m);
+                    assert!(
+                        foot < m + 2e-3,
+                        "low {low}: shelter post at {p:?}: foot {:.3} m over the terrain mesh",
+                        foot - m
+                    );
+                }
+            }
+        }
+        eprintln!(
+            "drawn ground (low {low}): {} chunks, {n} nodes of the 2 m lattice on natural ground ({coarse} under triangles coarser than 2 m): at most {over:.4} m over, {under:.3} m under ({:.0} % of the piece's bound at most); {dry} dry nodes dry; vertices beside roads dropped {road_drop:.3} m at most",
+            keys.len(),
+            share * 100.0
+        );
+        for (k, (c, l, w)) in sc.iter().enumerate() {
+            eprintln!(
+                "  {}: {c} checked ({l} on coarse or lowered ground), {} {:.4} m",
+                names[k],
+                if k < 2 { "most off" } else { "highest over" },
+                w
+            );
+        }
+        eprintln!(
+            "  over the mesh by more than 1 cm whatever the lattice (not checked): {} props' lowest vertex off the roads (up to {:.3} m), {} shelter posts (up to {:.3} m)",
+            float[0].0, float[0].1, float[1].0, float[1].1
+        );
+        eprintln!(
+            "  earth behind walls: {} points checked, at most {:.4} m over the felt ground",
+            earth.0, earth.1
+        );
+        assert!(earth.0 > 1000, "{} points of earth behind walls", earth.0);
+        // (full geometry draws few pieces coarser than 2 m, and few trees stand on them)
+        assert!(coarse > 30_000, "{coarse} nodes under coarse triangles");
+        assert!(
+            sc[0].0 > 1000 && (!low || sc[0].1 > 100),
+            "{:?} trees",
+            sc[0]
+        );
+        assert!(sc[2].0 > 500, "{:?} wall columns", sc[2]);
+        assert!(
+            sc[3].0 > 10 && sc[4].0 > 10,
+            "{:?} props, {:?} shelter posts",
+            sc[3],
+            sc[4]
+        );
+        assert!(low || sc[1].0 > 50, "{:?} tuft ground points", sc[1]);
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
+}
+
+/// Every drawn surface a car could stand on against the ground the physics feels, in every
+/// chunk along road 0 (both sides, 60 m out), full and `low`: per upward-facing triangle
+/// (normal 60 degrees or less off the vertical) of the ground-like layers (terrain,
+/// ribbons with their verges, shoulders and pavements, junction patches and their paint,
+/// the wall layer, structures and the minor layers) at its centroid and its corners pulled
+/// 1 cm in, how far it stands over `height_near` at that point (the level a point there
+/// belongs to). Counts over 2 cm, 10 cm and 50 cm, and the worst, by kind; the wall layer
+/// split into kerbs' tops, walls' tops and copings (within 1.25 half thicknesses of a
+/// wall's line) and the earth behind walls (the rest). Printed only (slow, a survey for
+/// the record): `cargo test --release -p m7-app -- --ignored drawn_surfaces_over_felt
+/// --nocapture`.
+#[test]
+#[ignore]
+fn drawn_surfaces_over_felt_along_the_route() {
+    use m7_physics::Terrain;
+    use m7_scene::format::wall;
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let len = t.road_length(0);
+    let mut keys = BTreeSet::new();
+    let mut s = 0.0;
+    while s <= len {
+        for d in [-60.0, -30.0, 0.0, 30.0, 60.0] {
+            let (c, _, _) = t.road_point(0, s, d);
+            keys.insert(key_of(c[0], c[1]));
+        }
+        s += 20.0;
+    }
+    let walls: Vec<&m7_scene::format::Wall> = road
+        .scene
+        .walls
+        .iter()
+        .filter(|w| w.pts.len() >= 2)
+        .collect();
+    let near_wall = |x: f64, z: f64| -> Option<bool> {
+        walls.iter().find_map(|w| {
+            let r = 1.25 * 0.5 * w.thick + 0.01;
+            w.pts
+                .windows(2)
+                .any(|g| {
+                    let (a, b) = (g[0], g[1]);
+                    let d = [b[0] - a[0], b[1] - a[1]];
+                    let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+                    let u = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+                    (x - a[0] - u * d[0]).hypot(z - a[1] - u * d[1]) <= r
+                })
+                .then_some(w.kind == wall::KERB)
+        })
+    };
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        // kind -> (points, over 2 cm, over 10 cm, over 50 cm, worst, where)
+        let mut tally: std::collections::BTreeMap<
+            String,
+            (usize, usize, usize, usize, f64, [f64; 3]),
+        > = std::collections::BTreeMap::new();
+        for &key in &keys {
+            let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+                if ![0u8, 1, 2, 5, 7, 8, 9].contains(&layer) {
+                    continue;
+                }
+                let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
+                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
+                else {
+                    continue;
+                };
+                for c in p.chunks(3) {
+                    let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
+                    let (a, b, cc) = (v(c[0]), v(c[1]), v(c[2]));
+                    let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                    let e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
+                    let n = [
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
+                    ];
+                    let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    if nl < 1e-9 || n[1] / nl < 0.5 {
+                        continue;
+                    }
+                    let m = [
+                        (a[0] + b[0] + cc[0]) / 3.0,
+                        (a[1] + b[1] + cc[1]) / 3.0,
+                        (a[2] + b[2] + cc[2]) / 3.0,
+                    ];
+                    let mut pts = vec![m];
+                    for q in [a, b, cc] {
+                        let d = ((m[0] - q[0]).powi(2) + (m[2] - q[2]).powi(2)).sqrt();
+                        if d > 0.02 {
+                            let k = 0.01 / d;
+                            pts.push([
+                                q[0] + k * (m[0] - q[0]),
+                                q[1] + k * (m[1] - q[1]),
+                                q[2] + k * (m[2] - q[2]),
+                            ]);
+                        }
+                    }
+                    for q in pts {
+                        let kind = match layer {
+                            0 => "terrain".to_string(),
+                            1 => "ribbons, verges, shoulders, pavements".to_string(),
+                            7 | 8 => "junction patches and paint".to_string(),
+                            5 => match near_wall(q[0], q[2]) {
+                                Some(true) => "kerbs' tops".to_string(),
+                                Some(false) => "walls' tops and copings".to_string(),
+                                None => "earth behind walls (wall layer)".to_string(),
+                            },
+                            l => format!("layer {l} (structures, railway, minor roads)"),
+                        };
+                        let over = q[1] - t.height_near(q[0], q[2], q[1] + 0.05);
+                        let e =
+                            tally
+                                .entry(kind)
+                                .or_insert((0, 0, 0, 0, f64::NEG_INFINITY, [0.0; 3]));
+                        e.0 += 1;
+                        e.1 += (over > 0.02) as usize;
+                        e.2 += (over > 0.10) as usize;
+                        e.3 += (over > 0.50) as usize;
+                        if over > e.4 {
+                            e.4 = over;
+                            e.5 = q;
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "low {low}: {} chunks along road 0 ({len:.0} m), drawn over felt:",
+            keys.len()
+        );
+        for (k, e) in &tally {
+            eprintln!(
+                "  {k}: {} points, over 2 cm {}, over 10 cm {}, over 50 cm {}; worst {:.3} m at ({:.1}, {:.2}, {:.1})",
+                e.0, e.1, e.2, e.3, e.4, e.5[0], e.5[1], e.5[2]
+            );
+        }
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
 }

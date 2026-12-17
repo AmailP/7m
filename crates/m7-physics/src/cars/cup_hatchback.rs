@@ -282,6 +282,9 @@ pub fn road_tyre(pressure: f64) -> TyreParams {
         carcass_dy: 600.0,
         trail0: 0.030,
         width: 0.155,
+        // On soil: a period economy radial's rib-and-groove pattern, about 30 % void
+        // (passenger road tyres 25-35 %; estimate, as the hatchback 4x4's road tyre).
+        tread_soil: 0.30,
         ..base
     }
 }
@@ -350,6 +353,9 @@ pub fn slick_tyre(pressure: f64) -> TyreParams {
         carcass_dx: 1500.0,
         carcass_dy: 800.0,
         width: SLICK_TREAD,
+        // On soil: a dry racing slick has no grooves (no void, by design), so the whole
+        // contact slides rubber on soil.
+        tread_soil: 0.0,
         ..base
     }
 }
@@ -1175,6 +1181,21 @@ pub fn body(trim: Trim) -> Body {
                 ("FT", 0.0), ("ST", 0.0), ("BT", 0.0), ("AP", 0.0), ("BP", 0.0), ("CP", 0.0), ("RT", 0.0), ("WA", 0.0),
             ]
             .map(|(n, dy)| (n.to_string(), dy))
+            .to_vec(),
+            // Outer skin where it stands out past the frame (measured from our mesh,
+            // `vehicles::build_driven_cup` on the physics' wheel centres at rest: over
+            // 3000 directions the skin vertex furthest past these points and the tyres,
+            // taken in turn, the door mirrors' heads left out as they fold): the front
+            // wing's top front corner (17.7 cm past before), the bumper's front top
+            // (16.1), the rear quarter's top rear corner (14.8), the bumper's lower corner
+            // (13.6). Furthest left: 10.1 cm (the bumper's side, low).
+            skin: [
+                ("FT", [-0.017, -0.135, 0.225]),
+                ("FT", [0.192, -0.152, -0.246]),
+                ("RT", [-0.001, -0.325, 0.183]),
+                ("FB", [0.103, -0.090, -0.082]),
+            ]
+            .map(|(n, o)| (n.to_string(), o))
             .to_vec(),
             k: 3.0e5,
             c: 3.0e3,

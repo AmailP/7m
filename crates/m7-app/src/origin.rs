@@ -65,6 +65,23 @@ pub fn snapped(x: f64, z: f64) -> [f64; 2] {
     [(x / SNAP).round() * SNAP, (z / SNAP).round() * SNAP]
 }
 
+/// Where the origin goes now for a car at (x, z), or `None` to leave it at `o`. On a road
+/// scene: the car's snapped position, when the car is `REBASE_AT` from the origin or the
+/// scene changed. In the parking lot it stays at (0, 0): the lot's own world (`world`) is
+/// drawn in world coordinates, not shifted, and the lot and the places outside its walls
+/// lie within about 600 m of the centre, where f32 keeps 0.1 mm. (A start far out, such
+/// as `--at circuit-sand-berm` at x 440, used to move the origin under the lot's world.)
+pub fn target(road: bool, x: f64, z: f64, o: [f64; 2], new_scene: bool) -> Option<[f64; 2]> {
+    let n = if !road {
+        [0.0, 0.0]
+    } else if new_scene || (x - o[0]).abs().max((z - o[1]).abs()) >= REBASE_AT {
+        snapped(x, z)
+    } else {
+        return None;
+    };
+    (n != o).then_some(n)
+}
+
 /// Move the origin when the car is far from it (or the scene changed) and shift the
 /// render-space state: tagged entities and the camera (the replay buffer and the skid
 /// marks keep world coordinates and are placed again for the new origin).
@@ -79,14 +96,10 @@ pub fn rebase(
     let p = sim.0.car.chassis_pose().translation.vector;
     let o = get();
     let new_scene = rb.scene != Some(sim.0.scene_gen);
-    if !new_scene && (p.x - o[0]).abs().max((p.z - o[1]).abs()) < REBASE_AT {
-        return;
-    }
     rb.scene = Some(sim.0.scene_gen);
-    let n = snapped(p.x, p.z);
-    if n == o {
+    let Some(n) = target(sim.0.road.is_some(), p.x, p.z, o, new_scene) else {
         return;
-    }
+    };
     set(n);
     let d = Vec3::new((o[0] - n[0]) as f32, 0.0, (o[1] - n[1]) as f32);
     rb.delta = Some(d);
@@ -96,4 +109,37 @@ pub fn rebase(
     }
     cam.shift(d);
     rewind.rebased();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lot keeps its origin at (0, 0) wherever the car starts or goes; a road scene
+    /// moves it to the car, snapped, past `REBASE_AT` or on a scene change.
+    #[test]
+    fn the_lot_keeps_its_origin() {
+        // Starts far out beside the lot (east, south, the training area); back from a
+        // road scene.
+        for (x, z) in [
+            (440.0, 120.0),
+            (60.0, 240.0),
+            (-206.0, -48.0),
+            (2000.0, 0.0),
+        ] {
+            assert_eq!(target(false, x, z, [0.0, 0.0], true), None);
+            assert_eq!(target(false, x, z, [0.0, 0.0], false), None);
+            assert_eq!(target(false, x, z, [15_104.0, 0.0], true), Some([0.0, 0.0]));
+        }
+        assert_eq!(
+            target(true, 440.0, 120.0, [0.0, 0.0], true),
+            Some([512.0, 0.0])
+        );
+        assert_eq!(target(true, 440.0, 120.0, [0.0, 0.0], false), None);
+        assert_eq!(
+            target(true, 1100.0, 0.0, [0.0, 0.0], false),
+            Some([1024.0, 0.0])
+        );
+        assert_eq!(target(true, 1100.0, 0.0, [1024.0, 0.0], true), None);
+    }
 }

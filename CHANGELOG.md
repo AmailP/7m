@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
+  are unchanged (the same squeal, the same black marks). Off them there is no rubber
+  squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,
+  clay and mud squelch (more the deeper the tyre sinks), bare rock drums and keeps half
+  the squeal, and a wheel bouncing through ruts drums. All the sounds are synthesised.
+  Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
+  stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
+  sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;
+  rock and ballast keep only faint scuffs. Prints lie on the drawn ground and share the
+  skid-mark budget of the graphics preset. `--autodrive` started on a training strip
+  drives down it.
+- The hatchback 4x4, the city car and the cup hatchback rest on their outer skin's
+  corners (wing corners, the front panel, the rear quarters) when on their side, roof
+  or nose, so the drawn body no longer sinks up to 24 cm into the ground there. Door
+  mirrors still go into the ground, as they would fold. The roadster is unchanged.
+- A car rolling down a bank no longer comes out of it with its body pushed in by up to
+  0.7 m: a body point keeps a dent only while it is pressed into the ground, by its depth
+  across the surface (not by the height of a slope it slid into). A body point pressed
+  past its crush load into a steep face (a kerb's side, a wall's face) is pushed back out
+  square to the face, whichever way it lies, not up over it. A car dropped on its roof
+  from 10 m comes back up at most about 1 m.
+- A car put back on the road (reset, or a new start) is lifted clear of a kerb or wall
+  under its wheels or body, not just of the ground under its centre.
+- The earth drawn behind retaining walls is now ground: a car can stand and drive on it,
+  where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
+  setting now draws it behind every wall, as the others do.
+- An off-road training area outside the parking lot, through a new gate in the middle
+  of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
+  clay, a shallow mud pit and deep mud; slope ramps of 10 to 50 % in concrete and of 10
+  to 30 % in dry sand and in loam, long enough to stop and start again half way up;
+  side slopes of 15 and 25 %; an axle twister that lifts a wheel; ruts; steps of 15 and
+  25 cm; a ditch crossed at an angle; two sharp crests. Each is labelled on the ground.
+  `--at offroad` starts at the gate, `--at` with a piece's name (`dry-sand`, `ramp-20`,
+  `twister`, ...) before it. What every car manages on each is in the guide. The lot
+  itself drives exactly as before.
 - The city car you drive has clear glass: its side windows and rear window are cut out
   of the paint behind them, so the cabin shows through every window, and all its glass
   has a light tint instead of the dark one. Parked city cars are unchanged.
@@ -42,6 +77,31 @@
   self-test drives it: launch with and without the aid, slalom, a stop from 80 km/h, a
   constant-radius lap with the inside rear's height off the road, the speed bump and kerbs with the
   underbody's clearance.
+- Off the road the wheels no longer vanish into hillsides: the terrain is never drawn above
+  the ground the tyres feel, and at most a few centimetres below it (on `low`, for its
+  triangle budget, up to 0.5 m beside a road and 1.5 m elsewhere, and dry land is never
+  drawn under the sea); trees stand on the ground as drawn, and the feet of walls,
+  buildings, posts and signs reach down to it.
+- Off the road the ground gives way: beach sand, scrub, woodland, orchards and wetland
+  are soil (published terramechanics values: sand, sandy loam, clay, mud). The
+  tyres sink in by their size, stiffness and load, the soil keeps the ruts pressed into
+  it, wheelspin digs the wheels in, the soil ahead slows the car, grip builds up with
+  slip without a peak, a car whose wheels sink past its ground clearance rests on its
+  floor. Each car's figures decide what it manages; the hatchback 4x4 with the lever in
+  gets furthest and is the only car that gets along on soft dry sand (with a light
+  foot). The cup hatchback's slicks are the worst off the road; its road tyres do about
+  as well as the 4x4 with the lever out.
+  Grass, bare earth and dirt tracks are firm ground with 0.55 of the asphalt's grip, from
+  published locked-wheel slides of cars on dry grass and dirt roads against dry asphalt
+  (it was 0.45 without a source); wet, they turn to the soft wet loam. A body sliding on
+  dry grass has steel's friction on a hard surface. Gravel, verges and rock stay firm.
+  Roads, the parking lot and the self-test drive exactly as before. Wet ground is in the
+  physics, not yet in the settings.
+- `low`'s triangle budget is now a target of 300 k and a hard limit of 360 k (it was 300 k):
+  keeping the off-road ground close to what the wheels roll on costs triangles, and Cefalù
+  (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
+  312 k there before). The benchmark reports a run over the target and fails only over the
+  limit.
 - Groundwork for iOS: the game compiles for iOS, and `scripts/package-ios.sh` bundles it
   as an app for a device or the simulator. On iOS the files live in `Documents/7m/` (shown
   in the Files app), Esc does not quit, and there is no wheel force feedback.

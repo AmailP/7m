@@ -96,6 +96,17 @@ Four cars, switched with O (or start with `7m --car hatchback-4x4`,
 
 ![The cup hatchback on the coast road](docs/img/cup-hatchback.png)
 
+Through the gate in the parking lot's west wall there is an off-road training area:
+strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an
+axle twister, ruts, steps, a ditch and crests, to try each car on (`7m --at offroad`; see
+[the training area](docs/manual.md#the-training-area)).
+
+![The off-road training area outside the parking lot](docs/img/training-area.png)
+
+![The hatchback 4x4 twisted on the axle twister](docs/img/training-twister.png)
+
+![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car and the cup
 hatchback came after version 0.2.1: until the next release they are in a build from source
 ([developing](docs/developing.md)), not in the packages above.

@@ -32,8 +32,8 @@
 
 use crate::format::{flags, surf, Cover, CoverGrid, Grid, Island, Patch, RoadKind, RoadSample, Scene, StructKind};
 use crate::rough::Roughness;
-use m7_physics::Terrain;
-use std::sync::atomic::{AtomicU64, Ordering};
+use m7_physics::{Ground, Moisture, SoilKind, Terrain};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Steepest cut / fill slope next to a road (rise / run; about 1 : 1.5).
 pub const EMBANK_SLOPE: f64 = 0.65;
@@ -114,6 +114,8 @@ pub const SETT_PITCH: [f64; 2] = [0.14, 0.11];
 /// A street's (`RoadKind::Street`) embankment fades out over this distance from its
 /// formation edge [m] (houses stand close).
 pub const STREET_BLEND: f64 = 6.0;
+/// Cell of the finest terrain mesh, its nodes at world multiples of it [m] (`natural`).
+pub const MESH_CELL: f64 = 2.0;
 /// Width over which roughness fades out past the asphalt edge [m].
 const ROUGH_EDGE: f64 = 0.3;
 
@@ -434,6 +436,35 @@ pub enum Surface {
 }
 
 impl Surface {
+    /// The soil of this surface when it gives way under a tyre, wet or dry; `None` for
+    /// ground taken as rigid. Beach sand is sand; scrub, woodland and orchards stand on a
+    /// sandy loam; wetland on clay, deep mud when wet. Dry grass (meadows, bare earth,
+    /// tracks: the bake's default land) is firm ground with its friction scale: car tyres
+    /// on dry grass over hard ground slide at 0.36-0.38 of their load in published
+    /// locked-wheel tests (see `Cover::mu`) and sink by millimetres, so it behaves as
+    /// rubber on a firm surface with a peak and a lower sliding value, not as a tilled soil
+    /// sheared to failure (on that loam the grip at a driver's slips came out at
+    /// 0.13-0.37 of the load, snow's level). Wet grass is soaked ground and takes the wet
+    /// loam, as before (a choice: the published wet values, 0.21-0.24, are for water
+    /// sprayed on hard ground, not for a soaked field). Scrub, woodland and orchards stay
+    /// on the loam (a choice, flagged: tilled orchard earth and the litter under scrub
+    /// and trees are taken as soft; no car figure was found for them). Gravel and shingle
+    /// (river beds, gravel roads), railway ballast, verges, rock and every paved surface
+    /// are rigid with their friction scale: no Bekker values are tabled for coarse
+    /// gravel, and a bed of crushed stone or shingle carries a car tyre's 150-250 kPa
+    /// with a sinkage of millimetres, so its effect on a car is its friction (a
+    /// choice, flagged). The open sea is left rigid as before.
+    pub fn soil_of(self, m: Moisture) -> Option<SoilKind> {
+        let wet = m == Moisture::Wet;
+        match self {
+            Surface::Ground(Cover::Sand) => Some(if wet { SoilKind::WetSand } else { SoilKind::DrySand }),
+            Surface::Ground(Cover::Grass) => wet.then_some(SoilKind::WetLoam),
+            Surface::Ground(Cover::Scrub | Cover::Trees | Cover::Orchard) => Some(if wet { SoilKind::WetLoam } else { SoilKind::SandyLoam }),
+            Surface::Ground(Cover::Wetland) => Some(if wet { SoilKind::Mud } else { SoilKind::Clay }),
+            _ => None,
+        }
+    }
+
     pub fn mu(self) -> f64 {
         match self {
             Surface::Asphalt => 1.0,
@@ -789,9 +820,14 @@ pub struct SceneTerrain {
     cell_patch2: Vec<u16>,
     rough: Roughness,
     rough_scale: AtomicU64,
+    /// Wet ground (see `set_moisture`).
+    wet: AtomicBool,
     near: SampleIndex,
     /// Per structure: the index of its bridge group (`Scene::bridge_groups`), or `u32::MAX`.
     bridge_group: Vec<u32>,
+    /// The earth behind walls that hold ground, as drawn: felt by `level_height` (see
+    /// `backfill`).
+    fill: crate::backfill::FillIndex,
 }
 
 /// Per road, a bounding-box tree over runs of consecutive open (not CLOSED) samples, for
@@ -1226,6 +1262,7 @@ impl SceneTerrain {
             cell_patch2,
             rough: Roughness::new(&scene.rough, &spans),
             rough_scale: AtomicU64::new(1.0f64.to_bits()),
+            wet: AtomicBool::new(false),
             near: SampleIndex::new(&roads),
             roads,
             bridge_group: {
@@ -1239,6 +1276,7 @@ impl SceneTerrain {
                 }
                 v
             },
+            fill: crate::backfill::FillIndex::empty(),
         };
         // The bridge groups' end lines (`RoadRt::group_ends`).
         for (gi, g) in scene.bridge_groups.iter().enumerate() {
@@ -1263,7 +1301,15 @@ impl SceneTerrain {
             r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
         }
         t.xings = t.find_crossings(scene);
+        // (made against the bare ground: `fill` is still empty here)
+        t.fill = crate::backfill::FillIndex::build(&t, scene);
         t
+    }
+
+    /// The earth behind walls that hold ground (`backfill`): per scene wall its strip, as
+    /// the game draws it and `level_height` feels it.
+    pub fn backfill(&self) -> &crate::backfill::FillIndex {
+        &self.fill
     }
 
     /// The level crossings: runs of track points on a road's asphalt at grade (off any
@@ -1379,6 +1425,19 @@ impl SceneTerrain {
     }
     pub fn roughness_scale(&self) -> f64 {
         f64::from_bits(self.rough_scale.load(Ordering::Relaxed))
+    }
+    /// Dry (the default) or wet ground: picks the soils off the road (`soil_of`). Applies
+    /// at once to every ground query. A replay is exact only with the moisture it was
+    /// driven in.
+    pub fn set_moisture(&self, m: Moisture) {
+        self.wet.store(m == Moisture::Wet, Ordering::Relaxed);
+    }
+    pub fn moisture(&self) -> Moisture {
+        if self.wet.load(Ordering::Relaxed) {
+            Moisture::Wet
+        } else {
+            Moisture::Dry
+        }
     }
     pub fn roughness(&self) -> &Roughness {
         &self.rough
@@ -1537,10 +1596,27 @@ impl SceneTerrain {
         self.patches.iter().map(|p| &p.p)
     }
 
-    /// Natural ground (bilinear on the 2 m grid).
+    /// Natural ground as the finest terrain mesh draws it: the 2 m grid (bilinear) taken at
+    /// the nodes of a `MESH_CELL` lattice anchored at world (0, 0), planar over the two
+    /// triangles of each cell (split along its diagonal from (i, k) to (i + 1, k + 1), as
+    /// the game's terrain mesh). The grid's own nodes are not on that lattice, so bilinear
+    /// between them is a different surface (up to a few decimetres on rough ground, metres
+    /// on cliffs): what the tyres felt was not what was drawn.
     #[inline]
     pub fn natural(&self, x: f64, z: f64) -> f64 {
-        self.grid.sample(x, z)
+        let (fx, fz) = (x / MESH_CELL, z / MESH_CELL);
+        let (i, k) = (fx.floor(), fz.floor());
+        let (u, v) = (fx - i, fz - k);
+        let (x0, z0) = (i * MESH_CELL, k * MESH_CELL);
+        let h00 = self.grid.sample(x0, z0);
+        let h11 = self.grid.sample(x0 + MESH_CELL, z0 + MESH_CELL);
+        if u >= v {
+            let h10 = self.grid.sample(x0 + MESH_CELL, z0);
+            h00 + u * (h10 - h00) + v * (h11 - h10)
+        } else {
+            let h01 = self.grid.sample(x0, z0 + MESH_CELL);
+            h00 + v * (h01 - h00) + u * (h11 - h01)
+        }
     }
 
     pub fn cover_at(&self, x: f64, z: f64) -> Cover {
@@ -2410,37 +2486,56 @@ impl SceneTerrain {
         self.base(x, z).0
     }
 
-    /// Height of the level a point at height `y` belongs to (see the module notes).
+    /// Height of the level a point at height `y` belongs to (see the module notes): the
+    /// ground (with the earth drawn behind walls that hold ground, `backfill`), a deck or a
+    /// tunnel floor.
     #[inline]
     pub fn level_height(&self, x: f64, z: f64, y: f64) -> f64 {
+        self.level_with(x, z, y, self.fill.at(x, z))
+    }
+
+    /// `level_height` without the earth behind walls (`backfill`, which is made against it).
+    pub fn level_height_bare(&self, x: f64, z: f64, y: f64) -> f64 {
+        self.level_with(x, z, y, None)
+    }
+
+    /// `level_height` with the earth behind walls at `fill` (if any) taken as ground: where
+    /// the level picked is the ground, the higher of the two. (Not before the pick: a point
+    /// under the earth's surface is in it, not in a tunnel bored under the hill beneath.)
+    #[inline]
+    fn level_with(&self, x: f64, z: f64, y: f64, fill: Option<f64>) -> f64 {
+        let up = |g: f64| match fill {
+            Some(f) => g.max(f),
+            None => g,
+        };
         // Outside the index: no road, no patch.
-        let Some(c) = self.cell(x, z) else { return self.xing_clip(self.natural(x, z), x, z, &[]) };
+        let Some(c) = self.cell(x, z) else { return up(self.xing_clip(self.natural(x, z), x, z, &[])) };
         // Inside a junction patch's core: the baked surface alone (the baker keeps bridges
         // and tunnels out of patches).
         let patch = self.patch_at(c, x, z);
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
             if p.inset(x, z) >= p.blend {
-                return self.patch_height(pi, x, z);
+                return up(self.patch_height(pi, x, z));
             }
         }
         // Fast path: one ribbon in reach, no junction patch (most of a road).
         let (a, b) = (self.start[c] as usize, self.start[c + 1] as usize);
         if self.cell_patch[c] == NO_PATCH && b - a <= 1 {
             if a == b {
-                return self.xing_clip(self.natural(x, z), x, z, &[]);
+                return up(self.xing_clip(self.natural(x, z), x, z, &[]));
             }
             let (ri, seg) = self.items[a];
-            let Some(h) = self.walk(ri as usize, seg as usize, [x, z], true) else { return self.xing_clip(self.natural(x, z), x, z, &[]) };
-            return self.single(&h, x, z, y);
+            let Some(h) = self.walk(ri as usize, seg as usize, [x, z], true) else { return up(self.xing_clip(self.natural(x, z), x, z, &[])) };
+            return self.single(&h, x, z, y, fill);
         }
         let mut hits = [None; MAX_HITS];
         self.hits_in(c, x, z, &mut hits);
         // At most one road in reach and no patch here: the same as the fast path.
         if patch.is_none() && hits[1].is_none() {
             return match &hits[0] {
-                Some(h) => self.single(h, x, z, y),
-                None => self.xing_clip(self.natural(x, z), x, z, &[]),
+                Some(h) => self.single(h, x, z, y, fill),
+                None => up(self.xing_clip(self.natural(x, z), x, z, &[])),
             };
         }
         let base = self.base_in(patch, x, z, &hits);
@@ -2450,18 +2545,34 @@ impl SceneTerrain {
                 best = pick(best, l, y);
             }
         }
-        best
+        if best == base {
+            up(best)
+        } else {
+            best
+        }
     }
 
     /// `level_height` where `h` is the only hit and there is no junction patch (`base_in`
     /// and the level pick reduced to one road).
     #[inline]
-    fn single(&self, h: &Hit, x: f64, z: f64, y: f64) -> f64 {
+    fn single(&self, h: &Hit, x: f64, z: f64, y: f64, fill: Option<f64>) -> f64 {
         let base = if Self::in_formation(h) { self.plane(h, x, z) } else { self.embank(h, self.natural(x, z)) };
         let base = self.xing_clip(base, x, z, std::slice::from_ref(&Some(*h)));
+        let up = |g: f64| match fill {
+            Some(f) => g.max(f),
+            None => g,
+        };
         match self.level_of(h, x, z) {
-            Some(l) => pick(self.clear(h, base, l), l, y),
-            None => base,
+            Some(l) => {
+                let b = self.clear(h, base, l);
+                let r = pick(b, l, y);
+                if r == b {
+                    up(r)
+                } else {
+                    r
+                }
+            }
+            None => up(base),
         }
     }
 
@@ -2474,6 +2585,14 @@ impl SceneTerrain {
     #[inline]
     pub fn height_at(&self, x: f64, z: f64) -> f64 {
         self.level_height(x, z, f64::INFINITY)
+    }
+
+    /// `height_at` without the earth behind walls (`level_height_bare`): what the roads,
+    /// junctions and the things standing on them are drawn on, as before the earth was felt
+    /// (the earth is drawn over them where it reaches them, and felt there).
+    #[inline]
+    pub fn height_at_bare(&self, x: f64, z: f64) -> f64 {
+        self.level_height_bare(x, z, f64::INFINITY)
     }
 
     /// The road whose formation contains (x, z) (highest priority first; junction patches
@@ -3067,6 +3186,14 @@ impl Terrain for SceneTerrain {
 
     fn mu_near(&self, x: f64, z: f64, y: f64) -> f64 {
         self.surface_near(x, z, y).0.mu()
+    }
+
+    fn ground_near(&self, x: f64, z: f64, y: f64) -> Ground {
+        let s = self.surface_near(x, z, y).0;
+        match s.soil_of(self.moisture()) {
+            Some(k) => Ground::loose(s.mu(), k.soil()),
+            None => Ground::rigid(s.mu()),
+        }
     }
 
     // `flat_region` stays `None`: nothing on a real road is exactly flat (gradient,

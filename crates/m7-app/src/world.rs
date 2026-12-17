@@ -6,6 +6,7 @@ use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
 use crate::SimRes;
+use crate::{training, training_view};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use m7_physics::{Edge, Feature};
@@ -741,17 +742,24 @@ fn spawn_lot(
     });
     let (hx, hz) = (LOT_HALF_X as f32, LOT_HALF_Z as f32);
 
-    // Ground: grass around, asphalt inside.
+    // Ground: grass around (not under the training area, whose holes go below it),
+    // asphalt inside.
     let mut g = MeshBuilder::new();
     g.colour = GRASS_OUT;
-    ground_quad(
-        &mut g,
-        -hx - 220.0,
-        -hz - 220.0,
-        hx + 220.0,
-        hz + 220.0,
-        -0.02,
+    let (gx0, gx1, gz0, gz1) = (-hx - 220.0, hx + 220.0, -hz - 220.0, hz + 220.0);
+    let (ax0, ax1, az) = (
+        training::AREA_X[0] as f32,
+        training::AREA_X[1] as f32,
+        training::AREA_HALF_Z as f32,
     );
+    for (x0, z0, x1, z1) in [
+        (gx0, gz0, gx1, -az),
+        (gx0, az, gx1, gz1),
+        (gx0, -az, ax0, az),
+        (ax1, -az, gx1, az),
+    ] {
+        ground_quad(&mut g, x0, z0, x1, z1, -0.02);
+    }
     g.colour = ASPHALT;
     ground_quad(&mut g, -hx, -hz, hx, hz, 0.0);
     // Slightly lighter patches for the bay rows (worn asphalt), for a bit of texture.
@@ -925,11 +933,37 @@ fn spawn_lot(
             2 => Vec3::new(-hx - off, 0.0, t * (hz + 30.0)),
             _ => Vec3::new(hx + off, 0.0, t * (hz + 30.0)),
         };
+        let h = 5.0 + rnd() * 6.0;
+        // (None in the training area.)
+        if !near_area(pos) {
+            tree(&mut s, pos, h, k);
+        }
+    }
+    // Trees round the training area, outside it.
+    for k in 0..60 {
+        let t = rnd();
+        let off = 8.0 + rnd() * 25.0;
+        let (x0, x1) = (training::AREA_X[0] as f32, training::AREA_X[1] as f32);
+        let az = training::AREA_HALF_Z as f32;
+        let pos = match k % 3 {
+            0 => Vec3::new(x0 - off, 0.0, (2.0 * t - 1.0) * (az + 20.0)),
+            1 => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, -az - off),
+            _ => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, az + off),
+        };
         tree(&mut s, pos, 5.0 + rnd() * 6.0, k);
     }
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(s.build())),
+        MeshMaterial3d(vcol.clone()),
+    ));
+
+    // The training area outside the west gate.
+    let mut a = MeshBuilder::new();
+    training_view::build(&mut a, &training::Area::new());
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(a.build())),
         MeshMaterial3d(vcol.clone()),
     ));
 
@@ -950,6 +984,12 @@ fn spawn_lot(
             Transform::from_xyz(p.x as f32, p.y as f32, p.z as f32),
         ));
     }
+}
+
+/// Whether a tree at `p` would stand in the training area (or within 6 m of it).
+fn near_area(p: Vec3) -> bool {
+    let (x0, x1) = (training::AREA_X[0] as f32, training::AREA_X[1] as f32);
+    p.x > x0 - 6.0 && p.x < x1 + 6.0 && p.z.abs() < training::AREA_HALF_Z as f32 + 6.0
 }
 
 /// Sun with shadows (shared by every scene).

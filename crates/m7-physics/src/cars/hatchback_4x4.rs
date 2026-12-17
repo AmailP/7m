@@ -142,8 +142,8 @@ pub const CHART_TORQUE_DANM: [(f64, f64); 6] = [(2000.0, 6.3), (3000.0, 6.9), (3
 
 /// A set of tyres the car can wear (all 145 R13 on the 4.5J rims). A set is one
 /// `TyreParams` per axle for the reference dry tarmac surface; the terrain's friction
-/// scale multiplies its peak and sliding forces. A loose surface (mud, gravel, snow) would
-/// need its own parameters per set, picked by surface; see docs/design.md.
+/// scale multiplies its peak and sliding forces. On soil the set's size, rate and tread
+/// factor (`tread_soil`) decide (see `soil` and docs/design.md); snow is not modelled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TyreSet {
     /// Period factory fitment: 145 R13 M+S (mud and snow), block tread.
@@ -544,6 +544,10 @@ pub fn road_tyre(k_radial: f64) -> TyreParams {
         carcass_dy: 450.0,
         v_low: 0.01,
         width: 0.115,
+        // Rib-and-groove road pattern, about 30 % void (passenger road tyres 25-35 %;
+        // estimate): narrow grooves, in which soil shears soil on soil; the ribs slide
+        // rubber on soil.
+        tread_soil: 0.30,
     }
 }
 
@@ -567,6 +571,7 @@ pub fn road_tyre(k_radial: f64) -> TyreParams {
 ///   (road 0.55) and 0.23 m longitudinal (road 0.22);
 /// - rolling resistance 0.016 (road 0.013; block treads typically 15-30 % higher from
 ///   tread-block hysteresis);
+/// - on soil a larger tread factor (see `tread_soil` below);
 /// - the same vertical rate: at the same inflation pressure the carcass and the air set
 ///   it; the deeper tread adds a few per cent of series compliance at most, inside the
 ///   uncertainty of the derived rate, so it is not changed.
@@ -583,6 +588,12 @@ pub fn mud_and_snow_tyre(k_radial: f64) -> TyreParams {
         rolling_resistance: 0.016,
         carcass_kx: 140e3,
         carcass_ky: 34e3,
+        // On soil: an open block pattern with wide, deep voids (about 40 % void against
+        // the road tyre's 30 %) whose blocks dig in, so the soil shears soil on soil
+        // over the voids and along the block tips over most of the width; taken as 0.6
+        // of the contact (estimate, between the void ratio and a fully lugged tyre's
+        // 1.0, where the shear surface runs at the lug tips; no measurement found).
+        tread_soil: 0.60,
         ..road
     }
 }
@@ -622,6 +633,21 @@ pub fn body() -> Body {
                 ("FT", 0.0), ("ST", 0.0), ("BT", 0.0), ("AP", 0.0), ("BP", 0.0), ("CP", 0.0), ("RT", 0.0), ("WA", 0.0),
             ]
             .map(|(n, dy)| (n.to_string(), dy))
+            .to_vec(),
+            // Outer skin where it stands out past the frame (measured from our mesh,
+            // `vehicles::build_driven` on the physics' wheel centres at rest: over 3000
+            // directions the skin vertex furthest past these points and the tyres, taken
+            // in turn, the door mirrors' heads left out as they fold): the front wing's
+            // top front corner (23.5 cm past before), the front corner low (14.6), the
+            // rear quarter's top rear corner (10.4), the front panel (8.0). Furthest left:
+            // 7.2 cm (the rear arch's lower edge); the mirror base 6.1 cm.
+            skin: [
+                ("FT", [0.032, 0.058, 0.230]),
+                ("FB", [0.033, -0.016, 0.187]),
+                ("RT", [-0.045, -0.460, 0.123]),
+                ("FB", [0.125, 0.192, -0.190]),
+            ]
+            .map(|(n, o)| (n.to_string(), o))
             .to_vec(),
             k: 3.0e5,
             c: 3.0e3,

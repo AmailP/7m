@@ -227,8 +227,145 @@ the car runs wider, with more slip angle at the front, and is slower round the c
 (15 km/h after eight seconds against 17 in front drive). Off the lock it hardly matters. It pulls away a little better
 in: 32 km/h after three seconds of full throttle against 29 km/h in front drive (the
 self-test's figures), because the front tyres no longer spin as the weight moves back.
-The lever is meant for gravel, mud, snow and wet grass, where the tyres can slip enough
-to let the wind-up go.
+The lever is meant for gravel, mud, sand and wet grass, where the tyres can slip enough
+to let the wind-up go (see [Off the road](#off-the-road)).
+
+## Off the road
+
+Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards and
+wetland are soil: the tyres sink in (you can see the wheels go down into it), the soil
+ahead of them slows the car as if the brakes were dragging, and grip builds up gently
+with wheelspin instead of peaking as it does on tarmac. Grass, bare earth and dirt
+tracks are firm ground: the grip peaks and falls off as on the road, at a little over
+half of it (0.55 of the tarmac's). Gravel, shingle, verges and rock stay firm and
+slippery as well.
+
+Wheelspin digs: a wheel spinning in soft sand digs itself a hole up to four times its
+normal depth within a second or two (faster the faster it spins), and the car then has
+to climb out of it. Feather the throttle
+so the wheels turn only a little faster than the car moves. A car stopped in soft ground
+sits in its ruts, which nearly hold it on a gentle slope: it creeps down slowly, about a
+centimetre a second, so use the brakes.
+
+What a car manages follows from its own tyres, weight and drive: narrow tyres under a
+heavy corner sink deepest, wide light ones float; the hatchback 4x4 with the lever in
+gets furthest. On soft dry sand only the 4x4 with the lever in gets along, with a light
+foot, up gentle slopes too; the city car crawls a few metres, the other cars bog down.
+Keep to the firm wet sand near the water. The cup hatchback's slicks have no grooves to
+bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
+**Tyres**) it does about as well as the 4x4 with the lever out. In deep mud every car bogs down and can settle on its floor. With the
+4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
+the lever in.
+
+The ground is dry; wet ground (grass turning to a soft wet loam, softer loam elsewhere,
+deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
+settings.
+
+### What you hear and see off the asphalt
+
+Each wheel sounds and marks the ground under it, so you can hear and see which wheels
+have left the road. On asphalt and concrete nothing changes: the tyres are silent in
+normal driving, scrub near the limit and squeal past it, and a sliding tyre leaves a
+black rubber mark. Off it there is no rubber squeal; the ground makes the noise instead,
+louder the faster the wheel rolls, the harder it slides, the more load it carries and the
+deeper it sinks, each wheel on its own side (left wheels to the left):
+
+| Ground | Rolling | Sliding or spinning | What it leaves |
+| --- | --- | --- | --- |
+| gravel, verges, the training yard | a steady crunch | more crunch, stones pinging off the car | lines of pushed-aside stones, spread wider in a slide |
+| grass | a swish and the odd thump | a louder swish | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards) | thumps of clods | swish and soil spraying | a brown print |
+| clay | a heavier thump | a sticky squelch | a dark brown print |
+| dry sand | a soft hiss | a loud hiss | a pale line of turned-over sand |
+| wet sand | a softer hiss | hiss and some squelch | a dark wet print |
+| mud | squelching, deeper as the tyre sinks | loud squelching | a dark wet rut |
+| bare rock | a drumming roll | half the asphalt's squeal | faint dark scuffs |
+| railway ballast | a coarse crunch | crunch and stones thrown | faint pale scuffs |
+
+Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
+ground the tyre leaves a print whenever it rolls there loaded, not only when it slides:
+darker and wider the deeper it sinks, wider and scuffed when it slides. Crossing from one
+ground to another the sound changes over about a fifth of a second. The marks are only
+drawn: the car does not feel its own tracks (the physics keeps its own memory of a rut
+under a stopped wheel). Prints and rubber marks share the skid-mark pieces of the
+graphics preset (see "Graphics quality"), oldest first; a long straight print is one
+piece (three on gravel, one per line of stones). In a replay the ground's sound follows
+the replayed wheels, without the sinking and drumming, which are not recorded.
+
+## The training area
+
+Through the gate in the middle of the parking lot's west wall (turn round from the start
+box) lies an off-road training area, with every kind of ground and slope side by side so
+you can try a car on each and compare. `--at offroad` starts outside the gate, `--at`
+with a piece's name (below) just before that piece, facing into it. R puts the car back
+on its wheels where it is (on a slope too), Backspace back in the lot.
+
+Leaving the gate you face west across a gravel yard. Straight ahead are the surface
+strips, beyond them the slope ramps; to the right (north) the side slopes, the axle
+twister and the ruts; to the left (south) the steps, the ditch and the crests. Each is
+labelled on the yard before it. Everything that is not soil is concrete, taken as grippy
+as dry asphalt; the yard is gravel.
+
+What each car managed below comes from the game's own runs, see
+[developing](developing.md): mostly `course_table`, a steady driver starting 4 m before
+each piece, asking for 9 km/h (22 km/h on the strips), feathering the throttle on soil,
+straight along its middle; the stop and restart on the ramp and the crawl over the
+twister (5.4 km/h) from `cars_on_the_20_percent_ramp_and_the_dry_sand`; the figures from
+rest on dry sand from the physics' soil tables (`crates/m7-physics/tests/soil.rs`).
+They are not tuned: a better line, more or less speed, or the lever change the outcome.
+
+**Surface strips** (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`,
+`mud-pit`, `deep-mud`): eight flat strips 75 m long and 15 m wide, to brake, corner and
+pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on a firm
+bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
+clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand is the
+test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
+seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
+roadster, the city car and the 4x4 with the lever in get across, the 4x4 with the lever
+out bogs down after about 25 m, the cup hatchback at once. The mud pit lets only the 4x4
+with the lever in through, its floor dragging; in the deep mud every car sinks onto its
+floor within a few metres.
+
+**Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
+`loam-30`): 6 m wide, a 2 m easing at half the grade, 10 m at the full grade, another
+easing, an 8 m flat top, and down the far side at the same grade or 20 %, whichever is
+gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the middle.
+Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
+brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
+at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster gets
+up touching its floor, the cup hatchback gets up); at 50 % only the roadster and the 4x4
+with the lever in get up. On dry sand only the 4x4 with the lever in
+climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
+4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
+the other cars only 10 %, the roadster not even that.
+
+**Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
+twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and the
+roadster touches its floor.
+
+**Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
+lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
+hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
+the front-drive cars with open differentials (the 4x4 with the lever out, the cup
+hatchback) stop with a front wheel spinning in the air: put the lever in. A little
+faster they roll through.
+
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 gets
+through, its floor brushing the crown between the ruts; the lower cars beach on the
+crown and stop.
+
+**Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
+down. Every car gets up both; on the 25 cm step every car but the 4x4 with the lever in
+hits its floor.
+
+**Ditch** (`ditch`): 0.5 m deep, 1 m wide at the bottom and 3 m at the top, crossing
+the lane at 45° so the wheels drop in one at a time. Every car crosses; all but the 4x4
+with the lever in touch their floor.
+
+**Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
+straight down, for approach, departure and breakover angles. The 4x4 and the city car
+clear the 20 % crest, the roadster and the cup hatchback ride over it on their floor;
+over the 40 % crest every car slides on its floor.
 
 ## Where you start
 
@@ -688,9 +825,10 @@ above 2 g). On the parking lot only impacts are listed, by position.
 
 ## Not spinning
 
-- Listen to the tyres. They are silent in normal driving; a broadband scrub means you are
-  nearing the limit, a squeal means you are past it. The rear tyres sound lower than the
-  fronts, so you can hear which end is going.
+- Listen to the tyres. On asphalt they are silent in normal driving; a broadband scrub
+  means you are nearing the limit, a squeal means you are past it. The rear tyres sound
+  lower than the fronts, so you can hear which end is going. Off the asphalt the ground
+  makes the noise instead (see "What you hear and see off the asphalt").
 - Watch the HUD: **SLIDE** appears when the rear axle slides (above 15 km/h). That is the
   moment to unwind the steering and ease the throttle, not to lift abruptly.
 - With force feedback on, the wheel rumbles when the rear lets go, and the steering torque
@@ -720,9 +858,13 @@ When the window is within the cap (and always on `high`) the view is drawn strai
 the window as before.
 
 `low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
-terrain at 2 m only in the 32 m pieces a road or street runs through, coarser beyond, and
-none under the asphalt and the paving; village streets and squares on a 1.5 m grid instead
-of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
+terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
+where the ground is smooth enough (off the road the drawn ground is never above what the
+wheels roll on, and lies at most 0.5 m under them beside a road and 1.5 m elsewhere, a
+few centimetres on the other presets, and never under the sea where the land is dry;
+trees stand on it as drawn, and the feet of walls, buildings, posts and signs reach down
+to it), and none under the asphalt and the paving; village streets and squares on a 1.5 m
+grid instead of 0.5 m; the road surface in 2-sample sections where nothing changes; simpler tree
 crowns and no extra hillside crowns; windows without shutters; flat wall tops instead of
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
@@ -762,11 +904,15 @@ did in it),
 
 The low end (a 2016 laptop with integrated graphics, 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
-most 150 mesh draws, 300 k triangles, 1280x720 shaded pixels without MSAA, no shadow pass
-and 6 ms of main-thread CPU. On the fast machine `low` meets all of them on every
-benchmark run (Castel di Tusa's village is the heaviest place, about 265 k triangles at
-worst), and `low_quality_budget` checks the triangles and draws headlessly at every named
-place and every 2 km along the `tusa-cefalu` road, both ways. If you have such a machine,
+most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
+main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k. A
+benchmark run over the target is reported "over target" and still passes; one over the
+limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
+with `--bench` within about 1 k where both were run, near Cefalù), `low` stays under the
+target everywhere except in Cefalù (km 26-27), where it draws up to about 345 k, 46 k
+over the target and 14 k under the limit (its streets, paving and buildings, and the
+off-road ground kept close to what the wheels roll on). `low_quality_budget` checks the
+triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game

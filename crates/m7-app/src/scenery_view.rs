@@ -38,7 +38,18 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 }
 
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
-pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) {
+///
+/// `sink(x, z)`: how far the drawn terrain at (x, z) lies under the 2 m lattice of terrain
+/// heights (`road_view::ChunkGround::below`): buildings' and walls' feet, shelter posts and
+/// the posts and feet of props reach that much further down, and beached boats lie that
+/// much lower, so none stands over a gap where the terrain is drawn lowered. Nothing else
+/// moves (a sign on the verge stays on the verge).
+pub(crate) fn spawn_scenery(
+    tiles: &mut Tiles,
+    scene: &Scene,
+    t: &SceneTerrain,
+    sink: &dyn Fn(f64, f64) -> f64,
+) {
     let core = Core::of(scene);
     for (k, b) in scene.buildings.iter().enumerate() {
         if b.pts.len() < 3 {
@@ -48,13 +59,32 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         if !tiles.near(c[0], c[1], 0.0) {
             continue;
         }
-        building_mesh(tiles.at(c[0], c[1], LAYER_BUILDINGS), b, k, core.as_ref(), t);
+        // (the foot under the lowered terrain along its walls, every metre)
+        let deepest = along(&b.pts, true)
+            .map(|p| sink(p[0], p[1]))
+            .fold(0.0, f64::max);
+        let lowered;
+        let b = if deepest > 0.0 {
+            let mut c = b.clone();
+            c.foot -= deepest;
+            lowered = c;
+            &lowered
+        } else {
+            b
+        };
+        building_mesh(
+            tiles.at(c[0], c[1], LAYER_BUILDINGS),
+            b,
+            k,
+            core.as_ref(),
+            t,
+            sink,
+        );
         if !crate::road_view::low_geometry() {
             building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at));
         }
     }
-    let pav = Paving::new(scene, &|bb| tiles.overlaps(bb, 8.0));
-    for w in &scene.walls {
+    for (wi, w) in scene.walls.iter().enumerate() {
         if w.kind == wall::BORE
             || w.pts.len() < 2
             || !tiles.overlaps(crate::road_view::bbox2(w.pts.iter().copied()), 4.0)
@@ -66,20 +96,10 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         } else if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
-            wall_mesh(tiles, t, w);
-            // (every wall that holds ground, terraces too: the earth up to its top; on `low`
-            // only beside village streets, as before: its triangle budget)
-            if !crate::road_view::low_geometry()
-                || (wall::holds_ground(w.kind)
-                    && w.pts.iter().any(|p| {
-                        t.hits(p[0], p[1])
-                            .into_iter()
-                            .flatten()
-                            .any(|h| t.is_street(h.road))
-                    }))
-            {
-                wall_backfill(tiles, t, w, &pav);
-            }
+            wall_mesh(tiles, t, w, sink);
+            // (every wall that holds ground, terraces too: the earth up to its top, on every
+            // geometry setting: it is the ground the physics feels there)
+            wall_backfill(tiles, t, wi, w);
         }
     }
     for p in &scene.props {
@@ -97,17 +117,64 @@ pub(crate) fn spawn_scenery(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain) 
         } else {
             None
         };
-        prop_mesh(tiles.at(p.p[0], p.p[2], LAYER_PROPS), p, name);
+        let d = sink(p.p[0], p.p[2]);
+        placed_prop(
+            tiles.at(p.p[0], p.p[2], LAYER_PROPS),
+            p,
+            name,
+            d,
+            t.sea_level(),
+        );
     }
 }
 
+/// Prop `p` (a town or name sign's `name`) as drawn where the drawn terrain lies `d` under
+/// the lattice (`spawn_scenery`'s `sink`; `sea`: the sea level): its posts' and feet's
+/// vertices at and under its foot reach `d` further down; a beached boat lies `d` lower,
+/// never under the sea; nothing else moves.
+pub(crate) fn placed_prop(b: &mut MeshBuilder, p: &Prop, name: Option<&str>, d: f64, sea: f64) {
+    if p.kind == prop::BOAT {
+        // (one afloat stays on the water)
+        let mut q = *p;
+        if p.value < 4.0 {
+            q.p[1] -= d.min(p.p[1] - sea).max(0.0);
+        }
+        prop_mesh(b, &q, name);
+        return;
+    }
+    let start = b.pos.len();
+    prop_mesh(b, p, name);
+    if d > 0.0 {
+        let foot = (p.p[1] + 1e-3) as f32;
+        for v in &mut b.pos[start..] {
+            if v[1] <= foot {
+                v[1] -= d as f32;
+            }
+        }
+    }
+}
+
+/// Points every metre or less along a polyline (closed: back to its first point).
+fn along(pts: &[[f64; 2]], closed: bool) -> impl Iterator<Item = [f64; 2]> + '_ {
+    let n = pts.len();
+    let segs = if closed { n } else { n.saturating_sub(1) };
+    (0..segs).flat_map(move |i| {
+        let (a, c) = (pts[i], pts[(i + 1) % n]);
+        let m = dist(a, c).ceil().max(1.0) as usize;
+        (0..=m).map(move |j| lerp2(a, c, j as f64 / m as f64))
+    })
+}
+
 /// Building `k` of the scene as drawn (`core`: the village core and its old headland).
+///
+/// `sink`: as `spawn_scenery`'s (a shelter's posts).
 pub(crate) fn building_mesh(
     bld: &mut MeshBuilder,
     b: &Building,
     k: usize,
     core: Option<&Core>,
     t: &SceneTerrain,
+    sink: &dyn Fn(f64, f64) -> f64,
 ) {
     // (the skirt's foot under the lowest ground along the walls, sampled every metre: the
     // baked foot, from the footprint's cells, lay up to 0.4 m above it on steep slopes)
@@ -123,7 +190,7 @@ pub(crate) fn building_mesh(
     }
     let b = &b;
     match b.roof {
-        roof::SHELTER => shelter(bld, b, t),
+        roof::SHELTER => shelter(bld, b, t, sink),
         roof::NONE => ruin(bld, b, k),
         roof::TOWER => watchtower(bld, b),
         roof::ROCK => rock(bld, b, k),
@@ -1383,19 +1450,20 @@ fn ruin(bld: &mut MeshBuilder, b: &Building, k: usize) {
 }
 
 /// An open shelter: a flat roof slab on posts.
-fn shelter(bld: &mut MeshBuilder, b: &Building, t: &SceneTerrain) {
+fn shelter(bld: &mut MeshBuilder, b: &Building, t: &SceneTerrain, sink: &dyn Fn(f64, f64) -> f64) {
     let eave = b.floor + b.height;
     let slab = b.roof_h.max(0.15);
     let over = offset(&b.pts, 0.3);
     let c2 = centroid(&b.pts);
     bld.colour = rgb(b.wall_rgb);
     for p in shelter_posts(b) {
-        let g = t.height_at(p[0], p[1]);
+        let g = t.height_at_bare(p[0], p[1]);
+        let foot = g - 0.2 - sink(p[0], p[1]);
         cylinder(
             bld,
-            v3(p[0], g - 0.2, p[1]),
+            v3(p[0], foot, p[1]),
             Vec3::Y,
-            (eave - g + 0.2) as f32,
+            (eave - foot) as f32,
             0.14,
             6,
         );
@@ -1584,7 +1652,6 @@ const WALL_SINK: f64 = 1.5;
 /// The lowest level 0.3 m past end point `i` (first or last) of wall `w`, at either face
 /// and the middle (ground, formation or deck: the level near the wall's foot).
 pub(crate) fn end_ground(t: &SceneTerrain, w: &Wall, i: usize) -> f64 {
-    use m7_physics::Terrain;
     let n = w.pts.len();
     let j = if i == 0 { 1 } else { n - 2 };
     let (p, q) = (w.pts[i], w.pts[j]);
@@ -1595,7 +1662,7 @@ pub(crate) fn end_ground(t: &SceneTerrain, w: &Wall, i: usize) -> f64 {
     [-h, 0.0, h]
         .iter()
         .map(|&o| {
-            t.height_near(
+            t.level_height_bare(
                 p[0] + 0.3 * u[0] + o * nr[0],
                 p[1] + 0.3 * u[1] + o * nr[1],
                 w.foot[i] + 0.3,
@@ -1605,7 +1672,6 @@ pub(crate) fn end_ground(t: &SceneTerrain, w: &Wall, i: usize) -> f64 {
 }
 
 pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
-    use m7_physics::Terrain;
     let (a, b) = (w.pts[i], w.pts[i + 1]);
     let l = dist(a, b);
     let h = 0.5 * w.thick;
@@ -1621,7 +1687,7 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
         let p = lerp2(a, b, f);
         let foot = w.foot[i] + f * (w.foot[i + 1] - w.foot[i]);
         for sd in [-1.0, 1.0] {
-            let g = t.height_near(
+            let g = t.level_height_bare(
                 p[0] + sd * (h + 0.15) * nrm[0],
                 p[1] + sd * (h + 0.15) * nrm[1],
                 foot + 0.3,
@@ -1636,7 +1702,13 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
 
 /// The drawn top of wall `w` at its point `i`.
 
-fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
+/// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment).
+pub(crate) fn wall_mesh(
+    tiles: &mut Tiles,
+    t: &SceneTerrain,
+    w: &Wall,
+    sink: &dyn Fn(f64, f64) -> f64,
+) {
     let (face, cap) = match w.kind {
         wall::FREE => ([0.70, 0.64, 0.55, 1.0], [0.80, 0.78, 0.73, 1.0]),
         wall::RETAINING => ([0.62, 0.58, 0.52, 1.0], [0.70, 0.69, 0.66, 1.0]),
@@ -1675,6 +1747,10 @@ fn wall_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
     let mut u = 0.0;
     for i in 0..n - 1 {
         let (y0a, y0b) = wall_bottom(t, w, i);
+        let deepest = along(&w.pts[i..i + 2], false)
+            .map(|p| sink(p[0], p[1]))
+            .fold(0.0, f64::max);
+        let (y0a, y0b) = (y0a - deepest, y0b - deepest);
         let (y1a, y1b) = (w.top[i], w.top[i + 1]);
         let mid = v3(
             0.5 * (w.pts[i][0] + w.pts[i + 1][0]),
@@ -1948,11 +2024,11 @@ fn kerb_mesh(tiles: &mut Tiles, w: &Wall) {
 }
 
 // ---------------------------------------------------------------------------------------
-// Sign lettering: a 5 x 7 pixel font (capitals, digits, ' - .), runs of pixels as quads
+// Sign lettering: a 5 x 7 pixel font (capitals, digits, ' - . %), runs of pixels as quads
 // ---------------------------------------------------------------------------------------
 
 /// Rows top to bottom, bit 4 = leftmost pixel.
-fn glyph(c: char) -> Option<[u8; 7]> {
+pub(crate) fn glyph(c: char) -> Option<[u8; 7]> {
     let c = match c {
         'à' | 'á' | 'À' => 'A',
         'è' | 'é' | 'È' | 'É' => 'E',
@@ -2001,12 +2077,13 @@ fn glyph(c: char) -> Option<[u8; 7]> {
         '\'' | '’' => [0x04, 0x04, 0x08, 0, 0, 0, 0],
         '-' => [0, 0, 0, 0x1F, 0, 0, 0],
         '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
+        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
         _ => return None,
     })
 }
 
 /// Width of `s` in font pixels (6 per character, less the last gap).
-fn text_cols(s: &str) -> usize {
+pub(crate) fn text_cols(s: &str) -> usize {
     (s.chars().count() * 6).saturating_sub(1)
 }
 
@@ -3075,7 +3152,7 @@ mod tests {
                 continue;
             }
             let mut tiles = crate::road_view::Tiles::chunk([-1e9, 1e9, -1e9, 1e9]);
-            wall_mesh(&mut tiles, t, w);
+            wall_mesh(&mut tiles, t, w, &|_, _| 0.0);
             let mut tris = Vec::new();
             for (_, b) in tiles.into_layers() {
                 tris.extend(tris_of(&b));
@@ -3156,7 +3233,7 @@ mod tests {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, k, core.as_ref(), t);
+            building_mesh(&mut bld, b, k, core.as_ref(), t, &|_, _| 0.0);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -3249,7 +3326,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, k, core.as_ref(), t);
+                building_mesh(&mut bld, b, k, core.as_ref(), t, &|_, _| 0.0);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;
@@ -3376,11 +3453,11 @@ mod tests {
             let h = 0.5 * w.thick;
             // (free-standing kinds - free walls, parapets, headwalls - hold no ground: closed
             // solids, both faces, coping and end faces, `wall_mesh`)
-            let bf = backfill(t, w, &pav);
-            if let Some(bf) = &bf {
+            let bf = t.backfill().walls[wi].as_ref();
+            if let Some(bf) = bf {
                 // (no strip vertex over paving: each nudged 5 cm into the strip)
                 for i in 0..w.pts.len() - 1 {
-                    for qd in bf.quads(t, w, i) {
+                    for &qd in bf.quads(i) {
                         let c = [
                             0.25 * (qd[0].0[0] + qd[1].0[0] + qd[2].0[0] + qd[3].0[0]),
                             0.25 * (qd[0].0[1] + qd[1].0[1] + qd[2].0[1] + qd[3].0[1]),
@@ -3396,7 +3473,16 @@ mod tests {
                                 v
                             };
                             strip_vertices += 1;
-                            if pav.at(t, e[0], e[1], y) {
+                            // (a deck counts as paving within 3 m of the wall's top, as
+                            // `backfill` finds the room: the strip's far edge on steep
+                            // ground under a deck stands higher than the top)
+                            let (a, b) = (w.pts[i], w.pts[i + 1]);
+                            let d = [b[0] - a[0], b[1] - a[1]];
+                            let f = (((e[0] - a[0]) * d[0] + (e[1] - a[1]) * d[1])
+                                / (d[0] * d[0] + d[1] * d[1]).max(1e-12))
+                            .clamp(0.0, 1.0);
+                            let top = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+                            if pav.at(t, e[0], e[1], top) {
                                 on_paving.push((wi, w.kind, v, y));
                             }
                         }
@@ -3439,7 +3525,7 @@ mod tests {
                     if bottom > low - 0.3 + 0.02 && low > foot - WALL_SINK {
                         gap_under.push((wi, w.kind, [p[0], p[1]], bottom - (low - 0.3)));
                     }
-                    if let Some(bf) = &bf {
+                    if let Some(bf) = bf {
                         // (a point where the wall holds ground: the earth 2 m behind on its
                         // high side stands 0.5 m or more over the level at its open face)
                         let sd = bf.segs[i].0;
@@ -3568,407 +3654,10 @@ mod tests {
     }
 }
 
-/// Paving the earth strip behind a wall must not cover or cross: road formations and
-/// junction paving (`SceneTerrain::formation_gap`), bridge decks near the wall's top,
-/// kerbed pavements (`wall::KERB` slabs) and building footprints. Buildings and pavements
-/// are indexed on an 8 m grid.
-pub(crate) struct Paving {
-    cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
-    /// Building rings, and pavements as (polyline, half width).
-    shapes: Vec<(Vec<P2>, f64)>,
-}
-
-const PAVING_CELL: f64 = 8.0;
-
-impl Paving {
-    /// The paving index over the scene's buildings and pavements within `keep` (a box
-    /// [x0, x1, z0, z1]; `None`: all).
-    pub(crate) fn new(scene: &Scene, keep: &dyn Fn([f64; 4]) -> bool) -> Paving {
-        let mut p = Paving {
-            cells: Default::default(),
-            shapes: Vec::new(),
-        };
-        let rings = scene
-            .buildings
-            .iter()
-            .filter(|b| b.pts.len() >= 3)
-            .map(|b| (b.pts.clone(), -1.0));
-        let kerbs = scene
-            .walls
-            .iter()
-            .filter(|w| w.kind == wall::KERB && w.pts.len() >= 2)
-            .map(|w| (w.pts.clone(), 0.5 * w.thick));
-        for (pts, h) in rings.chain(kerbs) {
-            let bb = crate::road_view::bbox2(pts.iter().copied());
-            let m = h.max(0.0);
-            let bb = [bb[0] - m, bb[1] + m, bb[2] - m, bb[3] + m];
-            if !keep(bb) {
-                continue;
-            }
-            let k = p.shapes.len() as u32;
-            for i in (bb[0] / PAVING_CELL).floor() as i32..=(bb[1] / PAVING_CELL).floor() as i32 {
-                for j in (bb[2] / PAVING_CELL).floor() as i32..=(bb[3] / PAVING_CELL).floor() as i32
-                {
-                    p.cells.entry((i, j)).or_default().push(k);
-                }
-            }
-            p.shapes.push((pts, h));
-        }
-        p
-    }
-
-    /// Whether (x, z) lies on paving at about level `y` (a deck counts within 3 m of it).
-    pub(crate) fn at(&self, t: &SceneTerrain, x: f64, z: f64, y: f64) -> bool {
-        if t.formation_gap(x, z) < 0.0 || t.level_at(x, z).is_some_and(|l| (l - y).abs() < 3.0) {
-            return true;
-        }
-        let Some(v) = self.cells.get(&(
-            (x / PAVING_CELL).floor() as i32,
-            (z / PAVING_CELL).floor() as i32,
-        )) else {
-            return false;
-        };
-        v.iter().any(|&k| {
-            let (pts, h) = &self.shapes[k as usize];
-            if *h < 0.0 {
-                inside_ring(pts, [x, z])
-            } else {
-                pts.windows(2).any(|s| seg_dist(s[0], s[1], [x, z]) <= *h)
-            }
-        })
-    }
-}
-
-fn seg_dist(a: P2, b: P2, p: P2) -> f64 {
-    let d = [b[0] - a[0], b[1] - a[1]];
-    let l2 = d[0] * d[0] + d[1] * d[1];
-    let u = if l2 > 1e-12 {
-        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (p[0] - a[0] - u * d[0]).hypot(p[1] - a[1] - u * d[1])
-}
-
-/// The earth behind a wall that holds ground (`wall::holds_ground`, terrace walls): per
-/// point its mitred normal and top, per segment its high side (+1 along the left normal,
-/// -1 right: where the ground 2 m behind stands higher, summed along the segment), whether
-/// it holds ground anywhere along it (sampled every metre: the ground 2 m behind on the
-/// high side 0.5 m or more over the level at the open face; a stretch holding none stands
-/// free and gets no strip), and the room the strip has behind the wall, sampled every
-/// 0.5 m along the segment: `BACKFILL` m, or less where paving (`Paving`) lies closer
-/// behind the back face (the strip ends at the paving's edge; under `MIN_ROOM` it
-/// tapers to the wall's top there and the wall's back face stands bare against the
-/// paving). The strip's inner edge is the wall's top, its outer edge the drawn ground
-/// at that distance, 5 cm under it.
-pub(crate) const BACKFILL: f64 = 2.4;
-/// Less room than this behind a wall: no strip there (the wall's back face down to the
-/// paving) [m].
-pub(crate) const MIN_ROOM: f64 = 0.3;
-
-pub(crate) struct Backfill {
-    /// Per point: (mitred normal, top).
-    pub pts: Vec<(P2, f64)>,
-    /// Per segment: (side, holds ground).
-    pub segs: Vec<(f64, bool)>,
-    /// Per segment: the room behind the back face at its 0.5 m samples (empty: the full
-    /// `BACKFILL` all along).
-    pub room: Vec<Vec<f64>>,
-}
-
-/// Whether wall `w` holds ground at fraction `f` of segment `i` on side `sd` (the earth 2 m
-/// behind 0.5 m or more over the level 0.15 m off its open face).
-pub(crate) fn holds_at(t: &SceneTerrain, w: &Wall, i: usize, f: f64, sd: f64) -> bool {
-    use m7_physics::Terrain;
-    let (a, b) = (w.pts[i], w.pts[i + 1]);
-    let l = dist(a, b).max(1e-9);
-    let nrm = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
-    let h = 0.5 * w.thick;
-    let p = lerp2(a, b, f);
-    let foot = w.foot[i] + f * (w.foot[i + 1] - w.foot[i]);
-    let (bx, bz) = (
-        p[0] + sd * (h + 2.0) * nrm[0],
-        p[1] + sd * (h + 2.0) * nrm[1],
-    );
-    let behind = t.ground_at(bx, bz);
-    let front = t.height_near(
-        p[0] - sd * (h + 0.15) * nrm[0],
-        p[1] - sd * (h + 0.15) * nrm[1],
-        foot + 0.3,
-    );
-    behind > front + 0.5
-}
-
-pub(crate) fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving) -> Option<Backfill> {
-    let n = w.pts.len();
-    if n < 2 || !(wall::holds_ground(w.kind) || w.kind == wall::TERRACE) {
-        return None;
-    }
-    let h = 0.5 * w.thick;
-    let nrm: Vec<P2> = (0..n)
-        .map(|i| {
-            let (a, b) = (w.pts[i.saturating_sub(1)], w.pts[(i + 1).min(n - 1)]);
-            let l = dist(a, b).max(1e-9);
-            [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
-        })
-        .collect();
-    let segs: Vec<(f64, bool)> = (0..n - 1)
-        .map(|i| {
-            let (a, b) = (w.pts[i], w.pts[i + 1]);
-            let l = dist(a, b);
-            let sn = [-(b[1] - a[1]) / l.max(1e-9), (b[0] - a[0]) / l.max(1e-9)];
-            let m = l.ceil().max(1.0) as usize;
-            let mut sum = 0.0;
-            for j in 0..=m {
-                let p = lerp2(a, b, j as f64 / m as f64);
-                let g = |sd: f64| {
-                    t.ground_at(p[0] + sd * (h + 2.0) * sn[0], p[1] + sd * (h + 2.0) * sn[1])
-                };
-                sum += g(1.0) - g(-1.0);
-            }
-            let sd = if sum >= 0.0 { 1.0 } else { -1.0 };
-            let held = (0..=m).any(|j| holds_at(t, w, i, j as f64 / m as f64, sd));
-            (sd, held)
-        })
-        .collect();
-    // (the room behind the back face at each 0.5 m sample: walked out in 0.1 m steps to
-    // the last point off paving)
-    let room = (0..n - 1)
-        .map(|i| {
-            let (sd, held) = segs[i];
-            if !held {
-                return Vec::new();
-            }
-            let m = (dist(w.pts[i], w.pts[i + 1]) / 0.5).ceil().max(1.0) as usize;
-            let r: Vec<f64> = (0..=m)
-                .map(|j| {
-                    let f = j as f64 / m as f64;
-                    let p = lerp2(w.pts[i], w.pts[i + 1], f);
-                    let nm = [
-                        nrm[i][0] + f * (nrm[i + 1][0] - nrm[i][0]),
-                        nrm[i][1] + f * (nrm[i + 1][1] - nrm[i][1]),
-                    ];
-                    let top = w.top[i] + f * (w.top[i + 1] - w.top[i]);
-                    let free = |e: f64| {
-                        !pav.at(
-                            t,
-                            p[0] + sd * (h + e) * nm[0],
-                            p[1] + sd * (h + e) * nm[1],
-                            top,
-                        )
-                    };
-                    let mut d = 0.0;
-                    if free(0.0) && free(0.02) {
-                        while d < BACKFILL - 1e-9 {
-                            let e = (d + 0.1).min(BACKFILL);
-                            if !free(e) {
-                                break;
-                            }
-                            d = e;
-                        }
-                    }
-                    if d < BACKFILL - 1e-9 {
-                        // (a step back off the paving's edge, never over it)
-                        (d - 0.05).max(0.0)
-                    } else {
-                        BACKFILL
-                    }
-                })
-                .collect();
-            if r.iter().all(|&d| d >= BACKFILL) {
-                Vec::new()
-            } else {
-                // (each sample no more than its neighbours': paving whose edge runs across
-                // the strip between two samples stays uncovered)
-                (0..r.len())
-                    .map(|j| {
-                        r[j.saturating_sub(1)]
-                            .min(r[j])
-                            .min(r[(j + 1).min(r.len() - 1)])
-                    })
-                    .collect()
-            }
-        })
-        .collect();
-    Some(Backfill {
-        pts: (0..n).map(|i| (nrm[i], w.top[i])).collect(),
-        segs,
-        room,
-    })
-}
-
-impl Backfill {
-    /// The room behind the back face on segment `i` at fraction `f` (the lowest of the
-    /// samples around it).
-    pub(crate) fn room_at(&self, i: usize, f: f64) -> f64 {
-        let r = &self.room[i];
-        if r.is_empty() {
-            return BACKFILL;
-        }
-        let m = r.len() - 1;
-        let x = f.clamp(0.0, 1.0) * m as f64;
-        let (j0, j1) = (x.floor() as usize, (x.ceil() as usize).min(m));
-        if (x - j0 as f64).abs() < 1e-6 {
-            r[j0]
-        } else if (x - j1 as f64).abs() < 1e-6 {
-            r[j1]
-        } else {
-            r[j0].min(r[j1])
-        }
-    }
-
-    /// The strip's outer edge point and height on segment `i` at fraction `f`, straight
-    /// between its nodes (`pieces`); `None` where less than `MIN_ROOM` lies between the
-    /// back face and paving (the node sits on the wall's top at the back face).
-    fn outer_node(&self, t: &SceneTerrain, w: &Wall, i: usize, f: f64) -> Option<(P2, f64)> {
-        let h = 0.5 * w.thick;
-        let (na, nb) = (self.pts[i].0, self.pts[i + 1].0);
-        let nm = [na[0] + f * (nb[0] - na[0]), na[1] + f * (nb[1] - na[1])];
-        let p = lerp2(w.pts[i], w.pts[i + 1], f);
-        let sd = self.segs[i].0;
-        let room = if crate::road_view::low_geometry() && !self.room[i].is_empty() {
-            // (`low`: one piece; the least room along the segment)
-            self.room[i].iter().copied().fold(BACKFILL, f64::min)
-        } else {
-            self.room_at(i, f)
-        };
-        if room < MIN_ROOM {
-            return None;
-        }
-        let q = [
-            p[0] + sd * (h + room) * nm[0],
-            p[1] + sd * (h + room) * nm[1],
-        ];
-        // (the lowest ground within 0.3 m along the wall: under a step in the ground the
-        // edge stays on its low side, covered, not over it; the segment's ends: their own
-        // point, so neighbouring segments meet)
-        let y = if f <= 0.0 || f >= 1.0 {
-            t.ground_at(q[0], q[1])
-        } else {
-            let (a, b) = (w.pts[i], w.pts[i + 1]);
-            let l = dist(a, b).max(1e-9);
-            let u = [(b[0] - a[0]) / l * 0.3, (b[1] - a[1]) / l * 0.3];
-            [-1.0, 0.0, 1.0]
-                .iter()
-                .map(|&k| t.ground_at(q[0] + k * u[0], q[1] + k * u[1]))
-                .fold(f64::INFINITY, f64::min)
-        } - 0.05;
-        Some((q, y))
-    }
-
-    /// The node as drawn: the outer edge, or the wall's top at the back face.
-    fn node(&self, t: &SceneTerrain, w: &Wall, i: usize, f: f64) -> (P2, f64) {
-        self.outer_node(t, w, i, f).unwrap_or_else(|| {
-            let h = 0.5 * w.thick;
-            let (na, nb) = (self.pts[i].0, self.pts[i + 1].0);
-            let nm = [na[0] + f * (nb[0] - na[0]), na[1] + f * (nb[1] - na[1])];
-            let p = lerp2(w.pts[i], w.pts[i + 1], f);
-            let sd = self.segs[i].0;
-            (
-                [p[0] + sd * h * nm[0], p[1] + sd * h * nm[1]],
-                w.top[i] + f * (w.top[i + 1] - w.top[i]),
-            )
-        })
-    }
-
-    /// Pieces the strip of segment `i` is drawn in: one, or about every 1.5 m where the
-    /// ground behind bends away under the straight outer edge by more than 0.1 m, or at
-    /// the 0.5 m room samples where paving lies closer than `BACKFILL` behind.
-    pub(crate) fn pieces(&self, t: &SceneTerrain, w: &Wall, i: usize) -> usize {
-        // (`low`: one piece; its triangle budget)
-        if crate::road_view::low_geometry() {
-            return 1;
-        }
-        if !self.room[i].is_empty() {
-            return self.room[i].len() - 1;
-        }
-        let y = |f: f64| self.node(t, w, i, f).1;
-        let (ya, yb) = (y(0.0), y(1.0));
-        let bends = [0.25, 0.5, 0.75]
-            .iter()
-            .any(|&f| ya + f * (yb - ya) > y(f) + 0.1);
-        if !bends {
-            return 1;
-        }
-        // (1.5 m pieces, or 0.5 m where the ground still bends away within one)
-        let len = dist(w.pts[i], w.pts[i + 1]);
-        let k = (len / 1.5).ceil().max(1.0) as usize;
-        let ok = (0..k).all(|j| {
-            let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-            let (y0, y1) = (y(f0), y(f1));
-            [0.25, 0.5, 0.75]
-                .iter()
-                .all(|&u| y(f0 + u * (f1 - f0)) + 0.1 >= y0 + u * (y1 - y0))
-        });
-        if ok {
-            k
-        } else {
-            (len / 0.5).ceil().max(1.0) as usize
-        }
-    }
-
-    /// The strip's quads as drawn on segment `i` (none if it holds no ground): per piece
-    /// the inner edge (wall's top at the back face) at its start and end, then the outer
-    /// edge at its end and start; a piece with both outer nodes on the wall's top (no
-    /// room) is left out.
-    pub(crate) fn quads(&self, t: &SceneTerrain, w: &Wall, i: usize) -> Vec<[(P2, f64); 4]> {
-        let (s, held) = self.segs[i];
-        if !held {
-            return Vec::new();
-        }
-        let h = 0.5 * w.thick;
-        let at = |i: usize, d: f64| {
-            [
-                w.pts[i][0] + s * d * self.pts[i].0[0],
-                w.pts[i][1] + s * d * self.pts[i].0[1],
-            ]
-        };
-        let (a0, b0) = (at(i, h), at(i + 1, h));
-        let k = self.pieces(t, w, i);
-        let mut out = Vec::with_capacity(k);
-        for j in 0..k {
-            let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-            let (o0, o1) = (self.outer_node(t, w, i, f0), self.outer_node(t, w, i, f1));
-            if o0.is_none() && o1.is_none() {
-                continue;
-            }
-            let (p0, p1) = (lerp2(a0, b0, f0), lerp2(a0, b0, f1));
-            let (y0, y1) = (
-                w.top[i] + f0 * (w.top[i + 1] - w.top[i]),
-                w.top[i] + f1 * (w.top[i + 1] - w.top[i]),
-            );
-            out.push([
-                (p0, y0),
-                (p1, y1),
-                o1.unwrap_or((p1, y1)),
-                o0.unwrap_or((p0, y0)),
-            ]);
-        }
-        out
-    }
-
-    /// The strip's outer edge on segment `i` at fraction `f` as drawn (point, height), or
-    /// `None` where no strip is drawn (no room behind the wall at either piece end).
-    #[cfg(test)]
-    pub(crate) fn outer_at(
-        &self,
-        t: &SceneTerrain,
-        w: &Wall,
-        i: usize,
-        f: f64,
-    ) -> Option<(P2, f64)> {
-        let k = self.pieces(t, w, i);
-        let j = ((f * k as f64).floor() as usize).min(k - 1);
-        let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-        let (o0, o1) = (self.outer_node(t, w, i, f0), self.outer_node(t, w, i, f1));
-        if o0.is_none() && o1.is_none() {
-            return None;
-        }
-        let ((q0, y0), (q1, y1)) = (self.node(t, w, i, f0), self.node(t, w, i, f1));
-        let u = (f - f0) / (f1 - f0);
-        Some((lerp2(q0, q1, u), y0 + u * (y1 - y0)))
-    }
-}
+// The earth behind walls that hold ground (`Paving`, `Backfill`, `backfill`, `holds_at`):
+// one definition in `m7_scene::backfill`, drawn here and felt by the physics.
+#[cfg(test)]
+pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM};
 
 /// The earth behind a wall that holds ground, on its high side (see `backfill`): a strip
 /// from the wall's top at its back face down (or up) to the drawn ground `BACKFILL` m
@@ -3976,10 +3665,12 @@ impl Backfill {
 /// the foot within `road_view::WALL_REACH` where `wall_pulls_terrain`), so no slot opens
 /// between the wall's top and the earth (seen over the wall from the road: its back face
 /// or nothing) and the earth reads as filled up to the coping. Two triangles per wall
-/// segment over 0.3 m tall (more where the ground bends or paving lies behind).
-fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall, pav: &Paving) {
+/// segment over 0.3 m tall (more where the ground bends or paving lies behind). The strip
+/// is the scene's (`SceneTerrain::backfill`, wall `wi`): the ground the physics feels
+/// there, drawn the same on every geometry setting.
+pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &Wall) {
     const EARTH: [f32; 4] = [0.55, 0.50, 0.41, 1.0];
-    let Some(bf) = backfill(t, w, pav) else {
+    let Some(bf) = t.backfill().walls.get(wi).and_then(|b| b.as_ref()) else {
         return;
     };
     // (the strip's ends, where it does not run on into the next piece, are closed by a face
@@ -3987,7 +3678,7 @@ fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall, pav: &Paving) {
     // e.g. a railway abutment, the strip's underside showed past the wall's end, survey
     // shot deck93_undera)
     let all: Vec<(usize, [(P2, f64); 4])> = (0..w.pts.len() - 1)
-        .flat_map(|i| bf.quads(t, w, i).into_iter().map(move |q| (i, q)))
+        .flat_map(|i| bf.quads(i).iter().map(move |&q| (i, q)))
         .collect();
     let same = |a: (P2, f64), b: (P2, f64)| dist(a.0, b.0) < 1e-6 && (a.1 - b.1).abs() < 1e-6;
     for (j, (i, q)) in all.iter().enumerate() {
@@ -4018,8 +3709,7 @@ fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall, pav: &Paving) {
         }
     }
     for i in 0..w.pts.len() - 1 {
-        let quads = bf.quads(t, w, i);
-        if quads.is_empty() {
+        if bf.quads(i).is_empty() {
             continue;
         }
         let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
@@ -4027,35 +3717,19 @@ fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall, pav: &Paving) {
             EARTH,
             0.95 + 0.08 * hash(i as i64, (w.pts[0][0] * 3.0) as i64),
         );
-        for [(p0, y0), (p1, y1), (q1, z1), (q0, z0)] in quads {
+        // (the triangles the physics feels, `Backfill::surface`, facing up)
+        for [a, b, c] in bf.surface(i) {
             let below = v3(
-                0.25 * (p0[0] + p1[0] + q0[0] + q1[0]),
-                0.25 * (y0 + y1 + z0 + z1) - 50.0,
-                0.25 * (p0[1] + p1[1] + q0[1] + q1[1]),
+                (a[0] + b[0] + c[0]) / 3.0,
+                (a[1] + b[1] + c[1]) / 3.0 - 50.0,
+                (a[2] + b[2] + c[2]) / 3.0,
             );
-            if dist(q0, p0) < 1e-6 {
-                bld.tri(
-                    v3(p0[0], y0, p0[1]),
-                    v3(p1[0], y1, p1[1]),
-                    v3(q1[0], z1, q1[1]),
-                    Some(below),
-                );
-            } else if dist(q1, p1) < 1e-6 {
-                bld.tri(
-                    v3(p0[0], y0, p0[1]),
-                    v3(p1[0], y1, p1[1]),
-                    v3(q0[0], z0, q0[1]),
-                    Some(below),
-                );
-            } else {
-                bld.quad(
-                    v3(p0[0], y0, p0[1]),
-                    v3(p1[0], y1, p1[1]),
-                    v3(q1[0], z1, q1[1]),
-                    v3(q0[0], z0, q0[1]),
-                    Some(below),
-                );
-            }
+            bld.tri(
+                v3(a[0], a[1], a[2]),
+                v3(b[0], b[1], b[2]),
+                v3(c[0], c[1], c[2]),
+                Some(below),
+            );
         }
     }
 }

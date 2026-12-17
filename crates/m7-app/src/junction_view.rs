@@ -125,7 +125,7 @@ impl Islands {
 /// The paved / ground surface without the islands' kerbs (what the asphalt, the paint and
 /// the island bases sit on).
 pub(crate) fn surface_y(t: &SceneTerrain, isl: &Islands, x: f64, z: f64) -> f64 {
-    t.height_at(x, z) - isl.kerb_add(x, z)
+    t.height_at_bare(x, z) - isl.kerb_add(x, z)
 }
 
 /// Rectangles [x0, x1, z0, z1] of the junction patches.

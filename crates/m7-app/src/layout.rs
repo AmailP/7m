@@ -233,8 +233,8 @@ pub struct Layout {
     pub spawn: ([f64; 2], f64),
     /// Named start points for `--at NAME` (name, position (x, z) [m], yaw [rad] as `spawn`'s,
     /// not `--at X,Z,YAW`'s degrees): the scene's own list, which `--help` and `--at`'s
-    /// error message show. None in the lot itself; a road scene's places are its own
-    /// (`Sim::place_at`), and `sim::start_names` lists the lot's only.
+    /// error message show. In the lot: the training area's (`training::Area::start`); a road
+    /// scene's places are its own (`Sim::place_at`), and `sim::start_names` lists the lot's only.
     pub starts: Vec<(String, [f64; 2], f64)>,
     /// Wall thickness and height (for drawing).
     pub wall_thickness: f64,
@@ -250,12 +250,19 @@ impl Layout {
         };
         let (hx, hz, t) = (LOT_HALF_X, LOT_HALF_Z, l.wall_thickness);
 
-        // Perimeter walls (low concrete).
+        // Perimeter walls (low concrete), the west one with a gate out to the training
+        // area (`training`): its north part here, in the west wall's place in the list,
+        // its south part at the end, so every other obstacle keeps its index.
+        let gate = crate::training::GATE_Z;
+        let west_north = (-hz - t + gate[0]) / 2.0;
         for (c, half) in [
             ([0.0, hz + t / 2.0], [hx + t, t / 2.0]),
             ([0.0, -hz - t / 2.0], [hx + t, t / 2.0]),
             ([hx + t / 2.0, 0.0], [t / 2.0, hz + t]),
-            ([-hx - t / 2.0, 0.0], [t / 2.0, hz + t]),
+            (
+                [-hx - t / 2.0, west_north],
+                [t / 2.0, (gate[0] + hz + t) / 2.0],
+            ),
         ] {
             l.obstacles.push(Obstacle {
                 shape: Shape::Aabb { c, half },
@@ -469,6 +476,21 @@ impl Layout {
         }
 
         l.spawn = ([-80.0, 0.0], 0.0);
+        // The west wall's south part, past the gate.
+        l.obstacles.push(Obstacle {
+            shape: Shape::Aabb {
+                c: [-hx - t / 2.0, (gate[1] + hz + t) / 2.0],
+                half: [t / 2.0, (hz + t - gate[1]) / 2.0],
+            },
+            kind: ObstacleKind::Wall,
+        });
+        // The training area's start points (`--at offroad`, `--at ramp-20`, ...).
+        let area = crate::training::Area::new();
+        l.starts = area
+            .start_names()
+            .into_iter()
+            .filter_map(|n| area.start(n).map(|(p, yaw)| (n.to_string(), p, yaw)))
+            .collect();
         l
     }
 
@@ -496,10 +518,14 @@ impl Layout {
         });
     }
 
-    /// The road surface: flat asphalt at Y = 0 plus every raised feature.
-    pub fn terrain(&self) -> Composite {
+    /// The road surface: flat asphalt at Y = 0 plus every raised feature, and the
+    /// training area outside the west wall.
+    pub fn terrain(&self) -> crate::training::LotTerrain {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
-        Composite::new(0.0, &f)
+        crate::training::LotTerrain {
+            lot: Composite::new(0.0, &f),
+            area: crate::training::Area::new(),
+        }
     }
 
     /// A real-road scene: its guard rails, end barriers, walls and buildings to hit (each

@@ -11,6 +11,7 @@ use crate::params::CarParams;
 use crate::suspension::{
     assembly_dynamics, static_spring_forces, AssemblyDef, ChassisEnds, ChassisMotion, Kinematics, Pose, MAX_COORDS,
 };
+use crate::soil::{dig_rate, slip_sinkage_factor, wheel_on_soil_near, SoilTyre};
 use crate::terrain::{Flat, Terrain};
 use crate::twist::{PairMotion, TwistPair};
 use crate::tyre::{angle_wrap, TyreInput, TyreParams};
@@ -41,9 +42,11 @@ const ENG: usize = 38; // engine speed (1)
 const MAN: usize = 39; // manifold state (1)
 const MQ: usize = 40; // modal coordinates (MAX_FLEX)
 const MQD: usize = MQ + MAX_FLEX; // modal rates (MAX_FLEX)
-/// Length of the flat state vector.
+/// Length of the flat state vector as `Car::state` gives it.
 pub const STATE_LEN: usize = MQD + MAX_FLEX;
-type State = [f64; STATE_LEN];
+const DUG: usize = STATE_LEN; // ground dug out under each wheel on soil [m] (4; see `soil`)
+const N_X: usize = DUG + 4;
+type State = [f64; N_X];
 
 /// Driver inputs. All in the stated ranges.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -86,6 +89,9 @@ pub struct WheelTelemetry {
     pub normal: Vector3<f64>,
     /// Terrain height under the wheel centre [m].
     pub terrain_height: f64,
+    /// On ground that gives way: how far the tyre's flat has sunk below the soil's surface
+    /// [m] (0 on rigid ground).
+    pub sinkage: f64,
 }
 
 /// Live telemetry (evaluated at the start of the most recent step).
@@ -288,6 +294,9 @@ struct Cache {
     pair: Option<PairMotion>,
     /// A twist-beam axle's compliance steer at the last evaluation [rad].
     steer: f64,
+    /// Each tyre's deflection on soil at the last evaluation [m] (warm start; NaN off
+    /// soil).
+    soil_d: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -296,6 +305,9 @@ struct Inputs {
     collapse: [f64; 4],
     /// Permanent crush of each body contact point after a load above `BodyContact::max` [m].
     under_set: [f64; MAX_UNDER],
+    /// Each wheel's rut (deepest compression of the soil under it) [m] (see `soil`; the
+    /// ground its slip has dug out is in the state, `DUG`).
+    soil_rut: [f64; 4],
     rack_cmd: f64,
     throttle: f64,
     brake: f64,
@@ -318,6 +330,16 @@ struct Inputs {
 /// and the regularisation speed of that sliding friction [m/s].
 const SIDE_GAMMA_DEG: [f64; 2] = [35.0, 55.0];
 const SIDE_V0: f64 = 0.1;
+/// Speed over which a soil's motion resistance fades in [m/s]: a rut holds a wheel at
+/// rest up to its resistance (taken equal to the rolling compaction resistance:
+/// assumption), creeping at about SOIL_V0 × (push / resistance) (about 1 cm/s for a car
+/// on a 10 % slope of dry sand). Chosen small, within what the 1 ms RK4 step allows: the
+/// regularisation is a damper R / SOIL_V0; at worst R near the car's weight (a wheel
+/// climbing out of a deep hole), about 4-5e5 N s/m on 600-1000 kg, an eigenvalue of
+/// 500-700 1/s, h λ 0.5-0.7 against RK4's 2.8 on the real axis (reviewer's estimate;
+/// the rough-driving test runs it). A true static hold would need a stick state per
+/// wheel (not modelled).
+const SOIL_V0: f64 = 0.02;
 
 /// Weight of sidewall sliding at camber `gamma` [rad]: 0 up to 35 deg, 1 from 55 deg.
 fn side_weight(gamma: f64) -> f64 {
@@ -337,6 +359,21 @@ const ENV_STEP: f64 = 0.0005;
 /// Body contact points against the ground (frame nodes plus small offsets): the
 /// underbody, and the upper frame for a car on its side or roof (see `BodyContact`).
 const MAX_UNDER: usize = 40;
+/// Directions probed round a body contact point under the ground for a steep face
+/// (`Model::face`).
+const FACE_DIRS: usize = 8;
+/// How far out the face probe looks, in units of the point's depth under the ground
+/// straight above it: a slope gentler than 1 in 3 (18 degrees) is taken as level (its
+/// true depth across the slope is within 5 % of the depth straight down).
+const FACE_REACH: f64 = 3.0;
+/// The face probe's first step out along a direction, as a fraction of its reach; it
+/// doubles from there until the ground falls under the point (`FACE_STEPS` steps to the
+/// reach), so the crossing found is the nearest one to within a factor of 2 of its
+/// distance, never one beyond a nearer dip.
+const FACE_STEPS: usize = 6;
+/// Bisection steps between the last step that found ground and the first that did not
+/// (2^-7 of that interval: under 1 % of the distance).
+const FACE_BISECT: usize = 7;
 
 /// Flat-ground force of one station's radial elements vs deflection (unit element
 /// stiffness), used to map an enveloped force back to an equivalent deflection.
@@ -432,6 +469,23 @@ struct Model {
     twist: Option<TwistPair>,
 }
 
+/// One wheel on soil at the start of a step.
+#[derive(Clone, Copy, Debug, Default)]
+struct SoilOut {
+    /// Over soil (in contact or not).
+    on: bool,
+    /// Compression of the soil under the flat [m], where the dug-out ground heads [m],
+    /// the contact length [m].
+    compression: f64,
+    dug_target: f64,
+    length: f64,
+    /// Speed of the contact over the ground, its regularised heading speed (rolling out
+    /// of a dug hole) and the tread's slip over the soil [m/s].
+    v_travel: f64,
+    v_roll: f64,
+    v_slip: f64,
+}
+
 /// Diagnostics shared by all evaluations of one call.
 struct EvalOut {
     tele: Telemetry,
@@ -439,6 +493,8 @@ struct EvalOut {
     rim_pen: [f64; 4],
     /// Ground penetration per body contact point, before its crush [m].
     under_pen: [f64; MAX_UNDER],
+    /// Each wheel's state on soil, for the rut and the dug-out ground (`Car::step`).
+    soil: [SoilOut; 4],
     /// Driveline reaction torques (chassis axes): engine unit, the driven final drive's
     /// housing, the other final drive's housing; and the torques on the rotating parts:
     /// the crank (combustion + clutch) and each wheel's half shaft.
@@ -460,6 +516,7 @@ impl Default for EvalOut {
             tele: Telemetry::default(),
             rim_pen: [0.0; 4],
             under_pen: [0.0; MAX_UNDER],
+            soil: [SoilOut::default(); 4],
             reactions: [Vector3::zeros(); 3],
             rotating: [Vector3::zeros(); 5],
             t_in: [0.0; 2],
@@ -681,6 +738,96 @@ impl Model {
         self.twist.as_ref().is_some_and(|t| t.asm.contains(&a))
     }
 
+    /// The nearest distance within `lim` along the horizontal direction `u` from `pw` at
+    /// which the ground (the level of `pw`) falls under the point: stepping out from
+    /// `lim / 2^FACE_STEPS`, doubling, then bisected (`FACE_BISECT` steps) between the last
+    /// step still in the ground and the first out of it. `None` if the ground is over the
+    /// point all the way to `lim`.
+    fn crossing(&self, pw: &Vector3<f64>, u: [f64; 2], lim: f64) -> Option<f64> {
+        let under = |d: f64| {
+            self.terrain
+                .height_near(pw.x + d * u[0], pw.z + d * u[1], pw.y)
+                < pw.y
+        };
+        let (mut lo, mut hi) = (0.0, lim / (1 << FACE_STEPS) as f64);
+        while !under(hi) {
+            if hi >= lim {
+                return None;
+            }
+            lo = hi;
+            hi = (2.0 * hi).min(lim);
+        }
+        for _ in 0..FACE_BISECT {
+            let m = 0.5 * (lo + hi);
+            if under(m) {
+                hi = m;
+            } else {
+                lo = m;
+            }
+        }
+        Some(hi)
+    }
+
+    /// A steep face beside body contact point `pw`, which is `pen` under the ground straight
+    /// above it: the horizontal distance from the point to the face and the face's
+    /// horizontal normal (x, z, pointing out of the ground). `None` on level ground or a
+    /// gentle slope (no crossing within `FACE_REACH * pen`). The nearest crossing over
+    /// `FACE_DIRS` directions (`Model::crossing`; each later direction only out to the
+    /// nearest found so far), then the crossing in the nearer of the two directions beside
+    /// it, out to 3 times the nearest (a straight face crosses the nearer of them within
+    /// 1.42 times, the other within 2.62): the face is the line through the two crossings,
+    /// its normal square to that line and the distance the point's to it. A face the two
+    /// directions do not both reach (a corner, a short face), or whose line lies further
+    /// than a straight face could, is taken square to the nearest direction.
+    /// Deterministic and allocation-free; 56 to about 140 height queries, asked only for a
+    /// point pressed in past its crush load.
+    fn face(&self, pw: &Vector3<f64>, pen: f64) -> Option<(f64, [f64; 2])> {
+        let dir = |k: usize| {
+            let a = (k % FACE_DIRS) as f64 * (std::f64::consts::TAU / FACE_DIRS as f64);
+            [a.cos(), a.sin()]
+        };
+        let reach = FACE_REACH * pen;
+        let mut best: Option<(f64, usize)> = None;
+        for k in 0..FACE_DIRS {
+            let lim = best.map_or(reach, |b| b.0);
+            if let Some(d) = self.crossing(pw, dir(k), lim) {
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, k));
+                }
+            }
+        }
+        let (s, k) = best?;
+        let lim = (3.0 * s).min(reach);
+        let side = [k + FACE_DIRS - 1, k + 1]
+            .into_iter()
+            .filter_map(|j| self.crossing(pw, dir(j), lim).map(|d| (d, j)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let u = dir(k);
+        let Some((s2, j)) = side else {
+            return Some((s, u));
+        };
+        let v = dir(j);
+        let (p, q) = ([s * u[0], s * u[1]], [s2 * v[0], s2 * v[1]]);
+        let t = [q[0] - p[0], q[1] - p[1]];
+        let l = t[0].hypot(t[1]);
+        if l < 1e-12 {
+            return Some((s, u));
+        }
+        // (square to the line through the crossings, pointing away from the point)
+        let mut n = [t[1] / l, -t[0] / l];
+        let mut d = n[0] * p[0] + n[1] * p[1];
+        if d < 0.0 {
+            n = [-n[0], -n[1]];
+            d = -d;
+        }
+        // (a straight face lies between cos 22.5 = 0.92 and 1 times the nearest crossing
+        // from the point; outside that, with 2 % for the bisection, not one face)
+        if !(0.9 * s..=1.02 * s).contains(&d) {
+            return Some((s, u));
+        }
+        Some((d.min(s), n))
+    }
+
     /// State derivative. Err (and `dx` zeroed) where the model has no answer: a
     /// non-finite state, a linkage beyond its kinematic limit, a singular force balance.
     #[allow(clippy::too_many_lines)]
@@ -736,123 +883,198 @@ impl Model {
         let mut dey = [0.0; 4];
         let mut wt = [crate::car::WheelTelemetry::default(); 4];
         let mut rim_pen = [0.0; 4];
+        let mut soil_rr = [0.0; 4];
+        let mut soil_out = [SoilOut::default(); 4];
         // A twist-beam axle on compliant bushes: its tyres are evaluated twice, the second
         // time steered by the axle's yaw under the first pass's forces (quasi-static).
         let compliant = self.twist.as_ref().filter(|t| t.k_yaw > 0.0);
         let mut steer_c = 0.0;
         for pass in 0..if compliant.is_some() { 2 } else { 1 } {
-            for w in 0..4 {
-                let wd = &self.wheels[w];
-                let on_axle = compliant.is_some_and(|t| t.asm.contains(&wd.asm));
-                if pass == 1 && !on_axle {
-                    continue;
-                }
-                let k = &kins[wd.asm];
-                let tyre = self.tyre(wd.front);
-                let rw = k.rw[wd.coord];
-                let c_c = k.pose.p + rw;
-                let v_rel = k.v + k.w.cross(&rw);
-                let mut a_c = k.rot * wd.axis;
-                if on_axle && pass == 1 {
-                    a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
-                }
-                wheel_axis_c[w] = a_c;
-                let c_w = pos + rot * (c_c - r_cg);
-                let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
-                let w_abs_w = rot * (om + k.w);
-                let a_w = rot * a_c;
-                let spin = x[SPIN + w];
-                let down = -up;
-                let dproj = down - a_w * a_w.dot(&down);
-                let dn = dproj.norm();
-                let mut fz = 0.0;
-                let mut pg = Vector3::new(c_w.x, 0.0, c_w.z);
-                let mut f_w = Vector3::zeros();
-                let mut m_w = Vector3::zeros();
-                let mut kappa = 0.0;
-                let mut alpha = 0.0;
-                let mut normal = up;
-                if dn > 1e-6 && a_w.cross(&up).norm() > 1e-6 {
-                    let d = dproj / dn;
-                    let ct = self.contact(wd.front, &c_w, &a_w, &d);
-                    let n = ct.normal;
-                    normal = n;
-                    pg = ct.point;
-                    let pen = ct.pen;
-                    let v_p = v_cw + w_abs_w.cross(&(pg - c_w));
-                    // The carcass bottoms out (rim on the ground through the sidewall) at
-                    // `rim.bottoming`; deeper, the rim itself bears, as a stiff sliding contact.
-                    let rim = &p.rim;
-                    let pen_t = pen.min(rim.bottoming);
-                    let mut f_rim = 0.0;
-                    if pen > 0.0 {
-                        fz = (tyre.k_radial * pen_t - tyre.c_radial * v_p.dot(&n)).max(0.0);
-                        rim_pen[w] = (pen - rim.bottoming).max(0.0);
-                        let pr = rim_pen[w] - inp.collapse[w];
-                        if pr > 0.0 {
-                            f_rim = (rim.k * pr - rim.c * v_p.dot(&n)).clamp(0.0, rim.max);
-                        }
+        for w in 0..4 {
+            let wd = &self.wheels[w];
+            let on_axle = compliant.is_some_and(|t| t.asm.contains(&wd.asm));
+            if pass == 1 && !on_axle {
+                continue;
+            }
+            let k = &kins[wd.asm];
+            let tyre = self.tyre(wd.front);
+            let rw = k.rw[wd.coord];
+            let c_c = k.pose.p + rw;
+            let v_rel = k.v + k.w.cross(&rw);
+            let mut a_c = k.rot * wd.axis;
+            if on_axle && pass == 1 {
+                a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
+            }
+            wheel_axis_c[w] = a_c;
+            let c_w = pos + rot * (c_c - r_cg);
+            let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
+            let w_abs_w = rot * (om + k.w);
+            let a_w = rot * a_c;
+            let spin = x[SPIN + w];
+            let down = -up;
+            let dproj = down - a_w * a_w.dot(&down);
+            let dn = dproj.norm();
+            let mut fz = 0.0;
+            let mut pg = Vector3::new(c_w.x, 0.0, c_w.z);
+            let mut f_w = Vector3::zeros();
+            let mut m_w = Vector3::zeros();
+            let mut kappa = 0.0;
+            let mut alpha = 0.0;
+            let mut normal = up;
+            if dn > 1e-6 && a_w.cross(&up).norm() > 1e-6 {
+                let d = dproj / dn;
+                let ct = self.contact(wd.front, &c_w, &a_w, &d);
+                let n = ct.normal;
+                normal = n;
+                pg = ct.point;
+                let pen = ct.pen;
+                let v_p = v_cw + w_abs_w.cross(&(pg - c_w));
+                let ground = self.terrain.ground_near(pg.x, pg.z, pg.y);
+                // On soil the tyre's flattening and the soil's sinkage share the
+                // penetration of the undeformed tyre (see `soil`); the tyre's own
+                // deflection takes the place of the penetration below.
+                let soil_w = match ground.soil {
+                    Some(soil) if pen > 0.0 => {
+                        let fd = a_w.cross(&n).normalize();
+                        let vx = v_p.dot(&fd);
+                        // Drive slip, (ω r − v) / ω r, of a wheel turning faster than it
+                        // travels (either direction, continuous through v = 0; 1 for a
+                        // wheel spinning against the travel; faded out below the tyre's
+                        // v_low of rim speed, so a locked wheel sliding has none): the
+                        // slip that digs (Lyasko's relation is for driven wheels; a braked
+                        // or locked wheel is given none).
+                        let wr = spin * tyre.radius;
+                        let slip = ((wr.abs() - vx * wr.signum()) / (wr.abs() + tyre.v_low)).clamp(0.0, 1.0) * (wr.abs() / (wr.abs() + tyre.v_low));
+                        let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil };
+                        let sw = wheel_on_soil_near(&soil, &st, pen, inp.soil_rut[w], x[DUG + w].max(0.0), cache.soil_d[w]);
+                        cache.soil_d[w] = sw.deflection;
+                        let vt = v_p - n * v_p.dot(&n);
+                        soil_out[w] = SoilOut {
+                            on: true,
+                            compression: sw.compression,
+                            // Lyasko: total sinkage f times the compression, so the
+                            // ground dug out heads for (f − 1) times it.
+                            dug_target: (slip_sinkage_factor(slip) - 1.0) * sw.compression,
+                            length: sw.length,
+                            v_travel: vt.norm(),
+                            // Rolling out of the hole: the heading speed with the same
+                            // regularisation as the resistance that pays for the lift.
+                            v_roll: vx * vx / (vx * vx + SOIL_V0 * SOIL_V0).sqrt(),
+                            v_slip: (wr - vx).abs(),
+                        };
+                        Some((soil, sw))
                     }
-                    let f = a_w.cross(&n).normalize();
-                    let l = f.cross(&n);
-                    let vx = v_p.dot(&f);
-                    let vy = v_p.dot(&l);
-                    let r_e = tyre.radius - pen_t.max(0.0) / 3.0;
-                    let vsx = vx - spin * r_e;
-                    let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
-                    let mu = self.terrain.mu_near(pg.x, pg.z, pg.y);
-                    let o = tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu });
-                    // A wheel tilted far over (car on its side or roof) bears on its sidewall
-                    // and rim, where the tread model does not hold (its camber thrust and
-                    // aligning moment, the latter then nearly about the wheel's own axis,
-                    // would spin the wheel up out of nothing). There the tread forces fade
-                    // out into plain sliding friction against the hub's motion at the
-                    // contact point, which does no work on the wheel spin.
-                    let side = side_weight(gamma);
-                    let vt = v_p - n * v_p.dot(&n);
-                    let f_slide = -vt * ((mu * side * fz + rim.mu * f_rim) / (vt.norm_squared() + SIDE_V0 * SIDE_V0).sqrt());
-                    dex[w] = (1.0 - side) * o.dex - side * tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
-                    dey[w] = (1.0 - side) * o.dey - side * tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
-                    kappa = o.kappa;
-                    alpha = o.alpha;
-                    // Rolling resistance is a Coulomb moment: solved below as a saturated
-                    // constraint torque together with the brakes (capacity f_rr Fz r_e).
-                    rr_cap[w] = tyre.rolling_resistance * fz * r_e;
-                    let f_tread = (f * o.fx + l * o.fy) * (1.0 - side);
-                    m_w = n * (o.mz * (1.0 - side));
-                    t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_tread) + m_w));
-                    f_w = f_tread + f_slide + n * (fz + f_rim);
-                    fz += f_rim;
-                    wt[w].fx = o.fx;
-                    wt[w].fy = o.fy;
-                    wt[w].camber = wd.side * gamma;
-                } else {
-                    // Wheel lying flat: no contact model; carcass relaxes.
-                    dex[w] = -tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
-                    dey[w] = -tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
+                    Some(_) => {
+                        soil_out[w].on = true;
+                        soil_out[w].v_travel = Vector3::new(v_p.x, 0.0, v_p.z).norm();
+                        None
+                    }
+                    None => None,
+                };
+                let (pen_d, vn_d) = match soil_w {
+                    // Deflection rate: the deflection's share of the penetration rate
+                    // (the secant of the two springs in series).
+                    Some((_, sw)) => (sw.deflection, v_p.dot(&n) * (sw.deflection / (pen - x[DUG + w].max(0.0)).max(1e-9)).min(1.0)),
+                    None => (pen, v_p.dot(&n)),
+                };
+                // The carcass bottoms out (rim on the ground through the sidewall) at
+                // `rim.bottoming`; deeper, the rim itself bears, as a stiff sliding contact.
+                let rim = &p.rim;
+                let pen_t = pen_d.min(rim.bottoming);
+                let mut f_rim = 0.0;
+                if pen > 0.0 {
+                    fz = (tyre.k_radial * pen_t - tyre.c_radial * vn_d).max(0.0);
+                    rim_pen[w] = (pen_d - rim.bottoming).max(0.0);
+                    let pr = rim_pen[w] - inp.collapse[w];
+                    if pr > 0.0 {
+                        f_rim = (rim.k * pr - rim.c * vn_d).clamp(0.0, rim.max);
+                    }
                 }
-                wt[w].normal = normal;
-                wt[w].terrain_height = self.terrain.height_near(c_w.x, c_w.z, c_w.y);
-                tyre_f_c[w] = rot_t * f_w;
-                tyre_m_c[w] = rot_t * m_w;
-                tyre_p_c[w] = rot_t * (pg - pos) + r_cg;
-                wt[w].fz = fz;
-                wt[w].kappa = kappa;
-                wt[w].alpha = alpha;
-                wt[w].spin_speed = spin;
-                wt[w].travel = x[S + w];
-                wt[w].sliding = if fz > 0.0 { tyre.sliding_fraction(kappa, alpha, wd.peak) } else { 0.0 };
-                wt[w].contact = Point3::from(pg);
-            }
-            if let (0, Some(tp)) = (pass, compliant) {
-                // The tyres' moment about the vertical through the middle of the bush line.
-                let o = 0.5 * (tp.bush0[0] + tp.bush0[1]);
-                let mut mz = 0.0;
-                for w in (0..4).filter(|&w| tp.asm.contains(&self.wheels[w].asm)) {
-                    mz += (tyre_p_c[w] - o).cross(&tyre_f_c[w]).y + tyre_m_c[w].y;
+                let f = a_w.cross(&n).normalize();
+                let l = f.cross(&n);
+                let vx = v_p.dot(&f);
+                let vy = v_p.dot(&l);
+                let r_e = tyre.radius - pen_t.max(0.0) / 3.0;
+                let vsx = vx - spin * r_e;
+                let gamma = a_w.dot(&n).clamp(-1.0, 1.0).asin();
+                let (o, mu) = match soil_w {
+                    None => {
+                        let mu = ground.mu_scale;
+                        (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu }), mu)
+                    }
+                    Some((_, sw)) => {
+                        let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction };
+                        wt[w].sinkage = sw.sinkage;
+                        // Compaction, plus the climb out of a hole the wheel dug while it
+                        // rolls on (dug falls back by its excess over the target per
+                        // contact length of travel: lift F_z × that slope).
+                        let hole = (x[DUG + w].max(0.0) - soil_out[w].dug_target).max(0.0);
+                        soil_rr[w] = sw.resistance + sw.fz * hole / sw.length.max(1e-3);
+                        (tyre.transient_soil(&ti, &sw.shear), sw.friction)
+                    }
+                };
+                // A wheel tilted far over (car on its side or roof) bears on its sidewall
+                // and rim, where the tread model does not hold (its camber thrust and
+                // aligning moment, the latter then nearly about the wheel's own axis,
+                // would spin the wheel up out of nothing). There the tread forces fade
+                // out into plain sliding friction against the hub's motion at the
+                // contact point, which does no work on the wheel spin.
+                let side = side_weight(gamma);
+                let vt = v_p - n * v_p.dot(&n);
+                let f_slide = -vt * ((mu * side * fz + rim.mu * f_rim) / (vt.norm_squared() + SIDE_V0 * SIDE_V0).sqrt());
+                dex[w] = (1.0 - side) * o.dex - side * tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
+                dey[w] = (1.0 - side) * o.dey - side * tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
+                kappa = o.kappa;
+                alpha = o.alpha;
+                // Rolling resistance is a Coulomb moment: solved below as a saturated
+                // constraint torque together with the brakes (capacity f_rr Fz r_e).
+                rr_cap[w] = tyre.rolling_resistance * fz * r_e;
+                let f_tread = (f * o.fx + l * o.fy) * (1.0 - side);
+                m_w = n * (o.mz * (1.0 - side));
+                t_spin[w] = a_w.dot(&((pg - c_w).cross(&f_tread) + m_w));
+                f_w = f_tread + f_slide + n * (fz + f_rim);
+                if soil_rr[w] > 0.0 {
+                    // The rut's resistance: the soil's pressure on the tyre's front,
+                    // radial, so a force through the wheel centre against the wheel's
+                    // travel (not a moment on its spin: a wheel spinning in place pushes
+                    // no soil ahead). At rest the rut's front wall holds the wheel up to
+                    // the same force; regularised over SOIL_V0, so a held wheel creeps
+                    // slowly.
+                    let f_res = f * (-soil_rr[w] * vx / (vx * vx + SOIL_V0 * SOIL_V0).sqrt());
+                    f_w += f_res;
+                    m_w += (c_w - pg).cross(&f_res);
                 }
-                steer_c = mz / tp.k_yaw;
+                fz += f_rim;
+                wt[w].fx = o.fx;
+                wt[w].fy = o.fy;
+                wt[w].camber = wd.side * gamma;
+            } else {
+                // Wheel lying flat: no contact model; carcass relaxes.
+                dex[w] = -tyre.carcass_kx * x[EX + w] / tyre.carcass_dx;
+                dey[w] = -tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
             }
+            wt[w].normal = normal;
+            wt[w].terrain_height = self.terrain.height_near(c_w.x, c_w.z, c_w.y);
+            tyre_f_c[w] = rot_t * f_w;
+            tyre_m_c[w] = rot_t * m_w;
+            tyre_p_c[w] = rot_t * (pg - pos) + r_cg;
+            wt[w].fz = fz;
+            wt[w].kappa = kappa;
+            wt[w].alpha = alpha;
+            wt[w].spin_speed = spin;
+            wt[w].travel = x[S + w];
+            wt[w].sliding = if fz > 0.0 { tyre.sliding_fraction(kappa, alpha, wd.peak) } else { 0.0 };
+            wt[w].contact = Point3::from(pg);
+        }
+        if let (0, Some(tp)) = (pass, compliant) {
+            // The tyres' moment about the vertical through the middle of the bush line.
+            let o = 0.5 * (tp.bush0[0] + tp.bush0[1]);
+            let mut mz = 0.0;
+            for w in (0..4).filter(|&w| tp.asm.contains(&self.wheels[w].asm)) {
+                mz += (tyre_p_c[w] - o).cross(&tyre_f_c[w]).y + tyre_m_c[w].y;
+            }
+            steer_c = mz / tp.k_yaw;
+        }
         }
         cache.steer = steer_c;
 
@@ -1055,9 +1277,30 @@ impl Model {
         }
 
         // ---- Underbody contact: frame nodes as penalty points against the terrain -------
+        // Within its crush load (`BodyContact::max` / `k`) a point is pushed straight up by
+        // its depth under the ground straight above it. Past it, beside a steep face of the
+        // height field (a kerb's side, a wall's face with its top felt as ground, a steep
+        // bank: `Model::face`), the point has gone into the face, not under the ground on
+        // top of it: it is pushed back out across the face, along the normal of a plane
+        // through the ground straight above and the face found beside it, by its depth
+        // across that plane, with the damping and friction taken along and across that
+        // normal. (Pushed straight up by the face's height instead, a car's nose pressed
+        // a few centimetres into a 3.7 m wall felt 20 kN per point upward, and cars driven
+        // into it at 6-22 m/s were thrown 2-48 m up.) From the crush load's depth to twice
+        // it the push turns from straight up to across the face in proportion (direction
+        // and depth alike), so the force does not jump from about 20 kN up to a few kN
+        // sideways as a point passes the crush load's depth beside a kerb; the width of
+        // that blend is a choice. What a point keeps as a dent (`under_set`) is its depth
+        // along that same normal (straight down on level ground), and is taken off its
+        // depth along whatever normal it meets next (one set per point for every
+        // direction: a simplification). Straight up within the crush load, on any slope,
+        // is not physics but the regression's constraint: the roadster's sill grazes the
+        // corner of a chamfered block in its rough course 0.2-2 mm deep, and pushed along
+        // the face's normal there its trace changed.
         let bc = &p.body.contact;
         let mut under_fn = 0.0;
         let mut under_pen = [0.0; MAX_UNDER];
+        let record = out.is_some();
         for (i, &(idx, off)) in self.under[..self.n_under].iter().enumerate() {
             let rc = ppos[idx] + off;
             let pw = pos + rot * (rc - r_cg);
@@ -1066,16 +1309,57 @@ impl Model {
             if pen <= 0.0 {
                 continue;
             }
-            under_pen[i] = pen;
-            let pen = pen - inp.under_set[i];
-            if pen <= 0.0 {
-                continue;
-            }
             let vw = vel + rot * (om.cross(&(rc - r_cg)) + pvel[idx]);
-            let f_n = (bc.k * pen - bc.c * vw.y).clamp(0.0, bc.max);
-            let vh = Vector3::new(vw.x, 0.0, vw.z);
-            let ft = -vh * (bc.mu * f_n / (vh.norm_squared() + bc.v0 * bc.v0).sqrt());
-            let f_world = Vector3::new(ft.x, f_n, ft.z);
+            // Past the crush load: beside a steep face, the depth across it and its normal,
+            // blended in from straight up over the next crush load's depth.
+            let p0 = bc.max / bc.k;
+            let across = if pen > p0 {
+                self.face(&pw, pen).map(|(s, u)| {
+                    let l = pen.hypot(s);
+                    let (d, n) = (
+                        pen * s / l,
+                        Vector3::new(pen * u[0] / l, s / l, pen * u[1] / l),
+                    );
+                    let w = ((pen - p0) / p0).min(1.0);
+                    let nb = (Vector3::y() * (1.0 - w) + n * w).normalize();
+                    (pen * (1.0 - w) + d * w, nb)
+                })
+            } else {
+                None
+            };
+            // (a dent only past the crush load, only while the point goes into the
+            // surface: the step's recorded evaluation only)
+            if record && pen > bc.max / bc.k {
+                let (d, n) = across.unwrap_or((pen, Vector3::y()));
+                if vw.dot(&n) < 0.0 {
+                    under_pen[i] = d;
+                }
+            }
+            // On soil the floor slides with steel's friction on that soil.
+            let mu = match self.terrain.ground_near(pw.x, pw.z, pw.y).soil {
+                Some(soil) => soil.steel_mu,
+                None => bc.mu,
+            };
+            let (f_n, f_world) = if let Some((d, n)) = across {
+                let pen = d - inp.under_set[i];
+                if pen <= 0.0 {
+                    continue;
+                }
+                let vn = vw.dot(&n);
+                let f_n = (bc.k * pen - bc.c * vn).clamp(0.0, bc.max);
+                let vt = vw - n * vn;
+                let ft = -vt * (mu * f_n / (vt.norm_squared() + bc.v0 * bc.v0).sqrt());
+                (f_n, n * f_n + ft)
+            } else {
+                let pen = pen - inp.under_set[i];
+                if pen <= 0.0 {
+                    continue;
+                }
+                let f_n = (bc.k * pen - bc.c * vw.y).clamp(0.0, bc.max);
+                let vh = Vector3::new(vw.x, 0.0, vw.z);
+                let ft = -vh * (mu * f_n / (vh.norm_squared() + bc.v0 * bc.v0).sqrt());
+                (f_n, Vector3::new(ft.x, f_n, ft.z))
+            };
             let f_c = rot_t * f_world;
             fc += f_c;
             mc += (rc - r_cg).cross(&f_c);
@@ -1240,9 +1524,16 @@ impl Model {
             dx[MQD + m] = fm[m] - 2.0 * zeta * w * x[MQD + m] - w * w * x[MQ + m];
         }
 
+        // The ground dug out under each wheel (`soil::dig_rate`), integrated with the
+        // rest of the state, so the ground under a wheel never moves in a jump.
+        for (w, so) in soil_out.iter().enumerate() {
+            dx[DUG + w] = if so.on { dig_rate(x[DUG + w], so.dug_target, so.v_slip, so.v_roll, so.length) } else { 0.0 };
+        }
+
         if let Some(o) = out {
             o.rim_pen = rim_pen;
             o.under_pen = under_pen;
+            o.soil = soil_out;
             o.reactions = [t_engine_unit, t_diff[0], t_diff[1]];
             o.t_in = t_in;
             o.halfshaft = ro.halfshaft;
@@ -1336,6 +1627,8 @@ pub struct Car {
     /// Permanent crush of each body contact point from ground loads above
     /// `BodyContact::max` [m]; cleared when the car is reset.
     under_set: [f64; MAX_UNDER],
+    /// Each wheel's rut on soil [m] (see `soil`).
+    soil_rut: [f64; 4],
     /// Lever of the part-time transfer (if the car has one).
     transfer_engaged: bool,
 }
@@ -1561,7 +1854,7 @@ impl Car {
         let design_loads = [loads[0], loads[1], loads[2], loads[3]];
 
         // ---- Spring perches: static solve per assembly at design pose -------------------
-        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None, steer: 0.0 };
+        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None, steer: 0.0, soil_d: [f64::NAN; 4] };
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         flex.deform(&[0.0; MAX_FLEX], &[0.0; MAX_FLEX], &mut ppos, &mut pvel);
@@ -1733,10 +2026,23 @@ impl Car {
         // Body contact points against the ground (see `BodyContact`).
         let mut under = [(0usize, Vector3::zeros()); MAX_UNDER];
         let mut n_under = 0;
-        assert!(2 * params.body.contact.points.len() <= MAX_UNDER, "at most {} body contact pairs", MAX_UNDER / 2);
-        for (name, dy) in &params.body.contact.points {
+        let bc = &params.body.contact;
+        assert!(
+            2 * (bc.points.len() + bc.skin.len()) <= MAX_UNDER,
+            "at most {} body contact pairs",
+            MAX_UNDER / 2
+        );
+        for (name, dy) in &bc.points {
             for right in [false, true] {
                 under[n_under] = (flex.add(&frame, node(&side_name(name, right))), Vector3::new(0.0, *dy, 0.0));
+                n_under += 1;
+            }
+        }
+        // (skin points after the frame's, so those keep their places)
+        for (name, o) in &bc.skin {
+            for right in [false, true] {
+                let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
+                under[n_under] = (flex.add(&frame, node(&side_name(name, right))), off);
                 n_under += 1;
             }
         }
@@ -1773,7 +2079,7 @@ impl Car {
         });
 
         // ---- Initial state at design ride height, then settle -------------------------
-        let mut x = [0.0; STATE_LEN];
+        let mut x = [0.0; N_X];
         x[P] = r_cg.x;
         x[P + 1] = r_cg.y;
         x[P + 2] = r_cg.z;
@@ -1790,12 +2096,13 @@ impl Car {
             ext_moment: Vector3::zeros(),
             telemetry: Telemetry::default(),
             time: 0.0,
-            rest: [0.0; STATE_LEN],
+            rest: [0.0; N_X],
             rest_cache: cache,
             info,
             fault: None,
             collapse: [0.0; 4],
             under_set: [0.0; MAX_UNDER],
+            soil_rut: [0.0; 4],
             transfer_engaged,
         };
         let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
@@ -1844,12 +2151,13 @@ impl Car {
             ext_moment: self.ext_moment,
             collapse: self.collapse,
             under_set: self.under_set,
+            soil_rut: self.soil_rut,
         }
     }
 
     fn step_inputs_telemetry(&mut self) {
         let inp = self.inputs(&Controls::default());
-        let mut dx = [0.0; STATE_LEN];
+        let mut dx = [0.0; N_X];
         let mut out = EvalOut::default();
         let mut cache = self.cache;
         let _ = self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out));
@@ -1911,8 +2219,34 @@ impl Car {
             for w in 0..4 {
                 self.collapse[w] = self.collapse[w].max(out.rim_pen[w] - rim.max / rim.k);
             }
+            // A body point pressed in beyond its crush load keeps the excess as a dent: only
+            // while it goes into the ground (`under_pen` is left at 0 for a point sliding
+            // along or coming out), measured across the surface. All of it: the depth past
+            // the crush load is plastic however deep (capped at 127 mm, the depth beyond was
+            // a constant 20 kN spring that gave its energy back, and cars dropped on their
+            // roofs bounced metres high).
             for (set, pen) in self.under_set.iter_mut().zip(out.under_pen) {
                 *set = set.max(pen - bc.max / bc.k);
+            }
+            // Soil: the rut follows a deeper compression at once (plastic) and a shallower
+            // one over a contact length of travel (fresh soil arrives under the flat).
+            // Off soil the rut and the dug-out ground are gone.
+            for w in 0..4 {
+                let so = &out.soil[w];
+                if !so.on {
+                    self.soil_rut[w] = 0.0;
+                    self.x[DUG + w] = 0.0;
+                    continue;
+                }
+                let radius = self.model.tyre(self.model.wheels[w].front).radius;
+                let l = if so.length > 1e-3 { so.length } else { radius };
+                let roll = (so.v_travel * h / l).min(1.0);
+                let rut = &mut self.soil_rut[w];
+                if so.compression >= *rut {
+                    *rut = so.compression;
+                } else {
+                    *rut -= (*rut - so.compression) * roll;
+                }
             }
             // Renormalise the quaternion; wrap spin angles.
             let qn = (self.x[Q..Q + 4].iter().map(|v| v * v).sum::<f64>()).sqrt();
@@ -2001,14 +2335,62 @@ impl Car {
             self.x[k] = 0.0;
         }
         self.cache = self.rest_cache;
+        let lift = self.reset_lift(ground, pos.y);
+        if lift > 0.0 {
+            self.x[P + 1] += lift;
+        }
         self.fault = None;
         self.collapse = [0.0; 4];
         self.under_set = [0.0; MAX_UNDER];
+        self.soil_rut = [0.0; 4];
+        self.x[DUG..DUG + 4].fill(0.0);
         self.gearbox = Gearbox::new(self.model.p.start_gear);
         self.ext_force = Vector3::zeros();
         self.ext_moment = Vector3::zeros();
         self.time = 0.0;
         self.step_inputs_telemetry();
+    }
+
+    /// How far to raise a car just reset to its rest pose `above` over `ground` (the
+    /// ground under its centre) so it starts clear of the ground under the rest of it: by as
+    /// much as the ground under any wheel stands over the ground under the centre less what
+    /// the caller already added (`above`, e.g. the road scenes' 0.12 m), or any body contact
+    /// point (frame and skin, at the frame's rest shape and that height) starts under the
+    /// ground, whichever is more; 0 on level ground. Each point asks for the ground at its
+    /// own height, as its contact does (`Terrain::height_near`): beside a bridge deck the
+    /// ground it stands on, not the deck over it. Before, only the ground under the centre
+    /// counted, and a car reset beside a kerb or a wall's felt top could start with a wheel
+    /// or its nose in it. The car is not tilted to the ground: on a street steeper than
+    /// about 10 % the uphill wheels still need lifting past the road scenes' 0.12 m (at
+    /// every lane reset point of the route, 2-5 % of them by 2 cm or more, the most
+    /// 0.45 m on a 17 % village street), and it drops that far onto its wheels.
+    fn reset_lift(&self, ground: f64, above: f64) -> f64 {
+        let p = &self.model.p;
+        let t = &self.model.terrain;
+        let pose = self.chassis_pose();
+        let mut lift: f64 = 0.0;
+        for i in 0..4 {
+            let w = self.wheel_pose(i).translation.vector;
+            lift = lift.max(t.height_near(w.x, w.z, w.y) - ground - above);
+        }
+        let f = &p.body.frame;
+        let bc = &p.body.contact;
+        let pts = bc
+            .points
+            .iter()
+            .map(|(n, dy)| (n, [0.0, *dy, 0.0]))
+            .chain(bc.skin.iter().map(|(n, o)| (n, *o)));
+        for (name, o) in pts {
+            for right in [false, true] {
+                let Some(i) = f.try_index(&side_name(name, right)) else {
+                    continue;
+                };
+                let off = crate::axle::mirror(Vector3::new(o[0], o[1], o[2]), right);
+                let pw = pose * Point3::from(f.nodes[i] + off);
+                lift = lift.max(t.height_near(pw.x, pw.z, pw.y) - pw.y);
+            }
+        }
+        lift
     }
 
     /// Apply a world-space force at a world point during the next `step` only.
@@ -2267,7 +2649,7 @@ impl Car {
         x[P] = o[P];
         x[P + 2] = o[P + 2];
         x[P + 1] = nr[P + 1] + (o[P + 1] - or[P + 1]);
-        for k in (V..V + 6).chain(RACK..RACK + 1).chain(SPIN..SPIN + 8).chain(EX..EX + 8).chain(ENG..ENG + 2).chain(SD..SD + 4) {
+        for k in (V..V + 6).chain(RACK..RACK + 1).chain(SPIN..SPIN + 8).chain(EX..EX + 8).chain(ENG..ENG + 2).chain(SD..SD + 4).chain(DUG..DUG + 4) {
             x[k] = o[k];
         }
         for k in S..S + 4 {
@@ -2281,6 +2663,9 @@ impl Car {
         new.x = x;
         new.gearbox = self.gearbox;
         new.transfer_engaged = self.transfer_engaged;
+        // The wheels stay in their ruts and holes on soil (the dug-out ground is carried
+        // over with the state above).
+        new.soil_rut = self.soil_rut;
         new.time = self.time;
         new.model.terrain = self.model.terrain.clone();
         if !new.check_finite() {
@@ -2293,7 +2678,7 @@ impl Car {
 
     fn check_finite(&self) -> bool {
         let inp = self.inputs(&Controls::default());
-        let mut dx = [0.0; STATE_LEN];
+        let mut dx = [0.0; N_X];
         let mut cache = self.cache;
         self.model.eval(&self.x, &inp, &mut cache, &mut dx, None).is_ok()
     }
@@ -2339,12 +2724,13 @@ impl Car {
 
     /// Raw state vector (for diagnostics).
     pub fn state(&self) -> &[f64; STATE_LEN] {
-        &self.x
+        self.x[..STATE_LEN].try_into().expect("state length")
     }
 
     /// Put the chassis frame origin at `origin` (world) with attitude `rot`, keeping the
     /// rest of the state (test scenarios: a car on its side or roof, airborne; set the
-    /// motion after with `set_motion`). Clears a fault.
+    /// motion after with `set_motion`; the wheels' ruts and dug-out ground on soil are
+    /// kept, as the suspension's permanent set is). Clears a fault.
     pub fn set_pose(&mut self, origin: Vector3<f64>, rot: UnitQuaternion<f64>) {
         let cg = origin + rot * self.model.r_cg;
         self.x[P..P + 3].copy_from_slice(cg.as_slice());
@@ -2507,7 +2893,7 @@ impl Car {
     #[cfg(test)]
     fn drive_reactions(&self, c: &Controls) -> EvalOut {
         let inp = self.inputs(c);
-        let mut dx = [0.0; STATE_LEN];
+        let mut dx = [0.0; N_X];
         let mut out = EvalOut::default();
         let mut cache = self.cache;
         self.model.eval(&self.x, &inp, &mut cache, &mut dx, Some(&mut out)).expect("eval");
@@ -2594,7 +2980,7 @@ mod tests {
     fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
         let car = Car::new(CarParams::roadster());
         let m = &car.model;
-        let x = [0.0; STATE_LEN];
+        let x = [0.0; N_X];
         let mut cache = car.cache;
         let (kins0, ends, ppos, _) = m.kinematics(&x, (0.0, 0.0, 0.0), &mut cache);
         let mass = m.m_s + m.asm[..m.n_asm].iter().map(|a| a.mass).sum::<f64>();

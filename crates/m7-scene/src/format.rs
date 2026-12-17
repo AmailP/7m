@@ -62,7 +62,16 @@ impl Cover {
         match self {
             Cover::Sea => 0.3,
             Cover::Sand => 0.35,
-            Cover::Grass => 0.45,
+            // Dry grass, bare earth and tracks over firm ground: published locked-wheel
+            // sliding friction of a car, slide to stop, on dry rye-grass over hard ground
+            // 0.36 (long) and 0.38 (short) (Cenek, Jamieson and McLarin 2005, Table 4) and
+            // on gravel and dirt roads 0.35, over 0.65 on dry asphaltic concrete (the
+            // accident-reconstruction table they reproduce as their Table 1): 0.54-0.58 of
+            // dry asphalt, taken as 0.55. Assumed: the peak scales as the sliding value
+            // does (the measurements are slides). Dry white clover slid at 0.21 (0.32 of
+            // asphalt): a clover verge is slipperier, not modelled. It was 0.45 without a
+            // source.
+            Cover::Grass => 0.55,
             Cover::Scrub => 0.45,
             Cover::Trees => 0.45,
             Cover::Rock => 0.7,

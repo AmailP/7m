@@ -30,6 +30,194 @@ pub trait Terrain: Send + Sync {
     fn mu_near(&self, x: f64, z: f64, _y: f64) -> f64 {
         self.mu_scale(x, z)
     }
+    /// What the ground is on the level `height_near` picks: its friction scale and whether
+    /// it gives way under a tyre (see [`Soil`]). The default is rigid ground with
+    /// `mu_near`'s friction, so a terrain that does not override it drives exactly as
+    /// before. Called once per wheel and evaluation: allocation-free.
+    fn ground_near(&self, x: f64, z: f64, y: f64) -> Ground {
+        Ground::rigid(self.mu_near(x, z, y))
+    }
+}
+
+/// The ground under a point: friction scale (relative to the tyre's reference dry
+/// asphalt) and, for ground that gives way, its soil.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    /// Used on rigid ground (the tyre's rubber friction is scaled by it); on loose ground
+    /// the soil's own shear strength sets the forces and this is ignored.
+    pub mu_scale: f64,
+    pub soil: Option<Soil>,
+}
+
+impl Ground {
+    pub const fn rigid(mu_scale: f64) -> Ground {
+        Ground { mu_scale, soil: None }
+    }
+    pub const fn loose(mu_scale: f64, soil: Soil) -> Ground {
+        Ground { mu_scale, soil: Some(soil) }
+    }
+}
+
+/// Wet or dry ground: picks the tabled soil of the matching moisture (see `SoilKind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Moisture {
+    #[default]
+    Dry,
+    Wet,
+}
+
+/// Terrain values of a soil that gives way under a wheel: Bekker's pressure-sinkage law
+/// p = (k_c / b + k_phi) z^n for a contact of width b at sinkage z, the Mohr-Coulomb
+/// shear strength τ_max = c + p tan φ, and Janosi and Hanamoto's shear build-up
+/// τ = τ_max (1 − e^(−j / K)) with shear displacement j. SI units: k_c in N/m^(n+1),
+/// k_phi in N/m^(n+2), c in Pa, φ in rad, K in m.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Soil {
+    pub n: f64,
+    pub k_c: f64,
+    pub k_phi: f64,
+    pub c: f64,
+    pub phi: f64,
+    /// Shear deformation modulus K [m].
+    pub k_shear: f64,
+    /// Unloading and reloading (Wong, Theory of Ground Vehicles, Eq. 2.54 and Fig. 2.40;
+    /// Table 2.5): from the deepest sinkage z_u reached at pressure p_u the soil follows
+    /// the straight line p = p_u − k_u (z_u − z), k_u = k_0 + A_u z_u (Eq. 2.55, p. 144;
+    /// k_u depends on z_u, p. 143).
+    /// k_0 [N/m³], A_u [N/m⁴].
+    pub unload_k0: f64,
+    pub unload_a: f64,
+    /// Sliding friction coefficient of steel on this soil (the car's floor) [-].
+    pub steel_mu: f64,
+    /// Depth of the soft layer over firm ground [m] (infinite: no firm bottom within
+    /// reach of a wheel). A tyre that reaches it bears on the firm bottom.
+    pub depth: f64,
+}
+
+impl Soil {
+    /// The same soil as a layer `depth` [m] deep over firm ground.
+    pub fn with_depth(self, depth: f64) -> Soil {
+        Soil { depth: depth.max(0.0), ..self }
+    }
+}
+
+/// The soils the scenes use. The Bekker values n, k_c, k_phi, c, φ are rows of Wong,
+/// "Theory of Ground Vehicles", Table 2.3 "Terrain Values" (after the book's references
+/// 2.3, 2.4, 2.35, 2.36; kN/m^(n+1), kN/m^(n+2), kPa, degrees, with the moisture
+/// content): VERIFIED against the book (a photograph of the table) and against its
+/// reproduction in Schepelmann et al., NASA/TM-20250006958 (2025), Table 1. The book's
+/// shear tests support using c and φ for a tyre: shear box, annuli and rigid tracks give
+/// one strength line for a sand (p. 147, Fig. 2.45).
+///
+/// The other figures, by soil, with their basis:
+/// - K, the shear deformation modulus (Wong p. 145, Eq. 2.56: a third of the shear
+///   displacement at 95 % of the strength). Not in Table 2.3. Wong p. 148 (after the
+///   book's references 2.4 and 2.37): about 1 cm for firm sandy terrain, 2.5 cm for
+///   loose sand, about 0.6 cm for clay at maximum compaction. K is held constant, as in
+///   the book's own practice (it notes K may depend on the normal pressure, in a way
+///   not yet determined): a limit.
+/// - Unloading (k_0, A_u): Wong, Table 2.5 (after the book's references 2.4 and 2.32)
+///   tables LETE sand, k_0 = 0, A_u = 503 000 kN/m⁴, and otherwise muskeg (peat) and
+///   snow. LETE sand's values are used for every soil: for the dry sand an assumption
+///   (the same class of material); for the loams and clays UNVERIFIED (no tabled value
+///   for a mineral soil other than sand found; muskeg is an organic, fibrous terrain and
+///   snow is not soil, so the one mineral soil tabled is the nearest).
+/// - Steel on soil (the floor): slider tests after Fountaine and Payne (1954) as tabled
+///   by Abbaspour-Gilandeh et al., Acta Technologica Agriculturae 21 (2018) 44-50, Table
+///   2 (sliding friction angle on metal: sand 16-17°, sandy loam 27-31°), and the NAVFAC
+///   steel-on-soil friction factors (clean sand 0.30, silty sand 0.25, fine sandy silt
+///   0.20). Past a soil's "lubrication limit" (sandy loam 39 % moisture, loam 46 %) the
+///   friction falls (same paper); no figure was found for wet clay or mud: estimates,
+///   flagged at each soil.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoilKind {
+    /// Dry sand (LLL), 0 % moisture: n 1.1, k_c 0.99, k_phi 1528.43, c 1.04 kPa, φ 28°
+    /// (Table 2.3, verified). K 2.5 cm: loose sand, Wong p. 148; cross-checked against
+    /// Wong p. 146, Fig. 2.44(c), a sand sheared by a rigid track 13.2 × 71.1 cm (the
+    /// device nearest a tyre's long contact; shear rings give larger K), read off the
+    /// graph: near flat by 75-100 mm, so K about 2-3 cm. Steel 0.29 (sand 16°).
+    DrySand,
+    /// LETE sand (a moist, compacted test sand measured by Wong): n 0.79, k_c 102, k_phi
+    /// 5301, c 1.3 kPa, φ 31.1° (Table 2.3, verified). K 1.2 cm (the Chrono SCM terrain
+    /// demo's LETE sand, no paper with LETE sand's measured K found; near Wong's about 1
+    /// cm for firm sandy terrain, p. 148: interpolated, flagged). Steel 0.30
+    /// (NAVFAC clean sand). Stands in for wet beach sand, which is firmer than dry sand
+    /// (assumed stand-in: the table has no wet state of the dry sand).
+    WetSand,
+    /// Sandy loam (LLL), 15 % moisture: n 0.7, k_c 5.27, k_phi 1515.04, c 1.72 kPa, φ 29°
+    /// (Table 2.3, verified). K 1 cm: firm sandy terrain, Wong p. 148 (Iagnemma et al.
+    /// 2004 as tabled by Vattiata, Politecnico di Torino thesis 2020, Table 2.1, give 2.5
+    /// cm for a sandy loam; the book is followed).
+    /// Steel 0.51 (sandy loam 27°).
+    SandyLoam,
+    /// Rubicon sandy loam (measured by Wong), 43 % moisture: n 0.66, k_c 6.9, k_phi 752,
+    /// c 3.7 kPa, φ 29.8° (Table 2.3, verified). K 1.75 cm (interpolated, flagged:
+    /// midway in Wong's 1-2.5 cm sandy range, p. 148, as a wet loam is looser than the
+    /// firm dry loam and firmer than loose sand). Steel 0.25 (estimate: past the sandy loam's lubrication
+    /// limit, the NAVFAC silty-sand factor). The wet state of the loam under grass: the
+    /// table's wettest sandy loam with a loam's friction angle (choice).
+    WetLoam,
+    /// Clayey soil (Thailand), 38 % moisture: n 0.5, k_c 13.19, k_phi 692.15, c 4.14 kPa,
+    /// φ 13° (Table 2.3, verified). K 1.0 cm (Iagnemma / Vattiata; above Wong's 0.6 cm
+    /// for clay at maximum compaction, p. 148, as a moist clay is not at its densest;
+    /// flagged).
+    /// Steel 0.25 (estimate: no figure for a wet clay found; between the dry clay loam's
+    /// 35° and the 5-10° given for clay in an agricultural guideline seen as a search
+    /// snippet only).
+    Clay,
+    /// Mud: Hanamoto's sandy loam at 32 % moisture: n 0.5, k_c 0.77, k_phi 51.91, c 5.17
+    /// kPa, φ 11° (Table 2.3; the owner's photograph, cross-checked against the NASA TM
+    /// copy). Soft (about 18 kPa at 10 cm under a car tyre's width) and greasy (φ 11°).
+    /// Chosen over the table's other wet, low-friction rows: the Thailand clayey soil at
+    /// 55 % (φ 10°, the wet state of the soil used for dry wetland) carries about 270
+    /// kPa at 10 cm, so a car tyre hardly sinks in it, which is not how mud behaves; the
+    /// WES heavy clay at 40 % (φ 6°, c 20.7 kPa) carries about 80 kPa at any depth, a
+    /// sticky clay. K 2.5 cm (argued, flagged: a soft, wet, disturbed soil, far from
+    /// Wong's 0.6 cm for compacted clay and taken at the 2.5 cm of loose sand, the
+    /// soft end of the book's ranges, p. 148). Steel 0.20 (estimate: past the lubrication limit, the
+    /// NAVFAC fine-sandy-silt factor). Stands in for wet wetland ground (assumed: no
+    /// tabled soil of a reed bed).
+    Mud,
+}
+
+impl SoilKind {
+    pub const ALL: [SoilKind; 6] = [SoilKind::DrySand, SoilKind::WetSand, SoilKind::SandyLoam, SoilKind::WetLoam, SoilKind::Clay, SoilKind::Mud];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SoilKind::DrySand => "dry sand",
+            SoilKind::WetSand => "wet sand",
+            SoilKind::SandyLoam => "sandy loam",
+            SoilKind::WetLoam => "wet sandy loam",
+            SoilKind::Clay => "clayey soil",
+            SoilKind::Mud => "mud (sandy loam, 32 %)",
+        }
+    }
+
+    /// The soil's terrain values in SI units.
+    pub fn soil(self) -> Soil {
+        // (n, k_c kN/m^(n+1), k_phi kN/m^(n+2), c kPa, φ deg, K cm, steel μ)
+        let (n, kc, kphi, c, phi, k, steel) = match self {
+            SoilKind::DrySand => (1.1, 0.99, 1528.43, 1.04, 28.0, 2.5, 0.29),
+            SoilKind::WetSand => (0.79, 102.0, 5301.0, 1.3, 31.1, 1.2, 0.30),
+            SoilKind::SandyLoam => (0.7, 5.27, 1515.04, 1.72, 29.0, 1.0, 0.51),
+            SoilKind::WetLoam => (0.66, 6.9, 752.0, 3.7, 29.8, 1.75, 0.25),
+            SoilKind::Clay => (0.5, 13.19, 692.15, 4.14, 13.0, 1.0, 0.25),
+            SoilKind::Mud => (0.5, 0.77, 51.91, 5.17, 11.0, 2.5, 0.20),
+        };
+        Soil {
+            n,
+            k_c: kc * 1e3,
+            k_phi: kphi * 1e3,
+            c: c * 1e3,
+            phi: f64::to_radians(phi),
+            k_shear: k * 1e-2,
+            unload_k0: 0.0,
+            unload_a: 503_000e3,
+            steel_mu: steel,
+            depth: f64::INFINITY,
+        }
+    }
 }
 
 /// A horizontal plane.

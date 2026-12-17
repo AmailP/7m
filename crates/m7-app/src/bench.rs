@@ -566,8 +566,18 @@ fn frame_end(
 }
 
 /// Per-frame budgets of `low` quality (the reference low end: a 2016 laptop with integrated
-/// graphics at 1280x720).
-pub const BUDGET_TRIS: u64 = 300_000;
+/// graphics at 1280x720; draws, pixels and CPU estimates for that machine, not measured on
+/// one).
+/// Triangles (main + shadow, max), the target: 300 k, the original `low` budget. A run over
+/// it is reported "over target" and still passes.
+pub const BUDGET_TRIS_TARGET: u64 = 300_000;
+/// Triangles (main + shadow, max), the limit: 360 k, the owner's decision of 2026-12-16, a
+/// run over it fails. About 4 % headroom over the worst view on the whole route with the
+/// tight off-road ground bounds (`road_view::LOW_ROAD_BOUND`, `LOW_BOUND`) and dry land kept
+/// over the sea: about 345.5 k at s 27 028 towards Tusa, in Cefalù, counted as the bench
+/// counts (`low_quality_budget`). Main draws about 301 k at that view, and about 312 k at
+/// its worst anywhere (Cefalù's streets, junction paving and buildings).
+pub const BUDGET_TRIS_LIMIT: u64 = 360_000;
 pub const BUDGET_DRAWS: u64 = 150;
 pub const BUDGET_CPU_MS: f64 = 6.0;
 pub const BUDGET_PIXELS: u64 = 1280 * 720;
@@ -679,35 +689,51 @@ fn report(
     let tris = dmax(0) + dmax(1);
     let draws = dmax(2) + dmax(3);
     let px = shaded.0 as u64 * shaded.1 as u64;
+    // (name, value, target if it has one, limit)
     let checks = [
         (
             "triangles (main + shadow, max)",
             tris as f64,
-            BUDGET_TRIS as f64,
+            Some(BUDGET_TRIS_TARGET as f64),
+            BUDGET_TRIS_LIMIT as f64,
         ),
         (
             "mesh draws (main + shadow, max)",
             draws as f64,
+            None,
             BUDGET_DRAWS as f64,
         ),
         (
             "shaded pixels",
             px as f64 * msaa as f64,
+            None,
             BUDGET_PIXELS as f64,
         ),
-        ("main-thread CPU ms (mean)", main, BUDGET_CPU_MS),
+        ("main-thread CPU ms (mean)", main, None, BUDGET_CPU_MS),
     ];
     let check = quality.starts_with("low");
     let mut fail = false;
     let _ = write!(s, "  budgets (low):");
-    for (name, v, lim) in checks {
+    for (name, v, target, lim) in checks {
         let ok = v <= lim;
         fail |= check && !ok;
-        let _ = write!(
-            s,
-            " {name} {v:.0}/{lim:.0} {}",
-            if ok { "ok" } else { "OVER" }
-        );
+        match target {
+            Some(t) => {
+                let _ = write!(
+                    s,
+                    " {name} {v:.0}, target {t:.0} {}, limit {lim:.0} {}",
+                    if v <= t { "ok" } else { "over target" },
+                    if ok { "ok" } else { "OVER" }
+                );
+            }
+            None => {
+                let _ = write!(
+                    s,
+                    " {name} {v:.0}/{lim:.0} {}",
+                    if ok { "ok" } else { "OVER" }
+                );
+            }
+        }
         let _ = write!(s, ";");
     }
     let _ = writeln!(s);

@@ -376,6 +376,21 @@ pub struct Streamer {
 }
 
 impl Streamer {
+    /// Height a mark laid on the ground at (x, z), height `y` under the tyre, is drawn at:
+    /// off the road (on the 2 m lattice, `SceneTerrain::natural`) the drawn terrain there
+    /// where it lies lower (`road_view::drawn_surface`: coarse pieces are drawn up to their
+    /// bound under the lattice); else `y`.
+    pub(crate) fn mark_ground(&self, x: f64, z: f64, y: f64) -> f64 {
+        let (Some(road), Some(sh)) = (self.road.as_ref(), self.shared.as_ref()) else {
+            return y;
+        };
+        let t = road.terrain.as_ref();
+        if (y - t.natural(x, z)).abs() > 1e-3 {
+            return y;
+        }
+        y.min(road_view::drawn_surface(t, sh, x, z))
+    }
+
     fn new() -> Streamer {
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
@@ -1133,7 +1148,7 @@ pub(crate) fn far_builder(
                     .iter()
                     .any(|&(a, c)| cs(a, c) == 2)
                 {
-                    road_view::terrain_y(t, sh, x, z)
+                    road_view::drawn_y(t, sh, x, z)
                 } else {
                     height(x, z)
                 }
@@ -1235,7 +1250,7 @@ pub(crate) fn far_builder(
                                         (*p1, *c1)
                                     }
                                 } else {
-                                    let y = road_view::terrain_y(t, sh, p[0], p[1]);
+                                    let y = road_view::drawn_y(t, sh, p[0], p[1]);
                                     (v(p[0], y, p[1]), colour(p[0], p[1], y as f32, slope, 0.0))
                                 }
                             })
