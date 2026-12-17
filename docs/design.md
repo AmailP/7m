@@ -540,6 +540,62 @@ description, so a new car needs no change to the stepping code. The parts:
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
+- The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
+  every car) adds to the foot brake's capacity on those wheels in proportion to the
+  lever. On the four cars with rear drums the torque comes from an estimated
+  lever-and-cable linkage, the same for all of them but for the race-trim cup
+  hatchback's hand lever (`driveline::handbrake_hw`), and
+  each car's own drums: 400 N at the grip (assumed as a hard one-armed pull; it is the
+  most the type-approval rules for cars let a hand-operated parking brake need for
+  its slope test, and a driver can pull harder), a lever of 7 to 1 (estimate), 0.7 of
+  the pull through equaliser, cables and guides (estimate), half to each drum, and 3.9
+  to 1 from the cable to each shoe, referred to the shoe's tip (estimate: a lever of
+  about 5 in the drum, the strut just below the wheel cylinder; the mean of the two
+  shoes): 3822 N a shoe, against the 1560 to 2850 N the wheel cylinders give at full
+  pedal. Times the car's shoe factor and drum radius: 707 Nm on the hatchback 4x4, 650
+  on the city car, 688 on the cup hatchback's road trim, 874 on the saloon. The race-trim
+  cup hatchback has a lever of its own, 9 to 1 (an assumed part of its spec: an upright
+  competition lever, grip about 400 mm from the pivot, pin about 45 mm, on the
+  production cables and drums): 4914 N a shoe and 1017 Nm on its race linings (the
+  rear-line valve does not touch it). It was fitted after the owner drove the car with
+  the production lever (791 Nm) and asked for more; the ratio is a choice of part, not
+  a measured one. The production cables then carry 3600 N at the pin against 2800 N,
+  and each shoe gets 1.7 times the wheel cylinder's most; their stretch is not
+  modelled. With 10 % less torque (915 Nm, a lever of about 8 to 1) the race car still
+  locks both rears in the turn and turns as far (the handbrake test prints it). The roadster keeps its set
+  900 Nm (no hardware behind it; the car is not to change).
+  What this rests on. No drawing or measurement of any of these linkages was found: the
+  three linkage figures are what such linkages usually are, not one car's, and the
+  torque moves in proportion to each. A maker sizes the linkage to the car; one linkage
+  for four cars makes the torque follow the drum radius alone, so the light city car
+  (3.2 times what holding it on a 20 % slope takes with four people aboard, 820 kg)
+  probably gets more than it had. The only outside check is a floor, not a confirmation: the rules ask a
+  hand-operated parking brake to hold the laden car on a slope (20 % today, 18 % in
+  these cars' time), which on the saloon with four people aboard (kerb 1130 kg and
+  4 x 75 kg, 1430 kg, no luggage: under its full laden mass) is about 400 Nm per wheel
+  at 20 %; the model gives 2.2 times that.
+  Before, the four cars had assumed round figures of 250 to 400 Nm, 0.44 to 0.69 of
+  what a rear wheel holds off at its rest load, and a full pull in a straight line
+  locked neither rear wheel on the city car, the cup hatchback and the saloon and one
+  on the hatchback 4x4. Now it locks both on every car in a straight line from 30 to
+  140 km/h (130 on the 4x4, 80 on the city car), in gear and with the clutch pedal
+  down. At
+  the rest loads the torque is 1.39 of the need on the city car, 1.38 on the 4x4, 1.28
+  on the roadster, 1.12 on the race-trim cup hatchback on slicks, 0.99 on the saloon and 0.92 on the cup
+  hatchback's road trim: on the last two the wheels lock as the car slows and
+  the weight leaves them. With 10 % less torque all of them still lock both rears in a
+  straight line in gear at 60, 100 and 130 to 140 km/h (80 on the city car), the saloon
+  after up to 1.1 s (the handbrake test prints it; the turn was rerun for the race-trim cup hatchback
+  only).
+  In a turn (60 km/h, 30 % of the lock) every car locks both and turns about 135 to 200
+  degrees in two seconds. With the production lever (791 Nm, 0.87 of the rest-load
+  need) the race-trim cup hatchback locked only its inside rear there: the slick on
+  the loaded outside wheel held the torque off and the car turned about 70 degrees
+  (a test keeps that case). With the 4x4's lever in, the rigid transfer shares the torque over four tyres
+  and nothing locks.
+  Not modelled: cable stretch, fade, wear, a ratchet; and hand and foot brake simply
+  add on the rear wheels (the saloon's rears reach 652 + 874 Nm with both), where in a
+  drum the two work the same shoes and the larger would be nearer the truth.
 
 Part-time transfer details. The propeller-shaft torque is the coupled carrier's torque
 divided by the coupled final drive's own ratio (not the driven one's), and the engine unit
@@ -1310,6 +1366,17 @@ load difference against the shaft torque and the roll stiffness split), steering
 turning circle, energy over closed travel cycles of the free-falling, spinning car (no
 damping; rigid body bounded against the energy stored in the springs, the flexing body
 printed), the tyre curves, the step cost against the other cars and abusive driving.
+
+`tests/handbrake.rs` pulls the handbrake on every car (the cup hatchback in both trims)
+for two seconds at 30, 60, 100 and 140 km/h (the 4x4 to 130, the city car to 80), in
+gear with the feet off and with the clutch pedal down: both rear wheels stop within the
+car's band and stay stopped, the front wheels keep turning with no more slip than
+engine braking and drag give, and the slowing on the locked rears is printed and
+bounded; then at 60 km/h with 30 % of the lock on, where the rears stop and the car
+turns more than 120 degrees (the race-trim cup hatchback with the production lever, its
+outside rear turning on, is kept as a case of its own). Each drum car's torque is checked against the
+linkage's figure and the roadster's against its set 900 Nm; the hatchback 4x4 with the
+lever in, where no wheel locks; and the same pulls with 10 % less torque, printed.
 
 `tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up
