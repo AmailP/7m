@@ -145,6 +145,18 @@ Features(
             parapet: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
             utm: [(413919.4, 4210416.0), (413907.0, 4210402.7), (413817.3, 4210311.3), (413757.0, 4210274.5), (413741.4, 4210264.9), (413662.4, 4210215.4), (413554.8, 4210147.9), (413549.8, 4210144.9), (413563.3, 4210169.1), (413649.5, 4210222.7), (413659.4, 4210228.8), (413744.1, 4210281.9), (413771.4, 4210298.8), (413836.3, 4210339.0), (413843.8, 4210343.6), (413860.7, 4210358.4), (413863.3, 4210360.6), (413868.5, 4210365.1), (413912.2, 4210408.0)],
         ),
+        // The old harbour's quay (Porto Vecchio), west of the old town: a concrete mole
+        // from the shore by the Spiaggia del Porto Vecchio out to the south-west, a seawall
+        // and rock armour on its sea side, boats moored along its harbour side. OSM maps
+        // only the walkways on it; the lidar has it as ground, so it was drawn as scrub and
+        // grass. Outline read off the orthophoto at 0.125 m a pixel (the seawall's inner
+        // foot, the quay's edges over the harbour and the beach), to about half a metre;
+        // a parapet along the seawall (its height not measured: the scene's own).
+        Square(
+            name: "the old harbour's quay, Cefalù",
+            parapet: [0, 1, 2, 3, 4],
+            utm: [(413880.8, 4210682.4), (413917.0, 4210699.3), (413932.0, 4210718.6), (413945.8, 4210734.3), (413965.8, 4210741.8), (413965.8, 4210728.0), (413948.9, 4210705.5), (413925.8, 4210691.8), (413905.8, 4210685.5), (413883.3, 4210680.5)],
+        ),
     ],
     jetties: [
         // The jetty at the south end of the fishing beach: the lidar ground shows a ridge

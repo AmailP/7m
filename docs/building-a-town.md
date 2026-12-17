@@ -177,3 +177,11 @@ changed.
   orthophoto; their kind and 7 m height estimated). Lesson: check an outline over the
   orthophoto at full resolution before baking; at 2 pixels a metre the two walkways
   looked like one.
+- Round 11: the old harbour's quay. The Rocca came next (a green hill where the real one
+  shows bare limestone), but its cells are classed from the orthophoto's colour by a rule
+  shared with the whole route, so a fix there would change every scene: left for a
+  per-area override (`docs/scene-pipeline.md`). The quay of the Porto Vecchio, west of
+  the old town, was scrub and grass: OSM maps only the walkways on it. Its outline was
+  read off the orthophoto at 8 pixels a metre and added as a square with a parapet
+  along its seawall (1336 m2, 106 m). Still wrong: the harbour's houses are plain blocks
+  with grids of windows (the lidar's lots), the boats and the rock armour are not drawn.
