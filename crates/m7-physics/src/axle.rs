@@ -53,6 +53,24 @@
 //!   the rest), separate dampers on the axle. Anti-squat, wind-up, roll steer and the roll
 //!   centre follow from the links; with [`crate::driveline::DiffMount::Axle`] the drive
 //!   reaction acts on the axle and goes into the body through them.
+//! * [`TwinTrailingArm`]: two trailing arms of equal length, one above the other, each
+//!   turning about a transverse axis (a torsion tube's end) and carrying the kingpin
+//!   carrier on a pin at its rear end; 5 links, 1 coordinate. The arms and the carrier
+//!   form a parallelogram in side view: the carrier moves on an arc without turning, so
+//!   the wheel keeps its camber and caster to the body and its track. Each arm's end is
+//!   held on a circle about its axis by two links from two points on that axis; the tie
+//!   rod is the fifth. The torsion bars in the tubes act on the arms' angle
+//!   ([`UnitLaw::Torsion`]); a separate damper.
+//! * [`SwingAxle`]: a swing half-axle (the axle tube, pivoting at the gearbox) located
+//!   fore and aft by a trailing spring plate, one assembly per wheel. The tube's inner
+//!   end is a spherical joint (3 plane rows); the spring plate's root, on the end of a
+//!   transverse torsion bar, is held fore and aft and up and down (2 plane rows) and is
+//!   free sideways (the plate is a thin blade, soft across its plane), so the wheel turns
+//!   about the line through the tube's inner joint and the plate's root, 1 coordinate.
+//!   The torsion bar acts on the plate's angle about its own axis ([`UnitLaw::Torsion`]);
+//!   a separate damper. Optional spur reduction gears in the hub (`hub_ratio`): the half
+//!   shaft enters the gear case above the wheel centre and the case reacts the gears'
+//!   torque on the axle (see `Axle::hub_reduction`).
 
 use crate::chassis::FlexTable;
 use crate::frame::FrameModel;
@@ -323,6 +341,65 @@ pub struct FourLink {
     pub inertia: Vector3<f64>,
 }
 
+/// Twin trailing arms (right-hand side given; the left is the mirror image). The kingpin
+/// runs from `lower_joint` to `upper_joint` on the carrier, which each arm carries on a
+/// pin at its rear end (the pin's centre and the kingpin's end taken as one point). Each
+/// arm turns about a transverse (chassis Z) axis through its frame node; the arm's
+/// vector from its axis to its joint must be the same for both arms (equal and parallel
+/// arms: a parallelogram).
+#[derive(Clone, Debug)]
+pub struct TwinTrailingArm {
+    pub wheel_centre: Vector3<f64>,
+    pub upper_joint: Vector3<f64>,
+    pub lower_joint: Vector3<f64>,
+    pub tie_rod_outer: Vector3<f64>,
+    /// Frame nodes (without side suffix) at the arms' pivots (the torsion tubes' ends).
+    pub upper_pivot_node: String,
+    pub lower_pivot_node: String,
+    /// Distance [m] from each pivot, inward along its axis, to the second point the arm's
+    /// end is held from (any point on the axis gives the same circle; far apart for a
+    /// well-conditioned pair of rows).
+    pub axis_span: f64,
+    /// Tie-rod inner end: steering linkage node and the joint's offset from it.
+    pub rack_node: String,
+    pub tie_rod_inner_offset: Vector3<f64>,
+    /// Torsion rate of the bars acting on one wheel's arms together [Nm/rad] (both arms
+    /// turn through the same angle). It acts as one unit on the lower arm's end.
+    pub torsion_rate: f64,
+    /// Damper: lower mount on the carrier and top frame node (base name).
+    pub damper_body: Vector3<f64>,
+    pub damper_node: String,
+    /// Carrier, stub axle, hub, drum, wheel and tyre, shares of the arms and the damper.
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
+/// Swing half-axle with a trailing spring plate (right-hand side given; the left is the
+/// mirror image). The assembly is the axle tube with the half shaft, the hub (and its
+/// reduction gear case), the brake, the wheel and the spring plate bolted to it.
+#[derive(Clone, Debug)]
+pub struct SwingAxle {
+    pub wheel_centre: Vector3<f64>,
+    /// Frame node (base name) at the axle tube's inner joint on the gearbox casing.
+    pub inner_node: String,
+    /// Frame node (base name) at the spring plate's root, on the torsion bar's outer end.
+    pub plate_node: String,
+    /// The spring plate's rear end, where it is bolted to the hub's casing.
+    pub plate_end: Vector3<f64>,
+    /// Torsion rate of the bar [Nm/rad] (about chassis Z at the plate's root).
+    pub torsion_rate: f64,
+    /// Damper: lower mount on the assembly and top frame node (base name).
+    pub damper_body: Vector3<f64>,
+    pub damper_node: String,
+    /// Spur reduction gears in the hub: wheel speed is the half shaft's over this ratio,
+    /// in the opposite sense (one external mesh). None: the half shaft drives the hub.
+    pub hub_ratio: Option<f64>,
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
 /// The kinds of suspension an axle can have.
 #[derive(Clone, Debug)]
 pub enum Suspension {
@@ -334,6 +411,8 @@ pub enum Suspension {
     SemiTrailing(SemiTrailing),
     TwistBeam(TwistBeam),
     FourLink(FourLink),
+    TwinTrailingArm(TwinTrailingArm),
+    SwingAxle(SwingAxle),
 }
 
 /// One axle's suspension: its kind and the alignment settings every kind has.
@@ -421,6 +500,31 @@ impl Axle {
         }
     }
 
+    pub fn twin_trailing_arm(&self) -> Option<&TwinTrailingArm> {
+        match &self.suspension {
+            Suspension::TwinTrailingArm(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    pub fn swing_axle(&self) -> Option<&SwingAxle> {
+        match &self.suspension {
+            Suspension::SwingAxle(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// Ratio of reduction gears in the hubs, if the kind has them (wheel speed is the half
+    /// shaft's over it). The half shaft then carries the wheel's torque over the ratio, in
+    /// the opposite sense, and the gear case on the unsprung assembly reacts the rest: the
+    /// wheel's torque times (1 + 1/ratio), against the wheel's sense.
+    pub fn hub_reduction(&self) -> Option<f64> {
+        match &self.suspension {
+            Suspension::SwingAxle(d) => d.hub_ratio,
+            _ => None,
+        }
+    }
+
     /// Unsprung mass of the whole axle [kg].
     pub fn unsprung_mass(&self) -> f64 {
         match &self.suspension {
@@ -432,6 +536,8 @@ impl Axle {
             Suspension::SemiTrailing(d) => 2.0 * d.mass,
             Suspension::TwistBeam(d) => 2.0 * d.mass,
             Suspension::FourLink(d) => d.mass,
+            Suspension::TwinTrailingArm(d) => 2.0 * d.mass,
+            Suspension::SwingAxle(d) => 2.0 * d.mass,
         }
     }
 }
@@ -512,6 +618,13 @@ pub(crate) enum UnitLaw {
     /// Coil spring alone (the axle's `CoilOver` rate; it only pushes): damping and stops
     /// are in a separate damper unit.
     Spring,
+    /// Torsion bar acting on an arm: `rate` [Nm/rad] on the angle of the line from the
+    /// unit's frame node (the arm's pivot) to its point on the assembly, about `axis`
+    /// (chassis axes, unit). Energy ½ rate (θ_free − θ)²; the force on the assembly is
+    /// square to the arm in the plane across the axis, and the body takes the opposite
+    /// force at the same point (the bar's torque at its anchor and the pivot's reaction
+    /// together). Damping and stops are in a separate damper unit.
+    Torsion { rate: f64, axis: Vector3<f64> },
 }
 
 /// A spring/damper unit: from `body` (design position on the assembly) to the body: frame
@@ -806,6 +919,88 @@ impl Axle {
                     strut: None,
                 }]
             }
+            Suspension::TwinTrailingArm(tt) => {
+                let mut out = Vec::new();
+                for right in [false, true] {
+                    let mut pk = |base: &str| at.pickup(&side_name(base, right));
+                    let up = pk(&tt.upper_pivot_node);
+                    let lo = pk(&tt.lower_pivot_node);
+                    let rk = pk(&tt.rack_node);
+                    let uj = mirror(tt.upper_joint, right);
+                    let lj = mirror(tt.lower_joint, right);
+                    // Each arm's end held from two points on its axis: the point level with
+                    // the joint across the car (a link along the arm) and one `axis_span`
+                    // inward of the pivot (a link reaching out to the joint).
+                    let on_axis =
+                        |p: Vector3<f64>, j: Vector3<f64>| Vector3::new(0.0, 0.0, j.z - p.z);
+                    let inward = mirror(Vector3::new(0.0, 0.0, -tt.axis_span), right);
+                    let pickups = [
+                        (up.0, up.1, on_axis(up.1, uj), false),
+                        (up.0, up.1, inward, false),
+                        (lo.0, lo.1, on_axis(lo.1, lj), false),
+                        (lo.0, lo.1, inward, false),
+                        (rk.0, rk.1, mirror(tt.tie_rod_inner_offset, right), front),
+                    ];
+                    let tro = mirror(tt.tie_rod_outer, right);
+                    let body = [uj, uj, lj, lj, tro];
+                    let wc = mirror(tt.wheel_centre, right);
+                    let def = build_assembly(
+                        &pickups,
+                        &body,
+                        &[wc],
+                        mirror(tt.cg, right),
+                        tt.mass,
+                        Matrix3::from_diagonal(&tt.inertia),
+                    );
+                    out.push(BuiltAssembly {
+                        def,
+                        name: corner_name(front, right),
+                        sides: [right, right],
+                        strut: None,
+                    });
+                }
+                out
+            }
+            Suspension::SwingAxle(sa) => {
+                let mut out = Vec::new();
+                for right in [false, true] {
+                    let mut pk = |base: &str| at.pickup(&side_name(base, right));
+                    let pi = pk(&sa.inner_node);
+                    let pr = pk(&sa.plate_node);
+                    let z = Vector3::zeros();
+                    let pickups = [
+                        (pi.0, pi.1, z, false),
+                        (pi.0, pi.1, z, false),
+                        (pi.0, pi.1, z, false),
+                        (pr.0, pr.1, z, false),
+                        (pr.0, pr.1, z, false),
+                    ];
+                    let body = [pi.1, pi.1, pi.1, pr.1, pr.1];
+                    let wc = mirror(sa.wheel_centre, right);
+                    let mut def = build_assembly(
+                        &pickups,
+                        &body,
+                        &[wc],
+                        mirror(sa.cg, right),
+                        sa.mass,
+                        Matrix3::from_diagonal(&sa.inertia),
+                    );
+                    // Tube's inner joint: spherical (three plane rows through it). Plate
+                    // root: held along X and Y, free across the plate (along Z).
+                    def.set_plane_row(0, pi.1, Vector3::x());
+                    def.set_plane_row(1, pi.1, Vector3::y());
+                    def.set_plane_row(2, pi.1, Vector3::z());
+                    def.set_plane_row(3, pr.1, Vector3::x());
+                    def.set_plane_row(4, pr.1, Vector3::y());
+                    out.push(BuiltAssembly {
+                        def,
+                        name: corner_name(front, right),
+                        sides: [right, right],
+                        strut: None,
+                    });
+                }
+                out
+            }
         }
     }
 
@@ -946,6 +1141,60 @@ impl Axle {
                 }
                 v
             }
+            Suspension::TwinTrailingArm(tt) => {
+                let mut v: Vec<SpringMount> = Vec::new();
+                for right in [false, true] {
+                    let mut s = coil(
+                        right as usize,
+                        right,
+                        mirror(tt.lower_joint, right),
+                        side_name(&tt.lower_pivot_node, right),
+                    );
+                    s.law = UnitLaw::Torsion {
+                        rate: tt.torsion_rate,
+                        axis: Vector3::z(),
+                    };
+                    v.push(s);
+                }
+                for right in [false, true] {
+                    let mut d = coil(
+                        right as usize,
+                        right,
+                        mirror(tt.damper_body, right),
+                        side_name(&tt.damper_node, right),
+                    );
+                    d.law = UnitLaw::Damper;
+                    v.push(d);
+                }
+                v
+            }
+            Suspension::SwingAxle(sa) => {
+                let mut v: Vec<SpringMount> = Vec::new();
+                for right in [false, true] {
+                    let mut s = coil(
+                        right as usize,
+                        right,
+                        mirror(sa.plate_end, right),
+                        side_name(&sa.plate_node, right),
+                    );
+                    s.law = UnitLaw::Torsion {
+                        rate: sa.torsion_rate,
+                        axis: Vector3::z(),
+                    };
+                    v.push(s);
+                }
+                for right in [false, true] {
+                    let mut d = coil(
+                        right as usize,
+                        right,
+                        mirror(sa.damper_body, right),
+                        side_name(&sa.damper_node, right),
+                    );
+                    d.law = UnitLaw::Damper;
+                    v.push(d);
+                }
+                v
+            }
         }
     }
 
@@ -983,6 +1232,14 @@ impl Axle {
             Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
             // No rear bar on the four-link axle as built (a bar would need its own mounts).
             Suspension::FourLink(_) => None,
+            // A bar between the lower arms: reacted at the torsion tubes' ends.
+            Suspension::TwinTrailingArm(tt) => Some(vec![
+                side_name(&tt.lower_pivot_node, true),
+                side_name(&tt.lower_pivot_node, false),
+                side_name(&tt.upper_pivot_node, true),
+                side_name(&tt.upper_pivot_node, false),
+            ]),
+            Suspension::SwingAxle(_) => None,
         }
     }
 }

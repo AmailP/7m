@@ -611,12 +611,12 @@ pub mod brake_hw {
 
 pub fn brakes() -> BrakeParams {
     // One line pressure front and rear (assumed: no pressure limiting valve; not verified
-    // either way). Handbrake
-    // on the rear drums, 400 Nm per wheel (assumed).
+    // either way). Handbrake on the rear drums by lever and cables (`handbrake_hw`, an
+    // estimated linkage): about 874 Nm per wheel.
     BrakeParams {
         front_max: brake_hw::front_torque(),
         rear_max: brake_hw::rear_torque(),
-        handbrake_max: 400.0,
+        handbrake_max: crate::driveline::handbrake_hw::drum_torque(brake_hw::SHOE_FACTOR, brake_hw::DRUM_RADIUS),
         handbrake_axle: 1,
     }
 }

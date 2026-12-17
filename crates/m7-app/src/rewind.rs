@@ -20,7 +20,8 @@ pub const SECONDS: f64 = 300.0;
 /// Hard cap on the number of frames (in case the clock misbehaves).
 pub const MAX_FRAMES: usize = (SECONDS * RATE_HZ) as usize + 600;
 /// Suspension / steering links and springs drawn by `car_view` (`Car::links`): the
-/// roadster has 18, the hatchback 4x4 20, the city car 28, the cup hatchback 22, the saloon 20.
+/// roadster has 18, the hatchback 4x4 20, the city car 28, the cup hatchback 22, the saloon 20,
+/// the bus 28.
 pub const NLINK: usize = 28;
 /// Slides closer together than this merge into one range [s].
 pub const SLIDE_MERGE: f64 = 0.25;

@@ -14,7 +14,7 @@
 //! leaves them out.
 
 use crate::layout::{Obstacle, ObstacleGrid, ObstacleKind, Shape};
-use crate::meshes::MeshBuilder;
+use crate::meshes::{cylinder, MeshBuilder};
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3091,6 +3091,752 @@ fn van(vm: &mut VehicleMesh, paint: [f32; 4]) {
             grey,
         );
     }
+}
+
+// ---- The driven bus --------------------------------------------------------------------
+//
+// The bus a player drives (`cars::bus`) is the parked van's shape and size, built again by
+// a builder of its own for where it is seen close: clear glass all round over the cabin
+// (`cars::bus::cabin`), the panes in rubber surrounds with rounded corners, a rounded front
+// panel with the two-tone V pressed into it, the split screen's centre pillar, the cab
+// doors' and the side doors' shut lines, mirrors, wipers, and what shows under it: the
+// floor, the engine and its silencer behind the rear axle. The wheels are parts of their
+// own on the physics' wheel poses (`car_view`), so the swing axles' camber shows as the
+// rear wheels rise and fall. The parked vans (`van`) are untouched.
+
+/// The driven bus's sills' underside over the model's ground [m]: 0.300 m over the road
+/// on the physics' wheels, which stand 14 mm lower than the model's (the tyres'
+/// deflection under the car). Basis: the physics' sill contact points
+/// (`m7_physics::cars::bus`: its sill nodes at 0.300 m, an estimate there); the parked
+/// van's sills are drawn at 0.24 m.
+pub const BUS_SILL: f32 = 0.314;
+/// The bus's wheel arch radius [m] (the parked van's).
+const BUS_ARCH: f32 = 0.39;
+/// The side windows along the length (front edge, back edge) [m]: the cab door's, the two
+/// side doors' (the right side's; the left side has the same panes in a plain panel), the
+/// last one. The parked van's.
+const BUS_WINDOWS: [(f32, f32); 4] = [(1.82, 1.00), (0.80, 0.02), (-0.10, -0.80), (-0.90, -1.32)];
+/// The screen's foot and top, the rear window's top and foot, along the length [m].
+const BUS_SCREEN: (f32, f32) = (2.0, 1.87);
+const BUS_REAR_WINDOW: (f32, f32) = (-1.99, -2.04);
+/// The side panes' lower and upper edges, and the height of the two-tone line [m].
+const BUS_PANE: (f32, f32) = (1.20, 1.70);
+const BUS_SPLIT: f32 = 1.02;
+/// The window sills' height (the shell's belt) [m].
+const BUS_BELT: f32 = 1.15;
+/// The front panel: where its outline stands along the length, how far its middle
+/// stands out ahead of that (a rounded panel, an estimate by eye: no drawing was
+/// measured), and the height of the V's tip [m].
+const BUS_NOSE: f32 = 2.09;
+const BUS_NOSE_BULGE: f32 = 0.045;
+const BUS_V_TIP: f32 = 0.58;
+/// The rear window's half width [m] (the shell's top band there is wider).
+const BUS_REAR_PANE: f32 = 0.50;
+/// The split screen's centre pillar's half width [m].
+const BUS_SCREEN_PILLAR: f32 = 0.028;
+/// The panes' rubber surrounds on the driven bus.
+const BUS_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
+/// The bumpers' paint (the parked van's).
+const BUS_BUMPER: [f32; 4] = [0.78, 0.79, 0.80, 1.0];
+
+/// The driven bus's glass: clear in the model (`CITY_CLEAR_GLASS`) with a faint grey-green
+/// tint in the material, about a fifth opaque (an estimate by eye, a little clearer than
+/// the saloon's: plain flat panes of the early 1960s), so the cabin, the benches and the
+/// far windows show through.
+pub const BUS_GLASS_TINT: GlassTint = GlassTint {
+    solid: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.62),
+    see_through: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.15),
+};
+
+/// The driven bus's shell: the parked van's sections with the sills at `BUS_SILL`, the
+/// valances under the bumpers at the physics' panel feet (0.40 m), and a front that
+/// rounds in more gently to the front panel's outline.
+fn bus_shell() -> Body {
+    let sp = spec(VehicleKind::Van);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, ct: f32| Sec {
+        x,
+        yb,
+        ysplit: BUS_SPLIT,
+        ybelt: BUS_BELT,
+        ytop,
+        hwb: hw - 0.03,
+        hw,
+        hwbelt: hw - 0.01,
+        hwt,
+        cb: 0.06,
+        ct,
+        crown: 0.01,
+        soft: 0.0,
+    };
+    Body {
+        keys: vec![
+            k(BUS_NOSE, 0.40, 1.15, 0.70, 0.66, 0.05),
+            k(2.060, 0.37, 1.20, 0.80, 0.75, 0.06),
+            k(BUS_SCREEN.0, 0.34, 1.23, 0.84, 0.79, 0.06),
+            k(BUS_SCREEN.1, BUS_SILL, 1.79, 0.848, 0.79, 0.11),
+            k(1.760, BUS_SILL, 1.915, 0.848, 0.79, 0.14),
+            k(1.600, BUS_SILL, 1.93, 0.848, 0.79, 0.14),
+            k(-1.700, BUS_SILL, 1.93, 0.848, 0.79, 0.14),
+            k(-1.880, BUS_SILL, 1.88, 0.848, 0.79, 0.14),
+            k(BUS_REAR_WINDOW.0, 0.34, 1.70, 0.848, 0.79, 0.12),
+            k(BUS_REAR_WINDOW.1, 0.37, 1.30, 0.83, 0.78, 0.06),
+            k(-2.100, 0.40, 1.18, 0.74, 0.70, 0.05),
+        ],
+        arches: vec![(xf, BUS_ARCH, rw), (xr, BUS_ARCH, rw)],
+    }
+}
+
+/// The lowest and highest point of a section's outline at lateral `z` [m].
+fn ring_span(r: &[Vec3; RING], z: f32) -> (f32, f32) {
+    let z = z.abs().min(r[2].z);
+    let at = |a: Vec3, b: Vec3| {
+        if (a.z - b.z).abs() < 1e-6 {
+            a.y.max(b.y)
+        } else {
+            a.y + (b.y - a.y) * (z - a.z) / (b.z - a.z)
+        }
+    };
+    let lo = if z <= r[0].z {
+        r[0].y
+    } else if z <= r[1].z {
+        at(r[0], r[1])
+    } else {
+        at(r[1], r[2])
+    };
+    let mut hi = r[CROWN].y;
+    for i in 2..CROWN {
+        let (a, b) = (r[i], r[i + 1]);
+        if z <= a.z && z >= b.z && a.z > b.z {
+            hi = at(a, b);
+            break;
+        }
+    }
+    (lo, hi.max(lo))
+}
+
+/// The bus's front panel: a point of it at height `y` and lateral `z`, on the rounded
+/// surface that stands out from the front section's outline (`BUS_NOSE_BULGE` in the
+/// middle, nothing at the outline).
+fn bus_nose_pt(front: &[Vec3; RING], y: f32, z: f32) -> Vec3 {
+    let (lo, hi) = ring_span(front, z);
+    let y = y.clamp(lo, hi);
+    let t = if hi - lo > 1e-4 {
+        (y - lo) / (hi - lo)
+    } else {
+        0.0
+    };
+    let across = 1.0 - (z / front[2].z).powi(2);
+    let x = BUS_NOSE + BUS_NOSE_BULGE * across.max(0.0) * (1.0 - (2.0 * t - 1.0).powi(2));
+    Vec3::new(x, y, z)
+}
+
+/// The V's height on the front panel at lateral `z` [m]: from its tip on the centre line
+/// up to the two-tone line at the panel's corners.
+fn bus_v(front: &[Vec3; RING], z: f32) -> f32 {
+    let u = (z.abs() / front[2].z).min(1.0);
+    BUS_V_TIP + (BUS_SPLIT - BUS_V_TIP) * u.powf(0.85)
+}
+
+/// The driven bus's body (`build_driven_bus`).
+fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::Van);
+    let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
+    let ra = BUS_ARCH;
+    let body = bus_shell();
+    let under = shade(paint, 0.55);
+    let fill = move |band: Band, x: f32, _y: f32| match band {
+        Band::Green if in_any(x, &BUS_WINDOWS) => Fill::Glass,
+        Band::Top if in_any(x, &[BUS_SCREEN, BUS_REAR_WINDOW]) => Fill::Glass,
+        Band::Lower => Fill::Paint(paint),
+        Band::Under => Fill::Paint(under),
+        Band::Bottom => Fill::Skip,
+        _ => Fill::Paint(WHITE),
+    };
+    let stations: Vec<f32> = BUS_WINDOWS.iter().flat_map(|w| [w.0, w.1]).collect();
+    let n0 = vm.body.pos.len();
+    body.loft(vm, &stations, &fill, Fill::Skip, Fill::Paint(paint));
+    let n1 = vm.body.pos.len();
+    smooth_panels(&mut vm.body, &body, n0..n1, 38.0, [xf, xr], ra);
+    bus_underside(vm, &body, xf, xr, rw, ra);
+    let b = &mut vm.body;
+
+    // ---- The front panel: rounded, the paint below the V and white above it. ----------
+    let front = ring(&body.at(BUS_NOSE));
+    // (Columns at the outline's own corners and two between; in each, the outline's
+    // foot, the V and the outline's top: the panel stands out most along the V.)
+    let mut zs: Vec<f32> = [0.0f32, 0.30]
+        .into_iter()
+        .chain(front[..CROWN].iter().map(|p| p.z))
+        .collect();
+    zs.sort_by(|a, b| a.total_cmp(b));
+    zs.dedup_by(|a, b| (*a - *b).abs() < 0.02);
+    let column = |z: f32| -> [Vec3; 3] {
+        let (lo, hi) = ring_span(&front, z);
+        let v = bus_v(&front, z).clamp(lo, hi);
+        [lo, v, hi].map(|y| bus_nose_pt(&front, y, z))
+    };
+    let c0 = b.pos.len();
+    let inside = Vec3::new(1.0, 0.8, 0.0);
+    for s in [-1.0f32, 1.0] {
+        for w in zs.windows(2) {
+            let (p, q) = (column(s * w[0]), column(s * w[1]));
+            for i in 0..2 {
+                b.colour = if i == 0 { paint } else { WHITE };
+                b.quad(p[i], q[i], q[i + 1], p[i + 1], Some(inside));
+            }
+        }
+    }
+    let c1 = b.pos.len();
+    smooth_normals_grouped(b, c0..c1, 50.0, &|p| {
+        // (The paint and the white apart, so the V stays a crisp line.)
+        let v = p.iter().map(|q| q.y - bus_v(&front, q.z)).sum::<f32>();
+        Some(u8::from(v > 0.0))
+    });
+    // The V's pressed edge.
+    b.colour = shade(WHITE, 0.72);
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = zs
+            .iter()
+            .map(|&z| bus_nose_pt(&front, bus_v(&front, z), s * z))
+            .collect();
+        line_lifted(b, &pts, Vec3::X, 0.012, 0.003);
+    }
+    // Round headlamps in bright rims under the V's arms, amber indicators over them; a
+    // blank plate on the bumper.
+    for s in [-1.0f32, 1.0] {
+        let p = bus_nose_pt(&front, 0.83, s * 0.56);
+        // (Set a little into the panel, so that the bumper stays the foremost part.)
+        lamp(b, p - Vec3::X * 0.012, Vec3::X, 0.08, LAMP, true, 8);
+        let p = bus_nose_pt(&front, 1.085, s * 0.60);
+        lamp_rimmed(
+            b,
+            p - Vec3::X * 0.02,
+            Vec3::new(1.0, 0.0, s * 0.2),
+            0.036,
+            AMBER,
+            1.25,
+            6,
+        );
+    }
+
+    // ---- The side windows: each pane in its frame (the sill below, the rail above, the
+    // corners filled) and its rubber surround; the cab doors' quarter lights. -----------
+    let (py0, py1) = BUS_PANE;
+    let c = 0.055;
+    for s in [-1.0f32, 1.0] {
+        let out = Vec3::Z * s;
+        for (i, &(x0, x1)) in BUS_WINDOWS.iter().enumerate() {
+            let top = |x: f32| {
+                let r = ring(&body.at(x));
+                Vec3::new(x, r[BELT + 1].y, r[BELT + 1].z * s)
+            };
+            // (The frame's faces 8 mm off the skin: the lofted glass under them is not flat
+            // near the screen, where the roof's edge climbs.)
+            let at = |x: f32, y: f32| body.side_pt(x, y, s) + out * 0.008;
+            b.colour = WHITE;
+            let o = Some(Vec3::new(0.5 * (x0 + x1), 1.4, 0.0));
+            b.quad(
+                at(x0, BUS_BELT),
+                at(x1, BUS_BELT),
+                at(x1, py0),
+                at(x0, py0),
+                o,
+            );
+            b.quad(
+                at(x0, py1),
+                at(x1, py1),
+                top(x1) + out * 0.008,
+                top(x0) + out * 0.008,
+                o,
+            );
+            // (The rubber: a strip round the pane, filled in at the corners.)
+            b.colour = BUS_RUBBER;
+            for (x, dx) in [(x0, -c), (x1, c)] {
+                for (y, dy) in [(py0, c), (py1, -c)] {
+                    b.tri(at(x, y), at(x + dx, y), at(x, y + dy), o);
+                }
+            }
+            let outline = [(x1, py0), (x0, py0), (x0, py1), (x1, py1), (x1, py0)]
+                .map(|(x, y)| body.side_pt(x, y, s));
+            // (13 mm off the skin: well clear of the frame's faces.)
+            line_lifted(b, &outline, out, 0.014, 0.013);
+            if i == 0 {
+                // The quarter light's upright.
+                b.colour = CHROME;
+                line_lifted(
+                    b,
+                    &[body.side_pt(1.58, py0, s), body.side_pt(1.58, py1, s)],
+                    out,
+                    0.012,
+                    0.013,
+                );
+            }
+        }
+    }
+
+    // ---- The split screen: the centre pillar, the panes' rubber, the wipers; the roof's
+    // front edge standing out over it. ---------------------------------------------------
+    let (sx0, sx1) = BUS_SCREEN;
+    let (foot, head) = (ring(&body.at(sx0)), ring(&body.at(sx1)));
+    let n = (head[CROWN] - foot[CROWN]).cross(Vec3::Z).normalize();
+    let n = if n.x < 0.0 { -n } else { n };
+    b.colour = WHITE;
+    let hp = BUS_SCREEN_PILLAR;
+    b.cuboid(
+        0.5 * (foot[CROWN] + head[CROWN]) + n * 0.004,
+        Vec3::new(0.5 * (head[CROWN] - foot[CROWN]).length() + 0.01, 0.012, hp),
+        Quat::from_rotation_arc(Vec3::X, (head[CROWN] - foot[CROWN]).normalize()),
+    );
+    b.colour = BUS_RUBBER;
+    for s in [-1.0f32, 1.0] {
+        let (f, h) = (foot[CROWN - 1], head[CROWN - 1]);
+        let (f, h) = (Vec3::new(f.x, f.y, f.z * s), Vec3::new(h.x, h.y, h.z * s));
+        let (fc, hc) = (
+            body.top_pt(sx0, s * (hp + 0.007)),
+            body.top_pt(sx1, s * (hp + 0.007)),
+        );
+        line(b, &[fc, f, h, hc, fc], n, 0.016);
+    }
+    b.colour = DARK;
+    // (Parked: each blade lying along its pane's foot from its spindle near the middle.)
+    for s in [-1.0f32, 1.0] {
+        let lift = n * 0.012;
+        let (p, q) = (
+            body.top_pt(sx0 - 0.004, s * 0.10),
+            body.top_pt(sx0 - 0.006, s * 0.54),
+        );
+        b.prism(p + lift, q + lift, 0.006);
+    }
+    let peak_base = ring(&body.at(1.80));
+    let fwd = Vec3::new(0.13, -0.035, 0.0);
+    b.colour = WHITE;
+    for i in BELT + 1..RING - BELT - 2 {
+        let (a, c) = (peak_base[i], peak_base[i + 1]);
+        // Deepest in the middle, running out at the corners.
+        let taper = |p: Vec3| fwd * (1.0 - 0.7 * (p.z / 0.8).powi(2)).max(0.2);
+        let (a2, c2) = (a + taper(a), c + taper(c));
+        // (Its underside back to the screen's top edge on the skin: it stays outside.)
+        let (a3, c3) = (
+            head[i] + Vec3::new(0.0, 0.006, 0.0),
+            head[i + 1] + Vec3::new(0.0, 0.006, 0.0),
+        );
+        b.quad(a, c, c2, a2, None);
+        b.quad(a2, c2, c3, a3, None);
+    }
+    // The rain gutter along the roof's edge.
+    b.colour = shade(WHITE, 0.80);
+    for s in [-1.0f32, 1.0] {
+        let pts: Vec<Vec3> = [1.76f32, 1.60, -1.70, -1.88]
+            .iter()
+            .map(|&x| {
+                let r = ring(&body.at(x));
+                Vec3::new(x, r[BELT + 1].y, r[BELT + 1].z * s)
+            })
+            .collect();
+        // (Clear of the window frames' faces under it.)
+        line_lifted(b, &pts, Vec3::new(0.0, 0.3, s), 0.016, 0.012);
+    }
+
+    // ---- Doors: the cab doors (their rear edge from the arch up, their sill), the two
+    // side doors on the right with the handle where they meet; mirrors on their stalks. --
+    b.colour = shade(WHITE, 0.50);
+    let roof_y = |x: f32| ring(&body.at(x))[BELT + 1].y;
+    for s in [-1.0f32, 1.0] {
+        let mut cuts = vec![(1.865f32, 0.44f32), (0.92, 0.70)];
+        if s > 0.0 {
+            cuts.extend([
+                (0.86, 0.70),
+                (-0.04, BUS_SILL + 0.03),
+                (-0.85, BUS_SILL + 0.03),
+            ]);
+        }
+        for (x, y0) in cuts {
+            let pts: Vec<Vec3> = [y0, BUS_SPLIT, BUS_BELT, roof_y(x)]
+                .iter()
+                .map(|&y| body.side_pt(x, y, s))
+                .collect();
+            line(b, &pts, Vec3::Z * s, 0.010);
+        }
+        // (The cab door's lower edge ahead of the arch, the side doors' along the sill.)
+        let mut sills = vec![(1.865f32, 1.55f32, 0.44f32)];
+        if s > 0.0 {
+            sills.push((0.72, -0.85, BUS_SILL + 0.04));
+        }
+        for (x0, x1, y) in sills {
+            line(
+                b,
+                &[body.side_pt(x0, y, s), body.side_pt(x1, y, s)],
+                Vec3::Z * s,
+                0.010,
+            );
+        }
+    }
+    b.colour = CHROME;
+    for s in [-1.0f32, 1.0] {
+        let mut at = vec![1.00f32];
+        if s > 0.0 {
+            at.push(0.03);
+        }
+        for x in at {
+            let p = body.side_pt(x, 1.08, s);
+            b.cuboid(
+                p + Vec3::Z * s * 0.006,
+                Vec3::new(0.05, 0.011, 0.009),
+                Quat::IDENTITY,
+            );
+        }
+        let root = body.side_pt(1.84, 1.22, s);
+        let head = root + Vec3::new(0.05, 0.16, s * 0.15);
+        b.prism(root, head, 0.006);
+        cylinder(
+            b,
+            head + Vec3::new(-0.012, 0.0, 0.0),
+            Vec3::X,
+            0.024,
+            0.062,
+            6,
+        );
+    }
+
+    // ---- Louvred air intakes on the upper rear quarters. --------------------------------
+    b.colour = DARK;
+    for s in [-1.0f32, 1.0] {
+        for i in 0..6 {
+            let x = -1.42 - 0.048 * i as f32;
+            let p = |x: f32, y: f32| body.side_pt(x, y, s) + Vec3::Z * s * 0.004;
+            b.quad(
+                p(x, 1.40),
+                p(x - 0.018, 1.40),
+                p(x - 0.048, 1.62),
+                p(x - 0.03, 1.62),
+                Some(Vec3::new(x, 1.5, 0.0)),
+            );
+        }
+    }
+
+    // ---- The back: white above the two-tone line, the rear window's pane in its rubber,
+    // the engine lid with its handle and a blank plate under a lamp, the tail lamps. ------
+    let xb = -2.10;
+    let back = ring(&body.at(xb));
+    b.colour = WHITE;
+    let mut upper: Vec<Vec3> = (2..RING - 2).map(|i| back[i]).collect();
+    upper.dedup();
+    patch(b, &upper, -Vec3::X, 0.003);
+    let (rx0, rx1) = BUS_REAR_WINDOW;
+    let rn = (body.top_pt(rx0, 0.0) - body.top_pt(rx1, 0.0))
+        .cross(Vec3::Z)
+        .normalize();
+    let rn = if rn.x > 0.0 { -rn } else { rn };
+    for s in [-1.0f32, 1.0] {
+        let edge = |x: f32| {
+            let r = ring(&body.at(x));
+            Vec3::new(x, r[CROWN - 1].y, r[CROWN - 1].z * s)
+        };
+        let pane = |x: f32| body.top_pt(x, s * BUS_REAR_PANE);
+        b.colour = WHITE;
+        b.quad(
+            pane(rx0) + rn * 0.002,
+            edge(rx0) + rn * 0.002,
+            edge(rx1) + rn * 0.002,
+            pane(rx1) + rn * 0.002,
+            Some(Vec3::new(-1.0, 1.4, 0.0)),
+        );
+    }
+    b.colour = BUS_RUBBER;
+    let pane: Vec<Vec3> = [
+        (rx0, 1.0f32),
+        (rx1, 1.0),
+        (rx1, -1.0),
+        (rx0, -1.0),
+        (rx0, 1.0),
+    ]
+    .iter()
+    .map(|&(x, s)| body.top_pt(x, s * BUS_REAR_PANE))
+    .collect();
+    line(b, &pane, rn, 0.016);
+    b.colour = shade(paint, 0.6);
+    let lid = [
+        Vec3::new(xb, 0.50, -0.46),
+        Vec3::new(xb, 0.50, 0.46),
+        Vec3::new(xb, 0.98, 0.46),
+        Vec3::new(xb, 0.98, -0.46),
+        Vec3::new(xb, 0.50, -0.46),
+    ];
+    line(b, &lid, -Vec3::X, 0.012);
+    // (The hatch over the lid: its lower edge across the panel.)
+    b.colour = shade(WHITE, 0.50);
+    // (Clear of the white panel's face, which stands 3 mm off the outline.)
+    line_lifted(
+        b,
+        &[Vec3::new(xb, 1.09, -0.58), Vec3::new(xb, 1.09, 0.58)],
+        -Vec3::X,
+        0.010,
+        0.007,
+    );
+    b.colour = CHROME;
+    b.cuboid(
+        Vec3::new(xb - 0.012, 0.90, 0.0),
+        Vec3::new(0.012, 0.015, 0.06),
+        Quat::IDENTITY,
+    );
+    for s in [-1.0f32, 1.0] {
+        lamp_rimmed(
+            b,
+            Vec3::new(xb, 0.97, s * 0.62),
+            -Vec3::X,
+            0.05,
+            RED,
+            1.18,
+            6,
+        );
+    }
+    b.colour = PLATE;
+    let pl = |y: f32, z: f32| Vec3::new(xb - 0.006, 0.66 + y, z);
+    b.quad(
+        pl(-0.055, -0.16),
+        pl(-0.055, 0.16),
+        pl(0.055, 0.16),
+        pl(0.055, -0.16),
+        Some(Vec3::ZERO),
+    );
+    b.colour = shade(paint, 0.8);
+    b.cuboid(
+        Vec3::new(xb - 0.014, 0.745, 0.0),
+        Vec3::new(0.014, 0.018, 0.07),
+        Quat::IDENTITY,
+    );
+
+    // ---- Painted bumpers, a blank plate on the front one. -----------------------------
+    for x in [2.14f32, -2.14] {
+        let h = 0.04;
+        let xe = x - x.signum() * h;
+        let xc = x - x.signum() * 0.16;
+        bumper(
+            b,
+            &[
+                Vec3::new(xc, 0.44, -0.82),
+                Vec3::new(xe, 0.44, -0.70),
+                Vec3::new(xe, 0.44, 0.70),
+                Vec3::new(xc, 0.44, 0.82),
+            ],
+            h,
+            BUS_BUMPER,
+        );
+        // (Their ends closed.)
+        for s in [-1.0f32, 1.0] {
+            let e = Vec3::new(xc, 0.44, s * 0.82);
+            b.quad(
+                e + Vec3::new(0.0, -h, -0.03),
+                e + Vec3::new(0.0, h, -0.03),
+                e + Vec3::new(0.0, h, 0.03),
+                e + Vec3::new(0.0, -h, 0.03),
+                Some(Vec3::new(x, 0.44, 0.0)),
+            );
+        }
+    }
+    b.colour = PLATE;
+    let pl = |y: f32, z: f32| Vec3::new(2.144, 0.44 + y, z);
+    b.quad(
+        pl(-0.038, -0.15),
+        pl(-0.038, 0.15),
+        pl(0.038, 0.15),
+        pl(0.038, -0.15),
+        Some(Vec3::ZERO),
+    );
+}
+
+/// The top of the bus's engine and gearbox as drawn under the tail, over the model's
+/// ground [m]: the rear well's dark box and the deck in the cabin begin above it.
+const BUS_ENGINE_TOP: f32 = 0.60;
+
+/// Under the driven bus: the dark wells between the wheels (the rear one above the swing
+/// axles' travel; open at the top, under the cabin's floor), the floor from the front
+/// panel's foot to the rear axle, and behind the
+/// axle what hangs under the tail: the gearbox between the wheels and the flat engine
+/// behind it, their undersides where the physics has its contact points for them (0.34
+/// and 0.25 m over the road: `m7_physics::cars::bus`), the silencer across under the
+/// rear panel and its tailpipe on the right.
+fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
+    let sp = spec(VehicleKind::Van);
+    let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.02;
+    let b = &mut vm.body;
+    // (The dark box between each pair of wheels without its top: the cabin's floor is
+    // lower than the arches' tops, and the box's top would stand in the cabin.)
+    b.colour = DARK;
+    for (xa, y0) in [(xf, BUS_SILL + 0.01), (xr, BUS_ENGINE_TOP)] {
+        let (x0, x1, y1) = (xa - 0.95 * ra, xa + 0.95 * ra, rw + ra - 0.01);
+        let mid = Vec3::new(xa, 0.5 * (y0 + y1), 0.0);
+        let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        b.quad(
+            p(x0, y0, -hz),
+            p(x0, y0, hz),
+            p(x1, y0, hz),
+            p(x1, y0, -hz),
+            Some(mid),
+        );
+        for s in [-1.0f32, 1.0] {
+            b.quad(
+                p(x0, y0, s * hz),
+                p(x1, y0, s * hz),
+                p(x1, y1, s * hz),
+                p(x0, y1, s * hz),
+                Some(mid),
+            );
+        }
+        for x in [x0, x1] {
+            b.quad(
+                p(x, y0, -hz),
+                p(x, y0, hz),
+                p(x, y1, hz),
+                p(x, y1, -hz),
+                Some(mid),
+            );
+        }
+    }
+    let below = Vec3::new(0.0, 5.0, 0.0);
+    let y = BUS_SILL + 0.006;
+    // The panel under the cab, the floor between the arches, the bay's roof behind.
+    b.quad(
+        Vec3::new(2.06, 0.385, -0.70),
+        Vec3::new(2.06, 0.385, 0.70),
+        Vec3::new(xf + 0.95 * ra, y, 0.80),
+        Vec3::new(xf + 0.95 * ra, y, -0.80),
+        Some(Vec3::new(1.9, 5.0, 0.0)),
+    );
+    for (x0, x1, y) in [
+        (xf - 0.95 * ra, xr + 0.95 * ra, y),
+        (xr - 0.95 * ra, -2.05, BUS_ENGINE_TOP),
+    ] {
+        b.quad(
+            Vec3::new(x0, y, -0.80),
+            Vec3::new(x0, y, 0.80),
+            Vec3::new(x1, y, 0.80),
+            Vec3::new(x1, y, -0.80),
+            Some(below),
+        );
+    }
+    // Over each tyre, outboard of the well, a dark roof to the arch out to the skin.
+    for xa in [xf, xr] {
+        let ts = [-0.95f32, 0.0, 0.95];
+        let edge = |t: f32| {
+            let x = xa + ra * t;
+            let r = ring(&body.at(x));
+            (x, r[1].z - 0.004)
+        };
+        for w in ts.windows(2) {
+            let ((x0, z0), (x1, z1)) = (edge(w[0]), edge(w[1]));
+            for s in [-1.0f32, 1.0] {
+                b.quad(
+                    Vec3::new(x0, rw + ra - 0.01, s * hz),
+                    Vec3::new(x1, rw + ra - 0.01, s * hz),
+                    Vec3::new(x1, rw + ra - 0.01, s * z1),
+                    Vec3::new(x0, rw + ra - 0.01, s * z0),
+                    Some(below),
+                );
+            }
+        }
+    }
+    // The walls of the bay between the rear wheels and behind them, from the floor's
+    // height up to the bay's roof, and the inner wheelhouse beside each rear wheel (the
+    // half-axles and the dampers pass through it), so that the arches do not show the
+    // road on the far side.
+    for s in [-1.0f32, 1.0] {
+        b.quad(
+            Vec3::new(xr - 0.95 * ra, y, s * hz),
+            Vec3::new(xr + 0.95 * ra, y, s * hz),
+            Vec3::new(xr + 0.95 * ra, BUS_ENGINE_TOP, s * hz),
+            Vec3::new(xr - 0.95 * ra, BUS_ENGINE_TOP, s * hz),
+            Some(Vec3::new(xr, 0.45, 0.0)),
+        );
+        for x in [xr + 0.95 * ra, xr - 0.95 * ra] {
+            b.quad(
+                Vec3::new(x, y, s * 0.32),
+                Vec3::new(x, y, s * hz),
+                Vec3::new(x, BUS_ENGINE_TOP, s * hz),
+                Vec3::new(x, BUS_ENGINE_TOP, s * 0.32),
+                Some(Vec3::new(xr, 0.4, 0.0)),
+            );
+        }
+    }
+    // Gearbox and final drive between the wheels, the flat engine behind as one block.
+    // (0.250 m over the road on the physics' wheels, which stand 14 mm lower.)
+    let lowest = 0.264;
+    b.colour = shade(DARK, 1.5);
+    b.cuboid(
+        Vec3::new(xr + 0.12, 0.46, 0.0),
+        Vec3::new(0.30, 0.11, 0.11),
+        Quat::IDENTITY,
+    );
+    b.cuboid(
+        Vec3::new(xr - 0.50, 0.5 * (lowest + 0.56), 0.0),
+        Vec3::new(0.21, 0.5 * (0.56 - lowest), 0.36),
+        Quat::IDENTITY,
+    );
+    // The silencer across under the rear panel, the tailpipe out on the right.
+    b.colour = shade(DARK, 1.9);
+    cylinder(b, Vec3::new(-2.00, 0.34, -0.33), Vec3::Z, 0.66, 0.062, 6);
+    b.colour = CHROME;
+    b.prism(
+        Vec3::new(-2.00, 0.31, 0.36),
+        Vec3::new(-2.13, 0.30, 0.40),
+        0.017,
+    );
+}
+
+/// The bus's shell for its cabin (`cars::bus::cabin`): points of the body as built, in
+/// the model's frame.
+pub struct BusShell(Body);
+
+impl BusShell {
+    /// The screen's foot and its top edge, the rear window's top and foot, the side
+    /// windows (front, back) along the length [m].
+    pub const SCREEN: (f32, f32) = BUS_SCREEN;
+    pub const REAR_WINDOW: (f32, f32) = BUS_REAR_WINDOW;
+    pub const WINDOWS: [(f32, f32); 4] = BUS_WINDOWS;
+    /// The window sills' height, the side panes' lower and upper edges [m].
+    pub const BELT: f32 = BUS_BELT;
+    pub const PANE: (f32, f32) = BUS_PANE;
+    /// The rear pane's and the screen's centre pillar's half widths [m].
+    pub const REAR_PANE: f32 = BUS_REAR_PANE;
+    pub const SCREEN_PILLAR: f32 = BUS_SCREEN_PILLAR;
+    /// The wheel arches' radius [m].
+    pub const ARCH: f32 = BUS_ARCH;
+
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> BusShell {
+        BusShell(bus_shell())
+    }
+
+    /// A point on the body's side at (x, y), side +1 right / -1 left.
+    pub fn side(&self, x: f32, y: f32, side: f32) -> Vec3 {
+        self.0.side_pt(x, y, side)
+    }
+
+    /// A point on the top (the ledge under the screen, the screen, the roof, the rear
+    /// window) at (x, z).
+    pub fn top(&self, x: f32, z: f32) -> Vec3 {
+        self.0.top_pt(x, z)
+    }
+
+    /// The roof's edge at `x` on side `side`: the top of the side glass, the middle of
+    /// the edge's rounding, and where the top panel (the screen, the roof, the rear
+    /// window) begins.
+    pub fn roof_edge(&self, x: f32, side: f32) -> [Vec3; 3] {
+        let r = ring(&self.0.at(x));
+        [r[BELT + 1], r[BELT + 2], r[CROWN - 1]].map(|p| Vec3::new(p.x, p.y, p.z * side))
+    }
+}
+
+/// The driven bus (`cars::bus`): the parked van's shape as a body of its own on the
+/// physics' wheels, with clear glass all round (see the notes above). The parked vans are
+/// untouched.
+pub fn build_driven_bus(colour: usize) -> VehicleMesh {
+    let mut vm = new_mesh(false);
+    vm.glass.colour = CITY_CLEAR_GLASS;
+    vm.tint = BUS_GLASS_TINT;
+    bus_body(&mut vm, PALETTE[colour % PALETTE.len()].1);
+    vm
 }
 
 // ---- Shared pieces of the later cars -----------------------------------------------------
@@ -6386,6 +7132,172 @@ mod tests {
             }
             assert_eq!((vm.triangles(), h), (triangles, hash), "colour {colour}");
         }
+    }
+
+    /// The parked van is the shape it was before the bus became a car to drive: every
+    /// colour's mesh (positions, normals, colours, body then glass) hashes as it did
+    /// then, bit for bit (FNV-1a, recorded from the code before the driven body was
+    /// added).
+    #[test]
+    fn van_prop_is_unchanged() {
+        let was: [(usize, u64); 16] = [
+            (1477, 0xc86bb91ff86ddb25),
+            (1477, 0x80b98bdcbefb8c8d),
+            (1477, 0xcf38d5569448f3a9),
+            (1477, 0x41bf0e4c9e5b4471),
+            (1477, 0x2bf2f74396f322f1),
+            (1477, 0xb2933cff2d12fcf9),
+            (1477, 0xc4cba0a065752965),
+            (1477, 0xf9ea8eb76598de95),
+            (1477, 0xe7375f943cb93ce9),
+            (1477, 0x423151f464c0ce5d),
+            (1477, 0x0e31a499f0a64759),
+            (1477, 0x946d67bc1011e7e9),
+            (1477, 0xaa2ca9e827e0aea9),
+            (1477, 0xcb79b41945fd2159),
+            (1477, 0x4e512710052aa42d),
+            (1477, 0xd6ad4495a67a66fd),
+        ];
+        for (colour, (triangles, hash)) in was.into_iter().enumerate() {
+            let vm = build(VehicleKind::Van, colour);
+            assert_eq!(
+                (vm.triangles(), fnv_of(&[&vm.body, &vm.glass])),
+                (triangles, hash),
+                "colour {colour}"
+            );
+        }
+    }
+
+    /// FNV-1a over meshes' positions, normals and colours, as `vehicle_dump` writes it.
+    fn fnv_of(ms: &[&MeshBuilder]) -> u64 {
+        let mut h = 0xcbf29ce484222325u64;
+        for m in ms {
+            for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
+                for f in p.iter().chain(n.iter()).chain(c.iter()) {
+                    for b in f.to_le_bytes() {
+                        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                    }
+                }
+            }
+        }
+        h
+    }
+
+    /// The driven bus: the parked van's size (between the same bumpers, under the same
+    /// roof, as wide over the panels), without wheels (they are parts of their own, as on
+    /// every driven body) and with no part tied to an axle; clear glass in every pane,
+    /// both sides, the screen's two panes and the rear window; within the triangle
+    /// budget; its sills at the physics' height; the engine drawn under the tail no lower
+    /// than the physics' contact point there; each paint's mesh as recorded (FNV-1a,
+    /// body then glass), so a change to it is a change made on purpose.
+    #[test]
+    fn driven_bus_body() {
+        let was: [(usize, u64); CLASSIC_COLOURS] = [
+            (1666, 0x9cf3ff35b7e8d330),
+            (1666, 0x1c06439e09263e0f),
+            (1666, 0x818641d31efcb528),
+            (1666, 0x1c673f3f3f9dabf6),
+            (1666, 0xbdc73914e28a8c2b),
+            (1666, 0x46418e2b58d96e8c),
+        ];
+        let ext = |m: &MeshBuilder, k: usize, keep: &dyn Fn(&[f32; 3]) -> bool| {
+            m.pos
+                .iter()
+                .filter(|p| keep(p))
+                .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[k]), a.1.max(p[k])))
+        };
+        let mut mismatch = false;
+        for (colour, recorded) in was.into_iter().enumerate() {
+            let vm = build_driven_bus(colour);
+            let prop = build(VehicleKind::Van, colour);
+            assert!(
+                !vm.wheels && vm.axle.is_none() && vm.tied.is_empty() && vm.hidden_links.is_empty()
+            );
+            assert!(vm.tint == BUS_GLASS_TINT && vm.glass.colour == CITY_CLEAR_GLASS);
+            let now = (vm.triangles(), fnv_of(&[&vm.body, &vm.glass]));
+            println!("driven bus colour {colour}: ({}, {:#018x}) (parked, with its wheels: {} triangles)", now.0, now.1, prop.triangles());
+            assert!(now.0 <= 1700, "{}", now.0);
+            mismatch |= now != recorded;
+            let all = |_: &[f32; 3]| true;
+            // (The blank plate stands 4 mm off the front bumper.)
+            let (x, xp) = (ext(&vm.body, 0, &all), ext(&prop.body, 0, &all));
+            assert!(
+                (x.0 - xp.0).abs() < 1e-3 && (x.1 - xp.1).abs() < 5e-3,
+                "{x:?} {xp:?}"
+            );
+            let (y, yp) = (ext(&vm.body, 1, &all), ext(&prop.body, 1, &all));
+            assert!((y.1 - yp.1).abs() < 1e-3, "{y:?} {yp:?}");
+            // (The width without the mirrors, which the parked van does not have.)
+            let panels = |p: &[f32; 3]| !(p[1] > 1.15 && p[0] > 1.75);
+            let (z, zp) = (ext(&vm.body, 2, &panels), ext(&prop.body, 2, &all));
+            assert!(
+                (z.1 - zp.1).abs() < 0.012 && (z.0 - zp.0).abs() < 0.012,
+                "{z:?} {zp:?}"
+            );
+            // The sills, and the lowest point: the engine under the tail.
+            let sill = ext(&vm.body, 1, &|p| p[0].abs() < 0.6 && p[2].abs() > 0.5).0;
+            assert!((sill - BUS_SILL).abs() < 1e-4, "{sill}");
+            let low = vm.body.pos.iter().filter(|p| p[1] < BUS_SILL - 0.02).fold(
+                (f32::MAX, 0.0f32),
+                |a, p| if p[1] < a.0 { (p[1], p[0]) } else { a },
+            );
+            assert!(
+                low.1 < super::spec(VehicleKind::Van).axle_x()[1] && (low.0 - 0.264).abs() < 1e-3,
+                "{low:?}"
+            );
+            // Glass in every pane.
+            let glazed = |x: f32, side: f32| {
+                vm.glass.pos.chunks(3).any(|t| {
+                    let (lo, hi) = t
+                        .iter()
+                        .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[0]), a.1.max(p[0])));
+                    t.iter()
+                        .all(|p| p[2] * side > 0.6 && p[1] > BUS_BELT - 0.01)
+                        && lo <= x
+                        && x <= hi
+                })
+            };
+            for side in [-1.0, 1.0] {
+                for (a, b) in BUS_WINDOWS {
+                    assert!(glazed(0.5 * (a + b), side), "{a} {b} {side}");
+                }
+                for w in BUS_WINDOWS.windows(2) {
+                    assert!(!glazed(0.5 * (w[0].1 + w[1].0), side));
+                }
+            }
+            let top_glass = |x0: f32, x1: f32| {
+                vm.glass
+                    .pos
+                    .iter()
+                    .filter(|p| {
+                        p[2].abs() < 0.3 && p[0] <= x0.max(x1) + 1e-4 && p[0] >= x0.min(x1) - 1e-4
+                    })
+                    .count()
+            };
+            assert!(
+                top_glass(BUS_SCREEN.0, BUS_SCREEN.1) > 0
+                    && top_glass(BUS_REAR_WINDOW.0, BUS_REAR_WINDOW.1) > 0
+            );
+            // Two-tone: the paint below, white above.
+            let paint = PALETTE[colour].1;
+            // (Ahead of the rear panel, whose painted end is covered in white above the line.)
+            let has = |c: [f32; 4], lo: f32, hi: f32| {
+                vm.body
+                    .pos
+                    .iter()
+                    .zip(&vm.body.col)
+                    .any(|(p, k)| *k == c && p[0] > -2.05 && p[1] > lo && p[1] < hi)
+            };
+            assert!(
+                has(paint, 0.4, BUS_SPLIT + 0.01)
+                    && has(WHITE, BUS_SPLIT, 2.0)
+                    && !has(paint, BUS_SPLIT + 0.02, 2.0)
+            );
+        }
+        assert!(
+            !mismatch,
+            "the driven bus is not the mesh recorded: see the lines printed"
+        );
     }
 
     /// The driven saloon: the parked one's shell as a four-door (a centre pillar between

@@ -261,7 +261,7 @@ struct Speedo;
 #[derive(Component)]
 struct SpeedNeedle;
 
-fn spawn_hud(mut commands: Commands) {
+fn spawn_hud(mut commands: Commands, minimap: Option<Res<crate::minimap::MinimapImage>>) {
     // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
     // start car's scales, the roadster's; `respawn_dials` changes them with the car).
     let dials = crate::cars::CarKind::default().dials();
@@ -282,7 +282,7 @@ fn spawn_hud(mut commands: Commands) {
             HudRoot::Dials,
         ))
         .with_children(|p| spawn_dials(p, &dials));
-    spawn_rest(&mut commands);
+    spawn_rest(&mut commands, minimap.as_deref());
 }
 
 /// The speedometer and the rev counter with a car's scales.
@@ -340,7 +340,7 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
     }
 }
 
-fn spawn_rest(commands: &mut Commands) {
+fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapImage>) {
     let white = Color::srgb(0.95, 0.95, 0.97);
     let dim = Color::srgb(0.7, 0.72, 0.8);
     // Bottom-centre: pedals and steering.
@@ -588,8 +588,9 @@ fn spawn_rest(commands: &mut Commands) {
 
     // The top bar is one column in the normal flow, so nothing in it can overlap whatever
     // the window width: the status line (left, wrapping if it must), the fps / physics
-    // and road block (right, below it), the toasts (centred, below both), the MCP tag and
-    // the replay tag.
+    // and road block (right, below it), the toasts (centred, below both) and the replay
+    // tag. Under the fps block, out of the flow (the toasts and the timed run keep their
+    // places), hang the minimap and the MCP tag.
     commands
         .spawn((
             Node {
@@ -612,15 +613,65 @@ fn spawn_rest(commands: &mut Commands) {
                 text("", 14.0, Color::srgb(0.1, 0.12, 0.2)),
                 StatusText,
             ));
-            bar.spawn((
-                Node {
-                    align_self: AlignSelf::FlexEnd,
+            bar.spawn(Node {
+                align_self: AlignSelf::FlexEnd,
+                ..default()
+            })
+            .with_children(|r| {
+                r.spawn((
+                    text("fps", 14.0, Color::srgb(0.1, 0.12, 0.2)),
+                    TextLayout::justify(Justify::Right),
+                    FpsText,
+                ));
+                r.spawn(Node {
+                    position_type: PositionType::Absolute,
+                    top: percent(100),
+                    right: px(0),
+                    margin: UiRect::top(px(6)),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexEnd,
+                    row_gap: px(4),
                     ..default()
-                },
-                text("fps", 14.0, Color::srgb(0.1, 0.12, 0.2)),
-                TextLayout::justify(Justify::Right),
-                FpsText,
-            ));
+                })
+                .with_children(|h| {
+                    if let Some(img) = minimap {
+                        // (side and visibility set by `minimap::follow`)
+                        h.spawn((
+                            Node {
+                                padding: UiRect::all(px(3)),
+                                border_radius: BorderRadius::all(px(8)),
+                                display: Display::None,
+                                ..default()
+                            },
+                            BackgroundColor(PANEL),
+                            crate::minimap::MinimapFrame,
+                        ))
+                        .with_children(|f| {
+                            f.spawn((
+                                Node {
+                                    width: percent(100),
+                                    height: percent(100),
+                                    border_radius: BorderRadius::all(px(5)),
+                                    ..default()
+                                },
+                                ImageNode::new(img.0.clone()),
+                                crate::minimap::MinimapView,
+                            ));
+                        });
+                    }
+                    h.spawn((
+                        Node {
+                            padding: UiRect::axes(px(6), px(2)),
+                            border_radius: BorderRadius::all(px(4)),
+                            display: Display::None,
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.15, 0.55, 0.25)),
+                        McpText,
+                        children![text("MCP", 12.0, Color::WHITE)],
+                    ));
+                });
+            });
             bar.spawn(Node {
                 width: percent(100),
                 justify_content: JustifyContent::Center,
@@ -666,18 +717,6 @@ fn spawn_rest(commands: &mut Commands) {
                     ));
                 });
             });
-            bar.spawn((
-                Node {
-                    align_self: AlignSelf::FlexEnd,
-                    padding: UiRect::axes(px(6), px(2)),
-                    border_radius: BorderRadius::all(px(4)),
-                    display: Display::None,
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.15, 0.55, 0.25)),
-                McpText,
-                children![text("MCP", 12.0, Color::WHITE)],
-            ));
             bar.spawn(Node {
                 width: percent(100),
                 justify_content: JustifyContent::Center,
