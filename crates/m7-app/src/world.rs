@@ -227,12 +227,17 @@ fn sync_world(
     mut materials: ResMut<Assets<StandardMaterial>>,
     old: Query<Entity, With<WorldEntity>>,
     mut fog: Query<&mut DistanceFog>,
-    mut shown: Local<Option<u32>>,
+    mut shown: Local<Option<(u32, bool)>>,
 ) {
-    if *shown == Some(sim.0.scene_gen) {
+    let key = world_key(
+        sim.0.scene_gen,
+        sim.0.road.is_some(),
+        crate::quality::current(),
+    );
+    if *shown == Some(key) {
         return;
     }
-    *shown = Some(sim.0.scene_gen);
+    *shown = Some(key);
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -244,8 +249,7 @@ fn sync_world(
             FogBase::Exponential(ROAD_FOG_DENSITY)
         }
         None => {
-            let coarse = crate::quality::current().coarse_terrain();
-            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, coarse);
+            spawn_lot(&mut commands, &sim.0, &mut meshes, &mut materials, key.1);
             // (The lot's grass ends 300 m out: it fades into the horizon before that.)
             FogBase::Linear(160.0, 520.0)
         }
@@ -255,6 +259,16 @@ fn sync_world(
         f.falloff = base.falloff(0.0);
     }
     commands.insert_resource(base);
+}
+
+/// What the world is built for: the scene, and on the lot whether its geometry is the
+/// `low` preset's lighter one. A change rebuilds the world: on the lot also when the
+/// quality changes (auto's first pick, made after the first frame, and the governor's
+/// steps). The cones are drawn again where the simulation has them; the car, the marks
+/// and the runs are not the world's. A road scene follows the quality itself
+/// (`stream`).
+fn world_key(scene_gen: u32, road: bool, q: crate::quality::Preset) -> (u32, bool) {
+    (scene_gen, !road && q.coarse_terrain())
 }
 
 /// The scene's fog (the top-down camera thins it with its height).
@@ -702,8 +716,7 @@ pub fn cone_mesh() -> Mesh {
     b.build()
 }
 
-/// The lot's world; `coarse`: the `low` preset's lighter geometry (as the quality is when
-/// the lot is built).
+/// The lot's world; `coarse`: the `low` preset's lighter geometry (`world_key`).
 fn spawn_lot(
     commands: &mut Commands,
     sim: &crate::sim::Sim,
@@ -1032,13 +1045,14 @@ fn spawn_lot(
         reflectance: 0.7,
         ..default()
     });
+    // (Indexed: corners of one flat face share their vertices.)
+    let mut verts = 0;
     for (m, mat) in [(body, paint), (glass, glass_mat)] {
-        commands.spawn((
-            WorldEntity,
-            Mesh3d(meshes.add(m.build())),
-            MeshMaterial3d(mat),
-        ));
+        let (mesh, v) = crate::meshes::indexed(&m, 0..m.pos.len() / 3, None);
+        verts += v;
+        commands.spawn((WorldEntity, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
     }
+    info!("lot: parked cars on {verts} vertices");
 
     // The places outside the gates: the training area (west), the circuit (east), the
     // yard (south); their flat ground as indexed meshes of its own (no shadow).
@@ -1058,10 +1072,35 @@ fn spawn_lot(
         flat_y.triangles(),
         a.pos.len() / 3 - n_area - n_circuit
     );
+    // Indexed, the ground's normals smoothed over creases under 35° (the pieces are cut
+    // into many triangles sharing their corners; flat-shaded, a bumpy piece showed every
+    // physics facet). Triangles lying flat within 15 cm of the land's level cast no
+    // shadow: they have nothing to shade but the ground they are.
+    let low_flat = |t: usize| {
+        let p = &a.pos[3 * t..3 * t + 3];
+        p.iter().all(|v| v[1].abs() < 0.15) && a.nor[3 * t][1] > 0.95
+    };
+    let n = a.pos.len() / 3;
+    let crease = Some(35f32.to_radians().cos());
+    let (casting, v0) = crate::meshes::indexed(&a, (0..n).filter(|&t| !low_flat(t)), crease);
+    let (lying, v1) = crate::meshes::indexed(&a, (0..n).filter(|&t| low_flat(t)), crease);
+    info!(
+        "places: {} triangles of pieces, stones and paint on {} vertices (3 a triangle \
+         unindexed), {} of them casting shadows",
+        n,
+        v0 + v1,
+        (0..n).filter(|&t| !low_flat(t)).count()
+    );
     commands.spawn((
         WorldEntity,
-        Mesh3d(meshes.add(a.build())),
+        Mesh3d(meshes.add(casting)),
         MeshMaterial3d(vcol.clone()),
+    ));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(lying)),
+        MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
     ));
     let mut flat = flat;
     flat.append(flat_c);
@@ -1177,6 +1216,18 @@ mod tests {
     /// training area, the circuit, the yard), each entity counted with its mesh: an upper
     /// bound on what one view draws in the main pass (the bench counts what is drawn, in
     /// view, plus the shadow pass). Printed by group.
+    /// The lot is rebuilt when the quality crosses to or from `low` (its geometry), not
+    /// for a step that keeps it; a road scene is not rebuilt for the quality.
+    #[test]
+    fn the_lot_rebuilds_when_the_quality_changes_its_geometry() {
+        use crate::quality::Preset::{High, Low, Medium};
+        assert_ne!(world_key(3, false, High), world_key(3, false, Low));
+        assert_ne!(world_key(3, false, Low), world_key(3, false, Medium));
+        assert_eq!(world_key(3, false, High), world_key(3, false, Medium));
+        assert_eq!(world_key(3, true, High), world_key(3, true, Low));
+        assert_ne!(world_key(3, false, High), world_key(4, false, High));
+    }
+
     #[test]
     fn lot_scene_triangles() {
         // `low` (the budget's preset) is held to the target; `high` is printed.

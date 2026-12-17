@@ -130,7 +130,8 @@ mod tests {
             "test yard mesh: {tris} triangles, flat asphalt {}",
             flat.triangles()
         );
-        assert!(tris > 500 && tris < 60_000, "{tris}");
-        assert!(flat.triangles() < 80_000, "{}", flat.triangles());
+        // (About 1.5 times the 8 000 and 59 000 measured.)
+        assert!(tris > 500 && tris < 12_000, "{tris}");
+        assert!(flat.triangles() < 89_000, "{}", flat.triangles());
     }
 }

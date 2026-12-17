@@ -426,6 +426,12 @@ fn govern(
                 &format!("{:?}", a.backend),
                 a.vendor,
             );
+            // (`M7_AUTO_PICK=low|medium|high`: what auto picks, to check a machine's
+            // first choice on another one; docs/developing.md.)
+            let p = std::env::var("M7_AUTO_PICK")
+                .ok()
+                .and_then(|v| Preset::parse(&v))
+                .unwrap_or(p);
             info!(
                 "graphics: {} ({:?}, {:?}) -> quality {}",
                 a.name,

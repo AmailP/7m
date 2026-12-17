@@ -149,7 +149,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
-output).
+output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
+see another machine's first choice; the governor still steps from there).
 
 ## Live tuning with an MCP client
 

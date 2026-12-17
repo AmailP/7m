@@ -1188,8 +1188,9 @@ mod tests {
             flat.pos.len(),
             b.pos.len() / 3
         );
-        assert!(lf.triangles() < 300_000 && flat.triangles() < 300_000);
-        assert!(b.pos.len() / 3 < 300_000 && det.pos.len() / 3 < 60_000);
+        // (About 1.5 times the sizes measured: 122 000, 220 000, 93 000, 3 000.)
+        assert!(lf.triangles() < 183_000 && flat.triangles() < 330_000);
+        assert!(b.pos.len() / 3 < 140_000 && det.pos.len() / 3 < 45_000);
     }
 
     #[test]

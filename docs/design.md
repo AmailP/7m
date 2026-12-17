@@ -1688,8 +1688,10 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   67 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
   849 000 on `medium` and `high`, 213 000 on `low` (`lot_scene_triangles`, an upper
   bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
-  target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is built at the
-  quality it starts on: a step down to `low` later keeps the finer lot. A tick of the
+  target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
+  the quality crosses to or from `low` (`world_key`): auto's first pick, made after the
+  first frame, and the governor's steps; the cones are drawn again where they are, the
+  car, its marks and a run under way are not touched. A tick of the
   4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
   the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
   ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case

@@ -360,7 +360,8 @@ mod tests {
             flat.triangles(),
             t0.elapsed().as_secs_f64() * 1e3
         );
-        assert!(tris > 5_000 && tris < 300_000, "{tris}");
-        assert!(flat.triangles() < 100_000, "{}", flat.triangles());
+        // (About 1.5 times the 147 000 and 55 000 measured.)
+        assert!(tris > 5_000 && tris < 220_000, "{tris}");
+        assert!(flat.triangles() < 82_000, "{}", flat.triangles());
     }
 }

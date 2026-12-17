@@ -121,6 +121,7 @@ mod tests {
             "training area mesh: {tris} triangles, flat ground {} triangles",
             flat.triangles()
         );
-        assert!(tris > 1000 && tris < 300_000, "{tris}");
+        // (About 1.5 times the 99 000 measured.)
+        assert!(tris > 1000 && tris < 150_000, "{tris}");
     }
 }
