@@ -15,14 +15,19 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
+        // (With the real sky, `sky.rs`: black behind the atmosphere, which adds its light
+        // over the clear colour, and its own light in place of the ambient.)
+        let real_sky = crate::sky::enabled();
         app.insert_resource(ClearColor(if hole_check() > 0 {
             srgb(HOLE)
+        } else if real_sky {
+            Color::BLACK
         } else {
             srgb(HORIZON)
         }))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.75, 0.85, 1.0),
-            brightness: 350.0,
+            brightness: if real_sky { 0.0 } else { 350.0 },
             ..default()
         })
         .add_systems(Startup, (spawn_sun, spawn_sky))
@@ -185,6 +190,9 @@ fn spawn_sky(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    if crate::sky::enabled() {
+        return;
+    }
     commands.spawn((
         SkyDome,
         Mesh3d(meshes.add(sky_mesh())),
@@ -1058,11 +1066,23 @@ fn near_area(p: Vec3) -> bool {
 
 /// Sun with shadows (shared by every scene).
 fn spawn_sun(mut commands: Commands) {
+    let real_sky = crate::sky::enabled();
     commands.spawn((
         DirectionalLight {
-            illuminance: 9000.0,
+            // The real sky (`sky.rs`): sunlight above the air (Bevy's `RAW_SUNLIGHT`, the
+            // solar constant's 130 000 lux), dimmed and coloured by the atmosphere on its
+            // way down; `sky.rs` points it. Else the painted midday's sun.
+            illuminance: if real_sky {
+                bevy::light::light_consts::lux::RAW_SUNLIGHT
+            } else {
+                9000.0
+            },
             shadow_maps_enabled: true,
-            color: Color::srgb(1.0, 0.97, 0.9),
+            color: if real_sky {
+                Color::WHITE
+            } else {
+                Color::srgb(1.0, 0.97, 0.9)
+            },
             ..default()
         },
         Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::new(-0.45, -0.8, 0.35), Vec3::Y),
@@ -1074,6 +1094,10 @@ fn spawn_sun(mut commands: Commands) {
         }
         .build(),
     ));
+    if real_sky {
+        // (the atmosphere's environment light lights the shaded side)
+        return;
+    }
     // The light the sunlit ground and the sky throw back onto the faces turned away from
     // the sun: a low, warm light from the opposite side, no shadows. (With the ambient
     // light alone a cream wall facing south or west read dark grey, 30 % of white, its

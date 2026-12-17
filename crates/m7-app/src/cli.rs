@@ -419,6 +419,22 @@ pub static OPTIONS: &[Opt] = &[
         example: "--size 1280x720",
     },
     Opt {
+        name: "--time",
+        short: None,
+        takes: Takes::Value("TIME"),
+        group: Group::Window,
+        about: "The sky's date and time this run, Rome time: HH:MM today or\n\
+                YYYY-MM-DDTHH:MM. The sky stands still at it; not saved.",
+        values: none,
+        default: "the clock plus the drawer's time shift; screenshot and bench runs: the clock",
+        needs: None,
+        check: |v| {
+            crate::sky_clock::parse_time(v, crate::solar::local_hm(crate::sky_clock::now_unix()).0)
+                .map(|_| ())
+        },
+        example: "--time 16:46",
+    },
+    Opt {
         name: "--telemetry",
         short: None,
         takes: Takes::Nothing,
