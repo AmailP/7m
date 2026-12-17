@@ -1065,6 +1065,10 @@ the shown day's sunrise and sunset there (to the nearest minute: on 17 December 
 07:13 and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
 the sky's time for one run (Italian time; not saved), and the row says so.
 
+The sun is a small disc with a glow round it, as a camera sees it. From the coast road it
+goes behind the hills inland well before sunset, while the road and the car may stay in
+the sun: shadows reach only 100 to 140 m, so far hills cast none.
+
 There is no night yet: after dusk the light goes no darker than at the end of civil
 twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
 with the glow on the side of the sky where the sun is. Street lamps and headlights would

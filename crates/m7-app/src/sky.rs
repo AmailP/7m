@@ -26,6 +26,27 @@ pub const TWILIGHT_FLOOR_DEG: f64 = -6.0;
 /// the check.)
 const METER_STOPS: f32 = -2.47;
 
+/// The camera's base exposure [EV100]: the sunny-16 rule's daylight exposure (photographic
+/// practice: f/16 at 1/ISO s in full sun is EV100 15). It scales the light before the meter
+/// and the glow see it: a white surface in full sun comes out near 1, the level the glow's
+/// firefly filter and Bevy's bloom are made for (at Bevy's default, EV100 9.7, the sky
+/// itself was above that filter's knee and the sun could not stand out of it). The meter
+/// (`AutoExposure`) corrects from here, so the shown picture does not depend on it.
+const BASE_EV100: f32 = 15.0;
+
+/// Bevy's default base exposure (`Exposure::default()`, the Blender value) [EV100], which
+/// the meter's histogram range (-8 to +8 stops) was set around.
+const BEVY_EV100: f32 = bevy::camera::Exposure::EV100_BLENDER;
+
+/// The glow of bright light scattered in the eye or the lens (bloom): a fraction of every
+/// pixel's light spread around it, energy-conserving and with no threshold, so only light
+/// far brighter than its surroundings shows a halo: the sun, tens of thousands of times
+/// brighter than a white wall, and its glints. An estimate, chosen by looking (0, 0.05 and
+/// 0.1 compared at the sun and on the noon road): at 0.1 the sun reads as a sun, white road
+/// lines and the car show no halo, and the picture darkens by about 5 % (the share of light
+/// the glow moves; the meter takes part of it back). Bevy's `NATURAL` uses 0.15.
+const GLOW: f32 = 0.1;
+
 /// Whether this build and run use the real sky.
 pub fn enabled() -> bool {
     enabled_for(
@@ -133,8 +154,9 @@ pub fn update_sun(
 }
 
 /// The 3D camera's part of the sky: high dynamic range, the atmosphere and its light on the
-/// scene, the metered exposure (no distance fog: the atmosphere's aerial perspective
-/// replaces it).
+/// scene, the metered exposure, the glow round the sun (no distance fog: the atmosphere's
+/// aerial perspective replaces it). The glow is drawn before the HUD, so its text and
+/// panels never glow.
 fn dress_camera(
     mut commands: Commands,
     cams: Query<Entity, Added<crate::camera::MainCamera>>,
@@ -142,10 +164,12 @@ fn dress_camera(
 ) {
     use bevy::post_process::auto_exposure::{AutoExposure, AutoExposureCompensationCurve};
     for cam in &cams {
+        // (the meter's ranges move with the base exposure, so it meters as at Bevy's)
+        let shift = BASE_EV100 - BEVY_EV100;
         let flat = AutoExposureCompensationCurve::from_curve(
             bevy::curve::cubic_splines::LinearSpline::new([
-                Vec2::new(-16.0, METER_STOPS),
-                Vec2::new(16.0, METER_STOPS),
+                Vec2::new(-16.0 - shift, METER_STOPS),
+                Vec2::new(16.0 - shift, METER_STOPS),
             ]),
         )
         .expect("a flat line is a valid curve");
@@ -156,7 +180,13 @@ fn dress_camera(
             bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
             AutoExposure {
                 compensation_curve: curves.add(flat),
+                range: (-8.0 - shift)..=(8.0 - shift),
                 ..default()
+            },
+            bevy::camera::Exposure { ev100: BASE_EV100 },
+            bevy::post_process::bloom::Bloom {
+                intensity: GLOW,
+                ..bevy::post_process::bloom::Bloom::NATURAL
             },
         ));
     }
@@ -189,6 +219,11 @@ mod tests {
         assert!(!enabled_for(3, false, false));
         assert!(!enabled_for(0, true, false));
         assert!(!enabled_for(0, false, true));
+    }
+
+    #[test]
+    fn meter_range_set_round_bevys_base_exposure() {
+        assert_eq!(BEVY_EV100, bevy::camera::Exposure::default().ev100);
     }
 
     fn forward(world: &mut World) -> Vec3 {

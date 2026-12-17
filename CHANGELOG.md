@@ -10,7 +10,8 @@
   `sky.json`), which also shows that day's sunrise and sunset. `--time HH:MM` or
   `--time YYYY-MM-DDTHH:MM` fixes the sky's time for a run; a screenshot's `.txt` keeps
   it. No night yet: after dusk the light stays at the end of civil twilight. Desktop
-  only: the web build and the iPad keep the painted midday sky.
+  only: the web build and the iPad keep the painted midday sky. The sun has a glow round
+  it (bloom on the 3D view only: the HUD never glows), so it reads as a sun.
 - Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
   retaining walls. The ground was cut along a wall's line carried on for metres past the
   wall's bends and ends, and at a bend the side of the wall a point stood on was left to

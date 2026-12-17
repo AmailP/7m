@@ -2049,14 +2049,44 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
 - **Exposure.** Bevy's auto exposure meters the frame and sets it as a reflected-light
   meter does: the average to an 18 % grey (a flat compensation of -2.47 stops, the
   meter calibration, not a look). At noon on the coast road it lands where a hand-set
-  EV100 14 did; at dusk it opens up, as an eye adapts.
+  EV100 14 did; at dusk it opens up, as an eye adapts. The camera's base exposure, from
+  which the meter corrects, is the sunny-16 rule's EV100 15 (Bevy's default is 9.7), and
+  the meter's histogram range moves with it (-13.3 to +2.7 stops instead of -8 to +8), so
+  the metered picture is the same: what changes is the scale the glow works in, a white
+  wall in full sun near 1.
+- **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
+  1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
+  1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
+  it, Bevy's bloom: an energy-conserving glow with no threshold, the eye's and the lens'
+  scatter, at 0.1 (an estimate, by looking: 0, 0.05 and 0.1 compared; Bevy's natural
+  preset is 0.15). Only light far brighter than its surroundings shows a halo: the sun,
+  tens of thousands of times a white wall, and its glints on glass and paint; road lines
+  and the car show none, and the picture darkens by about 5 %, the light the glow moves.
+  At Bevy's default base exposure the sky was already above the bloom's firefly filter's
+  knee, which flattened the sun to the sky's level, hence the base exposure above. The
+  glow is the 3D camera's, drawn before the HUD: text and panels never glow.
+- **The HUD over it.** Cameras drawing into one target share their picture only when
+  they agree on high dynamic range. At full quality the 3D camera draws straight into the
+  window, so the HUD's and egui's cameras are made HDR with it (`camera::match_overlay_hdr`;
+  otherwise each kept a picture of its own, never cleared, over a black scene); with the
+  3D view in its own image (lower qualities) or no sky they stay as they were. Blending is
+  unchanged: an sRGB target blends in linear light as the HDR one does, and the panels'
+  colours over a given scene measure the same as before (a panel over a sky that the real
+  sky makes brighter looks lighter, by the same rule). The egui camera has no tone curve
+  of its own (it would be one more full-screen pass). Under the telemetry panel, where the
+  3D view ends, the old horizon colour is painted: the real sky clears to black and the
+  panel's last few percent showed it.
 - **Limits.** No night: the light and the sky use the sun's true azimuth and its
   elevation held at -6 degrees (end of civil twilight) once it is lower, a stand-in until
   street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
   compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
   detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
-  the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the
-  atmosphere and the meter has not been measured on a real graphics card.
+  the painted midday dome, fill light, ambient light and fog. Shadows reach 100 to 140 m
+  (the quality's shadow distance), so the hills inland cast none: on the coast road the
+  sun drops behind them well before sunset (in mid-December, 16 km along the route, it
+  shows at 15:30 and is hidden at 16:00) while the
+  road keeps its sunlight and the car its shadow. The frame-rate cost of the atmosphere
+  and the meter has not been measured on a real graphics card.
 ### The bus as drawn
 
 `cars/bus.rs` is the bus's game side; its limits:
