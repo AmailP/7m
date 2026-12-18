@@ -64,6 +64,7 @@ flowchart TB
     driver -- "input / force feedback" --> game
     ai -- "MCP, JSON-RPC over stdio" --> mcp
     mcp -- "JSON lines, TCP 127.0.0.1:47777<br/>(only with --control)" --> game
+    browser(["Browser, phone or tablet"]) -- "HTTP: tuning page, live status<br/>(--control; --control-lan for the network)" --> game
     game -- "loads Scene, SceneTerrain" --> scene
     game -- "Car::step at 1 kHz" --> phys
     scene -- "implements Terrain" --> phys
@@ -101,7 +102,7 @@ flowchart TB
 
     subgraph svc["Services"]
         direction LR
-        control["control<br/>TCP listener, handle() on Sim"]
+        control["control · control_web<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records"]
         tools["selftest · replay · where<br/>snapshot · notes · bench"]
         store["store · paths · cli"]
@@ -203,15 +204,14 @@ it, so this shows as up to one frame of latency, not as steps.
 
 ### Findings, most important first
 
-1. **The control port runs JSON lines that arrive inside an HTTP request.**
-   `control::serve_client` answers a line that is not JSON with an error and reads on. A
-   web page open on the same machine can POST to `http://127.0.0.1:47777`: the request
-   line and headers fail, and a JSON line in the body runs. Only while the game runs with
-   `--control`, and only setup commands (change tunables, reset the car, save or load
-   setups); setup names are checked, so nothing escapes the setups folder. Found by
-   reading, not tried; a browser's private-network rules may stop some of it.
-   *Change:* close the connection when its first line is not a JSON object, with a test
-   beside the existing `../evil` one.
+1. **The control port ran JSON lines that arrived inside an HTTP request** (fixed). A web
+   page open on the same machine could POST to `http://127.0.0.1:47777` while the game ran
+   with `--control`: the request line and headers failed as JSON, and a JSON line in the
+   body ran. Now each connection's first line decides what it is: a JSON object starts
+   the JSON-lines channel (from this computer only), an HTTP request line goes to the
+   tuning page's server (`control_web.rs`), whose calls need the run's key, and anything
+   else is refused. See [developing.md](developing.md#the-tuning-page) for the page's
+   other guards.
 2. **The baker ships inside the game.** Nothing gates `m7-scene::bake`, so every game
    build, the web one included, compiles it and its three extra dependencies, and the
    game calls into it at run time (`road_course` uses `bake::lane_offset_left`,
