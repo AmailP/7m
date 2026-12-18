@@ -1,6 +1,8 @@
 //! Whole-car behaviour tests (run with `cargo test -p m7-physics --release`).
 
+mod built;
 mod common;
+use built::as_built;
 use common::*;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls};
@@ -50,8 +52,9 @@ fn zero_to_100_kmh() {
 fn hundred_to_zero_braking_distance() {
     let mut best = f64::MAX;
     let mut locked_distance = 0.0;
+    let mut car = car();
     for pedal in [0.45, 0.5, 0.55, 0.6, 1.0] {
-        let mut car = car();
+        as_built(&mut car);
         drive_to(&mut car, 100.0);
         let v0 = car.telemetry().speed;
         let p0 = car.cg_position();
@@ -271,7 +274,8 @@ fn flex_changes_diagonal_load_transfer() {
 fn performance_well_above_real_time() {
     let mut car = car();
     let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-    let n = 20_000;
+    // (20 s timed when the throughput is asserted, 2 s otherwise.)
+    let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
     let t0 = std::time::Instant::now();
     for _ in 0..n {
         car.step(DT, &c);

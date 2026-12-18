@@ -14,6 +14,9 @@ use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use std::sync::Arc;
 
+mod built;
+use built::as_built;
+
 const DT: f64 = 0.001;
 
 /// The car as built (on its fitted M+S tyres).
@@ -360,8 +363,9 @@ fn car_rolling(set: TyreSet, gear: i32) -> Car {
 /// Shortest stop from 100 km/h over constant pedals [m], and its pedal.
 fn braking(set: TyreSet) -> (f64, f64) {
     let mut best = (f64::INFINITY, 0.0);
+    let mut car = car_on(set);
     for pedal in [0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
-        let mut car = car_on(set);
+        as_built(&mut car);
         car.shift_neutral();
         car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
@@ -954,7 +958,8 @@ fn mud_and_snow_tyres_differ_from_road_tyres_as_stated() {
 fn step_cost_against_the_roadster() {
     let run = |mut car: Car| {
         let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        let n = 20_000;
+        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
+        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
             car.step(DT, &c);

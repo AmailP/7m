@@ -222,7 +222,16 @@ cargo run -p m7-physics --release --example report     # handling metrics
 
 The tests do not depend on the machine's speed or load: the throughput checks (physics
 steps per second, nearest-section lookups) only print their figures unless
-`M7_PERF_ASSERT=1` is set, and the chunk-streaming tests use modelled build times.
+`M7_PERF_ASSERT=1` is set (the physics tests' step costs then time 20 s of driving
+instead of 2 s), and the chunk-streaming tests use modelled build times.
+
+Building a car costs 0.2-0.35 s of CPU (its frame's modes and its own 3.2 s settle), as
+much as a few seconds of driving. The physics tests that run a car many times build it
+once and put it back as built before each run (`as_built` in
+`crates/m7-physics/tests/built`), and a run that several tests of one file read, such as
+the 40 m constant-radius ramp, is made once and shared (`once` in
+`crates/m7-physics/tests/once`). Runs that are independent go side by side over the cores
+(`par_map` in `crates/m7-physics/tests/par`).
 
 The training area's report of every car through every piece (slow, about half a minute
 on many cores; what the guide's [training area](manual.md#the-training-area) section quotes):
