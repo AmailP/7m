@@ -9,8 +9,8 @@ use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    key_of, Key, Part, BALLAST_TOP, CHUNK, RAIL_OFF, RAIL_TOP, REACH, SLEEPER_TOP, XING_HOLD,
-    XING_PIECE,
+    kerb_folds, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP, CHUNK,
+    FACE, KERB_SEAT, RAIL_OFF, RAIL_TOP, REACH, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -130,7 +130,12 @@ fn every_segment_in_every_chunk_it_reaches() {
     for k in sets.keys() {
         let c = t.ground_chunk(k).expect("chunk");
         let set: HashSet<[u64; 9]> = c.tris().iter().map(|g| bits(&g.p)).collect();
-        let own = c.tris().iter().filter(|g| g.own).count();
+        // (the bed's: the kerbs' are counted by `every_kerb_in_every_chunk_it_reaches`)
+        let own = c
+            .tris()
+            .iter()
+            .filter(|g| g.own && g.part != Part::Kerb)
+            .count();
         per.insert(k, (set, own));
     }
     let (mut n, mut owned) = (0usize, 0usize);
@@ -952,4 +957,394 @@ fn roadster_rides_on_the_track() {
         parts.iter().all(|p| p.is_some()),
         "a wheel left the bed: {parts:?}"
     );
+}
+
+/// Kerbed pavements (`wall::KERB`): the slab's point at segment `i`, fraction `f` along it,
+/// `o` across from its line (along the quad's edges, as `ground::kerb_segment` lays them).
+fn kerb_at(w: &m7_scene::format::Wall, i: usize, f: f64, o: f64) -> [f64; 2] {
+    let n = w.pts.len();
+    let nrm = |k: usize| {
+        let (a, b) = (w.pts[k.saturating_sub(1)], w.pts[(k + 1).min(n - 1)]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+    };
+    let (na, nb) = (nrm(i), nrm(i + 1));
+    let p = [w.pts[i][0] + o * na[0], w.pts[i][1] + o * na[1]];
+    let q = [w.pts[i + 1][0] + o * nb[0], w.pts[i + 1][1] + o * nb[1]];
+    [p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])]
+}
+
+/// The side of a kerb's line its road is on (-1 or 1, along `kerb_at`'s offsets), the
+/// road and the stations its first and last points are beside.
+fn kerb_road(t: &SceneTerrain, w: &m7_scene::format::Wall) -> (f64, usize, f64, f64) {
+    let h = 0.5 * w.thick;
+    let n = w.pts.len();
+    let d = |o: f64| {
+        let p = kerb_at(w, n / 2 - 1, 0.5, o);
+        t.nearest_section(p[0], p[1])
+            .map_or(f64::INFINITY, |q| q.2.abs())
+    };
+    let side = if d(-h) < d(h) { -1.0 } else { 1.0 };
+    let a = t.nearest_section(w.pts[0][0], w.pts[0][1]).unwrap();
+    let b = t.nearest_section(w.pts[n - 1][0], w.pts[n - 1][1]).unwrap();
+    assert_eq!(a.0, b.0, "a kerb beside two roads");
+    (side, a.0, a.1.min(b.1), a.1.max(b.1))
+}
+
+/// Every kerb segment's slab is in the set of every chunk it reaches, drawn from one
+/// (`own`: the chunk its first point is in), and every corner of it is in a cell the coarse
+/// map marks.
+#[test]
+fn every_kerb_in_every_chunk_it_reaches() {
+    let Some((_, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    assert!(sets.kerbs().len() > 20, "{} kerbs", sets.kerbs().len());
+    let mut per: std::collections::HashMap<Key, HashSet<[u64; 9]>> = Default::default();
+    let mut own = 0usize;
+    for k in sets.keys() {
+        let c = t.ground_chunk(k).expect("chunk");
+        per.insert(k, c.tris().iter().map(|g| bits(&g.p)).collect());
+        own += c
+            .tris()
+            .iter()
+            .filter(|g| g.own && g.part == Part::Kerb)
+            .count();
+    }
+    let (mut n, mut buf) = (0usize, Vec::new());
+    for w in sets.kerbs() {
+        for i in 0..w.pts.len() - 1 {
+            buf.clear();
+            m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+            let start = key_of(w.pts[i][0], w.pts[i][1]);
+            for (p, _) in &buf {
+                n += 1;
+                assert!(per[&start].contains(&bits(p)));
+                for q in p {
+                    assert!(sets.marked(q[0], q[2]), "a kerb's corner unmarked at {q:?}");
+                    assert!(per[&key_of(q[0], q[2])].contains(&bits(p)));
+                }
+            }
+        }
+    }
+    assert_eq!(own, n, "kerb triangles drawn from some chunk against made");
+    println!("{n} kerb triangles of {} kerbs", sets.kerbs().len());
+}
+
+/// A kerb's top is felt: along every kerb every 0.25 m, at 5 cm inside its two edges and on
+/// its line, the set's top is the slab's top (linear along each segment) within 1 mm, and
+/// it is what is felt there but where the model's own ground stands over it (counted).
+/// Points where the slab is cut at a road's asphalt (on the asphalt by more than
+/// `KERB_SEAT` less `FACE`: the cut part and its ramp), the segments that fold over
+/// themselves (`kerb_folds`, left out of the set) and the end ramps of their neighbours
+/// are left out, counted. Where another piece of the set stands over the slab (the kerb's
+/// own line looping back over it) the set is felt there, at least the slab's top: counted.
+#[test]
+fn a_kerbs_top_is_felt() {
+    let Some((_, t)) = scene() else { return };
+    let (mut n, mut over, mut worst, mut cut, mut folded, mut under) =
+        (0usize, 0usize, 0.0f64, 0usize, 0usize, 0usize);
+    let mut buf = Vec::new();
+    for w in t.ground_sets().kerbs() {
+        let h = 0.5 * w.thick;
+        for i in 0..w.pts.len() - 1 {
+            if kerb_folds(w, i) {
+                folded += 1;
+                continue;
+            }
+            // (the segment's own triangles, in the chunks its samples are in)
+            buf.clear();
+            m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+            let mut own: std::collections::HashMap<Key, GroundChunk> = Default::default();
+            let len = (w.pts[i + 1][0] - w.pts[i][0]).hypot(w.pts[i + 1][1] - w.pts[i][1]);
+            let k = (len / 0.25).ceil().max(1.0) as usize;
+            for j in 0..=k {
+                // (0.1 mm inside the segment at its ends: on its own triangles, not on the
+                // border it shares with the next)
+                let f = (j as f64 / k as f64).clamp(1e-4 / len, 1.0 - 1e-4 / len);
+                let y = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+                for o in [-h + 0.05, 0.0, h - 0.05] {
+                    let p = kerb_at(w, i, f, o);
+                    // (on the end's ramp beside a folded segment, or on the cut)
+                    let by_fold = (i > 0 && kerb_folds(w, i - 1) && f * len < FACE + 0.001)
+                        || (i + 2 < w.pts.len()
+                            && kerb_folds(w, i + 1)
+                            && (1.0 - f) * len < FACE + 0.001);
+                    if by_fold || kerb_on_asphalt(t, p[0], p[1], y, KERB_SEAT - FACE - 0.001) {
+                        cut += 1;
+                        continue;
+                    }
+                    let mine = own
+                        .entry(key_of(p[0], p[1]))
+                        .or_insert_with_key(|k| {
+                            let tris = buf.iter().map(|&(p, _)| GroundTri { p, part: Part::Kerb, own: true }).collect();
+                            GroundChunk::new(k.0 as f64 * CHUNK, k.1 as f64 * CHUNK, tris)
+                        })
+                        .top(p[0], p[1], y + 0.3)
+                        .unwrap_or_else(|| panic!("no slab under its top at {p:?} (segment {i} of {}, {f:.3} along, {o:.3} across)", w.pts.len()));
+                    worst = worst.max((mine.0 - y).abs());
+                    assert!(
+                        (mine.0 - y).abs() < 0.001,
+                        "kerb top at {p:?} (segment {i}, {f:.3} along, {o:.3} across): {:.5} want {y:.5}",
+                        mine.0
+                    );
+                    let g = t
+                        .set_top(p[0], p[1], y + 0.3)
+                        .expect("no kerb under its top");
+                    assert!(g.0 >= mine.0, "the set under the slab's top at {p:?}");
+                    under += (g.0 > mine.0) as usize;
+                    let felt = t.level_height(p[0], p[1], y + 0.05);
+                    n += 1;
+                    if felt != g.0 {
+                        assert!(felt > g.0, "felt under the kerb's top at {p:?}");
+                        over += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{n} points on kerbs' tops: within {worst:.5} m of the slab's top; {under} under another piece of the set (a kerb's slab where its line loops back over it, the bed); {over} where the model's ground stands over it; {cut} left out where the slab is cut at the asphalt or ends beside a folded segment, and the {folded} segments that fold over themselves");
+    assert!(n > 30_000, "{n}");
+}
+
+/// The asphalt beside a kerb feels as on main: along each kerb's road (every 0.25 m over
+/// the stations it runs beside), 5 cm inside the asphalt's edge on its side, the felt level
+/// and surface are the same bits with and without the ground set. Printed: the same at the
+/// edge itself and 2 cm inside it.
+///
+/// A point the model itself puts beside another stretch of the road (its section there
+/// more than 1 m along from the station asked: on the inside of the hairpin of Via Dante
+/// Alighieri the road's inner edge line folds back over itself, and the model's own
+/// sections put those points on the pavement, outside the asphalt) is left out of the
+/// check, counted.
+#[test]
+fn the_asphalt_beside_a_kerb_is_mains() {
+    let Some((scene, t)) = scene() else { return };
+    let bare = SceneTerrain::new(scene).without_ground_set();
+    let (mut n, mut bad, mut off) = (0usize, Vec::new(), Vec::new());
+    let mut differ = [0usize; 3];
+    for w in t.ground_sets().kerbs() {
+        let (side, ri, s0, s1) = kerb_road(t, w);
+        let ss = t.samples(ri);
+        let mut s = s0;
+        while s <= s1 {
+            let i = ss.iter().position(|q| q.s >= s).unwrap_or(ss.len() - 1);
+            let hw = if side < 0.0 { ss[i].hw[0] } else { ss[i].hw[1] };
+            for (m, inside) in [0.05, 0.02, 0.0].iter().enumerate() {
+                let d = side * (hw - inside);
+                let (p, _, _) = t.road_point(ri, s, d);
+                let y = t.design_y(ri, s, d) + 0.3;
+                let same = t.level_height(p[0], p[1], y).to_bits()
+                    == bare.level_height(p[0], p[1], y).to_bits()
+                    && t.surface_near(p[0], p[1], y).0 == bare.surface_near(p[0], p[1], y).0;
+                if m == 0
+                    && !t
+                        .hits(p[0], p[1])
+                        .iter()
+                        .flatten()
+                        .any(|h| h.road == ri && h.beyond == 0.0 && (h.s - s).abs() < 1.0)
+                {
+                    off.push((ri, s, same));
+                    continue;
+                }
+                if !same {
+                    differ[m] += 1;
+                    if m == 0 {
+                        bad.push((ri, s, p));
+                    }
+                }
+            }
+            n += 1;
+            s += 0.25;
+        }
+    }
+    println!(
+        "{n} points along the kerbs' roads: felt differently from the model 5 cm inside the asphalt's edge {}, 2 cm inside {}, at the edge {}; {} beside another stretch of their road ({} felt differently), on road {:?} from station {:.1} to {:.1}",
+        differ[0], differ[1], differ[2],
+        off.len(),
+        off.iter().filter(|q| !q.2).count(),
+        off.iter().map(|q| q.0).collect::<HashSet<_>>(),
+        off.iter().map(|q| q.1).fold(f64::INFINITY, f64::min),
+        off.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max),
+    );
+    assert!(n > 5_000, "{n}");
+    assert!(bad.is_empty(), "{:?}", &bad[..bad.len().min(10)]);
+}
+
+/// No step onto a kerb: across every kerb (at each of its points and each segment's
+/// middle), from 0.5 m inside the asphalt to 0.5 m beyond the slab's outer edge, the felt
+/// height every 1 mm (asked at the height felt before) has no jump: where it changes by
+/// more than 1 cm in a millimetre (on a face's 1 cm ramp) it is checked again every 10 um,
+/// and each of those steps is under 1 cm.
+///
+/// The bound: the felt height is continuous, so over 10 um it changes by at most the
+/// steepest ramp's slope times 10 um. A side's ramp falls from the top to its foot (by the
+/// bank's rule, at most the tallest side here, under 3 m) over `FACE`, 1 cm: at most 3 mm
+/// in 10 um. A jump (two levels meeting with nothing between) changes by its whole height
+/// within 10 um; the kerb's own 0.14 m face would. The 1 cm per millimetre the plan first
+/// asked cannot hold on a 1 cm ramp: across one the rise per millimetre is a tenth of the
+/// face's height. Printed: the largest change per millimetre, and the outer sides standing
+/// more than `LEVEL_MARGIN` (0.6 m) over the ground beyond them (from there a wheel does not
+/// climb them; it meets the drawn slab, as at the bank's sides).
+#[test]
+fn no_step_onto_a_kerb() {
+    let Some((scene, t)) = scene() else { return };
+    let bare = SceneTerrain::new(scene).without_ground_set();
+    let (mut n, mut big, mut big_at, mut tall, mut tallest) =
+        (0usize, 0.0f64, [0.0; 2], 0usize, 0.0f64);
+    let (mut jumps, mut models) = (Vec::new(), Vec::new());
+    for w in t.ground_sets().kerbs() {
+        let (side, _, _, _) = kerb_road(t, w);
+        let h = 0.5 * w.thick;
+        for i in 0..w.pts.len() - 1 {
+            for f in [0.0, 0.5] {
+                // (from the road across the slab: offsets side * (h + 0.5) to -side * (h + 0.5))
+                let p = |u: f64| kerb_at(w, i, f, side * (h + 0.5 - u));
+                let a = p(0.0);
+                let mut y = t.level_height(a[0], a[1], t.height_at(a[0], a[1]) + 0.3);
+                let felt = |u: f64, y: f64| {
+                    let q = p(u);
+                    t.level_height(q[0], q[1], y)
+                };
+                let m = (2.0 * h + 1.0) / 0.001;
+                for k in 1..=m.round() as usize {
+                    let u = k as f64 * 0.001;
+                    let next = felt(u, y);
+                    if (next - y).abs() > big {
+                        (big, big_at) = ((next - y).abs(), p(u));
+                    }
+                    if (next - y).abs() > 0.01 {
+                        let mut q = y;
+                        for j in 1..=100 {
+                            let v = felt(u - 0.001 + j as f64 * 0.00001, q);
+                            if (v - q).abs() > 0.01 {
+                                // (the model's own step, where the model alone steps too:
+                                // not the kerb's)
+                                let (r0, r1) = (
+                                    p(u - 0.001 + (j - 1) as f64 * 0.00001),
+                                    p(u - 0.001 + j as f64 * 0.00001),
+                                );
+                                if (bare.level_height(r1[0], r1[1], q)
+                                    - bare.level_height(r0[0], r0[1], q))
+                                .abs()
+                                    > 0.01
+                                {
+                                    models.push((r1, v - q));
+                                } else {
+                                    jumps.push((r1, v - q, i, f, u));
+                                }
+                                break;
+                            }
+                            q = v;
+                        }
+                    }
+                    y = next;
+                }
+                n += 1;
+                let top = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+                let b = p(2.0 * h + 0.5 + 0.05);
+                let ground = t.level_height(b[0], b[1], top);
+                if top - ground > 0.6 {
+                    tall += 1;
+                }
+                tallest = tallest.max(top - ground);
+            }
+        }
+    }
+    println!(
+        "{n} lines across kerbs: the largest change in 1 mm {big:.4} m at ({:.2}, {:.2}); {} jumps ({} more where the model alone steps too, the model's own: {:.3?}); the outer face over 0.6 m above the ground beyond it at {tall} ({:.1} %), the tallest {tallest:.2} m",
+        big_at[0],
+        big_at[1],
+        jumps.len(),
+        models.len(),
+        models,
+        100.0 * tall as f64 / n.max(1) as f64
+    );
+    assert!(
+        jumps.is_empty(),
+        "{} jumps: {:?}",
+        jumps.len(),
+        &jumps[..jumps.len().min(10)]
+    );
+}
+
+/// Where the kerbs are cut at a road's asphalt: every run of segments the rule cuts, with
+/// where it is, how much of the pavement's length is cut at all and wholly, and the slab's
+/// plan area left out (besides the segments that fold over themselves, counted). The fold on the hairpin of Via Dante Alighieri (around (2152, 195))
+/// is among them.
+#[test]
+fn where_kerbs_are_cut() {
+    let Some((_, t)) = scene() else { return };
+    let area = |v: &[([[f64; 3]; 3], m7_scene::ground::KerbFace)]| {
+        v.iter()
+            .map(|(p, _)| {
+                0.5 * ((p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
+                    - (p[2][0] - p[0][0]) * (p[1][2] - p[0][2]))
+                    .abs()
+            })
+            .sum::<f64>()
+    };
+    let (mut runs, mut buf, mut whole) = (Vec::new(), Vec::new(), Vec::new());
+    for (wi, w) in t.ground_sets().kerbs().iter().enumerate() {
+        let h = 0.5 * w.thick;
+        let mut run: Option<(usize, usize, f64, f64, f64, usize)> = None;
+        for i in 0..w.pts.len() - 1 {
+            buf.clear();
+            whole.clear();
+            m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+            m7_scene::ground::kerb_segment(
+                w,
+                i,
+                &|x, z| t.ground_at(x, z),
+                &|_, _, _| false,
+                &mut whole,
+            );
+            let gone = area(&whole) - area(&buf);
+            let len = (w.pts[i + 1][0] - w.pts[i][0]).hypot(w.pts[i + 1][1] - w.pts[i][1]);
+            let k = (len / 0.1).ceil() as usize;
+            let (mut any, mut all) = (0usize, 0usize);
+            for j in 0..k {
+                let f = (j as f64 + 0.5) / k as f64;
+                let y = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+                let on = (0..=40)
+                    .filter(|q| {
+                        let p = kerb_at(w, i, f, -h + 2.0 * h * *q as f64 / 40.0);
+                        kerb_on_asphalt(t, p[0], p[1], y, KERB_SEAT)
+                    })
+                    .count();
+                any += (on > 0) as usize;
+                all += (on == 41) as usize;
+            }
+            let (a, b) = (any as f64 * len / k as f64, all as f64 * len / k as f64);
+            let fold = kerb_folds(w, i) as usize;
+            if any > 0 || gone > 1e-6 || fold > 0 {
+                run = Some(match run {
+                    Some((s0, _, a0, b0, g0, f0)) => (s0, i, a0 + a, b0 + b, g0 + gone, f0 + fold),
+                    None => (i, i, a, b, gone, fold),
+                });
+            } else if let Some(r) = run.take() {
+                runs.push((wi, r));
+            }
+        }
+        if let Some(r) = run.take() {
+            runs.push((wi, r));
+        }
+    }
+    let mut hairpin = false;
+    for (wi, (s0, s1, a, b, g, folds)) in &runs {
+        let w = &t.ground_sets().kerbs()[*wi];
+        let (p, q) = (w.pts[*s0], w.pts[*s1 + 1]);
+        hairpin |=
+            (0.5 * (p[0] + q[0]) - 2152.0).hypot(0.5 * (p[1] + q[1]) - 195.0) < 15.0 && *g > 0.1;
+        let folds = if *folds > 0 {
+            format!("; {folds} segments folding over themselves left out whole")
+        } else {
+            String::new()
+        };
+        println!(
+            "kerb {wi} segments {s0} to {s1}, ({:.1}, {:.1}) to ({:.1}, {:.1}): cut along {a:.1} m, wholly {b:.1} m, {g:.2} m2 of slab left out{folds}",
+            p[0], p[1], q[0], q[1]
+        );
+    }
+    println!("{} runs of kerb cut at the asphalt", runs.len());
+    assert!(hairpin, "the hairpin's fold is not cut");
 }

@@ -484,6 +484,13 @@ level crossing the rails are flush with the asphalt (their heads are drawn on it
 paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
 verge in one step. The station platforms are still drawn only.
 
+The kerbed pavements beside the coast road and in the villages are felt as they are
+drawn: a wheel that mounts one rides on its top, 14 cm over the asphalt's edge as baked,
+and grips as on paving (before, it sank into the slab to the pavement under it). The
+kerb's face is a steep 1 cm ramp: a wheel climbs it as a step. Where a pavement would lie
+on a road's asphalt (on the hairpin of Via Dante Alighieri, and by a centimetre or two on
+a few bends) it stops at the asphalt's edge, so the carriageway feels as before.
+
 ### What you hear and see off the asphalt
 
 Each wheel sounds and marks the ground under it, so you can hear and see which wheels

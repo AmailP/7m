@@ -13,6 +13,12 @@
   limit of the model shows there: from the ground beside the track a side up to 0.6 m
   tall is felt as a step, a taller one (about 2 % of the bank) is not felt and the car
   runs into the drawn embankment.
+- The coast road's kerbed pavements are felt as they are drawn: a wheel on one rides on
+  its top (before, it sank into the slab to the ground under it) and grips as on
+  paving. The slab is made once as triangles, drawn and felt alike. A kerb never lies on
+  the asphalt: on the hairpin of Via Dante Alighieri the inner pavement no longer folds
+  over the road (it ends with a short gap at the corner), and on a few bends a sliver of
+  a centimetre or two along the kerb's road side is left off.
 - The sun stands where it really stands over the coast at the shown time, and the sky
   follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
   the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that

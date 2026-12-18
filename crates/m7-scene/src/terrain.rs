@@ -1421,6 +1421,14 @@ impl SceneTerrain {
         on.then(|| self.level_with_rk(x, z, y, self.fill.at(x, z), rk))
     }
 
+    /// Whether (x, z) lies more than `inside` inside the asphalt's edge of a road (not past
+    /// its ends) whose surface there, with the road roughness at scale `rk`, is within
+    /// `near` of `y` (a road at another level, under a bridge or over a tunnel, does not
+    /// count).
+    pub(crate) fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
+        self.hits(x, z).iter().flatten().any(|h| h.beyond == 0.0 && h.lat.asphalt(h.d) - h.d.abs() > inside && (self.plane(h, x, z, rk) - y).abs() <= near)
+    }
+
     /// Highest ground allowed at (x, z) by the level crossings: the rails' tops (less 2 cm)
     /// within `XING_HALF` of the track, rising at `XING_EASE` beyond that and past the
     /// crossing's ends (infinite away from every crossing).

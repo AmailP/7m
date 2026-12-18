@@ -92,7 +92,7 @@ pub(crate) fn spawn_scenery(
             continue;
         }
         if w.kind == wall::KERB {
-            kerb_mesh(tiles, w);
+            kerb_mesh(tiles, t, w);
         } else if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
@@ -1948,78 +1948,45 @@ fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
     }
 }
 
-fn kerb_mesh(tiles: &mut Tiles, w: &Wall) {
+/// The triangles of a kerbed pavement's slab (`wall::KERB`) as the ground set has them
+/// (`m7_scene::ground::kerb_tris`, the very triangles the wheels feel), with what each is
+/// and the segment it belongs to.
+pub(crate) fn kerb_triangles(
+    t: &SceneTerrain,
+    w: &Wall,
+) -> Vec<(usize, [[f64; 3]; 3], m7_scene::ground::KerbFace)> {
+    let mut out = Vec::new();
+    let mut buf = Vec::new();
+    for i in 0..w.pts.len().saturating_sub(1) {
+        buf.clear();
+        m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+        out.extend(buf.iter().map(|&(p, f)| (i, p, f)));
+    }
+    out
+}
+
+/// A kerbed pavement (`wall::KERB`): its slab as the ground set has it (`kerb_triangles`),
+/// coloured as kerbstones along its edges (and along a cut at a road's asphalt), paving
+/// between them, and its sides' and ends' ramps; each segment in the tile of its first
+/// point.
+fn kerb_mesh(tiles: &mut Tiles, t: &SceneTerrain, w: &Wall) {
+    use m7_scene::ground::KerbFace;
     const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
     const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
     const FACE: [f32; 4] = [0.70, 0.69, 0.66, 1.0];
-    let n = w.pts.len();
-    if n < 2 {
-        return;
-    }
-    let h = 0.5 * w.thick;
-    let nrm: Vec<P2> = (0..n)
-        .map(|i| {
-            let (a, b) = (w.pts[i.saturating_sub(1)], w.pts[(i + 1).min(n - 1)]);
-            let l = dist(a, b).max(1e-9);
-            [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
-        })
-        .collect();
-    let at = |i: usize, o: f64| [w.pts[i][0] + o * nrm[i][0], w.pts[i][1] + o * nrm[i][1]];
-    let stone = 0.15f64.min(0.3 * h);
-    for i in 0..n - 1 {
+    for (i, p, f) in kerb_triangles(t, w) {
         let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
-        let (ya, yb) = (w.top[i], w.top[i + 1]);
-        let below = v3(
-            0.5 * (w.pts[i][0] + w.pts[i + 1][0]),
-            0.5 * (ya + yb) - 5.0,
-            0.5 * (w.pts[i][1] + w.pts[i + 1][1]),
-        );
         let jit = hash(i as i64, (w.pts[0][0] * 10.0) as i64);
-        for (o0, o1, c) in [
-            (-h, -h + stone, KERBSTONE),
-            (-h + stone, h - stone, shade(PAVING, 0.96 + 0.08 * jit)),
-            (h - stone, h, KERBSTONE),
-        ] {
-            let (p, q, r, s) = (at(i, o0), at(i + 1, o0), at(i + 1, o1), at(i, o1));
-            bld.colour = c;
-            bld.quad(
-                v3(p[0], ya, p[1]),
-                v3(q[0], yb, q[1]),
-                v3(r[0], yb, r[1]),
-                v3(s[0], ya, s[1]),
-                Some(below),
-            );
-        }
-        let mid = v3(
-            0.5 * (w.pts[i][0] + w.pts[i + 1][0]),
-            0.5 * (ya + yb) - 0.1,
-            0.5 * (w.pts[i][1] + w.pts[i + 1][1]),
-        );
-        bld.colour = FACE;
-        for o in [-h, h] {
-            let (p, q) = (at(i, o), at(i + 1, o));
-            bld.quad(
-                v3(p[0], w.foot[i], p[1]),
-                v3(q[0], w.foot[i + 1], q[1]),
-                v3(q[0], yb, q[1]),
-                v3(p[0], ya, p[1]),
-                Some(mid),
-            );
-        }
-    }
-    for i in [0, n - 1] {
-        let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
-        bld.colour = shade(FACE, 0.9);
-        let (a, b) = (at(i, -h), at(i, h));
-        let j = if i == 0 { 1 } else { n - 2 };
-        let inner = v3(w.pts[j][0], w.top[i] - 0.1, w.pts[j][1]);
-        bld.quad(
-            v3(a[0], w.foot[i], a[1]),
-            v3(b[0], w.foot[i], b[1]),
-            v3(b[0], w.top[i], b[1]),
-            v3(a[0], w.top[i], a[1]),
-            Some(inner),
-        );
+        bld.colour = match f {
+            KerbFace::Stone => KERBSTONE,
+            KerbFace::Paving => shade(PAVING, 0.96 + 0.08 * jit),
+            KerbFace::Side => FACE,
+            KerbFace::End => shade(FACE, 0.9),
+        };
+        let [a, b, c] = p.map(|q| v3(q[0], q[1], q[2]));
+        // (every triangle of the set faces upwards: the ramps outwards and up)
+        let below = (a + b + c) / 3.0 - Vec3::Y * 5.0;
+        bld.tri(a, b, c, Some(below));
     }
 }
 

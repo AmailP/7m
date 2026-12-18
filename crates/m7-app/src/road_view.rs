@@ -4050,6 +4050,8 @@ fn rail_bed(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 (6, SLEEPER_RGB)
             }
             Part::Rail => (2, RAIL_RGB),
+            // (drawn with their wall, `scenery_view::kerb_mesh`)
+            Part::Kerb => continue,
         };
         let bld = tiles.at(x0, z0, layer);
         bld.colour = colour;

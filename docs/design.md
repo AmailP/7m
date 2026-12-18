@@ -3040,6 +3040,64 @@ reach of the side roads).
     set on the track settles on four wheels on the bed and drives 30 m) and
     `drawn_railway_is_felt` (every drawn bed triangle in the set's chunks, full and
     `low`: none over the felt level at its centroid).
+- **Kerbed pavements are felt (`ground::kerb_segment`, stage 2 of *drawn is felt*).** The
+  slabs of the 24 kerbed pavements beside the coast road and the village roads
+  (`wall::KERB`, 1 326 points 2 m apart, 1.6 m wide, their tops 0.14 m over the
+  asphalt's edge as baked) are triangles of the same set, built per chunk on first use
+  and felt by the same rule; the picture draws those triangles (`scenery_view::
+  kerb_mesh`: kerbstones 0.15 m wide along both edges, paving between). Before, the
+  slab was drawn only and a wheel on it sank to the model's pavement under it.
+  - *Shape.* The top is the record's (linear along each segment; the paving's quad is
+    split about its middle so that on a bend its top stays within 0.2 mm of that,
+    measured, where two triangles left up to 1 mm). Both sides are ramps 1 cm wide
+    (`FACE`) inside the slab, down to a foot by the bank's rule of stage 1: 0.5 m under
+    the lowest of the model's ground (roughness 0) at the foot and 3.5 m out, at least
+    0.6 m under the top. (Found while building: the baked foot stood up to 0.17 m over
+    today's ground at 55 of 2 604 cross lines.) The pavement's ends have their ramp 1 cm
+    beyond the end.
+  - *Never on asphalt.* Where the slab would lie on a road's asphalt more than
+    `KERB_SEAT` (1 cm, the face's own width) inside its edge, at a level within
+    `LEVEL_MARGIN` of the slab's top, that part is left out, cut at the asphalt's edge
+    (found by halving to 5 um), its 1 cm ramp inside what remains and the kerbstone
+    along the cut. The baker lays the slab's road-side edge on the asphalt's edge at
+    points 2 m apart, so on a bend the straight edge between them runs over the asphalt
+    by the chord's sagitta, up to 3 cm here: those slivers are cut too. The rule cuts 10
+    runs of kerb (test `where_kerbs_are_cut` lists them): 0.1 to 8 m along each of
+    eight bends by a few millimetres to 2 cm (under 0.05 m2 each), and on the hairpin of
+    Via Dante Alighieri one kerb over 17 m (2.0 m2) and the other's loop. That kerb's
+    line loops there (an offset line on the inside of a bend tighter than its
+    width); three segments whose slab would be inside out (`kerb_folds`: not a convex
+    quadrilateral) are left out whole, their neighbours ending in a 1 cm ramp. The fold
+    the picture showed over the road there is gone; the inner kerb now ends with a short
+    gap at the corner.
+  - *Measured (tests print them).* `a_kerbs_top_is_felt`: 37 117 points on the tops,
+    every one within 0.17 mm of the slab's top; at 7 773 the model's own ground stands
+    over it and is felt (the model's pavement rising behind the kerb). `the_asphalt_
+    beside_a_kerb_is_mains`: of 10 416 points 5 cm inside the asphalt's edge along the
+    kerbs' roads, every one is felt as with the model alone, bar 25 on the inside of the
+    hairpin that the model itself puts beside another stretch of the road, on its
+    pavement (7 of them under the inner kerb's slab). At the edge itself 312 differ, 2
+    cm inside 10. `no_step_onto_a_kerb`: the felt height across every kerb has no jump
+    (2 604 lines, sampled every 1 mm, then 10 um); 5 steps of the model's own on the
+    hairpin remain where the model alone steps too. 31 of the 2 604 outer sides stand
+    more than 0.6 m over the ground beyond them (up to 0.64 m): from there a wheel does
+    not climb them, as at the bank's sides. `drawn_kerb_tops_are_in_the_set`: the 19 080
+    drawn kerbstone and paving triangles are the set's, bit for bit. In
+    `drawn_against_felt_survey` the kerbs' tops row has 14 993 of its 15 422 drawn
+    points within 2 cm of the felt level (604 of 15 612 before; 13 177 were drawn 10-50
+    cm over it); 428 are drawn under it (the model's ground over the slab), and one
+    0.51 m over it at (-9899.3, -1610.2), where something drawn over the kerb's slab
+    (felt there at its top) is counted in the row by nearness (not examined further).
+  - *Cost.* 29 120 kerb triangles; with them the set is 672 723 triangles in 104 chunks,
+    95.8 MB when all are built (92.4 MB in 97 without). The coarse map is marked from
+    each segment's outline (the convex hull of its corners and end ramps, no terrain:
+    the cut only takes away): 157 893 cells (150 410 without). A lookup away from every
+    part costs what it did (1 330 instructions both, the same bits); the bench's
+    lookups 1 333 both. The cells along a kerb's road-side edge hold carriageway too:
+    of 1 267 941 carriageway points of the non-street roads (every 0.25 m across),
+    18 934 now pass the map (11 427 before) and cost about 1 841 instructions there
+    against 1 650. The ride test's five paths (four away from kerbs, bit-identical to
+    before; one with a wheel along a kerb) cost 2.8 % more instructions a step in all.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1

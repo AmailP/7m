@@ -2035,6 +2035,55 @@ fn drawn_railway_is_felt() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
+/// Every kerb top triangle the picture draws (`scenery_view::kerb_triangles`: kerbstone
+/// and paving) is a triangle of the ground set, the same bits, in the chunk of its
+/// segment's first point and drawn from it (`own`).
+#[test]
+fn drawn_kerb_tops_are_in_the_set() {
+    use m7_scene::format::wall;
+    use m7_scene::ground::{key_of as set_key, KerbFace, Part};
+    let Some((road, _)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let bits = |p: &[[f64; 3]; 3]| p.map(|q| q.map(f64::to_bits));
+    let mut per: HashMap<m7_scene::ground::Key, std::collections::HashSet<[[u64; 3]; 3]>> =
+        HashMap::new();
+    let (mut n, mut walls) = (0usize, 0usize);
+    for w in road
+        .scene
+        .walls
+        .iter()
+        .filter(|w| w.kind == wall::KERB && w.pts.len() >= 2)
+    {
+        walls += 1;
+        for (i, p, f) in crate::scenery_view::kerb_triangles(t, w) {
+            if !matches!(f, KerbFace::Stone | KerbFace::Paving) {
+                continue;
+            }
+            let k = set_key(w.pts[i][0], w.pts[i][1]);
+            let set = per.entry(k).or_insert_with(|| {
+                t.ground_chunk(k)
+                    .expect("a chunk with kerbs")
+                    .tris()
+                    .iter()
+                    .filter(|g| g.own && g.part == Part::Kerb)
+                    .map(|g| bits(&g.p))
+                    .collect()
+            });
+            assert!(
+                set.contains(&bits(&p)),
+                "a drawn kerb top not in the set at {:?}",
+                p[0]
+            );
+            n += 1;
+        }
+    }
+    eprintln!("{n} drawn kerb top triangles of {walls} kerbs, all in the set");
+    assert!(n > 10_000, "{n}");
+}
+
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a
 /// point, for the surveys (walls' lines, the railway's centre lines).
 struct SegGrid {
