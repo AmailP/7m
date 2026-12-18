@@ -318,7 +318,7 @@ SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Na
 and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
 bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
 club on the lake shore, facing north. `7m --scene busa` starts there once the scene is
-baked; it is not published and not in the packages.
+baked; it is not in the scene pack or the packages.
 
 **Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
 
@@ -396,7 +396,7 @@ gives that scene's bytes (compare the SHA-256 in its release notes).
   junction surfaces, and has no kilometre readout. The three arms are 47 ribbons, 11.1 km.
 
 **Baking**: `cargo run --release -p m7-scene --bin m7-bake -- --scene busa` takes about
-two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (83 MB).
+two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (86 MB).
 `m7-bake --info FILE` lists the scene's lakes with their levels.
 
 **Attribution and licence**, in the same form as the Tusa scene's (in the scene file, in

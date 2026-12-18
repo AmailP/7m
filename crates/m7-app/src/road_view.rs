@@ -1320,14 +1320,14 @@ pub(crate) fn piece_rule(sh: &Shared, ax: f64, az: f64) -> (f64, f64) {
 }
 
 /// The most the vertex at (x, z) (terrain height `y`) may drop: the smallest bound of the
-/// pieces it belongs to, and on dry land no lower than the sea (a lowered shore drew land
-/// under the sea plane).
+/// pieces it belongs to, and on dry land no lower than the sea, or the lake it is by (a
+/// lowered shore drew land under the water's surface).
 fn vertex_cap(t: &SceneTerrain, sh: &Shared, x: f64, z: f64, y: f64) -> f64 {
     let mut cap = f64::INFINITY;
     for (px, pz) in pieces_at(x, z) {
         cap = cap.min(piece_rule(sh, px, pz).1);
     }
-    let sl = t.sea_level();
+    let sl = water_level(t, x, z);
     if y >= sl {
         cap = cap.min(y - sl);
     }
@@ -1355,7 +1355,8 @@ pub(crate) fn piece_own(t: &SceneTerrain, sh: &Shared, ax: f64, az: f64) -> std:
         return o;
     }
     let (rule, bound) = piece_rule(sh, ax, az);
-    let sea = t.sea_level();
+    // (the water this piece is by: a lake near its middle, else the sea)
+    let sea = water_level(t, ax + 0.5 * PIECE, az + 0.5 * PIECE);
     let mut cands = Vec::new();
     let mut kept = None;
     if rule > 2.0 {
@@ -1442,7 +1443,8 @@ fn piece_lod_h(
     }
     let own = piece_own(t, sh, ax, az);
     let bound = piece_rule(sh, ax, az).1;
-    let sea = t.sea_level();
+    // (the water this piece is by: a lake near its middle, else the sea)
+    let sea = water_level(t, ax + 0.5 * PIECE, az + 0.5 * PIECE);
     let mut lod = Lod {
         res: 2.0,
         drop: Vec::new(),

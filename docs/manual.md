@@ -919,6 +919,13 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
+A second road scene is in the making and not in the packages: the Busa, the plain at the
+head of Lake Garda (`--scene busa`, or G, once its file is in the scenes folder;
+[real-roads.md](real-roads.md#the-busa-in-the-making) says how to bake it). It starts in
+Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
+its towns along the SS45bis (`--at arco`) and positions; the lake road and the roads to
+Nago and from Nago to Arco have no kilometre readout.
+
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
 car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
 touch menu's) leaves the new car where the old one stood, and R puts the car back on its
