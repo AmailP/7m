@@ -28,8 +28,8 @@
 
 1. Solids (walls, parapets) wait for stage 5.
 2. The earth behind walls keeps its present feel rule (felt wherever the level picked is the ground, no height limit): bit-identical.
-3. Corners stay f64. Memory is reported after every task; whether to store corners more compactly is put to the owner before Task 5.
-4. Minor roads: Task 5 does not start before the owner has seen pictures of the two ways (flush on the ground, or as now) and answered.
+3. Corners stay f64. Memory is reported after every task; storing corners more compactly is looked at again at stage 3 (the terrain), where the size lies.
+4. Minor roads are laid flush on the ground (the owner's answer of 2026-12-18, after pictures of both ways: "Lay them flush"): the strip is drawn on the ground's own triangles and the wheels feel the ground as today, so it adds no felt triangles. Tasks 1 to 4 are merged first as stage 2a; Task 5 follows on a fresh branch.
 5. A rail deck's top beyond the bed reports the paved surface (it is drawn as concrete; assumed, flagged).
 6. Rail viaducts of the `VIADUCT` kind count as decks where the track runs on them (`ground::rail_decks` leaves them out today, so the bed has bank sides there).
 7. Platforms get a back and ends (ramps to the ground), shown in pictures before it is called done.
@@ -90,10 +90,11 @@ impl Part { pub fn surface(self) -> Surface }   // Ballast for the bed; Pavement
 - [ ] Proof: the model-with-fill is bit-identical to main (the checksum program over its 15.2 million points and `lookup_bench`), `walls_stand_in_the_ground` passes, the separate fill index is removed, the village tests level with main in alternation.
 - [ ] If bit-identity cannot be kept with the fill in the set: stop, keep the fill as it is, report why. Do not move it to the general rule.
 
-### Task 5: Minor roads (not before the owner's answer to decision 4, and to decision 3)
+### Task 5: Minor roads, flush (its own piece, after stage 2a is merged)
 
-- [ ] Pictures of the two ways for the owner first (throwaway, not committed).
-- [ ] Then, as answered: the minor road's strip clipped to the model's ground lattice, `Part::Minor`, the `formation_gap` filter moved into `m7-scene` and proved to keep exactly the segments drawn today; survey row at 99 % or more within 2 cm; cost, memory (this is the large kind: about half a million triangles estimated), the ride comparison on the minor roads.
+- [ ] The strip of `road_view.rs::minor_road` is clipped to the model's 2 m ground lattice and its diagonal (so that it lies exactly on the ground's triangles; a plain grid breaks into slivers on slopes: the spike's `b1m` pictures) and drawn at the bare ground's height plus a lift of at most 2 cm (the paint's kind of lift; state its basis). The 3 m skip rule stays and keeps exactly the segments drawn today (a test). The wheels feel the ground as today: no `Part`, no felt triangles, the ride bit-identical (the checksum table).
+- [ ] The survey's minor-road row at 99 % or more within 2 cm (the lift counted as paint, as the crossings' rails are). Report: where the strip stands more than 5 cm over the drawn terrain (the spike: 0.3 % of corners, worst 0.49 m by a junction) and what is done about it; frame rate before and after at three places (about 7.7 drawn triangles a metre against 0.67, over 86 km); the `low` graphics setting looked at (the coarser terrain must not cover the strip); flicker at long range looked at in a moving run.
+- [ ] Pictures before and after at the spike's three places (`/private/tmp/claude-501/s/988352549706/scratchpad/s2/minor/`), docs, reviewer, full checks.
 
 ### Task 6: Docs, review, full checks, report
 
