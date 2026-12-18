@@ -756,8 +756,8 @@ pub struct GroundSets {
     /// mask (`cells`), the count of set bits before each word of `occ` (`rank`). A cell is
     /// marked where a segment's bed may lie in it: its centre within `REACH` of the
     /// segment plus half its diagonal (and 5 cm). Every point of a triangle lies within
-    /// `REACH` of its segment (test `the_bed_stays_within_reach`), so `top` answers a
-    /// point in an unmarked cell at once, without the chunk.
+    /// `REACH` of its segment (test `every_segment_in_every_chunk_it_reaches`), so `top`
+    /// answers a point in an unmarked cell at once, without the chunk.
     occ: Vec<u64>,
     rank: Vec<u32>,
     cells: Vec<u64>,

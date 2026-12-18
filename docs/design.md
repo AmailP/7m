@@ -3014,7 +3014,7 @@ reach of the side roads).
     load; `/usr/bin/time -l`, a run of 101 passes less a run of one), a height lookup
     at a point with no bed near takes about 1 261 instructions, against 1 225 before
     the set (2.9 % more; 1 285 against 1 247 at points in a chunk that holds bed but
-    off its cells). Of the 35: about 18 are the coarse map's test and taking the
+    off its cells). Of the 36: about 18 are the coarse map's test and taking the
     higher of the two levels (1 261 against 1 243 with an empty set); 8 to 15 are the
     same test and comparison with an empty set (`level_height` calling the set at
     all); 2 to 4 pass the roughness scale down as an argument (the price of building

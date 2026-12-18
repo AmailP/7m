@@ -40,7 +40,6 @@ use crate::rough::Roughness;
 use m7_physics::{Ground, Moisture, SoilKind, Terrain};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-
 /// Steepest cut / fill slope next to a road (rise / run; about 1 : 1.5).
 pub const EMBANK_SLOPE: f64 = 0.65;
 /// Slope of a retaining wall face or a tunnel portal face (near vertical).

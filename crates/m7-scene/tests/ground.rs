@@ -838,6 +838,8 @@ fn the_coarse_map_changes_nothing() {
             }
         }
     }
+    // (a run in which nothing lands on the bed would prove nothing)
+    assert!(hits > 0, "no lookup landed on the bed");
     let (cells, blocks) = g.marked_counts();
     println!(
         "{n} lookups agree, {hits} on the bed; the map marks {cells} cells in {blocks} blocks ({:.1} % of the {} chunks' area)",
