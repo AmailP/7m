@@ -40,6 +40,11 @@ use crate::rough::Roughness;
 use m7_physics::{Ground, Moisture, SoilKind, Terrain};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+thread_local! {
+    /// Set while the ground set is built on this thread (`SceneTerrain::smooth`).
+    static SMOOTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Steepest cut / fill slope next to a road (rise / run; about 1 : 1.5).
 pub const EMBANK_SLOPE: f64 = 0.65;
 /// Slope of a retaining wall face or a tunnel portal face (near vertical).
@@ -52,7 +57,7 @@ pub const RAIL_HALF: f64 = 3.5;
 /// Shortest fade of a road's embankment beside the railway [m].
 pub const RAIL_FADE: f64 = 6.0;
 /// Rail top above the track's formation level (as `bake::railway::RAIL_TOP`) [m].
-const RAIL_TOP: f64 = 0.60;
+pub const RAIL_TOP: f64 = 0.60;
 /// At a level crossing the ground off the asphalt is at most the rails' tops within this
 /// distance of the track [m], rising at `XING_EASE` beyond it and past the crossing's ends,
 /// which run `XING_EXT` m past the asphalt.
@@ -1472,6 +1477,25 @@ impl SceneTerrain {
     pub fn roughness_scale(&self) -> f64 {
         f64::from_bits(self.rough_scale.load(Ordering::Relaxed))
     }
+    /// The roughness scale the heights take on this thread: 0 while `smooth` runs (the
+    /// ground set is built from the roughness-free model), `roughness_scale` otherwise.
+    #[inline]
+    fn rough_k(&self) -> f64 {
+        if SMOOTH.with(|c| c.get()) {
+            0.0
+        } else {
+            self.roughness_scale()
+        }
+    }
+    /// Runs `f` with every height on this thread asked without the road roughness (the
+    /// ground set: a pure function of the scene, whatever the roughness setting is when a
+    /// chunk is first asked for).
+    pub(crate) fn smooth<R>(&self, f: impl FnOnce() -> R) -> R {
+        let was = SMOOTH.with(|c| c.replace(true));
+        let r = f();
+        SMOOTH.with(|c| c.set(was));
+        r
+    }
     /// Dry (the default) or wet ground: picks the soils off the road (`soil_of`). Applies
     /// at once to every ground query. A replay is exact only with the moisture it was
     /// driven in.
@@ -1895,7 +1919,7 @@ impl SceneTerrain {
     /// Roughness on a road at (s, d) with lateral `lat` (fades out past the asphalt).
     #[inline]
     fn rough_on(&self, ri: usize, s: f64, d: f64, lat: &Lateral, x: f64, z: f64) -> f64 {
-        let k = self.roughness_scale();
+        let k = self.rough_k();
         if k == 0.0 {
             return 0.0;
         }
@@ -2084,7 +2108,7 @@ impl SceneTerrain {
                 let (px, pz) = (x + d * dx, z + d * dz);
                 if paving(px, pz) {
                     *rk = d;
-                    let y = self.height_at_model(px, pz);
+                    let y = self.height_at(px, pz);
                     (lo, hi) = (lo.min(y), hi.max(y));
                     break;
                 }
@@ -2447,7 +2471,7 @@ impl SceneTerrain {
                 h += kb * smoothstep(sdf / KERB_CHAMFER);
             }
         }
-        let k = self.roughness_scale();
+        let k = self.rough_k();
         if k > 0.0 && sdf < ROUGH_EDGE {
             h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * self.rough.texture(x, z);
         }
@@ -2643,16 +2667,14 @@ impl SceneTerrain {
         self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z)).reduce(f64::max)
     }
 
-    /// Height of the top level (decks over valleys, hills over tunnels, the railway's bed
-    /// on its bridges over roads).
+    /// Height of the model's top level (decks over valleys, hills over tunnels): the
+    /// ground seen from above, for placing and drawing things on it. Without the ground set
+    /// (`level_height_model`): the railway's bed is felt by the wheels (`level_height`) and
+    /// drawn from its own triangles, but a thing placed or drawn by plan (a street under a
+    /// rail bridge, a road's verge beside the track) stands on the model's ground as before
+    /// the bed was felt. The felt top: `level_height(x, z, f64::INFINITY)`.
     #[inline]
     pub fn height_at(&self, x: f64, z: f64) -> f64 {
-        self.level_height(x, z, f64::INFINITY)
-    }
-
-    /// `height_at` without the ground set (`level_height_model`).
-    #[inline]
-    pub fn height_at_model(&self, x: f64, z: f64) -> f64 {
         self.level_height_model(x, z, f64::INFINITY)
     }
 
@@ -2968,17 +2990,24 @@ impl SceneTerrain {
         }
     }
 
-    /// The surface kind at (x, z) on the level a point at height `y` belongs to, and the
-    /// road hit if it is on a road's formation.
+    /// The surface kind under a wheel at (x, z) on the level a point at height `y` belongs
+    /// to (`level_height`), and the road hit if it is on a road's formation: where the
+    /// ground set stands over the model's level (the railway's bed), ballast. Every part of
+    /// the bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
+    /// apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm). Where the
+    /// bed is held level with a crossing road it is the road's surface.
     pub fn surface_near(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
-        // The ground set's surface where it is the felt top. Every part of the railway's
-        // bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
-        // apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm).
         if let Some((g, _)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
-            if g >= self.level_height_model(x, z, y) {
+            if g > self.level_height_model(x, z, y) {
                 return (Surface::Ground(Cover::Ballast), None);
             }
         }
+        self.surface_near_model(x, z, y)
+    }
+
+    /// `surface_near` of the model alone (without the ground set): what a road's mesh and
+    /// the things on it are drawn and placed by.
+    pub fn surface_near_model(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
         let (sf, h) = self.surface_near_unpainted(x, z, y);
         if sf == Surface::Asphalt && self.zebras.iter().any(|zb| zb.on_bar(x, z)) {
             return (Surface::Paint, h);
@@ -3075,9 +3104,10 @@ impl SceneTerrain {
             && !hits.iter().flatten().any(|h| h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
-    /// The surface kind at (x, z) on the top level.
+    /// The surface kind at (x, z) on the model's top level, seen from above (as `height_at`:
+    /// without the ground set; a street under a rail bridge is its asphalt).
     pub fn surface(&self, x: f64, z: f64) -> (Surface, Option<Hit>) {
-        self.surface_near(x, z, f64::INFINITY)
+        self.surface_near_model(x, z, f64::INFINITY)
     }
 
     /// Point on a road at distance `s` (clamped) and lateral offset `d`, with the road's
@@ -3246,6 +3276,8 @@ fn inner_limits(ss: &[RoadSample]) -> Vec<[f64; 2]> {
         .collect()
 }
 
+// (`height` and `mu_scale`, the top seen from above, are the model's: no physics asks them;
+// the wheels ask `height_near` and `ground_near`, which feel the ground set)
 impl Terrain for SceneTerrain {
     #[inline]
     fn height(&self, x: f64, z: f64) -> f64 {

@@ -2365,7 +2365,7 @@ fn drawn_against_felt_survey() {
         for k in 0..m {
             for i in 0..m {
                 let (x, z) = (x0 + (i as f64 + FX) * 0.5, z0 + (k as f64 + FZ) * 0.5);
-                let felt = t.height_at(x, z);
+                let felt = t.level_height(x, z, f64::INFINITY);
                 let Some((y, layer)) = grid.top(x, z, f64::INFINITY) else {
                     bare.0 += 1;
                     if felt > t.sea_level() + 0.03 {

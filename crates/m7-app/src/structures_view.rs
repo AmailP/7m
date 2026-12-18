@@ -468,7 +468,7 @@ fn group_bridge(
     let _ = (members, scene);
     let on_asphalt = |p: [f64; 2], y: f64| {
         matches!(
-            t.surface_near(p[0], p[1], y + 0.3).0,
+            t.surface_near_model(p[0], p[1], y + 0.3).0,
             m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
         )
     };
@@ -527,7 +527,7 @@ fn group_bridge(
                     >= 2;
             let gore = verge_cell
                 && (t
-                    .surface_near(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                    .surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
                     .1
                     .is_some_and(|h| t.gore_half_plane(h.road, c.x as f64, c.z as f64).is_some())
                     || t.enclosed_by_paving(c.x as f64, c.z as f64));
