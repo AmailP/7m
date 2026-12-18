@@ -375,10 +375,10 @@ pub fn cone_rise(fade: f32, along: f32) -> f32 {
 
 /// The HUD's gold (`hud`: the gear, the notes), for the start markers.
 const GOLD: [f32; 3] = [1.0, 0.85, 0.2];
-/// The same gold as a light (linear, brighter than white: over the sky or the ground
-/// it stays a glowing yellow through the tone mapping instead of a dull tint), and on
-/// the board's face.
-const GOLD_LIGHT: [f32; 3] = [2.2, 1.65, 0.0];
+/// The same gold as a light (linear, a little under white: a soft warm tint over the
+/// sky or the ground that the bloom barely spreads; at twice this it was a glaring shaft
+/// under the real sky, toned down at the owner's word), and on the board's face.
+const GOLD_LIGHT: [f32; 3] = [1.0, 0.72, 0.08];
 const GOLD_BOARD: [f32; 4] = [1.3, 0.98, 0.0, 1.0];
 /// The start marker's light: its radius and its height [m] (drawing choices: about a
 /// car's width across, tall enough to be seen over the lot's walls and the parked cars
@@ -430,7 +430,7 @@ fn beam_mesh(coarse: bool) -> Mesh {
                 let u = 2.0 * k as f32 / across as f32 - 1.0;
                 pos.push([x * u * BEAM_R, v * BEAM_H, z * u * BEAM_R]);
                 nor.push([-z, 0.0, x]);
-                col.push([1.0, 1.0, 1.0, 0.3 * up * (1.0 - u * u).powi(2)]);
+                col.push([1.0, 1.0, 1.0, 0.2 * up * (1.0 - u * u).powi(2)]);
             }
         }
         let w = across + 1;
