@@ -257,7 +257,7 @@ mod tests {
         world.insert_resource(WallClock(|| 0.0));
         world.insert_resource(Place::default());
         world.spawn((DirectionalLight::default(), Transform::default()));
-        let mut run = |w: &mut World| {
+        let run = |w: &mut World| {
             let id = w.register_system(update_sun);
             w.run_system(id).unwrap();
         };
