@@ -10,6 +10,9 @@
 //! or in `assets/scenes`). The hand-placed features come from the scene's feature file
 //! (`--features FILE`, default `crates/m7-scene/features/NAME.ron`, `bake::feature_file`);
 //! its parking rows are written beside the scene (`NAME.parking.json`) for the game.
+//! `--info FILE` describes a baked scene; `--osm-content DATA_DIR` prints the content
+//! checksums of a data folder's OSM files (`bake::input::osm_content`), as its
+//! `window.json` lists them under `osm_content`.
 //! `--lidar DIR` takes the lidar tiles from `DIR/dtm` and
 //! `DIR/dsm_first` instead of the folders `window.json` names. `--views DIR` also writes
 //! orthophoto views with the baked road edges, guard rails and railway drawn on top.
@@ -27,7 +30,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu|busa] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
+        println!("usage: m7-bake [--scene tusa-cefalu|busa] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
@@ -48,6 +51,23 @@ fn main() {
                 }
             }
             Err(e) => eprintln!("m7-bake: {e}"),
+        }
+        return;
+    }
+    if let Some(d) = opt("--osm-content") {
+        // The content checksums of a data folder's OSM files, as `osm_content` in its
+        // window.json lists them.
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&d)
+            .unwrap_or_else(|e| panic!("{d}: {e}"))
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("osm") && n.ends_with(".json")))
+            .collect();
+        files.sort();
+        for p in files {
+            match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).map_err(|e| e.to_string())) {
+                Ok(v) => println!("\"{}\": \"{:016x}\"", p.file_name().unwrap().to_string_lossy(), m7_scene::bake::input::osm_content(&v)),
+                Err(e) => eprintln!("m7-bake: {}: {e}", p.display()),
+            }
         }
         return;
     }

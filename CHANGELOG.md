@@ -25,6 +25,8 @@
   stray road-number tags, take a circle as a drivable area and start on a side street.
   The credits on the help card and in `SCENE-LICENCE.md` name the Autonomous Province of
   Trento's lidar (CC BY 4.0) beside the Tusa scene's sources.
+  `tools/fetch-data.sh busa` fetches its sources: the lidar and Copernicus tiles, and
+  OpenStreetMap as it was on the day the scene was made, which the baker verifies.
 - Road signs no longer stand on the carriageway where a junction's paving or a second
   lane left them no room at the edge of their road: they stand at the first clear ground
   to the right of their crossing, or are left out (bakes from now on).

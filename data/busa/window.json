@@ -1,0 +1,30 @@
+{
+ "crs": "EPSG:25832",
+ "origin_utm": [
+  642924.794967801,
+  5082920.048709922
+ ],
+ "origin_latlon": [
+  45.885,
+  10.842
+ ],
+ "bbox": [
+  640000,
+  5080000,
+  649000,
+  5089000
+ ],
+ "dem_px": 2.0,
+ "terrain": {
+  "cell": 2.0,
+  "format": "asc-utm",
+  "dtm": "pat/dtm",
+  "dsm": "pat/dsm_first"
+ },
+ "osm_content": {
+  "osm.json": "bf859ca4159e39e0",
+  "osm_extra.json": "67ddd04c942dc16d",
+  "osm_water.json": "603cfec5442cf01e",
+  "osm_water_rel.json": "56acb44cec0dea87"
+ }
+}

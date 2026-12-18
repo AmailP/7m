@@ -519,6 +519,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let t_start = std::time::Instant::now();
     let prog = |what: &str| eprintln!("m7-bake [{:7.1} s] {what}", t_start.elapsed().as_secs_f64());
     let mut m = input::read_manifest(dir)?;
+    input::check_osm_content(dir, &m)?;
     if let Some(l) = o.lidar {
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();

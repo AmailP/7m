@@ -18,12 +18,18 @@ controls.json
 /data/*
 !/data/ss113/
 !/data/tusa-cefalu/
+!/data/busa/
 /data/*/*
 # (the small OpenStreetMap extracts and the scene windows are kept: ODbL, a few MB)
 !/data/*/osm.json
 !/data/*/osm_extra.json
 !/data/*/window.json
 !/data/*/ortho.json
+# (busa: its OpenStreetMap files are tens of MB and are fetched by tools/fetch-data.sh
+# with the queries kept here)
+!/data/*/*.overpassql
+/data/busa/*.json
+!/data/busa/window.json
 
 # Baked real-road scenes (made from /data; kept out of the repository and the packages)
 /assets/scenes/

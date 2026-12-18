@@ -3,7 +3,7 @@
 # (see docs/real-roads.md, "Getting the scene data"). Every file is listed, with its size, sha256,
 # source and licence, in tools/data-manifest.txt.
 #
-#   tools/fetch-data.sh [options] tusa-cefalu|all
+#   tools/fetch-data.sh [options] tusa-cefalu|busa|all
 #
 #   --dry-run              list what would be fetched and the total size; no network
 #   --check                verify what is on disk (size and sha256); no network
@@ -13,6 +13,11 @@
 #                          folder holding tiles or archives (the Ministry's own download
 #                          zips work as they are), or an http(s):// or file:// URL of an
 #                          archive. May be given more than once.
+#
+# busa takes its OpenStreetMap data from the Overpass API, with the queries in
+# data/busa/*.overpassql: they ask for the map as it was when the scene was made. The
+# service is often busy: the script waits and tries again, and a later run takes up where
+# this one stopped. The baker checks what was fetched (osm_content in window.json).
 #
 # Files already present with the right size and checksum are skipped. Downloads go to
 # NAME.part beside the target and are renamed once size and sha256 match the manifest; a
@@ -48,10 +53,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 case "$scene" in
-    tusa-cefalu) scenes="$scene" ;;
-    all) scenes="tusa-cefalu" ;;
-    "") echo "fetch-data: which scene? tusa-cefalu or all" >&2; usage ;;
-    *) die "unknown scene '$scene' (known: tusa-cefalu, all)" ;;
+    tusa-cefalu|busa) scenes="$scene" ;;
+    all) scenes="tusa-cefalu busa" ;;
+    "") echo "fetch-data: which scene? tusa-cefalu, busa or all" >&2; usage ;;
+    *) die "unknown scene '$scene' (known: tusa-cefalu, busa, all)" ;;
 esac
 [ -f "$manifest" ] || die "$manifest is missing"
 
@@ -64,12 +69,23 @@ else
 fi
 size_of() { wc -c < "$1" | tr -d ' '; }
 human() { awk -v b="$1" 'BEGIN { if (b >= 1e6) printf "%.1f MB", b / 1e6; else printf "%.0f kB", b / 1e3 }'; }
-# 0 if FILE has the manifest's size and sha256.
-matches() { [ "$(size_of "$1")" = "$2" ] && [ "$(sha256 "$1")" = "$3" ]; }
+# 0 if FILE has the manifest's size and sha256. A file from the Overpass API (sha256 "-")
+# has neither: it is taken if it is a JSON document with elements and no error remark.
+matches() {
+    if [ "$3" = "-" ]; then
+        [ "$(head -c 1 "$1")" = "{" ] && grep -q '"elements"' "$1" && ! grep -q '"remark"' "$1"
+    else
+        [ "$(size_of "$1")" = "$2" ] && [ "$(sha256 "$1")" = "$3" ]
+    fi
+}
 
 # The files that are in git: without them the clone is incomplete, not the data.
 for s in $scenes; do
-    for f in window.json osm.json; do
+    case "$s" in
+        busa) in_git="window.json osm.overpassql osm_extra.overpassql osm_water.overpassql osm_water_rel.overpassql" ;;
+        *) in_git="window.json osm.json" ;;
+    esac
+    for f in $in_git; do
         [ -f "$root/data/$s/$f" ] || die "data/$s/$f is missing: it is in the repository (git checkout / git pull first)"
     done
 done
@@ -155,9 +171,11 @@ EOF
         printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s"
     done
     cat <<EOF
-Without the orthophoto tiles the bake takes the orthophoto measurements from
-crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The game also finds
-scenes in \$M7_SCENES/ or scenes/ in the user folder (see docs/manual.md, "Where your files live").
+Without the orthophoto tiles the tusa-cefalu bake takes the orthophoto measurements from
+crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The busa bake stops if
+an OpenStreetMap file is not what the scene was made from (osm_content in its window.json).
+The game also finds scenes in \$M7_SCENES/ or scenes/ in the user folder (see
+docs/manual.md, "Where your files live").
 EOF
 }
 
@@ -184,6 +202,7 @@ if [ "$mode" = dry ]; then
             IFS=$'\t' read -r path bytes sha need src <<< "$r"
             case "$src" in
                 manual:*) how=$([ ${#archives[@]} -gt 0 ] && echo "from --lidar-archive" || echo "lidar: needs --lidar-archive") ;;
+                overpass:*) how="Overpass API, query ${src#overpass:}" ;;
                 *) how=${src%%\?*} ;;
             esac
             printf '  %-72s %9s  %s\n' "$path" "$(human "$bytes")" "$how"
@@ -237,10 +256,33 @@ download() { # url dest bytes sha need
     fi
 }
 
+# A file from the Overpass API: the query file sent as it is. The public service turns
+# requests away when it is busy (an error page, or a remark in the answer): wait and try
+# again, eight times over about nine minutes.
+overpass_api=${M7_OVERPASS:-https://overpass-api.de/api/interpreter}
+overpass() { # query-file dest
+    local part="$2.part" try
+    mkdir -p "$(dirname "$2")" || return 1
+    echo "fetching ${2#$root/} from the Overpass API (query ${1#$root/})"
+    for try in 1 2 3 4 5 6 7 8; do
+        if curl -sS --connect-timeout 30 --max-time 900 -A "$ua" --data-urlencode "data@$1" -o "$part" "$overpass_api" && matches "$part" - -; then
+            mv "$part" "$2"
+            return 0
+        fi
+        [ "$try" = 8 ] && break
+        echo "  the service is busy or failed (try $try of 8); waiting $((try * 15)) s"
+        sleep $((try * 15))
+    done
+    rm -f "$part"
+    echo "  no answer from the Overpass API: run the script again later (what is fetched is kept)" >&2
+    return 1
+}
+
 for r in ${missing[@]+"${missing[@]}"}; do
     IFS=$'\t' read -r path bytes sha need src <<< "$r"
     case "$src" in
         manual:*) continue ;;
+        overpass:*) overpass "$root/${src#overpass:}" "$root/$path" || failed=$((failed + 1)) ;;
         http://*|https://*|file://*) download "$src" "$root/$path" "$bytes" "$sha" "$need" || failed=$((failed + 1)) ;;
     esac
 done

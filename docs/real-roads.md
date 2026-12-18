@@ -335,17 +335,43 @@ baked; it is not published and not in the packages.
   default, `"geotiff-geographic"`, is the national lidar's tiles). The baker averages the
   0.5 m cells onto the scene's 2 m grid: each node is the mean of the 16 cells of its
   2 x 2 m block (`crates/m7-scene/src/ascgrid.rs`), a plain mean with no filter.
-- `osm.json`, `osm_extra.json`: OpenStreetMap extracts of the window (ODbL), made like
-  Tusa's. They are 54 MB as fetched and not in the repository yet.
-- `osm_water.json`: OpenStreetMap's water areas (`natural=water`, ways and multipolygon
-  relations with their geometry, shorelines over 300 m) over the whole panorama, 73 x 73 km
-  (ODbL, 4 MB, not in the repository yet). Without the file a scene has no lakes.
+- `osm.json`, `osm_extra.json`: OpenStreetMap's roads, buildings, land cover, waterways and
+  sign nodes of the window (ODbL), 54 MB.
+- `osm_water.json`, `osm_water_rel.json`: OpenStreetMap's water areas (`natural=water`,
+  shorelines over 300 m) over the whole panorama, 73 x 73 km: the ways in the first, the
+  multipolygon relations (the large lakes) with their members' geometry in the second
+  (ODbL, 4 MB; asked for together they are too heavy a request for the public service).
+  Without them a scene has no lakes.
 - The panorama: Copernicus GLO-30 tiles N45 and N46, E010 and E011 in
   `data/panorama/copernicus/`.
 - No orthophotos: widths come from OSM tags and class defaults, the ground cover from
   OSM areas and the lidar canopy.
 
-`tools/fetch-data.sh` does not know this scene yet.
+**Getting the data.** A clone has `data/busa/window.json` and four Overpass queries,
+`data/busa/*.overpassql`; everything else is fetched:
+
+```sh
+tools/fetch-data.sh --dry-run busa   # what is missing, from where, how big (no network)
+tools/fetch-data.sh busa             # 656 files, 4.6 GB
+tools/fetch-data.sh --check busa     # verify what is on disk (no network)
+```
+
+The lidar and Copernicus tiles are direct downloads, each checked against its size and
+SHA-256 in `tools/data-manifest.txt`. The OpenStreetMap files come from the Overpass API,
+where each query carries a `date`: the service answers with the map as it was then (16 and
+17 December 2026, when the scene was made), not as it is today, so the scene's settings
+(way numbers, places) keep meaning what they meant. The public service is often busy: the
+script waits and tries again, eight times over about nine minutes a file, and a later run
+takes up where it stopped (`M7_OVERPASS=URL` names another instance, which must keep the
+map's history). The service does not give the same bytes twice (the order of an object's
+tags varies, the header carries the time of the request), so these files have no SHA-256:
+the baker checks their content, whatever its order, against the checksums in
+`window.json` (`osm_content`) and stops if a file holds anything else. `m7-bake
+--osm-content data/busa` prints those checksums; to bake from the map of another day,
+change the dates in the queries and the checksums in `window.json`.
+
+The bake is deterministic: from this data and the commit a scene was published from it
+gives that scene's bytes (compare the SHA-256 in its release notes).
 
 **Scene settings** (`bake/spec.rs`, `BUSA`). Four things the Tusa scene did not need:
 

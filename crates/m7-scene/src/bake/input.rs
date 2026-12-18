@@ -25,6 +25,10 @@ pub struct Manifest {
     pub pano_dir: String,
     /// How the terrain and surface model tiles are stored.
     pub terrain_format: TerrainFormat,
+    /// What the OSM files of the data folder must hold: (file, [`osm_content`] checksum),
+    /// from `osm_content` in `window.json`. Empty: not checked (files kept in the
+    /// repository).
+    pub osm_content: Vec<(String, u64)>,
 }
 
 /// The kinds of lidar tiles the baker reads (`terrain.format` in `window.json`).
@@ -75,7 +79,14 @@ pub fn read_manifest(dir: &Path) -> Result<Manifest, String> {
         Some("asc-utm") => TerrainFormat::AscUtm,
         Some(f) => return Err(format!("window.json: unknown terrain format '{f}' (geotiff-geographic, asc-utm)")),
     };
-    Ok(Manifest { zone, origin_utm: [o[0], o[1]], origin_latlon: [ll[0], ll[1]], bbox: [bb[0], bb[1], bb[2], bb[3]], tiles, ortho_px, cell, dtm_dir, dsm_dir, pano_dir, terrain_format })
+    let mut osm_content = Vec::new();
+    if let Some(o) = v["osm_content"].as_object() {
+        for (file, sum) in o {
+            let sum = sum.as_str().and_then(|x| u64::from_str_radix(x, 16).ok()).ok_or(format!("window.json: osm_content of {file} is not a hexadecimal checksum"))?;
+            osm_content.push((file.clone(), sum));
+        }
+    }
+    Ok(Manifest { zone, origin_utm: [o[0], o[1]], origin_latlon: [ll[0], ll[1]], bbox: [bb[0], bb[1], bb[2], bb[3]], tiles, ortho_px, cell, dtm_dir, dsm_dir, pano_dir, terrain_format, osm_content })
 }
 
 /// An OSM way projected to the local frame.
@@ -111,6 +122,75 @@ fn tags_of(e: &serde_json::Value) -> Vec<(String, String)> {
         e["tags"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
     tags.sort();
     tags
+}
+
+/// A checksum of what an Overpass JSON document holds: its elements with their type, id,
+/// tags, positions and members, whatever the order of the elements and of the tags in
+/// them and whatever the document's header says. (The Overpass API gives the same data
+/// for a query with a `date`, but not always with the tags in the same order, and its
+/// header carries the time of the request: the file's own bytes cannot be checked.)
+pub fn osm_content(v: &serde_json::Value) -> u64 {
+    fn text(out: &mut Vec<u8>, s: &str) {
+        out.extend_from_slice(s.as_bytes());
+        out.push(0);
+    }
+    fn points(out: &mut Vec<u8>, g: &serde_json::Value) {
+        for q in g.as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            match (q["lat"].as_f64(), q["lon"].as_f64()) {
+                (Some(lat), Some(lon)) => {
+                    out.push(1);
+                    out.extend_from_slice(&lat.to_bits().to_le_bytes());
+                    out.extend_from_slice(&lon.to_bits().to_le_bytes());
+                }
+                _ => out.push(0),
+            }
+        }
+        out.push(2);
+    }
+    let mut parts: Vec<(String, u64, Vec<u8>)> = Vec::new();
+    for e in v["elements"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let (kind, id) = (e["type"].as_str().unwrap_or("").to_string(), e["id"].as_u64().unwrap_or(0));
+        let mut b = Vec::new();
+        text(&mut b, &kind);
+        b.extend_from_slice(&id.to_le_bytes());
+        for (k, val) in tags_of(e) {
+            text(&mut b, &k);
+            text(&mut b, &val);
+        }
+        b.push(3);
+        points(&mut b, &serde_json::json!([{ "lat": e["lat"], "lon": e["lon"] }]));
+        points(&mut b, &e["geometry"]);
+        for m in e["members"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            text(&mut b, m["type"].as_str().unwrap_or(""));
+            b.extend_from_slice(&m["ref"].as_u64().unwrap_or(0).to_le_bytes());
+            text(&mut b, m["role"].as_str().unwrap_or(""));
+            points(&mut b, &m["geometry"]);
+        }
+        parts.push((kind, id, b));
+    }
+    parts.sort();
+    crate::format::fnv1a(&parts.into_iter().flat_map(|p| p.2).collect::<Vec<u8>>())
+}
+
+/// Check the OSM files of a data folder against the checksums its `window.json` lists
+/// (`Manifest::osm_content`): a file fetched from the Overpass API holds the map as it was
+/// at the date in its query only if the query was not changed and the service kept its
+/// history. An error names the file and both sums.
+pub fn check_osm_content(dir: &Path, m: &Manifest) -> Result<(), String> {
+    for (file, want) in &m.osm_content {
+        let p = dir.join(file);
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e} (tools/fetch-data.sh fetches it)", p.display()))?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+        let got = osm_content(&v);
+        if got != *want {
+            return Err(format!(
+                "{}: its content ({} elements, checksum {got:016x}) is not what the scene is made from ({want:016x} in window.json): fetch it again with tools/fetch-data.sh, or bake from other data by taking osm_content out of window.json",
+                p.display(),
+                v["elements"].as_array().map_or(0, |a| a.len())
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The OSM data of a scene: `osm.json` (roads, railway, coastline) and, if present,
@@ -208,21 +288,27 @@ fn join_rings(mut pieces: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
     rings
 }
 
-/// The water areas of a scene, from `osm_water.json` if the data folder has one (Overpass
-/// JSON with `out geom`: ways and relations tagged `natural=water`, over the whole
-/// panorama): rings in the local frame. Sorted by OSM id (relations after ways).
+/// The water areas of a scene, from `osm_water.json` and `osm_water_rel.json` where the
+/// data folder has them (Overpass JSON with `out geom`: ways and relations tagged
+/// `natural=water`, over the whole panorama; in one file or, to keep each request light,
+/// the ways in the first and the relations in the second): rings in the local frame.
+/// Sorted by OSM id (relations after ways), each once.
 pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, String> {
-    let p = dir.join("osm_water.json");
-    if !p.exists() {
-        return Ok(Vec::new());
-    }
-    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     let line = |g: &serde_json::Value| -> Vec<[f64; 2]> {
         g.as_array().map(|g| g.iter().filter_map(|q| Some(frame.latlon_to_local(q["lat"].as_f64()?, q["lon"].as_f64()?))).collect()).unwrap_or_default()
     };
     let mut out = Vec::new();
-    for e in v["elements"].as_array().ok_or(format!("{}: no elements", p.display()))? {
+    let mut elements: Vec<serde_json::Value> = Vec::new();
+    for file in ["osm_water.json", "osm_water_rel.json"] {
+        let p = dir.join(file);
+        if !p.exists() {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+        elements.append(v["elements"].as_array_mut().ok_or(format!("{}: no elements", p.display()))?);
+    }
+    for e in &elements {
         let tags = tags_of(e);
         let tag = |k: &str| tags.iter().find(|t| t.0 == k).map(|t| t.1.clone()).unwrap_or_default();
         if tag("natural") != "water" {
@@ -248,6 +334,7 @@ pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, Stri
         }
     }
     out.sort_by_key(|(rel, w)| (*rel, w.id));
+    out.dedup_by_key(|(rel, w)| (*rel, w.id));
     Ok(out.into_iter().map(|(_, w)| w).collect())
 }
 
@@ -514,5 +601,38 @@ impl OrthoTiles {
 
     pub fn is_empty(&self) -> bool {
         self.tiles.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod osm_content_tests {
+    use super::*;
+
+    /// The checksum is of the content: not of the order of the elements, of the tags in
+    /// them, or of the header; a moved point, a changed tag or a lost member changes it.
+    #[test]
+    fn content_checksum_ignores_order_and_header() {
+        let a: serde_json::Value = serde_json::from_str(
+            r#"{"generator":"x","osm3s":{"timestamp_osm_base":"2026-12-16T22:18:09Z"},"elements":[
+            {"type":"way","id":7,"tags":{"highway":"primary","name":"Via Cappuccini","surface":"asphalt"},"geometry":[{"lat":45.0,"lon":10.0},{"lat":45.001,"lon":10.0}]},
+            {"type":"node","id":3,"lat":45.5,"lon":10.5,"tags":{"place":"town"}},
+            {"type":"relation","id":9,"tags":{"natural":"water"},"members":[{"type":"way","ref":11,"role":"outer","geometry":[{"lat":45.0,"lon":10.0},{"lat":45.1,"lon":10.0}]}]}]}"#,
+        )
+        .unwrap();
+        let b: serde_json::Value = serde_json::from_str(
+            r#"{"generator":"y","osm3s":{"timestamp_osm_base":"2026-12-18T07:23:42Z"},"elements":[
+            {"type":"relation","id":9,"members":[{"type":"way","ref":11,"role":"outer","geometry":[{"lat":45.0,"lon":10.0},{"lat":45.1,"lon":10.0}]}],"tags":{"natural":"water"}},
+            {"type":"node","id":3,"tags":{"place":"town"},"lon":10.5,"lat":45.5},
+            {"type":"way","id":7,"tags":{"surface":"asphalt","name":"Via Cappuccini","highway":"primary"},"geometry":[{"lat":45.0,"lon":10.0},{"lat":45.001,"lon":10.0}]}]}"#,
+        )
+        .unwrap();
+        let sum = osm_content(&a);
+        assert_eq!(osm_content(&b), sum);
+        for (from, to) in [("45.001", "45.002"), ("asphalt", "sett"), ("\"role\":\"outer\"", "\"role\":\"inner\""), ("\"id\":7", "\"id\":8"), ("10.5", "10.6")] {
+            let text = serde_json::to_string(&a).unwrap();
+            assert!(text.contains(from), "{from}");
+            let c: serde_json::Value = serde_json::from_str(&text.replacen(from, to, 1)).unwrap();
+            assert_ne!(osm_content(&c), sum, "{from} -> {to}");
+        }
     }
 }
