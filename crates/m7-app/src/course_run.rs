@@ -827,9 +827,6 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
     let own = run.is_some();
     if let Some(run) = run {
         run.reset();
-        if let Some((_, _, tag)) = spot {
-            run.past_end(course, tag);
-        }
     }
     // Not a jump: the run goes on. Its grace timer (the car out of its place) starts
     // again only when the car was put back in the run's own place: a run elsewhere keeps
@@ -1165,7 +1162,7 @@ mod tests {
         assert!(r.run.is_none());
         // On the circuit: a run, waiting for the line.
         let c = crate::circuit::Circuit::new();
-        let (p, yaw) = c.start("circuit-hill").unwrap();
+        let (p, yaw) = c.start("circuit-climb").unwrap();
         sim.teleport(p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -1212,7 +1209,7 @@ mod tests {
     #[test]
     fn a_car_change_in_place_ends_the_run() {
         use crate::cars::CarKind;
-        for at in ["circuit-hill", "yard-slalom"] {
+        for at in ["circuit-climb", "yard-slalom"] {
             let mut sim = crate::sim::Sim::new();
             let mut r = runs();
             sim.place(at).unwrap();

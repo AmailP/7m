@@ -282,8 +282,8 @@ pub struct Layout {
     pub cones: Vec<[f64; 2]>,
     /// Slalom cone positions are the first `slalom_cones` entries of `cones`.
     pub slalom_cones: usize,
-    /// The lot's own cones are the first `lot_cones` entries of `cones` (the circuit's
-    /// and the yard's follow).
+    /// The lot's own cones are the first `lot_cones` entries of `cones` (the yard's
+    /// follow; the circuit has none).
     pub lot_cones: usize,
     pub circle_centre: [f64; 2],
     pub circle_radius: f64,
@@ -578,7 +578,7 @@ impl Layout {
                 kind: ObstacleKind::Wall,
             });
         }
-        // The circuit's start/finish posts and cones; the yard's cones and parked cars
+        // The circuit's start/finish posts; the yard's cones and parked cars
         // (after every cone and obstacle of the lot's own).
         let circuit = crate::circuit::Circuit::shared();
         for &c in &circuit.posts {
@@ -591,7 +591,6 @@ impl Layout {
             });
         }
         l.lot_cones = l.cones.len();
-        l.cones.extend(circuit.cones.iter().copied());
         let yard = crate::test_yard::TestYard::shared();
         l.cones.extend(yard.cones.iter().copied());
         for &(c, yaw) in &yard.parked {
@@ -616,8 +615,19 @@ impl Layout {
                 kind: ObstacleKind::ParkedCar,
             });
         }
+        // What stands solid on the Scrub Loop's land (trees, rocks, the rail, the hut):
+        // after every obstacle there was before them, so those keep their places.
+        for &shape in &circuit.solids {
+            l.obstacles.push(Obstacle {
+                shape,
+                kind: match shape {
+                    Shape::Circle { .. } => ObstacleKind::Pole,
+                    _ => ObstacleKind::Wall,
+                },
+            });
+        }
         // The named start points (`--at`): the training area's (`offroad`, `ramp-20`,
-        // ...), the Scrub Loop's (`circuit`, `circuit-hill`, ...) and the Test Yard's
+        // ...), the Scrub Loop's (`circuit`, `circuit-climb`, ...) and the Test Yard's
         // (`yard`, `yard-park`, ...).
         let area = crate::training::Area::shared();
         l.starts = area
