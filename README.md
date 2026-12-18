@@ -29,7 +29,9 @@ moves the hour.
 
 Version 0.2.1 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
 64-bit Windows. Every package includes the Castel di Tusa to Cefalù road scene (credits
-and licence: `SCENE-LICENCE.md`).
+and licence: `SCENE-LICENCE.md`). From the next release the packages also carry a second
+road scene, still in the making: the Busa between Riva del Garda and Arco on Lake Garda
+(about 86 MB more).
 
 ### macOS
 
@@ -69,7 +71,7 @@ or try to open 7m, then go to System Settings > Privacy & Security and choose
 ### Windows
 
 Unzip `7m-0.2.1-windows-x86_64.zip` anywhere and run `7m.exe` from the unzipped folder
-(keep the `assets` folder beside it: the road scene is in there). Windows 10 or 11 with a
+(keep the `assets` folder beside it: the road scenes are in there). Windows 10 or 11 with a
 DirectX 12 or Vulkan graphics driver is needed.
 
 The program is not signed, so SmartScreen may show "Windows protected your PC" on the

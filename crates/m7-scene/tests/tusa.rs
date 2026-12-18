@@ -845,11 +845,11 @@ fn village_dead_ends_and_turning_room() {
 /// more than 0.3 m over the formation edge within 0.3 m of it where no wall stands there,
 /// (b) no slope over 60 degrees in the 10 m band beside a street (0.5 m steps across) away
 /// from walls (1 m), building footprints (1 m) and other roads' formations and junction
-/// patches. Prints the counts and the worst places. The released scene pack (`scenes-2`)
-/// was baked while the natural ground between the 2 m nodes was bilinear; it is now the
-/// terrain mesh's triangles (`SceneTerrain::natural`), which leaves three places at the
-/// limits (0.30 m, 60-61 degrees) the bake's steep-face pass has not seen: `SLACK` until
-/// the next bake.
+/// patches. Prints the counts and the worst places. Scene pack 2 was baked while the
+/// natural ground between the 2 m nodes was bilinear and left three places at the limits
+/// (0.30 m, 60-61 degrees); the bake of scene pack 3, on the terrain mesh's triangles
+/// (`SceneTerrain::natural`), still leaves one edge point at 0.30 m (a service street at
+/// x 9750, z 1471): hence `SLACK`.
 #[test]
 fn village_ground_beside_streets() {
     const SLACK: (f64, f64) = (0.02, 2.0);

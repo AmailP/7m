@@ -176,6 +176,14 @@ tests first and follow them.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
   never deletes or overwrites what is there. Data whose licence the owner has not cleared
   is not fetched, used or redistributed.
+- The raw data is kept in one folder outside every checkout, one subfolder per scene
+  beside `panorama/`, and the baker is given that folder (`m7-bake ... <folder>/<scene>`),
+  so every branch and worktree bakes the same inputs without the network. A checkout's
+  `data/` only links there. The small inputs tracked in git (`window.json`, `osm*.json`,
+  `ortho.json`) are the reference: the copies in the folder must match the branch being
+  baked.
+- Every scene in the scene list is baked for a release: the scene pack and every release
+  package carry all of them, baked from the same commit.
 - Baked scene files are not in the repository. They are assets of a `scenes-N` GitHub
   release, listed with their checksums in `packaging/scenes.txt`, and
   `scripts/fetch-scenes.sh` downloads them into `assets/scenes/`. After a rebake: upload
