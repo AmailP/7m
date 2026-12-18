@@ -68,6 +68,22 @@ impl AreaShape {
         AreaShape { name: name.to_string(), polys, edges, grow }
     }
 
+    /// A circle of `radius` round `centre` (a 72-sided polygon inscribed in it), for a
+    /// town with no land-use polygons (`spec::Outline::Circle`).
+    pub fn circle(name: &str, centre: P2, radius: f64, grow: f64) -> AreaShape {
+        let ring: Vec<P2> = (0..72)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / 72.0;
+                [centre[0] + radius * a.cos(), centre[1] + radius * a.sin()]
+            })
+            .collect();
+        let bb = [centre[0] - radius, centre[0] + radius, centre[1] - radius, centre[1] + radius];
+        let mut closed = ring.clone();
+        closed.push(ring[0]);
+        let edges = super::index::SegIndex::new(vec![closed], 32.0);
+        AreaShape { name: name.to_string(), polys: vec![(ring, bb)], edges, grow }
+    }
+
     pub fn contains(&self, p: P2) -> bool {
         self.polys.iter().any(|(r, bb)| p[0] >= bb[0] && p[0] <= bb[1] && p[1] >= bb[2] && p[1] <= bb[3] && super::features::inside(r, p)) || self.edges.within(p, self.grow)
     }
@@ -321,10 +337,10 @@ pub struct Gap {
 /// entered with), within the one-way rules, until a way with the number is reached again.
 /// Loose ends whose number leaves the node walk against the traffic, so both directions
 /// of a one-way pair are found. Returns the network of all candidate ways and the walks.
-pub fn bridge_gaps(ways: &[Way], route_ref: &str) -> (Net, Vec<Gap>) {
+pub fn bridge_gaps(ways: &[Way], route_ref: &str, skip: &[u64]) -> (Net, Vec<Gap>) {
     let pick: Vec<usize> = (0..ways.len()).filter(|&i| ways[i].tag("highway").is_some_and(is_link_class) && ways[i].tag("area").is_none()).collect();
     let net = Net::new(ways, &pick);
-    let is_ref = |ei: usize| ways[net.edges[ei].way].tag("ref") == Some(route_ref);
+    let is_ref = |ei: usize| ways[net.edges[ei].way].tag("ref") == Some(route_ref) && !skip.contains(&ways[net.edges[ei].way].id);
     let is_ring = |ei: usize| ways[net.edges[ei].way].tag("junction").is_some_and(|j| j == "roundabout" || j == "circular");
     // Components of the numbered network.
     let n = net.nodes.len();
@@ -484,13 +500,14 @@ pub fn bridge_gaps(ways: &[Way], route_ref: &str) -> (Net, Vec<Gap>) {
 
 /// Find the route along the ways tagged `ref = route_ref` (and the walks bridging its gaps,
 /// see [`bridge_gaps`]): the two ends farthest apart, joined by the shortest path allowed by
-/// the one-way tags in each direction.
-pub fn route(ways: &[Way], route_ref: &str) -> Result<(Route, Vec<Gap>), String> {
-    let refs: Vec<usize> = (0..ways.len()).filter(|&i| ways[i].tag("ref") == Some(route_ref) && ways[i].tag("highway").is_some()).collect();
+/// the one-way tags in each direction. Ways in `skip` (`Spec::route_skip`) do not count as
+/// carrying the number.
+pub fn route(ways: &[Way], route_ref: &str, skip: &[u64]) -> Result<(Route, Vec<Gap>), String> {
+    let refs: Vec<usize> = (0..ways.len()).filter(|&i| ways[i].tag("ref") == Some(route_ref) && ways[i].tag("highway").is_some() && !skip.contains(&ways[i].id)).collect();
     if refs.is_empty() {
         return Err(format!("no OSM ways with ref={route_ref}"));
     }
-    let (full, gaps) = bridge_gaps(ways, route_ref);
+    let (full, gaps) = bridge_gaps(ways, route_ref, skip);
     // The numbered ways plus the bridging pieces (cut to the walked edges).
     let mut pieces: Vec<Way> = refs.iter().map(|&i| ways[i].clone()).collect();
     let mut seen = std::collections::BTreeSet::new();
@@ -578,6 +595,8 @@ pub struct LinkLine {
     pub street: bool,
     /// Path distance from the route along the real lengths (build order of the streets).
     pub order: f64,
+    /// Length of the line on an arm (`ArmBox`) [m].
+    pub arm: f64,
     /// Station ranges along `pts` and the index (into the `ways` given) of their OSM way.
     pub parts: Vec<(f64, f64, usize)>,
     /// Steepest gradient its profile may have (`None`: the street default): the ways named
@@ -585,12 +604,51 @@ pub struct LinkLine {
     pub max_grade: Option<f64>,
 }
 
+/// A numbered road built whole between two places (`spec::Arm`): the stretch of the ways
+/// carrying its number between the places is followed whatever its distance from the route.
+pub struct ArmEnds {
+    pub name: String,
+    pub road_ref: String,
+    /// The two places, in the local frame.
+    pub ends: [P2; 2],
+}
+
+/// An edge lies between an arm's two places when going through it lengthens the way from
+/// one to the other, along the numbered ways only, by no more than this [m]: the other
+/// carriageway of a divided stretch and the far half of a roundabout are part of the arm.
+const ARM_SLACK: f64 = 150.0;
+
+impl ArmEnds {
+    fn carries(&self, w: &Way) -> bool {
+        w.tag("ref").is_some_and(|r| r.split(';').any(|x| x.trim() == self.road_ref))
+    }
+
+    /// The edges of `net` on the arm: those of the ways carrying its number (alone or in a
+    /// `;` list) that lie between the numbered nodes nearest its two places (see
+    /// `ARM_SLACK`). None when the number does not run from one to the other.
+    pub fn edges(&self, net: &Net, ways: &[Way]) -> Option<Vec<bool>> {
+        let on: Vec<bool> = net.edges.iter().map(|e| self.carries(&ways[e.way])).collect();
+        let nearest = |p: P2| (0..net.nodes.len()).filter(|&v| net.adj[v].iter().any(|&e| on[e])).min_by(|&a, &b| dist(net.nodes[a], p).total_cmp(&dist(net.nodes[b], p)));
+        let (a, b) = (nearest(self.ends[0])?, nearest(self.ends[1])?);
+        let along = |e: usize, _: bool| on[e];
+        let (da, _) = net.dijkstra(a, &along);
+        let (db, _) = net.dijkstra(b, &along);
+        if !da[b].is_finite() {
+            return None;
+        }
+        Some((0..net.edges.len()).map(|ei| {
+            let e = &net.edges[ei];
+            on[ei] && (da[e.a] + e.len + db[e.b]).min(da[e.b] + e.len + db[e.a]) <= da[b] + ARM_SLACK
+        }).collect())
+    }
+}
+
 /// Steepest gradient of a way named in the spec (`Spec::streets`).
 pub const NAMED_MAX_GRADE: f64 = 0.12;
 
 /// Links and side roads connected to the route near `centre` (within `near` of it),
 /// followed up to path distance `reach` from the route.
-pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64]) -> Vec<LinkLine> {
+pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64], arms: &[ArmEnds]) -> Result<Vec<LinkLine>, String> {
     let route_ids: Vec<u64> = route.ways.clone();
     let in_area = |p: P2| areas.iter().any(|a| a.contains(p));
     // Streets inside an area, then streets sharing a node with those (leaving the area).
@@ -636,6 +694,16 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         })
         .collect();
     let inside_node: Vec<bool> = (0..net.nodes.len()).map(|v| net.adj[v].iter().any(|&e| ins[e] && !is_route(e))).collect();
+    // Edges of an arm, and edges that cost nothing: inside an area or on an arm (the reach
+    // counts from an arm as it does from the route).
+    let mut arm = vec![false; net.edges.len()];
+    for a in arms {
+        let on = a.edges(&net, ways).ok_or(format!("arm {} {}: no ways with that number run from one of its places to the other", a.road_ref, a.name))?;
+        for (x, y) in arm.iter_mut().zip(on) {
+            *x |= y;
+        }
+    }
+    let free: Vec<bool> = (0..net.edges.len()).map(|e| ins[e] || arm[e]).collect();
     let route_node: Vec<bool> = (0..net.nodes.len()).map(|v| net.adj[v].iter().any(|&e| is_route(e))).collect();
     // Multi-source Dijkstra from route nodes near the centre line, over link edges.
     let close = |p: P2| centre.iter().step_by(4).any(|q| dist(*q, p) < near);
@@ -659,7 +727,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             }
             let e = &net.edges[ei];
             let v = if e.a == u { e.b } else { e.a };
-            let nd = dd + if ins[ei] { 0.0 } else { e.len };
+            let nd = dd + if free[ei] { 0.0 } else { e.len };
             if nd < d[v] && !route_node[v] {
                 d[v] = nd;
                 heap.push((nd, v));
@@ -819,15 +887,15 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         // structure's far end (a barrier inside a tunnel, near the far portal).
         let mut cut = None;
         // Along the line, the inside of an area costs nothing.
-        let cost_end = d_start + segs.iter().filter(|s| !ins[s.0]).map(|s| s.2 - s.1).sum::<f64>();
+        let cost_end = d_start + segs.iter().filter(|s| !free[s.0]).map(|s| s.2 - s.1).sum::<f64>();
         // (a way named in the spec is built whole)
         let named_chain = segs.iter().all(|s| named[net.edges[s.0].way]);
         if cost_end > reach && !named_chain {
             let mut c = reach - d_start;
-            if segs.iter().any(|s| ins[s.0]) {
+            if segs.iter().any(|s| free[s.0]) {
                 let mut acc = d_start;
                 for &(ei, a, b) in &segs {
-                    if ins[ei] {
+                    if free[ei] {
                         continue;
                     }
                     if acc + (b - a) > reach {
@@ -860,6 +928,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             cut,
             street,
             order,
+            arm: segs.iter().filter(|s| arm[s.0]).map(|s| s.2 - s.1).sum(),
             parts: segs.iter().map(|&(ei, a, b)| (a, b, net.edges[ei].way)).collect(),
             max_grade: named_chain.then_some(NAMED_MAX_GRADE),
         });
@@ -875,5 +944,41 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             }
         })
     });
-    out
+    Ok(out)
+}
+
+#[cfg(test)]
+mod arm_tests {
+    use super::*;
+
+    /// An arm is the numbered road between its two places: both carriageways of a divided
+    /// stretch, not the road beyond the places, not a road with another number.
+    #[test]
+    fn an_arm_is_its_road_between_its_places() {
+        let way = |id: u64, r: &str, pts: &[P2]| Way { id, tags: vec![("highway".into(), "primary".into()), ("ref".into(), r.into())], pts: pts.to_vec() };
+        let ways = vec![
+            // West of the first place, the stretch between the places (bowing 400 m north,
+            // with a divided part), east of the second place.
+            way(1, "SS240", &[[-500.0, 0.0], [0.0, 0.0]]),
+            way(2, "SS240", &[[0.0, 0.0], [300.0, -400.0], [600.0, 0.0]]),
+            way(3, "SS240;SS249", &[[600.0, 0.0], [700.0, -8.0], [800.0, 0.0]]),
+            way(4, "SS249; SS240", &[[600.0, 0.0], [700.0, 8.0], [800.0, 0.0]]),
+            way(5, "SS240", &[[800.0, 0.0], [1000.0, 0.0]]),
+            way(6, "SS240", &[[1000.0, 0.0], [1500.0, 0.0]]),
+            // Other numbers leaving it.
+            way(7, "SS240dir", &[[300.0, -400.0], [300.0, -900.0]]),
+            way(8, "SS249", &[[800.0, 0.0], [800.0, 500.0]]),
+        ];
+        let pick: Vec<usize> = (0..ways.len()).collect();
+        let net = Net::new(&ways, &pick);
+        let arm = ArmEnds { name: "a".into(), road_ref: "SS240".into(), ends: [[5.0, 10.0], [995.0, -10.0]] };
+        let on = arm.edges(&net, &ways).unwrap();
+        let ids: std::collections::BTreeSet<u64> = (0..net.edges.len()).filter(|&e| on[e]).map(|e| ways[net.edges[e].way].id).collect();
+        assert_eq!(ids.into_iter().collect::<Vec<_>>(), [2, 3, 4, 5]);
+        // A number that does not join the two places.
+        let none = ArmEnds { name: "n".into(), road_ref: "SS240dir".into(), ends: [[0.0, 0.0], [1000.0, 0.0]] };
+        assert!(none.edges(&net, &ways).is_some_and(|on| on.iter().filter(|x| **x).count() <= 1));
+        let gone = ArmEnds { name: "g".into(), road_ref: "SS1".into(), ends: [[0.0, 0.0], [1000.0, 0.0]] };
+        assert!(gone.edges(&net, &ways).is_none());
+    }
 }

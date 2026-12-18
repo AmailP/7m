@@ -9,6 +9,9 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
+A second scene is in the making and not in the scene pack yet: `busa`, the plain at the
+head of Lake Garda between Riva del Garda and Arco (see [The Busa](#the-busa-in-the-making)).
+
 It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
 (about 69 MB); the game only ever reads that file. Start with
 `7m --scene tusa-cefalu`, or press N in the game to switch between the parking lot and
@@ -251,7 +254,8 @@ setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the 
 yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
-refuses a v7 file); the game still reads v3 files.
+refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making));
+the game still reads v3 files.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
@@ -299,6 +303,174 @@ The baked scenes and the raw data are kept out of the repository (`/data/` and
 downloads it into `assets/scenes/` (it never overwrites a scene you baked yourself). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
+
+## The Busa (in the making)
+
+`busa` is the first stage of a larger scene round the north end of Lake Garda: the SS45bis
+from where it leaves the lake-side tunnels south of Riva del Garda, round the town through
+the Galleria Englo, along Via Sant'Andrea and Via Santa Caterina, round Arco on its bypass
+and north towards Dro, 10.1 km between the end barriers, with the streets of Riva's centre
+(104 streets, 6.7 km) and the lake road from Riva to Torbole: the SS240 from Riva's Largo
+Bensheim roundabout along the shore (Viale Rovereto), through the two tunnels under the
+foot of Monte Brione (109 and 246 m), along Via Gardesana, over the Sarca and through
+Torbole to the roundabout where the east shore road leaves it, 4.0 km. From there the
+SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Nago, 2.1 km,
+and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
+bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
+club on the lake shore, facing north. `7m --scene busa` starts there once the scene is
+baked; it is not in the scene pack or the packages.
+
+**Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
+
+- Terrain: the Autonomous Province of Trento's lidar survey "LiDAR PAT 2014 / 2018"
+  (flown 2013 to 2015, completed in 2018; ETRF2000, heights on the ITALGEO 2005 geoid;
+  stated accuracy 0.25 m in height and 0.5 m in position), the terrain model (DTM) and
+  the first-return surface model (DSM First), CC BY 4.0, credit "Provincia Autonoma di
+  Trento". 324 tiles of each, 4.4 GB, from the province's download folders
+  (`https://siatservices.provincia.tn.it/stemdata/2014_lidar_dtm_asc/` and
+  `.../2014_lidar_dsmfirst_asc/`), into `data/busa/pat/dtm/` and `data/busa/pat/dsm_first/`.
+  A tile is an ESRI ASCII grid of 1000 x 1000 cells of 0.5 m, named after its south-west
+  corner in hundreds of metres (`5h642050830_DTM.asc`: E 642,000, N 5,083,000).
+- `window.json` names them with `"format": "asc-utm"` in its `terrain` section (the
+  default, `"geotiff-geographic"`, is the national lidar's tiles). The baker averages the
+  0.5 m cells onto the scene's 2 m grid: each node is the mean of the 16 cells of its
+  2 x 2 m block (`crates/m7-scene/src/ascgrid.rs`), a plain mean with no filter.
+- `osm.json`, `osm_extra.json`: OpenStreetMap's roads, buildings, land cover, waterways and
+  sign nodes of the window (ODbL), 54 MB.
+- `osm_water.json`: OpenStreetMap's water areas (`natural=water`, ways and multipolygon
+  relations with their geometry, shorelines over 300 m) over the whole panorama,
+  73 x 73 km (ODbL, 4 MB). Without the file a scene has no lakes.
+- The panorama: Copernicus GLO-30 tiles N45 and N46, E010 and E011 in
+  `data/panorama/copernicus/`.
+- No orthophotos: widths come from OSM tags and class defaults, the ground cover from
+  OSM areas and the lidar canopy.
+
+**Getting the data.** A clone has `data/busa/window.json`, the lake outlines
+(`osm_water.json`) and two Overpass queries, `data/busa/*.overpassql`; everything else is
+fetched:
+
+```sh
+tools/fetch-data.sh --dry-run busa   # what is missing, from where, how big (no network)
+tools/fetch-data.sh busa             # 654 files, 4.6 GB
+tools/fetch-data.sh --check busa     # verify what is on disk (no network)
+```
+
+The lidar and Copernicus tiles are direct downloads, each checked against its size and
+SHA-256 in `tools/data-manifest.txt`. The roads and buildings (`osm.json`,
+`osm_extra.json`) come from the Overpass API, where each query carries a `date`: the
+service answers with the map as it was then (16 December 2026, when the scene was made),
+not as it is today, so the scene's settings (way numbers, places) keep meaning what they
+meant. The public service is often busy: the script says what the service answered, waits
+and tries again, eight times over about nine minutes a file, and a later run takes up
+where it stopped (`M7_OVERPASS=URL` names another instance, which must keep the map's
+history). The service does not give the same bytes twice (the order of an object's tags
+varies, the header carries the time of the request), so these files have no SHA-256: the
+baker checks the content of every OSM file, whatever its order, against the checksums in
+`window.json` (`osm_content`) and stops if one holds anything else. `m7-bake --osm-content
+data/busa` prints those checksums; to bake from the map of another day, change the dates
+in the queries and the checksums in `window.json`.
+
+The lake outlines are in the repository because the public service cannot answer that
+query for a past date: asked for the water areas of the panorama as they were, it runs
+out of memory (2 GB), for the whole area, for a quarter of it, with or without the
+shoreline filter. Asked without a date it answers, with the map of the day.
+
+The bake is deterministic: from this data and the commit a scene was published from it
+gives that scene's bytes (compare the SHA-256 in its release notes).
+
+**Scene settings** (`bake/spec.rs`, `BUSA`). Four things the Tusa scene did not need:
+
+- `route_skip`: OSM ways that carry the road number but are not on the route. In the
+  middle of Arco a few metres of a street and of a small roundabout are tagged SS45bis;
+  with them the route cut through the old town, not round it on the bypass.
+- `Outline::Circle` for a drivable area: Riva's built-up land is not mapped as
+  `landuse=residential` polygons, so its area is a circle of 450 m round the old town.
+- `Start::On`: the start on a named street off the route, by place, compass bearing and
+  OSM way.
+- `arms`: other numbered roads built whole. The baker cuts every road joining the route
+  260 m from it; an arm names a road number and two places, and the stretch of the ways
+  carrying that number between the places (going along those ways only; a number in a
+  list such as `SS240;SS249` counts, and so do both carriageways of a divided stretch) is
+  built however far from the route it is, with its own side roads to 260 m. An arm is not
+  one ribbon like the route: it is the chain of ribbons its OSM ways make, joined by
+  junction surfaces, and has no kilometre readout. The three arms are 47 ribbons, 11.1 km.
+
+**Baking**: `cargo run --release -p m7-scene --bin m7-bake -- --scene busa` takes about
+two minutes and 2.5 GB of memory and writes `assets/scenes/busa.m7scene` (86 MB).
+`m7-bake --info FILE` lists the scene's lakes with their levels.
+
+**Attribution and licence**, in the same form as the Tusa scene's (in the scene file, in
+the help overlay, in [SCENE-LICENCE.md](../SCENE-LICENCE.md)):
+
+- Terrain: Provincia Autonoma di Trento — LiDAR PAT 2014 / 2018 (terrain and first-return
+  surface models), CC BY 4.0. Modified: averaged onto the scene grid, roads carved in,
+  lake beds drawn.
+- Roads, lakes, buildings, land cover: © OpenStreetMap contributors (ODbL).
+- Panorama, and the levels of the lakes beyond the lidar: "Contains modified Copernicus
+  DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided
+  under COPERNICUS by the European Union and ESA".
+- No orthophotos or satellite imagery were used.
+- The baked file is a database derived from OpenStreetMap, offered under the Open
+  Database License 1.0 with these credits.
+
+**Lakes** (`bake/water.rs`). A scene may have lakes and reservoirs, each a body of water at
+its own level, beside the sea or without one (the Busa has no sea: `sea_level` is then
+`format::NO_SEA` and no sea is drawn).
+
+- *Which.* OSM's water areas, without flowing water (rivers, streams, canals) and
+  anything under a hectare. An area touching a larger one (a marina mapped on its own) is
+  part of it. 85 in the Busa's panorama.
+- *Their levels* are measured, not read from a tag: where the lidar covers a lake, the
+  median of the terrain model's nodes inside its outline (the model has the water's
+  surface as the survey saw it, flat: Lake Garda 64.93 m over 1.6 million nodes, Lago di
+  Tenno 573.73 m); elsewhere the median of the Copernicus model inside the outline, with
+  the scene's lidar - Copernicus offset (Lago di Ledro 650.5 m, Lago d'Idro 365.0 m, Lago
+  di Cavedine 238.0 m, Lago di Toblino 242.5 m). An outline whose inside is not flat in
+  the model that measures it is not made a lake (a reservoir drawn down when surveyed, an
+  often-dry karst lake).
+- *In the scene's grid* the water is the nodes inside the outline at the level and the
+  nodes at the level joined to them up to 60 m outside it: the outline is a drawing, the
+  shore is where the terrain model rises from the water. The ground under them becomes a
+  bed. No depths are known: the bed is drawn as the sea's is, 0.5 m under the surface at
+  the shore and 5 cm deeper per metre from it, to 8 m. It is not the lake's real bottom.
+- *In the panorama* the water cells (60 m) lie 1 m under their level, and dry cells within
+  two cells of them are raised to 0.5 m over it where the Copernicus model has them lower
+  (it is another model than the one a lake's level may come from, and metres off it; the
+  ground below a dam that close to its reservoir is raised too).
+- *In the scene file* (format v8): the list of waters with their levels, and which one
+  lies where as a grid with the panorama's geometry.
+- *In the game* each lake has a flat surface at its level, with the sea's shallow-water
+  band along its shore; far shores are kept from sinking under their lake by the earth's
+  curvature as the sea's are; parked vehicles and grass tufts keep off the water. The car
+  can drive into a lake and along its bed, as into the sea: no water is simulated.
+
+**Ground above 605 m.** Up to format v7 the height grid held centimetres in 16 bits from
+-50 m, so nothing above 605.34 m; 23 % of the Busa's window is higher (to 1,578 m). From
+v8 each 256 m tile of the grid has a base of its own (655 m of relief per tile at any
+height, still to the centimetre) and the coarse grid holds 32 bits.
+
+**Signs.** A sign stands on its traffic's right at the edge of the road it is for, moved
+back along that road until it is clear of every paved surface. In a town that can fail for
+30 m on end: a wide junction's paving, a second carriageway or a slip lane lies where the
+sign would go, and the sign used to be left standing on the asphalt (81 of the Busa's 885).
+Such a sign now stands on the first clear ground straight out to the right of its node, up
+to 20 m away (117 signs), and with none there either it is left out (5). No sign stands on
+a carriageway; `cargo run --release -p m7-scene --example prop_surfaces -- FILE` counts
+what the signs of a baked scene stand on.
+
+**What is missing** (looked at in two dozen pictures, not driven):
+
+- Lago di Tenno lies on the window's north edge: its last 100 m are drawn from the
+  panorama's 60 m cells and show as blocks beside the lake.
+- The rivers are still drawn as dry gravel beds, the Sarca included: under the lake
+  road's bridge at Torbole it is a wide pale strip where the river should be.
+- The look is the Sicilian one: ground colours, trees and house colours are not adapted.
+- Only Riva's centre has drivable streets; the streets of Arco, Torbole and Nago and the
+  other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
+  shore and Via Linfano to Arco) are not built beyond 260 m from the route and the arms.
+- The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
+  how they look along the roads has not been checked.
+- No parking rows, no hand-placed features, no village drives, no frame-rate figure.
 
 ## Editing the map
 
