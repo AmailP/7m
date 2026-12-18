@@ -718,6 +718,8 @@ pub struct Opening {
     pub lan: bool,
     /// The tuning page's key: given, or a new one each run.
     pub key: Option<String>,
+    /// Show the page's address as a QR code on a card when the window opens (`qr`).
+    pub card: bool,
 }
 
 /// State shown on the HUD and in the drawer.
@@ -732,6 +734,17 @@ pub struct ControlUi {
     /// The tuning page's address(es), key included: this computer's, and with
     /// `--control-lan` the network one.
     pub urls: Vec<String>,
+    /// The card with the last address as a QR code is showing (`qr::card_ui`): from the
+    /// start until clicked, again from the drawer's "show QR code".
+    pub card: bool,
+    /// `--control-lan` was given (`qr::advice`: with only this computer's address, the
+    /// network address was not found).
+    pub lan: bool,
+    /// The last address's QR code, made once at start (None: it could not be made).
+    pub code: Option<crate::qr::Qr>,
+    /// Where the card is on screen while it shows [logical px], so that a touch on it
+    /// reaches no touch control under it (`touch_view::track_touches`).
+    pub card_rect: Option<Rect>,
 }
 
 struct ClientGuard(Arc<AtomicUsize>);
@@ -753,10 +766,8 @@ pub fn start_server(open: &Opening) -> Option<(ControlServer, Vec<String>)> {
             None => warn!("tuning page: this computer's network address not found; use it in place of 127.0.0.1"),
         }
     }
+    // (The addresses themselves go to the console once, with their QR code: `install`.)
     info!("control channel listening on {host}:{port}");
-    for u in &urls {
-        info!("tuning page: {u}");
-    }
     Some((server, urls))
 }
 
@@ -974,11 +985,28 @@ pub fn install(app: &mut App, open: &Opening) {
     app.world_mut().resource_mut::<SimRes>().0.log = Some(Box::default());
     if let Some((server, urls)) = start_server(open) {
         app.insert_resource(server);
+        let code = urls.last().and_then(|u| crate::qr::Qr::new(u));
+        // On the console, plainly (not through the log, whose prefixes would break the
+        // code's lines), the code only on a terminal. Write errors are ignored: a closed
+        // standard output must not stop the game.
+        {
+            use std::io::{IsTerminal, Write};
+            let out = std::io::stdout();
+            let block = crate::qr::console_block(&urls, code.as_ref(), out.is_terminal(), open.lan);
+            let mut out = out.lock();
+            let _ = out.write_all(block.as_bytes()).and_then(|_| out.flush());
+        }
         let mut ui = app.world_mut().resource_mut::<ControlUi>();
-        // The address a phone needs, on screen long enough to type.
-        let shown = urls.last().cloned().unwrap_or_default();
-        ui.toasts.push((format!("tuning page: {shown}"), 20.0));
+        // The address a phone needs, as a QR code with the address under it, until
+        // clicked (`qr::card_ui`; the drawer keeps the address and can show it again).
         ui.urls = urls;
+        ui.card = open.card;
+        ui.code = code;
+        ui.lan = open.lan;
+        app.add_systems(
+            bevy_egui::EguiPrimaryContextPass,
+            crate::qr::card_ui.after(crate::drawer::drawer_ui),
+        );
     }
 }
 

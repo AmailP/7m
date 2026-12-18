@@ -46,40 +46,97 @@ impl From<KeyCode> for Bind {
     }
 }
 
-/// Whether the command modifier is the Cmd (Super) key: on macOS and iOS, and in a
-/// browser on an Apple system (from the browser's user agent); else it is Ctrl.
-pub fn cmd_is_super() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        static APPLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *APPLE.get_or_init(|| {
-            web_sys::window()
-                .and_then(|w| w.navigator().user_agent().ok())
-                .is_some_and(|ua| ["Mac", "iPhone", "iPad"].iter().any(|n| ua.contains(n)))
-        })
+/// The platform as far as the command modifier goes: Cmd (the Super key) on Apple
+/// systems, Ctrl on Windows and Linux. The copy key and the plain-key rule while it is
+/// held (`EDIT_KEYS`) follow the same choice, so the modifier that makes Cmd-R / Ctrl-R
+/// is the one that copies. (Ctrl on macOS and the Windows / Super key elsewhere are no
+/// modifier for the game: held, a plain key does what it does alone, as before.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    /// macOS, iOS, and a browser on an Apple system.
+    Apple,
+    /// Windows, and a browser on Windows.
+    Windows,
+    /// Linux and the other systems, and any other browser.
+    Linux,
+}
+
+impl Platform {
+    /// The platform the game runs on (in a browser, from its user agent).
+    pub fn here() -> Platform {
+        #[cfg(target_arch = "wasm32")]
+        {
+            static HERE: std::sync::OnceLock<Platform> = std::sync::OnceLock::new();
+            *HERE.get_or_init(|| {
+                let ua = web_sys::window()
+                    .and_then(|w| w.navigator().user_agent().ok())
+                    .unwrap_or_default();
+                if ["Mac", "iPhone", "iPad"].iter().any(|n| ua.contains(n)) {
+                    Platform::Apple
+                } else if ua.contains("Windows") {
+                    Platform::Windows
+                } else {
+                    Platform::Linux
+                }
+            })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if cfg!(any(target_os = "macos", target_os = "ios")) {
+                Platform::Apple
+            } else if cfg!(windows) {
+                Platform::Windows
+            } else {
+                Platform::Linux
+            }
+        }
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        cfg!(any(target_os = "macos", target_os = "ios"))
+
+    /// The command modifier's two keys (left and right).
+    pub fn cmd_keys(self) -> [KeyCode; 2] {
+        match self {
+            Platform::Apple => [KeyCode::SuperLeft, KeyCode::SuperRight],
+            Platform::Windows | Platform::Linux => [KeyCode::ControlLeft, KeyCode::ControlRight],
+        }
+    }
+
+    /// The command modifier's name: "Cmd" or "Ctrl".
+    pub fn cmd_name(self) -> &'static str {
+        match self {
+            Platform::Apple => "Cmd",
+            Platform::Windows | Platform::Linux => "Ctrl",
+        }
+    }
+
+    /// The copy key's name as the player reads it: "Cmd+C" or "Ctrl+C".
+    pub fn copy_key(self) -> String {
+        format!("{}+C", self.cmd_name())
+    }
+
+    /// Whether `input` holds the copy key this frame: C pressed now with the command
+    /// modifier held and no Alt (Ctrl+Alt is AltGr on Windows and Linux, which types).
+    /// (Read by `egui_copy`, which the web build leaves out.)
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn copy_pressed(self, input: &ButtonInput<KeyCode>) -> bool {
+        input.just_pressed(KeyCode::KeyC)
+            && input.any_pressed(self.cmd_keys())
+            && !input.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
     }
 }
 
+/// The keys the system and the game's panels use with the command modifier for editing:
+/// select all, copy, cut, paste. With the modifier held they start no one-shot action
+/// bound to the key alone (`KeyMap::just_pressed`).
+pub const EDIT_KEYS: [KeyCode; 4] = [KeyCode::KeyA, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyV];
+
 /// The two keys of the command modifier here (left and right).
 pub fn cmd_keys() -> [KeyCode; 2] {
-    if cmd_is_super() {
-        [KeyCode::SuperLeft, KeyCode::SuperRight]
-    } else {
-        [KeyCode::ControlLeft, KeyCode::ControlRight]
-    }
+    Platform::here().cmd_keys()
 }
 
 /// The command modifier's name here: "Cmd" or "Ctrl".
 pub fn cmd_name() -> &'static str {
-    if cmd_is_super() {
-        "Cmd"
-    } else {
-        "Ctrl"
-    }
+    Platform::here().cmd_name()
 }
 
 /// Whether `k` is one of the command modifier's keys here.
@@ -98,7 +155,7 @@ pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
 /// after Bevy's keyboard input; the native macOS build gets its key-ups from winit.)
 #[cfg(target_arch = "wasm32")]
 pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
-    if !cmd_is_super() {
+    if Platform::here() != Platform::Apple {
         return;
     }
     if cmd_held(&input) {
@@ -871,15 +928,23 @@ impl KeyMap {
     }
 
     /// Any of the action's keys pressed this frame, with its modifier (`skip`: keys that
-    /// do not count now).
+    /// do not count now). A plain binding of an editing key (`EDIT_KEYS`) does not fire
+    /// with the command modifier held: Cmd-C (Ctrl-C) copies selected text in the game's
+    /// panels (`egui_copy`) and must not also switch the camera. (Held actions, `pressed`,
+    /// are left alone: A still steers with Cmd held.)
     pub fn just_pressed(
         &self,
         input: &ButtonInput<KeyCode>,
         a: Action,
         skip: impl Fn(KeyCode) -> bool,
     ) -> bool {
-        self.bound(a)
-            .any(|b| input.just_pressed(b.key) && !skip(b.key) && self.modifier_fits(input, b))
+        let cmd = self.cmd_down(input);
+        self.bound(a).any(|b| {
+            input.just_pressed(b.key)
+                && !skip(b.key)
+                && self.modifier_fits(input, b)
+                && !(cmd && !b.cmd && EDIT_KEYS.contains(&b.key))
+        })
     }
 
     /// The action holding binding `b` (and its slot).
@@ -1244,6 +1309,50 @@ mod tests {
         assert_eq!(parse_bind("Mod+Bogus"), None);
     }
 
+    /// The command modifier, its name and the copy key on each platform, by argument.
+    #[test]
+    fn the_modifier_per_platform() {
+        use Platform::*;
+        assert_eq!(Apple.cmd_keys(), [K::SuperLeft, K::SuperRight]);
+        assert_eq!(Windows.cmd_keys(), [K::ControlLeft, K::ControlRight]);
+        assert_eq!(Linux.cmd_keys(), [K::ControlLeft, K::ControlRight]);
+        assert_eq!(
+            [Apple.copy_key(), Windows.copy_key(), Linux.copy_key()],
+            ["Cmd+C", "Ctrl+C", "Ctrl+C"]
+        );
+        let chord = |mods: &[KeyCode]| {
+            let mut i = ButtonInput::<KeyCode>::default();
+            for &k in mods {
+                i.press(k);
+            }
+            i.clear();
+            i.press(K::KeyC);
+            i
+        };
+        for p in [Apple, Windows, Linux] {
+            let own = p.cmd_keys();
+            let other = if p == Apple {
+                K::ControlLeft
+            } else {
+                K::SuperLeft
+            };
+            assert!(p.copy_pressed(&chord(&[own[0]])), "{p:?} left");
+            assert!(p.copy_pressed(&chord(&[own[1]])), "{p:?} right");
+            assert!(!p.copy_pressed(&chord(&[other])), "{p:?}: the other key");
+            assert!(!p.copy_pressed(&chord(&[])), "{p:?}: C alone");
+            assert!(
+                !p.copy_pressed(&chord(&[own[0], K::AltRight])),
+                "{p:?}: with Alt (AltGr)"
+            );
+            // Held, not pressed again: one copy per press.
+            let mut held = chord(&[own[0]]);
+            held.clear();
+            assert!(!p.copy_pressed(&held), "{p:?}: held");
+        }
+        assert_eq!(cmd_name(), Platform::here().cmd_name());
+        assert_eq!(cmd_keys(), Platform::here().cmd_keys());
+    }
+
     /// Cmd-R / Ctrl-R is back to the start and not R's reset; R alone is the reset; the
     /// modifier held with a key no action has with it leaves that key alone.
     #[test]
@@ -1264,8 +1373,28 @@ mod tests {
         input.press(K::KeyO);
         assert!(m.just_pressed(&input, Action::Car, |_| false));
         assert!(m.pressed(&input, Action::Restart) && !m.pressed(&input, Action::Reset));
+        // Cmd-Y / Ctrl-Y restarts the run, not Y's start.
+        input.press(K::KeyY);
+        assert!(m.just_pressed(&input, Action::RestartRun, |_| false));
+        assert!(!m.just_pressed(&input, Action::StartRun, |_| false));
+        // Cmd-C / Ctrl-C copies (`egui_copy`): not the camera, nor Cmd-V the sound nor
+        // Cmd-X the car's own control; held A still steers.
+        input.press(K::KeyC);
+        input.press(K::KeyV);
+        input.press(K::KeyX);
+        input.press(K::KeyA);
+        assert!(!m.just_pressed(&input, Action::Camera, |_| false));
+        assert!(!m.just_pressed(&input, Action::Mute, |_| false));
+        assert!(!m.just_pressed(&input, Action::CarControl, |_| false));
+        assert!(m.pressed(&input, Action::SteerLeft));
+        // The car's own control's second key is not an editing key: Cmd-J still works.
+        input.press(K::KeyJ);
+        assert!(m.just_pressed(&input, Action::CarControl, |_| false));
+        let mut plain = ButtonInput::<KeyCode>::default();
+        plain.press(K::KeyC);
+        assert!(m.just_pressed(&plain, Action::Camera, |_| false), "C alone");
         // The other platform's modifier is a plain key here.
-        let other = if cmd_is_super() {
+        let other = if Platform::here() == Platform::Apple {
             K::ControlLeft
         } else {
             K::SuperLeft

@@ -22,6 +22,11 @@ egui_plot = "=0.37.0"
 # Bevy's dependency tree.
 png = "0.18"
 winit = { version = "0.30", default-features = false }
+# The tuning page's address as a QR code (`qr`, on the console and on screen). Pure Rust, no
+# dependencies with its default features off (those add image and vector output), MIT OR
+# Apache-2.0. A well-used encoder rather than one of our own: the error-correction and mask
+# rules are easy to get subtly wrong, and `qr`'s tests decode its output independently.
+qrcode = { version = "0.15", default-features = false }
 
 # `system_clipboard`: the screenshot key copies its location line to the OS clipboard. Not
 # on iOS, where its clipboard crate would pull in the X11 and Wayland backends; there Bevy
