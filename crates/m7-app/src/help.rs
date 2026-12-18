@@ -171,7 +171,7 @@ pub const CAR: Section = Section {
         // (Commas, not " / ": with six names the line is as wide as the card allows.)
         row(&[Act(Action::Car)], "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
         row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
-        row(&[Act(Action::Reset)], "reset the car where it is"),
+        row(&[Act(Action::Reset)], "reset: where it is; loop and yard: a safe spot nearby"),
         row(
             &[Act(Action::Restart)],
             "back to the start, reset the cones",

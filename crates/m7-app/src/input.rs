@@ -49,10 +49,11 @@ pub(crate) fn gather_input(
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
     // (One parameter for these: a system takes at most 16.)
-    (touch, menu, mut run_ask, mut minimap): (
+    (touch, menu, mut run_ask, mut reset_ask, mut minimap): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
         ResMut<crate::course_run::RestartAsk>,
+        ResMut<crate::course_run::ResetAsk>,
         ResMut<crate::minimap::MinimapMode>,
     ),
 ) {
@@ -256,7 +257,13 @@ pub(crate) fn gather_input(
         sim.0.queue_shift(false);
     }
     if reset {
-        sim.0.reset_in_place();
+        // On the Scrub Loop or the Test Yard: to a safe spot nearby (`course_run`).
+        let c = sim.0.car.cg_position();
+        if sim.0.road.is_none() && crate::course_run::in_a_place([c.x, c.z]) {
+            reset_ask.0 = true;
+        } else {
+            sim.0.reset_in_place();
+        }
     }
     if restart_run && !flags.paused {
         run_ask.0 = true;
@@ -737,6 +744,7 @@ mod tests {
         w.insert_resource(crate::touch_view::TouchFrameRes::default());
         w.init_resource::<crate::touch_menu::TouchMenu>();
         w.init_resource::<crate::course_run::RestartAsk>();
+        w.init_resource::<crate::course_run::ResetAsk>();
         w.init_resource::<crate::minimap::MinimapMode>();
         w
     }

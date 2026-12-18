@@ -811,7 +811,7 @@ pub fn run() -> bool {
         .iter()
         .filter(|c| (c.q * Vector3::y()).y < 0.5)
         .count();
-    // (The lot's own cones: the circuit's and the yard's, outside the walls, are after
+    // (The lot's own cones: the yard's, outside the walls, are after
     // them and never reached here.)
     println!(
         "  cones: {} total, {} knocked, {} lying down, {} still moving",

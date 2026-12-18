@@ -21,6 +21,8 @@ mod course_run;
 mod course_view;
 #[cfg(test)]
 mod course_tests;
+#[cfg(test)]
+mod loop_tests;
 mod courses;
 mod control;
 mod control_web;
@@ -32,6 +34,7 @@ mod drift_eval;
 mod drivelog;
 mod effects;
 mod feel;
+mod field;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
 /// system's; `audio`'s `no_allocation_in_the_audio_callback`).
