@@ -104,6 +104,13 @@ struct MinimapCamera;
 #[derive(Component)]
 struct Marker;
 
+/// A dot on the map (`spawn_dot`).
+#[derive(Component)]
+struct Dot;
+/// A dot's width as a share of the map's (a choice: about 9 px at the usual size, seen
+/// but smaller than the car's marker).
+const DOT: f32 = 0.04;
+
 /// The minimap's frame in the HUD: its side and whether it shows are set here.
 #[derive(Component)]
 pub struct MinimapFrame;
@@ -186,6 +193,51 @@ fn setup(
     ));
 }
 
+/// A dot on the minimap at `at` (world), in `colour` (sRGB): a flat disc only the
+/// minimap's camera sees, a dark rim under it, `DOT` of the map's width across at any
+/// span (`follow`). A world entity: gone with the scene.
+pub fn spawn_dot(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    at: Vec3,
+    colour: [f32; 3],
+) {
+    let mut b = crate::meshes::MeshBuilder::new();
+    let below = Some(Vec3::new(0.0, -10.0, 0.0));
+    let mut disc = |r: f32, y: f32, c: [f32; 4]| {
+        b.colour = c;
+        let n = 16;
+        for k in 0..n {
+            let p = |k: usize| {
+                let a = k as f32 / n as f32 * std::f32::consts::TAU;
+                Vec3::new(r * a.cos(), y, r * a.sin())
+            };
+            b.tri(Vec3::new(0.0, y, 0.0), p(k + 1), p(k), below);
+        }
+    };
+    let r = 0.5 * DOT * SPAN;
+    disc(1.4 * r, 0.0, [0.05, 0.06, 0.10, 1.0]);
+    disc(r, 0.5, [colour[0], colour[1], colour[2], 1.0]);
+    commands.spawn((
+        crate::world::WorldEntity,
+        Dot,
+        Mesh3d(meshes.add(b.build())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        })),
+        // (Under the car's marker, over everything on the ground.)
+        Transform::from_translation(Vec3::new(at.x, at.y + 0.5 * MARK_UP, at.z)),
+        RenderLayers::layer(MARK_LAYER),
+        bevy::light::NotShadowCaster,
+        bevy::light::NotShadowReceiver,
+    ));
+}
+
 /// The car marker: an arrowhead pointing along +X (the car's forward), flat in the
 /// horizontal plane, a dark outline under a bright fill.
 fn marker_mesh() -> Mesh {
@@ -249,6 +301,7 @@ fn follow(
         (With<MinimapCamera>, Without<Marker>),
     >,
     mut marker: Query<&mut Transform, (With<Marker>, Without<MinimapCamera>)>,
+    mut dots: Query<&mut Transform, (With<Dot>, Without<Marker>, Without<MinimapCamera>)>,
     mut frame: Query<&mut Node, With<MinimapFrame>>,
     view: Query<&ComputedNode, With<MinimapView>>,
     mut last: Local<Option<f64>>,
@@ -325,6 +378,13 @@ fn follow(
     *ct = c;
     if let Ok(mut t) = marker.single_mut() {
         *t = m;
+    }
+    // (The dots keep their size on screen, as the marker does.)
+    for mut t in &mut dots {
+        let s = Vec3::splat(span / SPAN);
+        if t.scale != s {
+            t.scale = s;
+        }
     }
     camera.is_active = true;
     // (The camera's target size is recomputed only when the camera changes; switching it

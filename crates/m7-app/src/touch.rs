@@ -66,7 +66,8 @@ pub enum Button {
     Camera,
     Reset,
     Pause,
-    /// The sunroof: open or close (only on a car that has one).
+    /// The car's own control: the roof, the 4x4 lever (only on a car that has one,
+    /// `cars::has_own_control`).
     Roof,
 }
 
@@ -94,7 +95,8 @@ pub struct TouchLayout {
     pub handbrake: Rect,
     /// The corner buttons.
     pub buttons: [(Button, Rect); 5],
-    /// The ROOF button, on a car with a sunroof (`cars::has_sunroof`): left of the brake,
+    /// The ROOF button, on a car with its own control (`cars::has_own_control`; labelled
+    /// by `cars::own_control_label`): left of the brake,
     /// level with its top. Not one of the corner clusters (the HUD's top bar is fitted
     /// between those).
     pub roof: Option<Rect>,
@@ -103,7 +105,7 @@ pub struct TouchLayout {
 /// The controls on a screen of `screen` points with these safe-area insets: pedals at the
 /// bottom right (throttle outboard), shift buttons above them, the handbrake above those;
 /// menu and help top left, camera, reset and pause top right; steering on the open left
-/// half below the corner buttons. With `roof` (a car with a sunroof) the ROOF button too,
+/// half below the corner buttons. With `roof` (a car with its own control) the ROOF button too,
 /// a corner button's size, `PEDAL_GAP` left of the brake and level with its top: in reach
 /// of the right thumb, and clear of the column's help labels (beside the handbrake and the
 /// shift buttons) and of the HUD's centre panel (tested, `hud_clear_of_touch_controls`).
@@ -288,7 +290,7 @@ impl TouchControls {
                         Button::Camera => self.taps.camera = true,
                         Button::Reset => self.taps.reset = true,
                         Button::Pause => self.taps.pause = true,
-                        Button::Roof => self.taps.sunroof = true,
+                        Button::Roof => self.taps.own_control = true,
                     },
                     _ => {}
                 }
@@ -372,7 +374,8 @@ pub struct TouchFrame {
     pub camera: bool,
     pub reset: bool,
     pub pause: bool,
-    pub sunroof: bool,
+    /// The ROOF button: the car's own control (`input::car_control`).
+    pub own_control: bool,
 }
 
 /// Merges touch into the raw input as the keyboard and pad blocks left it: steering as a
@@ -673,11 +676,21 @@ mod tests {
         }
     }
 
-    /// Without a sunroof there is no ROOF button: its place is open road and its rect empty.
+    /// The ROOF button is the car's own control: the city car and the hatchback 4x4 have
+    /// it, the roadster not (its place is open road and its rect empty).
     #[test]
-    fn roof_only_on_a_car_with_a_sunroof() {
+    fn the_roof_button_on_cars_with_their_own_control() {
+        use crate::cars::{has_own_control, CarKind};
+        for k in [CarKind::CityCar, CarKind::Hatchback4x4] {
+            let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, has_own_control(k));
+            assert_eq!(l, ipad(), "{k:?}");
+        }
         let with = ipad();
-        let without = layout(IPAD, IPAD_LANDSCAPE_INSETS, false);
+        let without = layout(
+            IPAD,
+            IPAD_LANDSCAPE_INSETS,
+            has_own_control(CarKind::Roadster),
+        );
         let r = with.roof.unwrap();
         assert_eq!(with.hit(r.center()), Some(Control::Button(Button::Roof)));
         assert_eq!(without.hit(r.center()), None);
@@ -960,7 +973,7 @@ mod tests {
             let mut t = TouchControls::default();
             t.event(9, Phase::Start, r.center(), &l, Gate::Drive);
             let f = t.frame(&l);
-            let got = [f.menu, f.help, f.camera, f.reset, f.pause, f.sunroof];
+            let got = [f.menu, f.help, f.camera, f.reset, f.pause, f.own_control];
             assert_eq!(got.iter().filter(|x| **x).count(), 1, "{b:?}");
             let want = match b {
                 Button::Menu => f.menu,
@@ -968,10 +981,10 @@ mod tests {
                 Button::Camera => f.camera,
                 Button::Reset => f.reset,
                 Button::Pause => f.pause,
-                Button::Roof => f.sunroof,
+                Button::Roof => f.own_control,
             };
             assert!(want, "{b:?}");
-            assert!(!t.frame(&l).sunroof, "{b:?}: once");
+            assert!(!t.frame(&l).own_control, "{b:?}: once");
         }
         // Shift down too.
         let mut t = TouchControls::default();
@@ -1050,7 +1063,8 @@ mod tests {
         let reset = l.buttons.iter().find(|b| b.0 == Button::Reset).unwrap().1;
         t.event(7, Phase::Start, reset.center(), &l, Gate::ButtonsOnly);
         assert!(!t.held(Control::Button(Button::Reset)));
-        // (The ROOF button works while paused, as the sunroof key does.)
+        // (The ROOF button is let through while paused, as its key is: the roof works then,
+        // the 4x4 lever does not, `input::gather_input`.)
         t.event(
             6,
             Phase::Start,
@@ -1063,7 +1077,7 @@ mod tests {
             f,
             TouchFrame {
                 pause: true,
-                sunroof: true,
+                own_control: true,
                 ..Default::default()
             }
         );

@@ -100,9 +100,15 @@ pub enum Func {
     Camera,
     /// The timed run's restart (circuit, yard, coast road); unbound until the driver binds it.
     RestartRun,
+    /// The timed run's start, stopped in a start box (and the name prompt's Confirm,
+    /// `name_prompt::wheel_picks`); unbound until the driver binds it.
+    StartRun,
+    /// The car's own control (`input::car_control`: the roof, the 4x4 lever); unbound
+    /// until the driver binds it.
+    CarControl,
 }
 
-pub const NFUNC: usize = 10;
+pub const NFUNC: usize = 12;
 
 impl Func {
     pub const ALL: [Func; NFUNC] = [
@@ -116,6 +122,8 @@ impl Func {
         Func::Reset,
         Func::Camera,
         Func::RestartRun,
+        Func::StartRun,
+        Func::CarControl,
     ];
 
     pub fn idx(self) -> usize {
@@ -134,6 +142,8 @@ impl Func {
             Func::Reset => "reset",
             Func::Camera => "camera",
             Func::RestartRun => "restart_run",
+            Func::StartRun => "start_run",
+            Func::CarControl => "car_control",
         }
     }
 
@@ -149,6 +159,8 @@ impl Func {
             Func::Reset => "Reset car",
             Func::Camera => "Camera",
             Func::RestartRun => "Restart run",
+            Func::StartRun => "Start run",
+            Func::CarControl => "Car's own control",
         }
     }
 
@@ -1066,6 +1078,25 @@ mod tests {
         let e = Entity::from_raw_u32(n).unwrap();
         w.connect(e, name, None, None);
         e
+    }
+
+    /// The start and the car's own control are buttons a wheel can bind, under their own
+    /// names in `controls.json`, unbound in a new profile; every function once.
+    #[test]
+    fn start_and_own_control_are_wheel_functions() {
+        assert_eq!(Func::ALL.len(), 12);
+        for (f, key, title) in [
+            (Func::StartRun, "start_run", "Start run"),
+            (Func::CarControl, "car_control", "Car's own control"),
+        ] {
+            assert_eq!((f.key(), f.title()), (key, title));
+            assert!(!f.analog());
+            assert!(Profile::default().get(f).is_none());
+        }
+        for (i, f) in Func::ALL.iter().enumerate() {
+            assert_eq!(f.idx(), i);
+            assert_eq!(Func::ALL.iter().filter(|g| g.key() == f.key()).count(), 1);
+        }
     }
 
     #[test]

@@ -136,12 +136,14 @@ pub enum Action {
     Mute,
     Pause,
     Screenshot,
-    /// The 4x4 lever (cars with a part-time transfer).
-    Transfer,
+    /// The car's own control (`input::car_control`): the roof on a car with one that
+    /// opens (the city car), else the 4x4 lever (the hatchback 4x4); nothing on the others.
+    CarControl,
     /// The next car.
     Car,
-    /// The fabric roof (the city car).
-    Sunroof,
+    /// The timed run's start: with the car stopped in a start box, "Who's driving?"
+    /// (`course_run::StartAsk`).
+    StartRun,
     /// The timed run on the circuit or in the yard: back to its start, cones up, clock
     /// cleared (`course_run`).
     RestartRun,
@@ -165,7 +167,7 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
             Action::ShiftDown,
             Action::Neutral,
             Action::Engine,
-            Action::Transfer,
+            Action::CarControl,
             Action::Aids,
         ],
     ),
@@ -173,7 +175,7 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
         "Car & scene",
         &[
             Action::Car,
-            Action::Sunroof,
+            Action::StartRun,
             Action::Reset,
             Action::Restart,
             Action::RestartRun,
@@ -214,9 +216,9 @@ impl Action {
         Action::Mute,
         Action::Pause,
         Action::Screenshot,
-        Action::Transfer,
+        Action::CarControl,
         Action::Car,
-        Action::Sunroof,
+        Action::StartRun,
         Action::RestartRun,
         Action::Minimap,
     ];
@@ -247,9 +249,9 @@ impl Action {
             Action::Mute => "engine_sound",
             Action::Pause => "pause",
             Action::Screenshot => "screenshot",
-            Action::Transfer => "four_wheel_drive",
+            Action::CarControl => "car_control",
             Action::Car => "car",
-            Action::Sunroof => "sunroof",
+            Action::StartRun => "start_run",
             Action::RestartRun => "restart_run",
             Action::Minimap => "minimap",
         }
@@ -276,9 +278,9 @@ impl Action {
             Action::Mute => "engine sound on / off",
             Action::Pause => "pause / replay",
             Action::Screenshot => "screenshot + notes",
-            Action::Transfer => "4x4 lever in / out",
+            Action::CarControl => "car's own control (roof, 4x4 lever)",
             Action::Car => "next car",
-            Action::Sunroof => "sunroof open / closed",
+            Action::StartRun => "start the run (stopped in the start box)",
             Action::RestartRun => "restart the run (circuit, yard, coast road)",
             Action::Minimap => "minimap near / wide / off",
         }
@@ -302,6 +304,16 @@ impl Action {
             let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Backspace));
             return [Some(Bind::cmd(K::KeyR)), web];
         }
+        if self == Action::RestartRun {
+            // Cmd-Y (Ctrl-Y off Apple systems): the start's Y with the modifier, a restart
+            // being a start again. (It was Y alone until the start had a key.) In a browser
+            // also Enter, should the browser keep Cmd-Y / Ctrl-Y (history, redo) for
+            // itself. Design choice, assumed: Enter is free outside the name prompt
+            // (which takes every key while open) and a deliberate press, away from the
+            // driving keys; Backspace is back to the start's there.
+            let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Enter));
+            return [Some(Bind::cmd(K::KeyY)), web];
+        }
         let (a, b) = match self {
             Action::Throttle => (K::ArrowUp, Some(K::KeyW)),
             Action::Brake => (K::ArrowDown, Some(K::KeyS)),
@@ -314,7 +326,7 @@ impl Action {
             Action::Engine => (K::KeyL, None),
             Action::Aids => (K::KeyT, None),
             Action::Reset => (K::KeyR, None),
-            Action::Restart => unreachable!("above"),
+            Action::Restart | Action::RestartRun => unreachable!("above"),
             Action::NextScene => (K::KeyG, None),
             Action::Camera => (K::KeyC, None),
             Action::Flex => (K::KeyF, None),
@@ -322,13 +334,13 @@ impl Action {
             Action::Mute => (K::KeyV, None),
             Action::Pause => (K::KeyP, None),
             Action::Screenshot => (K::KeyI, None),
-            // X: the lever's cross-country position; O: the other car.
-            Action::Transfer => (K::KeyX, None),
+            // X: the 4x4 lever's key before the merge; J the sunroof's, kept as a second.
+            Action::CarControl => (K::KeyX, Some(K::KeyJ)),
+            // O: the other car.
             Action::Car => (K::KeyO, None),
-            // J: free, by the other right-hand keys.
-            Action::Sunroof => (K::KeyJ, None),
-            // Y: free, by T and U above the driving keys.
-            Action::RestartRun => (K::KeyY, None),
+            // Y: free, by T and U above the driving keys (the run's restart's until the
+            // start had a key).
+            Action::StartRun => (K::KeyY, None),
             // U: free, beside Y (M, map, is the shift-down key).
             Action::Minimap => (K::KeyU, None),
         };
@@ -337,9 +349,23 @@ impl Action {
 
     /// Defaults this action had before (a saved file holding exactly these was saved with
     /// the defaults of its day and gets today's): back to the start was Backspace until
-    /// it became Cmd-R / Ctrl-R.
+    /// it became Cmd-R / Ctrl-R; the run's restart was Y until the start took it.
     fn old_defaults(self) -> Option<[Option<Bind>; SLOTS]> {
-        (self == Action::Restart).then_some([Some(Bind::key(KeyCode::Backspace)), None])
+        match self {
+            Action::Restart => Some([Some(Bind::key(KeyCode::Backspace)), None]),
+            Action::RestartRun => Some([Some(Bind::key(KeyCode::KeyY)), None]),
+            _ => None,
+        }
+    }
+
+    /// The entries this action was saved under before it had its own (`from_json` reads
+    /// them when its own is missing): the car's own control was the 4x4 lever and the
+    /// sunroof, one action each.
+    fn old_keys(self) -> &'static [&'static str] {
+        match self {
+            Action::CarControl => &["four_wheel_drive", "sunroof"],
+            _ => &[],
+        }
     }
 }
 
@@ -999,12 +1025,20 @@ impl KeyMap {
     /// Per action: its saved keys, or its defaults when the entry is missing, is not a
     /// list of at most two known key names, names a fixed key, leaves a driving action
     /// without a key, or is exactly an earlier default (`old_defaults`: Backspace for back
-    /// to the start). A key saved for two actions stays with the first (in `Action::ALL`
-    /// order).
+    /// to the start, Y for the run's restart). A missing entry of an action that had
+    /// others before (`old_keys`: the car's own control) takes theirs. A key saved for two
+    /// actions stays with the first (in `Action::ALL` order).
     pub fn from_json(v: &Value) -> KeyMap {
         let mut m = KeyMap::default();
         let parse = |a: Action| -> Option<[Option<Bind>; SLOTS]> {
-            let arr = v.get(a.key())?.as_array()?;
+            let old;
+            let arr = match v.get(a.key()) {
+                Some(x) => x.as_array()?,
+                None => {
+                    old = carried_over(v, a)?;
+                    &old
+                }
+            };
             if arr.len() > SLOTS {
                 return None;
             }
@@ -1047,6 +1081,20 @@ impl KeyMap {
     }
 }
 
+/// A map saved before action `a` had an entry of its own (`Action::old_keys`): the first
+/// key of each old entry, in order, none twice (`None`: no old entry has a key, and `a`
+/// gets its defaults).
+fn carried_over(v: &Value, a: Action) -> Option<Vec<Value>> {
+    let mut out: Vec<Value> = Vec::new();
+    for k in a.old_keys() {
+        let first = v.get(*k).and_then(|x| x.as_array()).and_then(|x| x.first());
+        if let Some(b) = first.filter(|b| !out.contains(b)) {
+            out.push(b.clone());
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1056,8 +1104,8 @@ mod tests {
     #[test]
     fn defaults_are_the_approved_layout() {
         let m = KeyMap::default();
-        // (Back to the start, with its modifier, below.)
-        let want: [(Action, &[KeyCode]); NACT - 1] = [
+        // (Back to the start and the run's restart, with their modifier, below.)
+        let want: [(Action, &[KeyCode]); NACT - 2] = [
             (Action::Throttle, &[K::ArrowUp, K::KeyW]),
             (Action::Brake, &[K::ArrowDown, K::KeyS]),
             (Action::SteerLeft, &[K::ArrowLeft, K::KeyA]),
@@ -1076,10 +1124,9 @@ mod tests {
             (Action::Engine, &[K::KeyL]),
             (Action::Mute, &[K::KeyV]),
             (Action::Screenshot, &[K::KeyI]),
-            (Action::Transfer, &[K::KeyX]),
+            (Action::CarControl, &[K::KeyX, K::KeyJ]),
             (Action::Car, &[K::KeyO]),
-            (Action::Sunroof, &[K::KeyJ]),
-            (Action::RestartRun, &[K::KeyY]),
+            (Action::StartRun, &[K::KeyY]),
             (Action::Minimap, &[K::KeyU]),
         ];
         for (a, ks) in want {
@@ -1095,6 +1142,16 @@ mod tests {
             restart.push(Bind::key(K::Backspace));
         }
         assert_eq!(m.bound(Action::Restart).collect::<Vec<_>>(), restart);
+        // The run's restart: Cmd-Y (Ctrl-Y off Apple systems), Y being the start's; in a
+        // browser Enter too (the browser may keep Cmd-Y / Ctrl-Y for itself).
+        let mut restart_run = vec![Bind::cmd(K::KeyY)];
+        if cfg!(target_arch = "wasm32") {
+            restart_run.push(Bind::key(K::Enter));
+        }
+        assert_eq!(
+            m.bound(Action::RestartRun).collect::<Vec<_>>(),
+            restart_run
+        );
         // Every action once, no binding twice, no fixed key.
         let mut all: Vec<Bind> = Action::ALL.iter().flat_map(|&a| m.bound(a)).collect();
         assert!(all.iter().all(|k| !is_fixed(k.key)));
@@ -1107,6 +1164,56 @@ mod tests {
         }
         let grouped: usize = GROUPS.iter().map(|g| g.1.len()).sum();
         assert_eq!(grouped, NACT);
+    }
+
+    /// A map saved before the two car-specific actions merged: the 4x4 lever's first key
+    /// then the sunroof's become the car's own control (one of each, no key twice); the
+    /// run's restart saved on its old default Y gets Cmd-Y, leaving Y to the start; a
+    /// restart the driver moved keeps its key.
+    #[test]
+    fn old_saved_keys_carry_over_to_the_merged_control() {
+        let m = KeyMap::from_json(
+            &json!({"four_wheel_drive": ["KeyZ"], "sunroof": ["KeyJ"], "restart_run": ["KeyY"]}),
+        );
+        assert_eq!(
+            m.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyZ), Bind::key(K::KeyJ)]
+        );
+        assert_eq!(
+            m.bound(Action::StartRun).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyY)]
+        );
+        assert_eq!(
+            m.bound(Action::RestartRun).collect::<Vec<_>>(),
+            vec![Bind::cmd(K::KeyY)]
+        );
+        let d = KeyMap::from_json(&json!({"four_wheel_drive": ["KeyX"], "sunroof": ["KeyJ"]}));
+        assert_eq!(
+            d.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyX), Bind::key(K::KeyJ)]
+        );
+        let s = KeyMap::from_json(&json!({"four_wheel_drive": ["KeyX"], "sunroof": ["KeyX"]}));
+        assert_eq!(
+            s.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyX)]
+        );
+        let custom = KeyMap::from_json(&json!({"restart_run": ["KeyZ"]}));
+        assert_eq!(
+            custom.bound(Action::RestartRun).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyZ)]
+        );
+        // A map saved since: its own entry wins over the old ones.
+        let new = KeyMap::from_json(
+            &json!({"car_control": ["KeyZ"], "four_wheel_drive": ["KeyX"], "sunroof": ["KeyJ"]}),
+        );
+        assert_eq!(
+            new.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyZ)]
+        );
+        // Saved and loaded again: the same map, under the new names only.
+        let v = m.to_json();
+        assert!(v.get("four_wheel_drive").is_none() && v.get("sunroof").is_none());
+        assert_eq!(KeyMap::from_json(&v), m);
     }
 
     #[test]

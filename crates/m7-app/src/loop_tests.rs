@@ -189,8 +189,9 @@ pub fn drive_plan(mut sim: Sim, plan: &[([f64; 2], f64)], marks: &[usize]) -> La
 }
 
 /// The driver of `drive_plan` on `plan` from its point `from` (the car near it, the
-/// timed run `r` as it is), until the lap ends, the car is stuck, or it comes to the
-/// plan's point `until` (`Lap::reached`).
+/// timed run `r` as it is; from the plan's start, standing in the start box, the run there
+/// is armed first, as a start answered: `course_run::arm_here`), until the lap ends, the
+/// car is stuck, or it comes to the plan's point `until` (`Lap::reached`).
 pub fn drive_on(
     sim: &mut Sim,
     r: &mut Runs,
@@ -201,6 +202,9 @@ pub fn drive_on(
 ) -> Lap {
     let c = Circuit::shared();
     let f = c.area.field.as_ref().unwrap();
+    if from == 0 {
+        crate::course_run::arm_here(r, sim);
+    }
     let limiter = sim.car.params().engine.limiter_rpm;
     let mut st = (0.0, 1.0);
     let (mut i, mut best, mut since) = (from, from, 0.0);

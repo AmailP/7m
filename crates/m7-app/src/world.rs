@@ -35,7 +35,7 @@ impl Plugin for WorldPlugin {
         .add_systems(Startup, (spawn_sun, spawn_sky))
         .add_systems(
             Update,
-            (sync_world, update_cones)
+            (sync_world, update_cones, update_start_marks)
                 .chain()
                 .in_set(crate::Stage::View),
         )
@@ -316,6 +316,175 @@ impl FogBase {
 
 #[derive(Component)]
 struct ConeVis(usize);
+
+/// How the cones are drawn: the lot's always, solid; a challenge's (the loop's, the
+/// yard's) only while they are out (`course_run::cones_out`), through its place's own
+/// see-through material while they come or go and the solid one otherwise.
+#[derive(Resource)]
+struct ConeLook {
+    solid: Handle<StandardMaterial>,
+    /// The loop's and the yard's fading material.
+    fading: [Handle<StandardMaterial>; 2],
+    /// Where the loop's cones begin in the sim's list (after the lot's), and the yard's.
+    first: [usize; 2],
+    /// One past the last cone.
+    end: usize,
+}
+
+impl ConeLook {
+    /// Where the loop's and the yard's cones begin in the sim's list: the courses' own
+    /// offsets (`courses::courses`, which places them after the lot's), in `update_cones`'
+    /// order of places.
+    fn first(lot_cones: usize) -> [usize; 2] {
+        let cs = crate::courses::courses(lot_cones);
+        [crate::courses::Place::Circuit, crate::courses::Place::Yard].map(|p| {
+            cs.iter()
+                .find(|c| c.place == p)
+                .expect("a course for each place")
+                .cone_offset
+        })
+    }
+
+    /// A challenge cone's place (0 the loop, 1 the yard) and how far along its place's
+    /// list it is (0..1); `None` for a lot cone.
+    fn place(&self, i: usize) -> Option<(usize, f32)> {
+        let k = match i {
+            i if i < self.first[0] => return None,
+            i if i < self.first[1] => 0,
+            _ => 1,
+        };
+        let (a, b) = (self.first[k], if k == 0 { self.first[1] } else { self.end });
+        Some((k, (i - a) as f32 / (b - a).max(2).saturating_sub(1) as f32))
+    }
+}
+
+/// How far a challenge cone is drawn from where it stands [m, up] while its place's
+/// cones come out (`fade` 0..1) or go (1..0): it rises out of the ground from its own
+/// height below, with a small hop over its spot at the end, the cones of a place one
+/// after the other along its list (`along` 0..1). 0 at `fade` 1. Drawing only: the
+/// cone itself stands on its spot from the fade's beginning.
+pub fn cone_rise(fade: f32, along: f32) -> f32 {
+    /// The share of the fade the last cone waits before it begins (a drawing choice).
+    const WAIT: f32 = 0.6;
+    /// The hop: a cubic that overshoots its end by about a tenth (the usual "back"
+    /// easing constant).
+    const BACK: f32 = 1.70158;
+    let g = (fade * (1.0 + WAIT) - WAIT * along).clamp(0.0, 1.0) - 1.0;
+    ((BACK + 1.0) * g * g * g + BACK * g * g) * CONE_HEIGHT as f32
+}
+
+/// The HUD's gold (`hud`: the gear, the notes), for the start markers.
+const GOLD: [f32; 3] = [1.0, 0.85, 0.2];
+/// The same gold as a light (linear, a little under white: a soft warm tint over the
+/// sky or the ground that the bloom barely spreads; at twice this it was a glaring shaft
+/// under the real sky, toned down at the owner's word), and on the board's face.
+const GOLD_LIGHT: [f32; 3] = [1.0, 0.72, 0.08];
+const GOLD_BOARD: [f32; 4] = [1.3, 0.98, 0.0, 1.0];
+/// The start marker's light: its radius and its height [m] (drawing choices: about a
+/// car's width across, tall enough to be seen over the lot's walls and the parked cars
+/// from across the lot).
+const BEAM_R: f32 = 1.8;
+const BEAM_H: f32 = 16.0;
+/// How far the light lifts over a car stopped under it [m] (a drawing choice: over a
+/// car's roof; its soft foot begins there).
+const BEAM_LIFT: f32 = 2.4;
+
+/// A part of a place's start marker (`course_run::start_marker`): the column of light
+/// over its start box, or the board beside it.
+#[derive(Component)]
+struct StartMark {
+    place: crate::courses::Place,
+    beam: bool,
+    /// Where it stands (the light lifts from here).
+    at: Vec3,
+}
+
+/// The column of light, at the origin: six upright see-through sheets through its axis,
+/// each densest along the axis and fading to nothing at its edges, in over its first
+/// metre and out upwards, so from any side they add up to a soft-edged column, densest
+/// at its middle and near its foot. Vertex colours carry the fade; the material the
+/// gold (one colour throughout, so the order the sheets are drawn in does not show).
+/// `coarse` (the `low` preset, whose triangle budget the lot's world fills): three sheets
+/// of four bands up and four across, 96 triangles in place of 1536, the same foot and
+/// fade, less smooth.
+fn beam_mesh(coarse: bool) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let (sheets, across): (u32, u32) = if coarse { (3, 4) } else { (6, 8) };
+    // The rings' heights (shares of the height): the first a metre up (the foot), then
+    // even steps; 16 rings, or 4 on `low`.
+    let rings: Vec<f32> = if coarse {
+        vec![0.0, 1.0 / 16.0, 0.3, 0.6, 1.0]
+    } else {
+        (0..=16).map(|r| r as f32 / 16.0).collect()
+    };
+    let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for sheet in 0..sheets {
+        let th = sheet as f32 / sheets as f32 * std::f32::consts::PI;
+        let (x, z) = (th.cos(), th.sin());
+        let base = pos.len() as u32;
+        for (ring, &v) in rings.iter().enumerate() {
+            // In over the first ring (a soft foot), then thinner upwards, gone at the top.
+            let up = if ring == 0 { 0.0 } else { (1.0 - v).powf(1.5) };
+            for k in 0..=across {
+                let u = 2.0 * k as f32 / across as f32 - 1.0;
+                pos.push([x * u * BEAM_R, v * BEAM_H, z * u * BEAM_R]);
+                nor.push([-z, 0.0, x]);
+                col.push([1.0, 1.0, 1.0, 0.2 * up * (1.0 - u * u).powi(2)]);
+            }
+        }
+        let w = across + 1;
+        for ring in 0..rings.len() as u32 - 1 {
+            for k in 0..across {
+                let (a, b) = (base + ring * w + k, base + ring * w + k + 1);
+                let (c, d) = (a + w, b + w);
+                idx.extend([a, c, b, b, c, d]);
+            }
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+    .with_inserted_indices(Indices::U32(idx))
+}
+
+/// The start board, at the origin on the ground, read by a driver heading +Z (and from
+/// the other side): a gold board with "START" in dark letters on one post.
+fn start_board_mesh() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let px = 0.075;
+    let w = crate::scenery_view::text_cols("START") as f32 * px + 0.36;
+    let (mid, half_h) = (2.75, 0.42);
+    b.colour = [0.16, 0.16, 0.18, 1.0];
+    cylinder(&mut b, Vec3::ZERO, Vec3::Y, mid - half_h, 0.05, 8);
+    // A dark frame behind the gold face.
+    b.cuboid(
+        Vec3::new(0.0, mid, 0.0),
+        Vec3::new(0.5 * w + 0.05, half_h + 0.05, 0.02),
+        Quat::IDENTITY,
+    );
+    b.colour = GOLD_BOARD;
+    b.cuboid(
+        Vec3::new(0.0, mid, 0.0),
+        Vec3::new(0.5 * w, half_h, 0.035),
+        Quat::IDENTITY,
+    );
+    b.colour = [0.07, 0.07, 0.08, 1.0];
+    for fwd in [-Vec3::Z, Vec3::Z] {
+        circuit_view::board_text(
+            &mut b,
+            Vec3::new(0.0, mid, 0.0) + fwd * 0.01,
+            fwd,
+            "START",
+            px,
+        );
+    }
+    b.build()
+}
 
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 const PAINT_Y: [f32; 4] = [1.0, 0.82, 0.1, 1.0];
@@ -1182,6 +1351,19 @@ fn spawn_lot(
         perceptual_roughness: 0.5,
         ..default()
     });
+    let look = ConeLook {
+        solid: cone_mat.clone(),
+        fading: [(); 2].map(|_| {
+            materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                perceptual_roughness: 0.5,
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })
+        }),
+        first: ConeLook::first(layout.lot_cones),
+        end: sim.cones.len(),
+    };
     for (i, c) in sim.cones.iter().enumerate() {
         let p = c.base_position();
         commands.spawn((
@@ -1190,7 +1372,84 @@ fn spawn_lot(
             Mesh3d(cone.clone()),
             MeshMaterial3d(cone_mat.clone()),
             Transform::from_xyz(p.x as f32, p.y as f32, p.z as f32),
+            // (A challenge's cones show when they come out: `update_cones`.)
+            if look.place(i).is_some() {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            },
         ));
+    }
+    commands.insert_resource(look);
+
+    // The start markers: over each place's start box a column of light, and a board on
+    // the left of its exit edge (drawn only: nothing to hit).
+    let beam = meshes.add(beam_mesh(coarse));
+    let board = meshes.add(start_board_mesh());
+    // (Unlit: the board keeps the HUD's gold whichever way the sun stands.)
+    let board_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        ..default()
+    });
+    let yard_box = test_yard::TestYard::shared().start_box;
+    for (place, sb, side, turn) in [
+        // (The loop's board on the land beyond the home straight's east windrow (its
+        // verge and base, and a metre more), turned half way towards the gate the cars
+        // come in by, on the box's other side; the yard's between its box and its east
+        // edge, facing the gate.)
+        (
+            crate::courses::Place::Circuit,
+            circuit::START_BOX,
+            circuit::START[0] + circuit::WIDE + circuit::ROW_VERGE + circuit::ROW_W + 1.0,
+            std::f32::consts::FRAC_PI_4,
+        ),
+        (
+            crate::courses::Place::Yard,
+            yard_box,
+            yard_box[1] + 1.2,
+            0.0,
+        ),
+    ] {
+        let on = |x: f64, z: f64| Vec3::new(x as f32, sim.terrain.height(x, z) as f32, z as f32);
+        let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
+        commands.spawn((
+            WorldEntity,
+            StartMark {
+                place,
+                beam: true,
+                at: mid,
+            },
+            Mesh3d(beam.clone()),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::NONE,
+                unlit: true,
+                fog_enabled: false,
+                cull_mode: None,
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })),
+            Transform::from_translation(mid),
+            Visibility::Hidden,
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+        ));
+        let at = on(side, sb[3]);
+        commands.spawn((
+            WorldEntity,
+            StartMark {
+                place,
+                beam: false,
+                at,
+            },
+            Mesh3d(board.clone()),
+            MeshMaterial3d(board_mat.clone()),
+            Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)),
+            Visibility::Hidden,
+            bevy::light::NotShadowReceiver,
+        ));
+        // On the minimap: a gold dot at the box.
+        crate::minimap::spawn_dot(commands, meshes, materials, mid, GOLD);
     }
 }
 
@@ -1275,13 +1534,132 @@ fn spawn_sun(mut commands: Commands) {
 #[derive(Component)]
 pub struct SkyFill;
 
-fn update_cones(sim: Res<SimRes>, mut q: Query<(&ConeVis, &mut Transform)>) {
-    for (cv, mut t) in &mut q {
-        if let Some(c) = sim.0.cones.get(cv.0) {
-            let p = c.base_position();
-            let r = c.q.quaternion();
-            t.translation = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
-            t.rotation = Quat::from_xyzw(r.i as f32, r.j as f32, r.k as f32, r.w as f32);
+#[allow(clippy::type_complexity)]
+fn update_cones(
+    sim: Res<SimRes>,
+    runs: Res<crate::course_run::Runs>,
+    look: Option<Res<ConeLook>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut q: Query<(
+        &ConeVis,
+        &mut Transform,
+        &mut Visibility,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    use crate::courses::Place;
+    let Some(look) = look else {
+        return;
+    };
+    // Each place's cones: not there, coming or going (see-through, by so much), or out.
+    let fades = [Place::Circuit, Place::Yard]
+        .map(|p| crate::course_run::cones_out(&runs, p).map(|f| f as f32));
+    for (k, f) in fades.iter().enumerate() {
+        let Some(f) = f.filter(|f| *f < 1.0) else {
+            continue;
+        };
+        if materials
+            .get(&look.fading[k])
+            .is_some_and(|m| m.base_color.alpha() != f)
+        {
+            if let Some(mut m) = materials.get_mut(&look.fading[k]) {
+                m.base_color = Color::srgba(1.0, 1.0, 1.0, f);
+            }
+        }
+    }
+    for (cv, mut t, mut vis, mut mat) in &mut q {
+        let Some(c) = sim.0.cones.get(cv.0) else {
+            continue;
+        };
+        let (show, lift, want) = match look.place(cv.0) {
+            None => (true, 0.0, &look.solid),
+            Some((k, along)) => match fades[k] {
+                None => (false, 0.0, &look.solid),
+                Some(f) if f >= 1.0 => (true, 0.0, &look.solid),
+                Some(f) => (true, cone_rise(f, along), &look.fading[k]),
+            },
+        };
+        let v = if show {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != v {
+            *vis = v;
+        }
+        if !show {
+            continue;
+        }
+        if mat.0 != *want {
+            mat.0 = want.clone();
+        }
+        let p = c.base_position();
+        let r = c.q.quaternion();
+        t.translation = Vec3::new(p.x as f32, p.y as f32 + lift, p.z as f32);
+        t.rotation = Quat::from_xyzw(r.i as f32, r.j as f32, r.k as f32, r.w as f32);
+    }
+}
+
+/// The start markers follow the runs (`course_run::start_marker`): shown while no run
+/// is under way in their place; with the car stopped in the box the light lifts over
+/// it and pulses; after the start they go as the cones come out.
+fn update_start_marks(
+    time: Res<Time>,
+    runs: Res<crate::course_run::Runs>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut q: Query<(
+        &StartMark,
+        &mut Transform,
+        &mut Visibility,
+        &MeshMaterial3d<StandardMaterial>,
+    )>,
+    // Per place (the loop, the yard): how much shows and how far the light is lifted,
+    // both eased (0..1).
+    mut eased: Local<[[f32; 2]; 2]>,
+) {
+    use crate::courses::Place;
+    let dt = time.delta_secs();
+    for (k, place) in [Place::Circuit, Place::Yard].into_iter().enumerate() {
+        let (level, pulse) = crate::course_run::start_marker(&runs, place);
+        let want = [level as f32, if pulse { 1.0 } else { 0.0 }];
+        for (e, w) in eased[k].iter_mut().zip(want) {
+            // (0.4 s from one end to the other: a drawing choice.)
+            *e += (w - *e).clamp(-dt / 0.4, dt / 0.4);
+        }
+    }
+    // The pulse: a slow breath, 0.8 Hz, a quarter of the light's density either way.
+    let breath = (time.elapsed_secs() * 0.8 * std::f32::consts::TAU).sin();
+    for (mark, mut t, mut vis, mat) in &mut q {
+        let [level, lifted] = eased[if mark.place == Place::Circuit { 0 } else { 1 }];
+        let v = if level > 0.003 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != v {
+            *vis = v;
+        }
+        if level <= 0.003 {
+            continue;
+        }
+        if mark.beam {
+            let at = mark.at + Vec3::Y * (BEAM_LIFT * lifted * lifted * (3.0 - 2.0 * lifted));
+            if t.translation != at {
+                t.translation = at;
+            }
+            let [r, g, b] = GOLD_LIGHT;
+            let c = Color::linear_rgba(r, g, b, level * (1.0 + 0.25 * lifted * breath) / 1.25);
+            if materials.get(&mat.0).is_some_and(|m| m.base_color != c) {
+                if let Some(mut m) = materials.get_mut(&mat.0) {
+                    m.base_color = c;
+                }
+            }
+        } else {
+            // The board grows out of its post's foot.
+            let s = Vec3::splat(level * level * (3.0 - 2.0 * level));
+            if t.scale != s {
+                t.scale = s;
+            }
         }
     }
 }
@@ -1290,6 +1668,84 @@ fn update_cones(sim: Res<SimRes>, mut q: Query<(&ConeVis, &mut Transform)>) {
 mod tests {
     use super::*;
     use bevy::ecs::system::SystemState;
+
+    /// The drawing's split of the cone list is the courses': each place's range starts at
+    /// its course's offset, a place with cones has its first cone on that course's first
+    /// spot, and the yard's last is the sim's last. (The Scrub Loop has none: its range
+    /// is empty and every challenge cone is the yard's.)
+    #[test]
+    fn the_cone_look_splits_the_list_as_the_courses_do() {
+        let sim = crate::sim::Sim::new();
+        let first = ConeLook::first(sim.layout.lot_cones);
+        let cs = crate::courses::courses(sim.layout.lot_cones);
+        assert_eq!(first[0], sim.layout.lot_cones, "the loop's after the lot's");
+        for (k, p) in [crate::courses::Place::Circuit, crate::courses::Place::Yard]
+            .into_iter()
+            .enumerate()
+        {
+            let c = cs.iter().find(|c| c.place == p).unwrap();
+            assert_eq!(first[k], c.cone_offset, "{p:?}");
+            if c.cones.is_empty() {
+                continue;
+            }
+            let at = sim.cones[first[k]].base_position();
+            assert!(
+                (at.x - c.cones[0][0]).abs() < 1e-6 && (at.z - c.cones[0][1]).abs() < 1e-6,
+                "{p:?}: {at:?} against {:?}",
+                c.cones[0]
+            );
+        }
+        let yard = cs
+            .iter()
+            .find(|c| c.place == crate::courses::Place::Yard)
+            .unwrap();
+        assert_eq!(first[1] + yard.cones.len(), sim.cones.len());
+        let circuit = cs
+            .iter()
+            .find(|c| c.place == crate::courses::Place::Circuit)
+            .unwrap();
+        assert!(circuit.cones.is_empty() && first[0] == first[1]);
+    }
+
+    /// A challenge cone comes up from its own height under the ground to its spot, the
+    /// last of its place later than the first, with a hop of a few centimetres at most.
+    #[test]
+    fn a_cone_rises_from_under_the_ground_to_its_spot() {
+        let h = CONE_HEIGHT as f32;
+        for along in [0.0, 0.3, 1.0] {
+            assert!(
+                (cone_rise(0.0, along) + h).abs() < 1e-6,
+                "buried at the start"
+            );
+            assert_eq!(cone_rise(1.0, along), 0.0, "on its spot at the end");
+            let mut top = f32::MIN;
+            for k in 0..=100 {
+                let y = cone_rise(k as f32 / 100.0, along);
+                assert!(y >= -h - 1e-6);
+                top = top.max(y);
+            }
+            assert!(top > 0.01 && top < 0.06, "a small hop: {top}");
+        }
+        // The last comes later than the first: still buried when the first is half out,
+        // and still lower half way through the fade.
+        assert!(cone_rise(0.3, 0.0) > -0.5 * h);
+        assert!((cone_rise(0.3, 1.0) + h).abs() < 1e-6);
+        assert!(cone_rise(0.5, 0.0) > -0.05);
+        assert!(cone_rise(0.5, 1.0) < cone_rise(0.5, 0.0) - 0.1);
+        // The places of the cones in the list: the lot's none, then the loop's, the yard's.
+        let look = ConeLook {
+            solid: Handle::default(),
+            fading: [Handle::default(), Handle::default()],
+            first: [10, 14],
+            end: 20,
+        };
+        assert_eq!(look.place(0), None);
+        assert_eq!(look.place(9), None);
+        assert_eq!(look.place(10), Some((0, 0.0)));
+        assert_eq!(look.place(13), Some((0, 1.0)));
+        assert_eq!(look.place(14), Some((1, 0.0)));
+        assert_eq!(look.place(19), Some((1, 1.0)));
+    }
 
     /// The lot is rebuilt when the quality crosses to or from `low` (its geometry), not
     /// for a step that keeps it; a road scene is not rebuilt for the quality.

@@ -95,6 +95,11 @@ pub struct TestYard {
     pub parked: Vec<([f64; 2], f64)>,
     /// The start box (x0, x1, z0, z1): the run starts when the car leaves it.
     pub start_box: [f64; 4],
+    /// The start line (the start box's exit edge) and the finish line (the mouth of the
+    /// gap between the parked cars), both painted chequered (`circuit_view::chequer`),
+    /// not in `lines`.
+    pub start_line: [[f64; 2]; 2],
+    pub finish_line: [[f64; 2]; 2],
     pub challenges: Vec<Challenge>,
     /// The wet pad's centre and the cone ring's radius (for the tests).
     #[cfg_attr(not(test), allow(dead_code))]
@@ -141,13 +146,15 @@ impl TestYard {
 
         // 1. Start box inside the gate, facing south.
         let start_box = [xg - 3.0, xg + 3.0, 66.0, 72.0];
-        rect_lines(
-            &mut lines,
-            start_box[0],
-            start_box[1],
-            start_box[2],
-            start_box[3],
-        );
+        // Its sides painted plain, but the exit edge (south): that is the start line,
+        // chequered.
+        let [bx0, bx1, bz0, bz1] = start_box;
+        lines.extend([
+            ([bx0, bz0], [bx1, bz0]),
+            ([bx0, bz0], [bx0, bz1]),
+            ([bx1, bz0], [bx1, bz1]),
+        ]);
+        let start_line = [[bx0, bz1], [bx1, bz1]];
         labels.push(([xg, 64.0], south, "START"));
         ch.push(Challenge {
             key: "start",
@@ -382,6 +389,8 @@ impl TestYard {
             ([gx - bay_w, 0.5 * (bz[0] + bz[1]) + 0.2], south),
             ([gx + bay_w, 0.5 * (bz[0] + bz[1]) + 0.2], south),
         ];
+        // The finish line, chequered: across the mouth of the gap between the two.
+        let finish_line = [[gx - 0.5 * bay_w, bz[0]], [gx + 0.5 * bay_w, bz[0]]];
         labels.push(([gx, bz[0] - 2.0], west, "PARK"));
         ch.push(Challenge {
             key: "park",
@@ -402,6 +411,8 @@ impl TestYard {
             lines,
             parked,
             start_box,
+            start_line,
+            finish_line,
             challenges: ch,
             pad: (pc, ring),
             labels,
