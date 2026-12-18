@@ -33,6 +33,8 @@ mod drawer;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
+#[cfg(not(target_arch = "wasm32"))]
+mod egui_copy;
 mod effects;
 mod feel;
 mod field;
@@ -107,6 +109,7 @@ mod origin;
 mod par;
 mod parking;
 mod paths;
+mod qr;
 mod quality;
 mod results;
 mod results_demo;
@@ -709,6 +712,8 @@ fn run(args: Vec<String>) {
             port: port.unwrap_or(control::DEFAULT_PORT),
             lan,
             key,
+            // The QR card: at a normal start; in a screenshot or bench run with `--qr-card`.
+            card: normal_run || args.iter().any(|a| a == "--qr-card"),
         };
         control::install(&mut app, &open);
     }

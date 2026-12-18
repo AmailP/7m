@@ -1588,12 +1588,29 @@ Start the game with one of these options:
 | `--control-key KEY` | as `--control`, with your own key instead of a new one each run (add `--control-lan` for the network); 10 to 64 lowercase letters, digits or `-` |
 
 The page's address carries a key, for example `http://192.168.1.20:47777/?key=k7m2xq9fha`.
-The game prints it at start, shows it for 20 seconds when it opens, and keeps it at the top
-of the setup drawer's **Engine & setups** tab, where it can be selected and copied. Type it
-in the phone's browser, or open the page without the key and type only the key. Use the
-computer's address (numbers, as shown) or `localhost`: a name for the computer, such as
-`my-mac.local`, is refused. A new key
-is made each run unless `--control-key` gives one, so a bookmark keeps working only with
+The game prints it at start with a QR code of it on the console (on a terminal; to a file,
+the addresses only), and shows the same QR code on a card at the top left when the window
+opens, the addresses under it: point the phone's camera at either and open the link. With
+`--control-lan` the code holds the network address, and the card and the console list this
+computer's address (`127.0.0.1`) too, for a browser beside the game, each labelled. With
+`--control` the code holds this computer's address, which only a browser on this computer
+can open, and the card and the console say so: for a phone, start with `--control-lan`.
+With `--control-lan` but no network found (no Wi-Fi or cable at start) it holds
+`127.0.0.1` too, and the card says to check the network connection and restart the game.
+Each address on the card has a **copy** button, and can be selected with the mouse and
+copied with Cmd+C on macOS, Ctrl+C on Windows and Linux (the button's tip names the key);
+a note says whether it was copied. On Linux the copy goes to the Wayland or X11 clipboard
+of the session; with neither the note says it could not copy. Copying does not hide the
+card: a click anywhere else on it does; driving goes on
+underneath with the keyboard, a controller or a wheel. On the console each address stands
+alone on its line: most terminals open it with Cmd-click or Ctrl-click, and a double or
+triple click selects it whole. The addresses stay at the top of the setup drawer's
+**Engine & setups** tab, with the same **copy** buttons and selection, and **show QR
+code** there brings the card back. Or type the address in the phone's browser, or open the
+page without the key and type only the key. Use the computer's address (numbers, as shown)
+or `localhost`: a name for the computer, such as `my-mac.local`, is refused. The address
+is found once, at start: after moving to another network, restart the game. A new key is
+made each run unless `--control-key` gives one, so a bookmark keeps working only with
 `--control-key`. While a page shows live data the HUD's badge reads **WEB** (**MCP + WEB**
 with an MCP client too).
 
@@ -1601,12 +1618,16 @@ Who else can use it: anyone who can reach the computer on that port and knows th
 With `--control-lan` that is anyone on the same network, so use it on a network you trust
 (at home, not on public Wi-Fi): the page is plain HTTP, so the key crosses the Wi-Fi
 unencrypted, and someone watching the network can read it. The key is also in the page's
-address (the browser's history) and on screen while the drawer or the 20-second note shows
-it, so a screenshot or a stream shows it too. Pages of other web sites cannot use it, even
-in a browser on the same computer; a wrong key is answered only after a second, so keys
-cannot be tried quickly, but a key of your own should still not be a word or a name. The AI assistant's channel (`m7-mcp`) answers this computer only,
-with or without `--control-lan`. The firewall may ask whether 7m may accept connections:
-allow it for the phone to reach the page.
+address (the browser's history), and on screen while the QR card or the drawer shows it:
+the card stays until clicked, so hide it before streaming or sharing a picture of the
+game, or anyone who sees the stream can scan the code. The pictures taken with the note
+key leave the card out, but the drawer open on its **Engine & setups** tab still shows the
+address in them. It is printed on the console too, so a recording of the terminal carries
+it as well. Pages of other web sites cannot use it, even in a browser on the same
+computer; a wrong key is answered only after a second, so keys cannot be tried quickly,
+but a key of your own should still not be a word or a name. The AI assistant's channel
+(`m7-mcp`) answers this computer only, with or without `--control-lan`. The firewall may
+ask whether 7m may accept connections: allow it for the phone to reach the page.
 
 ## Telemetry and replay
 

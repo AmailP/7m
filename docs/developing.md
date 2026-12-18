@@ -144,6 +144,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-lan` | the same, and the tuning page also for phones and tablets on the network (listens on every interface; the MCP channel still answers this computer only) |
 | `--control-key KEY` | the same, with this key for the tuning page instead of a new random one each run (10 to 64 of `a-z`, `0-9`, `-`) |
 | `--control-port N` | the same on port N |
+| `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
 | `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
 | `--pad-debug` | log controller connections, raw axis changes and buttons |
@@ -250,8 +251,54 @@ Against stuck clients: at most 32 connections are served at once; a connection m
 its first line within 10 s (an HTTP request the rest of itself too), and more than 16
 blank lines first close it; a live stream whose client stops reading is dropped after a
 10 s blocked write. The JSON-lines channel keeps no read timeout once it has started, as
-`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency. The page asks the game for `describe` (the car, its engines, tyre sets and
-setup groups, a command added for it) and then uses the commands listed above.
+`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency.
+The page asks the game for `describe` (the car, its engines, tyre sets and setup groups, a
+command added for it) and then uses the commands listed above.
+
+The address is printed at start with its QR code, and shown as a QR code on a card until
+clicked (`crates/m7-app/src/qr.rs`; the drawer's **show QR code** brings it back). The
+console's code uses the upper half block, two module rows a line, with both colours set
+explicitly (256-colour codes 16 and 231, the colour cube's black and white, which terminal
+themes do not remap), meant to keep dark modules on light whatever the terminal's theme
+(not yet scanned from a real terminal with a phone). It goes to standard output, not the
+log, whose prefixes would break its lines, and only when that is a terminal: to a file or
+a pipe the addresses are written without the code or escape sequences. Write errors are
+ignored, so a closed standard output does not stop the game. For an address only this
+computer can open (`127.0.0.1`) the card and the console point to `--control-lan` instead
+of offering the code to a phone, or, when `--control-lan` was given and no network address
+was found, to the network connection and a restart (`qr::advice`). Without a code beside
+it (to a file, or none made) the console's advice does not mention scanning.
+
+Copying from the game's egui panels (the card's and the drawer's **copy** buttons, and
+selected text with the copy key: Cmd+C on macOS, Ctrl+C on Windows and Linux) goes
+through `crates/m7-app/src/egui_copy.rs`.
+bevy_egui does this only with its `manage_clipboard` feature, which stays off: on Linux it
+would add `smithay-clipboard`, not otherwise in the tree. Instead the copy key is handed to
+egui as its copy event at the start of each pass, and the text egui copies goes to Bevy's
+own clipboard (the one the screenshot key uses), with a toast saying whether it took the
+text. The key is read from Bevy's keyboard input with `keymap::Platform`, the game's one
+choice of command modifier (Cmd on Apple systems, Ctrl on Windows and Linux; Ctrl on macOS
+and the Windows / Super key elsewhere are no modifier), which also names the key in what
+the game shows (`Platform::copy_key`); its test covers the three platforms by argument.
+Bevy's clipboard is the system one on all three (`arboard`); on Linux it uses Wayland's
+data-control protocol when the compositor offers it, else X11, and with no display it is
+refused and the toast says so. Desktop builds only; the web build is unchanged. With the
+command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
+action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
+sound or Cmd-X work the car's own control. No new dependency.
+
+The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
+dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
+error correction level M. A crate rather than an encoder of our own because the
+Reed-Solomon blocks, the module order and the mask choice are easy to get subtly wrong and
+it is well used. Its output is checked in the tests by a reader of our own, written from
+the standard (format bits, fixed patterns, masks, block layout and each block's
+error-correction codewords), for versions 1 to 6, which hold every tuning page address
+(at most 98 bytes); it also reads two codes made by another encoder (the system's on
+macOS), at versions 3 and 6. The card is not drawn in tool runs unless `--qr-card` is
+given, nor in note mode. On the touch layer a touch that starts on the card reaches no
+touch control under it (`touch_view::track_touches` reads the card's place from
+`ControlUi::card_rect`).
 
 ## Tests and physics tools
 
