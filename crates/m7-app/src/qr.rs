@@ -118,14 +118,18 @@ pub fn advice(url: &str, lan: bool, code_shown: bool) -> &'static str {
 
 /// The addresses to show with their labels: this computer's first, then the network one
 /// (the one the QR code holds) when there is one. (`control::start_server` lists them so.)
-pub fn labelled(urls: &[String]) -> Vec<(&'static str, &str)> {
+pub fn labelled(urls: &[String], code_shown: bool) -> Vec<(&'static str, &str)> {
     let net = urls.len() > 1;
     urls.iter()
-        .map(|u| {
-            let label = match (this_computer_only(u), net) {
-                (true, true) => "On this computer:",
-                (true, false) => "On this computer (in the code):",
-                (false, _) => "On the network (in the code):",
+        .enumerate()
+        .map(|(i, u)| {
+            // (The code holds the last address.)
+            let in_code = code_shown && i + 1 == urls.len();
+            let label = match (this_computer_only(u), in_code) {
+                (true, true) if !net => "On this computer (in the code):",
+                (true, _) => "On this computer:",
+                (false, true) => "On the network (in the code):",
+                (false, false) => "On the network:",
             };
             (label, u.as_str())
         })
@@ -143,10 +147,10 @@ pub fn console_block(urls: &[String], code: Option<&Qr>, terminal: bool, lan: bo
         return String::new();
     };
     let mut out = String::from("\nTuning page (the key is in the address)\n");
-    for (label, u) in labelled(urls) {
+    let code = code.filter(|_| terminal);
+    for (label, u) in labelled(urls, code.is_some()) {
         out += &format!("{label}\n{u}\n");
     }
-    let code = code.filter(|_| terminal);
     if let Some(q) = code {
         out += &q.terminal();
     }
@@ -184,7 +188,6 @@ pub fn card_ui(
     mut contexts: EguiContexts,
     mut cui: ResMut<crate::control::ControlUi>,
     flags: Res<crate::UiFlags>,
-    time: Res<Time>,
 ) -> Result {
     if !card_drawn(&mut cui, flags.frozen) {
         return Ok(());
@@ -193,15 +196,42 @@ pub fn card_ui(
     let Some(code) = cui.code.as_ref() else {
         return Ok(());
     };
-    let (urls, lan) = (&cui.urls, cui.lan);
-    let mut copied = false;
+    let shown = show_card(&ctx, code, &cui.urls, cui.lan);
+    let r = shown.rect;
+    // (`track_touches` runs before this pass, so it reads last frame's place. That is fine:
+    // the card does not move, and only a touch in the very frame it first appears reaches
+    // what is under it, as it would a moment before the card showed.)
+    // (egui points are the window's logical pixels here: this app leaves egui's own
+    // scale at 1.)
+    cui.card_rect = Some(bevy::math::Rect::new(r.min.x, r.min.y, r.max.x, r.max.y));
+    if shown.hide {
+        cui.card = false;
+        cui.card_rect = None;
+    }
+    Ok(())
+}
+
+/// What one pass of the card left.
+pub struct CardShown {
+    /// Where the card is.
+    pub rect: egui::Rect,
+    /// It was clicked or tapped somewhere other than an address or a copy button.
+    pub hide: bool,
+    /// The places that keep the card when clicked: the addresses and their copy buttons.
+    pub keep: Vec<egui::Rect>,
+}
+
+/// Draws the card for one pass on `ctx`.
+pub fn show_card(ctx: &egui::Context, code: &Qr, urls: &[String], lan: bool) -> CardShown {
+    let mut keep = Vec::new();
     let shown = egui::Area::new(egui::Id::new("tuning_qr"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::LEFT_TOP, [16.0, 84.0])
-        .show(&ctx, |ui| {
+        .show(ctx, |ui| {
             // The card's click is sensed under its contents (`UiBuilder::sense`), so the
-            // addresses' selection and the copy buttons get their own clicks and drags,
-            // and only a click elsewhere on the card hides it.
+            // addresses' selection and the copy buttons get their own clicks and drags.
+            // Every other text on the card is not selectable, so a click there is the
+            // card's: it hides it.
             ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
                 egui::Frame::new()
                     // (The panel colour without its slight see-through: the help
@@ -210,39 +240,37 @@ pub fn card_ui(
                     .stroke(egui::Stroke::new(1.0, crate::help::EDGE))
                     .corner_radius(12.0)
                     .inner_margin(egui::Margin::same(14))
-                    .show(ui, |ui| copied = card(ui, code, urls, lan));
+                    .show(ui, |ui| card(ui, code, urls, lan, &mut keep));
             })
             .response
         });
-    if copied {
-        let now = time.elapsed_secs_f64();
-        cui.toasts.push(("address copied".into(), now + 3.0));
-    }
     // Above the help card, which a normal start shows too and which it overlaps.
     ctx.move_to_top(shown.response.layer_id);
-    let r = shown.response.rect;
-    // (`track_touches` runs before this pass, so it reads last frame's place. That is fine:
-    // the card does not move, and only a touch in the very frame it first appears reaches
-    // what is under it, as it would a moment before the card showed.)
-    // (egui points are the window's logical pixels here: this app leaves egui's own
-    // scale at 1.)
-    cui.card_rect = Some(bevy::math::Rect::new(r.min.x, r.min.y, r.max.x, r.max.y));
-    if shown.inner.clicked() {
-        cui.card = false;
-        cui.card_rect = None;
+    CardShown {
+        rect: shown.response.rect,
+        hide: shown.inner.clicked(),
+        keep,
     }
-    Ok(())
 }
 
-/// The card's contents; true if an address was copied with its button.
-fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool) -> bool {
+/// A line of text that does not take clicks or selection (on the card: a click on it is
+/// the card's).
+fn plain(ui: &mut egui::Ui, text: egui::RichText) {
+    ui.add(egui::Label::new(text).selectable(false).wrap());
+}
+
+const DIM_TEXT: egui::Color32 = egui::Color32::from_rgb(150, 156, 178);
+
+/// The card's contents.
+fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool, keep: &mut Vec<egui::Rect>) {
     let Some(url) = urls.last() else {
-        return false;
+        return;
     };
     let width = CODE_PX + 80.0;
     ui.set_width(width);
     ui.spacing_mut().item_spacing.y = 6.0;
-    ui.label(
+    plain(
+        ui,
         egui::RichText::new("TUNING PAGE")
             .size(13.0)
             .color(egui::Color32::from_rgb(255, 140, 13))
@@ -270,40 +298,38 @@ fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool) -> bool {
             }
         }
     });
-    let copied = address_rows(ui, urls);
-    ui.label(
+    keep.extend(address_rows(ui, urls, true));
+    plain(
+        ui,
         egui::RichText::new(format!(
             "{} Click elsewhere on the card to hide it: the addresses stay in the setup drawer (Tab).",
             advice(url, lan, true)
         ))
         .size(12.0)
-        .color(egui::Color32::from_rgb(150, 156, 178)),
+        .color(DIM_TEXT),
     );
-    copied
 }
 
-/// The addresses with their labels (`labelled`), each selectable (Cmd+C or Ctrl+C copies
-/// the selection, `egui_copy`) and with a "copy" button that copies it whole. True if a
-/// button copied one. (The card and the setup drawer.)
-pub fn address_rows(ui: &mut egui::Ui, urls: &[String]) -> bool {
-    let mut copied = false;
-    for (label, u) in labelled(urls) {
+/// The addresses with their labels (`labelled`; `code_shown`: a QR code is shown with
+/// them), each selectable (Cmd+C or Ctrl+C copies the selection) and with a "copy" button
+/// that copies it whole (`egui_copy` takes it to the clipboard and says whether that
+/// worked). Returns the places of the addresses and the buttons. (The card and the setup
+/// drawer.)
+pub fn address_rows(ui: &mut egui::Ui, urls: &[String], code_shown: bool) -> Vec<egui::Rect> {
+    let mut keep = Vec::new();
+    for (label, u) in labelled(urls, code_shown) {
         ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(label)
-                    .size(12.0)
-                    .color(egui::Color32::from_rgb(150, 156, 178)),
+            ui.add(
+                egui::Label::new(egui::RichText::new(label).size(12.0).color(DIM_TEXT))
+                    .selectable(false),
             );
-            if ui
-                .small_button("copy")
-                .on_hover_text("Copy the address")
-                .clicked()
-            {
+            let b = ui.small_button("copy").on_hover_text("Copy the address");
+            if b.clicked() {
                 ui.ctx().copy_text(u.to_string());
-                copied = true;
             }
+            keep.push(b.rect);
         });
-        ui.add(
+        let a = ui.add(
             egui::Label::new(
                 egui::RichText::new(u)
                     .size(13.0)
@@ -313,8 +339,9 @@ pub fn address_rows(ui: &mut egui::Ui, urls: &[String]) -> bool {
             .selectable(true)
             .wrap(),
         );
+        keep.push(a.rect);
     }
-    copied
+    keep
 }
 
 #[cfg(test)]
@@ -741,23 +768,124 @@ mod tests {
     }
 
     /// The labels: with a network address, this computer's first and the network one
-    /// marked as the one in the code; with this computer's alone, that one.
+    /// marked as the one in the code; with this computer's alone, that one; "in the code"
+    /// only when a code is shown with them.
     #[test]
     fn addresses_labelled() {
         let here = "http://127.0.0.1:47777/?key=k".to_string();
         let net = "http://192.168.1.20:47777/?key=k".to_string();
+        let both = [here.clone(), net.clone()];
         assert_eq!(
-            labelled(&[here.clone(), net.clone()]),
+            labelled(&both, true),
             [
                 ("On this computer:", here.as_str()),
                 ("On the network (in the code):", net.as_str())
             ]
         );
         assert_eq!(
-            labelled(std::slice::from_ref(&here)),
+            labelled(&both, false),
+            [
+                ("On this computer:", here.as_str()),
+                ("On the network:", net.as_str())
+            ]
+        );
+        let one = std::slice::from_ref(&here);
+        assert_eq!(
+            labelled(one, true),
             [("On this computer (in the code):", here.as_str())]
         );
-        assert!(labelled(&[]).is_empty());
+        assert_eq!(labelled(one, false), [("On this computer:", here.as_str())]);
+        assert!(labelled(&[], true).is_empty());
+        // The console to a file: no code, so no "in the code".
+        let q = Qr::new(&net).unwrap();
+        assert!(!console_block(&both, Some(&q), false, true).contains("in the code"));
+        assert!(
+            console_block(&both, Some(&q), true, true).contains("On the network (in the code):")
+        );
+    }
+
+    /// One click on the card at `at`, driven through egui itself: passes to lay it out,
+    /// one with the button pressed there, one with it released. What the last pass left,
+    /// and the text copied in it.
+    fn click_card(at: Option<egui::Pos2>, urls: &[String]) -> (CardShown, Vec<String>) {
+        let ctx = egui::Context::default();
+        let code = Qr::new(urls.last().unwrap()).unwrap();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let pass = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            ctx.begin_pass(input);
+            let shown = Some(show_card(&ctx, &code, urls, false));
+            let out = ctx.end_pass();
+            let copied = out
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|c| match c {
+                    egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (shown.unwrap(), copied)
+        };
+        // (Two passes: egui sizes a new area in its first, unseen and not clickable.)
+        pass(vec![]);
+        let laid = pass(vec![]);
+        let Some(at) = at else { return laid };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(vec![egui::Event::PointerMoved(at), button(true)]);
+        pass(vec![button(false)])
+    }
+
+    /// A click anywhere on the card hides it (the title, the code, the labels, the advice
+    /// text), but not on an address (it selects) nor on a copy button (it copies).
+    #[test]
+    fn card_click_hides_but_not_on_an_address_or_copy() {
+        let urls = vec![
+            "http://127.0.0.1:47777/?key=testkey12345".to_string(),
+            "http://192.168.1.20:47777/?key=testkey12345".to_string(),
+        ];
+        let (laid, _) = click_card(None, &urls);
+        assert_eq!(laid.keep.len(), 4, "two addresses, two buttons");
+        // Across the card, every 15 points, away from what keeps it.
+        let r = laid.rect.shrink(3.0);
+        let near = |p: egui::Pos2| laid.keep.iter().any(|k| k.expand(3.0).contains(p));
+        let mut tried = 0;
+        let mut y = r.top();
+        while y < r.bottom() {
+            let mut x = r.left();
+            while x < r.right() {
+                let p = egui::pos2(x, y);
+                if !near(p) {
+                    assert!(
+                        click_card(Some(p), &urls).0.hide,
+                        "a click at {p:?} kept the card"
+                    );
+                    tried += 1;
+                }
+                x += 15.0;
+            }
+            y += 15.0;
+        }
+        assert!(tried > 300, "{tried}");
+        // The addresses and the buttons keep it; a button copies its address.
+        for (i, k) in laid.keep.iter().enumerate() {
+            let (shown, copied) = click_card(Some(k.center()), &urls);
+            assert!(!shown.hide, "keep {i} hid the card");
+            if i % 2 == 0 {
+                assert_eq!(copied, [urls[i / 2].clone()], "button {i}");
+            } else {
+                assert!(copied.is_empty());
+            }
+        }
     }
 
     /// The card's place is cleared whenever the card is not drawn (hidden, note mode), so

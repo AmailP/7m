@@ -7,7 +7,12 @@
 //! selected address could not be copied. Here the key is passed to egui as its copy event
 //! at the start of each pass, and the text egui copies goes to Bevy's clipboard
 //! (`bevy::clipboard::Clipboard`, the one the screenshot key already uses), after
-//! bevy_egui has read the pass's output.
+//! bevy_egui has read the pass's output. Each copy is reported in a toast: copied, or
+//! that the clipboard refused it.
+//!
+//! Native builds only (`drawer::DrawerPlugin`): the web build is left as it was, its
+//! panels' text selectable but not copied (not wired or tried there; the web build has no
+//! tuning page addresses to copy).
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiOutput, EguiPostUpdateSet, EguiPrimaryContextPass};
@@ -64,17 +69,31 @@ fn copy_key_to_egui(mut contexts: EguiContexts) -> Result {
 
 fn copied_text_to_clipboard(
     outputs: Query<&EguiOutput>,
-    clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+    mut clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+    mut ui: ResMut<crate::control::ControlUi>,
+    time: Res<Time>,
 ) {
-    let Some(mut clipboard) = clipboard else {
-        return;
-    };
     for out in &outputs {
         for text in copied_texts(&out.platform_output.commands) {
-            if let Err(e) = clipboard.set_text(text.to_string()) {
-                warn!("copy: the clipboard refused the text: {e:?}");
+            let took = match clipboard.as_deref_mut() {
+                Some(c) => c.set_text(text.to_string()).map_err(|e| format!("{e:?}")),
+                None => Err("no clipboard here".to_string()),
+            };
+            let msg = copy_note(&took);
+            if let Err(e) = &took {
+                warn!("copy: the clipboard did not take the text: {e}");
             }
+            ui.toasts.push((msg.into(), time.elapsed_secs_f64() + 3.0));
         }
+    }
+}
+
+/// The toast for a copy: what the clipboard answered.
+pub fn copy_note<E>(took: &Result<(), E>) -> &'static str {
+    if took.is_ok() {
+        "copied to the clipboard"
+    } else {
+        "could not copy: the clipboard refused the text"
     }
 }
 
@@ -108,6 +127,12 @@ mod tests {
             "already there"
         );
         assert!(!wants_copy(&[]));
+    }
+
+    #[test]
+    fn the_toast_says_what_the_clipboard_did() {
+        assert_eq!(copy_note::<()>(&Ok(())), "copied to the clipboard");
+        assert!(copy_note(&Err(())).starts_with("could not copy"));
     }
 
     #[test]

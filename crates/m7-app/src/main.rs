@@ -32,6 +32,7 @@ mod drawer;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
+#[cfg(not(target_arch = "wasm32"))]
 mod egui_copy;
 mod effects;
 mod feel;

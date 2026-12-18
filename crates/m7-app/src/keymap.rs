@@ -64,6 +64,11 @@ pub fn cmd_is_super() -> bool {
     }
 }
 
+/// The keys the system and the game's panels use with the command modifier for editing:
+/// select all, copy, cut, paste. With the modifier held they start no one-shot action
+/// bound to the key alone (`KeyMap::just_pressed`).
+pub const EDIT_KEYS: [KeyCode; 4] = [KeyCode::KeyA, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyV];
+
 /// The two keys of the command modifier here (left and right).
 pub fn cmd_keys() -> [KeyCode; 2] {
     if cmd_is_super() {
@@ -845,15 +850,23 @@ impl KeyMap {
     }
 
     /// Any of the action's keys pressed this frame, with its modifier (`skip`: keys that
-    /// do not count now).
+    /// do not count now). A plain binding of an editing key (`EDIT_KEYS`) does not fire
+    /// with the command modifier held: Cmd-C (Ctrl-C) copies selected text in the game's
+    /// panels (`egui_copy`) and must not also switch the camera. (Held actions, `pressed`,
+    /// are left alone: A still steers with Cmd held.)
     pub fn just_pressed(
         &self,
         input: &ButtonInput<KeyCode>,
         a: Action,
         skip: impl Fn(KeyCode) -> bool,
     ) -> bool {
-        self.bound(a)
-            .any(|b| input.just_pressed(b.key) && !skip(b.key) && self.modifier_fits(input, b))
+        let cmd = self.cmd_down(input);
+        self.bound(a).any(|b| {
+            input.just_pressed(b.key)
+                && !skip(b.key)
+                && self.modifier_fits(input, b)
+                && !(cmd && !b.cmd && EDIT_KEYS.contains(&b.key))
+        })
     }
 
     /// The action holding binding `b` (and its slot).
@@ -1157,6 +1170,19 @@ mod tests {
         input.press(K::KeyO);
         assert!(m.just_pressed(&input, Action::Car, |_| false));
         assert!(m.pressed(&input, Action::Restart) && !m.pressed(&input, Action::Reset));
+        // Cmd-C / Ctrl-C copies (`egui_copy`): not the camera, nor Cmd-V the sound nor
+        // Cmd-X the lever; held A still steers.
+        input.press(K::KeyC);
+        input.press(K::KeyV);
+        input.press(K::KeyX);
+        input.press(K::KeyA);
+        assert!(!m.just_pressed(&input, Action::Camera, |_| false));
+        assert!(!m.just_pressed(&input, Action::Mute, |_| false));
+        assert!(!m.just_pressed(&input, Action::Transfer, |_| false));
+        assert!(m.pressed(&input, Action::SteerLeft));
+        let mut plain = ButtonInput::<KeyCode>::default();
+        plain.press(K::KeyC);
+        assert!(m.just_pressed(&plain, Action::Camera, |_| false), "C alone");
         // The other platform's modifier is a plain key here.
         let other = if cmd_is_super() {
             K::ControlLeft

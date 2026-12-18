@@ -2,18 +2,21 @@
 
 ## Unreleased
 
-- The tuning page's address as a QR code: printed on the console at start (on a terminal;
-  to a file the address only), and on a card in the game, the address under it, that stays
+- The tuning page's address as a QR code: printed on the console at start (on a terminal; to
+  a file the address only), and on a card in the game, the address under it, that stays
   until clicked (in place of the 20-second note). **show QR code** beside the address in
   the drawer's **Engine & setups** tab brings the card back. With `--control-lan` the code
   holds the network address, with `--control` this computer's, and the card says it opens
   on this computer only (with `--control-lan` and no network address found: to check the
   network connection and restart). On the touch layer a touch on the card does not reach
-  the touch control under it. `--qr-card` shows the card in a screenshot run. The card
-  and the drawer list each address with a label (with `--control-lan` this computer's too)
-  and a **copy** button; selected text in the game's panels now copies with Cmd+C or
-  Ctrl+C (before, nothing reached the clipboard). On the console each address stands alone
-  on its line.
+  the touch control under it. `--qr-card` shows the card in a screenshot run. The card and
+  the drawer list each address with a label (with `--control-lan` this computer's too) and
+  a **copy** button. Copying selected text in the game's panels (the setup drawer, the
+  card) now works with Cmd+C or Ctrl+C in the desktop builds, with a note saying whether
+  the clipboard took it (before, nothing reached the clipboard); cutting and pasting are
+  unchanged. Cmd/Ctrl with C, V or X no longer also switches the camera, mutes the sound
+  or moves the 4x4 lever (nor does Cmd/Ctrl with A start an action bound to A alone). On
+  the console each address stands alone on its line.
 - A tuning page in the browser, for a second screen or a phone or tablet: live telemetry
   (speed, gear, revs, pedals, steering, a g-g diagram, each tyre's load, slip and sliding,
   a plot of the last 20 seconds), the drive summary, every setting of the setup drawer on

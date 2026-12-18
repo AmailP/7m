@@ -1462,19 +1462,19 @@ can open, and the card and the console say so: for a phone, start with `--contro
 With `--control-lan` but no network found (no Wi-Fi or cable at start) it holds
 `127.0.0.1` too, and the card says to check the network connection and restart the game.
 Each address on the card has a **copy** button, and can be selected with the mouse and
-copied with Cmd+C (Ctrl+C on Windows and Linux; the C key also switches the camera, so the
-button is the quieter way). Copying does not hide the card: a click anywhere else on it
-does; driving goes on underneath with the keyboard, a controller or a wheel. On the console
-each address stands alone on its line: most terminals open it with Cmd-click or
-Ctrl-click, and a double or triple click selects it whole. The addresses stay at the top
-of the setup drawer's **Engine & setups** tab, with the same **copy** buttons and
-selection, and **show QR code** there brings the card back. Or type the address in the
-phone's browser, or open the page without the key and type only the key. Use the
-computer's address (numbers, as shown) or `localhost`: a name for the computer, such as
-`my-mac.local`, is refused. The address is found once, at start: after moving to another
-network, restart the game. A new key is made each run unless `--control-key` gives one, so
-a bookmark keeps working only with `--control-key`. While a page shows live data the HUD's
-badge reads **WEB** (**MCP + WEB** with an MCP client too).
+copied with Cmd+C (Ctrl+C on Windows and Linux); a note says whether it was copied.
+Copying does not hide the card: a click anywhere else on it does; driving goes on
+underneath with the keyboard, a controller or a wheel. On the console each address stands
+alone on its line: most terminals open it with Cmd-click or Ctrl-click, and a double or
+triple click selects it whole. The addresses stay at the top of the setup drawer's
+**Engine & setups** tab, with the same **copy** buttons and selection, and **show QR
+code** there brings the card back. Or type the address in the phone's browser, or open the
+page without the key and type only the key. Use the computer's address (numbers, as shown)
+or `localhost`: a name for the computer, such as `my-mac.local`, is refused. The address
+is found once, at start: after moving to another network, restart the game. A new key is
+made each run unless `--control-key` gives one, so a bookmark keeps working only with
+`--control-key`. While a page shows live data the HUD's badge reads **WEB** (**MCP + WEB**
+with an MCP client too).
 
 Who else can use it: anyone who can reach the computer on that port and knows the key.
 With `--control-lan` that is anyone on the same network, so use it on a network you trust

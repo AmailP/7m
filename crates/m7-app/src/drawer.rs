@@ -44,8 +44,10 @@ impl Plugin for DrawerPlugin {
             .resource_mut::<bevy_egui::EguiGlobalSettings>()
             .auto_create_primary_context = false;
         app.init_resource::<DrawerModel>()
-            .add_plugins(crate::egui_copy::EguiCopyPlugin)
             .add_systems(EguiPrimaryContextPass, drawer_ui);
+        // (Native builds only: see `egui_copy`.)
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(crate::egui_copy::EguiCopyPlugin);
     }
 }
 
@@ -862,7 +864,7 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    tuning_page_row(ui, tuning, toasts);
+                    tuning_page_row(ui, tuning);
                     car_row(ui, model, sim, persist_car, now);
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
@@ -1237,11 +1239,7 @@ fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
 /// (`qr::address_rows`). "show QR code"
 /// brings back the card with the last one as a QR code (`qr::card_ui`), or the row says
 /// that no code could be made.
-fn tuning_page_row(
-    ui: &mut egui::Ui,
-    (urls, has_code, card): (&[String], bool, &mut bool),
-    toasts: &mut Vec<String>,
-) {
+fn tuning_page_row(ui: &mut egui::Ui, (urls, has_code, card): (&[String], bool, &mut bool)) {
     if urls.is_empty() {
         return;
     }
@@ -1253,9 +1251,8 @@ fn tuning_page_row(
             *card = true;
         }
     });
-    if crate::qr::address_rows(ui, urls) {
-        toasts.push("address copied".into());
-    }
+    // ("in the code": the card's code, when there is one.)
+    crate::qr::address_rows(ui, urls, has_code);
     ui.add_space(6.0);
 }
 

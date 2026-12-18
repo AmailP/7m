@@ -272,7 +272,10 @@ selected text with Cmd+C or Ctrl+C) goes through `crates/m7-app/src/egui_copy.rs
 bevy_egui does this only with its `manage_clipboard` feature, which stays off: on Linux it
 would add `smithay-clipboard`, not otherwise in the tree. Instead the copy key is handed to
 egui as its copy event at the start of each pass, and the text egui copies goes to Bevy's
-own clipboard (the one the screenshot key uses). No new dependency.
+own clipboard (the one the screenshot key uses), with a toast saying whether it took the
+text. Desktop builds only; the web build is unchanged. With the command modifier held, the
+editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot action bound to the key
+alone, so Cmd-C does not also switch the camera. No new dependency.
 
 The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
 dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
