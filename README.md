@@ -178,6 +178,13 @@ own. A controller paired with the iPad works too.
 
 ![The touch help](docs/img/ipad-help.png)
 
+A tuning page in the browser shows live telemetry and every setting of the setup drawer,
+on a second screen or on a phone or tablet on the same Wi-Fi: start the game with
+`7m --control-lan` and open the address it shows (see
+[tuning from a phone or tablet](docs/manual.md#tuning-from-a-phone-or-tablet)).
+
+![The tuning page on a tablet and a phone](docs/img/tuning-page.png)
+
 ## More
 
 - [Player's guide](docs/manual.md): gamepad and wheel in depth, force feedback, setups,

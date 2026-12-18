@@ -708,6 +708,7 @@ pub(crate) fn drawer_ui(
                             now,
                             &mut toasts,
                             runs.as_deref_mut(),
+                            &cui.urls,
                         );
                     });
             });
@@ -769,6 +770,7 @@ fn drawer_contents(
     now: f64,
     toasts: &mut Vec<String>,
     runs: Option<&mut crate::course_run::Runs>,
+    tuning_urls: &[String],
 ) {
     let def = control::defaults(sim.kind, sim.car.params());
     // Header.
@@ -856,6 +858,7 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    tuning_page_row(ui, tuning_urls);
                     car_row(ui, model, sim, persist_car, now);
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
@@ -1223,6 +1226,19 @@ fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
             }
         }
     });
+}
+
+/// With the control channel open: the tuning page's addresses, key included, to type on a
+/// phone or tablet (`control_web`). Selectable, so they can be copied.
+fn tuning_page_row(ui: &mut egui::Ui, urls: &[String]) {
+    if urls.is_empty() {
+        return;
+    }
+    ui.label(egui::RichText::new("Tuning page (open in a browser)").color(DIM));
+    for u in urls {
+        ui.add(egui::Label::new(egui::RichText::new(u).size(13.0).monospace()).selectable(true));
+    }
+    ui.add_space(6.0);
 }
 
 fn setups_tab(

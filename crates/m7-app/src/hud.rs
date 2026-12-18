@@ -1174,7 +1174,7 @@ fn update_control_hud(
     mut refusal: Local<RefusalShown>,
     wheel: Res<crate::wheel::WheelState>,
     mut q_toast: Query<(&mut Node, &Children), (With<ToastText>, Without<McpText>)>,
-    mut q_mcp: Query<&mut Node, (With<McpText>, Without<ToastText>)>,
+    mut q_mcp: Query<(&mut Node, &Children), (With<McpText>, Without<ToastText>)>,
     mut q_text: Query<&mut Text>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
@@ -1220,12 +1220,26 @@ fn update_control_hud(
             }
         }
     }
-    for mut node in &mut q_mcp {
-        node.display = if ui.clients > 0 {
-            Display::Flex
-        } else {
+    // The badge names who is connected: an MCP client, a tuning page, or both.
+    let badge = match (ui.clients > 0, ui.web_clients > 0) {
+        (true, true) => "MCP + WEB",
+        (true, false) => "MCP",
+        (false, true) => "WEB",
+        (false, false) => "",
+    };
+    for (mut node, children) in &mut q_mcp {
+        node.display = if badge.is_empty() {
             Display::None
+        } else {
+            Display::Flex
         };
+        for c in children.iter() {
+            if let Ok(mut t) = q_text.get_mut(c) {
+                if !badge.is_empty() && t.0 != badge {
+                    t.0 = badge.to_string();
+                }
+            }
+        }
     }
 }
 

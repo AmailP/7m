@@ -140,7 +140,9 @@ macOS may add when Finder opens the app, is ignored.
 
 | Option | Effect |
 | --- | --- |
-| `--control` | open the live-tuning control channel on `127.0.0.1:47777` (closed by default) |
+| `--control` | open the live-tuning control channel on `127.0.0.1:47777` (closed by default): the MCP channel and the tuning page |
+| `--control-lan` | the same, and the tuning page also for phones and tablets on the network (listens on every interface; the MCP channel still answers this computer only) |
+| `--control-key KEY` | the same, with this key for the tuning page instead of a new random one each run (10 to 64 of `a-z`, `0-9`, `-`) |
 | `--control-port N` | the same on port N |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
 | `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
@@ -214,6 +216,43 @@ The cup hatchback's tyres and engine are one state in the game (parts it keeps,
 drawer and the engine key do, and a game run saves it to `car.json` for the next run.
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.
+
+### The tuning page
+
+The same port serves a page for a browser (see the player's guide, "Tuning from a phone
+or tablet"). `crates/m7-app/src/control_web.rs` holds the HTTP side and
+`control_page.html` the page, built into the binary (plain HTML, CSS and script, no
+outside files). Each connection's first line decides what it is: a JSON object starts the
+JSON-lines channel (`m7-mcp`, from this computer only), an HTTP/1.x request line goes to
+the page's server, and anything else is answered with an error and closed, so a command
+in the body of a browser's request never runs.
+
+| Request | What it does | Guarded by |
+| --- | --- | --- |
+| `GET /` | the page | nothing (it holds no secret) |
+| `POST /api` | one command object, as a JSON line; the reply as JSON | `X-M7-Key` header, `Content-Type: application/json` |
+| `GET /events?key=KEY` | the `status` reply ten times a second, as server-sent events | the key in the query |
+
+Against other web sites' pages:
+
+- The custom header and the JSON content type make a browser ask before another site's
+  page may send the call (a CORS preflight); the server refuses that question and sends
+  no CORS headers.
+- A request whose `Origin` is another site, or that the browser marks as sent by another
+  site (`Sec-Fetch-Site` other than `same-origin` or `none`), is refused: the second
+  covers requests without an `Origin`, such as an image probing `/events` for the key.
+- The `Host` must be an IP address or `localhost` with the game's port, which stops DNS
+  rebinding (a site's own name re-pointed at this computer, so that its page counts the
+  game as its own origin).
+- A wrong key is answered after one second. The key is random per run (10 characters,
+  about 49 bits) unless `--control-key` sets one of at least 10 characters.
+
+Against stuck clients: at most 32 connections are served at once; a connection must send
+its first line within 10 s (an HTTP request the rest of itself too), and more than 16
+blank lines first close it; a live stream whose client stops reading is dropped after a
+10 s blocked write. The JSON-lines channel keeps no read timeout once it has started, as
+`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency. The page asks the game for `describe` (the car, its engines, tyre sets and
+setup groups, a command added for it) and then uses the commands listed above.
 
 ## Tests and physics tools
 
