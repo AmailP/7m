@@ -379,6 +379,66 @@ busy machine its figures move by a few nanoseconds from run to run: compare runs
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The earth's hash
+
+`the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
+behind walls in the ground set to the triangles main felt before the earth joined the
+set: their count, how many are walls' tops, and a hash of every triangle's part and
+coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The figure comes from
+main's own code, which this tree no longer has (main's index of the earth, and its
+`Backfill` without the roughness argument), so it cannot be recomputed here: the test's
+copy of that index (`OldFill`) reads this tree's `Backfill`, and would only check this
+code against itself. After a rebake, recompute it in a checkout of main at d330a8c
+(before the earth joined the set) with this file as
+`crates/m7-scene/tests/zz_fill_hash.rs` (not committed there):
+
+```rust
+// The hash of every earth triangle main felt (main's walk over `t.backfill().walls`).
+use m7_scene::{Scene, SceneTerrain};
+#[test]
+fn fill_hash_on_main() {
+    let dir = std::path::PathBuf::from(std::env::var_os("M7_SCENES").unwrap());
+    let scene = Scene::from_bytes(&std::fs::read(dir.join("tusa-cefalu.m7scene")).unwrap()).unwrap();
+    let t = SceneTerrain::new(&scene);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |b: &[u8]| {
+        for &x in b {
+            h ^= x as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let (mut n, mut tops) = (0usize, 0usize);
+    let flat = |p: &[[f64; 3]; 3]| {
+        let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+        let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+        (e1[0] * e2[1] - e2[0] * e1[1]).abs() < 1e-9
+    };
+    for (w, bf) in scene.walls.iter().zip(&t.backfill().walls) {
+        let Some(bf) = bf else { continue };
+        for i in 0..w.pts.len() - 1 {
+            let s = bf.surface(i).map(|p| (p, 0u8));
+            let top = bf.top(w, i).into_iter().flatten().map(|p| (p, 1u8));
+            for (p, tag) in s.chain(top) {
+                if flat(&p) {
+                    continue;
+                }
+                n += 1;
+                tops += tag as usize;
+                feed(&[tag]);
+                for q in p.iter().flatten() {
+                    feed(&q.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    println!("{n} triangles, {tops} of walls' tops, hash {h:016x}");
+}
+```
+
+```sh
+M7_SCENES=DIR cargo test --release -p m7-scene --test zz_fill_hash -- --nocapture
+```
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 

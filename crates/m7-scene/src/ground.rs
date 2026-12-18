@@ -36,8 +36,9 @@
 //! triangles are in the one set and drawn from it. Two pieces of that old index stay, only
 //! to reproduce main's bits: its grid's cell test (`FillGrid`, `FillMeta`) and, at level
 //! crossings, a direct read from the walls (`GroundSets::fill_direct`). They change an
-//! answer only within 44 nm of a 2 m grid line (below), and go when the earth moves to the
-//! set's general rule (stage 6 of *drawn is felt*, with the other agreement adjustments).
+//! answer only within 44 nm of a 2 m grid line on tusa-cefalu, 27 nm on busa (below), and
+//! go when the earth moves to the set's general rule (stage 6 of *drawn is felt*, with the
+//! other agreement adjustments).
 //! Each wall's earth is made once when the set is made, with the road roughness at
 //! `backfill::ROUGHNESS` (the one kind not made at 0).
 //!
@@ -139,12 +140,19 @@ impl Part {
             // (drawn as concrete or stone: the paved cover's grip, assumed; flagged)
             Part::Deck { .. } => Surface::Ground(Cover::Paved),
             // (the one caller, `SceneTerrain::surface_near`, asks for the part `top` gives,
-            // and `top` never yields the earth behind walls: there a wheel reports the
-            // model's own surface, `surface_near_model`, as before the earth joined the set.
-            // A new caller asking for these is a mistake, and loudly so.)
-            Part::Fill | Part::WallTop => unreachable!(
-                "the earth behind walls has no surface of its own: it reports the model's"
-            ),
+            // and `top` never yields the earth behind walls (tested on every chunk of the
+            // scene: `top_never_gives_the_earth`): there a wheel reports the model's own
+            // surface, `surface_near_model`, as before the earth joined the set. A caller
+            // asking for these is a mistake: loud in a debug build; in a release bare
+            // earth's grip (`Cover::Grass`: dry grass, bare earth; assumed, flagged) rather
+            // than a panic in the physics' step.)
+            Part::Fill | Part::WallTop => {
+                debug_assert!(
+                    false,
+                    "the earth behind walls has no surface of its own: it reports the model's"
+                );
+                Surface::Ground(Cover::Grass)
+            }
         }
     }
 }
@@ -1321,6 +1329,7 @@ pub fn station_track(scene: &Scene, b: &Building) -> Option<(usize, usize)> {
 /// excluded. One that starts at the line's very end and runs on within 8 degrees of it (a
 /// switch at the record's end) counts as the line's own: harmless, as it runs on beyond that
 /// end, so beyond the platform's end too, and never beside the platform.
+#[doc(hidden)] // (public for the tests' own judge of another track, `other_track`)
 pub fn continues(l: &[[f64; 3]], o: &[[f64; 3]]) -> bool {
     if l.len() < 2 || o.len() < 2 {
         return false;
@@ -1603,7 +1612,8 @@ fn tri_meets_cell(p: &[[f64; 3]; 3], x0: f64, z0: f64, eps: f64) -> bool {
 /// This is a leftover of the old index, kept only to reproduce main's bits. A point in a
 /// triangle's box is always in one of its cells, so the cell test turns away only points
 /// outside the box that the barycentric tolerance lets in: at most about 5e-9 of the
-/// triangle's longest plan edge out (8.78 m the longest on tusa-cefalu: 44 nm), and only
+/// triangle's longest plan edge out (the longest 8.78 m on tusa-cefalu of scene pack 3: 44
+/// nm; 5.43 m on busa: 27 nm), and only
 /// where a 2 m grid line passes that close. It goes, with `fill_direct`, when the earth moves
 /// to the set's general rule (stage 6 of *drawn is felt*, with the other agreement
 /// adjustments).
@@ -1837,8 +1847,8 @@ impl GroundChunk {
     ) -> GroundChunk {
         let fill0 = tris.len() - fill.len();
         // (the earth's sources are a chunk's last, `Src::Fill`: its triangles are the last
-        // `fill.len()`, and only they)
-        debug_assert!(
+        // `fill.len()`, and only they; once per chunk built, so in a release too)
+        assert!(
             tris.iter()
                 .enumerate()
                 .all(|(j, t)| (j >= fill0) == matches!(t.part, Part::Fill | Part::WallTop)),

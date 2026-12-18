@@ -2062,7 +2062,10 @@ fn drawn_railway_is_felt() {
 /// `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, `Part::Fill` in the
 /// walls' layer, shaded per wall segment) is in that layer,
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
-/// colour, once each. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
+/// colour, once each. Where two sources give the same triangle (on tusa-cefalu of scene pack
+/// 3, walls 713 and 714, two retaining walls whose lines overlap along two segments at
+/// (8376, 1183), each with its own earth: 4 triangles, as on main, held to at most 4), it is
+/// drawn once per source, each in its source's colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
 /// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
 /// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
 /// colour, so the layers are not searched for strays by colour.)
@@ -2094,11 +2097,11 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     };
     let close = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 1e-6);
     let (mut n, mut tiny, mut chunks) = (0usize, 0usize, 0usize);
-    let mut earth = 0usize;
+    let (mut earth, mut twice) = (0usize, 0usize);
     for key in g.keys() {
         let Some(ch) = t.ground_chunk(key) else { continue };
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-        let mut want: HashMap<(u8, Key3), (usize, [f32; 4])> = HashMap::new();
+        let mut want: HashMap<(u8, Key3), Vec<[f32; 4]>> = HashMap::new();
         for (j, tri) in ch.tris().iter().enumerate().filter(|(_, g)| g.own) {
             let (layer, col) = match tri.part {
                 Part::Fill => {
@@ -2139,8 +2142,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                 continue;
             }
             let v = w.map(|q| [q.x - x0 as f32, q.y, q.z - z0 as f32]);
-            let e = want.entry((layer, norm(v))).or_insert((0, linear(col)));
-            e.0 += 1;
+            want.entry((layer, norm(v))).or_default().push(linear(col));
         }
         if want.is_empty() {
             continue;
@@ -2165,18 +2167,29 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                 }
             }
         }
-        for (k, (c, col)) in &want {
+        for (k, cols) in &want {
             let drawn = got.get(k).map_or(&[][..], |v| &v[..]);
+            // (as many times as the set has it, each source's colour once)
+            let mut left: Vec<[f32; 4]> = drawn.to_vec();
+            let all_found = cols.iter().all(|c| {
+                left.iter()
+                    .position(|d| close(d, c))
+                    .map(|i| left.swap_remove(i))
+                    .is_some()
+            });
             assert!(
-                drawn.len() == *c && drawn.iter().all(|d| close(d, col)),
-                "chunk {key:?}: a triangle of the set drawn {} times (colours {drawn:?}), not {c} ({col:?})",
-                drawn.len()
+                drawn.len() == cols.len() && all_found,
+                "chunk {key:?}: a triangle of the set drawn {} times (colours {drawn:?}), not {} ({cols:?})",
+                drawn.len(),
+                cols.len()
             );
-            n += c;
+            n += cols.len();
+            twice += (cols.len() > 1) as usize;
         }
     }
-    eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
+    eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them ({twice} the same from two sources, drawn once for each); {tiny} under the mesh's smallest triangle, not drawn");
     assert!(n > 20_000 && earth > 50_000, "{n}, {earth}");
+    assert!(twice <= 4, "{twice} triangles the same from two sources");
     // (none measured: one would be a triangle of the set the picture may leave out)
     assert_eq!(tiny, 0, "triangles under the mesh's smallest");
 }

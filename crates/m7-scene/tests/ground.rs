@@ -3,6 +3,13 @@
 //! the ground. Without the baked file (`M7_SCENES` or `assets/scenes`) they print a note
 //! and pass.
 //!
+//! Every recorded scene figure here (counts, places, bands, hashes) is of tusa-cefalu of
+//! scene pack 3 (sha256 3ce18890..., `packaging/scenes.txt`); where pack 2 gave another, the
+//! text says so. Pack 3's tusa-cefalu is a rebake of the same map with the ground read from
+//! the terrain mesh's triangles (pack 2's from the grid bilinearly): its railway, roads and
+//! scenery are pack 2's to the bit, its walls' feet and the ground-made walls (retaining,
+//! kerbs) follow the new ground.
+//!
 //!     cargo test --release -p m7-scene --test ground -- --nocapture
 
 use m7_physics::nalgebra::Vector3;
@@ -1538,7 +1545,10 @@ fn platform_span(p: &m7_scene::ground::Platform) -> (f64, f64) {
 
 /// How far (x, z) lies in plan from the centre line of a railway line other than `own` whose
 /// formation there is within 2 m of `f` (the tracks at a station run at one level), from
-/// the scene's lines themselves; infinite if none.
+/// the scene's lines themselves; infinite if none. A record that continues `own` end to end
+/// (`ground::continues`) is `own`'s track in another record, as the set takes it, and is
+/// not another: `a_platforms_top_is_felt` holds how many there are to the measured count,
+/// so that the set's rule cannot hide a real second track from this judge.
 fn other_track(scene: &Scene, own: usize, x: f64, z: f64, f: f64) -> f64 {
     let mut best = f64::INFINITY;
     for (li, l) in scene.railway.iter().enumerate() {
@@ -1569,7 +1579,15 @@ fn other_track(scene: &Scene, own: usize, x: f64, z: f64, f: f64) -> f64 {
 /// (146 measured, a regression band), all at the one place measured (x 3347.6 to 3378.5, z
 /// 255.3 to 255.7: where a second track runs in beside a platform at its western end, the
 /// platform's track from (3379.7, 251.0)), and where they lie more than 1 cm inside another
-/// track's bed no platform is felt at all.
+/// track's bed no platform is felt at all. Records continuing a platform's own track end to
+/// end (taken as that track by the set and by `other_track`): as many as measured,
+/// `PLATFORM_TRACK_RECORDS`. Figures of tusa-cefalu of scene pack 3, as of pack 2.
+/// How many railway records continue a platform's own track end to end (`ground::continues`)
+/// over all platforms (tusa-cefalu of scene pack 3, as of pack 2: 0 measured; each
+/// platform's track is one record through the station). A change means a record the set
+/// takes as the platform's own track: look at it before changing this.
+const PLATFORM_TRACK_RECORDS: usize = 0;
+
 #[test]
 fn a_platforms_top_is_felt() {
     let Some((scene, t)) = scene() else { return };
@@ -1653,6 +1671,10 @@ fn a_platforms_top_is_felt() {
         cut_box[3]
     );
     assert!(n > 1_000, "{n}");
+    assert_eq!(
+        cont, PLATFORM_TRACK_RECORDS,
+        "records continuing a platform's own track"
+    );
     assert!(cut > 0 && cut <= 150, "{cut} left out");
     assert!(
         cut_box[0] >= 3347.0 && cut_box[1] <= 3380.0 && cut_box[2] >= 255.0 && cut_box[3] <= 256.0,
@@ -1690,7 +1712,11 @@ fn the_bed_beside_a_platform_is_unchanged() {
                             .tris()
                             .iter()
                             .copied()
-                            .filter(|g| !matches!(g.part, Part::Platform(_)))
+                            // (the earth behind walls is not `top`'s: a chunk made by
+                            // `GroundChunk::new` would list it as any other part)
+                            .filter(|g| {
+                                !matches!(g.part, Part::Platform(_) | Part::Fill | Part::WallTop)
+                            })
                             .collect();
                         GroundChunk::new(key.0 as f64 * CHUNK, key.1 as f64 * CHUNK, tris)
                     });
@@ -1848,7 +1874,7 @@ fn no_platform_over_another_track() {
 /// edge, middle and back) the model's level is its ground within 0.6 m (the feet read the
 /// ground, which knows no decks), and its tallest face (top less foot) is under 5 m (by
 /// the bank's rule a face reaches `BANK_UNDER` under the lowest ground within `BANK_OUT`:
-/// tall where the ground falls away behind a platform, 4.25 m measured at (10854.0,
+/// tall where the ground falls away behind a platform, 4.20 m measured at (10854.0,
 /// 1392.3); the bound keeps one that reached a valley floor from passing).
 #[test]
 fn no_platform_stands_on_a_structure() {
@@ -1987,11 +2013,12 @@ const BED_ON_DECKS: (usize, &[[i64; 2]], usize, &[[i64; 2]]) = (
 /// shoulder.
 const SHOULDER_AT_FORMATION: f64 = 1.5 + (2.6 - 1.5) * 0.45 / 0.75;
 
-/// How far the drawn top of a deck stands off its line's level over the shoulder at most [m]:
-/// measured (5.21 mm: the diagonal of a curved deck's two flat triangles), and the band the
-/// test holds it to, the measured figure rounded up to the next millimetre (a regression
-/// band).
-const DECK_LEVEL_OVER_SHOULDER: (f64, f64) = (0.0052, 0.006);
+/// How far the drawn top of a deck stands off its line's level over the shoulder at most [m]
+/// (tusa-cefalu of scene pack 3, as of pack 2: 5.21 mm measured, the diagonal of a curved
+/// deck's two flat triangles): a floor of 1 mm, which only shows the test reaches a curved
+/// deck (a straight one's top is its line's level to rounding), and the band the test holds
+/// it to, the measured figure rounded up to the next millimetre (a regression band).
+const DECK_LEVEL_OVER_SHOULDER: (f64, f64) = (0.001, 0.006);
 
 /// Every railway bridge deck's top beyond the bed's shoulders is felt, at the formation,
 /// paved: along each deck every 0.25 m (its ends 1 mm in), across from 5 mm past where the
@@ -2139,9 +2166,8 @@ fn a_decks_top_is_felt() {
     assert_eq!(off, 0, "points off the deck's top");
     assert_eq!(three, 12, "6 m decks (half width 3.0 m)");
     assert!(
-        level_off <= DECK_LEVEL_OVER_SHOULDER.1 && level_off >= DECK_LEVEL_OVER_SHOULDER.0 - 1e-4,
-        "the drawn top over the shoulder {level_off:.5} m off the line's level, measured {:.4}",
-        DECK_LEVEL_OVER_SHOULDER.0
+        level_off <= DECK_LEVEL_OVER_SHOULDER.1 && level_off >= DECK_LEVEL_OVER_SHOULDER.0,
+        "the drawn top over the shoulder {level_off:.5} m off the line's level (measured 0.00521)"
     );
     assert!(strip > 1_000, "{strip} points over the shoulder");
     assert!(
@@ -2204,7 +2230,14 @@ fn a_deck_is_never_felt_from_below() {
                             c.tris()
                                 .iter()
                                 .copied()
-                                .filter(|g| !matches!(g.part, Part::Deck { .. }))
+                                // (the earth behind walls is not `top`'s: a chunk made by
+                                // `GroundChunk::new` would list it as any other part)
+                                .filter(|g| {
+                                    !matches!(
+                                        g.part,
+                                        Part::Deck { .. } | Part::Fill | Part::WallTop
+                                    )
+                                })
                                 .collect()
                         })
                         .unwrap_or_default();
@@ -2788,13 +2821,24 @@ fn every_fill_triangle_in_every_chunk_it_reaches() {
 /// wall that holds ground in the scene's order, each segment's `Backfill::surface` then its
 /// `Backfill::top`, those standing on edge in plan left out), its part and its nine
 /// coordinates' bits, in that order, hashed (FNV-1a 64 over a part byte, 0 earth or 1 top,
-/// and each coordinate's bits little-endian). `FILL_ON_MAIN` was computed once from main's
-/// own code at fa0b58d (its `FillIndex::build` walk over `t.backfill().walls`, the same
-/// filter, in a throwaway test in a scratch copy of main, not in the repository): a recorded
-/// value, not one taken from this code. With `every_fill_triangle_in_every_chunk_it_reaches`
+/// and each coordinate's bits little-endian). With `every_fill_triangle_in_every_chunk_it_reaches`
 /// (each of these in every chunk it reaches, the same bits) it ties the earth felt and drawn
 /// to the earth main felt.
-const FILL_ON_MAIN: (usize, usize, u64) = (118_764, 49_780, 0xfde1_e876_ae45_1921);
+///
+/// `FILL_ON_MAIN` is tusa-cefalu of scene pack 3 (sha256 3ce18890..., `packaging/scenes.txt`):
+/// a recorded value computed from main's own code at d330a8c, before the earth joined the
+/// set, not one taken from this code. It cannot be recomputed in this tree: main's index and
+/// its `Backfill` without the roughness argument are gone, and `OldFill` here reads this
+/// tree's `Backfill`, so it would only check this code against itself. The way to recompute
+/// it (a throwaway test run in a checkout of d330a8c) is in `docs/developing.md`, "The
+/// earth's hash". The same walk there gives scene pack 3's busa 851 771 triangles, 386 616
+/// of walls' tops, hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu).
+const FILL_ON_MAIN: (usize, usize, u64) = (118_699, 49_748, 0xfdca_04c0_0b77_b267);
+
+/// The longest plan edge of those triangles [m] (tusa-cefalu of scene pack 3: 8.78 m,
+/// measured), and the band it is held to: `fill_eps` grows a triangle's cells by 5e-9 of
+/// it, the 44 nm of `docs/design.md` (a regression band).
+const FILL_LONGEST_EDGE: (f64, f64) = (8.78, 8.80);
 
 #[test]
 fn the_earths_triangles_are_mains() {
@@ -2824,11 +2868,72 @@ fn the_earths_triangles_are_mains() {
             }
         }
     }
-    println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.2} m");
+    println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.4} m");
     assert_eq!(
         (n, tops, h),
         FILL_ON_MAIN,
         "the earth's triangles against main's"
+    );
+    assert!(
+        longest >= FILL_LONGEST_EDGE.0 - 0.01 && longest <= FILL_LONGEST_EDGE.1,
+        "the longest plan edge {longest:.4} m, measured {}",
+        FILL_LONGEST_EDGE.0
+    );
+}
+
+/// The set's `top` never gives the earth behind walls (`Part::Fill`, `Part::WallTop`): it
+/// is felt by its own rule (`GroundSets::fill_at`), and `Part::surface` has no answer of its
+/// own for it. On every chunk of the scene, at every earth triangle's centre (where `top`
+/// would find it if it could) and on a 1 m grid over the chunk, the chunk's `top` and the
+/// set's (through the coarse map) give some other part or nothing.
+#[test]
+fn top_never_gives_the_earth() {
+    let Some((_, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let earth =
+        |g: Option<(f64, Part)>| g.is_some_and(|g| matches!(g.1, Part::Fill | Part::WallTop));
+    let (mut centres, mut grid, mut chunks) = (0usize, 0usize, 0usize);
+    for k in sets.keys() {
+        let c = t.ground_chunk(k).expect("chunk");
+        chunks += 1;
+        for g in c
+            .tris()
+            .iter()
+            .filter(|g| matches!(g.part, Part::Fill | Part::WallTop))
+        {
+            let q = [
+                (g.p[0][0] + g.p[1][0] + g.p[2][0]) / 3.0,
+                (g.p[0][2] + g.p[1][2] + g.p[2][2]) / 3.0,
+            ];
+            if key_of(q[0], q[1]) != k {
+                continue;
+            }
+            centres += 1;
+            assert!(
+                !earth(c.top(q[0], q[1], f64::INFINITY)),
+                "the chunk's top gives the earth at {q:?}"
+            );
+            assert!(
+                !earth(sets.top(t, q[0], q[1], f64::INFINITY)),
+                "the set's top gives the earth at {q:?}"
+            );
+        }
+        let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+        for i in 0..CHUNK as usize {
+            for j in 0..CHUNK as usize {
+                let (x, z) = (x0 + i as f64 + 0.5, z0 + j as f64 + 0.5);
+                grid += 1;
+                assert!(
+                    !earth(c.top(x, z, f64::INFINITY)),
+                    "the chunk's top gives the earth at ({x}, {z})"
+                );
+            }
+        }
+    }
+    println!("{chunks} chunks: {centres} earth triangles' centres and {grid} grid points, never the earth from top");
+    assert!(
+        chunks > 100 && centres > 50_000,
+        "{chunks} chunks, {centres} centres"
     );
 }
 
