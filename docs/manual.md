@@ -803,9 +803,8 @@ cross the line to start** on the Scrub Loop, with your name (a dash when there i
   leave the loop or restart. A car that cannot get round has the furthest station it
   reached as its result, kept with the best times.
 - Driving over the loop's line without a start times nothing. Leaving the box without
-  pressing start, or leaving it in that second while the cones are coming out, cancels the
-start:
-  stop in the box and press it again.
+  pressing start, or leaving it in that second while the cones are coming out, cancels
+  the start: stop in the box and press it again.
 
 **Restart**: Cmd-Y (Ctrl-Y on Windows and Linux; in the browser Enter as well), a
 gamepad's **d-pad up**, or a wheel's **Restart run** button puts the car back in the

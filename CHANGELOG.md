@@ -32,9 +32,9 @@
   lever, now starts a run.
 - Knocked-over cones now stay where they land. In the Test Yard and on the Scrub Loop a
   cone was thrown back to the parking lot's wall, some 185 m away; each cone now keeps to
-  its own place (the new Scrub Loop has no cones). A cone's contact with the car is worked out from the shape of its flank
-  and the car's outline, and a hard hit folds its wall (a gentle one bounces it off); see
-  [design.md](docs/design.md).
+  its own place (the new Scrub Loop has no cones). A cone's contact with the car is
+  worked out from the shape of its flank and the car's outline, and a hard hit folds its
+  wall (a gentle one bounces it off); see [design.md](docs/design.md).
 - A challenge comes alive at its start: a column of gold light and a START board mark
   the Test Yard's and the Scrub Loop's start boxes (a gold dot on the minimap), start
   and finish lines are painted chequered, and the Test Yard's cones are not there until
