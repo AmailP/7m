@@ -1491,10 +1491,16 @@ impl SceneTerrain {
     /// ground set: a pure function of the scene, whatever the roughness setting is when a
     /// chunk is first asked for).
     pub(crate) fn smooth<R>(&self, f: impl FnOnce() -> R) -> R {
-        let was = SMOOTH.with(|c| c.replace(true));
-        let r = f();
-        SMOOTH.with(|c| c.set(was));
-        r
+        // Put back when `f` ends, also by a panic: a caught one must not leave this
+        // thread's later lookups without the roughness.
+        struct Back(bool);
+        impl Drop for Back {
+            fn drop(&mut self) {
+                SMOOTH.with(|c| c.set(self.0));
+            }
+        }
+        let _back = Back(SMOOTH.with(|c| c.replace(true)));
+        f()
     }
     /// Dry (the default) or wet ground: picks the soils off the road (`soil_of`). Applies
     /// at once to every ground query. A replay is exact only with the moisture it was

@@ -9,9 +9,10 @@
   same triangles are drawn and felt; the rails are now the standard gauge apart. At the
   level crossings the rails are flush with the asphalt (before, they stood up to 13 cm
   proud where the road's crossfall left it lower) and drawn on it like paint. Everything
-  on the track grips like ballast. The bank's sides are steep faces: from the ground
-  beside the track a car climbs one up to 0.6 m tall, and runs into a taller one (about 2
-  % of the bank).
+  on the track grips like ballast. The bank's sides are steep faces, and a
+  limit of the model shows there: from the ground beside the track a side up to 0.6 m
+  tall is felt as a step, a taller one (about 2 % of the bank) is not felt and the car
+  runs into the drawn embankment.
 - The sun stands where it really stands over the coast at the shown time, and the sky
   follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
   the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that

@@ -475,10 +475,11 @@ rides on the ballast, the sleepers and the rails as they are drawn (the sleepers
 cm over the ballast, the rails 15 cm) and on the rail bridges' beds. Everything there
 grips like ballast (the rails and sleepers have no grip of their own yet), also where the
 bed reaches onto the road's edge (beside the track near km 12 and km 28.5-29 of the coast
-road). The bank's sides are steep faces: a car on the bank feels them as a drop, but from
-the ground beside the track it climbs only a side up to 0.6 m tall; where the bank stands
-taller over the ground (about 2 % of its length) the car runs into the drawn embankment
-instead of onto it. Under a rail bridge the road is the road, not the bed over it. At a
+road). The bank's sides are steep faces: a car on the bank feels them as a drop. From
+the ground beside the track a side up to 0.6 m tall is felt as a step (a limit of the
+ground model, not a promise that a car gets up it); where the bank stands taller over
+the ground (about 2 % of its length) the side is not felt and the car runs into the drawn
+embankment instead of onto it. Under a rail bridge the road is the road, not the bed over it. At a
 level crossing the rails are flush with the asphalt (their heads are drawn on it, like
 paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
 verge in one step. The station platforms are still drawn only.

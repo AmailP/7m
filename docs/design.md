@@ -2963,7 +2963,8 @@ reach of the side roads).
     rail's head is 8 cm of a tyre's width, a sleeper 26 cm of its length).
   - *Seen from above.* What is placed or drawn by plan stays on the model, as before the
     bed was felt: `height_at`, `surface` and the trait's `height` and `mu_scale` leave
-    the set out (no physics asks them; test `plan_view_is_the_models`: the same bits as
+    the set out (the car's physics does not ask them; the knocked cones do, through
+    `height`, and so still sink into the bed as before: open; test `plan_view_is_the_models`: the same bits as
     without the set on a 2 m raster over every chunk the track reaches, and the road's
     own surface under every rail bridge over a road), and so do the road meshes'
     asphalt-or-verge choice (`surface_near_model`). The baker samples the terrain
