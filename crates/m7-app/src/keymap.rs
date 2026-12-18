@@ -306,8 +306,13 @@ impl Action {
         }
         if self == Action::RestartRun {
             // Cmd-Y (Ctrl-Y off Apple systems): the start's Y with the modifier, a restart
-            // being a start again. (It was Y alone until the start had a key.)
-            return [Some(Bind::cmd(K::KeyY)), None];
+            // being a start again. (It was Y alone until the start had a key.) In a browser
+            // also Enter, should the browser keep Cmd-Y / Ctrl-Y (history, redo) for
+            // itself. Design choice, assumed: Enter is free outside the name prompt
+            // (which takes every key while open) and a deliberate press, away from the
+            // driving keys; Backspace is back to the start's there.
+            let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Enter));
+            return [Some(Bind::cmd(K::KeyY)), web];
         }
         let (a, b) = match self {
             Action::Throttle => (K::ArrowUp, Some(K::KeyW)),
@@ -1137,10 +1142,15 @@ mod tests {
             restart.push(Bind::key(K::Backspace));
         }
         assert_eq!(m.bound(Action::Restart).collect::<Vec<_>>(), restart);
-        // The run's restart: Cmd-Y (Ctrl-Y off Apple systems), Y being the start's.
+        // The run's restart: Cmd-Y (Ctrl-Y off Apple systems), Y being the start's; in a
+        // browser Enter too (the browser may keep Cmd-Y / Ctrl-Y for itself).
+        let mut restart_run = vec![Bind::cmd(K::KeyY)];
+        if cfg!(target_arch = "wasm32") {
+            restart_run.push(Bind::key(K::Enter));
+        }
         assert_eq!(
             m.bound(Action::RestartRun).collect::<Vec<_>>(),
-            [Bind::cmd(K::KeyY)]
+            restart_run
         );
         // Every action once, no binding twice, no fixed key.
         let mut all: Vec<Bind> = Action::ALL.iter().flat_map(|&a| m.bound(a)).collect();

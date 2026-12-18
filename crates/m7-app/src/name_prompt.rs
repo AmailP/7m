@@ -151,6 +151,9 @@ struct PromptState {
     picked: bool,
     /// UI frames since it opened (`tick`).
     frames: u32,
+    /// The start key was held as it opened and has not been let go since
+    /// (`note_start_key`): no input meanwhile.
+    start_held: bool,
     /// Picks from the wheel, taken by the prompt's own system (`take_queued`).
     queued: Vec<Pick>,
 }
@@ -180,6 +183,7 @@ impl NamePrompt {
             text,
             picked: false,
             frames: 0,
+            start_held: false,
             queued: Vec::new(),
         });
         self.paused_by_prompt = !flags.paused;
@@ -195,10 +199,26 @@ impl NamePrompt {
         self.is_open() && self.paused_by_prompt
     }
 
-    /// Input counts from the second UI frame on: the key or button that opened the prompt
-    /// is not a letter or an answer.
+    /// Input counts from the second UI frame on, and once a start key held as it opened
+    /// is let go (`note_start_key`): the key or button that opened the prompt, and its
+    /// repeats, are not a letter or an answer.
     pub fn accepts_input(&self) -> bool {
-        self.state.as_ref().is_some_and(|s| s.frames >= 1)
+        self.state
+            .as_ref()
+            .is_some_and(|s| s.frames >= 1 && !s.start_held)
+    }
+
+    /// Whether the start key is held this UI frame (the prompt's system reads it before
+    /// `tick`): held as the prompt opens, the prompt takes no input until it is let go
+    /// once, so the keyboard's repeat of the held Y types nothing.
+    pub fn note_start_key(&mut self, held: bool) {
+        if let Some(s) = &mut self.state {
+            s.start_held = if s.frames == 0 {
+                held
+            } else {
+                s.start_held && held
+            };
+        }
     }
 
     /// One UI frame went by.
@@ -423,10 +443,13 @@ fn name_prompt_ui(
     pads: Query<(Entity, &Gamepad)>,
     wheel: Res<crate::wheel::WheelState>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
+    keys: Res<ButtonInput<KeyCode>>,
 ) -> Result {
     if !prompt.is_open() {
         return Ok(());
     }
+    // (A start key held on: its repeats are not letters, `note_start_key`.)
+    prompt.note_start_key(wheel.keys.pressed(&keys, crate::keymap::Action::StartRun));
     // Every key and the pointer are the prompt's: no drawer, telemetry, camera or
     // screenshot key acts while it is open.
     cap.keyboard = true;
@@ -780,6 +803,39 @@ mod tests {
             Some(Some("Anna".into())),
             "the D-pad down that opened it changed nothing"
         );
+    }
+
+    /// The start key held on as the prompt opens (the keyboard repeating Y): no input, no
+    /// text field, until the key is let go once; after that the prompt works as usual. A
+    /// prompt opened with the key not held (d-pad, menu, a quick tap) is not held back.
+    #[test]
+    fn a_held_start_key_types_nothing_until_let_go() {
+        let mut f = flags();
+        let mut p = NamePrompt::default();
+        p.open(Place::Yard, Some("Anna".into()), &mut f);
+        p.note_start_key(true);
+        p.tick();
+        for _ in 0..30 {
+            p.note_start_key(true);
+            assert!(!p.accepts_input(), "still held");
+            assert_eq!(p.submit("Annay", &mut f), None, "a repeated y");
+            assert_eq!(p.pick(Pick::Up, &mut f), None);
+            p.tick();
+        }
+        assert_eq!(p.text(), Some("Anna"), "nothing typed");
+        p.note_start_key(false);
+        assert!(p.accepts_input(), "let go");
+        // Pressed again later: an ordinary key (it no longer holds the prompt back).
+        p.note_start_key(true);
+        assert!(p.accepts_input());
+        assert_eq!(p.pick(Pick::Confirm, &mut f), Some(Some("Anna".into())));
+        // Opened without the key held: from the second frame, as before.
+        let mut p = NamePrompt::default();
+        p.open(Place::Yard, None, &mut f);
+        p.note_start_key(false);
+        p.tick();
+        p.note_start_key(true);
+        assert!(p.accepts_input());
     }
 
     #[test]
