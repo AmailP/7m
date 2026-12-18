@@ -1981,11 +1981,24 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   no memory between passes (the car carries its ruts, the ground does not), so the ruts
   are geometry. The ground is dry; wet versions of the strips are not offered.
 
-### The Scrub Loop and the Test Yard (`circuit.rs`, `test_yard.rs`, `courses.rs`)
+### The Scrub Loop and the Test Yard (`circuit.rs`, `test_yard.rs`, `courses.rs`, `challenges.rs`)
 
 Two more places outside the lot: the Test Yard built with the training area's pieces,
 the Scrub Loop on a height field of its own (the player's side is in the guide:
 [the Scrub Loop](manual.md#the-scrub-loop), [the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
+
+- **Where each is described** (`challenges.rs`). Each is one entry of the table of timed
+  places, as each car is one entry of the car table: its `Place` (the key the best times
+  are saved under: `circuit`, `yard`; the coast road's `coast` is the table's third
+  entry, with no ground of the lot) and its `PlaceDef` in its own module
+  (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
+  its `Challenge` on the lot's ground: its area, its course (`Course::circuit`,
+  `Course::yard`), its cones, its `--at` points and where its START board stands.
+  `Place::lot()` walks the two in the table's order, which is the order of the lot's
+  courses, of their cones in the lot's list and of their areas in `LotTerrain`. The run,
+  the HUD, the cards, the cones' fading and the start markers read the entry and the
+  course it builds; the lot's ground plan (the drawing, the obstacle list, the cones'
+  place bounds) names the two modules. Adding one: `AGENTS.md`, "Adding a challenge".
 
 - **Where.** The Scrub Loop (`--at circuit`) east of the lot (x 100.6 to 520, z −165 to
   150) through a 12 m gate in the east wall (z −14 to −2, clear of the self-test's run
@@ -2288,7 +2301,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   streaks from the top (colours per vertex from noise; no image). Scenery only, as the
   Scrub Loop's flags: the car passes through it. All opacities, colours and sizes
   chosen by eye.
-- **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
+- **Timed runs** (`courses.rs`, `course_run.rs`; each place's words and course from its
+  entry in `challenges.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order
   (station lines, cone gates, a challenge's entry line), a turn round a point (angle
