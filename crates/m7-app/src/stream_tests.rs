@@ -2275,6 +2275,37 @@ fn drawn_against_felt_survey() {
             track.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 9.0);
         }
     }
+    // (the rows split: platforms by the station buildings, the road ends' barriers, the
+    // railway's bridge decks and the viaducts the track runs on)
+    let stations: Vec<[f64; 2]> = road
+        .scene
+        .buildings
+        .iter()
+        .filter(|b| crate::structures_view::is_station(b))
+        .map(|b| crate::structures_view::centre(&b.pts))
+        .collect();
+    let mut barriers = SegGrid::new();
+    for l in &road.scene.barriers {
+        for g in l.pts.windows(2) {
+            barriers.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 3.0);
+        }
+    }
+    let decks = m7_scene::ground::rail_decks(&road.scene);
+    // (viaducts of the `VIADUCT` kind every point of whose axis is within 3 m of a track:
+    // the railway's, `tests/tusa.rs`'s rule; their half widths)
+    let mut rail_viaducts = SegGrid::new();
+    for v in road
+        .scene
+        .scenery
+        .iter()
+        .filter(|v| v.kind == m7_scene::format::scenery::VIADUCT && v.pts.len() >= 2)
+    {
+        if v.pts.iter().all(|q| track.near(q[0], q[2]).is_some_and(|n| n.0 <= 3.0)) {
+            for g in v.pts.windows(2) {
+                rail_viaducts.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], v.half + 1.0, false, v.half + 1.0);
+            }
+        }
+    }
     const LAYERS: [u8; 11] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17];
     // The upward faces of one chunk, in the world.
     let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
@@ -2411,11 +2442,26 @@ fn drawn_against_felt_survey() {
                     2 | 6 | 17 => match rail() {
                         d if d <= 1.5 => "railway: ballast top, sleepers, rails",
                         d if d <= 2.7 => "railway: ballast shoulders",
-                        d if d <= 8.0 => "beside the track (platforms, caps)",
-                        _ => "minor roads, end barriers",
+                        d if d <= 8.0 => {
+                            if stations.iter().any(|c| (c[0] - x).hypot(c[1] - z) <= 90.0) {
+                                "beside the track: platforms (by a station)"
+                            } else {
+                                "beside the track: caps and the rest"
+                            }
+                        }
+                        _ if barriers.near(x, z).is_some_and(|n| n.0 <= 1.5) => {
+                            "road ends' barriers"
+                        }
+                        _ => "minor roads (and the rest of layers 2, 6, 17 off the track)",
                     },
                     9 => "road bridges, tunnels, culverts",
-                    _ => "viaducts and rail bridges (scenery)",
+                    _ if m7_scene::ground::on_rail_deck(&decks, x, z) => {
+                        "railway bridge decks (girder, arch, street decks)"
+                    }
+                    _ if rail_viaducts.near(x, z).is_some_and(|n| n.0 <= n.1) => {
+                        "railway viaducts (the track on them)"
+                    }
+                    _ => "road viaducts, arches' masonry and the rest (scenery)",
                 };
                 let d = y - felt;
                 let e = tally.entry(kind).or_insert(Tally {

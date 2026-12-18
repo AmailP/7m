@@ -294,7 +294,11 @@ is drawn, under that it would float over it. Read the rows with the kind in mind
 railway's two rows include the overhead line and the platforms where they are the top
 drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
 sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
-the felt ramp (4 to 15 cm). `crates/m7-scene/examples/lookup_bench.rs` times the
+the felt ramp (4 to 15 cm). Beside the track, the platforms (within 90 m of a station
+building) are a row apart from the caps and the rest; off the track, the road ends'
+barriers apart from the minor roads; and in the scenery layer the railway's bridge decks
+and the viaducts the track runs on apart from the road viaducts and the arches' masonry.
+`crates/m7-scene/examples/lookup_bench.rs` times the
 physics' height lookup along every road with and without the railway's bed
 (`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
 busy machine its figures move by a few nanoseconds from run to run: compare runs taken
