@@ -12,6 +12,11 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   moved or removed.
 - `docs/developing.md` for changes a developer sees: command-line options, tools and
   scripts, the MCP server's tools.
+- `docs/architecture.md` when the structure changes: a crate, a module group or a
+  dependency added, moved or removed, a new path by which data flows between them, a
+  design point that holds the parts together, or a finding of its review fixed or made
+  worse. Its diagrams and tables are updated in the same change; the line counts only
+  when they are off by a tenth or more.
 - New screenshots in `docs/img/`, shown in `README.md`, whenever the game looks different:
   a new car, a new graphics feature, a changed HUD or help card. Render them offscreen at
   1600x900 from the built game, look at them, and replace pictures that no longer show the

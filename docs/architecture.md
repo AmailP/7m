@@ -54,7 +54,7 @@ flowchart TB
         direction TB
         game["<b>7m</b> (m7-app)<br/>Bevy + egui game: window, input, views,<br/>HUD, audio, force feedback, Sim core,<br/>control channel"]
         mcp["<b>m7-mcp</b><br/>stdio MCP server, serde_json only"]
-        scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, geo<br/>+ the bake module"]
+        scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, the ground set, geo<br/>+ the bake module"]
         bake["<b>m7-bake</b> (bin in m7-scene)<br/>raw data → .m7scene"]
         phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
         files[("assets/scenes/*.m7scene<br/><i>from a scenes-N release,<br/>checksums in packaging/scenes.txt</i>")]
@@ -65,7 +65,7 @@ flowchart TB
     ai -- "MCP, JSON-RPC over stdio" --> mcp
     mcp -- "JSON lines, TCP 127.0.0.1:47777<br/>(only with --control)" --> game
     browser(["Browser, phone or tablet"]) -- "HTTP: tuning page, live status<br/>(--control; --control-lan for the network)" --> game
-    game -- "loads Scene, SceneTerrain" --> scene
+    game -- "loads Scene, SceneTerrain;<br/>draws the ground set's chunks" --> scene
     game -- "Car::step at 1 kHz" --> phys
     scene -- "implements Terrain" --> phys
     game -- "reads" --> files
@@ -81,8 +81,8 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 26 000, of which `bake/` about 19 000 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `wasm-bindgen` (web) | about 103 000 |
+| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 (as of the ground set's second stage) |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `wasm-bindgen` (web) | about 117 000 (as of the ground set's second stage) |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -142,7 +142,7 @@ flowchart TB
     core -- "state" --> edge
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
-    v3 -- "chunk geometry" --> scn
+    v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
 ```
@@ -159,6 +159,16 @@ Points that hold the design together:
   placed relative to a render origin kept near the car (`origin.rs`).
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
   the browser.
+- **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
+  the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops, the
+  earth behind retaining walls) is one classified set of triangles per 256 m chunk
+  (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
+  triangles and `SceneTerrain` answers the wheels from the same triangles, so the picture
+  and the physics cannot drift apart there. A coarse map turns a lookup away at once
+  where no such part can lie. Still outside the set, each with its own drawing and its own
+  feel: the terrain, the roads and junctions, minor roads, and the solids (walls,
+  parapets, trees, posts); [design.md](design.md) lists the stages that move them in and
+  what is left of the older special cases.
 
 ## 4. One frame
 
@@ -200,6 +210,7 @@ it, so this shows as up to one frame of latency, not as steps.
 | One `CarDef` per car | The rest of the game is car-agnostic; command-line flags cannot fall behind. |
 | Floating render origin | 15 km scenes in f64, small f32 numbers on the GPU. |
 | Chunk streaming with hysteresis and a lead point | Worker threads natively, a time-boxed main-thread stand-in on the web, one job queue. |
+| One ground set, drawn and felt | What a wheel stands on is the triangle the picture shows, for the parts moved into the set so far; a survey test counts where the two still differ. |
 | MCP over a protocol, not a link | The relay stays tiny and never touches files; the game owns all state. |
 
 ### Findings, most important first
