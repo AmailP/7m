@@ -673,9 +673,11 @@ fn stream(
                             0.0,
                             (swap.centre[1] - o[1]) as f32,
                         )),
-                        bevy::light::NotShadowCaster,
                     ))
                     .id();
+                if !far_casts(crate::sky::enabled()) {
+                    commands.entity(e).insert(bevy::light::NotShadowCaster);
+                }
                 st.far = Some(e);
                 event(2, 1);
                 // Show the chunks it was cut for; drop the ones it was built without.
@@ -924,20 +926,43 @@ pub fn style_chunk_entity(e: &mut EntityCommands, group: u8, preset: crate::qual
             e.remove::<bevy::camera::visibility::VisibilityRange>();
         }
     }
-    let casts = match group {
-        0
-        | crate::road_view::LAYER_WATER
-        | crate::structures_view::LAYER_LIGHTS
-        | crate::road_view::LAYER_VERGE
-        | crate::scenery_view::LAYER_MASONRY => false,
-        1 => preset.road_casts(),
-        _ => true,
-    };
-    if casts {
+    if chunk_casts(group, preset, crate::sky::enabled()) {
         e.remove::<bevy::light::NotShadowCaster>();
     } else {
         e.insert(bevy::light::NotShadowCaster);
     }
+}
+
+/// Whether a chunk entity of draw group `group` casts the sun's shadow.
+///
+/// Under the painted sky (web, iPad) the sun stands high over the coast all day: the ground
+/// (terrain, water) shades nothing a player sees, and the road casts only on `high`, for
+/// the bridge decks over the ground below. Under the real sky (`sky.rs`) the December sun
+/// stands about 29 degrees up at noon, 11 at 15:30 and 7 at 16:00 (`solar`, on the coast
+/// road), so a slope turned away from it, a bank beside the road or a ridge kilometres
+/// away puts the road, the car and the trees in its shade: there the terrain and the road
+/// cast on every preset that has shadows (and the far field too, `far_casts`). The cascades still end at the preset's
+/// shadow distance (`quality::Preset::shadow`), so what stands beyond it is drawn in the
+/// sun, but anything toward the sun, at any distance, shades what stands within it (Bevy
+/// draws a caster in front of a cascade at the cascade's near plane). Never cast: water,
+/// lamps, the verge's tufts and posts (small, many) and the masonry faces (the plain wall
+/// face 2 cm behind them casts the wall's shadow).
+pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
+    match group {
+        0 => real_sky,
+        1 => real_sky || preset.road_casts(),
+        crate::road_view::LAYER_WATER
+        | crate::structures_view::LAYER_LIGHTS
+        | crate::road_view::LAYER_VERGE
+        | crate::scenery_view::LAYER_MASONRY => false,
+        _ => true,
+    }
+}
+
+/// Whether the far field casts the sun's shadow: under the real sky only, where the hills
+/// beyond the loaded chunks hide the low sun from the road (`chunk_casts`).
+pub(crate) fn far_casts(real_sky: bool) -> bool {
+    real_sky
 }
 
 // ---------------------------------------------------------------------------------------

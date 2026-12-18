@@ -9,11 +9,19 @@ scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and swingin
 suspension, Magic Formula tyres, and an engine, clutch, gearbox and differential. Every
 slide comes out of the physics.
 
+On the desktop the sun stands where it stands in Sicily at that moment: it rises, sets and
+lights the road as it does on the real day, and a time shift in the drawer (Setups tab)
+moves the hour.
+
 ![The SS113 coast road at Finale](docs/img/road.png)
 
 ![Mid-drift on opposite lock, with the telemetry panel open (F3)](docs/img/drift.png)
 
 ![The SS113 past Castel di Tusa](docs/img/tusa.png)
+
+![Sunset on the coast road, under the sky of the real day](docs/img/tusa-sunset.png)
+
+![The low sun and its glow over the coast road at half past three in December, the car already in the bank's shade](docs/img/tusa-sun.png)
 
 ![The minimap, top right: the road ahead from above, heading up](docs/img/minimap.png)
 

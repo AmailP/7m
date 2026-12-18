@@ -1029,7 +1029,8 @@ mod tests {
             direct_pedals: true,
             ..Default::default()
         };
-        for chosen in [None, Some("-60,12,90")] {
+        // (With and without the chosen start in their own threads: the runs are independent.)
+        crate::par::par_map(&[None, Some("-60,12,90")], |&chosen| {
             let mut sim = Sim::new();
             if let Some(at) = chosen {
                 sim.set_start(at).unwrap();
@@ -1065,7 +1066,7 @@ mod tests {
             // Back to the start: the start (the chosen one when there is one).
             sim.reset_to_start();
             assert!(near(pose(&sim), start), "{chosen:?}: {:?}", pose(&sim));
-        }
+        });
     }
 
     /// Every wheel centre over the ground under it, and no body contact point under it.

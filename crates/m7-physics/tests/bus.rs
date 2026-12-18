@@ -23,6 +23,13 @@ use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use std::sync::Arc;
 
+mod built;
+mod once;
+mod par;
+use built::as_built;
+use once::once;
+use par::par_map;
+
 const DT: f64 = 0.001;
 const WB: f64 = bu::WHEELBASE;
 
@@ -865,9 +872,9 @@ fn gross() -> CarParams {
 }
 
 /// Whether the bus holds or gains speed on `grade` in `gear`, full throttle from the speed
-/// of the torque peak.
-fn climbs(p: &CarParams, gear: i32, grade: f64) -> (bool, f64) {
-    let mut car = Car::new(p.clone());
+/// of the torque peak. `car` is put back as built first.
+fn climbs(car: &mut Car, gear: i32, grade: f64) -> (bool, f64) {
+    as_built(car);
     car.set_terrain(Arc::new(Slope(grade)));
     let pose = car.chassis_pose();
     let pitch = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), grade.atan());
@@ -894,7 +901,7 @@ fn climbs(p: &CarParams, gear: i32, grade: f64) -> (bool, f64) {
             );
         }
     }
-    let ratio = p.driveline.overall_ratio(gear).unwrap();
+    let ratio = car.params().driveline.overall_ratio(gear).unwrap();
     let v0 = bu::TORQUE_RPM * RPM_TO_RADS / ratio * (bu::TYRE_RADIUS - 0.02);
     car.set_motion(Vector3::new(v0, 0.0, 0.0), Vector3::zeros());
     let mut v1 = 0.0;
@@ -928,16 +935,23 @@ fn climbing_ability_at_the_gross_mass() {
     assert!(fz[0] + fz[1] < 950.0 && fz[2] + fz[3] < 1150.0, "{fz:?}");
     let ranges = [(28.0, 28.0), (14.5, 14.5), (7.5, 8.0), (4.0, 4.5)];
     let mut res = Vec::new();
-    for g in 1..=4 {
+    // (Each gear's search in its own thread, with a car of its own: the gears are
+    // independent.)
+    let gears = [1, 2, 3, 4];
+    let found = par_map(&gears, |&g| {
+        let mut car = Car::new(p.clone());
         let (mut lo, mut hi) = (0.0, 0.45);
         for _ in 0..9 {
             let m = 0.5 * (lo + hi);
-            if climbs(&p, g, m).0 {
+            if climbs(&mut car, g, m).0 {
                 lo = m;
             } else {
                 hi = m;
             }
         }
+        lo
+    });
+    for (g, lo) in gears.into_iter().zip(found) {
         let grade = 100.0 * lo;
         let (a, b) = ranges[g as usize - 1];
         let m = if grade < a * 0.9 || grade > b * 1.1 {
@@ -976,8 +990,9 @@ fn climbing_ability_at_the_gross_mass() {
 #[test]
 fn braking_from_80() {
     let mut best = (f64::INFINITY, 0.0);
+    let mut car = car();
     for pedal in [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
-        let mut car = car();
+        as_built(&mut car);
         car.shift_neutral();
         car.set_motion(Vector3::new(80.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
@@ -1033,6 +1048,7 @@ fn braking_from_80() {
 
 // ---- Handling -------------------------------------------------------------------------
 
+#[derive(Clone)]
 struct Sample {
     lat_g: f64,
     steer_less_ack: f64,
@@ -1126,11 +1142,19 @@ fn constant_radius(mut car: Car, radius: f64) -> (Vec<Sample>, f64) {
     (out, ay_max)
 }
 
+/// `constant_radius` on 40 m of a car built from `p`. Several tests ask for the
+/// bus's run: it is made once (`once`).
+fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
+    once(&format!("constant radius 40 m, {p:?}"), || {
+        constant_radius(Car::new(p.clone()), 40.0)
+    })
+}
+
 /// Steady cornering on a 40 m radius: understeer gradient, roll, load transfer, the
 /// limit, and the swing axles' jacking (the rear's heave against lateral g).
 #[test]
 fn steady_state_cornering_and_jacking() {
-    let (pts, ay_max) = constant_radius(car(), 40.0);
+    let (pts, ay_max) = on_40m(&CarParams::bus());
     println!("40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, heave front/rear mm, loads FL FR RL RR N");
     for p in pts.iter().step_by(200) {
         println!(
@@ -1285,7 +1309,9 @@ fn steady_state_cornering_and_jacking() {
 #[test]
 fn flat_ride_ratio_sensitivity() {
     println!("ratio, front Hz, front torsion Nm/rad, wheel kN/m: understeer deg/g, roll deg/g, limit g (40 m)");
-    for ratio in [1.10, 1.15, 1.20] {
+    // (Each ratio in its own thread: the runs are independent.)
+    let ratios = [1.10, 1.15, 1.20];
+    let runs = par_map(&ratios, |&ratio| {
         let mut p = CarParams::bus();
         // The rate goes with the square of the frequency; the frequency with 1 / ratio.
         let scale = (bu::FLAT_RIDE_RATIO / ratio).powi(2);
@@ -1294,7 +1320,10 @@ fn flat_ride_ratio_sensitivity() {
         };
         t.torsion_rate = bu::front_torsion_rate() * scale;
         let rate = t.torsion_rate;
-        let (pts, ay_max) = constant_radius(Car::new(p), 40.0);
+        let (pts, ay_max) = on_40m(&p);
+        (scale, rate, pts, ay_max)
+    });
+    for (ratio, (scale, rate, pts, ay_max)) in ratios.into_iter().zip(runs) {
         let lin: Vec<_> = pts
             .iter()
             .filter(|p| (0.1..0.3).contains(&p.lat_g))
@@ -1358,50 +1387,57 @@ fn steady_on_circle(frac: f64, limit: f64) -> (Car, f64, f64) {
 /// the drive goes and the load moves forward).
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit) = constant_radius(car(), 40.0);
+    let (_, limit) = on_40m(&CarParams::bus());
     println!("limit on the 40 m circle {limit:.3} g");
     let mut res = Vec::new();
-    for frac in [0.90, 0.95] {
-        for brake in [0.0, 0.15] {
-            let (mut car, thr0, steer) = steady_on_circle(frac, limit);
-            let tl = *car.telemetry();
-            let (r0, v0) = (tl.yaw_rate, tl.speed);
-            let ay = centripetal_g(&tl);
-            let h0 = 0.5 * (tl.wheels[2].travel + tl.wheels[3].travel);
-            let (mut r_max, mut beta_max, mut h_min, mut h_max): (f64, f64, f64, f64) =
-                (0.0, 0.0, h0, h0);
-            for i in 0..3000 {
-                let t = i as f64 * DT;
-                car.step(
-                    DT,
-                    &Controls {
-                        steer,
-                        brake: if t < 0.5 { brake } else { 0.0 },
-                        ..Default::default()
-                    },
-                );
-                let tl = car.telemetry();
-                r_max = r_max.max(tl.yaw_rate / r0);
-                beta_max = beta_max.max(sideslip(&car).abs());
-                let h = 0.5 * (tl.wheels[2].travel + tl.wheels[3].travel);
-                h_min = h_min.min(h);
-                h_max = h_max.max(h);
-            }
-            assert_eq!(car.fault(), None);
-            println!(
-                "  {frac:.2} of the limit ({:.1} km/h, {ay:.3} g = {:.2} of the limit, throttle {thr0:.2}){}: largest yaw rate {:.2} of the steady; largest sideslip {:.1} deg; spun: {}; rear heave {:+.0} mm before, {:+.0} to {:+.0} mm after",
-                3.6 * v0,
-                ay / limit,
-                if brake > 0.0 { " + brake 0.15" } else { "" },
-                r_max,
-                beta_max.to_degrees(),
-                beta_max > 20f64.to_radians(),
-                1e3 * h0,
-                1e3 * h_min,
-                1e3 * h_max
+    // (Each run in its own thread: the runs are independent.)
+    let jobs: Vec<(f64, f64)> = [0.90, 0.95]
+        .into_iter()
+        .flat_map(|f| [0.0, 0.15].map(|b| (f, b)))
+        .collect();
+    let runs = par_map(&jobs, |&(frac, brake)| {
+        let (mut car, thr0, steer) = steady_on_circle(frac, limit);
+        let tl = *car.telemetry();
+        let (r0, v0) = (tl.yaw_rate, tl.speed);
+        let ay = centripetal_g(&tl);
+        let h0 = 0.5 * (tl.wheels[2].travel + tl.wheels[3].travel);
+        let (mut r_max, mut beta_max, mut h_min, mut h_max): (f64, f64, f64, f64) =
+            (0.0, 0.0, h0, h0);
+        for i in 0..3000 {
+            let t = i as f64 * DT;
+            car.step(
+                DT,
+                &Controls {
+                    steer,
+                    brake: if t < 0.5 { brake } else { 0.0 },
+                    ..Default::default()
+                },
             );
-            res.push((frac, brake, ay / limit, beta_max));
+            let tl = car.telemetry();
+            r_max = r_max.max(tl.yaw_rate / r0);
+            beta_max = beta_max.max(sideslip(&car).abs());
+            let h = 0.5 * (tl.wheels[2].travel + tl.wheels[3].travel);
+            h_min = h_min.min(h);
+            h_max = h_max.max(h);
         }
+        assert_eq!(car.fault(), None);
+        let line = format!(
+            "  {frac:.2} of the limit ({:.1} km/h, {ay:.3} g = {:.2} of the limit, throttle {thr0:.2}){}: largest yaw rate {:.2} of the steady; largest sideslip {:.1} deg; spun: {}; rear heave {:+.0} mm before, {:+.0} to {:+.0} mm after",
+            3.6 * v0,
+            ay / limit,
+            if brake > 0.0 { " + brake 0.15" } else { "" },
+            r_max,
+            beta_max.to_degrees(),
+            beta_max > 20f64.to_radians(),
+            1e3 * h0,
+            1e3 * h_min,
+            1e3 * h_max
+        );
+        (line, (frac, brake, ay / limit, beta_max))
+    });
+    for (line, r) in runs {
+        println!("{line}");
+        res.push(r);
     }
     // Band set before running: lifting off at 0.90 of the limit, the load moves forward and
     // the drive goes (and with it the hub gears' lift: the rear settles), and the bus
@@ -1581,7 +1617,8 @@ fn step_cost_against_the_other_cars() {
             steer: 0.2,
             ..Default::default()
         };
-        let n = 20_000;
+        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
+        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
             car.step(DT, &c);

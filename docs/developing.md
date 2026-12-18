@@ -149,6 +149,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--size WxH` | window size (default 1600x900) |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
+| `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
@@ -221,7 +222,16 @@ cargo run -p m7-physics --release --example report     # handling metrics
 
 The tests do not depend on the machine's speed or load: the throughput checks (physics
 steps per second, nearest-section lookups) only print their figures unless
-`M7_PERF_ASSERT=1` is set, and the chunk-streaming tests use modelled build times.
+`M7_PERF_ASSERT=1` is set (the physics tests' step costs then time 20 s of driving
+instead of 2 s), and the chunk-streaming tests use modelled build times.
+
+Building a car costs 0.2-0.35 s of CPU (its frame's modes and its own 3.2 s settle), as
+much as a few seconds of driving. The physics tests that run a car many times build it
+once and put it back as built before each run (`as_built` in
+`crates/m7-physics/tests/built`), and a run that several tests of one file read, such as
+the 40 m constant-radius ramp, is made once and shared (`once` in
+`crates/m7-physics/tests/once`). Runs that are independent go side by side over the cores
+(`par_map` in `crates/m7-physics/tests/par`).
 
 The training area's report of every car through every piece (slow, about half a minute
 on many cores; what the guide's [training area](manual.md#the-training-area) section quotes):
