@@ -519,6 +519,18 @@ pub static OPTIONS: &[Opt] = &[
         example: "--screenshot help.png --help-overlay",
     },
     Opt {
+        name: "--qr-card",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Window,
+        about: "Show the tuning page's QR code card in a screenshot or bench run too (it is on at a normal start with the control channel open; the card carries the page's key). Does nothing without --control, --control-lan or --control-key.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--screenshot qr.png --control-key my-garage-7 --qr-card",
+    },
+    Opt {
         name: "--camera",
         short: None,
         takes: Takes::Value("NAME"),

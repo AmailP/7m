@@ -182,10 +182,15 @@ own. A controller paired with the iPad works too.
 
 A tuning page in the browser shows live telemetry and every setting of the setup drawer,
 on a second screen or on a phone or tablet on the same Wi-Fi: start the game with
-`7m --control-lan` and open the address it shows (see
+`7m --control-lan` and scan the QR code it shows, or open the address under it (see
 [tuning from a phone or tablet](docs/manual.md#tuning-from-a-phone-or-tablet)).
 
 ![The tuning page on a tablet and a phone](docs/img/tuning-page.png)
+
+At the start the game shows the page's address as a QR code, on a card that stays until
+clicked (here with `--control`, this computer only, and a made-up key):
+
+![The tuning page's QR code card](docs/img/tuning-qr-card.png)
 
 ## More
 

@@ -102,7 +102,7 @@ flowchart TB
 
     subgraph svc["Services"]
         direction LR
-        control["control · control_web<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
+        control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(a road's records per scene)"]
         tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo"]
         store["store · paths · cli"]

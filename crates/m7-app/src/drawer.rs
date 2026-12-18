@@ -45,6 +45,9 @@ impl Plugin for DrawerPlugin {
             .auto_create_primary_context = false;
         app.init_resource::<DrawerModel>()
             .add_systems(EguiPrimaryContextPass, drawer_ui);
+        // (Native builds only: see `egui_copy`.)
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(crate::egui_copy::EguiCopyPlugin);
     }
 }
 
@@ -708,7 +711,10 @@ pub(crate) fn drawer_ui(
                             now,
                             &mut toasts,
                             runs.as_deref_mut(),
-                            &cui.urls,
+                            {
+                                let c = &mut *cui;
+                                (&c.urls[..], c.code.is_some(), &mut c.card)
+                            },
                         );
                     });
             });
@@ -770,7 +776,7 @@ fn drawer_contents(
     now: f64,
     toasts: &mut Vec<String>,
     runs: Option<&mut crate::course_run::Runs>,
-    tuning_urls: &[String],
+    tuning: (&[String], bool, &mut bool),
 ) {
     let def = control::defaults(sim.kind, sim.car.params());
     // Header.
@@ -858,7 +864,7 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    tuning_page_row(ui, tuning_urls);
+                    tuning_page_row(ui, tuning);
                     car_row(ui, model, sim, persist_car, now);
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
@@ -1229,15 +1235,24 @@ fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
 }
 
 /// With the control channel open: the tuning page's addresses, key included, to type on a
-/// phone or tablet (`control_web`). Selectable, so they can be copied.
-fn tuning_page_row(ui: &mut egui::Ui, urls: &[String]) {
+/// phone or tablet (`control_web`), labelled, each selectable and with a copy button
+/// (`qr::address_rows`). "show QR code"
+/// brings back the card with the last one as a QR code (`qr::card_ui`), or the row says
+/// that no code could be made.
+fn tuning_page_row(ui: &mut egui::Ui, (urls, has_code, card): (&[String], bool, &mut bool)) {
     if urls.is_empty() {
         return;
     }
-    ui.label(egui::RichText::new("Tuning page (open in a browser)").color(DIM));
-    for u in urls {
-        ui.add(egui::Label::new(egui::RichText::new(u).size(13.0).monospace()).selectable(true));
-    }
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Tuning page (open in a browser)").color(DIM));
+        if !has_code {
+            ui.label(egui::RichText::new("(no QR code could be made)").color(DIM));
+        } else if !*card && ui.small_button("show QR code").clicked() {
+            *card = true;
+        }
+    });
+    // ("in the code": the card's code, when there is one.)
+    crate::qr::address_rows(ui, urls, has_code);
     ui.add_space(6.0);
 }
 

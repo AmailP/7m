@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The tuning page's address as a QR code: printed on the console at start (on a terminal; to
+  a file the address only), and on a card in the game, the address under it, that stays
+  until clicked (in place of the 20-second note). **show QR code** beside the address in
+  the drawer's **Engine & setups** tab brings the card back. With `--control-lan` the code
+  holds the network address, with `--control` this computer's, and the card says it opens
+  on this computer only (with `--control-lan` and no network address found: to check the
+  network connection and restart). On the touch layer a touch on the card does not reach
+  the touch control under it. `--qr-card` shows the card in a screenshot run. The card and
+  the drawer list each address with a label (with `--control-lan` this computer's too) and
+  a **copy** button. Copying selected text in the game's panels (the setup drawer, the
+  card) now works with Cmd+C on macOS and Ctrl+C on Windows and Linux in the desktop
+  builds, with a note saying whether the clipboard took it (before, nothing reached the
+  clipboard); cutting and pasting are unchanged. Cmd/Ctrl with C, V or X (Cmd on macOS,
+  Ctrl on Windows and Linux) no longer also switches the camera, mutes the sound or works
+  the car's own control (nor does it with A start an action bound to A alone). On
+  the console each address stands alone on its line.
 - Timed runs on the Test Yard and the Scrub Loop show one number, the total: driving time
   plus penalties, on the clock and in every best. A line under it counts the penalties
   (`cones 2 · gates 1`), and each one shows a pop-up as it is charged (CONE +2 s, GATE
@@ -46,7 +62,7 @@
   its own tab, and the engine, tyres and saved setups. `--control` serves it on this
   computer, `--control-lan` also to phones and tablets on the network, `--control-key`
   keeps the same key between runs. The address, key included, is printed at start, shown
-  for 20 seconds and kept at the top of the drawer's **Engine & setups** tab; the HUD's
+  when the game opens and kept at the top of the drawer's **Engine & setups** tab; the HUD's
   badge reads **WEB** while a page is connected. The control port now closes a connection
   whose first line is neither a JSON object nor an HTTP request, and its JSON-lines
   channel answers this computer only: before, a web page in a browser on the same
