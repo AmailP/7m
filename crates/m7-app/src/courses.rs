@@ -798,13 +798,50 @@ impl Run {
     }
 }
 
-/// Best results per place and car: the best time (with its penalties) and the furthest
-/// station reached. Saved in `best_times.json` next to the setups (`paths`), by the
-/// same store the settings use (`store`).
+/// A finished lap or run, as the bests take it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finish {
+    /// The time on the clock without the penalties [s].
+    pub driving: f64,
+    pub counts: Counts,
+    /// Stations or challenges missed whole: more than none is no time.
+    pub skipped: u32,
+    pub name: Option<String>,
+    /// Local date, "YYYY-MM-DD".
+    pub date: Option<String>,
+}
+
+impl Finish {
+    /// Driving time plus the penalties [s].
+    pub fn total(&self) -> f64 {
+        self.driving + self.counts.seconds()
+    }
+}
+
+/// One car's best in one place: the best run's total, how it came about, who drove it and
+/// when, and the furthest station reached. The run's fields are `None` in rows from older
+/// files (only `total` and `furthest` were kept then) and for a car with no time yet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Best {
+    /// Driving time plus penalties [s].
+    pub total: Option<f64>,
+    /// Driving time [s].
+    pub driving: Option<f64>,
+    pub counts: Option<Counts>,
+    pub name: Option<String>,
+    /// Local date, "YYYY-MM-DD".
+    pub date: Option<String>,
+    pub furthest: usize,
+}
+
+/// Best results per place and car, and the place's record across the cars. Saved in
+/// `best_times.json` next to the setups (`paths`), by the same store the settings use
+/// (`store`): one object per place and car, with the older `best_s` and `furthest` kept
+/// so an older game still reads its times.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bests {
-    /// (place key, car key) → (best total [s], furthest station).
-    pub rows: std::collections::BTreeMap<(String, String), (Option<f64>, usize)>,
+    /// (place key, car key) → the car's best there.
+    pub rows: std::collections::BTreeMap<(String, String), Best>,
 }
 
 impl Bests {
@@ -812,66 +849,128 @@ impl Bests {
         crate::paths::dirs().data.join("best_times.json")
     }
 
-    pub fn get(&self, place: Place, car: &str) -> (Option<f64>, usize) {
+    pub fn get(&self, place: Place, car: &str) -> Best {
         self.rows
             .get(&(place.key().to_string(), car.to_string()))
-            .copied()
-            .unwrap_or((None, 0))
+            .cloned()
+            .unwrap_or_default()
     }
 
-    /// Records a result; whether it changed anything.
-    pub fn note(&mut self, place: Place, car: &str, total: Option<f64>, reached: usize) -> bool {
+    /// The place's record: the car and its row with the lowest total; on equal totals the
+    /// earlier date (a row without one last), then the car key. Rows with no time are not
+    /// in it.
+    #[cfg_attr(not(test), allow(dead_code))] // (the finish card's, to come)
+    pub fn record(&self, place: Place) -> Option<(String, Best)> {
+        self.rows
+            .iter()
+            .filter(|((p, _), b)| p == place.key() && b.total.is_some())
+            .min_by(|((_, ca), a), ((_, cb), b)| {
+                let t = a.total.unwrap().total_cmp(&b.total.unwrap());
+                let d = match (&a.date, &b.date) {
+                    (Some(x), Some(y)) => x.cmp(y),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                };
+                t.then(d).then(ca.cmp(cb))
+            })
+            .map(|((_, c), b)| (c.clone(), b.clone()))
+    }
+
+    /// A new furthest station; whether it changed anything.
+    pub fn note_reached(&mut self, place: Place, car: &str, reached: usize) -> bool {
         let e = self
             .rows
             .entry((place.key().to_string(), car.to_string()))
-            .or_insert((None, 0));
-        let old = *e;
-        if let Some(t) = total {
-            if e.0.is_none_or(|b| t < b) {
-                e.0 = Some(t);
-            }
-        }
-        e.1 = e.1.max(reached);
-        *e != old
+            .or_default();
+        let old = e.furthest;
+        e.furthest = e.furthest.max(reached);
+        e.furthest != old
     }
 
-    /// Records a finished lap or run: its total as a time only with no station or
-    /// challenge missed whole (`skipped`); whether it changed anything.
-    pub fn note_finish(
-        &mut self,
-        place: Place,
-        car: &str,
-        total: f64,
-        skipped: u32,
-        reached: usize,
-    ) -> bool {
-        self.note(place, car, (skipped == 0).then_some(total), reached)
+    /// Records a finished lap or run: a best only with no station or challenge missed
+    /// whole and a total below the old one, and then the whole run's row (total, driving
+    /// time, penalties, name, date) is the new one's; the furthest station as reached.
+    /// Whether it changed anything.
+    pub fn note_finish(&mut self, place: Place, car: &str, f: &Finish, reached: usize) -> bool {
+        let e = self
+            .rows
+            .entry((place.key().to_string(), car.to_string()))
+            .or_default();
+        let old = e.clone();
+        let total = f.total();
+        if f.skipped == 0 && e.total.is_none_or(|b| total < b) {
+            *e = Best {
+                total: Some(total),
+                driving: Some(f.driving),
+                counts: Some(f.counts),
+                name: f.name.clone(),
+                date: f.date.clone(),
+                furthest: e.furthest,
+            };
+        }
+        e.furthest = e.furthest.max(reached);
+        *e != old
     }
 
     pub fn to_json(&self) -> String {
         let mut m = serde_json::Map::new();
-        for ((p, c), (t, f)) in &self.rows {
+        for ((p, c), b) in &self.rows {
             let place = m
                 .entry(p.clone())
                 .or_insert_with(|| serde_json::Value::Object(Default::default()));
-            place[c.as_str()] = serde_json::json!({ "best_s": t, "furthest": f });
+            // `best_s` and `furthest` as before; the rest only when known.
+            let mut row = serde_json::json!({ "best_s": b.total, "furthest": b.furthest });
+            if let Some(d) = b.driving {
+                row["driving_s"] = d.into();
+            }
+            if let Some(n) = b.counts {
+                row["cones"] = n.cones.into();
+                row["missed"] = n.missed.into();
+                row["over"] = n.over.into();
+            }
+            if let Some(n) = &b.name {
+                row["name"] = n.as_str().into();
+            }
+            if let Some(d) = &b.date {
+                row["date"] = d.as_str().into();
+            }
+            place[c.as_str()] = row;
         }
         serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap() + "\n"
     }
 
+    /// Reads what it can: a field missing or of the wrong type is `None` (0 for
+    /// `furthest`, no counts unless all three are there), and the row and the others stay;
+    /// a file that is not JSON gives no bests.
     pub fn from_json(text: &str) -> Bests {
         let mut b = Bests::default();
         let Ok(serde_json::Value::Object(m)) = serde_json::from_str(text) else {
             return b;
         };
+        let count = |v: &serde_json::Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
         for (p, cars) in m {
             let Some(cars) = cars.as_object() else {
                 continue;
             };
             for (c, v) in cars {
-                let t = v["best_s"].as_f64();
-                let f = v["furthest"].as_u64().unwrap_or(0) as usize;
-                b.rows.insert((p.clone(), c.clone()), (t, f));
+                let counts = match (count(&v["cones"]), count(&v["missed"]), count(&v["over"])) {
+                    (Some(cones), Some(missed), Some(over)) => Some(Counts {
+                        cones,
+                        missed,
+                        over,
+                    }),
+                    _ => None,
+                };
+                let row = Best {
+                    total: v["best_s"].as_f64(),
+                    driving: v["driving_s"].as_f64(),
+                    counts,
+                    name: v["name"].as_str().map(str::to_string),
+                    date: v["date"].as_str().map(str::to_string),
+                    furthest: v["furthest"].as_u64().unwrap_or(0) as usize,
+                };
+                b.rows.insert((p.clone(), c.clone()), row);
             }
         }
         b
@@ -1628,14 +1727,20 @@ mod tests {
         );
         assert_eq!(d.run.furthest, 0, "no station reached in order");
         let mut b = Bests::default();
-        b.note_finish(
-            Place::Circuit,
-            "roadster",
-            time + pen,
+        // (The penalties as driving time: only the total matters here.)
+        let f = Finish {
+            driving: time + pen,
+            counts: Counts::default(),
             skipped,
-            d.run.furthest,
+            name: None,
+            date: None,
+        };
+        b.note_finish(Place::Circuit, "roadster", &f, d.run.furthest);
+        assert_eq!(
+            b.get(Place::Circuit, "roadster"),
+            Best::default(),
+            "never a best"
         );
-        assert_eq!(b.get(Place::Circuit, "roadster"), (None, 0), "never a best");
         assert_eq!(d.run.last_lap.map(|l| l.1), Some(skipped), "shown as such");
     }
 
@@ -1664,8 +1769,15 @@ mod tests {
         assert!(f[0].2 >= 1, "challenges missed: {}", f[0].2);
         assert_eq!(d.run.furthest, 0);
         let mut b = Bests::default();
-        b.note_finish(Place::Yard, "roadster", f[0].0 + f[0].1, f[0].2, 0);
-        assert_eq!(b.get(Place::Yard, "roadster").0, None);
+        let run = Finish {
+            driving: f[0].0 + f[0].1,
+            counts: Counts::default(),
+            skipped: f[0].2,
+            name: None,
+            date: None,
+        };
+        b.note_finish(Place::Yard, "roadster", &run, 0);
+        assert_eq!(b.get(Place::Yard, "roadster").total, None);
     }
 
     #[test]
@@ -1691,8 +1803,13 @@ mod tests {
         assert!(d.finished().is_empty());
         // Kept in the bests, with no time.
         let mut b = Bests::default();
-        assert!(b.note(Place::Circuit, "city-car", None, d.run.furthest));
-        assert_eq!(b.get(Place::Circuit, "city-car"), (None, d.run.furthest));
+        assert!(b.note_reached(Place::Circuit, "city-car", d.run.furthest));
+        assert!(
+            !b.note_reached(Place::Circuit, "city-car", 1),
+            "not further"
+        );
+        let row = b.get(Place::Circuit, "city-car");
+        assert_eq!((row.total, row.furthest), (None, d.run.furthest));
     }
 
     #[test]
@@ -1711,28 +1828,161 @@ mod tests {
         assert_eq!(d.run.clock(), 0.0);
     }
 
+    fn fin(t: f64, name: &str, date: &str) -> Finish {
+        Finish {
+            driving: t - 3.0,
+            counts: Counts {
+                cones: 0,
+                missed: 0,
+                over: 1,
+            },
+            skipped: 0,
+            name: Some(name.into()),
+            date: Some(date.into()),
+        }
+    }
+
     #[test]
-    fn bests_save_and_load() {
+    fn bests_save_and_load_with_names_and_dates() {
+        let mut b = Bests::default();
+        assert!(b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.3, "Anna", "2026-12-17"),
+            9
+        ));
+        assert!(!b.note_finish(Place::Yard, "city-car", &fin(110.0, "Ben", "2026-12-18"), 9));
+        let r = Bests::from_json(&b.to_json());
+        assert_eq!(r, b);
+        let row = r.get(Place::Yard, "city-car");
+        assert_eq!(row.total, Some(107.3));
+        assert_eq!(row.driving, Some(104.3));
+        assert_eq!(
+            row.counts,
+            Some(Counts {
+                cones: 0,
+                missed: 0,
+                over: 1
+            })
+        );
+        assert_eq!(row.name.as_deref(), Some("Anna"));
+        assert_eq!(row.date.as_deref(), Some("2026-12-17"));
+        // A shortcut is no time.
+        let mut s = fin(90.0, "Cy", "2026-12-18");
+        s.skipped = 1;
+        assert!(!b.note_finish(Place::Yard, "city-car", &s, 9));
+        assert_eq!(b.get(Place::Yard, "city-car").total, Some(107.3));
+        // Faster: the whole row is the new run's.
+        assert!(b.note_finish(Place::Yard, "city-car", &fin(100.0, "Ben", "2026-12-18"), 4));
+        let row = b.get(Place::Yard, "city-car");
+        assert_eq!(
+            (
+                row.total,
+                row.name.as_deref(),
+                row.date.as_deref(),
+                row.furthest
+            ),
+            (Some(100.0), Some("Ben"), Some("2026-12-18"), 9)
+        );
+        // A real file in a scratch folder.
         let dir = std::env::temp_dir().join(format!("m7-bests-{}", std::process::id()));
         let path = dir.join("best_times.json");
-        let mut b = Bests::default();
-        assert!(b.note(Place::Yard, "roadster", Some(95.25), 9));
-        assert!(
-            !b.note(Place::Yard, "roadster", Some(99.0), 9),
-            "slower: kept"
-        );
-        assert!(b.note(Place::Yard, "roadster", Some(90.5), 9));
-        assert!(b.note(Place::Circuit, "hatchback-4x4", None, 4));
-        assert!(b.note(Place::Circuit, "hatchback-4x4", Some(180.0), 11));
+        b.note_reached(Place::Circuit, "hatchback-4x4", 4);
         b.save(&path).unwrap();
         let back = Bests::load(&path);
         assert_eq!(back, b);
-        assert_eq!(back.get(Place::Yard, "roadster"), (Some(90.5), 9));
-        assert_eq!(back.get(Place::Circuit, "hatchback-4x4"), (Some(180.0), 11));
-        assert_eq!(back.get(Place::Circuit, "roadster"), (None, 0));
-        // Unreadable: empty, not an error.
+        assert_eq!(back.get(Place::Circuit, "hatchback-4x4").furthest, 4);
+        assert_eq!(back.get(Place::Circuit, "roadster"), Best::default());
+        // An old file on disk loads.
+        std::fs::write(
+            &path,
+            r#"{"yard": {"roadster": {"best_s": 90.5, "furthest": 9}}}"#,
+        )
+        .unwrap();
+        let old = Bests::load(&path);
+        assert_eq!(old.get(Place::Yard, "roadster").total, Some(90.5));
+        assert_eq!(old.get(Place::Yard, "roadster").name, None);
+        // Unreadable or missing: empty, not an error.
+        std::fs::write(&path, "{not json").unwrap();
+        assert_eq!(Bests::load(&path), Bests::default());
         assert_eq!(Bests::from_json("{not json"), Bests::default());
+        assert_eq!(Bests::load(&dir.join("none.json")), Bests::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bests_load_an_old_file() {
+        let b = Bests::from_json(
+            r#"{"yard": {"city-car": {"best_s": 107.3, "furthest": 9}}, "circuit": {"roadster": {"best_s": null, "furthest": 4}}}"#,
+        );
+        let row = b.get(Place::Yard, "city-car");
+        assert_eq!((row.total, row.furthest), (Some(107.3), 9));
+        assert_eq!(
+            (row.name.clone(), row.date.clone(), row.driving, row.counts),
+            (None, None, None, None)
+        );
+        assert_eq!(b.get(Place::Circuit, "roadster").furthest, 4);
+        assert_eq!(b.get(Place::Circuit, "roadster").total, None);
+    }
+
+    #[test]
+    fn bests_survive_wrong_types() {
+        let b = Bests::from_json(
+            r#"{"yard": {"city-car": {"best_s": "fast", "name": 7, "date": [], "furthest": "x"}, "bus": {"best_s": 120.0}}, "version": 2}"#,
+        );
+        assert_eq!(b.get(Place::Yard, "city-car"), Best::default());
+        assert_eq!(b.get(Place::Yard, "bus").total, Some(120.0));
+        // Counts with one field of the wrong type: no counts, the rest kept.
+        let b = Bests::from_json(
+            r#"{"yard": {"bus": {"best_s": 120.0, "driving_s": 100.0, "cones": 1, "missed": "2", "over": 0, "name": "Anna"}}}"#,
+        );
+        let row = b.get(Place::Yard, "bus");
+        assert_eq!(
+            (row.total, row.driving, row.counts, row.name.as_deref()),
+            (Some(120.0), Some(100.0), None, Some("Anna"))
+        );
+    }
+
+    #[test]
+    fn bests_keep_awkward_names() {
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Yard,
+            "bus",
+            &fin(100.0, "Zoë \"Z\" \\", "2026-12-17"),
+            0,
+        );
+        assert_eq!(Bests::from_json(&b.to_json()), b);
+        assert_eq!(
+            b.get(Place::Yard, "bus").name.as_deref(),
+            Some("Zoë \"Z\" \\")
+        );
+    }
+
+    #[test]
+    fn the_record_is_the_best_of_the_cars() {
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.3, "Anna", "2026-12-17"),
+            9,
+        );
+        b.note_finish(
+            Place::Yard,
+            "hatchback-4x4",
+            &fin(99.0, "Anna", "2026-12-12"),
+            9,
+        );
+        b.note_reached(Place::Yard, "bus", 3);
+        let (car, row) = b.record(Place::Yard).unwrap();
+        assert_eq!((car.as_str(), row.total), ("hatchback-4x4", Some(99.0)));
+        assert!(b.record(Place::Circuit).is_none());
+        // Equal totals: the earlier date, then the car key.
+        b.note_finish(Place::Yard, "bus", &fin(99.0, "Ben", "2026-12-10"), 9);
+        assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
+        b.note_finish(Place::Yard, "saloon", &fin(99.0, "Cy", "2026-12-10"), 9);
+        assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
     }
 
     #[test]

@@ -242,14 +242,22 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
                 time,
                 penalties,
                 skipped,
-                counts: _,
+                counts,
             } => {
-                let total = time + penalties;
+                // (No name yet: it comes with the start box's prompt.)
+                let finish = courses::Finish {
+                    driving: time,
+                    counts,
+                    skipped,
+                    name: None,
+                    date: crate::results::today(),
+                };
+                let total = finish.total();
                 let what = if course.laps { "LAP" } else { "FINISH" };
-                let best = runs.bests.get(course.place, car).0;
+                let best = runs.bests.get(course.place, car).total;
                 save |= runs
                     .bests
-                    .note_finish(course.place, car, total, skipped, run.furthest);
+                    .note_finish(course.place, car, &finish, run.furthest);
                 let text = if skipped > 0 {
                     // A shortcut: shown, not a time.
                     let s = if skipped == 1 { "" } else { "S" };
@@ -273,7 +281,7 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
                 runs.note = Some((text, o.t + 6.0));
             }
             Event::Reached(st) => {
-                save |= runs.bests.note(course.place, car, None, st);
+                save |= runs.bests.note_reached(course.place, car, st);
             }
             // The pop-ups come with the run HUD.
             Event::Penalty(_) => {}
@@ -301,7 +309,8 @@ fn update_runs(
 pub fn readout(runs: &Runs, car: &str) -> Option<String> {
     let (k, run) = runs.run.as_ref()?;
     let c = &runs.courses[*k];
-    let (best, furthest) = runs.bests.get(c.place, car);
+    let row = runs.bests.get(c.place, car);
+    let (best, furthest) = (row.total, row.furthest);
     let mut lines = Vec::new();
     let clock = courses::clock_text(run.clock());
     let pen = run.penalties();
