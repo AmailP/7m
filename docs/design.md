@@ -3253,8 +3253,11 @@ reach of the side roads).
   drawn earth beside a wall and rolled down the hill under it). The low preset now draws
   every strip, like the others (the physics is the same on every preset): its worst view
   on the route rose from 345.5 k to 349.4 k triangles (limit 360 k, target 300 k; over the
-  target at the same 3 km as before). Index: the 118 764 felt triangles on 8 m blocks of
-  2 m cells, 18.3 MB, built in about 0.2 s at load; a height query costs the same away
+  target at the same 3 km as before). Index (until stage 2 of *drawn is felt*, which put
+  the earth in the ground set, felt by this same rule: *The earth behind walls in the
+  set* below): the 118 764 felt triangles on 8 m blocks of 2 m cells, 19.2 MB (18.3 MiB,
+  as this entry first gave it), built in
+  about 0.2 s at load; a height query costs the same away
   from walls and about 39 ns more over the strips (cache-cold random points: 102 to
   141 ns), with an 8 m cell it was about 95 ns. Along the route the physics steps 7-8 %
   slower than before in the village throughput test (Via Nazario Sauro 17 443 / 17 268
@@ -3270,6 +3273,31 @@ reach of the side roads).
   `drawn_against_felt_survey`) reported how much of every kind of drawn surface stood
   over the felt ground along the route (earth behind walls: 39 411 of 107 578 points more
   than 2 cm over before, worst 4.52 m; none after).
+- **The scene's figures in the *drawn is felt* entries below** are those the tests print
+  on tusa-cefalu of scene pack 3 (sha256 3ce18890..., `packaging/scenes.txt`); where pack 3
+  moved one, pack 2's follows in brackets. Pack 3's tusa-cefalu is the same map baked
+  again with the ground read from the terrain mesh's triangles (pack 2 read the 2 m grid
+  bilinearly; the grid itself is pack 2's to the bit below 605 m): its railway, roads,
+  scenery and the walls' plans are pack 2's to the bit, while the walls' feet and tops,
+  the walls and kerbs the baker makes from the ground (retaining walls, the kerbed
+  pavements' runs) and the paved junction patches follow the new ground, by up to 2.9 m
+  (a wall's foot) where the two readings of the ground differ most. The costs
+  (instructions, memory, times, the coarse map's cells) and the counts quoted beside
+  them are as measured at the time, on pack 2. Scene pack 3's other scene, busa (the
+  lake shore round Riva and Arco), has no railway and no rail deck, so no bed, platform
+  or deck; it has 28 kerbed pavements (694 points) and the earth behind 9 165 walls
+  (851 771 triangles, 386 616 of them walls' tops; main's own code gives the same
+  triangles, the same bits, `docs/developing.md`, "The earth's hash"). The ground set
+  there is 887 291 triangles in 637 chunks, 176.1 MB with every chunk built.
+  - *Busa's memory: this stage's largest cost.* Main d330a8c built no chunk of a set on
+    busa (no railway, so no bed; the earth had its own index, counted inside main's
+    figure below). Here, with every chunk built, the process's peak footprint is
+    668.1 MB against main's 552.5 MB (+116 MB, `/usr/bin/time -l`). Loaded with no chunk
+    built it is 570.3 MB against main's 552.5 MB (+17.9 MB; tusa-cefalu 505.0 against
+    497.6, +7.4 MB). The game builds a chunk only on first touch near the car, so in play
+    the cost lies between those two figures; how far it climbs over a drive is not
+    measured (the game does not report the set's built size, and no autodriven run
+    counted it).
 - **The railway's bed is felt (`m7_scene::ground`, stage 1 of *drawn is felt*).** The
   bed is made once as triangles, per 256 m chunk, from the scene's track lines: the
   ballast (top +0.45 m over the formation within 1.5 m of the centre line, shoulders down
@@ -3292,7 +3320,7 @@ reach of the side roads).
   0 here, and pass it down to where the roughness is added; tests: built in any order
   and from two threads, with the roughness off and on, both sides of a chunk border).
   The picture draws each triangle once, in the chunk its segment starts in
-  (`road_view::rail_bed`; ballast, banks and rails on layer 2, the sleepers on layer
+  (`road_view::ground_set`; ballast, banks and rails on layer 2, the sleepers on layer
   6); `low` leaves out the bank's sides and the sleepers' steep sides.
   - *Felt.* The wheels' level (`SceneTerrain::level_height`, and `surface_near` for
     their grip) is the higher of the model's level and the set's highest ground at or
@@ -3327,11 +3355,11 @@ reach of the side roads).
     model's ground beside a crossing is still held under the rails.
   - *Limits, measured (tests print them).* The bank's sides are ramps 1 cm wide, felt
     from beside only up to `LEVEL_MARGIN` over the wheel: of 43 294 points along the
-    bank (every 1 m, both sides), 39 842 have the shoulders' foot at or under the ground
-    beside it, 2 527 stand 0-0.6 m over it, and 925 (2.1 %) stand over 0.6 m (up to
-    4.25 m): from the ground beside those a car runs into the drawn embankment instead
-    of onto it (`bank_sides_over_the_ground`). Outside the crossings the bed lies on
-    roads in 28 places, 453 m2 on their paving and 564 m2 on their verges, where the
+    bank (every 1 m, both sides), 39 834 (39 842) have the shoulders' foot at or under
+    the ground beside it, 2 499 (2 527) stand 0-0.6 m over it, and 961 (2.2 %; 925, 2.1 %)
+    stand over 0.6 m (up to 4.25 m on both packs, at (-4626.6, 61.0)): from the ground
+    beside those a car runs into the drawn embankment instead of onto it (`bank_sides_over_the_ground`). Outside the crossings the bed lies on
+    roads in 28 places, 453 m2 on their paving and 563 m2 (564) on their verges, where the
     grip is the ballast's: on the coast road around km 9.1, km 11.65-12.25 (the track
     right beside the road), km 13.6, km 28.5-29.1, and on Via Arconide in Castel di
     Tusa (`bed_on_the_roads`). Still on the model only: the station platforms (drawn
@@ -3379,6 +3407,318 @@ reach of the side roads).
     set on the track settles on four wheels on the bed and drives 30 m) and
     `drawn_railway_is_felt` (every drawn bed triangle in the set's chunks, full and
     `low`: none over the felt level at its centroid).
+- **Kerbed pavements are felt (`ground::kerb_segment`, stage 2 of *drawn is felt*).** The
+  slabs of the 24 kerbed pavements beside the coast road and the village roads
+  (`wall::KERB`, 1 325 points (1 326: the baker decides a kerb's run on the ground, and on
+  the new ground one ends a point sooner) 2 m apart, 1.6 m wide, their tops 0.14 m over the
+  asphalt's edge as baked) are triangles of the same set, built per chunk on first use
+  and felt by the same rule; the picture draws those triangles from the same chunk
+  (`road_view::ground_set`, coloured by the face the set records, `Part::Kerb`:
+  kerbstones 0.15 m wide along both edges, paving between, the ramps; the paving shaded
+  per 2 m segment by the key of the old picture, its segment and the kerb's first point,
+  so the colours are main's: the chunk records which kerb segment each run of its
+  triangles is of, `GroundChunk::kerb_source`). Before, the slab was drawn only and a
+  wheel on it sank to the model's pavement under it.
+  - *Shape.* The top is the record's (linear along each segment; the paving's quad is
+    split about its middle so that on a bend its top stays within 0.2 mm of that,
+    measured, where two triangles left up to 1 mm). Both sides are ramps 1 cm wide
+    (`FACE`) inside the slab, down to a foot by the bank's rule of stage 1: 0.5 m under
+    the lowest of the model's ground (roughness 0) at the foot and 3.5 m out, at least
+    0.6 m under the top. (Found while building: the baked foot stood up to 0.17 m over
+    today's ground at 55 of 2 604 cross lines.) The pavement's ends have their ramp 1 cm
+    beyond the end.
+  - *Never on asphalt.* Where the slab would lie on a road's asphalt more than
+    `KERB_SEAT` (1 cm, the face's own width) inside its edge, at a level within
+    `LEVEL_MARGIN` of the slab's top, that part is left out, cut at the asphalt's edge
+    (found by halving to 5 um), its 1 cm ramp inside what remains and the kerbstone
+    along the cut. The baker lays the slab's road-side edge on the asphalt's edge at
+    points 2 m apart, so on a bend the straight edge between them runs over the asphalt
+    by the chord's sagitta, up to 3 cm here: those slivers are cut too. The rule cuts 10
+    runs of kerb (test `where_kerbs_are_cut` lists them): 0.1 to 8 m along each of
+    eight bends by a few millimetres to 2 cm (under 0.05 m2 each), and on the hairpin of
+    Via Dante Alighieri one kerb over 17 m (2.0 m2) and the other's loop. That kerb's
+    line loops there (an offset line on the inside of a bend tighter than its
+    width); three segments whose slab would be inside out (`kerb_folds`: not a convex
+    quadrilateral) are left out whole, their neighbours ending in a 1 cm ramp. The fold
+    the picture showed over the road there is gone; the inner kerb now ends with a short
+    gap at the corner.
+  - *Measured (tests print them).* `a_kerbs_top_is_felt`: 37 090 (37 117) points on the
+    tops, every one within 0.17 mm of the slab's top; at 7 764 (7 773) the model's own ground stands
+    over it and is felt (the model's pavement rising behind the kerb). `the_asphalt_
+    beside_a_kerb_is_mains`: of 10 408 (10 416) points 5 cm inside the asphalt's edge along the
+    kerbs' roads, every one is felt as with the model alone, bar 25 on the inside of the
+    hairpin that the model itself puts beside another stretch of the road, on its
+    pavement (6 of them under the inner kerb's slab; the test holds them to 25, within
+    12 m of the hairpin). At the edge itself 312 differ, 2
+    cm inside 10. `no_step_onto_a_kerb`: the felt height across every kerb has no jump
+    (2 602 (2 604) lines, sampled every 1 mm, then 10 um); 5 steps of the model's own on the
+    hairpin remain where the model alone steps too (held to 5, there). 31 of the 2 602 outer sides stand
+    more than 0.6 m over the ground beyond them (up to 0.64 m): from there a wheel does
+    not climb them, as at the bank's sides. `no_kerb_stands_on_a_structure`: no kerb
+    lies on a deck (the feet read the ground, which knows no decks): at 37 191 (37 218) points
+    the level under the slab is the ground's; the tallest side is 2.86 m, where the
+    ground falls away within 3.5 m of a pavement. `drawn_kerbs_are_the_sets`: the 29 108
+    (29 120) kerb triangles are in their chunks' meshes, the same corners, once each. In
+    `drawn_against_felt_survey` the kerbs' tops row has 14 981 (14 993) of its 15 410
+    (15 422) drawn points within 2 cm of the felt level (604 of 15 612 before the kerbs
+    were felt, on pack 2; 13 177 were drawn 10-50 cm over it); 428 are drawn under it
+    (the model's ground over the slab), and one 0.49 m (0.51 m) over it at (-9899.3,
+    -1610.2): the coping of a retaining wall 0.4 m thick whose line runs 0.2 m inside the
+    pavement (examined: the drawn triangle is the wall's top, 8 cm over its 48.12 m
+    (48.13 m: the wall's top follows the ground); the kerb's top, felt, is 47.68 m). A wall, not ground: a wheel
+    on the pavement there meets the wall's face (drawn, not yet solid: stage 5).
+  - *Cost (pack 2, as measured then).* 29 120 kerb triangles on pack 2 (29 108 on pack 3,
+    `drawn_kerbs_are_the_sets` above); with them the set is 672 723 triangles in 104 chunks,
+    95.8 MB when all are built (92.4 MB in 97 without). The coarse map is marked from
+    each segment's outline (the convex hull of its corners and end ramps, no terrain:
+    the cut only takes away): 157 893 cells (150 410 without). A lookup away from every
+    part costs what it did (1 330 instructions both, the same bits); the bench's
+    lookups 1 333 both. The cells along a kerb's road-side edge hold carriageway too:
+    of 1 267 941 carriageway points of the non-street roads (every 0.25 m across),
+    18 934 now pass the map (11 427 before) and cost about 1 841 instructions there
+    against 1 650. The ride test's five paths (four away from kerbs, bit-identical to
+    before; one with a wheel along a kerb) cost 2.8 % more instructions a step in all:
+    the four away from kerbs within 0.1 % of before (the run-to-run spread), the one
+    along a kerb 12.7 % more (2.79 against 2.47 million instructions a step).
+    *Loading:* the kerbs of a chunk are built once, with the set's chunk, and drawn from
+    it: 28 ms for the 17 chunks with kerbs, at most 8.9 ms for one (chunk (8, 0),
+    with the hairpin of Via Dante Alighieri; one core, a loaded machine). Before, the picture
+    built every kerb whose box reached a chunk again, whole: up to 14 ms more for that
+    chunk.
+- **Station platforms are felt (`ground::Platform`, stage 2 of *drawn is felt*).** The four
+  platforms (one per station building with a track within 40 m) are slabs of the same set,
+  made by the kerbs' code (`slab_segment` on a `SlabLine`: a line, its normals, the slab's
+  span across, its top), drawn from the set's chunk (`road_view::ground_set`, layer 2) and
+  felt by the same rule. Their figures are the old picture's (`structures_view::station`,
+  kept, flagged: no basis of their own): from 1.75 to 4.75 m off the track's centre line
+  on the building's side, the top 0.9 m over the formation, 75 m either side of the track's
+  point nearest the building, a pale strip 0.3 m wide along the track-side edge.
+  - *Shape.* The track-side face, the back and the ends are ramps 1 cm wide inside the
+    slab down to a foot by the bank's rule (before, the picture drew the track-side face
+    only, from 0.2 m up, and left the back and the ends open). The platform covers its own
+    track's shoulder (the higher part is felt: `the_bed_beside_a_platform_is_unchanged`,
+    436 089 lookups off the platform, the bed's own bits). Surface: the pavement's
+    (assumed, flagged).
+  - *Another track's bed.* No platform lies over another track's bed: where one would (within
+    2.6 m, the shoulders' foot, of another line's centre line, its formation within 2 m of
+    the platform's: assumed, the tracks at a station run at one level), that part is cut
+    as a kerb is at the asphalt. It happens once: at the western end of the platform at
+    (3348 to 3380, 251), where a second track runs in beside it, along 16 segments, 21.4 m2
+    left out; the nearest corner to another track's centre line is then 2.5999 m. A line
+    that continues the platform's own track end to end (an end within 1 mm of one of its
+    ends, running on in its direction within 8 degrees) is that track, not another, and
+    does not cut it (`a_track_continuing_end_to_end_is_the_platforms_own`, on hand-made
+    lines; none meets a platform's track so on the scene, and `a_platforms_top_is_felt`
+    holds that count at 0, so that the rule cannot hide a real second track).
+  - *Roads.* No platform lies on a road: at 272 084 points on the platforms' triangles no
+    road's asphalt and no level crossing's road is within 0.6 m of the platform's height
+    (`no_platform_on_a_road_or_a_crossing`; the nearest crossing is 4.2 km away), so a
+    platform needs neither the kerbs' cut at the asphalt nor the bed's at a crossing.
+  - *Measured.* `a_platforms_top_is_felt`: 7 891 points within 0.01 mm of the top, 146
+    left out by the cut. `a_roadster_settles_on_a_platform`: on each platform, four wheels
+    on its top within 1 cm. `no_platform_stands_on_a_structure`: under 7 104 points the
+    model's level is its ground; the tallest face is 4.20 m (4.25 m) (at (10854.0, 1392.3), where
+    the ground falls away within 3.5 m). In `drawn_against_felt_survey` the platforms'
+    row has 3 083 of its 3 151 points within 2 cm of the felt level (none of 3 169
+    before, 2 967 drawn over 50 cm over it); 68 are over 50 cm, where something drawn
+    stands over the platform (the worst, +7.4 m, the same as before). Examined point by
+    point: 6 are the cross beams of the station's portal gantries (7.2 m over the
+    formation, at (10448.2, 1426.3), (10555.2, 1411.5) and (10836.2, 1384.3)); 62 are the
+    balcony slabs of two seafront houses beside the platform at Cefalù (`building_details`,
+    2.85 m over the house's floor: 1.85 to 1.9 m over the platform's top at (10494-10513,
+    1427-1430), 3.3 m over the ground at (10578, 1422)). None is ground a wheel can reach:
+    a car on the platform passes under the balconies (drawn only).
+  - *Cost.* 9 792 triangles (682 515 in the set, 97.3 MB when all are built, 95.8 before);
+    the coarse map marks 158 820 cells (157 893). The bench's points passing the map and
+    the carriageway points passing it are unchanged (474; 1 231 and 18 934), a lookup away
+    from every part costs what it did (1 331 or 1 332 instructions against main's 1 330
+    or 1 331, the run's own spread; the same bits), and the five ride paths are bit for
+    bit as before. Building the platforms takes 17.6 ms on one core, at most 9.0 ms in
+    one chunk (the cut one: its cut's edges are found by halving).
+- **Rail bridge decks' tops are felt (`ground::deck_tris`, stage 2 of *drawn is felt*).**
+  The 16 railway decks (4 plate girder, 9 masonry arch, 3 street decks; no road viaduct of
+  the scenery lies within 10 m of the track, so none carries one: the nearest is 317 m
+  away, `no_track_on_a_viaduct`) have their top between
+  the parapets (0.35 m in from each edge, the picture's parapet, kept) in the set, flat
+  across at the formation level, two triangles per point of the deck's line, laid as the
+  picture laid them (`DeckFrame::edge`, a skewed deck's ends along its abutments), drawn
+  from the set's chunk (the structures' layer, the old shade's middle: its 5 % per-bridge
+  jitter is not kept) and felt by the set's rule; surface the paved cover's (assumed,
+  flagged). Before, the top was drawn only, and a wheel beyond the bed's shoulders fell
+  through it to the road or valley below.
+  - *Where it is felt.* Beside the bed: the shoulders fall from the ballast's top to 0.30 m
+    under the formation at 2.6 m from the centre line, so they pass under the deck's top at
+    2.16 m (the picture drew the deck over them there too); from there to the parapets the
+    deck is felt: a strip 0.49 m wide on the 6 m decks (half width 3.0 m; 12 of 16), 9 cm
+    on the two 5.2 m girder decks, and on the street deck of two tracks (13.0 m) and the
+    9.2 m arch the top between and beside the beds (widths between the decks' outer edges,
+    the parapets 0.35 m in from each). This is the one place the bed is felt differently: in
+    `drawn_railway_is_felt`, 577 m2 of the shoulders' drawn faces (on the decks) now lie
+    under the set's top, the deck's (93 615 m2 felt within 1 mm, 94 192 before). In
+    `drawn_against_felt_survey` the decks' row has 1 861 of its 3 200 points within 2 cm
+    of the felt level (94 before); 1 330 stand over 50 cm over it. Examined point by point
+    (by the drawn height against the deck's record): 1 263 are the parapets' tops, 0.8 m
+    over the deck (in the parapets' 0.35 m band or just outside the deck's edge, under
+    their coping; the worst, +9.6 m at (11732.2, 1258.3), is the arch's parapet, 9.6 m
+    over the ground under it); 61 are faces 1.2 to 1.3 m under the deck's top just outside its
+    edge (the deck's underside level: the tops of the arch's and the girders' supports);
+    6 lie beyond any deck's record by more than 0.5 m. None is the deck's top between the
+    parapets: a wheel reaches them only through a parapet (drawn, not yet solid: stage 5).
+    `a_decks_top_is_felt`: 21 949 points within 0.01 mm of the drawn top, 135 where the
+    model's own level stands over it (the decks' ends in the ground), 631 under the second
+    track's bed; over the shoulder the drawn top (two flat triangles per segment) stands at
+    most 5.21 mm off the line's level on a curved deck, measured, held to 6 mm (and to at
+    least 1 mm, which shows the test reaches a curved deck).
+  - *Never from below.* No ramp goes down from a deck's sides; like the rest of the set it
+    is felt from at most 0.6 m under it. `a_deck_is_never_felt_from_below`: at 12 938 points
+    under the decks (1 071 on a road) the level felt is the set's without the decks, the
+    same bits; 489 points where the deck's top is within 0.6 m of the ground under it (its
+    ends, and the street deck whose formation stands 4 to 50 cm over the ground at its
+    ends) are where a wheel meets the deck's end as a step, as at any slab of the set.
+  - *Open limit: off a deck's end.* A deck's top ends square to its line (along the
+    abutment on a skewed deck) with no ramp. Past the end the bed's shoulder goes on under
+    the deck's top: a wheel between 2.16 and 2.6 m from the centre line steps down at most
+    0.30 m (the shoulder's foot; at (-6929.5, -234.6)). Beyond 2.6 m it leaves the deck
+    over the bank's side, a vertical face down to the ground along the whole embankment,
+    and drops to the ground beside the embankment: up to 4.63 m (at (-12628.0, -1244.5)).
+    On the three street decks, whose line lies up to 1.2 m off the track's, the deck's
+    2.16 to 2.6 m band reaches past the track's shoulders: up to 3.78 m (3.83 m: the ground
+    under the deck there is 6 cm higher in pack 3) there (at
+    (10109.8, 1365.4)). On the four skewed decks the bank's side starts 5 cm past the
+    deck's square end, so at the acute corner it leaves a gap up to 2.97 m long past the
+    drawn end (at (-6953.7, -248.4)). The abutments are drawn, not felt (solids wait for
+    stage 5). `the_step_off_a_decks_end` records the largest steps and gap.
+  - *The set's other triangles unchanged.* Every chunk's other triangles (bed, kerbs, platforms) are the same
+    bits, in the same order, as before the decks (682 515, one hash); `roads_feel_as_before`
+    and `plan_view_is_the_models` pass as they did.
+  - *Cost.* 488 triangles (602 counted in every chunk they reach; 683 117 in the set,
+    97.3 MB when all are built); the coarse map marks 158 850 cells (158 820). A deck over
+    a road marks the road's cells under it: of the bench's points 479 pass the map (474),
+    of the street carriageway points 1 247 (1 231), the other roads' 18 934 (the same). A
+    lookup away from every part costs what it did (1 335 instructions here and on main,
+    the same bits), and the five ride paths are bit for bit as before (none crosses a
+    deck); the slowest of them, on the street, 2 335 568 instructions a step against
+    main's 2 335 149 to 2 335 587.
+- **The earth behind walls in the set (`ground::Part::Fill`, `Part::WallTop`, stage 2 of
+  *drawn is felt*).** The earth behind the 1 015 (1 025) walls that hold ground (its 118 699
+  (118 764) triangles, 49 748 (49 780) of them walls' tops, `Backfill::surface` and `Backfill::top`) is part of
+  the ground set, kept by its own rule, unchanged: where the level picked is the ground,
+  the higher of the two, whatever the earth's height (`SceneTerrain::level_height`; the set's
+  other parts are felt at or under the asking height plus the margin). Each wall's earth is
+  made once, with the set, when the scene loads (as before, against the ground without the
+  set), with the road roughness at scale 1 passed as an argument (`backfill::ROUGHNESS`):
+  the one kind not made at 0, because its heights were made at the default before and are
+  kept bit for bit (flagged: at another roughness setting the earth is not remade, as it
+  was not before). The chunk the earth's segment starts in draws it (the walls' layer,
+  shaded per wall segment as before); the picture's own faces that close the strip's ends
+  stay in `scenery_view::wall_backfill`; the wall's top band is drawn by the wall's mesh,
+  under its coping, as before. `without_ground_set` keeps the earth (the baker reads it),
+  and nothing else of the set: its other parts' sources (`kerbs`, `platforms`,
+  `deck_records`, `decks`, the lines) are empty there.
+  - *What is left of the old index.* The earth's triangles are in the one set and drawn
+    from it; the old index's own triangle table and lookup are gone. Two pieces of it stay,
+    only to reproduce main's bits: its grid's cell test (`ground::FillGrid`, `fill_box`,
+    each fill triangle's 2 m cells in `FillMeta`) and, at level crossings, a direct read of
+    the earth from the walls (`GroundSets::fill_direct`, with `xing_cells` and
+    `xing_fill`): about 210 lines in all. The cell test changes an answer only at a point
+    outside a triangle's plan box that the barycentric tolerance (1e-9) still lets in: at
+    most about 5e-9 of the triangle's longest plan edge away (8.78 m the longest on
+    tusa-cefalu, the coast road's scene: 44 nm; on busa 5.43 m: 27 nm),
+    and only where a 2 m line of that grid passes that close. Both go when the earth moves
+    to the set's general rule, at stage 6 with the other agreement adjustments.
+  - *The same bits.* The earth is felt as main's index felt it, to the bit: a triangle
+    counts at a point only where the point's 2 m cell of that index's grid (8 m blocks
+    from the corner of the earth's extent) lies in the triangle's plan box as it took it,
+    in its arithmetic and its order (`ground::FillGrid`); within a chunk a fill triangle
+    is listed in every 1 m cell it meets grown by ten times its barycentric tolerance
+    (1e-8 of its longest edge, at least 1 um: `fill_eps`), the same cells the coarse map
+    marks for it. While a chunk's bed is built at a level crossing it asks for the earth
+    there; that is read from the 59 wall segments whose earth reaches a crossing's box
+    (`GroundSets::fill_direct`), not from the chunks, by the same rule. Checked: main's
+    index kept in the tests as the reference, `a_walls_foot_feels_as_on_main` (3 524 200
+    (3 527 220) points about every wall that holds ground: at its foot 5, 20 and 50 cm
+    off the face, on its top, on the earth, 1 um either side of the faces and the strip's
+    outer edge; 2 280 405 (2 282 154) on the earth; the same bits through the coarse map,
+    through the chunk and through the model alone),
+    `the_earth_at_a_level_crossing_is_the_sets` (the same on both packs: 49 802 points in
+    the crossings' boxes, 1 618 on the earth); the scratch checksums of `ground_at`,
+    `level_height` at six heights, `surface_near` and `surface` over 15.2 million points
+    at roughness 0, 0.5, 1 and 2, with the set (the same as before the move) and without
+    it (the same as main); `lookup_bench`'s checksum; the five ride paths step by step;
+    the set's other triangles the same bits in the same order (683 117, one hash). In the
+    repository, `the_earths_triangles_are_mains` holds every fill triangle, its part and
+    its bits in order, to main's walk over the walls made again in the same run (on every
+    platform; it shares `Backfill` with the set, so it checks what the set does with the
+    earth, not the earth's builder), to the counts main's own code gave at d330a8c on
+    scene pack 3 (118 699 triangles, 49 748 of walls' tops; on pack 2, at fa0b58d,
+    118 764 and 49 780), and, on a macOS arm64 build only, to the hash of their bits
+    main's code gave (Linux's maths library differs in the last digits: GitHub's Linux
+    runners gave the same counts and another hash; the way to recompute it after a rebake
+    is in `docs/developing.md`, "The earth's hash"), and
+    `every_fill_triangle_in_every_chunk_it_reaches` finds each of them, the same bits, in
+    every chunk it reaches. The set's `top` never gives the earth
+    (`top_never_gives_the_earth`: at every earth triangle's centre and on a 1 m grid over
+    every chunk, 14.2 million points); the earth has no surface of its own (a wheel on it
+    reports the model's), and were a caller to ask, a debug build stops and a release
+    answers bare earth's grip (`Cover::Grass`, assumed) rather than stopping the physics.
+    That the earth's triangles are a chunk's last is asserted as each chunk is built, in
+    a release too.
+  - *Two walls over one line.* In pack 3 two retaining walls the baker made overlap along
+    two segments at (8376, 1183) (walls 713 and 714 of the scene; their two walls in pack 2 did
+    not overlap): the same 4 earth triangles come from both, and are drawn once for each wall,
+    each in its wall's shade, as on main (`drawn_kerbs_platforms_decks_and_earth_are_
+    the_sets` holds such pairs to 4). Felt, the higher of two equal heights is the same.
+    A baker's matter, left as it is.
+  - *The survey's earth row.* In `drawn_against_felt_survey` the row of the earth behind
+    walls has 87 points drawn over 50 cm over the felt level (87 on pack 2 too, the
+    worst +4.27 m at (10834.2, 1438.3) on both; examined point by point on pack 2,
+    none is the earth (the earth is felt at none of them; the earth drawn is the set's
+    own triangles, `drawn_ground_is_never_over_the_physics_ground`): they are the tops and
+    copings of walls a few centimetres past the survey's radius for the wall it found
+    nearest, counted in the row by nearness. 37 are the parapet (with its coping, 8 cm
+    up) on the 4 m retaining wall along the coast road at x 10 800 to 10 905, 13 the tops
+    of a flight of free-standing walls stepping down beside it at (10797-10801,
+    1423-1425), 37 a seafront boardwalk and its parapet at (10049-10057, 1222-1227). Walls,
+    not ground (drawn, not yet solid: stage 5); from the road a wheel meets their faces.
+  - *Cost.* The earth's chunks: 217 chunks hold some part of the set (104 before), 804 334
+    triangles counted in every chunk they reach (121 217 of the earth), 122.9 MB with
+    every chunk built (97.3 MB before, plus the old index's 19.2 MB, whose table is gone;
+    the walls' strips, 5.8 MB, are kept as the earth's source): 6 MB more in all when every chunk is
+    built, less in the game, which builds only the chunks about the car. The coarse map
+    marks 296 352 cells in 12 192 blocks (158 850 in 5 250): of the bench's points 627 pass
+    it (479), of the streets' carriageway points 2 308 of 140 423 (1 247; 2 287 on pack 3), the other roads'
+    20 398 of 1 267 941 (18 934); none of the streets' points is on the earth (the strip
+    stops short of a road's formation). A lookup away from every part costs about 1 280
+    instructions (1 335 before, 1 340 on main: the old index's own look is gone); at the
+    627 marked bench points about 1 880 (1 862 before, 1 838 on main). The five ride paths
+    step for 1.8 to 2.8 million instructions, 2-3 % fewer than before (the kerb path the
+    same). All 217 chunks build in about 0.3 s (104 in 0.17 s), the worst chunk in 17 ms
+    (14 ms). Measured again on main fa0b58d merged (the same scene file): a lookup no
+    part's cell holds 1 275 instructions (main 1 330), at the 627 marked bench points
+    1 935 (main 1 810); the four ride paths main also has, 1.83 to 2.40 million a step
+    (main 1.88 to 2.46), the kerb path 2.79 million; `lookup_bench`'s checksums the same
+    as main's.
+    - *At load.* `SceneTerrain::new` makes the earth with the set, where main made its
+      index: 6.43 to 6.45 billion instructions here, 6.37 to 6.39 on main fa0b58d, 6.38 at
+      f5fe431, two counts each (`/usr/bin/time -l`, four loads less one): 0.9 % more, about
+      60 million instructions (some 5 to 20 ms, by whether that part runs on one core or
+      several, of a load of about 0.5 s on a quiet machine). The wall-clock time,
+      alternated five rounds of three loads, could not resolve it on a loaded machine
+      (medians 1 037 ms here, 1 155 on main, 970 at f5fe431 in one run; 1 777, 1 857 and
+      1 839 in another; each run's spread over 2:1). `without_ground_set` (the baker's)
+      now re-marks the coarse map for the earth alone: 140 to 165 million instructions,
+      14 to 108 ms (nothing on main, whose earth had its own index). A chunk is built on
+      first touch: of the 113 chunks holding only earth the median takes 0.17 ms, the
+      worst 1.4 to 5.4 ms over three runs (the largest, 4 558 triangles); the chunks
+      holding other parts as before (worst 15 to 17.5 ms, at (13, 0)).
+    - *Memory (tusa-cefalu, pack 2; busa's above).* Every chunk built: the set 122.9 MB (main 92.4 MB in 97 chunks, plus its
+      earth's index of 19.2 MB, 111.6 MB in all); the process's peak footprint with every
+      chunk built 504.5 MB against main's 497.9 MB (+6.6 MB) and f5fe431's 498.7 MB.
+    - *Correction (review of stage 2a).* This entry first said the separate index was
+      gone. Its triangle table and lookup are; its grid's cell test and the direct read
+      at level crossings are not (*What is left of the old index*, above). The decks'
+      entry first gave the narrow decks as 3 m wide: 3.0 m is their half width; they are
+      6 m wide (and the girder decks 5.2 m, the street deck 13.0 m, the arch 9.2 m).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
