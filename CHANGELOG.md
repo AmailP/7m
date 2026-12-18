@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Minor roads and tracks on the road scenes lie on the ground: their grey strip is laid
+  over the ground's own triangles, 12 mm up, where it used to hang about 12 cm over it
+  (and dipped under it in places). A car on a track or a service road now stands on the
+  strip, its tyres no longer sunk into it, and the strip no longer shows gaps where the
+  ground pushed through. What the wheels feel there is the ground, as before.
 - The tuning page's address as a QR code: printed on the console at start (on a terminal; to
   a file the address only), and on a card in the game, the address under it, that stays
   until clicked (in place of the 20-second note). **show QR code** beside the address in

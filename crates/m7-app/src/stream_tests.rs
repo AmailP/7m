@@ -2965,3 +2965,155 @@ fn chunk_shadow_casters() {
         }
     }
 }
+
+/// The two road scenes with minor roads, as loaded (`M7_SCENES` or `assets/scenes`), each
+/// with a terrain of its own at roughness 0 (the shared one is left as it is).
+fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)> {
+    let mut out = Vec::new();
+    for (name, id) in [
+        ("tusa-cefalu", crate::scene::SceneId::TusaCefalu),
+        ("busa", crate::scene::SceneId::Busa),
+    ] {
+        match crate::scene::road(id) {
+            Ok(road) => {
+                let t = m7_scene::SceneTerrain::new(&road.scene);
+                t.set_roughness(0.0);
+                out.push((name, road, t));
+            }
+            Err(e) => eprintln!("*** SKIPPED on {name}: {e}, nothing checked there ***"),
+        }
+    }
+    out
+}
+
+/// The minor-road segments drawn on scene pack 3 (sha256 3ce18890... tusa-cefalu,
+/// f9db0207... busa; `packaging/scenes.txt`): counted by `minor_drawn`, the rule kept from
+/// before the strip was laid flush (recorded, a regression figure).
+const MINOR_SEGMENTS_DRAWN: [(&str, usize, usize); 2] =
+    [("tusa-cefalu", 29_994, 28_834), ("busa", 40_614, 39_498)];
+
+/// The rule that skips a minor road's segment by the scene's roads keeps exactly the
+/// segments it kept before the strip was laid flush: `road_view::minor_drawn` against the
+/// old code's own test (written out here), segment by segment, on both scenes; and their
+/// count (of all segments) against the recorded one.
+#[test]
+fn minor_roads_drawn_where_they_were() {
+    let mut counts = Vec::new();
+    for (name, road, t) in minor_scenes() {
+        // (the old `minor_road`'s test, as it was)
+        let old = |a: [f64; 2], b: [f64; 2]| -> bool {
+            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if len < 1e-6 {
+                return false;
+            }
+            let k = len.ceil() as usize;
+            !(0..=k).any(|i| {
+                let f = i as f64 / k as f64;
+                t.formation_gap(a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])) < 3.0
+            })
+        };
+        let (mut all, mut drawn) = (0usize, 0usize);
+        for l in &road.scene.minor {
+            for w in l.pts.windows(2) {
+                let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
+                let d = road_view::minor_drawn(&t, a, b);
+                assert_eq!(d, old(a, b), "{name}: segment {a:?} {b:?}");
+                all += 1;
+                drawn += d as usize;
+            }
+        }
+        eprintln!(
+            "{name}: {} minor roads, {all} segments, {drawn} drawn",
+            road.scene.minor.len()
+        );
+        counts.push((name, all, drawn));
+    }
+    for (name, all, drawn) in counts {
+        let rec = MINOR_SEGMENTS_DRAWN.iter().find(|r| r.0 == name).unwrap();
+        assert_eq!((all, drawn), (rec.1, rec.2), "{name}");
+    }
+}
+
+/// Minor roads lie on the ground: on both scenes at roughness 0, every vertex of every
+/// minor road's strip as drawn (`road_view::minor_road`'s mesh) is on the model's bare
+/// ground (`height_at_bare`) plus the lift, within 1 mm; the lift is 2 cm at most; every
+/// triangle of the strip (`minor_strip`) lies within one triangle of the model's 2 m ground
+/// lattice (its cell's diagonal from the low corner to the high one, as
+/// `SceneTerrain::natural`), within 1 nm; and the mesh has as many triangles as the strip.
+#[test]
+fn minor_roads_lie_on_the_ground() {
+    use m7_scene::terrain::MESH_CELL;
+    const LIFT: f64 = road_view::PAINT_LIFT;
+    assert!(LIFT > 0.0 && LIFT <= 0.02);
+    for (name, road, t) in minor_scenes() {
+        let (mut verts, mut tris, mut lost, mut worst) = (0usize, 0usize, 0usize, 0.0f64);
+        for l in &road.scene.minor {
+            let mut tiles = Tiles::default();
+            road_view::minor_road(&mut tiles, &t, &l.pts);
+            let mut drawn = 0usize;
+            for (_, b) in tiles.into_layers() {
+                for p in &b.pos {
+                    // (the mesh's corners are f32 in the world: the point it was placed at
+                    // is within half a step of f32 of it in plan, up to 0.5 mm at 10 km, and
+                    // the ground's height over that box counts as the ground's)
+                    let half = |v: f32| 0.5 * (v.abs().next_up() - v.abs()) as f64;
+                    let (x, z, hx, hz) = (p[0] as f64, p[2] as f64, half(p[0]), half(p[2]));
+                    let hs = [(0.0, 0.0), (-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)]
+                        .map(|(dx, dz)| t.height_at_bare(x + dx, z + dz) + LIFT);
+                    let (lo, hi) = (
+                        hs.iter().copied().fold(f64::INFINITY, f64::min),
+                        hs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                    );
+                    let y = p[1] as f64;
+                    let e = (lo - y).max(y - hi).max(0.0);
+                    worst = worst.max(e);
+                    assert!(
+                        e <= 1e-3,
+                        "{name}: vertex {p:?} {e:.4} m off the ground + lift"
+                    );
+                }
+                verts += b.pos.len();
+                drawn += b.pos.len() / 3;
+            }
+            let mut strip = 0usize;
+            for w in l.pts.windows(2) {
+                let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
+                if !road_view::minor_drawn(&t, a, b) {
+                    continue;
+                }
+                road_view::minor_strip(&t, a, b, &mut |q| {
+                    strip += 1;
+                    let m = [
+                        (q[0][0] + q[1][0] + q[2][0]) / 3.0,
+                        (q[0][2] + q[1][2] + q[2][2]) / 3.0,
+                    ];
+                    let (cx, cz) = (
+                        (m[0] / MESH_CELL).floor() * MESH_CELL,
+                        (m[1] / MESH_CELL).floor() * MESH_CELL,
+                    );
+                    let upper = (m[0] - cx) >= (m[1] - cz);
+                    for v in q {
+                        let (u, w) = (v[0] - cx, v[2] - cz);
+                        let inside = u >= -1e-9
+                            && w >= -1e-9
+                            && u <= MESH_CELL + 1e-9
+                            && w <= MESH_CELL + 1e-9
+                            && if upper {
+                                u - w >= -1e-9
+                            } else {
+                                w - u >= -1e-9
+                            };
+                        assert!(inside, "{name}: piece {q:?} leaves the lattice triangle at ({cx}, {cz}) {upper}");
+                    }
+                });
+            }
+            // (`MeshBuilder::tri` drops a triangle degenerate in its f32 corners)
+            assert!(drawn <= strip, "{name}: line at {:?}", l.pts[0]);
+            lost += strip - drawn;
+            tris += strip;
+        }
+        eprintln!("{name}: {tris} triangles ({lost} of them degenerate in f32, not drawn), {verts} vertices on the ground + {LIFT} m, worst {worst:.6} m");
+        assert!(lost * 10_000 <= tris, "{name}: {lost} of {tris} lost");
+        assert!(tris > 0, "{name}");
+    }
+}

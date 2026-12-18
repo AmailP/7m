@@ -4192,33 +4192,157 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     }
 }
 
-/// Minor road or track: a 4 m strip draped on the ground (drawn only).
-fn minor_road(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]]) {
+/// Minor road or track: a 4 m strip laid flush on the ground (drawn only: the wheels feel
+/// the ground under it, which is what it is drawn on). Each segment drawn (`minor_drawn`)
+/// is cut along the model's 2 m ground lattice and its diagonals (`minor_strip`), so that
+/// every piece lies on one of the ground's own triangles, `PAINT_LIFT` over it. A segment
+/// belongs to the chunk its start lies in.
+pub(crate) fn minor_road(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]]) {
     for w in pts.windows(2) {
         let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
-        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-        if len < 1e-6 {
+        // (the other chunks the line crosses would build the segment only to drop it)
+        if !tiles.near(a[0], a[1], 0.0) || !minor_drawn(t, a, b) {
             continue;
         }
-        let n = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
-        // Not across or next to the scene's roads (they own that ground): checked every
-        // metre along the segment, not only at its ends.
-        let k = len.ceil() as usize;
-        if (0..=k).any(|i| {
-            let f = i as f64 / k as f64;
-            t.formation_gap(a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])) < 3.0
-        }) {
-            continue;
-        }
-        let at = |p: [f64; 2], d: f64| {
-            let q = [p[0] + d * n[0], p[1] + d * n[1]];
-            v3(q[0], t.height_at_bare(q[0], q[1]) + 0.12, q[1])
-        };
         let bld = tiles.at(a[0], a[1], 2);
         bld.colour = [0.47, 0.46, 0.45, 1.0];
-        let (p0, p1, p2, p3) = (at(a, -2.0), at(b, -2.0), at(b, 2.0), at(a, 2.0));
-        bld.quad(p0, p1, p2, p3, Some((p0 + p2) / 2.0 - Vec3::Y));
+        minor_strip(t, a, b, &mut |p| {
+            let [p0, p1, p2] = p.map(|q| v3(q[0], q[1], q[2]));
+            bld.tri(p0, p1, p2, Some((p0 + p1 + p2) / 3.0 - Vec3::Y));
+        });
     }
+}
+
+/// Whether the minor road's segment from `a` to `b` (plan) is drawn: not a point, and not
+/// across or next to the scene's roads (they own that ground: within 3 m of a formation,
+/// checked every metre along the segment, not only at its ends).
+pub(crate) fn minor_drawn(t: &SceneTerrain, a: [f64; 2], b: [f64; 2]) -> bool {
+    let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+    if len < 1e-6 {
+        return false;
+    }
+    let k = len.ceil() as usize;
+    !(0..=k).any(|i| {
+        let f = i as f64 / k as f64;
+        t.formation_gap(a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])) < 3.0
+    })
+}
+
+/// The 4 m strip of a minor road's segment from `a` to `b` (plan), as triangles in the
+/// world (x, y, z): the strip cut by the lines of the model's ground lattice
+/// (`m7_scene::terrain::MESH_CELL`, 2 m, anchored at world (0, 0)) and each cell's
+/// diagonal from its low corner to its high one (`SceneTerrain::natural`'s split), each
+/// piece's corners at the bare ground (`height_at_bare`) plus `PAINT_LIFT`. Where the
+/// ground is the lattice (open country, most of every track) each piece is planar on one
+/// of its triangles; elsewhere (a road's bank) its corners are on the ground. A plain grid
+/// without the diagonals would leave the strip's pieces folded across the ground's own
+/// triangles, over and under them on slopes.
+///
+/// The lift is the road paint's (`PAINT_LIFT`, 12 mm): the same task, a drawn-only face
+/// over a surface it must win against in the depth buffer. The figure has no recorded
+/// basis (assumed; flagged): it is what the paint has held with.
+pub(crate) fn minor_strip(
+    t: &SceneTerrain,
+    a: [f64; 2],
+    b: [f64; 2],
+    emit: &mut impl FnMut([[f64; 3]; 3]),
+) {
+    use m7_scene::terrain::MESH_CELL;
+    let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+    if len < 1e-6 {
+        return;
+    }
+    // (half its width, the old strip's 2 m)
+    const HALF: f64 = 2.0;
+    let n = [-(b[1] - a[1]) / len * HALF, (b[0] - a[0]) / len * HALF];
+    let mut quad = vec![
+        [a[0] - n[0], a[1] - n[1]],
+        [b[0] - n[0], b[1] - n[1]],
+        [b[0] + n[0], b[1] + n[1]],
+        [a[0] + n[0], a[1] + n[1]],
+    ];
+    if minor_area(&quad) < 0.0 {
+        quad.reverse();
+    }
+    let lo = |c: usize| quad.iter().map(|p| p[c]).fold(f64::INFINITY, f64::min);
+    let hi = |c: usize| quad.iter().map(|p| p[c]).fold(f64::NEG_INFINITY, f64::max);
+    let (k0, k1) = (
+        (lo(1) / MESH_CELL).floor() as i64,
+        (hi(1) / MESH_CELL).floor() as i64,
+    );
+    for k in k0..=k1 {
+        // (a row of cells, then each cell of the row the strip reaches)
+        let cz = k as f64 * MESH_CELL;
+        let row = minor_clip(&quad, |p| p[1] - cz, Some((1, cz)));
+        let row = minor_clip(&row, |p| cz + MESH_CELL - p[1], Some((1, cz + MESH_CELL)));
+        if row.len() < 3 {
+            continue;
+        }
+        let x0 = row.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+        let x1 = row.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+        for i in (x0 / MESH_CELL).floor() as i64..=(x1 / MESH_CELL).floor() as i64 {
+            let cx = i as f64 * MESH_CELL;
+            let cell = minor_clip(&row, |p| p[0] - cx, Some((0, cx)));
+            let cell = minor_clip(&cell, |p| cx + MESH_CELL - p[0], Some((0, cx + MESH_CELL)));
+            if cell.len() < 3 {
+                continue;
+            }
+            // (the cell's two triangles: u >= v and u <= v, u and v across the cell)
+            for side in [1.0, -1.0] {
+                let piece = minor_clip(&cell, |p| side * ((p[0] - cx) - (p[1] - cz)), None);
+                // (a piece under 1 mm2 is a sliver along a line, dropped)
+                if piece.len() < 3 || minor_area(&piece) < 1e-6 {
+                    continue;
+                }
+                let v: Vec<[f64; 3]> = piece
+                    .iter()
+                    .map(|p| [p[0], t.height_at_bare(p[0], p[1]) + PAINT_LIFT, p[1]])
+                    .collect();
+                for m in 1..v.len() - 1 {
+                    if minor_area(&[piece[0], piece[m], piece[m + 1]]).abs() >= 1e-6 {
+                        emit([v[0], v[m], v[m + 1]]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Signed plan area of a polygon (counter-clockwise in x, z positive).
+fn minor_area(p: &[[f64; 2]]) -> f64 {
+    let mut s = 0.0;
+    for i in 0..p.len() {
+        let (u, v) = (p[i], p[(i + 1) % p.len()]);
+        s += u[0] * v[1] - v[0] * u[1];
+    }
+    0.5 * s
+}
+
+/// The part of convex polygon `poly` where the linear `f` is not negative. With `on` =
+/// (axis, value), the cut points are set exactly on that axis-aligned line (a lattice line:
+/// the pieces either side meet there to the bit).
+fn minor_clip(
+    poly: &[[f64; 2]],
+    f: impl Fn([f64; 2]) -> f64,
+    on: Option<(usize, f64)>,
+) -> Vec<[f64; 2]> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for i in 0..poly.len() {
+        let (p, r) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (fp, fr) = (f(p), f(r));
+        if fp >= 0.0 {
+            out.push(p);
+        }
+        if (fp > 0.0 && fr < 0.0) || (fp < 0.0 && fr > 0.0) {
+            let s = fp / (fp - fr);
+            let mut q = [p[0] + s * (r[0] - p[0]), p[1] + s * (r[1] - p[1])];
+            if let Some((c, v)) = on {
+                q[c] = v;
+            }
+            out.push(q);
+        }
+    }
+    out
 }
 
 /// Low-poly blob (rings x segments) for canopies.

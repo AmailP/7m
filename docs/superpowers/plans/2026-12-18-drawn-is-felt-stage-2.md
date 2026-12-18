@@ -92,9 +92,11 @@ impl Part { pub fn surface(self) -> Surface }   // Ballast for the bed; Pavement
 
 ### Task 5: Minor roads, flush (its own piece, after stage 2a is merged)
 
-- [ ] The strip of `road_view.rs::minor_road` is clipped to the model's 2 m ground lattice and its diagonal (so that it lies exactly on the ground's triangles; a plain grid breaks into slivers on slopes: the spike's `b1m` pictures) and drawn at the bare ground's height plus a lift of at most 2 cm (the paint's kind of lift; state its basis). The 3 m skip rule stays and keeps exactly the segments drawn today (a test). The wheels feel the ground as today: no `Part`, no felt triangles, the ride bit-identical (the checksum table).
+- [x] The strip of `road_view.rs::minor_road` is clipped to the model's 2 m ground lattice and its diagonal (so that it lies exactly on the ground's triangles; a plain grid breaks into slivers on slopes: the spike's `b1m` pictures) and drawn at the bare ground's height plus a lift of at most 2 cm (the paint's kind of lift; state its basis). The 3 m skip rule stays and keeps exactly the segments drawn today (a test). The wheels feel the ground as today: no `Part`, no felt triangles, the ride bit-identical (the checksum table).
 - [ ] The survey's minor-road row at 99 % or more within 2 cm (the lift counted as paint, as the crossings' rails are). Report: where the strip stands more than 5 cm over the drawn terrain (the spike: 0.3 % of corners, worst 0.49 m by a junction) and what is done about it; frame rate before and after at three places (about 7.7 drawn triangles a metre against 0.67, over 86 km); the `low` graphics setting looked at (the coarser terrain must not cover the strip); flicker at long range looked at in a moving run.
+  - Done in stage 2b: the row at 99.0 %; the strip against the drawn terrain measured over both scenes (`docs/design.md`, *Minor roads lie on the ground*: under the terrain at 296 cells of 10 m on tusa-cefalu, against 2 414 before; the strip climbing to a viaduct's deck at two places, open); `low` looked at in pictures; flicker looked at in still pictures from 200 and 400 m. Not done: the frame rate (no `--bench` without the owner), a moving run.
 - [ ] Pictures before and after at the spike's three places (`/private/tmp/claude-501/s/988352549706/scratchpad/s2/minor/`), docs, reviewer, full checks.
+  - Done in stage 2b: pictures, docs, full checks. Not done: the reviewer.
 
 ### Task 6: Docs, review, full checks, report
 
