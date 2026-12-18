@@ -3466,7 +3466,7 @@ reach of the side roads).
     -1610.2): the coping of a retaining wall 0.4 m thick whose line runs 0.2 m inside the
     pavement (examined: the drawn triangle is the wall's top, 8 cm over its 48.12 m
     (48.13 m: the wall's top follows the ground); the kerb's top, felt, is 47.68 m). A wall, not ground: a wheel
-    on the pavement there meets the wall's face (drawn, not yet solid: stage 5).
+    on the pavement there meets the wall's face (drawn, not solid: the owner keeps solids pass-through for now).
   - *Cost (pack 2, as measured then).* 29 120 kerb triangles on pack 2 (29 108 on pack 3,
     `drawn_kerbs_are_the_sets` above); with them the set is 672 723 triangles in 104 chunks,
     95.8 MB when all are built (92.4 MB in 97 without). The coarse map is marked from
@@ -3563,7 +3563,7 @@ reach of the side roads).
     over the ground under it); 61 are faces 1.2 to 1.3 m under the deck's top just outside its
     edge (the deck's underside level: the tops of the arch's and the girders' supports);
     6 lie beyond any deck's record by more than 0.5 m. None is the deck's top between the
-    parapets: a wheel reaches them only through a parapet (drawn, not yet solid: stage 5).
+    parapets: a wheel reaches them only through a parapet (drawn, not solid: the owner keeps solids pass-through for now).
     `a_decks_top_is_felt`: 21 949 points within 0.01 mm of the drawn top, 135 where the
     model's own level stands over it (the decks' ends in the ground), 631 under the second
     track's bed; over the shoulder the drawn top (two flat triangles per segment) stands at
@@ -3679,7 +3679,7 @@ reach of the side roads).
     up) on the 4 m retaining wall along the coast road at x 10 800 to 10 905, 13 the tops
     of a flight of free-standing walls stepping down beside it at (10797-10801,
     1423-1425), 37 a seafront boardwalk and its parapet at (10049-10057, 1222-1227). Walls,
-    not ground (drawn, not yet solid: stage 5); from the road a wheel meets their faces.
+    not ground (drawn, not solid: the owner keeps solids pass-through for now); from the road a wheel meets their faces.
   - *Cost.* The earth's chunks: 217 chunks hold some part of the set (104 before), 804 334
     triangles counted in every chunk they reach (121 217 of the earth), 122.9 MB with
     every chunk built (97.3 MB before, plus the old index's 19.2 MB, whose table is gone;

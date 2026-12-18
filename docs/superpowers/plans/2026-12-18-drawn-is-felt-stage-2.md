@@ -26,7 +26,7 @@
 
 ## Decisions taken (the owner may overrule; each is reported)
 
-1. Solids (walls, parapets) wait for stage 5.
+1. Solids (walls, parapets) wait for stage 5. (2026-12-18: the owner's answer, relayed by the merging session: "Keep them pass-through for now." Stage 5 is not built; stages 3, 4 and 6 follow stage 2.)
 2. The earth behind walls keeps its present feel rule (felt wherever the level picked is the ground, no height limit): bit-identical.
 3. Corners stay f64. Memory is reported after every task; storing corners more compactly is looked at again at stage 3 (the terrain), where the size lies.
 4. Minor roads are laid flush on the ground (the owner's answer of 2026-12-18, after pictures of both ways: "Lay them flush"): the strip is drawn on the ground's own triangles and the wheels feel the ground as today, so it adds no felt triangles. Tasks 1 to 4 are merged first as stage 2a; Task 5 follows on a fresh branch.
