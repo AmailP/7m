@@ -1828,7 +1828,9 @@ This is 0.2: the first release with a real road and a Windows build.
   installed (a distribution package, or an AppImage integrated into the desktop). An
   AppImage started on its own shows a generic icon there while it runs; under X11 the
   game sets the icon itself.
-- macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
+- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised (see the
+  [README](../README.md#download-and-first-run)); later releases are signed with a
+  developer ID and notarised.
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it

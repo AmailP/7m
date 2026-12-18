@@ -23,8 +23,15 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
-  (ad-hoc signed) and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line
-  tools.
+  and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line tools. Ad-hoc
+  signed by default. With `M7_SIGN_IDENTITY` set to a Developer ID Application identity in
+  the keychain, the app (with the hardened runtime, no entitlements) and the dmg are
+  signed with it; with `M7_NOTARY_PROFILE` too, a `notarytool` keychain profile
+  (`xcrun notarytool store-credentials <name>`; `M7_NOTARY_KEYCHAIN` if it is not in the
+  login keychain), the app is notarised and stapled, then the dmg is made around it,
+  notarised and stapled, and both are checked with `spctl`. Each submission waits for
+  Apple, usually a few minutes and at most 20; a rejection or a timeout stops the script
+  with Apple's log when there is one (`dist/notary-*.json` keeps each answer).
 - `scripts/package-linux.sh x86_64|aarch64`: builds in a Debian bookworm container
   (Docker) and assembles `dist/linux-<arch>/7m.AppDir`. With `APPIMAGETOOL` pointing at an
   `appimagetool` binary it also makes the AppImage; the script never downloads it.
@@ -52,7 +59,14 @@ Packages:
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
-  self-test on Windows.
+  self-test on Windows. For a tag, and for a hand run with **notarise** ticked, the macOS
+  job signs with the Developer ID and notarises, from five repository secrets
+  (`MACOS_CERT_P12` and `MACOS_CERT_PASSWORD`: the certificate and its key as a base64
+  .p12; `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`: an App Store
+  Connect API key for the notary service), put in a keychain of the run's own and deleted
+  at the end of the job. A tag without them fails; a hand run without them warns and
+  signs ad hoc. Notarising adds about 3 to 13 macOS minutes to the run ($0.25 to $1), and
+  the macOS job stops at 70 minutes.
 - Pull requests into main get two Linux ARM jobs side by side,
   `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
   job builds the game with warnings as errors, runs its tests and the self-test (its
