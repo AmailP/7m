@@ -17,7 +17,8 @@ pub struct Lap {
     pub counts: Counts,
     /// Stations missed whole: more than none is no time.
     pub skipped: u32,
-    /// The driving time at each split point, `None` where it was missed.
+    /// The lap's total (driving time plus the penalties so far) at each split point, as
+    /// `Run::splits` takes them; `None` where it was missed.
     pub splits: Vec<Option<f64>>,
 }
 
@@ -86,8 +87,10 @@ impl Session {
         self.best_index().map(|i| &self.laps[i])
     }
 
-    /// How far ahead (negative) or behind (positive) the best lap this lap is [s]: the
-    /// difference of the driving times at the last split both have.
+    /// How far ahead (negative) or behind (positive) the visit's best lap this lap is
+    /// [s], at the last split both have. The splits are totals, as the clock and the best
+    /// lap it is measured against: a cone down before the split is in the gap, so the gap
+    /// at the line is the difference of the two laps' totals.
     pub fn gap(&self, now: &[Option<f64>]) -> Option<f64> {
         let best = self.best()?;
         (0..now.len().min(best.splits.len()))
@@ -95,15 +98,23 @@ impl Session {
             .find_map(|i| Some(now[i]? - best.splits[i]?))
     }
 
-    /// The last `LAP_LIST` laps: number, total if timed, and whether it is the visit's best.
+    /// The lap list, at most `LAP_LIST` rows: number, total if timed, and whether it is
+    /// the visit's best. The last laps; when the visit's best is older than those, it
+    /// heads the list in place of the oldest of them, so the best is always in it.
     pub fn list(&self) -> Vec<(u32, Option<f64>, bool)> {
         let best = self.best_index();
+        let row = |i: usize| {
+            let l = &self.laps[i];
+            (l.n, l.timed().then(|| l.total()), best == Some(i))
+        };
         let from = self.laps.len().saturating_sub(LAP_LIST);
-        self.laps[from..]
-            .iter()
-            .enumerate()
-            .map(|(k, l)| (l.n, l.timed().then(|| l.total()), best == Some(from + k)))
-            .collect()
+        match best {
+            Some(b) if b < from => std::iter::once(b)
+                .chain(from + 1..self.laps.len())
+                .map(row)
+                .collect(),
+            _ => (from..self.laps.len()).map(row).collect(),
+        }
     }
 
     /// The visit so far; `None` with no laps.
@@ -175,6 +186,11 @@ mod tests {
             Session::new(Place::Circuit, "roadster").gap(&[Some(1.0)]),
             None
         );
+        // The splits are totals (`Run::splits`: the penalties so far are in them), so
+        // a cone before the split shows in the gap: 0.5 s quicker on the road and one
+        // cone (2 s) down is 1.5 s behind.
+        let cone = crate::courses::CONE_S;
+        assert!((s.gap(&[Some(9.5 + cone)]).unwrap() - 1.5).abs() < 1e-9);
     }
 
     #[test]
@@ -199,13 +215,21 @@ mod tests {
         assert_eq!(list.iter().find(|l| l.2).unwrap().0, 5);
         assert_eq!(list.iter().find(|l| l.0 == 9).unwrap().1, None);
         assert_eq!(list.iter().find(|l| l.0 == 5).unwrap().1, Some(50.0));
-        // The visit's best is out of the window: nothing is starred.
+        // The visit's best is older than the window: it heads the list, starred, in
+        // place of the oldest row.
         let mut s = Session::new(Place::Circuit, "roadster");
         s.push(lap(1, 30.0, 0, vec![]));
         for n in 2..=10u32 {
             s.push(lap(n, 60.0, 0, vec![]));
         }
-        assert!(s.list().iter().all(|l| !l.2));
+        let list = s.list();
+        assert_eq!(list.len(), LAP_LIST);
+        assert_eq!(list[0], (1, Some(30.0), true));
+        assert_eq!(
+            list[1..].iter().map(|l| l.0).collect::<Vec<_>>(),
+            (4..=10).collect::<Vec<_>>()
+        );
+        assert_eq!(list.iter().filter(|l| l.2).count(), 1);
         // A tie: the first is the best.
         let mut s = Session::new(Place::Circuit, "roadster");
         s.push(lap(1, 60.0, 0, vec![]));

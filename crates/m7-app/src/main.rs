@@ -89,7 +89,6 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 mod laps;
 mod layout;
 mod meshes;
@@ -102,6 +101,7 @@ mod parking;
 mod paths;
 mod quality;
 mod results;
+mod results_demo;
 #[cfg(test)]
 mod rail_tests;
 mod response;
@@ -109,6 +109,7 @@ mod rewind;
 #[cfg(test)]
 mod road_eval;
 mod road_view;
+mod run_hud;
 mod scene;
 mod scenery_view;
 mod selftest;
@@ -556,6 +557,8 @@ fn run(args: Vec<String>) {
     .add_plugins(name_prompt::NamePromptPlugin {
         persist: !tool_run,
     })
+    // The run's readout, pop-ups and cards.
+    .add_plugins(run_hud::RunHudPlugin)
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
@@ -643,6 +646,10 @@ fn run(args: Vec<String>) {
             .in_set(Stage::Input)
             .after(touch_view::track_touches),
         );
+    }
+    // `--results-demo`: the run's results staged for a picture.
+    if let Some(demo) = arg_value(&args, "--results-demo").and_then(|v| results_demo::parse(&v)) {
+        results_demo::install(&mut app, demo);
     }
     // A browser on a Mac: keys pressed with Cmd are let go with it (`keymap`).
     #[cfg(target_arch = "wasm32")]

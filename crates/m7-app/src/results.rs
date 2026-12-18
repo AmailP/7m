@@ -23,7 +23,6 @@ pub fn today() -> Option<String> {
 }
 
 /// "2026-12-17" as "17 Dec"; "—" for none or a date it cannot read.
-#[cfg_attr(not(test), allow(dead_code))] // (the best lines', to come)
 pub fn short_date(iso: Option<&str>) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -45,7 +44,6 @@ pub fn short_date(iso: Option<&str>) -> String {
 }
 
 /// The driver's name, or "—" for none.
-#[cfg_attr(not(test), allow(dead_code))] // (the best lines', to come)
 pub fn name_or_dash(name: Option<&str>) -> String {
     match name {
         Some(n) if !n.trim().is_empty() => n.to_string(),
@@ -55,12 +53,11 @@ pub fn name_or_dash(name: Option<&str>) -> String {
 
 /// A car key as the player reads it ("hatchback-4x4" → "hatchback 4x4"); a key no car
 /// has (a row from another version) as it is.
-#[cfg_attr(not(test), allow(dead_code))] // (the best lines', to come)
 pub fn car_label(key: &str) -> String {
     crate::cars::CarKind::parse(key).map_or_else(|| key.to_string(), |k| k.label().to_string())
 }
 
-use crate::courses::{clock_text, Best, Counts, Finish, Penalty, Place};
+use crate::courses::{clock_text, tenths, Best, Counts, Finish, Penalty, Place};
 use crate::laps::{Lap, Summary};
 
 fn plural(n: u32, one: &str, many: &str) -> String {
@@ -69,7 +66,6 @@ fn plural(n: u32, one: &str, many: &str) -> String {
 
 /// The run's penalty counts for the clock line: "cones 2 · gates 1 · over 1", zeros left
 /// out, "" when clean.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn counts_text(c: Counts) -> String {
     let mut parts = Vec::new();
     if c.cones > 0 {
@@ -85,7 +81,6 @@ pub fn counts_text(c: Counts) -> String {
 }
 
 /// One row per kind of penalty present: its words and its seconds.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
     let only = |cones, missed, over| {
         Counts {
@@ -112,7 +107,6 @@ pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
 }
 
 /// The pop-up for a penalty as it happens; its seconds come from the penalty itself.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn popup_text(p: Penalty) -> String {
     let s = p.seconds();
     match p {
@@ -124,7 +118,6 @@ pub fn popup_text(p: Penalty) -> String {
 }
 
 /// A difference with its sign, one decimal: "−0.6 s" (a true minus, U+2212), "+0.6 s".
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn signed_s(x: f64) -> String {
     let tenths = (x * 10.0).round();
     if tenths < 0.0 {
@@ -136,7 +129,6 @@ pub fn signed_s(x: f64) -> String {
 
 /// A best as a line's body: "1:47.3 · Anna · city car · 17 Dec" (the car left out when
 /// `with_car` is false); `None` for a row with no total.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn best_body(car: &str, b: &Best, with_car: bool) -> Option<String> {
     let total = b.total?;
     let mut parts = vec![clock_text(total), name_or_dash(b.name.as_deref())];
@@ -148,14 +140,12 @@ pub fn best_body(car: &str, b: &Best, with_car: bool) -> Option<String> {
 }
 
 /// A best as a labelled line, the body starting in column 10.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn best_line(label: &str, car: &str, b: &Best) -> Option<String> {
     Some(format!("{label:<10}{}", best_body(car, b, true)?))
 }
 
 /// What a finished run says about its time.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub enum Verdict {
     /// A station or challenge missed whole: no time.
     NoTime { skipped: u32 },
@@ -174,7 +164,6 @@ pub enum Verdict {
 
 /// What a run's total comes to against the car's best and the place's record, both as they
 /// were before the run.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn verdict(car_before: &Best, record_before: Option<&(String, Best)>, f: &Finish) -> Verdict {
     if f.skipped > 0 {
         return Verdict::NoTime { skipped: f.skipped };
@@ -203,15 +192,8 @@ pub fn verdict(car_before: &Best, record_before: Option<&(String, Best)>, f: &Fi
     }
 }
 
-/// A time in tenths of a second, rounded as the clock text prints it.
-fn tenths(t: f64) -> i64 {
-    // (the same formatting `clock_text` uses, so the two cannot disagree)
-    (format!("{:.1}", t.max(0.0)).parse::<f64>().unwrap_or(0.0) * 10.0).round() as i64
-}
-
 /// How a card line is set.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub enum Style {
     Head,
     Plain,
@@ -224,7 +206,6 @@ pub enum Style {
 
 /// A figure on a card line, which counts up from nothing when the line appears.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub enum Value {
     /// A time as m:ss.t.
     Clock(f64),
@@ -236,7 +217,6 @@ pub enum Value {
 
 /// One line of a card: words on the left, a figure and/or words on the right.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub struct CardLine {
     pub left: String,
     pub value: Option<Value>,
@@ -247,7 +227,6 @@ pub struct CardLine {
 }
 
 impl CardLine {
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     fn new(style: Style, left: impl Into<String>) -> CardLine {
         CardLine {
             left: left.into(),
@@ -258,20 +237,17 @@ impl CardLine {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     fn with(mut self, v: Value) -> CardLine {
         self.value = Some(v);
         self
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     fn on_right(mut self, r: impl Into<String>) -> CardLine {
         self.right = r.into();
         self
     }
 
     /// The right side with its figure counted up to `frac` (0 to 1) of its value.
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     pub fn right_at(&self, frac: f64) -> String {
         let figure = match self.value {
             Some(Value::Clock(v)) => clock_text(v * frac),
@@ -304,7 +280,6 @@ fn missed_word(place: Place, n: u32) -> String {
 
 /// The finished run's card: driving time, each kind of penalty, the total, the verdict and
 /// the bests as they stand after the run.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn finish_card(
     place: Place,
     car: &str,
@@ -382,7 +357,6 @@ fn foot(c: &mut Vec<CardLine>, car: &str, car_best: &Best, record: Option<&(Stri
 
 /// What a lap card adds to the lap.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub enum LapTag {
     None,
     NoTime { skipped: u32 },
@@ -392,7 +366,6 @@ pub enum LapTag {
 }
 
 /// The tag a lap earns from the verdict its total got and the visit's best before it.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn lap_tag(v: &Verdict, visit_best_before: Option<f64>, total: f64) -> LapTag {
     match v {
         Verdict::NoTime { skipped } => LapTag::NoTime { skipped: *skipped },
@@ -400,17 +373,20 @@ pub fn lap_tag(v: &Verdict, visit_best_before: Option<f64>, total: f64) -> LapTa
         Verdict::FirstTime { new_record: true } => LapTag::Record { gain: None },
         Verdict::NewBest { gain, .. } => LapTag::CarBest { gain: Some(*gain) },
         Verdict::FirstTime { new_record: false } => LapTag::CarBest { gain: None },
+        // (at the clock's precision, as the verdict: a lap that reads the same as the
+        // visit's best is not a new one)
         Verdict::Off { .. } => match visit_best_before {
-            Some(b) if total < b => LapTag::VisitBest { gain: b - total },
+            Some(b) if tenths(total) < tenths(b) => LapTag::VisitBest {
+                gain: (tenths(b) - tenths(total)) as f64 / 10.0,
+            },
             _ => LapTag::None,
         },
     }
 }
 
 /// The card shown for a few seconds after a lap on the loop.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
-pub fn lap_card(n: u32, lap: &Lap, tag: LapTag) -> Vec<CardLine> {
-    let mut head = CardLine::new(Style::Head, format!("LAP {n}"));
+pub fn lap_card(lap: &Lap, tag: LapTag) -> Vec<CardLine> {
+    let mut head = CardLine::new(Style::Head, format!("LAP {}", lap.n));
     if lap.timed() {
         head = head.with(Value::Clock(lap.total()));
     }
@@ -440,7 +416,6 @@ pub fn lap_card(n: u32, lap: &Lap, tag: LapTag) -> Vec<CardLine> {
 }
 
 /// The card shown once when the driver stops or leaves the loop.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn summary_card(
     place: Place,
     s: &Summary,
@@ -472,15 +447,12 @@ pub fn summary_card(
 
 /// Pause between card lines [s] (design choice: slow enough to read each line as it
 /// arrives, short enough that a seven-line card is up in about two seconds).
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub const LINE_S: f64 = 0.35;
 /// A figure's count-up [s] (design choice: a quick roll, shorter than the pause between lines).
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub const COUNT_S: f64 = 0.3;
 
 /// The lines of a card shown `age` seconds after it appeared, each with how far its figure
 /// has counted up (0 to 1): line i appears at i * `LINE_S` and counts for `COUNT_S`.
-#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
 pub fn reveal(lines: &[CardLine], age: f64) -> Vec<(CardLine, f64)> {
     lines
         .iter()
@@ -490,6 +462,16 @@ pub fn reveal(lines: &[CardLine], age: f64) -> Vec<(CardLine, f64)> {
             (since >= 0.0).then(|| (l.clone(), (since / COUNT_S).clamp(0.0, 1.0)))
         })
         .collect()
+}
+
+/// How long a card of `lines` lines takes to be shown whole [s].
+pub fn reveal_s(lines: usize) -> f64 {
+    lines.saturating_sub(1) as f64 * LINE_S + COUNT_S
+}
+
+/// Whether a card line is the "NO TIME" one (drawn as a penalty, not as a prize).
+pub fn is_no_time(l: &CardLine) -> bool {
+    l.style == Style::Verdict && l.left.starts_with("NO TIME")
 }
 
 #[cfg(test)]
@@ -890,7 +872,7 @@ mod tests {
             skipped: 0,
             splits: vec![],
         };
-        let card = lap_card(4, &lap, LapTag::VisitBest { gain: 0.4 });
+        let card = lap_card(&lap, LapTag::VisitBest { gain: 0.4 });
         assert_eq!(
             texts(&card),
             vec![
@@ -907,25 +889,29 @@ mod tests {
             counts: Counts::default(),
             ..lap.clone()
         };
-        let card = lap_card(4, &clean, LapTag::Record { gain: None });
+        let card = lap_card(&clean, LapTag::Record { gain: None });
         assert_eq!(card[1].left, "driving 0:59.2");
         assert_eq!(
             texts(&card)[2],
             ("NEW LOOP RECORD".to_string(), "".to_string())
         );
-        let card = lap_card(4, &clean, LapTag::CarBest { gain: Some(1.5) });
+        let card = lap_card(&clean, LapTag::CarBest { gain: Some(1.5) });
         assert_eq!(
             texts(&card)[2],
             ("NEW BEST".to_string(), "−1.5 s".to_string())
         );
-        let card = lap_card(4, &clean, LapTag::None);
+        let card = lap_card(&clean, LapTag::None);
         assert_eq!(card.len(), 2);
         // A missed station: no time.
         let skipped = crate::laps::Lap { skipped: 1, ..lap };
-        let card = lap_card(4, &skipped, LapTag::NoTime { skipped: 1 });
+        let card = lap_card(&skipped, LapTag::NoTime { skipped: 1 });
         assert_eq!(card[0].left, "LAP 4");
         assert_eq!(card[0].value, None);
         assert_eq!(card.last().unwrap().left, "NO TIME: 1 STATION MISSED");
+        assert!(is_no_time(card.last().unwrap()));
+        assert!(!is_no_time(&card[0]));
+        let best = lap_card(&clean, LapTag::VisitBest { gain: 0.4 });
+        assert!(best.iter().all(|l| !is_no_time(l)));
     }
 
     #[test]
@@ -961,6 +947,13 @@ mod tests {
         }
         assert_eq!(tag(&off, Some(108.0), 109.0), LapTag::None);
         assert_eq!(tag(&off, Some(109.0), 109.0), LapTag::None);
+        // Compared as the clock shows them: 0.04 s quicker reads the same, no tag; a
+        // tenth quicker is one, and the gain is the tenths read.
+        assert_eq!(tag(&off, Some(109.0), 108.96), LapTag::None);
+        assert_eq!(
+            tag(&off, Some(109.0), 108.94),
+            LapTag::VisitBest { gain: 0.1 }
+        );
         assert_eq!(tag(&off, None, 109.0), LapTag::None);
     }
 
@@ -1045,6 +1038,12 @@ mod tests {
         let done = reveal(&card, LINE_S + COUNT_S + 0.01);
         assert_eq!(done[1].1, 1.0);
         assert_eq!(done[1].0.right_at(done[1].1), "1:14.3");
+        // Shown whole once the last line has counted up.
+        assert!(reveal(&card, reveal_s(card.len()) - 0.01).last().unwrap().1 < 1.0);
+        let whole = reveal(&card, reveal_s(card.len()));
+        assert_eq!(whole.len(), card.len());
+        assert!((whole.last().unwrap().1 - 1.0).abs() < 1e-9);
+        assert_eq!(reveal_s(0), COUNT_S);
         // A line starts counting at zero when it appears.
         assert_eq!(reveal(&card, 0.0)[0].1, 0.0);
         // Penalty and gain values count too.

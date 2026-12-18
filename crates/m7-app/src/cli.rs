@@ -646,6 +646,26 @@ pub static OPTIONS: &[Opt] = &[
         example: "--touch --touch-menu --screenshot menu.png --size 2360x1640",
     },
     Opt {
+        name: "--results-demo",
+        short: None,
+        takes: Takes::Value("WHICH"),
+        group: Group::Shots,
+        about: "A picture of the run's results without driving a run: the test yard's finish\n\
+                card (yard: with penalties; yard-clean; yard-record; yard-no-time), a yard run\n\
+                under way with its pop-ups (yard-running), the scrub loop's lap card, lap list\n\
+                and gap (loop), a visit's summary (summary), or the name prompt (prompt).\n\
+                Invented times; nothing is saved. Start in the place: --at yard-park or\n\
+                --at circuit.",
+        values: || crate::results_demo::NAMES.join(", "),
+        default: "",
+        needs: Some("--screenshot"),
+        check: |v| {
+            let names: Vec<String> = crate::results_demo::NAMES.map(String::from).to_vec();
+            one_of(v, &names, crate::results_demo::parse(v).is_some())
+        },
+        example: "--car city-car --at yard-park --results-demo yard --screenshot card.png --size 1600x900",
+    },
+    Opt {
         name: "--control",
         short: None,
         takes: Takes::Nothing,
@@ -1682,6 +1702,37 @@ mod tests {
         assert!(m.contains("not a whole number"), "{m}");
         let m = wrong(&["--paint", "tartan"]);
         assert!(m.contains("pastel-blue, ivory"), "{m}");
+    }
+
+    #[test]
+    fn results_demo_option() {
+        for d in crate::results_demo::NAMES {
+            assert_eq!(
+                check(&args(&["--results-demo", d, "--screenshot", "x.png"])),
+                Ok(()),
+                "{d}"
+            );
+            assert!(crate::results_demo::parse(d).is_some(), "{d}");
+        }
+        for d in ["yard", "loop", "prompt"] {
+            assert!(crate::results_demo::NAMES.contains(&d), "{d}");
+        }
+        let m = wrong(&["--results-demo", "nope", "--screenshot", "x.png"]);
+        assert!(m.contains("'nope' is not one of: yard"), "{m}");
+        assert!(m.contains("loop") && m.contains("prompt"), "{m}");
+        let m = wrong(&["--results-demo", "yard"]);
+        assert!(
+            m.contains("--results-demo only works with --screenshot"),
+            "{m}"
+        );
+        let m = wrong(&["--results-demo"]);
+        assert!(m.contains("--results-demo needs a value"), "{m}");
+        let help = help_text();
+        assert!(help.contains("--results-demo"), "in the help");
+        assert!(
+            help.contains(&crate::results_demo::NAMES.join(", ")),
+            "its values"
+        );
     }
 
     #[test]

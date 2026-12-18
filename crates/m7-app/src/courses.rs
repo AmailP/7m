@@ -287,12 +287,10 @@ impl Counts {
     }
 
     /// No penalty at all.
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     pub fn is_clean(&self) -> bool {
         *self == Counts::default()
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     pub fn add(&mut self, o: Counts) {
         self.cones += o.cones;
         self.missed += o.missed;
@@ -313,7 +311,6 @@ pub enum Penalty {
 
 impl Penalty {
     /// What it costs [s].
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     pub fn seconds(self) -> f64 {
         match self {
             Penalty::Cone => Counts {
@@ -549,7 +546,6 @@ impl Run {
 
     /// The clock shown: driving time plus the penalties so far [s]; finished, the
     /// result's total; 0 before the start.
-    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
     pub fn total(&self) -> f64 {
         match self.phase {
             Phase::Running => self.clock() + self.penalties(),
@@ -931,7 +927,6 @@ impl Bests {
     /// The place's record: the car and its row with the lowest total; on equal totals the
     /// earlier date (a row without one last), then the car key. Rows with no time are not
     /// in it.
-    #[cfg_attr(not(test), allow(dead_code))] // (the finish card's, to come)
     pub fn record(&self, place: Place) -> Option<(String, Best)> {
         self.rows
             .iter()
@@ -1063,11 +1058,18 @@ impl Bests {
     }
 }
 
-/// m:ss.s
+/// A time in whole tenths of a second, as the clock shows it (never below zero): the one
+/// rounding for every time shown and compared (`clock_text`, `results::verdict`).
+pub fn tenths(t: f64) -> i64 {
+    // (the decimal rounding of the formatter, not of a product by ten)
+    (format!("{:.1}", t.max(0.0)).parse::<f64>().unwrap_or(0.0) * 10.0).round() as i64
+}
+
+/// m:ss.s. The whole time is rounded to tenths first and then split into minutes and
+/// seconds, so 119.96 s reads "2:00.0" (not "1:60.0").
 pub fn clock_text(t: f64) -> String {
-    let t = t.max(0.0);
-    let m = (t / 60.0).floor();
-    format!("{}:{:04.1}", m as u32, t - 60.0 * m)
+    let n = tenths(t);
+    format!("{}:{:02}.{}", n / 600, n % 600 / 10, n % 10)
 }
 
 #[cfg(test)]
@@ -2206,6 +2208,13 @@ mod tests {
 
     #[test]
     fn clock_text_format() {
+        // The whole total is rounded to tenths first, then split: no "1:60.0".
+        assert_eq!(clock_text(119.96), "2:00.0");
+        assert_eq!(clock_text(59.95), "1:00.0");
+        assert_eq!(clock_text(59.94), "0:59.9");
+        assert_eq!(clock_text(3599.99), "60:00.0");
+        assert_eq!(clock_text(-3.0), "0:00.0");
+        assert_eq!(tenths(107.26), 1073);
         assert_eq!(clock_text(0.0), "0:00.0");
         assert_eq!(clock_text(65.43), "1:05.4");
     }

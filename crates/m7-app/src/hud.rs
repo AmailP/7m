@@ -78,12 +78,10 @@ struct ToastText;
 struct McpText;
 #[derive(Component)]
 struct ReplayTag;
-/// The timed run's readout on the circuit and in the yard (`course_run`): the panel and
-/// its text.
+/// Where the timed run's readout goes (`run_hud` draws it, in egui, with its top at this
+/// node's): an empty node in the top bar's column, under the toasts.
 #[derive(Component)]
-pub struct RunPanel;
-#[derive(Component)]
-pub struct RunText;
+pub struct RunSlot;
 
 
 fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
@@ -692,31 +690,16 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                     t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
                 });
             });
-            // The timed run (circuit, yard), centred under the toasts.
-            bar.spawn(Node {
-                width: percent(100),
-                justify_content: JustifyContent::Center,
-                ..default()
-            })
-            .with_children(|p| {
-                p.spawn((
-                    Node {
-                        padding: UiRect::axes(px(12), px(6)),
-                        border_radius: BorderRadius::all(px(8)),
-                        display: Display::None,
-                        ..default()
-                    },
-                    BackgroundColor(PANEL),
-                    RunPanel,
-                ))
-                .with_children(|t| {
-                    t.spawn((
-                        text("", 16.0, Color::srgb(0.95, 0.95, 0.97)),
-                        TextLayout::justify(Justify::Center),
-                        RunText,
-                    ));
-                });
-            });
+            // The timed run's place (circuit, yard), under the toasts: `run_hud` draws
+            // there.
+            bar.spawn((
+                Node {
+                    width: percent(100),
+                    height: px(0),
+                    ..default()
+                },
+                RunSlot,
+            ));
             bar.spawn(Node {
                 width: percent(100),
                 justify_content: JustifyContent::Center,

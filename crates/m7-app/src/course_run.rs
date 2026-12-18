@@ -1,6 +1,8 @@
 //! The timed run on the circuit and in the yard, on the Bevy side: watches the car after
-//! each physics step (`courses::Run`), shows the readout in the HUD's top bar, keeps the
-//! best times (`courses::Bests`, saved in game runs only), arms a run from its start box
+//! each physics step (`courses::Run`), says what the run HUD shows (`readout`, and the
+//! queue of pop-ups and cards, `HudEvent`; `run_hud` draws them), keeps the best times
+//! (`courses::Bests`, saved in game runs only) and a visit's laps on the loop
+//! (`laps::Session`), arms a run from its start box
 //! (`start_pressed` opens "Who's driving?", `name_prompt`; its answer arms the run,
 //! `answer`), restarts a run on its key, and has each place's cones out
 //! only for a run that was started (`cones_out`).
@@ -11,8 +13,9 @@
 //! a place's cones come out or go (`sync_cones`). The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 
-use crate::courses::{self, Course, Entrant, Event, Obs, Phase, Place, Run};
-use crate::hud::{RunPanel, RunText};
+use crate::courses::{self, Course, Entrant, Event, Obs, Penalty, Phase, Place, Run};
+use crate::laps::{Lap, Session};
+use crate::results::{self, CardLine};
 use crate::SimRes;
 use bevy::prelude::*;
 
@@ -36,7 +39,9 @@ impl Plugin for CourseRunPlugin {
             last_tick: None,
             out_since: None,
             cones: Vec::new(),
-            note: None,
+            hud: Vec::new(),
+            session: None,
+            still_since: None,
             // (The prompt's last answer, from the game run before.)
             last_name: if self.persist {
                 crate::name_prompt::load_last(&crate::name_prompt::file())
@@ -55,8 +60,7 @@ impl Plugin for CourseRunPlugin {
             update_runs
                 .in_set(crate::Stage::Physics)
                 .after(crate::step_physics),
-        )
-        .add_systems(Update, show_run.in_set(crate::Stage::Hud));
+        );
     }
 }
 
@@ -68,6 +72,26 @@ pub struct RestartAsk(pub bool);
 /// the car stopped in a start box it opens "Who's driving?".
 #[derive(Resource, Default)]
 pub struct StartAsk(pub bool);
+
+/// What the run HUD is to show, in the order it happened (`run_hud` takes them).
+#[derive(Clone, Debug, PartialEq)]
+pub enum HudEvent {
+    /// A penalty, as it happens: its pop-up.
+    Penalty(Penalty),
+    /// The yard's run finished: its card.
+    Finish(Vec<CardLine>),
+    /// A lap of the loop finished: its card.
+    Lap(Vec<CardLine>),
+    /// A visit to the loop, summed up.
+    Summary(Vec<CardLine>),
+    /// A start or a restart: the cards showing go (the ones queued after it stay).
+    Clear,
+}
+
+/// Standing still this long on the loop with laps done shows the visit's summary [s].
+/// Design choice, assumed: longer than a stop to look at something or a stall and its
+/// restart, short enough to come while the driver is still looking at the screen.
+pub const SUMMARY_STILL_S: f64 = 3.0;
 
 #[derive(Resource)]
 pub struct Runs {
@@ -81,8 +105,13 @@ pub struct Runs {
     out_since: Option<f64>,
     /// The cones' states (kept to fill each frame without allocating).
     cones: Vec<(f64, f64)>,
-    /// A line shown for a while after a lap or a run ends: (text, until sim time).
-    note: Option<(String, f64)>,
+    /// What happened that the run HUD shows, oldest first; `run_hud` empties it.
+    pub hud: Vec<HudEvent>,
+    /// The visit to the loop under way: its laps, from the first start to the restart
+    /// or to leaving.
+    pub session: Option<Session>,
+    /// Since when the car has stood still on the loop (sim time; `note_still`).
+    still_since: Option<f64>,
     /// The last name a run was armed under (the start prompt's default; kept when a run
     /// is armed with no name).
     pub last_name: Option<String>,
@@ -116,7 +145,9 @@ impl Runs {
             last_tick: None,
             out_since: None,
             cones: Vec::new(),
-            note: None,
+            hud: Vec::new(),
+            session: None,
+            still_since: None,
             last_name: None,
             shown: Vec::new(),
             now: 0.0,
@@ -302,6 +333,8 @@ pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
     if !run.arm(Entrant { name: name.clone() }) {
         return false;
     }
+    // A start: the cards of the run before go.
+    runs.hud.push(HudEvent::Clear);
     if name.is_some() {
         runs.last_name = name;
     }
@@ -326,6 +359,11 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
         // (No cones on a road; back in the lot only its own are out: `Sim::reset_cones`.)
         runs.run = None;
         runs.shown.clear();
+        // (Another scene: the visit is dropped with no summary, nothing of a run is
+        // shown on a road.)
+        runs.session = None;
+        runs.still_since = None;
+        runs.hud.clear();
         return;
     }
     if runs.courses.is_empty() {
@@ -340,6 +378,9 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
             .map(|r| r.0)
             .or_else(|| runs.courses.iter().position(|c| c.holds(o.pos)));
         if let Some(k) = k {
+            // The cards showing go; the visit's laps are summed up once.
+            runs.hud.push(HudEvent::Clear);
+            end_visit(runs);
             let (p, yaw) = runs.courses[k].home;
             sim.teleport(p, yaw);
             sim.reset_cones();
@@ -349,7 +390,6 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
                 Some(e) => Some((k, Run::armed(&runs.courses[k], e))),
                 None => new_run(runs, k),
             };
-            runs.note = None;
             runs.last_tick = None;
             runs.out_since = None;
             // The cones back at once, no fade: out and standing for a run armed again,
@@ -391,7 +431,9 @@ fn advance(runs: &mut Runs, sim: &mut crate::sim::Sim, o: Obs, jumped: bool) {
         .as_ref()
         .is_some_and(|r| r.1.phase == Phase::Running);
     if let Some(next) = follow(here, now, busy, jumped, &mut runs.out_since, o.t) {
-        runs.note = None;
+        // The run is left (out of its place too long, a teleport, a reset, a new car):
+        // the visit's laps are summed up.
+        end_visit(runs);
         runs.run = next.and_then(|k| new_run(runs, k));
     }
     let Some((k, run)) = runs.run.as_mut() else {
@@ -400,66 +442,17 @@ fn advance(runs: &mut Runs, sim: &mut crate::sim::Sim, o: Obs, jumped: bool) {
     let course = &runs.courses[*k];
     let mut cones = std::mem::take(&mut runs.cones);
     cone_states(sim, course, &mut cones);
-    let car = sim.kind.key();
-    let mut save = false;
-    for e in run.update(course, o, &cones) {
-        match e {
-            Event::Started => {
-                // A new run or lap: the place's cones up again, away from the car.
-                let r = course.cone_offset..course.cone_offset + course.cones.len();
-                sim.reset_cones_in(r, o.pos, KEEP_CONES);
-                cone_states(sim, course, &mut cones);
-                run.take_cones(&cones);
-            }
-            Event::Finished {
-                time,
-                penalties,
-                skipped,
-                counts,
-            } => {
-                let finish = courses::Finish {
-                    driving: time,
-                    counts,
-                    skipped,
-                    name: run.entrant.as_ref().and_then(|e| e.name.clone()),
-                    date: crate::results::today(),
-                };
-                let total = finish.total();
-                let what = if course.laps { "LAP" } else { "FINISH" };
-                let best = runs.bests.get(course.place, car).total;
-                save |= runs
-                    .bests
-                    .note_finish(course.place, car, &finish, run.furthest);
-                let text = if skipped > 0 {
-                    // A shortcut: shown, not a time.
-                    let s = if skipped == 1 { "" } else { "S" };
-                    format!(
-                        "{what} {}  NO TIME: {skipped} {}{s} MISSED",
-                        courses::clock_text(total),
-                        if course.laps { "STATION" } else { "CHALLENGE" },
-                    )
-                } else {
-                    let tag = if best.is_none_or(|b| total < b) {
-                        "  BEST"
-                    } else {
-                        ""
-                    };
-                    format!(
-                        "{what} {}  (+{:.0} s){tag}",
-                        courses::clock_text(total),
-                        penalties
-                    )
-                };
-                runs.note = Some((text, o.t + 6.0));
-            }
-            Event::Reached(st) => {
-                save |= runs.bests.note_reached(course.place, car, st);
-            }
-            // The pop-ups come with the run HUD.
-            Event::Penalty(_) => {}
-        }
+    let events = run.update(course, o, &cones);
+    if events.contains(&Event::Started) {
+        // A new run or lap: the place's cones up again, away from the car.
+        let r = course.cone_offset..course.cone_offset + course.cones.len();
+        sim.reset_cones_in(r, o.pos, KEEP_CONES);
+        cone_states(sim, course, &mut cones);
+        run.take_cones(&cones);
     }
     runs.cones = cones;
+    let save = take_events(runs, events, sim.kind.key());
+    note_still(runs, o.speed, o.t);
     if save && runs.persist {
         if let Err(e) = runs.bests.save(&courses::Bests::file()) {
             warn!("{e}");
@@ -467,7 +460,118 @@ fn advance(runs: &mut Runs, sim: &mut crate::sim::Sim, o: Obs, jumped: bool) {
     }
 }
 
-fn update_runs(
+/// The run's events of one step taken in: the bests and the furthest station noted, the
+/// loop's laps kept in the visit (`Runs::session`, begun at the first start), and what
+/// the HUD shows queued (`Runs::hud`): a pop-up per penalty, the yard's finish card, the
+/// loop's lap card. A finish is judged once, here, against the bests as they were before
+/// it (`results::verdict`); its card shows them as they are after it. Whether the bests
+/// changed (to save).
+pub fn take_events(runs: &mut Runs, events: Vec<Event>, car: &str) -> bool {
+    let Some((k, run)) = runs.run.as_ref() else {
+        return false;
+    };
+    let course = &runs.courses[*k];
+    let (place, laps) = (course.place, course.laps);
+    let mut save = false;
+    for e in events {
+        match e {
+            Event::Started => {
+                if laps && runs.session.is_none() {
+                    runs.session = Some(Session::new(place, car));
+                    runs.still_since = None;
+                }
+            }
+            Event::Penalty(p) => runs.hud.push(HudEvent::Penalty(p)),
+            Event::Reached(st) => save |= runs.bests.note_reached(place, car, st),
+            Event::Finished {
+                time,
+                skipped,
+                counts,
+                ..
+            } => {
+                let finish = courses::Finish {
+                    driving: time,
+                    counts,
+                    skipped,
+                    name: run.entrant.as_ref().and_then(|e| e.name.clone()),
+                    date: results::today(),
+                };
+                let car_before = runs.bests.get(place, car);
+                let record_before = runs.bests.record(place);
+                let v = results::verdict(&car_before, record_before.as_ref(), &finish);
+                save |= runs.bests.note_finish(place, car, &finish, run.furthest);
+                if laps {
+                    let session = runs.session.get_or_insert_with(|| Session::new(place, car));
+                    let visit_best = session.best().map(|l| l.total());
+                    let lap = Lap {
+                        n: session.laps.len() as u32 + 1,
+                        driving: time,
+                        counts,
+                        skipped,
+                        splits: run.last_splits.clone(),
+                    };
+                    let tag = results::lap_tag(&v, visit_best, lap.total());
+                    runs.hud.push(HudEvent::Lap(results::lap_card(&lap, tag)));
+                    session.push(lap);
+                } else {
+                    let card = results::finish_card(
+                        place,
+                        car,
+                        &finish,
+                        &v,
+                        &runs.bests.get(place, car),
+                        runs.bests.record(place).as_ref(),
+                    );
+                    runs.hud.push(HudEvent::Finish(card));
+                }
+            }
+        }
+    }
+    save
+}
+
+/// The car's speed [m/s] at sim time `t` on the loop: standing still for
+/// `SUMMARY_STILL_S` with laps done since the last summary shows the visit's summary
+/// (the visit goes on: more laps, another summary at the next stop).
+pub fn note_still(runs: &mut Runs, speed: f64, t: f64) {
+    if runs.session.is_none() || speed >= courses::STOPPED {
+        runs.still_since = None;
+        return;
+    }
+    let since = *runs.still_since.get_or_insert(t);
+    if t - since >= SUMMARY_STILL_S {
+        push_summary(runs);
+    }
+}
+
+/// The visit to the loop ends (the run left, restarted or replaced): its summary, if
+/// laps were driven since the last one shown.
+pub fn end_visit(runs: &mut Runs) {
+    push_summary(runs);
+    runs.session = None;
+    runs.still_since = None;
+}
+
+/// Queues the visit's summary card if it has laps not yet summed up.
+fn push_summary(runs: &mut Runs) {
+    let Some(session) = runs.session.as_mut() else {
+        return;
+    };
+    let Some(sum) = session.take_summary() else {
+        return;
+    };
+    let (place, car) = (session.place, session.car.clone());
+    let card = results::summary_card(
+        place,
+        &sum,
+        &car,
+        &runs.bests.get(place, &car),
+        runs.bests.record(place).as_ref(),
+    );
+    runs.hud.push(HudEvent::Summary(card));
+}
+
+pub(crate) fn update_runs(
     mut runs: ResMut<Runs>,
     mut sim: ResMut<SimRes>,
     mut ask: ResMut<RestartAsk>,
@@ -501,99 +605,96 @@ fn arm_at() -> Option<f64> {
     *AT.get_or_init(|| std::env::var("M7_ARM_AT").ok()?.trim().parse().ok())
 }
 
-/// The readout's lines: place, clock and penalties, the next station, best and furthest.
-pub fn readout(runs: &Runs, car: &str) -> Option<String> {
+/// What the readout at the top says of the run in the place the car is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Readout {
+    pub place: &'static str,
+    /// The lap being driven (the loop, while the clock runs).
+    pub lap: Option<u32>,
+    /// The total: driving time plus the penalties so far.
+    pub clock: String,
+    /// Ahead of (negative) or behind the visit's best lap at the last split [s].
+    pub gap: Option<f64>,
+    /// The penalties so far by kind, "" when clean.
+    pub counts: String,
+    /// What to do next, or what the run is doing.
+    pub state: String,
+    /// This car's best here; with no time yet on the loop, the furthest station reached.
+    pub car_best: Option<String>,
+    /// The place's record across the cars.
+    pub record: Option<String>,
+}
+
+/// How to start, shown in a place away from its start box. `key`: the start's key as
+/// the player's keyboard has it (`None`: not known); `touch`: the touch layer is on.
+pub fn start_hint(key: Option<&str>, touch: bool) -> String {
+    match (touch, key) {
+        (true, _) => "stop in the box, then Start the run in the menu".to_string(),
+        (false, Some(k)) => format!("stop in the box, {k} / D-pad down to start"),
+        (false, None) => "stop in the box to start".to_string(),
+    }
+}
+
+/// How to start, shown standing in the start box.
+pub fn ready_hint(key: Option<&str>, touch: bool) -> String {
+    match (touch, key) {
+        (true, _) => "Start the run in the menu".to_string(),
+        (false, Some(k)) => format!("{k} / D-pad down to start"),
+        (false, None) => "press start".to_string(),
+    }
+}
+
+/// The readout of the run in the place the car is in (`None`: no run, the car is in
+/// the lot or on a road). `car`: the driven car's key.
+pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option<Readout> {
     let (k, run) = runs.run.as_ref()?;
     let c = &runs.courses[*k];
     let row = runs.bests.get(c.place, car);
-    let (best, furthest) = (row.total, row.furthest);
-    let mut lines = Vec::new();
-    let clock = courses::clock_text(run.clock());
-    let pen = run.penalties();
+    let running = run.phase == Phase::Running;
+    let name = || results::name_or_dash(run.entrant.as_ref().and_then(|e| e.name.as_deref()));
     let state = match run.phase {
-        Phase::Idle => match c.place {
-            Place::Circuit => "stop in the box to start".to_string(),
-            Place::Yard => "stop in the start box".to_string(),
-        },
-        // (The start key comes with the input's start action.)
+        Phase::Idle => start_hint(key, touch),
         // (While the cones come out after the start: wait for them.)
         Phase::Ready if run.arming.is_some() => "get set".to_string(),
-        Phase::Ready => "press start".to_string(),
+        Phase::Ready => ready_hint(key, touch),
         Phase::Armed => match c.place {
-            Place::Circuit => "cross the line to start".to_string(),
-            Place::Yard => "go when ready".to_string(),
+            Place::Circuit => format!("{}: cross the line to start", name()),
+            Place::Yard => format!("{}: go when ready", name()),
         },
         Phase::Running => format!("next: {}", run.next_label(c)),
         Phase::Done => "finished".to_string(),
     };
-    let mut head = format!("{}   {clock}", c.place.label());
-    if pen > 0.0 {
-        head += &format!("  +{pen:.0} s");
-    }
-    if c.laps && run.lap > 0 {
-        head += &format!("   lap {}", run.lap + 1);
-    }
-    lines.push(head);
-    lines.push(state);
-    if let Some((n, _)) = &runs.note {
-        lines.push(n.clone());
-    }
-    let mut tail = Vec::new();
-    if let Some(b) = best {
-        tail.push(format!("best {}", courses::clock_text(b)));
-    }
-    if c.laps && furthest > 0 && best.is_none() {
-        tail.push(format!(
-            "furthest: {}",
-            c.stations[furthest.min(c.stations.len() - 1)]
-        ));
-    }
-    if !tail.is_empty() {
-        lines.push(tail.join("   "));
-    }
-    Some(lines.join("\n"))
-}
-
-fn show_run(
-    mut runs: ResMut<Runs>,
-    sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
-    mut q_panel: Query<&mut Node, With<RunPanel>>,
-    mut q_text: Query<&mut Text, With<RunText>>,
-) {
-    let now = sim.0.ticks as f64 * crate::sim::DT;
-    if runs.note.as_ref().is_some_and(|n| now > n.1) {
-        runs.note = None;
-    }
-    // (Not over a replay: the readout is the live run's.)
-    let msg = if rewind.shown().is_none() {
-        readout(&runs, sim.0.kind.key())
-    } else {
-        None
-    };
-    for mut node in &mut q_panel {
-        let want = if msg.is_some() {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != want {
-            node.display = want;
-        }
-    }
-    if let Some(m) = msg {
-        for mut t in &mut q_text {
-            if t.0 != m {
-                t.0 = m.clone();
-            }
-        }
-    }
+    let car_best = results::best_line("car best", car, &row).or_else(|| {
+        // (No time yet on the loop: how far the car has got.)
+        (c.laps && row.furthest > 0).then(|| {
+            let st = c.stations[row.furthest.min(c.stations.len() - 1)];
+            format!("{:<10}{st}", "furthest")
+        })
+    });
+    Some(Readout {
+        place: c.place.label(),
+        lap: (c.laps && running).then_some(run.lap + 1),
+        clock: courses::clock_text(run.total()),
+        gap: runs
+            .session
+            .as_ref()
+            .filter(|_| c.laps && running)
+            .and_then(|s| s.gap(&run.splits)),
+        counts: results::counts_text(run.counts()),
+        state,
+        car_best,
+        record: runs
+            .bests
+            .record(c.place)
+            .and_then(|(k, b)| results::best_line("record", &k, &b)),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::courses::Phase;
+    use crate::courses::{Counts, Penalty, Phase};
+    use crate::results::CardLine;
 
     fn runs() -> Runs {
         Runs::for_tests()
@@ -741,7 +842,7 @@ mod tests {
         step(&mut r, &mut sim, false);
         assert!(r.run.is_none());
         // The readout follows the run.
-        assert!(readout(&r, "roadster").is_none());
+        assert!(readout(&r, "roadster", None, false).is_none());
     }
 
     /// Ticks and steps until the run is `want` (at most 10 s); whether it got there.
@@ -1329,5 +1430,407 @@ mod tests {
         assert_eq!(start_marker(&r, Place::Yard), (0.0, false), "running");
         r.run.as_mut().unwrap().1.phase = Phase::Done;
         assert_eq!(start_marker(&r, Place::Yard), (1.0, false), "finished");
+    }
+
+    fn best_row(total: f64, name: &str, date: &str) -> courses::Best {
+        courses::Best {
+            total: Some(total),
+            driving: Some(total),
+            counts: Some(Counts::default()),
+            name: Some(name.into()),
+            date: Some(date.into()),
+            furthest: 9,
+        }
+    }
+
+    fn set_best(r: &mut Runs, place: Place, car: &str, b: courses::Best) {
+        r.bests
+            .rows
+            .insert((place.key().to_string(), car.to_string()), b);
+    }
+
+    /// A run in `place`, as `Run::new` leaves it; its index.
+    fn run_in(r: &mut Runs, place: Place) -> usize {
+        r.courses = courses::courses(0);
+        let k = r.courses.iter().position(|c| c.place == place).unwrap();
+        r.run = Some((k, Run::new(&r.courses[k])));
+        k
+    }
+
+    #[test]
+    fn the_readout_shows_the_total_and_counts() {
+        let mut r = runs();
+        run_in(&mut r, Place::Yard);
+        {
+            let run = &mut r.run.as_mut().unwrap().1;
+            run.phase = Phase::Running;
+            run.t0 = 0.0;
+            run.now = 60.0;
+            run.cones_hit = 2;
+        }
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!(ro.place, "TEST YARD");
+        assert_eq!(ro.clock, "1:04.0", "driving time plus the cones");
+        assert_eq!(ro.counts, "cones 2");
+        assert_eq!((ro.lap, ro.gap), (None, None), "the yard has no laps");
+        assert!(ro.state.starts_with("next: "), "{}", ro.state);
+        assert_eq!((&ro.car_best, &ro.record), (&None, &None));
+        // Finished: the result's total.
+        {
+            let run = &mut r.run.as_mut().unwrap().1;
+            run.phase = Phase::Done;
+            run.result = Some((74.3, 33.0));
+        }
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!(
+            (ro.clock.as_str(), ro.state.as_str()),
+            ("1:47.3", "finished")
+        );
+        // Armed: who drives, and what starts the clock.
+        let k = r.run.as_ref().unwrap().0;
+        let named = Entrant {
+            name: Some("Anna".into()),
+        };
+        r.run = Some((k, Run::armed(&r.courses[k], named.clone())));
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!(ro.state, "Anna: go when ready");
+        assert_eq!(ro.clock, "0:00.0");
+        r.run = Some((k, Run::armed(&r.courses[k], Entrant { name: None })));
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!(ro.state, "—: go when ready");
+        // Before the start: how to start, by what the player holds.
+        r.run = Some((k, Run::new(&r.courses[k])));
+        let state = |r: &Runs, key, touch| readout(r, "city-car", key, touch).unwrap().state;
+        assert_eq!(state(&r, None, false), "stop in the box to start");
+        assert_eq!(
+            state(&r, Some("Y"), false),
+            "stop in the box, Y / D-pad down to start"
+        );
+        assert_eq!(
+            state(&r, Some("Y"), true),
+            "stop in the box, then Start the run in the menu"
+        );
+        r.run.as_mut().unwrap().1.phase = Phase::Ready;
+        assert_eq!(state(&r, None, false), "press start");
+        assert_eq!(state(&r, Some("Y"), false), "Y / D-pad down to start");
+        assert_eq!(state(&r, None, true), "Start the run in the menu");
+        // The bests: this car's and the place's record (another car's here).
+        set_best(
+            &mut r,
+            Place::Yard,
+            "city-car",
+            best_row(107.3, "Anna", "2026-12-17"),
+        );
+        set_best(
+            &mut r,
+            Place::Yard,
+            "hatchback-4x4",
+            best_row(99.0, "Anna", "2026-12-12"),
+        );
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!(
+            ro.car_best.as_deref(),
+            Some("car best  1:47.3 · Anna · city car · 17 Dec")
+        );
+        assert_eq!(
+            ro.record.as_deref(),
+            Some("record    1:39.0 · Anna · hatchback 4x4 · 12 Dec")
+        );
+        // The loop while armed: the line starts the clock.
+        let k = run_in(&mut r, Place::Circuit);
+        r.run = Some((k, Run::armed(&r.courses[k], named)));
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!(ro.state, "Anna: cross the line to start");
+        assert_eq!(ro.lap, None, "no lap number before the line");
+    }
+
+    #[test]
+    fn a_yard_finish_queues_its_card() {
+        let mut r = runs();
+        r.courses = courses::courses(0);
+        let k = r
+            .courses
+            .iter()
+            .position(|c| c.place == Place::Yard)
+            .unwrap();
+        let anna = Entrant {
+            name: Some("Anna".into()),
+        };
+        r.run = Some((k, Run::armed(&r.courses[k], anna)));
+        let counts = Counts {
+            cones: 0,
+            missed: 3,
+            over: 1,
+        };
+        let changed = take_events(
+            &mut r,
+            vec![
+                Event::Started,
+                Event::Penalty(Penalty::Missed(3)),
+                Event::Penalty(Penalty::Over),
+                Event::Finished {
+                    time: 74.3,
+                    penalties: 33.0,
+                    skipped: 0,
+                    counts,
+                },
+            ],
+            "city-car",
+        );
+        assert!(changed, "a best to save");
+        assert_eq!(
+            &r.hud[..2],
+            &[
+                HudEvent::Penalty(Penalty::Missed(3)),
+                HudEvent::Penalty(Penalty::Over)
+            ]
+        );
+        assert_eq!(r.hud.len(), 3, "{:?}", r.hud);
+        let HudEvent::Finish(lines) = &r.hud[2] else {
+            panic!("{:?}", r.hud)
+        };
+        assert_eq!(lines[0].left, "TEST YARD — FINISHED");
+        // The verdict was read against the bests before the run (none: a first time and
+        // the record), the foot shows them after it.
+        let lefts: Vec<&str> = lines.iter().map(|l| l.left.as_str()).collect();
+        assert!(lefts.contains(&"FIRST TIME SET"), "{lefts:?}");
+        assert!(lefts.contains(&"NEW YARD RECORD!"), "{lefts:?}");
+        let foot = lines.iter().find(|l| l.left == "car best").unwrap();
+        assert!(
+            foot.right.starts_with("1:47.3 · Anna · city car"),
+            "{foot:?}"
+        );
+        let row = r.bests.get(Place::Yard, "city-car");
+        assert_eq!(
+            (row.total, row.name.as_deref()),
+            (Some(107.3), Some("Anna"))
+        );
+        assert!(r.session.is_none(), "no laps in the yard");
+        // A slower run after it: the verdict says how far off, nothing to save.
+        r.hud.clear();
+        let changed = take_events(
+            &mut r,
+            vec![Event::Finished {
+                time: 110.0,
+                penalties: 0.0,
+                skipped: 0,
+                counts: Counts::default(),
+            }],
+            "city-car",
+        );
+        assert!(!changed);
+        let HudEvent::Finish(lines) = &r.hud[0] else {
+            panic!("{:?}", r.hud)
+        };
+        assert!(
+            lines.iter().any(|l| l.left == "+2.7 s off the car best"),
+            "{lines:?}"
+        );
+    }
+
+    /// The loop's run armed under "Anna", another car holding the loop's record (50 s).
+    fn on_the_loop() -> Runs {
+        let mut r = runs();
+        let k = run_in(&mut r, Place::Circuit);
+        let anna = Entrant {
+            name: Some("Anna".into()),
+        };
+        r.run = Some((k, Run::armed(&r.courses[k], anna)));
+        set_best(
+            &mut r,
+            Place::Circuit,
+            "hatchback-4x4",
+            best_row(50.0, "Bo", "2026-12-12"),
+        );
+        assert!(!take_events(&mut r, vec![Event::Started], "city-car"));
+        r
+    }
+
+    /// A lap's splits: one per step, evenly spaced up to `total`.
+    fn even_splits(r: &Runs, total: f64) -> Vec<Option<f64>> {
+        let n = r.courses[r.run.as_ref().unwrap().0].steps.len();
+        (1..=n).map(|i| Some(total * i as f64 / n as f64)).collect()
+    }
+
+    /// One lap of `driving` seconds finished (and the next begun), as `Run::update`
+    /// reports it.
+    fn lap_done(r: &mut Runs, driving: f64) {
+        let splits = even_splits(r, driving);
+        r.run.as_mut().unwrap().1.last_splits = splits;
+        take_events(
+            r,
+            vec![
+                Event::Finished {
+                    time: driving,
+                    penalties: 0.0,
+                    skipped: 0,
+                    counts: Counts::default(),
+                },
+                Event::Started,
+            ],
+            "city-car",
+        );
+    }
+
+    fn count(r: &Runs, what: fn(&HudEvent) -> bool) -> usize {
+        r.hud.iter().filter(|e| what(e)).count()
+    }
+
+    #[test]
+    fn laps_fill_the_session_and_queue_lap_cards() {
+        let mut r = on_the_loop();
+        let s = r.session.as_ref().expect("a visit from the first start");
+        assert_eq!(
+            (s.place, s.car.as_str(), s.laps.len()),
+            (Place::Circuit, "city-car", 0)
+        );
+        lap_done(&mut r, 60.0);
+        lap_done(&mut r, 58.0);
+        let s = r.session.as_ref().unwrap();
+        assert_eq!(s.laps.len(), 2);
+        assert_eq!(s.laps.iter().map(|l| l.n).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(s.laps[1].total(), 58.0);
+        assert_eq!(s.laps[1].splits, even_splits(&r, 58.0));
+        let cards: Vec<&Vec<CardLine>> = r
+            .hud
+            .iter()
+            .filter_map(|e| match e {
+                HudEvent::Lap(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(r.hud.len(), 2, "no finish card on the loop: {:?}", r.hud);
+        // The car's first time (not the record: the other car's stands), then its new
+        // best with the gain: the car-best tag outranks BEST LAP.
+        assert_eq!(cards[0][0].left, "LAP 1");
+        assert_eq!(cards[0].last().unwrap().left, "NEW BEST");
+        assert_eq!(cards[0].last().unwrap().right_at(1.0), "");
+        assert_eq!(cards[1][0].left, "LAP 2");
+        assert_eq!(cards[1].last().unwrap().left, "NEW BEST");
+        assert_eq!(cards[1].last().unwrap().right_at(1.0), "−2.0 s");
+        let row = r.bests.get(Place::Circuit, "city-car");
+        assert_eq!((row.total, row.name.as_deref()), (Some(58.0), Some("Anna")));
+        // A slower lap that is not the visit's best: no tag.
+        lap_done(&mut r, 59.0);
+        let Some(HudEvent::Lap(c)) = r.hud.last() else {
+            panic!()
+        };
+        assert!(
+            c.iter().all(|l| l.style != crate::results::Style::Verdict),
+            "{c:?}"
+        );
+        // The live gap: against the visit's best lap (lap 2) at the last split passed.
+        let mut now = vec![None; even_splits(&r, 58.0).len()];
+        now[0] = even_splits(&r, 58.0)[0].map(|t| t - 0.5);
+        {
+            let run = &mut r.run.as_mut().unwrap().1;
+            run.phase = Phase::Running;
+            run.splits = now;
+        }
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert!((ro.gap.unwrap() + 0.5).abs() < 1e-9, "{:?}", ro.gap);
+        assert_eq!(ro.lap, Some(r.run.as_ref().unwrap().1.lap + 1));
+        // Not running: no gap, no lap number.
+        r.run.as_mut().unwrap().1.phase = Phase::Armed;
+        let ro = readout(&r, "city-car", None, false).unwrap();
+        assert_eq!((ro.gap, ro.lap), (None, None));
+    }
+
+    #[test]
+    fn the_summary_shows_once_per_new_laps() {
+        let summaries = |r: &Runs| count(r, |e| matches!(e, HudEvent::Summary(_)));
+        let mut r = on_the_loop();
+        lap_done(&mut r, 60.0);
+        lap_done(&mut r, 58.0);
+        r.hud.clear();
+        // Standing still: the summary after `SUMMARY_STILL_S`, once.
+        note_still(&mut r, 0.0, 0.0);
+        assert_eq!(summaries(&r), 0, "not at once");
+        note_still(&mut r, 0.0, SUMMARY_STILL_S + 0.1);
+        assert_eq!(summaries(&r), 1);
+        let Some(HudEvent::Summary(c)) = r.hud.last() else {
+            panic!()
+        };
+        assert_eq!(c[0].left, "SCRUB LOOP — 2 LAPS");
+        note_still(&mut r, 0.0, SUMMARY_STILL_S + 5.1);
+        assert_eq!(summaries(&r), 1, "not again without new laps");
+        // Leaving with no new laps: none; the visit is over.
+        end_visit(&mut r);
+        assert_eq!(summaries(&r), 1);
+        assert!(r.session.is_none());
+        // A new visit, one lap, then leaving: its summary.
+        r.hud.clear();
+        take_events(&mut r, vec![Event::Started], "city-car");
+        lap_done(&mut r, 61.0);
+        end_visit(&mut r);
+        assert_eq!(summaries(&r), 1);
+        let Some(HudEvent::Summary(c)) = r.hud.last() else {
+            panic!()
+        };
+        assert_eq!(c[0].left, "SCRUB LOOP — 1 LAP");
+        // A visit with no lap done: no summary, however it ends.
+        r.hud.clear();
+        take_events(&mut r, vec![Event::Started], "city-car");
+        note_still(&mut r, 0.0, 100.0);
+        note_still(&mut r, 0.0, 200.0);
+        end_visit(&mut r);
+        assert_eq!(summaries(&r), 0);
+        // Rolling between two stops: the wait starts again.
+        take_events(&mut r, vec![Event::Started], "city-car");
+        lap_done(&mut r, 61.0);
+        r.hud.clear();
+        note_still(&mut r, 0.0, 300.0);
+        note_still(&mut r, 5.0, 302.0);
+        note_still(&mut r, 0.0, 303.5);
+        assert_eq!(summaries(&r), 0, "still for 0 s only");
+        note_still(&mut r, 0.0, 303.5 + SUMMARY_STILL_S);
+        assert_eq!(summaries(&r), 1);
+    }
+
+    /// The restart mid-visit: the cards showing cleared, then the visit's summary, once.
+    #[test]
+    fn a_restart_mid_visit_summarises_once() {
+        let mut sim = crate::sim::Sim::new();
+        let c = crate::circuit::Circuit::new();
+        let (p, yaw) = c.start("circuit").unwrap();
+        sim.teleport(p, yaw);
+        let mut r = runs();
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        let k = r.run.as_ref().unwrap().0;
+        assert_eq!(r.courses[k].place, Place::Circuit);
+        let anna = Entrant {
+            name: Some("Anna".into()),
+        };
+        r.run = Some((k, Run::armed(&r.courses[k], anna)));
+        take_events(&mut r, vec![Event::Started], "roadster");
+        lap_done(&mut r, 60.0);
+        r.hud.clear();
+        step(&mut r, &mut sim, true);
+        assert!(
+            matches!(&r.hud[..], [HudEvent::Clear, HudEvent::Summary(_)]),
+            "{:?}",
+            r.hud
+        );
+        assert!(r.session.is_none());
+        step(&mut r, &mut sim, true);
+        assert_eq!(count(&r, |e| matches!(e, HudEvent::Summary(_))), 1);
+        // A teleport away with laps done: the summary too (the visit is left).
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(
+            r.run.as_ref().unwrap().1.phase,
+            Phase::Armed,
+            "as restarted"
+        );
+        take_events(&mut r, vec![Event::Started], "roadster");
+        lap_done(&mut r, 60.0);
+        r.hud.clear();
+        sim.reset_to_start();
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert!(r.run.is_none(), "in the lot");
+        assert_eq!(count(&r, |e| matches!(e, HudEvent::Summary(_))), 1);
     }
 }
