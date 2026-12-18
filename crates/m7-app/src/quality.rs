@@ -144,9 +144,13 @@ impl Preset {
         Some(match self {
             Preset::High => r,
             Preset::Medium => r * 0.7,
-            // Trees 200 m, buildings and walls 350 m, props 80 m.
+            // Trees 200 m, buildings and walls 200 m, props 80 m, the rest 350 m. (Buildings
+            // and walls 350 m before Cefalù's 1 450 town houses: in the full bake of
+            // 2026-12-17 their group took 77 k triangles of the worst `low` view at 350 m,
+            // 46 k at 200 m, counted by `stream::tests::low_quality_budget`.)
             Preset::Low => match group {
                 3 => 200.0,
+                crate::scenery_view::LAYER_BUILDINGS => 200.0,
                 6 => 80.0,
                 _ => 350.0,
             },

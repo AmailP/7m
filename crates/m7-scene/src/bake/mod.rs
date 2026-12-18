@@ -3,8 +3,10 @@
 //! The scene specifics (which road the route follows, where the stretch ends, where the
 //! car starts, the drivable areas) are in [`spec`]; everything else is generic.
 
+pub mod cefalu;
 pub mod chain;
 pub mod compare;
+pub mod dead_end;
 pub mod debug;
 pub mod digitised;
 pub mod feature_file;
@@ -513,6 +515,46 @@ pub struct Options<'a> {
     pub features: Option<&'a Path>,
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
+    /// The raw inputs read by an earlier bake of the same data (`m7-bake --watch`): each
+    /// bake takes fresh copies, so it gives the same bytes as one reading them itself.
+    pub inputs: Option<&'a InputCache>,
+}
+
+/// The OSM extracts and the lidar as read from the data folder, kept between the bakes of
+/// a watch (`m7-bake --watch`), so a pass after an edit of the feature file skips reading
+/// them. Each bake gets copies (it edits them: the made-up ways join the OSM ways, the
+/// streets under short railway decks are dug into the terrain model). The lidar is kept
+/// for the window it was read for (a region's cut); a change of the OSM files or the
+/// window needs a new cache.
+#[derive(Default)]
+pub struct InputCache {
+    osm: std::sync::Mutex<Option<(Vec<input::Way>, Vec<input::Node>)>>,
+    lidar: std::sync::Mutex<Option<([f64; 4], String, String, input::Lidar)>>,
+}
+
+impl InputCache {
+    /// Forget what was read (the data folder changed).
+    pub fn clear(&self) {
+        *self.osm.lock().unwrap() = None;
+        *self.lidar.lock().unwrap() = None;
+    }
+
+    fn osm(&self, dir: &Path, frame: &LocalFrame) -> Result<(Vec<input::Way>, Vec<input::Node>), String> {
+        let mut g = self.osm.lock().unwrap();
+        if g.is_none() {
+            *g = Some(input::read_osm_all(dir, frame)?);
+        }
+        Ok(g.clone().unwrap())
+    }
+
+    fn lidar(&self, dir: &Path, frame: &LocalFrame, m: &input::Manifest) -> Result<input::Lidar, String> {
+        let mut g = self.lidar.lock().unwrap();
+        let fits = |c: &([f64; 4], String, String, input::Lidar)| c.0 == m.bbox && c.1 == m.dtm_dir && c.2 == m.dsm_dir;
+        if !g.as_ref().is_some_and(fits) {
+            *g = Some((m.bbox, m.dtm_dir.clone(), m.dsm_dir.clone(), input::read_lidar(dir, frame, m)?));
+        }
+        Ok(g.as_ref().unwrap().3.clone())
+    }
 }
 
 pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, String> {
@@ -525,7 +567,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
     let frame = LocalFrame { origin: m.origin_utm, zone: m.zone };
-    let (mut ways, mut nodes) = input::read_osm_all(dir, &frame)?;
+    let (mut ways, mut nodes) = match o.inputs {
+        Some(c) => c.osm(dir, &frame)?,
+        None => input::read_osm_all(dir, &frame)?,
+    };
     // The landmarks' made-up ways (Torre Selichente's drive), built as the spec's streets.
     let (feats, feats_from) = feature_file::for_bake(spec.name, o.features)?;
     eprintln!("m7-bake: hand-placed features from {feats_from}");
@@ -550,11 +595,16 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => (None, (0, 0)),
     };
     prog("reading the lidar");
-    let mut lidar = input::read_lidar(dir, &frame, &m)?;
+    let mut lidar = match o.inputs {
+        Some(c) => c.lidar(dir, &frame, &m)?,
+        None => input::read_lidar(dir, &frame, &m)?,
+    };
     // (Before anything reads the ground model: the streets under short railway decks.)
     let underpasses = {
-        let centres: Vec<(P2, f64)> = spec.areas.iter().map(|a| (frame.latlon_to_local(a.latlon[0], a.latlon[1]), a.radius + a.grow)).collect();
-        ground::rail_underpasses(&mut lidar.dtm, &ways, &|p| centres.iter().any(|(c, r)| line::dist(*c, p) < *r))
+        // (within reach of a place without an outline; inside the outline of one with it)
+        let centres: Vec<(P2, f64)> = spec.areas.iter().filter(|a| a.outline.drawn().is_empty()).map(|a| (frame.latlon_to_local(a.latlon[0], a.latlon[1]), a.radius + a.grow)).collect();
+        let outlined: Vec<network::AreaShape> = spec.areas.iter().filter(|a| !a.outline.drawn().is_empty()).map(|a| area_shape(&ways, &frame, a)).collect();
+        ground::rail_underpasses(&mut lidar.dtm, &ways, &|p| centres.iter().any(|(c, r)| line::dist(*c, p) < *r) || outlined.iter().any(|a| a.contains(p)))
     };
     let (dem, dsm, tiles) = (&lidar.dtm, lidar.dsm.as_ref(), &lidar.tiles);
     prog("reading the orthophotos");
@@ -721,19 +771,14 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let areas: Vec<network::AreaShape> = spec
         .areas
         .iter()
-        .map(|a| {
-            let c = frame.latlon_to_local(a.latlon[0], a.latlon[1]);
-            match a.outline {
-                spec::Outline::Residential => network::AreaShape::new(&ways, a.name, c, a.radius, a.grow),
-                spec::Outline::Circle => network::AreaShape::circle(a.name, c, a.radius, a.grow),
-            }
-        })
+        .map(|a| area_shape(&ways, &frame, a))
         .collect();
     for (a, sa) in areas.iter().zip(spec.areas) {
         let km2 = a.polys.iter().map(|(r, _)| features::area_ccw(r).abs()).sum::<f64>() / 1e6;
         report.push(match sa.outline {
             spec::Outline::Residential => format!("drivable area {}: {} landuse=residential polygons ({:.2} km2) grown by {:.0} m", a.name, a.polys.len(), km2, sa.grow),
             spec::Outline::Circle => format!("drivable area {}: a circle of {:.0} m round the place ({:.2} km2) grown by {:.0} m", a.name, sa.radius, km2, sa.grow),
+            spec::Outline::Drawn(p) => format!("drivable area {}: its drawn outline ({} points, {km2:.2} km2) grown by {:.0} m", a.name, p.len(), sa.grow),
         });
     }
     let arms: Vec<network::ArmEnds> = spec
@@ -861,7 +906,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                     st.nodes,
                     if st.nodes == 1 { "" } else { "s" },
                     st.min_vr,
-                    if st.trimmed[0] + st.trimmed[1] > 0.0 { format!(", dead end cut back {:.0} / {:.0} m (start / end) off a street it does not meet", st.trimmed[0], st.trimmed[1]) } else { String::new() },
+                    if st.trimmed[0] + st.trimmed[1] > 0.0 { format!(", ends cut back {:.0} / {:.0} m (start / end) off a street they do not meet, or a dead end past a pinch or off a wall", st.trimmed[0], st.trimmed[1]) } else { String::new() },
                     if st.walls.is_empty() { String::new() } else { format!(", {} wall{} ({:.0} m) against a street it passes at another height", st.walls.len(), if st.walls.len() == 1 { "" } else { "s" }, st.walls.iter().map(|w| line::length(&w.pts)).sum::<f64>()) }
                 ));
             }
@@ -1201,7 +1246,16 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     // the walls generated along them: one wall in one line), and streets over a lower
     // square: a wall at the step (as between two streets); in the junction patches each
     // side keeps its own level up to them (`junction::LevelWall`).
-    let squares = digitised_squares(&feats, &frame, dem);
+    let mut squares = digitised_squares(&feats, &frame, dem);
+    // (a region bake: only the squares reaching into its terrain; one elsewhere on the route
+    // would be paved over no lidar and change the order of the region's patches)
+    if let Some(r) = &o.region {
+        let b = r.grown(region::TERRAIN_MARGIN);
+        squares.retain(|q| {
+            let s = q.bbox();
+            s[0] <= b[2] && s[1] >= b[0] && s[2] <= b[3] && s[3] >= b[1]
+        });
+    }
     let mut level_walls: Vec<junction::LevelWall> = Vec::new();
     {
         let t = SceneTerrain::new(&scene);
@@ -1471,14 +1525,43 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => f64::NAN,
     };
     let ndsm: Option<&dyn Fn(f64, f64) -> f64> = if dsm.is_some() { Some(&ndsm_fn) } else { None };
-    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)));
+    // (A cathedral's towers and porch from the lidar first: the nave ends where they start.)
+    let (towers, tower_rep, cuts) = match ndsm {
+        Some(f) => features::cathedral_towers(&ways, &t, f),
+        None => (Vec::new(), Vec::new(), Vec::new()),
+    };
+    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
     report.extend(rep);
+    report.extend(tower_rep);
+    buildings.extend(towers);
     if let Some(d) = dsm {
         let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
         report.extend(rep);
         buildings.extend(more);
+        // (Only the areas drawn as an outline: a town whose blocks OSM leaves mostly empty.
+        // The villages of residential polygons keep their buildings as they were.)
+        for a in spec.areas.iter().filter(|a| !a.outline.drawn().is_empty()) {
+            let outline: Vec<P2> = a
+                .outline
+                .drawn()
+                .iter()
+                .map(|ll| frame.latlon_to_local(ll[0], ll[1]))
+                .collect();
+            let (more, rep) = features::town_blocks(
+                &t,
+                dem,
+                d,
+                a.name,
+                &outline,
+                &scene.cover,
+                &buildings,
+                &avoid,
+            );
+            report.extend(rep);
+            buildings.extend(more);
+        }
     }
-    let (mut osm_walls, rep) = features::osm_walls(&ways, &t);
+    let (mut osm_walls, rep) = features::osm_walls(&ways, &t, &feats.wall_heights);
     report.extend(rep);
     if let Some(lm) = lm {
         report.push(landmarks::castle_walls(&mut osm_walls));
@@ -1586,6 +1669,19 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     if let Some(lm) = lm {
         report.extend(landmarks::conifers(lm, &t, &mut trees, &buildings, &scene.railway));
         report.push(landmarks::station_palm(&t, &mut trees));
+    }
+    {
+        let (more, palms, line) = cefalu::duomo_terrace(&t);
+        if !line.is_empty() {
+            report.push(line);
+        }
+        walls.extend(more);
+        trees.extend(palms);
+        let (more, line) = cefalu::lungomare_trees(&t);
+        if !line.is_empty() {
+            report.push(line);
+        }
+        trees.extend(more);
     }
     scene.buildings = buildings;
     walls.extend(portal_walls);
@@ -1733,6 +1829,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let (zebras, rep) = features::zebras(&nodes, &ways, &t);
         report.extend(rep);
         scene.paint.extend(zebras);
+        // (on the scene as it now stands: its streets, squares, walls and buildings)
+        let (signs, rep) = features::no_exit_signs(&scene, &SceneTerrain::new(&scene), o.region.as_ref().map(|r| r.bbox));
+        report.extend(rep);
+        scene.props.extend(signs);
     }
     for p in &scene.places {
         report.push(format!("place: {} ({}) at s = {:.0} m ({:.1} km from the west barrier)", p.name, p.kind, p.s, (p.s - b0) / 1000.0));
@@ -1942,4 +2042,23 @@ fn digitised_walls(feats: &feature_file::Features, frame: &crate::geo::LocalFram
         walls.push(Wall { pts, foot, top: j.top.to_vec(), thick: j.width, kind: wall::PARAPET });
     }
     rep
+}
+
+/// The shape of a drivable area of the spec (`spec::Area`) in the local frame.
+fn area_shape(
+    ways: &[input::Way],
+    frame: &crate::geo::LocalFrame,
+    a: &spec::Area,
+) -> network::AreaShape {
+    let c = frame.latlon_to_local(a.latlon[0], a.latlon[1]);
+    if let spec::Outline::Circle = a.outline {
+        return network::AreaShape::circle(a.name, c, a.radius, a.grow);
+    }
+    let outline: Vec<P2> = a
+        .outline
+        .drawn()
+        .iter()
+        .map(|p| frame.latlon_to_local(p[0], p[1]))
+        .collect();
+    network::AreaShape::new(ways, a.name, c, a.radius, a.grow, &outline)
 }

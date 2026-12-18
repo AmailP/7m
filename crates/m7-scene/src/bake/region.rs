@@ -44,20 +44,21 @@ impl Region {
 }
 
 /// Parse `--region` for a scene: a preset name of the spec, or `X0,Z0,X1,Z1` [m].
+/// A preset is written under its own scene name, a box under `Spec::region_scene`.
 pub fn parse(arg: &str, spec: &super::spec::Spec) -> Result<Region, String> {
-    let Some(name) = spec.region_scene else {
-        return Err(format!("scene {} has no region scene name (spec::Spec::region_scene)", spec.name));
-    };
-    let bbox = if let Some((_, b)) = spec.regions.iter().find(|(n, _)| *n == arg) {
-        *b
+    let (name, bbox) = if let Some(r) = spec.regions.iter().find(|r| r.name == arg) {
+        (r.scene, r.bbox)
     } else {
         let v: Vec<f64> = arg.split(',').map(|s| s.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| {
-            format!("--region {arg}: not a preset ({}) nor X0,Z0,X1,Z1 in scene metres", spec.regions.iter().map(|r| r.0).collect::<Vec<_>>().join(", "))
+            format!("--region {arg}: not a preset ({}) nor X0,Z0,X1,Z1 in scene metres", spec.regions.iter().map(|r| r.name).collect::<Vec<_>>().join(", "))
         })?;
         if v.len() != 4 {
             return Err(format!("--region {arg}: need four numbers X0,Z0,X1,Z1"));
         }
-        [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])]
+        let Some(name) = spec.region_scene else {
+            return Err(format!("scene {} has no region scene name for a box (spec::Spec::region_scene)", spec.name));
+        };
+        (name, [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
     };
     if bbox[2] - bbox[0] < 50.0 || bbox[3] - bbox[1] < 50.0 {
         return Err(format!("--region {arg}: the box must be at least 50 m each way"));
@@ -295,6 +296,9 @@ mod tests {
         assert_eq!(r.name, "tusa-village");
         assert_eq!(r.bbox, [9450.0, 950.0, 11000.0, 1750.0]);
         assert!(r.title.contains("REGION BAKE"));
+        // Each preset under its own scene name; a box under the spec's.
+        assert_eq!(parse("cefalu", &spec::TUSA_CEFALU).unwrap().name, "cefalu-town");
+        assert_eq!(parse("10400,1200,10900,1500", &spec::TUSA_CEFALU).unwrap().name, "tusa-village");
         // Corners in either order.
         assert_eq!(parse("10900,1500,10400,1200", &spec::TUSA_CEFALU).unwrap().bbox, [10400.0, 1200.0, 10900.0, 1500.0]);
         assert!(parse("castle", &spec::TUSA_CEFALU).unwrap_err().contains("village"));
@@ -303,6 +307,10 @@ mod tests {
         // A scene without region bakes.
         let none = spec::Spec { region_scene: None, regions: &[], ..spec::TUSA_CEFALU };
         assert!(parse("village", &none).is_err());
+        // Presets but no scene name for a box.
+        let presets_only = spec::Spec { region_scene: None, ..spec::TUSA_CEFALU };
+        assert!(parse("cefalu", &presets_only).is_ok());
+        assert!(parse("10400,1200,10900,1500", &presets_only).is_err());
     }
 
     #[test]

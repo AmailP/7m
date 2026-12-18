@@ -2748,12 +2748,15 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   420 m, 32 m beyond, each piece as coarse as its bound (0.5 m in road pieces, 1.5 m
   elsewhere) lets it ("Terrain resolution" below), no terrain triangles whose corners lie
   1 m or more inside a formation or paving, no skirts on piece edges inside a chunk whose
-  neighbour is no coarser; junction surfaces every third raster node (1.5 m); the road
+  neighbour is no coarser; junction surfaces every sixth raster node (3 m; every
+  third, 1.5 m, in a 3 m block a retaining wall's cut reaches); the road
   ribbon over two samples where the cross-section, the surface and the level do not
   change; 3-sided trunks and 2-ring crowns; windows without shutters; flat wall tops; the
   far field's 64 m cells only within 3 km and 1 km cells beyond; the load radius 400 m and
-  explicit ranges (trees 200 m, buildings and walls 350 m, props 80 m). Castel di Tusa at
-  `low`: 268 k at worst; Cefalù about 214 k; the open road 150-250 k.
+  explicit ranges (trees 200 m, buildings and walls 200 m, props 80 m, the rest 350 m). At `low` the
+  worst view (`low_quality_budget`, the 23 k of the far field and the car included) is
+  317 k in Cefalù on the released scenes and 343 k in Cefalù's old town with its streets
+  (full bake of 2026-12-17); the open road 150-250 k.
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -2816,7 +2819,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   its own thread) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
   draws and the 360 k limit, and prints every kilometre over the 300 k target: only
-  Cefalù at km 26-27, by 42-46 k. Not done: indexed
+  Cefalù at km 26-27, by 42-46 k. Cefalù's streets (full bake of 2026-12-17) took the
+  worst view to 429 k; `low`'s junction paving on a 3 m grid instead of 1.5 m and its
+  buildings and walls drawn to 200 m instead of 350 m brought it to 343 k (317 k on the
+  released scenes). Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that
   needed them).
@@ -3589,13 +3595,39 @@ reach of the side roads).
 `bake::network::links` takes the spec's areas (`network::AreaShape`): street-class ways
 inside them, and the ones sharing a node with those, become links; edges inside an area
 cost nothing in the route-distance Dijkstra, so their streets are not cut at the reach,
-and a street leaving the area ends at its next junction or the reach. `bake::street`
+and a street leaving the area ends at its next junction or the reach; a single edge
+outside the area running between two nodes of kept streets is kept too, so two streets
+leaving the area (or a street named in the spec) are not left a gap apart (Castel di
+Tusa's station lane, the end of Cefalù's Via Antonio Gramsci; a stretch split in two, at
+a node of another way in the network or mapped as two ways, or one reaching only streets
+the first pass did not take, stays out). Two one-way edges are chained into one ribbon
+only where one arrives at the node and the other leaves it (Via Antonio Gramsci and Via
+Luigi Pirandello both leave one junction and stay two ribbons). `bake::street`
 builds each one: a tighter profile (`PROFILE_STREET`, grades up to 35 %, vertical
 curves no tighter than 25 m), pinned to the ribbons before it; widths per metre from
 the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against
 the OSM footprints (rays and outline points each side, 10 cm clearance plus a 25 cm
 verge), the inner side limited to 0.7 of the bend radius so a ruled quad never folds;
-kerbed pavements where 0.9-1.8 m are left to a facade within 4 m. The cross-section
+kerbed pavements where 0.9-1.8 m are left to a facade within 4 m. A line drawn along a
+wall (a few centimetres inside it, or its outline points either side of it) counts the
+wall on the side the footprint lies, so the carriageway moves off it into the room the
+other side has (Cefalù's Via Giovanni XXIII). A dead end (no other street's junction
+node within 3 m, on no earlier road's formation) is cut back past the last place in its
+half of the street where the façades stand closer than the narrowest street (2.5 m:
+nothing a car could reach lies beyond; Cefalù's Vicolo Macello), and one that stops at a
+house's wall until the wall is 1.45 m ahead. A dead end left with less than 45 m² of
+free paving in a 7 m disc round its last 3 m (`bake::dead_end`: room for a three-point
+turn in a 5 m x 9 m bay, an estimate) stays drivable and gets a no-exit sign
+(`prop::NO_EXIT`, its `value` the street) at its mouth, on the right going in: walking
+back from the dead end, once 2 m clear of every other road's formation, the first point
+within 1 m of one (else the end of its open stretch), no further in than half-way; off
+the verge, or on it where a house, a wall or another road takes that place. A region
+bake signs only the ends inside its box (its cut streets are not dead ends). Cefalù's old
+town has 11, the narrowest Via Pierre at 1.62 m at a corner (the lanes signed so are held
+to 1.6 m, the other streets to 2.2 m). A passage through a building
+(`tunnel=building_passage`) is no street, though cars may use it: no opening is drawn in
+the house (Cefalù's Via Pierre, permit holders only, 3 m headroom; the lane beyond it
+starts at the wall). The cross-section
 (`terrain::Lateral`) adds the kerb (`KERB_UP` 0.12 m over a `KERB_CHAMFER` 3 cm
 smoothstep) beyond the asphalt on a kerbed side, the junction raster carries a kerb
 layer added outside the paved edge, and `Surface::Stone` / `Surface::Pavement` give the
@@ -3833,13 +3865,16 @@ wheels against the paving's edge; cost the length (reversing 1.2 times), 2 m per
 of direction; time-boxed to 0.8 s; the older beam search is the fallback. The tightest
 turn, Via Tusa downhill round the end of the wall at (9896, 1291) (about 160 degrees in
 a 3.0-3.5 m lane), takes five reversing legs. Shaped ground (an embankment's, not the
-lidar's) left steeper than 60 degrees within 10 m of a village street gets a retaining
-wall along the face (`bake/steep.rs`, tops in 1 m lifts), and two village retaining
-walls whose ends face each other across up to 25 m of high ground beside a street are
-joined (the corner of a junction cut into the hill, e.g. Via Padre Pio's start); only
-beside the streets of the village areas and the spec's named streets (steps of one face
-at one station share a wall, faces one beyond the other get one each) and never within 6 m of a main road's asphalt
-(its own walls leave their gaps for the drives off it). In a street junction, where the
+lidar's) left steeper than 60 degrees within 10 m of a street gets a retaining wall
+along the face (`bake/steep.rs`, tops in 1 m lifts; steps of one face at one station
+share a wall, faces one beyond the other get one each), and two village retaining walls
+whose ends face each other across up to 25 m of high ground beside a street are joined
+(the corner of a junction cut into the hill, e.g. Via Padre Pio's start). The faces are
+searched beside every street (Via dei Mulini's bank down to the railway's ballast lies
+past Cefalù's outline), the joined ends only beside the streets of the village areas and
+the spec's named streets; the joined ends, and outside the village areas the faces too,
+never within 6 m of a main road's asphalt (its own walls leave their gaps for the drives
+off it). In a street junction, where the
 blend of the ribbons' design heights rises more than 0.5 m per metre between neighbouring
 cells, the patch smooths it over that distance (`junction::JUMP`), except on and within
 2 m of a main road's asphalt, whose surface stays as designed.
@@ -3913,8 +3948,8 @@ position, so the result does not depend on the order chunks are built in.
   vehicles whose centre lies in the chunk, transformed, to two layers that are their own
   draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
   range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is two boxes (body
-  and cabin, 24 triangles) in the buildings' group instead: no draw call of its own, and
-  the low budget keeps its margin.
+  and cabin, 24 triangles) in the buildings' group instead, drawn to that group's 200 m:
+  no draw call of its own, and the low budget keeps its margin.
 - *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
   its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,

@@ -24,6 +24,7 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
                     scene,
                     terrain,
                     path,
+                    modified: None,
                 }))
             })?;
         let sh = Arc::new(road_view::shared(&road.terrain, &road.scene));
@@ -1128,9 +1129,12 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
-/// 360 k; the worst view is in Cefalù, about 345.5 k at s 27 028 towards Tusa). The target
-/// (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre over it is
-/// printed with its margin (only Cefalù, km 26-27). The bench's drive (`BENCH_DRIVE`) is
+/// 360 k). With `low`'s 3 m junction grid and 200 m buildings: the released pack of scenes-2
+/// 317 k at worst, in Cefalù (s 27 028 towards Tusa); the full bake of 2026-12-17 with
+/// Cefalù's streets 343 k, in its old town (s 3 140 towards Cefalù: road 0 is numbered from
+/// Cefalù's end in that bake). The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not
+/// asserted: every kilometre over it is printed with its margin (in that bake Cefalù at
+/// km 3-4 and Castel di Tusa at km 26-27). The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
 /// low_quality_budget -- --nocapture` prints the worst of every kilometre.
 #[test]
@@ -1482,8 +1486,10 @@ fn drawn_ground_is_never_over_the_physics_ground() {
         // more than 1 cm whatever the lattice, as built before as well: count, worst; not
         // asserted)
         let mut float = [(0usize, 0.0f64); 2];
-        // (the earth behind walls: points checked, the most over the felt ground)
+        // (the earth behind walls: points checked, the most over the felt ground, points
+        // skipped by an edge, the largest tolerance used)
         let mut earth = (0usize, f64::NEG_INFINITY);
+        let mut earth_skip = (0usize, 0.0f64);
         let names = [
             "trees",
             "tuft ground points",
@@ -1617,11 +1623,36 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                             (q[0][1] + q[1][1] + q[2][1]) / 3.0,
                             (q[0][2] + q[1][2] + q[2][2]) / 3.0,
                         ];
+                        // (a point closer to the triangle's edge in plan than twice the f32
+                        // rounding of its vertices is skipped, only in a sliver (the points
+                        // are taken further in, below): the drawn vertices are world f32,
+                        // one step 0.98 mm between 8 and 16 km from the origin, so
+                        // rounded by up to 0.5 mm an axis, about 0.7 mm in plan; the scene
+                        // lies within 14 km, and past 16 km these figures double. In a
+                        // sliver such a point may fall off the felt triangle: at a terrace
+                        // wall's sharp corner in Cefalù, x -10566.5 z -616.2, a sliver
+                        // 0.4 mm wide 1 cm from its corner, over the ground beyond the
+                        // wall's end)
+                        let edge = |p: &[f64; 3]| {
+                            (0..3)
+                                .map(|j| {
+                                    let (a, b) = (q[j], q[(j + 1) % 3]);
+                                    let (ex, ez) = (b[0] - a[0], b[2] - a[2]);
+                                    let l = ex.hypot(ez).max(1e-12);
+                                    ((p[0] - a[0]) * ez - (p[2] - a[2]) * ex).abs() / l
+                                })
+                                .fold(f64::INFINITY, f64::min)
+                        };
+                        // (the centroid, and a point 1 cm from each corner towards it, or
+                        // further in where that point would lie within 2.5 mm of an edge:
+                        // the distance to the two edges through the corner grows along the
+                        // way in to the centroid's)
+                        let ec = edge(&c);
                         let mut pts = vec![c];
                         for v in q {
                             let d = (c[0] - v[0]).hypot(c[2] - v[2]);
-                            if d > 0.02 {
-                                let k = 0.01 / d;
+                            let k = (0.01 / d.max(1e-12)).max(2.5e-3 / ec.max(1e-12));
+                            if d > 0.02 && k < 1.0 {
                                 pts.push([
                                     v[0] + k * (c[0] - v[0]),
                                     v[1] + k * (c[1] - v[1]),
@@ -1629,14 +1660,36 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                                 ]);
                             }
                         }
+                        let slope = {
+                            let (u, v) = (
+                                [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]],
+                                [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]],
+                            );
+                            let n = [
+                                u[1] * v[2] - u[2] * v[1],
+                                u[2] * v[0] - u[0] * v[2],
+                                u[0] * v[1] - u[1] * v[0],
+                            ];
+                            n[0].hypot(n[2]) / n[1].abs().max(1e-12)
+                        };
+                        // (at most 5 cm: a strip drawn off its felt surface stood 0.8-1.9 m
+                        // over it, `backfill`'s module notes)
+                        let tol = (5e-3 + 1e-3 * slope).min(0.05);
+                        earth_skip.1 = earth_skip.1.max(tol);
+                        let n = pts.len();
+                        let pts: Vec<[f64; 3]> =
+                            pts.into_iter().filter(|p| edge(p) >= 2e-3).collect();
+                        earth_skip.0 += n - pts.len();
                         for p in pts {
                             let over = p[1] - t.height_near(p[0], p[2], p[1] + 0.05);
                             earth.0 += 1;
                             earth.1 = earth.1.max(over);
-                            // (5 mm: the vertices are f32 world positions, about 1 mm at
-                            // 10 km, on strips up to about 2:1 steep)
+                            // (5 mm: the vertices' plan rounding, under 1 mm, on strips up
+                            // to about 2:1 steep; on a steeper triangle 1 mm in plan times
+                            // its slope: a sliver 1 cm wide at a terrace wall's corner in
+                            // Cefalù, x -9193.5 z -1021.0, drawn 6 mm over)
                             assert!(
-                                over < 5e-3,
+                                over < tol,
                                 "low {low}: earth behind a wall drawn {over:.3} m over the felt ground at ({:.2}, {:.2}, {:.2})",
                                 p[0],
                                 p[1],
@@ -1851,7 +1904,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     continue;
                 }
                 let mut b1 = MeshBuilder::new();
-                crate::scenery_view::building_mesh(&mut b1, b, 0, None, t, &below);
+                crate::scenery_view::building_mesh(&mut b1, b, 0, None, t, &below, false);
                 for p in m7_scene::bake::features::shelter_posts(b) {
                     if !in_chunk(p[0], p[1]) {
                         continue;
@@ -1901,8 +1954,8 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             float[0].0, float[0].1, float[1].0, float[1].1
         );
         eprintln!(
-            "  earth behind walls: {} points checked, at most {:.4} m over the felt ground",
-            earth.0, earth.1
+            "  earth behind walls: {} points checked, at most {:.4} m over the felt ground ({} skipped by an edge, tolerance up to {:.4} m)",
+            earth.0, earth.1, earth_skip.0, earth_skip.1
         );
         assert!(earth.0 > 1000, "{} points of earth behind walls", earth.0);
         // (full geometry draws few pieces coarser than 2 m, and few trees stand on them)

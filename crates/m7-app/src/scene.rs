@@ -5,7 +5,7 @@
 
 use m7_scene::{Scene, SceneTerrain};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SceneId {
@@ -15,13 +15,16 @@ pub enum SceneId {
     /// A region bake of Tusa - Cefalu (`m7-bake --region village`: the village of Castel
     /// di Tusa only, for quick map edits; not in the shipped scenes).
     TusaVillage,
+    /// A region bake of Tusa - Cefalu (`m7-bake --region cefalu`: the drivable streets of
+    /// Cefal\u{f9} only, for quick map edits; not in the shipped scenes).
+    CefaluTown,
     /// The Busa between Riva del Garda and Arco (the SS45bis).
     Busa,
 }
 
 impl SceneId {
     /// Every scene, in the order the N key cycles through them.
-    pub const ALL: [SceneId; 4] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::Busa];
+    pub const ALL: [SceneId; 5] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::CefaluTown, SceneId::Busa];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
@@ -31,6 +34,7 @@ impl SceneId {
             SceneId::Lot => "lot",
             SceneId::TusaCefalu => "tusa-cefalu",
             SceneId::TusaVillage => "tusa-village",
+            SceneId::CefaluTown => "cefalu-town",
             SceneId::Busa => "busa",
         }
     }
@@ -39,6 +43,7 @@ impl SceneId {
             SceneId::Lot => "parking lot",
             SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
+            SceneId::CefaluTown => "Cefal\u{f9} town (region bake)",
             SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
         }
     }
@@ -71,6 +76,9 @@ pub struct RoadScene {
     pub scene: Scene,
     pub terrain: Arc<SceneTerrain>,
     pub path: PathBuf,
+    /// The file's modification time when it was read (`--watch-scene` reads a newer one;
+    /// none in the browser).
+    pub modified: Option<std::time::SystemTime>,
 }
 
 /// Where a baked scene file may be: `$M7_SCENES/`, `./assets/scenes/`, `assets/scenes/`
@@ -113,34 +121,52 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
     Ok(scene.places.into_iter().map(|p| p.name).collect())
 }
 
-/// A road scene, loaded once (later calls return the same result).
-pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
-    static CACHE: OnceLock<[OnceLock<Result<Arc<RoadScene>, String>>; SceneId::ALL.len()]> = OnceLock::new();
+/// The loaded road scenes, one slot per scene: filled on first use, replaced by `replace`
+/// (`--watch-scene`).
+fn cache(id: SceneId) -> &'static Mutex<Option<Result<Arc<RoadScene>, String>>> {
+    static CACHE: OnceLock<[Mutex<Option<Result<Arc<RoadScene>, String>>>; SceneId::ALL.len()]> = OnceLock::new();
     let caches = CACHE.get_or_init(Default::default);
-    let i = SceneId::ALL.iter().position(|&s| s == id).unwrap_or(0);
-    caches[i]
-        .get_or_init(|| {
-            let Some(file) = id.file() else { return Err("the parking lot is not a road scene".into()) };
-            #[cfg(target_arch = "wasm32")]
-            return web_bytes::load(id, &file);
-            #[allow(unreachable_code)]
-            let cands = candidates(&file);
-            let Some(path) = cands.iter().find(|p| p.is_file()) else {
-                return Err(format!(
-                    "{} scene not baked ({file} not found). Bake it from the map data with `cargo run --release -p m7-scene --bin m7-bake -- --scene {}` (see docs/real-roads.md)",
-                    id.key(),
-                    id.key()
-                ));
-            };
-            let t0 = bevy::platform::time::Instant::now();
-            let scene = Scene::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let t1 = t0.elapsed().as_secs_f64();
-            let terrain = Arc::new(SceneTerrain::new(&scene));
-        terrain.warm();
-            eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
-            Ok(Arc::new(RoadScene { scene, terrain, path: path.clone() }))
-        })
-        .clone()
+    &caches[SceneId::ALL.iter().position(|&s| s == id).unwrap_or(0)]
+}
+
+/// A road scene, loaded once (later calls return the same result, until `replace`).
+pub fn road(id: SceneId) -> Result<Arc<RoadScene>, String> {
+    // (held while loading: two callers never read the file twice)
+    let mut slot = cache(id).lock().unwrap_or_else(|e| e.into_inner());
+    slot.get_or_insert_with(|| read(id)).clone()
+}
+
+/// Read a road scene from its file now and build its physics surface (not cached: see
+/// `replace`).
+pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
+    let Some(file) = id.file() else { return Err("the parking lot is not a road scene".into()) };
+    #[cfg(target_arch = "wasm32")]
+    return web_bytes::load(id, &file);
+    #[allow(unreachable_code)]
+    let cands = candidates(&file);
+    let Some(path) = cands.iter().find(|p| p.is_file()) else {
+        return Err(format!(
+            "{} scene not baked ({file} not found). Bake it from the map data with `cargo run --release -p m7-scene --bin m7-bake -- --scene {}` (see docs/real-roads.md)",
+            id.key(),
+            id.key()
+        ));
+    };
+    let t0 = bevy::platform::time::Instant::now();
+    // (taken before the read: a file replaced while it is read is read again)
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let scene = Scene::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let t1 = t0.elapsed().as_secs_f64();
+    let terrain = Arc::new(SceneTerrain::new(&scene));
+    terrain.warm();
+    eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
+    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), modified }))
+}
+
+/// Make `road` the scene `id` from now on (a scene read again after its file changed:
+/// `--watch-scene`). Whoever holds the old one keeps it until they ask again.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub fn replace(id: SceneId, road: Arc<RoadScene>) {
+    *cache(id).lock().unwrap_or_else(|e| e.into_inner()) = Some(Ok(road));
 }
 
 /// The web build: scene files are downloaded by the page before the game starts
@@ -178,7 +204,7 @@ pub mod web_bytes {
         let terrain = Arc::new(SceneTerrain::new(&scene));
         terrain.warm();
         bevy::log::info!("scene {}: read in {:.2} s, physics surface built in {:.2} s", id.key(), t1, t0.elapsed().as_secs_f64() - t1);
-        Ok(Arc::new(RoadScene { scene, terrain, path }))
+        Ok(Arc::new(RoadScene { scene, terrain, path, modified: None }))
     }
 }
 
