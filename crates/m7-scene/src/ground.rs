@@ -5,8 +5,10 @@
 //! down to the ground, the sleepers and the rails, along every line of `Scene::railway`
 //! (the track on the ground and on its bridges; the lines stop at the tunnels). The game
 //! draws these triangles (`m7-app`, `road_view`) and the wheels feel them: `SceneTerrain`
-//! takes the higher of its own model and the set where the level it picks is the ground
-//! (as it does with the earth behind walls, `backfill`).
+//! takes the higher of the level its own model picks and the set's highest ground at or
+//! under the asking height plus its level margin (so the road under a rail bridge is not
+//! felt as the bed over it). At a level crossing the bed is held to the road's asphalt
+//! (`XING_PROUD`).
 //!
 //! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
 //! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same

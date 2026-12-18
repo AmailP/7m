@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The coast road (Castel di Tusa to Cefalù): the railway is felt as it is drawn. A car on
+  the track rides on the ballast, the sleepers and the rails (before, it sank into them
+  and stood on the ground under the bed), climbs the bank's sides and stands on the rail
+  bridges' beds; under a rail bridge the road is felt, not the bed over it. The bed is
+  made once as triangles and the same triangles are drawn and felt. At the level
+  crossings the rails stand at most 2 cm over the asphalt (up to 13 cm before, where the
+  road's crossfall left it lower). Everything on the track grips like ballast.
 - Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
   retaining walls. The ground was cut along a wall's line carried on for metres past the
   wall's bends and ends, and at a bend the side of the wall a point stood on was left to

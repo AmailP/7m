@@ -468,6 +468,14 @@ The ground is dry; wet ground (grass turning to a soft wet loam, softer loam els
 deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
 settings.
 
+The railway beside the coast road (Castel di Tusa to Cefalù) can be driven on: the car
+rides on the ballast, the sleepers and the rails as they are drawn (the sleepers stand 4
+cm over the ballast, the rails 16 cm), up the bank's sides and over the rail bridges'
+beds. Everything there grips like ballast (the rails and sleepers have no grip of their
+own yet). Under a rail bridge the road is the road, not the bed over it. At a level
+crossing the rails stand at most 2 cm over the asphalt. The station platforms are still
+drawn only.
+
 ### What you hear and see off the asphalt
 
 Each wheel sounds and marks the ground under it, so you can hear and see which wheels
