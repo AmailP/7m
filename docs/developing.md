@@ -296,7 +296,10 @@ drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sle
 sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
 the felt ramp (4 to 15 cm). `crates/m7-scene/examples/lookup_bench.rs` times the
 physics' height lookup along every road with and without the railway's bed
-(`SceneTerrain::without_ground_set`) and prints the points where the two differ.
+(`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
+busy machine its figures move by a few nanoseconds from run to run: compare runs taken
+one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
+instructions retired).
 
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.

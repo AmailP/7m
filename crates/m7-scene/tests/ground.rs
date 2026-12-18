@@ -9,7 +9,8 @@ use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    key_of, Key, Part, BALLAST_TOP, CHUNK, RAIL_OFF, RAIL_TOP, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    key_of, Key, Part, BALLAST_TOP, CHUNK, RAIL_OFF, RAIL_TOP, REACH, SLEEPER_TOP, XING_HOLD,
+    XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -144,15 +145,17 @@ fn every_segment_in_every_chunk_it_reaches() {
             for (p, _) in &buf {
                 n += 1;
                 for q in p {
-                    // (within 3 m of the segment)
+                    // (within REACH of the segment, and in a cell the coarse map marks:
+                    // the triangle, convex, lies within REACH of it too)
                     let d = [b[0] - a[0], b[2] - a[2]];
                     let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
                     let u = (((q[0] - a[0]) * d[0] + (q[2] - a[2]) * d[1]) / l2).clamp(0.0, 1.0);
                     let e = (q[0] - a[0] - u * d[0]).hypot(q[2] - a[2] - u * d[1]);
                     assert!(
-                        e <= 3.0,
+                        e <= REACH,
                         "line {li} segment {si}: a corner {e:.2} m from it"
                     );
+                    assert!(sets.marked(q[0], q[2]), "line {li} segment {si}: unmarked");
                     let k = key_of(q[0], q[2]);
                     assert!(
                         per.get(&k).is_some_and(|c| c.0.contains(&bits(p))),
@@ -790,6 +793,56 @@ fn lines_meeting_end_to_end() {
     println!(
         "{n} joints between {} lines; the nearest two ends of different lines {nearest:.1} m apart",
         lines.len()
+    );
+}
+
+/// `top` with the coarse map's check (`GroundSets::marked`) and without it (the chunks'
+/// own index only) give the same bits on a dense raster over every chunk the track
+/// reaches (every 0.25 m, off the cell lines, plus the blocks' and chunks' border lines,
+/// on them and 1e-9 m either side), under four heights. (The map holds every corner of
+/// every triangle: `every_segment_in_every_chunk_it_reaches`.)
+#[test]
+fn the_coarse_map_changes_nothing() {
+    let Some((_, t)) = scene() else { return };
+    let g = t.ground_sets();
+    let (mut n, mut hits) = (0usize, 0usize);
+    let mut check = |x: f64, z: f64| {
+        for ymax in [f64::INFINITY, 0.0, 20.0, 60.0] {
+            let (a, b) = (
+                g.top_with(t, x, z, ymax, true),
+                g.top_with(t, x, z, ymax, false),
+            );
+            let key = |v: Option<(f64, Part)>| v.map(|(y, p)| (y.to_bits(), p));
+            assert_eq!(key(a), key(b), "({x}, {z}) under {ymax}");
+            n += 1;
+            hits += a.is_some() as usize;
+        }
+    };
+    for k in g.keys() {
+        let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+        let m = (CHUNK / 0.25) as usize;
+        for j in 0..m {
+            for i in 0..m {
+                check(x0 + 0.25 * i as f64 + 0.0713, z0 + 0.25 * j as f64 + 0.1291);
+            }
+        }
+        // (the borders of the 8 m blocks and the chunk, on them and just short of them)
+        for b in 0..=32 {
+            let e = 8.0 * b as f64;
+            for u in 0..(CHUNK as usize * 2) {
+                let v = 0.5 * u as f64 + 0.17;
+                for d in [0.0, -1e-9, 1e-9] {
+                    check(x0 + e + d, z0 + v);
+                    check(x0 + v, z0 + e + d);
+                }
+            }
+        }
+    }
+    let (cells, blocks) = g.marked_counts();
+    println!(
+        "{n} lookups agree, {hits} on the bed; the map marks {cells} cells in {blocks} blocks ({:.1} % of the {} chunks' area)",
+        100.0 * cells as f64 / (g.keys().len() as f64 * CHUNK * CHUNK),
+        g.keys().len()
     );
 }
 

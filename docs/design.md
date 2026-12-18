@@ -2946,13 +2946,15 @@ reach of the side roads).
   to end in the scene (the nearest ends of different lines are 9.8 m apart), so no joint
   leaves a slot between two end ramps. A chunk holds every triangle of the segments that
   reach it, in 1 m cells in 8 x 8 blocks, and is built the first time anything asks for
-  it (the picture's workers or a wheel): the same bits whichever thread asks first and
-  whatever the road roughness setting is then (it is built from the model without the
-  roughness, `SceneTerrain::smooth`; tests: built in any order and from two threads,
-  with the roughness off and on, both sides of a chunk border). The picture draws each
-  triangle once, in the chunk its segment starts in (`road_view::rail_bed`; ballast,
-  banks and rails on layer 2, the sleepers on layer 6); `low` leaves out the bank's
-  sides and the sleepers' steep sides.
+  it (the picture's workers, or a wheel in a cell the bed may lie in): the same bits
+  whichever thread asks first and whatever the road roughness setting is then (it is
+  built from the model without the roughness: the few terrain functions it asks,
+  `ground_at_with` and `crossing_road_with`, take the roughness scale as an argument,
+  0 here, and pass it down to where the roughness is added; tests: built in any order
+  and from two threads, with the roughness off and on, both sides of a chunk border).
+  The picture draws each triangle once, in the chunk its segment starts in
+  (`road_view::rail_bed`; ballast, banks and rails on layer 2, the sleepers on layer
+  6); `low` leaves out the bank's sides and the sleepers' steep sides.
   - *Felt.* The wheels' level (`SceneTerrain::level_height`, and `surface_near` for
     their grip) is the higher of the model's level and the set's highest ground at or
     under the asking height + 0.6 m (`LEVEL_MARGIN`): a car on a rail bridge rides on its
@@ -2997,6 +2999,21 @@ reach of the side roads).
     0.6 m over the felt bed beside the track), the rail bridges' and viaducts' own
     surfaces, the overhead line (drawn only). `drawn_against_felt_survey` (ignored)
     measures the rest.
+  - *Lookup.* Before any chunk, a coarse map made from the segments alone says where
+    the bed may lie: the 1 m cells whose centre is within 3 m (the bed's reach from its
+    segment) plus half a cell's diagonal and 5 cm of a segment, 150 410 cells, 2.4 % of
+    the chunks the track reaches; kept as one bit per 8 m block over those chunks and a
+    64-bit mask of cells for each of the 4 732 marked blocks. A lookup outside a marked
+    cell (along every road, all but 474 of the 130 914 points `lookup_bench` asks at)
+    reads a bit or two of it and nothing of the chunks, and builds none. Tests
+    `every_segment_in_every_chunk_it_reaches` (every corner of every triangle within the bed's reach of its segment and in a
+    marked cell) and `the_coarse_map_changes_nothing` (446 million lookups on a 0.25 m
+    raster over every chunk, the blocks' borders and points 1e-9 m either side of them,
+    under four heights: the same bits with and without the map). Cost, measured with
+    `lookup_bench` on a busy machine: about 71 ns a lookup with the set against 69 for
+    the model alone; counted in instructions retired (which do not depend on the
+    machine's load), a point with no bed near takes about 1 261 against 1 243 for the
+    model alone, 1.4 % more.
   - *Size.* 602 827 triangles in the 97 chunks the track reaches, 92.4 MB when all are
     built (about 0.95 MB a chunk: a triangle is 80 bytes, its corners as f64, plus the
     cells' lists); building all of them takes about 20 ms on one core. Corners as f32

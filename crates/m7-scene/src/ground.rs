@@ -136,9 +136,11 @@ pub const XING_HOLD: f64 = 2.0 * XING_PIECE;
 /// How far from a segment its bed reaches in plan [m]: the shoulders' foot 2.6 m, the
 /// bank's ramp 1 cm, a sleeper's corner 0.14 m along past the segment's end, mitring at
 /// the sharpest bend (0.036 rad: 0.04 %); rounded up.
-const REACH: f64 = 3.0;
+pub const REACH: f64 = 3.0;
 /// 1 m cells in blocks of 8 x 8 (as the earth behind walls is indexed, `backfill`).
 const CELL: f64 = 1.0;
+// (`GroundSets::marked` takes a cell's index from metres)
+const _: () = assert!(CELL == 1.0);
 const SUB: usize = 8;
 const NB: usize = (CHUNK / CELL) as usize / SUB;
 
@@ -689,12 +691,7 @@ impl GroundChunk {
     /// Highest ground at or under `ymax` at (x, z) (a point in the chunk), with its part.
     #[inline]
     pub fn top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, Part)> {
-        let n = NB * SUB;
-        let (fx, fz) = ((x - self.x0) / CELL, (z - self.z0) / CELL);
-        if !(fx >= 0.0 && fz >= 0.0 && fx < n as f64 + 1e-9 && fz < n as f64 + 1e-9) {
-            return None;
-        }
-        let (i, k) = ((fx as usize).min(n - 1), (fz as usize).min(n - 1));
+        let (i, k) = cell_of(self.x0, self.z0, x, z)?;
         let b = self.block[(k / SUB) * NB + i / SUB];
         if b == u32::MAX {
             return None;
@@ -753,6 +750,32 @@ pub struct GroundSets {
     slots: Vec<OnceLock<Option<Box<GroundChunk>>>>,
     /// Per slot: the (line, segment) pairs whose bed reaches it.
     segs: Vec<Vec<(u32, u32)>>,
+    /// The coarse map, made from the segments alone (before any chunk is built): one bit
+    /// per 8 m block over the slots' grid (row-major, z rows of `nx * NB` blocks), set
+    /// where a 1 m cell of it is marked; per set bit, in order, the block's 64 cells as a
+    /// mask (`cells`), the count of set bits before each word of `occ` (`rank`). A cell is
+    /// marked where a segment's bed may lie in it: its centre within `REACH` of the
+    /// segment plus half its diagonal (and 5 cm). Every point of a triangle lies within
+    /// `REACH` of its segment (test `the_bed_stays_within_reach`), so `top` answers a
+    /// point in an unmarked cell at once, without the chunk.
+    occ: Vec<u64>,
+    rank: Vec<u32>,
+    cells: Vec<u64>,
+    /// The grid's corner [m] and its size in cells (0 with no set): `marked`'s bounds.
+    g0: [f64; 2],
+    gsize: [u64; 2],
+}
+
+/// The (cell column, cell row) of (x, z) in the chunk with corner (x0, z0), as
+/// `GroundChunk::top` takes it (`None` outside the chunk).
+#[inline]
+fn cell_of(x0: f64, z0: f64, x: f64, z: f64) -> Option<(usize, usize)> {
+    let n = NB * SUB;
+    let (fx, fz) = ((x - x0) / CELL, (z - z0) / CELL);
+    if !(fx >= 0.0 && fz >= 0.0 && fx < n as f64 + 1e-9 && fz < n as f64 + 1e-9) {
+        return None;
+    }
+    Some(((fx as usize).min(n - 1), (fz as usize).min(n - 1)))
 }
 
 impl GroundSets {
@@ -766,6 +789,11 @@ impl GroundSets {
             nz: 0,
             slots: Vec::new(),
             segs: Vec::new(),
+            occ: Vec::new(),
+            rank: Vec::new(),
+            cells: Vec::new(),
+            g0: [0.0; 2],
+            gsize: [0; 2],
         }
     }
 
@@ -823,16 +851,55 @@ impl GroundSets {
         let (k0, k1) = (key_of(ext[0], ext[2]), key_of(ext[1], ext[3]));
         let (nx, nz) = ((k1.0 - k0.0 + 1) as usize, (k1.1 - k0.1 + 1) as usize);
         let mut segs: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * nz];
+        // (per block of the grid, its cells' mask, while it is made)
+        let row = nx * NB;
+        let mut mask = vec![0u64; row * nz * NB];
+        let (gx0, gz0) = (k0.0 as f64 * CHUNK, k0.1 as f64 * CHUNK);
+        let (gw, gh) = ((row * SUB) as i64, (nz * NB * SUB) as i64);
         for (li, l) in lines.iter().enumerate() {
             for (si, w) in l.pts.windows(2).enumerate() {
                 let b = bb(w[0], w[1]);
                 let (lo, hi) = (key_of(b[0], b[2]), key_of(b[1], b[3]));
                 for kz in lo.1..=hi.1 {
                     for kx in lo.0..=hi.0 {
-                        segs[(kz - k0.1) as usize * nx + (kx - k0.0) as usize]
-                            .push((li as u32, si as u32));
+                        let c = (kz - k0.1) as usize * nx + (kx - k0.0) as usize;
+                        segs[c].push((li as u32, si as u32));
                     }
                 }
+                // (its cells: centre within REACH of the segment, plus half a cell's
+                // diagonal and 5 cm)
+                let lim = REACH + 0.5 * std::f64::consts::SQRT_2 * CELL + 0.05;
+                let (p, q) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
+                let d = [q[0] - p[0], q[1] - p[1]];
+                let dd = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+                let c = |v: f64, o: f64| ((v - o) / CELL).floor() as i64;
+                for cz in c(b[2], gz0).max(0)..=c(b[3], gz0).min(gh - 1) {
+                    for cx in c(b[0], gx0).max(0)..=c(b[1], gx0).min(gw - 1) {
+                        let m = [
+                            gx0 + (cx as f64 + 0.5) * CELL,
+                            gz0 + (cz as f64 + 0.5) * CELL,
+                        ];
+                        let u =
+                            (((m[0] - p[0]) * d[0] + (m[1] - p[1]) * d[1]) / dd).clamp(0.0, 1.0);
+                        let e = (m[0] - p[0] - u * d[0]).hypot(m[1] - p[1] - u * d[1]);
+                        if e <= lim {
+                            let (cx, cz) = (cx as usize, cz as usize);
+                            mask[(cz / SUB) * row + cx / SUB] |= 1 << ((cz % SUB) * SUB + cx % SUB);
+                        }
+                    }
+                }
+            }
+        }
+        let mut occ = vec![0u64; mask.len().div_ceil(64)];
+        let mut rank = vec![0u32; occ.len()];
+        let mut cells = Vec::new();
+        for (q, &m) in mask.iter().enumerate() {
+            if q % 64 == 0 {
+                rank[q / 64] = cells.len() as u32;
+            }
+            if m != 0 {
+                occ[q / 64] |= 1 << (q % 64);
+                cells.push(m);
             }
         }
         let slots = segs
@@ -853,6 +920,11 @@ impl GroundSets {
             nz,
             slots,
             segs,
+            occ,
+            rank,
+            cells,
+            g0: [gx0, gz0],
+            gsize: [gw as u64, gh as u64],
         }
     }
 
@@ -879,9 +951,30 @@ impl GroundSets {
     }
 
     /// Highest ground of the set at or under `ymax` at (x, z), with its part.
+    ///
+    /// Away from the bed it reads the coarse map only (`marked`): a chunk is looked at, and
+    /// built, only for a point in a cell the bed may lie in.
     #[inline]
     pub fn top(&self, t: &SceneTerrain, x: f64, z: f64, ymax: f64) -> Option<(f64, Part)> {
-        if self.slots.is_empty() {
+        self.top_with(t, x, z, ymax, true)
+    }
+
+    /// `top`, with the coarse map's check (`coarse`) or without it (the chunk's own index
+    /// only; for the test that the two agree).
+    #[inline]
+    pub fn top_with(
+        &self,
+        t: &SceneTerrain,
+        x: f64,
+        z: f64,
+        ymax: f64,
+        coarse: bool,
+    ) -> Option<(f64, Part)> {
+        if coarse {
+            if !self.marked(x, z) {
+                return None;
+            }
+        } else if self.slots.is_empty() {
             return None;
         }
         let (fx, fz) = ((x * (1.0 / CHUNK)).floor(), (z * (1.0 / CHUNK)).floor());
@@ -905,6 +998,38 @@ impl GroundSets {
         (v.len(), v.iter().map(|c| c.bytes()).sum())
     }
 
+    /// Whether the coarse map marks the 1 m cell of (x, z) as one the bed may lie in
+    /// (`occ`; a point outside the slots' grid, or NaN, is not).
+    #[inline]
+    pub fn marked(&self, x: f64, z: f64) -> bool {
+        // (CELL is 1 m: the offset from the grid's corner, truncated, is the cell. A
+        // point under 1 m short of the corner, or NaN, is taken to cell 0 and a point
+        // further short to a huge index, out of the grid: the first is only a marked
+        // cell's check more, which `top` then answers from the chunk as before.)
+        let cx = (x - self.g0[0]) as i64 as u64;
+        let cz = (z - self.g0[1]) as i64 as u64;
+        if cx >= self.gsize[0] || cz >= self.gsize[1] {
+            return false;
+        }
+        let (cx, cz) = (cx as usize, cz as usize);
+        let q = (cz / SUB) * (self.nx * NB) + cx / SUB;
+        let w = self.occ[q / 64];
+        let bit = 1u64 << (q % 64);
+        if w & bit == 0 {
+            return false;
+        }
+        let r = self.rank[q / 64] as usize + (w & (bit - 1)).count_ones() as usize;
+        self.cells[r] & (1 << ((cz % SUB) * SUB + cx % SUB)) != 0
+    }
+
+    /// Cells the coarse map marks and blocks it marks (`marked`).
+    pub fn marked_counts(&self) -> (usize, usize) {
+        (
+            self.cells.iter().map(|m| m.count_ones() as usize).sum(),
+            self.cells.len(),
+        )
+    }
+
     /// The keys of the chunks the track reaches.
     pub fn keys(&self) -> Vec<Key> {
         (0..self.slots.len())
@@ -923,19 +1048,10 @@ impl GroundSets {
     /// on the road's asphalt or within `XING_HOLD` of its edge is held at or under the
     /// road there, and those then wholly at or under it are left out.
     ///
-    /// Made from the model without the road roughness (`SceneTerrain::smooth`): the same
-    /// bits whatever the roughness setting.
+    /// Made from the model without the road roughness (its heights asked with the
+    /// roughness at 0: `ground_at_with`, `crossing_road_with`): the same bits whatever the
+    /// roughness setting.
     pub fn segment_tris(
-        &self,
-        t: &SceneTerrain,
-        li: usize,
-        si: usize,
-        out: &mut Vec<([[f64; 3]; 3], Part)>,
-    ) {
-        t.smooth(|| self.segment_tris_smooth(t, li, si, out));
-    }
-
-    fn segment_tris_smooth(
         &self,
         t: &SceneTerrain,
         li: usize,
@@ -965,7 +1081,7 @@ impl GroundSets {
             let on = |f: f64, d: f64| {
                 let (p, m) = (lerp3(a, b, f), lerp2(ma, mb, f));
                 let (x, z) = (p[0] + m[0] * d, p[2] + m[1] * d);
-                t.crossing_road(x, z, p[1], XING_HOLD).is_some()
+                t.crossing_road_with(x, z, p[1], XING_HOLD, 0.0).is_some()
             };
             // (0: wholly off, 1: wholly on, 2: partly)
             let mut prev: Option<(u8, f64)> = None;
@@ -1036,7 +1152,7 @@ impl GroundSets {
             let d = (p[0] - q[0]).hypot(p[2] - q[2]).max(1e-12);
             [(p[0] - q[0]) / d, (p[2] - q[2]) / d]
         };
-        let ground = |x: f64, z: f64| t.ground_at(x, z);
+        let ground = |x: f64, z: f64| t.ground_at_with(x, z, 0.0);
         if si == 0 {
             line_end(&ground, a, ma, away(a, b), out);
         }
@@ -1064,7 +1180,7 @@ impl GroundSets {
             for &(mut tri, part) in &out[from..] {
                 let mut under = true;
                 for v in tri.iter_mut() {
-                    match t.crossing_road(v[0], v[2], v[1], XING_HOLD) {
+                    match t.crossing_road_with(v[0], v[2], v[1], XING_HOLD, 0.0) {
                         Some(r) => {
                             v[1] = v[1].min(r);
                         }
