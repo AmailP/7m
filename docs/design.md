@@ -2914,8 +2914,10 @@ reach of the side roads).
   drawn earth beside a wall and rolled down the hill under it). The low preset now draws
   every strip, like the others (the physics is the same on every preset): its worst view
   on the route rose from 345.5 k to 349.4 k triangles (limit 360 k, target 300 k; over the
-  target at the same 3 km as before). Index: the 118 764 felt triangles on 8 m blocks of
-  2 m cells, 18.3 MB, built in about 0.2 s at load; a height query costs the same away
+  target at the same 3 km as before). Index (until stage 2 of *drawn is felt*, which put
+  the earth in the ground set, felt by this same rule: *The earth behind walls in the
+  set* below): the 118 764 felt triangles on 8 m blocks of 2 m cells, 18.3 MB, built in
+  about 0.2 s at load; a height query costs the same away
   from walls and about 39 ns more over the strips (cache-cold random points: 102 to
   141 ns), with an 8 m cell it was about 95 ns. Along the route the physics steps 7-8 %
   slower than before in the village throughput test (Via Nazario Sauro 17 443 / 17 268
@@ -3186,6 +3188,54 @@ reach of the side roads).
     the same bits), and the five ride paths are bit for bit as before (none crosses a
     deck); the slowest of them, on the street, 2 335 568 instructions a step against
     main's 2 335 149 to 2 335 587.
+- **The earth behind walls in the set (`ground::Part::Fill`, `Part::WallTop`, stage 2 of
+  *drawn is felt*).** The earth behind the 1 025 walls that hold ground (its 118 764
+  triangles, 49 780 of them walls' tops, `Backfill::surface` and `Backfill::top`) is part of
+  the ground set, kept by its own rule, unchanged: where the level picked is the ground,
+  the higher of the two, whatever the earth's height (`SceneTerrain::level_height`; the set's
+  other parts are felt at or under the asking height plus the margin). Each wall's earth is
+  made once, with the set, when the scene loads (as before, against the ground without the
+  set), with the road roughness at scale 1 passed as an argument (`backfill::ROUGHNESS`):
+  the one kind not made at 0, because its heights were made at the default before and are
+  kept bit for bit (flagged: at another roughness setting the earth is not remade, as it
+  was not before). The chunk the earth's segment starts in draws it (the walls' layer,
+  shaded per wall segment as before); the picture's own faces that close the strip's ends
+  stay in `scenery_view::wall_backfill`; the wall's top band is drawn by the wall's mesh,
+  under its coping, as before. `without_ground_set` keeps the earth (the baker reads it).
+  The separate index (`FillIndex`) is gone.
+  - *The same bits.* The earth is felt as main's index felt it, to the bit: a triangle
+    counts at a point only where the point's 2 m cell of that index's grid (8 m blocks
+    from the corner of the earth's extent) lies in the triangle's plan box as it took it,
+    in its arithmetic and its order (`ground::FillGrid`); within a chunk a fill triangle
+    is listed in every 1 m cell it meets grown by ten times its barycentric tolerance
+    (1e-8 of its longest edge, at least 1 um: `fill_eps`), the same cells the coarse map
+    marks for it. While a chunk's bed is built at a level crossing it asks for the earth
+    there; that is read from the 59 wall segments whose earth reaches a crossing's box
+    (`GroundSets::fill_direct`), not from the chunks, by the same rule. Checked: main's
+    index kept in the tests as the reference, `a_walls_foot_feels_as_on_main` (3 527 220
+    points about every wall that holds ground: at its foot 5, 20 and 50 cm off the face,
+    on its top, on the earth, 1 um either side of the faces and the strip's outer edge;
+    2 282 154 on the earth; the same bits through the coarse map, through the chunk and
+    through the model alone), `the_earth_at_a_level_crossing_is_the_sets` (49 802 points
+    in the crossings' boxes, 1 618 on the earth); the scratch checksums of `ground_at`,
+    `level_height` at six heights, `surface_near` and `surface` over 15.2 million points
+    at roughness 0, 0.5, 1 and 2, with the set (the same as before the move) and without
+    it (the same as main); `lookup_bench`'s checksum; the five ride paths step by step;
+    the set's other triangles the same bits in the same order (683 117, one hash).
+  - *Cost.* The earth's chunks: 217 chunks hold some part of the set (104 before), 804 334
+    triangles counted in every chunk they reach (121 217 of the earth), 122.9 MB with
+    every chunk built (97.3 MB before, plus the old index's 19.2 MB, now gone; the walls'
+    strips, 5.8 MB, are kept as the earth's source): 6 MB more in all when every chunk is
+    built, less in the game, which builds only the chunks about the car. The coarse map
+    marks 296 352 cells in 12 192 blocks (158 850 in 5 250): of the bench's points 627 pass
+    it (479), of the streets' carriageway points 2 308 of 140 423 (1 247), the other roads'
+    20 398 of 1 267 941 (18 934); none of the streets' points is on the earth (the strip
+    stops short of a road's formation). A lookup away from every part costs about 1 280
+    instructions (1 335 before, 1 340 on main: the old index's own look is gone); at the
+    627 marked bench points about 1 880 (1 862 before, 1 838 on main). The five ride paths
+    step for 1.8 to 2.8 million instructions, 2-3 % fewer than before (the kerb path the
+    same). All 217 chunks build in about 0.3 s (104 in 0.17 s), the worst chunk in 17 ms
+    (14 ms).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1

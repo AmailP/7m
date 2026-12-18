@@ -4034,13 +4034,16 @@ const FLANGEWAY: f32 = 0.08;
 /// under the felt bed, never over it. Kerbed pavements on the walls' layer, coloured by
 /// face (`scenery_view::kerb_colour`); station platforms on layer 2
 /// (`structures_view::platform_colour`); railway bridge decks' tops between the parapets on
-/// the structures' layer (`structures_view::deck_colour`).
+/// the structures' layer (`structures_view::deck_colour`); the earth behind walls that hold
+/// ground on the walls' layer, shaded per wall segment as before (`scenery_view::earth_colour`;
+/// on every geometry setting: it is the ground felt there). The wall's top band, felt with the
+/// earth, is the wall's own mesh's (`scenery_view::wall_mesh`, under its coping).
 fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-    for tri in g.tris().iter().filter(|tri| tri.own) {
+    for (j, tri) in g.tris().iter().enumerate().filter(|(_, tri)| tri.own) {
         let [a, b, c] = tri.p.map(|q| v3(q[0], q[1], q[2]));
         let (layer, colour) = match tri.part {
             Part::Ballast => (2, BALLAST_RGB),
@@ -4062,6 +4065,19 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 crate::structures_view::LAYER_SCENERY,
                 crate::structures_view::deck_colour(arch),
             ),
+            Part::Fill => {
+                let Some((wi, i)) = g.fill_source(j) else {
+                    continue;
+                };
+                let Some(w) = t.ground_sets().fill_wall(wi) else {
+                    continue;
+                };
+                (
+                    crate::scenery_view::LAYER_WALLS,
+                    crate::scenery_view::earth_colour(w, i),
+                )
+            }
+            Part::WallTop => continue,
         };
         let bld = tiles.at(x0, z0, layer);
         bld.colour = colour;

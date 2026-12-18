@@ -1400,8 +1400,8 @@ fn resolution_borders_are_closed() {
 /// the mesh is, every foot that reached under the surface of the 2 m lattice of terrain
 /// heights (props' foot vertices, shelter posts; walls' foot columns from `wall_mesh` on
 /// natural ground) reaches under the mesh, and nothing of a prop above its foot moves.
-/// The earth drawn behind walls that hold ground (`scenery_view::wall_backfill`, in the
-/// same chunks, every geometry setting) never stands over the ground the physics feels
+/// The earth drawn behind walls that hold ground (the ground set's `Part::Fill`, drawn by
+/// `road_view::ground_set` in its own chunk, every geometry setting) never stands over the ground the physics feels
 /// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
 /// and corners. (The other surfaces a car can stand on are surveyed, with what still
 /// stands over the felt ground, by `drawn_against_felt_survey`.)
@@ -1608,17 +1608,24 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     }
                 }
             }
-            // The earth behind walls as drawn: never over the ground felt there.
+            // The earth behind walls as drawn (the chunk's own `Part::Fill` triangles, at the
+            // mesh's f32 corners: drawn as the set has them,
+            // `drawn_kerbs_platforms_decks_and_earth_are_the_sets`): never over the ground
+            // felt there.
             {
                 use m7_physics::Terrain;
-                let mut wt = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
-                for (wi, w) in road.scene.walls.iter().enumerate() {
-                    if w.pts.len() >= 2 && w.pts.iter().any(|p| in_chunk(p[0], p[1])) {
-                        crate::scenery_view::wall_backfill(&mut wt, t, wi, w);
-                    }
-                }
-                for (_, m) in wt.into_layers() {
-                    for tri in tops(&m) {
+                let drawn: Vec<[Vec3; 3]> = t
+                    .ground_chunk(key_of(kx, kz))
+                    .map(|c| {
+                        c.tris()
+                            .iter()
+                            .filter(|g| g.own && g.part == m7_scene::ground::Part::Fill)
+                            .map(|g| g.p.map(|q| road_view::v3(q[0], q[1], q[2])))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                {
+                    for tri in drawn {
                         let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
                         let c = [
                             (q[0][0] + q[1][0] + q[2][0]) / 3.0,
@@ -2043,16 +2050,18 @@ fn drawn_railway_is_felt() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// What a chunk's mesh holds of the kerbed pavements, the platforms and the rail decks' tops
-/// is its ground set's triangles (`road_view::ground_set`): every triangle of the set's
-/// chunk drawn from it (`own`, `Part::Kerb` in the walls' layer, `Part::Platform` in layer
-/// 2, `Part::Deck` in the structures' layer) is in that layer,
+/// What a chunk's mesh holds of the kerbed pavements, the platforms, the rail decks' tops and
+/// the earth behind walls is its ground set's triangles (`road_view::ground_set`): every
+/// triangle of the set's chunk drawn from it (`own`, `Part::Kerb` in the walls' layer,
+/// `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, `Part::Fill` in the
+/// walls' layer, shaded per wall segment) is in that layer,
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
 /// colour, once each. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
-/// `structures_view::station` the platform and `rail_bridge` the deck's top to the set. Other walls share the sides'
+/// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
+/// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
 /// colour, so the layers are not searched for strays by colour.)
 #[test]
-fn drawn_kerbs_platforms_and_decks_are_the_sets() {
+fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     use m7_scene::ground::Part;
     let Some((road, sh)) = scene() else {
         return;
@@ -2079,12 +2088,21 @@ fn drawn_kerbs_platforms_and_decks_are_the_sets() {
     };
     let close = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 1e-6);
     let (mut n, mut tiny, mut chunks) = (0usize, 0usize, 0usize);
+    let mut earth = 0usize;
     for key in g.keys() {
         let Some(ch) = t.ground_chunk(key) else { continue };
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut want: HashMap<(u8, Key3), (usize, [f32; 4])> = HashMap::new();
-        for tri in ch.tris().iter().filter(|g| g.own) {
+        for (j, tri) in ch.tris().iter().enumerate().filter(|(_, g)| g.own) {
             let (layer, col) = match tri.part {
+                Part::Fill => {
+                    let (wi, i) = ch.fill_source(j).expect("a fill triangle's wall");
+                    earth += 1;
+                    (
+                        crate::scenery_view::LAYER_WALLS,
+                        crate::scenery_view::earth_colour(&road.scene.walls[wi], i),
+                    )
+                }
                 Part::Kerb(f) => (
                     crate::scenery_view::LAYER_WALLS,
                     crate::scenery_view::kerb_colour(f, &tri.p),
@@ -2138,8 +2156,8 @@ fn drawn_kerbs_platforms_and_decks_are_the_sets() {
             n += c;
         }
     }
-    eprintln!("{n} kerb, platform and deck triangles in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
-    assert!(n > 20_000, "{n}");
+    eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
+    assert!(n > 20_000 && earth > 50_000, "{n}, {earth}");
 }
 
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a

@@ -86,8 +86,8 @@ impl Part { pub fn surface(self) -> Surface }   // Ballast for the bed; Pavement
 
 **Files:** `ground.rs`, `backfill.rs`, `terrain.rs` (`level_with_rk`, `without_ground_set`), `scenery_view.rs`, tests.
 
-- [ ] The fill's triangles (`Backfill::surface`, `Backfill::top`) become `Part::Fill` and `Part::WallTop` of the set, built per wall once, with the roughness scale 1.0 as today (passed as an argument: the one kind not built at 0, because its heights today are; flagged). The feel rule for these two parts stays the old one. `without_ground_set` keeps them (the baker reads them).
-- [ ] Proof: the model-with-fill is bit-identical to main (the checksum program over its 15.2 million points and `lookup_bench`), `walls_stand_in_the_ground` passes, the separate fill index is removed, the village tests level with main in alternation.
+- [x] The fill's triangles (`Backfill::surface`, `Backfill::top`) become `Part::Fill` and `Part::WallTop` of the set, built per wall once, with the roughness scale 1.0 as today (passed as an argument: the one kind not built at 0, because its heights today are; flagged). The feel rule for these two parts stays the old one. `without_ground_set` keeps them (the baker reads them).
+- [x] Proof: the model-with-fill is bit-identical to main (the checksum program over its 15.2 million points and `lookup_bench`), `walls_stand_in_the_ground` passes, the separate fill index is removed, the village tests level with main in alternation.
 - [ ] If bit-identity cannot be kept with the fill in the set: stop, keep the fill as it is, report why. Do not move it to the general rule.
 
 ### Task 5: Minor roads, flush (its own piece, after stage 2a is merged)

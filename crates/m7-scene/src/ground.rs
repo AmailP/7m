@@ -17,6 +17,13 @@
 //! where its slab would lie on a road's carriageway (more than `KERB_SEAT` inside its edge),
 //! that part is left out, cut at the asphalt's edge.
 //!
+//! The earth behind walls that hold ground (`backfill`: the strip behind the wall and the
+//! wall's top band, `Part::Fill` and `Part::WallTop`) is in the set too, kept by its own
+//! rule: where the level picked is the ground, the higher of the two, whatever its height
+//! (`SceneTerrain::level_height`), the same bits as when it had an index of its own
+//! (`FillGrid`). Each wall's earth is made once when the set is made, with the road
+//! roughness at `backfill::ROUGHNESS` (the one kind not made at 0).
+//!
 //! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
 //! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same
 //! bits whatever asked for it first, in whatever order, on any thread, at any graphics
@@ -51,6 +58,7 @@
 //! sleepers keep their pitch along the whole line (they restarted at each 2 m segment),
 //! and a line's ends close with a ramp.
 
+use crate::backfill::Backfill;
 use crate::bake::railway::DeckFrame;
 use crate::format::{roof, scenery, wall, Building, Cover, Scene, Scenery, Wall};
 use crate::terrain::{SceneTerrain, Surface, LEVEL_MARGIN};
@@ -88,6 +96,12 @@ pub enum Part {
     Deck {
         arch: bool,
     },
+    /// The earth behind a wall that holds ground (`backfill`, `Backfill::surface`): felt by
+    /// its own rule (`GroundSets::fill_at`), never by `top`.
+    Fill,
+    /// That wall's top between its faces where the earth lies behind it (`Backfill::top`;
+    /// drawn by the wall's own mesh, under its coping): felt with the earth.
+    WallTop,
 }
 
 impl Part {
@@ -107,6 +121,10 @@ impl Part {
             Part::Platform(_) => Surface::Pavement,
             // (drawn as concrete or stone: the paved cover's grip, assumed; flagged)
             Part::Deck { .. } => Surface::Ground(Cover::Paved),
+            // (never asked: `top` never yields the earth behind walls, where a wheel reports
+            // the model's own surface, `SceneTerrain::surface_near_model`, as before the
+            // earth joined the set; grass only stands for it)
+            Part::Fill | Part::WallTop => Surface::Ground(Cover::Grass),
         }
     }
 }
@@ -126,6 +144,9 @@ enum Src {
     /// Segment `seg` of railway bridge deck `deck` (`GroundSets::deck_records`): its top
     /// (`deck_tris`).
     Deck { deck: u32, seg: u32 },
+    /// Segment `seg` of the wall holding ground `wall` (`GroundSets::fills`, by its number
+    /// there): its earth and its top (`fill_tris`). Always the last of a chunk's sources.
+    Fill { wall: u32, seg: u32 },
 }
 
 /// One ground triangle (world coordinates). All of them face upwards (a face is a steep
@@ -135,8 +156,9 @@ pub struct GroundTri {
     pub p: [[f64; 3]; 3],
     pub part: Part,
     /// Its source starts in this chunk (a track or kerb segment's first point, a platform
-    /// segment's `Platform::anchor`, a deck segment's first corner, `deck_quad`): the picture draws each triangle once, in its own
-    /// chunk (a triangle reaching into other chunks is in their sets too).
+    /// segment's `Platform::anchor`, a deck segment's first corner, `deck_quad`, a wall
+    /// segment's first point for the earth behind it): the picture draws each triangle
+    /// once, in its own chunk (a triangle reaching into other chunks is in their sets too).
     pub own: bool,
 }
 
@@ -1504,6 +1526,190 @@ fn tri_meets_cell(p: &[[f64; 3]; 3], x0: f64, z0: f64, eps: f64) -> bool {
     true
 }
 
+/// The earth behind walls is felt exactly as it was before it joined the set, when it had
+/// an index of its own: over 8 m blocks of 2 m cells from the corner of its extent, a
+/// triangle counted at a point only where the point's 2 m cell lay in the triangle's plan
+/// box (its corners as `a`, `a + e1`, `a + e2`) and the point passed its barycentric test
+/// (1e-9 tolerance). A point within that tolerance of a triangle but outside its box in
+/// another 2 m cell was not on it. `FillGrid` keeps that grid, and each fill triangle its
+/// box's 2 m cells (`FillMeta`), so that the set answers the same bits at every point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillGrid {
+    x0: f64,
+    z0: f64,
+    /// The grid's size in 2 m cells (0: no earth).
+    nx: usize,
+    nz: usize,
+}
+
+/// The old index's block [m] and cells per block side.
+const FILL_BLOCK: f64 = 8.0;
+const FILL_SUB: usize = 4;
+
+impl FillGrid {
+    const NONE: FillGrid = FillGrid {
+        x0: 0.0,
+        z0: 0.0,
+        nx: 0,
+        nz: 0,
+    };
+
+    /// The grid over the plan boxes `bbs` ([x0, x1, z0, z1]) of every fill triangle.
+    fn over(bbs: impl Iterator<Item = [f64; 4]>) -> FillGrid {
+        let mut any = false;
+        let ext = bbs.fold(
+            [
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |e, b| {
+                any = true;
+                [
+                    e[0].min(b[0]),
+                    e[1].max(b[1]),
+                    e[2].min(b[2]),
+                    e[3].max(b[3]),
+                ]
+            },
+        );
+        if !any {
+            return FillGrid::NONE;
+        }
+        let c = FILL_BLOCK;
+        let (x0, z0) = ((ext[0] / c).floor() * c, (ext[2] / c).floor() * c);
+        let nx = ((ext[1] - x0) / c).floor() as usize + 1;
+        let nz = ((ext[3] - z0) / c).floor() as usize + 1;
+        FillGrid {
+            x0,
+            z0,
+            nx: nx * FILL_SUB,
+            nz: nz * FILL_SUB,
+        }
+    }
+
+    /// The 2 m cell of (x, z), `None` outside the grid.
+    #[inline]
+    fn cell(&self, x: f64, z: f64) -> Option<(u32, u32)> {
+        let n = FILL_SUB as f64;
+        let (fx, fz) = (
+            (x - self.x0) / FILL_BLOCK * n,
+            (z - self.z0) / FILL_BLOCK * n,
+        );
+        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
+            return None;
+        }
+        Some((fx as usize as u32, fz as usize as u32))
+    }
+
+    /// The 2 m cells (columns i0..=i1, rows k0..=k1) of the plan box `bb`.
+    fn cells(&self, bb: [f64; 4]) -> [u32; 4] {
+        let f = FILL_BLOCK / FILL_SUB as f64;
+        [
+            ((bb[0] - self.x0) / f).floor() as usize as u32,
+            (((bb[1] - self.x0) / f).floor() as usize).min(self.nx - 1) as u32,
+            ((bb[2] - self.z0) / f).floor() as usize as u32,
+            (((bb[3] - self.z0) / f).floor() as usize).min(self.nz - 1) as u32,
+        ]
+    }
+}
+
+/// A fill triangle's plan box as the old index took it: corner a and a + its edges.
+fn fill_box(p: &[[f64; 3]; 3]) -> [f64; 4] {
+    let (a, e1, e2) = (
+        [p[0][0], p[0][2]],
+        [p[1][0] - p[0][0], p[1][2] - p[0][2]],
+        [p[2][0] - p[0][0], p[2][2] - p[0][2]],
+    );
+    let xs = [a[0], a[0] + e1[0], a[0] + e2[0]];
+    let zs = [a[1], a[1] + e1[1], a[1] + e2[1]];
+    [
+        xs.iter().copied().fold(f64::INFINITY, f64::min),
+        xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        zs.iter().copied().fold(f64::INFINITY, f64::min),
+        zs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    ]
+}
+
+/// 1 / the determinant of `p`'s plan edges, `None` for a triangle standing on edge in plan
+/// (under 1e-9: nothing to feel, as the old index left it out).
+#[inline]
+fn fill_inv(p: &[[f64; 3]; 3]) -> Option<f64> {
+    let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+    let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+    let det = e1[0] * e2[1] - e2[0] * e1[1];
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    Some(1.0 / det)
+}
+
+/// The height of fill triangle `p` over (x, z) if the point is on it (edges included, 1e-9
+/// of the barycentric weights), in the old index's arithmetic.
+#[inline]
+fn fill_y(p: &[[f64; 3]; 3], inv: f64, x: f64, z: f64) -> Option<f64> {
+    let (dx, dz) = (x - p[0][0], z - p[0][2]);
+    let (e1, e2) = (
+        [p[1][0] - p[0][0], p[1][2] - p[0][2]],
+        [p[2][0] - p[0][0], p[2][2] - p[0][2]],
+    );
+    let u = (dx * e2[1] - e2[0] * dz) * inv;
+    let v = (e1[0] * dz - dx * e1[1]) * inv;
+    if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+        return None;
+    }
+    Some(p[0][1] + u * (p[1][1] - p[0][1]) + v * (p[2][1] - p[0][1]))
+}
+
+/// How far around a fill triangle its cells are taken [m]: a point it is felt at lies
+/// within 5e-9 of its longest edge of it (the 1e-9 barycentric tolerance on each weight),
+/// so twice that, and at least `KERB_MARK`.
+fn fill_eps(p: &[[f64; 3]; 3]) -> f64 {
+    let l = (0..3)
+        .map(|k| {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            (b[0] - a[0]).hypot(b[2] - a[2])
+        })
+        .fold(0.0, f64::max);
+    KERB_MARK.max(1e-8 * l)
+}
+
+/// Segment `i` of wall `w`'s earth `bf`: its strip's triangles (`Part::Fill`), then the
+/// wall's top (`Part::WallTop`), those standing on edge in plan left out (`fill_inv`), in
+/// the order the old index held them.
+pub fn fill_tris<'a>(
+    w: &'a Wall,
+    bf: &'a Backfill,
+    i: usize,
+) -> impl Iterator<Item = ([[f64; 3]; 3], Part)> + 'a {
+    bf.surface(i)
+        .map(|p| (p, Part::Fill))
+        .chain(
+            bf.top(w, i)
+                .into_iter()
+                .flatten()
+                .map(|p| (p, Part::WallTop)),
+        )
+        .filter(|(p, _)| fill_inv(p).is_some())
+}
+
+/// Per fill triangle of a chunk: its 2 m cells in the old grid (`FillGrid::cells` of its
+/// `fill_box`), and its scene wall and segment (the picture's shade).
+#[derive(Clone, Copy, Debug)]
+struct FillMeta {
+    cells: [u32; 4],
+    wall: u32,
+    seg: u32,
+}
+
+impl FillMeta {
+    #[inline]
+    fn holds(&self, c: (u32, u32)) -> bool {
+        c.0 >= self.cells[0] && c.0 <= self.cells[1] && c.1 >= self.cells[2] && c.1 <= self.cells[3]
+    }
+}
+
 /// A chunk's ground triangles and their index.
 pub struct GroundChunk {
     x0: f64,
@@ -1518,12 +1724,31 @@ pub struct GroundChunk {
     /// run in `items`; one more at the end.
     start: Vec<u32>,
     items: Vec<u32>,
+    /// The earth behind walls: the triangles from `fill0` on, one `FillMeta` each, and the
+    /// old index's grid they are felt by (`FillGrid`).
+    fill0: u32,
+    fill: Vec<FillMeta>,
+    grid: FillGrid,
 }
 
 impl GroundChunk {
     /// The index of `tris` over the chunk with corner (x0, z0) (triangles reaching out of
     /// the chunk are kept whole and indexed where they lie in it).
     pub fn new(x0: f64, z0: f64, tris: Vec<GroundTri>) -> GroundChunk {
+        GroundChunk::with_fill(x0, z0, tris, Vec::new(), FillGrid::NONE)
+    }
+
+    /// `new`, the last `fill.len()` of `tris` the earth behind walls: each is indexed in
+    /// the 1 m cells it meets grown by `fill_eps` (`tri_meets_cell`), the cells the coarse
+    /// map marks for it, not by its plan box.
+    fn with_fill(
+        x0: f64,
+        z0: f64,
+        tris: Vec<GroundTri>,
+        fill: Vec<FillMeta>,
+        grid: FillGrid,
+    ) -> GroundChunk {
+        let fill0 = tris.len() - fill.len();
         let n = NB * SUB;
         let inv: Vec<f64> = tris
             .iter()
@@ -1539,7 +1764,7 @@ impl GroundChunk {
             })
             .collect();
         // (the cells a triangle's plan box covers in the chunk, as (block, cell in it))
-        let span = |t: &GroundTri| -> Option<[usize; 4]> {
+        let span = |t: &GroundTri, eps: f64| -> Option<[usize; 4]> {
             let xs = t.p.map(|q| q[0] - x0);
             let zs = t.p.map(|q| q[2] - z0);
             let (xl, xh) = (
@@ -1550,26 +1775,41 @@ impl GroundChunk {
                 zs.iter().copied().fold(f64::INFINITY, f64::min),
                 zs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             );
-            if xh < 0.0 || zh < 0.0 || xl > CHUNK || zl > CHUNK {
+            if xh < -eps || zh < -eps || xl > CHUNK + eps || zl > CHUNK + eps {
                 return None;
             }
             let c = |v: f64| ((v / CELL).floor().max(0.0) as usize).min(n - 1);
-            Some([c(xl), c(xh), c(zl), c(zh)])
+            Some([c(xl - eps), c(xh + eps), c(zl - eps), c(zh + eps)])
         };
-        let spans: Vec<Option<[usize; 4]>> = tris
+        // (per triangle: its cells' span, and for the earth the grown distance it meets
+        // them by)
+        let spans: Vec<Option<([usize; 4], f64)>> = tris
             .iter()
             .zip(&inv)
-            .map(|(t, &v)| if v == 0.0 { None } else { span(t) })
-            .collect();
-        let cells = |s: [usize; 4]| {
-            (s[2]..=s[3]).flat_map(move |k| {
-                (s[0]..=s[1]).map(move |i| ((k / SUB) * NB + i / SUB, (k % SUB) * SUB + i % SUB))
+            .enumerate()
+            .map(|(j, (t, &v))| {
+                let eps = if j >= fill0 { fill_eps(&t.p) } else { 0.0 };
+                if v == 0.0 {
+                    None
+                } else {
+                    span(t, eps).map(|s| (s, eps))
+                }
             })
+            .collect();
+        let cells = |j: usize, s: [usize; 4], eps: f64| {
+            let p = tris[j].p;
+            (s[2]..=s[3])
+                .flat_map(move |k| (s[0]..=s[1]).map(move |i| (i, k)))
+                .filter(move |&(i, k)| {
+                    j < fill0 || tri_meets_cell(&p, x0 + i as f64 * CELL, z0 + k as f64 * CELL, eps)
+                })
+                .map(|(i, k)| ((k / SUB) * NB + i / SUB, (k % SUB) * SUB + i % SUB))
         };
         let mut block = vec![u32::MAX; NB * NB];
         let mut nb = 0u32;
-        for s in spans.iter().flatten() {
-            for (b, _) in cells(*s) {
+        for (j, s) in spans.iter().enumerate() {
+            let Some((s, eps)) = *s else { continue };
+            for (b, _) in cells(j, s, eps) {
                 if block[b] == u32::MAX {
                     block[b] = nb;
                     nb += 1;
@@ -1578,22 +1818,23 @@ impl GroundChunk {
         }
         let m = nb as usize * SUB * SUB;
         let mut start = vec![0u32; m + 1];
-        for s in spans.iter().flatten() {
-            for (b, k) in cells(*s) {
+        for (j, s) in spans.iter().enumerate() {
+            let Some((s, eps)) = *s else { continue };
+            for (b, k) in cells(j, s, eps) {
                 start[block[b] as usize * SUB * SUB + k + 1] += 1;
             }
         }
         for k in 0..m {
             start[k + 1] += start[k];
         }
-        let mut fill = start.clone();
+        let mut next = start.clone();
         let mut items = vec![0u32; start[m] as usize];
         for (j, s) in spans.iter().enumerate() {
-            let Some(s) = s else { continue };
-            for (b, k) in cells(*s) {
+            let Some((s, eps)) = *s else { continue };
+            for (b, k) in cells(j, s, eps) {
                 let c = block[b] as usize * SUB * SUB + k;
-                items[fill[c] as usize] = j as u32;
-                fill[c] += 1;
+                items[next[c] as usize] = j as u32;
+                next[c] += 1;
             }
         }
         GroundChunk {
@@ -1604,6 +1845,9 @@ impl GroundChunk {
             block,
             start,
             items,
+            fill0: fill0 as u32,
+            fill,
+            grid,
         }
     }
 
@@ -1615,15 +1859,31 @@ impl GroundChunk {
     /// Highest ground at or under `ymax` at (x, z) (a point in the chunk), with its part.
     #[inline]
     pub fn top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, Part)> {
+        let (a, e) = self.run(x, z)?;
+        self.top_over(&self.items[a..e], x, z, ymax).0
+    }
+
+    /// The run of `items` listing the cell of (x, z), `None` where it lists nothing.
+    #[inline]
+    fn run(&self, x: f64, z: f64) -> Option<(usize, usize)> {
         let (i, k) = cell_of(self.x0, self.z0, x, z)?;
         let b = self.block[(k / SUB) * NB + i / SUB];
         if b == u32::MAX {
             return None;
         }
         let c = b as usize * SUB * SUB + (k % SUB) * SUB + i % SUB;
-        let (a, e) = (self.start[c] as usize, self.start[c + 1] as usize);
+        Some((self.start[c] as usize, self.start[c + 1] as usize))
+    }
+
+    /// `top` over a cell's `items`, and how many of them came before the earth behind walls
+    /// (a cell's items rise; that earth, last, is not this rule's).
+    #[inline]
+    fn top_over(&self, items: &[u32], x: f64, z: f64, ymax: f64) -> (Option<(f64, Part)>, usize) {
         let mut best: Option<(f64, Part)> = None;
-        for &j in &self.items[a..e] {
+        for (n, &j) in items.iter().enumerate() {
+            if j >= self.fill0 {
+                return (best, n);
+            }
             let t = &self.tris[j as usize];
             let p = &t.p;
             let (dx, dz) = (x - p[0][0], z - p[0][2]);
@@ -1644,7 +1904,58 @@ impl GroundChunk {
                 }
             }
         }
+        (best, items.len())
+    }
+
+    /// The highest earth behind walls at (x, z) (a point in the chunk), by the old index's
+    /// rule (`FillGrid`), whatever its height.
+    #[inline]
+    pub fn fill_at(&self, x: f64, z: f64) -> Option<f64> {
+        let (a, e) = self.run(x, z)?;
+        let items = &self.items[a..e];
+        let from = items.partition_point(|&j| j < self.fill0);
+        if from == items.len() {
+            return None;
+        }
+        self.fill_over(&items[from..], x, z)
+    }
+
+    /// The fill triangles `items` (from `fill0` on, rising) at (x, z): their highest, as
+    /// the old index found it (in its order).
+    #[inline]
+    fn fill_over(&self, items: &[u32], x: f64, z: f64) -> Option<f64> {
+        let cell = self.grid.cell(x, z)?;
+        let mut best: Option<f64> = None;
+        for &j in items {
+            if !self.fill[(j - self.fill0) as usize].holds(cell) {
+                continue;
+            }
+            if let Some(y) = fill_y(&self.tris[j as usize].p, self.inv[j as usize], x, z) {
+                best = Some(best.map_or(y, |b: f64| b.max(y)));
+            }
+        }
         best
+    }
+
+    /// `top` and `fill_at` in one look at the cell.
+    #[inline]
+    pub fn tops(&self, x: f64, z: f64, ymax: f64) -> (Option<(f64, Part)>, Option<f64>) {
+        let Some((a, e)) = self.run(x, z) else {
+            return (None, None);
+        };
+        let items = &self.items[a..e];
+        let (best, n) = self.top_over(items, x, z, ymax);
+        if n == items.len() {
+            return (best, None);
+        }
+        (best, self.fill_over(&items[n..], x, z))
+    }
+
+    /// The scene wall and segment fill triangle `j` (of `tris`) belongs to, `None` for a
+    /// triangle of another part.
+    pub fn fill_source(&self, j: usize) -> Option<(usize, usize)> {
+        let m = self.fill.get(j.checked_sub(self.fill0 as usize)?)?;
+        Some((m.wall as usize, m.seg as usize))
     }
 
     /// Bytes it takes (triangles and index).
@@ -1652,6 +1963,7 @@ impl GroundChunk {
         self.tris.capacity() * std::mem::size_of::<GroundTri>()
             + 8 * self.inv.capacity()
             + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity())
+            + self.fill.capacity() * std::mem::size_of::<FillMeta>()
     }
 }
 
@@ -1674,6 +1986,15 @@ pub struct GroundSets {
     /// The railway's bridge decks' records (`deck_records`), and their plans (`rail_decks`).
     deck_records: Vec<Scenery>,
     decks: Vec<(Vec<[f64; 2]>, f64)>,
+    /// The walls that hold ground with their earth (`backfill`), in the scene's order, made
+    /// once with the set; per scene wall its number among them (`u32::MAX`: none); the old
+    /// index's grid the earth is felt by (`FillGrid`); the walls' segments whose earth can
+    /// lie at a level crossing (`fill_direct`).
+    fills: Vec<(Wall, Backfill)>,
+    fill_wi: Vec<u32>,
+    fill_of: Vec<u32>,
+    fill_grid: FillGrid,
+    xing_fill: Vec<(u32, u32, [u32; 4])>,
     k0: Key,
     nx: usize,
     nz: usize,
@@ -1689,8 +2010,9 @@ pub struct GroundSets {
     /// `REACH` of its segment (test `every_segment_in_every_chunk_it_reaches`). A kerb's
     /// triangles, made from its record alone, mark the cells they overlap (each cell grown
     /// by 1 um: `KERB_MARK`), not a reach around their line, so that the carriageway
-    /// beside a kerb stays unmarked but for the cells its edge runs through. So `top`
-    /// answers a point in an unmarked cell at once, without the chunk.
+    /// beside a kerb stays unmarked but for the cells its edge runs through. The earth
+    /// behind walls marks the cells each of its triangles meets grown by `fill_eps`. So
+    /// `top` and `fill_at` answer a point in an unmarked cell at once, without the chunk.
     occ: Vec<u64>,
     rank: Vec<u32>,
     cells: Vec<u64>,
@@ -1711,6 +2033,57 @@ fn cell_of(x0: f64, z0: f64, x: f64, z: f64) -> Option<(usize, usize)> {
     Some(((fx as usize).min(n - 1), (fz as usize).min(n - 1)))
 }
 
+/// Marks on the coarse map's `mask` (blocks of `row` per z row of blocks, over the grid
+/// with corner `g0` and size `gs` in cells) every cell triangle `p` meets grown by `eps`.
+fn mark_tri(mask: &mut [u64], p: &[[f64; 3]; 3], eps: f64, g0: [f64; 2], gs: [i64; 2], row: usize) {
+    let c = |v: f64, o: f64| ((v - o) / CELL).floor() as i64;
+    let (xl, xh, zl, zh) = (
+        p.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min),
+        p.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max),
+        p.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min),
+        p.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max),
+    );
+    for cz in c(zl - eps, g0[1]).max(0)..=c(zh + eps, g0[1]).min(gs[1] - 1) {
+        for cx in c(xl - eps, g0[0]).max(0)..=c(xh + eps, g0[0]).min(gs[0] - 1) {
+            let (x0, z0) = (g0[0] + cx as f64 * CELL, g0[1] + cz as f64 * CELL);
+            if tri_meets_cell(p, x0, z0, eps) {
+                let (cx, cz) = (cx as usize, cz as usize);
+                mask[(cz / SUB) * row + cx / SUB] |= 1 << ((cz % SUB) * SUB + cx % SUB);
+            }
+        }
+    }
+}
+
+/// The coarse map from its blocks' cell masks: `occ`, `rank` and `cells` (`GroundSets`).
+fn compress(mask: &[u64]) -> (Vec<u64>, Vec<u32>, Vec<u64>) {
+    let mut occ = vec![0u64; mask.len().div_ceil(64)];
+    let mut rank = vec![0u32; occ.len()];
+    let mut cells = Vec::new();
+    for (q, &m) in mask.iter().enumerate() {
+        if q % 64 == 0 {
+            rank[q / 64] = cells.len() as u32;
+        }
+        if m != 0 {
+            occ[q / 64] |= 1 << (q % 64);
+            cells.push(m);
+        }
+    }
+    (occ, rank, cells)
+}
+
+/// A slot per chunk, an empty one filled from the start.
+fn slots_for(segs: &[Vec<Src>]) -> Vec<OnceLock<Option<Box<GroundChunk>>>> {
+    segs.iter()
+        .map(|v| {
+            if v.is_empty() {
+                OnceLock::from(None)
+            } else {
+                OnceLock::new()
+            }
+        })
+        .collect()
+}
+
 impl GroundSets {
     /// No ground set (a scene without a railway, or a terrain built without it).
     pub fn empty() -> GroundSets {
@@ -1720,6 +2093,11 @@ impl GroundSets {
             platforms: Vec::new(),
             deck_records: Vec::new(),
             decks: Vec::new(),
+            fills: Vec::new(),
+            fill_wi: Vec::new(),
+            fill_of: Vec::new(),
+            fill_grid: FillGrid::NONE,
+            xing_fill: Vec::new(),
             k0: (0, 0),
             nx: 0,
             nz: 0,
@@ -1733,8 +2111,11 @@ impl GroundSets {
         }
     }
 
-    /// The sets of `scene`'s chunks; cheap: only notes which chunks each segment reaches.
-    pub fn new(scene: &Scene) -> GroundSets {
+    /// The sets of `scene`'s chunks over terrain `t` (whose own set is still empty); cheap
+    /// but for the earth behind walls, made here once per wall (`backfill`, against the
+    /// ground without the set, with the road roughness at `backfill::ROUGHNESS`): it notes
+    /// which chunks each source reaches and marks the coarse map.
+    pub fn new(t: &SceneTerrain, scene: &Scene) -> GroundSets {
         let lines: Vec<LineRt> = scene
             .railway
             .iter()
@@ -1764,9 +2145,102 @@ impl GroundSets {
             .collect();
         let platforms = platforms(scene);
         let deck_records = deck_records(scene);
-        if lines.is_empty() && kerbs.is_empty() {
+        let pav = crate::backfill::Paving::new(scene, &|_| true);
+        let mut fill_of = vec![u32::MAX; scene.walls.len()];
+        let mut fills: Vec<(Wall, Backfill)> = Vec::new();
+        let mut fill_wi = Vec::new();
+        for (wi, w) in scene.walls.iter().enumerate() {
+            if let Some(bf) = crate::backfill::backfill(t, w, &pav, crate::backfill::ROUGHNESS) {
+                fill_of[wi] = fills.len() as u32;
+                fill_wi.push(wi as u32);
+                fills.push((w.clone(), bf));
+            }
+        }
+        // (platforms and decks stand by the track: no line, no kerb and no earth, no set)
+        if lines.is_empty() && kerbs.is_empty() && fills.is_empty() {
             return GroundSets::empty();
         }
+        let fill_grid = FillGrid::over(fills.iter().flat_map(|(w, bf)| {
+            (0..w.pts.len() - 1).flat_map(move |i| fill_tris(w, bf, i).map(|(p, _)| fill_box(&p)))
+        }));
+        // (each wall segment's earth: its triangles, the distance they mark cells by and
+        // their plan box grown by it)
+        let mut fill_srcs: Vec<(Src, Vec<([[f64; 3]; 3], f64)>, [f64; 4])> = Vec::new();
+        for (fi, (w, bf)) in fills.iter().enumerate() {
+            for si in 0..w.pts.len() - 1 {
+                let v: Vec<([[f64; 3]; 3], f64)> = fill_tris(w, bf, si)
+                    .map(|(p, _)| (p, fill_eps(&p)))
+                    .collect();
+                if v.is_empty() {
+                    continue;
+                }
+                let mut b = [
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                for (p, e) in &v {
+                    for q in p {
+                        b = [
+                            b[0].min(q[0] - e),
+                            b[1].max(q[0] + e),
+                            b[2].min(q[2] - e),
+                            b[3].max(q[2] + e),
+                        ];
+                    }
+                }
+                let src = Src::Fill {
+                    wall: fi as u32,
+                    seg: si as u32,
+                };
+                fill_srcs.push((src, v, b));
+            }
+        }
+        // (the segments whose earth reaches a level crossing's box, in the old grid's
+        // cells: the only earth `crossing_road_with` can ask for)
+        let xing_cells: Vec<[i64; 4]> = t
+            .crossings()
+            .iter()
+            .map(|c| {
+                let g = &fill_grid;
+                let f = |v: f64, o: f64| ((v - o) / FILL_BLOCK * FILL_SUB as f64).floor() as i64;
+                [
+                    f(c.bb[0], g.x0),
+                    f(c.bb[1], g.x0),
+                    f(c.bb[2], g.z0),
+                    f(c.bb[3], g.z0),
+                ]
+            })
+            .collect();
+        // (with the 2 m cells all its triangles' lie in, for a quick look first)
+        let xing_fill: Vec<(u32, u32, [u32; 4])> = fill_srcs
+            .iter()
+            .filter_map(|(src, v, _)| {
+                let Src::Fill { wall, seg } = *src else {
+                    return None;
+                };
+                let rs: Vec<[u32; 4]> = v
+                    .iter()
+                    .map(|(p, _)| fill_grid.cells(fill_box(p)))
+                    .collect();
+                let near = rs.iter().any(|r| {
+                    let r = r.map(|c| c as i64);
+                    xing_cells
+                        .iter()
+                        .any(|x| r[0] <= x[1] && r[1] >= x[0] && r[2] <= x[3] && r[3] >= x[2])
+                });
+                let all = rs.iter().fold([u32::MAX, 0, u32::MAX, 0], |a, r| {
+                    [
+                        a[0].min(r[0]),
+                        a[1].max(r[1]),
+                        a[2].min(r[2]),
+                        a[3].max(r[3]),
+                    ]
+                });
+                near.then_some((wall, seg, all))
+            })
+            .collect();
         // (every kerb's and platform's segment's plan outline, as the triangles of its convex
         // hull, and their plan box: the cells and chunks its slab can reach, whatever the
         // cut leaves)
@@ -1847,7 +2321,11 @@ impl GroundSets {
                 ];
             }
         }
-        for (_, _, b) in &outlines {
+        for b in outlines
+            .iter()
+            .map(|o| &o.2)
+            .chain(fill_srcs.iter().map(|f| &f.2))
+        {
             ext = [
                 ext[0].min(b[0]),
                 ext[1].max(b[1]),
@@ -1909,56 +2387,39 @@ impl GroundSets {
                 }
             }
             for p in v {
-                let c = |v: f64, o: f64| ((v - o) / CELL).floor() as i64;
-                let (xl, xh, zl, zh) = (
-                    p.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min),
-                    p.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max),
-                    p.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min),
-                    p.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max),
-                );
-                for cz in c(zl - KERB_MARK, gz0).max(0)..=c(zh + KERB_MARK, gz0).min(gh - 1) {
-                    for cx in c(xl - KERB_MARK, gx0).max(0)..=c(xh + KERB_MARK, gx0).min(gw - 1) {
-                        let (x0, z0) = (gx0 + cx as f64 * CELL, gz0 + cz as f64 * CELL);
-                        if tri_meets_cell(p, x0, z0, KERB_MARK) {
-                            let (cx, cz) = (cx as usize, cz as usize);
-                            mask[(cz / SUB) * row + cx / SUB] |= 1 << ((cz % SUB) * SUB + cx % SUB);
-                        }
-                    }
-                }
+                mark_tri(&mut mask, p, KERB_MARK, [gx0, gz0], [gw, gh], row);
             }
         }
-        let mut occ = vec![0u64; mask.len().div_ceil(64)];
-        let mut rank = vec![0u32; occ.len()];
-        let mut cells = Vec::new();
-        for (q, &m) in mask.iter().enumerate() {
-            if q % 64 == 0 {
-                rank[q / 64] = cells.len() as u32;
+        // (the earth behind walls, last in every slot: each triangle marks the cells it
+        // meets grown by `fill_eps`, as its chunk indexes it)
+        for (src, v, b) in &fill_srcs {
+            let (lo, hi) = (key_of(b[0], b[2]), key_of(b[1], b[3]));
+            for kz in lo.1..=hi.1 {
+                for kx in lo.0..=hi.0 {
+                    let c = (kz - k0.1) as usize * nx + (kx - k0.0) as usize;
+                    segs[c].push(*src);
+                }
             }
-            if m != 0 {
-                occ[q / 64] |= 1 << (q % 64);
-                cells.push(m);
+            for (p, e) in v {
+                mark_tri(&mut mask, p, *e, [gx0, gz0], [gw, gh], row);
             }
         }
-        let slots = segs
-            .iter()
-            .map(|v| {
-                if v.is_empty() {
-                    OnceLock::from(None)
-                } else {
-                    OnceLock::new()
-                }
-            })
-            .collect();
+        let (occ, rank, cells) = compress(&mask);
         GroundSets {
             lines,
             kerbs,
             platforms,
             deck_records,
             decks: rail_decks(scene),
+            fills,
+            fill_wi,
+            fill_of,
+            fill_grid,
+            xing_fill,
             k0,
             nx,
             nz,
-            slots,
+            slots: slots_for(&segs),
             segs,
             occ,
             rank,
@@ -1966,6 +2427,129 @@ impl GroundSets {
             g0: [gx0, gz0],
             gsize: [gw as u64, gh as u64],
         }
+    }
+
+    /// The same set holding the earth behind walls alone (`SceneTerrain::without_ground_set`):
+    /// its sources and its marks on the coarse map, its chunks built anew on first use.
+    pub fn fill_only(mut self) -> GroundSets {
+        if self.slots.is_empty() {
+            return self;
+        }
+        for v in self.segs.iter_mut() {
+            v.retain(|s| matches!(s, Src::Fill { .. }));
+        }
+        let row = self.nx * NB;
+        let mut mask = vec![0u64; row * self.nz * NB];
+        let gs = [self.gsize[0] as i64, self.gsize[1] as i64];
+        for (w, bf) in &self.fills {
+            for si in 0..w.pts.len() - 1 {
+                for (p, _) in fill_tris(w, bf, si) {
+                    mark_tri(&mut mask, &p, fill_eps(&p), self.g0, gs, row);
+                }
+            }
+        }
+        (self.occ, self.rank, self.cells) = compress(&mask);
+        self.slots = slots_for(&self.segs);
+        self
+    }
+
+    /// The earth behind scene wall `wi` (`backfill`), if it holds ground.
+    pub fn backfill(&self, wi: usize) -> Option<&Backfill> {
+        let k = *self.fill_of.get(wi)?;
+        self.fills.get(k as usize).map(|f| &f.1)
+    }
+
+    /// Scene wall `wi` if it holds ground (`backfill`).
+    pub fn fill_wall(&self, wi: usize) -> Option<&Wall> {
+        let k = *self.fill_of.get(wi)?;
+        self.fills.get(k as usize).map(|f| &f.0)
+    }
+
+    /// The walls that hold ground and their earth, in the scene's order (`Src::Fill`'s
+    /// numbers).
+    pub fn fills(&self) -> &[(Wall, Backfill)] {
+        &self.fills
+    }
+
+    /// The highest earth behind walls at (x, z) (`GroundChunk::fill_at`), whatever its
+    /// height; the coarse map first.
+    #[inline]
+    pub fn fill_at(&self, t: &SceneTerrain, x: f64, z: f64) -> Option<f64> {
+        self.chunk_at(t, x, z)?.fill_at(x, z)
+    }
+
+    /// `top` and `fill_at` in one look (`GroundChunk::tops`).
+    #[inline]
+    pub fn tops(
+        &self,
+        t: &SceneTerrain,
+        x: f64,
+        z: f64,
+        ymax: f64,
+    ) -> (Option<(f64, Part)>, Option<f64>) {
+        match self.chunk_at(t, x, z) {
+            Some(c) => c.tops(x, z, ymax),
+            None => (None, None),
+        }
+    }
+
+    /// The chunk of (x, z) where the coarse map marks its cell (built now if it was not).
+    #[inline]
+    fn chunk_at(&self, t: &SceneTerrain, x: f64, z: f64) -> Option<&GroundChunk> {
+        if !self.marked(x, z) {
+            return None;
+        }
+        let (fx, fz) = ((x * (1.0 / CHUNK)).floor(), (z * (1.0 / CHUNK)).floor());
+        if !(fx >= self.k0.0 as f64 && fz >= self.k0.1 as f64) {
+            return None;
+        }
+        let c = self.slot(fx as i64, fz as i64)?;
+        self.slots[c]
+            .get_or_init(|| self.build(t, (fx as i32, fz as i32), c))
+            .as_deref()
+    }
+
+    /// `fill_at` read from the walls, not from the chunks, for a point within a level
+    /// crossing's box (`SceneTerrain::crossing_road_with`, which the bed asks while its
+    /// chunk is being built): the earth of the segments that reach such a box
+    /// (`xing_fill`), by the same rule and in the same order, so the same bits.
+    pub fn fill_direct(&self, x: f64, z: f64) -> Option<f64> {
+        if self.xing_fill.is_empty() {
+            return None;
+        }
+        let cell = self.fill_grid.cell(x, z)?;
+        let mut best: Option<f64> = None;
+        for &(fi, si, all) in &self.xing_fill {
+            let seg = FillMeta {
+                cells: all,
+                wall: 0,
+                seg: 0,
+            };
+            if !seg.holds(cell) {
+                continue;
+            }
+            let (w, bf) = &self.fills[fi as usize];
+            for (p, _) in fill_tris(w, bf, si as usize) {
+                let m = FillMeta {
+                    cells: self.fill_grid.cells(fill_box(&p)),
+                    wall: 0,
+                    seg: 0,
+                };
+                if !m.holds(cell) {
+                    continue;
+                }
+                let inv = fill_inv(&p).expect("fill_tris keeps these");
+                if let Some(y) = fill_y(&p, inv, x, z) {
+                    best = Some(best.map_or(y, |b: f64| b.max(y)));
+                }
+            }
+        }
+        best
+    }
+
+    /// The segments of walls whose earth can lie at a level crossing (`fill_direct`).
+    pub fn xing_fill_count(&self) -> usize {
+        self.xing_fill.len()
     }
 
     /// The scene's kerbed pavements the set holds (`wall::KERB`, in the scene's order).
@@ -2005,7 +2589,8 @@ impl GroundSets {
             .as_deref()
     }
 
-    /// Highest ground of the set at or under `ymax` at (x, z), with its part.
+    /// Highest ground of the set at or under `ymax` at (x, z), with its part (never the
+    /// earth behind walls: `fill_at`).
     ///
     /// Away from the bed it reads the coarse map only (`marked`): a chunk is looked at, and
     /// built, only for a point in a cell the bed may lie in.
@@ -2026,10 +2611,9 @@ impl GroundSets {
         coarse: bool,
     ) -> Option<(f64, Part)> {
         if coarse {
-            if !self.marked(x, z) {
-                return None;
-            }
-        } else if self.slots.is_empty() {
+            return self.chunk_at(t, x, z)?.top(x, z, ymax);
+        }
+        if self.slots.is_empty() {
             return None;
         }
         let (fx, fz) = ((x * (1.0 / CHUNK)).floor(), (z * (1.0 / CHUNK)).floor());
@@ -2085,7 +2669,8 @@ impl GroundSets {
         )
     }
 
-    /// The keys of the chunks the set's sources reach (the track's bed, the kerbs).
+    /// The keys of the chunks the set's sources reach (the track's bed, kerbs, platforms,
+    /// decks, the earth behind walls).
     pub fn keys(&self) -> Vec<Key> {
         (0..self.slots.len())
             .filter(|&c| !self.segs[c].is_empty())
@@ -2254,6 +2839,7 @@ impl GroundSets {
     fn build(&self, t: &SceneTerrain, key: Key, c: usize) -> Option<Box<GroundChunk>> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut tris = Vec::new();
+        let mut fill = Vec::new();
         let (mut buf, mut kbuf) = (Vec::new(), Vec::new());
         for &src in &self.segs[c] {
             buf.clear();
@@ -2283,12 +2869,30 @@ impl GroundSets {
                         None => continue,
                     }
                 }
+                Src::Fill { wall, seg } => {
+                    let (w, bf) = &self.fills[wall as usize];
+                    let n = buf.len();
+                    buf.extend(fill_tris(w, bf, seg as usize));
+                    let sw = self.fill_wi[wall as usize];
+                    fill.extend(buf[n..].iter().map(|(p, _)| FillMeta {
+                        cells: self.fill_grid.cells(fill_box(p)),
+                        wall: sw,
+                        seg,
+                    }));
+                    w.pts[seg as usize]
+                }
             };
             // (drawn from the chunk its source starts in)
             let own = key_of(a[0], a[1]) == key;
             tris.extend(buf.iter().map(|&(p, part)| GroundTri { p, part, own }));
         }
-        Some(Box::new(GroundChunk::new(x0, z0, tris)))
+        Some(Box::new(GroundChunk::with_fill(
+            x0,
+            z0,
+            tris,
+            fill,
+            self.fill_grid,
+        )))
     }
 }
 

@@ -2494,7 +2494,7 @@ mod tests {
             nw += 1;
             let m = wl.pts.len();
             let fill = if wall::holds_ground(wl.kind) {
-                t.backfill().walls[wi].as_ref()
+                t.backfill(wi)
             } else {
                 None
             };

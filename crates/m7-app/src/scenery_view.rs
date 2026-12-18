@@ -3398,7 +3398,7 @@ mod tests {
             let h = 0.5 * w.thick;
             // (free-standing kinds - free walls, parapets, headwalls - hold no ground: closed
             // solids, both faces, coping and end faces, `wall_mesh`)
-            let bf = t.backfill().walls[wi].as_ref();
+            let bf = t.backfill(wi);
             if let Some(bf) = bf {
                 // (no strip vertex over paving: each nudged 5 cm into the strip)
                 for i in 0..w.pts.len() - 1 {
@@ -3427,7 +3427,7 @@ mod tests {
                                 / (d[0] * d[0] + d[1] * d[1]).max(1e-12))
                             .clamp(0.0, 1.0);
                             let top = w.top[i] + f * (w.top[i + 1] - w.top[i]);
-                            if pav.at(t, e[0], e[1], top) {
+                            if pav.at(t, e[0], e[1], top, ROUGHNESS) {
                                 on_paving.push((wi, w.kind, v, y));
                             }
                         }
@@ -3474,7 +3474,7 @@ mod tests {
                         // (a point where the wall holds ground: the earth 2 m behind on its
                         // high side stands 0.5 m or more over the level at its open face)
                         let sd = bf.segs[i].0;
-                        if holds_at(t, w, i, f, sd) {
+                        if holds_at(t, w, i, f, sd, ROUGHNESS) {
                             held += 1;
                             // (paving within `MIN_ROOM` behind the back face: no strip, the
                             // wall's back face stands against the paving)
@@ -3485,7 +3485,7 @@ mod tests {
                             // The drawn earth at the back face: the strip's inner edge (the
                             // wall's top), if the segment has its strip there.
                             let outer = if bf.segs[i].1 {
-                                bf.outer_at(t, w, i, f)
+                                bf.outer_at(t, w, i, f, ROUGHNESS)
                             } else {
                                 None
                             };
@@ -3602,7 +3602,19 @@ mod tests {
 // The earth behind walls that hold ground (`Paving`, `Backfill`, `backfill`, `holds_at`):
 // one definition in `m7_scene::backfill`, drawn here and felt by the physics.
 #[cfg(test)]
-pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM};
+pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM, ROUGHNESS};
+
+/// The earth's colour.
+const EARTH: [f32; 4] = [0.55, 0.50, 0.41, 1.0];
+
+/// The shade of the earth behind segment `i` of wall `w` (drawn from the ground set,
+/// `road_view::ground_set`).
+pub(crate) fn earth_colour(w: &Wall, i: usize) -> [f32; 4] {
+    shade(
+        EARTH,
+        0.95 + 0.08 * hash(i as i64, (w.pts[0][0] * 3.0) as i64),
+    )
+}
 
 /// The earth behind a wall that holds ground, on its high side (see `backfill`): a strip
 /// from the wall's top at its back face down (or up) to the drawn ground `BACKFILL` m
@@ -3611,11 +3623,12 @@ pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM};
 /// between the wall's top and the earth (seen over the wall from the road: its back face
 /// or nothing) and the earth reads as filled up to the coping. Two triangles per wall
 /// segment over 0.3 m tall (more where the ground bends or paving lies behind). The strip
-/// is the scene's (`SceneTerrain::backfill`, wall `wi`): the ground the physics feels
-/// there, drawn the same on every geometry setting.
+/// is the scene's (`SceneTerrain::backfill`, wall `wi`): the ground set's `Part::Fill`
+/// triangles, the ground the physics feels there, drawn from the set's chunk
+/// (`road_view::ground_set`) the same on every geometry setting; here only the faces that
+/// close its ends (the picture's own).
 pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &Wall) {
-    const EARTH: [f32; 4] = [0.55, 0.50, 0.41, 1.0];
-    let Some(bf) = t.backfill().walls.get(wi).and_then(|b| b.as_ref()) else {
+    let Some(bf) = t.backfill(wi) else {
         return;
     };
     // (the strip's ends, where it does not run on into the next piece, are closed by a face
@@ -3650,30 +3663,6 @@ pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &
                 v3(b.0[0], gb, b.0[1]),
                 v3(a.0[0], ga, a.0[1]),
                 Some(inside),
-            );
-        }
-    }
-    for i in 0..w.pts.len() - 1 {
-        if bf.quads(i).is_empty() {
-            continue;
-        }
-        let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
-        bld.colour = shade(
-            EARTH,
-            0.95 + 0.08 * hash(i as i64, (w.pts[0][0] * 3.0) as i64),
-        );
-        // (the triangles the physics feels, `Backfill::surface`, facing up)
-        for [a, b, c] in bf.surface(i) {
-            let below = v3(
-                (a[0] + b[0] + c[0]) / 3.0,
-                (a[1] + b[1] + c[1]) / 3.0 - 50.0,
-                (a[2] + b[2] + c[2]) / 3.0,
-            );
-            bld.tri(
-                v3(a[0], a[1], a[2]),
-                v3(b[0], b[1], b[2]),
-                v3(c[0], c[1], c[2]),
-                Some(below),
             );
         }
     }

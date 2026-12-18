@@ -89,6 +89,15 @@ fn chunks_are_the_same_however_built() {
             });
         }
     });
+    // (the earth behind walls is among them)
+    let fill = pick
+        .iter()
+        .filter(|&&k| {
+            t.ground_chunk(k)
+                .is_some_and(|c| c.tris().iter().any(|g| g.part == Part::Fill))
+        })
+        .count();
+    assert!(fill > 0, "no chunk picked holds the earth behind a wall");
     for &k in &pick {
         let (a, b) = (
             t.ground_chunk(k).expect("chunk"),
@@ -2042,4 +2051,324 @@ fn every_deck_in_every_chunk_it_reaches() {
     }
     assert_eq!(own, n, "deck triangles drawn from some chunk against made");
     println!("{n} deck triangles of {} decks", sets.deck_records().len());
+}
+
+/// The earth behind walls as main felt it: main's own index of it (`backfill::FillIndex`,
+/// removed when the earth joined the set), kept here word for word as the reference the set
+/// must answer the same bits as: every wall's `Backfill::surface` and `Backfill::top`
+/// triangles, those standing on edge in plan left out, on 8 m blocks of 2 m cells from the
+/// corner of their extent, each listed in the cells its plan box overlaps; a point's
+/// highest triangle by the barycentric test with 1e-9 tolerance.
+struct OldFill {
+    tris: Vec<([f64; 2], [f64; 2], [f64; 2], f64, [f64; 3])>,
+    x0: f64,
+    z0: f64,
+    nx: usize,
+    nz: usize,
+    cells: std::collections::HashMap<(usize, usize), Vec<u32>>,
+}
+
+impl OldFill {
+    fn new(t: &SceneTerrain) -> OldFill {
+        let mut tris = Vec::new();
+        for (w, bf) in t.ground_sets().fills() {
+            for i in 0..w.pts.len() - 1 {
+                for p in bf.surface(i).chain(bf.top(w, i).into_iter().flatten()) {
+                    let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+                    let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+                    let det = e1[0] * e2[1] - e2[0] * e1[1];
+                    if det.abs() < 1e-9 {
+                        continue;
+                    }
+                    let y = [p[0][1], p[1][1] - p[0][1], p[2][1] - p[0][1]];
+                    tris.push(([p[0][0], p[0][2]], e1, e2, 1.0 / det, y));
+                }
+            }
+        }
+        let bb = |t: &([f64; 2], [f64; 2], [f64; 2], f64, [f64; 3])| {
+            let xs = [t.0[0], t.0[0] + t.1[0], t.0[0] + t.2[0]];
+            let zs = [t.0[1], t.0[1] + t.1[1], t.0[1] + t.2[1]];
+            [
+                xs.iter().copied().fold(f64::INFINITY, f64::min),
+                xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                zs.iter().copied().fold(f64::INFINITY, f64::min),
+                zs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            ]
+        };
+        let ext = tris.iter().map(bb).fold(
+            [
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |e, b| {
+                [
+                    e[0].min(b[0]),
+                    e[1].max(b[1]),
+                    e[2].min(b[2]),
+                    e[3].max(b[3]),
+                ]
+            },
+        );
+        let (c, n) = (8.0, 4usize);
+        let (x0, z0) = ((ext[0] / c).floor() * c, (ext[2] / c).floor() * c);
+        let nx = ((ext[1] - x0) / c).floor() as usize + 1;
+        let nz = ((ext[3] - z0) / c).floor() as usize + 1;
+        let (fx, fz) = (nx * n, nz * n);
+        let f = c / n as f64;
+        let mut cells: std::collections::HashMap<(usize, usize), Vec<u32>> = Default::default();
+        for (j, t) in tris.iter().enumerate() {
+            let b = bb(t);
+            let (i0, i1) = (
+                ((b[0] - x0) / f).floor() as usize,
+                (((b[1] - x0) / f).floor() as usize).min(fx - 1),
+            );
+            let (k0, k1) = (
+                ((b[2] - z0) / f).floor() as usize,
+                (((b[3] - z0) / f).floor() as usize).min(fz - 1),
+            );
+            for k in k0..=k1 {
+                for i in i0..=i1 {
+                    cells.entry((i, k)).or_default().push(j as u32);
+                }
+            }
+        }
+        OldFill {
+            tris,
+            x0,
+            z0,
+            nx,
+            nz,
+            cells,
+        }
+    }
+
+    fn at(&self, x: f64, z: f64) -> Option<f64> {
+        let n = 4usize;
+        let (fx, fz) = (
+            (x - self.x0) / 8.0 * n as f64,
+            (z - self.z0) / 8.0 * n as f64,
+        );
+        if !(fx >= 0.0 && fz >= 0.0 && fx < (self.nx * n) as f64 && fz < (self.nz * n) as f64) {
+            return None;
+        }
+        let mut best: Option<f64> = None;
+        for &j in self.cells.get(&(fx as usize, fz as usize))? {
+            let (a, e1, e2, inv, y) = self.tris[j as usize];
+            let (dx, dz) = (x - a[0], z - a[1]);
+            let u = (dx * e2[1] - e2[0] * dz) * inv;
+            let v = (e1[0] * dz - dx * e1[1]) * inv;
+            if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+                continue;
+            }
+            let h = y[0] + u * y[1] + v * y[2];
+            best = Some(best.map_or(h, |b: f64| b.max(h)));
+        }
+        best
+    }
+}
+
+/// Points about the walls that hold ground: along every segment with earth behind it, every
+/// 0.25 m, at the wall's foot on its open side (5, 20 and 50 cm off the face), on its top
+/// band, on the earth (every 0.3 m out to 2.7 m behind the back face) and 1 um either side
+/// of the faces and the strip's outer edge; with the wall's segment and the scene wall.
+fn wall_points(t: &SceneTerrain) -> Vec<([f64; 2], usize, usize)> {
+    let mut out = Vec::new();
+    for (wi, w) in t.ground_sets().fills().iter().map(|(w, _)| w).enumerate() {
+        let bf = &t.ground_sets().fills()[wi].1;
+        for i in 0..w.pts.len() - 1 {
+            if bf.quads(i).is_empty() {
+                continue;
+            }
+            let (a, b) = (w.pts[i], w.pts[i + 1]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if l < 1e-6 {
+                continue;
+            }
+            let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+            let (sd, h) = (bf.segs[i].0, 0.5 * w.thick);
+            let mut offs = vec![-h - 0.05, -h - 0.2, -h - 0.5, -h - 1e-6, -h + 1e-6, 0.0];
+            offs.extend([h - 1e-6, h + 1e-6]);
+            offs.extend((0..=9).map(|k| h + 0.3 * k as f64));
+            offs.extend([h + 2.4 - 1e-6, h + 2.4 + 1e-6]);
+            let m = (l / 0.25).ceil() as usize;
+            for j in 0..=m {
+                let f = j as f64 / m as f64;
+                let p = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
+                for &o in &offs {
+                    out.push(([p[0] + sd * o * n[0], p[1] + sd * o * n[1]], wi, i));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A wall's foot feels what it felt on main, bit for bit (the plan's review focus): at every
+/// point of `wall_points` the set's earth (`GroundSets::fill_at`, through the coarse map) is
+/// main's index's (`OldFill`) to the bit, the chunk's own answer without the coarse map is
+/// the same, and the model's felt level there (`level_height_model`, at the ground and
+/// 0.3 m and 3 m over it) is the same through the set as through the model alone
+/// (`without_ground_set`, the earth's own set). None is left out.
+#[test]
+fn a_walls_foot_feels_as_on_main() {
+    let Some((scene, t)) = scene() else { return };
+    let old = OldFill::new(t);
+    let g = t.ground_sets();
+    assert!(
+        g.fills().len() > 100,
+        "{} walls hold ground",
+        g.fills().len()
+    );
+    let bare = SceneTerrain::new(scene).without_ground_set();
+    let pts = wall_points(t);
+    let (mut n, mut on, mut over) = (0usize, 0usize, 0usize);
+    for &(p, _, _) in &pts {
+        let (x, z) = (p[0], p[1]);
+        let want = old.at(x, z);
+        let got = g.fill_at(t, x, z);
+        let direct = t.ground_chunk(key_of(x, z)).and_then(|c| c.fill_at(x, z));
+        let b = |v: Option<f64>| v.map(f64::to_bits);
+        assert_eq!(b(got), b(want), "the earth at ({x}, {z})");
+        assert_eq!(b(direct), b(want), "the chunk's earth at ({x}, {z})");
+        on += want.is_some() as usize;
+        let ga = t.ground_at(x, z);
+        for dy in [0.0, 0.3, 3.0] {
+            let (a, c) = (
+                t.level_height_model(x, z, ga + dy),
+                bare.level_height(x, z, ga + dy),
+            );
+            assert_eq!(a.to_bits(), c.to_bits(), "felt at ({x}, {z}, {})", ga + dy);
+            over += (a > t.level_height_bare(x, z, ga + dy)) as usize;
+        }
+        n += 1;
+    }
+    assert!(
+        n > 100_000 && on > 50_000 && over > 10_000,
+        "{n} points, {on} on the earth, {over} felt over the bare ground"
+    );
+    println!("{n} points by {} walls: the earth the same bits as main's index at all, {on} on it; {over} levels felt over the bare ground, the same through the set and the model alone", g.fills().len());
+}
+
+/// The earth that a level crossing's bed asks for while its chunk is built
+/// (`GroundSets::fill_direct`, read from the walls) is the set's and main's: every 0.25 m
+/// over every crossing's box.
+#[test]
+fn the_earth_at_a_level_crossing_is_the_sets() {
+    let Some((_, t)) = scene() else { return };
+    let old = OldFill::new(t);
+    let g = t.ground_sets();
+    let (mut n, mut on) = (0usize, 0usize);
+    for c in t.crossings() {
+        let (nx, nz) = (
+            ((c.bb[1] - c.bb[0]) / 0.25).ceil() as usize,
+            ((c.bb[3] - c.bb[2]) / 0.25).ceil() as usize,
+        );
+        for k in 0..=nz {
+            for i in 0..=nx {
+                let x = (c.bb[0] + 0.25 * i as f64).min(c.bb[1]);
+                let z = (c.bb[2] + 0.25 * k as f64).min(c.bb[3]);
+                let (a, b, d) = (g.fill_direct(x, z), g.fill_at(t, x, z), old.at(x, z));
+                let bits = |v: Option<f64>| v.map(f64::to_bits);
+                assert_eq!(bits(a), bits(d), "({x}, {z})");
+                assert_eq!(bits(b), bits(d), "({x}, {z})");
+                n += 1;
+                on += d.is_some() as usize;
+            }
+        }
+    }
+    assert!(n > 1000, "{n} points in {} crossings", t.crossings().len());
+    println!("{n} points in {} crossings' boxes, {on} on the earth behind a wall ({} wall segments read there)", t.crossings().len(), g.xing_fill_count());
+}
+
+/// Every wall segment's earth is in the set of every chunk it reaches (each triangle in the
+/// chunk of each of its corners, the cells under its corners and its centroid marked on
+/// the coarse map) and drawn from one chunk (`own`): the chunk its segment starts in.
+#[test]
+fn every_fill_triangle_in_every_chunk_it_reaches() {
+    let Some((_, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let mut per: std::collections::HashMap<Key, HashSet<[u64; 9]>> = Default::default();
+    let mut own = 0usize;
+    for k in sets.keys() {
+        let c = t.ground_chunk(k).expect("chunk");
+        per.insert(k, c.tris().iter().map(|g| bits(&g.p)).collect());
+        own += c
+            .tris()
+            .iter()
+            .filter(|g| g.own && matches!(g.part, Part::Fill | Part::WallTop))
+            .count();
+    }
+    let (mut n, mut tops) = (0usize, 0usize);
+    for (w, bf) in sets.fills() {
+        for i in 0..w.pts.len() - 1 {
+            let start = key_of(w.pts[i][0], w.pts[i][1]);
+            for (p, part) in m7_scene::ground::fill_tris(w, bf, i) {
+                n += 1;
+                tops += (part == Part::WallTop) as usize;
+                assert!(per[&start].contains(&bits(&p)));
+                let c = [
+                    (p[0][0] + p[1][0] + p[2][0]) / 3.0,
+                    (p[0][2] + p[1][2] + p[2][2]) / 3.0,
+                ];
+                assert!(
+                    sets.marked(c[0], c[1]),
+                    "a fill triangle's centroid unmarked at {c:?}"
+                );
+                for q in p {
+                    assert!(sets.marked(q[0], q[2]), "a fill corner unmarked at {q:?}");
+                    assert!(per[&key_of(q[0], q[2])].contains(&bits(&p)));
+                }
+            }
+        }
+    }
+    assert!(
+        n > 100_000 && tops > 1000,
+        "{n} fill triangles, {tops} of walls' tops"
+    );
+    assert_eq!(own, n, "fill triangles drawn from some chunk against made");
+    println!(
+        "{n} fill triangles ({tops} of walls' tops) of {} walls",
+        sets.fills().len()
+    );
+}
+
+/// A narrow village street between walls: the coarse map still turns away the points on
+/// every street's carriageway (every sample, every 0.25 m across its asphalt) but where a part of
+/// the set may lie in their 1 m cell, and none of them feels the earth behind a wall (the
+/// strip stops short of a road's formation). With the earth in the set 2 308 of 140 423 pass
+/// the map (1.6 %; f5fe431, before it, 1 247): a regression band of 2 400.
+#[test]
+fn a_street_between_walls_passes_the_map_rarely() {
+    let Some((_, t)) = scene() else { return };
+    let g = t.ground_sets();
+    let (mut n, mut pass, mut earth) = (0usize, 0usize, Vec::new());
+    for ri in (0..t.road_count()).filter(|&r| t.is_street(r)) {
+        for s in t.samples(ri) {
+            let mut d = -s.hw[0];
+            while d <= s.hw[1] {
+                let (p, _, _) = t.road_point(ri, s.s, d);
+                n += 1;
+                if g.marked(p[0], p[1]) {
+                    pass += 1;
+                    if g.fill_at(t, p[0], p[1]).is_some() {
+                        earth.push((ri, p));
+                    }
+                }
+                d += 0.25;
+            }
+        }
+    }
+    println!(
+        "{n} street carriageway points, {pass} pass the coarse map, {} on the earth",
+        earth.len()
+    );
+    assert!(n > 100_000, "{n}");
+    assert!(pass <= 2400, "{pass} of {n} pass the coarse map");
+    assert!(
+        earth.is_empty(),
+        "the earth behind a wall on a street's asphalt: {:?}",
+        &earth[..earth.len().min(10)]
+    );
 }
