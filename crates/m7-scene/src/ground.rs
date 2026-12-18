@@ -7,8 +7,9 @@
 //! draws these triangles (`m7-app`, `road_view`) and the wheels feel them: `SceneTerrain`
 //! takes the higher of the level its own model picks and the set's highest ground at or
 //! under the asking height plus its level margin (so the road under a rail bridge is not
-//! felt as the bed over it). At a level crossing the bed is held to the road's asphalt
-//! (`XING_PROUD`).
+//! felt as the bed over it). At a level crossing the rails are flush with the road: over
+//! its asphalt (and `XING_HOLD` beyond) the bed is held at or under the road and left out
+//! where it is wholly there, so the road alone is felt (`XING_HOLD`, `XING_PIECE`).
 //!
 //! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
 //! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same
@@ -16,17 +17,22 @@
 //! setting. Lookups away from the track cost one slot load and a branch.
 //!
 //! The bed's shape is the one the game drew before this set existed (`road_view::railway`
-//! up to stage 1), offsets from the track's formation level (the line's points):
-//! - ballast top +0.45 m over +-1.5 m (the baker's rail top of +0.60 less the sleeper and
-//!   rail, 0.16 m: `bake::railway::RAIL_TOP`);
+//! up to stage 1), offsets from the track's formation level (the line's points), but for
+//! the rails (below):
+//! - ballast top +0.45 m over +-1.5 m (the old picture's figure, kept; flagged: it has no
+//!   basis of its own, and leaves the rails 0.15 m over the ballast);
 //! - shoulders from there straight down to -0.30 m at +-2.6 m (the drawn bank);
 //! - the bank's sides from the shoulders' foot down to 0.5 m under the lowest ground at
 //!   the foot and 3.5 m out, at least 0.6 m (the drawn skirts' rule), none on a railway
 //!   bridge deck nor over ground more than 15 m down (an unmodelled structure);
 //! - sleepers' tops +0.49 m (0.04 m over the ballast), 2.6 m long, 0.26 m wide, every
 //!   0.6 m of track length (the drawn concrete sleepers);
-//! - rails' tops +0.61 m (0.16 m over the ballast), 8 cm wide, centred +-0.72 m (the drawn
-//!   rails: about the standard gauge's 1.435 m between the rails' centres).
+//! - rails' tops +0.60 m, the baker's rail top (`terrain::RAIL_TOP`, as
+//!   `bake::railway::RAIL_TOP`: the level it lays a level crossing's road at, so the rails
+//!   are flush with it; the old picture had them 1 cm higher), heads 8 cm wide (the old
+//!   picture's figure, kept; flagged: a real head is about 7 cm), their inner faces the
+//!   standard gauge's 1.435 m apart (published standard; the old picture had the heads'
+//!   centres +-0.72 m, inner faces 1.36 m apart).
 //!
 //! Vertical faces are ramps `FACE` wide in plan (the physics needs heights that change
 //! continuously, `m7_physics::terrain`): a rail's and a sleeper's sides fall from the top's
@@ -90,11 +96,13 @@ pub const SLEEPER_TOP: f64 = 0.49;
 pub const SLEEPER_HALF: f64 = 1.3;
 pub const SLEEPER_HALF_W: f64 = 0.13;
 pub const SLEEPER_PITCH: f64 = 0.6;
-/// Rails: top over the formation, distance of each rail's centre from the track's centre
-/// line, half width of the head [m].
-pub const RAIL_TOP: f64 = 0.61;
-pub const RAIL_OFF: f64 = 0.72;
+/// Rails: top over the formation (`terrain::RAIL_TOP`), half width of the head, distance
+/// of each rail's centre from the track's centre line (half the standard gauge, 1.435 m
+/// between the heads' inner faces, plus half a head) [m]. See the module notes.
+pub const RAIL_TOP: f64 = crate::terrain::RAIL_TOP;
 pub const RAIL_HALF_W: f64 = 0.04;
+pub const GAUGE: f64 = 1.435;
+pub const RAIL_OFF: f64 = 0.5 * GAUGE + RAIL_HALF_W;
 /// Width in plan of the ramp standing for a vertical face [m] (the physics' "about a
 /// centimetre", `m7_physics::terrain`).
 pub const FACE: f64 = 0.01;
@@ -111,22 +119,19 @@ const BANK_UNDER: f64 = 0.5;
 const BANK_MIN: f64 = 0.6;
 const BANK_MAX_DROP: f64 = 15.0;
 const DECK_GAP: f64 = 0.05;
-/// At a level crossing, how far a rail's head stands over the road's asphalt at most [m]:
-/// the bed's points there are held to it. The 2 cm is the model's own allowance at a
-/// crossing (`SceneTerrain::xing_cap` keeps the ground beside the asphalt 2 cm under the
-/// rails' tops) and the bound the design allows; the old picture had the rails 1 cm over
-/// a road the baker lays at +0.60 m, and up to 13 cm proud where the road's crossfall left
-/// it lower. (At 1 cm the rails were barely seen across the asphalt; a choice, flagged.)
-pub const XING_PROUD: f64 = 0.02;
 /// Near a level crossing the bed is made in pieces this long, and where it reaches the
 /// crossing road's asphalt its ballast and sleepers are cut across into pieces this wide
 /// [m], so that where the bed leaves the road it rises to its own height within this of
-/// the asphalt's edge (a choice, flagged: the road's crossfall left the asphalt up to
+/// the asphalt's edge (a choice, flagged: the road's crossfall leaves the asphalt up to
 /// 13 cm under the rails' tops there; the smaller the piece, the steeper and closer to the
 /// edge the rise, and the more triangles).
 pub const XING_PIECE: f64 = 0.1;
-/// The bed's corners within this of a crossing road's asphalt are held to it [m]: two
-/// pieces, so that every piece reaching over the asphalt has all its corners held.
+/// At a level crossing the rails are flush with the road (the baker lays the road at the
+/// rails' tops, `bake::railway`): every corner of the bed on the crossing road's asphalt
+/// or within this of its edge [m] is held at or under the road there, and what is then
+/// wholly at or under it is left out, so that over the asphalt the road alone is felt
+/// (the rails' heads across it are a drawn mark, as paint is). Two pieces, so that every
+/// piece reaching over the asphalt has all its corners held.
 pub const XING_HOLD: f64 = 2.0 * XING_PIECE;
 /// How far from a segment its bed reaches in plan [m]: the shoulders' foot 2.6 m, the
 /// bank's ramp 1 cm, a sleeper's corner 0.14 m along past the segment's end, mitring at
@@ -915,10 +920,22 @@ impl GroundSets {
 
     /// Every triangle of segment `si` of line `li` (its bed, its line's end ramps if it is
     /// a first or last segment, and its banks). At a level crossing, every corner of them
-    /// on the road's asphalt or within `XING_HOLD` of its edge is held at most
-    /// `XING_PROUD` over the road there, and those wholly on or under the road are left
-    /// out.
+    /// on the road's asphalt or within `XING_HOLD` of its edge is held at or under the
+    /// road there, and those then wholly at or under it are left out.
+    ///
+    /// Made from the model without the road roughness (`SceneTerrain::smooth`): the same
+    /// bits whatever the roughness setting.
     pub fn segment_tris(
+        &self,
+        t: &SceneTerrain,
+        li: usize,
+        si: usize,
+        out: &mut Vec<([[f64; 3]; 3], Part)>,
+    ) {
+        t.smooth(|| self.segment_tris_smooth(t, li, si, out));
+    }
+
+    fn segment_tris_smooth(
         &self,
         t: &SceneTerrain,
         li: usize,
@@ -1049,8 +1066,7 @@ impl GroundSets {
                 for v in tri.iter_mut() {
                     match t.crossing_road(v[0], v[2], v[1], XING_HOLD) {
                         Some(r) => {
-                            under &= v[1] <= r;
-                            v[1] = v[1].min(r + XING_PROUD);
+                            v[1] = v[1].min(r);
                         }
                         None => under = false,
                     }

@@ -2995,7 +2995,8 @@ fn road_mesh(
             let on_asphalt = own_asphalt
                 || (gore.is_none()
                     && matches!(
-                        t.surface_near(c.x as f64, c.z as f64, c.y as f64 + 0.3).0,
+                        t.surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                            .0,
                         m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
                     ));
             let asphalt_c = match a.surf {
@@ -3076,7 +3077,7 @@ fn road_mesh(
                         let (mx, mz) = (m.x as f64, m.z as f64);
                         let paved = off.len() >= 3
                             && matches!(
-                                t.surface_near(mx, mz, m.y as f64 + 0.3).0,
+                                t.surface_near_model(mx, mz, m.y as f64 + 0.3).0,
                                 m7_scene::terrain::Surface::Asphalt
                                     | m7_scene::terrain::Surface::Paint
                             );
@@ -3679,37 +3680,58 @@ fn barrier(tiles: &mut Tiles, pts: &[[f64; 3]]) {
 /// Railway: ballast bank, concrete sleepers and two rails; the overhead line (the line is electrified at
 /// 3 kV DC: OSM `electrified=contact_line`): a mast every 50 m beside the track, its
 /// cantilever over the track and the contact wire.
-/// Level crossing (Italian style, drawn only): dark flangeway strips inside the rails
-/// through it; on each road approach, on the traffic's right, a St Andrew's cross (white
+/// Level crossing (Italian style, drawn only): the rails' heads and dark flangeway strips
+/// inside them across the road, as its paint; on each road approach, on the traffic's right, a St Andrew's cross (white
 /// boards edged red) on a post and a half barrier with its red-and-white boom raised; a
 /// small relay cabin beside the track.
 fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Crossing) {
+    use m7_scene::ground::{RAIL_HALF_W, RAIL_OFF, XING_HOLD, XING_PIECE};
     let bld = tiles.at(c.centre[0], c.centre[1], LAYER_THIN);
-    bld.colour = [0.10, 0.10, 0.10, 1.0];
-    // (on the felt surface, 5 mm over it, in 1 m pieces: the road's crossfall under the
-    // rails, which the ground set holds at most `XING_PROUD` over the road)
+    // Over the road's asphalt (and within `XING_HOLD` of its edge) the rails are flush
+    // with the road and felt as the road: the ground set leaves the bed out there. Their
+    // heads and the dark flangeways inside them are drawn on the road as its paint is,
+    // `PAINT_LIFT` over the road as drawn (drawn only, as paint is), in pieces of
+    // `XING_PIECE` wholly in that reach.
     let on = |p: Vec3| {
-        let y = t.level_height(p.x as f64, p.z as f64, p.y as f64) + 0.005;
+        t.crossing_road(p.x as f64, p.z as f64, p.y as f64, XING_HOLD)
+            .is_some()
+    };
+    let mark = |p: Vec3| {
+        let y = t.level_height_bare(p.x as f64, p.z as f64, p.y as f64 + 0.5) + PAINT_LIFT;
         Vec3::new(p.x, y as f32, p.z)
     };
     for w in c.pts.windows(2) {
         let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
         let n = Vec3::new(-(b - a).z, 0.0, (b - a).x).normalize_or_zero();
-        let k = (b - a).length().ceil().max(1.0) as usize;
+        let k = ((b - a).length() / XING_PIECE as f32).ceil().max(1.0) as usize;
         for j in 0..k {
             let (p, q) = (
                 a + (b - a) * (j as f32 / k as f32),
                 a + (b - a) * ((j + 1) as f32 / k as f32),
             );
             for sd in [-1.0f32, 1.0] {
-                let (i, o) = (n * sd * 0.60, n * sd * 0.68);
-                bld.quad(
-                    on(p + i),
-                    on(q + i),
-                    on(q + o),
-                    on(p + o),
-                    Some(p + Vec3::Y * 5.0),
+                // (inside face of the head, its outside face, the flangeway's inner edge)
+                let (fi, fo) = (
+                    (RAIL_OFF - RAIL_HALF_W) as f32,
+                    (RAIL_OFF + RAIL_HALF_W) as f32,
                 );
+                let fw = fi - FLANGEWAY;
+                for (lo, hi, colour) in [(fw, fi, [0.10, 0.10, 0.10, 1.0]), (fi, fo, RAIL_RGB)] {
+                    let (i, o) = (n * sd * lo, n * sd * hi);
+                    let cs = [p + i, q + i, q + o, p + o];
+                    if !cs.iter().all(|&v| on(v)) {
+                        continue;
+                    }
+                    bld.colour = colour;
+                    bld.quad(
+                        mark(cs[0]),
+                        mark(cs[1]),
+                        mark(cs[2]),
+                        mark(cs[3]),
+                        // (facing up: the hint is the point the face looks away from)
+                        Some(p - Vec3::Y * 5.0),
+                    );
+                }
             }
         }
     }
@@ -4001,6 +4023,9 @@ pub(crate) const BALLAST_RGB: [f32; 4] = [0.56, 0.51, 0.46, 1.0];
 pub(crate) const SLEEPER_RGB: [f32; 4] = [0.52, 0.50, 0.47, 1.0];
 /// The rails' colour.
 pub(crate) const RAIL_RGB: [f32; 4] = [0.30, 0.28, 0.27, 1.0];
+/// Width of the dark flangeway drawn inside each rail's head across a level crossing [m]
+/// (the old picture's figure, kept; flagged: a real flangeway is about 7 cm).
+const FLANGEWAY: f32 = 0.08;
 
 /// The railway's bed in chunk `key`: the ground set's triangles (`m7_scene::ground`, the
 /// very ones the wheels feel) that this chunk draws (`own`). Ballast, the bank's sides and

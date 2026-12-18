@@ -51,9 +51,9 @@ impl Lcg {
 }
 
 /// The route is one continuous ribbon over its whole length: no height or position jump,
-/// no kink; gradient, plan and vertical radii within road design limits. (The road's own
-/// surface, `level_height_model`; what is felt over it, the rails standing proud at the
-/// level crossings, `ground::XING_PROUD`, is held apart.)
+/// no kink; gradient, plan and vertical radii within road design limits. The road's own
+/// surface (`level_height_model`) is what is felt: nothing of the railway's bed stands
+/// over it, the level crossings included (the rails are flush with the road there).
 #[test]
 fn route_is_continuous() {
     let Some((_, t)) = scene() else { return };
@@ -114,11 +114,10 @@ fn route_is_continuous() {
         1.0 / max_vc,
         max_dpos
     );
-    println!("the railway's bed felt at most {proud:.4} m over the road");
+    println!("the railway's bed felt at most {proud:.6} m over the road");
     assert!(s1 - s0 > 25_000.0, "route too short");
     assert!(max_dh < 0.01, "height step {max_dh} at s {worst}");
-    // (1 mm: the road is curved under the bed's flat triangles)
-    assert!(proud <= m7_scene::ground::XING_PROUD + 0.001, "the bed {proud:.5} m over the road");
+    assert!(proud <= 0.0, "the bed {proud:.6} m over the road");
     // The 10 % cap is applied before the final smoothing (10.6 % after it, in Cefalù).
     assert!(max_grad < 0.12, "gradient {max_grad}");
     assert!(max_dyaw < 1.5 * step / min_r, "heading kink {max_dyaw}");
