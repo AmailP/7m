@@ -92,9 +92,13 @@ Packages:
   - Linux: `icon-256.png` as the AppDir's icon and in `usr/share/icons/hicolor`, named by
     `packaging/linux/7m.desktop`. While the game runs, X11 shows the window icon the game
     sets from `icon-256.png`; Wayland finds the launcher by the window's app id, `7m`
-    (Bevy's `Window::name`), which the desktop file names as `StartupWMClass=7m`.
+    (Bevy's `Window::name`), which the desktop file names as `StartupWMClass=7m`. That needs the
+    desktop file installed: an AppImage run on its own, not integrated into the
+    desktop, has none, and Wayland then shows a generic icon while it runs (winit sets
+    no window icon there).
   - Windows: `7m.ico` is built into `7m.exe` as a resource by `crates/m7-app/build.rs`
-    (`winresource`; Windows targets only), so Explorer and shortcuts show it; while the
+    (`winresource`, built on every host as a build dependency, used only when the
+    target is Windows), so Explorer and shortcuts show it; while the
     game runs it sets the title bar's and the taskbar's icon from `icon-256.png`.
   - iOS: PNGs scaled from `icon-fullbleed-1024.png` by `scripts/package-ios.sh`.
 
