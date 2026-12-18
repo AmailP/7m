@@ -3630,11 +3630,15 @@ reach of the side roads).
     at roughness 0, 0.5, 1 and 2, with the set (the same as before the move) and without
     it (the same as main); `lookup_bench`'s checksum; the five ride paths step by step;
     the set's other triangles the same bits in the same order (683 117, one hash). In the
-    repository, `the_earths_triangles_are_mains` hashes every fill triangle, its part and
-    its bits in order, against the value computed from main's own code at d330a8c on
+    repository, `the_earths_triangles_are_mains` holds every fill triangle, its part and
+    its bits in order, to main's walk over the walls made again in the same run (on every
+    platform; it shares `Backfill` with the set, so it checks what the set does with the
+    earth, not the earth's builder), to the counts main's own code gave at d330a8c on
     scene pack 3 (118 699 triangles, 49 748 of walls' tops; on pack 2, at fa0b58d,
-    118 764 and 49 780; the way to recompute it after a rebake is in
-    `docs/developing.md`, "The earth's hash"), and
+    118 764 and 49 780), and, on a macOS arm64 build only, to the hash of their bits
+    main's code gave (Linux's maths library differs in the last digits: GitHub's Linux
+    runners gave the same counts and another hash; the way to recompute it after a rebake
+    is in `docs/developing.md`, "The earth's hash"), and
     `every_fill_triangle_in_every_chunk_it_reaches` finds each of them, the same bits, in
     every chunk it reaches. The set's `top` never gives the earth
     (`top_never_gives_the_earth`: at every earth triangle's centre and on a 1 m grid over

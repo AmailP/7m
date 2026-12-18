@@ -2822,19 +2822,37 @@ fn every_fill_triangle_in_every_chunk_it_reaches() {
 /// The earth's shape is main's: every fill triangle the set is made of (`fill_tris`: every
 /// wall that holds ground in the scene's order, each segment's `Backfill::surface` then its
 /// `Backfill::top`, those standing on edge in plan left out), its part and its nine
-/// coordinates' bits, in that order, hashed (FNV-1a 64 over a part byte, 0 earth or 1 top,
-/// and each coordinate's bits little-endian). With `every_fill_triangle_in_every_chunk_it_reaches`
+/// coordinates' bits, in that order. With `every_fill_triangle_in_every_chunk_it_reaches`
 /// (each of these in every chunk it reaches, the same bits) it ties the earth felt and drawn
-/// to the earth main felt.
+/// to the earth main felt. Three checks:
+///
+/// - On every platform, the set's earth against main's walk made again in the same run:
+///   every wall of the scene in order through `backfill::backfill` at roughness scale 1.0
+///   (main had no scale: 1 is the road as made) against a `Paving` of the whole scene,
+///   then each segment's `surface` and `top`, those standing on edge in plan (det under
+///   1e-9, main's rule) left out: triangle for triangle the same bits, the same part, the
+///   same order. This shares the earth's builder with the set (`backfill`, `Paving::new`,
+///   `Backfill::surface` and `top`), so it does not see a change inside them; it sees
+///   everything the set does with them (which walls, the order, the roughness it passes,
+///   the on-edge rule, the part given to each triangle, any copy or move of a coordinate).
+/// - On every platform, the counts main's code gave (`FILL_ON_MAIN`'s first two), which
+///   are integers and held on the Linux runners too: a change in the builder that adds or
+///   drops a triangle.
+/// - On a macOS arm64 build only, the recorded hash (FNV-1a 64 over a part byte, 0 earth or
+///   1 top, and each coordinate's bits little-endian): the one tie of the coordinates to
+///   main's own code. Its bits are of a macOS build, and Linux's maths library differs in
+///   the last digits (seen on GitHub's Linux runners: the counts agreed, the hash did not),
+///   as with the roadster's trace (`.github/workflows/ci.yml`); elsewhere the test says the
+///   hash check is skipped.
 ///
 /// `FILL_ON_MAIN` is tusa-cefalu of scene pack 3 (sha256 3ce18890..., `packaging/scenes.txt`):
-/// a recorded value computed from main's own code at d330a8c, before the earth joined the
-/// set, not one taken from this code. It cannot be recomputed in this tree: main's index and
-/// its `Backfill` without the roughness argument are gone, and `OldFill` here reads this
-/// tree's `Backfill`, so it would only check this code against itself. The way to recompute
-/// it (a throwaway test run in a checkout of d330a8c) is in `docs/developing.md`, "The
-/// earth's hash". The same walk there gives scene pack 3's busa 851 771 triangles, 386 616
-/// of walls' tops, hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu).
+/// recorded from main's own code at d330a8c, before the earth joined the set, not taken
+/// from this code. It cannot be recomputed in this tree: main's index and its `Backfill`
+/// without the roughness argument are gone, and the walk here reads this tree's `Backfill`,
+/// so it would only check this code against itself. The way to recompute it (a throwaway
+/// test run in a checkout of d330a8c) is in `docs/developing.md`, "The earth's hash". The
+/// same walk there gives scene pack 3's busa 851 771 triangles, 386 616 of walls' tops,
+/// hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu).
 const FILL_ON_MAIN: (usize, usize, u64) = (118_699, 49_748, 0xfdca_04c0_0b77_b267);
 
 /// The longest plan edge of those triangles [m] (tusa-cefalu of scene pack 3: 8.78 m,
@@ -2844,7 +2862,33 @@ const FILL_LONGEST_EDGE: (f64, f64) = (8.78, 8.80);
 
 #[test]
 fn the_earths_triangles_are_mains() {
-    let Some((_, t)) = scene() else { return };
+    let Some((scene, t)) = scene() else { return };
+    // (main's walk, made again here from the scene: the reference of the first check)
+    let pav = m7_scene::backfill::Paving::new(scene, &|_| true);
+    let mut walked: Vec<([[f64; 3]; 3], Part)> = Vec::new();
+    for w in &scene.walls {
+        let Some(bf) = m7_scene::backfill::backfill(t, w, &pav, 1.0) else {
+            continue;
+        };
+        for i in 0..w.pts.len() - 1 {
+            let s = bf.surface(i).map(|p| (p, Part::Fill));
+            let top = bf
+                .top(w, i)
+                .into_iter()
+                .flatten()
+                .map(|p| (p, Part::WallTop));
+            for (p, part) in s.chain(top) {
+                let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+                let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+                if (e1[0] * e2[1] - e2[0] * e1[1]).abs() < 1e-9 {
+                    continue;
+                }
+                walked.push((p, part));
+            }
+        }
+    }
+    let bits = |p: &[[f64; 3]; 3]| p.map(|q| q.map(f64::to_bits));
+    let mut set_tris = 0usize;
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |b: &[u8]| {
         for &x in b {
@@ -2856,6 +2900,14 @@ fn the_earths_triangles_are_mains() {
     for (w, bf) in t.ground_sets().fills() {
         for i in 0..w.pts.len() - 1 {
             for (p, part) in m7_scene::ground::fill_tris(w, bf, i) {
+                let (wp, wpart) = walked
+                    .get(set_tris)
+                    .expect("the set has more earth than main's walk");
+                assert!(
+                    bits(&p) == bits(wp) && part == *wpart,
+                    "earth triangle {set_tris}: the set's {p:?} {part:?}, main's walk {wp:?} {wpart:?}"
+                );
+                set_tris += 1;
                 let tag = (part == Part::WallTop) as u8;
                 for k in 0..3 {
                     let (a, b) = (p[k], p[(k + 1) % 3]);
@@ -2870,11 +2922,26 @@ fn the_earths_triangles_are_mains() {
             }
         }
     }
-    println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.4} m");
     assert_eq!(
-        (n, tops, h),
-        FILL_ON_MAIN,
-        "the earth's triangles against main's"
+        set_tris,
+        walked.len(),
+        "the set's earth triangles against main's walk"
+    );
+    println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.4} m; the same bits, parts and order as main's walk made here");
+    assert_eq!(
+        (n, tops),
+        (FILL_ON_MAIN.0, FILL_ON_MAIN.1),
+        "the earth's triangle counts against main's"
+    );
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    assert_eq!(
+        h, FILL_ON_MAIN.2,
+        "the earth's hash against main's (a macOS arm64 build)"
+    );
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    println!(
+        "the hash check against main's ({:016x}) skipped: it is of a macOS arm64 build",
+        FILL_ON_MAIN.2
     );
     assert!(
         longest >= FILL_LONGEST_EDGE.0 - 0.01 && longest <= FILL_LONGEST_EDGE.1,

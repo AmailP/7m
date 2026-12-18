@@ -384,11 +384,19 @@ instructions retired).
 `the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
 behind walls in the ground set to the triangles main felt before the earth joined the
 set: their count, how many are walls' tops, and a hash of every triangle's part and
-coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The figure comes from
+coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The counts are checked on
+every platform; the hash only on a macOS arm64 build, where it was recorded: Linux's maths
+library differs in the last digits (GitHub's Linux runners gave the same counts and another
+hash), as with the roadster's trace, and elsewhere the test prints that the hash check is
+skipped. On every platform the test also walks the earth again in the same run, as main
+did (`backfill::backfill` at roughness 1 per wall, then `Backfill::surface` and `top`), and
+holds the set's earth to it triangle for triangle: that shares the earth's builder with
+the set, so it checks what the set does with the earth (which walls, the order, the parts,
+the on-edge rule), not the builder itself. The figure comes from
 main's own code, which this tree no longer has (main's index of the earth, and its
 `Backfill` without the roughness argument), so it cannot be recomputed here: the test's
-copy of that index (`OldFill`) reads this tree's `Backfill`, and would only check this
-code against itself. After a rebake, recompute it in a checkout of main at d330a8c
+copy of that index (`OldFill`) and its walk read this tree's `Backfill`, and would only
+check this code against itself. After a rebake, recompute it in a checkout of main at d330a8c
 (before the earth joined the set) with this file as
 `crates/m7-scene/tests/zz_fill_hash.rs` (not committed there):
 
