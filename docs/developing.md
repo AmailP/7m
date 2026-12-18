@@ -163,7 +163,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
-| `--driver NAME` | the driver's name for this run's records (not saved; the drawer's Records tab saves one in `driver.json`) |
+| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
 | `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |
@@ -173,11 +173,13 @@ macOS may add when Finder opens the app, is ignored.
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
+| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?". Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
-Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
+Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there).
 
@@ -440,7 +442,8 @@ One row per course version, driver and class (`car`, `fitted`, `input_aid`, `roa
 that driver's best. `time` is `time_s` as the game shows it, for reading; `time_s` is
 what is read back. Rows that cannot be read are skipped; a file that cannot be read is
 taken as empty (and replaced by the next record). The driver's name is in
-`driver.json` (`{"driver": "Player"}`) next to `graphics.json`.
+`driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
+and the loop's "Who's driving?" offers and saves.
 
 ## Profiling a drive
 

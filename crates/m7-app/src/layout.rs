@@ -794,10 +794,46 @@ impl Layout {
     }
 }
 
+/// The bounds (x0, x1, z0, z1) of the place a ground spot is in: the Test Yard's or the
+/// Scrub Loop's when inside theirs, else the lot's (between its walls' inner faces).
+pub fn place_bounds(at: [f64; 2]) -> [f64; 4] {
+    let inside = |b: [f64; 4]| at[0] >= b[0] && at[0] <= b[1] && at[1] >= b[2] && at[1] <= b[3];
+    if inside(crate::test_yard::BOUNDS) {
+        crate::test_yard::BOUNDS
+    } else if inside(crate::circuit::BOUNDS) {
+        crate::circuit::BOUNDS
+    } else {
+        [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use m7_physics::Terrain;
+
+    #[test]
+    fn place_bounds_by_spot() {
+        assert_eq!(
+            place_bounds([0.0, 0.0]),
+            [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
+        );
+        assert_eq!(place_bounds([50.0, 100.0]), crate::test_yard::BOUNDS);
+        assert_eq!(place_bounds([200.0, 0.0]), crate::circuit::BOUNDS);
+        // The yard and the loop meet on the line x = 100.6 (the lot's east wall's outer
+        // face): on it the yard's where the two overlap in z, the loop's just east of it
+        // and south of the yard.
+        assert_eq!(crate::test_yard::BOUNDS[1], 100.6);
+        assert_eq!(crate::circuit::BOUNDS[0], 100.6);
+        assert_eq!(place_bounds([100.6, 100.0]), crate::test_yard::BOUNDS);
+        assert_eq!(place_bounds([100.61, 100.0]), crate::circuit::BOUNDS);
+        assert_eq!(place_bounds([100.6, 0.0]), crate::circuit::BOUNDS);
+        // A spot in neither place (east of the yard, north of the loop) gets the lot's.
+        assert_eq!(
+            place_bounds([300.0, 200.0]),
+            [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
+        );
+    }
 
     #[test]
     fn terrain_matches_features() {

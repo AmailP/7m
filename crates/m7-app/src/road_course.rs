@@ -615,7 +615,9 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
         cones: Vec::new(),
         cone_offset: 0,
         home: (hp, yaw),
-        length: r.length(),
+        // (No start box: the line starts the clock, `Course::one_way`; a box of no size
+        // that holds no point.)
+        start_box: [f64::NAN; 4],
         // (No R spots on the road: the reset key resets in place there.)
         spots: Vec::new(),
         obstacles: Vec::new(),

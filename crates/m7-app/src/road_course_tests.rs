@@ -286,7 +286,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
         d < 0.0,
         "the westbound lane, left of the station's way: {d}"
     );
-    let shown = course_run::readout(&r, sim.kind.key()).expect("the panel near the start");
+    let shown = course_run::readout_text(&r).expect("the panel near the start");
     assert!(shown.contains("start line at Lampare"), "{shown}");
     // Pretend it is under way, then the restart key: a fresh run at the start.
     r.run.as_mut().unwrap().1.phase = Phase::Running;
@@ -304,7 +304,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     step(&mut r, &mut sim, false);
     assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
     // Mid-course, the run ended: the panel says so (`course_run::ENDED_NOTE_S`).
-    let shown = course_run::readout(&r, sim.kind.key()).unwrap_or_default();
+    let shown = course_run::readout_text(&r).unwrap_or_default();
     assert!(shown.contains("RUN ENDED: car moved"), "{shown}");
     // Back to the lot: the lot's courses, no coast run.
     sim.set_scene(SceneId::Lot).unwrap();
@@ -433,7 +433,7 @@ impl<'a> Road<'a> {
     }
 
     fn shown(&self) -> String {
-        course_run::readout(&self.runs, self.sim.kind.key()).unwrap_or_default()
+        course_run::readout_text(&self.runs).unwrap_or_default()
     }
 }
 
@@ -542,7 +542,10 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert_eq!(g.phase(), Some(Phase::Idle));
     let shown = g.shown();
     assert!(shown.contains("RUN ENDED: car moved"), "{shown}");
-    assert!(shown.contains("Y: restart at the start line"), "{shown}");
+    assert!(
+        shown.contains("D-pad up: restart at the start line"),
+        "{shown}"
+    );
     // The back-to-start key under way.
     let mut g = Road::new(&r);
     g.go(st(-15.0), st(800.0), 30.0, -1.8);
@@ -574,7 +577,10 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert_ne!(g.phase(), Some(Phase::Running));
     let shown = g.shown();
     assert!(shown.contains("RUN ENDED: car changed"), "{shown}");
-    assert!(shown.contains("Y: restart at the start line"), "{shown}");
+    assert!(
+        shown.contains("D-pad up: restart at the start line"),
+        "{shown}"
+    );
     assert!(g.sim.hint_cones.is_empty(), "the hints taken in");
     // The same through the tools' path (`set_car`, which also goes back to the start).
     let mut g = Road::new(&r);
@@ -662,7 +668,7 @@ fn replay_a_drive_recording() {
         step(&mut r, &mut sim, false);
         // The panel's lines but the running clock, printed when they change other than
         // in their figures.
-        let shown = course_run::readout(&r, sim.kind.key())
+        let shown = course_run::readout_text(&r)
             .map(|s| s.lines().skip(1).collect::<Vec<_>>().join(" | "))
             .unwrap_or_default();
         let key: String = shown.chars().filter(|c| !c.is_ascii_digit()).collect();
@@ -806,4 +812,40 @@ fn a_hint_cone_on_the_road_is_hit() {
         (0.5..200.0).contains(&moved),
         "knocked {moved:.1} m, not to the lot's edge"
     );
+}
+
+/// Going round a split on the coast road costs no penalty seconds (the coast road has
+/// none: a split missed makes the run no record, `coast_verdict`): the clock goes on
+/// without a 10 s jump when the next split's line is crossed first, and after the
+/// finish the readout's clock is the FINISH line's time.
+#[test]
+fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let dir = c.dir;
+    let st = |m: f64| c.start.s + dir * m;
+    let (m1, m2) = (c.splits[0].m, c.splits[1].m);
+    let mut g = Road::new(&r);
+    g.go(st(-15.0), st(m1 - 100.0), 40.0, -1.8);
+    // Out to 40 m beside the road, past the first split's line, and back.
+    for k in 0..=40 {
+        g.put(st(m1 - 100.0), -1.8 - 38.2 * k as f64 / 40.0, dir);
+    }
+    g.go(st(m1 - 100.0), st(m1 + 100.0), 40.0, -40.0);
+    for k in 0..=40 {
+        g.put(st(m1 + 100.0), -40.0 + 38.2 * k as f64 / 40.0, dir);
+    }
+    g.go(st(m1 + 100.0), st(m2 + 50.0), 40.0, -1.8);
+    {
+        let run = &g.runs.run.as_ref().unwrap().1;
+        assert_eq!((run.phase, run.step), (Phase::Running, 2), "{}", g.shown());
+        assert_eq!(run.total(), run.clock(), "no penalty seconds");
+    }
+    g.go(st(m2 + 50.0), st(c.finish.m + 30.0), 40.0, -1.8);
+    assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
+    let shown = g.shown();
+    let clock = crate::courses::clock_text(g.runs.run.as_ref().unwrap().1.clock());
+    assert!(shown.lines().next().unwrap().contains(&clock), "{shown}");
+    assert!(shown.contains(&format!("FINISH {clock}")), "{shown}");
+    assert!(shown.contains("1 SPLIT MISSED"), "{shown}");
 }

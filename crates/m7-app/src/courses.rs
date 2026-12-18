@@ -23,21 +23,24 @@
 //! shown, never saved as a best, and the furthest station counts only up to the first
 //! one missed.
 //!
-//! - The Scrub Loop: the clock starts as the car crosses the start/finish line; each
-//!   station's line is a check in order (the knoll's also across the Trial, where the
-//!   Trial passes it by); crossing the line again ends the lap and starts the next
-//!   (flying laps). A station's line passed wide (within `NEAR` of its end) is missed; a
-//!   station passed further out was never come to. A car that cannot finish keeps the
-//!   furthest station it reached: its result, not a fail.
+//! - The Scrub Loop: once the run is armed in its start box, the clock starts as the car
+//!   crosses the start/finish line; each station's line is a check in order (the knoll's
+//!   also across the Trial, where the Trial passes it by); crossing the line again ends
+//!   the lap and starts the next (flying laps). A station's line passed wide (within
+//!   `NEAR` of its end) is missed; a station passed further out was never come to. A car
+//!   that cannot finish keeps the furthest station it reached: its result, not a fail.
 //! - The Test Yard: the clock starts as the car leaves the start box after standing
 //!   still in it; each challenge's checks in order (a later challenge's entry line
 //!   crossed first: the ones between are missed); it stops when the car stands still,
 //!   backed into the parking gap.
-//! - The coast road: one way (`Course::one_way`): the clock starts as the car crosses the
-//!   start line going west, each split is a line across the road crossed the same way,
-//!   the finish line ends the run. A line crossed the other way, or jumped over between
-//!   two observations (`JUMP`), counts for nothing. A split missed (the car never crossed
-//!   its line) makes the run no time, as a station missed whole does.
+//! - The coast road: one way (`Course::one_way`), with no start box and no start key
+//!   (the yard and the loop time nothing without a start; the coast road is a drive, not
+//!   a challenge): the clock starts as the car crosses the start line going west, each
+//!   split is a line across the road crossed the same way, the finish line ends the run.
+//!   A line crossed the other way, or jumped over between two observations (`JUMP`),
+//!   counts for nothing. A split missed (the car never crossed its line) costs no
+//!   seconds (the coast road has no penalties: the clock is the total) and makes the run
+//!   no record, as a station missed whole makes a lap no time.
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
@@ -46,6 +49,9 @@ use std::f64::consts::TAU;
 
 /// Penalty per cone knocked over [s] (design choice).
 pub const CONE_S: f64 = 2.0;
+/// How long a challenge's cones take to come out when its run is started, and to go when
+/// it is left [s] (a design choice: long enough to see, short enough not to wait for).
+pub const CONE_FADE_S: f64 = 1.0;
 /// Penalty per gate or challenge missed [s] (design choice).
 pub const MISSED_S: f64 = 10.0;
 /// Penalty for running the nose over the stop box's far line, or stopping a little over
@@ -230,12 +236,12 @@ fn widen(a: [f64; 2], b: [f64; 2], d: [f64; 2]) -> [[f64; 2]; 2] {
     ]
 }
 
-/// How the clock starts.
+/// How the clock starts, once the run is armed in its start box (`Course::start_box`).
 #[derive(Clone, Debug)]
 pub enum Start {
     /// Crossing the line a → b.
     Line([[f64; 2]; 2]),
-    /// Leaving the box (x0, x1, z0, z1) after standing in it.
+    /// Leaving the box (x0, x1, z0, z1): the start box itself.
     Box([f64; 4]),
 }
 
@@ -256,10 +262,10 @@ pub struct Course {
     /// The course's cones: their spots, and where they are in the lot's cone list.
     pub cones: Vec<[f64; 2]>,
     pub cone_offset: usize,
-    /// Where the restart key puts the car (x, z, yaw).
+    /// Where the restart key puts the car (x, z, yaw): in the start box.
     pub home: ([f64; 2], f64),
-    /// The lap's length (the circuit) [m].
-    pub length: f64,
+    /// The start box (x0, x1, z0, z1): a run is armed only standing still in it.
+    pub start_box: [f64; 4],
     /// Where the R key may put the car, and what it keeps clear of besides the cones
     /// (posts, parked cars: centre and radius).
     pub spots: Vec<Spot>,
@@ -341,7 +347,7 @@ impl Course {
             cones: Vec::new(),
             cone_offset,
             home: (s0.start, s0.yaw),
-            length: c.length,
+            start_box: crate::circuit::START_BOX,
             spots,
             obstacles,
             ways,
@@ -366,6 +372,7 @@ impl Course {
                 });
             }
         }
+        // (The start box's challenge: its start point is the box's centre, facing out.)
         let home = (y.challenges[0].start, y.challenges[0].yaw);
         // The R key's way: straight from each challenge's start point to the next's, a
         // point every metre (the last one's, then the parking gap's middle).
@@ -394,7 +401,7 @@ impl Course {
             cones: y.cones.clone(),
             cone_offset,
             home,
-            length: 0.0,
+            start_box: y.start_box,
             spots,
             obstacles: y.parked.iter().map(|&(p, _)| (p, PARKED_R)).collect(),
             ways: vec![("A", 0.0, false)],
@@ -734,13 +741,90 @@ pub fn courses(lot_cones: usize) -> Vec<Course> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// In the place, not started (the yard: not yet in the start box).
+    /// In the place, not started (not standing in the start box).
     Idle,
-    /// The yard: standing in the start box.
+    /// Standing still in the start box: the start may be pressed (`Run::arm`). Stays
+    /// so after the start while the place's cones come out (`Run::arming`).
     Ready,
+    /// Started from the box, under a driver's name: the clock starts on leaving the box
+    /// (the yard) or crossing the line (the loop).
+    Armed,
     Running,
     /// Finished (the yard).
     Done,
+}
+
+/// A run's penalties counted by kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Cones knocked over.
+    pub cones: u32,
+    /// Gates or checks missed.
+    pub missed: u32,
+    /// Over the line (the stop box's far line, the hill start's stop line).
+    pub over: u32,
+    /// Resets (the R key) while the clock ran.
+    pub resets: u32,
+}
+
+impl Counts {
+    /// The penalties these come to [s]: the one formula for them.
+    pub fn seconds(&self) -> f64 {
+        CONE_S * self.cones as f64
+            + MISSED_S * self.missed as f64
+            + OVER_S * self.over as f64
+            + RESET_S * self.resets as f64
+    }
+
+    /// No penalty at all.
+    pub fn is_clean(&self) -> bool {
+        *self == Counts::default()
+    }
+
+    pub fn add(&mut self, o: Counts) {
+        self.cones += o.cones;
+        self.missed += o.missed;
+        self.over += o.over;
+        self.resets += o.resets;
+    }
+}
+
+/// One penalty as it happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Penalty {
+    /// A cone knocked over.
+    Cone,
+    /// This many gates or checks missed at once.
+    Missed(u32),
+    /// Over the line.
+    Over,
+    /// A reset (the R key) while the clock ran.
+    Reset,
+}
+
+impl Penalty {
+    /// What it costs [s].
+    pub fn seconds(self) -> f64 {
+        match self {
+            Penalty::Cone => Counts {
+                cones: 1,
+                ..Counts::default()
+            },
+            Penalty::Missed(n) => Counts {
+                missed: n,
+                ..Counts::default()
+            },
+            Penalty::Over => Counts {
+                over: 1,
+                ..Counts::default()
+            },
+            Penalty::Reset => Counts {
+                resets: 1,
+                ..Counts::default()
+            },
+        }
+        .seconds()
+    }
 }
 
 /// What a step of the run produced.
@@ -754,18 +838,34 @@ pub enum Event {
         time: f64,
         penalties: f64,
         skipped: u32,
+        /// The penalties by kind (`counts.seconds()` is `penalties`).
+        counts: Counts,
     },
     /// A new furthest station.
     Reached(usize),
     /// A check passed in order (its line crossed): the step and the time since the start
     /// [s] (the coast road's splits).
     Passed { step: usize, time: f64 },
+    /// A penalty, as it happens (while running).
+    Penalty(Penalty),
+}
+
+/// Who is driving a run: the name given at the start (`None`: no name, shown as "—").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entrant {
+    pub name: Option<String>,
 }
 
 /// A run in a place.
 #[derive(Clone, Debug)]
 pub struct Run {
     pub phase: Phase,
+    /// Who started it (from arming on; kept across the loop's laps).
+    pub entrant: Option<Entrant>,
+    /// The start was pressed at this time [s] and the place's cones are coming out: the
+    /// run, still `Ready`, becomes `Armed` `CONE_FADE_S` later (`update`), if the car has
+    /// not left the box meanwhile.
+    pub arming: Option<f64>,
     pub t0: f64,
     pub now: f64,
     /// The next step.
@@ -781,6 +881,12 @@ pub struct Run {
     /// The last lap: total [s] and the stations missed whole in it.
     pub last_lap: Option<(f64, u32)>,
     pub result: Option<(f64, f64)>,
+    /// Per course step: the lap's or the run's total [s] (time plus penalties so far)
+    /// when it was passed, this lap; `None` until passed, and for a step missed.
+    pub splits: Vec<Option<f64>>,
+    /// The splits of the lap just finished (the circuit; the yard: its run's), set before
+    /// the next lap begins. Empty before the first finish.
+    pub last_splits: Vec<Option<f64>>,
     cones_down: Vec<bool>,
     /// Which stations the car came to in this lap or run (`Step::near`, `Step::alt_near`,
     /// or a check of it passed).
@@ -873,6 +979,8 @@ impl Run {
     pub fn new(course: &Course) -> Run {
         Run {
             phase: Phase::Idle,
+            entrant: None,
+            arming: None,
             t0: 0.0,
             now: 0.0,
             step: 0,
@@ -884,12 +992,60 @@ impl Run {
             lap: 0,
             last_lap: None,
             result: None,
+            splits: vec![None; course.steps.len()],
+            last_splits: Vec::new(),
             cones_down: vec![false; course.cones.len()],
             entered: vec![false; course.stations.len()],
             last: None,
             acc: [0.0; 2],
             still_since: None,
             crossed: false,
+        }
+    }
+
+    /// A new run already armed, its cones out at once (the restart key, after a run
+    /// with an entrant).
+    pub fn armed(course: &Course, e: Entrant) -> Run {
+        let mut r = Run::new(course);
+        r.set_armed(e);
+        r
+    }
+
+    /// The start pressed, under `e` (a new name replaces the one before). In `Ready` the
+    /// cones begin to come out (`arming`) and the run is armed `CONE_FADE_S` later, in
+    /// `update`; pressed again meanwhile, or in `Armed`, only the name changes. Otherwise
+    /// false and nothing changes.
+    pub fn arm(&mut self, e: Entrant) -> bool {
+        match self.phase {
+            Phase::Ready => {
+                self.arming.get_or_insert(self.now);
+            }
+            Phase::Armed => {}
+            _ => return false,
+        }
+        self.entrant = Some(e);
+        true
+    }
+
+    /// Into `Armed`: the one place a run becomes armed.
+    fn set_armed(&mut self, e: Entrant) {
+        self.phase = Phase::Armed;
+        self.entrant = Some(e);
+        self.arming = None;
+    }
+
+    /// The car's speed at the last observation [m/s] (none yet: infinite).
+    pub fn speed(&self) -> f64 {
+        self.last.map_or(f64::INFINITY, |o| o.speed)
+    }
+
+    /// The penalties so far, by kind.
+    pub fn counts(&self) -> Counts {
+        Counts {
+            cones: self.cones_hit,
+            missed: self.missed,
+            over: self.over,
+            resets: self.resets,
         }
     }
 
@@ -912,20 +1068,28 @@ impl Run {
 
     /// Penalties so far [s].
     pub fn penalties(&self) -> f64 {
-        CONE_S * self.cones_hit as f64
-            + MISSED_S * self.missed as f64
-            + OVER_S * self.over as f64
-            + RESET_S * self.resets as f64
+        self.counts().seconds()
+    }
+
+    /// The clock shown: driving time plus the penalties so far [s]; finished, the
+    /// result's total; 0 before the start.
+    pub fn total(&self) -> f64 {
+        match self.phase {
+            Phase::Running => self.clock() + self.penalties(),
+            Phase::Done => self.result.map_or(0.0, |(t, p)| t + p),
+            _ => 0.0,
+        }
     }
 
     /// The car was put down elsewhere by the R key (`Course::safe_spot`): a penalty while
-    /// the clock runs, and the move is not a path (no line counts as crossed by it). The
-    /// run goes on.
-    pub fn reset(&mut self) {
-        if self.phase == Phase::Running {
-            self.resets += 1;
-        }
+    /// the clock runs (its event, for the HUD's pop-up), and the move is not a path (no
+    /// line counts as crossed by it). The run goes on.
+    pub fn reset(&mut self) -> Option<Event> {
         self.last = None;
+        (self.phase == Phase::Running).then(|| {
+            self.resets += 1;
+            Event::Penalty(Penalty::Reset)
+        })
     }
 
     /// The running clock [s] (0 before the start).
@@ -954,6 +1118,7 @@ impl Run {
         self.over = 0;
         self.resets = 0;
         self.result = None;
+        self.splits.iter_mut().for_each(|s| *s = None);
         self.entered.iter_mut().for_each(|m| *m = false);
         self.reset_check();
         ev.push(Event::Started);
@@ -982,7 +1147,15 @@ impl Run {
         n
     }
 
-    fn advance(&mut self, course: &Course, ev: &mut Vec<Event>) {
+    /// The next step: the current one passed at `t` (its split taken), or missed (`None`:
+    /// no split).
+    fn advance(&mut self, course: &Course, t: Option<f64>, ev: &mut Vec<Event>) {
+        if let Some(t) = t {
+            let total = t - self.t0 + self.penalties();
+            if let Some(s) = self.splits.get_mut(self.step) {
+                *s = Some(total);
+            }
+        }
         self.step += 1;
         self.reset_check();
         let st = course
@@ -1028,36 +1201,58 @@ impl Run {
                 self.cones_down[k] = true;
                 if self.phase == Phase::Running {
                     self.cones_hit += 1;
+                    ev.push(Event::Penalty(Penalty::Cone));
                 }
             }
         }
+        let sb = &course.start_box;
         match (&course.start, self.phase) {
-            (Start::Box(b), Phase::Idle | Phase::Done) => {
-                // Standing still in the box: ready.
-                if in_box(b, o.pos) && o.speed < STOPPED {
+            // A one-way course (the coast road) has no start box and no "Who's driving?":
+            // its line starts the clock whenever no run is going, again after a finish
+            // (the car has driven back to it).
+            (Start::Line(l), p) if course.one_way && p != Phase::Running => {
+                if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
+                    self.begin(time_at(&last, &o, f), &mut ev);
+                }
+                return ev;
+            }
+            (_, Phase::Idle | Phase::Done) => {
+                // Standing still in the box: ready (the start may be pressed).
+                if in_box(sb, o.pos) && o.speed < STOPPED {
                     self.phase = Phase::Ready;
                 }
                 return ev;
             }
-            (Start::Box(b), Phase::Ready) => {
+            (_, Phase::Ready) => {
+                if !in_box(sb, o.pos) {
+                    // Out of the box without the start: back to idle. Out of it while
+                    // the cones were coming out: the start is void, nobody's run.
+                    self.phase = Phase::Idle;
+                    if self.arming.take().is_some() {
+                        self.entrant = None;
+                    }
+                } else if self.arming.is_some_and(|t| o.t - t >= CONE_FADE_S) {
+                    // The cones are out: armed.
+                    let e = self.entrant.clone().unwrap_or_default();
+                    self.set_armed(e);
+                }
+                return ev;
+            }
+            (Start::Box(b), Phase::Armed) => {
                 if !in_box(b, o.pos) {
                     let f = leaves_box(b, last.pos, o.pos);
                     self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
             }
-            // (A one-way course, the coast road, starts again from the line after a
-            // finish: the car has driven back to it.)
-            (Start::Line(l), p) if p != Phase::Running && (p != Phase::Done || course.one_way) => {
+            (Start::Line(l), Phase::Armed) => {
+                // (Leaving the box does not start it: the line does.)
                 if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
                     self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
             }
-            _ => {}
-        }
-        if self.phase != Phase::Running {
-            return ev;
+            (_, Phase::Running) => {}
         }
         // Came to a station: the next check's or any later one's (a car that ran wide
         // past one station and then past the next came to both, whichever line the
@@ -1096,22 +1291,30 @@ impl Run {
             });
             if line.is_some() {
                 if let Some(f) = at {
-                    self.missed += (j - self.step) as u32;
+                    // (A one-way course, the coast road, has no penalty seconds: a split
+                    // missed makes its run no record, `skipped`.)
+                    if !course.one_way {
+                        let k = (j - self.step) as u32;
+                        self.missed += k;
+                        ev.push(Event::Penalty(Penalty::Missed(k)));
+                    }
                     // At that station now (through its entry, or its gate).
                     self.reach(course, j);
                     // Through a gate: that one is passed too.
                     let through = course.steps[j].entry.is_none();
+                    let t = time_at(&last, &o, f);
+                    // The last one missed (no split), then on.
                     self.step = j - 1;
-                    self.advance(course, &mut ev);
+                    self.advance(course, None, &mut ev);
                     if through {
                         ev.push(Event::Passed {
                             step: j,
-                            time: time_at(&last, &o, f) - self.t0,
+                            time: t - self.t0,
                         });
-                        self.advance(course, &mut ev);
+                        self.advance(course, Some(t), &mut ev);
                         if self.step >= n {
                             // Through the finish line.
-                            self.finish(course, time_at(&last, &o, f), &mut ev);
+                            self.finish(course, t, &mut ev);
                             return ev;
                         }
                     }
@@ -1153,6 +1356,7 @@ impl Run {
                 if !self.crossed && crosses(last.nose, o.nose, far[0], far[1]) {
                     self.crossed = true;
                     self.over += 1;
+                    ev.push(Event::Penalty(Penalty::Over));
                 }
                 let q = [far[0], far[1], near[1], near[0]];
                 (o.speed < STOPPED && inside_quad(q, o.nose)).then_some(o.t)
@@ -1169,6 +1373,7 @@ impl Run {
                 if o.speed < STOPPED && s.abs() <= *depth && (0.0..=len).contains(&along) {
                     if s < 0.0 {
                         self.over += 1;
+                        ev.push(Event::Penalty(Penalty::Over));
                     }
                     Some(o.t)
                 } else {
@@ -1205,7 +1410,7 @@ impl Run {
                 step: self.step,
                 time: t - self.t0,
             });
-            self.advance(course, &mut ev);
+            self.advance(course, Some(t), &mut ev);
             if self.step >= course.steps.len() {
                 self.finish(course, t, &mut ev);
             }
@@ -1222,7 +1427,9 @@ impl Run {
             time,
             penalties: pen,
             skipped,
+            counts: self.counts(),
         });
+        self.last_splits = self.splits.clone();
         if course.laps {
             self.lap += 1;
             self.last_lap = Some((time + pen, skipped));
@@ -1235,13 +1442,50 @@ impl Run {
     }
 }
 
-/// Best results per place and car: the best time (with its penalties) and the furthest
-/// station reached. Saved in `best_times.json` next to the setups (`paths`), by the
-/// same store the settings use (`store`).
+/// A finished lap or run, as the bests take it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finish {
+    /// The time on the clock without the penalties [s].
+    pub driving: f64,
+    pub counts: Counts,
+    /// Stations or challenges missed whole: more than none is no time.
+    pub skipped: u32,
+    pub name: Option<String>,
+    /// Local date, "YYYY-MM-DD".
+    pub date: Option<String>,
+}
+
+impl Finish {
+    /// Driving time plus the penalties [s].
+    pub fn total(&self) -> f64 {
+        self.driving + self.counts.seconds()
+    }
+}
+
+/// One car's best in one place: the best run's total, how it came about, who drove it and
+/// when, and the furthest station reached. The run's fields are `None` in rows from older
+/// files (only `total` and `furthest` were kept then) and for a car with no time yet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Best {
+    /// Driving time plus penalties [s].
+    pub total: Option<f64>,
+    /// Driving time [s].
+    pub driving: Option<f64>,
+    pub counts: Option<Counts>,
+    pub name: Option<String>,
+    /// Local date, "YYYY-MM-DD".
+    pub date: Option<String>,
+    pub furthest: usize,
+}
+
+/// Best results per place and car, and the place's record across the cars. Saved in
+/// `best_times.json` next to the setups (`paths`), by the same store the settings use
+/// (`store`): one object per place and car, with the older `best_s` and `furthest` kept
+/// so an older game still reads its times.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bests {
-    /// (place key, car key) → (best total [s], furthest station).
-    pub rows: std::collections::BTreeMap<(String, String), (Option<f64>, usize)>,
+    /// (place key, car key) → the car's best there.
+    pub rows: std::collections::BTreeMap<(String, String), Best>,
 }
 
 impl Bests {
@@ -1249,66 +1493,138 @@ impl Bests {
         crate::paths::dirs().data.join("best_times.json")
     }
 
-    pub fn get(&self, place: Place, car: &str) -> (Option<f64>, usize) {
+    pub fn get(&self, place: Place, car: &str) -> Best {
         self.rows
             .get(&(place.key().to_string(), car.to_string()))
-            .copied()
-            .unwrap_or((None, 0))
+            .cloned()
+            .unwrap_or_default()
     }
 
-    /// Records a result; whether it changed anything.
-    pub fn note(&mut self, place: Place, car: &str, total: Option<f64>, reached: usize) -> bool {
+    /// The place's record: the car and its row with the lowest total in tenths, as the clock
+    /// shows it; on equal totals the
+    /// earlier date (a row without one last), then the car key. Rows with no time are not
+    /// in it.
+    pub fn record(&self, place: Place) -> Option<(String, Best)> {
+        self.rows
+            .iter()
+            .filter(|((p, _), b)| p == place.key() && b.total.is_some())
+            .min_by(|((_, ca), a), ((_, cb), b)| {
+                // At the clock's precision, as the verdict compares: a tie in tenths goes
+                // to the earlier date, so a run that reads the same takes no record.
+                let t = tenths(a.total.unwrap()).cmp(&tenths(b.total.unwrap()));
+                let d = match (&a.date, &b.date) {
+                    (Some(x), Some(y)) => x.cmp(y),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                };
+                t.then(d).then(ca.cmp(cb))
+            })
+            .map(|((_, c), b)| (c.clone(), b.clone()))
+    }
+
+    /// A new furthest station; whether it changed anything.
+    pub fn note_reached(&mut self, place: Place, car: &str, reached: usize) -> bool {
         let e = self
             .rows
             .entry((place.key().to_string(), car.to_string()))
-            .or_insert((None, 0));
-        let old = *e;
-        if let Some(t) = total {
-            if e.0.is_none_or(|b| t < b) {
-                e.0 = Some(t);
-            }
-        }
-        e.1 = e.1.max(reached);
-        *e != old
+            .or_default();
+        let old = e.furthest;
+        e.furthest = e.furthest.max(reached);
+        e.furthest != old
     }
 
-    /// Records a finished lap or run: its total as a time only with no station or
-    /// challenge missed whole (`skipped`); whether it changed anything.
-    pub fn note_finish(
-        &mut self,
-        place: Place,
-        car: &str,
-        total: f64,
-        skipped: u32,
-        reached: usize,
-    ) -> bool {
-        self.note(place, car, (skipped == 0).then_some(total), reached)
+    /// Records a finished lap or run: a best only with no station or challenge missed
+    /// whole and a total below the old one in tenths (a tie keeps the holder), and then the whole run's row (total, driving
+    /// time, penalties, name, date) is the new one's; the furthest station as reached.
+    /// Whether it changed anything.
+    pub fn note_finish(&mut self, place: Place, car: &str, f: &Finish, reached: usize) -> bool {
+        let e = self
+            .rows
+            .entry((place.key().to_string(), car.to_string()))
+            .or_default();
+        let old = e.clone();
+        let total = f.total();
+        // Faster at the clock's precision (`tenths`, as `results::verdict` compares): a run
+        // that reads the same as the best is a tie and leaves the holder's row as it is.
+        if f.skipped == 0 && e.total.is_none_or(|b| tenths(total) < tenths(b)) {
+            *e = Best {
+                total: Some(total),
+                driving: Some(f.driving),
+                counts: Some(f.counts),
+                name: f.name.clone(),
+                date: f.date.clone(),
+                furthest: e.furthest,
+            };
+        }
+        e.furthest = e.furthest.max(reached);
+        *e != old
     }
 
     pub fn to_json(&self) -> String {
         let mut m = serde_json::Map::new();
-        for ((p, c), (t, f)) in &self.rows {
+        for ((p, c), b) in &self.rows {
             let place = m
                 .entry(p.clone())
                 .or_insert_with(|| serde_json::Value::Object(Default::default()));
-            place[c.as_str()] = serde_json::json!({ "best_s": t, "furthest": f });
+            // `best_s` and `furthest` as before; the rest only when known.
+            let mut row = serde_json::json!({ "best_s": b.total, "furthest": b.furthest });
+            if let Some(d) = b.driving {
+                row["driving_s"] = d.into();
+            }
+            if let Some(n) = b.counts {
+                row["cones"] = n.cones.into();
+                row["missed"] = n.missed.into();
+                row["over"] = n.over.into();
+                row["resets"] = n.resets.into();
+            }
+            if let Some(n) = &b.name {
+                row["name"] = n.as_str().into();
+            }
+            if let Some(d) = &b.date {
+                row["date"] = d.as_str().into();
+            }
+            place[c.as_str()] = row;
         }
         serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap() + "\n"
     }
 
+    /// Reads what it can: a field missing or of the wrong type is `None` (0 for
+    /// `furthest`; no counts unless cones, missed and over are there; `resets` missing:
+    /// 0), and the row and the others stay; names are cleaned as the prompt cleans them (`name_prompt::clean_name`);
+    /// a file that is not JSON gives no bests.
     pub fn from_json(text: &str) -> Bests {
         let mut b = Bests::default();
         let Ok(serde_json::Value::Object(m)) = serde_json::from_str(text) else {
             return b;
         };
+        let count = |v: &serde_json::Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
         for (p, cars) in m {
             let Some(cars) = cars.as_object() else {
                 continue;
             };
             for (c, v) in cars {
-                let t = v["best_s"].as_f64();
-                let f = v["furthest"].as_u64().unwrap_or(0) as usize;
-                b.rows.insert((p.clone(), c.clone()), (t, f));
+                let counts = match (count(&v["cones"]), count(&v["missed"]), count(&v["over"])) {
+                    // (`resets` came later: none in an older file.)
+                    (Some(cones), Some(missed), Some(over)) => Some(Counts {
+                        cones,
+                        missed,
+                        over,
+                        resets: count(&v["resets"]).unwrap_or(0),
+                    }),
+                    _ => None,
+                };
+                let row = Best {
+                    total: v["best_s"].as_f64(),
+                    driving: v["driving_s"].as_f64(),
+                    counts,
+                    // Cleaned as a typed name is: a hand-edited file shows no 30-letter
+                    // or two-line names on the cards.
+                    name: v["name"].as_str().and_then(crate::name_prompt::clean_name),
+                    date: v["date"].as_str().map(str::to_string),
+                    furthest: v["furthest"].as_u64().unwrap_or(0) as usize,
+                };
+                b.rows.insert((p.clone(), c.clone()), row);
             }
         }
         b
@@ -1329,11 +1645,18 @@ impl Bests {
     }
 }
 
-/// m:ss.s
+/// A time in whole tenths of a second, as the clock shows it (never below zero): the one
+/// rounding for every time shown and compared (`clock_text`, `results::verdict`).
+pub fn tenths(t: f64) -> i64 {
+    // (the decimal rounding of the formatter, not of a product by ten)
+    (format!("{:.1}", t.max(0.0)).parse::<f64>().unwrap_or(0.0) * 10.0).round() as i64
+}
+
+/// m:ss.s. The whole time is rounded to tenths first and then split into minutes and
+/// seconds, so 119.96 s reads "2:00.0" (not "1:60.0").
 pub fn clock_text(t: f64) -> String {
-    let t = t.max(0.0);
-    let m = (t / 60.0).floor();
-    format!("{}:{:04.1}", m as u32, t - 60.0 * m)
+    let n = tenths(t);
+    format!("{}:{:02}.{}", n / 600, n % 600 / 10, n % 10)
 }
 
 #[cfg(test)]
@@ -1370,6 +1693,14 @@ mod tests {
                 cones: vec![(0.0, 1.0); n],
                 events: Vec::new(),
             };
+            d.feed(0.0);
+            d
+        }
+
+        /// As `new`, the run already armed (the start pressed, no name).
+        fn new_armed(course: &'a Course, p: [f64; 2], fwd: [f64; 2]) -> Drive<'a> {
+            let mut d = Drive::new(course, p, fwd);
+            d.run = Run::armed(course, Entrant::default());
             d.feed(0.0);
             d
         }
@@ -1444,6 +1775,7 @@ mod tests {
                         time,
                         penalties,
                         skipped,
+                        ..
                     } => Some((*time, *penalties, *skipped)),
                     _ => None,
                 })
@@ -1488,6 +1820,9 @@ mod tests {
         let mut d = Drive::new(course, [x0, 69.0], [0.0, 1.0]);
         d.wait(0.5);
         assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT); // (the cones come out: armed)
+        assert_eq!(d.run.phase, Phase::Armed);
         // Out of the box: the clock starts.
         d.go([x0, 80.0], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1710,6 +2045,136 @@ mod tests {
     }
 
     #[test]
+    fn no_lap_without_a_start() {
+        let c = Circuit::shared();
+        let course = Course::circuit(c, 0);
+        let s0 = &c.stations[0];
+        let (m0, f0) = (mid(s0.a, s0.b), dir(s0.yaw));
+        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        d.go(add(m0, f0, 20.0), false);
+        assert!(!d.events.contains(&Event::Started));
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Through the box without stopping, then over the line: still nothing.
+        let b = course.start_box;
+        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let mut d = Drive::new(&course, [centre[0], b[2] - 4.0], [0.0, 1.0]);
+        d.go([centre[0], 20.0], false);
+        assert!(!d.events.contains(&Event::Started));
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Ready (stopped in the box) but not armed: over the line starts nothing, and
+        // leaving the box ends the ready.
+        let mut d = Drive::new(&course, centre, [0.0, 1.0]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        d.go([centre[0], 20.0], false);
+        assert!(!d.events.contains(&Event::Started));
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Armed only from the box.
+        assert!(!d.run.arm(Entrant::default()));
+        assert_eq!(d.run.phase, Phase::Idle);
+        assert_eq!(d.run.entrant, None);
+    }
+
+    #[test]
+    fn the_loop_starts_from_its_box_at_the_line() {
+        let c = Circuit::shared();
+        let course = Course::circuit(c, 0);
+        let b = course.start_box;
+        assert_eq!(b, crate::circuit::START_BOX);
+        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let mut d = Drive::new(&course, centre, [0.0, 1.0]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant {
+            name: Some("Anna".into())
+        }));
+        // The cones come out first: armed `CONE_FADE_S` after the start, not before.
+        assert_eq!(d.run.phase, Phase::Ready);
+        assert_eq!(d.run.arming, Some(d.t));
+        d.wait(CONE_FADE_S - 2.0 * DT);
+        assert_eq!(d.run.phase, Phase::Ready);
+        d.wait(3.0 * DT);
+        assert_eq!(d.run.phase, Phase::Armed);
+        assert_eq!(d.run.arming, None);
+        // Armed again (a new name): still armed, the new name kept.
+        assert!(d.run.arm(Entrant {
+            name: Some("Ben".into())
+        }));
+        assert_eq!(d.run.entrant.as_ref().unwrap().name.as_deref(), Some("Ben"));
+        d.go([centre[0], b[3] + 3.0], false); // out of the box, before the line
+        assert_eq!(d.run.phase, Phase::Armed);
+        assert!(!d.events.contains(&Event::Started));
+        d.go([centre[0], 20.0], false); // over the line (z 10)
+        assert_eq!(d.run.phase, Phase::Running);
+        assert_eq!(d.events.iter().filter(|e| **e == Event::Started).count(), 1);
+        // The clock started at the line, not at the box.
+        let line_z = crate::circuit::START[1];
+        let want = d.t - (20.0 - line_z) / V;
+        assert!(
+            (d.run.t0 - want).abs() < 2.0 * DT,
+            "t0 {} want {want}",
+            d.run.t0
+        );
+        // Running: no arming.
+        assert!(!d.run.arm(Entrant::default()));
+        assert_eq!(d.run.phase, Phase::Running);
+        // The entrant stays on the run across laps.
+        circuit_lap(&mut d, c, &[]);
+        assert_eq!(d.run.lap, 1);
+        assert_eq!(d.run.phase, Phase::Running);
+        assert_eq!(d.run.entrant.as_ref().unwrap().name.as_deref(), Some("Ben"));
+    }
+
+    #[test]
+    fn the_yard_box_needs_arming() {
+        let y = TestYard::shared();
+        let course = Course::yard(y, 0);
+        let b = course.start_box;
+        assert_eq!(b, y.start_box);
+        let x0 = 0.5 * (b[0] + b[1]);
+        let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        d.go([x0, b[3] + 4.0], false);
+        assert_eq!(d.run.phase, Phase::Idle, "left without a start");
+        assert!(!d.events.contains(&Event::Started));
+        assert!(!d.run.arm(Entrant::default()), "only in the box");
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Back in, stopped, armed: out of the box starts the clock.
+        d.go([x0, 69.0], true);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready, "the cones still coming out");
+        // Off out of the box before they are out: the start is void, nothing is timed.
+        d.go([x0, b[3] + 4.0], false);
+        assert_eq!(d.run.phase, Phase::Idle);
+        assert_eq!((d.run.arming, d.run.entrant.clone()), (None, None));
+        assert!(!d.events.contains(&Event::Started));
+        d.wait(2.0 * CONE_FADE_S);
+        assert_eq!(d.run.phase, Phase::Idle, "and it does not arm later");
+        // Back in, started, the fade waited for: armed, and out of the box starts the
+        // clock.
+        d.go([x0, 69.0], true);
+        d.wait(0.5);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT);
+        assert_eq!(d.run.phase, Phase::Armed, "armed, still in the box");
+        d.go([x0, b[3] + 4.0], false);
+        assert_eq!(d.run.phase, Phase::Running);
+        assert_eq!(d.events.iter().filter(|e| **e == Event::Started).count(), 1);
+        // A restart's run: armed at once, with its entrant.
+        let e = Entrant {
+            name: Some("Anna".into()),
+        };
+        let r = Run::armed(&course, e.clone());
+        assert_eq!(r.phase, Phase::Armed);
+        assert_eq!(r.entrant, Some(e));
+        assert_eq!(r.penalties(), 0.0);
+    }
+
+    #[test]
     fn yard_starts_only_from_the_box() {
         let y = TestYard::new();
         let course = Course::yard(&y, 0);
@@ -1728,6 +2193,9 @@ mod tests {
         d.path(&[[x0 + 10.0, 80.0], [x0, 69.0]]);
         d.wait(0.5);
         assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT); // (the cones come out: armed)
+        assert_eq!(d.run.phase, Phase::Armed);
         let t_go = d.t;
         d.go([x0, 73.6], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1789,11 +2257,11 @@ mod tests {
         }
     }
 
-    /// Over the start line onto a lap: the drive, the run going.
+    /// Over the start line onto a lap, armed: the drive, the run going.
     fn circuit_start<'a>(course: &'a Course, c: &Circuit) -> Drive<'a> {
         let (m0, f0) = across(&c.stations[0]);
-        let mut d = Drive::new(course, add(m0, f0, -6.0), f0);
-        assert_eq!(d.run.phase, Phase::Idle);
+        let mut d = Drive::new_armed(course, add(m0, f0, -6.0), f0);
+        assert_eq!(d.run.phase, Phase::Armed);
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         d
@@ -1822,6 +2290,144 @@ mod tests {
         assert_eq!(f[1].1, MISSED_S);
         assert_eq!(f[1].2, 0, "a line passed wide: a penalty, still a time");
         assert_eq!(d.run.lap, 2);
+    }
+
+    #[test]
+    fn penalties_come_as_events_by_kind() {
+        // The yard's scripted run with a cone down, a slalom gate missed and the stop
+        // box's far line overrun.
+        let (d, _) = yard_run(Faults {
+            cone: true,
+            skip_gate: true,
+            over_box: true,
+            ..Default::default()
+        });
+        let p: Vec<Penalty> = d
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Penalty(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert!(p.contains(&Penalty::Cone), "{p:?}");
+        assert!(
+            p.iter().any(|x| matches!(x, Penalty::Missed(n) if *n >= 1)),
+            "{p:?}"
+        );
+        assert!(p.contains(&Penalty::Over), "{p:?}");
+        let sum: f64 = p.iter().map(|x| x.seconds()).sum();
+        let (_, pen, _) = d.finished()[0];
+        assert_eq!(sum, pen);
+        let Some(Event::Finished { counts, .. }) = d
+            .events
+            .iter()
+            .rev()
+            .find(|e| matches!(e, Event::Finished { .. }))
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            *counts,
+            Counts {
+                cones: 1,
+                missed: 1,
+                over: 1,
+                resets: 0,
+            }
+        );
+        assert_eq!(counts.seconds(), pen);
+        assert!(!counts.is_clean());
+        // Counts add up kind by kind.
+        let mut c = Counts::default();
+        assert!(c.is_clean());
+        c.add(*counts);
+        c.add(*counts);
+        assert_eq!(
+            c,
+            Counts {
+                cones: 2,
+                missed: 2,
+                over: 2,
+                resets: 0,
+            }
+        );
+        assert_eq!(c.seconds(), 2.0 * pen);
+        assert_eq!(Penalty::Missed(3).seconds(), 3.0 * MISSED_S);
+    }
+
+    #[test]
+    fn the_clock_is_the_total() {
+        let c = Course::yard(TestYard::shared(), 0);
+        let mut r = Run::new(&c);
+        assert_eq!(r.total(), 0.0, "not started");
+        r.phase = Phase::Running;
+        r.t0 = 0.0;
+        r.now = 60.0;
+        r.cones_hit = 2;
+        r.missed = 1;
+        assert_eq!(
+            r.counts(),
+            Counts {
+                cones: 2,
+                missed: 1,
+                over: 0,
+                resets: 0,
+            }
+        );
+        assert_eq!(r.penalties(), r.counts().seconds());
+        assert_eq!(r.total(), 60.0 + 2.0 * CONE_S + MISSED_S);
+        // Finished: the result's total.
+        r.phase = Phase::Done;
+        r.result = Some((70.0, 5.0));
+        assert_eq!(r.total(), 75.0);
+    }
+
+    #[test]
+    fn a_lap_records_its_splits() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let n = course.steps.len();
+        let s0 = &c.stations[0];
+        let f0 = dir(s0.yaw);
+        let m0 = mid(s0.a, s0.b);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
+        assert!(d.run.last_splits.is_empty(), "no lap yet");
+        d.go(add(m0, f0, 3.0), false);
+        assert_eq!(d.run.splits, vec![None; n], "a lap just begun");
+        circuit_lap(&mut d, &c, &[]);
+        let f = d.finished();
+        assert_eq!(f.len(), 1);
+        // The clean lap: one split per step, each later than the one before, the last
+        // the lap's total.
+        let s = &d.run.last_splits;
+        assert_eq!(s.len(), n);
+        assert!(s.iter().all(|x| x.is_some()), "{s:?}");
+        let s: Vec<f64> = s.iter().map(|x| x.unwrap()).collect();
+        assert!(s[0] > 0.0, "{s:?}");
+        assert!(s.windows(2).all(|w| w[1] > w[0]), "{s:?}");
+        assert!((s[n - 1] - (f[0].0 + f[0].1)).abs() < 1e-9);
+        // The next lap's splits start empty.
+        assert_eq!(d.run.splits, vec![None; n]);
+        // A lap with the bowl's line passed wide (the splits carry the penalties so far).
+        circuit_lap(&mut d, &c, &[("bowl", 2.0)]);
+        let f = d.finished();
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[1].1, MISSED_S);
+        let s = &d.run.last_splits;
+        assert_eq!(s.len(), n);
+        let missed: Vec<usize> = (0..n).filter(|&k| s[k].is_none()).collect();
+        assert_eq!(missed.len(), 1, "one step missed: {s:?}");
+        // It is the bowl's line.
+        let k = missed[0];
+        let bowl = c.stations.iter().position(|st| st.key == "bowl").unwrap();
+        assert_eq!(course.steps[k].station, bowl);
+        let got: Vec<f64> = s.iter().flatten().copied().collect();
+        assert!(got.windows(2).all(|w| w[1] > w[0]), "{s:?}");
+        // The split after it carries the miss.
+        let after = s[k + 1].unwrap();
+        assert!(after - s[k - 1].unwrap() >= MISSED_S, "{s:?}");
+        assert!((s[n - 1].unwrap() - (f[1].0 + f[1].1)).abs() < 1e-9);
     }
 
     /// Wide past stations' lines (3 m beyond their end): one, every adjacent pair, three
@@ -1943,7 +2549,7 @@ mod tests {
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
         // One long frame over the line: the start at the crossing, not at the frame.
-        let mut d = Drive::new(&course, add(m0, f0, -1.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -1.0), f0);
         d.t += 1.0;
         d.p = add(m0, f0, 3.0);
         d.feed(V);
@@ -1976,14 +2582,20 @@ mod tests {
         );
         assert_eq!(d.run.furthest, 0, "no station reached in order");
         let mut b = Bests::default();
-        b.note_finish(
-            Place::Circuit,
-            "roadster",
-            time + pen,
+        // (The penalties as driving time: only the total matters here.)
+        let f = Finish {
+            driving: time + pen,
+            counts: Counts::default(),
             skipped,
-            d.run.furthest,
+            name: None,
+            date: None,
+        };
+        b.note_finish(Place::Circuit, "roadster", &f, d.run.furthest);
+        assert_eq!(
+            b.get(Place::Circuit, "roadster"),
+            Best::default(),
+            "never a best"
         );
-        assert_eq!(b.get(Place::Circuit, "roadster"), (None, 0), "never a best");
         assert_eq!(d.run.last_lap.map(|l| l.1), Some(skipped), "shown as such");
     }
 
@@ -1995,6 +2607,9 @@ mod tests {
         let x0 = 0.5 * (sb[0] + sb[1]);
         let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
         d.wait(0.5);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT); // (the cones come out: armed)
+        assert_eq!(d.run.phase, Phase::Armed);
         d.go([x0, 80.0], false);
         assert_eq!(d.run.phase, Phase::Running);
         // Straight to the bays, past every challenge.
@@ -2012,8 +2627,15 @@ mod tests {
         assert!(f[0].2 >= 1, "challenges missed: {}", f[0].2);
         assert_eq!(d.run.furthest, 0);
         let mut b = Bests::default();
-        b.note_finish(Place::Yard, "roadster", f[0].0 + f[0].1, f[0].2, 0);
-        assert_eq!(b.get(Place::Yard, "roadster").0, None);
+        let run = Finish {
+            driving: f[0].0 + f[0].1,
+            counts: Counts::default(),
+            skipped: f[0].2,
+            name: None,
+            date: None,
+        };
+        b.note_finish(Place::Yard, "roadster", &run, 0);
+        assert_eq!(b.get(Place::Yard, "roadster").total, None);
     }
 
     #[test]
@@ -2032,8 +2654,13 @@ mod tests {
         assert!(d.finished().is_empty());
         // Kept in the bests, with no time.
         let mut b = Bests::default();
-        assert!(b.note(Place::Circuit, "city-car", None, d.run.furthest));
-        assert_eq!(b.get(Place::Circuit, "city-car"), (None, d.run.furthest));
+        assert!(b.note_reached(Place::Circuit, "city-car", d.run.furthest));
+        assert!(
+            !b.note_reached(Place::Circuit, "city-car", 1),
+            "not further"
+        );
+        let row = b.get(Place::Circuit, "city-car");
+        assert_eq!((row.total, row.furthest), (None, d.run.furthest));
     }
 
     /// A lap by the Trial: off the lap at its fork, along the Trial over the knoll and
@@ -2072,7 +2699,7 @@ mod tests {
         let s0 = &c.stations[0];
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
-        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         d.t -= 5.0;
@@ -2081,32 +2708,227 @@ mod tests {
         assert_eq!(d.run.clock(), 0.0);
     }
 
+    fn fin(t: f64, name: &str, date: &str) -> Finish {
+        Finish {
+            driving: t - 3.0,
+            counts: Counts {
+                cones: 0,
+                missed: 0,
+                over: 1,
+                resets: 0,
+            },
+            skipped: 0,
+            name: Some(name.into()),
+            date: Some(date.into()),
+        }
+    }
+
     #[test]
-    fn bests_save_and_load() {
+    fn bests_save_and_load_with_names_and_dates() {
+        let mut b = Bests::default();
+        assert!(b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.3, "Anna", "2026-12-17"),
+            9
+        ));
+        assert!(!b.note_finish(Place::Yard, "city-car", &fin(110.0, "Ben", "2026-12-18"), 9));
+        let r = Bests::from_json(&b.to_json());
+        assert_eq!(r, b);
+        let row = r.get(Place::Yard, "city-car");
+        assert_eq!(row.total, Some(107.3));
+        assert_eq!(row.driving, Some(104.3));
+        assert_eq!(
+            row.counts,
+            Some(Counts {
+                cones: 0,
+                missed: 0,
+                over: 1,
+                resets: 0,
+            })
+        );
+        assert_eq!(row.name.as_deref(), Some("Anna"));
+        assert_eq!(row.date.as_deref(), Some("2026-12-17"));
+        // A shortcut is no time.
+        let mut s = fin(90.0, "Cy", "2026-12-18");
+        s.skipped = 1;
+        assert!(!b.note_finish(Place::Yard, "city-car", &s, 9));
+        assert_eq!(b.get(Place::Yard, "city-car").total, Some(107.3));
+        // Faster: the whole row is the new run's.
+        assert!(b.note_finish(Place::Yard, "city-car", &fin(100.0, "Ben", "2026-12-18"), 4));
+        let row = b.get(Place::Yard, "city-car");
+        assert_eq!(
+            (
+                row.total,
+                row.name.as_deref(),
+                row.date.as_deref(),
+                row.furthest
+            ),
+            (Some(100.0), Some("Ben"), Some("2026-12-18"), 9)
+        );
+        // A real file in a scratch folder.
         let dir = std::env::temp_dir().join(format!("m7-bests-{}", std::process::id()));
         let path = dir.join("best_times.json");
-        let mut b = Bests::default();
-        assert!(b.note(Place::Yard, "roadster", Some(95.25), 9));
-        assert!(
-            !b.note(Place::Yard, "roadster", Some(99.0), 9),
-            "slower: kept"
-        );
-        assert!(b.note(Place::Yard, "roadster", Some(90.5), 9));
-        assert!(b.note(Place::Circuit, "hatchback-4x4", None, 4));
-        assert!(b.note(Place::Circuit, "hatchback-4x4", Some(180.0), 11));
+        b.note_reached(Place::Circuit, "hatchback-4x4", 4);
         b.save(&path).unwrap();
         let back = Bests::load(&path);
         assert_eq!(back, b);
-        assert_eq!(back.get(Place::Yard, "roadster"), (Some(90.5), 9));
-        assert_eq!(back.get(Place::Circuit, "hatchback-4x4"), (Some(180.0), 11));
-        assert_eq!(back.get(Place::Circuit, "roadster"), (None, 0));
-        // Unreadable: empty, not an error.
+        assert_eq!(back.get(Place::Circuit, "hatchback-4x4").furthest, 4);
+        assert_eq!(back.get(Place::Circuit, "roadster"), Best::default());
+        // An old file on disk loads.
+        std::fs::write(
+            &path,
+            r#"{"yard": {"roadster": {"best_s": 90.5, "furthest": 9}}}"#,
+        )
+        .unwrap();
+        let old = Bests::load(&path);
+        assert_eq!(old.get(Place::Yard, "roadster").total, Some(90.5));
+        assert_eq!(old.get(Place::Yard, "roadster").name, None);
+        // Unreadable or missing: empty, not an error.
+        std::fs::write(&path, "{not json").unwrap();
+        assert_eq!(Bests::load(&path), Bests::default());
         assert_eq!(Bests::from_json("{not json"), Bests::default());
+        assert_eq!(Bests::load(&dir.join("none.json")), Bests::default());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
+    fn bests_load_an_old_file() {
+        let b = Bests::from_json(
+            r#"{"yard": {"city-car": {"best_s": 107.3, "furthest": 9}}, "circuit": {"roadster": {"best_s": null, "furthest": 4}}}"#,
+        );
+        let row = b.get(Place::Yard, "city-car");
+        assert_eq!((row.total, row.furthest), (Some(107.3), 9));
+        assert_eq!(
+            (row.name.clone(), row.date.clone(), row.driving, row.counts),
+            (None, None, None, None)
+        );
+        assert_eq!(b.get(Place::Circuit, "roadster").furthest, 4);
+        assert_eq!(b.get(Place::Circuit, "roadster").total, None);
+    }
+
+    #[test]
+    fn bests_survive_wrong_types() {
+        let b = Bests::from_json(
+            r#"{"yard": {"city-car": {"best_s": "fast", "name": 7, "date": [], "furthest": "x"}, "bus": {"best_s": 120.0}}, "version": 2}"#,
+        );
+        assert_eq!(b.get(Place::Yard, "city-car"), Best::default());
+        assert_eq!(b.get(Place::Yard, "bus").total, Some(120.0));
+        // Counts with one field of the wrong type: no counts, the rest kept.
+        let b = Bests::from_json(
+            r#"{"yard": {"bus": {"best_s": 120.0, "driving_s": 100.0, "cones": 1, "missed": "2", "over": 0, "name": "Anna"}}}"#,
+        );
+        let row = b.get(Place::Yard, "bus");
+        assert_eq!(
+            (row.total, row.driving, row.counts, row.name.as_deref()),
+            (Some(120.0), Some(100.0), None, Some("Anna"))
+        );
+    }
+
+    #[test]
+    fn bests_keep_awkward_names() {
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Yard,
+            "bus",
+            &fin(100.0, "Zoë \"Z\" \\", "2026-12-17"),
+            0,
+        );
+        assert_eq!(Bests::from_json(&b.to_json()), b);
+        assert_eq!(
+            b.get(Place::Yard, "bus").name.as_deref(),
+            Some("Zoë \"Z\" \\")
+        );
+    }
+
+    #[test]
+    fn the_record_is_the_best_of_the_cars() {
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.3, "Anna", "2026-12-17"),
+            9,
+        );
+        b.note_finish(
+            Place::Yard,
+            "hatchback-4x4",
+            &fin(99.0, "Anna", "2026-12-12"),
+            9,
+        );
+        b.note_reached(Place::Yard, "bus", 3);
+        let (car, row) = b.record(Place::Yard).unwrap();
+        assert_eq!((car.as_str(), row.total), ("hatchback-4x4", Some(99.0)));
+        assert!(b.record(Place::Circuit).is_none());
+        // Equal totals: the earlier date, then the car key.
+        b.note_finish(Place::Yard, "bus", &fin(99.0, "Ben", "2026-12-10"), 9);
+        assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
+        b.note_finish(Place::Yard, "saloon", &fin(99.0, "Cy", "2026-12-10"), 9);
+        assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
+    }
+
+    #[test]
+    fn names_from_a_hand_edited_file_are_cleaned() {
+        // As the prompt cleans a typed name: one line, single spaces, `NAME_MAX` at most.
+        let b = Bests::from_json(
+            r#"{"yard": {"bus": {"best_s": 120.0, "name": "  An\nna   Maria Theresa Walburga Amalia Christina "}, "saloon": {"best_s": 121.0, "name": " \t "}}}"#,
+        );
+        let name = b.get(Place::Yard, "bus").name.unwrap();
+        assert_eq!(
+            Some(name.clone()),
+            crate::name_prompt::clean_name("Anna   Maria Theresa Walburga Amalia Christina")
+        );
+        assert!(name.chars().count() <= crate::name_prompt::NAME_MAX);
+        assert!(name.starts_with("Anna Maria"));
+        // Nothing left: no name.
+        assert_eq!(b.get(Place::Yard, "saloon").name, None);
+    }
+
+    #[test]
+    fn a_tie_in_tenths_keeps_the_holder() {
+        // 107.26 s reads 1:47.3, as 107.34 s does: the verdict calls it a tie ("+0.0 s
+        // off"), so the row keeps its holder, name and date.
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.34, "Anna", "2026-12-17"),
+            9,
+        );
+        assert!(!b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.26, "Ben", "2026-12-18"),
+            9
+        ));
+        let row = b.get(Place::Yard, "city-car");
+        assert_eq!(
+            (row.total, row.name.as_deref(), row.date.as_deref()),
+            (Some(107.34), Some("Anna"), Some("2026-12-17"))
+        );
+        // The record: another car at the same tenth, later, is no new record holder.
+        b.note_finish(Place::Yard, "bus", &fin(107.26, "Cy", "2026-12-18"), 9);
+        let (car, rec) = b.record(Place::Yard).unwrap();
+        assert_eq!(
+            (car.as_str(), rec.name.as_deref()),
+            ("city-car", Some("Anna"))
+        );
+        // A full tenth faster replaces both.
+        assert!(b.note_finish(Place::Yard, "city-car", &fin(107.2, "Ben", "2026-12-18"), 9));
+        assert_eq!(b.get(Place::Yard, "city-car").name.as_deref(), Some("Ben"));
+        b.note_finish(Place::Yard, "bus", &fin(107.1, "Cy", "2026-12-18"), 9);
+        assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
+    }
+
+    #[test]
     fn clock_text_format() {
+        // The whole total is rounded to tenths first, then split: no "1:60.0".
+        assert_eq!(clock_text(119.96), "2:00.0");
+        assert_eq!(clock_text(59.95), "1:00.0");
+        assert_eq!(clock_text(59.94), "0:59.9");
+        assert_eq!(clock_text(3599.99), "60:00.0");
+        assert_eq!(clock_text(-3.0), "0:00.0");
+        assert_eq!(tenths(107.26), 1073);
         assert_eq!(clock_text(0.0), "0:00.0");
         assert_eq!(clock_text(65.43), "1:05.4");
     }

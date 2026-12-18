@@ -1,4 +1,4 @@
-//! The touch menu (egui): car, scene, replay, the 4x4 lever, the traction aid, the engine,
+//! The touch menu (egui): car, scene, the timed run's start, replay, the 4x4 lever, the traction aid, the engine,
 //! the engine sound, neutral, back to the start, help, resume. Opened by the touch layer's
 //! Menu button; it pauses the game while it is open (only a pause it made is let go when
 //! it closes). On the touch layer the setup drawer is hidden and this is the way to these
@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 pub enum MenuItem {
     Car(CarKind),
     Scene(SceneId),
+    /// The timed run's start (`course_run::StartAsk`), only while one is possible
+    /// (`course_run::start_pressed`: stopped in a start box).
+    StartRun,
     /// The replay of the last minutes (the game stays paused).
     Replay,
     /// The hatchback 4x4's lever: the rear axle in or out (no low range in the model).
@@ -41,9 +44,14 @@ pub enum MenuItem {
 }
 
 /// The menu's rows for car `kind`: the cars (all of them), the scenes that can be loaded,
-/// replay, the 4x4 lever (only on a car that has one), the traction aid, the engine (only
-/// on a car with two), the engine sound, neutral, back to the start, help, resume.
-pub fn menu_items(kind: CarKind, available: impl Fn(SceneId) -> bool) -> Vec<MenuItem> {
+/// the run's start (only when `can_start`), replay, the 4x4 lever (only on a car that has
+/// one), the traction aid, the engine (only on a car with two), the engine sound, neutral,
+/// back to the start, help, resume.
+pub fn menu_items(
+    kind: CarKind,
+    available: impl Fn(SceneId) -> bool,
+    can_start: bool,
+) -> Vec<MenuItem> {
     let mut v: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
     v.extend(
         SceneId::ALL
@@ -51,6 +59,9 @@ pub fn menu_items(kind: CarKind, available: impl Fn(SceneId) -> bool) -> Vec<Men
             .filter(|s| available(*s))
             .map(MenuItem::Scene),
     );
+    if can_start {
+        v.push(MenuItem::StartRun);
+    }
     v.push(MenuItem::Replay);
     if kind.has_transfer() {
         v.push(MenuItem::FourByFour);
@@ -104,6 +115,8 @@ pub fn activate(
             crate::input::choose_scene(sim, id)?;
             MenuOutcome::Resume
         }
+        // (The start itself is asked for by `pick`.)
+        MenuItem::StartRun => MenuOutcome::Resume,
         MenuItem::Replay => MenuOutcome::Replay,
         MenuItem::FourByFour => {
             sim.toggle_transfer();
@@ -133,6 +146,22 @@ pub fn activate(
         MenuItem::Help => MenuOutcome::Help,
         MenuItem::Resume => MenuOutcome::Resume,
     })
+}
+
+/// A row picked: `activate`, and for the run's start the start asked for (`start`, taken
+/// by `course_run` once the game runs again, which opens "Who's driving?").
+pub fn pick(
+    item: MenuItem,
+    sim: &mut Sim,
+    persist: bool,
+    audio: Option<&mut crate::audio::EngineAudio>,
+    start: &mut crate::course_run::StartAsk,
+) -> Result<MenuOutcome, String> {
+    let out = activate(item, sim, persist, audio)?;
+    if item == MenuItem::StartRun {
+        start.0 = true;
+    }
+    Ok(out)
 }
 
 /// The name of the engine fitted, as the car's engine list gives it (`CarKind::engines`;
@@ -364,22 +393,30 @@ pub fn touch_menu_ui(
     mut scenes: Local<Vec<SceneId>>,
     // (Absent without an audio device.)
     mut audio: Option<ResMut<crate::audio::EngineAudio>>,
+    prompt: Res<crate::name_prompt::NamePrompt>,
+    (runs, mut start): (
+        Res<crate::course_run::Runs>,
+        ResMut<crate::course_run::StartAsk>,
+    ),
 ) -> Result {
     if flags.frozen {
         return Ok(());
     }
+    // (The start row only where a start would open the prompt.)
+    let can_start = crate::course_run::start_pressed(&runs).is_some();
     let pad = PadMenu::read(&pads);
     // (A controller works a menu that was open before this frame, not the one its Menu
     // button has just opened.)
     let was_open = menu.open;
-    if menu_toggle(touch.0.menu, pad.menu, flags.help) {
+    // ("Who's driving?" has the buttons while it is open: the Menu button does nothing.)
+    if menu_toggle(touch.0.menu, pad.menu, flags.help) && !prompt.is_open() {
         if menu.open {
             menu.close(&mut flags);
         } else {
             menu.open(&mut flags);
             // The baked scenes, looked up once per opening (a file check each).
             *scenes = SceneId::ALL.into_iter().filter(|s| s.available()).collect();
-            let items = menu_items(sim.0.kind, |s| scenes.contains(&s));
+            let items = menu_items(sim.0.kind, |s| scenes.contains(&s), can_start);
             menu.sel = start_row(&items, sim.0.kind);
         }
     }
@@ -387,7 +424,7 @@ pub fn touch_menu_ui(
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
-    let items = menu_items(sim.0.kind, |s| scenes.contains(&s));
+    let items = menu_items(sim.0.kind, |s| scenes.contains(&s), can_start);
     let n = items.len();
     menu.nav(n, 0);
     let pad_pick = if was_open {
@@ -433,7 +470,14 @@ pub fn touch_menu_ui(
         });
     if let Some(i) = picked.or(pad_pick) {
         menu.sel = i;
-        match activate(items[i], &mut sim.0, choice.persist, audio.as_deref_mut()) {
+        let persist = choice.persist;
+        match pick(
+            items[i],
+            &mut sim.0,
+            persist,
+            audio.as_deref_mut(),
+            &mut start,
+        ) {
             Ok(out) => menu.finish(out, &mut flags),
             Err(e) => cui.toasts.push((e, time.elapsed_secs_f64() + TOAST_S)),
         }
@@ -515,6 +559,7 @@ fn menu_rows(
     for (i, it) in items.iter().enumerate() {
         let text = match it {
             MenuItem::Car(_) | MenuItem::Scene(_) => continue,
+            MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
             MenuItem::FourByFour => format!(
                 "4x4 lever (rear drive): {}",
@@ -590,8 +635,11 @@ pub fn replay_bar_ui(
     mut flags: ResMut<UiFlags>,
     mut rw: ResMut<crate::telemetry::Rewind>,
     mut cap: ResMut<UiCapture>,
+    prompt: Res<crate::name_prompt::NamePrompt>,
 ) -> Result {
-    if !replay_bar_wanted(mode.enabled, &rw, &menu, &touch_help, &flags) {
+    // (Not under "Who's driving?": its pause is no replay, and Exit would run the game
+    // with the prompt still open.)
+    if !replay_bar_wanted(mode.enabled, &rw, &menu, &touch_help, &flags) || prompt.is_open() {
         return Ok(());
     }
     use crate::rewind::SPEEDS;
@@ -704,8 +752,9 @@ pub fn replay_bar_ui(
 // ---------------------------------------------------------------------------------------
 // The touch help picture
 
-/// A label for each touch control, on the control's rect: what it does, in a few words.
-pub fn help_labels(l: &TouchLayout) -> Vec<(Rect, &'static str)> {
+/// A label for each touch control, on the control's rect: what it does, in a few words
+/// (the ROOF button's by car `kind`: what its own control is).
+pub fn help_labels(l: &TouchLayout, kind: CarKind) -> Vec<(Rect, &'static str)> {
     let mut v = vec![
         (l.steer, "steer: thumb down, slide sideways"),
         (l.throttle, "throttle"),
@@ -721,7 +770,8 @@ pub fn help_labels(l: &TouchLayout) -> Vec<(Rect, &'static str)> {
             Button::Camera => "camera",
             Button::Reset => "reset the car",
             Button::Pause => "pause / replay",
-            Button::Roof => "sunroof open / close",
+            Button::Roof if crate::cars::has_sunroof(kind) => "roof open / close",
+            Button::Roof => "4x4 lever in / out",
         };
         (r, t)
     }));
@@ -864,6 +914,7 @@ pub fn touch_help_ui(
     wheel: Res<crate::wheel::WheelState>,
     mut cap: ResMut<UiCapture>,
     mut shown: Local<bool>,
+    sim: Res<SimRes>,
 ) -> Result {
     if !flags.help || flags.frozen || menu.open {
         *shown = false;
@@ -896,7 +947,7 @@ pub fn touch_help_ui(
     if pad_card {
         pad_card_ui(&ctx, &wheel.keys);
     } else {
-        labels_ui(&ctx, &mode);
+        labels_ui(&ctx, &mode, sim.0.kind);
     }
     if close {
         flags.help = false;
@@ -907,7 +958,7 @@ pub fn touch_help_ui(
 }
 
 /// The labels over the controls, the closing line and the credits.
-fn labels_ui(ctx: &egui::Context, mode: &TouchMode) {
+fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
     let p = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("touch_help_labels"),
@@ -937,7 +988,7 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode) {
     let mut right = Vec::new();
     // (handbrake, shift up, shift down)
     let mut column = [""; 3];
-    for (r, t) in help_labels(l) {
+    for (r, t) in help_labels(l, kind) {
         p.rect_stroke(
             er(r),
             HELP_RADIUS,
@@ -1141,13 +1192,13 @@ mod tests {
 
     #[test]
     fn four_by_four_only_on_the_4x4() {
-        assert!(menu_items(CarKind::Hatchback4x4, |_| true).contains(&MenuItem::FourByFour));
-        assert!(!menu_items(CarKind::Roadster, |_| true).contains(&MenuItem::FourByFour));
+        assert!(menu_items(CarKind::Hatchback4x4, |_| true, false).contains(&MenuItem::FourByFour));
+        assert!(!menu_items(CarKind::Roadster, |_| true, false).contains(&MenuItem::FourByFour));
     }
 
     #[test]
     fn items_in_order() {
-        let items = menu_items(CarKind::Hatchback4x4, |_| true);
+        let items = menu_items(CarKind::Hatchback4x4, |_| true, false);
         let mut want: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
         want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
         want.extend([
@@ -1162,7 +1213,7 @@ mod tests {
         ]);
         assert_eq!(items, want);
         // A car with two engines: the engine row after the traction aid.
-        let items = menu_items(CarKind::CupHatchback, |_| true);
+        let items = menu_items(CarKind::CupHatchback, |_| true, false);
         let aid = items
             .iter()
             .position(|i| *i == MenuItem::TractionAid)
@@ -1178,14 +1229,48 @@ mod tests {
         );
     }
 
+    /// "Start the run" is listed only while a start is possible (`course_run::start_pressed`:
+    /// stopped in a start box), first of the driving rows; picking it closes the menu,
+    /// lets the game run and asks for the start (`StartAsk`), which nothing else does.
+    #[test]
+    fn start_run_row_only_when_a_start_is_possible() {
+        use crate::course_run::StartAsk;
+        for k in CarKind::ALL {
+            let yes = menu_items(k, |_| true, true);
+            let no = menu_items(k, |_| true, false);
+            assert!(yes.contains(&MenuItem::StartRun), "{k:?}");
+            assert!(!no.contains(&MenuItem::StartRun), "{k:?}");
+            let at = yes.iter().position(|i| *i == MenuItem::StartRun).unwrap();
+            assert_eq!(yes[at + 1], MenuItem::Replay, "first of the driving rows");
+            let mut rest = yes.clone();
+            rest.remove(at);
+            assert_eq!(rest, no, "{k:?}: the other rows as they were");
+        }
+        let mut sim = Sim::new();
+        let mut ask = StartAsk::default();
+        let out = pick(MenuItem::StartRun, &mut sim, false, None, &mut ask);
+        assert_eq!(out, Ok(MenuOutcome::Resume));
+        assert!(ask.0, "the start asked for");
+        let mut m = TouchMenu::default();
+        let mut f = flags(false);
+        m.open(&mut f);
+        m.finish(out.unwrap(), &mut f);
+        assert!(!m.open && !f.paused, "closed, the game running");
+        let mut ask = StartAsk::default();
+        for item in [MenuItem::Resume, MenuItem::BackToStart, MenuItem::Replay] {
+            pick(item, &mut sim, false, None, &mut ask).unwrap();
+        }
+        assert!(!ask.0, "only its own row asks");
+    }
+
     #[test]
     fn engine_row_only_on_two_engine_cars() {
         for k in CarKind::ALL {
-            let has = menu_items(k, |_| true).contains(&MenuItem::Engine);
+            let has = menu_items(k, |_| true, false).contains(&MenuItem::Engine);
             assert_eq!(has, k.engines().len() > 1, "{k:?}");
         }
-        assert!(menu_items(CarKind::Roadster, |_| true).contains(&MenuItem::Engine));
-        assert!(!menu_items(CarKind::CityCar, |_| true).contains(&MenuItem::Engine));
+        assert!(menu_items(CarKind::Roadster, |_| true, false).contains(&MenuItem::Engine));
+        assert!(!menu_items(CarKind::CityCar, |_| true, false).contains(&MenuItem::Engine));
     }
 
     /// The engine row swaps the engine as the engine key does, and stays; its text names
@@ -1247,7 +1332,7 @@ mod tests {
 
     #[test]
     fn unavailable_scenes_are_not_listed() {
-        let items = menu_items(CarKind::Roadster, |s| s == SceneId::Lot);
+        let items = menu_items(CarKind::Roadster, |s| s == SceneId::Lot, false);
         let scenes: Vec<_> = items
             .iter()
             .filter(|i| matches!(i, MenuItem::Scene(_)))
@@ -1351,11 +1436,17 @@ mod tests {
     fn every_control_has_a_label() {
         use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
         let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, true);
-        let labels = help_labels(&l);
+        let labels = help_labels(&l, CarKind::CityCar);
         assert_eq!(labels.len(), 12);
-        assert!(labels.contains(&(l.roof.unwrap(), "sunroof open / close")));
-        // Without a sunroof, no ROOF label.
-        let no_roof = help_labels(&layout(IPAD, IPAD_LANDSCAPE_INSETS, false));
+        assert!(labels.contains(&(l.roof.unwrap(), "roof open / close")));
+        // The hatchback 4x4's ROOF button is its lever.
+        let lever = help_labels(&l, CarKind::Hatchback4x4);
+        assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever in / out")));
+        // Without its own control, no ROOF label.
+        let no_roof = help_labels(
+            &layout(IPAD, IPAD_LANDSCAPE_INSETS, false),
+            CarKind::Roadster,
+        );
         assert_eq!(no_roof.len(), 11);
         let screen = Rect::new(0.0, 0.0, IPAD.x, IPAD.y);
         for (r, t) in &labels {
@@ -1556,7 +1647,7 @@ mod tests {
     #[test]
     fn selection_starts_on_the_current_car() {
         for k in CarKind::ALL {
-            let items = menu_items(k, |_| true);
+            let items = menu_items(k, |_| true, false);
             assert_eq!(items[start_row(&items, k)], MenuItem::Car(k));
         }
     }

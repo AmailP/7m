@@ -313,6 +313,11 @@ const LAMP: [f32; 4] = [1.0, 0.98, 0.8, 1.0];
 
 /// The body shell in the chassis frame (X fwd, Y up, Z right; ground at Y = 0).
 fn body_mesh(rear_wheel_centre: [Vec3; 2]) -> Mesh {
+    body_builder(rear_wheel_centre).build()
+}
+
+/// `body_mesh`'s triangles before they become a mesh (measured by `cones`' tests).
+pub(crate) fn body_builder(rear_wheel_centre: [Vec3; 2]) -> MeshBuilder {
     let mut b = MeshBuilder::new();
     // Nose cone (yellow), x 1.72 → 1.45.
     b.colour = YELLOW;
@@ -534,7 +539,7 @@ fn body_mesh(rear_wheel_centre: [Vec3; 2]) -> Mesh {
             Some(*c + Vec3::new(0.0, -1.0, 0.0)),
         );
     }
-    b.build()
+    b
 }
 
 /// Wheel mesh in the wheel frame (X fwd, Y up, axle Z): faceted tyre, dark rim, four

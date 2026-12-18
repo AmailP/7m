@@ -19,6 +19,11 @@
 # the same work took 24 to 26 min ($0.13) and left the scene tests out. macOS, Windows,
 # iOS and the packages stay in release.yml.
 #
+# By 18 Dec 2026 the game job had grown to 28.5 to 30 min on pull requests (its tests
+# alone about 20.5 min), so its time limit is 40 min: a limit only stops a run that hangs,
+# and a normal run costs the same ($0.15 for the game job). A run that hangs now costs at
+# most $0.20 for that job instead of $0.15.
+#
 # The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
 # (seen on both x86-64 and ARM runners). It is run on a Mac before every change, as
@@ -49,7 +54,7 @@ jobs:
   game:
     name: game (build, tests, self-test)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
