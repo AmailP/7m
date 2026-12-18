@@ -1993,7 +1993,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   entry, with no ground of the lot) and its `PlaceDef` in its own module
   (`circuit::PLACE`, `test_yard::PLACE`): its name, its cards' and readout's words, and
   its `Challenge` on the lot's ground: its area, its course (`Course::circuit`,
-  `Course::yard`), its cones, its `--at` points and where its START board stands.
+  `Course::yard`, which carries its cones), its `--at` points and where its START board
+  stands. One challenge per ground: the run goes to the first course whose bounds hold
+  the car.
   `Place::lot()` walks the two in the table's order, which is the order of the lot's
   courses, of their cones in the lot's list and of their areas in `LotTerrain`. The run,
   the HUD, the cards, the cones' fading and the start markers read the entry and the

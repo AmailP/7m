@@ -53,11 +53,19 @@ challenges, and how the lot draws and lays out each one.
   `&'static PlaceDef`, one per place, in `ALL`'s order. `Place::def()`, `key()`,
   `label()` read the table.
 - `PlaceDef`, written in the place's own module (`circuit::PLACE`, `test_yard::PLACE`,
-  `road_course::PLACE`): `key`, `label`, `record_word`, `missed` (one and more),
-  `armed` (the readout's words once started), and `lot: Option<Challenge>`.
+  `road_course::PLACE`): `place` (its own variant, checked against its row), `key`,
+  `label`, `record_word`, `missed` (one and more), `armed` (the readout's words once
+  started), and `lot: Option<Challenge>`.
 - `Challenge` (a challenge on the lot's ground), small function pointers where the
-  data comes from a shared, lazily built place: `area`, `course(cone_offset)`, `cones`,
-  `starts` (the `--at` names), `board(start_box)` (the START board's x and turn).
+  data comes from a shared, lazily built place: `area`, `course(cone_offset)` (its
+  cones are the course's: the lot's cone list takes them from there), `starts` (the
+  `--at` names), `board(start_box)` (the START board's x and turn).
+- One challenge per ground. `course_run` gives the run to the first course whose bounds
+  hold the car (and keeps the cones and answers R the same way), so two entries over
+  the same ground would leave the second never run, its start light and dot lit for
+  good. A test keeps the challenges' bounds from overlapping; two courses on one ground
+  would be a design change to `course_run` (choosing a course by its start box), not
+  another entry.
 - `Place::lot()` walks the lot's challenges in table order; `courses::courses`,
   `Layout::parking_lot` (cones, start points), `Layout::terrain` (areas),
   `training::place_at`, `course_run::in_a_place` and `world` (cone look, start markers,
@@ -91,9 +99,10 @@ readout, so it has no `Challenge`. Nothing of the lot iterates it.
   (`layout::place_bounds`, the yard first where the two meet on x 100.6), and the
   obstacle list (`Layout::parking_lot`: the loop's posts, the yard's parked cars, the
   loop's solids, appended in an order that keeps every existing index, which the physics
-  and its regression trace depend on). A challenge on new ground is new ground of the
-  lot, and those are where it is laid out; a challenge on ground the lot already has
-  (another course over the loop's ways, say) needs none of them.
+  and its regression trace depend on). A challenge has ground of its own (one per
+  ground, above), so a new challenge is new ground of the lot, laid out there; cutting
+  its gate in a wall changes an existing wall piece, so the self-test and the roadster's
+  regression are run after it.
 
 ## Proof that nothing changed
 
@@ -105,8 +114,9 @@ readout, so it has no `Challenge`. Nothing of the lot iterates it.
   card now takes its place (`results::lap_card(place, ...)`: the tests pass
   `Place::Circuit`), and the cone look's private fields are `Vec`s (one test builds one
   by hand: `vec![...]` for `[...]`).
-- New tests walk the table (`challenges::tests`): the keys and labels are today's and
-  unique; each challenge builds its own place's course, its cones are the lot's in
+- New tests walk the table (`challenges::tests`): the three keys and labels saved or
+  shown before the table are unchanged; every row is its own variant's; keys, labels and
+  record words are unique; no two challenges' ground overlaps; each challenge builds its own place's course, its cones are the lot's in
   table order inside its bounds; each start box is 6 m by 6 m, inside its place, holds
   its home and lies wholly before the first line the clock waits for; each challenge's
   `--at` names are the lot's start points and `--at KEY` resolves; each START board
