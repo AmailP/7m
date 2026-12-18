@@ -883,8 +883,9 @@ pub fn flex_body(touch: bool, exaggeration: f64, body: &str) -> String {
 }
 
 /// The REPLAY tag (and the replayed-input panel) shows while replaying, unless the pause
-/// is only the touch help picture's or the touch menu's (`ui_pause_only`,
-/// `touch_menu::ui_pause_only`): no replay was asked for.
+/// is only the touch help picture's, the touch menu's (`ui_pause_only`,
+/// `touch_menu::ui_pause_only`) or the name prompt's (`NamePrompt::pause_is_ours`): no
+/// replay was asked for.
 pub fn replay_tag_shows(replaying: bool, ui_pause_only: bool) -> bool {
     replaying && !ui_pause_only
 }
@@ -903,6 +904,8 @@ fn update_hud(
     touch: Option<Res<crate::touch_view::TouchMode>>,
     touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
+    // ("Who's driving?" pauses too: no replay was asked for.)
+    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -1051,7 +1054,8 @@ fn update_hud(
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
-    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
+        || prompt.is_some_and(|p| p.pause_is_ours());
     let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
         replay_tag(
             rewind.cursor_rel(),

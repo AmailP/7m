@@ -92,6 +92,7 @@ mod keymap;
 mod layout;
 mod meshes;
 mod minimap;
+mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
 mod origin;
@@ -547,6 +548,10 @@ fn run(args: Vec<String>) {
     })
     // The timed runs (circuit, yard): best times saved in game runs only.
     .add_plugins(course_run::CourseRunPlugin {
+        persist: !tool_run,
+    })
+    // "Who's driving?" before a timed run: the last name saved in game runs only.
+    .add_plugins(name_prompt::NamePromptPlugin {
         persist: !tool_run,
     })
     .init_resource::<RawInputRes>()

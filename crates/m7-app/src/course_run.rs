@@ -1,7 +1,8 @@
 //! The timed run on the circuit and in the yard, on the Bevy side: watches the car after
 //! each physics step (`courses::Run`), shows the readout in the HUD's top bar, keeps the
 //! best times (`courses::Bests`, saved in game runs only), arms a run from its start box
-//! (`start_pressed`, `arm`), restarts a run on its key, and has each place's cones out
+//! (`start_pressed` opens "Who's driving?", `name_prompt`; its answer arms the run,
+//! `answer`), restarts a run on its key, and has each place's cones out
 //! only for a run that was started (`cones_out`).
 //!
 //! Held outside the physics: it reads the car and the cones and never writes them, except
@@ -36,11 +37,19 @@ impl Plugin for CourseRunPlugin {
             out_since: None,
             cones: Vec::new(),
             note: None,
-            last_name: None,
+            // (The prompt's last answer, from the game run before.)
+            last_name: if self.persist {
+                crate::name_prompt::load_last(&crate::name_prompt::file())
+            } else {
+                None
+            },
             shown: Vec::new(),
             now: 0.0,
         })
         .init_resource::<RestartAsk>()
+        .init_resource::<StartAsk>()
+        // (`NamePromptPlugin` puts its own in; this one for an app without it.)
+        .init_resource::<crate::name_prompt::NamePrompt>()
         .add_systems(
             Update,
             update_runs
@@ -54,6 +63,11 @@ impl Plugin for CourseRunPlugin {
 /// The restart key was pressed (set by `input`, taken here).
 #[derive(Resource, Default)]
 pub struct RestartAsk(pub bool);
+
+/// The start was asked for (set by the start's key and the touch menu, taken here): with
+/// the car stopped in a start box it opens "Who's driving?".
+#[derive(Resource, Default)]
+pub struct StartAsk(pub bool);
 
 #[derive(Resource)]
 pub struct Runs {
@@ -71,7 +85,6 @@ pub struct Runs {
     note: Option<(String, f64)>,
     /// The last name a run was armed under (the start prompt's default; kept when a run
     /// is armed with no name).
-    #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
     pub last_name: Option<String>,
     /// Per course: whether its cones are out (`sync_cones`).
     shown: Vec<ConesShown>,
@@ -274,7 +287,6 @@ fn new_run(runs: &Runs, k: usize) -> Option<(usize, Run)> {
 
 /// The start pressed: the place whose prompt to open, only with a run standing in its
 /// start box (`Ready`, or `Armed` to give a new name) and the car still.
-#[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
 pub fn start_pressed(runs: &Runs) -> Option<Place> {
     let (k, run) = runs.run.as_ref()?;
     (matches!(run.phase, Phase::Ready | Phase::Armed) && run.speed() < courses::STOPPED)
@@ -283,7 +295,6 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
 
 /// Arms the run under `name` (the prompt's answer; `None`: no name). False, and nothing
 /// changed, without a run in `Ready` or `Armed`. A name given becomes `last_name`.
-#[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
 pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
     let Some((_, run)) = runs.run.as_mut() else {
         return false;
@@ -294,6 +305,18 @@ pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
     if name.is_some() {
         runs.last_name = name;
     }
+    true
+}
+
+/// The prompt's answer: the run armed under `name` (`arm`, so the cones fade in from
+/// now), and `name` the last name, none too after a name blanked (as `driver.json` then
+/// says), so the next prompt offers it. False, and nothing changed, if the run cannot be
+/// armed.
+pub fn answer(runs: &mut Runs, name: Option<String>) -> bool {
+    if !arm(runs, name.clone()) {
+        return false;
+    }
+    runs.last_name = name;
     true
 }
 
@@ -448,10 +471,19 @@ fn update_runs(
     mut runs: ResMut<Runs>,
     mut sim: ResMut<SimRes>,
     mut ask: ResMut<RestartAsk>,
-    flags: Res<crate::UiFlags>,
+    mut start: ResMut<StartAsk>,
+    mut prompt: ResMut<crate::name_prompt::NamePrompt>,
+    mut flags: ResMut<crate::UiFlags>,
 ) {
     let restart = std::mem::take(&mut ask.0) && !flags.paused && !flags.frozen;
     step(&mut runs, &mut sim.0, restart);
+    // The start: "Who's driving?" for the place whose box the car stands still in (the
+    // run is armed when it is answered).
+    if std::mem::take(&mut start.0) && !flags.paused && !flags.frozen {
+        if let Some(place) = start_pressed(&runs) {
+            prompt.open(place, runs.last_name.clone(), &mut flags);
+        }
+    }
     // For pictures (`M7_ARM_AT`): the start pressed by itself, under no name.
     if arm_at().is_some_and(|t| sim.0.ticks as f64 * crate::sim::DT >= t) {
         let waiting = |r: &(usize, Run)| r.1.phase == Phase::Ready && r.1.arming.is_none();
@@ -463,7 +495,7 @@ fn update_runs(
 
 /// `M7_ARM_AT=S` (for pictures of a run armed, until the start has its key): from `S`
 /// seconds of sim time on, a run standing ready in its start box is started under no
-/// name, as the start prompt will. Unset: nothing.
+/// name, through `arm` as the prompt's answer is. Unset: nothing.
 fn arm_at() -> Option<f64> {
     static AT: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     *AT.get_or_init(|| std::env::var("M7_ARM_AT").ok()?.trim().parse().ok())
@@ -909,6 +941,109 @@ mod tests {
         run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
         (sim, r)
+    }
+
+    /// `update_runs` in a bare world on `r` and `sim`, `StartAsk` as given; the prompt and
+    /// the flags after it.
+    fn ask_start(r: Runs, sim: crate::sim::Sim, ask: bool) -> bevy::prelude::World {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = bevy::prelude::World::new();
+        w.insert_resource(r);
+        w.insert_resource(crate::SimRes(sim));
+        w.init_resource::<RestartAsk>();
+        w.insert_resource(StartAsk(ask));
+        w.init_resource::<crate::name_prompt::NamePrompt>();
+        w.insert_resource(crate::UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        });
+        w.run_system_once(update_runs).unwrap();
+        w
+    }
+
+    /// The start asked for standing in the yard's box opens "Who's driving?" and pauses
+    /// the game; rolling, or not asked, it does not; the ask is taken either way.
+    #[test]
+    fn a_start_ask_in_the_box_opens_the_prompt() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        r.last_name = Some("Anna".into());
+        let w = ask_start(r, sim, true);
+        let prompt = w.resource::<crate::name_prompt::NamePrompt>();
+        assert!(prompt.is_open());
+        assert_eq!(prompt.place(), Some(Place::Yard));
+        assert_eq!(prompt.text(), Some("Anna"), "the last name offered");
+        assert!(w.resource::<crate::UiFlags>().paused);
+        assert!(!w.resource::<StartAsk>().0, "taken");
+        assert_eq!(
+            w.resource::<Runs>().run.as_ref().unwrap().1.phase,
+            Phase::Ready,
+            "nothing armed yet"
+        );
+        // Not asked: closed.
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        let w = ask_start(r, sim, false);
+        assert!(!w.resource::<crate::name_prompt::NamePrompt>().is_open());
+        assert!(!w.resource::<crate::UiFlags>().paused);
+        // Rolling in the box: not opened, the ask taken.
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
+        sim.car
+            .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        let w = ask_start(r, sim, true);
+        assert!(!w.resource::<crate::name_prompt::NamePrompt>().is_open());
+        assert!(!w.resource::<crate::UiFlags>().paused);
+        assert!(!w.resource::<StartAsk>().0, "taken");
+    }
+
+    /// The prompt's answer arms the run through `arm`: the cones fade in after the name
+    /// is chosen and the run is armed `CONE_FADE_S` later. A name confirmed becomes the
+    /// last name, a blanked one clears it (as the file then says), and Keep keeps it.
+    #[test]
+    fn the_prompt_answer_arms_after_the_fade() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        r.last_name = Some("Anna".into());
+        assert!(answer(&mut r, Some("Ben".into())));
+        assert_eq!(r.last_name.as_deref(), Some("Ben"));
+        let run = &r.run.as_ref().unwrap().1;
+        assert_eq!(run.phase, Phase::Ready);
+        assert!(run.arming.is_some(), "the cones coming out");
+        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
+        let run = &r.run.as_ref().unwrap().1;
+        assert_eq!(run.phase, Phase::Armed);
+        assert_eq!(
+            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
+            Some("Ben")
+        );
+        // Asked again, the name blanked: the run under no name, the last name gone.
+        assert!(answer(&mut r, None));
+        assert_eq!(r.last_name, None);
+        assert_eq!(
+            r.run.as_ref().unwrap().1.entrant.as_ref().unwrap().name,
+            None
+        );
+        // Mid-run: nothing changes.
+        r.last_name = Some("Cy".into());
+        r.run.as_mut().unwrap().1.phase = Phase::Running;
+        assert!(!answer(&mut r, Some("Di".into())));
+        assert_eq!(r.last_name.as_deref(), Some("Cy"));
     }
 
     /// Goal 13: a challenge's cones are not there until its run is armed; the start

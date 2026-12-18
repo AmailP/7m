@@ -364,6 +364,7 @@ pub fn touch_menu_ui(
     mut scenes: Local<Vec<SceneId>>,
     // (Absent without an audio device.)
     mut audio: Option<ResMut<crate::audio::EngineAudio>>,
+    prompt: Res<crate::name_prompt::NamePrompt>,
 ) -> Result {
     if flags.frozen {
         return Ok(());
@@ -372,7 +373,8 @@ pub fn touch_menu_ui(
     // (A controller works a menu that was open before this frame, not the one its Menu
     // button has just opened.)
     let was_open = menu.open;
-    if menu_toggle(touch.0.menu, pad.menu, flags.help) {
+    // ("Who's driving?" has the buttons while it is open: the Menu button does nothing.)
+    if menu_toggle(touch.0.menu, pad.menu, flags.help) && !prompt.is_open() {
         if menu.open {
             menu.close(&mut flags);
         } else {
@@ -590,8 +592,11 @@ pub fn replay_bar_ui(
     mut flags: ResMut<UiFlags>,
     mut rw: ResMut<crate::telemetry::Rewind>,
     mut cap: ResMut<UiCapture>,
+    prompt: Res<crate::name_prompt::NamePrompt>,
 ) -> Result {
-    if !replay_bar_wanted(mode.enabled, &rw, &menu, &touch_help, &flags) {
+    // (Not under "Who's driving?": its pause is no replay, and Exit would run the game
+    // with the prompt still open.)
+    if !replay_bar_wanted(mode.enabled, &rw, &menu, &touch_help, &flags) || prompt.is_open() {
         return Ok(());
     }
     use crate::rewind::SPEEDS;

@@ -172,9 +172,10 @@ impl Rewind {
             .unwrap_or(0.0)
     }
 
-    /// Enters replay at the pause point. The plots open with it on the PC; on the touch
-    /// layer they stay closed (the replay bar is the transport there, and the HUD keeps the
-    /// whole screen). The panel's state before is kept for the resume either way.
+    /// Enters replay at the pause point. The plots open with it on the PC (`touch` false);
+    /// on the touch layer they stay closed (the replay bar is the transport there, and the
+    /// HUD keeps the whole screen), and so under the name prompt's own pause (no replay
+    /// was asked for). The panel's state before is kept for the resume either way.
     pub(crate) fn enter(&mut self, touch: bool) {
         self.active = true;
         self.panel_before = self.panel_open;
@@ -345,6 +346,8 @@ fn record_and_replay(
     mut rw: ResMut<Rewind>,
     mut auto: ResMut<AutoRewind>,
     mode: Res<crate::touch_view::TouchMode>,
+    // ("Who's driving?" pauses with no replay asked for: the plots stay as they were.)
+    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
 ) {
     // Note mode: no recording, the play head stays where it is.
     if flags.frozen {
@@ -360,7 +363,7 @@ fn record_and_replay(
         }
     }
     if flags.paused && !rw.active {
-        rw.enter(mode.enabled);
+        rw.enter(mode.enabled || prompt.is_some_and(|p| p.pause_is_ours()));
     } else if !flags.paused && rw.active {
         // Back to the live car (untouched while replaying).
         rw.active = false;
@@ -824,6 +827,8 @@ pub(crate) fn telemetry_ui(
     // (The touch layer's own pauses: no replayed-input panel under them.)
     touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
+    // ("Who's driving?" pauses too: no replayed-input panel under it.)
+    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
 ) -> Result {
     let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
     let ctx = contexts.ctx_mut()?.clone();
@@ -876,7 +881,8 @@ pub(crate) fn telemetry_ui(
     if resume {
         flags.paused = false;
     }
-    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
+        || prompt.is_some_and(|p| p.pause_is_ours());
     if let Some(v) = rw
         .shown()
         .filter(|_| crate::hud::replay_tag_shows(true, pause_only))

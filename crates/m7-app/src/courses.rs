@@ -509,7 +509,6 @@ impl Run {
     /// cones begin to come out (`arming`) and the run is armed `CONE_FADE_S` later, in
     /// `update`; pressed again meanwhile, or in `Armed`, only the name changes. Otherwise
     /// false and nothing changes.
-    #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
     pub fn arm(&mut self, e: Entrant) -> bool {
         match self.phase {
             Phase::Ready => {
@@ -530,7 +529,6 @@ impl Run {
     }
 
     /// The car's speed at the last observation [m/s] (none yet: infinite).
-    #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
     pub fn speed(&self) -> f64 {
         self.last.map_or(f64::INFINITY, |o| o.speed)
     }

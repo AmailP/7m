@@ -49,11 +49,14 @@ pub(crate) fn gather_input(
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
     // (One parameter for these: a system takes at most 16.)
-    (touch, menu, mut run_ask, mut minimap): (
+    (touch, menu, mut run_ask, mut minimap, mut prompt, mut steer_held): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
         ResMut<crate::course_run::RestartAsk>,
         ResMut<crate::minimap::MinimapMode>,
+        ResMut<crate::name_prompt::NamePrompt>,
+        // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
+        Local<i8>,
     ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
@@ -64,6 +67,15 @@ pub(crate) fn gather_input(
     }
     if flags.frozen {
         let _ = wheel.poll();
+        return;
+    }
+    // "Who's driving?" has every key and button (as note mode): no driving, no Esc quit,
+    // no pause, no shortcut. The wheel is read for its picks, which the prompt takes (its
+    // own system reads the controller and the keyboard).
+    if prompt.is_open() {
+        let wi = wheel.poll();
+        let picks = crate::name_prompt::wheel_picks(&wi, &mut steer_held);
+        prompt.queue(picks);
         return;
     }
     if flags.autodrive {
@@ -737,8 +749,54 @@ mod tests {
         w.insert_resource(crate::touch_view::TouchFrameRes::default());
         w.init_resource::<crate::touch_menu::TouchMenu>();
         w.init_resource::<crate::course_run::RestartAsk>();
+        w.init_resource::<crate::course_run::StartAsk>();
+        w.init_resource::<crate::name_prompt::NamePrompt>();
         w.init_resource::<crate::minimap::MinimapMode>();
         w
+    }
+
+    /// The name prompt holds every key: Esc does not quit, P does not pause or resume, X
+    /// and O and H do nothing; the driving input is not read.
+    #[test]
+    fn nothing_acts_while_the_name_prompt_is_open() {
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        w.resource_mut::<crate::UiFlags>().paused = false;
+        w.resource_scope(|w, mut p: Mut<crate::name_prompt::NamePrompt>| {
+            let mut f = w.resource_mut::<crate::UiFlags>();
+            p.open(crate::courses::Place::Yard, None, &mut f);
+        });
+        let paused = w.resource::<crate::UiFlags>().paused;
+        assert!(paused, "the prompt paused the game");
+        for k in [
+            KeyCode::Escape,
+            KeyCode::KeyP,
+            KeyCode::KeyX,
+            KeyCode::KeyO,
+            KeyCode::KeyH,
+        ] {
+            press(&mut w, k);
+        }
+        assert!(
+            w.resource::<Messages<AppExit>>().is_empty(),
+            "Esc does not quit"
+        );
+        assert_eq!(w.resource::<crate::UiFlags>().paused, paused);
+        assert!(!w.resource::<crate::UiFlags>().help);
+        assert_eq!(
+            w.resource::<crate::SimRes>().0.kind,
+            crate::sim::Sim::new().kind,
+            "O did not change the car"
+        );
+        // Throttle held: no driving input.
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowUp);
+        {
+            use bevy::ecs::system::RunSystemOnce;
+            w.run_system_once(super::gather_input).unwrap();
+        }
+        assert_eq!(w.resource::<crate::RawInputRes>().0.throttle, 0.0);
+        assert!(w.resource::<crate::name_prompt::NamePrompt>().is_open());
     }
 
     /// One frame with key `k` just pressed (its default binding).
