@@ -81,6 +81,15 @@ cargo test --release -p m7-app -- --ignored village    # slow; after scene or ro
 cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
 ```
 
+- **One full round per change.** The list above takes 12 minutes on a quiet machine and
+  25–35 when other sessions are checking too, so it is run once a change is finished, not
+  after every fix. While working, build and run only what the change touches: the test
+  files or modules it affects (`cargo test --release -p m7-physics --test saloon`,
+  `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render when
+  the change shows there. Then run the whole list once, before the reviewer reads the
+  change. If the review leads to code changes, run the whole list once more on the final
+  code; a change to docs alone does not need it. A failure in the full round is fixed
+  with targeted runs, then the full round is run once more.
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
   `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but
