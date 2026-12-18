@@ -132,14 +132,15 @@ axle twister, ruts, steps, a ditch and crests, to try each car on (`7m --at offr
 
 ![The hatchback 4x4 twisted on the axle twister](docs/img/training-twister.png)
 
-Through the east wall, the Scrub Loop: a 1.31 km off-road lap with a water splash, a sand
-berm, a 30 % hill and a 40 % crest, ruts, a camber, moguls, mud and log steps
-(`7m --at circuit`). Through the south wall, the Test Yard: an asphalt driving-school
+Through the east wall, the Scrub Loop: a 1.43 km dirt circuit over rolling land, with a
+ford, esses, a banked sandy bowl, whoops, a hairpin, a climb to a hilltop, ruts and a
+long carousel round a knoll, and the Trial, a harder way through a bog and straight over
+the knoll (`7m --at circuit`). Through the south wall, the Test Yard: an asphalt driving-school
 course from slalom and wet pad to a hill start and reversing into a parking gap
 (`7m --at yard`). Both are timed, with best times kept per car (see
 [timed runs](docs/manual.md#timed-runs)).
 
-![The hatchback 4x4 before the Scrub Loop's hill, the 40 % crest and the ruts beyond](docs/img/scrub-loop.png)
+![The hatchback 4x4 on the way down to the Scrub Loop's ford, the water ahead between two flags, the rolling land and trees around](docs/img/scrub-loop.png)
 
 ![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
 
@@ -169,6 +170,13 @@ city car's sunroof has its own button. A controller paired with the iPad works t
 
 ![The touch help](docs/img/ipad-help.png)
 
+A tuning page in the browser shows live telemetry and every setting of the setup drawer,
+on a second screen or on a phone or tablet on the same Wi-Fi: start the game with
+`7m --control-lan` and open the address it shows (see
+[tuning from a phone or tablet](docs/manual.md#tuning-from-a-phone-or-tablet)).
+
+![The tuning page on a tablet and a phone](docs/img/tuning-page.png)
+
 ## More
 
 - [Player's guide](docs/manual.md): gamepad and wheel in depth, force feedback, setups,
@@ -177,6 +185,8 @@ city car's sunroof has its own button. A controller paired with the iPad works t
   the map.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
+- [Architecture](docs/architecture.md): the crates and how they fit together, as C4
+  diagrams, with a review.
 - [Design notes](docs/design.md) and the [changelog](CHANGELOG.md).
 
 ## Licence
@@ -184,4 +194,5 @@ city car's sunroof has its own button. A controller paired with the iPad works t
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT licence](LICENSE-MIT), at your option. The road scene files are offered under the
 ODbL 1.0, with credits to OpenStreetMap contributors, the Italian Ministry of the
-Environment's lidar and Copernicus: see [SCENE-LICENCE.md](SCENE-LICENCE.md).
+Environment's lidar, the Autonomous Province of Trento's lidar and Copernicus: see
+[SCENE-LICENCE.md](SCENE-LICENCE.md).

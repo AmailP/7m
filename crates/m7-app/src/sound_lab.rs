@@ -485,7 +485,18 @@ fn surfaces() -> Vec<(&'static str, Ground, Feel)> {
         ("dry-sand", strip("dry-sand"), Feel::Sand),
         ("grass", strip("loam"), Feel::Grass),
         ("mud", strip("mud-pit"), Feel::Mud),
-        ("scrub", crate::circuit::scrub(), Feel::Earth),
+        // (The Scrub Loop's land.)
+        (
+            "scrub",
+            crate::circuit::Circuit::shared()
+                .area
+                .field
+                .as_ref()
+                .unwrap()
+                .surfaces[usize::from(crate::circuit::S_LAND)]
+            .ground,
+            Feel::Earth,
+        ),
     ]
 }
 

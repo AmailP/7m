@@ -610,6 +610,32 @@ impl IslandRt {
 }
 
 #[cfg(test)]
+mod water_shore_tests {
+    use super::*;
+
+    /// Each cell takes the highest water within `WATER_SHORE` of it, none beyond.
+    #[test]
+    fn levels_spread_to_the_shore() {
+        let (nx, nz) = (20, 12);
+        let mut h = vec![0f32; nx * nz];
+        h[5 * nx + 3] = 1.0;
+        h[5 * nx + 12] = 2.0;
+        let cells = crate::lattice::Dense { x0: 0.0, z0: 0.0, cell: 60.0, nx, nz, h };
+        let waters = [crate::format::Water { name: "low".into(), level: 65.0 }, crate::format::Water { name: "high".into(), level: 570.0 }];
+        let s = water_shore(&cells, &waters);
+        let r = (WATER_SHORE / 60.0).round() as usize;
+        assert_eq!(s[5 * nx + 3], 65.0);
+        assert_eq!(s[(5 - r) * nx + 3 - r.min(3)], 65.0);
+        assert!(s[(5 + r + 1) * nx + 3].is_nan());
+        // Between the two, within reach of both: the higher one.
+        assert_eq!(s[5 * nx + 8], 570.0);
+        assert_eq!(s[5 * nx + 12 + r], 570.0);
+        assert!(s[5 * nx + 12 + r + 1].is_nan());
+        assert!(water_shore(&crate::lattice::Dense::default(), &waters).is_empty());
+    }
+}
+
+#[cfg(test)]
 mod island_grid_tests {
     use super::*;
 
@@ -795,6 +821,34 @@ impl ZebraRt {
     }
 }
 
+/// How far from a lake or reservoir its level still counts as the water nearby
+/// (`SceneTerrain::water_near`) [m].
+pub const WATER_SHORE: f64 = 240.0;
+
+/// Per water cell the level of the highest water body within `WATER_SHORE` (NaN = none):
+/// the levels spread over the cells around them, rows then columns (a square reach).
+fn water_shore(cells: &crate::lattice::Dense, waters: &[crate::format::Water]) -> Vec<f32> {
+    if cells.is_empty() {
+        return Vec::new();
+    }
+    let (nx, nz) = (cells.nx, cells.nz);
+    let r = (WATER_SHORE / cells.cell).round() as usize;
+    let level = |id: f32| if id == 0.0 { f32::NAN } else { waters[id as usize - 1].level as f32 };
+    let mut a: Vec<f32> = cells.h.iter().map(|&id| level(id)).collect();
+    let mut b = vec![f32::NAN; nx * nz];
+    for k in 0..nz {
+        for i in 0..nx {
+            b[k * nx + i] = (i.saturating_sub(r)..=(i + r).min(nx - 1)).map(|j| a[k * nx + j]).fold(f32::NAN, f32::max);
+        }
+    }
+    for k in 0..nz {
+        for i in 0..nx {
+            a[k * nx + i] = (k.saturating_sub(r)..=(k + r).min(nz - 1)).map(|j| b[j * nx + i]).fold(f32::NAN, f32::max);
+        }
+    }
+    a
+}
+
 pub struct SceneTerrain {
     /// Level crossings (`Crossing`): the ground off the asphalt is kept at or below the
     /// rails' tops across the track's formation.
@@ -812,6 +866,12 @@ pub struct SceneTerrain {
     /// first use.
     epaint: Vec<std::sync::OnceLock<EdgePaint>>,
     sea_level: f64,
+    waters: Vec<crate::format::Water>,
+    /// Which water body lies where (`Scene::water`).
+    water: crate::lattice::Dense,
+    /// Per cell of `water`: the level of the highest water body within `WATER_SHORE` of
+    /// it (NaN = none), made at load.
+    water_shore: Vec<f32>,
     ix0: f64,
     iz0: f64,
     icell: f64,
@@ -1257,6 +1317,9 @@ impl SceneTerrain {
             jsec: (0..roads.len()).map(|_| std::sync::OnceLock::new()).collect(),
             epaint: (0..roads.len()).map(|_| std::sync::OnceLock::new()).collect(),
             sea_level: scene.sea_level,
+            waters: scene.waters.clone(),
+            water: scene.water.clone(),
+            water_shore: water_shore(&scene.water, &scene.waters),
             ix0: lo[0],
             iz0: lo[1],
             icell,
@@ -1511,6 +1574,39 @@ impl SceneTerrain {
 
     pub fn sea_level(&self) -> f64 {
         self.sea_level
+    }
+    /// Whether the scene has a sea (`format::NO_SEA`).
+    pub fn has_sea(&self) -> bool {
+        self.sea_level > crate::format::NO_SEA + 1.0
+    }
+    /// The scene's lakes and reservoirs.
+    pub fn waters(&self) -> &[crate::format::Water] {
+        &self.waters
+    }
+    /// Which water body lies where: per cell 0, or 1 + its index in `waters` (empty when
+    /// there are none).
+    pub fn water_cells(&self) -> &crate::lattice::Dense {
+        &self.water
+    }
+    fn water_cell(&self, x: f64, z: f64) -> Option<usize> {
+        let w = &self.water;
+        if w.is_empty() {
+            return None;
+        }
+        let (fi, fk) = (((x - w.x0) / w.cell).round(), ((z - w.z0) / w.cell).round());
+        (fi >= 0.0 && fk >= 0.0 && (fi as usize) < w.nx && (fk as usize) < w.nz).then(|| fk as usize * w.nx + fi as usize)
+    }
+    /// The level of the lake or reservoir over (x, z), if its cell is under one (the
+    /// cells are coarse: at a shore ask the land cover whether a point is in the water).
+    pub fn water_at(&self, x: f64, z: f64) -> Option<f64> {
+        let id = self.water.h[self.water_cell(x, z)?] as usize;
+        (id != 0).then(|| self.waters[id - 1].level)
+    }
+    /// The level of the highest lake or reservoir within [`WATER_SHORE`] of (x, z): the
+    /// water whose shore a point is on, or that it is in.
+    pub fn water_near(&self, x: f64, z: f64) -> Option<f64> {
+        let l = self.water_shore[self.water_cell(x, z)?];
+        (!l.is_nan()).then_some(l as f64)
     }
     pub fn grid(&self) -> &Grid {
         &self.grid

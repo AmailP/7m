@@ -21,8 +21,11 @@ mod course_run;
 mod course_view;
 #[cfg(test)]
 mod course_tests;
+#[cfg(test)]
+mod loop_tests;
 mod courses;
 mod control;
+mod control_web;
 #[cfg(test)]
 mod crash_tests;
 mod drawer;
@@ -31,6 +34,7 @@ mod drift_eval;
 mod drivelog;
 mod effects;
 mod feel;
+mod field;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
 /// system's; `audio`'s `no_allocation_in_the_audio_callback`).
@@ -676,13 +680,21 @@ fn run(args: Vec<String>) {
     #[cfg(target_os = "ios")]
     app.add_plugins(ios_pad::IosPadPlugin);
 
-    // Live-tuning control channel (127.0.0.1 only): closed unless `--control` or
-    // `--control-port N` is given. `--no-control` is accepted and does nothing.
+    // Live-tuning control channel and the tuning page: closed unless `--control`,
+    // `--control-port N`, `--control-lan` or `--control-key K` is given (127.0.0.1 only,
+    // but for the page with `--control-lan`). `--no-control` is accepted and does nothing.
     let port_arg = arg_value(&args, "--control-port");
-    if args.iter().any(|a| a == "--control") || port_arg.is_some() {
-        // (`cli::check` took only port numbers)
+    let lan = args.iter().any(|a| a == "--control-lan");
+    let key = arg_value(&args, "--control-key");
+    if args.iter().any(|a| a == "--control") || port_arg.is_some() || lan || key.is_some() {
+        // (`cli::check` took only port numbers and well-formed keys)
         let port = port_arg.and_then(|v| v.parse::<u16>().ok());
-        control::install(&mut app, port.unwrap_or(control::DEFAULT_PORT));
+        let open = control::Opening {
+            port: port.unwrap_or(control::DEFAULT_PORT),
+            lan,
+            key,
+        };
+        control::install(&mut app, &open);
     }
 
     // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set

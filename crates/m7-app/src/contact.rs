@@ -1575,6 +1575,8 @@ mod tests {
             origin_latlon: [0.0, 0.0],
             start: [0.0, 0.0, 0.0],
             sea_level: 0.0,
+            waters: Vec::new(),
+            water: Default::default(),
             grid: Grid::dense(-10.0, -10.0, 2.0, 11, 11, vec![0.0; 121]),
             cover: CoverGrid::dense(-10.0, -10.0, 4.0, 5, 5, vec![3; 25]),
             roads: vec![],

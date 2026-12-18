@@ -47,6 +47,8 @@ fn scene() -> Scene {
         origin_latlon: [0.0, 0.0],
         start: [10.0, 1.5, 0.0],
         sea_level: -100.0,
+        waters: Vec::new(),
+        water: Default::default(),
         grid: Grid::dense(x0, z0, cell, nx, nz, h),
         cover: CoverGrid::dense(x0, z0, 4.0, 151, 51, vec![Cover::Grass as u8; 151 * 51]),
         roads: vec![Road { name: "test".into(), kind: RoadKind::Main, osm: vec![], lanes: 2, oneway: false, samples }],

@@ -8,7 +8,7 @@
 use crate::lattice::{Dense, Lattice};
 
 pub const MAGIC: &[u8; 8] = b"M7SCENE\0";
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// Land cover of the ground away from the roads (drives friction and colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -174,8 +174,20 @@ pub const GRID_TILE: usize = 128;
 pub const COVER_TILE: usize = 64;
 
 fn quant_h(v: f32) -> f32 {
-    let q = ((v as f64 - H_BASE) * 100.0).round().clamp(0.0, 65534.0);
+    let q = ((v as f64 - H_BASE) * 100.0).round().max(0.0);
     (q / 100.0 + H_BASE) as f32
+}
+
+/// The level written as `Scene::sea_level` by a scene with no sea (below any ground the
+/// file can hold): nothing lies under it and no sea is drawn.
+pub const NO_SEA: f64 = -1000.0;
+
+/// A lake or reservoir: a body of standing water with its own level (format v8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Water {
+    pub name: String,
+    /// Height of its surface [m].
+    pub level: f64,
 }
 
 /// Land-cover grid: cell (i, k) covers [x0 + i cell, x0 + (i+1) cell) × [z0 + k cell, ...);
@@ -705,8 +717,15 @@ pub struct Scene {
     pub origin_latlon: [f64; 2],
     /// Start position (x, z) and yaw [rad] (0 = facing +X, positive turns towards -Z).
     pub start: [f64; 3],
-    /// Water level [m].
+    /// The sea's level [m]; [`NO_SEA`] in a scene with no sea.
     pub sea_level: f64,
+    /// Lakes and reservoirs, each with its own level (format v8; none in older files).
+    pub waters: Vec<Water>,
+    /// Which water body lies where: per cell 0 = none, else 1 + its index in `waters`
+    /// (the cell of a point is the one whose node is nearest; the panorama's geometry;
+    /// empty when there are no waters). The ground under a water body is its bed, below
+    /// its level.
+    pub water: Dense,
     pub grid: Grid,
     pub cover: CoverGrid,
     pub roads: Vec<Road>,
@@ -808,6 +827,32 @@ impl W {
             }
         }
     }
+    /// A sparse lattice of heights (format v8): as `lattice`, each tile with a base in
+    /// centimetres above `H_BASE` (its lowest node) before its values, the values u16
+    /// centimetres above that base (u16::MAX = none; a tile with more than 655.34 m of
+    /// relief is cut off at that).
+    fn lattice_h(&mut self, l: &Lattice) {
+        for v in [l.x0, l.z0, l.cell] {
+            self.f64(v);
+        }
+        for v in [l.nx, l.nz, l.tile] {
+            self.u32(v as u32);
+        }
+        let mut tiles: Vec<(usize, usize)> = l.tiles().collect();
+        tiles.sort_by_key(|&(i, k)| (k, i));
+        self.u32(tiles.len() as u32);
+        let cm = |v: f32| ((v as f64 - H_BASE) * 100.0).round().max(0.0) as u32;
+        for (ti, tk) in tiles {
+            self.u32(ti as u32);
+            self.u32(tk as u32);
+            let vals = l.tile_values(ti, tk).unwrap();
+            let base = vals.iter().filter(|v| !v.is_nan()).map(|&v| cm(v)).min().unwrap_or(0);
+            self.u32(base);
+            for &v in vals {
+                self.u16(if v.is_nan() { u16::MAX } else { (cm(v) - base).min(65534) as u16 });
+            }
+        }
+    }
     fn dense(&mut self, d: &Dense, q: impl Fn(f32) -> u16) {
         for v in [d.x0, d.z0, d.cell] {
             self.f64(v);
@@ -816,6 +861,16 @@ impl W {
         self.u32(d.nz as u32);
         for &v in &d.h {
             self.u16(q(v));
+        }
+    }
+    fn dense32(&mut self, d: &Dense, q: impl Fn(f32) -> u32) {
+        for v in [d.x0, d.z0, d.cell] {
+            self.f64(v);
+        }
+        self.u32(d.nx as u32);
+        self.u32(d.nz as u32);
+        for &v in &d.h {
+            self.u32(q(v));
         }
     }
     fn lines(&mut self, v: &[Line3]) {
@@ -866,7 +921,8 @@ impl R<'_> {
         String::from_utf8(self.take(n)?.to_vec()).map_err(|_| "scene file: bad string".to_string())
     }
     fn strs(&mut self) -> Result<Vec<String>, String> {
-        let n = self.count(10_000)?;
+        // (a town's bake notes run to tens of thousands of lines: one per building and wall)
+        let n = self.count(1 << 20)?;
         (0..n).map(|_| self.str()).collect()
     }
     fn pts2(&mut self) -> Result<Vec<[f64; 2]>, String> {
@@ -901,6 +957,29 @@ impl R<'_> {
         }
         Ok(l)
     }
+    /// The heights lattice of format v8 (see `W::lattice_h`).
+    fn lattice_h(&mut self) -> Result<Lattice, String> {
+        let (x0, z0, cell) = (self.f64()?, self.f64()?, self.f64()?);
+        let (nx, nz, tile) = (self.count(1 << 20)?, self.count(1 << 20)?, self.count(4096)?);
+        if tile < 2 || nx == 0 || nz == 0 {
+            return Err("scene file: bad lattice".into());
+        }
+        let mut l = Lattice::new(x0, z0, cell, nx, nz, tile);
+        let n = self.count(1 << 20)?;
+        for _ in 0..n {
+            let (ti, tk) = (self.u32()? as usize, self.u32()? as usize);
+            if ti >= l.tx || tk >= l.tz || l.has_tile(ti, tk) {
+                return Err("scene file: bad lattice tile".into());
+            }
+            l.add_tile(ti, tk);
+            let base = self.u32()? as f64;
+            let v = self.u16s(tile * tile)?;
+            for (o, q16) in l.tile_values_mut(ti, tk).unwrap().iter_mut().zip(v) {
+                *o = if q16 == u16::MAX { f32::NAN } else { ((base + q16 as f64) / 100.0 + H_BASE) as f32 };
+            }
+        }
+        Ok(l)
+    }
     fn dense(&mut self, q: impl Fn(u16) -> f32) -> Result<Dense, String> {
         let (x0, z0, cell) = (self.f64()?, self.f64()?, self.f64()?);
         let (nx, nz) = (self.count(1 << 16)?, self.count(1 << 16)?);
@@ -908,6 +987,15 @@ impl R<'_> {
             return Err("scene file: far grid too big".into());
         }
         let h = self.u16s(nx * nz)?.into_iter().map(q).collect();
+        Ok(Dense { x0, z0, cell, nx, nz, h })
+    }
+    fn dense32(&mut self, q: impl Fn(u32) -> f32) -> Result<Dense, String> {
+        let (x0, z0, cell) = (self.f64()?, self.f64()?, self.f64()?);
+        let (nx, nz) = (self.count(1 << 16)?, self.count(1 << 16)?);
+        if nx.saturating_mul(nz) > 1 << 28 {
+            return Err("scene file: far grid too big".into());
+        }
+        let h = self.take(nx * nz * 4)?.chunks_exact(4).map(|c| q(u32::from_le_bytes([c[0], c[1], c[2], c[3]]))).collect();
         Ok(Dense { x0, z0, cell, nx, nz, h })
     }
     fn lines(&mut self) -> Result<Vec<Line3>, String> {
@@ -932,9 +1020,22 @@ pub const SDF_STEP: f64 = 0.05;
 
 impl Scene {
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.to_bytes_as(VERSION)
+    }
+
+    /// Whether the scene has a sea (see [`NO_SEA`]).
+    pub fn has_sea(&self) -> bool {
+        self.sea_level > NO_SEA + 1.0
+    }
+
+    /// The file in format `version`: this one, or v7 (heights to 605 m only, no waters),
+    /// kept to check that such files are still read.
+    fn to_bytes_as(&self, version: u32) -> Vec<u8> {
+        assert!(version == VERSION || version == 7);
+        let v8 = version >= 8;
         let mut w = W(Vec::with_capacity(4 << 20));
         w.0.extend_from_slice(MAGIC);
-        w.u32(VERSION);
+        w.u32(version);
         w.str(&self.name);
         w.str(&self.title);
         w.strs(&self.attribution);
@@ -944,9 +1045,23 @@ impl Scene {
             w.f64(*v);
         }
         w.f64(self.sea_level);
-        // Height grid: u16 centimetres above H_BASE (range -50 .. 605 m; u16::MAX = none).
-        w.lattice(&self.grid.fine, |v| if v.is_nan() { u16::MAX } else { ((v as f64 - H_BASE) * 100.0).round().clamp(0.0, 65534.0) as u16 });
-        w.dense(&self.grid.far, |v| ((v as f64 - H_BASE) * 100.0).round().clamp(0.0, 65534.0) as u16);
+        if v8 {
+            w.u32(self.waters.len() as u32);
+            for wt in &self.waters {
+                w.str(&wt.name);
+                w.f64(wt.level);
+            }
+            w.dense(&self.water, |v| v as u16);
+            // Height grid: centimetres above H_BASE; per tile a base (u32) and u16 offsets
+            // from it (u16::MAX = none), so a tile holds 655 m of relief at any height. The
+            // far grid: u32 centimetres.
+            w.lattice_h(&self.grid.fine);
+            w.dense32(&self.grid.far, |v| ((v as f64 - H_BASE) * 100.0).round().max(0.0) as u32);
+        } else {
+            // Up to v7: u16 centimetres above H_BASE (range -50 .. 605 m; u16::MAX = none).
+            w.lattice(&self.grid.fine, |v| if v.is_nan() { u16::MAX } else { ((v as f64 - H_BASE) * 100.0).round().clamp(0.0, 65534.0) as u16 });
+            w.dense(&self.grid.far, |v| ((v as f64 - H_BASE) * 100.0).round().clamp(0.0, 65534.0) as u16);
+        }
         // Cover: class numbers (u16::MAX = none).
         w.lattice(&self.cover.cells, |v| if v.is_nan() { u16::MAX } else { v as u16 });
         w.dense(&self.cover.far, |v| v as u16);
@@ -1144,12 +1259,24 @@ impl Scene {
             *v = r.f64()?;
         }
         let sea_level = r.f64()?;
+        let v8 = version >= 8;
+        let (mut waters, mut water) = (Vec::new(), Dense::default());
+        if v8 {
+            let n = r.count(1 << 16)?;
+            for _ in 0..n {
+                waters.push(Water { name: r.str()?, level: r.f64()? });
+            }
+            water = r.dense(|q| q as f32)?;
+            if water.h.iter().any(|&id| id as usize > waters.len()) {
+                return Err("scene file: a water cell names no water".into());
+            }
+        }
         let hq = |q: u16| if q == u16::MAX { f32::NAN } else { (q as f64 / 100.0 + H_BASE) as f32 };
-        let fine = r.lattice(hq)?;
+        let fine = if v8 { r.lattice_h()? } else { r.lattice(hq)? };
         if fine.nx < 2 || fine.nz < 2 {
             return Err("scene file: grid too small".into());
         }
-        let far = r.dense(hq)?;
+        let far = if v8 { r.dense32(|q| (q as f64 / 100.0 + H_BASE) as f32)? } else { r.dense(hq)? };
         let grid = Grid { fine, far };
         let cq = |q: u16| if q == u16::MAX { f32::NAN } else { q as f32 };
         let cells = r.lattice(cq)?;
@@ -1358,6 +1485,8 @@ impl Scene {
             origin_latlon: [f[2], f[3]],
             start: [f[4], f[5], f[6]],
             sea_level,
+            waters,
+            water,
             grid,
             cover,
             roads,
@@ -1411,6 +1540,8 @@ mod tests {
             origin_latlon: [3.0, 4.0],
             start: [5.0, 6.0, 0.5],
             sea_level: 0.0,
+            waters: vec![Water { name: "pond".into(), level: 65.25 }],
+            water: Dense { x0: -100.0, z0: -50.0, cell: 60.0, nx: 2, nz: 2, h: vec![0.0, 1.0, 1.0, 0.0] },
             grid: {
                 let mut g = Grid::dense(-1.0, -1.0, 2.0, 2, 2, h);
                 g.far = Dense { x0: -10.0, z0: -10.0, cell: 16.0, nx: 2, nz: 3, h: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0] };
@@ -1467,12 +1598,38 @@ mod tests {
         assert!(Scene::from_bytes(&b[..b.len() - 3]).is_err());
     }
 
+    /// Format v8 holds ground at any height to the centimetre (a base per tile); v7 held
+    /// nothing above 605.34 m.
+    #[test]
+    fn heights_above_605_m_round_trip() {
+        let mut s = sample();
+        s.grid = {
+            let mut g = Grid::dense(-1.0, -1.0, 2.0, 2, 2, vec![1577.93, 1210.0, 64.93, -3.0]);
+            g.far = Dense { x0: -10.0, z0: -10.0, cell: 16.0, nx: 2, nz: 2, h: vec![2218.0, 65.0, 700.5, -49.0] };
+            g.quantise();
+            g
+        };
+        // (the lattice's one tile spans 1581 m: more than a tile holds, its top is cut off
+        // 655.34 m over its lowest node; the coarse grid is not)
+        let back = Scene::from_bytes(&s.to_bytes()).unwrap();
+        assert_eq!(back.grid.far, s.grid.far);
+        assert_eq!(back.grid.fine.get(0, 1), 64.93);
+        assert_eq!(back.grid.fine.get(1, 1), -3.0);
+        assert!((back.grid.fine.get(0, 0) as f64 - (-3.0 + 655.34)).abs() < 1e-3, "{}", back.grid.fine.get(0, 0));
+        // With a node at 950 m as the lowest, the same tile holds the summit.
+        s.grid = Grid::dense(-1.0, -1.0, 2.0, 2, 2, vec![1577.93, 1210.0, 950.0, 1000.01]);
+        s.grid.quantise();
+        assert_eq!(Scene::from_bytes(&s.to_bytes()).unwrap().grid, s.grid);
+        let old = Scene::from_bytes(&Scene { waters: Vec::new(), water: Dense::default(), ..s.clone() }.to_bytes_as(7)).unwrap();
+        assert!((old.grid.fine.get(0, 0) as f64 - 605.34).abs() < 1e-3);
+    }
+
     #[test]
     fn versions_read_and_refused() {
         let s = sample();
         let b = s.to_bytes();
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), VERSION);
-        assert_eq!(VERSION, 7);
+        assert_eq!(VERSION, 8);
         // (the version re-stamped, the checksum made again)
         let stamp = |v: u32| {
             let mut c = b[..b.len() - 8].to_vec();
@@ -1481,8 +1638,16 @@ mod tests {
             c.extend_from_slice(&h.to_le_bytes());
             c
         };
-        // A v6 file has the same layout (it only lacks `paint::SETTS`): still read.
-        assert_eq!(Scene::from_bytes(&stamp(6)).unwrap(), s);
+        // A v7 file (heights to 605 m, no waters) is still read, and a v6 one, which has
+        // the same layout (it only lacks `paint::SETTS`).
+        let old = Scene { waters: Vec::new(), water: Dense::default(), ..s.clone() };
+        let b7 = old.to_bytes_as(7);
+        assert_eq!(Scene::from_bytes(&b7).unwrap(), old);
+        let mut b6 = b7[..b7.len() - 8].to_vec();
+        b6[8..12].copy_from_slice(&6u32.to_le_bytes());
+        let h = fnv1a(&b6);
+        b6.extend_from_slice(&h.to_le_bytes());
+        assert_eq!(Scene::from_bytes(&b6).unwrap(), old);
         // A newer one is refused, with a message.
         let e = Scene::from_bytes(&stamp(VERSION + 1)).unwrap_err();
         assert!(e.contains("bake it again"), "{e}");

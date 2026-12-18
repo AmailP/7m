@@ -1,12 +1,19 @@
-//! Live control channel for setup tuning (used by the `m7-mcp` server).
+//! Live control channel for setup tuning (used by the `m7-mcp` server and the tuning page).
 //!
-//! A TCP listener on 127.0.0.1 (default port 47777) speaks JSON lines: one request object
-//! per line, one response object per line. Connection threads hand requests to a Bevy
-//! system over a channel; the system owns the simulation and executes them between physics
-//! frames, then sends the reply back. The command handler itself (`handle`) is plain Rust
-//! and runs on a headless `Sim` in the tests.
+//! A TCP listener on 127.0.0.1 (default port 47777; on every interface with
+//! `--control-lan`) answers two kinds of connection, told apart by their first line:
+//!
+//! - JSON lines (`m7-mcp`): one request object per line, one response object per line.
+//!   Only from this computer, and only when the first line is a JSON object.
+//! - HTTP: the tuning page and its calls, guarded by the run's key (`control_web`).
+//!
+//! Anything else is refused and the connection closed. Connection threads hand requests to
+//! a Bevy system over a channel; the system owns the simulation and executes them between
+//! physics frames, then sends the reply back. The command handler itself (`handle`) is
+//! plain Rust and runs on a headless `Sim` in the tests.
 
 use crate::cars::CarKind;
+use crate::control_web::{self, Access, FirstLine};
 use crate::drivelog::CHANNELS;
 use crate::sim::Sim;
 use crate::tuning::{self, Tunable};
@@ -28,6 +35,16 @@ pub const DEFAULT_PORT: u16 = 47777;
 const TOAST_SECS: f64 = 4.0;
 /// Longest accepted request line [bytes].
 const MAX_LINE: u64 = 1 << 20;
+/// Connections served at once, at most (each has a thread); more are closed at once.
+const MAX_CONNECTIONS: usize = 32;
+/// Blank lines skipped before a connection's first line, at most.
+const MAX_BLANK_LINES: usize = 16;
+/// How long a connection may take to send its first line, and an HTTP request the rest of
+/// itself: a client that connects and sends nothing does not keep its thread.
+const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
+
+/// Connections being served now (`MAX_CONNECTIONS`).
+static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
 
 // ---------------------------------------------------------------------------------------
 // Command handler (no Bevy)
@@ -265,6 +282,37 @@ fn status(sim: &Sim) -> Value {
     v
 }
 
+/// The car being driven and its choices: engines and tyre sets (with the one fitted) and
+/// the setup's groups in the drawer's order (the tuning page's tabs).
+fn describe(sim: &Sim) -> Value {
+    let kind = sim.kind;
+    let p = sim.car.params();
+    let engines: Vec<Value> = kind
+        .engines()
+        .iter()
+        .map(|&(code, label)| json!({"code": code, "label": label}))
+        .collect();
+    let tyres: Vec<Value> = tuning::tyre_choices(kind)
+        .into_iter()
+        .map(|s| json!({"key": s.key(), "name": s.name()}))
+        .collect();
+    let groups: Vec<Value> = tuning::Group::ALL
+        .iter()
+        .filter(|g| tuning::for_car(kind, p).any(|(_, t)| t.group == **g))
+        .map(|g| json!({"key": g.key(), "title": g.title()}))
+        .collect();
+    json!({
+        "car": kind.key(),
+        "label": kind.label(),
+        "engine": engine_code(&p.engine),
+        "engines": engines,
+        "tyres": tuning::tyres_of(kind, p).map(|s| s.key()),
+        "tyre_sets": tyres,
+        "groups": groups,
+        "scene": sim.scene.key(),
+    })
+}
+
 /// Where the car is: scene, CG position, and on a road scene the road, station along it and
 /// offset from its centre line (positive right).
 fn position(sim: &Sim) -> Value {
@@ -471,6 +519,8 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
     match cmd {
         "status" => Ok(status(ctx.sim)),
 
+        "describe" => Ok(describe(ctx.sim)),
+
         "drive_summary" => {
             let secs = req.get("seconds").and_then(Value::as_f64).unwrap_or(20.0).clamp(1.0, 120.0);
             let log = ctx.sim.log.as_ref().ok_or("drive log not enabled")?;
@@ -632,7 +682,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         }
 
         other => Err(format!(
-            "unknown cmd '{other}'; commands: status, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start"
+            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start"
         )),
     }
 }
@@ -654,15 +704,34 @@ pub struct Request {
 pub struct ControlServer {
     rx: Mutex<Receiver<Request>>,
     clients: Arc<AtomicUsize>,
+    web_clients: Arc<AtomicUsize>,
     setups_dir: PathBuf,
 }
 
-/// State shown on the HUD.
+/// How the channel is opened (`--control`, `--control-port`, `--control-lan`,
+/// `--control-key`).
+#[derive(Clone, Debug)]
+pub struct Opening {
+    pub port: u16,
+    /// Listen on every interface, so the tuning page opens on a phone or tablet on the
+    /// same network. The JSON-lines channel still answers this computer only.
+    pub lan: bool,
+    /// The tuning page's key: given, or a new one each run.
+    pub key: Option<String>,
+}
+
+/// State shown on the HUD and in the drawer.
 #[derive(Resource, Default)]
 pub struct ControlUi {
     /// (message, expiry time [s, app clock]).
     pub toasts: Vec<(String, f64)>,
+    /// JSON-lines clients (`m7-mcp`).
     pub clients: usize,
+    /// Tuning pages showing live data now.
+    pub web_clients: usize,
+    /// The tuning page's address(es), key included: this computer's, and with
+    /// `--control-lan` the network one.
+    pub urls: Vec<String>,
 }
 
 struct ClientGuard(Arc<AtomicUsize>);
@@ -672,53 +741,154 @@ impl Drop for ClientGuard {
     }
 }
 
-/// Bind 127.0.0.1:`port` and start the accept thread. None if the port is taken.
-pub fn start_server(port: u16) -> Option<ControlServer> {
-    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+/// Bind the port and start the accept thread. None if the port is taken. Also returns the
+/// tuning page's addresses.
+pub fn start_server(open: &Opening) -> Option<(ControlServer, Vec<String>)> {
+    let host = if open.lan { "0.0.0.0" } else { "127.0.0.1" };
+    let (server, port, access) = start_server_on(host, open.port, open.key.clone(), default_setups_dir())?;
+    let mut urls = vec![format!("http://127.0.0.1:{port}/?key={}", access.key)];
+    if open.lan {
+        match control_web::lan_address() {
+            Some(ip) => urls.push(format!("http://{ip}:{port}/?key={}", access.key)),
+            None => warn!("tuning page: this computer's network address not found; use it in place of 127.0.0.1"),
+        }
+    }
+    info!("control channel listening on {host}:{port}");
+    for u in &urls {
+        info!("tuning page: {u}");
+    }
+    Some((server, urls))
+}
+
+/// `start_server` on `host:port` (port 0: any free port), returning the port bound.
+pub fn start_server_on(
+    host: &str,
+    port: u16,
+    key: Option<String>,
+    setups_dir: PathBuf,
+) -> Option<(ControlServer, u16, Access)> {
+    let listener = match TcpListener::bind((host, port)) {
         Ok(l) => l,
         Err(e) => {
-            warn!("control channel disabled: cannot listen on 127.0.0.1:{port}: {e}");
+            warn!("control channel disabled: cannot listen on {host}:{port}: {e}");
             return None;
         }
     };
+    let port = listener.local_addr().ok()?.port();
+    let access = Access {
+        key: key.unwrap_or_else(control_web::new_key),
+        port,
+    };
     let (tx, rx) = mpsc::channel::<Request>();
     let clients = Arc::new(AtomicUsize::new(0));
-    let cl = clients.clone();
+    let web_clients = Arc::new(AtomicUsize::new(0));
+    let (cl, wcl, acc) = (clients.clone(), web_clients.clone(), Arc::new(access.clone()));
     std::thread::Builder::new()
         .name("control-accept".into())
         .spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
-                let tx = tx.clone();
-                let cl = cl.clone();
+                let (tx, cl, wcl, acc) = (tx.clone(), cl.clone(), wcl.clone(), acc.clone());
                 let _ = std::thread::Builder::new()
                     .name("control-conn".into())
-                    .spawn(move || serve_client(stream, tx, cl));
+                    .spawn(move || serve_client(stream, tx, cl, wcl, &acc));
             }
         })
         .ok()?;
-    info!("control channel listening on 127.0.0.1:{port}");
-    Some(ControlServer {
-        rx: Mutex::new(rx),
-        clients,
-        setups_dir: default_setups_dir(),
-    })
+    Some((
+        ControlServer {
+            rx: Mutex::new(rx),
+            clients,
+            web_clients,
+            setups_dir,
+        },
+        port,
+        access,
+    ))
 }
 
-fn serve_client(stream: TcpStream, tx: Sender<Request>, clients: Arc<AtomicUsize>) {
-    clients.fetch_add(1, Ordering::SeqCst);
-    let _guard = ClientGuard(clients);
+fn serve_client(
+    stream: TcpStream,
+    tx: Sender<Request>,
+    clients: Arc<AtomicUsize>,
+    web_clients: Arc<AtomicUsize>,
+    access: &Access,
+) {
+    if CONNECTIONS.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+        CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+        return; // (dropping the stream closes it)
+    }
+    let _served = ConnectionGuard;
     let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(FIRST_LINE_WAIT));
+    let from_here = stream.peer_addr().is_ok_and(|a| a.ip().is_loopback());
     let Ok(mut out) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(stream);
-    loop {
+    // The first line that is not blank says what the connection is.
+    let mut blank = 0;
+    let first = loop {
         let mut line = String::new();
         match reader.by_ref().take(MAX_LINE).read_line(&mut line) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
+        if !line.trim().is_empty() {
+            break line;
+        }
+        blank += 1;
+        if blank > MAX_BLANK_LINES {
+            return;
+        }
+    };
+    match control_web::classify(&first) {
+        FirstLine::Http => control_web::serve(&first, reader, out, &tx, access, &web_clients),
+        FirstLine::Other => {
+            let _ = writeln!(out, "{}", err("not a request: send one JSON object per line"));
+        }
+        FirstLine::Json if !from_here => {
+            let _ = writeln!(out, "{}", err("the JSON-lines channel answers this computer only"));
+        }
+        FirstLine::Json => {
+            // m7-mcp keeps its connection open, idle between requests, for as long as it
+            // runs: no read timeout from here on.
+            let _ = reader.get_ref().set_read_timeout(None);
+            serve_lines(first, reader, out, tx, clients)
+        }
+    }
+}
+
+struct ConnectionGuard;
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The JSON-lines channel, from its first line on.
+fn serve_lines(
+    first: String,
+    mut reader: BufReader<TcpStream>,
+    mut out: TcpStream,
+    tx: Sender<Request>,
+    clients: Arc<AtomicUsize>,
+) {
+    clients.fetch_add(1, Ordering::SeqCst);
+    let _guard = ClientGuard(clients);
+    let mut next = Some(first);
+    loop {
+        let line = match next.take() {
+            Some(l) => l,
+            None => {
+                let mut line = String::new();
+                match reader.by_ref().take(MAX_LINE).read_line(&mut line) {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {}
+                }
+                line
+            }
+        };
         if !line.ends_with('\n') && line.len() as u64 >= MAX_LINE {
             let _ = writeln!(out, "{}", err("request line too long"));
             return;
@@ -750,6 +920,7 @@ pub fn control_system(
     ui.toasts.retain(|(_, until)| *until > now);
     let Some(server) = server else { return };
     ui.clients = server.clients.load(Ordering::SeqCst);
+    ui.web_clients = server.web_clients.load(Ordering::SeqCst);
     let Ok(rx) = server.rx.lock() else { return };
     // A few per frame at most; the rest wait for the next frame.
     for _ in 0..8 {
@@ -799,10 +970,15 @@ pub fn setup_hint_system(
 }
 
 /// Enable the drive log and the control channel on `port`.
-pub fn install(app: &mut App, port: u16) {
+pub fn install(app: &mut App, open: &Opening) {
     app.world_mut().resource_mut::<SimRes>().0.log = Some(Box::default());
-    if let Some(server) = start_server(port) {
+    if let Some((server, urls)) = start_server(open) {
         app.insert_resource(server);
+        let mut ui = app.world_mut().resource_mut::<ControlUi>();
+        // The address a phone needs, on screen long enough to type.
+        let shown = urls.last().cloned().unwrap_or_default();
+        ui.toasts.push((format!("tuning page: {shown}"), 20.0));
+        ui.urls = urls;
     }
 }
 
@@ -1387,6 +1563,103 @@ mod tests {
         } else {
             assert!(after.abs() < 0.5, "fallback stops the car: {after}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Over a real socket, with a headless simulation answering: a command in the body of
+    /// a browser's request never runs, the JSON-lines channel still works, and the page's
+    /// calls need the run's key.
+    #[test]
+    fn the_port_tells_its_clients_apart() {
+        use std::net::Shutdown;
+        let dir = std::env::temp_dir().join(format!("m7-control-web-{}", std::process::id()));
+        let (server, port, access) =
+            start_server_on("127.0.0.1", 0, Some("test-key-77".into()), dir.clone()).unwrap();
+        assert_eq!(access.key, "test-key-77");
+        let ran = Arc::new(Mutex::new(Vec::<String>::new()));
+        let ran_w = ran.clone();
+        let setups_dir = server.setups_dir.clone();
+        std::thread::spawn(move || {
+            let mut sim = sim();
+            let rx = server.rx.lock().unwrap();
+            while let Ok(req) = rx.recv_timeout(Duration::from_secs(30)) {
+                let v: Value = serde_json::from_str(&req.line).unwrap();
+                ran_w.lock().unwrap().push(v["cmd"].as_str().unwrap_or("").to_string());
+                let mut toasts = Vec::new();
+                let mut ctx = Ctx { sim: &mut sim, setups_dir: &setups_dir, toasts: &mut toasts };
+                let _ = req.reply.send(handle(&mut ctx, &v).to_string());
+            }
+        });
+        let talk = |raw: &str| -> String {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.write_all(raw.as_bytes()).unwrap();
+            let _ = s.shutdown(Shutdown::Write);
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            out
+        };
+        let resets = || ran.lock().unwrap().iter().filter(|c| *c == "reset_car").count();
+
+        // A browser's request with a JSON line in its body (another site's page can send
+        // this without asking first): nothing runs.
+        let body = "\n{\"cmd\":\"reset_car\"}\n";
+        let r = talk(&format!(
+            "POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        assert!(r.starts_with("HTTP/1.1 404"), "{r}");
+        let r = talk(&format!(
+            "POST /api HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        assert!(r.starts_with("HTTP/1.1 401"), "{r}");
+        // A first line that is neither: refused, the rest is not read as commands.
+        let r = talk("hello\n{\"cmd\":\"reset_car\"}\n");
+        assert!(r.contains("not a request"), "{r}");
+        assert_eq!(resets(), 0, "no smuggled command ran");
+
+        // The JSON-lines channel (m7-mcp) as before.
+        let r = talk("{\"cmd\":\"status\"}\n\n{\"cmd\":\"reset_car\"}\n");
+        let lines: Vec<&str> = r.lines().collect();
+        assert_eq!(lines.len(), 2, "{r}");
+        assert!(lines.iter().all(|l| l.contains("\"ok\":true")), "{r}");
+        assert_eq!(resets(), 1);
+
+        // The page: open to anyone who can reach the port.
+        let r = talk(&format!("GET /?key=x HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("<title>7m tuning</title>"), "{}", &r[..200.min(r.len())]);
+        // Its calls: with the key and a JSON body.
+        let api = |key: &str, body: &str| {
+            talk(&format!(
+                "POST /api HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-M7-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            ))
+        };
+        let r = api("wrong-key", "{\"cmd\":\"reset_car\"}");
+        assert!(r.starts_with("HTTP/1.1 401"), "{r}");
+        assert_eq!(resets(), 1);
+        let r = api("test-key-77", "{\"cmd\":\"reset_car\"}");
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"ok\":true"), "{r}");
+        assert_eq!(resets(), 2);
+        let r = api("test-key-77", "{\"cmd\":\"describe\"}");
+        assert!(r.contains("\"car\":\"roadster\"") && r.contains("\"groups\""), "{r}");
+
+        // The live stream: server-sent events of the status, with the key only.
+        let r = talk(&format!("GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
+        assert!(r.starts_with("HTTP/1.1 401"), "{r}");
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        write!(s, "GET /events?key=test-key-77 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+        let mut got = String::new();
+        let mut buf = [0u8; 4096];
+        while got.matches("data: ").count() < 2 {
+            let n = s.read(&mut buf).unwrap();
+            assert!(n > 0, "stream closed: {got}");
+            got.push_str(std::str::from_utf8(&buf[..n]).unwrap());
+        }
+        assert!(got.starts_with("HTTP/1.1 200") && got.contains("text/event-stream"), "{got}");
+        assert!(got.contains("data: {") && got.contains("\"speed_kmh\""), "{got}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

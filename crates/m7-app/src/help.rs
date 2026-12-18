@@ -171,7 +171,7 @@ pub const CAR: Section = Section {
         // (Commas, not " / ": with six names the line is as wide as the card allows.)
         row(&[Act(Action::Car)], "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
         row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
-        row(&[Act(Action::Reset)], "reset the car where it is"),
+        row(&[Act(Action::Reset)], "reset: where it is; loop and yard: a safe spot nearby"),
         row(
             &[Act(Action::Restart)],
             "back to the start, reset the cones",
@@ -299,7 +299,8 @@ pub const COLUMNS: [&[Section]; 3] = [&[DRIVE, CAR, WHEEL], &[VIEW, PANELS], &[R
 /// SCENE-LICENCE.md).
 pub const CREDITS: &str = "Road scenes: © OpenStreetMap contributors (ODbL). Terrain: \
 Ministero dell'Ambiente e della Sicurezza Energetica – Geoportale Nazionale, Piano \
-Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified). Contains modified \
+Straordinario di Telerilevamento (lidar), CC BY 4.0 (modified); in the Busa, Provincia \
+Autonoma di Trento – LiDAR PAT 2014 / 2018, CC BY 4.0 (modified). Contains modified \
 Copernicus DEM data, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, \
 provided under COPERNICUS by the European Union and ESA; colours checked against \
 Copernicus Sentinel data 2025. The scene files are offered under the ODbL 1.0 \

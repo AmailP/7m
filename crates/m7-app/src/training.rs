@@ -61,6 +61,8 @@ pub enum Look {
     WetGravel,
     Scrub,
     Wood,
+    /// The Scrub Loop's windrows: loose graded dirt, lighter than the track.
+    Windrow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,6 +475,9 @@ pub struct Area {
     pub yard: Ground,
     /// How the ground between the pieces looks (the tyre sound and marks, `feel`).
     pub yard_look: Look,
+    /// The place's ground as one height field (the Scrub Loop's land and track), under
+    /// any pieces: where no piece lies, heights and grounds are its own.
+    pub field: Option<crate::field::Field>,
     /// Per `CELL` cell of the area: the pieces whose rectangle meets it.
     start: Vec<u32>,
     items: Vec<u32>,
@@ -891,6 +896,7 @@ impl Area {
             bounds,
             yard,
             yard_look,
+            field: None,
             start: Vec::new(),
             items: Vec::new(),
             nx,
@@ -916,6 +922,13 @@ impl Area {
         start.push(items.len() as u32);
         a.start = start;
         a.items = items;
+        a
+    }
+
+    /// A place whose ground is a height field (`field::Field`) inside `bounds`, no pieces.
+    pub fn with_field(field: crate::field::Field, bounds: [f64; 4], yard: Ground) -> Area {
+        let mut a = Area::with_pieces(Vec::new(), bounds, yard, Look::Scrub);
+        a.field = Some(field);
         a
     }
 
@@ -961,12 +974,29 @@ impl Area {
 
     /// Height at (x, z) in the area.
     pub fn height(&self, x: f64, z: f64) -> f64 {
-        self.piece_at(x, z).map_or(0.0, |p| p.height(x, z))
+        match (self.piece_at(x, z), &self.field) {
+            (Some(p), _) => p.height(x, z),
+            (None, Some(f)) => f.height(x, z),
+            (None, None) => 0.0,
+        }
     }
 
     /// Ground at (x, z) in the area.
     pub fn ground(&self, x: f64, z: f64) -> Ground {
-        self.piece_at(x, z).map_or(self.yard, |p| p.ground)
+        match (self.piece_at(x, z), &self.field) {
+            (Some(p), _) => p.ground,
+            (None, Some(f)) => f.surface(x, z).ground,
+            (None, None) => self.yard,
+        }
+    }
+
+    /// How the ground at (x, z) in the area looks (the tyre sound and marks, `feel`).
+    pub fn look_at(&self, x: f64, z: f64) -> Look {
+        match (self.piece_at(x, z), &self.field) {
+            (Some(p), _) => p.look,
+            (None, Some(f)) => f.surface(x, z).look,
+            (None, None) => self.yard_look,
+        }
     }
 
     /// The highest ground in the square of half side `r` round (x, z) (at least the
@@ -986,6 +1016,9 @@ impl Area {
                     top = top.max(self.height(px, pz));
                 }
             }
+        }
+        if let Some(h) = self.field.as_ref().and_then(|f| f.highest_node(x, z, r)) {
+            top = top.max(h);
         }
         // Every node of a piece inside the square (the humps' and crests' tops).
         for p in &self.pieces {
@@ -1007,6 +1040,9 @@ impl Area {
 
     /// Whether the rectangle meets no piece with any height.
     fn flat(&self, x0: f64, x1: f64, z0: f64, z1: f64) -> bool {
+        if self.field.as_ref().is_some_and(|f| !f.flat(x0, x1, z0, z1)) {
+            return false;
+        }
         let (i0, i1) = (self.ix(x0), self.ix(x1));
         let (k0, k1) = (self.kz(z0), self.kz(z1));
         for i in i0..=i1 {

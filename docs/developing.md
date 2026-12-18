@@ -93,7 +93,8 @@ Workspace:
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)).
 
-Design notes: [design.md](design.md).
+Design notes: [design.md](design.md). How the crates and the game's modules fit together,
+as diagrams: [architecture.md](architecture.md).
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,
@@ -139,7 +140,9 @@ macOS may add when Finder opens the app, is ignored.
 
 | Option | Effect |
 | --- | --- |
-| `--control` | open the live-tuning control channel on `127.0.0.1:47777` (closed by default) |
+| `--control` | open the live-tuning control channel on `127.0.0.1:47777` (closed by default): the MCP channel and the tuning page |
+| `--control-lan` | the same, and the tuning page also for phones and tablets on the network (listens on every interface; the MCP channel still answers this computer only) |
+| `--control-key KEY` | the same, with this key for the tuning page instead of a new random one each run (10 to 64 of `a-z`, `0-9`, `-`) |
 | `--control-port N` | the same on port N |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
 | `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
@@ -154,11 +157,10 @@ macOS may add when Finder opens the app, is ignored.
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
-| `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
-| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: back to the start (Cmd-R, Ctrl-R) brings the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
+| `--scene lot\|tusa-cefalu\|busa` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is in the making and has to be baked locally) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
-| `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
+| `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
 | `--driver NAME` | the driver's name for this run's records (not saved; the drawer's Records tab saves one in `driver.json`) |
@@ -212,6 +214,43 @@ drawer and the engine key do, and a game run saves it to `car.json` for the next
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.
 
+### The tuning page
+
+The same port serves a page for a browser (see the player's guide, "Tuning from a phone
+or tablet"). `crates/m7-app/src/control_web.rs` holds the HTTP side and
+`control_page.html` the page, built into the binary (plain HTML, CSS and script, no
+outside files). Each connection's first line decides what it is: a JSON object starts the
+JSON-lines channel (`m7-mcp`, from this computer only), an HTTP/1.x request line goes to
+the page's server, and anything else is answered with an error and closed, so a command
+in the body of a browser's request never runs.
+
+| Request | What it does | Guarded by |
+| --- | --- | --- |
+| `GET /` | the page | nothing (it holds no secret) |
+| `POST /api` | one command object, as a JSON line; the reply as JSON | `X-M7-Key` header, `Content-Type: application/json` |
+| `GET /events?key=KEY` | the `status` reply ten times a second, as server-sent events | the key in the query |
+
+Against other web sites' pages:
+
+- The custom header and the JSON content type make a browser ask before another site's
+  page may send the call (a CORS preflight); the server refuses that question and sends
+  no CORS headers.
+- A request whose `Origin` is another site, or that the browser marks as sent by another
+  site (`Sec-Fetch-Site` other than `same-origin` or `none`), is refused: the second
+  covers requests without an `Origin`, such as an image probing `/events` for the key.
+- The `Host` must be an IP address or `localhost` with the game's port, which stops DNS
+  rebinding (a site's own name re-pointed at this computer, so that its page counts the
+  game as its own origin).
+- A wrong key is answered after one second. The key is random per run (10 characters,
+  about 49 bits) unless `--control-key` sets one of at least 10 characters.
+
+Against stuck clients: at most 32 connections are served at once; a connection must send
+its first line within 10 s (an HTTP request the rest of itself too), and more than 16
+blank lines first close it; a live stream whose client stops reading is dropped after a
+10 s blocked write. The JSON-lines channel keeps no read timeout once it has started, as
+`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency. The page asks the game for `describe` (the car, its engines, tyre sets and
+setup groups, a command added for it) and then uses the commands listed above.
+
 ## Tests and physics tools
 
 ```sh
@@ -238,6 +277,39 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 
 ```sh
 cargo test --release -p m7-app -- --ignored course_table --nocapture
+```
+
+The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
+section quotes) are part of the normal run; with `--nocapture` they print their figures.
+The loop is built once per test process (`Circuit::shared()`).
+
+```sh
+cargo test --release -p m7-app -- circuit::tests::the_lap_measures --nocapture
+    # the lap's length, steepest grade, tightest bend, nearest legs and each station's
+    # distance; M7_LAP_PROFILE=1 adds the lap's profile every 10 m
+cargo test --release -p m7-app -- loop_tests --nocapture
+    # a_fair_lap_for_every_car (each car's careful lap time),
+    # the_bowls_berm_gives_a_car_back (into the bowl at 10 and 12 m/s),
+    # the_trial_beside_the_carousel (who gets through the Trial, and its time against
+    # the carousel's); about two minutes on many cores
+cargo test --release -p m7-app -- course_tests --nocapture
+    # R along the lap and the Trial (r_along_the_lap_and_the_trial), from beyond a
+    # windrow (r_from_beyond_a_windrow_is_back_on_the_way), off the track with a run
+    # going, out of the bog (a_car_stuck_in_the_bog_gets_out_with_r); the handbrake on
+    # R's steepest spots (the_handbrake_holds_every_car_where_r_puts_it); the cuts
+    # across the land (cutting_across_the_land); the windrows
+    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off); the step
+    # cost (step_cost_on_the_courses, step_cost_stuck_in_the_mud)
+```
+
+To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
+of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 the roadster, 3 the
+city car, the default, 4 and 5 the cup hatchback on slicks and on road tyres, 6 the
+saloon, 7 the bus) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+quarter second between those distances along the lap [m]:
+
+```sh
+M7_LAP_CAR=6 M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
 ```
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and

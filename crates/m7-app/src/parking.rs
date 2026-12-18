@@ -542,7 +542,7 @@ impl<'a> Ctx<'a> {
         if pitch.abs() > MAX_TILT || roll.abs() > MAX_TILT {
             return None;
         }
-        if pose.3 < t.sea_level() + 0.4 {
+        if pose.3 < crate::road_view::water_level(t, c[0], c[1]) + 0.4 {
             return None;
         }
         let plane = pose.4;
