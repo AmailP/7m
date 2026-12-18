@@ -2361,7 +2361,11 @@ impl SceneTerrain {
         let mut bc = best?;
         for h in self.hits(x, z).iter().flatten() {
             if h.beyond == 0.0 && h.gap == NO_GAP {
-                bc.w *= smoothstep((h.d.abs() - h.lat.asphalt(h.d) + 0.3) / 0.5);
+                // (How far past the asphalt's nearer edge, negative on it: continuous across
+                // the centre line where the two halves differ, as on a lane shifted off a
+                // facade: Via Pierre's left half is 0.2 m.)
+                let out = -(h.d + h.lat.hw[0]).min(h.lat.hw[1] - h.d);
+                bc.w *= smoothstep((out + 0.3) / 0.5);
             }
         }
         if bc.w <= 0.0 {

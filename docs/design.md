@@ -2736,13 +2736,16 @@ wheels against the paving's edge; cost the length (reversing 1.2 times), 2 m per
 of direction; time-boxed to 0.8 s; the older beam search is the fallback. The tightest
 turn, Via Tusa downhill round the end of the wall at (9896, 1291) (about 160 degrees in
 a 3.0-3.5 m lane), takes five reversing legs. Shaped ground (an embankment's, not the
-lidar's) left steeper than 60 degrees within 10 m of a village street gets a retaining
-wall along the face (`bake/steep.rs`, tops in 1 m lifts), and two village retaining
-walls whose ends face each other across up to 25 m of high ground beside a street are
-joined (the corner of a junction cut into the hill, e.g. Via Padre Pio's start); only
-beside the streets of the village areas and the spec's named streets (steps of one face
-at one station share a wall, faces one beyond the other get one each) and never within 6 m of a main road's asphalt
-(its own walls leave their gaps for the drives off it). In a street junction, where the
+lidar's) left steeper than 60 degrees within 10 m of a street gets a retaining wall
+along the face (`bake/steep.rs`, tops in 1 m lifts; steps of one face at one station
+share a wall, faces one beyond the other get one each), and two village retaining walls
+whose ends face each other across up to 25 m of high ground beside a street are joined
+(the corner of a junction cut into the hill, e.g. Via Padre Pio's start). The faces are
+searched beside every street (Via dei Mulini's bank down to the railway's ballast lies
+past Cefalù's outline), the joined ends only beside the streets of the village areas and
+the spec's named streets; the joined ends, and outside the village areas the faces too,
+never within 6 m of a main road's asphalt (its own walls leave their gaps for the drives
+off it). In a street junction, where the
 blend of the ribbons' design heights rises more than 0.5 m per metre between neighbouring
 cells, the patch smooths it over that distance (`junction::JUMP`), except on and within
 2 m of a main road's asphalt, whose surface stays as designed.

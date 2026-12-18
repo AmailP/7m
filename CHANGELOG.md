@@ -38,6 +38,13 @@
   moves off it into the street's room instead of shrinking to nothing; Vicolo Macello
   starts past the gap by the church of San Giuseppe that no car gets through. In the
   released scene pack after the next rebake.
+- Village ground: a street's retaining wall stands behind its kerbed pavement, not on it
+  (on Via Candeloro the bank rose a metre straight off the pavement's edge with the wall
+  in front of it); a steep bank beside a street outside the village outlines gets its
+  wall too (Via dei Mulini above the railway); a lane meeting a junction at its rim is no
+  longer crossed by the main street's kerb (Via Bagni Cicerone): in the released scene
+  pack after the next rebake. The paving by a wall through a junction no longer ripples
+  along an off-centre lane (Via Pierre's end), from this version on with any scene pack.
 - Two more places outside the parking lot, each through a new gate. Through the east
   wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
   splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %

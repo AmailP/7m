@@ -1,10 +1,11 @@
-//! Steep shaped faces beside the village streets held by retaining walls: where the ground
+//! Steep shaped faces beside the streets held by retaining walls: where the ground
 //! a road's embankment shaped (not the lidar's own) still stands steeper than 60 degrees
 //! in the 10 m band beside a street (embankments that must fade out within 2-5 m, between
 //! two roads or on the inside of a tight bend), a wall stands along the face; and two
 //! village retaining walls whose ends face each other across a short gap of steep ground
-//! (the corner of a junction cut into the hillside) are joined. Only inside the scene's
-//! village areas and beside the spec's named streets.
+//! (the corner of a junction cut into the hillside) are joined. The faces beside every
+//! street; the wall ends joined only inside the scene's village areas and beside the
+//! spec's named streets.
 
 use super::line::P2;
 use crate::format::{wall, Building, Wall};
@@ -164,11 +165,13 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
         };
         let mut added = 0usize;
         for &ri in &streets {
+            // (Every street, inside the village areas or not: a street's shaped bank is as
+            // steep outside them, Via dei Mulini's 5 m down to the railway's ballast at
+            // Cefalù's edge. Outside them not within 6 m of a main road's asphalt, as the
+            // joined wall ends above: the main road's own walls leave their gaps there.)
             let ss = t.samples(ri);
-            // (A street of the village: any of it inside the area, all of it searched.)
-            if !ss.iter().any(|q| in_village(q.p)) {
-                continue;
-            }
+            let outside = !ss.iter().any(|q| in_village(q.p));
+            let main_near = |p: P2| outside && t.hits(p[0], p[1]).iter().flatten().any(|h| !t.is_street(h.road) && h.beyond == 0.0 && h.d.abs() < h.lat.asphalt(h.d) + 6.0);
             for side in [-1.0f64, 1.0] {
                 // (station, offset of the face, low, high) of each steep step.
                 let mut hits: Vec<(f64, f64, f64, f64)> = Vec::new();
@@ -182,7 +185,7 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
                     for j in 0..=BAND {
                         let u = e + 0.3 + 0.5 * j as f64;
                         let (p, _, _) = t.road_point(ri, q.s, side * u);
-                        if t.patch_sdf(p[0], p[1]).is_some() || t.owner_road(p[0], p[1]).is_some() || near(p) {
+                        if t.patch_sdf(p[0], p[1]).is_some() || t.owner_road(p[0], p[1]).is_some() || near(p) || main_near(p) {
                             prev = None;
                             continue;
                         }
@@ -250,7 +253,7 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
             break;
         }
     }
-    report.insert(0, format!("steep shaped faces beside the village streets held by retaining walls: {faces} walls ({face_len:.0} m); {joined} pairs of wall ends joined across a steep gap"));
+    report.insert(0, format!("steep shaped faces beside the streets held by retaining walls: {faces} walls ({face_len:.0} m); {joined} pairs of wall ends joined across a steep gap"));
     (out, report)
 }
 
