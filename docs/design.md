@@ -3586,8 +3586,10 @@ reach of the side roads).
     under the deck there is 6 cm higher in pack 3) there (at
     (10109.8, 1365.4)). On the four skewed decks the bank's side starts 5 cm past the
     deck's square end, so at the acute corner it leaves a gap up to 2.97 m long past the
-    drawn end (at (-6953.7, -248.4)). The abutments are drawn, not felt (solids wait for
-    stage 5). `the_step_off_a_decks_end` records the largest steps and gap.
+    drawn end (at (-6953.7, -248.4)). The abutments are drawn, not felt (the owner keeps solids
+    pass-through for now, 2026-12-18; closing these drops as ground, by letting the bank's
+    sides follow the deck's ends, is a matter for stage 3, not decided).
+    `the_step_off_a_decks_end` records the largest steps and gap.
   - *The set's other triangles unchanged.* Every chunk's other triangles (bed, kerbs, platforms) are the same
     bits, in the same order, as before the decks (682 515, one hash); `roads_feel_as_before`
     and `plan_view_is_the_models` pass as they did.
