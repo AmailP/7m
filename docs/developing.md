@@ -174,7 +174,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard or the Scrub Loop shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there).
 

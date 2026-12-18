@@ -2057,8 +2057,18 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   of every later one are watched, so wide lines past several stations in a row each count
   as come to). Such a lap or run is shown but never a best, and the furthest station
   counts only up to the first one left out. A check missed at a station the car came to,
-  by any margin, is the 10 s penalty and the time stands. The yard's run is ready only
-  once the car has stopped in the start box. The run is fed once a frame, after the
+  by any margin, is the 10 s penalty and the time stands. A run is started, not found:
+  each place has a 6 m x 6 m start box (the yard's; the loop's on the home straight, 12 m
+  before the line; sizes a design choice), the run is `Ready` once the car stands in it
+  (under 0.2 m/s), the start key opens the name prompt, and the answer arms it: the
+  place's cones fade in over `CONE_FADE_S` (1 s, a design choice) and only then is the
+  run `Armed`; leaving the box before that voids the start. An armed yard run starts at
+  the box's exit, a loop run at the line, so a lap is never timed without a start. A
+  cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
+  the loop's), so a cone hit in the yard or on the loop lies where it lands; the
+  challenge cones (not the lot's) are out only while a run is armed, running or done, and
+  stay down after the finish until the car leaves the place or a run is started again
+  (the restart puts them back at once, no fade). The run is fed once a frame, after the
   frame's ticks, and takes its times inside the frame: where the path between two
   observations crosses the line, leaves the box, or (the finish) where the speed falls
   through the threshold, linearly. The run only reads the simulation, apart from two
@@ -2070,7 +2080,14 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
   track and back), then ends and a run starts in the place the car is in; a run not under
   way gives way to the other place at once. Best times per place and car in
-  `best_times.json` (data folder, through `store`, game runs only). The places are built
+  `best_times.json` (data folder, through `store`, game runs only): the total, its driving
+  time and penalties, the driver's name, the local date of the finish and the furthest
+  station; the place's record is the lowest of its cars' rows, computed, not stored. Old
+  files load with no name and date. Verdicts compare totals at the precision the clock
+  shows (tenths), so a tie is not a best. The last name is in `driver.json` (config
+  folder). What is shown is built by pure modules (`results.rs`, `laps.rs`) and drawn
+  in egui (`run_hud.rs`, `name_prompt.rs`) so the text can use dashes and dots the
+  Bevy HUD's ASCII font has not. The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
 - **Cost.** The two places' pieces are one mesh with the training area's, their flat

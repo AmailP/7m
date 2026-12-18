@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Timed runs on the Test Yard and the Scrub Loop show one number, the total: driving time
+  plus penalties, on the clock and in every best. A line under it counts the penalties
+  (`cones 2 · gates 1`), and each one shows a pop-up as it is charged (CONE +2 s, GATE
+  MISSED +10 s, OVER THE LINE +3 s). The penalties and what they cost are unchanged.
+- The Test Yard ends with a finish card that adds up (driving time, a row per kind of
+  penalty, total) and a verdict: NEW YARD RECORD!, NEW BEST!, FIRST TIME SET or how far
+  off the car's best; CLEAN RUN for a run with no penalty, NO TIME for a shortcut. The
+  Scrub Loop shows the lap number, a live gap to the best lap of the visit, a small lap
+  card after each lap, a list of the last 8 laps and a summary when you stop or leave.
+- A run starts when you ask: stop in the place's start box and press Y (gamepad d-pad
+  down; a wheel's new **Start run** button; **Start the run** in the touch menu), and
+  "Who's driving?" asks for a name (up to 12 characters; the last one is offered; typed,
+  picked with the d-pad or the wheel, or tapped on touch; the game waits while it is
+  open). The Scrub Loop no longer times a lap from any crossing of its line: it has a
+  start box on the home straight, and the clock starts at the line after a start.
+  Restarting the run (Cmd-Y / Ctrl-Y, gamepad d-pad up, a wheel's Restart run button) goes
+  back to the box with the name kept. The restart was Y alone before; a saved key map
+  that holds only that old default gets Cmd-Y.
+- Best times are kept per place and car with the driver's name and the date, and each
+  place has a record, the best of its cars. The readout and the cards show both. Old
+  `best_times.json` files load; their bests show a dash for name and date until beaten.
+  The last name is kept in `driver.json`.
+- The car's own control is one key: X (J too), gamepad d-pad left, the touch layer's
+  ROOF / 4x4 button, a wheel's new **Car's own control** button. It opens the city car's
+  roof or moves the hatchback 4x4's lever, and does nothing on the other cars. Saved
+  keys for the old 4x4 lever or sunroof carry over. The gamepad's d-pad down, which was the
+  lever, now starts a run.
+- Knocked-over cones now stay where they land. In the Test Yard and on the Scrub Loop a
+  cone was thrown back to the parking lot's wall, some 185 m away; each cone now keeps to
+  its own place. A cone's contact with the car is worked out from the shape of its flank
+  and the car's outline, and a hard hit folds its wall (a gentle one bounces it off); see
+  [design.md](docs/design.md).
 - A challenge comes alive at its start: a column of gold light and a START board mark
   the Test Yard's and the Scrub Loop's start boxes (a gold dot on the minimap), start
   and finish lines are painted chequered, and a place's cones are not there until its

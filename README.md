@@ -84,7 +84,7 @@ Six cars, switched with O (or start with `7m --car hatchback-4x4`,
 - **The city car**: an 18 CV air-cooled twin behind the rear axle and four gears without
   synchromesh. The game double-declutches for you unless you ask to do it by hand, a
   change takes a second or two, and its balance follows its tyre pressures. The fabric
-  sunroof opens and closes (J), and it comes in six paints.
+  sunroof opens and closes (X), and it comes in six paints.
 - **The cup hatchback**: a stripped and caged front-drive supermini for one-make club
   racing, on slicks or road tyres, with a 130 bhp cup engine or a 168 bhp free-intake one
   (L). Lift off mid-corner and the tail comes round; push hard and the inside rear wheel
@@ -128,8 +128,9 @@ Through the east wall, the Scrub Loop: a 1.31 km off-road lap with a water splas
 berm, a 30 % hill and a 40 % crest, ruts, a camber, moguls, mud and log steps
 (`7m --at circuit`). Through the south wall, the Test Yard: an asphalt driving-school
 course from slalom and wet pad to a hill start and reversing into a parking gap
-(`7m --at yard`). Both are timed, with best times kept per car (see
-[timed runs](docs/manual.md#timed-runs)).
+(`7m --at yard`). Both are timed from a start box, under your name, with a total clock,
+the penalties explained as they happen, a finish card or lap card, and best times kept per
+car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
 ![The hatchback 4x4 before the Scrub Loop's hill, the 40 % crest and the ruts beyond](docs/img/scrub-loop.png)
 
