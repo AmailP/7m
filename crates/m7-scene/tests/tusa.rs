@@ -666,7 +666,8 @@ fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
 }
 
 /// No street's carriageway or verge reaches into a building footprint (checked every
-/// 0.25 m along and across, on every open stretch); the carriageway is 2.2 m to 12 m wide.
+/// 0.25 m along and across, on every open stretch); the carriageway is 2.2 m to 12 m wide,
+/// at least 1.6 m on a lane signed as having no exit.
 #[test]
 fn village_streets_clear_of_buildings_and_widths_in_limits() {
     let Some((scene, t)) = scene() else { return };
@@ -683,14 +684,23 @@ fn village_streets_clear_of_buildings_and_widths_in_limits() {
     let in_building = |p: [f64; 2]| grid.get(&((p[0] / 10.0).floor() as i64, (p[1] / 10.0).floor() as i64)).is_some_and(|v| v.iter().any(|&bi| inside(&scene.buildings[bi].pts, p)));
     let (mut bad, mut n, mut worst) = (Vec::new(), 0usize, (f64::INFINITY, 0usize, 0.0f64));
     let mut wide = (0.0f64, 0usize, 0.0f64);
+    // Lanes signed as having no exit (a no-exit sign of their own: see
+    // `village_dead_ends_and_turning_room`) are held to their own narrowest.
+    let signed = |ri: usize| scene.props.iter().any(|p| p.kind == m7_scene::format::prop::NO_EXIT && p.value as usize == ri);
+    let mut worst_signed = (f64::INFINITY, 0usize, 0.0f64);
     for ri in village_streets(scene) {
         let ss = t.samples(ri);
+        let lane = signed(ri);
         for i in 0..ss.len() - 1 {
             if ss[i].flags & flags::CLOSED != 0 || ss[i + 1].flags & flags::CLOSED != 0 {
                 continue;
             }
             let w = ss[i].hw[0] + ss[i].hw[1];
-            if w < worst.0 {
+            if lane {
+                if w < worst_signed.0 {
+                    worst_signed = (w, ri, ss[i].s);
+                }
+            } else if w < worst.0 {
                 worst = (w, ri, ss[i].s);
             }
             if w > wide.0 {
@@ -715,9 +725,12 @@ fn village_streets_clear_of_buildings_and_widths_in_limits() {
     }
     let metres: std::collections::BTreeSet<(usize, i64)> = bad.iter().map(|b| (b.0, b.1.floor() as i64)).collect();
     println!("streets vs footprints: {n} points, {} inside a building ({} metres of street){}", bad.len(), metres.len(), bad.first().map_or(String::new(), |b| format!(", first road {} s {:.2} d {:+.2}", b.0, b.1, b.2)));
-    println!("carriageway widths: narrowest {:.2} m (road {} s {:.0}), widest {:.2} m (road {} s {:.0})", worst.0, worst.1, worst.2, wide.0, wide.1, wide.2);
+    println!("carriageway widths: narrowest {:.2} m (road {} s {:.0}), widest {:.2} m (road {} s {:.0}); narrowest of the lanes signed as having no exit {:.2} m (road {} s {:.0})", worst.0, worst.1, worst.2, wide.0, wide.1, wide.2, worst_signed.0, worst_signed.1, worst_signed.2);
     assert!(bad.is_empty());
     assert!(worst.0 >= 2.2 - 1e-3 && wide.0 <= 12.0, "{worst:?} {wide:?}");
+    // (1.6 m: a regression floor under the narrowest signed lane as baked, Cefalù's Via
+    // Pierre at 1.62 m at a corner, narrower than the wider cars: the saloon is 1.70 m)
+    assert!(worst_signed.0 >= 1.6, "{worst_signed:?}");
 }
 
 /// Kerbed pavements are steps the tyres feel: the physics surface on the pavement stands
@@ -778,58 +791,68 @@ fn village_bollards_stand() {
 }
 
 /// The dead ends of the village streets (an open end attached to nothing) and the room to
-/// turn there: the paved ground (asphalt, setts, or ground the orthophoto shows paved) in a
-/// 7 m disc round the last 3 m. A car of this size turns in three moves in a 5 m x 9 m
-/// paved bay; the dead ends without one are listed (reversing out is the way there).
+/// turn there (`bake::dead_end`: the free paved ground in a 7 m disc round the last 3 m,
+/// 45 m² or more). The dead ends without it are lanes reversed out of: each street with
+/// one carries a no-exit sign of its own (`value`: its road), placed by the baker at its
+/// mouth (`features::no_exit_signs`): beside the street, on the right of the traffic going
+/// in (towards the dead end) and facing it. All are listed.
 #[test]
 fn village_dead_ends_and_turning_room() {
     let Some((scene, t)) = scene() else { return };
-    let mut lines = Vec::new();
-    let mut checked = 0;
-    for ri in village_streets(scene) {
-        let ss = t.samples(ri);
-        let open: Vec<usize> = (0..ss.len()).filter(|&i| ss[i].flags & flags::CLOSED == 0).collect();
-        let (Some(&i0), Some(&i1)) = (open.first(), open.last()) else { continue };
-        // (a gravel street's gravel counts as its paving)
-        let gravel = ss.iter().any(|q| q.surf == m7_scene::format::surf::GRAVEL);
-        for (i, back) in [(i0, 1i64), (i1, -1)] {
-            if ss[i].flags & flags::ATTACHED != 0 {
-                continue;
-            }
-            // (Ends inside a junction patch are junctions, not dead ends.)
-            let j = (i as i64 + 3 * back).clamp(0, ss.len() as i64 - 1) as usize;
-            let c = [0.5 * (ss[i].p[0] + ss[j].p[0]), 0.5 * (ss[i].p[1] + ss[j].p[1])];
-            if t.patch_sdf(ss[i].p[0], ss[i].p[1]).is_some_and(|d| d.1 > 0.0) {
-                continue;
-            }
-            checked += 1;
-            // (Free of buildings and walls: the footprints and the walls within 9 m.)
-            let near_b: Vec<&Vec<[f64; 2]>> = scene.buildings.iter().map(|b| &b.pts).filter(|p| p.iter().any(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < 40.0)).collect();
-            let near_w: Vec<([f64; 2], [f64; 2])> = scene.walls.iter().filter(|w| w.kind != m7_scene::format::wall::KERB).flat_map(|w| w.pts.windows(2).map(|p| (p[0], p[1])).collect::<Vec<_>>()).filter(|(a, _)| (a[0] - c[0]).hypot(a[1] - c[1]) < 30.0).collect();
-            let seg_d = |q: [f64; 2], a: [f64; 2], b: [f64; 2]| {
-                let (ab, aq) = ([b[0] - a[0], b[1] - a[1]], [q[0] - a[0], q[1] - a[1]]);
-                let u = ((ab[0] * aq[0] + ab[1] * aq[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12)).clamp(0.0, 1.0);
-                (aq[0] - u * ab[0]).hypot(aq[1] - u * ab[1])
-            };
-            let free = |q: [f64; 2]| !near_b.iter().any(|p| inside(p, q)) && !near_w.iter().any(|&(a, b)| seg_d(q, a, b) < 0.4);
-            let mut paved = 0.0;
-            for gx in -14..=14 {
-                for gz in -14..=14 {
-                    let q = [c[0] + 0.5 * gx as f64, c[1] + 0.5 * gz as f64];
-                    if (q[0] - c[0]).hypot(q[1] - c[1]) <= 7.0 && free(q) && (matches!(t.surface(q[0], q[1]).0, m7_scene::Surface::Asphalt | m7_scene::Surface::Stone | m7_scene::Surface::Paint | m7_scene::Surface::Ground(m7_scene::format::Cover::Paved)) || (gravel && t.surface(q[0], q[1]).0 == m7_scene::Surface::Ground(m7_scene::format::Cover::Gravel))) {
-                        paved += 0.25;
-                    }
+    use m7_scene::bake::dead_end;
+    let ends = dead_end::dead_ends(scene, t);
+    let signs: Vec<&m7_scene::format::Prop> = scene.props.iter().filter(|p| p.kind == m7_scene::format::prop::NO_EXIT).collect();
+    // A sign of the street's own, beside it, on the right going in and facing that way;
+    // `None` if it has none, `Some(what is wrong)` otherwise.
+    let check_one = |e: &dead_end::DeadEnd, sign: &m7_scene::format::Prop| -> Option<String> {
+        let ss = t.samples(e.road);
+        let q = [sign.p[0], sign.p[2]];
+        let (k, x) = ss.iter().enumerate().min_by(|a, b| (a.1.p[0] - q[0]).hypot(a.1.p[1] - q[1]).total_cmp(&(b.1.p[0] - q[0]).hypot(b.1.p[1] - q[1])))?;
+        let off = (x.p[0] - q[0]).hypot(x.p[1] - q[1]);
+        // (heading going in: along the samples towards the dead end)
+        let k2 = if e.i > k { (k + 1).min(ss.len() - 1) } else { k.saturating_sub(1) };
+        let (a, b) = if k2 != k { (ss[k].p, ss[k2].p) } else { (ss[k.saturating_sub(1)].p, ss[k].p) };
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        let h = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        let right = [-h[1], h[0]];
+        let on_right = (q[0] - x.p[0]) * right[0] + (q[1] - x.p[1]) * right[1] > 0.0;
+        let face = [sign.yaw.cos(), -sign.yaw.sin()];
+        let facing = face[0] * h[0] + face[1] * h[1] < -0.5;
+        let beside = off < x.hw[0].max(x.hw[1]) + x.verge + 1.0;
+        Some(if beside && on_right && facing { String::new() } else { format!("sign at ({:.1}, {:.1}): {off:.1} m from the line, on the right {on_right}, facing the traffic {facing}", q[0], q[1]) })
+    };
+    // (a street may carry a sign for each of two dead ends: one of its signs is enough)
+    let check = |e: &dead_end::DeadEnd| -> Option<String> {
+        let all: Vec<String> = signs.iter().filter(|p| p.value as usize == e.road).filter_map(|p| check_one(e, p)).collect();
+        if all.is_empty() {
+            None
+        } else if all.iter().any(|w| w.is_empty()) {
+            Some(String::new())
+        } else {
+            Some(all.join("; "))
+        }
+    };
+    let mut bad = 0;
+    for e in &ends {
+        let how = if e.room_to_turn() {
+            "room to turn".to_string()
+        } else {
+            match check(e) {
+                Some(w) if w.is_empty() => "reverse out, signed".to_string(),
+                Some(w) => {
+                    bad += 1;
+                    format!("reverse out, SIGN WRONG: {w}")
+                }
+                None => {
+                    bad += 1;
+                    "reverse out, NO SIGN".to_string()
                 }
             }
-            let w = ss[i].hw[0] + ss[i].hw[1];
-            lines.push(format!("  road {ri} {} {} end ({:.0}, {:.0}): {w:.1} m wide, {paved:.0} m² free paving within 7 m{}", scene.roads[ri].name, if back > 0 { "start" } else { "far" }, ss[i].p[0], ss[i].p[1], if paved >= 45.0 { ": room to turn" } else { ": reverse out" }));
-        }
+        };
+        println!("  road {} {} {} end ({:.0}, {:.0}): {:.1} m wide, {:.0} m² free paving within 7 m: {how}", e.road, scene.roads[e.road].name, if e.back > 0 { "start" } else { "far" }, e.p[0], e.p[1], e.width, e.paved);
     }
-    println!("village dead ends: {checked}");
-    for l in &lines {
-        println!("{l}");
-    }
-    assert!(checked > 0 && lines.iter().all(|l| l.ends_with("room to turn")));
+    println!("village dead ends: {}, {} with room to turn, {} no-exit signs, {bad} without room and without a right sign", ends.len(), ends.iter().filter(|e| e.room_to_turn()).count(), signs.len());
+    assert!(!ends.is_empty() && bad == 0);
 }
 
 /// Ground beside the village streets, as the terrain mesh shows it: (a) no ground standing

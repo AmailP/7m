@@ -571,6 +571,16 @@ belongs to the scene it was given for: on another scene (G) the car starts at th
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
 
+## Village lanes with no exit
+
+Some of the village lanes end with no room to turn a car round: less than about 45 m² of
+free paving (a bay 5 m by 9 m) near the end. There are 11 in Cefalù's old town and none
+in Castel di Tusa. They can still be driven, and you reverse out of them. A blue square
+sign with a white upright and a red bar across its top stands at the mouth of each one,
+on the right as you turn in. A lane whose end has room to turn has no sign. Some are
+narrower than the wider cars: Via Pierre narrows to 1.6 m of carriageway at one corner,
+and the saloon is 1.70 m wide.
+
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on

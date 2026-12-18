@@ -6,6 +6,7 @@
 pub mod cefalu;
 pub mod chain;
 pub mod compare;
+pub mod dead_end;
 pub mod debug;
 pub mod digitised;
 pub mod feature_file;
@@ -1762,6 +1763,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let (zebras, rep) = features::zebras(&nodes, &ways, &t);
         report.extend(rep);
         scene.paint.extend(zebras);
+        // (on the scene as it now stands: its streets, squares, walls and buildings)
+        let (signs, rep) = features::no_exit_signs(&scene, &SceneTerrain::new(&scene), o.region.as_ref().map(|r| r.bbox));
+        report.extend(rep);
+        scene.props.extend(signs);
     }
     for p in &scene.places {
         report.push(format!("place: {} ({}) at s = {:.0} m ({:.1} km from the west barrier)", p.name, p.kind, p.s, (p.s - b0) / 1000.0));

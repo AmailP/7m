@@ -2417,7 +2417,18 @@ fn prop_mesh(b: &mut MeshBuilder, p: &Prop, name: Option<&str>) {
             let px = (0.19 / 7.0f32).min(0.36 / text_cols(&num).max(1) as f32);
             text(b, c, f, &num, 0.0, 0.0, px, 0.012);
         }
-        _ => {
+        prop::NO_EXIT => {
+            // No exit: blue square, a white upright with a red bar across its top.
+            let o = rect(-0.30, -0.30, 0.30, 0.30);
+            back(b, &o);
+            b.colour = BLUE;
+            plate(b, c, f, &o, 0.004);
+            b.colour = WHITE;
+            plate(b, c, f, &rect(-0.06, -0.22, 0.06, 0.10), 0.008);
+            b.colour = RED;
+            plate(b, c, f, &rect(-0.17, 0.10, 0.17, 0.20), 0.008);
+        }
+        prop::CROSSING => {
             // Pedestrian crossing: blue square, white triangle, dark figure.
             let o = rect(-0.30, -0.30, 0.30, 0.30);
             back(b, &o);
@@ -2428,6 +2439,8 @@ fn prop_mesh(b: &mut MeshBuilder, p: &Prop, name: Option<&str>) {
             b.colour = DARK;
             plate(b, c, f, &rect(-0.025, -0.13, 0.025, 0.04), 0.012);
         }
+        // (a sign of a kind added later: its post alone)
+        _ => {}
     }
 }
 

@@ -29,6 +29,9 @@
   stays apart from Via Luigi Pirandello). The low wall between Via Nazario Sauro and the
   beach is 0.6 m high (it stood 1.8 m, the default for a wall mapped without a height);
   a feature file sets a mapped wall's height with `wall_heights`.
+- Village lanes whose dead end has no room to turn a car stay drivable and carry a
+  no-exit sign at their mouth (11 in Cefalù's old town, none needed in Castel di Tusa; in
+  the released scene pack after the next rebake).
 - Cefalù streets: no house stands on Via Giovanni Meli's bridge any more (the lidar took
   the deck for a roof); Via Pierre is no longer built through the house it passes under
   (the lane beyond starts at the house's wall); Via Giovanni XXIII, mapped along a wall,

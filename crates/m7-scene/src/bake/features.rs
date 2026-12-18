@@ -2489,6 +2489,94 @@ pub fn speed_signs(t: &SceneTerrain, roads: &[crate::format::Road], ways: &[Way]
     (out, head)
 }
 
+/// No-exit signs (Italian "strada senza uscita") for the streets whose dead end has no
+/// room to turn (`dead_end::dead_ends`), one for each: where the street leaves the road it
+/// is reached from (walking back from the dead end, once 2 m clear of every other road's
+/// formation, the first point within 1 m of one; else the end of its open stretch; never
+/// further in than half-way to the dead end), on the right of the traffic going in, facing
+/// it: 0.3 m off its verge, or where that is taken (a house at the street's edge in an old
+/// town's lanes, a wall, another road) on its own verge, 0.15 m inside its edge (half the
+/// verge where it is narrower). It stands at least 0.25 m from every other road's
+/// formation, 0.2 m from every wall and never in a building; on a junction patch's paving,
+/// which an old town's lanes run through, it may stand (a sign is drawn, not felt).
+/// `value`: the street's road index. `cut`: a region bake's box; the ends outside it
+/// (among them the streets cut at the region's edge) get no sign.
+pub fn no_exit_signs(scene: &crate::format::Scene, t: &SceneTerrain, cut: Option<[f64; 4]>) -> (Vec<Prop>, Vec<String>) {
+    use crate::format::flags;
+    let mut out: Vec<Prop> = Vec::new();
+    let mut rep = Vec::new();
+    let ends: Vec<_> = super::dead_end::dead_ends(scene, t).into_iter().filter(|e| cut.is_none_or(|b| e.p[0] >= b[0] && e.p[0] <= b[2] && e.p[1] >= b[1] && e.p[1] <= b[3])).collect();
+    let in_building = |q: P2| scene.buildings.iter().any(|b| b.pts.iter().any(|v| line::dist(*v, q) < 40.0) && inside(&b.pts, q));
+    let mut skipped = 0;
+    for e in ends.iter().filter(|e| !e.room_to_turn()) {
+        let ss = t.samples(e.road);
+        let name = &scene.roads[e.road].name;
+        // The mouth: from the dead end along the street.
+        let mut k = e.i as i64;
+        let last = if e.back > 0 { ss.len() as i64 - 1 } else { 0 };
+        let mut clear = false;
+        while k != last {
+            let nk = k + e.back;
+            if ss[nk as usize].flags & flags::CLOSED != 0 {
+                break;
+            }
+            k = nk;
+            let p = ss[k as usize].p;
+            let near = gap_except(t, Some(e.road), p[0], p[1]);
+            if clear && near < 1.0 {
+                break;
+            }
+            clear |= near > 2.0;
+        }
+        let mouth = k as usize;
+        // Going in: towards the dead end (index direction -back); its right is the right
+        // of increasing s when that runs towards the dead end.
+        let side = -(e.back as f64);
+        let (s_end, s_mouth) = (ss[e.i].s, ss[mouth].s);
+        let into = (s_end - s_mouth).signum();
+        // (the walls between the mouth and the dead end, as segments)
+        let reach = (s_end - s_mouth).abs() + 20.0;
+        let walls: Vec<(P2, P2)> = scene.walls.iter().filter(|w| w.kind != wall::KERB).flat_map(|w| w.pts.windows(2).map(|p| (p[0], p[1])).collect::<Vec<_>>()).filter(|(a, _)| line::dist(*a, ss[mouth].p) < reach).collect();
+        let ok = |q: P2| gap_except(t, Some(e.road), q[0], q[1]) >= 0.25 && !in_building(q) && walls.iter().all(|&(a, b)| seg_dist(a, b, q) >= 0.2);
+        let ds = (ss[1].s - ss[0].s).max(1e-9);
+        let mut placed = None;
+        let mut st = s_mouth;
+        while (st - s_mouth).abs() <= 0.5 * (s_end - s_mouth).abs() {
+            let off = verge_point(t, e.road, st, side, 0.3);
+            let verge = ss[(((st - ss[0].s) / ds).round().max(0.0) as usize).min(ss.len() - 1)].verge;
+            let on = verge_point(t, e.road, st, side, -(0.15f64.min(0.5 * verge)));
+            if ok(off) {
+                placed = Some((off, st));
+                break;
+            }
+            if ok(on) {
+                placed = Some((on, st));
+                break;
+            }
+            st += into * 0.5;
+        }
+        let Some((q, st)) = placed else {
+            skipped += 1;
+            rep.push(format!("  {name} (road {}): dead end at ({:.0}, {:.0}) without room to turn ({:.0} m²), no room for its sign near its mouth at ({:.0}, {:.0})", e.road, e.p[0], e.p[1], e.paved, ss[mouth].p[0], ss[mouth].p[1]));
+            continue;
+        };
+        // (one sign a street: a street with two such dead ends reached from one mouth)
+        if out.iter().any(|o| o.value as usize == e.road && line::dist([o.p[0], o.p[2]], q) < 3.0) {
+            rep.push(format!("  {name} (road {}): dead end at ({:.0}, {:.0}): its sign is the one placed for its other end", e.road, e.p[0], e.p[1]));
+            continue;
+        }
+        // The heading of the traffic going in, from the street's line at the sign.
+        let (a, _, _) = t.road_point(e.road, st, 0.0);
+        let (b, _, _) = t.road_point(e.road, st + into * 1.0, 0.0);
+        let l = line::dist(a, b).max(1e-9);
+        let h = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        out.push(Prop { kind: prop::NO_EXIT, p: [q[0], t.height_at(q[0], q[1]), q[1]], yaw: yaw_of([-h[0], -h[1]]), value: e.road as f32 });
+        rep.push(format!("  {name} (road {}): dead end at ({:.0}, {:.0}), {:.1} m wide, {:.0} m² to turn in: sign at ({:.1}, {:.1}), {:.0} m in from its mouth", e.road, e.p[0], e.p[1], e.width, e.paved, q[0], q[1], (st - s_mouth).abs()));
+    }
+    rep.insert(0, format!("no-exit signs: {} for {} dead ends without room to turn (of {}); {skipped} without room for the sign", out.len(), ends.iter().filter(|e| !e.room_to_turn()).count(), ends.len()));
+    (out, rep)
+}
+
 /// Zebra crossings (`paint::ZEBRA`) where a crossing lies on a scene ribbon's asphalt: OSM
 /// `highway=crossing` nodes (not `crossing=unmarked` / `no` or `crossing:markings=no`)
 /// and `footway=crossing` (or `highway=footway` with a `crossing` tag) ways where they

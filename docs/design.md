@@ -2489,7 +2489,16 @@ other side has (Cefalù's Via Giovanni XXIII). A dead end (no other street's jun
 node within 3 m, on no earlier road's formation) is cut back past the last place in its
 half of the street where the façades stand closer than the narrowest street (2.5 m:
 nothing a car could reach lies beyond; Cefalù's Vicolo Macello), and one that stops at a
-house's wall until the wall is 1.45 m ahead. A passage through a building
+house's wall until the wall is 1.45 m ahead. A dead end left with less than 45 m² of
+free paving in a 7 m disc round its last 3 m (`bake::dead_end`: room for a three-point
+turn in a 5 m x 9 m bay, an estimate) stays drivable and gets a no-exit sign
+(`prop::NO_EXIT`, its `value` the street) at its mouth, on the right going in: walking
+back from the dead end, once 2 m clear of every other road's formation, the first point
+within 1 m of one (else the end of its open stretch), no further in than half-way; off
+the verge, or on it where a house, a wall or another road takes that place. A region
+bake signs only the ends inside its box (its cut streets are not dead ends). Cefalù's old
+town has 11, the narrowest Via Pierre at 1.62 m at a corner (the lanes signed so are held
+to 1.6 m, the other streets to 2.2 m). A passage through a building
 (`tunnel=building_passage`) is no street, though cars may use it: no opening is drawn in
 the house (Cefalù's Via Pierre, permit holders only, 3 m headroom; the lane beyond it
 starts at the wall). The cross-section
