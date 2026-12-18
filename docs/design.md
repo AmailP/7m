@@ -3183,10 +3183,119 @@ reach of the side roads).
   Load time and memory in the web build are not measured.
   Tests: `drawn_ground_is_never_over_the_physics_ground` checks every upward triangle of
   the strips in its chunks (centroid and corners) against the felt ground on full and low
-  (at most 4.4 mm over: f32 vertices); `drawn_surfaces_over_felt_along_the_route`
-  (ignored, about 2 min) surveys every kind of drawn surface along the whole route both
-  ways and reports how much of it stands over the felt ground (earth behind walls: 39 411
-  of 107 578 points more than 2 cm over before, worst 4.52 m; none after).
+  (at most 4.4 mm over: f32 vertices); the survey of the time (since replaced by
+  `drawn_against_felt_survey`) reported how much of every kind of drawn surface stood
+  over the felt ground along the route (earth behind walls: 39 411 of 107 578 points more
+  than 2 cm over before, worst 4.52 m; none after).
+- **The railway's bed is felt (`m7_scene::ground`, stage 1 of *drawn is felt*).** The
+  bed is made once as triangles, per 256 m chunk, from the scene's track lines: the
+  ballast (top +0.45 m over the formation within 1.5 m of the centre line, shoulders down
+  to -0.30 m at 2.6 m), the sleepers (top +0.49 m, 2.6 m by 0.26 m, every 0.6 m of line,
+  counted along the whole line so that they do not restart at a segment; they follow the
+  line's grade), the rails (heads 8 cm wide, top +0.60 m, the baker's rail top, their
+  inner faces the standard gauge's 1.435 m apart), the bank's sides (the old skirts'
+  rule, above) and closed line ends. The ballast's, the sleepers' and the heads' figures
+  are the old picture's, kept (flagged: no basis of their own); the old picture had the
+  rails 1 cm higher and 3.75 cm further in (inner faces 1.36 m apart). A face that
+  stands up (a rail's or a sleeper's side, a line's end, the bank's side) is a ramp 1 cm
+  wide in plan, so the felt height is continuous; bends are mitred. No two lines meet end
+  to end in the scene (the nearest ends of different lines are 9.8 m apart), so no joint
+  leaves a slot between two end ramps. A chunk holds every triangle of the segments that
+  reach it, in 1 m cells in 8 x 8 blocks, and is built the first time anything asks for
+  it (the picture's workers, or a wheel in a cell the bed may lie in): the same bits
+  whichever thread asks first and whatever the road roughness setting is then (it is
+  built from the model without the roughness: the few terrain functions it asks,
+  `ground_at_with` and `crossing_road_with`, take the roughness scale as an argument,
+  0 here, and pass it down to where the roughness is added; tests: built in any order
+  and from two threads, with the roughness off and on, both sides of a chunk border).
+  The picture draws each triangle once, in the chunk its segment starts in
+  (`road_view::rail_bed`; ballast, banks and rails on layer 2, the sleepers on layer
+  6); `low` leaves out the bank's sides and the sleepers' steep sides.
+  - *Felt.* The wheels' level (`SceneTerrain::level_height`, and `surface_near` for
+    their grip) is the higher of the model's level and the set's highest ground at or
+    under the asking height + 0.6 m (`LEVEL_MARGIN`): a car on a rail bridge rides on its
+    bed, a car on the road under it does not feel the bed 6 m over it. Not only where
+    the level picked is the ground, as first planned: a level crossing west of the route
+    lies on a road culvert's deck. Every part grips like ballast (`Cover::Ballast`):
+    rail steel and concrete sleepers are not given a grip of their own (assumed; a
+    rail's head is 8 cm of a tyre's width, a sleeper 26 cm of its length).
+  - *Seen from above.* What is placed or drawn by plan stays on the model, as before the
+    bed was felt: `height_at`, `surface` and the trait's `height` and `mu_scale` leave
+    the set out (the car's physics does not ask them; the knocked cones do, through
+    `height`, and so still sink into the bed as before: open; test `plan_view_is_the_models`: the same bits as
+    without the set on a 2 m raster over every chunk the track reaches, and the road's
+    own surface under every rail bridge over a road), and so do the road meshes'
+    asphalt-or-verge choice (`surface_near_model`). The baker samples the terrain
+    without the set (`without_ground_set`), so a rebake places what it derives from the
+    ground as before.
+  - *Level crossings.* The rails are flush with the road, as the baker lays it: every
+    corner of the bed on the crossing road's asphalt or within 0.2 m of its edge is
+    held at or under the road, and what is then wholly at or under it is left out, so
+    on the asphalt the road alone is felt (measured: 0 m over it at every point checked
+    on the three crossings). Near a crossing the bed is cut every 0.1 m along and across
+    (`XING_PIECE`, a choice) so that it rises from the road to its own height within
+    0.2 m of the asphalt's edge. The rails' heads and the dark flangeways inside them
+    across the asphalt are drawn as the road's paint is, 12 mm over the road as drawn
+    (`PAINT_LIFT`), and not felt. Along the crossing roads' lanes and 1.5 m either side
+    the felt height changes by at most 2.4 mm per 5 cm (test
+    `level_crossings_are_continuous`, held under 1 cm, the route's own bound); just off
+    the asphalt, where the road's crossfall leaves the verge under the rails' tops, a
+    wheel meets the bed rising in one 1 cm ramp by up to 0.21 m. `xing_clip` stays: the
+    model's ground beside a crossing is still held under the rails.
+  - *Limits, measured (tests print them).* The bank's sides are ramps 1 cm wide, felt
+    from beside only up to `LEVEL_MARGIN` over the wheel: of 43 294 points along the
+    bank (every 1 m, both sides), 39 842 have the shoulders' foot at or under the ground
+    beside it, 2 527 stand 0-0.6 m over it, and 925 (2.1 %) stand over 0.6 m (up to
+    4.25 m): from the ground beside those a car runs into the drawn embankment instead
+    of onto it (`bank_sides_over_the_ground`). Outside the crossings the bed lies on
+    roads in 28 places, 453 m2 on their paving and 564 m2 on their verges, where the
+    grip is the ballast's: on the coast road around km 9.1, km 11.65-12.25 (the track
+    right beside the road), km 13.6, km 28.5-29.1, and on Via Arconide in Castel di
+    Tusa (`bed_on_the_roads`). Still on the model only: the station platforms (drawn
+    0.6 m over the felt bed beside the track), the rail bridges' and viaducts' own
+    surfaces, the overhead line (drawn only). `drawn_against_felt_survey` (ignored)
+    measures the rest.
+  - *Lookup.* Before any chunk, a coarse map made from the segments alone says where
+    the bed may lie: the 1 m cells whose centre is within 3 m (the bed's reach from its
+    segment) plus half a cell's diagonal and 5 cm of a segment, 150 410 cells, 2.4 % of
+    the chunks the track reaches; kept as one bit per 8 m block over those chunks and a
+    64-bit mask of cells for each of the 4 732 marked blocks. A lookup outside a marked
+    cell (along every road, all but 474 of the 130 914 points `lookup_bench` asks at)
+    reads a bit or two of it and nothing of the chunks, and builds none. Tests
+    `every_segment_in_every_chunk_it_reaches` (every corner of every triangle within the bed's reach of its segment and in a
+    marked cell) and `the_coarse_map_changes_nothing` (446 million lookups on a 0.25 m
+    raster over every chunk, the blocks' borders and points 1e-9 m either side of them,
+    under four heights: the same bits with and without the map).
+  - *Cost.* Counted in instructions retired (which do not depend on the machine's
+    load; `/usr/bin/time -l`, a run of 101 passes less a run of one), a height lookup
+    at a point with no bed near takes about 1 261 instructions, against 1 225 before
+    the set (2.9 % more; 1 285 against 1 247 at points in a chunk that holds bed but
+    off its cells). Of the 36: about 18 are the coarse map's test and taking the
+    higher of the two levels (1 261 against 1 243 with an empty set); 8 to 15 are the
+    same test and comparison with an empty set (`level_height` calling the set at
+    all); 2 to 4 pass the roughness scale down as an argument (the price of building
+    the bed without the roughness; a thread-local flag read on every lookup cost 12);
+    about 4 are not tied to any one line (how the compiler inlines and lays out the
+    longer path). The village throughput test runs 3.5 % more instructions (1.269e11
+    against 1.226e11), 3.1 % of them the felt level's test and the scale argument
+    (1.231e11 without them). In time, on a busy machine, the lookup bench gives about
+    71 ns with the set, 69 without and 68 before the set, and the village test's
+    streets step as fast as before within the noise (Via Messina 8 175 to 8 743 steps a
+    second with the set, 8 465 to 8 543 without, under the ignored village set).
+    Heights and surfaces of the model alone are bit-identical to before the set at
+    the road roughness 0, 0.5, 1 and 2 (the bench's points and a 0.5 m raster over 40 m
+    either side of every road: 15.2 million points, among them a million in junction
+    patches and 150 000 on bridges' and tunnels' spans; `ground_at`, `level_height`
+    at six heights, `surface_near` and `surface`).
+  - *Size.* 602 827 triangles in the 97 chunks the track reaches, 92.4 MB when all are
+    built (about 0.95 MB a chunk: a triangle is 80 bytes, its corners as f64, plus the
+    cells' lists); building all of them takes about 20 ms on one core. Corners as f32
+    (40 bytes a triangle) would about halve it; not done.
+  - *Tests.* `crates/m7-scene/tests/ground.rs` (the bed felt along every line at the
+    centre and on both rails, the roads felt as before, the level crossings, a roadster
+    set on the track settles on four wheels on the bed and drives 30 m) and
+    `drawn_railway_is_felt` (every drawn bed triangle in the set's chunks, full and
+    `low`: none over the felt level at its centroid).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
@@ -3591,11 +3700,14 @@ wall where the deck is too low for an arch; a bridge under 24 m gets one arch up
 wide over the lowest ground, the stream bed); a mapped bridge less than 1.5 m over the
 ground model (a culvert: two, at (-11347, -1385) and (-11893, -1410)) is not drawn - 13 bridges, among them the five-arch
 viaduct behind the fishing beach (56 m) and the 154 m arch viaduct east of the village;
-every tunnel end inside the area gets a portal (24). Drawn: ballast bank, concrete
-sleepers every 0.6 m (to 350 m), rails, masts every 50 m with the contact wire. Skirts
-hang from the bank's foot on both sides to 1 m under the lowest ground beside it (0.6-4
-m; none where the ground lies more than 3 m under it: a bridge; none on `low`), so no
-daylight shows under the ballast where the terrain lattice dips between its nodes; plate girders are
+every tunnel end inside the area gets a portal (24). The bed (ballast bank, concrete
+sleepers every 0.6 m of line, drawn to 350 m, and rails) is the ground set's, drawn and
+felt alike (*The railway's bed is felt* below); drawn only: masts every 50 m with the
+contact wire, and caps where a bank stops at a deck. The bank's sides reach from the
+shoulders' foot to 0.5 m under the lowest ground at the foot and 3.5 m out (at least
+0.6 m; none on a rail deck or over ground more than 15 m down: a bridge; not drawn on
+`low`), so no daylight shows under the ballast where the terrain lattice dips between
+its nodes; plate girders are
 webs 6 cm thick with a bottom flange (two faces on one plane showed one's back). The test
 `rail_profile_is_smooth_and_on_formation` checks the drawn track: gradient at most
 1.2 %, vertical radius 3000 m or more (50 m chords), horizontal radius 250 m or more (40 m

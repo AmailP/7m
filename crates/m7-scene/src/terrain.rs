@@ -29,6 +29,11 @@
 //! `LEVEL_MARGIN` above `y` (else the lowest): a wheel on a deck stays on the deck, a car
 //! that drops off it lands on the ground below, a car in a tunnel drives on the tunnel
 //! floor under the hill. Parapets and bore walls are solid through the app's wall contact.
+//!
+//! Ground made once as triangles (`ground`, stage 1: the railway's bed) is one more level:
+//! its highest ground at or under `y + LEVEL_MARGIN` is felt where it is higher than the
+//! level picked. A car on a rail bridge's bed rides on it, a car on the road under the
+//! bridge does not feel the bed over it.
 
 use crate::format::{flags, surf, Cover, CoverGrid, Grid, Island, Patch, RoadKind, RoadSample, Scene, StructKind};
 use crate::rough::Roughness;
@@ -47,7 +52,7 @@ pub const RAIL_HALF: f64 = 3.5;
 /// Shortest fade of a road's embankment beside the railway [m].
 pub const RAIL_FADE: f64 = 6.0;
 /// Rail top above the track's formation level (as `bake::railway::RAIL_TOP`) [m].
-const RAIL_TOP: f64 = 0.60;
+pub const RAIL_TOP: f64 = 0.60;
 /// At a level crossing the ground off the asphalt is at most the rails' tops within this
 /// distance of the track [m], rising at `XING_EASE` beyond it and past the crossing's ends,
 /// which run `XING_EXT` m past the asphalt.
@@ -828,6 +833,9 @@ pub struct SceneTerrain {
     /// The earth behind walls that hold ground, as drawn: felt by `level_height` (see
     /// `backfill`).
     fill: crate::backfill::FillIndex,
+    /// Ground made once as triangles, as drawn (`ground`): the railway's bed, felt by
+    /// `level_height`.
+    ground: crate::ground::GroundSets,
 }
 
 /// Per road, a bounding-box tree over runs of consecutive open (not CLOSED) samples, for
@@ -1277,6 +1285,7 @@ impl SceneTerrain {
                 v
             },
             fill: crate::backfill::FillIndex::empty(),
+            ground: crate::ground::GroundSets::empty(),
         };
         // The bridge groups' end lines (`RoadRt::group_ends`).
         for (gi, g) in scene.bridge_groups.iter().enumerate() {
@@ -1303,7 +1312,34 @@ impl SceneTerrain {
         t.xings = t.find_crossings(scene);
         // (made against the bare ground: `fill` is still empty here)
         t.fill = crate::backfill::FillIndex::build(&t, scene);
+        // (after the earth: it is made against the ground without the set)
+        t.ground = crate::ground::GroundSets::new(scene);
         t
+    }
+
+    /// The same terrain without the ground set (`ground`): the model alone, as before the
+    /// railway's bed was felt. The baker samples this one, so that a rebake places what it
+    /// derives from the ground as before.
+    pub fn without_ground_set(mut self) -> SceneTerrain {
+        self.ground = crate::ground::GroundSets::empty();
+        self
+    }
+
+    /// The ground set (`ground`): chunks' triangles, built on first use.
+    pub fn ground_sets(&self) -> &crate::ground::GroundSets {
+        &self.ground
+    }
+
+    /// Chunk `key`'s ground set (built now if it was not yet), `None` where it holds
+    /// nothing.
+    pub fn ground_chunk(&self, key: crate::ground::Key) -> Option<&crate::ground::GroundChunk> {
+        self.ground.chunk(self, key)
+    }
+
+    /// The ground set's highest ground at or under `ymax` at (x, z), with its part.
+    #[inline]
+    pub fn set_top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, crate::ground::Part)> {
+        self.ground.top(self, x, z, ymax)
     }
 
     /// The earth behind walls that hold ground (`backfill`): per scene wall its strip, as
@@ -1331,7 +1367,7 @@ impl SceneTerrain {
                             && h.gap == NO_GAP
                             && h.d.abs() < h.lat.asphalt(h.d)
                             && (sn[1] * dir[0] - sn[0] * dir[1]).abs() < 0.82
-                            && (self.plane(&h, p[0], p[2]) - (p[1] + RAIL_TOP)).abs() < 0.25;
+                            && (self.plane(&h, p[0], p[2], self.roughness_scale()) - (p[1] + RAIL_TOP)).abs() < 0.25;
                         ok.then_some((h.road, [sn[1], -sn[0]], h.lat.hw))
                     })
                 })
@@ -1367,6 +1403,22 @@ impl SceneTerrain {
     /// The level crossings.
     pub fn crossings(&self) -> &[Crossing] {
         &self.xings
+    }
+
+    /// The crossing road's surface (the model's level nearest `y`) where (x, z) lies on the
+    /// asphalt of a level crossing's road (or within `reach` of its edge) within the
+    /// crossing's reach, else `None`.
+    pub fn crossing_road(&self, x: f64, z: f64, y: f64, reach: f64) -> Option<f64> {
+        self.crossing_road_with(x, z, y, reach, self.roughness_scale())
+    }
+
+    /// `crossing_road` with the road roughness at scale `rk` (0: the roughness-free model,
+    /// as the ground set is built from).
+    pub(crate) fn crossing_road_with(&self, x: f64, z: f64, y: f64, reach: f64, rk: f64) -> Option<f64> {
+        let on = self.xings.iter().any(|c| {
+            x >= c.bb[0] && x <= c.bb[1] && z >= c.bb[2] && z <= c.bb[3] && self.hits(x, z).iter().flatten().any(|h| h.road == c.road && h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + reach)
+        });
+        on.then(|| self.level_with_rk(x, z, y, self.fill.at(x, z), rk))
     }
 
     /// Highest ground allowed at (x, z) by the level crossings: the rails' tops (less 2 cm)
@@ -1848,8 +1900,8 @@ impl SceneTerrain {
 
     /// Roughness on a road at (s, d) with lateral `lat` (fades out past the asphalt).
     #[inline]
-    fn rough_on(&self, ri: usize, s: f64, d: f64, lat: &Lateral, x: f64, z: f64) -> f64 {
-        let k = self.roughness_scale();
+    fn rough_on(&self, ri: usize, s: f64, d: f64, lat: &Lateral, x: f64, z: f64, rk: f64) -> f64 {
+        let k = rk;
         if k == 0.0 {
             return 0.0;
         }
@@ -1867,14 +1919,14 @@ impl SceneTerrain {
     /// A road's own surface at a hit (its cross-section at the hit's section; inside a
     /// structure: at the clamped end).
     #[inline]
-    fn plane(&self, h: &Hit, x: f64, z: f64) -> f64 {
-        self.centre_y(h.road, h.seg, h.t) + h.lat.offset(h.d) + self.rough_on(h.road, h.s, h.d, &h.lat, x, z)
+    fn plane(&self, h: &Hit, x: f64, z: f64, rk: f64) -> f64 {
+        self.centre_y(h.road, h.seg, h.t) + h.lat.offset(h.d) + self.rough_on(h.road, h.s, h.d, &h.lat, x, z, rk)
     }
 
     /// The level surface (deck / tunnel floor) at a hit inside a structure, if within its
     /// half widths.
     #[inline]
-    fn level_of(&self, h: &Hit, x: f64, z: f64) -> Option<f64> {
+    fn level_of(&self, h: &Hit, x: f64, z: f64, rk: f64) -> Option<f64> {
         if h.gap == NO_GAP {
             return None;
         }
@@ -1884,7 +1936,7 @@ impl SceneTerrain {
         }
         let (seg, t, s) = h.raw;
         let lat = self.lateral(h.road, seg, t);
-        Some(self.centre_y(h.road, seg, t) + lat.offset(h.d) + self.rough_on(h.road, s, h.d, &lat, x, z))
+        Some(self.centre_y(h.road, seg, t) + lat.offset(h.d) + self.rough_on(h.road, s, h.d, &lat, x, z, rk))
     }
 
     /// Point on road `ri` at quad (seg, t) and lateral offset d.
@@ -1962,8 +2014,8 @@ impl SceneTerrain {
         if h.d.abs() <= h.lat.asphalt(h.d) || self.roads[h.road].street {
             return Some(k);
         }
-        let y0 = self.plane(h, x, z);
-        let o = hits.iter().position(|o| o.as_ref().is_some_and(|o| o.road != h.road && !self.roads[o.road].street && Self::in_formation(o) && o.d.abs() <= o.lat.asphalt(o.d) && (self.plane(o, x, z) - y0).abs() < OVERLAP_DY));
+        let y0 = self.plane(h, x, z, self.roughness_scale());
+        let o = hits.iter().position(|o| o.as_ref().is_some_and(|o| o.road != h.road && !self.roads[o.road].street && Self::in_formation(o) && o.d.abs() <= o.lat.asphalt(o.d) && (self.plane(o, x, z, self.roughness_scale()) - y0).abs() < OVERLAP_DY));
         Some(o.unwrap_or(k))
     }
 
@@ -1976,8 +2028,8 @@ impl SceneTerrain {
         if self.roads[h.road].street || h.lat.pavement(h.d) > 0.0 || h.lat.surf != surf::ASPHALT || h.lat.flags & flags::CLOSED != 0 {
             return false;
         }
-        let y0 = self.plane(h, x, z);
-        hits.iter().flatten().any(|o| o.road != h.road && !self.roads[o.road].street && o.beyond == 0.0 && o.d.abs() <= o.lat.formation(o.d) + GORE_GAP && o.lat.pavement(o.d) == 0.0 && o.lat.surf == surf::ASPHALT && (self.plane(o, x, z) - y0).abs() < OVERLAP_DY)
+        let y0 = self.plane(h, x, z, self.roughness_scale());
+        hits.iter().flatten().any(|o| o.road != h.road && !self.roads[o.road].street && o.beyond == 0.0 && o.d.abs() <= o.lat.formation(o.d) + GORE_GAP && o.lat.pavement(o.d) == 0.0 && o.lat.surf == surf::ASPHALT && (self.plane(o, x, z, self.roughness_scale()) - y0).abs() < OVERLAP_DY)
     }
 
     /// Whether an unpaved point lies on an island enclosed by paving: asphalt (or paint) of a
@@ -2073,11 +2125,11 @@ impl SceneTerrain {
         if self.roads[road].street || h.lat.pavement(h.d) > 0.0 || h.lat.surf != surf::ASPHALT || h.lat.flags & flags::CLOSED != 0 {
             return None;
         }
-        let y0 = self.plane(h, x, z);
+        let y0 = self.plane(h, x, z, self.roughness_scale());
         let o = hits
             .iter()
             .flatten()
-            .filter(|o| o.road != road && !self.roads[o.road].street && o.beyond == 0.0 && o.d.abs() <= o.lat.formation(o.d) + GORE_GAP + 4.0 && o.lat.pavement(o.d) == 0.0 && o.lat.surf == surf::ASPHALT && (self.plane(o, x, z) - y0).abs() < OVERLAP_DY)
+            .filter(|o| o.road != road && !self.roads[o.road].street && o.beyond == 0.0 && o.d.abs() <= o.lat.formation(o.d) + GORE_GAP + 4.0 && o.lat.pavement(o.d) == 0.0 && o.lat.surf == surf::ASPHALT && (self.plane(o, x, z, self.roughness_scale()) - y0).abs() < OVERLAP_DY)
             .min_by(|a, b| (a.d.abs() - a.lat.formation(a.d)).total_cmp(&(b.d.abs() - b.lat.formation(b.d))))?;
         let side = if o.d < 0.0 { -1.0 } else { 1.0 };
         let e = side * (o.lat.formation(o.d) + GORE_GAP);
@@ -2117,7 +2169,7 @@ impl SceneTerrain {
                 return false;
             }
             if h.d.abs() <= lat.formation(h.d) + GORE_GAP + 1.0 {
-                near.push((*h, self.level_of(h, x, z).unwrap_or_else(|| self.plane(h, x, z))));
+                near.push((*h, self.level_of(h, x, z, self.roughness_scale()).unwrap_or_else(|| self.plane(h, x, z, self.roughness_scale()))));
             }
         }
         let between = near.iter().any(|(h, yh)| {
@@ -2160,7 +2212,7 @@ impl SceneTerrain {
             if lat.flags & flags::CLOSED != 0 || (h.d.abs() - lat.asphalt(h.d)).abs() > reach {
                 continue;
             }
-            let yh = self.level_of(h, x, z).unwrap_or_else(|| self.plane(h, x, z));
+            let yh = self.level_of(h, x, z, self.roughness_scale()).unwrap_or_else(|| self.plane(h, x, z, self.roughness_scale()));
             if (yh - y).abs() > 0.8 {
                 continue;
             }
@@ -2188,9 +2240,9 @@ impl SceneTerrain {
     /// make overlapping ribbons agree exactly, steps of up to 0.15 m per 0.25 m at their
     /// formation edges, e.g. at km 11.6). On the route's (road 0's) asphalt the route alone.
     #[inline]
-    fn shared_plane(&self, k: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> f64 {
+    fn shared_plane(&self, k: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS], rk: f64) -> f64 {
         let h = hits[k].as_ref().unwrap();
-        let y0 = self.plane(h, x, z);
+        let y0 = self.plane(h, x, z, rk);
         if hits[k + 1..].iter().all(|o| o.as_ref().is_none_or(|o| !Self::in_formation(o))) {
             return y0;
         }
@@ -2211,7 +2263,7 @@ impl SceneTerrain {
             if self.roads[o.road].street || !Self::in_formation(o) {
                 continue;
             }
-            let y = if o.road == h.road { y0 } else { self.plane(o, x, z) };
+            let y = if o.road == h.road { y0 } else { self.plane(o, x, z, rk) };
             if (y - y0).abs() < SHARE_DY {
                 c[n] = (y, weight(o) * (1.0 - smoothstep(((y - y0).abs() - 0.5 * SHARE_DY) / (0.5 * SHARE_DY))));
                 n += 1;
@@ -2232,7 +2284,7 @@ impl SceneTerrain {
 
     /// The ribbon composition (no patches, no levels): owner road's surface or the natural
     /// ground, with the embankments.
-    fn procedural(&self, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> f64 {
+    fn procedural(&self, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS], rk: f64) -> f64 {
         // (the first formation's surface: the heights of ribbons overlapping each other
         // are made to agree by the baker; `owner_of` decides what is drawn and driven on)
         let own = hits.iter().position(|h| h.as_ref().is_some_and(Self::in_formation));
@@ -2240,8 +2292,8 @@ impl SceneTerrain {
             // (A street's formation is its own surface: the embankments of the roads above
             // it in priority stop at its edge; a street running beside the route at another
             // height is not lifted or lowered by the route's embankment.)
-            Some(k) if self.roads[hits[k].as_ref().unwrap().road].street => return self.plane(hits[k].as_ref().unwrap(), x, z),
-            Some(k) => (self.shared_plane(k, x, z, hits), k),
+            Some(k) if self.roads[hits[k].as_ref().unwrap().road].street => return self.plane(hits[k].as_ref().unwrap(), x, z, rk),
+            Some(k) => (self.shared_plane(k, x, z, hits, rk), k),
             None => (self.natural(x, z), MAX_HITS),
         };
         // Embankments of the roads above (higher priority) in reverse priority order.
@@ -2259,7 +2311,7 @@ impl SceneTerrain {
                 // SHARE_DY apart)
                 let f = if upto < MAX_HITS && !self.roads[hit.road].street {
                     let u = smoothstep((hit.d.abs() - hit.lat.formation(hit.d)).max(0.0).hypot(hit.beyond) / SHARE_EDGE);
-                    let g = smoothstep(((self.plane(hit, x, z) - h).abs() - 0.5 * SHARE_DY) / (0.5 * SHARE_DY));
+                    let g = smoothstep(((self.plane(hit, x, z, rk) - h).abs() - 0.5 * SHARE_DY) / (0.5 * SHARE_DY));
                     1.0 - (1.0 - u) * (1.0 - g)
                 } else {
                     1.0
@@ -2390,7 +2442,7 @@ impl SceneTerrain {
 
     /// Patch surface at (x, z): baked height, kerbs of raised islands, roughness on the
     /// paved area.
-    fn patch_height(&self, pi: usize, x: f64, z: f64) -> f64 {
+    fn patch_height(&self, pi: usize, x: f64, z: f64, rk: f64) -> f64 {
         let pr = &self.patches[pi];
         let p = &pr.p;
         let mut h = self.patch_h(pi, x, z);
@@ -2401,7 +2453,7 @@ impl SceneTerrain {
                 h += kb * smoothstep(sdf / KERB_CHAMFER);
             }
         }
-        let k = self.roughness_scale();
+        let k = rk;
         if k > 0.0 && sdf < ROUGH_EDGE {
             h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * self.rough.texture(x, z);
         }
@@ -2436,32 +2488,32 @@ impl SceneTerrain {
 
     /// The base level (ground and roads, no decks or tunnel floors) and the hits.
     #[inline]
-    fn base(&self, x: f64, z: f64) -> (f64, [Option<Hit>; MAX_HITS]) {
+    fn base(&self, x: f64, z: f64, rk: f64) -> (f64, [Option<Hit>; MAX_HITS]) {
         let hits = self.hits(x, z);
         let Some(c) = self.cell(x, z) else { return (self.xing_clip(self.natural(x, z), x, z, &[]), hits) };
-        (self.base_in(self.patch_at(c, x, z), x, z, &hits), hits)
+        (self.base_in(self.patch_at(c, x, z), x, z, &hits, rk), hits)
     }
 
     /// `base` in a cell, given its junction patch at (x, z) (`patch_at`) and the hits.
     #[inline]
-    fn base_in(&self, patch: Option<usize>, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> f64 {
+    fn base_in(&self, patch: Option<usize>, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS], rk: f64) -> f64 {
         let mut b = if let Some(pi) = patch {
             let p = &self.patches[pi].p;
-            let hp = self.patch_height(pi, x, z);
+            let hp = self.patch_height(pi, x, z, rk);
             let ins = p.inset(x, z);
             if ins >= p.blend {
                 hp
             } else {
                 // (an island reaching into the patch's border keeps its whole kerb there)
                 let k = self.island_kerb(pi, x, z);
-                let hq = self.procedural(x, z, hits);
+                let hq = self.procedural(x, z, hits, rk);
                 hq + (hp - k - hq) * smoothstep(ins / p.blend) + k
             }
         } else {
-            self.procedural(x, z, hits)
+            self.procedural(x, z, hits, rk)
         };
         for h in hits.iter().flatten() {
-            if let Some(l) = self.level_of(h, x, z) {
+            if let Some(l) = self.level_of(h, x, z, rk) {
                 b = self.clear(h, b, l);
             }
         }
@@ -2483,14 +2535,36 @@ impl SceneTerrain {
     /// The ground level only (no bridge decks, no tunnel floors): what the terrain mesh
     /// shows.
     pub fn ground_at(&self, x: f64, z: f64) -> f64 {
-        self.base(x, z).0
+        self.base(x, z, self.roughness_scale()).0
+    }
+
+    /// `ground_at` with the road roughness at scale `rk` (0: the roughness-free model, as
+    /// the ground set is built from).
+    pub(crate) fn ground_at_with(&self, x: f64, z: f64, rk: f64) -> f64 {
+        self.base(x, z, rk).0
     }
 
     /// Height of the level a point at height `y` belongs to (see the module notes): the
     /// ground (with the earth drawn behind walls that hold ground, `backfill`), a deck or a
     /// tunnel floor.
+    ///
+    /// The ground set's highest ground at or under `y + LEVEL_MARGIN` is a level like the
+    /// others: the higher of it and the level picked (the bed over the valley on a rail
+    /// bridge, the rails standing proud of a road's deck at a level crossing on a culvert;
+    /// not the bed over a road under a rail bridge, nor over a tunnel).
     #[inline]
     pub fn level_height(&self, x: f64, z: f64, y: f64) -> f64 {
+        let model = self.level_with(x, z, y, self.fill.at(x, z));
+        match self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+            Some((g, _)) => model.max(g),
+            None => model,
+        }
+    }
+
+    /// `level_height` without the ground set (`ground`): the model's own level, with the
+    /// earth behind walls.
+    #[inline]
+    pub fn level_height_model(&self, x: f64, z: f64, y: f64) -> f64 {
         self.level_with(x, z, y, self.fill.at(x, z))
     }
 
@@ -2504,6 +2578,12 @@ impl SceneTerrain {
     /// under the earth's surface is in it, not in a tunnel bored under the hill beneath.)
     #[inline]
     fn level_with(&self, x: f64, z: f64, y: f64, fill: Option<f64>) -> f64 {
+        self.level_with_rk(x, z, y, fill, self.roughness_scale())
+    }
+
+    /// `level_with` with the road roughness at scale `rk`.
+    #[inline]
+    fn level_with_rk(&self, x: f64, z: f64, y: f64, fill: Option<f64>, rk: f64) -> f64 {
         let up = |g: f64| match fill {
             Some(f) => g.max(f),
             None => g,
@@ -2516,7 +2596,7 @@ impl SceneTerrain {
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
             if p.inset(x, z) >= p.blend {
-                return up(self.patch_height(pi, x, z));
+                return up(self.patch_height(pi, x, z, rk));
             }
         }
         // Fast path: one ribbon in reach, no junction patch (most of a road).
@@ -2527,21 +2607,21 @@ impl SceneTerrain {
             }
             let (ri, seg) = self.items[a];
             let Some(h) = self.walk(ri as usize, seg as usize, [x, z], true) else { return up(self.xing_clip(self.natural(x, z), x, z, &[])) };
-            return self.single(&h, x, z, y, fill);
+            return self.single(&h, x, z, y, fill, rk);
         }
         let mut hits = [None; MAX_HITS];
         self.hits_in(c, x, z, &mut hits);
         // At most one road in reach and no patch here: the same as the fast path.
         if patch.is_none() && hits[1].is_none() {
             return match &hits[0] {
-                Some(h) => self.single(h, x, z, y, fill),
+                Some(h) => self.single(h, x, z, y, fill, rk),
                 None => up(self.xing_clip(self.natural(x, z), x, z, &[])),
             };
         }
-        let base = self.base_in(patch, x, z, &hits);
+        let base = self.base_in(patch, x, z, &hits, rk);
         let mut best = base;
         for h in hits.iter().flatten() {
-            if let Some(l) = self.level_of(h, x, z) {
+            if let Some(l) = self.level_of(h, x, z, rk) {
                 best = pick(best, l, y);
             }
         }
@@ -2555,14 +2635,14 @@ impl SceneTerrain {
     /// `level_height` where `h` is the only hit and there is no junction patch (`base_in`
     /// and the level pick reduced to one road).
     #[inline]
-    fn single(&self, h: &Hit, x: f64, z: f64, y: f64, fill: Option<f64>) -> f64 {
-        let base = if Self::in_formation(h) { self.plane(h, x, z) } else { self.embank(h, self.natural(x, z)) };
+    fn single(&self, h: &Hit, x: f64, z: f64, y: f64, fill: Option<f64>, rk: f64) -> f64 {
+        let base = if Self::in_formation(h) { self.plane(h, x, z, rk) } else { self.embank(h, self.natural(x, z)) };
         let base = self.xing_clip(base, x, z, std::slice::from_ref(&Some(*h)));
         let up = |g: f64| match fill {
             Some(f) => g.max(f),
             None => g,
         };
-        match self.level_of(h, x, z) {
+        match self.level_of(h, x, z, rk) {
             Some(l) => {
                 let b = self.clear(h, base, l);
                 let r = pick(b, l, y);
@@ -2578,13 +2658,18 @@ impl SceneTerrain {
 
     /// The deck or tunnel floor at (x, z), if any (the highest).
     pub fn level_at(&self, x: f64, z: f64) -> Option<f64> {
-        self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z)).reduce(f64::max)
+        self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z, self.roughness_scale())).reduce(f64::max)
     }
 
-    /// Height of the top level (decks over valleys, hills over tunnels).
+    /// Height of the model's top level (decks over valleys, hills over tunnels): the
+    /// ground seen from above, for placing and drawing things on it. Without the ground set
+    /// (`level_height_model`): the railway's bed is felt by the wheels (`level_height`) and
+    /// drawn from its own triangles, but a thing placed or drawn by plan (a street under a
+    /// rail bridge, a road's verge beside the track) stands on the model's ground as before
+    /// the bed was felt. The felt top: `level_height(x, z, f64::INFINITY)`.
     #[inline]
     pub fn height_at(&self, x: f64, z: f64) -> f64 {
-        self.level_height(x, z, f64::INFINITY)
+        self.level_height_model(x, z, f64::INFINITY)
     }
 
     /// `height_at` without the earth behind walls (`level_height_bare`): what the roads,
@@ -2615,9 +2700,9 @@ impl SceneTerrain {
             if lat.flags & flags::CLOSED != 0 || h.d.abs() > lat.asphalt(h.d) {
                 return None;
             }
-            return self.level_of(h, x, z);
+            return self.level_of(h, x, z, self.roughness_scale());
         }
-        (h.beyond == 0.0 && h.lat.flags & flags::CLOSED == 0 && h.d.abs() <= h.lat.asphalt(h.d)).then(|| self.plane(h, x, z))
+        (h.beyond == 0.0 && h.lat.flags & flags::CLOSED == 0 && h.d.abs() <= h.lat.asphalt(h.d)).then(|| self.plane(h, x, z, self.roughness_scale()))
     }
 
     /// Fills the caches that are otherwise built at the first query (junction sections,
@@ -2899,9 +2984,24 @@ impl SceneTerrain {
         }
     }
 
-    /// The surface kind at (x, z) on the level a point at height `y` belongs to, and the
-    /// road hit if it is on a road's formation.
+    /// The surface kind under a wheel at (x, z) on the level a point at height `y` belongs
+    /// to (`level_height`), and the road hit if it is on a road's formation: where the
+    /// ground set stands over the model's level (the railway's bed), ballast. Every part of
+    /// the bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
+    /// apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm). Where the
+    /// bed is held level with a crossing road it is the road's surface.
     pub fn surface_near(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
+        if let Some((g, _)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+            if g > self.level_height_model(x, z, y) {
+                return (Surface::Ground(Cover::Ballast), None);
+            }
+        }
+        self.surface_near_model(x, z, y)
+    }
+
+    /// `surface_near` of the model alone (without the ground set): what a road's mesh and
+    /// the things on it are drawn and placed by.
+    pub fn surface_near_model(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
         let (sf, h) = self.surface_near_unpainted(x, z, y);
         if sf == Surface::Asphalt && self.zebras.iter().any(|zb| zb.on_bar(x, z)) {
             return (Surface::Paint, h);
@@ -2911,6 +3011,7 @@ impl SceneTerrain {
 
     /// `surface_near` without the zebra crossings.
     fn surface_near_unpainted(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
+        let rk = self.roughness_scale();
         let Some(c) = self.cell(x, z) else { return (Surface::Ground(self.cover.at(x, z)), None) };
         let mut hits = [None; MAX_HITS];
         self.hits_in(c, x, z, &mut hits);
@@ -2918,9 +3019,9 @@ impl SceneTerrain {
         // A deck or tunnel floor? (The base level only matters if there is one.)
         let mut best = (f64::NAN, None);
         for h in hits.iter().flatten() {
-            if let Some(l) = self.level_of(h, x, z) {
+            if let Some(l) = self.level_of(h, x, z, rk) {
                 if best.1.is_none() && best.0.is_nan() {
-                    best.0 = self.base_in(patch, x, z, &hits);
+                    best.0 = self.base_in(patch, x, z, &hits, rk);
                 }
                 if pick(best.0, l, y) == l {
                     best = (l, Some(*h));
@@ -2936,7 +3037,7 @@ impl SceneTerrain {
             // (decks side by side at one level, a group's members: the asphalt of any of
             // them is asphalt, whichever deck the level came from)
             if raw.d.abs() > raw.lat.asphalt(raw.d) {
-                let others: Vec<Hit> = hits.iter().flatten().filter(|o| o.road != h.road && self.level_of(o, x, z).is_some_and(|l| (l - best.0).abs() < 0.03)).map(raw_of).collect();
+                let others: Vec<Hit> = hits.iter().flatten().filter(|o| o.road != h.road && self.level_of(o, x, z, rk).is_some_and(|l| (l - best.0).abs() < 0.03)).map(raw_of).collect();
                 if let Some(o) = others.iter().find(|o| o.d.abs() <= o.lat.asphalt(o.d)) {
                     return (self.road_surface(o, x, z), Some(*o));
                 }
@@ -2977,8 +3078,8 @@ impl SceneTerrain {
             // (on its verge, on another ribbon's asphalt at the same height - ramps side by
             // side: that asphalt)
             Some(h) if h.d.abs() > h.lat.asphalt(h.d) => {
-                let y0 = self.plane(h, x, z);
-                match hits.iter().flatten().find(|o| o.road != h.road && Self::in_formation(o) && o.d.abs() <= o.lat.asphalt(o.d) && (self.plane(o, x, z) - y0).abs() < OVERLAP_DY) {
+                let y0 = self.plane(h, x, z, rk);
+                match hits.iter().flatten().find(|o| o.road != h.road && Self::in_formation(o) && o.d.abs() <= o.lat.asphalt(o.d) && (self.plane(o, x, z, rk) - y0).abs() < OVERLAP_DY) {
                     Some(o) => (self.road_surface(o, x, z), Some(*o)),
                     None if self.paved_gore(h, x, z, &hits) => (Surface::Asphalt, Some(*h)),
                     None => (self.road_surface(h, x, z), Some(*h)),
@@ -2998,9 +3099,10 @@ impl SceneTerrain {
             && !hits.iter().flatten().any(|h| h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
-    /// The surface kind at (x, z) on the top level.
+    /// The surface kind at (x, z) on the model's top level, seen from above (as `height_at`:
+    /// without the ground set; a street under a rail bridge is its asphalt).
     pub fn surface(&self, x: f64, z: f64) -> (Surface, Option<Hit>) {
-        self.surface_near(x, z, f64::INFINITY)
+        self.surface_near_model(x, z, f64::INFINITY)
     }
 
     /// Point on a road at distance `s` (clamped) and lateral offset `d`, with the road's
@@ -3169,6 +3271,8 @@ fn inner_limits(ss: &[RoadSample]) -> Vec<[f64; 2]> {
         .collect()
 }
 
+// (`height` and `mu_scale`, the top seen from above, are the model's: no physics asks them;
+// the wheels ask `height_near` and `ground_near`, which feel the ground set)
 impl Terrain for SceneTerrain {
     #[inline]
     fn height(&self, x: f64, z: f64) -> f64 {
