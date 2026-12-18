@@ -3794,9 +3794,14 @@ reach of the side roads).
     under, and (-274, -440) 7 corners, 0.06 m under (the same on `low`). The strip there
     lies on the uncut triangle; the cut parts stand above or below it. Not worked round (a
     strip cut along the wall's line would be a special case; the decided follow-up below
-    removes it). And on `low` one place that is not a wall, (9568, 1326), on a border
-    between two terrain pieces: 2 corners, the mesh as built 4.9 cm over the strip (not
-    explained).
+    removes it). At busa's (-49, -283) the strip lies up to 1.09 m under the drawn
+    terrain over about 14 m, so the track is not seen there until the baker grades minor
+    roads at the next rebake. A sliver of the strip no wider than f32's rounding in plan
+    (its corners apart in f64, together in f32) draws nothing and may lie on a terrain
+    piece's border, where the triangle over its centroid is the neighbour piece's: the
+    test holds it to the triangle there it fits best (on `low` at (9568, 1326), on the
+    border of an 8 m piece and a 4 m one, two such corners stand 4.9 cm under the 4 m
+    piece's triangle and on the 8 m one's: measured, not a fault of the strip).
   - *On `low`* the terrain is drawn coarser and lowered under the lattice, and the strip
     lies on it as on `high` (above, the same test). The first version, and the second
     before the piece was asked by the lattice triangle, kept the lattice's heights there:

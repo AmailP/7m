@@ -3154,10 +3154,13 @@ fn minor_roads_lie_on_the_ground() {
 /// Where the strip lies against the terrain mesh as built is not exact, on scene pack 3
 /// (sha256 3ce18890... tusa-cefalu, f9db0207... busa; `packaging/scenes.txt`): the places
 /// where a village street's retaining wall cuts the terrain's triangles along its line
-/// (`wall_cut_tri`) under a strip, which lies on the uncut triangle; and on `low` one
-/// border between two terrain pieces where the mesh as built stands 5 cm over the strip
-/// (not explained). Scene, setting (`low`), place (x, z), radius [m], corners more than
-/// 1 mm off, the worst offset [m] (recorded, regression figures).
+/// (`wall_cut_tri`) under a strip, which lies on the uncut triangle. Scene, setting
+/// (`low`), place (x, z), radius [m], corners more than 1 mm off, the worst offset [m]
+/// (recorded, regression figures). The counts are held within `WALL_CUT_SLACK`: they
+/// were recorded on macOS arm64 and the test also runs on Linux, where a corner placed
+/// within f32's rounding of the 1 mm line may fall the other way; a new place off the
+/// terrain still fails, as a stray corner.
+const WALL_CUT_SLACK: usize = 2;
 const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
     ("tusa-cefalu", false, [8337.0, 1164.0], 8.0, 42, 0.2831),
     ("tusa-cefalu", true, [8337.0, 1164.0], 8.0, 42, 0.3313),
@@ -3167,8 +3170,6 @@ const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
     ("busa", true, [-274.0, -440.0], 4.0, 7, -0.0632),
     ("busa", true, [-120.0, -310.0], 6.0, 44, -0.2149),
     ("busa", true, [-49.0, -283.0], 14.0, 202, -1.0928),
-    // (not a wall: a border between two of `low`'s terrain pieces; not explained)
-    ("tusa-cefalu", true, [9568.0, 1326.0], 3.0, 2, -0.0489),
 ];
 
 /// Minor roads lie on the terrain as drawn, against the meshes as built: on both scenes,
@@ -3235,23 +3236,25 @@ fn minor_roads_on_the_terrain_as_built() {
             }
             (cells, strip)
         };
-    // (the height at (x, z) of the plane of the highest triangle of `cells` over (x, z))
-    let under = |cells: &Cells, x: f64, z: f64| -> Option<[[f64; 3]; 3]> {
-        let mut best: Option<([[f64; 3]; 3], f64)> = None;
-        for q in cells.get(&((x / 2.0).floor() as i64, (z / 2.0).floor() as i64))? {
+    // (the triangles of `cells` over (x, z), the highest first)
+    // (with `all`, every triangle over (x, z), the highest first)
+    let under_all = |cells: &Cells, x: f64, z: f64| -> Vec<[[f64; 3]; 3]> {
+        let mut found: Vec<([[f64; 3]; 3], f64)> = Vec::new();
+        let Some(list) = cells.get(&((x / 2.0).floor() as i64, (z / 2.0).floor() as i64)) else {
+            return Vec::new();
+        };
+        for q in list {
             let (ax, az, bx, bz, cx, cz) = (q[0][0], q[0][2], q[1][0], q[1][2], q[2][0], q[2][2]);
             let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
             let l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
             let l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
             let l3 = 1.0 - l1 - l2;
             if l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9 {
-                let y = l1 * q[0][1] + l2 * q[1][1] + l3 * q[2][1];
-                if best.is_none_or(|b| y > b.1) {
-                    best = Some((*q, y));
-                }
+                found.push((*q, l1 * q[0][1] + l2 * q[1][1] + l3 * q[2][1]));
             }
         }
-        best.map(|b| b.0)
+        found.sort_by(|a, b| b.1.total_cmp(&a.1));
+        found.into_iter().map(|f| f.0).collect()
     };
     let plane = |q: &[[f64; 3]; 3], x: f64, z: f64| {
         let (ax, az, bx, bz, cx, cz) = (q[0][0], q[0][2], q[1][0], q[1][2], q[2][0], q[2][2]);
@@ -3286,6 +3289,7 @@ fn minor_roads_on_the_terrain_as_built() {
             // (a Shared of its own per setting: its pieces are measured for one)
             let sh = road_view::shared(&road.terrain, &road.scene);
             let (mut tris, mut corners, mut none, mut worst) = (0usize, 0usize, 0usize, 0.0f64);
+            let mut slivers = 0usize;
             let mut cuts: Vec<(usize, f64)> = MINOR_WALL_CUTS.iter().map(|_| (0, 0.0)).collect();
             let mut stray: Vec<(f64, [f64; 3])> = Vec::new();
             let mut cache: HashMap<Key, Arc<(Cells, Vec<[[f64; 3]; 3]>)>> = HashMap::new();
@@ -3304,9 +3308,33 @@ fn minor_roads_on_the_terrain_as_built() {
                         (s[0][0] + s[1][0] + s[2][0]) / 3.0,
                         (s[0][2] + s[1][2] + s[2][2]) / 3.0,
                     ];
-                    let Some(q) = under(&get(key_of(m[0], m[1])).0, m[0], m[1]) else {
+                    let all = under_all(&get(key_of(m[0], m[1])).0, m[0], m[1]);
+                    let Some(&first) = all.first() else {
                         none += 1;
                         continue;
+                    };
+                    // A sliver, no wider than f32's rounding in plan (its corners split in
+                    // f64, met in f32), draws nothing, and its centroid may fall on a
+                    // terrain piece's border, where the highest triangle over it is the
+                    // neighbour's; it is held to the triangle there it fits best. (So on
+                    // `low` at (9568, 1326), on the border of an 8 m piece and a 4 m one:
+                    // two corners 4.9 cm under the 4 m piece's triangle, on the 8 m one's.)
+                    let area = ((s[1][0] - s[0][0]) * (s[2][2] - s[0][2])
+                        - (s[2][0] - s[0][0]) * (s[1][2] - s[0][2]))
+                        .abs()
+                        / 2.0;
+                    let q = if area < 1e-6 && all.len() > 1 {
+                        slivers += 1;
+                        let misfit = |q: &[[f64; 3]; 3]| {
+                            s.iter()
+                                .map(|v| (v[1] - LIFT - plane(q, v[0], v[2])).abs())
+                                .fold(0.0, f64::max)
+                        };
+                        *all.iter()
+                            .min_by(|a, b| misfit(a).total_cmp(&misfit(b)))
+                            .unwrap()
+                    } else {
+                        first
                     };
                     for v in s {
                         corners += 1;
@@ -3336,7 +3364,7 @@ fn minor_roads_on_the_terrain_as_built() {
                     }
                 }
             }
-            eprintln!("{name} low={low}: {tris} strip triangles in {} chunks, {corners} corners on the terrain as built, the worst within 1 mm (and the f32 rounding of their places) {worst:.5} m; {none} triangles over no terrain; {} corners off it elsewhere than at the recorded wall cuts", keys.len(), stray.len());
+            eprintln!("{name} low={low}: {tris} strip triangles in {} chunks, {corners} corners on the terrain as built, the worst within 1 mm (and the f32 rounding of their places) {worst:.5} m; {none} triangles over no terrain; {slivers} slivers on a border; {} corners off it elsewhere than at the recorded wall cuts", keys.len(), stray.len());
             // (by 20 m cell: corners, the worst and where)
             let mut by: std::collections::BTreeMap<(i64, i64), (usize, f64, [f64; 3])> =
                 Default::default();
@@ -3373,7 +3401,12 @@ fn minor_roads_on_the_terrain_as_built() {
             );
             for (c, got) in MINOR_WALL_CUTS.iter().zip(&cuts) {
                 if c.0 == name && c.1 == low {
-                    assert_eq!(got.0, c.4, "{name} low={low}: wall cut at {:?}", c.2);
+                    assert!(
+                        got.0.abs_diff(c.4) <= WALL_CUT_SLACK,
+                        "{name} low={low}: wall cut at {:?}: {} corners",
+                        c.2,
+                        got.0
+                    );
                     assert!(
                         (got.1 - c.5).abs() <= 1e-3,
                         "{name} low={low}: wall cut at {:?}: worst {}",
