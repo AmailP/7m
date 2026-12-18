@@ -124,14 +124,15 @@ axle twister, ruts, steps, a ditch and crests, to try each car on (`7m --at offr
 
 ![The hatchback 4x4 twisted on the axle twister](docs/img/training-twister.png)
 
-Through the east wall, the Scrub Loop: a 1.31 km off-road lap with a water splash, a sand
-berm, a 30 % hill and a 40 % crest, ruts, a camber, moguls, mud and log steps, and slower
-B lines round the hard ones (`7m --at circuit`). Through the south wall, the Test Yard: an asphalt driving-school
+Through the east wall, the Scrub Loop: a 1.43 km dirt circuit over rolling land, with a
+ford, esses, a banked sandy bowl, whoops, a hairpin, a climb to a hilltop, ruts and a
+long carousel round a knoll, and the Trial, a harder way through a bog and straight over
+the knoll (`7m --at circuit`). Through the south wall, the Test Yard: an asphalt driving-school
 course from slalom and wet pad to a hill start and reversing into a parking gap
 (`7m --at yard`). Both are timed, with best times kept per car (see
 [timed runs](docs/manual.md#timed-runs)).
 
-![The hatchback 4x4 before the Scrub Loop's hill, the 40 % crest and the ruts beyond; on the right the link to the B line that bypasses them](docs/img/scrub-loop.png)
+![The hatchback 4x4 on the way down to the Scrub Loop's ford, the water ahead between two flags, the rolling land and trees around](docs/img/scrub-loop.png)
 
 ![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
 

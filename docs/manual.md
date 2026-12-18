@@ -485,14 +485,14 @@ the left). At walking pace all of it is quiet:
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
 | asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
-| gravel, verges, the training yard, the Scrub Loop's track and splash | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
-| grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
-| earth (scrub, woods, orchards, the Scrub Loop's land and banks) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
+| gravel, verges, the training yard, the Scrub Loop's track, its ford's bed and its berms' faces | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
+| grass, the loam strips, ramps and ruts, the Scrub Loop's damp loam, its ruts and the Trial's climb | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
 | clay | a dull rumble and clods | soil thrown, a sticky suck | a dark brown print |
-| dry sand | a low, quiet rumble | a dull rush of thrown sand (only when the tyre really spins or slides) | a pale line of turned-over sand |
+| dry sand (the Scrub Loop's bowl too) | a low, quiet rumble | a dull rush of thrown sand (only when the tyre really spins or slides) | a pale line of turned-over sand |
 | wet sand | lower still | a softer rush, a little suck | a dark wet print |
-| mud | a thick low rumble and irregular sucks and slaps, more the deeper the tyre sinks | thrown mud and more sucking | a dark wet rut |
-| bare rock, the Scrub Loop's log faces | a louder rough roar and a drumming | half the asphalt's squeal | faint dark scuffs |
+| mud (the Trial's bog too) | a thick low rumble and irregular sucks and slaps, more the deeper the tyre sinks | thrown mud and more sucking | a dark wet rut |
+| bare rock | a louder rough roar and a drumming | half the asphalt's squeal | faint dark scuffs |
 | railway ballast | a loud, coarser crunch | stones thrown against the car | faint pale scuffs |
 
 Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
@@ -591,137 +591,109 @@ over the 40 % crest every car slides on its floor.
 ## The Scrub Loop
 
 Through the gate in the parking lot's east wall, just north of its middle (follow
-**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed
-off-road lap of 1.31 km on gravel through open scrub, with ten stations in order, each
-announced by a yellow board.
-`--at circuit` starts 15 m before the start line, `--at circuit-STATION` (`splash`,
-`sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) just before a
-station, facing the way round. The lap runs south down the home straight, east along the
-south side, north over the hill, west along the north side and back through two hairpins.
-The track is 12 m wide on the start straight and through the moguls, 7 m elsewhere and
-3 m (single track) down the ruts and round the mud hairpin; the land beside it is loose
-gravel and soil, 5 cm over a firm bed. The banked bends are berms about 1.5 m high with
-35° walls (an estimate of what a cross-track berm is).
+**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed dirt
+lap of 1.43 km over gently rolling land, in the manner of a club motocross or rallycross
+track. It has no straight edge and no square corner: sweeping bends of different radius,
+esses, hairpins, a banked sandy bowl, a row of whoops, a climb to a hilltop 12.5 m up and
+the drop from it, driven anticlockwise. Ten stations come in order, each a line across
+the track marked by a pair of small orange flags on thin posts, one on either verge; the
+only line painted across the track is the start/finish line, under a chequered banner on
+two posts. `--at circuit` starts 15 m before the start line, `--at circuit-STATION`
+(`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`,
+`last`) a little before a station, facing the way round.
 
-**Windrows.** Both edges of the track, its lanes and its jokers are lined with
-windrows: low rounded banks of loose dirt, 40 cm high and 2.5 m across at the base, a
-metre out from the edge, as a grader leaves them beside a dirt track. They stop for a
-few metres where a lane forks or joins, at the gate and where another piece meets the
-edge, and rise again over 2 m. Going off over one costs time, and a cut across the land
-between stations, over two of them and the loose infield, is slower than the track. Low cars scrape their floor
-crossing; each car gets over one running off at the careful pace and back onto the
-track from the land with a run-up of about 25 m (the cup hatchback on slicks easing off
-the line, square on or at 45°). Left astride one, its floor on the crest, the 4x4 and
-the city car drive off, but the roadster, the cup hatchback and the saloon stay beached:
-an unloaded driven wheel spins on its open differential. R brings them back onto the
-way (5 s with the clock running); the windrows have no gaps for driving back in.
+The track is packed gravel, 7 to 9 m wide (the widest on the home straight and in the
+bowl), its edges wandering a little, every bend laid in towards its inside (at most 5 %).
+It runs in shallow cuts and on low fills through the land, which rises and falls round
+it. Off the track the land is loose gravel and soil, 5 cm over a firm bed. A wheel that
+spins there digs in: to pull away on the land, feed in a light throttle (the roadster
+moves off on 15 % of the pedal and not on a quarter); on more, the car stands still
+digging.
 
-1. **Start / finish**: the chequered banner over the line on the home straight.
-2. **Water splash**: a dip 30 cm deep with a firm wet gravel bed. There is no water: the
-   physics has none yet (no drag, no wading), so it drives as a dip.
-3. **Sand berm**: a long banked left bend of dry sand.
-4. **Hill 30 %**: a climb of 24 m at 30 % in 10 cm of loam over firm ground, with a
-   painted stop box half way up to stop and start again.
-5. **Crest 40 %**: the last 2.5 m up at 40 % to a blind brow 8.8 m above the land, and
-   2.5 m down at 40 % on the far side; low cars ground out on it.
-6. **Ruts**: down the far side at 20 % on single track, two ruts 8 cm deep in wet loam,
-   as far apart as the training area's but shallower: the 4x4 drives them with the lever
-   in or out without its floor touching (the training area's 20 cm beached it with the
-   lever out). They still pull at the wheels and steer the car down their line.
-7. **Camber 25 %**: 50 m leaning across at 25 %, the high side to the north.
-8. **Moguls**: 38 m of humps 30 cm high, set off one another so that they lift one wheel
-   at a time.
-9. **Mud chicane**: 40 m of mud 15 cm deep over firm ground, through three cone gates
-   3 m wide set alternately left and right, then a tight banked right hairpin of firm
-   wet loam (3 cm of loose loam on a firm base).
-10. **Log steps**: three steps up of 15, 20 and 25 cm, 8 m apart, then a banked left
-    hairpin down onto the home straight.
+1. **Start / finish** on the home straight, running south past the gate, with the
+   spectators' bank (1.8 m high) on its left, a wooden rail along its top and a small
+   marshals' hut at its south end.
+2. A long left sweep onto the south side.
+3. **Ford**: down into a dip about 1.3 m deep, through a ford 14 m long and 15 cm deep,
+   and up the far side on damp loam (3 cm over a firm bed). The water is drawn only: the
+   tyres run on its firm, wet gravel bed, and the water itself (its drag, its wave, its
+   spray) is not in the physics, so the ford drives as a dip.
+4. **Esses**: four linked bends.
+5. **Bowl**: a banked left-hand half circle about 27 m in radius, on 4 cm of dry sand,
+   with a berm round its outside.
+6. **Whoops**: 48 m of rollers 13 cm high and 6 m apart, west through the middle, set a
+   little askew so they rock the car as well as lift it.
+7. **Hairpin**: right, 15 m in radius, the tightest bend of the lap.
+8. **Climb**: east again and up the hill, 9.6 % at its steepest.
+9. **Hilltop**: a left-hand bend on top, 12.5 m above the start.
+10. **Ruts**: on the way down, first 48 m that lean out of their bend at 8 % (off-camber),
+    then two ruts 5 cm deep over 30 m in damp loam.
+11. **Knoll**: the carousel, a long right-hander about 44 m in radius round the knoll.
+12. **Last turn**: north, then a left hairpin about 20 m in radius onto the home straight.
 
-**B lines.** Beside the stations most cars cannot drive there is another way round on
-gravel lanes 3 m wide: legal, with no penalty, and slower by design. As with a
-rallycross joker lap, every B line takes at least 3 s longer than the A line it stands in
-for, for every car that can drive both, each at its best; how much longer depends on the
-car and on how hard the A line is driven. A B line counts as coming to its station (the
-station's line runs on across it, on the mud and the log steps across the joker), so the
-lap keeps its time.
+**Windrows and berms.** Both edges of the track are lined with windrows: low rounded
+banks of loose dirt, about 30 cm high (higher and lower by up to a third along the way)
+and 2.5 m across at the base, about a metre out from the edge, as a grader leaves them
+beside a dirt track. On the outside of the tighter bends (under 45 m radius) the windrow
+grows into a berm, 60 cm high on a 6 m base at 24 m radius and tighter, its face packed
+hard. Running off over a windrow costs time and rarely traps a car: run off at 29 km/h,
+turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s, but for one case:
+the cup hatchback on slicks at 20° was turned back by the windrow, slid across the track
+and stopped astride the windrow on the other side. Coming back from the land, from rest
+with a run-up of about 25 m, every car gets back over, square on or at 45°; low cars
+scrape their floor on the crest. How it goes depends on the place: the windrows' height
+wanders (about 15 to 39 cm as the ground has them), and so does the land's loose layer,
+on which a spinning wheel digs in: on one stretch several cars only got back at an angle
+on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
+lever), the city car and the roadster drove off where it was tried (the roadster in
+27 s); the cup hatchback on either tyres, the saloon and the bus stayed beached. On a
+slightly lower stretch the cup hatchback on road tyres got off and the roadster did not.
+The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
+running).
 
-How the lines count:
+Cutting across the land does not pay: from every leg of the lap to every other leg
+within 80 m of it, the 4x4 with the lever in driving straight across either got stuck
+on the land or a windrow, or missed a station whole (no time).
 
-- A station's line counts 3.5 m past its ends as a wide line: you came to the station,
-  and missing its line costs 10 s. On the side of a B lane it ends at the track's edge
-  (the moguls, the mud chicane), or at the lane's inner edge, 0.9 m out (the log steps).
-- Most stations also have a line at their end (all but the hill and the crest, whose
-  end is the next station's line). The log steps' end is where their hairpin meets the
-  home straight, for both lines (the B line crosses it before its joker). Up to 1 m past the track's edges it is crossed; up
-  to 3.5 m further it is a wide line (10 s), except on a B lane's side (the mud
-  chicane's right, the log steps' left). On a B line it lies across the lane and counts
-  once you came to the station by its B line.
-  Crossing a station's line and then leaving the track round the rest of it, a way
-  beside a station, or a lane taken without its joker never goes through the station:
-  the lap gets no time.
-- A joker's line counts 3.5 m past its outer end and 1.5 m past its inner end (short
-  of the hairpin's middle): a slide wide at a joker costs 10 s, not the lap.
-- On the log steps' B line, the lane before its last ramp has to be driven as well as
-  the joker; driving onto the lane from the steps, the A line no longer counts there.
-- Two more B lines have a lane line: the moguls lane at the start of its far run (its
-  line across it is near that run's end), and the east bypass across its leg back west
-  to the track. Leaving the lane for the land before either, or joining it after, misses
-  the station.
+**What is solid.** The start/finish posts, every tree's trunk and every rock stop a car,
+and so do the spectators' rail and the marshals' hut. The bushes are soft: a car drives
+through them. Nothing stands near the track: trees at least 8 m beyond a windrow's
+outer foot, rocks 5 m, bushes 3 m.
 
-- **East bypass** (the sand berm, the hill, the crest and the ruts): it forks right off
-  the straight 23 m before the berm, runs round the berm's outside and north beside the
-  hill, 25.5 m east of it, over a 2 m shoulder at 12 %, and comes back onto the track after
-  the ruts. A car that took the berm can join it from the hill's foot by a short link on
-  the right.
-- **Moguls lane**: a long U-shaped lane left of the mogul field, out 56 m into the
-  infield and back, about 130 m longer than the field.
-- **Mud chicane**: a joker loop and a clay lane. Just after the moguls a lane leaves the
-  track on the right, runs about 22 m north, turns in a hairpin (the station's line crosses it
-  there) and comes back to the track's right edge; it carries on round the outside of the
-  bend and beside the chicane on its right as 5 cm of clay over a firm base, as long as
-  the chicane, to the hairpin's inside. The gates' lines run on across the clay lane.
-- **Log steps**: a lane left of the steps, as long as they are, the same three steps
-  taken as ramps at 12 %, then round the hairpin and down the home straight to a joker
-  loop: 62 m before the start line a lane leaves the straight's left edge, runs about
-  40 m east into the infield, turns in a hairpin (the station's line crosses it there) and
-  comes back onto the straight 24 m further on.
+**The Trial** is the one harder way, for those who want it. Just before the carousel a
+narrower way (about 5 m wide) goes straight on where the lap bends left into the
+carousel, runs 143 m through a bog
+(12 m of mud 15 cm deep), across a firm level landing, straight up the knoll's east face
+on 10 cm of loam (up to 24 %), over its top and down the far side (18 %), and rejoins the
+lap before the last turn. The carousel it stands in for is 230 m. The knoll's station
+line runs on across the Trial at the knoll's top, so a lap by the Trial misses nothing.
+It is quicker than the carousel for no car at the careful pace: it is the hard way
+round, not a short cut. A car
+stuck in the bog or on the climb gets out with R (5 s).
 
-The splash and the camber have none: every car drives them. The jokers' and the moguls
-lane's corners are 6 and 8 m in radius, tight enough to slow every car and wide enough for
-the saloon's turning circle.
+What the cars do (the game's own runs, see [developing](developing.md):
+`a_fair_lap_for_every_car` and `the_trial_beside_the_carousel`; a scripted driver, not a
+car's best). The careful driver goes 43 km/h at most, takes bends at a third of a g and
+slows at 1.5 m/s², and takes 18 km/h through the ford and the ruts, 22 km/h over the
+whoops and 25 km/h on the bowl's sand. Every car gets round at that pace with no station
+missed and no penalty, never off the way and with its floor never touching. Into the
+bowl's sand at 43 km/h every car slides 4 to 5.5 m wide onto the berm and comes back off
+it; at 36 km/h none goes more than 2.3 m off its line. The Trial was driven at 22 km/h
+into the bog and up the climb:
 
-What the cars do, station by station (the game's own runs, see
-[developing](developing.md): `scrub_loop_station_table`, `a_fair_lap_for_every_car` and
-`the_b_lines_are_slower`, scripted drivers, not a car's best): every car drives the
-splash, the camber and the moguls; the sand berm stops the cup hatchback on slicks and the
-saloon; only the 4x4 with the lever in climbs the hill; only the 4x4 gets through the mud
-chicane; the logs stop the cup hatchback on either tyres at a careful pace. Every car
-drives every B line, the cup hatchback on slicks too (the clay lane's layer is thin,
-unlike the training area's clay strip). A careful lap on the B lines it needs takes
-between about 3:44 and 4:49.
+| Car | Careful lap | The Trial | Round the carousel |
+| --- | --- | --- | --- |
+| hatchback 4x4, lever in | 2:27.8 | 28.9 s | 19.9 s |
+| hatchback 4x4, lever out | 2:30.3 | 33.4 s | 19.9 s |
+| roadster | 2:27.4 | stuck in the bog | 19.8 s |
+| city car | 2:34.9 | stops on the climb | 20.6 s |
+| cup hatchback, slicks | 2:25.6 | stuck in the bog | 19.8 s |
+| cup hatchback, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
+| saloon | 2:27.7 | stops on the climb | 19.9 s |
+| bus | 2:30.6 | 30.8 s | 20.2 s |
 
-Each section against its B line, the better of a careful and a competent driver for each
-(times in seconds over the same stretch with the penalties the lap's clock would add, the
-B line's margin after the slash; a dash where the car does not get through the A line
-without missing one of its gates):
-
-| Car | Berm to camber, bypass | Hill to camber, link | Moguls | Mud chicane | Log steps |
-| --- | --- | --- | --- | --- | --- |
-| 4x4, lever in | 37.8 / 61.1, +23.3 | 27.8 / 34.9, +7.1 | 16.9 / 43.8, +26.9 | 30.5 / 41.9, +11.3 | 35.6 / 50.0, +14.4 |
-| 4x4, lever out | - / 64.4 | - / 42.6 | 20.0 / 44.6, +24.6 | - / 43.9 | 37.6 / 54.8, +17.2 |
-| roadster | - / 60.2 | - / 33.6 | 15.9 / 43.4, +27.5 | - / 41.3 | 37.5 / 61.4, +23.9 |
-| city car | - / 64.3 | - / 44.5 | 25.4 / 45.5, +20.1 | - / 47.8 | 40.1 / 61.6, +21.5 |
-| cup hatchback, slicks | - / 61.8 | - / 44.0 | 23.9 / 44.0, +20.1 | - / 50.0 | 39.5 / 55.7, +16.2 |
-| cup hatchback, road tyres | - / 62.9 | - / 43.3 | 21.8 / 44.2, +22.4 | - / 46.6 | 39.1 / 55.6, +16.4 |
-| saloon | - / 65.6 | - / 42.0 | 18.4 / 44.7, +26.3 | - / 53.5 | 38.6 / 58.9, +20.3 |
-
-What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
-see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
-30 % loam stops every car but the 4x4 with the lever in, 8 to 12 m up it even with a
-run-up. The 4x4 with the lever in, taken at a run, gets up, over the brow with its floor
-dragging hard on the top, and down the ruts; stopped in the stop box and started again,
-it makes about 1.5 m/s and stalls 1.2 m onto the 40 % (its open differentials let the
-lighter wheels spin): take the brow with way on.
+(The Trial's and the carousel's times run from where the Trial leaves the lap to where it
+is back on it.)
 
 ## The Test Yard
 
@@ -772,7 +744,8 @@ shows the clock, the penalties so far (none on the coast road) and the next stat
 challenge or split.
 
 - **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
-  it again, after the ten stations in order; the next lap starts there (flying laps). A
+  it again, after the ten stations in order (the knoll's line also lies across the
+  Trial); the next lap starts there (flying laps). A
   car that cannot get round has the furthest station it reached as its result, kept with
   the best times.
 - **The Test Yard**: come to a stop in the start box ("go when ready"; driving through
@@ -803,29 +776,30 @@ challenge or split.
   that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
 - **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
-  facing the way round, on the line it last drove (the track, or the B lane it was on),
-  at the safe spot nearest where the car is now, and never past a line it has not
-  crossed. In detail: the spot is on the centre line of the
-  track or of a B line (in the Test Yard on the way through the challenges' start
-  points), on firm level ground (not in the mud, the dry sand, the hill's loam or the
-  splash's dip, not on a log step or the hill's slope; the clay lane and the hairpin's
-  thin loam count as firm) and at least 3 m from the cones, the posts and the
-  parked cars. That is usually within a few metres, at most a few tens (about 38 m
-  back to the hill's foot from the crest and the top of the ruts). It keeps the car on
-  the line it is on: from a B lane or its joker to a spot on that lane, from the track to
-  the track (on the log steps' A line back down the steps, never onto their lane), and
-  from the land beyond a windrow back onto the way it left, beside where it went off. It
-  never puts the car past a station or challenge line it has not crossed, so pressing it
-  again and again never carries it past one; the one exception is a station's end line
-  when the car is stuck in the station's last metres (the sand berm's, say): R puts it
-  out past the end and the station counts. Short of the next line it may put the car
-  further along the way than it was: on the log steps' B line, for one, at a spot
-  further along its own lane, still before the joker whose line counts. With the clock running each reset costs 5 s, counted in the
+  facing the way round, at the safe spot nearest where the car is now, on the way it
+  last drove, and never past a line it has not crossed. In detail: the spot is on the
+  centre line of the lap or of the Trial (in the Test Yard on the way through the
+  challenges' start points), and at least 3 m from the cones, the posts, the parked cars
+  and, on the Scrub Loop, the trees, rocks, rail and hut. The ground under the whole car must be firm: on the Scrub Loop the track, the
+  bowl's sand, the damp loam and the ruts count as firm, the Trial's bog and its climb's
+  loam and the windrows do not. In the Test Yard it must be level; on the Scrub Loop it
+  may lie on a steady grade along the way of at most 10 % (the steepest on which every
+  car's handbrake holds it, facing up or down), level across, and not in a hollow where
+  water would stand (the ford, a whoop's trough). On the Scrub Loop it is the first such
+  spot back along the way and never more than a metre ahead of the car: from the middle
+  of the Trial's bog R puts the car back before the bog, not on the far bank. If there
+  is no such spot behind the car on its way, R rights the car where it stands. On the lap the spot is at most
+  13 m back; on the Trial up to about 33 m (from the steep way down, back to the knoll's
+  top). It keeps the car on the way it is
+  on: from the Trial to the Trial, from the lap to the lap, and from the land beyond a
+  windrow back onto the way it left (about 35 m from where it stands at most). It never puts
+  the car past a station or challenge line it has not crossed, so pressing it again and
+  again never carries it past one. With the clock running each reset costs 5 s, counted in the
   penalties, and the run goes on. R works while paused too, as everywhere: the car is
   put down and the 5 s counted, the clock still held. After the car was moved some other
-  way (back to the start, a new car or scene) the line it drove before is forgotten: R
-  from the land then goes to the nearest line. Replay and rewind are unchanged. Elsewhere (the lot,
-  the training area, the roads) R puts the car back on its wheels where it is.
+  way (back to the start, a new car or scene) the way it drove before is forgotten: R
+  from the land then goes to the nearest way. Replay and rewind are unchanged. Elsewhere
+  (the lot, the training area, the roads) R puts the car back on its wheels where it is.
 - **Best times** per place and per car (the time with its penalties) and the furthest
   station on the loop are kept in `best_times.json` (see
   [Where your files live](#where-your-files-live)); the readout shows the best.
@@ -927,7 +901,7 @@ and a heading in degrees), and on a road scene a distance along the route in met
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
-(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
+(`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 

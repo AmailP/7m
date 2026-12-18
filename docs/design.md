@@ -1619,19 +1619,25 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   a grid of the lot's asphalt tone (`asphalt_tone`: one asphalt for the lot, the yard
   and the training area's asphalt) every metre and on every piece edge, its wet pad the
   same asphalt darker with standing water in the hollows. The Scrub Loop is drawn as a
-  motocross track (`ground_look::loop_piece`, `loop_land`; look only, the tyres still
-  feel its gravel, loam and mud): its gravel as packed bare earth, ochre and tan where
-  dry and red-brown in long damp stretches, darker driving lines either side of a
-  lighter crown (the track cut to 0.6 m for them), the splash wetter and darker with an
-  ochre muddy-water tint in its dip, the mud darker in the lines. Its land is the
-  infield's pale loose gravel and soil, greyer and stonier in blotches, with patches of
-  dry grass over about a third of it, dark islands of scrub and faint old tracks, and a
-  fringe of worn earth 1.5 to 5 m wide along the track with an irregular edge and
-  scraped patches near it (from `LoopMask`, each point's distance from the track on a 1
-  m raster, the windrows not counted as track); over its last 25 m to the place's edge
-  it fades into the rough grass outside (`LAND_FADE`). The windrows are the track's
-  earth graded up, lighter and drier, with clods (`windrow_dirt`), drawn on their own
-  lattice (6 cells across, 2 m along) without further cutting. The cells under a
+  low-poly dirt circuit (`circuit_view`, `ground_look::loop_tone`, `loop_land`; look
+  only, the tyres feel the field's own grounds): its field's triangles flat-shaded, so
+  the land shows its facets, each facet off the ways a shade lighter or darker by its
+  normal and steep faces (a cut's bank, a windrow's side) barer (`loop_bank`). The track
+  is packed earth, ochre and tan where dry and red-brown in long damp stretches
+  (`loop_earth`), with a darker worn line that keeps to the inside of the bends, two
+  wheel tracks in it, and paler dust over the last metre and a half to the edges; each
+  stretch's own ground eased in along the way (the ford's damp bed and its muddy water,
+  the damp loam after it, the bowl's pale sand, the ruts dark in their bottoms with the
+  earth pushed up paler beside them, the whoops pale on their crests and dark in their
+  hollows, the Trial's bog and its climb's loam). Its land is dry straw-coloured grass
+  with olive and green patches, bare stony soil here and there and faint old tracks,
+  with a fringe of worn bare earth 1 to 4 m wide along the ways, its edge broken by
+  noise; past the land's wandering outline it is the very colour of the grass beyond the
+  bounds, so no edge shows. The windrows are the track's earth graded up, lighter and
+  drier, with clods (`windrow_dirt`), grass creeping onto their outer side; a berm's
+  face is half track earth. Every tone runs on across the edges it meets, so no line
+  shows where two grounds join. The view cuts a triangle into smaller ones in its own
+  plane for these colours, so the drawn surface stays the physics' own. The cells under a
   piece's edge are coloured alike. Other pieces' triangles are cut to 1 m (gravel,
   scrub, logs; 1.2 m asphalt) or 0.7 m (soil). All tones are chosen by
   eye. The marks are look only: the
@@ -1639,17 +1645,21 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   shadow. Size: the lot's grid about 122 000 triangles, laid over it about 3 000 and the
   blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
   about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`); the
-  Scrub Loop's flat land about 46 000 and the rest 389 000 (`circuit_mesh_size`; 271 000
-  before the windrows), the
+  Scrub Loop's ground about 264 000 and what stands on it about 31 000
+  (`circuit_mesh_size`; the lap before drew 46 000 of flat land and 389 000 more), the
   Test Yard's flat asphalt about 59 000 and the rest 11 000 (`yard_mesh_size`; the entrance board 3 300), its guide marks 6 500. On `low`
   the grids are coarser (lot 1.5 m, training yard and Test Yard 2 m, strips 1 m, pieces
-  cut to 2 m), with no stones, no blended marks and the loop's flat land in plain runs:
+  cut to 2 m), with no stones, no blended marks, the Scrub Loop's ground as the physics
+  has it (about 115 000) and no bushes on it:
   the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
-  the cars 1 300; the lot's whole world 223 000 (`lot_scene_triangles`). Before, the lot's ground was a few hundred triangles, its
+  the cars 1 300; the lot's whole world 298 766 (`lot_scene_triangles`, 1 234 under the
+  300 000 target). Before, the lot's ground was a few hundred triangles, its
   stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
   The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
-  on 163 000 vertices before the Scrub Loop's motocross look, 378 000 on 226 000 with it;
-  unindexed they were three vertices a triangle), their normals smoothed across creases
+  on 163 000 vertices before the lap before this Scrub Loop had its motocross look,
+  378 000 on 226 000 with it; unindexed they were three vertices a triangle; the Scrub
+  Loop's ground is now a mesh of its own, `circuit_view`, and these figures were not
+  measured again), their normals smoothed across creases
   under 35° (`meshes::indexed`: a bumpy piece such as the twister no longer shows each
   physics facet); the triangles lying flat within 15 cm of the land's level are a
   second mesh that casts no shadow, so only about 151 000 cast. The parked cars are
@@ -1705,13 +1715,14 @@ grass (also the training area's loam strip), earth (scrub, woods, orchards), cla
 wet sand, mud. On a road scene it comes from `surface_near` at the contact point and the
 scene's moisture (wet sand, wetland mud); in the places outside the lot's walls
 (`training::place_at`) from the piece's look (`Area::piece_at`), between the pieces from
-the place's own (`Area::yard_look`: the training yard gravel, the Scrub Loop's land
-earth, the Test Yard asphalt); elsewhere on the lot it is rubber. The Scrub Loop's wet
-splash bed is gravel, its log faces rock (a choice: hard and rough), the Test Yard's wet
-pad rubber. The kind is a look-and-sound class only: the physics keeps its own surface
-and soil model, and nothing here feeds back to it. Per wheel a `Mix` of weights over the
-ten kinds follows the kind with a first-order lag of 60 ms (sum 1, each in 0..1): a wheel
-crossing a border crossfades, two thirds of the way in 60 ms and 95 % in about 0.2 s. A
+the place's own (`Area::yard_look`: the training yard gravel, the Test Yard asphalt), on
+the Scrub Loop from its field's surface under the wheel (`Area::look_at`: the land and
+the windrows earth, the track and the berms' faces gravel, the damp loam, the ruts and
+the Trial's climb grass, the bowl sand, the bog mud); elsewhere on the lot it is rubber.
+The Scrub Loop's ford bed is gravel, the Test Yard's wet pad rubber. The kind is a
+look-and-sound class only: the physics keeps its own surface and soil model, and
+nothing here feeds back to it. Per wheel a `Mix` of weights over the ten kinds follows
+the kind with a first-order lag of 60 ms (sum 1, each in 0..1): a wheel crossing a border crossfades, two thirds of the way in 60 ms and 95 % in about 0.2 s. A
 contact point that jumps more than 3 m in a frame (a reset, a teleport) starts afresh on
 its new ground, and after a silent stretch (paused, muted) the wheel travel is forgotten,
 so neither crossfades nor drums from the old place.
@@ -1928,9 +1939,9 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
 
 ### The Scrub Loop and the Test Yard (`circuit.rs`, `test_yard.rs`, `courses.rs`)
 
-Two more places outside the lot, built with the training area's machinery (the player's
-side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
-[the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
+Two more places outside the lot: the Test Yard built with the training area's pieces,
+the Scrub Loop on a height field of its own (the player's side is in the guide:
+[the Scrub Loop](manual.md#the-scrub-loop), [the Test Yard](manual.md#the-test-yard), [timed runs](manual.md#timed-runs)).
 
 - **Where.** The Scrub Loop (`--at circuit`) east of the lot (x 100.6 to 520, z −165 to
   150) through a 12 m gate in the east wall (z −14 to −2, clear of the self-test's run
@@ -1942,247 +1953,252 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   short of the loop's ground. The wall pieces past the gates are appended at the end of
   the obstacle list, the circuit's start/finish posts, the yard's two parked cars and
   both places' cones after the lot's own, so every existing index is kept. `LotTerrain`
-  holds a list of areas (`training::Area`, now with its own bounds and plain ground): a
-  query goes to the area holding the point, else to the lot exactly as before.
-- **The Scrub Loop's ground.** The lap is a turtle path of straight frames and arcs. An
-  arc is a new kind of piece frame (`ArcFrame`): the lattice's (s, w) map to an angle
-  along the bend and a radius across it, each cell a trapezoid between two rays and two
-  chords, looked up by angle and then by distance along the bisector, so the piece is
-  still planar over its world triangles and drawn and driven alike. Each frame is one
-  lattice with one height function over (s, w); its zones (track, banks, berms, stations)
-  are pieces cut from it, so neighbours share their edge nodes and the ground is
-  continuous (`ground_is_continuous`: between points 5 mm apart, at most the 6.25 cm of a
-  log step's face, walked up the steps every millimetre; everywhere else at most 1 cm,
-  the ruts' walls of 8 cm over 10 cm, held under 12 mm). Outside the pieces the land is
-  flat at 0, loose gravel and soil over a firm bed (`infield`: the sandy loam 5 cm deep,
-  `INFIELD_DEPTH`, ESTIMATE after the owner's reading of the photo, gravel and soil; the
-  physics has no tabled gravel soil, so the loam stands in, with the scrub's grip; the
-  banks and fills keep the scenes' bottomless sandy loam under scrub); every piece meets it at 0, and no piece dips below it within 3 m of its edge
-  (the splash's dip starts 3 m in from its ends and sides), so the land, drawn in 2 m
-  cells, is never drawn above the ground the wheels feel
-  (`the_drawn_ground_is_never_above_the_physics_ground`, for the Test Yard's asphalt
-  too). The hill's banks fall from the track's edge to one straight toe line either side,
-  set by the 1 : 1.5 slope under the peak and gentler where the hill is lower: a bank
-  clamped at the land's level, its toe moving with the height, met the land in a saw edge
-  of 1 m teeth across the lattice. 48 pieces; the lap measured on its centre line 1306.5
-  m; the crest 8.8 m above the land.
-- **Figures** (choices unless said; each flagged in `circuit.rs`): widths 12 / 7 / 3 m
-  (the brief's); gravel track (the scenes' gravel, 0.5, an estimate flagged there); water
-  splash a 30 cm dip with a rigid wet-gravel bed of the gravel's friction (NOT MODELLED:
-  water; ASSUMED: wet gravel as dry, no figure found); fill banks 1 : 1.5 (ESTIMATE, a
-  common compacted-fill side slope); berms concave over 2 m to a 35° wall 1.5 m high, a 1
-  m top, the back at 1 : 1.5 (ESTIMATE after the brief's 30-40°, 1.5 m), tapering in over
-  5 m; hill sandy loam 10 cm deep over firm ground (a choice); ruts with the training
-  area's track and bottoms in its wet loam but 8 cm deep (`LOOP_RUT_D`, a course-design
-  choice after the owner's note "too deep": at the careful pace the 4x4, lever in or
-  out, drives them with its floor clear, `the_4x4_drives_the_loops_ruts_either_lever`;
-  the training area's own 20 cm ruts it gets through either way, scraping, and they keep
-  their depth); mud (15 cm over firm) and dry sand from the training area; moguls the twister's pitch with the holes
-  filled, 30 cm high (a choice); log faces of 15, 20, 25 cm over 2 cm; the mud hairpin
-  firm wet loam, 3 cm of the wet loam (Table 2.3's sandy loam at 43 % moisture) over a
-  firm base (a choice, measured: at the hill's 10 cm no two-wheel-drive car turned it at
-  full lock, at 5 cm all but the cup hatchback on slicks did). The mud chicane's 15 cm
-  over a firm bottom is in the manner of a vehicle test ground's mud trough: a LEAD
-  from memory, not a checked source, and no figure is taken from it.
-- **B lines** (`circuit.rs`; choices). Gravel lanes 3 m wide (the gravel track's
-  ground) beside the stations most cars cannot drive, legal, with no penalty, and slower
-  by design. The rule, a course-design choice after the rallycross joker lap: every B
-  line takes at least `B_MARGIN` = 3 s longer than the A line over the same stretch, for
-  every car that gets through both, each at the better of the careful and the competent
-  driver (`the_b_lines_are_slower`). The time comes from geometry only: length and tight
-  corners, no speed limit, drag or penalty. Each station line it stands in for runs on
-  across it (`Station::alt`, `Gate::alt`), so taking it counts as coming to the station
-  and its gates (`b_lines_count_as_their_stations`). Only the station's own line across
-  it does: a gate's line across the clay lane, and a station's end line across its B
-  line, count once the car has come to the station by its B line. On the B lane's side
-  of the moguls and the mud the station's line ends at the track's edge, at the logs at
-  the lane's inner edge (0.9 m past the track's, over the blend strip), without the
-  wide line's 3.5 m (`Station::reach`; elsewhere `NEAR`). A joker's line counts as a
-  wide line 3.5 m past its outer end and 1.5 m past its inner end (`Station::alt_reach`,
-  `ALT_OUT`, `ALT_IN`; choices: a wide line round a joker costs the missed line's 10 s,
-  and 1.5 m stops short of the hairpin's centre, so a cut between its legs does not
-  cross it). Every station whose rest could be cut short after its line has an end line
-  (`Station::exit`: the splash, the berm, the ruts past where the bypass is back
-  beside the track, the camber 5 m on and the moguls 4 m on (firm level ground short of the line for the R key; the moguls' runs on over the mud joker's fork), the mud chicane 2 m before its
-  hairpin, the log steps where their hairpin meets the home straight, for both lines,
-  before the joker's fork, on the hairpin's inside out to its centre where the B line
-  comes round; the hill's and the crest's end
-  is the next station's line. An end line counts across the track, 1 m past its edges,
-  and as a wide line (the station left, the line's 10 s) `NEAR` further, except on a B
-  lane's side (`Exit::reach`; the competent driver slid 0.5 and 2.6 m wide at the ruts'
-  end on the link, which a strict line made no time). Not crossed at all, the station
-  is missed whole
-  (`Run::came_through`): the lap has no time. The log steps have more (the reviewer's
-  cut: over their line, across the land inside the hairpin to the home straight): a
-  fence along the lane's inner edge from their line to 28 m, past the last step, across which the A
-  line no longer counts, and a line across the lane at 20 m that the B line has to
-  cross as well as its joker, so the joker alone, near the steps' foot, is not the B
-  line (`courses::Rule`). A car that crossed the steps' line and then turned onto the
-  lane makes it its B line by the joker (`skipping_a_joker_is_no_time`,
-  `a_cut_after_a_stations_line_is_no_time`, `cutting_the_log_steps_is_no_time` (the
-  reviewer's two cuts of the logs' B line: up the lane past its line and across to the
-  joker, 54.3 s against the B line's 60.3; from the mud chicane's end across to the
-  straight and the joker, 55.5 s),
-  `the_lines_beside_and_across_b_lines_are_pinned`; the reviewer measured the lane
-  without the joker, with the missed line's 10 s, as quicker than the whole B line, and
-  the cut at the steps at 30.2 s against 57.1 s for the city car). The east bypass forks 23 m before
-  the sand berm, runs round the berm's outside and north 25.5 m east of the hill's centre
-  line (the track's edge, the lane, two corners of 8 m radius and 1 m apart, and its
-  windrow and verge on the hill's side of the shoulder, so its shoulder's bank toes meet
-  the hill's), over a 2 m shoulder at the Test Yard ramp's 12 %
-  (`RAMP_GRADE`), and back onto the track at hill-frame 89 m, past the ruts; a link with
-  6 m corners joins it from the hill's foot. The moguls lane is a U on their left (out
-  56 m, along 28 m, 8 m corners). Where there is no room beside a station, a joker: a
-  lane off the track's edge, a 6 m corner (`JOKER_R`, the link's radius, inside the
-  largest turning circle, the saloon's 10.6 m), a run out, a hairpin of two such corners
-  with the station's line across its middle, the run back and a corner onto the track.
-  The mud chicane's joker leaves the wide run after the moguls on the right, runs 12 m
-  north (10 m between its corners, `MUD_JOKER_OUT`, about 22 m in all) and comes back to the
-  track's edge at the bend before the mud; its B line then runs round the bend's outside
-  and on as the clay lane on the chicane's right to an apron (6 by 5 m) inside the
-  hairpin: Table 2.3's clayey soil (38 % moisture) 5 cm deep over a firm base, as long
-  as the chicane. The log steps' B line is the lane on their left (each step reached by
-  a ramp at 12 % ending at its face, a 0.9 m blend to the steps' side; as long as the
-  steps), the log hairpin and the home straight, and a joker off the straight's left
-  edge 62 m before the line (`LOGS_JOKER_AT`) running 30 m east between its corners (`LOGS_JOKER_OUT`, about 40 m in all) and
-  back. The run-outs (56, 10, 30 m) were set by measurement to give every car at least
-  the margin with room to spare (`the_b_lines_are_slower` prints the table; the manual
-  has it): the closest are the 4x4 with the lever in on the mud chicane's (8.7 s; driven
-  harder, lanes at 12 m/s, clay at 6 and bends at 4 m/s², its B line took 35.1 s on a
-  4 m joker, a gate passed wide (45.1 s with its 10 s), and without that slip it would
-  be within 3 s of the A line's 34.4: the joker was lengthened from 4 to 10 m, and the
-  hardest run over eight paces now takes 39.6 s before its penalty) and on the log steps' (10.0 s). An A time counts only with no line missed (a
-  car missing the A line's gates does not drive it). The other B lines needed no
-  change: the bypass and the link cost the 4x4 with the lever in, the one car that
-  drives their A line, 20.7 and 11.5 s. (Those figures are from before the windrows and
-  the lap driver's bend-radius fix, below; the table now: closest the link, 7.1 s, then
-  the mud chicane's 11.3 s, all at least 3 s.) Each
-  time in that table is what the lap's clock would charge: the section's time with the
-  penalties of its cones down and lines missed, counted only where a timed run fed the
-  car's way comes to every station of the section (`counted`); a run that never comes
-  to one, a lane with its joker left out for one, gives no time. Which car crosses which
-  station is the game's own measurement (`scrub_loop_station_table`, ignored, slow: the
-  careful driver over each section on each line). A careful lap per car on the B lines
-  it needs (`a_fair_lap_for_every_car`) takes 3:44 to 4:49; whether a car should get
-  through soft ground could be judged by the cone-index method of off-road mobility (a
-  vehicle's cone index against the soil's rating cone index), a LEAD from memory, not
-  used for any figure here.
-- **The lap drivers** (`course_tests.rs`, `Pace`; scripted, not a car's best). The
-  careful driver (`CAREFUL`) gets every car round: 8 m/s at most, bends at 3 m/s², the
-  hill at 6 then 4 m/s, the ruts and the logs at 2, the moguls and the mud at a steady
-  pedal lifted above 4 m/s, lanes at 6, the clay at 4, the logs lane at 3. The competent
-  driver (`COMPETENT`) is the reference for the B lines: the 4x4 with the lever in over
-  each station's section, one speed changed at a time (`competent_pace_sweep`), each at
-  the quickest of the speeds tried at which it gets through with no cone down, a timed
-  run fed its way coming to every station with no line or gate missed, and never all
-  four wheels off the ground together for longer than `AIRBORNE` = 0.1 s (a choice: a
-  hop over a hump, not a flight; the moguls hop it for about 0.1 s at any speed that
-  gets it through). The result: the splash at 14 m/s, the berm 11, the hill 7 to the
-  stop box, 4 over the crest, 12 down the ruts, the camber 11, the moguls 8, the mud at
-  a full pedal lifted above 4 m/s, the hairpin 6, the log steps 2.5; the link 12, the
-  other lanes 6, the clay 4, the logs lane 6; between stations up to 14 m/s, bends at
-  3 m/s², slowing at 3 m/s², through every gear (up at 85 % of the limiter, down under
-  45 %). The lanes at 6: from 8 m/s the 4x4 ran more than 6 m wide out of the bypass's
-  8 m corners past the berm's line across it. The clay at 4: from 6 m/s it stuck or ran
-  wide past the joker. No mud speed tried gets it through the chicane clean at this
-  driver's approach (a gate or the station's line missed, or cones down; the careful
-  driver gets through with two cones down), so the mud's A time is the better of the
-  two with its penalties. The drivers follow a B line by its points a metre apart, as
-  the lap's. The log steps' speed is the car's own limit
-  (`the_log_steps_limit_the_competent_driver`): at 2.5 m/s a wheel stays down, at 3 m/s
-  all four leave the ground together for about a quarter of a second over the 25 cm
-  step. The other limits the brief names do not work there: the step is higher than the
-  4x4's ground clearance (about 180 mm), so its floor touches it at any speed, and a
-  wheel hangs off a step's edge at any speed. Bends at 3 m/s², not 4: at 4 the 4x4, its
-  centre differential locked, ran wide off the bend before the mud. Asked a speed of
-  5 m/s or more in the mud, it ran wide off that bend onto the B lane and into the scrub;
-  at 4 it got through, slower than at the steady pedal. These are a scripted driver's
-  choices, flagged as such; the times are regression bands, not what a car can do.
-  The drivers' bend speed, at most √(a R), took R from the change of heading between
-  the chords over four points either side; those chords' headings differ by the arc
-  between their middles, half the length used, so R came out twice the bend's and the
-  "3 m/s²" drivers cornered at about 6. Fixed (`lap_plan_at`): the competent driver ran
-  wide onto the windrows before the splash and into the camber, and the careful one
-  through the mud joker's U, before it; none touches one since (`windrow_touches`,
-  every car's careful lap and the competent 4x4 on every B line).
-- **Windrows** (`circuit.rs` `lay_rows`, `Row`; the owner's call over timing lines
-  against cuts across the land). Both edges of every way round (track, lanes, jokers)
-  carry a windrow, a rounded bank of loose dirt as a grader leaves beside a dirt track:
-  `ROW_H` 0.40 m high on a `ROW_W` 2.5 m base, a full cosine across (27° at its
-  steepest), `ROW_VERGE` 1 m out from the edge on flat land of the infield's ground, of
-  loose sandy loam 10 cm deep (`ROW_DEPTH`) under grass grip, drawn as loose dirt
-  (`Look::Windrow`, lighter than the track; it sounds as earth). ESTIMATES: club practice a few tens of centimetres high and 1 to
-  2 m wide (the owner's aerial photo the look reference, never copied); 0.30 m on 1.6 m
-  did not make the cuts lose (the 4x4 at 14 m/s jumped it), and 0.35-0.45 m on 2 m was
-  steep enough to trap a car running wide: 2.5 m, wider than the photo's, the owner
-  accepted. The verge: with none, the careful driver's wheels found the windrows of the
-  3 m lanes dozens of times a lap. Each frame records its two outer edges (`Row`, at its
-  nodes, every metre on a straight, the edge's height under it, falling evenly to the
-  land at the outer foot); laid at the end where no other piece, earlier windrow or the
-  place's edge lies, held `ROW_CLEAR` 4 m from where one does (at 1 m the roadster beached
-  on the tapered end before the mud joker's fork), rising over `ROW_TAPER` 2 m from an
-  end, carried on without a taper where the next frame's goes on. The bypass's shoulder
-  has its windrow built into its own frame on the hill's side (the hill's fill bank
-  meets the shoulder's, no room for a piece of its own), and none on the place's edge.
-  Cuts across the land (the 4x4 lever in, the competent pace on the track, the best of
-  6, 9 and 14 m/s straight across; `cuts_across_the_land`, ignored, `M7_TEST_NO_ROWS`
-  for before): start straight to the splash 17.0 s on the track, 13.7 across before,
-  18.6 now (stuck at 14 m/s); ruts' end to the camber 23.8, 26.0 before, 34.3 now; the
-  mud hairpin 23.6, 24.6, 24.5; the bypass's corners stuck across before and now. Three
-  still gain time, so they carry lines: the moguls lane (out 26.3 against 20.8 before,
-  24.8 now; back 18.6 against 14.2, 15.6) has a lane line 2 m into its far run and its
-  line 2 m before that run's end (`MOGUL_LANE_AT`), and the bypass's way back (20.6
-  against 15.4 before, 14.2 now down the hill's bank) a lane line for the ruts across its
-  leg back west (`cutting_the_b_lanes_is_missed`). Every car gets over a windrow running
-  off at 8 m/s turned 20 and 45° off the way, and back from the land from rest with a
-  25 m run-up, easing off the line under a quarter throttle to 3 m/s
-  (`windrows_are_crossed_and_climbed`; the cup hatchback on slicks only on that quarter
-  throttle, at 15 m not at all). Left astride the crest, its floor on it, the 4x4 and the
-  city car drive off and the roadster, the cup hatchback and the saloon stay beached, an
-  unloaded driven wheel spinning on its open differential (`a_car_left_on_a_windrow_gets_off`,
-  `BEACHED_ASTRIDE`; no careful run leaves a car there). Lined stretches run up to 493
-  m along one side (the home straight through the splash), so a car on the land can be
-  some 250 m from a gap along it (`windrow_gap_survey`). The owner's call on both: no
-  gaps, R brings the car back. From the land beyond a windrow R goes back to the line
-  the car was last on (A, or that B lane with its joker: `Runs::was_on`,
-  `Course::line_at`), not to the nearest way, which beside two close ways can be the
-  other: checked every 10 m along every way, either side, 2 m past the windrow's foot,
-  322 points, every spot on the way left and no further than R from that way puts the
-  car plus the step out, at most 44 m (`r_from_beyond_a_windrow_is_back_on_the_way`).
-- **The mud hairpin's loam** (3 cm, `HAIRPIN_LOAM`) is a course-design choice, picked so
-  every car gets round (at the hill's 10 cm no two-wheel-drive car turned it at full
-  lock, at 5 cm all but the cup hatchback on slicks did), not a figure of any car or
-  soil.
-- **Reset on the places** (`courses.rs` `Course::safe_spot`, `course_run.rs`). R on the
-  Scrub Loop or in the Test Yard (the input asks the timed run when the car is on one of
-  them; elsewhere R is the reset where the car is, as before) teleports the car, stopped
-  and facing the way round, to the nearest spot of the place's way: a point every metre
-  of the lap's and the B lines' centre lines, or of straight lines through the yard's
-  challenges' start points to the bay. A spot qualifies when it is firm (no soil layer
-  deeper than 6 cm: not the mud, the dry sand, the hill's 10 cm loam or the ruts' wet
-  loam; the clay lane's 5 cm and the hairpin's 3 cm count as firm, the margin keeping
-  every layer clear of the line; not 5 cm or more
-  below the land, as the splash's dip), level (every point within ±2.6 m along and ±1.2
-  m across within 15 cm of the middle; no step over 5 cm between points 5 cm apart within
-  5 m along), and at least 3 m from the cones (where they stand now), the posts (3 m
-  plus their radius) and the parked cars (plus 2.3 m); all choices. Each spot carries the
-  first step whose line is still ahead of it along its way (`tag_route`: an entry line
-  crossed brings that step up, a gate's, a stop box's far or a stop line, or its line
-  across a B line, puts the next one up); with a run going only spots not past the
+  holds a list of areas (`training::Area`, now with its own bounds and plain ground, or
+  the Scrub Loop's height field, `Area::with_field`): a query goes to the area holding
+  the point, else to the lot exactly as before.
+- **The Scrub Loop's ground** (`circuit.rs`, `field.rs`). One height field over the
+  whole place (`field::Field`): a lattice of 4 m blocks (`BLOCK`), each cut into n × n
+  cells (1 on the open land, 4 along a way and its windrows, so 1 m cells; 8 at the ford
+  and the whoops, 0.5 m; 16 at the ruts, 0.25 m), every cell two triangles split along
+  the same diagonal, as the training area's pieces are. Where a finer block meets a
+  coarser one, the finer block's nodes on the shared edge are set on the coarser edge's
+  line, so the surface has no step and the mesh no crack. The field's triangles are both
+  the ground the physics rolls on and the ground drawn, so the drawn ground is the driven
+  ground by construction (`the_drawn_ground_is_never_above_the_physics_ground`, for the
+  Test Yard's asphalt too; the view only cuts a triangle into smaller ones in its own
+  plane, for its colours). Why: the lap before was a turtle path of straight frames and
+  arcs on flat land at the lot's level, each frame a piece of its own meeting the land
+  at 0; rolling land under and between the ways cannot be built that way without seams,
+  and a field is one surface. Each cell carries a surface (`Surface`: its look, its
+  `Ground`, and the way it belongs to, if any: the lap's `"A"`, the Trial's `"trial"`, or
+  none for the land, the verges and the windrows). The ground has no step
+  (`ground_is_continuous`: between points 5 mm apart, along and across every way and over
+  the land, at most 1 cm), meets the lot's level at the bounds and in the gate
+  (`the_edges_meet_the_lot`).
+- **The ways** are smooth curves: a uniform cubic B-spline through hand-set points (x, z,
+  height, half width; `LAP`, 59 points, closed; `TRIAL`, 10, its ends set on the lap's
+  own line, `TRIAL_ENDS`), resampled every 0.5 m (`STEP`), the curvature smoothed over 8 m
+  either way; a third way, straight and with the gate's own ruled edges, runs from the
+  wall's gate to the home straight's edge. The curve passes near its points, not through
+  them, so no bend has a corner and no grade a kink. Every figure of the points is a
+  course-design choice. Measured on the lap's centre line (`the_lap_measures`): 1432.5 m;
+  heights −0.95 to 12.46 m; steepest 9.6 % (at 716 m, the climb); tightest bend 15.1 m
+  in radius (at 568 m, the hairpin; smoothed over 16 m); the nearest two legs 33.2 m
+  apart across the land (at 544 and 606 m); the Trial 143.3 m, up to 23.9 % up and 18.0 %
+  down.
+- **How the height is made** (`Geo::height`). Each point of the place is placed by the
+  nearest point of each way within 16 m (`SEARCH`): how far along, how far across, how far
+  beyond the edge. On the track the height is the way's own there, leaning into the bend
+  by its curvature times 1.6 (`BANK_GAIN`), at most 5 % (`BANK_MAX`), except on the
+  off-camber stretch of the drop (8 % the other way, `SIDEHILL`, 48 m), with the stretch's
+  own shape on it: the ford's dip (`FORD_D` 15 cm over 14 m), the whoops (`WHOOP_H` 13 cm
+  from trough to crest, `WHOOP_PITCH` 6 m, over 48 m, a sine set off a quarter of a
+  roller from edge to edge), the ruts (`LOOP_RUT_D` 5 cm, the training area's track and
+  bottoms, `RUT_WALL` 0.25 m walls, over 30 m). Past the edge the track's height carries
+  on across a verge (`ROW_VERGE` 1 m, ±0.35 m along) and under a windrow (a smooth hump,
+  16 t² (1 − t)² across its base), and from the windrow's inner foot over its base and
+  4 m more (`BLEND`) the ground goes over to the land's height, so the track runs in
+  shallow cuts and on low fills. Where two ways come near (the Trial's ends, the gate)
+  their heights are weighted by how near each is, and a windrow stands on neither's
+  track. Each way's edges, verges and windrows wander along it (`EDGE_VARY` 0.3 m;
+  choices, for the look), so no edge is ruled.
+- **The land** (`Geo::land`): the ways' own heights every 6 m spread by inverse
+  distance, so the land follows the ways (a hill under the climb, a hollow by the ford),
+  with two layers of swells on top (0.7 m either way over 38 m and 0.22 m over 13 m,
+  `SWELLS`), the spectators' bank (a ridge 1.8 m high and 16 m across at its foot east of
+  the home straight, `BANK_RIDGE`, `BANK_H`), falling to the lot's level (0) over the last
+  35 m inside the bounds (`EDGE_FADE`). Its dry ground gives way to the grass outside
+  between 10 and 46 m inside the bounds, wandering, over 9 m (`OUTLINE`, `outside`): the
+  place has no straight edge. All choices.
+- **The grounds** (`surfaces`). The track (the lap's, the Trial's and the berms' faces):
+  rigid, the scenes' gravel friction (`Cover::Gravel`, an estimate flagged there), as the
+  training area's yard. The land and the verges: loose gravel and soil over a firm bed
+  (`infield`: the sandy loam 5 cm deep, `INFIELD_DEPTH`, under the scrub's grip;
+  ESTIMATE, the owner's reading of a photo of such a track; the physics has no tabled
+  gravel soil, so the loam stands in). The windrows: loose sandy loam 10 cm deep under
+  grass grip (`ROW_DEPTH`, ESTIMATE: graded spoil, not compacted). The ford's bed: the
+  track's rigid gravel, drawn wet (ASSUMED: wet gravel as dry, no figure found). Thin
+  soft layers over a firm bed on the lap (choices): 3 cm of the wet loam for 22 m out of
+  the ford, 4 cm of dry sand round the bowl (72 m), the ruts' 5 cm of wet loam. On the
+  Trial: the training mud pit's mud, 15 cm over firm (`MUD_PIT_DEPTH`) in the bog (12 m),
+  and 10 cm of sandy loam over firm (`LOAM_DEPTH`) on the climb (22 m).
+- **Windrows and berms** (`Way::new`, `Geo::row`). Both edges of every way carry a
+  windrow, the low bank of loose dirt a grader leaves beside a dirt track: `ROW_H`
+  0.30 m high on a `ROW_W` 2.5 m base, the height varying along the way by 30 %
+  (`ROW_VARY`, for the look), its foot a verge out from the edge. ESTIMATE: club
+  motocross and grass-track practice puts them a few tens of centimetres high and 1 to
+  2 m wide; 0.40 m on 2.5 m was the size the lap before settled on (the owner accepted
+  it), lowered here by test (below). On the outside of a bend tighter than 45 m in radius
+  (`BERM_R`) the windrow grows into a berm, full from 24 m: 0.6 m high on a 6 m base, its
+  foot 0.2 m from the edge (`BERM_H`, `BERM_W`, `BERM_VERGE`; ESTIMATE of a worn
+  motocross berm), its face (where it is more than half a berm) packed gravel, rigid,
+  and part of the way. The windrows fade out within 6 m of the bounds (`ROW_FADE`) and
+  have no gaps: the owner's call on the lap before (R brings a car back).
+- **Stations** (`Circuit::new`). Eleven lines across the lap, each from 1 m past its left
+  edge to 1 m past its right, at (measured along the lap, `the_lap_measures`): start 0,
+  ford 148.0 m, esses 217.5, bowl 397.5, whoops 469.5, hairpin 575.0, climb 684.5,
+  hilltop 849.0, ruts 957.0, knoll 1099.5, last turn 1273.0; their start points (`--at
+  circuit-KEY`) 12 to 40 m before the line on the centre line, facing along (the start's
+  15 m). No station has an end line, a lane or a gate of cones: a station is one line,
+  with the wide line's `NEAR` 3.5 m at either end. Marked by a pair of small orange flags
+  on thin posts beside its ends, drawn only. The only line painted across the track is
+  the start/finish line, under a chequered banner on two steel posts (`POST_R` 0.15 m,
+  solid).
+- **The Trial** (`TRIAL`; choices). The one harder way: it leaves the lap before the
+  carousel, goes straight on where the lap bends round the knoll, and rejoins it before
+  the last turn: 143 m against the carousel's 230 m, 4.8 m wide. A bog of 12 m, a firm,
+  level landing of 8 m (the Trial's points rise all the way from the fork, so there is
+  no hollow at the climb's foot), the climb straight up the knoll's east face to its top
+  8.6 m up, and down the far side. The knoll's station line runs on across the Trial at
+  the knoll's top (`Station::alt`, with the same reach), so a lap by the Trial misses no
+  station (`a_lap_by_the_trial_misses_nothing`, `the_knolls_lines_are_pinned`). The rule:
+  it is quicker than the carousel for no car at the careful pace (asserted by
+  `the_trial_beside_the_carousel`).
+- **Choices made by test** (each measured on the game's own runs at the careful pace):
+  - the ruts' depth, 5 cm: at 8 cm the roadster, the saloon and the cup hatchback scraped
+    their floors; at 5 cm no car's floor touches;
+  - the whoops' height, 13 cm: at 16 cm the saloon's floor touched;
+  - the berm, 0.6 m on 6 m: the roadster beached on a berm of 0.9 m on 4 m;
+  - the windrows' height, 0.30 m: at 0.40 m the roadster stuck running off over one at
+    8 m/s, turned 20 and 45° off the way; the cup hatchback on slicks could not climb
+    back over one from the land in any way tried; and the 4x4 with the lever out and the
+    cup hatchback on road tyres stayed beached astride the crest
+    (`windrows_are_crossed_and_climbed`, `a_car_left_on_a_windrow_gets_off`);
+  - the carousel's way in eased and widened (half width 4.2 m at its narrowest point,
+    `LAP`): the bus ran wide of a tighter one;
+  - the Trial's landing: with the bog running to the climb's foot, R from a car stopped
+    on the climb went back 50.4 m, to before the bog; with the bog ending 8 m before the
+    climb, at most 12.5 m.
+- **What the cars do** (`loop_tests.rs`; a scripted driver, not a car's best). The
+  careful driver (`CAREFUL`, choices: 12 m/s at most, 3 m/s² across a bend of the radius
+  measured on the lap's line, slowing at 1.5 m/s², 5 m/s through the ford and the ruts, 6
+  over the whoops, 7 on the bowl's sand) holds its speed feathering the throttle against
+  wheelspin (`drive`: no more throttle once the fastest rim runs 10 % plus 0.5 m/s ahead
+  of the car; from the pull-away on the land, where the roadster moves off on 0.15 of
+  throttle and not on a quarter, and from the bus, whose inner rear wheel spun its tail
+  wide round the carousel at the training tests' 25 %). Every car's lap
+  (`a_fair_lap_for_every_car`, all of it asserted): no station missed, no penalty,
+  never off the way, the floor never touching, never all four wheels off the ground;
+  the most off the line
+  1.0 to 1.9 m:
+
+  | Car | Careful lap | The Trial | The carousel |
+  | --- | --- | --- | --- |
+  | hatchback 4x4, lever in | 2:27.8 | 28.9 s (+9.0 s) | 19.9 s |
+  | hatchback 4x4, lever out | 2:30.3 | 33.4 s (+13.5 s) | 19.9 s |
+  | roadster | 2:27.4 | stuck in the bog | 19.8 s |
+  | city car | 2:34.9 | stops on the climb | 20.6 s |
+  | cup hatchback, slicks | 2:25.6 | stuck in the bog | 19.8 s |
+  | cup hatchback, road tyres | 2:26.5 | 28.1 s (+8.3 s) | 19.9 s |
+  | saloon | 2:27.7 | stops on the climb | 19.9 s |
+  | bus | 2:30.6 | 30.8 s (+10.7 s) | 20.2 s |
+
+  The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
+  4 down; the Trial's and the carousel's times run from the fork to the join. Over the
+  Trial every car that gets through touches its floor (the cup hatchback on road tyres
+  for 1.46 s, the others for at most 0.2 s). Too fast into the bowl
+  (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10 and
+  12 m/s): at 10 m/s no car goes more than 2.3 m off its line or off the way; at 12 m/s
+  every car slides 4.0 to 5.5 m wide onto the berm, off the way for up to 1.9 s (the
+  bus), and comes back; none is left on it.
+- **Windrows driven** (`course_tests.rs`, all eight rows, beside the first straight of
+  the lap that is lined both sides, level within 3 %, clear of the ford, the whoops and
+  the ruts and with open land beside it: at 629 m, the windrow 0.33 m there; the place
+  is pinned in the test, so a move of it is reported). Running off
+  at 8 m/s turned 20 and 45° off the way, every car gets across in 2.5 to 4.8 s but one,
+  a MISS pinned in the test: the cup hatchback on slicks at 20° is turned back by the
+  windrow, slides across the track and stops astride the windrow on the other side.
+  Back from the land from rest, about 25 m from the windrow's foot, square on and at
+  45°, on 0.15 to full throttle (`windrows_are_crossed_and_climbed`): every car gets
+  back both ways, most on any throttle from a quarter up (0.15 is often too little; the
+  roadster at 45° only up to a quarter). Low cars scrape (the saloon with 65 kN on its
+  floor square on). Left astride a windrow's crest, its floor on it
+  (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
+  the city car get off in 2.6 to 3.7 s, the roadster in 27 s; the cup hatchback on
+  either tyres, the saloon and the bus stay beached. It goes by the place: before the
+  trees were moved back from the ways the test stood at 901 m (0.31 m), where the
+  roadster, the cup hatchback on slicks and the saloon stayed beached, the cup hatchback
+  on road tyres got off, and several cars only climbed back at 45° on a light throttle,
+  more throttle digging the driven wheels into the land's loose layer. The windrows'
+  crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
+  cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No
+  careful lap leaves a car on one; R brings it back.
+- **Cuts** (`cutting_across_the_land`). Every pair of the lap's legs that come within
+  80 m of each other across the land (more than 100 m apart along it), each way round:
+  the 4x4 with the lever in on the way at the careful pace and straight across the land
+  at 6, 9, 12 and 15 m/s where no station lies on the stretch cut off, at 6 and 12 m/s
+  where one does. Every cut lap either takes no less time than the lap on the way, with
+  its penalties, or misses a station whole and has no time; the cuts that got across all
+  missed a station, the rest stuck on the land or a windrow. No cut pays.
+- **What is solid** (`Circuit::solids`, appended to the lot's obstacles after every
+  earlier one, so their indices are kept). The start/finish posts, every tree's and
+  pine's trunk (a circle of 0.03 of its height plus 8 cm) and every rock (a circle of
+  0.4 of its width), the spectators' rail and the marshals' hut (boxes). Bushes are soft
+  (drawn only). The props stand on a 7 m lattice, moved about in their cells, thicker in
+  patches and in a loose belt along the land's outline, none on the bank and none nearer
+  a way than 3 m (a bush), 5 m (a rock) or 8 m (a tree) beyond a windrow's outer foot
+  (choices).
+- **The ford's water** is drawn only (`circuit_view::water`: a level sheet 15 cm over the
+  lowest of the ford's bed, cut at the water's edge on the ground's own triangles). The
+  tyres run on the bed. NOT MODELLED: water (no drag, buoyancy, wading depth, wave or
+  spray in the physics), so the ford drives as a dip.
+- **Reset on the places** (`courses.rs` `Course::safe_spot`, `firm_and_level`,
+  `course_run.rs`). R on the Scrub Loop or in the Test Yard (the input asks the timed
+  run when the car is on one of them; elsewhere R is the reset where the car is, as
+  before) teleports the car, stopped and facing the way round, to the nearest spot of the
+  place's way: a point every metre of the lap's and the Trial's centre lines, or of
+  straight lines through the yard's challenges' start points to the bay. A spot
+  qualifies when the whole car's footprint (±2.6 m along and ±1.2 m across, `LEVEL_HALF`,
+  every half metre) is firm (no soil layer deeper than 6 cm, `FIRM_DEPTH`: the loop's
+  thin layers, 3 to 5 cm, are firm, the Trial's 10 cm loam, the bog's mud and the
+  windrows' 10 cm are not; the margin keeps every layer clear of the line), level, no
+  step over 5 cm between points 5 cm apart within 5 m along (`STEP_RUN`, `STEP_MAX`),
+  and at least 3 m from the cones (where they stand now), the posts and, on the
+  Scrub Loop, the trees' trunks, the rocks, the rail and the hut (3 m plus their
+  radius; a box as the circle round it) and the parked cars (plus 2.3 m); all choices. Level depends on the place
+  (`Lie`). In the Test Yard (`Lie::Level`): every point of the footprint within 15 cm of
+  the spot's height, and not 5 cm or more below the place's level. On the Scrub Loop
+  (`Lie::Rolling`): the steady grade along through the footprint's ends at most 10 %
+  (`GRADE_MAX`), every point within 15 cm of that grade's plane, and not in a hollow
+  (`hollows`: more than 5 cm below the lower of the highest ground along the way within
+  15 m behind and within 15 m ahead, `DIP`, `HOLLOW_RUN`: the ford's bed, a whoop's
+  trough), where water would stand. The 10 % is measured: the steepest grade on the
+  loop's gravel on which the handbrake holds every car, facing up and facing down, the
+  foot off the brake (`the_handbrake_holds_every_car_where_r_puts_it`); facing down the
+  weakest is the bus, holding at 10.8 % and sliding at 11.9 %, then the 4x4 with the
+  lever out and the cup hatchback on road tyres, sliding from about 14.6 % (a rear
+  handbrake, its wheels unloaded facing downhill; the period's braking directive asks a
+  parking brake to hold the laden car on 18 %, which the model's handbrakes, their
+  linkage an estimate, do not all reach on gravel; the 10.8, 11.9 and 14.6 % were
+  measured by hand in a sweep on steeper grades that is not kept as a test, the test
+  named stands every car on the steepest spots R accepts, 9.6 % up and 9.8 % down). Each spot carries the first step
+  whose line is still ahead of it along its way (`tag_route`: an entry line crossed
+  brings that step up, a gate's, a stop box's far or a stop line, or a station's line
+  across the Trial, puts the next one up); with a run going only spots not past the
   run's step qualify, so R never carries the car past a line it has not crossed, and
-  pressing it again never moves it forward. The one exception: when the run's next
-  check is a station's end line, spots up to the next station's line qualify, and a car
-  put past the end has left the station (`Run::past_end`: a car stuck in the sand
-  berm's last metres goes out onto the hill's foot, not back before the whole berm).
-  Spots on the car's own line come first (`on_b_lane`: B lanes and jokers, or the
-  rest), any spot only if there is none: the reviewer found R on the log steps' A line
-  putting the car on their lane, beyond whose line the lap had no time
-  (`reset_on_the_log_steps_keeps_the_line`). No cap on the distance: the nearest spot
-  that qualifies wins (within a few metres on the track; tens on the hill, where the
-  spots on the climb and the crest are not level: 38.5 m at most, from the top of the
-  ruts back to the hill's foot, `reset_is_never_far_on_the_loop`, which allowed 30 m
-  while R could use the bypass beside them). The reset adds 5 s to the penalties
-  (the owner's figure) and is not a jump: the run goes on; a teleport is never a line
+  pressing it again never moves it forward. Spots on the car's own way count (the
+  surface's way under the car: the lap or the Trial; from the land beyond a windrow the
+  way it was last on, `Runs::was_on`, `Course::line_at`, forgotten after any other move).
+  In the Test Yard the nearest such spot wins, any spot if there is none. On the Scrub
+  Loop (rolling ground) it is the first such spot back along the car's way, counted
+  along the way from the way's spot nearest the car (round the lap the shorter way
+  round), and never more than 0.5 m ahead of that one (`R_AHEAD`, half the spots' 1 m
+  spacing; a choice), so within a metre of where the car was: R gives no ground, and
+  from the middle of the bog the firm far bank is not taken. There is no other spot to
+  fall back on: with none behind it on its own way the car is righted where it stands.
+  No cap on the distance back. An open way's two end spots take their hollow mark from
+  the spot next to them (they have ground on one side only). Measured with a run going (`r_along_the_lap_and_the_trial`: every 20 m
+  round the lap on its line and 2.5 m either side, every 10 m along the Trial, 232
+  stops): the car each time back on its way, on its line, at rest; the furthest back
+  32.5 m (on the Trial at 110 m, on the steep way down: back to the knoll's top), 13 m
+  on the lap (at 160 m, the ford), both held within 2 m by the test; the furthest ahead
+  0.5 m, and more than 1 m fails the test. From the land 2 m past a
+  windrow's outer foot, every 10 m along both ways and either side
+  (`r_from_beyond_a_windrow_is_back_on_the_way`, 293 points): every spot on the way
+  left, at most 35.2 m away (more than 37.2 m fails the test) and 3.8 m off the way's line. A car stuck in the bog (the
+  roadster, the cup hatchback on slicks) is put back 21 and 23 m, before the bog, on
+  firm ground, and makes way again (`a_car_stuck_in_the_bog_gets_out_with_r`). The reset adds 5 s to the penalties (the
+  owner's figure) and is not a jump: the run goes on; a teleport is never a line
   crossing (the run's last position is moved with the car).
 - **The Test Yard's ground.** Plain asphalt (the tyre's reference surface, 1.0) with two
   pieces: the wet pad and the 12 % ramp (square sides over 2 cm). The wet pad's friction
@@ -2226,7 +2242,7 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   apart where they would touch, with a leader line when moved; and a "you are here" dot
   where the reader stands. Faded, with patches where the paint has gone and grime
   streaks from the top (colours per vertex from noise; no image). Scenery only, as the
-  Scrub Loop's boards: the car passes through it. All opacities, colours and sizes
+  Scrub Loop's flags: the car passes through it. All opacities, colours and sizes
   chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
@@ -2266,42 +2282,61 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   `best_times.json` (data folder, through `store`, game runs only). The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
-- **Cost.** The two places' pieces are one mesh with the training area's, their flat
-  ground one indexed mesh with the area's (see "The ground's look"): on `medium` and
-  `high` about 326 000 triangles for the circuit (55 000 of them its flat land), about
-  77 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
-  983 000 on `medium` and `high`, 223 000 on `low` (`lot_scene_triangles`, an upper
-  bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
-  target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
-  the quality crosses to or from `low` (`world_key`) on a governor step; the cones are
-  drawn again where they are, the car, its marks and a run under way are not touched.
-  On `auto` the world waits one frame for the adapter's pick, so a machine that gets
-  `low` builds only the light lot. The build takes about 0.66 s for the fine lot and
-  0.18 s for the light one on the development machine: a step up from `low` is a hitch
-  of up to about 0.7 s there (longer on the slower machines that step down), a step down
-  to `low` about 0.2 s. A tick of the
-  4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
-  the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
-  ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case
-  is the 4x4 stuck flat out with every wheel spinning on the banked hairpin after the mud
-  chicane (`step_cost_stuck_in_the_mud`): 235 µs a tick on average, 509 µs at most, so 3.9
-  ms of physics in a frame of 16.7 ms at 60 frames a second, measured on the development
-  machine (an 18-core laptop) at a load average of about 9, when the hairpin was mud.
-  With the hairpin firm wet loam it measured 187 µs (peak 413, 3.1 ms a frame) and in
-  the mud chicane 37 µs (peak 96), at a load average of about 26: the hairpin's banks,
-  not the mud, make it dear. A second run of the same test
-  by the reviewer, on that machine while other builds loaded it heavily, measured 737 µs
-  a tick on average (12.3 ms of physics a frame); the first runs, under load averages of
-  65 to 73, measured 0.3 to 1 ms. Wall times on a shared machine: the figure of an
-  unloaded one is nearer the lower end. A tick dearer than 1 ms would not keep up with
-  real time: a frame runs the ticks its time asks for, at most 50 ms of them
-  (`MAX_CATCH_UP`), so the frame rate falls, and past that the game runs slower than real
-  time rather than spiralling.
-- **Limits.** No water. Past the places' bounds the land is the lot's outer grass (rigid,
-  flat) as before. Station boards and the start/finish banner are scenery only (the posts
-  are obstacles). A station's line is crossed either way (a car driving the loop
-  backwards is caught by the stations it then misses whole). The log hairpin's berm shows
-  faint jagged shading where it tapers in.
+- **Cost.** The Test Yard's pieces are one mesh with the training area's, its flat
+  ground one indexed mesh with the area's (see "The ground's look"): about 77 000
+  triangles on `medium` and `high`. The Scrub Loop's ground is its field's triangles cut
+  for their colours (`circuit_view::ground`: the open land's 4 m facets to under 2.9 m,
+  a way's own cells to a quarter of their size, verges and windrows as the physics has
+  them), what stands on it a mesh of its own (`circuit_view::build`): on `medium` and
+  `high` about 264 000 triangles of ground (the physics' field 115 000) and about 31 000
+  for the props, the bank's rail and hut, the start/finish gate and the flags
+  (`circuit_mesh_size` prints the current figures; the lap before drew 389 000 and
+  46 000); on `low` the ground as the physics has it and no bushes. The lot's whole
+  world as spawned (every mesh entity once) is about 950 000 triangles on `medium` and
+  `high` and 298 766 on `low` (`lot_scene_triangles`, an upper bound on one view's main
+  pass; `low`, the budget's preset, is held under its 300 000 target: 1 234 to spare).
+  One frame-rate bench on the loop
+  (`7m --bench 30 --car hatchback-4x4 --at circuit-hilltop`, quality `high`, 3200x1800
+  with 4x MSAA, on an M5 Pro, the autodrive wandering near the hilltop):
+  296 frames a second on average, the 1 % low 106, the 99th percentile frame 6.4 ms;
+  the main pass drew 653 000 triangles on average, 957 000 at most. The lot is rebuilt
+  when the quality crosses to or from `low` (`world_key`) on a governor step; the cones
+  are drawn again where they are, the car, its marks and a run under way are not
+  touched. On `auto` the world waits one frame for the adapter's pick, so a machine that
+  gets `low` builds only the light lot. The build takes about 0.66 s for the fine lot
+  and 0.18 s for the light one on the development machine: a step up from `low` is a
+  hitch of up to about 0.7 s there (longer on the slower machines that step down), a
+  step down to `low` about 0.2 s. (Those build times were measured before this lap;
+  not measured again.) A tick of the 4x4 with the lever in (`step_cost_on_the_courses`,
+  wall time, one thread, with the timed run) on the lot's asphalt and from the loop's
+  stations' start points: lot 91.0 µs, ford 100.3, bowl 95.2, whoops 93.1, climb 91.7,
+  ruts 93.8, knoll 93.6, the Trial's bog 107.8; on the same machine the lap before cost
+  97 to 105 µs at its stations, 164 at its ruts and 97 on the lot (wall times, noisy by
+  several µs). The worst case, a car stuck flat out with every wheel spinning, is now
+  measured in the Trial's bog (`step_cost_stuck_in_the_mud`); its figure for this lap
+  is not recorded here. On the lap before, on the banked hairpin after the mud chicane:
+  235 µs a tick on average, 509 µs at most (3.9 ms of physics in a frame of 16.7 ms at
+  60 frames a second), on the development machine (an 18-core laptop) at a load average
+  of about 9; the hairpin's banks, not the mud, made it dear. Wall times on a shared
+  machine: the figure of an unloaded one is nearer the lower end. A tick dearer than
+  1 ms would not keep up with real time: a frame runs the ticks its time asks for, at
+  most 50 ms of them (`MAX_CATCH_UP`), so the frame rate falls, and past that the game
+  runs slower than real time rather than spiralling.
+- **Limits and rough points.** No water: the ford is a dip with a sheet drawn over it.
+  Past the places' bounds the land is the lot's outer grass (rigid, flat) as before. The
+  station flags and the start/finish banner are scenery only (the posts are obstacles).
+  A station's line is crossed either way (a car driving the loop backwards is caught by
+  the stations it then misses whole). On the loose land a spinning wheel digs in: in
+  places a car pulls away there only on a light throttle, and a player on a full pedal
+  stands digging. Four cars at one place, three at another, stay beached astride a
+  windrow's crest and need R, and the cup hatchback on slicks run off at a shallow
+  angle ended astride the far windrow. The shape the field is cut from jumps by up to
+  about a centimetre on the inside of the tight bends (the nearest point of a way's 1 m
+  polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
+  centimetre off. No test drives the lap on a full throttle as a player might. The
+  scripted drivers' paces are choices, and their times are regression
+  bands, not what a car can do. The `low` preset's lot is 1 234 triangles under its
+  300 000 target: almost anything added to it needs room made first.
 
 ### The saloon as drawn
 
