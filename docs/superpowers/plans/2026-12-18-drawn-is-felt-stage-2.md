@@ -31,7 +31,7 @@
 3. Corners stay f64. Memory is reported after every task; storing corners more compactly is looked at again at stage 3 (the terrain), where the size lies.
 4. Minor roads are laid flush on the ground (the owner's answer of 2026-12-18, after pictures of both ways: "Lay them flush"): the strip is drawn on the ground's own triangles and the wheels feel the ground as today, so it adds no felt triangles. Tasks 1 to 4 are merged first as stage 2a; Task 5 follows on a fresh branch.
 5. A rail deck's top beyond the bed reports the paved surface (it is drawn as concrete; assumed, flagged).
-6. Rail viaducts of the `VIADUCT` kind count as decks where the track runs on them (`ground::rail_decks` leaves them out today, so the bed has bank sides there).
+6. Rail viaducts of the `VIADUCT` kind would count as decks where the track runs on them, but the scene has none: no `VIADUCT`-kind deck lies within 10 m of any railway point (they are the road viaducts), so `ground::rail_decks` rightly leaves them out. The test `no_track_on_a_viaduct` guards it: a rebake that puts track on one fails it.
 7. Platforms get a back and ends (ramps to the ground), shown in pictures before it is called done.
 
 ## Review Focus
@@ -77,9 +77,9 @@ impl Part { pub fn surface(self) -> Surface }   // Ballast for the bed; Pavement
 
 ### Task 3: Rail bridge and viaduct decks
 
-**Files:** `ground.rs` (source: `DeckFrame`; `rail_decks` includes `VIADUCT`-kind decks where every point of the track on them is within 3 m of the deck's axis, the rule of `tests/tusa.rs`), `structures_view.rs`, tests.
+**Files:** `ground.rs` (source: `DeckFrame`; the scene has no `VIADUCT`-kind deck carrying track, so `rail_decks` stays the girder, arch and street decks; `no_track_on_a_viaduct` guards it), `structures_view.rs`, tests.
 
-- [ ] The deck's top over its half width less the parapet, where it is above the bed's shoulder. Tests: `plan_view_is_the_models` extended to every street under a rail deck; the deck's top felt beyond the shoulders; the bed's bank sides gone on `VIADUCT`-kind rail decks (list the places and the triangles removed: this changes stage 1's set, intended).
+- [ ] The deck's top over its half width less the parapet, where it is above the bed's shoulder. Tests: `plan_view_is_the_models` extended to every street under a rail deck; the deck's top felt beyond the shoulders; no `VIADUCT`-kind deck within 10 m of the track (`no_track_on_a_viaduct`: none on the scene, so no bank sides to remove).
 - [ ] Pictures, survey row, cost, memory.
 
 ### Task 4: The earth behind walls joins the set, its rule unchanged

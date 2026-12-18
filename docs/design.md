@@ -3048,8 +3048,11 @@ reach of the side roads).
   asphalt's edge as baked) are triangles of the same set, built per chunk on first use
   and felt by the same rule; the picture draws those triangles from the same chunk
   (`road_view::ground_set`, coloured by the face the set records, `Part::Kerb`:
-  kerbstones 0.15 m wide along both edges, paving between, the ramps). Before, the
-  slab was drawn only and a wheel on it sank to the model's pavement under it.
+  kerbstones 0.15 m wide along both edges, paving between, the ramps; the paving shaded
+  per 2 m segment by the key of the old picture, its segment and the kerb's first point,
+  so the colours are main's: the chunk records which kerb segment each run of its
+  triangles is of, `GroundChunk::kerb_source`). Before, the slab was drawn only and a
+  wheel on it sank to the model's pavement under it.
   - *Shape.* The top is the record's (linear along each segment; the paving's quad is
     split about its middle so that on a bend its top stays within 0.2 mm of that,
     measured, where two triangles left up to 1 mm). Both sides are ramps 1 cm wide
@@ -3131,7 +3134,15 @@ reach of the side roads).
     the platform's: assumed, the tracks at a station run at one level), that part is cut
     as a kerb is at the asphalt. It happens once: at the western end of the platform at
     (3348 to 3380, 251), where a second track runs in beside it, along 16 segments, 21.4 m2
-    left out; the nearest corner to another track's centre line is then 2.5999 m.
+    left out; the nearest corner to another track's centre line is then 2.5999 m. A line
+    that continues the platform's own track end to end (an end within 1 mm of one of its
+    ends, running on in its direction within 8 degrees) is that track, not another, and
+    does not cut it (`a_track_continuing_end_to_end_is_the_platforms_own`, on hand-made
+    lines; none meets a platform's track so on the scene).
+  - *Roads.* No platform lies on a road: at 272 084 points on the platforms' triangles no
+    road's asphalt and no level crossing's road is within 0.6 m of the platform's height
+    (`no_platform_on_a_road_or_a_crossing`; the nearest crossing is 4.2 km away), so a
+    platform needs neither the kerbs' cut at the asphalt nor the bed's at a crossing.
   - *Measured.* `a_platforms_top_is_felt`: 7 891 points within 0.01 mm of the top, 146
     left out by the cut. `a_roadster_settles_on_a_platform`: on each platform, four wheels
     on its top within 1 cm. `no_platform_stands_on_a_structure`: under 7 104 points the
@@ -3149,7 +3160,8 @@ reach of the side roads).
     one chunk (the cut one: its cut's edges are found by halving).
 - **Rail bridge decks' tops are felt (`ground::deck_tris`, stage 2 of *drawn is felt*).**
   The 16 railway decks (4 plate girder, 9 masonry arch, 3 street decks; no road viaduct of
-  the scenery lies within 10 m of the track, so none carries one) have their top between
+  the scenery lies within 10 m of the track, so none carries one: the nearest is 317 m
+  away, `no_track_on_a_viaduct`) have their top between
   the parapets (0.35 m in from each edge, the picture's parapet, kept) in the set, flat
   across at the formation level, two triangles per point of the deck's line, laid as the
   picture laid them (`DeckFrame::edge`, a skewed deck's ends along its abutments), drawn
@@ -3177,6 +3189,18 @@ reach of the side roads).
     same bits; 489 points where the deck's top is within 0.6 m of the ground under it (its
     ends, and the street deck whose formation stands 4 to 50 cm over the ground at its
     ends) are where a wheel meets the deck's end as a step, as at any slab of the set.
+  - *Open limit: off a deck's end.* A deck's top ends square to its line (along the
+    abutment on a skewed deck) with no ramp. Past the end the bed's shoulder goes on under
+    the deck's top: a wheel between 2.16 and 2.6 m from the centre line steps down at most
+    0.30 m (the shoulder's foot; at (-6929.5, -234.6)). Beyond 2.6 m it leaves the deck
+    over the bank's side, a vertical face down to the ground along the whole embankment,
+    and drops to the ground beside the embankment: up to 4.63 m (at (-12628.0, -1244.5)).
+    On the three street decks, whose line lies up to 1.2 m off the track's, the deck's
+    2.16 to 2.6 m band reaches past the track's shoulders: up to 3.83 m there (at
+    (10109.8, 1365.4)). On the four skewed decks the bank's side starts 5 cm past the
+    deck's square end, so at the acute corner it leaves a gap up to 2.97 m long past the
+    drawn end (at (-6953.7, -248.4)). The abutments are drawn, not felt (solids wait for
+    stage 5). `the_step_off_a_decks_end` records the largest steps and gap.
   - *The set's other triangles unchanged.* Every chunk's other triangles (bed, kerbs, platforms) are the same
     bits, in the same order, as before the decks (682 515, one hash); `roads_feel_as_before`
     and `plan_view_is_the_models` pass as they did.

@@ -63,14 +63,34 @@ fn bits(p: &[[f64; 3]; 3]) -> [u64; 9] {
 
 /// The chunks' sets are the same bits whatever order they are built in and on whichever
 /// thread: two terrains, one built in order on this thread, the other in reverse from two
-/// threads at once (each asking for every chunk, so that both race for each one).
+/// threads at once (each asking for every chunk, so that both race for each one); among the
+/// chunks compared, one holding each part of the set (kerb, platform, deck, earth, wall top).
 #[test]
 fn chunks_are_the_same_however_built() {
     let Some((scene, t)) = scene() else { return };
     let keys = t.ground_sets().keys();
     assert!(keys.len() > 50, "{} chunks hold track", keys.len());
-    // (every 7th, to keep it short; reversed and interleaved in the other)
-    let pick: Vec<Key> = keys.iter().copied().step_by(7).collect();
+    // (every 7th, to keep it short, and the first holding each part of the set; reversed
+    // and interleaved in the other)
+    let mut pick: Vec<Key> = keys.iter().copied().step_by(7).collect();
+    let holds = |k: Key, f: &dyn Fn(Part) -> bool| {
+        t.ground_chunk(k)
+            .is_some_and(|c| c.tris().iter().any(|g| f(g.part)))
+    };
+    let kinds: [(&str, &dyn Fn(Part) -> bool); 5] = [
+        ("a kerb", &|p| matches!(p, Part::Kerb(_))),
+        ("a platform", &|p| matches!(p, Part::Platform(_))),
+        ("a deck", &|p| matches!(p, Part::Deck { .. })),
+        ("the earth behind a wall", &|p| p == Part::Fill),
+        ("a wall's top", &|p| p == Part::WallTop),
+    ];
+    for (_, f) in &kinds {
+        if !pick.iter().any(|&k| holds(k, *f)) {
+            if let Some(&k) = keys.iter().find(|&&k| holds(k, *f)) {
+                pick.push(k);
+            }
+        }
+    }
     let t2 = SceneTerrain::new(scene);
     std::thread::scope(|s| {
         for _ in 0..2 {
@@ -89,15 +109,13 @@ fn chunks_are_the_same_however_built() {
             });
         }
     });
-    // (the earth behind walls is among them)
-    let fill = pick
-        .iter()
-        .filter(|&&k| {
-            t.ground_chunk(k)
-                .is_some_and(|c| c.tris().iter().any(|g| g.part == Part::Fill))
-        })
-        .count();
-    assert!(fill > 0, "no chunk picked holds the earth behind a wall");
+    // (every part of the set is among them)
+    for (name, f) in &kinds {
+        assert!(
+            pick.iter().any(|&k| holds(k, *f)),
+            "no chunk picked holds {name}"
+        );
+    }
     for &k in &pick {
         let (a, b) = (
             t.ground_chunk(k).expect("chunk"),
@@ -1518,18 +1536,50 @@ fn platform_span(p: &m7_scene::ground::Platform) -> (f64, f64) {
     (p.side * PLATFORM_EDGE, p.side * PLATFORM_BACK)
 }
 
+/// How far (x, z) lies in plan from the centre line of a railway line other than `own` whose
+/// formation there is within 2 m of `f` (the tracks at a station run at one level), from
+/// the scene's lines themselves; infinite if none.
+fn other_track(scene: &Scene, own: usize, x: f64, z: f64, f: f64) -> f64 {
+    let mut best = f64::INFINITY;
+    for (li, l) in scene.railway.iter().enumerate() {
+        if li == own {
+            continue;
+        }
+        for w in l.pts.windows(2) {
+            let d = [w[1][0] - w[0][0], w[1][2] - w[0][2]];
+            let dd = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+            let u = (((x - w[0][0]) * d[0] + (z - w[0][2]) * d[1]) / dd).clamp(0.0, 1.0);
+            let e = (x - w[0][0] - u * d[0]).hypot(z - w[0][2] - u * d[1]);
+            if e < best && (w[0][1] + u * (w[1][1] - w[0][1]) - f).abs() < 2.0 {
+                best = e;
+            }
+        }
+    }
+    best
+}
+
 /// A platform's top is felt: along every platform every 0.25 m, 5 cm inside its edge and its
 /// back and in its middle, the set's top is the formation + `PLATFORM_TOP` (linear along
 /// each segment) within 1 mm, and what is felt there is at least that (the model's own
-/// ground may stand over it: counted). Points where the platform is cut over another
-/// track's bed (and its ramp, `FACE` more) are left out: at most 150 (146 measured, a
-/// regression band), each by a cut.
+/// ground may stand over it: counted). Points over another track's bed, judged from the
+/// scene's lines (`other_track`: within `SHOULDER_HALF` of another line's centre line at the
+/// platform's level, and the platform's ramp there, `FACE` more), are left out: at most 150
+/// (146 measured, a regression band), all at the one place measured (x 3347.6 to 3378.5, z
+/// 255.3 to 255.7: where a second track runs in beside a platform at its western end, the
+/// platform's track from (3379.7, 251.0)), and where they lie more than 1 cm inside another
+/// track's bed no platform is felt at all.
 #[test]
 fn a_platforms_top_is_felt() {
     let Some((scene, t)) = scene() else { return };
     let ps = t.ground_sets().platforms();
     assert!(!ps.is_empty(), "no platform");
     let (mut n, mut over, mut worst, mut cut) = (0usize, 0usize, 0.0f64, 0usize);
+    let mut cut_box = [
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
     for p in ps {
         let (e, b) = platform_span(p);
         let (pts, top) = p.points();
@@ -1545,8 +1595,22 @@ fn a_platforms_top_is_felt() {
                 assert!((y - yl - PLATFORM_TOP).abs() < 1e-9);
                 for o in [e + p.side * 0.05, 0.5 * (e + b), b - p.side * 0.05] {
                     let q = platform_at(p, k, f, o);
-                    if p.near_other_bed(q[0], q[1], y, SHOULDER_HALF + FACE + 0.001) {
+                    let e = other_track(scene, p.line, q[0], q[1], y - PLATFORM_TOP);
+                    if e < SHOULDER_HALF + FACE + 0.001 {
+                        if e < SHOULDER_HALF - 0.01 {
+                            let g = t.set_top(q[0], q[1], y + 0.3);
+                            assert!(
+                                !g.is_some_and(|g| matches!(g.1, Part::Platform(_))),
+                                "a platform over another track's bed at {q:?}"
+                            );
+                        }
                         cut += 1;
+                        cut_box = [
+                            cut_box[0].min(q[0]),
+                            cut_box[1].max(q[0]),
+                            cut_box[2].min(q[1]),
+                            cut_box[3].max(q[1]),
+                        ];
                         continue;
                     }
                     let g = t
@@ -1569,11 +1633,19 @@ fn a_platforms_top_is_felt() {
         }
     }
     println!(
-        "{} platforms: {n} points on their tops within {worst:.5} m of the top; {over} where the model's ground stands over it; {cut} left out where a platform is cut over another track's bed",
-        ps.len()
+        "{} platforms: {n} points on their tops within {worst:.5} m of the top; {over} where the model's ground stands over it; {cut} left out where a platform is cut over another track's bed, x {:.1} to {:.1}, z {:.1} to {:.1}",
+        ps.len(),
+        cut_box[0],
+        cut_box[1],
+        cut_box[2],
+        cut_box[3]
     );
     assert!(n > 1_000, "{n}");
-    assert!(cut <= 150, "{cut} left out");
+    assert!(cut > 0 && cut <= 150, "{cut} left out");
+    assert!(
+        cut_box[0] >= 3347.0 && cut_box[1] <= 3380.0 && cut_box[2] >= 255.0 && cut_box[3] <= 256.0,
+        "points left out beyond the one place: {cut_box:?}"
+    );
 }
 
 /// The bed beside a platform is the bed as it was: along every platform's track every
@@ -1725,8 +1797,32 @@ fn no_platform_over_another_track() {
             );
         }
     }
+    // (a line whose end meets an end of a platform's own (1 mm): the same track in another
+    // record, which must not cut it, `a_track_continuing_end_to_end_is_the_platforms_own`)
+    let ends = |v: &[[f64; 3]]| [v[0], v[v.len() - 1]];
+    let meeting = sets
+        .platforms()
+        .iter()
+        .map(|p| {
+            let own = &scene.railway[p.line].pts;
+            scene
+                .railway
+                .iter()
+                .enumerate()
+                .filter(|(li, o)| {
+                    *li != p.line
+                        && o.pts.len() >= 2
+                        && ends(own).iter().any(|a| {
+                            ends(&o.pts)
+                                .iter()
+                                .any(|b| (a[0] - b[0]).hypot(a[2] - b[2]) < 1e-3)
+                        })
+                })
+                .count()
+        })
+        .sum::<usize>();
     println!(
-        "{n} platform corners: the nearest to another track's centre line {:.4} m (line {} at ({:.1}, {:.1}))",
+        "{n} platform corners: the nearest to another track's centre line {:.4} m (line {} at ({:.1}, {:.1})); {meeting} lines meet a platform's own end to end",
         nearest.0, nearest.2, nearest.1[0], nearest.1[2]
     );
     assert!(
@@ -1853,29 +1949,63 @@ fn in_tris(tris: &[([[f64; 3]; 3], Part)], q: [f64; 2]) -> Option<f64> {
     })
 }
 
+/// The points `a_decks_top_is_felt` leaves out under another track's bed beyond the
+/// shoulders on a deck that carries two (631 measured) and those decks' first points (the
+/// 13 m street deck of two tracks, the 4.6 m arch); over the shoulder's strip, the points
+/// under a bed (1 620 measured) and their decks' first points: the three street decks,
+/// whose line lies up to 1.2 m off the track's so that the track's own ballast stands over
+/// part of the strip, the arch of two tracks, and the curved arch at (-6931, -238), where at
+/// the strip's inner edge (2.165 m) the drawn top lies 4 to 5 mm under the line's level and
+/// the shoulder up to 4 mm over it (13 points). Regression bands: the measured counts.
+const BED_ON_DECKS: (usize, &[[i64; 2]], usize, &[[i64; 2]]) = (
+    631,
+    &[[10681, 1397], [-10598, -1487]],
+    1_620,
+    &[
+        [-10598, -1487],
+        [-6931, -238],
+        [10007, 1249],
+        [10099, 1350],
+        [10681, 1397],
+    ],
+);
+
+/// Where the bed's shoulder comes down to the formation (`BALLAST_TOP` at `BALLAST_HALF`
+/// to `SHOULDER_FOOT` at `SHOULDER_HALF`, linear) [m]: past it a deck's top is over the
+/// shoulder.
+const SHOULDER_AT_FORMATION: f64 = 1.5 + (2.6 - 1.5) * 0.45 / 0.75;
+
 /// Every railway bridge deck's top beyond the bed's shoulders is felt, at the formation,
-/// paved: along each deck every 0.25 m (its ends 1 mm in), across from just past the
-/// shoulders' foot and their ramp (`SHOULDER_HALF` + `FACE` + 1 cm) to 1 cm short of the
-/// parapets (`PARAPET`), the set's top under 0.3 m over the formation is the segment's
-/// drawn top (1 mm; that within 5 mm of the line's formation), a `Part::Deck`, the level felt is not under it, and the surface is the paved
-/// cover's where the deck is what is felt. Printed: the decks with no top beyond the
-/// shoulders, where the model's own level stands over the deck's top, and the points under
-/// another track's bed on a deck that carries two (left out).
+/// paved: along each deck every 0.25 m (its ends 1 mm in), across from 5 mm past where the
+/// shoulder comes down to the formation (`SHOULDER_AT_FORMATION`, 2.16 m: from there the
+/// deck stands over the shoulder, its foot and its ramp) to 1 cm short of the parapets
+/// (`PARAPET`), the set's top under 0.3 m over the formation is the segment's drawn top (1
+/// mm; that within 5 mm of the line's formation, 1 cm over the shoulder, where the drawn
+/// quad's diagonal leaves a curved deck's level most), a `Part::Deck`, the level felt is not
+/// under it, and the surface is the paved cover's where the deck is what is felt. The
+/// twelve 3.0 m decks have only 2.16 to 2.64 m of it each side (a 0.49 m strip). Five points
+/// across beyond the shoulders' foot and its ramp (`SHOULDER_HALF` + `FACE` + 1 cm), five
+/// over the shoulder. Printed: where the model's own level stands over the deck's top. Left
+/// out, bounded by count and place: the points under a bed (`BED_ON_DECKS`).
 #[test]
 fn a_decks_top_is_felt() {
     let Some((_, t)) = scene() else { return };
     let decks = t.ground_sets().deck_records();
     assert!(!decks.is_empty(), "no rail deck");
-    let (mut n, mut over, mut worst, mut narrow, mut bed) =
-        (0usize, 0usize, 0.0f64, 0usize, 0usize);
+    let (mut n, mut over, mut worst, mut bed) = (0usize, 0usize, 0.0f64, 0usize);
     let mut off = 0usize;
-    let lo = SHOULDER_HALF + FACE + 0.01;
-    for sc in decks {
+    let lo = SHOULDER_AT_FORMATION + 0.005;
+    let (mut three, mut strip, mut level_off) = (0usize, 0usize, 0.0f64);
+    let mut bed_on: std::collections::BTreeMap<usize, (usize, [f64; 3])> = Default::default();
+    let (mut bed_in, mut bed_in_on) = (0usize, std::collections::BTreeSet::new());
+    for (di, sc) in decks.iter().enumerate() {
         let hi = sc.half - PARAPET - 0.01;
-        if hi <= lo {
-            narrow += 1;
-            continue;
-        }
+        assert!(
+            hi > lo,
+            "a deck {:.2} m wide with no top past the shoulders",
+            2.0 * sc.half
+        );
+        three += (sc.half == 3.0) as usize;
         let df = DeckFrame::new(sc).expect("a deck's frame");
         for i in 0..sc.pts.len() - 1 {
             // (this segment's top and its neighbours': at an offset on a curved deck the
@@ -1892,9 +2022,21 @@ fn a_decks_top_is_felt() {
             let m = (len / 0.25).ceil().max(1.0) as usize;
             for j in 0..=m {
                 let f = (j as f64 / m as f64).clamp(1e-3 / len, 1.0 - 1e-3 / len);
-                for k in 0..=4 {
+                // (beyond the shoulders' foot and its ramp as before, five across; over the
+                // shoulder five more)
+                let old = SHOULDER_HALF + FACE + 0.01;
+                let inner_hi = old.min(hi) - 0.005;
+                for k in 0..10 {
+                    let across = if k < 5 {
+                        if hi <= old {
+                            continue;
+                        }
+                        old + (hi - old) * k as f64 / 4.0
+                    } else {
+                        lo + (inner_hi - lo) * (k - 5) as f64 / 4.0
+                    };
                     for sd in [-1.0, 1.0] {
-                        let s = sd * (lo + (hi - lo) * k as f64 / 4.0);
+                        let s = sd * across;
                         let (q, yc) = df.edge(s, l0 + f * (l1 - l0));
                         // (the drawn top's height there: the segment's two flat triangles;
                         // on a curved or skewed deck the line's own level `yc` differs from
@@ -1903,14 +2045,32 @@ fn a_decks_top_is_felt() {
                             off += 1;
                             continue;
                         };
-                        assert!((y - yc).abs() < 0.005, "{y} {yc} at {q:?}");
+                        // (the two triangles' diagonal cuts the curved quad: off the line's
+                        // level most in the deck's middle; within 5 mm beyond the shoulders'
+                        // foot, 1 cm over the shoulder; the felt top is checked against the
+                        // drawn one, to 1 mm, below)
+                        let inner = k >= 5;
+                        let tol = if inner { 0.01 } else { 0.005 };
+                        assert!((y - yc).abs() < tol, "{y} {yc} at {q:?}");
+                        level_off = level_off.max((y - yc).abs() * inner as u8 as f64);
                         // (another track's bed on a deck wide enough for two: counted)
                         if t.set_top(q[0], q[1], y + 0.05 + 0.6)
                             .is_some_and(|g| !matches!(g.1, Part::Deck { .. }))
                         {
-                            bed += 1;
+                            if inner {
+                                bed_in += 1;
+                                bed_in_on.insert([
+                                    sc.pts[0][0].round() as i64,
+                                    sc.pts[0][2].round() as i64,
+                                ]);
+                            } else {
+                                bed += 1;
+                                let e = bed_on.entry(di).or_insert((0, sc.pts[0]));
+                                e.0 += 1;
+                            }
                             continue;
                         }
+                        strip += inner as usize;
                         let g = t
                             .set_top(q[0], q[1], y + 0.3)
                             .unwrap_or_else(|| panic!("no deck under its top at {q:?}"));
@@ -1940,19 +2100,49 @@ fn a_decks_top_is_felt() {
             }
         }
     }
+    let places: Vec<(usize, [i64; 2])> = bed_on
+        .values()
+        .map(|(c, p)| (*c, [p[0].round() as i64, p[2].round() as i64]))
+        .collect();
     println!(
-        "{} rail decks ({narrow} with no top beyond the shoulders): {n} points on their tops within {worst:.5} m; {over} where the model's level stands over it; {bed} under another track's bed on the deck; {off} off the deck's top (its ends' corners)",
-        decks.len()
+        "{} rail decks ({three} of them 3.0 m): {n} points on their tops within {worst:.5} m ({strip} over the shoulder, {SHOULDER_AT_FORMATION:.3} to {:.2} m out, the drawn top there within {level_off:.4} m of the line's level); {over} where the model's level stands over it; {bed} under another track's bed on the deck, on the decks starting at {places:?}; over the shoulder {bed_in} under a bed (the track's own on a street deck whose line lies off it, or another's), on the decks starting at {bed_in_on:?}; {off} off the deck's top (its ends' corners)",
+        decks.len(),
+        SHOULDER_HALF + FACE + 0.01
     );
     assert!(n > 1_000, "{n}");
     assert_eq!(off, 0, "points off the deck's top");
+    assert_eq!(three, 12, "3.0 m decks");
+    assert!(strip > 1_000, "{strip} points over the shoulder");
+    assert!(
+        bed <= BED_ON_DECKS.0,
+        "{bed} points under another track's bed"
+    );
+    assert!(
+        bed_in <= BED_ON_DECKS.2,
+        "{bed_in} points over the shoulder under a bed"
+    );
+    assert_eq!(
+        bed_in_on.into_iter().collect::<Vec<_>>(),
+        BED_ON_DECKS.3,
+        "the decks with a bed over the shoulder's strip"
+    );
+    assert_eq!(
+        places.iter().map(|p| p.1).collect::<Vec<_>>(),
+        BED_ON_DECKS.1,
+        "the decks carrying another track's bed"
+    );
 }
+
+/// The points under the decks `a_deck_is_never_felt_from_below` leaves out, where a deck's
+/// top is within 0.6 m of the level under it: 489 measured, the band.
+const NEAR_UNDER_DECKS: usize = 489;
 
 /// A deck's top is never felt from below: over each deck's plan (every 0.5 m along, every
 /// 0.5 m across between the parapets), from the model's level there (the road or ground
 /// under the bridge) where the deck's top stands more than `LEVEL_MARGIN` (0.6 m) over it,
 /// the level felt is the one the set gave without the decks (the chunk's other parts), the
-/// same bits. Printed: the points where the deck's top is within the margin of the level
+/// same bits; at least one such point is on a road (1 071 measured). Left out, bounded
+/// (`NEAR_UNDER_DECKS`): the points where the deck's top is within the margin of the level
 /// under it (where the deck lies on the ground, or the ground rises to it at its ends).
 #[test]
 fn a_deck_is_never_felt_from_below() {
@@ -2009,11 +2199,14 @@ fn a_deck_is_never_felt_from_below() {
         "{n} points under the rail decks felt as without them ({roads} on a road); {near} where the deck's top is within 0.6 m of the level under it, left out"
     );
     assert!(n > 1_000, "{n}");
+    assert!(roads > 0, "no point under a deck on a road");
+    assert!(near <= NEAR_UNDER_DECKS, "{near} left out");
 }
 
 /// Every rail deck segment's top is in the set of every chunk it reaches, drawn from one
 /// (`own`: the chunk its first corner is in), and every corner of it is in a cell the coarse
-/// map marks. Its corners are `deck_quad`'s, flat across, `PARAPET` inside the deck's edges.
+/// map marks. (Where its corners lie is checked by what is felt there:
+/// `a_decks_top_is_felt`.)
 #[test]
 fn every_deck_in_every_chunk_it_reaches() {
     let Some((_, t)) = scene() else { return };
@@ -2031,14 +2224,11 @@ fn every_deck_in_every_chunk_it_reaches() {
     }
     let (mut n, mut buf) = (0usize, Vec::new());
     for sc in sets.deck_records() {
-        let df = DeckFrame::new(sc).expect("a deck's frame");
         for i in 0..sc.pts.len() - 1 {
             buf.clear();
             m7_scene::ground::deck_tris(sc, i, &mut buf);
             assert_eq!(buf.len(), 2, "a deck segment's top");
             let start = key_of(buf[0].0[0][0], buf[0].0[0][2]);
-            let (a, ya) = df.edge(sc.half - PARAPET, df.lam(i));
-            assert_eq!([a[0], ya, a[1]], buf[0].0[0], "a deck's corner");
             for (p, _) in &buf {
                 n += 1;
                 assert!(per[&start].contains(&bits(p)));
@@ -2051,6 +2241,231 @@ fn every_deck_in_every_chunk_it_reaches() {
     }
     assert_eq!(own, n, "deck triangles drawn from some chunk against made");
     println!("{n} deck triangles of {} decks", sets.deck_records().len());
+}
+
+/// No track runs on a concrete viaduct (`scenery::VIADUCT`: the road viaducts, whose deck
+/// is not in the set): no railway point within 10 m in plan of any viaduct's centre line, so
+/// that a rebake putting track on one fails here.
+#[test]
+fn no_track_on_a_viaduct() {
+    let Some((scene, _)) = scene() else { return };
+    let (mut n, mut nearest) = (0usize, (f64::INFINITY, [0.0; 2]));
+    for v in scene
+        .scenery
+        .iter()
+        .filter(|s| s.kind == m7_scene::format::scenery::VIADUCT)
+    {
+        n += 1;
+        for w in v.pts.windows(2) {
+            let d = [w[1][0] - w[0][0], w[1][2] - w[0][2]];
+            let dd = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+            for l in &scene.railway {
+                for q in &l.pts {
+                    let u =
+                        (((q[0] - w[0][0]) * d[0] + (q[2] - w[0][2]) * d[1]) / dd).clamp(0.0, 1.0);
+                    let e = (q[0] - w[0][0] - u * d[0]).hypot(q[2] - w[0][2] - u * d[1]);
+                    if e < nearest.0 {
+                        nearest = (e, [q[0], q[2]]);
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{n} viaducts: the nearest railway point {:.1} m from one's centre line, at ({:.1}, {:.1})",
+        nearest.0, nearest.1[0], nearest.1[1]
+    );
+    assert!(n > 0, "no viaduct");
+    assert!(nearest.0 > 10.0, "track on a viaduct at {:?}", nearest.1);
+}
+
+/// The step a wheel meets rolling off a rail deck's end beside the track: at each end of
+/// every deck, across from where the deck stands over the shoulder (`SHOULDER_AT_FORMATION`)
+/// to the shoulders' foot (`SHOULDER_HALF`) and from there to 1 cm short of the parapets,
+/// every 5 cm each side of the deck's line, the deck's top at the end less the level felt
+/// 1 cm and 5 cm past it (asked at the deck's top + 5 cm). The ends are as drawn: a skewed
+/// deck's along its abutments. Recorded apart: the decks whose line is the track's (both
+/// ends on a track point), and the street decks whose line lies off the track. And on the
+/// skewed decks, the gap in the bank's side at the acute corner: how far along the track
+/// from the deck's drawn end at the shoulders' foot the bank's side starts. An open limit
+/// (docs/design.md): past the end the bed's shoulder goes on, lower than the deck's top,
+/// and beyond the shoulders' foot the bank's side falls to the ground (a vertical face, as
+/// along the whole embankment), so a wheel that leaves the deck's end there falls to the
+/// ground beside the embankment. Bands: the measured largest steps (`DECK_END_STEP`).
+#[test]
+fn the_step_off_a_decks_end() {
+    let Some((scene, t)) = scene() else { return };
+    let decks = t.ground_sets().deck_records();
+    let on_track = |p: [f64; 3]| {
+        scene.railway.iter().any(|l| {
+            l.pts
+                .iter()
+                .any(|q| (q[0] - p[0]).hypot(q[2] - p[2]) < 0.01)
+        })
+    };
+    // (per kind of deck (the track's line, off it) and band (over the shoulder, beyond
+    // it): step, place, deck)
+    let mut worst = [[(0.0f64, [0.0; 2], 0usize); 2]; 2];
+    let mut gap = (0.0f64, [0.0; 2], 0usize);
+    let (mut n, mut skewed, mut off_axis) = (0usize, 0usize, 0usize);
+    for (di, sc) in decks.iter().enumerate() {
+        let df = DeckFrame::new(sc).expect("a deck's frame");
+        let (e0, e1) = df.ends_at(1.0);
+        let skew = e0.abs() > 1e-6 || (e1 - df.total).abs() > 1e-6;
+        skewed += skew as usize;
+        let axis = on_track(sc.pts[0]) && on_track(sc.pts[sc.pts.len() - 1]);
+        off_axis += !axis as usize;
+        let kind = !axis as usize;
+        let inn = sc.half - PARAPET - 0.01;
+        for end in [0usize, 1] {
+            let lam = end as f64;
+            // (outwards along the line at the end, at offset s)
+            let out = |s: f64| {
+                let (u0, u1) = df.ends_at(s);
+                let u = if end == 0 { u0 } else { u1 };
+                let (a, _, _) = df.along(u);
+                let (b, _, _) = df.along(if end == 0 { u - 1.0 } else { u + 1.0 });
+                let o = [b[0] - a[0], b[1] - a[1]];
+                let ol = o[0].hypot(o[1]);
+                [o[0] / ol, o[1] / ol]
+            };
+            let mut s = SHOULDER_AT_FORMATION + 0.005;
+            while s <= inn + 1e-9 {
+                let band = (s > SHOULDER_HALF) as usize;
+                for sd in [-1.0, 1.0] {
+                    let (q, y) = df.edge(sd * s, lam);
+                    let o = out(sd * s);
+                    let felt = |d: f64| t.level_height(q[0] + d * o[0], q[1] + d * o[1], y + 0.05);
+                    let step = (y - felt(0.01)).max(y - felt(0.05));
+                    if step > worst[kind][band].0 {
+                        worst[kind][band] = (step, q, di);
+                    }
+                    n += 1;
+                }
+                s += 0.05;
+            }
+            if skew && axis {
+                for sd in [-1.0, 1.0] {
+                    // (just outside the shoulders' foot: on the bank's side where it is)
+                    let (q, y) = df.edge(sd * (SHOULDER_HALF + 0.002), lam);
+                    let o = out(sd * SHOULDER_HALF);
+                    let from = (0..=1000)
+                        .map(|k| k as f64 * 0.01)
+                        .find(|&d| {
+                            t.set_top(q[0] + d * o[0], q[1] + d * o[1], y)
+                                .is_some_and(|g| g.1 == Part::Bank)
+                        })
+                        .unwrap_or(f64::INFINITY);
+                    if from > gap.0 {
+                        gap = (from, q, di);
+                    }
+                }
+            }
+        }
+    }
+    let half = |d: usize| decks[d].half;
+    for (kind, name) in [(0, "on the track's line"), (1, "off it (street decks)")] {
+        println!(
+            "decks {name}: the largest step off an end over the shoulder {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide), beyond the shoulders {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide)",
+            worst[kind][0].0,
+            worst[kind][0].1[0],
+            worst[kind][0].1[1],
+            2.0 * half(worst[kind][0].2),
+            worst[kind][1].0,
+            worst[kind][1].1[0],
+            worst[kind][1].1[1],
+            2.0 * half(worst[kind][1].2),
+        );
+    }
+    println!(
+        "{n} points at {} decks' ends ({skewed} skewed, {off_axis} off the track's line); on a skewed deck the bank's side starts at most {:.2} m past the deck's drawn end at the shoulders' foot, at ({:.1}, {:.1})",
+        decks.len(),
+        gap.0,
+        gap.1[0],
+        gap.1[1]
+    );
+    assert!(n > 900, "{n}");
+    for kind in 0..2 {
+        for band in 0..2 {
+            assert!(
+                worst[kind][band].0 <= DECK_END_STEP[kind][band],
+                "{kind} {band}: {:?}",
+                worst[kind][band]
+            );
+        }
+    }
+    assert!(gap.0 <= DECK_END_GAP, "{gap:?}");
+}
+
+/// The largest steps `the_step_off_a_decks_end` records off a deck's end [m] (regression
+/// bands over the measured): on the decks on the track's line 0.301 m over the shoulder
+/// (its foot, 0.30 m under the formation, at (-6929.5, -234.6)) and 4.627 m beyond it (the
+/// ground beside the embankment at (-12628.0, -1244.5)); on the street decks off it 3.830 m
+/// over the shoulder's band of the deck's line (at (10109.8, 1365.4), 1.2 m off the track:
+/// beyond the track's own shoulders) and 0.030 m beyond it (the 13 m deck of two tracks).
+/// The longest gap in the bank's side at a skewed deck's end, 2.97 m at (-6953.7, -248.4).
+const DECK_END_STEP: [[f64; 2]; 2] = [[0.31, 4.65], [3.85, 0.05]];
+const DECK_END_GAP: f64 = 3.0;
+
+/// No platform lies on a road: at every platform triangle of the set (its corners and its
+/// points every 0.25 m or closer) no road's asphalt (`kerb_on_asphalt`, at the road
+/// roughness 0) and no level crossing's road (`crossing_road`) has its surface within 0.6
+/// m of the platform there, so a platform needs no cut at the asphalt or at a level
+/// crossing (the bed's, `XING_HOLD`).
+#[test]
+fn no_platform_on_a_road_or_a_crossing() {
+    let Some((_, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let (mut n, mut on) = (0usize, Vec::new());
+    let mut nearest = (f64::INFINITY, [0.0; 2]);
+    for k in sets.keys() {
+        let c = t.ground_chunk(k).expect("chunk");
+        for g in c
+            .tris()
+            .iter()
+            .filter(|g| g.own && matches!(g.part, Part::Platform(_)))
+        {
+            let [a, b, cc] = g.p;
+            let e = [(a, b), (b, cc), (cc, a)]
+                .iter()
+                .map(|(p, q)| (p[0] - q[0]).hypot(p[2] - q[2]))
+                .fold(0.0f64, f64::max);
+            let m = (e / 0.25).ceil().max(1.0) as usize;
+            for i in 0..=m {
+                for j in 0..=m - i {
+                    let (u, v) = (i as f64 / m as f64, j as f64 / m as f64);
+                    let q = [0, 1, 2].map(|r| a[r] + u * (b[r] - a[r]) + v * (cc[r] - a[r]));
+                    n += 1;
+                    let road = kerb_on_asphalt(t, q[0], q[2], q[1], 0.0);
+                    let xing = t
+                        .crossing_road(q[0], q[2], q[1], 0.0)
+                        .is_some_and(|r| (r - q[1]).abs() <= 0.6);
+                    if road || xing {
+                        on.push((q, road, xing));
+                    }
+                    for x in t.crossings() {
+                        let d = (q[0] - x.centre[0]).hypot(q[2] - x.centre[1]);
+                        if d < nearest.0 {
+                            nearest = (d, [q[0], q[2]]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{n} points on the platforms: {} on a road or a level crossing; the nearest to a crossing's centre {:.1} m, at ({:.1}, {:.1})",
+        on.len(),
+        nearest.0,
+        nearest.1[0],
+        nearest.1[1]
+    );
+    assert!(n > 10_000, "{n}");
+    assert!(
+        on.is_empty(),
+        "platforms on a road: {:?}",
+        &on[..on.len().min(10)]
+    );
 }
 
 /// The earth behind walls as main felt it: main's own index of it (`backfill::FillIndex`,

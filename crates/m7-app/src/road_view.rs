@@ -4056,10 +4056,16 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 (6, SLEEPER_RGB)
             }
             Part::Rail => (2, RAIL_RGB),
-            Part::Kerb(f) => (
-                crate::scenery_view::LAYER_WALLS,
-                crate::scenery_view::kerb_colour(f, &tri.p),
-            ),
+            Part::Kerb(f) => {
+                let Some((wi, i)) = g.kerb_source(j) else {
+                    continue;
+                };
+                let w = &t.ground_sets().kerbs()[wi];
+                (
+                    crate::scenery_view::LAYER_WALLS,
+                    crate::scenery_view::kerb_colour(f, w, i),
+                )
+            }
             Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
             Part::Deck { arch } => (
                 crate::structures_view::LAYER_SCENERY,

@@ -2103,10 +2103,23 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                         crate::scenery_view::earth_colour(&road.scene.walls[wi], i),
                     )
                 }
-                Part::Kerb(f) => (
-                    crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::kerb_colour(f, &tri.p),
-                ),
+                Part::Kerb(f) => {
+                    let (wi, i) = ch.kerb_source(j).expect("a kerb triangle's segment");
+                    let w = &g.kerbs()[wi];
+                    // (the segment named is the triangle's: its corners in its outline)
+                    let hull = m7_scene::ground::kerb_hull(w, i);
+                    assert!(
+                        tri.p.iter().all(|q| (0..hull.len()).all(|h| {
+                            let (a, b) = (hull[h], hull[(h + 1) % hull.len()]);
+                            (b[0] - a[0]) * (q[2] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
+                        })),
+                        "a kerb triangle outside the outline of the segment it is said to be of"
+                    );
+                    (
+                        crate::scenery_view::LAYER_WALLS,
+                        crate::scenery_view::kerb_colour(f, w, i),
+                    )
+                }
                 Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
                 Part::Deck { arch } => (
                     crate::structures_view::LAYER_SCENERY,
@@ -2158,6 +2171,8 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     }
     eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
     assert!(n > 20_000 && earth > 50_000, "{n}, {earth}");
+    // (none measured: one would be a triangle of the set the picture may leave out)
+    assert_eq!(tiny, 0, "triangles under the mesh's smallest");
 }
 
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a

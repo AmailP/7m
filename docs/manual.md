@@ -500,7 +500,9 @@ of them, for about 30 m), the platform stops short of that track's ballast.
 The rail bridges' decks are felt beside the bed too, flat at the bed's foot between the
 parapets: on the wide street deck of two tracks and on the widest arch a wheel that leaves
 the ballast rides on the deck (before, it fell through to the road or the ravine below).
-From under a bridge nothing of the deck is felt.
+On the narrower bridges, 3 m wide, the deck is felt as a strip about half a metre wide
+each side, between the ballast's edge and the parapet. From under a bridge nothing of the
+deck is felt.
 
 ### What you hear and see off the asphalt
 

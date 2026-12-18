@@ -1950,9 +1950,10 @@ fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
 
 /// The colour of a kerbed pavement's triangle (`wall::KERB`, drawn from the ground set's
 /// chunk by `road_view::ground_set`: the very triangles the wheels feel): kerbstones along
-/// its edges (and along a cut at a road's asphalt), paving between them shaded per quad
-/// (`p[2]`, its middle), and its sides' and ends' ramps.
-pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, p: &[[f64; 3]; 3]) -> [f32; 4] {
+/// its edges (and along a cut at a road's asphalt), paving between them shaded per segment
+/// `seg` of kerb `w` (`GroundChunk::kerb_source`) by the key the kerb's own mesh used
+/// before the set drew it, and its sides' and ends' ramps.
+pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, w: &Wall, seg: usize) -> [f32; 4] {
     use m7_scene::ground::SlabFace;
     const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
     const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
@@ -1960,7 +1961,7 @@ pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, p: &[[f64; 3]; 3]) -> [
     match f {
         SlabFace::Stone => KERBSTONE,
         SlabFace::Paving => {
-            let jit = hash((p[2][0] * 10.0).floor() as i64, (p[2][2] * 10.0).floor() as i64);
+            let jit = hash(seg as i64, (w.pts[0][0] * 10.0) as i64);
             shade(PAVING, 0.96 + 0.08 * jit)
         }
         SlabFace::Side => FACE,

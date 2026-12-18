@@ -98,19 +98,11 @@ pub(crate) fn deck_colour(arch: bool) -> [f32; 4] {
 /// `m7_scene::ground::Platform`, drawn by `road_view::ground_set`).
 fn station(tiles: &mut Tiles, scene: &Scene, b: &m7_scene::format::Building) {
     let c = centre(&b.pts);
-    let mut best = (f64::INFINITY, 0usize, 0usize);
-    for (li, l) in scene.railway.iter().enumerate() {
-        for (i, q) in l.pts.iter().enumerate() {
-            let d = (q[0] - c[0]).hypot(q[2] - c[1]);
-            if d < best.0 {
-                best = (d, li, i);
-            }
-        }
-    }
-    if best.0 > 40.0 {
+    // (the platform's track, `m7_scene::ground::platforms`)
+    let Some((bl, bi)) = m7_scene::ground::station_track(scene, b) else {
         return;
-    }
-    let l = &scene.railway[best.1].pts;
+    };
+    let l = &scene.railway[bl].pts;
     let n_pts = l.len();
     let frame = |i: usize| {
         let (a, b) = (l[i.saturating_sub(1)], l[(i + 1).min(n_pts - 1)]);
@@ -126,7 +118,7 @@ fn station(tiles: &mut Tiles, scene: &Scene, b: &m7_scene::format::Building) {
     // Gantries.
     let gstep = (54.0 / step).round() as isize;
     for k in -2isize..=2 {
-        let i = best.2 as isize + k * gstep;
+        let i = bi as isize + k * gstep;
         if i < 1 || i as usize + 1 >= n_pts {
             continue;
         }
@@ -136,7 +128,7 @@ fn station(tiles: &mut Tiles, scene: &Scene, b: &m7_scene::format::Building) {
         }
         let (mut emin, mut emax) = (0.0f64, 0.0f64);
         for (li, o) in scene.railway.iter().enumerate() {
-            if li == best.1 {
+            if li == bl {
                 continue;
             }
             let near = o
@@ -1621,7 +1613,7 @@ fn rail_bridge(
                 if arch || slab { STONE } else { CONCRETE },
                 0.95 + 0.05 * jit,
             );
-            let (o, inn) = (sd * half, sd * (half - 0.35));
+            let (o, inn) = (sd * half, sd * (half - m7_scene::ground::PARAPET));
             // (a street deck's outer faces: `street_deck_sides` below)
             if !slab {
                 bld.quad(
@@ -1722,7 +1714,7 @@ fn rail_bridge(
             Some(inside),
         );
         for sd in [-1.0, 1.0] {
-            let (a, b) = (sd * half, sd * (half - 0.35));
+            let (a, b) = (sd * half, sd * (half - m7_scene::ground::PARAPET));
             bld.quad(
                 at(i, a, 0.0),
                 at(i, b, 0.0),
