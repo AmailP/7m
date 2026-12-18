@@ -3273,6 +3273,15 @@ reach of the side roads).
   (851 771 triangles, 386 616 of them walls' tops; main's own code gives the same
   triangles, the same bits, `docs/developing.md`, "The earth's hash"). The ground set
   there is 887 291 triangles in 637 chunks, 176.1 MB with every chunk built.
+  - *Busa's memory: this stage's largest cost.* Main d330a8c built no chunk of a set on
+    busa (no railway, so no bed; the earth had its own index, counted inside main's
+    figure below). Here, with every chunk built, the process's peak footprint is
+    668.1 MB against main's 552.5 MB (+116 MB, `/usr/bin/time -l`). Loaded with no chunk
+    built it is 570.3 MB against main's 552.5 MB (+17.9 MB; tusa-cefalu 505.0 against
+    497.6, +7.4 MB). The game builds a chunk only on first touch near the car, so in play
+    the cost lies between those two figures; how far it climbs over a drive is not
+    measured (the game does not report the set's built size, and no autodriven run
+    counted it).
 - **The railway's bed is felt (`m7_scene::ground`, stage 1 of *drawn is felt*).** The
   bed is made once as triangles, per 256 m chunk, from the scene's track lines: the
   ballast (top +0.45 m over the formation within 1.5 m of the centre line, shoulders down
@@ -3332,8 +3341,8 @@ reach of the side roads).
     from beside only up to `LEVEL_MARGIN` over the wheel: of 43 294 points along the
     bank (every 1 m, both sides), 39 834 (39 842) have the shoulders' foot at or under
     the ground beside it, 2 499 (2 527) stand 0-0.6 m over it, and 961 (2.2 %; 925, 2.1 %)
-    stand over 0.6 m (up to 4.25 m): from the ground beside those a car runs into the drawn embankment instead
-    of onto it (`bank_sides_over_the_ground`). Outside the crossings the bed lies on
+    stand over 0.6 m (up to 4.25 m on both packs, at (-4626.6, 61.0)): from the ground
+    beside those a car runs into the drawn embankment instead of onto it (`bank_sides_over_the_ground`). Outside the crossings the bed lies on
     roads in 28 places, 453 m2 on their paving and 563 m2 (564) on their verges, where the
     grip is the ballast's: on the coast road around km 9.1, km 11.65-12.25 (the track
     right beside the road), km 13.6, km 28.5-29.1, and on Via Arconide in Castel di
@@ -3442,7 +3451,8 @@ reach of the side roads).
     pavement (examined: the drawn triangle is the wall's top, 8 cm over its 48.12 m
     (48.13 m: the wall's top follows the ground); the kerb's top, felt, is 47.68 m). A wall, not ground: a wheel
     on the pavement there meets the wall's face (drawn, not yet solid: stage 5).
-  - *Cost.* 29 120 kerb triangles; with them the set is 672 723 triangles in 104 chunks,
+  - *Cost (pack 2, as measured then).* 29 120 kerb triangles on pack 2 (29 108 on pack 3,
+    `drawn_kerbs_are_the_sets` above); with them the set is 672 723 triangles in 104 chunks,
     95.8 MB when all are built (92.4 MB in 97 without). The coarse map is marked from
     each segment's outline (the convex hull of its corners and end ramps, no terrain:
     the cut only takes away): 157 893 cells (150 410 without). A lookup away from every
@@ -3610,12 +3620,12 @@ reach of the side roads).
     there; that is read from the 59 wall segments whose earth reaches a crossing's box
     (`GroundSets::fill_direct`), not from the chunks, by the same rule. Checked: main's
     index kept in the tests as the reference, `a_walls_foot_feels_as_on_main` (3 524 200
-    (3 527 220)
-    points about every wall that holds ground: at its foot 5, 20 and 50 cm off the face,
-    on its top, on the earth, 1 um either side of the faces and the strip's outer edge;
-    2 280 405 (2 282 154) on the earth; the same bits through the coarse map, through the chunk and
-    through the model alone), `the_earth_at_a_level_crossing_is_the_sets` (49 802 points
-    in the crossings' boxes, 1 618 on the earth); the scratch checksums of `ground_at`,
+    (3 527 220) points about every wall that holds ground: at its foot 5, 20 and 50 cm
+    off the face, on its top, on the earth, 1 um either side of the faces and the strip's
+    outer edge; 2 280 405 (2 282 154) on the earth; the same bits through the coarse map,
+    through the chunk and through the model alone),
+    `the_earth_at_a_level_crossing_is_the_sets` (the same on both packs: 49 802 points in
+    the crossings' boxes, 1 618 on the earth); the scratch checksums of `ground_at`,
     `level_height` at six heights, `surface_near` and `surface` over 15.2 million points
     at roughness 0, 0.5, 1 and 2, with the set (the same as before the move) and without
     it (the same as main); `lookup_bench`'s checksum; the five ride paths step by step;
@@ -3656,7 +3666,7 @@ reach of the side roads).
     the walls' strips, 5.8 MB, are kept as the earth's source): 6 MB more in all when every chunk is
     built, less in the game, which builds only the chunks about the car. The coarse map
     marks 296 352 cells in 12 192 blocks (158 850 in 5 250): of the bench's points 627 pass
-    it (479), of the streets' carriageway points 2 308 of 140 423 (1 247), the other roads'
+    it (479), of the streets' carriageway points 2 308 of 140 423 (1 247; 2 287 on pack 3), the other roads'
     20 398 of 1 267 941 (18 934); none of the streets' points is on the earth (the strip
     stops short of a road's formation). A lookup away from every part costs about 1 280
     instructions (1 335 before, 1 340 on main: the old index's own look is gone); at the
@@ -3681,7 +3691,7 @@ reach of the side roads).
       first touch: of the 113 chunks holding only earth the median takes 0.17 ms, the
       worst 1.4 to 5.4 ms over three runs (the largest, 4 558 triangles); the chunks
       holding other parts as before (worst 15 to 17.5 ms, at (13, 0)).
-    - *Memory.* Every chunk built: the set 122.9 MB (main 92.4 MB in 97 chunks, plus its
+    - *Memory (tusa-cefalu, pack 2; busa's above).* Every chunk built: the set 122.9 MB (main 92.4 MB in 97 chunks, plus its
       earth's index of 19.2 MB, 111.6 MB in all); the process's peak footprint with every
       chunk built 504.5 MB against main's 497.9 MB (+6.6 MB) and f5fe431's 498.7 MB.
     - *Correction (review of stage 2a).* This entry first said the separate index was

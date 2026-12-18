@@ -439,6 +439,15 @@ fn fill_hash_on_main() {
 M7_SCENES=DIR cargo test --release -p m7-scene --test zz_fill_hash -- --nocapture
 ```
 
+For busa, read `busa.m7scene` instead of `tusa-cefalu.m7scene` (pack 3 gives 851 771
+triangles, 386 616 of them walls' tops; the test holds only tusa-cefalu's figure).
+
+This works while d330a8c's code can still load the scene. A later scene format it cannot
+read ends it, and once this branch is merged no main has the old index any more. From
+then on the figure can only be carried forward by showing that the earth's builder
+(`Backfill` and the walk over its walls) has not changed, or re-derived from this stage's
+parent commit, as long as that commit can load the scene.
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 

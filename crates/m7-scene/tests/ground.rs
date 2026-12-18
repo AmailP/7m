@@ -413,8 +413,9 @@ fn the_bed_is_felt_along_the_track() {
         }
     }
     println!("{n} points on the track: {checked} felt on the bed, {over} where the model's own ground stands over it, {shared} where another line's bed reaches, {xing} in a level crossing's road (felt at most {worst_xing:.4} m over it), {edge} rising from it at its edge");
-    // (regression bands: on the scene as baked, 92.7 % checked, 1.0 % under the model's
-    // ground, 6.2 % beside another line in the station yards and turnouts)
+    // (regression bands: on tusa-cefalu of scene pack 3, 240 002 of 259 080 (92.6 %)
+    // checked, 2 449 (0.9 %) under the model's ground, 16 139 (6.2 %) beside another line
+    // in the station yards and turnouts; pack 2 gave 240 009 and 2 442)
     assert!(checked as f64 > 0.9 * n as f64, "{checked} of {n}");
     assert!((over as f64) < 0.02 * n as f64, "{over} of {n}");
 }
@@ -2462,13 +2463,14 @@ fn the_step_off_a_decks_end() {
 }
 
 /// The largest steps `the_step_off_a_decks_end` records off a deck's end [m] (regression
-/// bands over the measured): on the decks on the track's line 0.301 m over the shoulder
-/// (its foot, 0.30 m under the formation, at (-6929.5, -234.6)) and 4.627 m beyond it (the
-/// ground beside the embankment at (-12628.0, -1244.5)); on the street decks off it 3.830 m
-/// over the shoulder's band of the deck's line (at (10109.8, 1365.4), 1.2 m off the track:
-/// beyond the track's own shoulders) and 0.030 m beyond it (the 13 m deck of two tracks).
+/// bands over the measured, tusa-cefalu of scene pack 3): on the decks on the track's line
+/// 0.301 m over the shoulder (its foot, 0.30 m under the formation, at (-6929.5, -234.6))
+/// and 4.627 m beyond it (the ground beside the embankment at (-12628.0, -1244.5)); on the
+/// street decks off it 3.781 m (3.830 m on pack 2, at the same point) over the shoulder's
+/// band of the deck's line (at (10109.8, 1365.4), 1.2 m off the track: beyond the track's
+/// own shoulders) and 0.030 m beyond it (the 13 m deck of two tracks).
 /// The longest gap in the bank's side at a skewed deck's end, 2.97 m at (-6953.7, -248.4).
-const DECK_END_STEP: [[f64; 2]; 2] = [[0.31, 4.65], [3.85, 0.05]];
+const DECK_END_STEP: [[f64; 2]; 2] = [[0.31, 4.65], [3.80, 0.05]];
 const DECK_END_GAP: f64 = 3.0;
 
 /// No platform lies on a road: at every platform triangle of the set (its corners and its
@@ -2940,8 +2942,9 @@ fn top_never_gives_the_earth() {
 /// A narrow village street between walls: the coarse map still turns away the points on
 /// every street's carriageway (every sample, every 0.25 m across its asphalt) but where a part of
 /// the set may lie in their 1 m cell, and none of them feels the earth behind a wall (the
-/// strip stops short of a road's formation). With the earth in the set 2 308 of 140 423 pass
-/// the map (1.6 %; f5fe431, before it, 1 247): a regression band of 2 400.
+/// strip stops short of a road's formation). With the earth in the set 2 287 of 140 423 pass
+/// the map on tusa-cefalu of scene pack 3 (1.6 %; 2 308 on pack 2; f5fe431, before the
+/// earth joined the set, 1 247 on pack 2): a regression band of 2 300.
 #[test]
 fn a_street_between_walls_passes_the_map_rarely() {
     let Some((_, t)) = scene() else { return };
@@ -2968,7 +2971,7 @@ fn a_street_between_walls_passes_the_map_rarely() {
         earth.len()
     );
     assert!(n > 100_000, "{n}");
-    assert!(pass <= 2400, "{pass} of {n} pass the coarse map");
+    assert!(pass <= 2300, "{pass} of {n} pass the coarse map");
     assert!(
         earth.is_empty(),
         "the earth behind a wall on a street's asphalt: {:?}",

@@ -2064,8 +2064,8 @@ fn drawn_railway_is_felt() {
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
 /// colour, once each. Where two sources give the same triangle (on tusa-cefalu of scene pack
 /// 3, walls 713 and 714, two retaining walls whose lines overlap along two segments at
-/// (8376, 1183), each with its own earth: 4 triangles, as on main, held to at most 4), it is
-/// drawn once per source, each in its source's colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
+/// (8376, 1183), each with its own earth: 4 triangles, as on main, held to at most 4, each
+/// earth of two different walls within 3 m of that point), it is drawn once per source, each in its source's colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
 /// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
 /// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
 /// colour, so the layers are not searched for strays by colour.)
@@ -2102,11 +2102,16 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
         let Some(ch) = t.ground_chunk(key) else { continue };
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut want: HashMap<(u8, Key3), Vec<[f32; 4]>> = HashMap::new();
+        // (each triangle's source: the wall of an earth triangle, None for the other parts;
+        // its corners in the world)
+        let mut whence: HashMap<(u8, Key3), Vec<(Option<usize>, [[f64; 3]; 3])>> = HashMap::new();
         for (j, tri) in ch.tris().iter().enumerate().filter(|(_, g)| g.own) {
+            let mut wall = None;
             let (layer, col) = match tri.part {
                 Part::Fill => {
                     let (wi, i) = ch.fill_source(j).expect("a fill triangle's wall");
                     earth += 1;
+                    wall = Some(wi);
                     (
                         crate::scenery_view::LAYER_WALLS,
                         crate::scenery_view::earth_colour(&road.scene.walls[wi], i),
@@ -2143,6 +2148,10 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
             }
             let v = w.map(|q| [q.x - x0 as f32, q.y, q.z - z0 as f32]);
             want.entry((layer, norm(v))).or_default().push(linear(col));
+            whence
+                .entry((layer, norm(v)))
+                .or_default()
+                .push((wall, tri.p));
         }
         if want.is_empty() {
             continue;
@@ -2184,7 +2193,27 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                 cols.len()
             );
             n += cols.len();
-            twice += (cols.len() > 1) as usize;
+            if cols.len() > 1 {
+                twice += 1;
+                // (the known pair only: earth, from two different walls, at (8376, 1183))
+                let from = &whence[k];
+                let walls: Vec<Option<usize>> = from.iter().map(|f| f.0).collect();
+                assert!(
+                    walls.iter().all(Option::is_some)
+                        && (1..walls.len()).all(|a| (0..a).all(|b| walls[a] != walls[b])),
+                    "chunk {key:?}: a triangle drawn {} times, not earth of as many walls: {walls:?}",
+                    cols.len()
+                );
+                assert!(
+                    from.iter()
+                        .all(|f| f.1.iter().all(|q| {
+                            (q[0] - 8376.0).abs() < 3.0 && (q[2] - 1183.0).abs() < 3.0
+                        })),
+                    "chunk {key:?}: a triangle drawn {} times away from (8376, 1183): {:?}",
+                    cols.len(),
+                    from[0].1
+                );
+            }
         }
     }
     eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them ({twice} the same from two sources, drawn once for each); {tiny} under the mesh's smallest triangle, not drawn");
