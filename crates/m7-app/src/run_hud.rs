@@ -890,7 +890,7 @@ fn run_hud_ui(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::courses::Penalty;
+    use crate::courses::{Penalty, Place};
 
     /// A replay hides the run HUD; the name prompt's own pause does not.
     #[test]
@@ -941,7 +941,7 @@ mod tests {
             skipped: 0,
             splits: vec![],
         };
-        let mut c = results::lap_card(crate::courses::Place::Circuit, &lap, results::LapTag::None);
+        let mut c = results::lap_card(Place::Circuit, &lap, results::LapTag::None);
         c[0].left = text.to_string();
         c
     }
@@ -1441,7 +1441,7 @@ mod tests {
             };
             card_block(
                 &ctx,
-                &results::lap_card(crate::courses::Place::Circuit, &l, tag),
+                &results::lap_card(Place::Circuit, &l, tag),
                 100.0,
                 LAP_CARD_W,
                 1.0,

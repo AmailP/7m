@@ -74,6 +74,7 @@ pub const POST_R: f64 = 0.15;
 /// The Scrub Loop in the table of timed places (`challenges`): laps from the start box,
 /// stations along the lap.
 pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
+    place: crate::challenges::Place::Circuit,
     key: "circuit",
     label: "SCRUB LOOP",
     record_word: "LOOP",
@@ -82,7 +83,6 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
     lot: Some(crate::challenges::Challenge {
         area: || &Circuit::shared().area,
         course: |at| crate::courses::Course::circuit(Circuit::shared(), at),
-        cones: || &[],
         starts: || {
             let c = Circuit::shared();
             let named = c.start_names().into_iter();

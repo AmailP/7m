@@ -423,7 +423,8 @@ pub fn lap_card(place: Place, lap: &Lap, tag: LapTag) -> Vec<CardLine> {
     c
 }
 
-/// The card shown once when the driver stops or leaves the loop.
+/// The card shown once when the driver stops or leaves a place that laps (`Course::laps`:
+/// the loop).
 pub fn summary_card(
     place: Place,
     s: &Summary,

@@ -36,6 +36,7 @@ pub const SCENE_KEY: &str = "tusa-cefalu";
 /// (It has no cards: its finish is a line of its readout; the record word and what is
 /// missed are a card's.)
 pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
+    place: crate::challenges::Place::Coast,
     key: "coast",
     label: "LAMPARE - CEFALÙ",
     record_word: "COAST",

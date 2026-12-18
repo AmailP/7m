@@ -138,8 +138,8 @@ pub enum HudEvent {
 /// restart, short enough to come while the driver is still looking at the screen.
 pub const SUMMARY_STILL_S: f64 = 3.0;
 
-/// The reset key (R) was pressed with the car on the Scrub Loop's or the Test Yard's
-/// ground (set by `input`, taken here): the car goes to a safe spot nearby
+/// The reset key (R) was pressed with the car on a challenge's ground (`in_a_place`: the
+/// lot's challenges in `challenges`' table; set by `input`, taken here): the car goes to a safe spot nearby
 /// (`courses::Course::safe_spot`), a penalty if the clock runs, and the run goes on.
 #[derive(Resource, Default)]
 pub struct ResetAsk(pub bool);

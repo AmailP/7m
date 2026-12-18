@@ -37,6 +37,7 @@ pub const BOUNDS: [f64; 4] = [-60.0, 100.6, WALL_Z + 0.6, 245.0];
 /// The Test Yard in the table of timed places (`challenges`): one run from the start box
 /// through the challenges, to the parking gap.
 pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
+    place: crate::challenges::Place::Yard,
     key: "yard",
     label: "TEST YARD",
     record_word: "YARD",
@@ -45,7 +46,6 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
     lot: Some(crate::challenges::Challenge {
         area: || &TestYard::shared().area,
         course: |at| crate::courses::Course::yard(TestYard::shared(), at),
-        cones: || &TestYard::shared().cones,
         starts: || {
             let y = TestYard::shared();
             let named = y.start_names().into_iter();

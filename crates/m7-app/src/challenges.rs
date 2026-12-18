@@ -7,10 +7,11 @@
 //! (`best_times.json`), the name the readout and the cards show, the word of its record
 //! and of what is missed whole on its cards, and what the readout says once the run is
 //! started. A challenge on the lot's ground (the Scrub Loop, the Test Yard) has more
-//! (`Challenge`): its ground, how its course is built, its cones, its named start points
-//! for `--at`, and where the START board by its start box stands. Everything else about a
-//! run (laps or one finish, how the clock starts, the stations, the penalties, where the
-//! restart key and R put the car) is in the `courses::Course` its builder makes, and the
+//! (`Challenge`): its ground (one challenge per ground), how its course is built, its
+//! named start points for `--at`, and where the START board by its start box stands.
+//! Everything else about a run (laps or one finish, how the clock starts, the stations,
+//! the cones, the penalties, where the restart key and R put the car) is in the
+//! `courses::Course` its builder makes, and the
 //! code that runs, shows and saves a run reads it from there. The coast road's run is a
 //! place of the table with no `Challenge`: its course is the scene's, built by
 //! `road_course` when that scene is loaded.
@@ -41,6 +42,8 @@ static TABLE: [&PlaceDef; Place::ALL.len()] = [
 
 /// Everything the game knows about one timed place beyond its course.
 pub struct PlaceDef {
+    /// The place this row is (`TABLE[i]` is `Place::ALL[i]`'s: a test checks it).
+    pub place: Place,
     /// Its key in the best times (`best_times.json`): never changed, or the saved times
     /// are lost.
     pub key: &'static str,
@@ -57,17 +60,18 @@ pub struct PlaceDef {
     pub lot: Option<Challenge>,
 }
 
-/// A challenge on the lot's ground: what the lot needs to build it and its course.
+/// A challenge on the lot's ground: what the lot needs to build it and its course. One
+/// challenge per ground: the run is given to the first course whose bounds hold the car
+/// (`course_run`), so two challenges on the same ground would leave the second one never
+/// run (a test keeps the places' bounds apart).
 pub struct Challenge {
     /// Its ground (`LotTerrain`'s areas, in the table's order after the training area's;
     /// where R asks for a safe spot, `course_run::in_a_place`; the spots' firm ground).
     pub area: fn() -> &'static Area,
     /// Its course, its cones' places in the lot's cone list from `cone_offset` on
-    /// (`courses::courses`).
+    /// (`courses::courses`). Its cones are the course's (`Course::cones`): the lot puts
+    /// them in its list after its own, in the table's order (`Layout::parking_lot`).
     pub course: fn(cone_offset: usize) -> Course,
-    /// Its cones' spots (the lot's cone list, after the lot's own, in the table's order);
-    /// the same as its course's `cones`.
-    pub cones: fn() -> &'static [[f64; 2]],
     /// Its named start points for `--at` (name, position, yaw), the first named as the
     /// place's key.
     pub starts: fn() -> Vec<(String, [f64; 2], f64)>,
@@ -119,30 +123,73 @@ mod tests {
         (bx - ax) * (p[1] - az) - (bz - az) * (p[0] - ax)
     }
 
-    /// The keys are the saved files' and never change: the best times written before the
-    /// table load as they did.
+    /// The keys of the places written before the table are the saved files' and never
+    /// change: the best times written before load as they did.
     #[test]
-    fn the_keys_are_todays_and_unique() {
-        let keys: Vec<&str> = Place::ALL.iter().map(|p| p.key()).collect();
-        assert_eq!(keys, ["circuit", "yard", "coast"]);
-        let labels: Vec<&str> = Place::ALL.iter().map(|p| p.label()).collect();
-        assert_eq!(labels, ["SCRUB LOOP", "TEST YARD", "LAMPARE - CEFALÙ"]);
+    fn todays_keys_are_unchanged() {
+        for (p, key, label) in [
+            (Place::Circuit, "circuit", "SCRUB LOOP"),
+            (Place::Yard, "yard", "TEST YARD"),
+            (Place::Coast, "coast", "LAMPARE - CEFALÙ"),
+        ] {
+            assert_eq!(p.key(), key);
+            assert_eq!(p.label(), label);
+        }
+        assert!(
+            Place::Coast.def().lot.is_none(),
+            "the coast road is a scene's"
+        );
+    }
+
+    /// Each row of the table is its own place's (`TABLE[i]` is `Place::ALL[i]`'s), `ALL`
+    /// is in the enum's order, and `lot` is the rows with a challenge, in that order.
+    #[test]
+    fn each_row_is_its_place() {
+        for (i, p) in Place::ALL.into_iter().enumerate() {
+            assert_eq!(p as usize, i, "ALL in the enum's order");
+            assert_eq!(p.def().place, p, "TABLE[{i}]");
+        }
+        let lot: Vec<Place> = Place::lot().map(|(p, _)| p).collect();
+        let with: Vec<Place> = Place::ALL
+            .into_iter()
+            .filter(|p| p.def().lot.is_some())
+            .collect();
+        assert_eq!(lot, with);
+        for (k, p) in lot.iter().enumerate() {
+            assert_eq!(p.lot_index(), Some(k));
+        }
+    }
+
+    /// Keys, names and record words are unique: one row each.
+    #[test]
+    fn the_keys_are_unique() {
         for (i, a) in Place::ALL.iter().enumerate() {
-            assert_eq!(*a as usize, i, "ALL in the enum's order");
             for b in &Place::ALL[i + 1..] {
                 assert_ne!(a.key(), b.key());
                 assert_ne!(a.label(), b.label());
                 assert_ne!(a.def().record_word, b.def().record_word);
             }
         }
-        let lot: Vec<Place> = Place::lot().map(|(p, _)| p).collect();
-        assert_eq!(lot, [Place::Circuit, Place::Yard]);
-        assert_eq!(Place::Coast.lot_index(), None);
+    }
+
+    /// One challenge per ground: no two challenges' bounds overlap (they may meet on an
+    /// edge, as the loop's and the yard's on x 100.6). The run goes to the first course
+    /// whose bounds hold the car (`course_run`), so a second challenge over the same
+    /// ground would never be run.
+    #[test]
+    fn no_two_challenges_share_ground() {
+        let b: Vec<(Place, [f64; 4])> = Place::lot().map(|(p, c)| (p, (c.area)().bounds)).collect();
+        for (i, (p, x)) in b.iter().enumerate() {
+            for (q, y) in &b[i + 1..] {
+                let apart = x[1] <= y[0] || y[1] <= x[0] || x[3] <= y[2] || y[3] <= x[2];
+                assert!(apart, "{p:?} {x:?} and {q:?} {y:?} overlap");
+            }
+        }
     }
 
     /// Each challenge's course is its own place's, its cones are the ones the lot puts in
     /// its list, every cone is inside its place's bounds, and the cones follow one another
-    /// in the list in the table's order.
+    /// in the list in the table's order, after the lot's own.
     #[test]
     fn each_challenge_builds_its_own_course() {
         let lot = crate::layout::Layout::parking_lot();
@@ -152,7 +199,6 @@ mod tests {
         for ((p, c), course) in Place::lot().zip(&courses) {
             assert_eq!(course.place, p);
             assert_eq!(course.bounds, (c.area)().bounds, "{p:?}");
-            assert_eq!(course.cones, (c.cones)(), "{p:?}");
             assert_eq!(course.cone_offset, at, "{p:?}");
             assert_eq!(
                 &lot.cones[at..at + course.cones.len()],

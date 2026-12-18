@@ -1096,8 +1096,9 @@ impl Default for Area {
 }
 
 /// The lot's ground (`Layout::terrain`) and the places outside its walls: the training
-/// area outside the west wall, the circuit outside the east wall, the yard outside the
-/// south wall (`areas`, in that order). Inside the lot every query goes straight to the
+/// area outside the west wall, then each challenge's ground in the table's order
+/// (`challenges`: the circuit outside the east wall, the yard outside the south wall)
+/// (`areas`, in that order). Inside the lot every query goes straight to the
 /// lot's own terrain, so the lot drives exactly as before.
 pub struct LotTerrain {
     pub lot: Composite,

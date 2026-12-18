@@ -590,11 +590,11 @@ impl Layout {
                 kind: ObstacleKind::Pole,
             });
         }
-        // The challenges' cones after the lot's, in the table's order (`challenges`; the
-        // courses count their places in this list the same way: `courses::courses`).
+        // The challenges' cones after the lot's: their courses' own, in the table's order
+        // (`challenges`; `courses::courses` gives each its offset in this list).
         l.lot_cones = l.cones.len();
-        for (_, ch) in crate::challenges::Place::lot() {
-            l.cones.extend((ch.cones)().iter().copied());
+        for course in crate::courses::courses(l.lot_cones) {
+            l.cones.extend(course.cones.iter().copied());
         }
         let yard = crate::test_yard::TestYard::shared();
         for &(c, yaw) in &yard.parked {

@@ -333,10 +333,9 @@ struct ConeLook {
 
 impl ConeLook {
     /// Where each challenge's cones begin in the sim's list: the courses' own offsets
-    /// (`courses::courses`, which places them after the lot's), in the order of the lot's
-    /// challenges (`challenges::Place::lot`).
-    fn first(lot_cones: usize) -> Vec<usize> {
-        let cs = crate::courses::courses(lot_cones);
+    /// (`cs`, the lot's courses from `courses::courses`, which places them after the
+    /// lot's), in the order of the lot's challenges (`challenges::Place::lot`).
+    fn first(cs: &[crate::courses::Course]) -> Vec<usize> {
         crate::challenges::Place::lot()
             .map(|(p, _)| {
                 cs.iter()
@@ -1346,7 +1345,9 @@ fn spawn_lot(
         bevy::light::NotShadowCaster,
     ));
 
-    // Cones.
+    // Cones. (The lot's courses, built once here: the cones' places in the list and the
+    // start markers' boxes.)
+    let courses = crate::courses::courses(layout.lot_cones);
     let cone = meshes.add(cone_mesh());
     let cone_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -1365,7 +1366,7 @@ fn spawn_lot(
                 })
             })
             .collect(),
-        first: ConeLook::first(layout.lot_cones),
+        first: ConeLook::first(&courses),
         end: sim.cones.len(),
     };
     for (i, c) in sim.cones.iter().enumerate() {
@@ -1398,7 +1399,6 @@ fn spawn_lot(
     });
     // (Each challenge's box is its course's, its board where its entry puts it:
     // `challenges::Challenge::board`.)
-    let courses = crate::courses::courses(sim.layout.lot_cones);
     for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
         let sb = course.start_box;
         let (side, turn) = (ch.board)(sb);
@@ -1673,8 +1673,8 @@ mod tests {
     #[test]
     fn the_cone_look_splits_the_list_as_the_courses_do() {
         let sim = crate::sim::Sim::new();
-        let first = ConeLook::first(sim.layout.lot_cones);
         let cs = crate::courses::courses(sim.layout.lot_cones);
+        let first = ConeLook::first(&cs);
         assert_eq!(first[0], sim.layout.lot_cones, "the loop's after the lot's");
         for (k, p) in [crate::courses::Place::Circuit, crate::courses::Place::Yard]
             .into_iter()
