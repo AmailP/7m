@@ -2,9 +2,22 @@
 
 ## Unreleased
 
-- Graphics quality `low`: junction and square paving drawn on a 3 m grid (was 1.5 m) and
-  buildings and walls drawn to 200 m (was 350 m), so Cefalù's paved old town and its
-  houses stay within the `low` triangle budget.
+- Graphics quality `low`, on every scene, the released scene pack (`scenes-3`) too:
+  junction and square paving drawn on a 3 m grid (was 1.5 m; still 1.5 m where a
+  retaining wall's cut reaches) and buildings, walls and the parked cars' boxes drawn to
+  200 m (was 350 m), so Cefalù's paved old town and its houses stay within the `low`
+  triangle budget. On `scenes-3` the worst `low` view along the coast road falls from
+  350 k to 318 k triangles (Cefalù), and houses 200-350 m away are no longer drawn: seen
+  from the main road at Castel di Tusa, the houses on its headland are gone at `low`. What the wheels
+  feel does not change. Wall feet on `low` reach down to the lowest drawn ground under
+  both faces and the ends (in a bake with Cefalù's town a wall face stood 0.38 m over the
+  drawn ground); on `scenes-3` this lowers the foot of a third to a half of the wall
+  pieces, by up to 1.4 m, under the ground.
+- Tall stone buildings (10 m or more to the eaves, in the baker's bare-stone colours) are
+  drawn as monuments: one block in its stone, without a house's windows and door, a row of
+  narrow openings high up. On every scene, the released ones too: in `scenes-3` five
+  buildings on `tusa-cefalu`, four of them in Cefalù (a row of seven coloured town houses
+  becomes one plain stone block), and three on `busa`.
 - Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
   save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
   reads the scene again whenever the baker replaces it, rebuilding the world round the car,
@@ -17,13 +30,11 @@
   cathedral in stone with its two bell towers, the arched porch between them and the
   raised terrace with its stair, railing and palms in front, Piazza Duomo paved, the
   Lungomare's sea-side parking and promenade with its parapet and line of trees, and the
-  old harbour's quay. Stone monuments are drawn without a house's windows and doors.
-  The rounds of comparison with the orthophoto and public photos are logged in
+  old harbour's quay. The rounds of comparison with the orthophoto and public photos are logged in
   `docs/building-a-town.md`.
 - Castel di Tusa streets: the lane from the station's parking to the street beside it is
   built (it ended in sand, and the street beyond started with a step the cars jumped
-  off); the terrain is no longer cut along a village wall's line where the wall does not
-  cross it (pale marks and slivers across lanes and asphalt); one-way streets are no
+  off); one-way streets are no
   longer joined into one where both leave the same junction. In the released scene pack
   after the next rebake (Cefalù's Via Antonio Gramsci gains its last stretch with it, and
   stays apart from Via Luigi Pirandello). The low wall between Via Nazario Sauro and the
@@ -44,7 +55,10 @@
   wall too (Via dei Mulini above the railway); a lane meeting a junction at its rim is no
   longer crossed by the main street's kerb (Via Bagni Cicerone): in the released scene
   pack after the next rebake. The paving by a wall through a junction no longer ripples
-  along an off-centre lane (Via Pierre's end), from this version on with any scene pack.
+  along an off-centre lane (Via Pierre's end): a change in the game, but no place in the
+  released scene pack (`scenes-3`) meets it (the ground the wheels feel there is exactly
+  the same, checked on a 5 cm grid along every retaining wall), so it shows after the
+  next rebake.
 - The tuning page's address as a QR code: printed on the console at start (on a terminal; to
   a file the address only), and on a card in the game, the address under it, that stays
   until clicked (in place of the 20-second note). **show QR code** beside the address in

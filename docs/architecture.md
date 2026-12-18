@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(a road's records per scene)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)"]
         store["store · paths · cli"]
     end
 
@@ -179,7 +179,16 @@ Points that hold the design together:
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 8, which added lakes, each at its own level, and
   ground above 605 m; version 7 files still load). The game picks one from its scene
-  list; a road's timed course and records are kept per scene.
+  list; a road's timed course and records are kept per scene. The list also holds region
+  bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
+  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped, and
+  skipped by the scene key when their file is missing. With `--watch-scene`,
+  `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
+  reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
+  car. A place's own pieces the map lacks are code in the baker, one module per place
+  (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
+  trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
+  street's dead end and the room to turn there, which decides its no-exit sign).
 
 ## 4. One frame
 
