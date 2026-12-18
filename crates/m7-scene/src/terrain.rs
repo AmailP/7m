@@ -1425,6 +1425,13 @@ impl SceneTerrain {
     /// its ends) whose surface there, with the road roughness at scale `rk`, is within
     /// `near` of `y` (a road at another level, under a bridge or over a tunnel, does not
     /// count).
+    ///
+    /// The roads are `hits`', which keeps one pass of a road that passes (x, z) twice: the
+    /// nearer (inside its formation first, then the smaller offset). On the hairpin of Via
+    /// Dante Alighieri the two legs' formations overlap at the inner corner, where the
+    /// inner edge folds: a point there is judged by the leg it is nearer to, and can be off
+    /// that leg's asphalt while it lies on the other leg's (the kerb's cut follows the
+    /// nearer leg; `the_asphalt_beside_a_kerb_is_mains` leaves those points out, bounded).
     pub(crate) fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
         self.hits(x, z).iter().flatten().any(|h| h.beyond == 0.0 && h.lat.asphalt(h.d) - h.d.abs() > inside && (self.plane(h, x, z, rk) - y).abs() <= near)
     }

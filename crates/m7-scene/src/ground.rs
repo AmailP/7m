@@ -76,8 +76,9 @@ pub enum Part {
     Bank,
     Sleeper,
     Rail,
-    /// A kerbed pavement's slab (`wall::KERB`): its top and its faces' ramps.
-    Kerb,
+    /// A kerbed pavement's slab (`wall::KERB`): its top and its faces' ramps, and which
+    /// of them (the picture's colour, drawn from the set).
+    Kerb(KerbFace),
 }
 
 impl Part {
@@ -92,7 +93,7 @@ impl Part {
             // (the pavement's own surface as the model has it on a street's kerbed
             // pavement: the slab's paving and its kerbstones alike; the kerbstone's own
             // grip is not modelled apart, flagged)
-            Part::Kerb => Surface::Pavement,
+            Part::Kerb(_) => Surface::Pavement,
         }
     }
 }
@@ -624,7 +625,7 @@ pub fn bank(
 /// the picture: `0.15 m` or 0.3 of the half width if narrower; flagged, no basis of its
 /// own). The slab's top is three strips: kerbstone, paving, kerbstone (where the slab is
 /// cut at a road's asphalt, the kerbstone runs along the cut).
-pub const KERBSTONE: f64 = 0.15;
+const KERBSTONE: f64 = 0.15;
 
 /// How far a kerb's slab may lie over a road's asphalt before it is cut there [m]: `FACE`,
 /// the width of the slab's own road-side face. (The baker lays the slab's road-side edge on
@@ -644,8 +645,8 @@ const KERB_PROBE: f64 = 0.02;
 /// Halvings that find a cut's edge between two probes (0.02 m / 2^12, 5 um).
 const KERB_HALVINGS: usize = 12;
 
-/// What a triangle of a kerb's slab is (the picture's colour; in the set every one is
-/// `Part::Kerb`).
+/// What a triangle of a kerb's slab is (`Part::Kerb`; the picture's colour). A paving
+/// triangle's third corner is the middle of its quad (the picture's shade per quad).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KerbFace {
     /// The kerbstones along the slab's two edges (and along a cut).
@@ -720,17 +721,20 @@ enum KerbCross {
 /// where none is found the segment is the two cross lines at its points (12 triangles),
 /// else cross lines every `KERB_STATION` and at the cut's ends (found by halving).
 /// Assumed: across one cross line the asphalt leaves one kept part (the longest is kept
-/// if not; on this scene's kerbs it does).
+/// if not; on this scene's kerbs it does), and the kept parts of two cross lines in a row
+/// overlap across (the quad between them would cross the asphalt if not). Returns the
+/// number of cross lines in a row whose kept parts do not overlap (none on this scene:
+/// `where_kerbs_are_cut` asserts it).
 pub fn kerb_segment(
     w: &Wall,
     i: usize,
     ground: &dyn Fn(f64, f64) -> f64,
     asphalt: &dyn Fn(f64, f64, f64) -> bool,
     out: &mut Vec<([[f64; 3]; 3], KerbFace)>,
-) {
+) -> usize {
     let n = w.pts.len();
     if n < 2 || i + 1 >= n || kerb_folds(w, i) {
-        return;
+        return 0;
     }
     let h = 0.5 * w.thick;
     let stone = KERBSTONE.min(0.3 * h);
@@ -934,10 +938,16 @@ pub fn kerb_segment(
         let y = top(u);
         let p = os.map(|o| pt(u, o));
         let ys = if kind == KerbCross::Top {
-            let uc = u.clamp(0.0, 1.0);
-            let nm = [na[0] + uc * (nb[0] - na[0]), na[1] + uc * (nb[1] - na[1])];
-            let l = nm[0].hypot(nm[1]).max(1e-12);
-            let nm = [nm[0] / l, nm[1] / l];
+            // (at a point, its own normal, bit for bit: two segments' feet meet there)
+            let nm = if u <= 0.0 {
+                na
+            } else if u >= 1.0 {
+                nb
+            } else {
+                let nm = [na[0] + u * (nb[0] - na[0]), na[1] + u * (nb[1] - na[1])];
+                let l = nm[0].hypot(nm[1]).max(1e-12);
+                [nm[0] / l, nm[1] / l]
+            };
             let (fl, fh) = (foot(p[0], [-nm[0], -nm[1]], y), foot(p[5], nm, y));
             let ym = if r >= FACE {
                 y
@@ -970,9 +980,13 @@ pub fn kerb_segment(
             out.push((p, f));
         }
     };
+    let mut switched = 0;
     for s in st.windows(2) {
         if s[0].2 == KerbCross::Exit {
             continue;
+        }
+        if s[0].1 .1 < s[1].1 .0 || s[1].1 .1 < s[0].1 .0 {
+            switched += 1;
         }
         let end = s[0].2 != KerbCross::Top || s[1].2 != KerbCross::Top;
         let (a, b) = (cross(&s[0]), cross(&s[1]));
@@ -1003,20 +1017,26 @@ pub fn kerb_segment(
             }
         }
     }
+    switched
 }
 
 /// `kerb_segment` over `t`'s model: its ground with the road roughness at scale 0 for the
 /// feet, and for the cut its roads' asphalt more than `KERB_SEAT` inside the edge at a level
 /// within `LEVEL_MARGIN` of the slab's top (a road at another level is never felt with the
 /// kerb's top: `SceneTerrain::level_height`).
-pub fn kerb_tris(t: &SceneTerrain, w: &Wall, i: usize, out: &mut Vec<([[f64; 3]; 3], KerbFace)>) {
+pub fn kerb_tris(
+    t: &SceneTerrain,
+    w: &Wall,
+    i: usize,
+    out: &mut Vec<([[f64; 3]; 3], KerbFace)>,
+) -> usize {
     kerb_segment(
         w,
         i,
         &|x, z| t.ground_at_with(x, z, 0.0),
         &|x, z, y| kerb_on_asphalt(t, x, z, y, KERB_SEAT),
         out,
-    );
+    )
 }
 
 /// Whether a kerb's slab at (x, z), its top at `y`, would lie more than `inside` inside the
@@ -1052,6 +1072,13 @@ fn kerb_outline(w: &Wall, i: usize) -> Vec<[f64; 2]> {
         }
     }
     v
+}
+
+/// The plan outline segment `i` of kerbed pavement `w` marks on the coarse map: the convex
+/// hull of `kerb_outline`, counter-clockwise (every triangle `kerb_segment` makes lies in
+/// it: `every_kerb_in_every_chunk_it_reaches`).
+pub fn kerb_hull(w: &Wall, i: usize) -> Vec<[f64; 2]> {
+    convex_hull(kerb_outline(w, i))
 }
 
 /// The convex hull of plan points `v`, counter-clockwise (monotone chain; collinear
@@ -1378,7 +1405,7 @@ impl GroundSets {
         let mut outlines: Vec<(u32, u32, Vec<[[f64; 3]; 3]>, [f64; 4])> = Vec::new();
         for (wi, w) in kerbs.iter().enumerate() {
             for si in 0..w.pts.len() - 1 {
-                let hull = convex_hull(kerb_outline(w, si));
+                let hull = kerb_hull(w, si);
                 let v: Vec<[[f64; 3]; 3]> = (1..hull.len().saturating_sub(1))
                     .map(|k| [hull[0], hull[k], hull[k + 1]].map(|q| [q[0], 0.0, q[1]]))
                     .collect();
@@ -1834,7 +1861,7 @@ impl GroundSets {
                 Src::Kerb { wall, seg } => {
                     let w = &self.kerbs[wall as usize];
                     kerb_tris(t, w, seg as usize, &mut kbuf);
-                    buf.extend(kbuf.drain(..).map(|(p, _)| (p, Part::Kerb)));
+                    buf.extend(kbuf.drain(..).map(|(p, f)| (p, Part::Kerb(f))));
                     w.pts[seg as usize]
                 }
             };
@@ -2092,9 +2119,9 @@ mod tests {
             kerb_segment(w, i, &|x, _| kerb_ground(x), &|_, _, _| false, &mut out);
         }
         out.into_iter()
-            .map(|(p, _)| GroundTri {
+            .map(|(p, f)| GroundTri {
                 p,
-                part: Part::Kerb,
+                part: Part::Kerb(f),
                 own: true,
             })
             .collect()
@@ -2154,9 +2181,9 @@ mod tests {
         }
         let tris: Vec<GroundTri> = out
             .iter()
-            .map(|&(p, _)| GroundTri {
+            .map(|&(p, f)| GroundTri {
                 p,
-                part: Part::Kerb,
+                part: Part::Kerb(f),
                 own: true,
             })
             .collect();
@@ -2194,7 +2221,7 @@ mod tests {
                         0.0,
                         vec![GroundTri {
                             p: *p,
-                            part: Part::Kerb,
+                            part: Part::Kerb(*k),
                             own: true,
                         }],
                     )
@@ -2247,7 +2274,7 @@ mod tests {
                     .tris
                     .iter()
                     .copied()
-                    .filter(|t| t.part != Part::Kerb)
+                    .filter(|t| !matches!(t.part, Part::Kerb(_)))
                     .collect();
                 let want = match (only(&kb), only(&bd)) {
                     (Some(u), Some(v)) => Some(if u.0 >= v.0 { u } else { v }),

@@ -9,8 +9,8 @@ use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    kerb_folds, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP, CHUNK,
-    FACE, KERB_SEAT, RAIL_OFF, RAIL_TOP, REACH, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
+    CHUNK, FACE, KERB_SEAT, RAIL_OFF, RAIL_TOP, REACH, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -23,20 +23,31 @@ fn root() -> PathBuf {
 
 fn scene() -> Option<&'static (Scene, Arc<SceneTerrain>)> {
     static S: OnceLock<Option<(Scene, Arc<SceneTerrain>)>> = OnceLock::new();
-    S.get_or_init(|| {
-        let path = std::env::var_os("M7_SCENES")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| root().join("assets/scenes"), PathBuf::from)
-            .join("tusa-cefalu.m7scene");
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("{} not found: ground set checks skipped", path.display());
-            return None;
-        };
-        let scene = Scene::from_bytes(&bytes).expect("read scene");
-        let t = Arc::new(SceneTerrain::new(&scene));
-        Some((scene, t))
-    })
-    .as_ref()
+    let s = S
+        .get_or_init(|| {
+            let path = std::env::var_os("M7_SCENES")
+                .filter(|v| !v.is_empty())
+                .map_or_else(|| root().join("assets/scenes"), PathBuf::from)
+                .join("tusa-cefalu.m7scene");
+            let Ok(bytes) = std::fs::read(&path) else {
+                eprintln!("{} not found: ground set checks skipped", path.display());
+                return None;
+            };
+            let scene = Scene::from_bytes(&bytes).expect("read scene");
+            let t = Arc::new(SceneTerrain::new(&scene));
+            Some((scene, t))
+        })
+        .as_ref();
+    if s.is_none() {
+        // (every test that needs the scene says so, not only the first)
+        eprintln!(
+            "*** SKIPPED {}: tusa-cefalu.m7scene not found, nothing checked ***",
+            std::thread::current()
+                .name()
+                .unwrap_or("a ground set check")
+        );
+    }
+    s
 }
 
 /// A triangle's bits (for exact comparisons).
@@ -134,7 +145,7 @@ fn every_segment_in_every_chunk_it_reaches() {
         let own = c
             .tris()
             .iter()
-            .filter(|g| g.own && g.part != Part::Kerb)
+            .filter(|g| g.own && !matches!(g.part, Part::Kerb(_)))
             .count();
         per.insert(k, (set, own));
     }
@@ -993,7 +1004,8 @@ fn kerb_road(t: &SceneTerrain, w: &m7_scene::format::Wall) -> (f64, usize, f64, 
 
 /// Every kerb segment's slab is in the set of every chunk it reaches, drawn from one
 /// (`own`: the chunk its first point is in), and every corner of it is in a cell the coarse
-/// map marks.
+/// map marks and inside the segment's outline that marks them (`kerb_hull`, convex: the
+/// whole triangle is then inside it, and in marked cells).
 #[test]
 fn every_kerb_in_every_chunk_it_reaches() {
     let Some((_, t)) = scene() else { return };
@@ -1007,7 +1019,7 @@ fn every_kerb_in_every_chunk_it_reaches() {
         own += c
             .tris()
             .iter()
-            .filter(|g| g.own && g.part == Part::Kerb)
+            .filter(|g| g.own && matches!(g.part, Part::Kerb(_)))
             .count();
     }
     let (mut n, mut buf) = (0usize, Vec::new());
@@ -1016,10 +1028,19 @@ fn every_kerb_in_every_chunk_it_reaches() {
             buf.clear();
             m7_scene::ground::kerb_tris(t, w, i, &mut buf);
             let start = key_of(w.pts[i][0], w.pts[i][1]);
+            let hull = kerb_hull(w, i);
+            // (inside or on the counter-clockwise hull, to rounding)
+            let inside = |q: [f64; 3]| {
+                (0..hull.len()).all(|k| {
+                    let (a, b) = (hull[k], hull[(k + 1) % hull.len()]);
+                    (b[0] - a[0]) * (q[2] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
+                })
+            };
             for (p, _) in &buf {
                 n += 1;
                 assert!(per[&start].contains(&bits(p)));
                 for q in p {
+                    assert!(inside(*q), "a kerb's corner outside its outline at {q:?}");
                     assert!(sets.marked(q[0], q[2]), "a kerb's corner unmarked at {q:?}");
                     assert!(per[&key_of(q[0], q[2])].contains(&bits(p)));
                 }
@@ -1036,7 +1057,8 @@ fn every_kerb_in_every_chunk_it_reaches() {
 /// Points where the slab is cut at a road's asphalt (on the asphalt by more than
 /// `KERB_SEAT` less `FACE`: the cut part and its ramp), the segments that fold over
 /// themselves (`kerb_folds`, left out of the set) and the end ramps of their neighbours
-/// are left out, counted. Where another piece of the set stands over the slab (the kerb's
+/// are left out, counted: each only on a segment the rule does cut (less slab than uncut)
+/// or beside a folded one, and at most 60 (56 measured: a regression band). Where another piece of the set stands over the slab (the kerb's
 /// own line looping back over it) the set is felt there, at least the slab's top: counted.
 #[test]
 fn a_kerbs_top_is_felt() {
@@ -1054,6 +1076,31 @@ fn a_kerbs_top_is_felt() {
             // (the segment's own triangles, in the chunks its samples are in)
             buf.clear();
             m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+            // (whether the rule cuts it: its slab's plan area less than uncut)
+            let mut whole = Vec::new();
+            m7_scene::ground::kerb_segment(
+                w,
+                i,
+                &|x, z| t.ground_at(x, z),
+                &|_, _, _| false,
+                &mut whole,
+            );
+            let area = |v: &[([[f64; 3]; 3], m7_scene::ground::KerbFace)]| {
+                v.iter()
+                    .filter(|q| {
+                        matches!(
+                            q.1,
+                            m7_scene::ground::KerbFace::Stone | m7_scene::ground::KerbFace::Paving
+                        )
+                    })
+                    .map(|(p, _)| {
+                        0.5 * ((p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
+                            - (p[2][0] - p[0][0]) * (p[1][2] - p[0][2]))
+                            .abs()
+                    })
+                    .sum::<f64>()
+            };
+            let is_cut = area(&buf) < area(&whole) - 1e-6;
             let mut own: std::collections::HashMap<Key, GroundChunk> = Default::default();
             let len = (w.pts[i + 1][0] - w.pts[i][0]).hypot(w.pts[i + 1][1] - w.pts[i][1]);
             let k = (len / 0.25).ceil().max(1.0) as usize;
@@ -1070,13 +1117,14 @@ fn a_kerbs_top_is_felt() {
                             && kerb_folds(w, i + 1)
                             && (1.0 - f) * len < FACE + 0.001);
                     if by_fold || kerb_on_asphalt(t, p[0], p[1], y, KERB_SEAT - FACE - 0.001) {
+                        assert!(by_fold || is_cut, "left out at {p:?} on a segment not cut");
                         cut += 1;
                         continue;
                     }
                     let mine = own
                         .entry(key_of(p[0], p[1]))
                         .or_insert_with_key(|k| {
-                            let tris = buf.iter().map(|&(p, _)| GroundTri { p, part: Part::Kerb, own: true }).collect();
+                            let tris = buf.iter().map(|&(p, f)| GroundTri { p, part: Part::Kerb(f), own: true }).collect();
                             GroundChunk::new(k.0 as f64 * CHUNK, k.1 as f64 * CHUNK, tris)
                         })
                         .top(p[0], p[1], y + 0.3)
@@ -1104,6 +1152,7 @@ fn a_kerbs_top_is_felt() {
     }
     println!("{n} points on kerbs' tops: within {worst:.5} m of the slab's top; {under} under another piece of the set (a kerb's slab where its line loops back over it, the bed); {over} where the model's ground stands over it; {cut} left out where the slab is cut at the asphalt or ends beside a folded segment, and the {folded} segments that fold over themselves");
     assert!(n > 30_000, "{n}");
+    assert!(cut <= 60, "{cut} points left out");
 }
 
 /// The asphalt beside a kerb feels as on main: along each kerb's road (every 0.25 m over
@@ -1115,7 +1164,8 @@ fn a_kerbs_top_is_felt() {
 /// more than 1 m along from the station asked: on the inside of the hairpin of Via Dante
 /// Alighieri the road's inner edge line folds back over itself, and the model's own
 /// sections put those points on the pavement, outside the asphalt) is left out of the
-/// check, counted.
+/// check, counted: at most 25 (25 measured), all within 12 m of the hairpin's inner corner
+/// (2152, 190).
 #[test]
 fn the_asphalt_beside_a_kerb_is_mains() {
     let Some((scene, t)) = scene() else { return };
@@ -1143,7 +1193,7 @@ fn the_asphalt_beside_a_kerb_is_mains() {
                         .flatten()
                         .any(|h| h.road == ri && h.beyond == 0.0 && (h.s - s).abs() < 1.0)
                 {
-                    off.push((ri, s, same));
+                    off.push((ri, s, same, p));
                     continue;
                 }
                 if !same {
@@ -1168,6 +1218,16 @@ fn the_asphalt_beside_a_kerb_is_mains() {
     );
     assert!(n > 5_000, "{n}");
     assert!(bad.is_empty(), "{:?}", &bad[..bad.len().min(10)]);
+    let far = off
+        .iter()
+        .map(|q| (q.3[0] - 2152.0).hypot(q.3[1] - 190.0))
+        .fold(0.0, f64::max);
+    println!("those beside another stretch: within {far:.1} m of the hairpin's inner corner");
+    assert!(
+        off.len() <= 25 && far < 12.0,
+        "{} left out, up to {far:.1} m from the hairpin",
+        off.len()
+    );
 }
 
 /// No step onto a kerb: across every kerb (at each of its points and each segment's
@@ -1184,7 +1244,9 @@ fn the_asphalt_beside_a_kerb_is_mains() {
 /// asked cannot hold on a 1 cm ramp: across one the rise per millimetre is a tenth of the
 /// face's height. Printed: the largest change per millimetre, and the outer sides standing
 /// more than `LEVEL_MARGIN` (0.6 m) over the ground beyond them (from there a wheel does not
-/// climb them; it meets the drawn slab, as at the bank's sides).
+/// climb them; it meets the drawn slab, as at the bank's sides). The model's own steps (where
+/// the model alone steps too) are left out of the check: at most 5 (5 measured), all
+/// within 12 m of the hairpin's inner corner (2152, 190), where the road's inner edge folds.
 #[test]
 fn no_step_onto_a_kerb() {
     let Some((scene, t)) = scene() else { return };
@@ -1265,6 +1327,15 @@ fn no_step_onto_a_kerb() {
         jumps.len(),
         &jumps[..jumps.len().min(10)]
     );
+    let far = models
+        .iter()
+        .map(|q| (q.0[0] - 2152.0).hypot(q.0[1] - 190.0))
+        .fold(0.0, f64::max);
+    assert!(
+        models.len() <= 5 && far < 12.0,
+        "{} of the model's own steps, up to {far:.1} m from the hairpin",
+        models.len()
+    );
 }
 
 /// Where the kerbs are cut at a road's asphalt: every run of segments the rule cuts, with
@@ -1284,13 +1355,14 @@ fn where_kerbs_are_cut() {
             .sum::<f64>()
     };
     let (mut runs, mut buf, mut whole) = (Vec::new(), Vec::new(), Vec::new());
+    let mut switched = 0usize;
     for (wi, w) in t.ground_sets().kerbs().iter().enumerate() {
         let h = 0.5 * w.thick;
         let mut run: Option<(usize, usize, f64, f64, f64, usize)> = None;
         for i in 0..w.pts.len() - 1 {
             buf.clear();
             whole.clear();
-            m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+            switched += m7_scene::ground::kerb_tris(t, w, i, &mut buf);
             m7_scene::ground::kerb_segment(
                 w,
                 i,
@@ -1345,6 +1417,72 @@ fn where_kerbs_are_cut() {
             p[0], p[1], q[0], q[1]
         );
     }
-    println!("{} runs of kerb cut at the asphalt", runs.len());
+    println!(
+        "{} runs of kerb cut at the asphalt; {switched} quads whose kept part switches sides",
+        runs.len()
+    );
     assert!(hairpin, "the hairpin's fold is not cut");
+    // (`kerb_segment` assumes the kept parts of two cross lines in a row overlap)
+    assert_eq!(switched, 0, "quads whose kept part switches sides across");
+}
+
+/// No kerb stands on a structure: at every kerb's points and every 0.25 m along its two
+/// edges and its line, the level the slab's top stands on (the model's level just under
+/// it, no ground set) is the model's ground within 0.6 m, not a deck over a valley or a
+/// road (the feet are put by the ground, `ground_at`, which knows no decks: on a deck a
+/// side would reach down to the valley floor). And the tallest side or end the set makes
+/// (top less foot) stays under 3 m: by the bank's rule a side reaches `BANK_UNDER` under
+/// the lowest ground within `BANK_OUT`, so it is tall where the ground falls away beside
+/// the pavement (2.86 m measured, at (-10113.1, -1344.1)); the bound keeps one that
+/// reached a valley floor from passing.
+#[test]
+fn no_kerb_stands_on_a_structure() {
+    let Some((_, t)) = scene() else { return };
+    let (mut n, mut on, mut worst) = (0usize, Vec::new(), 0.0f64);
+    let mut tallest = (0.0f64, [0.0; 3]);
+    let mut buf = Vec::new();
+    for w in t.ground_sets().kerbs() {
+        let h = 0.5 * w.thick;
+        for i in 0..w.pts.len() - 1 {
+            let len = (w.pts[i + 1][0] - w.pts[i][0]).hypot(w.pts[i + 1][1] - w.pts[i][1]);
+            let k = (len / 0.25).ceil().max(1.0) as usize;
+            for j in 0..=k {
+                let f = j as f64 / k as f64;
+                let y = w.top[i] + f * (w.top[i + 1] - w.top[i]);
+                for o in [-h, 0.0, h] {
+                    let p = kerb_at(w, i, f, o);
+                    let level = t.level_height_bare(p[0], p[1], y - 0.05);
+                    let d = level - t.ground_at(p[0], p[1]);
+                    worst = worst.max(d.abs());
+                    if d.abs() > 0.6 {
+                        on.push((p, d));
+                    }
+                    n += 1;
+                }
+            }
+            buf.clear();
+            m7_scene::ground::kerb_tris(t, w, i, &mut buf);
+            for (p, _) in &buf {
+                let (lo, hi) = p.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, q| {
+                    (a.0.min(q[1]), a.1.max(q[1]))
+                });
+                if hi - lo > tallest.0 {
+                    tallest = (hi - lo, p[0]);
+                }
+            }
+        }
+    }
+    println!(
+        "{n} points on kerbs: the level under the slab is the ground's within {worst:.2} m but at {}; the tallest side {:.2} m at ({:.1}, {:.1})",
+        on.len(),
+        tallest.0,
+        tallest.1[0],
+        tallest.1[2]
+    );
+    assert!(
+        on.is_empty(),
+        "kerbs on a structure: {:?}",
+        &on[..on.len().min(10)]
+    );
+    assert!(tallest.0 < 3.0, "a kerb's side {:.2} m tall", tallest.0);
 }

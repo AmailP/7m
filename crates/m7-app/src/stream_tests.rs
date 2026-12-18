@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
     static S: OnceLock<Option<(Arc<RoadScene>, Arc<road_view::Shared>)>> = OnceLock::new();
-    S.get_or_init(|| {
+    let s = S.get_or_init(|| {
         let road = crate::scene::road(crate::scene::SceneId::TusaCefalu)
             .ok()
             .or_else(|| {
@@ -29,7 +29,15 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
         let sh = Arc::new(road_view::shared(&road.terrain, &road.scene));
         Some((road, sh))
     })
-    .as_ref()
+    .as_ref();
+    if s.is_none() {
+        // (every test that needs the scene says so)
+        eprintln!(
+            "*** SKIPPED {}: tusa-cefalu.m7scene not found, nothing checked ***",
+            std::thread::current().name().unwrap_or("a scene check")
+        );
+    }
+    s
 }
 
 fn key_of(x: f64, z: f64) -> Key {
@@ -2035,53 +2043,95 @@ fn drawn_railway_is_felt() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// Every kerb top triangle the picture draws (`scenery_view::kerb_triangles`: kerbstone
-/// and paving) is a triangle of the ground set, the same bits, in the chunk of its
-/// segment's first point and drawn from it (`own`).
+/// What a chunk's mesh holds of the kerbed pavements is its ground set's kerb triangles
+/// (`road_view::ground_set`): every triangle of the set's chunk drawn from it (`own`,
+/// `Part::Kerb`) is in the chunk's walls' layer, the same corners (as the mesh stores them,
+/// relative to the chunk's corner) in its face's colour, once each. (Nothing else draws a
+/// kerb: `scenery_view` leaves `wall::KERB` to the set. Other walls share the sides'
+/// colour, so the layer is not searched for strays by colour.)
 #[test]
-fn drawn_kerb_tops_are_in_the_set() {
-    use m7_scene::format::wall;
-    use m7_scene::ground::{key_of as set_key, KerbFace, Part};
-    let Some((road, _)) = scene() else {
-        eprintln!("tusa-cefalu not baked: skipped");
+fn drawn_kerbs_are_the_sets() {
+    use m7_scene::ground::Part;
+    let Some((road, sh)) = scene() else {
         return;
     };
     let t = road.terrain.as_ref();
-    let bits = |p: &[[f64; 3]; 3]| p.map(|q| q.map(f64::to_bits));
-    let mut per: HashMap<m7_scene::ground::Key, std::collections::HashSet<[[u64; 3]; 3]>> =
-        HashMap::new();
-    let (mut n, mut walls) = (0usize, 0usize);
-    for w in road
-        .scene
-        .walls
-        .iter()
-        .filter(|w| w.kind == wall::KERB && w.pts.len() >= 2)
-    {
-        walls += 1;
-        for (i, p, f) in crate::scenery_view::kerb_triangles(t, w) {
-            if !matches!(f, KerbFace::Stone | KerbFace::Paving) {
+    let g = t.ground_sets();
+    road_view::LOW_HERE.with(|c| c.set(false));
+    // (a triangle as the mesh stores it: corners relative to the chunk's corner, in f32,
+    // sorted; its colour as the mesh stores it, linear)
+    type Key3 = [[u32; 3]; 3];
+    let norm = |mut v: [[f32; 3]; 3]| -> Key3 {
+        v.sort_by(|a, b| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| x.total_cmp(y))
+                .find(|o| o.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        v.map(|q| q.map(f32::to_bits))
+    };
+    let linear = |c: [f32; 4]| {
+        let l = bevy::color::Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
+        [l.red, l.green, l.blue, l.alpha]
+    };
+    let close = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 1e-6);
+    let (mut n, mut tiny, mut chunks) = (0usize, 0usize, 0usize);
+    for key in g.keys() {
+        let Some(ch) = t.ground_chunk(key) else { continue };
+        let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+        let mut want: HashMap<Key3, (usize, [f32; 4])> = HashMap::new();
+        for tri in ch.tris().iter().filter(|g| g.own) {
+            let Part::Kerb(f) = tri.part else { continue };
+            let w = tri.p.map(|q| road_view::v3(q[0], q[1], q[2]));
+            if (w[1] - w[0]).cross(w[2] - w[0]).length_squared() < 1e-14 {
+                tiny += 1;
                 continue;
             }
-            let k = set_key(w.pts[i][0], w.pts[i][1]);
-            let set = per.entry(k).or_insert_with(|| {
-                t.ground_chunk(k)
-                    .expect("a chunk with kerbs")
-                    .tris()
-                    .iter()
-                    .filter(|g| g.own && g.part == Part::Kerb)
-                    .map(|g| bits(&g.p))
-                    .collect()
-            });
+            let v = w.map(|q| [q.x - x0 as f32, q.y, q.z - z0 as f32]);
+            let e = want
+                .entry(norm(v))
+                .or_insert((0, linear(crate::scenery_view::kerb_colour(f, &tri.p))));
+            e.0 += 1;
+        }
+        if want.is_empty() {
+            continue;
+        }
+        chunks += 1;
+        let mut got: HashMap<Key3, Vec<[f32; 4]>> = HashMap::new();
+        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+            if layer != crate::scenery_view::LAYER_WALLS {
+                continue;
+            }
+            let (
+                Some(bevy::mesh::VertexAttributeValues::Float32x3(p)),
+                Some(bevy::mesh::VertexAttributeValues::Float32x4(col)),
+            ) = (
+                mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION),
+                mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_COLOR),
+            )
+            else {
+                continue;
+            };
+            for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
+                let k = norm([c[0], c[1], c[2]]);
+                if want.contains_key(&k) {
+                    got.entry(k).or_default().push(cc[0]);
+                }
+            }
+        }
+        for (k, (c, col)) in &want {
+            let drawn = got.get(k).map_or(&[][..], |v| &v[..]);
             assert!(
-                set.contains(&bits(&p)),
-                "a drawn kerb top not in the set at {:?}",
-                p[0]
+                drawn.len() == *c && drawn.iter().all(|d| close(d, col)),
+                "chunk {key:?}: a kerb triangle of the set drawn {} times (colours {drawn:?}), not {c} ({col:?})",
+                drawn.len()
             );
-            n += 1;
+            n += c;
         }
     }
-    eprintln!("{n} drawn kerb top triangles of {walls} kerbs, all in the set");
-    assert!(n > 10_000, "{n}");
+    eprintln!("{n} kerb triangles in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
+    assert!(n > 20_000, "{n}");
 }
 
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a

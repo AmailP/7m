@@ -2953,7 +2953,7 @@ reach of the side roads).
   0 here, and pass it down to where the roughness is added; tests: built in any order
   and from two threads, with the roughness off and on, both sides of a chunk border).
   The picture draws each triangle once, in the chunk its segment starts in
-  (`road_view::rail_bed`; ballast, banks and rails on layer 2, the sleepers on layer
+  (`road_view::ground_set`; ballast, banks and rails on layer 2, the sleepers on layer
   6); `low` leaves out the bank's sides and the sleepers' steep sides.
   - *Felt.* The wheels' level (`SceneTerrain::level_height`, and `surface_near` for
     their grip) is the higher of the model's level and the set's highest ground at or
@@ -3044,8 +3044,9 @@ reach of the side roads).
   slabs of the 24 kerbed pavements beside the coast road and the village roads
   (`wall::KERB`, 1 326 points 2 m apart, 1.6 m wide, their tops 0.14 m over the
   asphalt's edge as baked) are triangles of the same set, built per chunk on first use
-  and felt by the same rule; the picture draws those triangles (`scenery_view::
-  kerb_mesh`: kerbstones 0.15 m wide along both edges, paving between). Before, the
+  and felt by the same rule; the picture draws those triangles from the same chunk
+  (`road_view::ground_set`, coloured by the face the set records, `Part::Kerb`:
+  kerbstones 0.15 m wide along both edges, paving between, the ramps). Before, the
   slab was drawn only and a wheel on it sank to the model's pavement under it.
   - *Shape.* The top is the record's (linear along each segment; the paving's quad is
     split about its middle so that on a bend its top stays within 0.2 mm of that,
@@ -3076,13 +3077,17 @@ reach of the side roads).
     beside_a_kerb_is_mains`: of 10 416 points 5 cm inside the asphalt's edge along the
     kerbs' roads, every one is felt as with the model alone, bar 25 on the inside of the
     hairpin that the model itself puts beside another stretch of the road, on its
-    pavement (7 of them under the inner kerb's slab). At the edge itself 312 differ, 2
+    pavement (6 of them under the inner kerb's slab; the test holds them to 25, within
+    12 m of the hairpin). At the edge itself 312 differ, 2
     cm inside 10. `no_step_onto_a_kerb`: the felt height across every kerb has no jump
     (2 604 lines, sampled every 1 mm, then 10 um); 5 steps of the model's own on the
-    hairpin remain where the model alone steps too. 31 of the 2 604 outer sides stand
+    hairpin remain where the model alone steps too (held to 5, there). 31 of the 2 604 outer sides stand
     more than 0.6 m over the ground beyond them (up to 0.64 m): from there a wheel does
-    not climb them, as at the bank's sides. `drawn_kerb_tops_are_in_the_set`: the 19 080
-    drawn kerbstone and paving triangles are the set's, bit for bit. In
+    not climb them, as at the bank's sides. `no_kerb_stands_on_a_structure`: no kerb
+    lies on a deck (the feet read the ground, which knows no decks): at 37 218 points
+    the level under the slab is the ground's; the tallest side is 2.86 m, where the
+    ground falls away within 3.5 m of a pavement. `drawn_kerbs_are_the_sets`: the 29 120
+    kerb triangles are in their chunks' meshes, the same corners, once each. In
     `drawn_against_felt_survey` the kerbs' tops row has 14 993 of its 15 422 drawn
     points within 2 cm of the felt level (604 of 15 612 before; 13 177 were drawn 10-50
     cm over it); 428 are drawn under it (the model's ground over the slab), and one
@@ -3097,7 +3102,14 @@ reach of the side roads).
     of 1 267 941 carriageway points of the non-street roads (every 0.25 m across),
     18 934 now pass the map (11 427 before) and cost about 1 841 instructions there
     against 1 650. The ride test's five paths (four away from kerbs, bit-identical to
-    before; one with a wheel along a kerb) cost 2.8 % more instructions a step in all.
+    before; one with a wheel along a kerb) cost 2.8 % more instructions a step in all:
+    the four away from kerbs within 0.1 % of before (the run-to-run spread), the one
+    along a kerb 12.7 % more (2.79 against 2.47 million instructions a step).
+    *Loading:* the kerbs of a chunk are built once, with the set's chunk, and drawn from
+    it: 28 ms for the 17 chunks with kerbs, at most 8.9 ms for one (chunk (8, 0),
+    with the hairpin of Via Dante Alighieri; one core, a loaded machine). Before, the picture
+    built every kerb whose box reached a chunk again, whole: up to 14 ms more for that
+    chunk.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1

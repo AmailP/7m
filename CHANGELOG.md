@@ -13,7 +13,8 @@
   limit of the model shows there: from the ground beside the track a side up to 0.6 m
   tall is felt as a step, a taller one (about 2 % of the bank) is not felt and the car
   runs into the drawn embankment.
-- The coast road's kerbed pavements are felt as they are drawn: a wheel on one rides on
+- The kerbed pavements, beside the coast road and in the villages' streets, are felt as
+  they are drawn: a wheel on one rides on
   its top (before, it sank into the slab to the ground under it) and grips as on
   paving. The slab is made once as triangles, drawn and felt alike. A kerb never lies on
   the asphalt: on the hairpin of Via Dante Alighieri the inner pavement no longer folds
