@@ -1537,14 +1537,18 @@ fn update_cones(
         &mut Visibility,
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
+    // Each challenge's fade this frame (kept, so a frame allocates nothing).
+    mut fades: Local<Vec<Option<f32>>>,
 ) {
     let Some(look) = look else {
         return;
     };
     // Each place's cones: not there, coming or going (see-through, by so much), or out.
-    let fades: Vec<Option<f32>> = crate::challenges::Place::lot()
-        .map(|(p, _)| crate::course_run::cones_out(&runs, p).map(|f| f as f32))
-        .collect();
+    fades.clear();
+    fades.extend(
+        crate::challenges::Place::lot()
+            .map(|(p, _)| crate::course_run::cones_out(&runs, p).map(|f| f as f32)),
+    );
     for (k, f) in fades.iter().enumerate() {
         let Some(f) = f.filter(|f| *f < 1.0) else {
             continue;
