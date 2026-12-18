@@ -218,6 +218,8 @@ pub struct CardShown {
     /// It was clicked or tapped somewhere other than an address or a copy button.
     pub hide: bool,
     /// The places that keep the card when clicked: the addresses and their copy buttons.
+    /// (Read by the tests, which click everywhere else on the card.)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub keep: Vec<egui::Rect>,
 }
 
