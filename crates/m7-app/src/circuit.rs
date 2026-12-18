@@ -71,6 +71,37 @@ pub const START_BOX: [f64; 4] = [START[0] - 3.0, START[0] + 3.0, -8.0, -2.0];
 /// Radius of a start/finish post [m] (a steel post, as drawn).
 pub const POST_R: f64 = 0.15;
 
+/// The Scrub Loop in the table of timed places (`challenges`): laps from the start box,
+/// stations along the lap.
+pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
+    place: crate::challenges::Place::Circuit,
+    key: "circuit",
+    label: "SCRUB LOOP",
+    record_word: "LOOP",
+    missed: ["STATION", "STATIONS"],
+    armed: "cross the line to start",
+    lot: Some(crate::challenges::Challenge {
+        area: || &Circuit::shared().area,
+        course: |at| crate::courses::Course::circuit(Circuit::shared(), at),
+        starts: || {
+            let c = Circuit::shared();
+            let named = c.start_names().into_iter();
+            named
+                .filter_map(|n| c.start(&n).map(|(p, yaw)| (n, p, yaw)))
+                .collect()
+        },
+        // (On the land beyond the home straight's east windrow (its verge and base, and
+        // a metre more), turned half way towards the gate the cars come in by, on the
+        // box's other side.)
+        board: |_| {
+            (
+                START[0] + WIDE + ROW_VERGE + ROW_W + 1.0,
+                std::f32::consts::FRAC_PI_4,
+            )
+        },
+    }),
+};
+
 /// Windrows: the low rounded banks of loose graded dirt along both edges of every way
 /// (the spoil a grader pushes to the sides of a dirt track): mean height and width at
 /// the base [m]. ESTIMATE: club motocross and grass-track practice puts them a few tens

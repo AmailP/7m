@@ -590,9 +590,13 @@ impl Layout {
                 kind: ObstacleKind::Pole,
             });
         }
+        // The challenges' cones after the lot's: their courses' own, in the table's order
+        // (`challenges`; `courses::courses` gives each its offset in this list).
         l.lot_cones = l.cones.len();
+        for course in crate::courses::courses(l.lot_cones) {
+            l.cones.extend(course.cones.iter().copied());
+        }
         let yard = crate::test_yard::TestYard::shared();
-        l.cones.extend(yard.cones.iter().copied());
         for &(c, yaw) in &yard.parked {
             // As the lot's: kind and colour from `lot_vehicle`, the tail on the box's
             // end towards the aisle (the nose's other end), the box the stand-in's.
@@ -627,23 +631,17 @@ impl Layout {
             });
         }
         // The named start points (`--at`): the training area's (`offroad`, `ramp-20`,
-        // ...), the Scrub Loop's (`circuit`, `circuit-climb`, ...) and the Test Yard's
-        // (`yard`, `yard-park`, ...).
+        // ...), then each challenge's in the table's order (`challenges`): the Scrub
+        // Loop's (`circuit`, `circuit-climb`, ...) and the Test Yard's (`yard`,
+        // `yard-park`, ...).
         let area = crate::training::Area::shared();
         l.starts = area
             .start_names()
             .into_iter()
             .filter_map(|n| area.start(n).map(|(p, yaw)| (n.to_string(), p, yaw)))
             .collect();
-        for n in circuit.start_names() {
-            if let Some((p, yaw)) = circuit.start(&n) {
-                l.starts.push((n, p, yaw));
-            }
-        }
-        for n in yard.start_names() {
-            if let Some((p, yaw)) = yard.start(&n) {
-                l.starts.push((n, p, yaw));
-            }
+        for (_, ch) in crate::challenges::Place::lot() {
+            l.starts.extend((ch.starts)());
         }
         l
     }
@@ -673,17 +671,15 @@ impl Layout {
     }
 
     /// The road surface: flat asphalt at Y = 0 plus every raised feature, and the
-    /// places outside the walls: the training area (west), the circuit (east), the yard
-    /// (south).
+    /// places outside the walls: the training area (west), then the challenges' ground
+    /// in the table's order (`challenges`): the circuit (east), the yard (south).
     pub fn terrain(&self) -> crate::training::LotTerrain {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
         crate::training::LotTerrain {
             lot: Composite::new(0.0, &f),
-            areas: vec![
-                crate::training::Area::shared().clone(),
-                crate::circuit::Circuit::shared().area.clone(),
-                crate::test_yard::TestYard::shared().area.clone(),
-            ],
+            areas: std::iter::once(crate::training::Area::shared().clone())
+                .chain(crate::challenges::Place::lot().map(|(_, ch)| (ch.area)().clone()))
+                .collect(),
         }
     }
 

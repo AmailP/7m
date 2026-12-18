@@ -138,16 +138,16 @@ pub enum HudEvent {
 /// restart, short enough to come while the driver is still looking at the screen.
 pub const SUMMARY_STILL_S: f64 = 3.0;
 
-/// The reset key (R) was pressed with the car on the Scrub Loop's or the Test Yard's
-/// ground (set by `input`, taken here): the car goes to a safe spot nearby
+/// The reset key (R) was pressed with the car on a challenge's ground (`in_a_place`: the
+/// lot's challenges in `challenges`' table; set by `input`, taken here): the car goes to a safe spot nearby
 /// (`courses::Course::safe_spot`), a penalty if the clock runs, and the run goes on.
 #[derive(Resource, Default)]
 pub struct ResetAsk(pub bool);
 
-/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`).
+/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`): on
+/// the ground of one of the lot's challenges (`challenges::Challenge::area`).
 pub fn in_a_place(p: [f64; 2]) -> bool {
-    crate::circuit::Circuit::shared().area.holds(p[0], p[1])
-        || crate::test_yard::TestYard::shared().area.holds(p[0], p[1])
+    Place::lot().any(|(_, c)| (c.area)().holds(p[0], p[1]))
 }
 
 #[derive(Resource)]
@@ -1199,7 +1199,8 @@ pub fn take_events(runs: &mut Runs, events: Vec<Event>, car: &str) -> bool {
                         splits: run.last_splits.clone(),
                     };
                     let tag = results::lap_tag(&v, visit_best, lap.total());
-                    runs.hud.push(HudEvent::Lap(results::lap_card(&lap, tag)));
+                    runs.hud
+                        .push(HudEvent::Lap(results::lap_card(place, &lap, tag)));
                     session.push(lap);
                 } else {
                     let card = results::finish_card(
@@ -1400,10 +1401,7 @@ pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option
         // (While the cones come out after the start: wait for them.)
         Phase::Ready if run.arming.is_some() => "get set".to_string(),
         Phase::Ready => ready_hint(key, touch),
-        Phase::Armed => match c.place {
-            Place::Circuit => format!("{}: cross the line to start", name()),
-            Place::Yard | Place::Coast => format!("{}: go when ready", name()),
-        },
+        Phase::Armed => format!("{}: {}", name(), c.place.def().armed),
         Phase::Running => format!("next: {}", run.next_label(c)),
         Phase::Done => "finished".to_string(),
     };

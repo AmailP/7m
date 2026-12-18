@@ -419,15 +419,111 @@ is drawn, under that it would float over it. Read the rows with the kind in mind
 railway's two rows include the overhead line and the platforms where they are the top
 drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
 sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
-the felt ramp (4 to 15 cm). `crates/m7-scene/examples/lookup_bench.rs` times the
+the felt ramp (4 to 15 cm). Beside the track, the platforms (within 90 m of a station
+building) are a row apart from the caps and the rest; off the track, the road ends'
+barriers apart from the minor roads; and in the scenery layer the railway's bridge decks
+and the viaducts the track runs on apart from the road viaducts and the arches' masonry.
+`crates/m7-scene/examples/lookup_bench.rs` times the
 physics' height lookup along every road with and without the railway's bed
 (`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
 busy machine its figures move by a few nanoseconds from run to run: compare runs taken
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The earth's hash
+
+`the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
+behind walls in the ground set to the triangles main felt before the earth joined the
+set: their count, how many are walls' tops, and a hash of every triangle's part and
+coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The counts are checked on
+every platform; the hash only on a macOS arm64 build, where it was recorded: Linux's maths
+library differs in the last digits (GitHub's Linux runners gave the same counts and another
+hash), as with the roadster's trace, and elsewhere the test prints that the hash check is
+skipped. On every platform the test also walks the earth again in the same run, as main
+did (`backfill::backfill` at roughness 1 per wall, then `Backfill::surface` and `top`), and
+holds the set's earth to it triangle for triangle: that shares the earth's builder with
+the set, so it checks what the set does with the earth (which walls, the order, the parts,
+the on-edge rule), not the builder itself. The figure comes from
+main's own code, which this tree no longer has (main's index of the earth, and its
+`Backfill` without the roughness argument), so it cannot be recomputed here: the test's
+copy of that index (`OldFill`) and its walk read this tree's `Backfill`, and would only
+check this code against itself. After a rebake, recompute it in a checkout of main at d330a8c
+(before the earth joined the set) with this file as
+`crates/m7-scene/tests/zz_fill_hash.rs` (not committed there):
+
+```rust
+// The hash of every earth triangle main felt (main's walk over `t.backfill().walls`).
+use m7_scene::{Scene, SceneTerrain};
+#[test]
+fn fill_hash_on_main() {
+    let dir = std::path::PathBuf::from(std::env::var_os("M7_SCENES").unwrap());
+    let scene = Scene::from_bytes(&std::fs::read(dir.join("tusa-cefalu.m7scene")).unwrap()).unwrap();
+    let t = SceneTerrain::new(&scene);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |b: &[u8]| {
+        for &x in b {
+            h ^= x as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let (mut n, mut tops) = (0usize, 0usize);
+    let flat = |p: &[[f64; 3]; 3]| {
+        let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+        let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+        (e1[0] * e2[1] - e2[0] * e1[1]).abs() < 1e-9
+    };
+    for (w, bf) in scene.walls.iter().zip(&t.backfill().walls) {
+        let Some(bf) = bf else { continue };
+        for i in 0..w.pts.len() - 1 {
+            let s = bf.surface(i).map(|p| (p, 0u8));
+            let top = bf.top(w, i).into_iter().flatten().map(|p| (p, 1u8));
+            for (p, tag) in s.chain(top) {
+                if flat(&p) {
+                    continue;
+                }
+                n += 1;
+                tops += tag as usize;
+                feed(&[tag]);
+                for q in p.iter().flatten() {
+                    feed(&q.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    println!("{n} triangles, {tops} of walls' tops, hash {h:016x}");
+}
+```
+
+```sh
+M7_SCENES=DIR cargo test --release -p m7-scene --test zz_fill_hash -- --nocapture
+```
+
+For busa, read `busa.m7scene` instead of `tusa-cefalu.m7scene` (pack 3 gives 851 771
+triangles, 386 616 of them walls' tops; the test holds only tusa-cefalu's figure).
+
+This works while d330a8c's code can still load the scene. A later scene format it cannot
+read ends it, and once this branch is merged no main has the old index any more. From
+then on the figure can only be carried forward by showing that the earth's builder
+(`Backfill` and the walk over its walls) has not changed, or re-derived from this stage's
+parent commit, as long as that commit can load the scene.
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
+
+## Challenges
+
+Every place with a timed run is one entry of the table in
+`crates/m7-app/src/challenges.rs`: its `Place` (the key the best times are saved under)
+and its `PlaceDef`, written in the place's own module (`circuit::PLACE`,
+`test_yard::PLACE`, `road_course::PLACE`): its name, the words of its cards and readout,
+and, for a challenge on the lot's ground (one challenge per ground), its ground, its
+course, its `--at` points and its START board. What a run does (laps or one finish, a
+line or a box to start, the checks, the cones, where R and the restart key put the car)
+is in the `courses::Course` the entry builds. `Place::lot()` walks the lot's
+challenges; the run, the HUD, the cards, the lot's cones and start markers read from
+there. How to add one, and the rules (start
+box, cones, the triangle budget): `AGENTS.md`, "Adding a challenge". The design and its
+inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
 
 ## The coast road's timed run
 

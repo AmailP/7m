@@ -10,8 +10,8 @@ types are still marked experimental and lay out poorly, so the C4 levels are dra
 flowcharts with the C4 conventions: boxes for people, systems and containers, a dashed
 edge for what lies outside, labelled arrows in the direction of use.
 
-Line counts and module lists are as of version 0.2.1 (commit `59172a7`); they are there to
-give a sense of scale and will drift.
+Line counts and module lists are as of main `8b2a077` with the ground set's second stage
+(18 December 2026); they are there to give a sense of scale and will drift.
 
 ## 1. System context
 
@@ -22,12 +22,12 @@ are baked offline and shipped as release assets.
 flowchart LR
     driver(["Driver / owner<br/><i>keyboard, gamepad, wheel, touch</i>"])
     ai(["AI assistant<br/><i>MCP client</i>"])
-    sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>and practice areas<br/><i>macOS · Linux · Windows · iPad · web</i>"]
+    sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: a coast road, a lake valley)<br/>and practice areas, with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
     rel["GitHub releases<br/><i>scenes-N assets</i>"]
-    data["Map and elevation data<br/><i>OpenStreetMap, lidar DEM, orthophotos</i>"]
+    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), orthophotos</i>"]
 
-    driver -- "drives, tunes setups, leaves notes" --> sim
+    driver -- "drives, runs against the clock,<br/>tunes setups, leaves notes" --> sim
     ai -- "setup commands (through m7-mcp)" --> sim
     sim -- "force feedback" --> wheel
     rel -- "scene files" --> sim
@@ -54,18 +54,18 @@ flowchart TB
         direction TB
         game["<b>7m</b> (m7-app)<br/>Bevy + egui game: window, input, views,<br/>HUD, audio, force feedback, Sim core,<br/>control channel"]
         mcp["<b>m7-mcp</b><br/>stdio MCP server, serde_json only"]
-        scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, geo<br/>+ the bake module"]
-        bake["<b>m7-bake</b> (bin in m7-scene)<br/>raw data → .m7scene"]
+        scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, the ground set, geo<br/>+ the bake module"]
+        bake["<b>m7-bake</b> (bin in m7-scene)<br/>raw data → .m7scene<br/>(roads, ground, villages, lakes)"]
         phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
         files[("assets/scenes/*.m7scene<br/><i>from a scenes-N release,<br/>checksums in packaging/scenes.txt</i>")]
-        user[("User folder<br/><i>controls, setups, car.json,<br/>telemetry.csv, notes;<br/>web: localStorage</i>")]
+        user[("User folder<br/><i>controls, setups, car.json,<br/>best times and records,<br/>telemetry.csv, notes;<br/>web: localStorage</i>")]
     end
 
     driver -- "input / force feedback" --> game
     ai -- "MCP, JSON-RPC over stdio" --> mcp
     mcp -- "JSON lines, TCP 127.0.0.1:47777<br/>(only with --control)" --> game
     browser(["Browser, phone or tablet"]) -- "HTTP: tuning page, live status<br/>(--control; --control-lan for the network)" --> game
-    game -- "loads Scene, SceneTerrain" --> scene
+    game -- "loads Scene, SceneTerrain;<br/>draws the ground set's chunks" --> scene
     game -- "Car::step at 1 kHz" --> phys
     scene -- "implements Terrain" --> phys
     game -- "reads" --> files
@@ -81,8 +81,8 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 26 000, of which `bake/` about 19 000 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `wasm-bindgen` (web) | about 103 000 |
+| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600  |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `wasm-bindgen` (web) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -103,8 +103,8 @@ flowchart TB
     subgraph svc["Services"]
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
-        tele["telemetry · rewind<br/>drivelog · road_records"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench"]
+        tele["telemetry · rewind<br/>drivelog · road_records<br/>(a road's records per scene)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo"]
         store["store · paths · cli"]
     end
 
@@ -113,7 +113,7 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs)<br/>tick: shaping → contact → Car::step, 1 ms<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · courses · road_course"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps<br/>(timed runs, best times, a visit's laps)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · minimap · help<br/>drawer · effects · camera"]
+        v5["hud · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>(the run HUD and its start)"]
     end
 
     subgraph edge["Platform edges"]
@@ -142,7 +142,7 @@ flowchart TB
     core -- "state" --> edge
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
-    v3 -- "chunk geometry" --> scn
+    v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
 ```
@@ -159,6 +159,27 @@ Points that hold the design together:
   placed relative to a render origin kept near the car (`origin.rs`).
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
   the browser.
+- **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
+  times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
+  car after each physics step and queues what the run HUD shows, `run_hud` draws it in
+  egui and `name_prompt` asks who is driving. Times are saved in game runs only, never
+  by a tool run.
+- **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
+  the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops, the
+  earth behind retaining walls) is one classified set of triangles per 256 m chunk
+  (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
+  triangles and `SceneTerrain` answers the wheels from the same triangles, so the picture
+  and the physics cannot drift apart there. A coarse map turns a lookup away at once
+  where no such part can lie. Still outside the set, each with its own drawing and its own
+  feel: the terrain, the roads and junctions, minor roads, and the solids (walls,
+  parapets, trees, posts); [design.md](design.md) lists the stages that move them in and
+  what is left of the older special cases. The Scrub Loop has the same property by another
+  route: its land and track are one height field (`field.rs`) whose triangles are both
+  driven on and drawn.
+- **Scenes differ by data, not by code.** The coast road and the lake valley are two
+  baked files of one format (version 8, which added lakes, each at its own level, and
+  ground above 605 m; version 7 files still load). The game picks one from its scene
+  list; a road's timed course and records are kept per scene.
 
 ## 4. One frame
 
@@ -200,6 +221,7 @@ it, so this shows as up to one frame of latency, not as steps.
 | One `CarDef` per car | The rest of the game is car-agnostic; command-line flags cannot fall behind. |
 | Floating render origin | 15 km scenes in f64, small f32 numbers on the GPU. |
 | Chunk streaming with hysteresis and a lead point | Worker threads natively, a time-boxed main-thread stand-in on the web, one job queue. |
+| One ground set, drawn and felt | What a wheel stands on is the triangle the picture shows, for the parts moved into the set so far; a survey test counts where the two still differ. |
 | MCP over a protocol, not a link | The relay stays tiny and never touches files; the game owns all state. |
 
 ### Findings, most important first
@@ -219,10 +241,10 @@ it, so this shows as up to one frame of latency, not as steps.
    been measured. *Change:* move the helpers the runtime needs into `format` or
    `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the village tests
    turn on.
-3. **`m7-app` is one binary crate with no library inside.** About 85 modules sit flat
+3. **`m7-app` is one binary crate with no library inside.** About 88 modules sit flat
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
-   `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 37
+   `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41
    files. *Change:* a `m7-sim` crate holding the core (sim, shaping, contact, cones, the
    places, tuning, `control::handle`, the physics half of each `CarDef`); the game keeps
    the plugins. Most of the work is splitting each car's descriptor into a simulation half

@@ -1083,12 +1083,10 @@ pub fn place_at(x: f64, z: f64) -> Option<&'static Area> {
     if Area::covers(x, z) {
         return Some(Area::shared());
     }
-    [
-        &crate::circuit::Circuit::shared().area,
-        &crate::test_yard::TestYard::shared().area,
-    ]
-    .into_iter()
-    .find(|a| a.holds(x, z))
+    // (The challenges' ground, in the table's order: `challenges`.)
+    crate::challenges::Place::lot()
+        .map(|(_, ch)| (ch.area)())
+        .find(|a| a.holds(x, z))
 }
 
 impl Default for Area {
@@ -1098,8 +1096,9 @@ impl Default for Area {
 }
 
 /// The lot's ground (`Layout::terrain`) and the places outside its walls: the training
-/// area outside the west wall, the circuit outside the east wall, the yard outside the
-/// south wall (`areas`, in that order). Inside the lot every query goes straight to the
+/// area outside the west wall, then each challenge's ground in the table's order
+/// (`challenges`: the circuit outside the east wall, the yard outside the south wall)
+/// (`areas`, in that order). Inside the lot every query goes straight to the
 /// lot's own terrain, so the lot drives exactly as before.
 pub struct LotTerrain {
     pub lot: Composite,

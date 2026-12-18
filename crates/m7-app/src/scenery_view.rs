@@ -94,7 +94,7 @@ pub(crate) fn spawn_scenery(
             continue;
         }
         if w.kind == wall::KERB {
-            kerb_mesh(tiles, w);
+            // (drawn from the ground set's chunk: `road_view::ground_set`)
         } else if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
@@ -2082,78 +2082,24 @@ fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
     }
 }
 
-fn kerb_mesh(tiles: &mut Tiles, w: &Wall) {
+/// The colour of a kerbed pavement's triangle (`wall::KERB`, drawn from the ground set's
+/// chunk by `road_view::ground_set`: the very triangles the wheels feel): kerbstones along
+/// its edges (and along a cut at a road's asphalt), paving between them shaded per segment
+/// `seg` of kerb `w` (`GroundChunk::kerb_source`) by the key the kerb's own mesh used
+/// before the set drew it, and its sides' and ends' ramps.
+pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, w: &Wall, seg: usize) -> [f32; 4] {
+    use m7_scene::ground::SlabFace;
     const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
     const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
     const FACE: [f32; 4] = [0.70, 0.69, 0.66, 1.0];
-    let n = w.pts.len();
-    if n < 2 {
-        return;
-    }
-    let h = 0.5 * w.thick;
-    let nrm: Vec<P2> = (0..n)
-        .map(|i| {
-            let (a, b) = (w.pts[i.saturating_sub(1)], w.pts[(i + 1).min(n - 1)]);
-            let l = dist(a, b).max(1e-9);
-            [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
-        })
-        .collect();
-    let at = |i: usize, o: f64| [w.pts[i][0] + o * nrm[i][0], w.pts[i][1] + o * nrm[i][1]];
-    let stone = 0.15f64.min(0.3 * h);
-    for i in 0..n - 1 {
-        let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
-        let (ya, yb) = (w.top[i], w.top[i + 1]);
-        let below = v3(
-            0.5 * (w.pts[i][0] + w.pts[i + 1][0]),
-            0.5 * (ya + yb) - 5.0,
-            0.5 * (w.pts[i][1] + w.pts[i + 1][1]),
-        );
-        let jit = hash(i as i64, (w.pts[0][0] * 10.0) as i64);
-        for (o0, o1, c) in [
-            (-h, -h + stone, KERBSTONE),
-            (-h + stone, h - stone, shade(PAVING, 0.96 + 0.08 * jit)),
-            (h - stone, h, KERBSTONE),
-        ] {
-            let (p, q, r, s) = (at(i, o0), at(i + 1, o0), at(i + 1, o1), at(i, o1));
-            bld.colour = c;
-            bld.quad(
-                v3(p[0], ya, p[1]),
-                v3(q[0], yb, q[1]),
-                v3(r[0], yb, r[1]),
-                v3(s[0], ya, s[1]),
-                Some(below),
-            );
+    match f {
+        SlabFace::Stone => KERBSTONE,
+        SlabFace::Paving => {
+            let jit = hash(seg as i64, (w.pts[0][0] * 10.0) as i64);
+            shade(PAVING, 0.96 + 0.08 * jit)
         }
-        let mid = v3(
-            0.5 * (w.pts[i][0] + w.pts[i + 1][0]),
-            0.5 * (ya + yb) - 0.1,
-            0.5 * (w.pts[i][1] + w.pts[i + 1][1]),
-        );
-        bld.colour = FACE;
-        for o in [-h, h] {
-            let (p, q) = (at(i, o), at(i + 1, o));
-            bld.quad(
-                v3(p[0], w.foot[i], p[1]),
-                v3(q[0], w.foot[i + 1], q[1]),
-                v3(q[0], yb, q[1]),
-                v3(p[0], ya, p[1]),
-                Some(mid),
-            );
-        }
-    }
-    for i in [0, n - 1] {
-        let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
-        bld.colour = shade(FACE, 0.9);
-        let (a, b) = (at(i, -h), at(i, h));
-        let j = if i == 0 { 1 } else { n - 2 };
-        let inner = v3(w.pts[j][0], w.top[i] - 0.1, w.pts[j][1]);
-        bld.quad(
-            v3(a[0], w.foot[i], a[1]),
-            v3(b[0], w.foot[i], b[1]),
-            v3(b[0], w.top[i], b[1]),
-            v3(a[0], w.top[i], a[1]),
-            Some(inner),
-        );
+        SlabFace::Side => FACE,
+        SlabFace::End => shade(FACE, 0.9),
     }
 }
 
@@ -3684,7 +3630,7 @@ mod tests {
             let h = 0.5 * w.thick;
             // (free-standing kinds - free walls, parapets, headwalls - hold no ground: closed
             // solids, both faces, coping and end faces, `wall_mesh`)
-            let bf = t.backfill().walls[wi].as_ref();
+            let bf = t.backfill(wi);
             if let Some(bf) = bf {
                 // (no strip vertex over paving: each nudged 5 cm into the strip)
                 for i in 0..w.pts.len() - 1 {
@@ -3713,7 +3659,7 @@ mod tests {
                                 / (d[0] * d[0] + d[1] * d[1]).max(1e-12))
                             .clamp(0.0, 1.0);
                             let top = w.top[i] + f * (w.top[i + 1] - w.top[i]);
-                            if pav.at(t, e[0], e[1], top) {
+                            if pav.at(t, e[0], e[1], top, ROUGHNESS) {
                                 on_paving.push((wi, w.kind, v, y));
                             }
                         }
@@ -3760,7 +3706,7 @@ mod tests {
                         // (a point where the wall holds ground: the earth 2 m behind on its
                         // high side stands 0.5 m or more over the level at its open face)
                         let sd = bf.segs[i].0;
-                        if holds_at(t, w, i, f, sd) {
+                        if holds_at(t, w, i, f, sd, ROUGHNESS) {
                             held += 1;
                             // (paving within `MIN_ROOM` behind the back face: no strip, the
                             // wall's back face stands against the paving)
@@ -3771,7 +3717,7 @@ mod tests {
                             // The drawn earth at the back face: the strip's inner edge (the
                             // wall's top), if the segment has its strip there.
                             let outer = if bf.segs[i].1 {
-                                bf.outer_at(t, w, i, f)
+                                bf.outer_at(t, w, i, f, ROUGHNESS)
                             } else {
                                 None
                             };
@@ -3888,7 +3834,19 @@ mod tests {
 // The earth behind walls that hold ground (`Paving`, `Backfill`, `backfill`, `holds_at`):
 // one definition in `m7_scene::backfill`, drawn here and felt by the physics.
 #[cfg(test)]
-pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM};
+pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM, ROUGHNESS};
+
+/// The earth's colour.
+const EARTH: [f32; 4] = [0.55, 0.50, 0.41, 1.0];
+
+/// The shade of the earth behind segment `i` of wall `w` (drawn from the ground set,
+/// `road_view::ground_set`).
+pub(crate) fn earth_colour(w: &Wall, i: usize) -> [f32; 4] {
+    shade(
+        EARTH,
+        0.95 + 0.08 * hash(i as i64, (w.pts[0][0] * 3.0) as i64),
+    )
+}
 
 /// The earth behind a wall that holds ground, on its high side (see `backfill`): a strip
 /// from the wall's top at its back face down (or up) to the drawn ground `BACKFILL` m
@@ -3897,11 +3855,12 @@ pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM};
 /// between the wall's top and the earth (seen over the wall from the road: its back face
 /// or nothing) and the earth reads as filled up to the coping. Two triangles per wall
 /// segment over 0.3 m tall (more where the ground bends or paving lies behind). The strip
-/// is the scene's (`SceneTerrain::backfill`, wall `wi`): the ground the physics feels
-/// there, drawn the same on every geometry setting.
+/// is the scene's (`SceneTerrain::backfill`, wall `wi`): the ground set's `Part::Fill`
+/// triangles, the ground the physics feels there, drawn from the set's chunk
+/// (`road_view::ground_set`) the same on every geometry setting; here only the faces that
+/// close its ends (the picture's own).
 pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &Wall) {
-    const EARTH: [f32; 4] = [0.55, 0.50, 0.41, 1.0];
-    let Some(bf) = t.backfill().walls.get(wi).and_then(|b| b.as_ref()) else {
+    let Some(bf) = t.backfill(wi) else {
         return;
     };
     // (the strip's ends, where it does not run on into the next piece, are closed by a face
@@ -3936,30 +3895,6 @@ pub(crate) fn wall_backfill(tiles: &mut Tiles, t: &SceneTerrain, wi: usize, w: &
                 v3(b.0[0], gb, b.0[1]),
                 v3(a.0[0], ga, a.0[1]),
                 Some(inside),
-            );
-        }
-    }
-    for i in 0..w.pts.len() - 1 {
-        if bf.quads(i).is_empty() {
-            continue;
-        }
-        let bld = tiles.at(w.pts[i][0], w.pts[i][1], LAYER_WALLS);
-        bld.colour = shade(
-            EARTH,
-            0.95 + 0.08 * hash(i as i64, (w.pts[0][0] * 3.0) as i64),
-        );
-        // (the triangles the physics feels, `Backfill::surface`, facing up)
-        for [a, b, c] in bf.surface(i) {
-            let below = v3(
-                (a[0] + b[0] + c[0]) / 3.0,
-                (a[1] + b[1] + c[1]) / 3.0 - 50.0,
-                (a[2] + b[2] + c[2]) / 3.0,
-            );
-            bld.tri(
-                v3(a[0], a[1], a[2]),
-                v3(b[0], b[1], b[2]),
-                v3(c[0], c[1], c[2]),
-                Some(below),
             );
         }
     }

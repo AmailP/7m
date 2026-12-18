@@ -803,7 +803,7 @@ pub(crate) fn build_chunk(
             railway(&mut tiles, t, &l.pts, &stations, &decks);
         }
     }
-    rail_bed(&mut tiles, t, key);
+    ground_set(&mut tiles, t, key);
     for c in t.crossings() {
         if tiles.overlaps(line_box(&c.pts), 12.0) {
             level_crossing(&mut tiles, t, c);
@@ -3987,7 +3987,7 @@ pub(crate) fn rail_masts(pts: &[[f64; 3]], stations: &[[f64; 2]]) -> Vec<(Vec3, 
 /// The track's masts every 50 m (none within `STATION_REACH` of a station in `stations`:
 /// portal gantries there, `structures_view::station`), its contact wire, and the cross
 /// walls closing the bank where its sides stop at a bridge deck. The bed itself (ballast,
-/// the bank's sides, sleepers, rails) is the ground set's (`rail_bed`).
+/// the bank's sides, sleepers, rails) is the ground set's (`ground_set`).
 fn railway(
     tiles: &mut Tiles,
     t: &SceneTerrain,
@@ -4127,17 +4127,23 @@ pub(crate) const RAIL_RGB: [f32; 4] = [0.30, 0.28, 0.27, 1.0];
 /// (the old picture's figure, kept; flagged: a real flangeway is about 7 cm).
 const FLANGEWAY: f32 = 0.08;
 
-/// The railway's bed in chunk `key`: the ground set's triangles (`m7_scene::ground`, the
-/// very ones the wheels feel) that this chunk draws (`own`). Ballast, the bank's sides and
-/// rails on layer 2, the concrete sleepers on layer 6 (drawn to 350 m). `low` leaves out
-/// the bank's sides (as it left out the skirts) and the sleepers' side ramps: what is left
-/// lies on or under the felt bed, never over it.
-fn rail_bed(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
+/// The ground set's triangles (`m7_scene::ground`, the very ones the wheels feel) that
+/// chunk `key` draws (`own`). The railway's bed: ballast, the bank's sides and rails on
+/// layer 2, the concrete sleepers on layer 6 (drawn to 350 m); `low` leaves out the bank's
+/// sides (as it left out the skirts) and the sleepers' side ramps: what is left lies on or
+/// under the felt bed, never over it. Kerbed pavements on the walls' layer, coloured by
+/// face (`scenery_view::kerb_colour`); station platforms on layer 2
+/// (`structures_view::platform_colour`); railway bridge decks' tops between the parapets on
+/// the structures' layer (`structures_view::deck_colour`); the earth behind walls that hold
+/// ground on the walls' layer, shaded per wall segment as before (`scenery_view::earth_colour`;
+/// on every geometry setting: it is the ground felt there). The wall's top band, felt with the
+/// earth, is the wall's own mesh's (`scenery_view::wall_mesh`, under its coping).
+fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-    for tri in g.tris().iter().filter(|tri| tri.own) {
+    for (j, tri) in g.tris().iter().enumerate().filter(|(_, tri)| tri.own) {
         let [a, b, c] = tri.p.map(|q| v3(q[0], q[1], q[2]));
         let (layer, colour) = match tri.part {
             Part::Ballast => (2, BALLAST_RGB),
@@ -4150,9 +4156,38 @@ fn rail_bed(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 (6, SLEEPER_RGB)
             }
             Part::Rail => (2, RAIL_RGB),
+            Part::Kerb(f) => {
+                let Some((wi, i)) = g.kerb_source(j) else {
+                    continue;
+                };
+                let w = &t.ground_sets().kerbs()[wi];
+                (
+                    crate::scenery_view::LAYER_WALLS,
+                    crate::scenery_view::kerb_colour(f, w, i),
+                )
+            }
+            Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
+            Part::Deck { arch } => (
+                crate::structures_view::LAYER_SCENERY,
+                crate::structures_view::deck_colour(arch),
+            ),
+            Part::Fill => {
+                let Some((wi, i)) = g.fill_source(j) else {
+                    continue;
+                };
+                let Some(w) = t.ground_sets().fill_wall(wi) else {
+                    continue;
+                };
+                (
+                    crate::scenery_view::LAYER_WALLS,
+                    crate::scenery_view::earth_colour(w, i),
+                )
+            }
+            Part::WallTop => continue,
         };
         let bld = tiles.at(x0, z0, layer);
         bld.colour = colour;
+        // (every triangle of the set faces upwards: its ramps outwards and up)
         bld.tri(a, b, c, Some((a + b + c) / 3.0 - Vec3::Y));
     }
 }

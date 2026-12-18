@@ -10,6 +10,14 @@
 //! a wheel crossing the wall's top from the earth does not drop into a slot. The coping
 //! the game draws on that top (8 cm higher, 5 cm wider each side, `wall_mesh`) is a cap,
 //! not ground: not felt.
+//!
+//! These triangles are parts of the ground set (`ground::Part::Fill`, `Part::WallTop`), made
+//! once per wall when the terrain is made (`ground::GroundSets::new`) and felt by their own
+//! rule there (`SceneTerrain::level_height`). They are made with the road roughness at
+//! scale `ROUGHNESS` (1, the default), passed down as an argument: the one kind of the set
+//! not made at 0, because its heights were made at the default before it joined the set
+//! and are kept bit for bit (flagged: at another roughness setting the earth is not
+//! remade, as it was not before).
 
 use crate::format::{wall, Scene, Wall};
 use crate::terrain::SceneTerrain;
@@ -90,9 +98,13 @@ impl Paving {
         p
     }
 
-    /// Whether (x, z) lies on paving at about level `y` (a deck counts within 3 m of it).
-    pub fn at(&self, t: &SceneTerrain, x: f64, z: f64, y: f64) -> bool {
-        if t.formation_gap(x, z) < 0.0 || t.level_at(x, z).is_some_and(|l| (l - y).abs() < 3.0) {
+    /// Whether (x, z) lies on paving at about level `y` (a deck counts within 3 m of it),
+    /// the decks' levels with the road roughness at scale `rk`.
+    pub fn at(&self, t: &SceneTerrain, x: f64, z: f64, y: f64, rk: f64) -> bool {
+        if t.formation_gap(x, z) < 0.0
+            || t.level_at_with(x, z, rk)
+                .is_some_and(|l| (l - y).abs() < 3.0)
+        {
             return true;
         }
         let Some(v) = self.cells.get(&(
@@ -138,6 +150,9 @@ pub const BACKFILL: f64 = 2.4;
 /// Less room than this behind a wall: no strip there (the wall's back face down to the
 /// paving) [m].
 pub const MIN_ROOM: f64 = 0.3;
+/// The road roughness scale the earth is made with (the default, as it was made before it
+/// joined the ground set; see the module notes).
+pub const ROUGHNESS: f64 = 1.0;
 
 pub struct Backfill {
     /// Per point: (mitred normal, top).
@@ -162,8 +177,9 @@ impl Backfill {
 }
 
 /// Whether wall `w` holds ground at fraction `f` of segment `i` on side `sd` (the earth 2 m
-/// behind 0.5 m or more over the level 0.15 m off its open face).
-pub fn holds_at(t: &SceneTerrain, w: &Wall, i: usize, f: f64, sd: f64) -> bool {
+/// behind 0.5 m or more over the level 0.15 m off its open face), with the road roughness at
+/// scale `rk`.
+pub fn holds_at(t: &SceneTerrain, w: &Wall, i: usize, f: f64, sd: f64, rk: f64) -> bool {
     let (a, b) = (w.pts[i], w.pts[i + 1]);
     let l = dist(a, b).max(1e-9);
     let nrm = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
@@ -174,16 +190,19 @@ pub fn holds_at(t: &SceneTerrain, w: &Wall, i: usize, f: f64, sd: f64) -> bool {
         p[0] + sd * (h + 2.0) * nrm[0],
         p[1] + sd * (h + 2.0) * nrm[1],
     );
-    let behind = t.ground_at(bx, bz);
-    let front = t.level_height_bare(
+    let behind = t.ground_at_with(bx, bz, rk);
+    let front = t.level_height_bare_with(
         p[0] - sd * (h + 0.15) * nrm[0],
         p[1] - sd * (h + 0.15) * nrm[1],
         foot + 0.3,
+        rk,
     );
     behind > front + 0.5
 }
 
-pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving) -> Option<Backfill> {
+/// Wall `w`'s earth (see `Backfill`), made against terrain `t` without its earth or its
+/// ground set, with the road roughness at scale `rk` (`ROUGHNESS`).
+pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving, rk: f64) -> Option<Backfill> {
     let n = w.pts.len();
     if n < 2 || !(wall::holds_ground(w.kind) || w.kind == wall::TERRACE) {
         return None;
@@ -206,12 +225,16 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving) -> Option<Backfill> {
             for j in 0..=m {
                 let p = lerp2(a, b, j as f64 / m as f64);
                 let g = |sd: f64| {
-                    t.ground_at(p[0] + sd * (h + 2.0) * sn[0], p[1] + sd * (h + 2.0) * sn[1])
+                    t.ground_at_with(
+                        p[0] + sd * (h + 2.0) * sn[0],
+                        p[1] + sd * (h + 2.0) * sn[1],
+                        rk,
+                    )
                 };
                 sum += g(1.0) - g(-1.0);
             }
             let sd = if sum >= 0.0 { 1.0 } else { -1.0 };
-            let held = (0..=m).any(|j| holds_at(t, w, i, j as f64 / m as f64, sd));
+            let held = (0..=m).any(|j| holds_at(t, w, i, j as f64 / m as f64, sd, rk));
             (sd, held)
         })
         .collect();
@@ -239,6 +262,7 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving) -> Option<Backfill> {
                             p[0] + sd * (h + e) * nm[0],
                             p[1] + sd * (h + e) * nm[1],
                             top,
+                            rk,
                         )
                     };
                     let mut d = 0.0;
@@ -275,7 +299,7 @@ pub fn backfill(t: &SceneTerrain, w: &Wall, pav: &Paving) -> Option<Backfill> {
         })
         .collect();
     let mut bf = Backfill { pts: (0..n).map(|i| (nrm[i], w.top[i])).collect(), segs, room, strips: Vec::new() };
-    bf.strips = (0..n - 1).map(|i| bf.build_quads(t, w, i)).collect();
+    bf.strips = (0..n - 1).map(|i| bf.build_quads(t, w, i, rk)).collect();
     Some(bf)
 }
 
@@ -301,8 +325,16 @@ impl Backfill {
 
     /// The strip's outer edge point and height on segment `i` at fraction `f`, straight
     /// between its nodes (`pieces`); `None` where less than `MIN_ROOM` lies between the
-    /// back face and paving (the node sits on the wall's top at the back face).
-    fn outer_node(&self, t: &SceneTerrain, w: &Wall, i: usize, f: f64) -> Option<(P2, f64)> {
+    /// back face and paving (the node sits on the wall's top at the back face). The ground
+    /// with the road roughness at scale `rk`.
+    fn outer_node(
+        &self,
+        t: &SceneTerrain,
+        w: &Wall,
+        i: usize,
+        f: f64,
+        rk: f64,
+    ) -> Option<(P2, f64)> {
         let h = 0.5 * w.thick;
         let (na, nb) = (self.pts[i].0, self.pts[i + 1].0);
         let nm = [na[0] + f * (nb[0] - na[0]), na[1] + f * (nb[1] - na[1])];
@@ -320,22 +352,22 @@ impl Backfill {
         // edge stays on its low side, covered, not over it; the segment's ends: their own
         // point, so neighbouring segments meet)
         let y = if f <= 0.0 || f >= 1.0 {
-            t.ground_at(q[0], q[1])
+            t.ground_at_with(q[0], q[1], rk)
         } else {
             let (a, b) = (w.pts[i], w.pts[i + 1]);
             let l = dist(a, b).max(1e-9);
             let u = [(b[0] - a[0]) / l * 0.3, (b[1] - a[1]) / l * 0.3];
             [-1.0, 0.0, 1.0]
                 .iter()
-                .map(|&k| t.ground_at(q[0] + k * u[0], q[1] + k * u[1]))
+                .map(|&k| t.ground_at_with(q[0] + k * u[0], q[1] + k * u[1], rk))
                 .fold(f64::INFINITY, f64::min)
         } - 0.05;
         Some((q, y))
     }
 
     /// The node as drawn: the outer edge, or the wall's top at the back face.
-    fn node(&self, t: &SceneTerrain, w: &Wall, i: usize, f: f64) -> (P2, f64) {
-        self.outer_node(t, w, i, f).unwrap_or_else(|| {
+    fn node(&self, t: &SceneTerrain, w: &Wall, i: usize, f: f64, rk: f64) -> (P2, f64) {
+        self.outer_node(t, w, i, f, rk).unwrap_or_else(|| {
             let h = 0.5 * w.thick;
             let (na, nb) = (self.pts[i].0, self.pts[i + 1].0);
             let nm = [na[0] + f * (nb[0] - na[0]), na[1] + f * (nb[1] - na[1])];
@@ -350,12 +382,13 @@ impl Backfill {
 
     /// Pieces the strip of segment `i` is drawn in: one, or about every 1.5 m where the
     /// ground behind bends away under the straight outer edge by more than 0.1 m, or at
-    /// the 0.5 m room samples where paving lies closer than `BACKFILL` behind.
-    pub fn pieces(&self, t: &SceneTerrain, w: &Wall, i: usize) -> usize {
+    /// the 0.5 m room samples where paving lies closer than `BACKFILL` behind (the ground
+    /// with the road roughness at scale `rk`: `ROUGHNESS` for the strip as made).
+    pub fn pieces(&self, t: &SceneTerrain, w: &Wall, i: usize, rk: f64) -> usize {
         if !self.room[i].is_empty() {
             return self.room[i].len() - 1;
         }
-        let y = |f: f64| self.node(t, w, i, f).1;
+        let y = |f: f64| self.node(t, w, i, f, rk).1;
         let (ya, yb) = (y(0.0), y(1.0));
         let bends = [0.25, 0.5, 0.75]
             .iter()
@@ -384,7 +417,7 @@ impl Backfill {
     /// the inner edge (wall's top at the back face) at its start and end, then the outer
     /// edge at its end and start; a piece with both outer nodes on the wall's top (no
     /// room) is left out.
-    fn build_quads(&self, t: &SceneTerrain, w: &Wall, i: usize) -> Vec<[(P2, f64); 4]> {
+    fn build_quads(&self, t: &SceneTerrain, w: &Wall, i: usize, rk: f64) -> Vec<[(P2, f64); 4]> {
         let (s, held) = self.segs[i];
         if !held {
             return Vec::new();
@@ -397,11 +430,14 @@ impl Backfill {
             ]
         };
         let (a0, b0) = (at(i, h), at(i + 1, h));
-        let k = self.pieces(t, w, i);
+        let k = self.pieces(t, w, i, rk);
         let mut out = Vec::with_capacity(k);
         for j in 0..k {
             let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-            let (o0, o1) = (self.outer_node(t, w, i, f0), self.outer_node(t, w, i, f1));
+            let (o0, o1) = (
+                self.outer_node(t, w, i, f0, rk),
+                self.outer_node(t, w, i, f1, rk),
+            );
             if o0.is_none() && o1.is_none() {
                 continue;
             }
@@ -421,22 +457,27 @@ impl Backfill {
     }
 
     /// The strip's outer edge on segment `i` at fraction `f` as drawn (point, height), or
-    /// `None` where no strip is drawn (no room behind the wall at either piece end).
+    /// `None` where no strip is drawn (no room behind the wall at either piece end); the
+    /// ground with the road roughness at scale `rk` (`ROUGHNESS`: as made).
     pub fn outer_at(
         &self,
         t: &SceneTerrain,
         w: &Wall,
         i: usize,
         f: f64,
+        rk: f64,
     ) -> Option<(P2, f64)> {
-        let k = self.pieces(t, w, i);
+        let k = self.pieces(t, w, i, rk);
         let j = ((f * k as f64).floor() as usize).min(k - 1);
         let (f0, f1) = (j as f64 / k as f64, (j + 1) as f64 / k as f64);
-        let (o0, o1) = (self.outer_node(t, w, i, f0), self.outer_node(t, w, i, f1));
+        let (o0, o1) = (
+            self.outer_node(t, w, i, f0, rk),
+            self.outer_node(t, w, i, f1, rk),
+        );
         if o0.is_none() && o1.is_none() {
             return None;
         }
-        let ((q0, y0), (q1, y1)) = (self.node(t, w, i, f0), self.node(t, w, i, f1));
+        let ((q0, y0), (q1, y1)) = (self.node(t, w, i, f0, rk), self.node(t, w, i, f1, rk));
         let u = (f - f0) / (f1 - f0);
         Some((lerp2(q0, q1, u), y0 + u * (y1 - y0)))
     }
@@ -476,172 +517,5 @@ impl Backfill {
         let side = |k: usize, s: f64| [w.pts[k][0] + s * h * self.pts[k].0[0], w.top[k], w.pts[k][1] + s * h * self.pts[k].0[1]];
         let (la, lb, rb, ra) = (side(i, -1.0), side(i + 1, -1.0), side(i + 1, 1.0), side(i, 1.0));
         Some([[la, lb, rb], [la, rb, ra]])
-    }
-}
-
-/// One felt triangle of the backfill: corner a and the edge vectors in plan, the inverse
-/// of their determinant, and the heights (a, b - a, c - a).
-#[derive(Clone, Copy)]
-struct FillTri {
-    a: [f64; 2],
-    e1: [f64; 2],
-    e2: [f64; 2],
-    inv: f64,
-    y: [f64; 3],
-}
-
-impl FillTri {
-    fn new(t: [[f64; 3]; 3]) -> Option<FillTri> {
-        let e1 = [t[1][0] - t[0][0], t[1][2] - t[0][2]];
-        let e2 = [t[2][0] - t[0][0], t[2][2] - t[0][2]];
-        let det = e1[0] * e2[1] - e2[0] * e1[1];
-        // (a triangle standing on edge in plan, e.g. a vertical end face: nothing to feel)
-        if det.abs() < 1e-9 {
-            return None;
-        }
-        Some(FillTri { a: [t[0][0], t[0][2]], e1, e2, inv: 1.0 / det, y: [t[0][1], t[1][1] - t[0][1], t[2][1] - t[0][1]] })
-    }
-
-    /// Height over (x, z) if inside (edges included, 1e-9 of the barycentric weights).
-    #[inline]
-    fn at(&self, x: f64, z: f64) -> Option<f64> {
-        let (dx, dz) = (x - self.a[0], z - self.a[1]);
-        let u = (dx * self.e2[1] - self.e2[0] * dz) * self.inv;
-        let v = (self.e1[0] * dz - dx * self.e1[1]) * self.inv;
-        if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
-            return None;
-        }
-        Some(self.y[0] + u * self.y[1] + v * self.y[2])
-    }
-}
-
-/// The felt backfill: every wall's strips and tops (`Backfill::surface`, `Backfill::top`),
-/// on a two-level grid over their extent: `CELL` m blocks (a dense table, most of them
-/// empty), each occupied one split into `SUB` x `SUB` cells listing the triangles whose
-/// plan box overlaps them (an 8 m cell along a wall listed some 15-25 triangles of its
-/// 1.5 m pieces, and a query near a wall cost about 95 ns more than before; at 2 m a few).
-pub struct FillIndex {
-    /// Per scene wall: its backfill, if it has one (`backfill`).
-    pub walls: Vec<Option<Backfill>>,
-    tris: Vec<FillTri>,
-    x0: f64,
-    z0: f64,
-    nx: usize,
-    nz: usize,
-    /// Per block (row-major, z rows): its number among the occupied ones, `u32::MAX` if
-    /// empty.
-    block: Vec<u32>,
-    /// Per cell of the occupied blocks (`SUB * SUB` each, row-major), the start of its run
-    /// in `items`; one more at the end.
-    start: Vec<u32>,
-    items: Vec<u32>,
-}
-
-impl FillIndex {
-    pub const CELL: f64 = 8.0;
-    pub const SUB: usize = 4;
-
-    pub fn empty() -> FillIndex {
-        FillIndex { walls: Vec::new(), tris: Vec::new(), x0: 0.0, z0: 0.0, nx: 0, nz: 0, block: Vec::new(), start: vec![0], items: Vec::new() }
-    }
-
-    /// The backfill of every wall of `scene` over terrain `t` (whose own backfill must be
-    /// empty: the strips are made against the bare ground).
-    pub fn build(t: &SceneTerrain, scene: &Scene) -> FillIndex {
-        let pav = Paving::new(scene, &|_| true);
-        let walls: Vec<Option<Backfill>> = scene.walls.iter().map(|w| backfill(t, w, &pav)).collect();
-        let mut tris = Vec::new();
-        for (w, bf) in scene.walls.iter().zip(&walls) {
-            let Some(bf) = bf else { continue };
-            for i in 0..w.pts.len() - 1 {
-                tris.extend(bf.surface(i).filter_map(FillTri::new));
-                tris.extend(bf.top(w, i).into_iter().flatten().filter_map(FillTri::new));
-            }
-        }
-        let bb = |t: &FillTri| {
-            let xs = [t.a[0], t.a[0] + t.e1[0], t.a[0] + t.e2[0]];
-            let zs = [t.a[1], t.a[1] + t.e1[1], t.a[1] + t.e2[1]];
-            [xs.iter().copied().fold(f64::INFINITY, f64::min), xs.iter().copied().fold(f64::NEG_INFINITY, f64::max), zs.iter().copied().fold(f64::INFINITY, f64::min), zs.iter().copied().fold(f64::NEG_INFINITY, f64::max)]
-        };
-        if tris.is_empty() {
-            return FillIndex { walls, ..FillIndex::empty() };
-        }
-        let ext = tris.iter().map(bb).fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |e, b| [e[0].min(b[0]), e[1].max(b[1]), e[2].min(b[2]), e[3].max(b[3])]);
-        let c = Self::CELL;
-        let n = Self::SUB;
-        let (x0, z0) = ((ext[0] / c).floor() * c, (ext[2] / c).floor() * c);
-        let nx = ((ext[1] - x0) / c).floor() as usize + 1;
-        let nz = ((ext[3] - z0) / c).floor() as usize + 1;
-        // (the fine cells a plan box overlaps, as (block, cell in it))
-        let (fx, fz) = (nx * n, nz * n);
-        let f = c / n as f64;
-        let cells = |b: [f64; 4]| {
-            let (i0, i1) = (((b[0] - x0) / f).floor() as usize, (((b[1] - x0) / f).floor() as usize).min(fx - 1));
-            let (k0, k1) = (((b[2] - z0) / f).floor() as usize, (((b[3] - z0) / f).floor() as usize).min(fz - 1));
-            (k0..=k1).flat_map(move |k| (i0..=i1).map(move |i| ((k / n) * nx + i / n, (k % n) * n + i % n)))
-        };
-        let mut block = vec![u32::MAX; nx * nz];
-        let mut nb = 0u32;
-        for t in &tris {
-            for (b, _) in cells(bb(t)) {
-                if block[b] == u32::MAX {
-                    block[b] = nb;
-                    nb += 1;
-                }
-            }
-        }
-        let m = nb as usize * n * n;
-        let mut count = vec![0u32; m + 1];
-        for t in &tris {
-            for (b, k) in cells(bb(t)) {
-                count[block[b] as usize * n * n + k] += 1;
-            }
-        }
-        let mut start = vec![0u32; m + 1];
-        for k in 0..m {
-            start[k + 1] = start[k] + count[k];
-        }
-        let mut fill = start.clone();
-        let mut items = vec![0u32; start[m] as usize];
-        for (j, t) in tris.iter().enumerate() {
-            for (b, k) in cells(bb(t)) {
-                let cl = block[b] as usize * n * n + k;
-                items[fill[cl] as usize] = j as u32;
-                fill[cl] += 1;
-            }
-        }
-        FillIndex { walls, tris, x0, z0, nx, nz, block, start, items }
-    }
-
-    /// The highest backfill surface over (x, z), if any.
-    #[inline]
-    pub fn at(&self, x: f64, z: f64) -> Option<f64> {
-        let n = Self::SUB;
-        let (fx, fz) = ((x - self.x0) / Self::CELL * n as f64, (z - self.z0) / Self::CELL * n as f64);
-        if !(fx >= 0.0 && fz >= 0.0 && fx < (self.nx * n) as f64 && fz < (self.nz * n) as f64) {
-            return None;
-        }
-        let (i, k) = (fx as usize, fz as usize);
-        let b = self.block[(k / n) * self.nx + i / n];
-        if b == u32::MAX {
-            return None;
-        }
-        let c = b as usize * n * n + (k % n) * n + i % n;
-        let (a, e) = (self.start[c] as usize, self.start[c + 1] as usize);
-        let mut best: Option<f64> = None;
-        for &j in &self.items[a..e] {
-            if let Some(y) = self.tris[j as usize].at(x, z) {
-                best = Some(best.map_or(y, |b: f64| b.max(y)));
-            }
-        }
-        best
-    }
-
-    /// Triangles felt, bytes the index takes (triangles and grid), and bytes the walls'
-    /// strips take (`Backfill`, kept for the drawing).
-    pub fn stats(&self) -> (usize, usize, usize) {
-        let index = self.tris.capacity() * std::mem::size_of::<FillTri>() + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity());
-        let walls = self.walls.capacity() * std::mem::size_of::<Option<Backfill>>() + self.walls.iter().flatten().map(Backfill::bytes).sum::<usize>();
-        (self.tris.len(), index, walls)
     }
 }
