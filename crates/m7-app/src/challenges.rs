@@ -85,7 +85,9 @@ impl Place {
 
     /// The place's descriptor.
     pub fn def(self) -> &'static PlaceDef {
-        TABLE[self as usize]
+        let d = TABLE[self as usize];
+        debug_assert_eq!(d.place, self, "the table's row of {self:?}");
+        d
     }
 
     /// Its key in the saved best times.
