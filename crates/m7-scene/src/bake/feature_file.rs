@@ -28,6 +28,18 @@ pub struct Features {
     pub parking_rows: Vec<Vec<P2>>,
     #[serde(default)]
     pub nose_in_rows: Vec<Vec<P2>>,
+    #[serde(default)]
+    pub wall_heights: Vec<WallHeight>,
+}
+
+/// The height of a mapped wall (`barrier=wall`, an OSM way) where the map gives none and
+/// the baker's default does not fit (`wall_heights`): over its foot [m], over 0.2 and
+/// under 10 m, one entry a way.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallHeight {
+    pub way: u64,
+    pub height: f64,
 }
 
 /// The landmarks' points (`landmarks`), in the scene's local frame.
@@ -202,6 +214,17 @@ pub fn parse(text: &str, file: &str) -> Result<Features, String> {
             return bad("nose-in row", &format!("#{}", k + 1), "nose_in_rows", format!("a row needs 2 points or more ({} given)", r.len()));
         }
     }
+    for (k, w) in f.wall_heights.iter().enumerate() {
+        // (an entry has no name: its line is the one of its way, the last one for a way
+        // listed twice)
+        let line = text.rfind(&format!("way: {}", w.way)).map(|at| text[..at].lines().count().max(1)).unwrap_or(1);
+        if !(w.height > 0.2 && w.height < 10.0) {
+            return Err(format!("{file}:{line}: wall height of way {}, field `height`: {} m is outside 0.2-10 m", w.way, w.height));
+        }
+        if f.wall_heights[..k].iter().any(|o| o.way == w.way) {
+            return Err(format!("{file}:{line}: wall height of way {}, field `way`: the way is listed twice", w.way));
+        }
+    }
     if let Some(l) = &f.landmarks {
         for (name, pts, min) in [("seawall", &l.seawall, 2), ("europa", &l.europa, 2), ("torre_lane", &l.torre_lane, 2), ("lampare", &l.lampare, 3), ("bank", &l.bank, 3)] {
             if pts.len() < min {
@@ -266,6 +289,7 @@ mod tests {
         assert!(f.landmarks.is_some());
         assert_eq!(f.parking_rows.len(), 1);
         assert_eq!(f.nose_in_rows.len(), 1);
+        assert_eq!(f.wall_heights.len(), 1);
         // The region bake's scene reads its source scene's file.
         assert_eq!(built_in_parking("tusa-village"), f.parking());
         // A scene without a feature file has none.
@@ -297,6 +321,14 @@ mod tests {
         let bad = text.replacen("asphalt: true,", "asphalt: true,\n            setts: true,", 1);
         let e = parse(&bad, "f.ron").unwrap_err();
         assert!(e.contains("setts"), "{e}");
+        // A wall height out of range, a wall listed twice.
+        let bad = text.replacen("height: 0.6)", "height: 40.0)", 1);
+        let e = parse(&bad, "f.ron").unwrap_err();
+        let line = bad[..bad.find("way: 1088937379").unwrap()].lines().count();
+        assert!(e.starts_with(&format!("f.ron:{line}:")) && e.contains("way 1088937379") && e.contains("height"), "{e}");
+        let bad = text.replacen("WallHeight(way: 1088937379, height: 0.6),", "WallHeight(way: 1088937379, height: 0.6), WallHeight(way: 1088937379, height: 0.8),", 1);
+        let e = parse(&bad, "f.ron").unwrap_err();
+        assert!(e.contains("listed twice"), "{e}");
     }
 
     #[test]

@@ -304,7 +304,8 @@ game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 ## Editing the map
 
 The features no map data has (the village squares and car parks, the jetty, the station's
-retaining wall, the landmarks' positions, the parking rows) are plain text in
+retaining wall, the landmarks' positions, the parking rows, the height of a mapped wall the
+map gives none for, `wall_heights`) are plain text in
 `crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
 is commented; the header says which coordinates each list uses (UTM for the digitised
 outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake

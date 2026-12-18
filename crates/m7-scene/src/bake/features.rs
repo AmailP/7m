@@ -1367,8 +1367,10 @@ pub fn town_blocks(
 // ---------------------------------------------------------------------------------------
 
 /// Free-standing walls (`barrier=wall`, `barrier=retaining_wall`) draped on the surface,
-/// points every 2 m or less. Pieces crossing a road formation are cut out.
-pub fn osm_walls(ways: &[Way], t: &SceneTerrain) -> (Vec<Wall>, Vec<String>) {
+/// points every 2 m or less. Pieces crossing a road formation are cut out. A way listed in
+/// `heights` (the feature file's `wall_heights`) takes that height before its tag and the
+/// default.
+pub fn osm_walls(ways: &[Way], t: &SceneTerrain, heights: &[super::feature_file::WallHeight]) -> (Vec<Wall>, Vec<String>) {
     let mut out = Vec::new();
     let mut rep = Vec::new();
     let g = t.grid();
@@ -1381,7 +1383,9 @@ pub fn osm_walls(ways: &[Way], t: &SceneTerrain) -> (Vec<Wall>, Vec<String>) {
         // (a city wall - the castle's curtain wall on the headland - stands a storey and more
         // high and is thicker than a garden wall)
         let city = w.tag("barrier") == Some("city_wall");
-        let h = w.tag("height").and_then(parse_num).filter(|h| *h > 0.2 && *h < 10.0).unwrap_or(if kind == wall::RETAINING { 2.0 } else if city { 4.2 } else { 1.8 });
+        // (in range, one a way: checked when the feature file is read)
+        let set = heights.iter().find(|s| s.way == w.id).map(|s| s.height);
+        let h = set.or_else(|| w.tag("height").and_then(parse_num).filter(|h| *h > 0.2 && *h < 10.0)).unwrap_or(if kind == wall::RETAINING { 2.0 } else if city { 4.2 } else { 1.8 });
         // Subdivide keeping the OSM vertices.
         let mut pts: Vec<P2> = vec![w.pts[0]];
         for s in w.pts.windows(2) {
@@ -1415,14 +1419,18 @@ pub fn osm_walls(ways: &[Way], t: &SceneTerrain) -> (Vec<Wall>, Vec<String>) {
             out.push(Wall { pts: r, foot, top, thick: if city { 0.8 } else { 0.35 }, kind });
         }
         rep.push(format!(
-            "wall {} ({}): {:.0} m in {} piece(s), {:.1} m high, {} points dropped (on a road formation or off the terrain)",
+            "wall {} ({}): {:.0} m in {} piece(s), {:.1} m high{}, {} points dropped (on a road formation or off the terrain)",
             w.id,
             if kind == wall::FREE { "free" } else { "retaining" },
             len,
             pieces,
             h,
+            if set.is_some() { " (the feature file's)" } else { "" },
             cut
         ));
+    }
+    for s in heights.iter().filter(|s| !ways.iter().any(|w| w.id == s.way && matches!(w.tag("barrier"), Some("wall" | "city_wall" | "retaining_wall")))) {
+        rep.push(format!("wall height in the feature file for way {}: no such wall in the map data read (left out of a region, or a wrong id)", s.way));
     }
     (out, rep)
 }
@@ -2886,7 +2894,7 @@ mod tests {
         let t = SceneTerrain::new(&s);
         // A wall crossing the side road: cut in two.
         let w = way(5, &[("barrier", "wall")], &[[-30.0, 40.0], [30.0, 40.0]]);
-        let (ws, _) = osm_walls(&[w], &t);
+        let (ws, _) = osm_walls(&[w], &t, &[]);
         assert_eq!(ws.len(), 2);
         for wl in &ws {
             assert_eq!(wl.kind, wall::FREE);
@@ -2894,6 +2902,15 @@ mod tests {
             assert!(wl.top.iter().zip(&wl.foot).all(|(t, f)| (t - f - 1.8).abs() < 1e-9));
             assert!(wl.pts.iter().all(|p| t.formation_gap(p[0], p[1]) > 0.3));
         }
+        // A height from the feature file comes before the tag; an entry for a way that is no
+        // wall is reported.
+        let w = way(6, &[("barrier", "wall"), ("height", "2.5")], &[[-30.0, 70.0], [30.0, 70.0]]);
+        let set = |id| [super::super::feature_file::WallHeight { way: id, height: 0.6 }];
+        let (ws, _) = osm_walls(&[w.clone()], &t, &set(6));
+        assert!(!ws.is_empty() && ws.iter().all(|wl| wl.top.iter().zip(&wl.foot).all(|(t, f)| (t - f - 0.6).abs() < 1e-9)));
+        let (ws, rep) = osm_walls(&[w], &t, &set(7));
+        assert!(ws.iter().all(|wl| wl.top.iter().zip(&wl.foot).all(|(t, f)| (t - f - 2.5).abs() < 1e-9)));
+        assert!(rep.iter().any(|l| l.contains("no such wall")));
     }
 
     #[test]

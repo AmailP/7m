@@ -26,7 +26,9 @@
   cross it (pale marks and slivers across lanes and asphalt); one-way streets are no
   longer joined into one where both leave the same junction. In the released scene pack
   after the next rebake (Cefalù's Via Antonio Gramsci gains its last stretch with it, and
-  stays apart from Via Luigi Pirandello).
+  stays apart from Via Luigi Pirandello). The low wall between Via Nazario Sauro and the
+  beach is 0.6 m high (it stood 1.8 m, the default for a wall mapped without a height);
+  a feature file sets a mapped wall's height with `wall_heights`.
 - Cefalù streets: no house stands on Via Giovanni Meli's bridge any more (the lidar took
   the deck for a roof); Via Pierre is no longer built through the house it passes under
   (the lane beyond starts at the house's wall); Via Giovanni XXIII, mapped along a wall,

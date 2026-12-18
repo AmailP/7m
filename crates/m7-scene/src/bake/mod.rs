@@ -1494,7 +1494,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             buildings.extend(more);
         }
     }
-    let (mut osm_walls, rep) = features::osm_walls(&ways, &t);
+    let (mut osm_walls, rep) = features::osm_walls(&ways, &t, &feats.wall_heights);
     report.extend(rep);
     if let Some(lm) = lm {
         report.push(landmarks::castle_walls(&mut osm_walls));
