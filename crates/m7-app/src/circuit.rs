@@ -61,6 +61,10 @@ pub const GATE_Z: [f64; 2] = [-14.0, -2.0];
 pub const BOUNDS: [f64; 4] = [WALL_X + 0.6, 520.0, -165.0, 150.0];
 /// The start/finish line: on the home straight, south of the gate's way in.
 pub const START: [f64; 2] = [120.0, 10.0];
+/// The loop's start box (x0, x1, z0, z1) [m]: 6 m x 6 m like the yard's, on the home
+/// straight level with the gate, centred on the "circuit" start point (120, −5), 12 m
+/// before the line (z 10). DESIGN CHOICE.
+pub const START_BOX: [f64; 4] = [START[0] - 3.0, START[0] + 3.0, -8.0, -2.0];
 /// Half widths of the track [m].
 pub const WIDE: f64 = 6.0;
 pub const STD: f64 = 3.5;
@@ -124,11 +128,13 @@ pub struct Circuit {
     pub stations: Vec<Station>,
     pub cones: Vec<[f64; 2]>,
     pub gates: Vec<Gate>,
-    /// Painted lines on the ground (start/finish, the hill's stop box): ends, world.
+    /// Painted lines on the ground (start/finish, the start box, the hill's stop box):
+    /// ends, world.
     pub lines: Vec<([f64; 2], [f64; 2])>,
     /// Start/finish posts (also obstacles).
     pub posts: [[f64; 2]; 2],
     /// The lap's length along the centre line [m].
+    #[cfg_attr(not(test), allow(dead_code))] // (the loop's readout asks for the box now)
     pub length: f64,
 }
 
@@ -814,6 +820,14 @@ impl Circuit {
         // Start/finish line and posts.
         let s0 = &st[0];
         lines.push((s0.a, s0.b));
+        // The start box, painted as the yard's.
+        let [x0, x1, z0, z1] = START_BOX;
+        lines.extend([
+            ([x0, z0], [x1, z0]),
+            ([x1, z0], [x1, z1]),
+            ([x1, z1], [x0, z1]),
+            ([x0, z1], [x0, z0]),
+        ]);
         let posts = [
             [START[0] - WIDE - 1.5, START[1]],
             [START[0] + WIDE + 1.5, START[1]],
@@ -1242,5 +1256,34 @@ mod tests {
         // One name for each place: the start line's is "circuit".
         assert!(c.start("circuit-start").is_none());
         assert!(!c.start_names().iter().any(|n| n == "circuit-start"));
+    }
+
+    /// The start box: on the home straight's track, before the line, level with the gate,
+    /// the "circuit" start point at its centre, its four sides painted.
+    #[test]
+    fn the_start_box_is_on_the_home_straight() {
+        let c = Circuit::new();
+        let [x0, x1, z0, z1] = START_BOX;
+        assert_eq!((x1 - x0, z1 - z0), (6.0, 6.0));
+        for (x, z) in [(x0, z0), (x1, z0), (x1, z1), (x0, z1)] {
+            assert!(
+                c.area.piece_at(x, z).is_some(),
+                "corner ({x}, {z}) on the track"
+            );
+            assert!((x - START[0]).abs() < WIDE, "within the straight's width");
+        }
+        assert!(z1 < START[1], "before the line");
+        assert!(z0 >= GATE_Z[0] && z1 <= GATE_Z[1], "level with the gate");
+        let (p, _) = c.start("circuit").unwrap();
+        let centre = [0.5 * (x0 + x1), 0.5 * (z0 + z1)];
+        assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 1e-9, "{p:?}");
+        for side in [
+            ([x0, z0], [x1, z0]),
+            ([x1, z0], [x1, z1]),
+            ([x1, z1], [x0, z1]),
+            ([x0, z1], [x0, z0]),
+        ] {
+            assert!(c.lines.contains(&side), "{side:?} painted");
+        }
     }
 }

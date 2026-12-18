@@ -1,13 +1,14 @@
 //! The timed run on the circuit and in the yard, on the Bevy side: watches the car after
 //! each physics step (`courses::Run`), shows the readout in the HUD's top bar, keeps the
-//! best times (`courses::Bests`, saved in game runs only), and restarts a run on its key.
+//! best times (`courses::Bests`, saved in game runs only), arms a run from its start box
+//! (`start_pressed`, `arm`), and restarts a run on its key.
 //!
 //! Held outside the physics: it reads the car and the cones and never writes them, except
 //! on the restart key (which puts the car at the run's start and stands the cones up, as
 //! the back-to-start key does). The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 
-use crate::courses::{self, Course, Event, Obs, Phase, Place, Run};
+use crate::courses::{self, Course, Entrant, Event, Obs, Phase, Place, Run};
 use crate::hud::{RunPanel, RunText};
 use crate::SimRes;
 use bevy::prelude::*;
@@ -33,6 +34,7 @@ impl Plugin for CourseRunPlugin {
             out_since: None,
             cones: Vec::new(),
             note: None,
+            last_name: None,
         })
         .init_resource::<RestartAsk>()
         .add_systems(
@@ -63,6 +65,10 @@ pub struct Runs {
     cones: Vec<(f64, f64)>,
     /// A line shown for a while after a lap or a run ends: (text, until sim time).
     note: Option<(String, f64)>,
+    /// The last name a run was armed under (the start prompt's default; kept when a run
+    /// is armed with no name).
+    #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
+    pub last_name: Option<String>,
 }
 
 #[cfg(test)]
@@ -78,6 +84,7 @@ impl Runs {
             out_since: None,
             cones: Vec::new(),
             note: None,
+            last_name: None,
         }
     }
 }
@@ -174,6 +181,31 @@ fn new_run(runs: &Runs, k: usize) -> Option<(usize, Run)> {
     Some((k, Run::new(&runs.courses[k])))
 }
 
+/// The start pressed: the place whose prompt to open, only with a run standing in its
+/// start box (`Ready`, or `Armed` to give a new name) and the car still.
+#[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
+pub fn start_pressed(runs: &Runs) -> Option<Place> {
+    let (k, run) = runs.run.as_ref()?;
+    (matches!(run.phase, Phase::Ready | Phase::Armed) && run.speed() < courses::STOPPED)
+        .then(|| runs.courses[*k].place)
+}
+
+/// Arms the run under `name` (the prompt's answer; `None`: no name). False, and nothing
+/// changed, without a run in `Ready` or `Armed`. A name given becomes `last_name`.
+#[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
+pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
+    let Some((_, run)) = runs.run.as_mut() else {
+        return false;
+    };
+    if !run.arm(Entrant { name: name.clone() }) {
+        return false;
+    }
+    if name.is_some() {
+        runs.last_name = name;
+    }
+    true
+}
+
 /// One update after the physics (or a restart): pure apart from the resource.
 pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     if sim.road.is_some() {
@@ -194,7 +226,12 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
             let (p, yaw) = runs.courses[k].home;
             sim.teleport(p, yaw);
             sim.reset_cones();
-            runs.run = new_run(runs, k);
+            // Back in the box: armed again under the same entrant, if the run had one.
+            let entrant = runs.run.as_ref().and_then(|r| r.1.entrant.clone());
+            runs.run = match entrant {
+                Some(e) => Some((k, Run::armed(&runs.courses[k], e))),
+                None => new_run(runs, k),
+            };
             runs.note = None;
             runs.last_tick = None;
             runs.out_since = None;
@@ -244,12 +281,11 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
                 skipped,
                 counts,
             } => {
-                // (No name yet: it comes with the start box's prompt.)
                 let finish = courses::Finish {
                     driving: time,
                     counts,
                     skipped,
-                    name: None,
+                    name: run.entrant.as_ref().and_then(|e| e.name.clone()),
                     date: crate::results::today(),
                 };
                 let total = finish.total();
@@ -316,10 +352,15 @@ pub fn readout(runs: &Runs, car: &str) -> Option<String> {
     let pen = run.penalties();
     let state = match run.phase {
         Phase::Idle => match c.place {
-            Place::Circuit => format!("{:.2} km lap: cross the line to start", c.length / 1000.0),
+            Place::Circuit => "stop in the box to start".to_string(),
             Place::Yard => "stop in the start box".to_string(),
         },
-        Phase::Ready => "go when ready".to_string(),
+        // (The start key comes with the input's start action.)
+        Phase::Ready => "press start".to_string(),
+        Phase::Armed => match c.place {
+            Place::Circuit => "cross the line to start".to_string(),
+            Place::Yard => "go when ready".to_string(),
+        },
         Phase::Running => format!("next: {}", run.next_label(c)),
         Phase::Done => "finished".to_string(),
     };
@@ -539,6 +580,135 @@ mod tests {
         assert!(r.run.is_none());
         // The readout follows the run.
         assert!(readout(&r, "roadster").is_none());
+    }
+
+    /// Ticks and steps until the run is `want` (at most 10 s); whether it got there.
+    fn tick_until(r: &mut Runs, sim: &mut crate::sim::Sim, want: Phase) -> bool {
+        for _ in 0..(10.0 / crate::sim::DT) as usize {
+            sim.tick(&Default::default());
+            step(r, sim, false);
+            if r.run.as_ref().is_some_and(|x| x.1.phase == want) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn start_is_asked_only_standing_in_the_box() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        // In the lot (no run): nothing to start.
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert!(r.run.is_none());
+        assert_eq!(start_pressed(&r), None, "in the lot");
+        // The yard: stopped at the box's centre, ready.
+        let y = crate::test_yard::TestYard::shared();
+        let b = y.start_box;
+        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let (p, yaw) = y.start("yard").unwrap();
+        assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 1e-9, "{p:?}");
+        sim.teleport(p, yaw);
+        assert!(
+            tick_until(&mut r, &mut sim, Phase::Ready),
+            "ready in the box"
+        );
+        assert_eq!(start_pressed(&r), Some(Place::Yard));
+        // Armed: asked again (a new name).
+        assert!(arm(&mut r, None));
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        assert_eq!(start_pressed(&r), Some(Place::Yard));
+        // Rolling in the box (3 m/s): not asked, and the run as it was.
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
+        sim.car
+            .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
+        assert_eq!(start_pressed(&r), None, "rolling");
+        // The yard finished, standing away from the box: not asked.
+        let (p2, yaw2) = y.start("yard-slalom").unwrap();
+        sim.teleport(p2, yaw2);
+        for _ in 0..200 {
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+        }
+        r.run.as_mut().unwrap().1.phase = Phase::Done;
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
+        assert_eq!(start_pressed(&r), None, "finished, away from the box");
+        // The loop: ready in its box, then mid-lap.
+        let c = crate::circuit::Circuit::shared();
+        let (p, yaw) = c.start("circuit").unwrap();
+        let sb = crate::circuit::START_BOX;
+        assert!(p[0] > sb[0] && p[0] < sb[1] && p[1] > sb[2] && p[1] < sb[3]);
+        sim.teleport(p, yaw);
+        assert!(
+            tick_until(&mut r, &mut sim, Phase::Ready),
+            "ready on the loop"
+        );
+        assert_eq!(start_pressed(&r), Some(Place::Circuit));
+        r.run.as_mut().unwrap().1.phase = Phase::Running;
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(start_pressed(&r), None, "mid-lap");
+        // Arming does nothing then.
+        assert!(!arm(&mut r, Some("Anna".into())));
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
+        assert_eq!(r.last_name, None);
+    }
+
+    #[test]
+    fn the_restart_keeps_the_name_and_goes_back_to_the_box() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let y = crate::test_yard::TestYard::shared();
+        let b = y.start_box;
+        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let (p, yaw) = y.start("yard").unwrap();
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        assert!(arm(&mut r, Some("Anna".into())));
+        assert_eq!(r.last_name.as_deref(), Some("Anna"));
+        // Under way, somewhere else in the yard, a cone down.
+        let (p2, yaw2) = y.start("yard-slalom").unwrap();
+        {
+            let run = &mut r.run.as_mut().unwrap().1;
+            run.phase = Phase::Running;
+            run.cones_hit = 1;
+        }
+        sim.teleport(p2, yaw2);
+        // The restart: back in the box, armed again under the same name.
+        step(&mut r, &mut sim, true);
+        let (k, run) = r.run.as_ref().unwrap();
+        assert_eq!(r.courses[*k].place, Place::Yard);
+        assert_eq!(run.phase, Phase::Armed);
+        assert_eq!(
+            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
+            Some("Anna")
+        );
+        assert_eq!(run.penalties(), 0.0);
+        let t = sim.car.chassis_pose().translation;
+        assert!(
+            (t.x - centre[0]).hypot(t.z - centre[1]) < 0.5,
+            "at {:?}",
+            (t.x, t.z)
+        );
+        assert_eq!(r.last_name.as_deref(), Some("Anna"));
+        // Stays armed standing there; off out of the box, the clock starts.
+        for _ in 0..60 {
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+        }
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        // A run with no entrant restarts unarmed.
+        r.run.as_mut().unwrap().1.entrant = None;
+        step(&mut r, &mut sim, true);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
     }
 
     /// A car change in place during a run under way (on the loop and in the yard) ends

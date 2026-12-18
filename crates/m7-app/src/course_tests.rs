@@ -4,7 +4,7 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
-use crate::course_run::{step, Runs};
+use crate::course_run::{self, step, Runs};
 use crate::courses::{Phase, Place};
 use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
@@ -126,9 +126,9 @@ fn phase(r: &Runs) -> Option<(Place, Phase)> {
         .map(|(k, run)| (r.courses[*k].place, run.phase))
 }
 
-/// From the lot through the east gate onto the circuit, over the start line; and from the
-/// lot through the south gate into the yard's start box and out of it. (Place, phase)
-/// after each.
+/// From the lot through the east gate into the circuit's start box, armed there, and over
+/// the start line; and from the lot through the south gate into the yard's start box,
+/// armed, and out of it. (Place, phase) after each.
 fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
     let c = Circuit::new();
     let mut sim = sim_for(kind, lever);
@@ -138,13 +138,20 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
     let s0 = &c.stations[0];
     let mz = 0.5 * (s0.a[1] + s0.b[1]);
     let mx = 0.5 * (s0.a[0] + s0.b[0]);
-    let ok = follow(
-        &mut sim,
-        &mut r,
-        &[[96.0, -8.0], [106.0, -8.0], [mx, -2.0], [mx, mz + 8.0]],
-        6.0,
-        40.0,
+    // Through the gate, into the start box (its centre `[mx, -5]`), stopped there.
+    let ok = follow(&mut sim, &mut r, &[[96.0, -8.0], [106.0, -8.0]], 6.0, 30.0);
+    assert!(ok, "{kind:?} through the gate at {:?}", pos(&sim));
+    let ok = follow(&mut sim, &mut r, &[[mx + 2.5, -5.0]], 3.0, 30.0);
+    assert!(ok, "{kind:?} to the loop's start box at {:?}", pos(&sim));
+    stop(&mut sim, &mut r, 2.0);
+    assert_eq!(
+        phase(&r),
+        Some((Place::Circuit, Phase::Ready)),
+        "{kind:?} in the loop's box at {:?}",
+        pos(&sim)
     );
+    assert!(course_run::arm(&mut r, Some("Test".into())));
+    let ok = follow(&mut sim, &mut r, &[[mx, mz + 8.0]], 6.0, 40.0);
     assert!(ok, "{kind:?} onto the circuit at {:?}", pos(&sim));
     let circuit = phase(&r);
 
@@ -171,6 +178,7 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
         "{kind:?} in the box at {:?}",
         pos(&sim)
     );
+    assert!(course_run::arm(&mut r, Some("Test".into())));
     let ok = follow(&mut sim, &mut r, &[[xg, b[3] + 6.0]], 4.0, 20.0);
     assert!(ok, "{kind:?} out of the box");
     [circuit, phase(&r)]

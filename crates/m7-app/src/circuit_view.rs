@@ -10,7 +10,7 @@
 //! below the physics' level, as the grass outside the lot's walls). No piece dips below
 //! 0 within 3 m of its edge, so the land never shows through a dip.
 
-use crate::circuit::{Circuit, BOUNDS, GATE_Z, START, WIDE};
+use crate::circuit::{Circuit, BOUNDS, GATE_Z, START, START_BOX, WIDE};
 use crate::ground_look::{self, lines, FlatMesh, Grid, LoopMask};
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scenery_view::{glyph, text_cols};
@@ -238,6 +238,13 @@ pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain, coarse: bool) ->
     for &(a, e) in &c.lines {
         paint(b, t, a, e, 0.3);
     }
+    // The start box's mark: 2 m before it, read by a car coming down the straight (as
+    // the yard's).
+    let sb = START_BOX;
+    let (xm, zm) = (0.5 * (sb[0] + sb[1]), sb[2] - 2.0);
+    let ym = t.height(xm, zm) as f32 + 0.004;
+    let px = (5.5 / text_cols("START") as f32).min(0.2);
+    ground_text(b, Vec3::new(xm as f32, ym, zm as f32), Vec3::Z, "START", px);
     // Start/finish gate: two posts and a chequered banner across the track.
     let (pa, pb) = (c.posts[0], c.posts[1]);
     b.colour = [0.85, 0.85, 0.85, 1.0];

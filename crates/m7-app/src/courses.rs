@@ -123,12 +123,12 @@ fn widen(a: [f64; 2], b: [f64; 2], d: f64) -> [[f64; 2]; 2] {
     [[a[0] - ux, a[1] - uz], [b[0] + ux, b[1] + uz]]
 }
 
-/// How the clock starts.
+/// How the clock starts, once the run is armed in its start box (`Course::start_box`).
 #[derive(Clone, Debug)]
 pub enum Start {
     /// Crossing the line a → b.
     Line([[f64; 2]; 2]),
-    /// Leaving the box (x0, x1, z0, z1) after standing in it.
+    /// Leaving the box (x0, x1, z0, z1): the start box itself.
     Box([f64; 4]),
 }
 
@@ -146,10 +146,10 @@ pub struct Course {
     /// The course's cones: their spots, and where they are in the lot's cone list.
     pub cones: Vec<[f64; 2]>,
     pub cone_offset: usize,
-    /// Where the restart key puts the car (x, z, yaw).
+    /// Where the restart key puts the car (x, z, yaw): in the start box.
     pub home: ([f64; 2], f64),
-    /// The lap's length (the circuit) [m].
-    pub length: f64,
+    /// The start box (x0, x1, z0, z1): a run is armed only standing still in it.
+    pub start_box: [f64; 4],
 }
 
 impl Course {
@@ -198,7 +198,7 @@ impl Course {
             cones: c.cones.clone(),
             cone_offset,
             home: (s0.start, s0.yaw),
-            length: c.length,
+            start_box: crate::circuit::START_BOX,
         }
     }
 
@@ -217,6 +217,7 @@ impl Course {
                 });
             }
         }
+        // (The start box's challenge: its start point is the box's centre, facing out.)
         let home = (y.challenges[0].start, y.challenges[0].yaw);
         Course {
             place: Place::Yard,
@@ -228,7 +229,7 @@ impl Course {
             cones: y.cones.clone(),
             cone_offset,
             home,
-            length: 0.0,
+            start_box: y.start_box,
         }
     }
 
@@ -252,10 +253,13 @@ pub fn courses(lot_cones: usize) -> Vec<Course> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// In the place, not started (the yard: not yet in the start box).
+    /// In the place, not started (not standing in the start box).
     Idle,
-    /// The yard: standing in the start box.
+    /// Standing still in the start box: the start may be pressed (`Run::arm`).
     Ready,
+    /// Started from the box, under a driver's name: the clock starts on leaving the box
+    /// (the yard) or crossing the line (the loop).
+    Armed,
     Running,
     /// Finished (the yard).
     Done,
@@ -345,10 +349,18 @@ pub enum Event {
     Penalty(Penalty),
 }
 
+/// Who is driving a run: the name given at the start (`None`: no name, shown as "—").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entrant {
+    pub name: Option<String>,
+}
+
 /// A run in a place.
 #[derive(Clone, Debug)]
 pub struct Run {
     pub phase: Phase,
+    /// Who started it (from arming on; kept across the loop's laps).
+    pub entrant: Option<Entrant>,
     pub t0: f64,
     pub now: f64,
     /// The next step.
@@ -454,6 +466,7 @@ impl Run {
     pub fn new(course: &Course) -> Run {
         Run {
             phase: Phase::Idle,
+            entrant: None,
             t0: 0.0,
             now: 0.0,
             step: 0,
@@ -473,6 +486,36 @@ impl Run {
             still_since: None,
             crossed: false,
         }
+    }
+
+    /// A new run already armed (the restart key, after a run with an entrant).
+    pub fn armed(course: &Course, e: Entrant) -> Run {
+        let mut r = Run::new(course);
+        r.set_armed(e);
+        r
+    }
+
+    /// The start pressed: in `Ready` or `Armed`, armed under `e` (a new name replaces the
+    /// one before); otherwise false and nothing changes.
+    #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
+    pub fn arm(&mut self, e: Entrant) -> bool {
+        if !matches!(self.phase, Phase::Ready | Phase::Armed) {
+            return false;
+        }
+        self.set_armed(e);
+        true
+    }
+
+    /// Into `Armed`: the one place a run becomes armed.
+    fn set_armed(&mut self, e: Entrant) {
+        self.phase = Phase::Armed;
+        self.entrant = Some(e);
+    }
+
+    /// The car's speed at the last observation [m/s] (none yet: infinite).
+    #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
+    pub fn speed(&self) -> f64 {
+        self.last.map_or(f64::INFINITY, |o| o.speed)
     }
 
     /// The penalties so far, by kind.
@@ -608,31 +651,37 @@ impl Run {
                 }
             }
         }
+        let sb = &course.start_box;
         match (&course.start, self.phase) {
-            (Start::Box(b), Phase::Idle | Phase::Done) => {
-                // Standing still in the box: ready.
-                if in_box(b, o.pos) && o.speed < STOPPED {
+            (_, Phase::Idle | Phase::Done) => {
+                // Standing still in the box: ready (the start may be pressed).
+                if in_box(sb, o.pos) && o.speed < STOPPED {
                     self.phase = Phase::Ready;
                 }
                 return ev;
             }
-            (Start::Box(b), Phase::Ready) => {
+            (_, Phase::Ready) => {
+                // Out of the box without the start: back to idle.
+                if !in_box(sb, o.pos) {
+                    self.phase = Phase::Idle;
+                }
+                return ev;
+            }
+            (Start::Box(b), Phase::Armed) => {
                 if !in_box(b, o.pos) {
                     let f = leaves_box(b, last.pos, o.pos);
                     self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
             }
-            (Start::Line(l), Phase::Idle | Phase::Ready) => {
+            (Start::Line(l), Phase::Armed) => {
+                // (Leaving the box does not start it: the line does.)
                 if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
                     self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
             }
-            _ => {}
-        }
-        if self.phase != Phase::Running {
-            return ev;
+            (_, Phase::Running) => {}
         }
         // Came to a station: the next check's or any later one's (a car that ran wide
         // past one station and then past the next came to both, whichever line the
@@ -1036,6 +1085,14 @@ mod tests {
             d
         }
 
+        /// As `new`, the run already armed (the start pressed, no name).
+        fn new_armed(course: &'a Course, p: [f64; 2], fwd: [f64; 2]) -> Drive<'a> {
+            let mut d = Drive::new(course, p, fwd);
+            d.run = Run::armed(course, Entrant::default());
+            d.feed(0.0);
+            d
+        }
+
         fn feed(&mut self, speed: f64) {
             let o = Obs {
                 t: self.t,
@@ -1151,6 +1208,7 @@ mod tests {
         let mut d = Drive::new(course, [x0, 69.0], [0.0, 1.0]);
         d.wait(0.5);
         assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant::default()));
         // Out of the box: the clock starts.
         d.go([x0, 80.0], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1373,6 +1431,115 @@ mod tests {
     }
 
     #[test]
+    fn no_lap_without_a_start() {
+        let c = Circuit::shared();
+        let course = Course::circuit(c, 0);
+        let s0 = &c.stations[0];
+        let (m0, f0) = (mid(s0.a, s0.b), dir(s0.yaw));
+        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        d.go(add(m0, f0, 20.0), false);
+        assert!(!d.events.contains(&Event::Started));
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Through the box without stopping, then over the line: still nothing.
+        let b = course.start_box;
+        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let mut d = Drive::new(&course, [centre[0], b[2] - 4.0], [0.0, 1.0]);
+        d.go([centre[0], 20.0], false);
+        assert!(!d.events.contains(&Event::Started));
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Ready (stopped in the box) but not armed: over the line starts nothing, and
+        // leaving the box ends the ready.
+        let mut d = Drive::new(&course, centre, [0.0, 1.0]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        d.go([centre[0], 20.0], false);
+        assert!(!d.events.contains(&Event::Started));
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Armed only from the box.
+        assert!(!d.run.arm(Entrant::default()));
+        assert_eq!(d.run.phase, Phase::Idle);
+        assert_eq!(d.run.entrant, None);
+    }
+
+    #[test]
+    fn the_loop_starts_from_its_box_at_the_line() {
+        let c = Circuit::shared();
+        let course = Course::circuit(c, 0);
+        let b = course.start_box;
+        assert_eq!(b, crate::circuit::START_BOX);
+        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let mut d = Drive::new(&course, centre, [0.0, 1.0]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant {
+            name: Some("Anna".into())
+        }));
+        assert_eq!(d.run.phase, Phase::Armed);
+        // Armed again (a new name): still armed, the new name kept.
+        assert!(d.run.arm(Entrant {
+            name: Some("Ben".into())
+        }));
+        assert_eq!(d.run.entrant.as_ref().unwrap().name.as_deref(), Some("Ben"));
+        d.go([centre[0], b[3] + 3.0], false); // out of the box, before the line
+        assert_eq!(d.run.phase, Phase::Armed);
+        assert!(!d.events.contains(&Event::Started));
+        d.go([centre[0], 20.0], false); // over the line (z 10)
+        assert_eq!(d.run.phase, Phase::Running);
+        assert_eq!(d.events.iter().filter(|e| **e == Event::Started).count(), 1);
+        // The clock started at the line, not at the box.
+        let line_z = crate::circuit::START[1];
+        let want = d.t - (20.0 - line_z) / V;
+        assert!(
+            (d.run.t0 - want).abs() < 2.0 * DT,
+            "t0 {} want {want}",
+            d.run.t0
+        );
+        // Running: no arming.
+        assert!(!d.run.arm(Entrant::default()));
+        assert_eq!(d.run.phase, Phase::Running);
+        // The entrant stays on the run across laps.
+        circuit_lap(&mut d, c, false, &[]);
+        assert_eq!(d.run.lap, 1);
+        assert_eq!(d.run.phase, Phase::Running);
+        assert_eq!(d.run.entrant.as_ref().unwrap().name.as_deref(), Some("Ben"));
+    }
+
+    #[test]
+    fn the_yard_box_needs_arming() {
+        let y = TestYard::shared();
+        let course = Course::yard(y, 0);
+        let b = course.start_box;
+        assert_eq!(b, y.start_box);
+        let x0 = 0.5 * (b[0] + b[1]);
+        let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        d.go([x0, b[3] + 4.0], false);
+        assert_eq!(d.run.phase, Phase::Idle, "left without a start");
+        assert!(!d.events.contains(&Event::Started));
+        assert!(!d.run.arm(Entrant::default()), "only in the box");
+        assert_eq!(d.run.phase, Phase::Idle);
+        // Back in, stopped, armed: out of the box starts the clock.
+        d.go([x0, 69.0], true);
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Armed, "armed, still in the box");
+        d.go([x0, b[3] + 4.0], false);
+        assert_eq!(d.run.phase, Phase::Running);
+        assert_eq!(d.events.iter().filter(|e| **e == Event::Started).count(), 1);
+        // A restart's run: armed at once, with its entrant.
+        let e = Entrant {
+            name: Some("Anna".into()),
+        };
+        let r = Run::armed(&course, e.clone());
+        assert_eq!(r.phase, Phase::Armed);
+        assert_eq!(r.entrant, Some(e));
+        assert_eq!(r.penalties(), 0.0);
+    }
+
+    #[test]
     fn yard_starts_only_from_the_box() {
         let y = TestYard::new();
         let course = Course::yard(&y, 0);
@@ -1391,6 +1558,7 @@ mod tests {
         d.path(&[[x0 + 10.0, 80.0], [x0, 69.0]]);
         d.wait(0.5);
         assert_eq!(d.run.phase, Phase::Ready);
+        assert!(d.run.arm(Entrant::default()));
         let t_go = d.t;
         d.go([x0, 73.6], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1446,8 +1614,8 @@ mod tests {
         let s0 = &c.stations[0];
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
-        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
-        assert_eq!(d.run.phase, Phase::Idle);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
+        assert_eq!(d.run.phase, Phase::Armed);
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         let t0 = d.run.t0;
@@ -1567,7 +1735,7 @@ mod tests {
         let s0 = &c.stations[0];
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
-        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         assert!(d.run.last_splits.is_empty(), "no lap yet");
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.splits, vec![None; n], "a lap just begun");
@@ -1625,7 +1793,7 @@ mod tests {
             let s0 = &c.stations[0];
             let f0 = dir(s0.yaw);
             let m0 = mid(s0.a, s0.b);
-            let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+            let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
             d.go(add(m0, f0, 3.0), false);
             circuit_lap(&mut d, &c, false, wide);
             let f = d.finished();
@@ -1688,7 +1856,7 @@ mod tests {
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
         // One long frame over the line: the start at the crossing, not at the frame.
-        let mut d = Drive::new(&course, add(m0, f0, -1.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -1.0), f0);
         d.t += 1.0;
         d.p = add(m0, f0, 3.0);
         d.feed(V);
@@ -1705,7 +1873,7 @@ mod tests {
         let s0 = &c.stations[0];
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
-        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         let last = c.stations.last().unwrap();
@@ -1752,6 +1920,7 @@ mod tests {
         let x0 = 0.5 * (sb[0] + sb[1]);
         let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
         d.wait(0.5);
+        assert!(d.run.arm(Entrant::default()));
         d.go([x0, 80.0], false);
         assert_eq!(d.run.phase, Phase::Running);
         // Straight to the bays, past every challenge.
@@ -1787,7 +1956,7 @@ mod tests {
         let s0 = &c.stations[0];
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
-        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         d.go(add(m0, f0, 3.0), false);
         // Up to the crest's line, not over it.
         for s in c.stations.iter().skip(1).take_while(|s| s.key != "crest") {
@@ -1819,7 +1988,7 @@ mod tests {
         let s0 = &c.stations[0];
         let f0 = dir(s0.yaw);
         let m0 = mid(s0.a, s0.b);
-        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        let mut d = Drive::new_armed(&course, add(m0, f0, -6.0), f0);
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         d.t -= 5.0;
