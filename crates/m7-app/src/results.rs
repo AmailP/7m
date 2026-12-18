@@ -77,31 +77,38 @@ pub fn counts_text(c: Counts) -> String {
     if c.over > 0 {
         parts.push(format!("over {}", c.over));
     }
+    if c.resets > 0 {
+        parts.push(format!("resets {}", c.resets));
+    }
     parts.join(" · ")
 }
 
 /// One row per kind of penalty present: its words and its seconds.
 pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
-    let only = |cones, missed, over| {
+    let only = |cones, missed, over, resets| {
         Counts {
             cones,
             missed,
             over,
+            resets,
         }
         .seconds()
     };
     let mut rows = Vec::new();
     if c.cones > 0 {
-        rows.push((plural(c.cones, "cone", "cones"), only(c.cones, 0, 0)));
+        rows.push((plural(c.cones, "cone", "cones"), only(c.cones, 0, 0, 0)));
     }
     if c.missed > 0 {
         rows.push((
             plural(c.missed, "gate missed", "gates missed"),
-            only(0, c.missed, 0),
+            only(0, c.missed, 0, 0),
         ));
     }
     if c.over > 0 {
-        rows.push((format!("{} over the line", c.over), only(0, 0, c.over)));
+        rows.push((format!("{} over the line", c.over), only(0, 0, c.over, 0)));
+    }
+    if c.resets > 0 {
+        rows.push((plural(c.resets, "reset", "resets"), only(0, 0, 0, c.resets)));
     }
     rows
 }
@@ -114,6 +121,7 @@ pub fn popup_text(p: Penalty) -> String {
         Penalty::Missed(1) => format!("GATE MISSED +{s:.0} s"),
         Penalty::Missed(n) => format!("{n} GATES MISSED +{s:.0} s"),
         Penalty::Over => format!("OVER THE LINE +{s:.0} s"),
+        Penalty::Reset => format!("RESET +{s:.0} s"),
     }
 }
 
@@ -522,7 +530,8 @@ mod tests {
             counts_text(Counts {
                 cones: 2,
                 missed: 1,
-                over: 0
+                over: 0,
+                resets: 0,
             }),
             "cones 2 · gates 1"
         );
@@ -530,15 +539,17 @@ mod tests {
             counts_text(Counts {
                 cones: 2,
                 missed: 1,
-                over: 1
+                over: 1,
+                resets: 2
             }),
-            "cones 2 · gates 1 · over 1"
+            "cones 2 · gates 1 · over 1 · resets 2"
         );
         assert_eq!(counts_text(Counts::default()), "");
         assert_eq!(popup_text(Penalty::Cone), "CONE +2 s");
         assert_eq!(popup_text(Penalty::Missed(1)), "GATE MISSED +10 s");
         assert_eq!(popup_text(Penalty::Missed(2)), "2 GATES MISSED +20 s");
         assert_eq!(popup_text(Penalty::Over), "OVER THE LINE +3 s");
+        assert_eq!(popup_text(Penalty::Reset), "RESET +5 s");
         assert_eq!(signed_s(-0.64), "−0.6 s");
         assert_eq!(signed_s(2.05), "+2.1 s");
         assert_eq!(signed_s(0.0), "+0.0 s");
@@ -546,19 +557,22 @@ mod tests {
             penalty_rows(Counts {
                 cones: 2,
                 missed: 3,
-                over: 1
+                over: 1,
+                resets: 1
             }),
             vec![
                 ("2 cones".to_string(), 4.0),
                 ("3 gates missed".to_string(), 30.0),
-                ("1 over the line".to_string(), 3.0)
+                ("1 over the line".to_string(), 3.0),
+                ("1 reset".to_string(), 5.0)
             ]
         );
         assert_eq!(
             penalty_rows(Counts {
                 cones: 1,
                 missed: 1,
-                over: 0
+                over: 0,
+                resets: 0,
             })[0]
                 .0,
             "1 cone"
@@ -567,7 +581,8 @@ mod tests {
             penalty_rows(Counts {
                 cones: 1,
                 missed: 1,
-                over: 0
+                over: 0,
+                resets: 0,
             })[1]
                 .0,
             "1 gate missed"
@@ -613,6 +628,7 @@ mod tests {
                 cones: 0,
                 missed: 3,
                 over: 1,
+                resets: 0,
             },
             0,
         );
@@ -770,6 +786,7 @@ mod tests {
                 cones: 1,
                 missed: 0,
                 over: 0,
+                resets: 0,
             },
             1,
         );
@@ -878,6 +895,7 @@ mod tests {
                 cones: 1,
                 missed: 0,
                 over: 0,
+                resets: 0,
             },
             skipped: 0,
             splits: vec![],
@@ -919,6 +937,7 @@ mod tests {
                 cones: 2,
                 missed: 1,
                 over: 1,
+                resets: 0,
             },
             ..lap.clone()
         };
@@ -992,6 +1011,7 @@ mod tests {
                 cones: 2,
                 missed: 0,
                 over: 0,
+                resets: 0,
             },
         };
         let car = best(59.0, "Anna", "2026-12-17");
@@ -1035,6 +1055,7 @@ mod tests {
                 cones: 0,
                 missed: 3,
                 over: 1,
+                resets: 0,
             },
             0,
         );

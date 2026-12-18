@@ -25,7 +25,7 @@ pub enum Demo {
     /// The yard, a run under way with penalties and their pop-ups.
     YardRunning,
     /// The loop, the sixth lap just begun: the fifth's lap card, the lap list, the
-    /// pop-up of a cone the fifth knocked just before the line.
+    /// pop-up of the reset the fifth took just before the line.
     Loop,
     /// The loop, the visit's summary.
     Summary,
@@ -133,6 +133,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                         cones: 0,
                         missed: 3,
                         over: 1,
+                        resets: 0,
                     },
                     0,
                 ),
@@ -143,6 +144,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                         cones: 1,
                         missed: 0,
                         over: 0,
+                        resets: 0,
                     },
                     0,
                 ),
@@ -152,6 +154,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                         cones: 0,
                         missed: 2,
                         over: 0,
+                        resets: 0,
                     },
                     1,
                 ),
@@ -166,7 +169,8 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
             let run = &mut runs.run.as_mut().unwrap().1;
             run.phase = Phase::Done;
             run.result = Some((time, counts.seconds()));
-            (run.cones_hit, run.missed, run.over) = (counts.cones, counts.missed, counts.over);
+            (run.cones_hit, run.missed, run.over, run.resets) =
+                (counts.cones, counts.missed, counts.over, counts.resets);
         }
         Demo::YardRunning => {
             seed(car, best(107.3, "Anna", "2026-12-17"));
@@ -190,19 +194,20 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
             seed(other, best(55.2, "Bo", "2026-12-12"));
             course_run::take_events(runs, vec![Event::Started], car);
             let n = runs.courses[k].steps.len();
-            let cone = Counts {
-                cones: 1,
-                missed: 0,
-                over: 0,
+            // (The Scrub Loop has no cones: its penalties are lines passed wide and
+            // resets.)
+            let reset = Counts {
+                resets: 1,
+                ..Counts::default()
             };
-            // Five laps: the second with a cone down; the fifth, a cone down too, the
-            // visit's best (61.2 s with its 2 s, against the fourth's 61.8 s).
+            // Five laps: the second with a reset; the fifth, a reset too, the visit's
+            // best (61.2 s with its 5 s, against the fourth's 61.8 s).
             let laps = [
                 (63.4, Counts::default()),
-                (59.9, cone),
+                (56.9, reset),
                 (62.5, Counts::default()),
                 (61.8, Counts::default()),
-                (59.2, cone),
+                (56.2, reset),
             ];
             let mut card = None;
             for (i, (time, counts)) in laps.into_iter().enumerate() {
@@ -226,13 +231,13 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                 course_run::end_visit(runs);
             } else {
                 // The sixth lap just begun (the lap card lives `LAP_CARD_S`): the fifth's
-                // card up, and the pop-up of its cone, knocked just before the line (the
-                // pop-up pinned 0.4 s old). No split yet: no gap.
+                // card up, and the pop-up of its reset, just before the line (the pop-up
+                // pinned 0.4 s old). No split yet: no gap.
                 runs.hud.extend(card);
-                runs.hud.push(HudEvent::Penalty(Penalty::Cone));
+                runs.hud.push(HudEvent::Penalty(Penalty::Reset));
                 let run = &mut runs.run.as_mut().unwrap().1;
                 run.phase = Phase::Running;
-                (run.lap, run.cones_hit, run.step) = (5, 0, 0);
+                (run.lap, run.resets, run.step) = (5, 0, 0);
                 run.splits = vec![None; n];
                 elapsed = 0.3;
             }
@@ -378,17 +383,17 @@ mod tests {
             ("1:06.4", "cones 2 · gates 1")
         );
         // The loop: five laps, the sixth just begun; the fifth the best and on the card
-        // (the lap just finished), its cone's pop-up.
+        // (the lap just finished), its reset's pop-up.
         let (r, s) = staged(Demo::Loop);
         let session = r.session.as_ref().unwrap();
         assert_eq!(session.laps.len(), 5);
         assert_eq!(session.best().unwrap().n, 5);
-        let [HudEvent::Lap(card), HudEvent::Penalty(Penalty::Cone)] = &s.events[..] else {
+        let [HudEvent::Lap(card), HudEvent::Penalty(Penalty::Reset)] = &s.events[..] else {
             panic!("{:?}", s.events)
         };
         assert_eq!(
             lefts(card),
-            vec!["LAP 5", "driving 0:59.2 · cones 1 +2 s", "BEST LAP"]
+            vec!["LAP 5", "driving 0:56.2 · resets 1 +5 s", "BEST LAP"]
         );
         assert_eq!(card[2].right_at(1.0), "−0.6 s");
         let ro = course_run::readout(&r, "city-car", None, false).unwrap();

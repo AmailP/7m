@@ -404,31 +404,38 @@ struct StartMark {
 /// metre and out upwards, so from any side they add up to a soft-edged column, densest
 /// at its middle and near its foot. Vertex colours carry the fade; the material the
 /// gold (one colour throughout, so the order the sheets are drawn in does not show).
-fn beam_mesh() -> Mesh {
+/// `coarse` (the `low` preset, whose triangle budget the lot's world fills): three sheets
+/// of four bands up and four across, 96 triangles in place of 1536, the same foot and
+/// fade, less smooth.
+fn beam_mesh(coarse: bool) -> Mesh {
     use bevy::asset::RenderAssetUsages;
     use bevy::mesh::{Indices, PrimitiveTopology};
-    const SHEETS: u32 = 6;
-    const ACROSS: u32 = 8;
-    const RINGS: u32 = 16;
+    let (sheets, across): (u32, u32) = if coarse { (3, 4) } else { (6, 8) };
+    // The rings' heights (shares of the height): the first a metre up (the foot), then
+    // even steps; 16 rings, or 4 on `low`.
+    let rings: Vec<f32> = if coarse {
+        vec![0.0, 1.0 / 16.0, 0.3, 0.6, 1.0]
+    } else {
+        (0..=16).map(|r| r as f32 / 16.0).collect()
+    };
     let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for sheet in 0..SHEETS {
-        let th = sheet as f32 / SHEETS as f32 * std::f32::consts::PI;
+    for sheet in 0..sheets {
+        let th = sheet as f32 / sheets as f32 * std::f32::consts::PI;
         let (x, z) = (th.cos(), th.sin());
         let base = pos.len() as u32;
-        for ring in 0..=RINGS {
-            let v = ring as f32 / RINGS as f32;
+        for (ring, &v) in rings.iter().enumerate() {
             // In over the first ring (a soft foot), then thinner upwards, gone at the top.
             let up = if ring == 0 { 0.0 } else { (1.0 - v).powf(1.5) };
-            for k in 0..=ACROSS {
-                let u = 2.0 * k as f32 / ACROSS as f32 - 1.0;
+            for k in 0..=across {
+                let u = 2.0 * k as f32 / across as f32 - 1.0;
                 pos.push([x * u * BEAM_R, v * BEAM_H, z * u * BEAM_R]);
                 nor.push([-z, 0.0, x]);
                 col.push([1.0, 1.0, 1.0, 0.3 * up * (1.0 - u * u).powi(2)]);
             }
         }
-        let w = ACROSS + 1;
-        for ring in 0..RINGS {
-            for k in 0..ACROSS {
+        let w = across + 1;
+        for ring in 0..rings.len() as u32 - 1 {
+            for k in 0..across {
                 let (a, b) = (base + ring * w + k, base + ring * w + k + 1);
                 let (c, d) = (a + w, b + w);
                 idx.extend([a, c, b, b, c, d]);
@@ -483,7 +490,7 @@ const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 const PAINT_Y: [f32; 4] = [1.0, 0.82, 0.1, 1.0];
 const CONCRETE: [f32; 4] = [0.78, 0.76, 0.72, 1.0];
 const GRASS: [f32; 4] = [0.30, 0.70, 0.22, 1.0];
-const GRASS_OUT: [f32; 4] = [0.36, 0.66, 0.25, 1.0];
+pub(crate) const GRASS_OUT: [f32; 4] = [0.36, 0.66, 0.25, 1.0];
 const KERB_R: [f32; 4] = [0.88, 0.12, 0.12, 1.0];
 const KERB_W: [f32; 4] = [0.96, 0.96, 0.96, 1.0];
 const POLE: [f32; 4] = [0.35, 0.38, 0.45, 1.0];
@@ -831,7 +838,7 @@ fn ground_feature(b: &mut MeshBuilder, kind: GroundKind, f: &Feature) {
     }
 }
 
-fn tree(b: &mut MeshBuilder, c: Vec3, h: f32, kind: usize) {
+pub(crate) fn tree(b: &mut MeshBuilder, c: Vec3, h: f32, kind: usize) {
     b.colour = [0.45, 0.30, 0.18, 1.0];
     cylinder(b, c, Vec3::Y, h * 0.35, 0.18 * h / 6.0 + 0.08, 6);
     if kind.is_multiple_of(2) {
@@ -1240,8 +1247,15 @@ fn spawn_lot(
     let mut a = MeshBuilder::new();
     let flat = training_view::build(&mut a, training::Area::shared(), coarse);
     let n_area = a.pos.len() / 3;
-    let flat_c = circuit_view::build(&mut a, circuit::Circuit::shared(), terrain, coarse);
-    let n_circuit = a.pos.len() / 3 - n_area;
+    // The Scrub Loop: its ground and what stands on it flat-shaded (the land shows its
+    // facets), a mesh of its own; the gate's floor with the flat grounds.
+    let n_before = a.pos.len() / 3;
+    let mut loop_mesh = MeshBuilder::new();
+    circuit_view::ground(&mut loop_mesh, circuit::Circuit::shared(), coarse);
+    let n_loop_ground = loop_mesh.pos.len() / 3;
+    let flat_c = circuit_view::build(&mut loop_mesh, circuit::Circuit::shared(), terrain, coarse);
+    let n_circuit = loop_mesh.pos.len() / 3;
+    debug_assert_eq!(a.pos.len() / 3, n_before);
     let flat_y = test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain, coarse);
     info!(
         "places: training area {} triangles of flat ground, {} of pieces, stones and paint; \
@@ -1251,8 +1265,30 @@ fn spawn_lot(
         flat_c.triangles(),
         n_circuit,
         flat_y.triangles(),
-        a.pos.len() / 3 - n_area - n_circuit
+        a.pos.len() / 3 - n_area
     );
+    // The loop's ground casts shadows only where it is steep (a bank, a windrow, a berm);
+    // what stands on it always.
+    let steep = |t: usize| t >= n_loop_ground || loop_mesh.nor[3 * t][1] < 0.97;
+    let (casting, v0) = crate::meshes::indexed(&loop_mesh, (0..n_circuit).filter(|&t| steep(t)), None);
+    let (lying, v1) = crate::meshes::indexed(&loop_mesh, (0..n_circuit).filter(|&t| !steep(t)), None);
+    info!(
+        "circuit: {} triangles of ground, {} standing on it, on {} vertices",
+        n_loop_ground,
+        n_circuit - n_loop_ground,
+        v0 + v1
+    );
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(casting)),
+        MeshMaterial3d(vcol.clone()),
+    ));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(lying)),
+        MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
+    ));
     // Indexed, the ground's normals smoothed over creases under 35° (the pieces are cut
     // into many triangles sharing their corners; flat-shaded, a bumpy piece showed every
     // physics facet). Triangles lying flat within 15 cm of the land's level cast no
@@ -1348,7 +1384,7 @@ fn spawn_lot(
 
     // The start markers: over each place's start box a column of light, and a board on
     // the left of its exit edge (drawn only: nothing to hit).
-    let beam = meshes.add(beam_mesh());
+    let beam = meshes.add(beam_mesh(coarse));
     let board = meshes.add(start_board_mesh());
     // (Unlit: the board keeps the HUD's gold whichever way the sun stands.)
     let board_mat = materials.add(StandardMaterial {
@@ -1358,13 +1394,14 @@ fn spawn_lot(
     });
     let yard_box = test_yard::TestYard::shared().start_box;
     for (place, sb, side, turn) in [
-        // (The loop's board off the track's edge, turned half way towards the gate the
-        // cars come in by, on the box's other side; the yard's between its box and its
-        // east edge, facing the gate.)
+        // (The loop's board on the land beyond the home straight's east windrow (its
+        // verge and base, and a metre more), turned half way towards the gate the cars
+        // come in by, on the box's other side; the yard's between its box and its east
+        // edge, facing the gate.)
         (
             crate::courses::Place::Circuit,
             circuit::START_BOX,
-            circuit::START[0] + circuit::WIDE + 1.2,
+            circuit::START[0] + circuit::WIDE + circuit::ROW_VERGE + circuit::ROW_W + 1.0,
             std::f32::consts::FRAC_PI_4,
         ),
         (
@@ -1632,8 +1669,10 @@ mod tests {
     use super::*;
     use bevy::ecs::system::SystemState;
 
-    /// The drawing's split of the cone list is the courses': each place's first cone
-    /// stands on that course's first spot, and the yard's last is the sim's last.
+    /// The drawing's split of the cone list is the courses': each place's range starts at
+    /// its course's offset, a place with cones has its first cone on that course's first
+    /// spot, and the yard's last is the sim's last. (The Scrub Loop has none: its range
+    /// is empty and every challenge cone is the yard's.)
     #[test]
     fn the_cone_look_splits_the_list_as_the_courses_do() {
         let sim = crate::sim::Sim::new();
@@ -1645,6 +1684,10 @@ mod tests {
             .enumerate()
         {
             let c = cs.iter().find(|c| c.place == p).unwrap();
+            assert_eq!(first[k], c.cone_offset, "{p:?}");
+            if c.cones.is_empty() {
+                continue;
+            }
             let at = sim.cones[first[k]].base_position();
             assert!(
                 (at.x - c.cones[0][0]).abs() < 1e-6 && (at.z - c.cones[0][1]).abs() < 1e-6,
@@ -1657,6 +1700,11 @@ mod tests {
             .find(|c| c.place == crate::courses::Place::Yard)
             .unwrap();
         assert_eq!(first[1] + yard.cones.len(), sim.cones.len());
+        let circuit = cs
+            .iter()
+            .find(|c| c.place == crate::courses::Place::Circuit)
+            .unwrap();
+        assert!(circuit.cones.is_empty() && first[0] == first[1]);
     }
 
     /// A challenge cone comes up from its own height under the ground to its spot, the

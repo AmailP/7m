@@ -253,6 +253,7 @@ mod tests {
             cones: 1,
             missed: 0,
             over: 0,
+            resets: 0,
         }; // total 63.2
         s.push(l1);
         s.push(lap(2, 59.0, 0, vec![]));
@@ -261,6 +262,7 @@ mod tests {
             cones: 0,
             missed: 1,
             over: 0,
+            resets: 0,
         };
         s.push(l3);
         s.push(lap(4, 60.0, 0, vec![]));
@@ -273,7 +275,8 @@ mod tests {
             Counts {
                 cones: 1,
                 missed: 1,
-                over: 0
+                over: 0,
+                resets: 0,
             }
         );
         assert_eq!(s.take_summary(), Some(sum));

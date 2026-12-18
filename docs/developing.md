@@ -158,7 +158,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: back to the start (Cmd-R, Ctrl-R) brings the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
-| `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
+| `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
@@ -171,13 +171,13 @@ macOS may add when Finder opens the app, is ignored.
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
-| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's last cone; `summary`: a visit's summary; `prompt`: "Who's driving?". Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
+| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?". Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard or the Scrub Loop shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there).
 
@@ -240,6 +240,39 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 
 ```sh
 cargo test --release -p m7-app -- --ignored course_table --nocapture
+```
+
+The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
+section quotes) are part of the normal run; with `--nocapture` they print their figures.
+The loop is built once per test process (`Circuit::shared()`).
+
+```sh
+cargo test --release -p m7-app -- circuit::tests::the_lap_measures --nocapture
+    # the lap's length, steepest grade, tightest bend, nearest legs and each station's
+    # distance; M7_LAP_PROFILE=1 adds the lap's profile every 10 m
+cargo test --release -p m7-app -- loop_tests --nocapture
+    # a_fair_lap_for_every_car (each car's careful lap time),
+    # the_bowls_berm_gives_a_car_back (into the bowl at 10 and 12 m/s),
+    # the_trial_beside_the_carousel (who gets through the Trial, and its time against
+    # the carousel's); about two minutes on many cores
+cargo test --release -p m7-app -- course_tests --nocapture
+    # R along the lap and the Trial (r_along_the_lap_and_the_trial), from beyond a
+    # windrow (r_from_beyond_a_windrow_is_back_on_the_way), off the track with a run
+    # going, out of the bog (a_car_stuck_in_the_bog_gets_out_with_r); the handbrake on
+    # R's steepest spots (the_handbrake_holds_every_car_where_r_puts_it); the cuts
+    # across the land (cutting_across_the_land); the windrows
+    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off); the step
+    # cost (step_cost_on_the_courses, step_cost_stuck_in_the_mud)
+```
+
+To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
+of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 the roadster, 3 the
+city car, the default, 4 and 5 the cup hatchback on slicks and on road tyres, 6 the
+saloon, 7 the bus) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+quarter second between those distances along the lap [m]:
+
+```sh
+M7_LAP_CAR=6 M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
 ```
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and

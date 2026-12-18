@@ -977,18 +977,13 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// A knocked cone keeps to its own place: a loop or yard cone is not thrown back to
-    /// the lot's walls (the owner's "cones fly away!").
+    /// A knocked cone keeps to its own place: a yard cone is not thrown back to the lot's
+    /// walls (the owner's "cones fly away!"). (The Scrub Loop has no cones.)
     #[test]
     fn knocked_cones_stay_in_their_place() {
         let sim = Sim::new();
         let kin = crate::contact::CarKin::of(&sim.car); // the car in the lot, far from these cones
-        let n_loop = crate::circuit::Circuit::shared().cones.len();
-        for (what, i) in [
-            ("lot", 0),
-            ("loop", sim.layout.lot_cones),
-            ("yard", sim.layout.lot_cones + n_loop),
-        ] {
+        for (what, i) in [("lot", 0), ("yard", sim.layout.lot_cones)] {
             let spot = sim.layout.cones[i];
             let mut c = sim.cones[i].clone();
             c.asleep = false;
@@ -1073,13 +1068,12 @@ mod tests {
     fn cone_hit(kind: CarKind, kmh: f64) -> ConeHit {
         // The same run twice, with the cones and without: what the car does differently is
         // the cone's doing.
-        let n_loop = crate::circuit::Circuit::shared().cones.len();
         let start = |cones: bool| {
             let mut sim = Sim::new();
             sim.set_car(kind);
             // (The yard's cones out, as with its run started: `course_run`.)
-            sim.set_cones_out(sim.layout.lot_cones + n_loop..sim.cones.len(), true);
-            let spot = sim.layout.cones[sim.layout.lot_cones + n_loop]; // the slalom's first
+            sim.set_cones_out(sim.layout.lot_cones..sim.cones.len(), true);
+            let spot = sim.layout.cones[sim.layout.lot_cones]; // the slalom's first
             if !cones {
                 sim.cones.clear();
             }
@@ -1090,7 +1084,7 @@ mod tests {
             (sim, spot)
         };
         let ((mut sim, spot), (mut twin, _)) = (start(true), start(false));
-        let i = sim.layout.lot_cones + n_loop;
+        let i = sim.layout.lot_cones;
         let mut h = ConeHit {
             v_car: 0.0,
             v_peak: 0.0,

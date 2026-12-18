@@ -587,7 +587,7 @@ pub fn line(t: &SceneTerrain, s: f64, dir: f64) -> [[f64; 2]; 2] {
 /// The run's course for the timer (`courses::Course`): the start line, a line per split
 /// and the finish line, one way.
 pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
-    use crate::courses::{Course, Place, Start, Step};
+    use crate::courses::{Course, Lie, Place, Start, Step};
     use crate::test_yard::Check;
     let mut steps = Vec::new();
     let mut stations = vec![r.start.name.clone()];
@@ -598,6 +598,8 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
             check: Check::Gate { a, b },
             entry: None,
             near: None,
+            alt: None,
+            alt_near: None,
             station: stations.len() - 1,
         });
     }
@@ -616,6 +618,11 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
         // (No start box: the line starts the clock, `Course::one_way`; a box of no size
         // that holds no point.)
         start_box: [f64::NAN; 4],
+        // (No R spots on the road: the reset key resets in place there.)
+        spots: Vec::new(),
+        obstacles: Vec::new(),
+        ways: Vec::new(),
+        lie: Lie::Level,
     }
 }
 

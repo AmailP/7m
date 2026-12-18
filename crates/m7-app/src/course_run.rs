@@ -94,6 +94,7 @@ impl Plugin for CourseRunPlugin {
             .init_resource::<StartAsk>()
             // (`NamePromptPlugin` puts its own in; this one for an app without it.)
             .init_resource::<crate::name_prompt::NamePrompt>()
+            .init_resource::<ResetAsk>()
             .add_systems(
                 Update,
                 update_runs
@@ -137,6 +138,18 @@ pub enum HudEvent {
 /// restart, short enough to come while the driver is still looking at the screen.
 pub const SUMMARY_STILL_S: f64 = 3.0;
 
+/// The reset key (R) was pressed with the car on the Scrub Loop's or the Test Yard's
+/// ground (set by `input`, taken here): the car goes to a safe spot nearby
+/// (`courses::Course::safe_spot`), a penalty if the clock runs, and the run goes on.
+#[derive(Resource, Default)]
+pub struct ResetAsk(pub bool);
+
+/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`).
+pub fn in_a_place(p: [f64; 2]) -> bool {
+    crate::circuit::Circuit::shared().area.holds(p[0], p[1])
+        || crate::test_yard::TestYard::shared().area.holds(p[0], p[1])
+}
+
 #[derive(Resource)]
 pub struct Runs {
     pub courses: Vec<Course>,
@@ -149,6 +162,10 @@ pub struct Runs {
     last_tick: Option<(u64, u32, u32, u32, u32)>,
     /// Where the car was at the last tick seen (x, z).
     last_pos: Option<[f64; 2]>,
+    /// The line the car was last on in a place (`Course::line_at`; R from the land puts
+    /// it back on that one), with the car's resets, car and scene counts then: any
+    /// teleport, reset, new car or scene since forgets it.
+    was_on: Option<(&'static str, (u32, u32, u32))>,
     /// Since when the car has been out of its run's place (sim time).
     out_since: Option<f64>,
     /// The cones' states (kept to fill each frame without allocating).
@@ -233,6 +250,8 @@ pub struct Frame {
     pub autodrive: bool,
     /// Real time of this frame while not paused [s] (0: not counted).
     pub wall_dt: f64,
+    /// The reset key (R) was pressed on a place (`ResetAsk`).
+    pub reset: bool,
 }
 
 impl Runs {
@@ -246,6 +265,7 @@ impl Runs {
             persist: false,
             last_tick: None,
             last_pos: None,
+            was_on: None,
             out_since: None,
             cones: Vec::new(),
             hud: Vec::new(),
@@ -593,6 +613,7 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     }
     runs.built = Some(sim.scene_gen);
     runs.run = None;
+    runs.was_on = None;
     runs.note = None;
     runs.live = None;
     runs.coast = None;
@@ -636,7 +657,8 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     }
 }
 
-/// One update after the physics (or a restart), with what the frame brings.
+/// One update after the physics (or a restart), with what the frame brings (the reset
+/// key (R) pressed on a place among it: `ResetAsk`).
 pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
     if runs.built != Some(sim.scene_gen) {
         build_courses(runs, sim);
@@ -648,10 +670,29 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     }
     if runs.courses.is_empty() {
         runs.run = None;
+        if frame.reset {
+            sim.reset_in_place();
+        }
         return;
     }
     let o = observe(sim);
     let coast = runs.coast.is_some();
+    let stamp = (sim.resets, sim.car_gen, sim.scene_gen);
+    if runs.was_on.is_some_and(|w| w.1 != stamp) {
+        runs.was_on = None;
+    }
+    if let Some(b) = runs
+        .courses
+        .iter()
+        .find(|c| c.holds(o.pos))
+        .and_then(|c| c.line_at(o.pos))
+    {
+        runs.was_on = Some((b, stamp));
+    }
+    if frame.reset {
+        reset_on_course(runs, sim, o.pos);
+        return;
+    }
     // On the coast road: how far along the course, and whether on the route at all.
     // (The whole scene is the coast run's place: off the route it goes on.)
     runs.along = None;
@@ -713,6 +754,7 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
             if coast {
                 note_coast_bests(runs, sim);
             }
+            runs.was_on = None;
         }
         return;
     }
@@ -1045,6 +1087,65 @@ fn note_coast_bests(runs: &mut Runs, sim: &crate::sim::Sim) {
         .cloned();
 }
 
+/// R on a place: to the place's safe spot nearest the car (none past a line the run has
+/// not crossed), a penalty if its clock runs; the run goes on (the move ends nothing and
+/// crosses no line). Off the places: as anywhere else.
+fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
+    let Some(k) = runs.courses.iter().position(|c| c.holds(at)) else {
+        sim.reset_in_place();
+        return;
+    };
+    let course = &runs.courses[k];
+    let run = runs.run.as_mut().filter(|r| r.0 == k).map(|r| &mut r.1);
+    let step = run
+        .as_ref()
+        .filter(|r| r.phase == Phase::Running)
+        .map(|r| r.step);
+    // (The cones out: one put away before a start is not in the way.)
+    let cones: Vec<[f64; 2]> = (course.cone_offset..course.cone_offset + course.cones.len())
+        .filter(|&i| sim.cones_out.get(i).copied().unwrap_or(true))
+        .filter_map(|i| sim.cones.get(i))
+        .map(|c| [c.x.x, c.x.z])
+        .collect();
+    let spot = course.safe_spot(at, step, &cones, runs.was_on.map(|w| w.0));
+    match spot {
+        Some((p, yaw, _)) => sim.teleport(p, yaw),
+        None => sim.reset_in_place(),
+    }
+    let own = run.is_some();
+    // (Its penalty's pop-up and the total clock: as any penalty's.)
+    if let Some(Event::Penalty(p)) = run.and_then(Run::reset) {
+        runs.hud.push(HudEvent::Penalty(p));
+    }
+    // Not a jump: the run goes on. Its grace timer (the car out of its place) starts
+    // again only when the car was put back in the run's own place: a run elsewhere keeps
+    // counting, so it still ends.
+    runs.last_tick = Some((
+        sim.ticks,
+        sim.resets,
+        sim.car_gen,
+        sim.scene_gen,
+        sim.resets_in_place,
+    ));
+    runs.last_pos = Some(observe(sim).pos);
+    if own {
+        runs.out_since = None;
+    }
+}
+
+/// For tests: the run of the place the car is in, armed at once under no name (as a
+/// start answered, without the prompt and the cones' second); nothing when the car is in
+/// no place or the run there is already under way.
+#[cfg(test)]
+pub fn arm_here(runs: &mut Runs, sim: &mut crate::sim::Sim) {
+    step_with(runs, sim, false, Frame::default());
+    if let Some((k, run)) = runs.run.as_mut() {
+        if matches!(run.phase, Phase::Idle | Phase::Ready) {
+            *run = Run::armed(&runs.courses[*k], courses::Entrant::default());
+        }
+    }
+}
+
 /// The run's events of one step taken in: the bests and the furthest station noted, the
 /// loop's laps kept in the visit (`Runs::session`, begun at the first start), and what
 /// the HUD shows queued (`Runs::hud`): a pop-up per penalty, the yard's finish card, the
@@ -1162,18 +1263,24 @@ pub(crate) fn update_runs(
     mut runs: ResMut<Runs>,
     mut sim: ResMut<SimRes>,
     mut ask: ResMut<RestartAsk>,
+    mut reset_ask: ResMut<ResetAsk>,
     mut start: ResMut<StartAsk>,
     mut prompt: ResMut<crate::name_prompt::NamePrompt>,
     mut flags: ResMut<crate::UiFlags>,
     real: Option<Res<Time<Real>>>,
 ) {
-    let restart = std::mem::take(&mut ask.0) && !flags.paused && !flags.frozen;
+    let live = !flags.paused && !flags.frozen;
+    let restart = std::mem::take(&mut ask.0) && live;
     let frame = Frame {
         autodrive: flags.autodrive,
         wall_dt: match real {
             Some(r) if !flags.paused && !flags.frozen => r.delta_secs_f64(),
             _ => 0.0,
         },
+        // (Paused too, as R off the places: the car is put down and, with a clock
+        // running, the 5 s counted; the clock stays held. Note mode and replays queue
+        // no R: `input`.)
+        reset: std::mem::take(&mut reset_ask.0) && !flags.frozen,
     };
     step_with(&mut runs, &mut sim.0, restart, frame);
     // The start: "Who's driving?" for the place whose box the car stands still in (the
@@ -1588,7 +1695,7 @@ mod tests {
         assert!(r.run.is_none());
         // On the circuit: a run, waiting for the line.
         let c = crate::circuit::Circuit::new();
-        let (p, yaw) = c.start("circuit-hill").unwrap();
+        let (p, yaw) = c.start("circuit-climb").unwrap();
         sim.teleport(p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -1767,7 +1874,7 @@ mod tests {
     #[test]
     fn a_car_change_in_place_ends_the_run() {
         use crate::cars::CarKind;
-        for at in ["circuit-hill", "yard-slalom"] {
+        for at in ["circuit-climb", "yard-slalom"] {
             let mut sim = crate::sim::Sim::new();
             let mut r = runs();
             sim.place(at).unwrap();
@@ -1836,6 +1943,7 @@ mod tests {
         w.insert_resource(r);
         w.insert_resource(crate::SimRes(sim));
         w.init_resource::<RestartAsk>();
+        w.init_resource::<ResetAsk>();
         w.insert_resource(StartAsk(ask));
         w.init_resource::<crate::name_prompt::NamePrompt>();
         w.insert_resource(crate::UiFlags {
@@ -1944,7 +2052,8 @@ mod tests {
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         let (yard, lp) = (cone_range(&r, Place::Yard), cone_range(&r, Place::Circuit));
-        assert!(!yard.is_empty() && !lp.is_empty());
+        // (The Scrub Loop has no cones: its range is empty, and stays so.)
+        assert!(!yard.is_empty() && lp.is_empty());
         let none_out = |sim: &crate::sim::Sim, r: &Runs| {
             cones_out(r, Place::Yard).is_none()
                 && cones_out(r, Place::Circuit).is_none()
@@ -2007,10 +2116,9 @@ mod tests {
     /// it moves exactly as in a world without cones, and the cone is as it was.
     #[test]
     fn a_cone_not_out_is_not_touched() {
-        let n_loop = crate::circuit::Circuit::shared().cones.len();
         let start = |cones: bool| {
             let mut sim = crate::sim::Sim::new();
-            let i = sim.layout.lot_cones + n_loop; // the slalom's first
+            let i = sim.layout.lot_cones; // the slalom's first (the loop has no cones)
             let spot = sim.layout.cones[i];
             if !cones {
                 sim.cones.clear();
@@ -2345,6 +2453,7 @@ mod tests {
             cones: 0,
             missed: 3,
             over: 1,
+            resets: 0,
         };
         let changed = take_events(
             &mut r,

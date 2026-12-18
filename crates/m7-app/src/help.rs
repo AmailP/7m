@@ -177,7 +177,10 @@ pub const CAR: Section = Section {
             &[Act(Action::StartRun)],
             "start a timed run (stopped in the start box)",
         ),
-        row(&[Act(Action::Reset)], "reset the car where it is"),
+        row(
+            &[Act(Action::Reset)],
+            "reset: where it is; loop and yard: a safe spot nearby",
+        ),
         row(
             &[Act(Action::Restart)],
             "back to the start, reset the cones",
