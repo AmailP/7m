@@ -4204,8 +4204,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
 /// feel the ground under it). Each segment drawn (`minor_drawn`) is cut along the model's
 /// 2 m ground lattice and its diagonals (`minor_strip`), so that every piece lies within
 /// one triangle of the terrain mesh, and is laid on that triangle `PAINT_LIFT` over it
-/// (`minor_ground`; on `low`, on the 2 m lattice the coarser terrain is lowered under). A
-/// segment belongs to the chunk its start lies in.
+/// (`minor_ground`, on every setting). A segment belongs to the chunk its start lies in.
 pub(crate) fn minor_road(
     tiles: &mut Tiles,
     t: &SceneTerrain,
@@ -4224,10 +4223,10 @@ pub(crate) fn minor_road(
         minor_strip(
             a,
             b,
-            &|x, z| minor_ground(t, sh, ground, x, z),
+            &|x, z, at| minor_ground(t, sh, ground, x, z, at),
             &mut |p, nrm| {
-                // (`MeshBuilder::tri` facing up, with the normal of the terrain triangle
-                // the piece lies on, the same to the bit for every piece on it:
+                // (`MeshBuilder::tri` facing up, with the normal of the lattice triangle
+                // the piece lies on, worked out the same way for every piece on it:
                 // `build_chunk` shares their corners)
                 let [p0, mut p1, mut p2] = p.map(|q| v3(q[0], q[1], q[2]));
                 let n = (p1 - p0).cross(p2 - p0);
@@ -4263,26 +4262,30 @@ pub(crate) fn minor_drawn(t: &SceneTerrain, a: [f64; 2], b: [f64; 2]) -> bool {
     })
 }
 
-/// The height a minor road's strip is laid at (less its lift): the terrain as drawn, its
-/// triangle at (x, z) (`ChunkGround::surface`). On `low` (`LOW_GEOMETRY`), whose terrain is
-/// drawn coarser and lowered under the 2 m lattice, the lattice of terrain heights itself
-/// (`terrain_y` at its nodes, the high setting's drawn terrain where its pieces are 2 m and
-/// not lowered): never under the low terrain, at most its pieces' drop over it.
-pub(crate) fn minor_ground(
+/// The height a minor road's strip is laid at (less its lift): the terrain as drawn, at
+/// (x, z) on the triangle of the terrain mesh that holds the lattice triangle the strip's
+/// piece lies on (`at`, that lattice triangle's centroid): the terrain piece (32 m) is the
+/// one `at` lies in, and its resolution decides the triangle (`ChunkGround::surface` picks
+/// the piece by (x, z) itself, the next one for a corner on a piece's far border, whose
+/// triangle there differs where the two pieces' resolutions do). On every setting:
+/// `low`'s coarser, lowered terrain is what it draws there.
+fn minor_ground(
     t: &SceneTerrain,
     sh: &Shared,
     ground: &ChunkGround,
     x: f64,
     z: f64,
+    at: [f64; 2],
 ) -> f64 {
-    if low_geometry() {
-        on_cell(x, z, m7_scene::terrain::MESH_CELL, |a, b| {
-            ground.lattice_y(t, sh, a, b)
-        })
-        .0
-    } else {
-        ground.surface(t, sh, x, z).0
-    }
+    let (ax, az) = (
+        (at[0] / PIECE).floor() * PIECE,
+        (at[1] / PIECE).floor() * PIECE,
+    );
+    let res = match ground.lod(ax, az) {
+        Some(l) => l.res,
+        None => piece_res(t, sh, ax, az),
+    };
+    on_cell(x, z, res, |a, b| ground.drawn_y(t, sh, a, b)).0
 }
 
 /// The 4 m strip of a minor road's segment from `a` to `b` (plan), as triangles in the
@@ -4291,8 +4294,8 @@ pub(crate) fn minor_ground(
 /// diagonal from its low corner to its high one (the split of `SceneTerrain::natural` and
 /// of the terrain mesh, whose coarser pieces, 4 to 16 m on the same anchor and split, are
 /// made of whole lattice triangles), each piece's corners at `height` (the drawn
-/// terrain's) plus `PAINT_LIFT`: so each piece lies on one triangle of the terrain mesh,
-/// lifted. A plain grid without the diagonals would leave the strip's pieces folded
+/// terrain's, asked with the centroid of the lattice triangle the piece lies on) plus
+/// `PAINT_LIFT`: so each piece lies on one triangle of the terrain mesh, lifted. A plain grid without the diagonals would leave the strip's pieces folded
 /// across the terrain's triangles, over and under them on slopes. Each triangle comes with
 /// the upward unit normal of the lattice triangle it lies on (from `height` at that
 /// triangle's corners).
@@ -4303,7 +4306,7 @@ pub(crate) fn minor_ground(
 pub(crate) fn minor_strip(
     a: [f64; 2],
     b: [f64; 2],
-    height: &dyn Fn(f64, f64) -> f64,
+    height: &dyn Fn(f64, f64, [f64; 2]) -> f64,
     emit: &mut impl FnMut([[f64; 3]; 3], [f64; 3]),
 ) {
     use m7_scene::terrain::MESH_CELL;
@@ -4353,7 +4356,13 @@ pub(crate) fn minor_strip(
                 if piece.len() < 3 || minor_area(&piece) < 1e-6 {
                     continue;
                 }
-                // (the lattice triangle's corners, counter-clockwise from above: its normal)
+                // (the lattice triangle's centroid, for the terrain piece it lies in, and
+                // its corners, counter-clockwise from above: its normal)
+                let at = if side > 0.0 {
+                    [cx + 2.0 / 3.0 * MESH_CELL, cz + 1.0 / 3.0 * MESH_CELL]
+                } else {
+                    [cx + 1.0 / 3.0 * MESH_CELL, cz + 2.0 / 3.0 * MESH_CELL]
+                };
                 let c = if side > 0.0 {
                     [
                         [cx, cz],
@@ -4367,7 +4376,7 @@ pub(crate) fn minor_strip(
                         [cx + MESH_CELL, cz + MESH_CELL],
                     ]
                 };
-                let c = c.map(|p| [p[0], height(p[0], p[1]), p[1]]);
+                let c = c.map(|p| [p[0], height(p[0], p[1], at), p[1]]);
                 let (e1, e2) = (
                     [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]],
                     [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]],
@@ -4381,7 +4390,7 @@ pub(crate) fn minor_strip(
                 let nrm = nrm.map(|v| v / l);
                 let v: Vec<[f64; 3]> = piece
                     .iter()
-                    .map(|p| [p[0], height(p[0], p[1]) + PAINT_LIFT, p[1]])
+                    .map(|p| [p[0], height(p[0], p[1], at) + PAINT_LIFT, p[1]])
                     .collect();
                 for m in 1..v.len() - 1 {
                     if minor_area(&[piece[0], piece[m], piece[m + 1]]).abs() >= 1e-6 {
@@ -4404,8 +4413,10 @@ fn minor_area(p: &[[f64; 2]]) -> f64 {
 }
 
 /// The part of convex polygon `poly` where the linear `f` is not negative. With `on` =
-/// (axis, value), the cut points are set exactly on that axis-aligned line (a lattice line:
-/// the pieces either side meet there to the bit).
+/// (axis, value), the cut points are set exactly on that axis-aligned line (a lattice
+/// line): the pieces either side then have the same corner there in f64, and nearly
+/// always after the cast to f32 too (pieces on different terrain triangles carry
+/// different normals and do not share corners in the mesh anyway).
 fn minor_clip(
     poly: &[[f64; 2]],
     f: impl Fn([f64; 2]) -> f64,
