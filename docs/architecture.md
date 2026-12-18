@@ -10,8 +10,8 @@ types are still marked experimental and lay out poorly, so the C4 levels are dra
 flowcharts with the C4 conventions: boxes for people, systems and containers, a dashed
 edge for what lies outside, labelled arrows in the direction of use.
 
-Line counts and module lists are as of main `8b2a077` with the ground set's second stage
-(18 December 2026); they are there to give a sense of scale and will drift.
+Line counts and module lists are as of main `2511065` (18 December 2026, with the ground set's
+second stage); they are there to give a sense of scale and will drift.
 
 ## 1. System context
 
@@ -81,7 +81,7 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600  |
+| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `wasm-bindgen` (web) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
@@ -103,7 +103,7 @@ flowchart TB
     subgraph svc["Services"]
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
-        tele["telemetry · rewind<br/>drivelog · road_records<br/>(a road's records per scene)"]
+        tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
         tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo"]
         store["store · paths · cli"]
     end
@@ -113,7 +113,7 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs)<br/>tick: shaping → contact → Car::step, 1 ms<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps<br/>(timed runs, best times, a visit's laps)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -168,7 +168,8 @@ Points that hold the design together:
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops, the
   earth behind retaining walls) is one classified set of triangles per 256 m chunk
   (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
-  triangles and `SceneTerrain` answers the wheels from the same triangles, so the picture
+  triangles (all but the walls' tops, which each wall's own mesh draws) and
+  `SceneTerrain` answers the wheels from the same triangles, so the picture
   and the physics cannot drift apart there. A coarse map turns a lookup away at once
   where no such part can lie. Still outside the set, each with its own drawing and its own
   feel: the terrain, the roads and junctions, minor roads, and the solids (walls,
@@ -179,7 +180,8 @@ Points that hold the design together:
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 8, which added lakes, each at its own level, and
   ground above 605 m; version 7 files still load). The game picks one from its scene
-  list; a road's timed course and records are kept per scene.
+  list. The one road course is the coast road's; each record notes the scene it was set
+  on.
 
 ## 4. One frame
 
@@ -236,11 +238,15 @@ it, so this shows as up to one frame of latency, not as steps.
    other guards.
 2. **The baker ships inside the game.** Nothing gates `m7-scene::bake`, so every game
    build, the web one included, compiles it and its three extra dependencies, and the
-   game calls into it at run time (`road_course` uses `bake::lane_offset_left`,
-   `road_view` uses `bake::structures::GroupDeck`). The cost in download size has not
-   been measured. *Change:* move the helpers the runtime needs into `format` or
-   `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the village tests
-   turn on.
+   game calls into it at run time (among others `road_course` uses
+   `bake::lane_offset_left` and `road_view` uses `bake::structures::GroupDeck`; `sim`,
+   `scene`, `scenery_view`, `structures_view`, `parking` and `layout` call it too). The
+   scene crate's own runtime depends on it as well: the ground set uses
+   `bake::railway::DeckFrame`, and `terrain.rs` uses `bake::index::SegIndex` and
+   `bake::structures::group_deck`. The cost in download size has not been measured.
+   *Change:* move the helpers the runtime needs, the scene crate's included, into
+   `format` or `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the
+   village tests turn on.
 3. **`m7-app` is one binary crate with no library inside.** About 88 modules sit flat
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
@@ -256,7 +262,11 @@ it, so this shows as up to one frame of latency, not as steps.
    not running.
 5. **"The roadster must not change" is checked by hand.** The regression trace's hashes
    match a macOS build only, so `ci.yml` skips it and the check depends on a Mac run
-   before each physics change. *Change:* a macOS job that runs only that test, only when
+   before each physics change. The same holds for one check of the ground set: the hash
+   that ties the earth behind walls to the code before the set
+   (`the_earths_triangles_are_mains`) is compared on macOS arm64 only; on Linux that test
+   runs its two other checks, which cannot see a change inside the earth's builder.
+   *Change:* a macOS job that runs only that test, only when
    `crates/m7-physics/**` changes. Its cost has not been measured and must be stated
    before it is added (macOS minutes cost about ten times Linux ones).
 6. **Physics shares the main thread with rendering** (kept on purpose). Physics time adds

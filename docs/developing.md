@@ -435,7 +435,7 @@ coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The counts are 
 every platform; the hash only on a macOS arm64 build, where it was recorded: Linux's maths
 library differs in the last digits (GitHub's Linux runners gave the same counts and another
 hash), as with the roadster's trace, and elsewhere the test prints that the hash check is
-skipped. On every platform the test also walks the earth again in the same run, as main
+skipped (seen with `--nocapture`). On every platform the test also walks the earth again in the same run, as main
 did (`backfill::backfill` at roughness 1 per wall, then `Backfill::surface` and `top`), and
 holds the set's earth to it triangle for triangle: that shares the earth's builder with
 the set, so it checks what the set does with the earth (which walls, the order, the parts,
