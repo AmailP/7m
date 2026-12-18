@@ -60,9 +60,940 @@ pub fn car_label(key: &str) -> String {
     crate::cars::CarKind::parse(key).map_or_else(|| key.to_string(), |k| k.label().to_string())
 }
 
+use crate::courses::{clock_text, Best, Counts, Finish, Penalty, Place};
+use crate::laps::{Lap, Summary};
+
+fn plural(n: u32, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The run's penalty counts for the clock line: "cones 2 · gates 1 · over 1", zeros left
+/// out, "" when clean.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn counts_text(c: Counts) -> String {
+    let mut parts = Vec::new();
+    if c.cones > 0 {
+        parts.push(format!("cones {}", c.cones));
+    }
+    if c.missed > 0 {
+        parts.push(format!("gates {}", c.missed));
+    }
+    if c.over > 0 {
+        parts.push(format!("over {}", c.over));
+    }
+    parts.join(" · ")
+}
+
+/// One row per kind of penalty present: its words and its seconds.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
+    let only = |cones, missed, over| {
+        Counts {
+            cones,
+            missed,
+            over,
+        }
+        .seconds()
+    };
+    let mut rows = Vec::new();
+    if c.cones > 0 {
+        rows.push((plural(c.cones, "cone", "cones"), only(c.cones, 0, 0)));
+    }
+    if c.missed > 0 {
+        rows.push((
+            plural(c.missed, "gate missed", "gates missed"),
+            only(0, c.missed, 0),
+        ));
+    }
+    if c.over > 0 {
+        rows.push((format!("{} over the line", c.over), only(0, 0, c.over)));
+    }
+    rows
+}
+
+/// The pop-up for a penalty as it happens; its seconds come from the penalty itself.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn popup_text(p: Penalty) -> String {
+    let s = p.seconds();
+    match p {
+        Penalty::Cone => format!("CONE +{s:.0} s"),
+        Penalty::Missed(1) => format!("GATE MISSED +{s:.0} s"),
+        Penalty::Missed(n) => format!("{n} GATES MISSED +{s:.0} s"),
+        Penalty::Over => format!("OVER THE LINE +{s:.0} s"),
+    }
+}
+
+/// A difference with its sign, one decimal: "−0.6 s" (a true minus, U+2212), "+0.6 s".
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn signed_s(x: f64) -> String {
+    let tenths = (x * 10.0).round();
+    if tenths < 0.0 {
+        format!("−{:.1} s", -tenths / 10.0)
+    } else {
+        format!("+{:.1} s", tenths / 10.0)
+    }
+}
+
+/// A best as a line's body: "1:47.3 · Anna · city car · 17 Dec" (the car left out when
+/// `with_car` is false); `None` for a row with no total.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn best_body(car: &str, b: &Best, with_car: bool) -> Option<String> {
+    let total = b.total?;
+    let mut parts = vec![clock_text(total), name_or_dash(b.name.as_deref())];
+    if with_car {
+        parts.push(car_label(car));
+    }
+    parts.push(short_date(b.date.as_deref()));
+    Some(parts.join(" · "))
+}
+
+/// A best as a labelled line, the body starting in column 10.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn best_line(label: &str, car: &str, b: &Best) -> Option<String> {
+    Some(format!("{label:<10}{}", best_body(car, b, true)?))
+}
+
+/// What a finished run says about its time.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub enum Verdict {
+    /// A station or challenge missed whole: no time.
+    NoTime { skipped: u32 },
+    /// Faster than the place's record; by how much, and the record it beat.
+    NewRecord {
+        gain: Option<f64>,
+        old: Option<(String, Best)>,
+    },
+    /// Faster than the car's own best.
+    NewBest { gain: f64, old: Best },
+    /// The car's first time (and the place's record when nobody has one).
+    FirstTime { new_record: bool },
+    /// Slower than the car's best by this much [s].
+    Off { by: f64 },
+}
+
+/// What a run's total comes to against the car's best and the place's record, both as they
+/// were before the run.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn verdict(car_before: &Best, record_before: Option<&(String, Best)>, f: &Finish) -> Verdict {
+    if f.skipped > 0 {
+        return Verdict::NoTime { skipped: f.skipped };
+    }
+    let total = f.total();
+    // A record row without a total is no record.
+    let record = record_before.and_then(|r| r.1.total.map(|t| (r, t)));
+    match (record, car_before.total) {
+        (Some((r, t)), _) if total < t => Verdict::NewRecord {
+            gain: Some(t - total),
+            old: Some(r.clone()),
+        },
+        (None, _) => Verdict::FirstTime { new_record: true },
+        (_, None) => Verdict::FirstTime { new_record: false },
+        (_, Some(b)) if total < b => Verdict::NewBest {
+            gain: b - total,
+            old: car_before.clone(),
+        },
+        (_, Some(b)) => Verdict::Off { by: total - b },
+    }
+}
+
+/// How a card line is set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub enum Style {
+    Head,
+    Plain,
+    Penalty,
+    Rule,
+    Total,
+    Verdict,
+    Note,
+}
+
+/// A figure on a card line, which counts up from nothing when the line appears.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub enum Value {
+    /// A time as m:ss.t.
+    Clock(f64),
+    /// Penalty seconds, "+30 s".
+    Plus(f64),
+    /// A difference, "−0.6 s".
+    Gain(f64),
+}
+
+/// One line of a card: words on the left, a figure and/or words on the right.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub struct CardLine {
+    pub left: String,
+    pub value: Option<Value>,
+    /// Words on the right: the whole right side without a value, after the figure with one.
+    pub right: String,
+    pub style: Style,
+    pub badge: Option<&'static str>,
+}
+
+impl CardLine {
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    fn new(style: Style, left: impl Into<String>) -> CardLine {
+        CardLine {
+            left: left.into(),
+            value: None,
+            right: String::new(),
+            style,
+            badge: None,
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    fn with(mut self, v: Value) -> CardLine {
+        self.value = Some(v);
+        self
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    fn on_right(mut self, r: impl Into<String>) -> CardLine {
+        self.right = r.into();
+        self
+    }
+
+    /// The right side with its figure counted up to `frac` (0 to 1) of its value.
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    pub fn right_at(&self, frac: f64) -> String {
+        let figure = match self.value {
+            Some(Value::Clock(v)) => clock_text(v * frac),
+            Some(Value::Plus(v)) => format!("+{:.0} s", v * frac),
+            Some(Value::Gain(v)) => signed_s(v * frac),
+            None => String::new(),
+        };
+        format!("{figure}{}", self.right)
+    }
+}
+
+/// The place's record word on its cards.
+fn record_word(place: Place) -> &'static str {
+    match place {
+        Place::Yard => "YARD",
+        Place::Circuit => "LOOP",
+    }
+}
+
+/// What is missed whole at a place: "CHALLENGE(S)" in the yard, "STATION(S)" on the loop.
+fn missed_word(place: Place, n: u32) -> String {
+    let w = match (place, n) {
+        (Place::Yard, 1) => "CHALLENGE",
+        (Place::Yard, _) => "CHALLENGES",
+        (Place::Circuit, 1) => "STATION",
+        (Place::Circuit, _) => "STATIONS",
+    };
+    format!("NO TIME: {n} {w} MISSED")
+}
+
+/// The finished run's card: driving time, each kind of penalty, the total, the verdict and
+/// the bests as they stand after the run.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn finish_card(
+    place: Place,
+    car: &str,
+    f: &Finish,
+    v: &Verdict,
+    car_after: &Best,
+    record_after: Option<&(String, Best)>,
+) -> Vec<CardLine> {
+    let mut c = vec![
+        CardLine::new(Style::Head, format!("{} — FINISHED", place.label())),
+        CardLine::new(Style::Plain, "driving time").with(Value::Clock(f.driving)),
+    ];
+    for (words, s) in penalty_rows(f.counts) {
+        c.push(CardLine::new(Style::Penalty, words).with(Value::Plus(s)));
+    }
+    if !matches!(v, Verdict::NoTime { .. }) {
+        c.push(CardLine::new(Style::Rule, ""));
+        let mut total = CardLine::new(Style::Total, "total").with(Value::Clock(f.total()));
+        if f.counts.is_clean() {
+            total.badge = Some("CLEAN RUN");
+        }
+        c.push(total);
+    }
+    let record = format!("NEW {} RECORD!", record_word(place));
+    match v {
+        Verdict::NoTime { skipped } => {
+            c.push(CardLine::new(Style::Verdict, missed_word(place, *skipped)));
+        }
+        Verdict::NewRecord { gain, old } => {
+            let mut l = CardLine::new(Style::Verdict, record);
+            if let Some(g) = gain {
+                l = l.with(Value::Gain(-g));
+            }
+            c.push(l);
+            if let Some((k, b)) = old {
+                if let Some(body) = best_body(k, b, true) {
+                    c.push(CardLine::new(Style::Note, format!("was {body}")));
+                }
+            }
+        }
+        Verdict::NewBest { gain, old } => {
+            c.push(CardLine::new(Style::Verdict, "NEW BEST!").with(Value::Gain(-gain)));
+            if let Some(body) = best_body(car, old, false) {
+                c.push(CardLine::new(Style::Note, format!("was {body}")));
+            }
+        }
+        Verdict::FirstTime { new_record } => {
+            c.push(CardLine::new(Style::Verdict, "FIRST TIME SET"));
+            if *new_record {
+                c.push(CardLine::new(Style::Verdict, record));
+            }
+        }
+        Verdict::Off { by } => {
+            c.push(CardLine::new(
+                Style::Note,
+                format!("{} off the car best", signed_s(*by)),
+            ));
+        }
+    }
+    foot(&mut c, car, car_after, record_after);
+    c
+}
+
+/// The bests lines closing a card: the car's, then the place's record.
+fn foot(c: &mut Vec<CardLine>, car: &str, car_best: &Best, record: Option<&(String, Best)>) {
+    if let Some(body) = best_body(car, car_best, true) {
+        c.push(CardLine::new(Style::Note, "car best").on_right(body));
+    }
+    if let Some((k, b)) = record {
+        if let Some(body) = best_body(k, b, true) {
+            c.push(CardLine::new(Style::Note, "record").on_right(body));
+        }
+    }
+}
+
+/// What a lap card adds to the lap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub enum LapTag {
+    None,
+    NoTime { skipped: u32 },
+    VisitBest { gain: f64 },
+    CarBest { gain: Option<f64> },
+    Record { gain: Option<f64> },
+}
+
+/// The tag a lap earns from the verdict its total got and the visit's best before it.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn lap_tag(v: &Verdict, visit_best_before: Option<f64>, total: f64) -> LapTag {
+    match v {
+        Verdict::NoTime { skipped } => LapTag::NoTime { skipped: *skipped },
+        Verdict::NewRecord { gain, .. } => LapTag::Record { gain: *gain },
+        Verdict::FirstTime { new_record: true } => LapTag::Record { gain: None },
+        Verdict::NewBest { gain, .. } => LapTag::CarBest { gain: Some(*gain) },
+        Verdict::FirstTime { new_record: false } => LapTag::CarBest { gain: None },
+        Verdict::Off { .. } => match visit_best_before {
+            Some(b) if total < b => LapTag::VisitBest { gain: b - total },
+            _ => LapTag::None,
+        },
+    }
+}
+
+/// The card shown for a few seconds after a lap on the loop.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn lap_card(n: u32, lap: &Lap, tag: LapTag) -> Vec<CardLine> {
+    let mut head = CardLine::new(Style::Head, format!("LAP {n}"));
+    if lap.timed() {
+        head = head.with(Value::Clock(lap.total()));
+    }
+    let mut note = format!("driving {}", clock_text(lap.driving));
+    for (words, s) in penalty_rows(lap.counts) {
+        note.push_str(&format!(" · {words} +{s:.0} s"));
+    }
+    let mut c = vec![head, CardLine::new(Style::Note, note)];
+    let gained = |text: &str, g: Option<f64>| {
+        let l = CardLine::new(Style::Verdict, text);
+        match g {
+            Some(g) => l.with(Value::Gain(-g)),
+            None => l,
+        }
+    };
+    match tag {
+        LapTag::None => {}
+        LapTag::NoTime { skipped } => c.push(CardLine::new(
+            Style::Verdict,
+            missed_word(Place::Circuit, skipped),
+        )),
+        LapTag::VisitBest { gain } => c.push(gained("BEST LAP", Some(gain))),
+        LapTag::CarBest { gain } => c.push(gained("NEW BEST", gain)),
+        LapTag::Record { gain } => c.push(gained("NEW LOOP RECORD", gain)),
+    }
+    c
+}
+
+/// The card shown once when the driver stops or leaves the loop.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn summary_card(
+    place: Place,
+    s: &Summary,
+    car: &str,
+    car_best: &Best,
+    record: Option<&(String, Best)>,
+) -> Vec<CardLine> {
+    let laps = plural(s.laps as u32, "LAP", "LAPS");
+    let mut c = vec![CardLine::new(
+        Style::Head,
+        format!("{} — {laps}", place.label()),
+    )];
+    if let Some((n, t)) = s.best {
+        c.push(
+            CardLine::new(Style::Plain, "best lap")
+                .with(Value::Clock(t))
+                .on_right(format!(" (lap {n})")),
+        );
+    }
+    if let Some(a) = s.average {
+        c.push(CardLine::new(Style::Plain, "average").with(Value::Clock(a)));
+    }
+    for (words, secs) in penalty_rows(s.counts) {
+        c.push(CardLine::new(Style::Penalty, words).with(Value::Plus(secs)));
+    }
+    foot(&mut c, car, car_best, record);
+    c
+}
+
+/// Pause between card lines [s] (design choice: slow enough to read each line as it
+/// arrives, short enough that a seven-line card is up in about two seconds).
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub const LINE_S: f64 = 0.35;
+/// A figure's count-up [s] (design choice: a quick roll, shorter than the pause between lines).
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub const COUNT_S: f64 = 0.3;
+
+/// The lines of a card shown `age` seconds after it appeared, each with how far its figure
+/// has counted up (0 to 1): line i appears at i * `LINE_S` and counts for `COUNT_S`.
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+pub fn reveal(lines: &[CardLine], age: f64) -> Vec<(CardLine, f64)> {
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            let since = age - i as f64 * LINE_S;
+            (since >= 0.0).then(|| (l.clone(), (since / COUNT_S).clamp(0.0, 1.0)))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::courses::{Best, Counts, Finish, Penalty, Place};
+
+    fn best(total: f64, name: &str, date: &str) -> Best {
+        Best {
+            total: Some(total),
+            driving: Some(total),
+            counts: Some(Counts::default()),
+            name: Some(name.into()),
+            date: Some(date.into()),
+            furthest: 9,
+        }
+    }
+
+    fn finish(driving: f64, counts: Counts, skipped: u32) -> Finish {
+        Finish {
+            driving,
+            counts,
+            skipped,
+            name: Some("Anna".into()),
+            date: Some("2026-12-17".into()),
+        }
+    }
+
+    fn texts(card: &[CardLine]) -> Vec<(String, String)> {
+        card.iter()
+            .map(|l| (l.left.clone(), l.right_at(1.0)))
+            .collect()
+    }
+
+    #[test]
+    fn counts_and_popups() {
+        assert_eq!(
+            counts_text(Counts {
+                cones: 2,
+                missed: 1,
+                over: 0
+            }),
+            "cones 2 · gates 1"
+        );
+        assert_eq!(
+            counts_text(Counts {
+                cones: 2,
+                missed: 1,
+                over: 1
+            }),
+            "cones 2 · gates 1 · over 1"
+        );
+        assert_eq!(counts_text(Counts::default()), "");
+        assert_eq!(popup_text(Penalty::Cone), "CONE +2 s");
+        assert_eq!(popup_text(Penalty::Missed(1)), "GATE MISSED +10 s");
+        assert_eq!(popup_text(Penalty::Missed(2)), "2 GATES MISSED +20 s");
+        assert_eq!(popup_text(Penalty::Over), "OVER THE LINE +3 s");
+        assert_eq!(signed_s(-0.64), "−0.6 s");
+        assert_eq!(signed_s(2.05), "+2.1 s");
+        assert_eq!(signed_s(0.0), "+0.0 s");
+        assert_eq!(
+            penalty_rows(Counts {
+                cones: 2,
+                missed: 3,
+                over: 1
+            }),
+            vec![
+                ("2 cones".to_string(), 4.0),
+                ("3 gates missed".to_string(), 30.0),
+                ("1 over the line".to_string(), 3.0)
+            ]
+        );
+        assert_eq!(
+            penalty_rows(Counts {
+                cones: 1,
+                missed: 1,
+                over: 0
+            })[0]
+                .0,
+            "1 cone"
+        );
+        assert_eq!(
+            penalty_rows(Counts {
+                cones: 1,
+                missed: 1,
+                over: 0
+            })[1]
+                .0,
+            "1 gate missed"
+        );
+        assert!(penalty_rows(Counts::default()).is_empty());
+    }
+
+    #[test]
+    fn best_lines() {
+        let b = best(107.3, "Anna", "2026-12-17");
+        assert_eq!(
+            best_body("city-car", &b, true).unwrap(),
+            "1:47.3 · Anna · city car · 17 Dec"
+        );
+        assert_eq!(
+            best_body("city-car", &b, false).unwrap(),
+            "1:47.3 · Anna · 17 Dec"
+        );
+        assert_eq!(best_body("city-car", &Best::default(), true), None);
+        assert_eq!(
+            best_line("car best", "city-car", &b).unwrap(),
+            "car best  1:47.3 · Anna · city car · 17 Dec"
+        );
+        assert_eq!(
+            best_line("record", "hatchback-4x4", &best(99.0, "Anna", "2026-12-12")).unwrap(),
+            "record    1:39.0 · Anna · hatchback 4x4 · 12 Dec"
+        );
+        let nameless = Best {
+            total: Some(60.0),
+            ..Best::default()
+        };
+        assert_eq!(
+            best_body("roadster", &nameless, true).unwrap(),
+            "1:00.0 · — · roadster · —"
+        );
+    }
+
+    #[test]
+    fn the_finish_card_adds_up() {
+        let f = finish(
+            74.3,
+            Counts {
+                cones: 0,
+                missed: 3,
+                over: 1,
+            },
+            0,
+        );
+        let after = best(107.3, "Anna", "2026-12-17");
+        let card = finish_card(
+            Place::Yard,
+            "city-car",
+            &f,
+            &Verdict::FirstTime { new_record: true },
+            &after,
+            Some(&("city-car".into(), after.clone())),
+        );
+        let text = texts(&card);
+        assert_eq!(
+            &text[..6],
+            &[
+                ("TEST YARD — FINISHED".into(), "".into()),
+                ("driving time".into(), "1:14.3".into()),
+                ("3 gates missed".into(), "+30 s".into()),
+                ("1 over the line".into(), "+3 s".into()),
+                ("".into(), "".into()),
+                ("total".into(), "1:47.3".into()),
+            ]
+        );
+        assert_eq!(card[0].style, Style::Head);
+        assert_eq!(card[1].style, Style::Plain);
+        assert_eq!(card[2].style, Style::Penalty);
+        assert_eq!(card[3].style, Style::Penalty);
+        assert_eq!(card[4].style, Style::Rule);
+        assert_eq!(card[5].style, Style::Total);
+        assert_eq!(card[5].badge, None);
+        assert!(text.iter().any(|t| t.0 == "FIRST TIME SET"));
+        assert!(text.iter().any(|t| t.0 == "NEW YARD RECORD!"));
+        assert!(text
+            .iter()
+            .any(|t| t.0 == "car best" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
+        assert!(text
+            .iter()
+            .any(|t| t.0 == "record" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
+        // The loop says its own place and word.
+        let c = finish_card(
+            Place::Circuit,
+            "roadster",
+            &f,
+            &Verdict::FirstTime { new_record: true },
+            &after,
+            None,
+        );
+        assert_eq!(c[0].left, "SCRUB LOOP — FINISHED");
+        assert!(c.iter().any(|l| l.left == "NEW LOOP RECORD!"));
+        assert!(!c.iter().any(|l| l.left == "record"));
+    }
+
+    #[test]
+    fn a_clean_run_gets_its_badge() {
+        let f = finish(80.0, Counts::default(), 0);
+        let after = best(80.0, "Anna", "2026-12-17");
+        let card = finish_card(
+            Place::Yard,
+            "roadster",
+            &f,
+            &Verdict::FirstTime { new_record: false },
+            &after,
+            None,
+        );
+        assert!(card.iter().all(|l| l.style != Style::Penalty));
+        let total = card.iter().find(|l| l.style == Style::Total).unwrap();
+        assert_eq!(total.badge, Some("CLEAN RUN"));
+        assert_eq!(total.right_at(1.0), "1:20.0");
+        assert_eq!(card.iter().filter(|l| l.badge.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn verdicts() {
+        let rec = (
+            "hatchback-4x4".to_string(),
+            best(99.0, "Anna", "2026-12-12"),
+        );
+        let car = best(107.3, "Anna", "2026-12-17");
+        let clean = Counts::default();
+
+        // A new record by one second.
+        let f = finish(98.0, clean, 0);
+        let v = verdict(&car, Some(&rec), &f);
+        match &v {
+            Verdict::NewRecord {
+                gain: Some(g),
+                old: Some((k, b)),
+            } => {
+                assert!((g - 1.0).abs() < 1e-9);
+                assert_eq!(k, "hatchback-4x4");
+                assert_eq!(b.total, Some(99.0));
+            }
+            other => panic!("{other:?}"),
+        }
+        let after = best(98.0, "Anna", "2026-12-17");
+        let card = finish_card(
+            Place::Yard,
+            "city-car",
+            &f,
+            &v,
+            &after,
+            Some(&("city-car".into(), after.clone())),
+        );
+        let text = texts(&card);
+        let i = text.iter().position(|t| t.0 == "NEW YARD RECORD!").unwrap();
+        assert_eq!(text[i].1, "−1.0 s");
+        assert_eq!(text[i + 1].0, "was 1:39.0 · Anna · hatchback 4x4 · 12 Dec");
+
+        // A new best of the car, not a record.
+        let f = finish(105.0, clean, 0);
+        let v = verdict(&car, Some(&rec), &f);
+        match &v {
+            Verdict::NewBest { gain, old } => {
+                assert!((gain - 2.3).abs() < 1e-9);
+                assert_eq!(old.total, Some(107.3));
+            }
+            other => panic!("{other:?}"),
+        }
+        let after = best(105.0, "Anna", "2026-12-17");
+        let card = finish_card(Place::Yard, "city-car", &f, &v, &after, Some(&rec));
+        let text = texts(&card);
+        let i = text.iter().position(|t| t.0 == "NEW BEST!").unwrap();
+        assert_eq!(text[i].1, "−2.3 s");
+        assert_eq!(text[i + 1].0, "was 1:47.3 · Anna · 17 Dec");
+        assert!(text.iter().any(|t| t.0 == "record"));
+
+        // Slower than the car's best.
+        let v = verdict(&car, Some(&rec), &finish(109.4, clean, 0));
+        match v {
+            Verdict::Off { by } => assert!((by - 2.1).abs() < 1e-9),
+            ref other => panic!("{other:?}"),
+        }
+        let card = finish_card(
+            Place::Yard,
+            "city-car",
+            &finish(109.4, clean, 0),
+            &v,
+            &car,
+            Some(&rec),
+        );
+        assert!(texts(&card)
+            .iter()
+            .any(|t| t.0 == "+2.1 s off the car best"));
+        // Level with it.
+        assert_eq!(
+            verdict(&car, Some(&rec), &finish(107.3, clean, 0)),
+            Verdict::Off { by: 0.0 }
+        );
+
+        // A shortcut: no time, no total.
+        let f = finish(
+            70.0,
+            Counts {
+                cones: 1,
+                missed: 0,
+                over: 0,
+            },
+            1,
+        );
+        let v = verdict(&car, Some(&rec), &f);
+        assert_eq!(v, Verdict::NoTime { skipped: 1 });
+        let card = finish_card(Place::Yard, "city-car", &f, &v, &car, Some(&rec));
+        assert!(card
+            .iter()
+            .any(|l| l.left == "NO TIME: 1 CHALLENGE MISSED" && l.style == Style::Verdict));
+        assert!(card
+            .iter()
+            .all(|l| l.style != Style::Total && l.left != "total"));
+        let f2 = finish(70.0, clean, 2);
+        let card = finish_card(
+            Place::Yard,
+            "city-car",
+            &f2,
+            &Verdict::NoTime { skipped: 2 },
+            &car,
+            None,
+        );
+        assert!(card
+            .iter()
+            .any(|l| l.left == "NO TIME: 2 CHALLENGES MISSED"));
+        let card = finish_card(
+            Place::Circuit,
+            "roadster",
+            &f2,
+            &Verdict::NoTime { skipped: 2 },
+            &car,
+            None,
+        );
+        assert!(card.iter().any(|l| l.left == "NO TIME: 2 STATIONS MISSED"));
+
+        // No rows at all; a record by another car and no row of our own.
+        let f = finish(100.0, clean, 0);
+        assert_eq!(
+            verdict(&Best::default(), None, &f),
+            Verdict::FirstTime { new_record: true }
+        );
+        assert_eq!(
+            verdict(&Best::default(), Some(&rec), &f),
+            Verdict::FirstTime { new_record: false }
+        );
+    }
+
+    #[test]
+    fn the_lap_card() {
+        let lap = crate::laps::Lap {
+            n: 4,
+            driving: 59.2,
+            counts: Counts {
+                cones: 1,
+                missed: 0,
+                over: 0,
+            },
+            skipped: 0,
+            splits: vec![],
+        };
+        let card = lap_card(4, &lap, LapTag::VisitBest { gain: 0.4 });
+        assert_eq!(
+            texts(&card),
+            vec![
+                ("LAP 4".to_string(), "1:01.2".to_string()),
+                ("driving 0:59.2 · 1 cone +2 s".to_string(), "".to_string()),
+                ("BEST LAP".to_string(), "−0.4 s".to_string()),
+            ]
+        );
+        assert_eq!(card[0].style, Style::Head);
+        assert_eq!(card[1].style, Style::Note);
+        assert_eq!(card[2].style, Style::Verdict);
+        // Clean, a record without a known gain.
+        let clean = crate::laps::Lap {
+            counts: Counts::default(),
+            ..lap.clone()
+        };
+        let card = lap_card(4, &clean, LapTag::Record { gain: None });
+        assert_eq!(card[1].left, "driving 0:59.2");
+        assert_eq!(
+            texts(&card)[2],
+            ("NEW LOOP RECORD".to_string(), "".to_string())
+        );
+        let card = lap_card(4, &clean, LapTag::CarBest { gain: Some(1.5) });
+        assert_eq!(
+            texts(&card)[2],
+            ("NEW BEST".to_string(), "−1.5 s".to_string())
+        );
+        let card = lap_card(4, &clean, LapTag::None);
+        assert_eq!(card.len(), 2);
+        // A missed station: no time.
+        let skipped = crate::laps::Lap { skipped: 1, ..lap };
+        let card = lap_card(4, &skipped, LapTag::NoTime { skipped: 1 });
+        assert_eq!(card[0].left, "LAP 4");
+        assert_eq!(card[0].value, None);
+        assert_eq!(card.last().unwrap().left, "NO TIME: 1 STATION MISSED");
+    }
+
+    #[test]
+    fn lap_tags() {
+        let car = best(107.3, "Anna", "2026-12-17");
+        let rec = ("roadster".to_string(), best(99.0, "Anna", "2026-12-12"));
+        let clean = Counts::default();
+        let tag = |v: &Verdict, vb: Option<f64>, t: f64| lap_tag(v, vb, t);
+        assert_eq!(
+            tag(&Verdict::NoTime { skipped: 2 }, Some(100.0), 50.0),
+            LapTag::NoTime { skipped: 2 }
+        );
+        let v = verdict(&car, Some(&rec), &finish(98.0, clean, 0));
+        assert_eq!(tag(&v, None, 98.0), LapTag::Record { gain: Some(1.0) });
+        assert_eq!(
+            tag(&Verdict::FirstTime { new_record: true }, None, 90.0),
+            LapTag::Record { gain: None }
+        );
+        assert_eq!(
+            tag(&Verdict::FirstTime { new_record: false }, None, 90.0),
+            LapTag::CarBest { gain: None }
+        );
+        let v = verdict(&car, Some(&rec), &finish(105.0, clean, 0));
+        match tag(&v, Some(104.0), 105.0) {
+            LapTag::CarBest { gain: Some(g) } => assert!((g - 2.3).abs() < 1e-9),
+            o => panic!("{o:?}"),
+        }
+        // Off the car's best: only the visit's best earns a tag.
+        let off = Verdict::Off { by: 2.0 };
+        match tag(&off, Some(110.0), 109.0) {
+            LapTag::VisitBest { gain } => assert!((gain - 1.0).abs() < 1e-9),
+            o => panic!("{o:?}"),
+        }
+        assert_eq!(tag(&off, Some(108.0), 109.0), LapTag::None);
+        assert_eq!(tag(&off, Some(109.0), 109.0), LapTag::None);
+        assert_eq!(tag(&off, None, 109.0), LapTag::None);
+    }
+
+    #[test]
+    fn the_summary_card() {
+        let s = crate::laps::Summary {
+            laps: 6,
+            best: Some((4, 59.0)),
+            average: Some(61.5),
+            counts: Counts {
+                cones: 2,
+                missed: 0,
+                over: 0,
+            },
+        };
+        let car = best(59.0, "Anna", "2026-12-17");
+        let rec = ("roadster".to_string(), best(58.0, "Ben", "2026-12-10"));
+        let card = summary_card(Place::Circuit, &s, "city-car", &car, Some(&rec));
+        let t = texts(&card);
+        assert_eq!(t[0].0, "SCRUB LOOP — 6 LAPS");
+        assert_eq!(t[1], ("best lap".to_string(), "0:59.0 (lap 4)".to_string()));
+        assert_eq!(t[2], ("average".to_string(), "1:01.5".to_string()));
+        assert_eq!(t[3], ("2 cones".to_string(), "+4 s".to_string()));
+        assert_eq!(
+            t[4],
+            (
+                "car best".to_string(),
+                "0:59.0 · Anna · city car · 17 Dec".to_string()
+            )
+        );
+        assert_eq!(
+            t[5],
+            (
+                "record".to_string(),
+                "0:58.0 · Ben · roadster · 10 Dec".to_string()
+            )
+        );
+        let one = crate::laps::Summary {
+            laps: 1,
+            best: None,
+            average: None,
+            counts: Counts::default(),
+        };
+        let card = summary_card(Place::Circuit, &one, "city-car", &Best::default(), None);
+        assert_eq!(card.len(), 1);
+        assert_eq!(card[0].left, "SCRUB LOOP — 1 LAP");
+    }
+
+    #[test]
+    fn the_card_counts_up_line_by_line() {
+        let f = finish(
+            74.3,
+            Counts {
+                cones: 0,
+                missed: 3,
+                over: 1,
+            },
+            0,
+        );
+        let after = best(107.3, "Anna", "2026-12-17");
+        let card = finish_card(
+            Place::Yard,
+            "city-car",
+            &f,
+            &Verdict::FirstTime { new_record: false },
+            &after,
+            None,
+        );
+        assert!(card.len() >= 6);
+        assert_eq!(reveal(&card, 0.0).len(), 1);
+        assert_eq!(reveal(&card, LINE_S - 0.01).len(), 1);
+        assert_eq!(reveal(&card, LINE_S + 0.01).len(), 2);
+        assert_eq!(reveal(&card, 100.0).len(), card.len());
+        assert_eq!(reveal(&card, -1.0).len(), 0);
+        // The "driving time" line (second) counts up from its own start.
+        let half = reveal(&card, LINE_S + COUNT_S / 2.0);
+        let (line, frac) = &half[1];
+        assert_eq!(line.left, "driving time");
+        assert!((frac - 0.5).abs() < 1e-6);
+        assert_eq!(line.right_at(*frac), clock_text(74.3 * *frac));
+        assert_eq!(line.right_at(0.5), "0:37.1");
+        let done = reveal(&card, LINE_S + COUNT_S + 0.01);
+        assert_eq!(done[1].1, 1.0);
+        assert_eq!(done[1].0.right_at(done[1].1), "1:14.3");
+        // A line starts counting at zero when it appears.
+        assert_eq!(reveal(&card, 0.0)[0].1, 0.0);
+        // Penalty and gain values count too.
+        let pen = &card[2];
+        assert_eq!(pen.right_at(0.5), "+15 s");
+        let g = CardLine {
+            left: "x".into(),
+            value: Some(Value::Gain(-2.0)),
+            right: String::new(),
+            style: Style::Verdict,
+            badge: None,
+        };
+        assert_eq!(g.right_at(0.5), "−1.0 s");
+    }
 
     #[test]
     fn dates_and_labels() {

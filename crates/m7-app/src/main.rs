@@ -89,6 +89,8 @@ mod input;
 mod ios_pad;
 mod junction_view;
 mod keymap;
+#[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+mod laps;
 mod layout;
 mod meshes;
 mod minimap;
