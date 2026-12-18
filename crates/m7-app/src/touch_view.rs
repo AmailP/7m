@@ -322,17 +322,21 @@ pub struct TouchUi(pub Control);
 #[derive(Component)]
 pub(crate) struct PedalFill(Control);
 
-/// The steering marks: a ring round the touch-down point, a dot under the finger.
+/// The steering marks, all on the touch-down point's height (steering reads only the
+/// sideways travel): a soft track from full left lock to full right lock, a tick at its
+/// centre (straight ahead) and a dot at the finger's sideways position, held at the track's
+/// ends past full lock.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SteerMark {
-    Ring,
+    Track,
+    Centre,
     Dot,
 }
 
-/// A node standing on the steering area that clips the ring to it: the ring is 440 pt
-/// across, and near the area's edges or on a small window it would otherwise draw over the
-/// pedals and the buttons. (The dot under the finger is not clipped: the finger keeps
-/// steering wherever it slides.)
+/// A node standing on the steering area that clips the track and its tick to it: the track
+/// is 440 pt long, and near the area's edges or on a small window it would otherwise draw
+/// over the pedals and the buttons. (The dot is not clipped: the finger keeps steering
+/// wherever it slides.)
 #[derive(Component)]
 pub(crate) struct SteerClip;
 
@@ -340,11 +344,37 @@ pub(crate) struct SteerClip;
 /// rest, a held control stands out.
 const IDLE_ALPHA: f32 = 0.25;
 const PRESSED_ALPHA: f32 = 0.5;
-/// Ring radius [pt]: the finger travel for full lock (`STEER_FULL_PT`), so the dot on the
-/// ring is full lock.
-const RING_R: f32 = crate::touch::STEER_FULL_PT;
-/// Dot radius [pt]. Estimate: about a fingertip (36 pt across, some 7 mm).
-const DOT_R: f32 = 18.0;
+/// Half the track's length [pt]: the finger travel for full lock (`STEER_FULL_PT`), so the
+/// dot at a track's end is full lock.
+const TRACK_HALF: f32 = crate::touch::STEER_FULL_PT;
+/// Track height and centre tick size [pt]. Estimate, chosen by eye: a thin bar, a tick a
+/// little taller.
+const TRACK_H: f32 = 6.0;
+const TICK_W: f32 = 2.0;
+const TICK_H: f32 = 18.0;
+/// Dot radius [pt]. Estimate: under a fingertip, so it shows beside the thumb (28 pt
+/// across, some 5 mm at the 11-inch iPad's 132 points an inch).
+const DOT_R: f32 = 14.0;
+
+/// The colours of the steering marks. Estimate, chosen by eye: soft, the road showing
+/// through; the track in the controls' dark blue with a faint edge.
+const TRACK_FILL: Color = Color::srgba(0.05, 0.06, 0.10, 0.35);
+const TRACK_EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.2);
+const TICK: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
+const DOT: Color = Color::srgba(1.0, 1.0, 1.0, 0.45);
+
+/// Where a steering mark goes, as (centre, half size) in screen points, from the finger's
+/// touch-down point and where it is now.
+fn steer_mark_rect(m: SteerMark, down: Vec2, at: Vec2) -> (Vec2, Vec2) {
+    match m {
+        SteerMark::Track => (down, Vec2::new(TRACK_HALF, TRACK_H / 2.0)),
+        SteerMark::Centre => (down, Vec2::new(TICK_W / 2.0, TICK_H / 2.0)),
+        SteerMark::Dot => {
+            let x = at.x.clamp(down.x - TRACK_HALF, down.x + TRACK_HALF);
+            (Vec2::new(x, down.y), Vec2::splat(DOT_R))
+        }
+    }
+}
 /// Above the HUD's own nodes (which keep the default 0) and the 3D view; egui (menu,
 /// drawer, help) has its own camera, drawn after this one.
 const OVERLAY_Z: i32 = 10;
@@ -461,33 +491,31 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
             GlobalZIndex(OVERLAY_Z),
         ))
         .id();
-    for (m, r) in [(SteerMark::Ring, RING_R), (SteerMark::Dot, DOT_R)] {
-        let ring = m == SteerMark::Ring;
+    for (m, colour) in [
+        (SteerMark::Track, TRACK_FILL),
+        (SteerMark::Centre, TICK),
+        (SteerMark::Dot, DOT),
+    ] {
         let mark = commands
             .spawn((
                 m,
                 Node {
                     position_type: PositionType::Absolute,
-                    width: px(2.0 * r),
-                    height: px(2.0 * r),
-                    // Ring line width [pt]. Estimate: thin, plainly visible on the road.
-                    border: UiRect::all(px(if ring { 3 } else { 0 })),
+                    border: UiRect::all(px(if m == SteerMark::Track { 1 } else { 0 })),
                     border_radius: BorderRadius::MAX,
                     ..default()
                 },
-                BackgroundColor(if ring {
-                    Color::NONE
-                } else {
-                    Color::srgba(1.0, 1.0, 1.0, 0.6)
-                }),
-                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.5)),
+                BackgroundColor(colour),
                 Visibility::Hidden,
             ))
             .id();
-        if ring {
-            commands.entity(clip).add_child(mark);
-        } else {
+        if m == SteerMark::Track {
+            commands.entity(mark).insert(BorderColor::all(TRACK_EDGE));
+        }
+        if m == SteerMark::Dot {
             commands.entity(mark).insert(GlobalZIndex(OVERLAY_Z));
+        } else {
+            commands.entity(clip).add_child(mark);
         }
     }
 }
@@ -582,15 +610,16 @@ pub fn draw_overlay(
     for (m, mut n, mut v) in &mut marks {
         set(&mut *v, shown(points.is_some()));
         if let Some((down, at)) = points {
-            // (The ring is placed inside the clip node, the dot on the screen.)
-            let (c, r) = match m {
-                SteerMark::Ring => (down - st.min, RING_R),
-                SteerMark::Dot => (at, DOT_R),
-            };
-            set(&mut n.left, px((c.x - r) / k));
-            set(&mut n.top, px((c.y - r) / k));
-            set(&mut n.width, px(2.0 * r / k));
-            set(&mut n.height, px(2.0 * r / k));
+            // (The track and its tick are placed inside the clip node, the dot on the
+            // screen.)
+            let (mut c, h) = steer_mark_rect(*m, down, at);
+            if *m != SteerMark::Dot {
+                c -= st.min;
+            }
+            set(&mut n.left, px((c.x - h.x) / k));
+            set(&mut n.top, px((c.y - h.y) / k));
+            set(&mut n.width, px(2.0 * h.x / k));
+            set(&mut n.height, px(2.0 * h.y / k));
         }
     }
 }
@@ -1028,30 +1057,65 @@ mod tests {
             (n.clone(), *v)
         };
         app.update();
-        assert_eq!(mark(&mut app, SteerMark::Ring).1, Visibility::Hidden);
+        assert_eq!(mark(&mut app, SteerMark::Track).1, Visibility::Hidden);
         touch(&mut app, 1, TouchPhase::Started, Vec2::new(300.0, 500.0));
         touch(&mut app, 1, TouchPhase::Moved, Vec2::new(340.0, 510.0));
         app.update();
-        let (ring, rv) = mark(&mut app, SteerMark::Ring);
+        let (track, tv) = mark(&mut app, SteerMark::Track);
+        let (tick, cv) = mark(&mut app, SteerMark::Centre);
         let (dot, dv) = mark(&mut app, SteerMark::Dot);
-        assert_eq!((rv, dv), (Visibility::Inherited, Visibility::Inherited));
-        // Centred on the touch-down point (inside the steering area's clip node, which
-        // stands on the steering area) and on the finger.
+        assert_eq!(
+            (tv, cv, dv),
+            (
+                Visibility::Inherited,
+                Visibility::Inherited,
+                Visibility::Inherited
+            )
+        );
+        // The track and the tick centred on the touch-down point (inside the steering
+        // area's clip node, which stands on the steering area); the dot at the finger's
+        // sideways position on the track's height, not following the finger up or down.
         let st = app.world().resource::<TouchMode>().layout.steer;
-        assert_eq!(ring.left, px(300.0 - st.min.x - RING_R));
-        assert_eq!(ring.top, px(500.0 - st.min.y - RING_R));
+        assert_eq!(track.left, px(300.0 - st.min.x - TRACK_HALF));
+        assert_eq!(track.top, px(500.0 - st.min.y - TRACK_H / 2.0));
+        assert_eq!(track.width, px(2.0 * TRACK_HALF));
+        assert_eq!(track.height, px(TRACK_H));
+        assert_eq!(tick.left, px(300.0 - st.min.x - TICK_W / 2.0));
+        assert_eq!(tick.top, px(500.0 - st.min.y - TICK_H / 2.0));
         assert_eq!(dot.left, px(340.0 - DOT_R));
-        assert_eq!(dot.top, px(510.0 - DOT_R));
+        assert_eq!(dot.top, px(500.0 - DOT_R));
+        // Past full lock the dot stays at the track's end.
+        touch(
+            &mut app,
+            1,
+            TouchPhase::Moved,
+            Vec2::new(300.0 - 2.0 * TRACK_HALF, 480.0),
+        );
+        app.update();
+        let (dot, _) = mark(&mut app, SteerMark::Dot);
+        assert_eq!(dot.left, px(300.0 - TRACK_HALF - DOT_R));
+        assert_eq!(dot.top, px(500.0 - DOT_R));
+        // And at the other end the same way.
+        touch(
+            &mut app,
+            1,
+            TouchPhase::Moved,
+            Vec2::new(300.0 + 2.0 * TRACK_HALF, 520.0),
+        );
+        app.update();
+        let (dot, _) = mark(&mut app, SteerMark::Dot);
+        assert_eq!(dot.left, px(300.0 + TRACK_HALF - DOT_R));
+        assert_eq!(dot.top, px(500.0 - DOT_R));
         touch(&mut app, 1, TouchPhase::Ended, Vec2::new(340.0, 510.0));
         app.update();
         assert_eq!(mark(&mut app, SteerMark::Dot).1, Visibility::Hidden);
     }
 
-    /// The ring (full lock, 440 pt across) is clipped to the steering area, so near the
-    /// area's edges and on small windows it does not draw over the pedals or the buttons;
-    /// the travel stays `STEER_FULL_PT`.
+    /// The track (full lock either way, 440 pt long) and its tick are clipped to the
+    /// steering area, so near the area's edges and on small windows they do not draw over
+    /// the pedals or the buttons; the travel stays `STEER_FULL_PT`.
     #[test]
-    fn steering_ring_is_clipped_to_the_steering_area() {
+    fn steering_track_is_clipped_to_the_steering_area() {
         let mut app = app();
         let clip = |app: &mut App| {
             let mut q = app
@@ -1083,13 +1147,15 @@ mod tests {
                 "{screen}"
             );
             let mut q = app.world_mut().query::<(&SteerMark, &ChildOf)>();
-            let ring_parent = q
-                .iter(app.world())
-                .find(|(m, _)| **m == SteerMark::Ring)
-                .map(|(_, p)| p.parent());
-            assert_eq!(ring_parent, Some(e), "the ring is inside the clip node");
+            for m in [SteerMark::Track, SteerMark::Centre] {
+                let parent = q
+                    .iter(app.world())
+                    .find(|(k, _)| **k == m)
+                    .map(|(_, p)| p.parent());
+                assert_eq!(parent, Some(e), "{m:?} is inside the clip node");
+            }
         }
-        assert_eq!(RING_R, crate::touch::STEER_FULL_PT, "travel kept");
+        assert_eq!(TRACK_HALF, crate::touch::STEER_FULL_PT, "travel kept");
     }
 
     /// The menu open: a held pedal lets go and stays let go after the menu closes until

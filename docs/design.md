@@ -1569,9 +1569,98 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 
 - Parking lot ≈ 200 × 120 m: painted bays and arrows, raised islands with square kerbs
   (dropped kerb at one end of the long ones), low kerb strips, speed bumps, a loading
-  platform with a ramp, light poles, shrubs, blocky parked cars, a cone slalom and a cone
+  platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
+- **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
+  `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
+  them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
+  the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
+  them do not change. Only the kinds that fit that box are parked here (`LOT_KINDS`):
+  the van (1.72 × 4.28 m) and the saloon (1.70 × 4.27 m) and the sports saloon
+  (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
+  can reach, so a hit from the aisle lands where the body is. At the far end, against
+  the kerb or wall, the van's and the saloon's noses reach 3 to 4 cm past the box and the
+  sports saloon's stops 0.38 m short of it; the
+  box's sides are 6 to 12 cm beyond the bodies (about the mirrors). The hatchback and
+  the city car, 0.85 m and more shorter than the box, are left out. Kind and colour come
+  from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
+  which is unchanged. The Test Yard's two cars of the reversing challenge are drawn the
+  same way on their unchanged boxes, the tail on the box's end towards the line the
+  driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
+  shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
+  car is the road scenes' two boxes (`vehicles::low_boxes`).
+- **The ground's look** (`ground_look`) is made in code from the road scenes' tools
+  (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
+  asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
+  wheel paths), tones from value noise at 26, 6.5, 1.7 and 0.75 m (each layer's lattice
+  turned by its own angle, so no blot lines up with the axes); bays bleached towards
+  the stone colour; the one-way loops' drive lines as a stadium per half of the lot, with
+  two wheel paths a half track (0.70 m) either side, a wider spread of passes and a faint
+  oil band between. Laid over it, 1.2 to 2.2 mm up (under the paint's 4 mm): ten
+  sharp-edged repairs in newer asphalt with sealed joints, a newer pad under the cone
+  circle; over those, sealed cracks (none in the repairs), oil stains in about half the
+  bays (where a car parked nose-in has its engine), and black tyre marks round the
+  circle, through the slalom and in short braking pairs, as one mesh drawn blended:
+  dark in the middle, clear at the rim (vertex alpha), so where marks cross both show.
+  The paint is cut into half-metre pieces, each worn to its own degree towards the
+  ground under it (`lot_under`: the pad, a repair or the grid), most in the wheel
+  paths. On the training area the yard (rolled gravel, wheel
+  lines along a service track past the lanes' starts and in from the gate) and the flat
+  strips are grids too (1 m and 0.4 m); every other piece is its physics triangles cut
+  by halving their longest edge (to 0.7 m on soil, 1 m along the ruts, 1.2 m on
+  concrete) in their own planes, so the drawn surface is still exactly the physics one
+  (`subdivided_pieces_lie_on_the_physics_surface`). Each surface has its own tone and
+  grain (`surface_colour`; told apart by their mean colour in
+  `surfaces_are_told_apart_by_their_mean_tone`), darker in the wheel lines; stones on the
+  gravel strip (1.2 a square metre) and a few on the yard are small three-sided
+  pyramids 2 to 5 cm from centre to corner. The Test Yard uses the
+  same looks (`surface_colour` with no lane wear, `place_piece`): the yard's asphalt is
+  a grid of the lot's asphalt tone (`asphalt_tone`: one asphalt for the lot, the yard
+  and the training area's asphalt) every metre and on every piece edge, its wet pad the
+  same asphalt darker with standing water in the hollows. The Scrub Loop is drawn as a
+  motocross track (`ground_look::loop_piece`, `loop_land`; look only, the tyres still
+  feel its gravel, loam and mud): its gravel as packed bare earth, ochre and tan where
+  dry and red-brown in long damp stretches, darker driving lines either side of a
+  lighter crown (the track cut to 0.6 m for them), the splash wetter and darker with an
+  ochre muddy-water tint in its dip, the mud darker in the lines. Its land is patchy dry
+  grass with dark islands of scrub and faint old tracks, and a fringe of worn earth 1.5
+  to 5 m wide along the track with an irregular edge and scraped patches near it (from
+  `LoopMask`, each point's distance from the track on a 1 m raster). The cells under a
+  piece's edge are coloured alike. Other pieces' triangles are cut to 1 m (gravel,
+  scrub, logs; 1.2 m asphalt) or 0.7 m (soil). All tones are chosen by
+  eye. The marks are look only: the
+  physics ground is unchanged. The flat grids, the details and the paint cast no
+  shadow. Size: the lot's grid about 122 000 triangles, laid over it about 3 000 and the
+  blended marks about 26 000, the parked cars 75 000 (54 cars); the area's flat ground
+  about 220 000, its pieces, stones and labels about 99 000 (`ground_mesh_sizes`); the
+  Scrub Loop's flat land about 55 000 and the rest 271 000 (`circuit_mesh_size`), the
+  Test Yard's flat asphalt about 59 000 and the rest 11 000 (`yard_mesh_size`; the entrance board 3 300), its guide marks 6 500. On `low`
+  the grids are coarser (lot 1.5 m, training yard and Test Yard 2 m, strips 1 m, pieces
+  cut to 2 m), with no stones, no blended marks and the loop's flat land in plain runs:
+  the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
+  the cars 1 300; the lot's whole world 223 000 (`lot_scene_triangles`). Before, the lot's ground was a few hundred triangles, its
+  stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
+  The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
+  on 163 000 vertices before the Scrub Loop's motocross look, 378 000 on 226 000 with it;
+  unindexed they were three vertices a triangle), their normals smoothed across creases
+  under 35° (`meshes::indexed`: a bumpy piece such as the twister no longer shows each
+  physics facet); the triangles lying flat within 15 cm of the land's level are a
+  second mesh that casts no shadow, so only about 151 000 cast. The parked cars are
+  indexed too (159 000 vertices for 78 000 triangles). Nine more draw calls in the main
+  pass than before (the lot's grid, details and marks, the cars' body and glass, the
+  places' flat ground, their lying pieces, the yard's guide marks) and one more shadow
+  caster (the cars; the paint casts none). Offscreen at 1600x900
+  (`--screenshot --frames 3000`, two readings a view, the build before and this one in
+  turn, the machine at a load of 11 to 20 with other work on it, so a reading varies by
+  some 10 %): on `high` in the lot 228-234 fps against 304-307 before, over it 207-222
+  against 276-306, at the training area's gate 197-199 against 289-294, over the area
+  220-221 against 263-280, at the loop's start 221-237 against 242-259, on its hill
+  259-262 against 256-267, at the yard 202-253 against 232-267, at its slalom 230-231
+  against 228-242: at worst about 1.7 ms more a frame (the training area). On `low`
+  236-264 against 235-286 at the same places, the yard 214-229 against 240-263: within
+  the noise but at the yard (about 0.4 ms). All well above 60. Not measured in the
+  browser.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
@@ -1621,68 +1710,136 @@ contact point that jumps more than 3 m in a frame (a reset, a teleport) starts a
 its new ground, and after a silent stretch (paused, muted) the wheel travel is forgotten,
 so neither crossfades nor drums from the old place.
 
-**Sound.** All procedural (filtered noise, impulses and short glides from a seeded LCG),
-no recorded material. The recipes are sound-design choices, not measurements of real
-ground; nobody has compared them with recordings or listened to them on a car yet.
+**Sound.** All procedural (filtered noise and damped bursts from a seeded LCG), no
+recorded material. The ground voice was rebuilt in a sound pass after the owner heard
+the first one: hiss in the yard at walking pace and on dry sand, grass like wind, gravel
+like glass balls, mud going "glug glug". The causes, measured: layers at 1-9 kHz over an
+engine below 500 Hz, so the ground was 5-20 dB(A) over the engine everywhere off the
+asphalt; drives that did not fall to zero at walking pace; steady band-passed noise
+(read as wind or hiss); resonant filters of Q 8-25 (rings and glides); and levels that
+grew only 1-3 dB per doubling of speed against 9-12 dB for real tyres. Every level and
+spectrum figure below is an estimate, by kind of source as given; nobody has compared
+the voice with recordings of these grounds.
 
 - The rubber voices (scrub, squeal, spin and slide per axle) are those of asphalt,
   scaled per wheel by its rubber share: 1 on rubber, 0.5 on rock, 0 on loose ground. On
-  asphalt the output is bit-identical to before: a lot drive rendered with the old code
-  gave the hash that `lot_drive_raw` checks.
-- A ground voice per wheel (four, panned to the wheel's side) mixes seven layers:
-  crunch (dense band-passed noise grains, 1.2-3.8 kHz, lower on coarse stones),
-  scatter (sparse ringing pings 2.5-6.5 kHz: stones hitting the body), hiss (noise
-  band-passed at 3.5 kHz, slowly modulated: sand pouring), swish (noise at about 1.9 kHz
-  with a flutter: blades and leaves), thud (low resonant impulses 60-120 Hz: clods and
-  bumps), squelch (grains gliding from 450-850 Hz down to 110 Hz in 40 ms: suction
-  breaking) and drum (rumble low-passed at 55 Hz: the tyre drumming on hard rough
-  ground).
-- Each kind sets each layer's share of three drives: rolling (load times a rise with
-  wheel speed from 0.3 m/s), sliding (load times a rise with the contact patch's slip
-  speed from 0.3 m/s) and sinking (load times sinkage over 6 cm). Load is the wheel's
-  vertical force over the mean of the four (at least 500 N). The slip speed is the
-  tread's speed against the ground along the wheel (its spin against the car's signed
-  forward speed, so reversing is rolling) and across it (slip angle). A wheel moving its
-  suspension fast off the asphalt adds to the drum (ruts, rough ground). Gravel crunches
-  rolling and sliding and throws stones when sliding; sand hisses; grass and earth swish
-  and thud; clay and mud squelch, mud more the deeper the tyre goes; rock drums and
-  keeps half the squeal.
+  asphalt their output is bit-identical to before the ground voices: a lot drive
+  rendered with the old code gave the hash that `lot_drive_raw` checks.
+- A ground voice per wheel (four, panned to the wheel's side), on every ground, asphalt
+  included, mixes six layers:
+  - bed: the rolling noise of a tyre, noise shaped to a broad hump (a low-pass at 2.2
+    times the centre, then a band-pass of Q 0.8): no tone, nothing above it. Amplitude
+    as speed^1.5 (30 log10 of the speed, silent standing; close-proximity and coast-by
+    measurements of car tyres give 25-40 log10). Centres: asphalt 900 Hz (published
+    tyre/road spectra peak near 0.8-1.25 kHz), gravel 550 Hz (under its crunch), rock
+    700 Hz, ballast 650 Hz, earth 400 Hz, clay 320 Hz, sand 300 Hz, wet sand 260 Hz,
+    grass 250 Hz, mud 220 Hz (soft grounds damp the tread's impacts and the air pumping
+    that make the upper part), lower by up to a third as the wheel sinks 8 cm.
+  - tick: the crunch of stones under the tread, a dense stream of overlapping grains
+    (four per wheel, the quietest making way for the next stone, each with its own
+    noise), 100 a metre of travel (5-20 mm stones under a tread 100-150 mm wide and
+    long, a new row every 10 mm or so, not all heard), the rate jumping to a new value
+    between 0.4 and 1.6 of that about 8 times a second (patches), at most 6000 a second.
+    Each is a burst of noise dying in 0.4-1 ms (twice that on coarse stone) through its
+    own band-pass, Q about 0.7-1.4, anywhere in 350-2000 Hz (log-uniform; 40 % lower on
+    coarse stone; 0.75 of that standing, rising to 1.15 at 75 km/h), then a low-pass at
+    3.5 kHz: crackle without pitch. Loudness roughly log-normal from stone to stone
+    (sigma 1.1, cut at 21 dB over the median, which about one stone in ninety reaches).
+    The crunch has a soft limit of its own (at 4, the other layers sharing one at 1.5),
+    so its loud stones keep their edge. The first sound pass made these clicks at
+    0.9-2.1 kHz, 40 a metre, nearly equal in size, over a smooth bed; the owner heard it
+    as synthetic. The band, decay, spread, patches and density now are estimates after
+    listening to a recording of a car on gravel (owner's reference, not in the
+    repository), checked against coarse figures read off it: its power sits at 0.25-2
+    kHz, highest near 0.5-1 kHz, the 4 kHz octave about 13 dB and the 8 kHz one about 22
+    dB under the loudest; a dense crackle whose quiet and loud 5 ms stretches differ by
+    only 5-8 dB; a loud stone 18 dB over the floor in about one click in seventy; clicks
+    falling 10 dB in about 1 ms, centred at 0.4-1.4 kHz, higher at speed. Nothing of the
+    recording is used. Measured the same way on the full mix at a steady 60 km/h
+    (engine, tyres, ground), the new voice comes close on the high octaves (4 and 8 kHz
+    at -11 to -13 and -22 to -24 dB), the loud clicks' centre (0.9-1 kHz), their length
+    (0.8-0.85 ms) and the spread of quiet to loud (-6.5 dB); it misses on the loudest
+    stones (the top hundredth of clicks 15-17.5 dB over the floor against 18.5-20) and
+    its clicks come a little more evenly (interval spread 0.64-0.67 against 0.76-0.86).
+  - knock: stones and clods against the floor and arches, 0.15 a metre rolled and 3 a
+    metre slid, each 8-20 ms of noise through a band-pass of Q 1.7 at 150-400 Hz.
+  - spray: sand and mud thrown by a slipping tyre: low-passed noise below 2.5 times the
+    bed's centre (at most 1 kHz), its level wandering between half and one and a half
+    (a new random level about 15 times a second, eased over 20 ms), only where the
+    sliding speed is more than 15-50 % of the wheel's motion, as the sliding speed^1.5
+    up to 20 m/s (mass thrown as the sliding speed, its energy as the square: power as
+    the cube), half on firm ground and full sunk 6 cm in.
+  - suck: wet ground letting go, 0.8 a metre rolled and 2 a metre slid (at most 12 a
+    second), clustered (each makes the next five times likelier for 0.1 s); bursts of
+    noise through a band-pass of Q 1.4 at 100-400 Hz, half with a 1 ms attack (slap),
+    half 12 ms (suck), dying in 20-80 ms; 0.3 of full on firm ground, full at 6 cm.
+  - drum: noise low-passed at 55 Hz (Q 1.7, a gentle peak there), from the wheel's
+    vertical travel off the asphalt and the rolling of rock and ballast.
+
+  Stones, clods and sucks grow with the speed they meet the tyre (rolling plus
+  sliding): amplitude as the speed, rate as the speed, power as its cube like the bed.
+  All layers but the drumming of the wheel's travel grow as the square root of the load
+  (3 dB per doubling); that drumming grows with the load directly.
+- Levels between grounds, in dB(A) against asphalt at 50 km/h rolling (published
+  comparisons of road surfaces and the softness of the ground, ±2 dB): gravel +6,
+  ballast +5, rock +4, earth -2, clay -3, mud -3 (more with sinking), grass -6, sand and
+  wet sand -6. The bed amplitudes are set from these by measurement (`ground_levels` in
+  the sound lab: gravel +5.9, ballast +4.3, rock +3.6, earth -1.6, clay -3.7, grass
+  -6.1, sand -6.0, wet sand -6.4; mud misses at -5.3 on firm ground and reaches its
+  level only sunk in, where the suck grows).
+- Level against the engine: the ground voices' master level puts the asphalt bed about 3
+  dB(A) under the hatchback 4x4's engine voice at a steady 50 km/h (period road tests of
+  small cars find tyre and engine noise about level at 50-60 km/h). A mix choice: there
+  is no runtime cap against the engine; the sound lab's `ground_vs_engine` table checks
+  it (5, 30, 50, 60 km/h on asphalt, gravel, grass, dry sand, mud).
 - The audio thread reads the layer levels from atomics, smooths them per sample and
-  allocates nothing (a test counts allocations while every layer plays). Rendering one
-  second of all four ground voices with every layer on takes 4.4 to 6 ms on the
-  development machine under load (about half a percent of one core), 0.5 to 0.6 ms when
-  silent; the tyre voices take 1.9 to 2.6 ms.
-- Measured on 14 s drives of the hatchback 4x4 down each training strip (centroid,
-  share of power below 250 Hz / 250 Hz-1 kHz / 1-4 kHz / above 4 kHz): asphalt 1.8 kHz
-  (squeal and scrub, mostly 1-4 kHz); gravel 5.6 kHz (.09/.01/.36/.54); loam 3.7 kHz;
-  dry sand 8.1 kHz (.72 above 4 kHz: the hiss); wet sand 7.3 kHz; clay 1.4 kHz
-  (.37/.42 below 1 kHz); mud pit 0.66 kHz (.68 between 250 Hz and 1 kHz: the squelch).
-- Limits: a replay has no sinkage and no suspension speed, so replayed mud squelches
-  less and replayed ruts do not drum. The ground voices do not know the tyre's tread or
-  width. The kinds are coarse: a grass verge is gravel where the scene draws a verge.
+  allocates nothing (a test counts allocations while every layer plays). Filter
+  coefficients that follow the ground (the bed's and the spray's) are recomputed only
+  when the centre moves by 1 %. Rendering one second of all four ground voices with
+  every layer on takes 5 to 6 ms on the development machine under load (about 1.5 ms a
+  wheel with the gravel crunch's four grains; the voice before the sound pass took
+  7.4 ms, 1.86 ms a wheel), 0.5 to 0.9 ms when silent; the tyre voices take 2.4 to
+  3.2 ms. Against the tyre voices in the same run: about 2.1 times them, against 2.3
+  before the sound pass and 1.6 with its first crunch.
+- Measured with the hatchback 4x4 holding a steady speed (`ground_vs_engine`; road is
+  the tyre and ground voices together, in dB(A) against the engine voice at 5 / 30 / 50
+  / 60 km/h): asphalt -17.5 / -7.8 / -2.8 / -2.5 (silent before); gravel -12.4 / -2.5 /
+  +3.3 / +3.9 (before +8.8 / +7.0 / +8.4 / +7.7); grass -25.4 / -15.8 / -11.3 / -10.9
+  (before +10.1 / +4.5 / +5.5 / +5.0); dry sand -31.5 / -21.7 / -17.9 / -17.4 (before
+  +19.5 / +9.5 / +9.2 / +8.7); mud -19.8 / -8.2 / -5.2 / -5.3 (before +17.6 / +8.5 /
+  +9.3 / +8.1; the car holds only 29 / 46 / 54 km/h there). Dry sand at a steady speed
+  misses its target against asphalt by about 4 dB (quieter): the tyre sinks a few
+  centimetres, which lowers the bed, and the A-weighting counts low sound less; its
+  spray is heard only when the tyre slips.
+- Wet asphalt (the Test Yard's wet pad) sounds as dry asphalt. A wet bed (more hiss of
+  spray from the tread at speed) is an option not taken.
+- Limits: a replay has no sinkage and no suspension speed, so replayed mud sucks less
+  and replayed ruts do not drum. The ground voices do not know the tyre's tread or
+  width, nor the car's insulation: every car hears the same ground at the same level.
+  The kinds are coarse: a grass verge is gravel where the scene draws a verge.
 
 **Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
 colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
-unlit, laid where a tyre slides on rubber. On loose ground a loaded wheel (over 300 N)
-leaves a print whether or not it slides: half width from the tyre's width, wider by up
-to half with sinkage (6 cm is deep) and by up to 80 % when sliding, colour per kind
-(dark brown earth, darker flattened grass turning to earth as it sinks, a pale line in
-dry sand, dark wet sand, dark mud, three thin lines of pushed-aside stones on gravel),
-more opaque with sinkage, a little less when sliding. Prints are drawn in a second mesh
-with a lit, alpha-blended material so they take the scene's light like the ground under
-them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
-sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
-piece, within 1.8 degrees of the piece's first step so a bend is not cut, and within 4 mm
-of the ground at a quarter, half and three quarters of its length), so long tracks cost
-few pieces. Points lie on the drawn ground: the physics' level height under the contact
-(`height_near`) goes through the scene's drawn-ground lowering (`mark_ground`, which on
-the road scenes follows the ground drawn up to a few cm lower beside the road); in the
-training area it is the area's own height. Rubber and prints share the graphics preset's
-budget of quads (800 / 2000 / 3000), oldest first: a gravel print is three quads, any
-other piece one. A piece is 80 bytes in memory, at most 240 KB at the high budget.
-Rebuilding both meshes with 3000 quads takes 0.24 to 0.36 ms; laying marks takes under a
-microsecond per frame. The marks are look-only: the physics' own rut memory is separate
-and does not see them.
+unlit (lit under the real sky, see the sky's limits), laid where a tyre slides on rubber.
+On loose ground a loaded wheel (over 300 N) leaves a print whether or not it slides: half
+width from the tyre's width, wider by up to half with sinkage (6 cm is deep) and by up to
+80 % when sliding, colour per kind (dark brown earth, darker flattened grass turning to
+earth as it sinks, a pale line in dry sand, dark wet sand, dark mud, three thin lines of
+pushed-aside stones on gravel), more opaque with sinkage, a little less when sliding.
+Prints are drawn in a second mesh with a lit, alpha-blended material so they take the
+scene's light like the ground under them; rubber marks keep their own mesh, unlit under
+the painted sky. Rock and ballast leave only faint scuffs when sliding. A print grows
+while the wheel goes straight on the same kind (up to 3 m a piece, within 1.8 degrees of
+the piece's first step so a bend is not cut, and within 4 mm of the ground at a quarter,
+half and three quarters of its length), so long tracks cost few pieces. Points lie on the
+drawn ground: the physics' level height under the contact (`height_near`) goes through
+the scene's drawn-ground lowering (`mark_ground`, which on the road scenes follows the
+ground drawn up to a few cm lower beside the road); in the training area it is the area's
+own height. Rubber and prints share the graphics preset's budget of quads (800 / 2000 /
+3000), oldest first: a gravel print is three quads, any other piece one. A piece is 80
+bytes in memory, at most 240 KB at the high budget. Rebuilding both meshes with 3000
+quads takes 0.24 to 0.36 ms; laying marks takes under a microsecond per frame. The marks
+are look-only: the physics' own rut memory is separate and does not see them.
 
 ### The training area (`training.rs`, `training_view.rs`)
 
@@ -1735,14 +1892,15 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   every piece node in it, so the twister's humps are not missed), so no wheel starts
   under a slope; inside the
   lot nothing changed.
-- **Drawn.** The yard is the area less the pieces' rectangles (cells between all their
-  edges, merged into runs), with the triangles between a turned piece's outline and its
-  bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
+- **Drawn.** The yard is the area less the pieces' rectangles (a grid with lines on all
+  their edges, `ground_look`), with the triangles between a turned piece's outline and
+  its bounding box; faces steeper than 60° in a darker colour; labels painted on the yard
   before each lane in the road signs' 5 × 7 pixel font (`scenery_view::glyph`, with a
   % sign added). The lot's outer grass is not drawn under the area (the holes go below
   it), its trees are moved out of it. Labels and the sign before the gate are paint 4 mm
-  over the ground, as the lot's markings. The area is one mesh of about 14 000
-  triangles (`area_mesh_size`).
+  over the ground, as the lot's markings. The area is two meshes: the flat ground
+  (yard and strips, indexed, about 220 000 triangles) and the rest (pieces cut fine,
+  stones, labels, about 99 000; `area_mesh_size`, `ground_mesh_sizes`).
 - **Cost.** The lot pays one rectangle test per query. In the area a tick of the 4x4
   (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
   yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on
@@ -1817,6 +1975,42 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   (`wet_pad_grip_against_its_source`): wet over dry deceleration 0.707 (roadster) and
   0.698 (city car). The model scales peak and sliding friction alike and keeps the slip
   stiffness: a limit.
+- **The Test Yard's way round** (`TestYard::guide`, drawing only). Built from the
+  challenges' own data, so it follows the layout. The line is the car's reference point
+  (the chassis frame's origin) through: each entry line's middle; a gate's middle (a gate
+  between two cones met square, through points 3 m before and after it along its
+  normal); once round a turn's cone starting 5 m inside the check's radius and closing in
+  by a quarter of that over the lap, so the way out runs inside the way in (entered and
+  left on tangents); a lemniscate on the eight's two cones (its loops reach twice the
+  cones' half spacing out); the stops placed for the nose: the longest nose of any car
+  (the largest forward reach of the cars' own contact outlines, as the timing finds the
+  nose: the bus's, 2.20 m ahead of the reference point, half its 2.400 m wheelbase and
+  its 1.00 m front overhang) at the stop box's middle and a third of the allowed 1.5 m
+  short of the hill start's line (the shortest nose, the city car's 1.42 m, is then
+  about 1.3 m short, inside); then past the parking gap on a lane 9 m out from the bay's
+  middle (clear of the "PARK" paint) to 7 m beyond it, and a reverse curve into the bay.
+  A centripetal Catmull-Rom through those points (through every one), a node every
+  0.4 m.
+  `the_guide_does_what_the_challenges_ask` checks it: through every entry and gate, once
+  round each turn, the eight's loops round its cones in opposite ways, every car's nose
+  inside the stop box and within the hill start's depth at the stops, the reverse ending
+  in the bay, at least half the marks' track plus 0.5 m (1.22 m) from every cone, and
+  every arrow on the way and along it. Drawn as two faint wheel lines 1.44 m apart (about
+  the cars' track, an estimate), 0.2 m wide, blended rubber at 13 % opacity varying
+  with wear, up to 43 % in the 7 m before each stop, the reverse in 1 m dashes at 26 %:
+  one indexed mesh of about 6 500 triangles, 2.6 mm over the asphalt (under the paint),
+  no shadow, on every preset. The start box has its "1" painted in it like the other
+  numbers. A board on two leaning posts beside the start box, west of it and clear of
+  the gate's line (`entrance_board`), shows the yard's plan at 1 : 114 with the same way
+  round dashed, small arrowheads where the way is not plain (which way round the wet
+  pad, the full turn and each loop of the eight, on past the parking gap; the reverse
+  into it hollow and paler), taken from `Guide::arrows`, which come from the shapes the
+  line is built on; the challenges' numbers a little to the left of their way and pushed
+  apart where they would touch, with a leader line when moved; and a "you are here" dot
+  where the reader stands. Faded, with patches where the paint has gone and grime
+  streaks from the top (colours per vertex from noise; no image). Scenery only, as the
+  Scrub Loop's boards: the car passes through it. All opacities, colours and sizes
+  chosen by eye.
 - **Timed runs** (`courses.rs`, `course_run.rs`). Plain data fed after each physics step:
   the car's centre and nose, heading and speed at sim time, and the place's cones (moved
   over 0.34 m or tipped past 45°: knocked over). Checks are lines crossed in order
@@ -1854,10 +2048,20 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   `best_times.json` (data folder, through `store`, game runs only). The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
-- **Cost.** The two places are one mesh with the training area: about 37 000 triangles
-  for the circuit (7 000 of them its land), about 2 000 for the yard; the lot's whole
-  world as spawned (every mesh entity once) about 93 000 (`lot_scene_triangles`, an upper
-  bound on one view's main pass), under the `low` budget's 300 k target. A tick of the
+- **Cost.** The two places' pieces are one mesh with the training area's, their flat
+  ground one indexed mesh with the area's (see "The ground's look"): on `medium` and
+  `high` about 326 000 triangles for the circuit (55 000 of them its flat land), about
+  77 000 for the yard; the lot's whole world as spawned (every mesh entity once) about
+  983 000 on `medium` and `high`, 223 000 on `low` (`lot_scene_triangles`, an upper
+  bound on one view's main pass; `low`, the budget's preset, is held under its 300 k
+  target). Before the ground looks: 37 000, 2 000 and 93 000. The lot is rebuilt when
+  the quality crosses to or from `low` (`world_key`) on a governor step; the cones are
+  drawn again where they are, the car, its marks and a run under way are not touched.
+  On `auto` the world waits one frame for the adapter's pick, so a machine that gets
+  `low` builds only the light lot. The build takes about 0.66 s for the fine lot and
+  0.18 s for the light one on the development machine: a step up from `low` is a hitch
+  of up to about 0.7 s there (longer on the slower machines that step down), a step down
+  to `low` about 0.2 s. A tick of the
   4x4 with the lever in (`step_cost_on_the_courses`, wall time, one thread) cost about
   the same at most stations as on the lot's asphalt (29-37 µs), 2.5 times as much in the
   ruts (75 µs, the wet loam and rut walls: the training area's ruts too). The worst case
@@ -1956,6 +2160,128 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
   speedometer and the cup hatchback's rev counter keep their own older needles.
 
+### The sky of the real day (`solar.rs`, `sky_clock.rs`, `sky.rs`)
+
+- **The sun's place.** `solar::sun_position` uses NOAA's solar calculator equations (after
+  Meeus, *Astronomical Algorithms*, chapter 25 and 28): apparent longitude, obliquity,
+  declination and the equation of time, about 0.01 degree, checked against Meeus' example
+  25.a. Refraction from Bennett's formula (Meeus 16.4, standard air); a degree below the
+  horizon and lower its value there is held, the sun being out of sight. Sunrise and
+  sunset are the true centre crossing -0.833 degree (34' refraction, 16' semi-diameter),
+  scanned by the minute and bisected. The place is the road scene's map origin
+  (`origin_latlon`); the parking lot uses the tusa-cefalu origin (38.02 N, 14.137 E).
+- **Time.** The computer's clock, read only in `sky_clock::now_unix`, plus the drawer's
+  shift; `--time` fixes it. Italian time follows the EU rule (UTC+2 from the last Sunday
+  of March to the last Sunday of October, 01:00 UTC), written here, no time-zone crate.
+- **Sky and light.** Bevy's atmosphere (Hillaire 2020: transmittance, multiple scattering,
+  sky view and aerial perspective tables computed on the GPU; Earth's radius, Rayleigh
+  and Mie scattering with 8 km and 1.2 km scale heights). The sun is a directional light
+  of 130 000 lux, the light above the air, which the atmosphere dims and colours on its
+  way down; the atmosphere's environment light replaces the ambient light and the
+  shaded-side fill, and its aerial perspective replaces the distance fog. The clear
+  colour is black (space): the atmosphere adds its light over it, and the old horizon
+  colour behind it washed the whole sky grey. Tonemapping `TonyMcMapface` (AgX greyed
+  the blue).
+- **Exposure.** Bevy's auto exposure meters the frame and sets it as a reflected-light
+  meter does: the average to an 18 % grey (a flat compensation of -2.47 stops, the
+  meter calibration, not a look). At noon on the coast road it lands where a hand-set
+  EV100 14 did; at dusk it opens up, as an eye adapts. The camera's base exposure, from
+  which the meter corrects, is the sunny-16 rule's EV100 15 (Bevy's default is 9.7), and
+  the meter's histogram range moves with it (-13.3 to +2.7 stops instead of -8 to +8), so
+  once the meter has settled the lit scene, the sky and the sun look the same: what
+  changes is the scale the glow works in (a white wall in full sun within a stop or two
+  of 1) and the sun's disc, which overflowed the half-float picture at Bevy's default and
+  now fits it (about 48 600 of 65 504 above the air). Unlit materials are not scaled by
+  the light, only by the meter, which opens up ten stops or more at dusk: black rubber
+  marks came out lighter than the asphalt, so under the real sky the skid marks are drawn
+  lit, as the prints and the ground are (`effects.rs`). Lamps stay unlit: the cup
+  cabin's shift lamps and the tunnel lamps glow at dusk, as lamps do, and at noon read
+  as lamps that are on (the shift lamps checked in pictures; the tunnel lamps, on the
+  motorway slip road above the route, were not looked at). The meter starts each run
+  from no correction and moves 3 stops a second brightening, 1 darkening, so its first
+  seconds differ.
+- **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
+  1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
+  1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
+  it, Bevy's bloom: an energy-conserving glow with no threshold, the eye's and the lens'
+  scatter, at 0.1 (an estimate, by looking: 0, 0.05 and 0.1 compared; Bevy's natural
+  preset is 0.15). Only light far brighter than its surroundings shows a halo: the sun,
+  tens of thousands of times a white wall, and its glints on glass and paint; road lines
+  and the car show none, and the picture darkens by about 5 %, the light the glow moves.
+  The minimap's camera keeps the painted midday's look under the real sky: its exposure
+  and ambient light are the painted sky's, scaled by the sun's 130 000 / 9000 lux (3.85
+  stops), as the atmosphere does not dim the sun there.
+  At Bevy's default base exposure the sun's disc overflowed and the sky was above the
+  bloom's firefly filter's knee, which flattened the sun to the sky's level, hence the
+  base exposure above. The
+  glow is the 3D camera's, drawn before the HUD: text and panels never glow.
+- **The HUD over it.** Cameras drawing into one target share their picture only when
+  they agree on high dynamic range. At full quality the 3D camera draws straight into the
+  window, so the HUD's and egui's cameras are made HDR with it (`camera::match_overlay_hdr`;
+  otherwise each kept a picture of its own, never cleared, over a black scene); with the
+  3D view scaled into its own image (a lower quality's pixel cap) or no sky they stay as
+  they were. Blending is
+  unchanged: an sRGB target blends in linear light as the HDR one does, and the panels'
+  colours over a given scene measure the same as before (a panel over a sky that the real
+  sky makes brighter looks lighter, by the same rule). The egui camera has no tone curve
+  of its own (it would be one more full-screen pass). Under the telemetry panel, where the
+  3D view ends, the old horizon colour is painted: the real sky clears to black and the
+  panel's last few percent showed it.
+- **Limits.** No night: the light and the sky use the sun's true azimuth and its
+  elevation held at -6 degrees (end of civil twilight) once it is lower, a stand-in until
+  street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
+  compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
+  detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
+  the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the
+  atmosphere and the meter has not been measured on a real graphics card.
+- **The ground's shadows.** Under the painted sky the ground (terrain, water) casts no
+  shadow and the road casts only on `high` (bridge decks): with a high midday sun a slope
+  shades little that a player sees. Under the real sky the December sun stands about 29
+  degrees up at noon, 11 at 15:30 and 7 at 16:00 (on the coast road, 17 December), so the terrain, the road and the far field cast on
+  `medium` and `high` (`stream::chunk_casts`, `stream::far_casts`). Water, lamps, the verge (grass tufts,
+  shrubs, posts: small and many) and the masonry faces (2 cm in front of a plain wall face
+  that casts the wall's shadow already) still cast none. Measured from the scene's own
+  heights along the sun's direction (a scratch test, not kept in the repository: the eye
+  1 m above the road centre every 250 m of the route, the ground toward the sun sampled
+  from `far_ground` out to 15 km and lowered for the earth's curvature), on 17 December 2026 the sun is hidden at
+  15:30 at 9, 16, 20 and 24.7 km along the coast road: by a bank 10-20 m off at km 9,
+  16 and 20, by the slope 145 m away at km 24.7 (the owner's note: the car stood in the
+  sun on a slope the sun did not reach). The game used to draw all of those in the sun.
+  - Distance. The cascades still end at the preset's shadow distance (100 m on `medium`,
+    140 m on `high`): what stands beyond is drawn sunlit even where the hills hide the
+    sun. What stands within it is shaded by casters at any distance toward the sun: Bevy
+    draws the sun's shadow maps with depth clamping, so a caster in front of a cascade's
+    near plane lands on that plane, and the far field (the hills out to 32 km) is a
+    caster. The probe finds spots shaded only by a ridge 1.5-3.6 km away (km 15-20 at
+    08:00 and 16:00-16:15), and renders there show the road in shade with the far field
+    casting and in the sun without it. Limit, not measured: the far field is coarse (64 m
+    cells, 256 m beyond 5 km), and with the sun 2-5 degrees up a cell a few metres too
+    high or low 400-900 m off, near where the loaded chunks end, can shade or light the
+    ground by the car wrongly.
+  - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
+    when it is hidden). Bevy's atmosphere takes the sky's light from the same light's
+    colour and strength, so the sky would go dark with it, and one sample for the whole
+    view is wrong for everything away from that point. Also not taken: a fourth cascade
+    to 600 m on `high` (third to 400 m on `medium`), which would draw trees and slopes up
+    to there in the hills' shade: its median frame rate in the runs below was 17 percent
+    lower on `high` and 8 percent on `medium`, and the last cascade's texel (62 cm on
+    `high`, 83 cm on `medium`) would blur everything near its start.
+  - Bias. Bevy's defaults are kept (depth bias 2 cm, normal bias 1.8): the receiver is
+    moved along its normal by 1.8 x 1.414 (Bevy's worst-case diagonal factor for the sun)
+    x the cascade's texel, the texel being the cascade's bounding diameter over the map's
+    size. From the code with a 55-degree field of view at 16:9 the texels are 1.5, 4.6
+    and 14.6 cm on `high` (offsets 4, 12 and 37 cm), 3.8 and 20.8 cm on `medium` (10 and
+    53 cm). On a
+    slope lit at a grazing angle acne would show first, but there the light falls off
+    with the cosine and no striping showed at 08:30, 12:00, 15:30 or 16:00 on four
+    slopes; the larger normal offset of the last cascade lifts the start of a shadow by
+    at most half a metre at 50-140 m, under 2 pixels at 1600x900.
+  - Cost. Mean frame rate offscreen at 1600x900 on an M5 Max, coast road from km 24.7 on
+    autodrive, 2400 frames, 15:30; old and new builds' casting switched by a temporary
+    switch, runs alternated, while other sessions loaded the machine (load average
+    20-50): median of 8-9 runs `high` 114 fps before and 111 after, `medium` 134 and
+    120 (best 188 and 141), the minimap shown (its own cascades, redrawn 20 times a
+    second, now draw the ground too). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
 `cars/bus.rs` is the bus's game side; its limits:

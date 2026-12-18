@@ -195,7 +195,7 @@ pub(crate) fn hash(a: i64, b: i64) -> f32 {
     (h >> 40) as f32 / (1u64 << 24) as f32
 }
 
-fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+pub(crate) fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     [
         a[0] + (b[0] - a[0]) * t,
         a[1] + (b[1] - a[1]) * t,
@@ -322,7 +322,7 @@ fn greenness(base: [f32; 4]) -> f32 {
     ((base[1] - base[2] - 0.10) / 0.12).clamp(0.0, 1.0)
 }
 
-fn smooth01(x: f32) -> f32 {
+pub(crate) fn smooth01(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -825,6 +825,7 @@ pub(crate) fn build_chunk(
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
+    crate::course_view::draw(&mut tiles, road);
     let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
     let mut out = Vec::new();
     // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'

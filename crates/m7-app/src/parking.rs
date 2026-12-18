@@ -1311,7 +1311,17 @@ fn meshes() -> &'static Vec<vehicles::VehicleMesh> {
     })
 }
 
-fn append(
+/// The built mesh of a vehicle of `kind` in palette colour `colour` (`meshes`).
+pub(crate) fn mesh(kind: VehicleKind, colour: usize) -> &'static vehicles::VehicleMesh {
+    let k = VehicleKind::ALL
+        .iter()
+        .position(|&k| k == kind)
+        .unwrap_or(0);
+    &meshes()[k * PALETTE.len() + colour % PALETTE.len()]
+}
+
+/// `src` turned by `rot` and moved to `pos`, appended to `dst`.
+pub(crate) fn append(
     dst: &mut crate::meshes::MeshBuilder,
     src: &crate::meshes::MeshBuilder,
     pos: Vec3,
@@ -1347,11 +1357,7 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
             }
             continue;
         }
-        let k = VehicleKind::ALL
-            .iter()
-            .position(|&k| k == p.kind)
-            .unwrap_or(0);
-        let vm = &meshes()[k * PALETTE.len() + p.colour % PALETTE.len()];
+        let vm = mesh(p.kind, p.colour);
         append(
             tiles.at(p.c[0], p.c[1], LAYER_VEHICLES),
             &vm.body,

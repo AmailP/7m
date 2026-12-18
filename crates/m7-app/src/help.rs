@@ -178,7 +178,7 @@ pub const CAR: Section = Section {
         ),
         row(
             &[Act(Action::RestartRun)],
-            "restart the timed run (circuit, yard)",
+            "restart the timed run (circuit, yard, coast road)",
         ),
         row(
             &[Act(Action::NextScene)],

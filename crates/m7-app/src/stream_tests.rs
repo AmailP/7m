@@ -2701,3 +2701,33 @@ fn step_cost_on_drawn_triangles() {
         );
     }
 }
+
+/// Who casts the sun's shadow: under the painted sky as before (the ground never, the road
+/// on `high`); under the real sky the terrain, the road and the far field on every preset;
+/// water, lamps, the verge and the masonry faces never; trees, buildings and the rest
+/// always.
+#[test]
+fn chunk_shadow_casters() {
+    use crate::quality::Preset;
+    assert!(!far_casts(false));
+    assert!(far_casts(true));
+    for p in Preset::ALL {
+        assert!(!chunk_casts(0, p, false), "{p:?}");
+        assert!(chunk_casts(0, p, true), "{p:?}");
+        assert_eq!(chunk_casts(1, p, false), p == Preset::High, "{p:?}");
+        assert!(chunk_casts(1, p, true), "{p:?}");
+        for sky in [false, true] {
+            for g in [
+                road_view::LAYER_WATER,
+                crate::structures_view::LAYER_LIGHTS,
+                road_view::LAYER_VERGE,
+                crate::scenery_view::LAYER_MASONRY,
+            ] {
+                assert!(!chunk_casts(g, p, sky), "{g} {p:?}");
+            }
+            for g in [2, 3, crate::scenery_view::LAYER_BUILDINGS, 6] {
+                assert!(chunk_casts(g, p, sky), "{g} {p:?}");
+            }
+        }
+    }
+}

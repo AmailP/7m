@@ -9,6 +9,56 @@
   made once as triangles and the same triangles are drawn and felt. At the level
   crossings the rails stand at most 2 cm over the asphalt (up to 13 cm before, where the
   road's crossfall left it lower). Everything on the track grips like ballast.
+- The sun stands where it really stands over the coast at the shown time, and the sky
+  follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
+  the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that
+  adapts as an eye does. The shown time is the computer's clock in Italian time, moved by
+  the drawer's new **Time of day** row (-12 to +12 hours in 15-minute steps, saved in
+  `sky.json`), which also shows that day's sunrise and sunset. `--time HH:MM` or
+  `--time YYYY-MM-DDTHH:MM` fixes the sky's time for a run; a screenshot's `.txt` keeps
+  it. No night yet: after dusk the light stays at the end of civil twilight. Desktop
+  only: the web build and the iPad keep the painted midday sky. The sun has a glow round
+  it (bloom on the 3D view only: the HUD never glows), so it reads as a sun. Under it
+  the ground casts shadows (quality `medium` and `high`): a slope, a bank or a ridge
+  kilometres away that hides the low sun puts the road, the car and the trees in its
+  shade, within the shadow distance of the camera (100 m on `medium`, 140 m on `high`).
+- The Test Yard shows its way round: faint tyre marks of the intended line through each
+  challenge in order (darker before the stops, dashed for the reverse into the gap), and
+  a weathered board beside the start box with a plan of the yard, the same line dashed
+  on it and small arrows where the way could be read two ways. The start box has its
+  "1". Drawing only.
+- The parking lot's parked cars are now the vans, saloons and sports saloons parked on
+  the coast road, in their period colours, instead of blocky stand-ins; they stand where
+  the stand-ins stood, and hitting one feels as before.
+- The parking lot's asphalt and the training area's grounds look like real surfaces:
+  old asphalt with lighter and darker patches, bleached bays, dark wheel paths down the
+  aisles, repairs, sealed cracks, oil stains in the bays, tyre marks round the cone
+  circle and through the slalom, and worn paint; on the training area a rolled gravel
+  yard with wheel lines along its track, and each strip and ramp in its own tone and
+  grain (stones on the gravel, puddles on the mud). The Test Yard's asphalt is the lot's,
+  its wet pad darker with standing water. The Scrub Loop looks like a motocross track:
+  packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
+  patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
+  every surface grips and rides exactly as before.
+- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
+  castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
+  Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
+  crossing of Santa Maria, Bivio Castelbuono, the level crossing of Sant'Ambrogio, Fiume
+  Carbone, Contrada San Cosimo), about 2 km apart. `--at lampare` or Y puts the car at the
+  start. Each split shows its time and the difference to the car's record. The course's
+  points are found by name in the scene when it loads, so a new scene file that moves the
+  finish moves the line; each record notes the course version it was set on, older versions'
+  records are kept, and times compare only like for like. Records by driver and by car
+  set-up (engine, tyres, gear changes, input aid, road roughness or wet) with their splits,
+  the day and the game's version, in `road_records.json`; the drawer's new **Records** tab
+  shows them and sets the driver's name (`--driver` for one run). A run with a split missed,
+  autodrive, a setup change on the way or a slowed clock (under 20 frames a second) is shown
+  but not kept. On the road: chequered bands and a gate over the road at the start and the
+  finish, a yellow band at each split, and while the clock is going a row of cones across
+  each of the 27 side roads that meet the route (found from the scene's roads). The readout
+  calls the finish in the last 1.5 km, says when the car is off the route, and when a run
+  ends on the way says why for 30 s. R keeps the clock going on the coast road, and so does
+  a wrong turn. The log has a line for the start, each split, the finish and a run's end.
 - Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
   retaining walls. The ground was cut along a wall's line carried on for metres past the
   wall's bends and ends, and at a bend the side of the wall a point stood on was left to
@@ -23,7 +73,8 @@
   stay as they lie. Until now it went back to the scene's start (or the `--at` start).
   Back to the start still goes to the start, `--at`'s included. On the Scrub
   Loop and the Test Yard a run under way still ends with the change: the new car begins
-  a fresh run.
+  a fresh run. On the coast road it ends too and the readout says why; the new car stays
+  where it stood, and the run starts again from the Lampare line (the restart key).
 - Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
   Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
   keys for its page reload). R alone is still the reset where you are, and does not
@@ -79,11 +130,17 @@
   stand up again for each run and lap. A run under way survives up to 10 s off its
   place's edge, in the lot or on the other place's ground. Y (gamepad d-pad up, or a
   wheel button bound to **restart run**) restarts the run.
-- The tyres sound and mark the ground they are on, wheel by wheel. Asphalt and concrete
-  are unchanged (the same squeal, the same black marks). Off them there is no rubber
-  squeal: gravel crunches and throws stones, sand hisses, grass and earth swish and thud,
-  clay and mud squelch (more the deeper the tyre sinks), bare rock drums and keeps half
-  the squeal, and a wheel bouncing through ruts drums. All the sounds are synthesised.
+- The tyres sound and mark the ground they are on, wheel by wheel. Every tyre now makes
+  a rolling roar on every ground, asphalt included, growing with speed (about 9 dB a
+  doubling) and fading to nothing at a standstill; at a steady 50 km/h on asphalt it
+  sits a little under the engine. Asphalt and concrete keep the same squeal and the same
+  black marks. Off them there is no rubber squeal: gravel is louder, a dense crunch of
+  stones under the tread with the odd bigger one standing out, and stones thud against
+  the floor when the tyre slips; grass, sand and mud are quieter and low, dry sand
+  rushes only when a tyre really spins or slides, mud sucks and slaps irregularly (more
+  the deeper the tyre sinks), bare rock roars and keeps half the squeal, and a wheel
+  bouncing through ruts drums. Nothing hisses or rings, and at walking pace all of it
+  is quiet. All the sounds are synthesised.
   Loose ground takes a print wherever a loaded tyre rolls, not only when it slides:
   stone lines on gravel, flattened grass, brown earth, a pale line in dry sand, dark wet
   sand and mud, darker and wider the deeper the tyre goes, wider and scuffed in a slide;
@@ -238,7 +295,8 @@
   in the Files app), Esc does not quit, and there is no wheel force feedback.
 - The iPad can be driven with nothing attached. The left thumb steers by sliding sideways
   from where it touched down (full lock at 220 pt, about 42 mm, linear, set from a drive
-  on the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
+  on the iPad; a soft horizontal track shows the travel); GAS and BRAKE take the
+  thumb's height on them; UP, DOWN and HANDBRAKE beside
   them; MENU, HELP, CAM, RESET and PAUSE in the top corners; ROOF on the city car. Steering
   and a pedal work together, and a finger the system takes lets its control go. A touch
   menu (it pauses the game) picks the car and the scene, starts the replay, and has the

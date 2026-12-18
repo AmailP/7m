@@ -388,6 +388,19 @@ pub static OPTIONS: &[Opt] = &[
         example: "--setup drift",
     },
     Opt {
+        name: "--driver",
+        short: None,
+        takes: Takes::Value("NAME"),
+        group: Group::Start,
+        about: "Drive under this name this run (not saved): the timed run on the coast road keeps\n\
+                its records by driver and by car. The Records tab of the drawer sets the saved name.",
+        values: none,
+        default: "the name last set in the Records tab, else Player",
+        needs: None,
+        check: not_empty,
+        example: "--scene tusa-cefalu --at lampare --driver Mia",
+    },
+    Opt {
         name: "--road-roughness",
         short: None,
         takes: Takes::Value("K"),
@@ -437,6 +450,22 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| size_from(v).map(|_| ()).ok_or_else(|| format!("'{v}' is not WIDTHxHEIGHT, as 1600x900")),
         example: "--size 1280x720",
+    },
+    Opt {
+        name: "--time",
+        short: None,
+        takes: Takes::Value("TIME"),
+        group: Group::Window,
+        about: "The sky's date and time this run, Rome time: HH:MM today or\n\
+                YYYY-MM-DDTHH:MM. The sky stands still at it; not saved.",
+        values: none,
+        default: "the clock plus the drawer's time shift; screenshot and bench runs: the clock",
+        needs: None,
+        check: |v| {
+            crate::sky_clock::parse_time(v, crate::solar::local_hm(crate::sky_clock::now_unix()).0)
+                .map(|_| ())
+        },
+        example: "--time 16:46",
     },
     Opt {
         name: "--telemetry",
@@ -1615,6 +1644,8 @@ mod tests {
             &["--paint", "pastel-blue"],
             &["--quality", "AUTO"],
             &["--orbit", "30, 15, 8"],
+            &["--time", "16:46"],
+            &["--time", "2026-06-21T12:48"],
         ] {
             assert_eq!(check(&args(a)), Ok(()), "{a:?}");
         }
@@ -1647,6 +1678,8 @@ mod tests {
         assert!(m.contains("'12x' is not a whole number"), "{m}");
         let m = wrong(&["--size", "big"]);
         assert!(m.contains("WIDTHxHEIGHT"), "{m}");
+        let m = wrong(&["--time", "25:00"]);
+        assert!(m.contains("--time") && m.contains("HH:MM"), "{m}");
         let m = wrong(&["--at", "10,abc"]);
         assert!(m.contains("'abc' is not a number"), "{m}");
         let m = wrong(&["--at", "1,2,3,4"]);
