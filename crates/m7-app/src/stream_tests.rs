@@ -1986,7 +1986,7 @@ fn drawn_railway_is_felt() {
         let mut worst = (f64::NEG_INFINITY, [0.0; 3]);
         for &key in &keys {
             let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-            for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+            for (layer, mesh, _) in chunk_lists(road, sh, key) {
                 if !matches!(layer, 2 | 6) {
                     continue;
                 }
@@ -2158,7 +2158,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
         }
         chunks += 1;
         let mut got: HashMap<(u8, Key3), Vec<[f32; 4]>> = HashMap::new();
-        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+        for (layer, mesh, _) in chunk_lists(road, sh, key) {
             let (
                 Some(bevy::mesh::VertexAttributeValues::Float32x3(p)),
                 Some(bevy::mesh::VertexAttributeValues::Float32x4(col)),
@@ -2499,7 +2499,7 @@ fn drawn_against_felt_survey() {
     let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut out = Vec::new();
-        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+        for (layer, mesh, _) in chunk_lists(road, sh, key) {
             if !LAYERS.contains(&layer) {
                 continue;
             }
@@ -2818,7 +2818,7 @@ fn step_cost_on_drawn_triangles() {
     let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut out = Vec::new();
-        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+        for (layer, mesh, _) in chunk_lists(road, sh, key) {
             if ![0u8, 1, 5, 7, 8, 9].contains(&layer) {
                 continue;
             }
@@ -2966,6 +2966,15 @@ fn chunk_shadow_casters() {
     }
 }
 
+/// `road_view::build_chunk`'s meshes as plain triangle lists (the indexed ones, the minor
+/// roads', with their corners written out per triangle).
+fn chunk_lists(road: &RoadScene, sh: &road_view::Shared, key: Key) -> Vec<(u8, Mesh, usize)> {
+    road_view::build_chunk(road, sh, key)
+        .into_iter()
+        .map(|(layer, mesh, n)| (layer, mesh.with_duplicated_vertices(), n))
+        .collect()
+}
+
 /// The two road scenes with minor roads, as loaded (`M7_SCENES` or `assets/scenes`), each
 /// with a terrain of its own at roughness 0 (the shared one is left as it is).
 fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)> {
@@ -3034,32 +3043,47 @@ fn minor_roads_drawn_where_they_were() {
     }
 }
 
-/// Minor roads lie on the ground: on both scenes at roughness 0, every vertex of every
-/// minor road's strip as drawn (`road_view::minor_road`'s mesh) is on the model's bare
-/// ground (`height_at_bare`) plus the lift, within 1 mm; the lift is 2 cm at most; every
-/// triangle of the strip (`minor_strip`) lies within one triangle of the model's 2 m ground
-/// lattice (its cell's diagonal from the low corner to the high one, as
-/// `SceneTerrain::natural`), within 1 nm; and the mesh has as many triangles as the strip.
+/// The most corners of the minor roads' strips more than 2 cm off the felt ground, per
+/// mille, by scene (`minor_roads_lie_on_the_ground`; a bound over the figure measured on
+/// scene pack 3).
+const MINOR_OFF_FELT: [(&str, usize); 2] = [("tusa-cefalu", 8), ("busa", 20)];
+
+/// Minor roads lie on the terrain as drawn: on both scenes at roughness 0, every vertex of
+/// every minor road's strip as drawn (`road_view::minor_road`'s mesh) is on the drawn
+/// terrain's triangle there (`road_view::drawn_surface`, the terrain mesh's own height
+/// function) plus the lift, within 1 mm; the lift is 2 cm at most; every triangle of the
+/// strip (`minor_strip`) lies within one triangle of the model's 2 m ground lattice (its
+/// cell's diagonal from the low corner to the high one, as `SceneTerrain::natural` and the
+/// terrain mesh), within 1 nm; and the mesh has as many triangles as the strip, within
+/// those degenerate in f32. Also counted, bounded and reported: the strip's corners more
+/// than 2 cm off the felt ground (`level_height` at roughness 0) less the lift, the
+/// terrain's own gap along minor roads (stage 3's to close), with the ten worst places.
 #[test]
 fn minor_roads_lie_on_the_ground() {
     use m7_scene::terrain::MESH_CELL;
     const LIFT: f64 = road_view::PAINT_LIFT;
     assert!(LIFT > 0.0 && LIFT <= 0.02);
     for (name, road, t) in minor_scenes() {
+        let sh = road_view::shared(&t, &road.scene);
         let (mut verts, mut tris, mut lost, mut worst) = (0usize, 0usize, 0usize, 0.0f64);
+        let (mut corners, mut off) = (0usize, 0usize);
+        // (the worst corner off the felt ground in each 10 m cell: d, x, z)
+        let mut cells: HashMap<(i64, i64), (f64, f64, f64)> = HashMap::new();
         for l in &road.scene.minor {
+            let a = l.pts[0];
+            let ground = road_view::ChunkGround::new(&t, &sh, key_of(a[0], a[2]));
             let mut tiles = Tiles::default();
-            road_view::minor_road(&mut tiles, &t, &l.pts);
+            road_view::minor_road(&mut tiles, &t, &sh, &ground, &l.pts);
             let mut drawn = 0usize;
             for (_, b) in tiles.into_layers() {
                 for p in &b.pos {
                     // (the mesh's corners are f32 in the world: the point it was placed at
                     // is within half a step of f32 of it in plan, up to 0.5 mm at 10 km, and
-                    // the ground's height over that box counts as the ground's)
+                    // the terrain's height over that box counts as the terrain's)
                     let half = |v: f32| 0.5 * (v.abs().next_up() - v.abs()) as f64;
                     let (x, z, hx, hz) = (p[0] as f64, p[2] as f64, half(p[0]), half(p[2]));
                     let hs = [(0.0, 0.0), (-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)]
-                        .map(|(dx, dz)| t.height_at_bare(x + dx, z + dz) + LIFT);
+                        .map(|(dx, dz)| road_view::drawn_surface(&t, &sh, x + dx, z + dz) + LIFT);
                     let (lo, hi) = (
                         hs.iter().copied().fold(f64::INFINITY, f64::min),
                         hs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
@@ -3069,7 +3093,7 @@ fn minor_roads_lie_on_the_ground() {
                     worst = worst.max(e);
                     assert!(
                         e <= 1e-3,
-                        "{name}: vertex {p:?} {e:.4} m off the ground + lift"
+                        "{name}: vertex {p:?} {e:.4} m off the drawn terrain + lift"
                     );
                 }
                 verts += b.pos.len();
@@ -3081,7 +3105,8 @@ fn minor_roads_lie_on_the_ground() {
                 if !road_view::minor_drawn(&t, a, b) {
                     continue;
                 }
-                road_view::minor_strip(&t, a, b, &mut |q| {
+                let height = |x: f64, z: f64| ground.surface(&t, &sh, x, z).0;
+                road_view::minor_strip(a, b, &height, &mut |q, _| {
                     strip += 1;
                     let m = [
                         (q[0][0] + q[1][0] + q[2][0]) / 3.0,
@@ -3104,6 +3129,16 @@ fn minor_roads_lie_on_the_ground() {
                                 w - u >= -1e-9
                             };
                         assert!(inside, "{name}: piece {q:?} leaves the lattice triangle at ({cx}, {cz}) {upper}");
+                        corners += 1;
+                        let d = v[1] - LIFT - t.level_height(v[0], v[2], v[1] - LIFT);
+                        if d.abs() > 0.02 {
+                            off += 1;
+                            let c = ((v[0] / 10.0).floor() as i64, (v[2] / 10.0).floor() as i64);
+                            let e = cells.entry(c).or_insert((0.0, v[0], v[2]));
+                            if d.abs() > e.0.abs() {
+                                *e = (d, v[0], v[2]);
+                            }
+                        }
                     }
                 });
             }
@@ -3112,8 +3147,24 @@ fn minor_roads_lie_on_the_ground() {
             lost += strip - drawn;
             tris += strip;
         }
-        eprintln!("{name}: {tris} triangles ({lost} of them degenerate in f32, not drawn), {verts} vertices on the ground + {LIFT} m, worst {worst:.6} m");
+        eprintln!("{name}: {tris} triangles ({lost} of them degenerate in f32, not drawn), {verts} vertices on the drawn terrain + {LIFT} m, worst {worst:.6} m");
+        let mut worst_cells: Vec<_> = cells.values().copied().collect();
+        worst_cells.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        eprintln!(
+            "{name}: {off} of {corners} corners ({:.2} %) more than 2 cm off the felt ground, in {} ten-metre cells; the worst:",
+            off as f64 * 100.0 / corners.max(1) as f64,
+            cells.len()
+        );
+        for (d, x, z) in worst_cells.iter().take(10) {
+            eprintln!("  {d:+.3} m at ({x:.1}, {z:.1})");
+        }
         assert!(lost * 10_000 <= tris, "{name}: {lost} of {tris} lost");
         assert!(tris > 0, "{name}");
+        // (MINOR_OFF_FELT: a bound over the figure measured, not a fit)
+        let bound = MINOR_OFF_FELT.iter().find(|r| r.0 == name).unwrap().1;
+        assert!(
+            off * 1000 <= corners * bound,
+            "{name}: {off} of {corners} off the felt ground"
+        );
     }
 }

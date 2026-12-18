@@ -809,9 +809,12 @@ pub(crate) fn build_chunk(
             level_crossing(&mut tiles, t, c);
         }
     }
+    // (the minor roads' strips in a mesh of their own, indexed: the pieces on one terrain
+    // triangle share their corners)
+    let mut minor = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
     for l in &scene.minor {
         if tiles.overlaps(line_box(&l.pts), 4.0) {
-            minor_road(&mut tiles, t, &l.pts);
+            minor_road(&mut minor, t, sh, &ground, &l.pts);
         }
     }
     for (k, tr) in scene.trees.iter().enumerate() {
@@ -832,7 +835,8 @@ pub(crate) fn build_chunk(
     // brightness kept: which mesh a face belongs to)
     static TINT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let tint = *TINT.get_or_init(|| std::env::var("M7_LAYER_TINT").is_ok_and(|v| v.trim() == "1"));
-    for ((_, _, layer), mut b) in tiles.into_layers() {
+    let shared = minor.into_layers().map(|l| (l, true));
+    for (((_, _, layer), mut b), indexed) in tiles.into_layers().map(|l| (l, false)).chain(shared) {
         if b.pos.is_empty() {
             continue;
         }
@@ -867,7 +871,11 @@ pub(crate) fn build_chunk(
             p[2] -= off.z;
         }
         let n = b.pos.len() / 3;
-        out.push((layer, b.build(), n));
+        if indexed {
+            out.push((layer, crate::meshes::indexed(&b, 0..n, None).0, n));
+        } else {
+            out.push((layer, b.build(), n));
+        }
     }
     out
 }
@@ -4192,12 +4200,19 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     }
 }
 
-/// Minor road or track: a 4 m strip laid flush on the ground (drawn only: the wheels feel
-/// the ground under it, which is what it is drawn on). Each segment drawn (`minor_drawn`)
-/// is cut along the model's 2 m ground lattice and its diagonals (`minor_strip`), so that
-/// every piece lies on one of the ground's own triangles, `PAINT_LIFT` over it. A segment
-/// belongs to the chunk its start lies in.
-pub(crate) fn minor_road(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]]) {
+/// Minor road or track: a 4 m strip laid on the terrain as drawn (drawn only: the wheels
+/// feel the ground under it). Each segment drawn (`minor_drawn`) is cut along the model's
+/// 2 m ground lattice and its diagonals (`minor_strip`), so that every piece lies within
+/// one triangle of the terrain mesh, and is laid on that triangle `PAINT_LIFT` over it
+/// (`minor_ground`; on `low`, on the 2 m lattice the coarser terrain is lowered under). A
+/// segment belongs to the chunk its start lies in.
+pub(crate) fn minor_road(
+    tiles: &mut Tiles,
+    t: &SceneTerrain,
+    sh: &Shared,
+    ground: &ChunkGround,
+    pts: &[[f64; 3]],
+) {
     for w in pts.windows(2) {
         let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
         // (the other chunks the line crosses would build the segment only to drop it)
@@ -4205,11 +4220,31 @@ pub(crate) fn minor_road(tiles: &mut Tiles, t: &SceneTerrain, pts: &[[f64; 3]]) 
             continue;
         }
         let bld = tiles.at(a[0], a[1], 2);
-        bld.colour = [0.47, 0.46, 0.45, 1.0];
-        minor_strip(t, a, b, &mut |p| {
-            let [p0, p1, p2] = p.map(|q| v3(q[0], q[1], q[2]));
-            bld.tri(p0, p1, p2, Some((p0 + p1 + p2) / 3.0 - Vec3::Y));
-        });
+        let colour = [0.47, 0.46, 0.45, 1.0];
+        minor_strip(
+            a,
+            b,
+            &|x, z| minor_ground(t, sh, ground, x, z),
+            &mut |p, nrm| {
+                // (`MeshBuilder::tri` facing up, with the normal of the terrain triangle
+                // the piece lies on, the same to the bit for every piece on it:
+                // `build_chunk` shares their corners)
+                let [p0, mut p1, mut p2] = p.map(|q| v3(q[0], q[1], q[2]));
+                let n = (p1 - p0).cross(p2 - p0);
+                if n.length_squared() < 1e-14 {
+                    return;
+                }
+                if n.y < 0.0 {
+                    std::mem::swap(&mut p1, &mut p2);
+                }
+                let nrm = Vec3::new(nrm[0] as f32, nrm[1] as f32, nrm[2] as f32);
+                for q in [p0, p1, p2] {
+                    bld.pos.push(q.into());
+                    bld.nor.push(nrm.into());
+                    bld.col.push(colour);
+                }
+            },
+        );
     }
 }
 
@@ -4228,24 +4263,48 @@ pub(crate) fn minor_drawn(t: &SceneTerrain, a: [f64; 2], b: [f64; 2]) -> bool {
     })
 }
 
+/// The height a minor road's strip is laid at (less its lift): the terrain as drawn, its
+/// triangle at (x, z) (`ChunkGround::surface`). On `low` (`LOW_GEOMETRY`), whose terrain is
+/// drawn coarser and lowered under the 2 m lattice, the lattice of terrain heights itself
+/// (`terrain_y` at its nodes, the high setting's drawn terrain where its pieces are 2 m and
+/// not lowered): never under the low terrain, at most its pieces' drop over it.
+pub(crate) fn minor_ground(
+    t: &SceneTerrain,
+    sh: &Shared,
+    ground: &ChunkGround,
+    x: f64,
+    z: f64,
+) -> f64 {
+    if low_geometry() {
+        on_cell(x, z, m7_scene::terrain::MESH_CELL, |a, b| {
+            ground.lattice_y(t, sh, a, b)
+        })
+        .0
+    } else {
+        ground.surface(t, sh, x, z).0
+    }
+}
+
 /// The 4 m strip of a minor road's segment from `a` to `b` (plan), as triangles in the
 /// world (x, y, z): the strip cut by the lines of the model's ground lattice
 /// (`m7_scene::terrain::MESH_CELL`, 2 m, anchored at world (0, 0)) and each cell's
-/// diagonal from its low corner to its high one (`SceneTerrain::natural`'s split), each
-/// piece's corners at the bare ground (`height_at_bare`) plus `PAINT_LIFT`. Where the
-/// ground is the lattice (open country, most of every track) each piece is planar on one
-/// of its triangles; elsewhere (a road's bank) its corners are on the ground. A plain grid
-/// without the diagonals would leave the strip's pieces folded across the ground's own
-/// triangles, over and under them on slopes.
+/// diagonal from its low corner to its high one (the split of `SceneTerrain::natural` and
+/// of the terrain mesh, whose coarser pieces, 4 to 16 m on the same anchor and split, are
+/// made of whole lattice triangles), each piece's corners at `height` (the drawn
+/// terrain's) plus `PAINT_LIFT`: so each piece lies on one triangle of the terrain mesh,
+/// lifted. A plain grid without the diagonals would leave the strip's pieces folded
+/// across the terrain's triangles, over and under them on slopes. Each triangle comes with
+/// the upward unit normal of the lattice triangle it lies on (from `height` at that
+/// triangle's corners).
 ///
 /// The lift is the road paint's (`PAINT_LIFT`, 12 mm): the same task, a drawn-only face
 /// over a surface it must win against in the depth buffer. The figure has no recorded
 /// basis (assumed; flagged): it is what the paint has held with.
 pub(crate) fn minor_strip(
-    t: &SceneTerrain,
     a: [f64; 2],
     b: [f64; 2],
-    emit: &mut impl FnMut([[f64; 3]; 3]),
+    height: &dyn Fn(f64, f64) -> f64,
+    emit: &mut impl FnMut([[f64; 3]; 3], [f64; 3]),
 ) {
     use m7_scene::terrain::MESH_CELL;
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -4294,13 +4353,39 @@ pub(crate) fn minor_strip(
                 if piece.len() < 3 || minor_area(&piece) < 1e-6 {
                     continue;
                 }
+                // (the lattice triangle's corners, counter-clockwise from above: its normal)
+                let c = if side > 0.0 {
+                    [
+                        [cx, cz],
+                        [cx + MESH_CELL, cz + MESH_CELL],
+                        [cx + MESH_CELL, cz],
+                    ]
+                } else {
+                    [
+                        [cx, cz],
+                        [cx, cz + MESH_CELL],
+                        [cx + MESH_CELL, cz + MESH_CELL],
+                    ]
+                };
+                let c = c.map(|p| [p[0], height(p[0], p[1]), p[1]]);
+                let (e1, e2) = (
+                    [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]],
+                    [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]],
+                );
+                let nrm = [
+                    e1[1] * e2[2] - e1[2] * e2[1],
+                    e1[2] * e2[0] - e1[0] * e2[2],
+                    e1[0] * e2[1] - e1[1] * e2[0],
+                ];
+                let l = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
+                let nrm = nrm.map(|v| v / l);
                 let v: Vec<[f64; 3]> = piece
                     .iter()
-                    .map(|p| [p[0], t.height_at_bare(p[0], p[1]) + PAINT_LIFT, p[1]])
+                    .map(|p| [p[0], height(p[0], p[1]) + PAINT_LIFT, p[1]])
                     .collect();
                 for m in 1..v.len() - 1 {
                     if minor_area(&[piece[0], piece[m], piece[m + 1]]).abs() >= 1e-6 {
-                        emit([v[0], v[m], v[m + 1]]);
+                        emit([v[0], v[m], v[m + 1]], nrm);
                     }
                 }
             }

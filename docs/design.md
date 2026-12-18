@@ -3703,12 +3703,12 @@ reach of the side roads).
       at level crossings are not (*What is left of the old index*, above). The decks'
       entry first gave the narrow decks as 3 m wide: 3.0 m is their half width; they are
       6 m wide (and the girder decks 5.2 m, the street deck 13.0 m, the arch 9.2 m).
-- **Minor roads lie on the ground (`road_view::minor_strip`, stage 2b of *drawn is
-  felt*).** A minor road or track (the scene's `minor` lines: on tusa-cefalu 583 lines,
-  89.8 km, of which 86.3 km drawn; on busa 1 737 lines, 121.6 km, 118.2 km drawn) is drawn
-  as before, a 4 m strip in its own grey, on layer 2, a segment by the chunk its start
-  lies in, and only where the segment keeps 3 m from every road's formation (checked every
-  metre; `minor_drawn`, the old rule, unchanged: 28 834 of 29 994 segments drawn on
+- **Minor roads lie on the terrain as drawn (`road_view::minor_strip`, stage 2b of
+  *drawn is felt*).** A minor road or track (the scene's `minor` lines: on tusa-cefalu 583
+  lines, 89.8 km, of which 86.3 km drawn; on busa 1 737 lines, 121.6 km, 118.2 km drawn) is
+  drawn as before, a 4 m strip in its own grey, on layer 2, a segment by the chunk its
+  start lies in, and only where the segment keeps 3 m from every road's formation (checked
+  every metre; `minor_drawn`, the old rule, unchanged: 28 834 of 29 994 segments drawn on
   tusa-cefalu, 39 498 of 40 614 on busa, `minor_roads_drawn_where_they_were` holds both
   counts and the old test segment by segment). What changed is how it lies. Before, each
   segment was one quad from its four corners at the bare ground plus 12 cm: over the
@@ -3716,67 +3716,124 @@ reach of the side roads).
   into the strip), and on uneven ground its plane cut under the terrain in places (gaps in
   the strip, seen from afar). Now the quad is cut by the lines of the model's 2 m ground
   lattice (`MESH_CELL`, anchored at world (0, 0)) and each cell's diagonal from its low
-  corner to its high one, the split `SceneTerrain::natural` and the terrain mesh use, and
-  each piece's corners stand at the bare ground (`height_at_bare`) plus a lift: so every
-  piece lies on one of the ground's own triangles, wherever the ground is the lattice (open
-  country, nearly every track). A plain 1 m grid without the diagonals broke into slivers
-  on slopes, folded across the ground's triangles (the spike's pictures). The wheels feel
-  the ground as before: nothing was added to the ground set or to `m7-scene`, and the five
-  ride paths step for step as on main.
+  corner to its high one, the split `SceneTerrain::natural` and the terrain mesh use (its
+  coarser pieces, 4 to 16 m on the same anchor and split, are made of whole lattice
+  triangles), and each piece's corners stand on the terrain **as drawn**
+  (`minor_ground`: the terrain mesh's own triangle there, `ChunkGround::surface`, the
+  lattice nodes' heights as the mesh takes them, `terrain_y` less the pieces' drop) plus a
+  lift. So every piece lies on one triangle of the terrain mesh, lifted. A plain 1 m grid
+  without the diagonals broke into slivers on slopes, folded across the terrain's
+  triangles (the spike's pictures). The wheels feel the ground as before: nothing was
+  added to the ground set or to `m7-scene`, and the five ride paths step for step as on
+  main.
+  - *Why the drawn terrain and not the ground.* The first version stood the corners on
+    the bare ground asked from above (`height_at_bare`). That is the deck under a viaduct
+    (the strip climbed from the ground to the deck beside a pier, as a ribbed curtain,
+    18 segments at two places under the coast road's viaduct, about (1583, -263) and
+    (1635, -244), 10 on busa by (3111, -2789)), and where the terrain mesh is not the bare
+    ground (a portal, a cutting) the strip went under the picture (the track over the road
+    tunnel's portal at (-9449, -1537) vanished into the hill; 7 130 corners in 296 cells of
+    10 m on tusa-cefalu, 3 985 in 221 on busa). On the drawn terrain the strip is that
+    terrain's triangle, lifted: never under it, under a viaduct on the ground, at a portal
+    over the hill. **Where the drawn terrain and the felt ground differ** (a road's bank or
+    cutting, a portal, the earth behind walls, kerbs), the strip follows the picture, not
+    what the wheels feel: that difference is the terrain's own, and stage 3's to remove.
+    Counted by `minor_roads_lie_on_the_ground` (corners more than 2 cm off the felt level
+    at their own height, `level_height` at roughness 0, less the lift): 13 615 of 1 997 904
+    on tusa-cefalu (0.68 %, bound 0.8 %) in 522 cells of 10 m, 49 422 of 2 754 462 on busa
+    (1.79 %, bound 2 %) in 1 071 cells. The ten worst on tusa-cefalu: the track over the
+    road tunnel's portal at (-9449, -1541) and (-9449, -1537) (-3.13 m, +2.97 m: the
+    drawn hill over the bore against the felt ground), a retaining wall's foot at
+    (-9657, -1527) (-2.91 m), terraces' earth behind walls at (9348, 1258), (9350, 1262),
+    (8410, 1546), (8424, 1546) (-2.4 to -2.9 m: the earth felt, not drawn), retaining
+    walls' earth at (2054, -149), (-9692, -1410), (2482, 330) (-2.0 to -2.9 m). On busa:
+    a track over a tunnel's bore at (-375, -305) (+19.96 m: the drawn hill over the bore,
+    the felt level the ground under it), and nine corners by retaining walls with earth
+    behind them beside roads at (4092 to 4096, -3556 to -3580) and (-318 to -322, -1000 to
+    -1031) (-4.9 to -7.1 m: the earth felt, not drawn).
+  - *Where the rule is not exact* (scratch measurement, every corner of the strip as
+    built against the top of the terrain mesh as built in its chunk, both scenes, `high`):
+    none under it by more than 1 mm and none over it by more than 5 cm, except where a
+    village street's retaining wall cuts the terrain's triangles along its line
+    (`wall_cut_tri`) under a strip: on tusa-cefalu one place, (8334, 1164), 11 corners
+    under by up to 0.10 m and 24 over by up to 0.28 m; on busa 251 corners under by up to
+    0.70 m in 9 cells at four places, (-38 to -52, -281 to -284), (-117 to -121, -307 to
+    -311), (-274, -440) and (-128, -1314). The strip there lies on the uncut triangle; the
+    cut parts stand above or below it. Not worked round (a strip cut along the wall's line
+    would be a special case; the decided follow-up below removes it). 19 more corners on
+    tusa-cefalu stand 1.0 to 1.1 mm under: the f32 rounding of world positions past 9 km.
+  - *On `low`* the terrain is drawn coarser and lowered under the lattice; the strip keeps
+    the lattice's heights there (`terrain_y` at the 2 m nodes, no drop), as the first
+    version did: it is never under the low terrain (19 corners by more than 1 mm on
+    tusa-cefalu and 246 on busa, at the wall cuts above and by f32 rounding), and 76 % of
+    its corners stand more than 5 cm over it (tusa-cefalu; busa 74 %), by up to 1.5 m
+    where the pieces' drop is largest. Following the low terrain instead put it under that
+    terrain at 1.1 % of its corners, by up to 1.4 m along the borders of pieces of
+    different resolution (measured, not kept).
   - *The lift* is the road paint's, `PAINT_LIFT`, 12 mm: the same task, a drawn-only
     face over a surface it must win against in the depth buffer. The figure has no
     recorded basis (assumed; flagged): it is what the paint has held with. No depth
     fighting was seen in pictures from 200 and 400 m, at grazing angles, on `high` and
     `low` (still pictures; a moving run was not looked at).
   - *Checked* (`minor_roads_lie_on_the_ground`, both scenes, a terrain of its own at
-    roughness 0): every corner of the strip as drawn lies on the bare ground plus the lift
-    within 1 mm (the worst 0.06 mm on tusa-cefalu, 0.08 mm on busa, the f32 rounding of
-    the world coordinates allowed for), every triangle lies within one lattice triangle,
-    and the mesh has the strip's triangles (less 13 of 665 968 on tusa-cefalu and 24 of
-    918 154 on busa that are degenerate in f32 and dropped by `MeshBuilder::tri`).
+    roughness 0): every corner of the strip as drawn lies on the drawn terrain
+    (`drawn_surface`, the terrain mesh's own height function) plus the lift within 1 mm
+    (the worst 0.06 mm on tusa-cefalu, 0.05 mm on busa, the f32 rounding of the world
+    coordinates allowed for), every triangle lies within one lattice triangle, and the
+    mesh has the strip's triangles (less 12 of 665 968 on tusa-cefalu and 23 of 918 154 on
+    busa that are degenerate in f32 and dropped).
   - *The survey's row* (`drawn_against_felt_survey`, "minor roads and the rest of layers
-    2, 6, 17 off the track", 192 chunks along the route): before, 10 595 of 861 750
-    points within 2 cm of the felt level (1.2 %; 723 853 between 10 and 50 cm over it);
-    now 882 145 of 890 987 (99.0 %), the lift counted inside the 2 cm as the crossings'
-    rails' is. Of the rest, 7 185 stand 2 cm or more over the felt level and 1 657 under
-    it. On the strip's own corners over both scenes, the only ones more than 2 cm off the
-    felt level are where the felt level is over the bare ground the strip is drawn on
-    (2 697 corners on tusa-cefalu, 38 798 on busa): the earth behind walls and the other
-    parts of the ground set where a track runs onto them. The row also holds other drawn
-    things of those layers more than 8 m from the track (its worst over, +3.26 m at
-    (10579, 1422), is a station's platform past the row's 90 m radius, as on main).
-  - *Against the drawn terrain* (scratch measurement, every corner of the strip against
-    the top of the chunk's terrain mesh under it, both scenes). Full geometry: on
-    tusa-cefalu 1 976 564 of 1 997 904 corners stand 0 to 2 cm over it, 3 907 (0.20 %) more
-    than 5 cm, 1 936 more than 10 cm; busa 22 077 (0.80 %) more than 5 cm. The worst,
-    18.3 m at (1658, -235), is a track that passes under the coast road's viaduct there:
-    `height_at_bare`, asked from above, gives the deck, so the strip climbs from the
-    ground to the deck beside a pier, as a ribbed curtain where the old strip made one
-    slanted slab (18 segments at two places under that viaduct, about (1583, -263) and
-    (1635, -244); on busa 10 segments by (3111, -2789)). Open: drawing the strip on
-    `ground_at` (the ground without decks, what the terrain mesh shows and what a car
-    under the deck feels) would put it on the ground there. **Under the terrain** (by more
-    than 1 mm): 7 130 corners on tusa-cefalu in 296 cells of 10 m, 213 of those cells by
-    less than 5 cm; the worst 2.96 m at (-9449, -1537), where a track crosses over a road
-    tunnel's portal; busa 3 985 corners in 221 cells, the worst 4.58 m at (4043, -4145),
-    beside a tunnel's bore. Where the bare ground is not the lattice (a road's bank or
-    cutting, a portal), the terrain mesh is drawn from the ground at the lattice's nodes
-    and the strip from the ground at its own corners, and the two part. Not worked round:
-    the old strip was under the terrain at 63 379 of its 1.83 million sample points (every
-    0.5 m) in 2 414 such cells on tusa-cefalu (70 960 in 2 129 on busa). On `low` the
-    terrain is drawn coarser and lowered under the lattice: 78 % of the corners stand more
-    than 5 cm over it (as the old strip did, by its 12 cm), 4 397 under it on tusa-cefalu.
-  - *Cost.* 7.7 drawn triangles a metre of minor road against 0.67 (tusa-cefalu 665 955
-    triangles against 57 668, 2.0 million vertices against 173 000; busa 918 130 against
-    78 996). Over the 235 chunks of tusa-cefalu that hold a minor road, the chunks' drawn
-    triangles go from 18.48 to 19.08 million (+3.3 %); the chunk that gained most,
-    (-43, -4) with 646 segments, from 91 578 to 105 218 (+15 %). Chunk meshes are
-    unindexed, 40 bytes a vertex: about 73 MB more on the GPU were all 235 chunks built,
-    1.6 MB more in that chunk. Building those chunks took 8.86 s against 9.00 s (the
-    lower of two runs each, alternated with main), the median chunk 20.4 ms against
-    21.0 ms, the slowest (27, 4) 261 ms both, (-43, -4) 112 ms against 119 ms; a chunk
-    now builds only the segments that start in it (the others were built and dropped
-    before). The frame rate was not measured.
+    2, 6, 17 off the track", 192 chunks along the route): on main 10 595 of 861 750 points
+    within 2 cm of the felt level (1.2 %; 723 853 between 10 and 50 cm over it); with the
+    strip on the bare ground (the first version) 882 145 of 890 987 (99.0 %); now, on the
+    drawn terrain, 877 219 of 894 437 (98.1 %), the lift counted inside the 2 cm as the
+    crossings' rails' is. Of the rest, 13 012 stand 2 cm or more over the felt level
+    (465 by 10 to 50 cm, 9 by more) and 4 206 under it (44 by more than 50 cm, the worst
+    -1.52 m at (2052, -148), a retaining wall's earth). The row lost to the first version
+    where the drawn terrain is under the felt ground (the earth behind walls, banks) and
+    gained 3 450 points where the strip now shows over terrain that hid it. The roads' row
+    has 148 points more than on main (1 508 952 against 1 508 804; the first version had
+    120 fewer): all under the coast road's viaduct at (1570 to 1649, -276 to -240), where
+    the old strip, its corners on the deck, stood over the deck's asphalt at 151 of the
+    survey's points (traced, scratch: the strip over a road's mesh at 1 295 points on
+    main's strip, 1 144 now, every difference in those five cells). The row also holds
+    other drawn things of those layers more than 8 m from the track (its worst over,
+    +3.26 m at (10579, 1422), is a station's platform past the row's 90 m radius, as on
+    main).
+  - *Cost.* 7.7 drawn triangles a metre of minor road against 0.67: the strip itself is
+    11.5 times as many triangles as before (tusa-cefalu 665 956 against 57 668; busa
+    918 131 against 78 996). Against everything the chunks draw it is small: over the 235
+    chunks of tusa-cefalu that hold a minor road, their drawn triangles go from 18.48 to
+    19.08 million (+3.3 %); the chunk that gained most, (-43, -4) with 646 segments, from
+    91 578 to 105 218 (+15 %). The strip's mesh is indexed (`build_chunk` builds it
+    apart and shares a corner between the pieces on one terrain triangle, which carry
+    that triangle's normal, `meshes::indexed`; `stream::merge_groups` merges an indexed
+    mesh only with indexed ones, one more mesh per chunk that has minor roads): 1 283 916
+    vertices against 1 997 868 unindexed on tusa-cefalu (59.3 MB with 4-byte indices
+    against 79.9 MB at 40 bytes a vertex; 57 700 triangles of the old strip were 6.9 MB),
+    1 755 138 against 2 754 393 on busa (81.2 MB against 110.2 MB); in the chunk with the
+    most, (-43, -4), 28 676 against 44 796 vertices, 1.33 MB against 1.79 MB. The
+    pieces' own normals, each worked out from its corners, share nothing (5 % of corners:
+    more bytes with the indices than without), and sharing a corner by position alone
+    (510 705 vertices) would smooth the shading across the terrain's triangles: neither
+    was kept. Pictures from fixed cameras with and without the sharing differ by at most
+    2 of 255 in any channel (the viaduct, busa from afar, the busa village), 82 pixels of
+    1.44 million by more than 8 at the wall-cut place (8334, 1164). Building the chunks
+    (the first version, unindexed): 8.86 s against 9.00 s over those 235 chunks (the lower
+    of two runs each, alternated with main), the median chunk 20.4 ms against 21.0 ms, the
+    slowest (27, 4) 261 ms both, (-43, -4) 112 ms against 119 ms; a chunk now builds only
+    the segments that start in it (the others were built and dropped before). The frame
+    rate was not measured.
+  - *Decided follow-up (the owner, 2026-12-18): the baker grades minor roads into the
+    ground at the next rebake*, not with a rebake of its own: the ground levelled across
+    the road's width, as for the roads' formations. Then the strip goes back to about one
+    quad per segment (about 0.7 triangles a metre), on ground that is flat across it. The
+    clipped strip of this stage is the interim. Consequences: the ride on minor roads
+    changes then (the ground under the wheels is the graded one; the five ride paths are
+    recorded again with the owner's word); side banks or cuttings where a track runs
+    across a steep hillside are new baker work of unknown size; the wall-cut places and
+    the gaps to the felt ground listed above are to be looked at again on the graded
+    ground.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
