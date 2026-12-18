@@ -49,6 +49,9 @@ const MU_CAR: f64 = 0.3;
 /// side load (a bumper on the flank, a car over a lying cone) folds it sooner. The
 /// figure spans 330-2900 N over those estimates' ranges.
 const F_FOLD: f64 = 819.0;
+/// The cone's wall thickness [m] (the estimate `F_FOLD` is figured with).
+#[cfg(test)]
+const WALL: f64 = 0.003;
 
 #[derive(Clone, Debug)]
 pub struct Cone {
@@ -299,10 +302,69 @@ impl Cone {
         }
     }
 
+    /// How far the cone sits inside the car's outline beyond what its wall could fold
+    /// (`fold_room`) at its deepest contact now [m]: overlap no crushing accounts for (a
+    /// measure for the tests: `sim::tests::cone_hit_square_figures`).
+    #[cfg(test)]
+    pub(crate) fn overlap_past_fold(&self, car: &CarKin) -> f64 {
+        let base = self.base_position();
+        let points = sample_points().map(|p_b| base + self.q * p_b);
+        car_touches(car, base, self.q, &points)
+            .iter()
+            .max_by(|a, b| a.depth.total_cmp(&b.depth))
+            .map_or(0.0, |t| {
+                (t.depth - fold_room(base, self.q * Vector3::y(), t)).max(0.0)
+            })
+    }
+
     /// At rest: asleep, or moving negligibly.
     pub fn at_rest(&self) -> bool {
         self.asleep || (self.v.norm() < 0.05 && self.w.norm() < 0.2)
     }
+}
+
+/// How far the cone's wall could fold in at `touch` [m] (base centre `base`, unit axis
+/// `u`, world): the cone's depth along the push from where the push meets its undeformed
+/// surface (the chord of the solid cone along the contact normal), less the two walls
+/// folded onto each other (`WALL` each). Pushed square at 0.3 m up, 0.13 m; pressed down
+/// from the tip, 0.49 m. The heavy base is taken as folding with the shell (assumed),
+/// which gives more room near the ground, not less. (The model does not stop the fold
+/// there: `F_FOLD` holds the load whatever the fold; the tests measure what passes it.)
+#[cfg(test)]
+fn fold_room(base: Vector3<f64>, u: Vector3<f64>, touch: &Touch) -> f64 {
+    let inside = |t: f64| {
+        let w = touch.surface + touch.normal * t - base;
+        let a = w.dot(&u);
+        let rho = (w - u * a).norm();
+        (-1e-3..=CONE_HEIGHT + 1e-3).contains(&a)
+            && rho <= CONE_BASE * (1.0 - a / CONE_HEIGHT) + 1e-3
+    };
+    // March along the push in 2 mm steps (the cone is convex: one stretch inside), then
+    // halve the last step to well under a millimetre.
+    const STEP: f64 = 0.002;
+    let mut last_in = None;
+    let mut t = 0.0;
+    while t <= 2.0 * CONE_HEIGHT {
+        if inside(t) {
+            last_in = Some(t);
+        } else if last_in.is_some() {
+            break;
+        }
+        t += STEP;
+    }
+    let Some(mut lo) = last_in else {
+        return 0.0;
+    };
+    let mut hi = lo + STEP;
+    for _ in 0..12 {
+        let mid = 0.5 * (lo + hi);
+        if inside(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo - 2.0 * WALL).max(0.0)
 }
 
 /// One contact between the cone and the car: where it acts (world, on the cone), the
@@ -311,6 +373,11 @@ struct Touch {
     point: Vector3<f64>,
     normal: Vector3<f64>,
     depth: f64,
+    /// Where the push meets the cone's undeformed surface (world): the cone's own point
+    /// for a rim point or the tip in a piece, the flank behind the car's edge for an edge
+    /// (for the tests' measure of an overlap no folding explains, `fold_room`).
+    #[cfg(test)]
+    surface: Vector3<f64>,
 }
 
 /// The contacts of the cone (base centre `base`, attitude `q`, sample `points` in world)
@@ -342,10 +409,17 @@ fn car_touches(
     }
     let u = inv.rotation * (q * Vector3::y());
     let pts = points.map(|p| inv.transform_point(&Point3::from(p)).coords);
-    let to_world = |p: Vector3<f64>, n: Vector3<f64>, depth: f64| Touch {
+    // (`edge`: `p` is the car's edge inside the cone, the flank `depth` behind it along
+    // the push; otherwise `p` is the cone's own point.)
+    let to_world = |p: Vector3<f64>, n: Vector3<f64>, depth: f64, _edge: bool| Touch {
         point: car.pose.transform_point(&Point3::from(p)).coords,
         normal: car.pose.rotation * n,
         depth,
+        #[cfg(test)]
+        surface: car
+            .pose
+            .transform_point(&Point3::from(if _edge { p - n * depth } else { p }))
+            .coords,
     };
     let x_front = car.shape.pieces[1].1.max(car.shape.pieces[2].1);
     for (piece, &(y_lo, y_hi)) in car.shape.pieces.iter().zip(car.shape.piece_y.iter()) {
@@ -372,7 +446,7 @@ fn car_touches(
                 let (depth, n) = faces
                     .into_iter()
                     .fold(faces[0], |a, f| if f.0 < a.0 { f } else { a });
-                out.push(to_world(*p, n, depth));
+                out.push(to_world(*p, n, depth, false));
             }
         }
         // The lower edges against the flank: the deepest point of each, the deepest edge.
@@ -401,7 +475,7 @@ fn car_touches(
             }
         }
         if let Some((depth, p, n)) = best {
-            out.push(to_world(p, n, depth));
+            out.push(to_world(p, n, depth, true));
         }
     }
     out

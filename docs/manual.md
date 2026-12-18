@@ -704,7 +704,8 @@ The name belongs to the run and to any best it sets. The last one is kept in `dr
 (see [Where your files live](#where-your-files-live)).
 
 Then the place's cones rise out of the ground and fade in over a second (see below), and
-the run is armed: the readout says **go**.
+the run is armed: the readout says **NAME: go when ready** in the Test Yard and **NAME:
+cross the line to start** on the Scrub Loop, with your name (a dash when there is none).
 
 - **The Test Yard** runs from the start box: the clock starts as you leave it, and stops
   when you stand still for a second backed into the parking gap.
@@ -762,18 +763,20 @@ penalty carries a **CLEAN RUN** badge. Below it the verdict:
 - otherwise how far off this car's best it was, and the record.
 
 A run with a station or challenge missed whole says **NO TIME** and the number of them
-instead of a verdict. The card goes when you drive off (faster than walking pace), or
-after 20 s, and stays put while the game is paused. Verdicts compare what the clock shows,
+instead of a verdict. The card goes when you drive off (faster than walking pace), go
+back to the start, change car, or after 20 s, and stays put while the game is paused. Verdicts compare what the clock shows,
 to the tenth: a run that only ties the best is not a new best.
 
 **The Scrub Loop's laps.** While driving, the readout shows the lap number, the lap's
 clock and a live gap to the best lap of this visit at the same point of the lap, read at
 each station and gate (`−0.6 s`, green when ahead, orange when behind). Nothing sits in
-the middle of the screen. After each lap a small **lap card** stays at the top for about
-4 s while the next lap runs: the lap's total, its driving time and penalties, and **BEST
+the middle of the screen. After each lap a small **lap card** stays at the top, left of
+the readout, for about 4 s while the next lap runs (on a screen too narrow for it, under
+the readout): the lap's total, its driving time and penalties, and **BEST
 LAP** (of this visit), **NEW BEST** (this car's) or **NEW LOOP RECORD**, with the gain. A
-list on the right shows the last 8 laps of this visit, their totals, the best starred (a
-best from an earlier visit is pinned at the top). When you stand still for 3 s with laps
+list on the right shows the last 8 laps of this visit, their totals, the best starred (when
+this visit's best lap is older than the last 8, it heads the list in place of the oldest of
+them, so the best is always in it). When you stand still for 3 s with laps
 done, or leave the loop or restart, a **summary** shows once: the laps, the best lap, the
 average, the penalties by kind and seconds, this car's best and the record. It comes
 again only after new laps.
@@ -794,8 +797,8 @@ back. The restart puts them back at once. The lot's training cones are always th
 cone knocked over anywhere stays where it lands, in its own place: it is not carried back
 to the lot's wall.
 
-- **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
-  as they lie); a cone already down then is not counted.
+- **Cones** stand up again when a run or a lap starts (those within 5 m of the car's centre
+  stay as they lie, so none is stood up under or against the car); a cone already down then is not counted.
 - Off the edge of the place, into the lot or onto the other place's ground, a run under
   way goes on for 10 s (run wide and come back); after that it ends. A run not yet under
   way gives way at once to the place the car is in. Pausing holds the clock; a replay
@@ -839,7 +842,7 @@ at once with a message saying what it takes, rather than starting somewhere else
   the gear in its centre.
 - Top centre on the Scrub Loop and in the Test Yard: the timed run (place, the clock as a
   total, the penalty counts, the next station, the car's best and the record, or how to
-  start; the penalty pop-ups float under it, and on the loop the lap card; the loop's lap
+  start; the penalty pop-ups float under it, and on the loop the lap card beside it; the loop's lap
   list is on the right; see [Timed runs](#timed-runs)). Nothing sits in the middle of the
   screen while you drive; the Test Yard's finish card, with the car stopped, may.
 - Top centre on the city car: its gear change in progress, a refused change, or the

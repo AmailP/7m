@@ -10,8 +10,8 @@
 //! Held outside the physics: it reads the car and the cones and never writes them, except
 //! on the restart key (which puts the car at the run's start and stands the cones up, as
 //! the back-to-start key does), at a lap's or run's start (the cones up again) and when
-//! a place's cones come out or go (`sync_cones`). The clock is sim time, so it holds still while paused or
-//! replaying, and a rewind cannot leave a run with a wrong time.
+//! a place's cones come out or go (`sync_cones`). The clock is sim time, so it holds still
+//! while paused or replaying, and a rewind cannot leave a run with a wrong time.
 
 use crate::courses::{self, Course, Entrant, Event, Obs, Penalty, Phase, Place, Run};
 use crate::laps::{Lap, Session};
@@ -324,20 +324,17 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
         .then(|| runs.courses[*k].place)
 }
 
-/// Arms the run under `name` (the prompt's answer; `None`: no name). False, and nothing
-/// changed, without a run in `Ready` or `Armed`. A name given becomes `last_name`.
+/// Arms the run under `name` (`None`: no name). False, and nothing changed, without a run
+/// in `Ready` or `Armed`. The last name is not touched: that is the prompt's (`answer`).
 pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
     let Some((_, run)) = runs.run.as_mut() else {
         return false;
     };
-    if !run.arm(Entrant { name: name.clone() }) {
+    if !run.arm(Entrant { name }) {
         return false;
     }
     // A start: the cards of the run before go.
     runs.hud.push(HudEvent::Clear);
-    if name.is_some() {
-        runs.last_name = name;
-    }
     true
 }
 
@@ -439,6 +436,11 @@ fn advance(runs: &mut Runs, sim: &mut crate::sim::Sim, o: Obs, jumped: bool) {
         .run
         .as_ref()
         .is_some_and(|r| r.1.phase == Phase::Running);
+    if jumped {
+        // Back to the start, a reset or a new car: the cards showing (a yard finish card
+        // up to 20 s) go at once, before any summary this queues, which then shows.
+        runs.hud.push(HudEvent::Clear);
+    }
     if let Some(next) = follow(here, now, busy, jumped, &mut runs.out_since, o.t) {
         // The run is left (out of its place too long, a teleport, a reset, a new car):
         // the visit's laps are summed up.
@@ -947,7 +949,7 @@ mod tests {
         let (p, yaw) = y.start("yard").unwrap();
         sim.teleport(p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        assert!(arm(&mut r, Some("Anna".into())));
+        assert!(answer(&mut r, Some("Anna".into())));
         assert_eq!(r.last_name.as_deref(), Some("Anna"));
         // Under way, somewhere else in the yard, a cone down.
         let (p2, yaw2) = y.start("yard-slalom").unwrap();
@@ -1871,6 +1873,35 @@ mod tests {
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert!(r.run.is_none(), "in the lot");
-        assert_eq!(count(&r, |e| matches!(e, HudEvent::Summary(_))), 1);
+        // The cards showing go first, then the summary shows.
+        assert!(
+            matches!(&r.hud[..], [HudEvent::Clear, HudEvent::Summary(_)]),
+            "{:?}",
+            r.hud
+        );
+    }
+
+    /// Back to the start, or a new car, after the yard's finish: its card goes at once,
+    /// not after its 20 s over the car standing somewhere else.
+    #[test]
+    fn a_jump_clears_the_finish_card() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(p, yaw);
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        r.hud.push(HudEvent::Finish(Vec::new()));
+        sim.reset_to_start();
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);
+        // A new car where it stands: the same.
+        r.hud.clear();
+        r.hud.push(HudEvent::Finish(Vec::new()));
+        sim.set_car(crate::cars::CarKind::CityCar);
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);
     }
 }

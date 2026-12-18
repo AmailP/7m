@@ -1,7 +1,7 @@
 //! `--results-demo WHICH` (tool runs, for pictures): fills the run state so a screenshot
 //! shows the run HUD in one of its states without driving a run: the yard's finish card
-//! in its four verdicts, a run under way with its pop-ups, the loop with its lap card,
-//! lap list and gap, the visit's summary, and the name prompt. The cards and the session
+//! in its four verdicts, a run under way with its pop-ups, the loop with its lap card and
+//! lap list, the visit's summary, and the name prompt. The cards and the session
 //! are made by the same code a real run goes through (`course_run::take_events`,
 //! `end_visit`), from invented times; nothing is saved (tool runs never persist). The
 //! ages are pinned (`RunHud::pinned`) so every card is shown whole.
@@ -24,7 +24,8 @@ pub enum Demo {
     YardNoTime,
     /// The yard, a run under way with penalties and their pop-ups.
     YardRunning,
-    /// The loop, the sixth lap under way: lap card, lap list, gap, a pop-up.
+    /// The loop, the sixth lap just begun: the fifth's lap card, the lap list, the
+    /// pop-up of a cone the fifth knocked just before the line.
     Loop,
     /// The loop, the visit's summary.
     Summary,
@@ -194,15 +195,16 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                 missed: 0,
                 over: 0,
             };
-            // Five laps: the second with a cone down, the fourth the visit's best.
+            // Five laps: the second with a cone down; the fifth, a cone down too, the
+            // visit's best (61.2 s with its 2 s, against the fourth's 61.8 s).
             let laps = [
                 (63.4, Counts::default()),
                 (59.9, cone),
                 (62.5, Counts::default()),
-                (61.2, Counts::default()),
                 (61.8, Counts::default()),
+                (59.2, cone),
             ];
-            let mut fourth = None;
+            let mut card = None;
             for (i, (time, counts)) in laps.into_iter().enumerate() {
                 let total = time + counts.seconds();
                 runs.run.as_mut().unwrap().1.last_splits =
@@ -214,8 +216,8 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                     counts,
                 };
                 course_run::take_events(runs, vec![finished, Event::Started], car);
-                if i == 3 {
-                    fourth = runs.hud.pop();
+                if i == 4 {
+                    card = runs.hud.pop();
                 }
             }
             runs.hud.clear();
@@ -223,17 +225,16 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                 // (The visit left; the run is the place's as it stands, not held.)
                 course_run::end_visit(runs);
             } else {
-                // The sixth lap: a cone down just now, 0.6 s up on the best lap at the
-                // second split.
-                runs.hud.extend(fourth);
+                // The sixth lap just begun (the lap card lives `LAP_CARD_S`): the fifth's
+                // card up, and the pop-up of its cone, knocked just before the line (the
+                // pop-up pinned 0.4 s old). No split yet: no gap.
+                runs.hud.extend(card);
                 runs.hud.push(HudEvent::Penalty(Penalty::Cone));
-                let best = runs.session.as_ref().unwrap().laps[3].splits.clone();
                 let run = &mut runs.run.as_mut().unwrap().1;
                 run.phase = Phase::Running;
-                (run.lap, run.cones_hit, run.step) = (5, 1, 2);
+                (run.lap, run.cones_hit, run.step) = (5, 0, 0);
                 run.splits = vec![None; n];
-                run.splits[1] = best[1].map(|t| t - 0.6);
-                elapsed = 23.4;
+                elapsed = 0.3;
             }
         }
     }
@@ -376,20 +377,24 @@ mod tests {
             (ro.clock.as_str(), ro.counts.as_str()),
             ("1:06.4", "cones 2 · gates 1")
         );
-        // The loop: five laps, lap 4 the best and on the card, a pop-up, the gap.
+        // The loop: five laps, the sixth just begun; the fifth the best and on the card
+        // (the lap just finished), its cone's pop-up.
         let (r, s) = staged(Demo::Loop);
         let session = r.session.as_ref().unwrap();
         assert_eq!(session.laps.len(), 5);
-        assert_eq!(session.best().unwrap().n, 4);
+        assert_eq!(session.best().unwrap().n, 5);
         let [HudEvent::Lap(card), HudEvent::Penalty(Penalty::Cone)] = &s.events[..] else {
             panic!("{:?}", s.events)
         };
-        assert_eq!(lefts(card), vec!["LAP 4", "driving 1:01.2", "BEST LAP"]);
-        assert_eq!(card[2].right_at(1.0), "−0.7 s");
+        assert_eq!(
+            lefts(card),
+            vec!["LAP 5", "driving 0:59.2 · cones 1 +2 s", "BEST LAP"]
+        );
+        assert_eq!(card[2].right_at(1.0), "−0.6 s");
         let ro = course_run::readout(&r, "city-car", None, false).unwrap();
         assert_eq!(ro.lap, Some(6));
-        assert!((ro.gap.unwrap() + 0.6).abs() < 1e-9);
-        assert_eq!(ro.counts, "cones 1");
+        assert!(s.elapsed < crate::run_hud::LAP_CARD_S, "the card still up");
+        assert_eq!((ro.gap, ro.counts.as_str()), (None, ""));
         // The summary: the visit ended, its card.
         let (r, s) = staged(Demo::Summary);
         assert!(r.session.is_none());

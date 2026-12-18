@@ -136,7 +136,7 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
 ![A Test Yard run's finish card: driving time, penalties, total and the verdict](docs/img/run-results.png)
 
-![Laps on the Scrub Loop: the lap card at the top, this visit's laps on the right](docs/img/laps.png)
+![Laps on the Scrub Loop: the lap card beside the readout, this visit's laps on the right](docs/img/laps.png)
 
 ![The hatchback 4x4 before the Scrub Loop's hill, the 40 % crest and the ruts beyond](docs/img/scrub-loop.png)
 

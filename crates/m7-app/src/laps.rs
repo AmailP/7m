@@ -1,7 +1,7 @@
 //! A visit to the loop as a list of laps: splits, the live gap, the lap list and the
 //! summary. Pure data; the HUD draws it.
 
-use crate::courses::{Counts, Place};
+use crate::courses::{tenths, Counts, Place};
 
 /// How many of a visit's last laps the list on the right shows (design choice: fits the
 /// right edge beside the readout without reaching the middle of the picture).
@@ -71,11 +71,12 @@ impl Session {
         self.laps.push(lap);
     }
 
-    /// Index of the best timed lap: the lowest total, the first on a tie.
+    /// Index of the best timed lap: the lowest total in tenths, as the clock shows it, the
+    /// first on a tie.
     fn best_index(&self) -> Option<usize> {
         let mut at: Option<usize> = None;
         for (i, l) in self.laps.iter().enumerate() {
-            if l.timed() && at.is_none_or(|b| l.total() < self.laps[b].total()) {
+            if l.timed() && at.is_none_or(|b| tenths(l.total()) < tenths(self.laps[b].total())) {
                 at = Some(i);
             }
         }
@@ -235,6 +236,11 @@ mod tests {
         s.push(lap(1, 60.0, 0, vec![]));
         s.push(lap(2, 60.0, 0, vec![]));
         assert_eq!(s.best().unwrap().n, 1);
+        // A tie as the clock shows it (both read 1:00.0): still the first.
+        s.push(lap(3, 59.96, 0, vec![]));
+        assert_eq!(s.best().unwrap().n, 1);
+        s.push(lap(4, 59.9, 0, vec![]));
+        assert_eq!(s.best().unwrap().n, 4);
     }
 
     #[test]

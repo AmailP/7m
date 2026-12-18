@@ -318,6 +318,19 @@ struct ConeLook {
 }
 
 impl ConeLook {
+    /// Where the loop's and the yard's cones begin in the sim's list: the courses' own
+    /// offsets (`courses::courses`, which places them after the lot's), in `update_cones`'
+    /// order of places.
+    fn first(lot_cones: usize) -> [usize; 2] {
+        let cs = crate::courses::courses(lot_cones);
+        [crate::courses::Place::Circuit, crate::courses::Place::Yard].map(|p| {
+            cs.iter()
+                .find(|c| c.place == p)
+                .expect("a course for each place")
+                .cone_offset
+        })
+    }
+
     /// A challenge cone's place (0 the loop, 1 the yard) and how far along its place's
     /// list it is (0..1); `None` for a lot cone.
     fn place(&self, i: usize) -> Option<(usize, f32)> {
@@ -1298,10 +1311,7 @@ fn spawn_lot(
                 ..default()
             })
         }),
-        first: [
-            layout.lot_cones,
-            layout.lot_cones + circuit::Circuit::shared().cones.len(),
-        ],
+        first: ConeLook::first(layout.lot_cones),
         end: sim.cones.len(),
     };
     for (i, c) in sim.cones.iter().enumerate() {
@@ -1591,6 +1601,33 @@ fn update_start_marks(
 mod tests {
     use super::*;
     use bevy::ecs::system::SystemState;
+
+    /// The drawing's split of the cone list is the courses': each place's first cone
+    /// stands on that course's first spot, and the yard's last is the sim's last.
+    #[test]
+    fn the_cone_look_splits_the_list_as_the_courses_do() {
+        let sim = crate::sim::Sim::new();
+        let first = ConeLook::first(sim.layout.lot_cones);
+        let cs = crate::courses::courses(sim.layout.lot_cones);
+        assert_eq!(first[0], sim.layout.lot_cones, "the loop's after the lot's");
+        for (k, p) in [crate::courses::Place::Circuit, crate::courses::Place::Yard]
+            .into_iter()
+            .enumerate()
+        {
+            let c = cs.iter().find(|c| c.place == p).unwrap();
+            let at = sim.cones[first[k]].base_position();
+            assert!(
+                (at.x - c.cones[0][0]).abs() < 1e-6 && (at.z - c.cones[0][1]).abs() < 1e-6,
+                "{p:?}: {at:?} against {:?}",
+                c.cones[0]
+            );
+        }
+        let yard = cs
+            .iter()
+            .find(|c| c.place == crate::courses::Place::Yard)
+            .unwrap();
+        assert_eq!(first[1] + yard.cones.len(), sim.cones.len());
+    }
 
     /// A challenge cone comes up from its own height under the ground to its spot, the
     /// last of its place later than the first, with a hop of a few centimetres at most.

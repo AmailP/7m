@@ -924,7 +924,8 @@ impl Bests {
             .unwrap_or_default()
     }
 
-    /// The place's record: the car and its row with the lowest total; on equal totals the
+    /// The place's record: the car and its row with the lowest total in tenths, as the clock
+    /// shows it; on equal totals the
     /// earlier date (a row without one last), then the car key. Rows with no time are not
     /// in it.
     pub fn record(&self, place: Place) -> Option<(String, Best)> {
@@ -932,7 +933,9 @@ impl Bests {
             .iter()
             .filter(|((p, _), b)| p == place.key() && b.total.is_some())
             .min_by(|((_, ca), a), ((_, cb), b)| {
-                let t = a.total.unwrap().total_cmp(&b.total.unwrap());
+                // At the clock's precision, as the verdict compares: a tie in tenths goes
+                // to the earlier date, so a run that reads the same takes no record.
+                let t = tenths(a.total.unwrap()).cmp(&tenths(b.total.unwrap()));
                 let d = match (&a.date, &b.date) {
                     (Some(x), Some(y)) => x.cmp(y),
                     (Some(_), None) => std::cmp::Ordering::Less,
@@ -956,7 +959,7 @@ impl Bests {
     }
 
     /// Records a finished lap or run: a best only with no station or challenge missed
-    /// whole and a total below the old one, and then the whole run's row (total, driving
+    /// whole and a total below the old one in tenths (a tie keeps the holder), and then the whole run's row (total, driving
     /// time, penalties, name, date) is the new one's; the furthest station as reached.
     /// Whether it changed anything.
     pub fn note_finish(&mut self, place: Place, car: &str, f: &Finish, reached: usize) -> bool {
@@ -966,7 +969,9 @@ impl Bests {
             .or_default();
         let old = e.clone();
         let total = f.total();
-        if f.skipped == 0 && e.total.is_none_or(|b| total < b) {
+        // Faster at the clock's precision (`tenths`, as `results::verdict` compares): a run
+        // that reads the same as the best is a tie and leaves the holder's row as it is.
+        if f.skipped == 0 && e.total.is_none_or(|b| tenths(total) < tenths(b)) {
             *e = Best {
                 total: Some(total),
                 driving: Some(f.driving),
@@ -1009,6 +1014,7 @@ impl Bests {
 
     /// Reads what it can: a field missing or of the wrong type is `None` (0 for
     /// `furthest`, no counts unless all three are there), and the row and the others stay;
+    /// names are cleaned as the prompt cleans them (`name_prompt::clean_name`);
     /// a file that is not JSON gives no bests.
     pub fn from_json(text: &str) -> Bests {
         let mut b = Bests::default();
@@ -1033,7 +1039,9 @@ impl Bests {
                     total: v["best_s"].as_f64(),
                     driving: v["driving_s"].as_f64(),
                     counts,
-                    name: v["name"].as_str().map(str::to_string),
+                    // Cleaned as a typed name is: a hand-edited file shows no 30-letter
+                    // or two-line names on the cards.
+                    name: v["name"].as_str().and_then(crate::name_prompt::clean_name),
                     date: v["date"].as_str().map(str::to_string),
                     furthest: v["furthest"].as_u64().unwrap_or(0) as usize,
                 };
@@ -2203,6 +2211,59 @@ mod tests {
         b.note_finish(Place::Yard, "bus", &fin(99.0, "Ben", "2026-12-10"), 9);
         assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
         b.note_finish(Place::Yard, "saloon", &fin(99.0, "Cy", "2026-12-10"), 9);
+        assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
+    }
+
+    #[test]
+    fn names_from_a_hand_edited_file_are_cleaned() {
+        // As the prompt cleans a typed name: one line, single spaces, `NAME_MAX` at most.
+        let b = Bests::from_json(
+            r#"{"yard": {"bus": {"best_s": 120.0, "name": "  An\nna   Maria Theresa Walburga Amalia Christina "}, "saloon": {"best_s": 121.0, "name": " \t "}}}"#,
+        );
+        let name = b.get(Place::Yard, "bus").name.unwrap();
+        assert_eq!(
+            Some(name.clone()),
+            crate::name_prompt::clean_name("Anna   Maria Theresa Walburga Amalia Christina")
+        );
+        assert!(name.chars().count() <= crate::name_prompt::NAME_MAX);
+        assert!(name.starts_with("Anna Maria"));
+        // Nothing left: no name.
+        assert_eq!(b.get(Place::Yard, "saloon").name, None);
+    }
+
+    #[test]
+    fn a_tie_in_tenths_keeps_the_holder() {
+        // 107.26 s reads 1:47.3, as 107.34 s does: the verdict calls it a tie ("+0.0 s
+        // off"), so the row keeps its holder, name and date.
+        let mut b = Bests::default();
+        b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.34, "Anna", "2026-12-17"),
+            9,
+        );
+        assert!(!b.note_finish(
+            Place::Yard,
+            "city-car",
+            &fin(107.26, "Ben", "2026-12-18"),
+            9
+        ));
+        let row = b.get(Place::Yard, "city-car");
+        assert_eq!(
+            (row.total, row.name.as_deref(), row.date.as_deref()),
+            (Some(107.34), Some("Anna"), Some("2026-12-17"))
+        );
+        // The record: another car at the same tenth, later, is no new record holder.
+        b.note_finish(Place::Yard, "bus", &fin(107.26, "Cy", "2026-12-18"), 9);
+        let (car, rec) = b.record(Place::Yard).unwrap();
+        assert_eq!(
+            (car.as_str(), rec.name.as_deref()),
+            ("city-car", Some("Anna"))
+        );
+        // A full tenth faster replaces both.
+        assert!(b.note_finish(Place::Yard, "city-car", &fin(107.2, "Ben", "2026-12-18"), 9));
+        assert_eq!(b.get(Place::Yard, "city-car").name.as_deref(), Some("Ben"));
+        b.note_finish(Place::Yard, "bus", &fin(107.1, "Cy", "2026-12-18"), 9);
         assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
     }
 

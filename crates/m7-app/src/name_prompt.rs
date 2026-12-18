@@ -547,11 +547,7 @@ fn card(
                             }
                         }
                         ui.add_space(6.0);
-                        let hint = if on_touch {
-                            format!("A: OK · B: keep {last} · d-pad: letters")
-                        } else {
-                            format!("Enter or A: OK · Esc or B: keep {last} · d-pad: letters")
-                        };
+                        let hint = hint(on_touch, &last);
                         ui.label(egui::RichText::new(hint).size(11.0).color(DIM));
                         if on_touch {
                             ui.add_space(10.0);
@@ -651,6 +647,17 @@ fn select_pick(ctx: &egui::Context, id: egui::Id, st: &PromptState) {
 }
 
 /// The touch layer's keys: A–Z, 0–9, space and delete in rows, then KEEP and OK.
+/// The line under the name: on the touch layer, what the keys under it do (a pad, if one
+/// is held, still answers A and B, but the card names what is on the screen); elsewhere the
+/// keyboard's and the pad's keys.
+fn hint(on_touch: bool, last: &str) -> String {
+    if on_touch {
+        format!("Tap the letters · OK: this name · KEEP: {last}")
+    } else {
+        format!("Enter or A: OK · Esc or B: keep {last} · d-pad: letters")
+    }
+}
+
 fn grid(ui: &mut egui::Ui, tapped: &mut Option<&'static str>, ok: &mut bool, keep: &mut bool) {
     let keys: Vec<&'static str> = GRID
         .char_indices()
@@ -690,6 +697,21 @@ mod tests {
     use super::*;
     use crate::courses::Place;
     use crate::UiFlags;
+
+    #[test]
+    fn the_touch_hint_names_the_keys_on_the_screen() {
+        let h = hint(true, "Anna");
+        assert!(h.contains("OK") && h.contains("KEEP: Anna"), "{h}");
+        assert!(
+            !h.contains("A:") && !h.contains("B:") && !h.contains("d-pad"),
+            "{h}"
+        );
+        let h = hint(false, "Anna");
+        assert!(
+            h.contains("Enter or A: OK") && h.contains("Esc or B: keep Anna"),
+            "{h}"
+        );
+    }
 
     fn flags() -> UiFlags {
         UiFlags {

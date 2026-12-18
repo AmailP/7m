@@ -390,9 +390,15 @@ pub fn lap_card(lap: &Lap, tag: LapTag) -> Vec<CardLine> {
     if lap.timed() {
         head = head.with(Value::Clock(lap.total()));
     }
+    // The penalties in the clock line's words with their seconds: one line, narrow enough
+    // for the card to sit beside the readout (`run_hud::top_places`).
     let mut note = format!("driving {}", clock_text(lap.driving));
-    for (words, s) in penalty_rows(lap.counts) {
-        note.push_str(&format!(" · {words} +{s:.0} s"));
+    if !lap.counts.is_clean() {
+        note.push_str(&format!(
+            " · {} +{:.0} s",
+            counts_text(lap.counts),
+            lap.counts.seconds()
+        ));
     }
     let mut c = vec![head, CardLine::new(Style::Note, note)];
     let gained = |text: &str, g: Option<f64>| {
@@ -877,7 +883,7 @@ mod tests {
             texts(&card),
             vec![
                 ("LAP 4".to_string(), "1:01.2".to_string()),
-                ("driving 0:59.2 · 1 cone +2 s".to_string(), "".to_string()),
+                ("driving 0:59.2 · cones 1 +2 s".to_string(), "".to_string()),
                 ("BEST LAP".to_string(), "−0.4 s".to_string()),
             ]
         );
@@ -902,6 +908,21 @@ mod tests {
         );
         let card = lap_card(&clean, LapTag::None);
         assert_eq!(card.len(), 2);
+        // Every kind: the clock line's words and the seconds together, short enough
+        // for the card to sit beside the readout (`run_hud::top_places`).
+        let all = crate::laps::Lap {
+            counts: Counts {
+                cones: 2,
+                missed: 1,
+                over: 1,
+            },
+            ..lap.clone()
+        };
+        let card = lap_card(&all, LapTag::None);
+        assert_eq!(
+            card[1].left,
+            "driving 0:59.2 · cones 2 · gates 1 · over 1 +17 s"
+        );
         // A missed station: no time.
         let skipped = crate::laps::Lap { skipped: 1, ..lap };
         let card = lap_card(&skipped, LapTag::NoTime { skipped: 1 });

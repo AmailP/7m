@@ -699,6 +699,49 @@ fn popups_block(ctx: &egui::Context, popups: &[(&str, f32, f32, f32)]) -> Block 
 /// recorded one), since the readout is the live run's. Not under the name prompt's own
 /// pause, which shows the pause point and asked for no replay: the readout and a card
 /// showing stay under "Who's driving?".
+/// Where the top of the run HUD goes on a `screen`, from `slot_top` (under the Bevy HUD's
+/// top line): `places` of the readout, the pop-ups, the lap card and the summary (by
+/// their `sizes`; `None`: not shown), and `below`, the first free height under the
+/// column. The readout, the pop-ups and the summary stack in a centred column. The lap
+/// card goes beside the readout, on its left (the minimap is on the right), its top
+/// level with the readout's, so the loop's road ahead stays clear while it is driven;
+/// on a screen too narrow for that (or where it would cover one of `avoid`, the touch
+/// layer's corner buttons) it goes into the column under the pop-ups, as a summary does.
+struct TopPlaces {
+    places: [Option<Pos2>; 4],
+    below: f32,
+}
+
+fn top_places(screen: Rect, slot_top: f32, sizes: [Option<Vec2>; 4], avoid: &[Rect]) -> TopPlaces {
+    /// Kept clear at the screen's edge [pt] (as the lap list's inset).
+    const EDGE: f32 = LIST_INSET;
+    let [readout, popups, lap, summary] = sizes;
+    let mid = screen.center().x;
+    let mut y = slot_top + 2.0;
+    let mut put = |s: Vec2| {
+        let p = pos2(mid - s.x / 2.0, y);
+        y += s.y + GAP;
+        p
+    };
+    let r = readout.map(&mut put);
+    let beside = match (r, lap) {
+        (Some(r), Some(ls)) => {
+            let p = pos2(r.x - GAP - ls.x, r.y);
+            let rect = Rect::from_min_size(p, ls);
+            (rect.left() >= screen.left() + EDGE && !avoid.iter().any(|a| a.intersects(rect)))
+                .then_some(p)
+        }
+        _ => None,
+    };
+    let p = popups.map(&mut put);
+    let l = beside.or_else(|| lap.map(&mut put));
+    let s = summary.map(&mut put);
+    TopPlaces {
+        places: [r, p, l, s],
+        below: y,
+    }
+}
+
 fn over_replay(replaying: bool, prompt_open: bool) -> bool {
     replaying && !prompt_open
 }
@@ -758,36 +801,47 @@ fn run_hud_ui(
     let slot_top = slot.iter().next().map_or(56.0, |(node, at)| {
         (at.translation.y - node.size.y / 2.0) / ppp
     });
-    let mid = screen.center().x;
-    let mut y = slot_top + 2.0;
-    let mut put = |b: Block| {
-        b.paint(&painter, pos2(mid - b.size.x / 2.0, y));
-        y += b.size.y + GAP;
-    };
-    if let Some(r) = &readout {
+    let readout = readout.map(|r| {
         use crate::courses::Phase;
         let waiting =
             |r: &(usize, crate::courses::Run)| matches!(r.1.phase, Phase::Ready | Phase::Armed);
-        put(readout_block(
-            &ctx,
-            r,
-            runs.run.as_ref().is_some_and(waiting),
-        ));
-    }
+        readout_block(&ctx, &r, runs.run.as_ref().is_some_and(waiting))
+    });
     let popups = hud.popup_rows(now);
-    if !popups.is_empty() {
-        put(popups_block(&ctx, &popups));
-    }
-    if let Some(c) = &hud.lap {
+    let popups = (!popups.is_empty()).then(|| popups_block(&ctx, &popups));
+    let lap = hud.lap.as_ref().map(|c| {
         let age = hud.card_age(c, now);
         let alpha = hud.card_alpha(age, LAP_CARD_S);
-        put(card_block(&ctx, &c.lines, age, LAP_CARD_W, alpha));
-    }
-    if let Some(c) = &hud.summary {
+        card_block(&ctx, &c.lines, age, LAP_CARD_W, alpha)
+    });
+    let summary = hud.summary.as_ref().map(|c| {
         let age = hud.card_age(c, now);
         let alpha = hud.card_alpha(age, SUMMARY_S);
-        put(card_block(&ctx, &c.lines, age, FULL_CARD_W, alpha));
+        card_block(&ctx, &c.lines, age, FULL_CARD_W, alpha)
+    });
+    // (On the touch layer the corner buttons, top left and right, are kept clear.)
+    let avoid: Vec<Rect> = touch.as_ref().map_or(Vec::new(), |t| {
+        let size = bevy::math::Vec2::new(screen.width(), screen.height());
+        crate::touch::layout(size, t.insets, false)
+            .buttons
+            .iter()
+            .map(|(_, r)| Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y)))
+            .collect()
+    });
+    let size = |b: &Option<Block>| b.as_ref().map(|b| b.size);
+    let at = top_places(
+        screen,
+        slot_top,
+        [size(&readout), size(&popups), size(&lap), size(&summary)],
+        &avoid,
+    );
+    let y = at.below;
+    for (b, p) in [readout, popups, lap, summary].into_iter().zip(at.places) {
+        if let (Some(b), Some(p)) = (b, p) {
+            b.paint(&painter, p);
+        }
     }
+    let mid = screen.center().x;
     // The yard's finish card: higher in the middle, under whatever the column holds.
     if let Some(c) = &hud.finish {
         let age = hud.card_age(c, now);
@@ -1328,5 +1382,80 @@ mod tests {
             ],
         );
         tidy(&p, "pop-ups");
+    }
+
+    /// On the loop the lap card sits beside the four-line readout, in its band: nothing
+    /// under the readout but the pop-ups, so the road ahead stays clear. Nothing overlaps;
+    /// on a narrow screen it goes back into the column.
+    #[test]
+    fn the_lap_card_sits_beside_the_readout() {
+        use crate::courses::Counts;
+        let ctx = ctx();
+        let r = Readout {
+            place: "SCRUB LOOP",
+            lap: Some(6),
+            clock: "0:25.4".into(),
+            gap: Some(-0.6),
+            counts: "cones 1".into(),
+            state: "next: HILL 30%".into(),
+            car_best: Some("car best  0:58.9 · Anna · hatchback 4x4 · 15 Dec".into()),
+            record: Some("record    0:55.2 · Bo · city car · 12 Dec".into()),
+        };
+        let readout = readout_block(&ctx, &r, false);
+        let popups = popups_block(&ctx, &[("CONE +2 s", 0.0, 1.0, 0.0)]);
+        let lap = |counts, tag| {
+            let l = crate::laps::Lap {
+                n: 14,
+                driving: 61.2,
+                counts,
+                skipped: 0,
+                splits: vec![],
+            };
+            card_block(&ctx, &results::lap_card(&l, tag), 100.0, LAP_CARD_W, 1.0)
+        };
+        let laps = [
+            lap(Counts::default(), results::LapTag::VisitBest { gain: 0.7 }),
+            lap(
+                Counts {
+                    cones: 2,
+                    missed: 1,
+                    over: 1,
+                },
+                results::LapTag::Record { gain: Some(12.3) },
+            ),
+        ];
+        let rect = |p: Option<Pos2>, b: &Block| Rect::from_min_size(p.unwrap(), b.size);
+        for lap in &laps {
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
+            let sizes = [Some(readout.size), Some(popups.size), Some(lap.size), None];
+            let at = top_places(screen, 56.0, sizes, &[]);
+            let (ro, po, la) = (
+                rect(at.places[0], &readout),
+                rect(at.places[1], &popups),
+                rect(at.places[2], lap),
+            );
+            assert!(la.bottom() <= ro.bottom(), "{la:?} under {ro:?}");
+            assert!(
+                la.top() >= ro.top() && la.right() < ro.left(),
+                "{la:?} {ro:?}"
+            );
+            assert!(screen.shrink(LIST_INSET - 0.5).contains_rect(la), "{la:?}");
+            assert!(!la.intersects(po) && !ro.intersects(po));
+            // The column under the readout: only the pop-ups.
+            assert!((at.below - (po.bottom() + GAP)).abs() < 1e-3);
+            // A screen too narrow for it: back in the column, under the pop-ups.
+            let narrow = Rect::from_min_size(Pos2::ZERO, vec2(ro.width() + 40.0, 900.0));
+            let at = top_places(narrow, 56.0, sizes, &[]);
+            let (ro, po, la) = (
+                rect(at.places[0], &readout),
+                rect(at.places[1], &popups),
+                rect(at.places[2], lap),
+            );
+            assert!(la.top() >= po.bottom() && po.top() >= ro.bottom(), "{la:?}");
+            // A touch corner button where it would go: the column too.
+            let button = Rect::from_min_size(pos2(LIST_INSET, 40.0), vec2(80.0, 80.0));
+            let at = top_places(screen, 56.0, sizes, &[button]);
+            assert!(!rect(at.places[2], lap).intersects(button));
+        }
     }
 }

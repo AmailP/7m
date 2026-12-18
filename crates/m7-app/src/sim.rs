@@ -994,6 +994,20 @@ mod tests {
         car_vy: f64,
         car_yaw: f64,
         car_force: f64,
+        /// The cone's peak speed across the car's way (in the car's frame) [m/s].
+        v_side: f64,
+        /// The furthest the cone's base centre came behind the car's nose while within
+        /// the car's width (in its frame) [m]: past its own base radius, it went into the
+        /// outline.
+        into: f64,
+        /// Where it came to rest against the car stopped: ahead of the nose (`> 0`),
+        /// beside or behind it (in its frame, x from the nose) [m]; and off its centre
+        /// line [m].
+        rest_ahead: f64,
+        rest_side: f64,
+        /// The most the cone sat inside the car's outline beyond what its wall can fold
+        /// there [m] (`Cone::overlap_past_fold`).
+        past_fold: f64,
     }
 
     /// The car (clutch in, coasting) hits the yard's first slalom cone square at
@@ -1028,6 +1042,25 @@ mod tests {
             car_vy: 0.0,
             car_yaw: 0.0,
             car_force: 0.0,
+            v_side: 0.0,
+            into: f64::NEG_INFINITY,
+            rest_ahead: 0.0,
+            rest_side: 0.0,
+            past_fold: 0.0,
+        };
+        // The car's frame: x forward from the nose (the outline's foremost face), z across.
+        let shape = (kind.def().shape)(sim.car.params());
+        let nose = shape.pieces.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+        let half_w = shape
+            .pieces
+            .iter()
+            .map(|p| p.2.abs().max(p.3.abs()))
+            .fold(0.0, f64::max);
+        let in_car = |sim: &Sim, c: &Cone| {
+            let inv = sim.car.chassis_pose().inverse();
+            let b = inv.transform_point(&Point3::from(c.base_position())).coords;
+            let v = inv.rotation * c.v;
+            (b.x - nose, b.z, v.z)
         };
         let mut hit_at = None;
         for k in 0..20_000 {
@@ -1067,6 +1100,13 @@ mod tests {
                 }
             }
             if hit_at.is_some() {
+                let (ahead, side, v_side) = in_car(&sim, c);
+                let kin = CarKin::with_shape(&sim.car, shape);
+                h.past_fold = h.past_fold.max(c.overlap_past_fold(&kin));
+                h.v_side = h.v_side.max(v_side.abs());
+                if side.abs() < half_w {
+                    h.into = h.into.max(-ahead);
+                }
                 h.v_peak = h.v_peak.max(c.v.x.hypot(c.v.z));
                 h.h_peak = h.h_peak.max(c.min_height());
                 h.w_peak = h.w_peak.max(c.w.norm());
@@ -1081,13 +1121,14 @@ mod tests {
         );
         let c = &sim.cones[i];
         h.rest = (c.x.x - spot[0]).hypot(c.x.z - spot[1]);
+        (h.rest_ahead, h.rest_side, _) = in_car(&sim, c);
         h
     }
 
-    /// The roadster hits a cone square at 20, 40 and 60 km/h: prints how fast, how high and
-    /// how far the cone goes, and what it does to the car (`cargo test --release -p m7-app
-    /// cone_hit_square_figures -- --ignored --nocapture`; `CONE_TRACE=1` traces each hit,
-    /// `CONE_CARS=1` runs every car).
+    /// The roadster hits a cone square at 20, 40, 60, 90 and 120 km/h: prints how fast, how
+    /// high and how far the cone goes, whether it went into the car's outline, and what it
+    /// does to the car (`cargo test --release -p m7-app cone_hit_square_figures -- --ignored
+    /// --nocapture`; `CONE_TRACE=1` traces each hit, `CONE_CARS=1` runs every car).
     #[test]
     #[ignore]
     fn cone_hit_square_figures() {
@@ -1096,22 +1137,49 @@ mod tests {
             Err(_) => vec![CarKind::default()],
         };
         for kind in kinds {
-            for kmh in [20.0, 40.0, 60.0] {
+            for kmh in [20.0, 40.0, 60.0, 90.0, 120.0] {
                 let h = cone_hit(kind, kmh);
                 eprintln!(
                     "{kind:?} {kmh} km/h: car {:.1} km/h at contact, cone peak {:.2} x car speed, \
-                 peak height {:.2} m, spin {:.0} rad/s, rest {:.1} m from its spot; the car's vertical speed \
+                 sideways {:.2} x, peak height {:.2} m, spin {:.0} rad/s, base centre at most \
+                 {:.2} m behind the nose within the width, rest {:.1} m from its spot, \
+                 {:.1} m ahead of the stopped nose, {:.1} m off its line, at most {:.2} m inside \
+                 the car past its fold; the car's vertical speed \
                  {:.3} m/s and yaw rate {:.3} rad/s off the run without it, cone force {:.0} N",
                     h.v_car * 3.6,
                     h.v_peak / h.v_car,
+                    h.v_side / h.v_car,
                     h.h_peak,
                     h.w_peak,
+                    h.into,
                     h.rest,
+                    h.rest_ahead,
+                    h.rest_side,
+                    h.past_fold,
                     h.car_vy,
                     h.car_yaw,
                     h.car_force,
                 );
             }
+        }
+    }
+
+    /// A square hit does not throw the cone up (the owner's "cones fly away!"). At 40 km/h the cone's lowest point stays
+    /// under 0.2 m: to rise that far it would need sqrt(2 g h) = 2.0 m/s upwards, 18 % of
+    /// the car's speed, where the bumper's push on the flank has no upward part (the flank
+    /// normal presses the cone down by sin 18.8 deg = 0.32 of the push, friction up the
+    /// flank, 0.28, almost cancels it: `cones` module doc) and a cone tipping over about its
+    /// rim raises no point of it; 0.2 m is also about the front lower edges' height
+    /// (`contact::CAR_PIECES`), so a cone under it has not flown over the bumper.
+    #[test]
+    fn a_square_hit_does_not_lift_the_cone() {
+        for kind in [CarKind::Roadster, CarKind::CityCar] {
+            let h = cone_hit(kind, 40.0);
+            assert!(
+                h.h_peak < 0.2,
+                "{kind:?} at 40 km/h: the cone up {:.2} m",
+                h.h_peak
+            );
         }
     }
 

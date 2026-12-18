@@ -136,8 +136,8 @@ pub struct Circuit {
     /// The start/finish line between the posts, painted chequered
     /// (`circuit_view::chequer`), not in `lines`.
     pub start_line: [[f64; 2]; 2],
-    /// The lap's length along the centre line [m].
-    #[cfg_attr(not(test), allow(dead_code))] // (the loop's readout asks for the box now)
+    /// The lap's length along the centre line [m] (checked by the tests only).
+    #[cfg(test)]
     pub length: f64,
 }
 
@@ -812,6 +812,7 @@ impl Circuit {
         // Home straight back to the line.
         let home = START[1] - t.p[1];
         plain(&mut t, Bend::Straight, home, WIDE);
+        #[cfg(test)]
         let length = t.s;
 
         // The way in from the gate: gravel from the wall to the home straight.
@@ -849,6 +850,7 @@ impl Circuit {
             lines,
             posts,
             start_line,
+            #[cfg(test)]
             length,
         }
     }
