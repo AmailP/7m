@@ -261,6 +261,70 @@ pub enum Phase {
     Done,
 }
 
+/// A run's penalties counted by kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Cones knocked over.
+    pub cones: u32,
+    /// Gates or checks missed.
+    pub missed: u32,
+    /// Over the line (the stop box's far line, the hill start's stop line).
+    pub over: u32,
+}
+
+impl Counts {
+    /// The penalties these come to [s]: the one formula for them.
+    pub fn seconds(&self) -> f64 {
+        CONE_S * self.cones as f64 + MISSED_S * self.missed as f64 + OVER_S * self.over as f64
+    }
+
+    /// No penalty at all.
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    pub fn is_clean(&self) -> bool {
+        *self == Counts::default()
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    pub fn add(&mut self, o: Counts) {
+        self.cones += o.cones;
+        self.missed += o.missed;
+        self.over += o.over;
+    }
+}
+
+/// One penalty as it happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Penalty {
+    /// A cone knocked over.
+    Cone,
+    /// This many gates or checks missed at once.
+    Missed(u32),
+    /// Over the line.
+    Over,
+}
+
+impl Penalty {
+    /// What it costs [s].
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    pub fn seconds(self) -> f64 {
+        match self {
+            Penalty::Cone => Counts {
+                cones: 1,
+                ..Counts::default()
+            },
+            Penalty::Missed(n) => Counts {
+                missed: n,
+                ..Counts::default()
+            },
+            Penalty::Over => Counts {
+                over: 1,
+                ..Counts::default()
+            },
+        }
+        .seconds()
+    }
+}
+
 /// What a step of the run produced.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -272,9 +336,13 @@ pub enum Event {
         time: f64,
         penalties: f64,
         skipped: u32,
+        /// The penalties by kind (`counts.seconds()` is `penalties`).
+        counts: Counts,
     },
     /// A new furthest station.
     Reached(usize),
+    /// A penalty, as it happens (while running).
+    Penalty(Penalty),
 }
 
 /// A run in a place.
@@ -294,6 +362,12 @@ pub struct Run {
     /// The last lap: total [s] and the stations missed whole in it.
     pub last_lap: Option<(f64, u32)>,
     pub result: Option<(f64, f64)>,
+    /// Per course step: the lap's or the run's total [s] (time plus penalties so far)
+    /// when it was passed, this lap; `None` until passed, and for a step missed.
+    pub splits: Vec<Option<f64>>,
+    /// The splits of the lap just finished (the circuit; the yard: its run's), set before
+    /// the next lap begins. Empty before the first finish.
+    pub last_splits: Vec<Option<f64>>,
     cones_down: Vec<bool>,
     /// Which stations the car came to in this lap or run (`Step::near`, or a check of
     /// it passed).
@@ -390,6 +464,8 @@ impl Run {
             lap: 0,
             last_lap: None,
             result: None,
+            splits: vec![None; course.steps.len()],
+            last_splits: Vec::new(),
             cones_down: vec![false; course.cones.len()],
             entered: vec![false; course.stations.len()],
             last: None,
@@ -399,9 +475,29 @@ impl Run {
         }
     }
 
+    /// The penalties so far, by kind.
+    pub fn counts(&self) -> Counts {
+        Counts {
+            cones: self.cones_hit,
+            missed: self.missed,
+            over: self.over,
+        }
+    }
+
     /// Penalties so far [s].
     pub fn penalties(&self) -> f64 {
-        CONE_S * self.cones_hit as f64 + MISSED_S * self.missed as f64 + OVER_S * self.over as f64
+        self.counts().seconds()
+    }
+
+    /// The clock shown: driving time plus the penalties so far [s]; finished, the
+    /// result's total; 0 before the start.
+    #[cfg_attr(not(test), allow(dead_code))] // (the run HUD's, to come)
+    pub fn total(&self) -> f64 {
+        match self.phase {
+            Phase::Running => self.clock() + self.penalties(),
+            Phase::Done => self.result.map_or(0.0, |(t, p)| t + p),
+            _ => 0.0,
+        }
     }
 
     /// The running clock [s] (0 before the start).
@@ -429,6 +525,7 @@ impl Run {
         self.missed = 0;
         self.over = 0;
         self.result = None;
+        self.splits.iter_mut().for_each(|s| *s = None);
         self.entered.iter_mut().for_each(|m| *m = false);
         self.reset_check();
         ev.push(Event::Started);
@@ -457,7 +554,15 @@ impl Run {
         n
     }
 
-    fn advance(&mut self, course: &Course, ev: &mut Vec<Event>) {
+    /// The next step: the current one passed at `t` (its split taken), or missed (`None`:
+    /// no split).
+    fn advance(&mut self, course: &Course, t: Option<f64>, ev: &mut Vec<Event>) {
+        if let Some(t) = t {
+            let total = t - self.t0 + self.penalties();
+            if let Some(s) = self.splits.get_mut(self.step) {
+                *s = Some(total);
+            }
+        }
         self.step += 1;
         self.reset_check();
         let st = course
@@ -499,6 +604,7 @@ impl Run {
                 self.cones_down[k] = true;
                 if self.phase == Phase::Running {
                     self.cones_hit += 1;
+                    ev.push(Event::Penalty(Penalty::Cone));
                 }
             }
         }
@@ -556,18 +662,22 @@ impl Run {
             };
             if let Some(l) = line {
                 if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
-                    self.missed += (j - self.step) as u32;
+                    let k = (j - self.step) as u32;
+                    self.missed += k;
+                    ev.push(Event::Penalty(Penalty::Missed(k)));
                     // At that station now (through its entry, or its gate).
                     self.entered[course.steps[j].station] = true;
                     // Through a gate: that one is passed too.
                     let through = course.steps[j].entry.is_none();
+                    let t = time_at(&last, &o, f);
+                    // The last one missed (no split), then on.
                     self.step = j - 1;
-                    self.advance(course, &mut ev);
+                    self.advance(course, None, &mut ev);
                     if through {
-                        self.advance(course, &mut ev);
+                        self.advance(course, Some(t), &mut ev);
                         if self.step >= n {
                             // Through the finish line.
-                            self.finish(course, time_at(&last, &o, f), &mut ev);
+                            self.finish(course, t, &mut ev);
                             return ev;
                         }
                     }
@@ -606,6 +716,7 @@ impl Run {
                 if !self.crossed && crosses(last.nose, o.nose, far[0], far[1]) {
                     self.crossed = true;
                     self.over += 1;
+                    ev.push(Event::Penalty(Penalty::Over));
                 }
                 let q = [far[0], far[1], near[1], near[0]];
                 (o.speed < STOPPED && inside_quad(q, o.nose)).then_some(o.t)
@@ -622,6 +733,7 @@ impl Run {
                 if o.speed < STOPPED && s.abs() <= *depth && (0.0..=len).contains(&along) {
                     if s < 0.0 {
                         self.over += 1;
+                        ev.push(Event::Penalty(Penalty::Over));
                     }
                     Some(o.t)
                 } else {
@@ -654,7 +766,7 @@ impl Run {
         };
         if let Some(t) = done {
             self.entered[step.station] = true;
-            self.advance(course, &mut ev);
+            self.advance(course, Some(t), &mut ev);
             if self.step >= course.steps.len() {
                 self.finish(course, t, &mut ev);
             }
@@ -671,7 +783,9 @@ impl Run {
             time,
             penalties: pen,
             skipped,
+            counts: self.counts(),
         });
+        self.last_splits = self.splits.clone();
         if course.laps {
             self.lap += 1;
             self.last_lap = Some((time + pen, skipped));
@@ -893,6 +1007,7 @@ mod tests {
                         time,
                         penalties,
                         skipped,
+                        ..
                     } => Some((*time, *penalties, *skipped)),
                     _ => None,
                 })
@@ -1255,6 +1370,148 @@ mod tests {
         assert_eq!(f[1].1, MISSED_S + CONE_S);
         assert_eq!(f[1].2, 0, "a mud gate missed: a penalty, still a time");
         assert_eq!(d.run.lap, 2);
+    }
+
+    #[test]
+    fn penalties_come_as_events_by_kind() {
+        // The yard's scripted run with a cone down, a slalom gate missed and the stop
+        // box's far line overrun.
+        let (d, _) = yard_run(Faults {
+            cone: true,
+            skip_gate: true,
+            over_box: true,
+            ..Default::default()
+        });
+        let p: Vec<Penalty> = d
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Penalty(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert!(p.contains(&Penalty::Cone), "{p:?}");
+        assert!(
+            p.iter().any(|x| matches!(x, Penalty::Missed(n) if *n >= 1)),
+            "{p:?}"
+        );
+        assert!(p.contains(&Penalty::Over), "{p:?}");
+        let sum: f64 = p.iter().map(|x| x.seconds()).sum();
+        let (_, pen, _) = d.finished()[0];
+        assert_eq!(sum, pen);
+        let Some(Event::Finished { counts, .. }) = d
+            .events
+            .iter()
+            .rev()
+            .find(|e| matches!(e, Event::Finished { .. }))
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            *counts,
+            Counts {
+                cones: 1,
+                missed: 1,
+                over: 1
+            }
+        );
+        assert_eq!(counts.seconds(), pen);
+        assert!(!counts.is_clean());
+        // Counts add up kind by kind.
+        let mut c = Counts::default();
+        assert!(c.is_clean());
+        c.add(*counts);
+        c.add(*counts);
+        assert_eq!(
+            c,
+            Counts {
+                cones: 2,
+                missed: 2,
+                over: 2
+            }
+        );
+        assert_eq!(c.seconds(), 2.0 * pen);
+        assert_eq!(Penalty::Missed(3).seconds(), 3.0 * MISSED_S);
+    }
+
+    #[test]
+    fn the_clock_is_the_total() {
+        let c = Course::yard(TestYard::shared(), 0);
+        let mut r = Run::new(&c);
+        assert_eq!(r.total(), 0.0, "not started");
+        r.phase = Phase::Running;
+        r.t0 = 0.0;
+        r.now = 60.0;
+        r.cones_hit = 2;
+        r.missed = 1;
+        assert_eq!(
+            r.counts(),
+            Counts {
+                cones: 2,
+                missed: 1,
+                over: 0
+            }
+        );
+        assert_eq!(r.penalties(), r.counts().seconds());
+        assert_eq!(r.total(), 60.0 + 2.0 * CONE_S + MISSED_S);
+        // Finished: the result's total.
+        r.phase = Phase::Done;
+        r.result = Some((70.0, 5.0));
+        assert_eq!(r.total(), 75.0);
+    }
+
+    #[test]
+    fn a_lap_records_its_splits() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let n = course.steps.len();
+        let s0 = &c.stations[0];
+        let f0 = dir(s0.yaw);
+        let m0 = mid(s0.a, s0.b);
+        let mut d = Drive::new(&course, add(m0, f0, -6.0), f0);
+        assert!(d.run.last_splits.is_empty(), "no lap yet");
+        d.go(add(m0, f0, 3.0), false);
+        assert_eq!(d.run.splits, vec![None; n], "a lap just begun");
+        circuit_lap(&mut d, &c, false, &[]);
+        let f = d.finished();
+        assert_eq!(f.len(), 1);
+        // The clean lap: one split per step, each later than the one before, the last
+        // the lap's total.
+        let s = &d.run.last_splits;
+        assert_eq!(s.len(), n);
+        assert!(s.iter().all(|x| x.is_some()), "{s:?}");
+        let s: Vec<f64> = s.iter().map(|x| x.unwrap()).collect();
+        assert!(s[0] > 0.0, "{s:?}");
+        assert!(s.windows(2).all(|w| w[1] > w[0]), "{s:?}");
+        assert!((s[n - 1] - (f[0].0 + f[0].1)).abs() < 1e-9);
+        // The next lap's splits start empty.
+        assert_eq!(d.run.splits, vec![None; n]);
+        // A lap with the first mud gate missed (and a cone down: the splits carry the
+        // penalties so far).
+        d.cones[0] = (1.0, 1.0);
+        circuit_lap(&mut d, &c, true, &[]);
+        let f = d.finished();
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[1].1, MISSED_S + CONE_S);
+        let s = &d.run.last_splits;
+        assert_eq!(s.len(), n);
+        let missed: Vec<usize> = (0..n).filter(|&k| s[k].is_none()).collect();
+        assert_eq!(missed.len(), 1, "one step missed: {s:?}");
+        // It is the first mud gate: the check right after the mud station's line.
+        let k = missed[0];
+        assert!(matches!(course.steps[k].check, Check::Gate { .. }));
+        assert_eq!(course.steps[k].station, course.steps[k - 1].station);
+        assert!(
+            course.steps[k - 1].near.is_some(),
+            "after the station's own line"
+        );
+        let got: Vec<f64> = s.iter().flatten().copied().collect();
+        assert!(got.windows(2).all(|w| w[1] > w[0]), "{s:?}");
+        assert!(
+            got[0] >= CONE_S,
+            "the cone at the lap's start counts: {s:?}"
+        );
+        assert!((s[n - 1].unwrap() - (f[1].0 + f[1].1)).abs() < 1e-9);
     }
 
     /// Wide past stations' lines (3 m beyond their end): one, every adjacent pair, three

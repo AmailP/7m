@@ -242,6 +242,7 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
                 time,
                 penalties,
                 skipped,
+                counts: _,
             } => {
                 let total = time + penalties;
                 let what = if course.laps { "LAP" } else { "FINISH" };
@@ -274,6 +275,8 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
             Event::Reached(st) => {
                 save |= runs.bests.note(course.place, car, None, st);
             }
+            // The pop-ups come with the run HUD.
+            Event::Penalty(_) => {}
         }
     }
     runs.cones = cones;
