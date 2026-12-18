@@ -388,9 +388,18 @@ fn crash_is_deterministic() {
 #[test]
 fn crash_sweep_angles() {
     let mut worst = (0.0f64, String::new());
-    for (barrier, kmh) in [(Barrier::GuardRail, 87.0), (Barrier::Concrete, 94.0)] {
-        for angle in [10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0] {
-            let r = crash(barrier, kmh, angle);
+    let barriers = [(Barrier::GuardRail, 87.0), (Barrier::Concrete, 94.0)];
+    let angles = [10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0];
+    // (Every crash in its own thread: the runs are independent.)
+    let jobs: Vec<_> = barriers
+        .iter()
+        .flat_map(|&(barrier, kmh)| angles.map(|angle| (barrier, kmh, angle)))
+        .collect();
+    let mut runs =
+        crate::par::par_map(&jobs, |&(barrier, kmh, angle)| crash(barrier, kmh, angle)).into_iter();
+    for (barrier, kmh) in barriers {
+        for angle in angles {
+            let r = runs.next().unwrap();
             let name = format!("sweep {barrier:?} {kmh} km/h {angle} deg");
             show(&name, &r);
             if r.g_cfc60 > worst.0 {

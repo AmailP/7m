@@ -1541,22 +1541,29 @@ mod tests {
 
     #[test]
     fn cars_on_the_20_percent_ramp_and_the_dry_sand() {
-        let rows: Vec<_> = std::thread::scope(|sc| {
-            let hs: Vec<_> = CARS
-                .iter()
-                .map(|&(name, kind, lever)| {
-                    sc.spawn(move || {
-                        (
-                            name,
-                            ramp_run(kind, lever),
-                            sand_run(kind, lever),
-                            twister_run(kind, lever),
-                        )
-                    })
-                })
-                .collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        // (Each car's ramp, sand and twister runs in their own threads: the runs are
+        // independent.)
+        let (ramps, sands, twisters) = std::thread::scope(|sc| {
+            let ramps =
+                sc.spawn(|| crate::par::par_map(&CARS, |&(_, kind, lever)| ramp_run(kind, lever)));
+            let sands =
+                sc.spawn(|| crate::par::par_map(&CARS, |&(_, kind, lever)| sand_run(kind, lever)));
+            let twisters = crate::par::par_map(&CARS, |&(_, kind, lever)| twister_run(kind, lever));
+            let ramps = ramps
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            let sands = sands
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            (ramps, sands, twisters)
         });
+        let rows: Vec<_> = CARS
+            .iter()
+            .zip(ramps)
+            .zip(sands)
+            .zip(twisters)
+            .map(|(((&(name, _, _), r), s), t)| (name, r, s, t))
+            .collect();
         println!("20 % concrete ramp (2.5 m/s, stop mid-slope, 3 s on the brake, restart) and dry sand (from rest, 20 s, 6 m/s asked):");
         println!("and the axle twister at 1.5 m/s (a wheel off the ground, time through):");
         println!(

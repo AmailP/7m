@@ -4,9 +4,12 @@
 //! several angles to the world axes (the push out of the face must not drag the car along
 //! it, whatever way the face lies on the map).
 
-use m7_physics::nalgebra::{UnitQuaternion, Vector3};
+use m7_physics::nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
+
+mod par;
+use par::par_map;
 
 const DT: f64 = 0.001;
 
@@ -38,23 +41,23 @@ struct Drop {
     fault: Option<String>,
 }
 
-/// Dropped with its body rotated `roll` [rad] about the car's long axis (pi: on its roof,
-/// pi/2: on its side) from `h` [m]: the centre of mass released `h` above its height at
-/// rest in that attitude (found by settling the car there first), no motion.
-fn drop(p: &CarParams, roll: f64, h: f64) -> Drop {
-    let rot = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), roll);
-    // At rest in that attitude: let go from a little height and settle 4 s.
-    let mut car = neutral(p.clone());
+/// The car at rest in the attitude `rot` on flat ground: let go from a little height and
+/// settled 4 s. Returns the centre of mass's height and the chassis pose.
+fn at_rest(car: &mut Car, rot: UnitQuaternion<f64>) -> (f64, Isometry3<f64>) {
     car.set_pose(Vector3::new(0.0, 2.0, 0.0), rot);
     car.set_motion(Vector3::zeros(), Vector3::zeros());
     for _ in 0..4000 {
         car.step(DT, &Controls::default());
     }
-    let rest_y = car.cg_position().y;
-    let rest = car.chassis_pose();
-    // The drop: the same attitude, the centre of mass `h` over its rest height.
-    let mut car = neutral(p.clone());
-    let lift = h + rest_y - car_cg_for(&mut car, &rest);
+    (car.cg_position().y, car.chassis_pose())
+}
+
+/// `car` dropped in the attitude it rests in at `rest` (`at_rest`), its centre of mass
+/// released `h` [m] above its height there, no motion. The car is first put back as built
+/// (`Car::reset`), so every drop starts from the same state.
+fn drop(car: &mut Car, (rest_y, rest): (f64, Isometry3<f64>), h: f64) -> Drop {
+    car.reset(Vector3::zeros(), 0.0);
+    let lift = h + rest_y - car_cg_for(car, &rest);
     car.set_pose(rest.translation.vector + Vector3::new(0.0, lift, 0.0), rest.rotation);
     car.set_motion(Vector3::zeros(), Vector3::zeros());
     let mut hit = false;
@@ -87,8 +90,8 @@ fn drop(p: &CarParams, roll: f64, h: f64) -> Drop {
     Drop { rebound: top - rest_y, restitution: v_out / v_in.max(1e-9), up_at_top, fault }
 }
 
-/// The centre of mass of `car` placed at `pose` (to lift a fresh car to a given height).
-fn car_cg_for(car: &mut Car, pose: &m7_physics::nalgebra::Isometry3<f64>) -> f64 {
+/// The centre of mass of `car` placed at `pose` (to lift the car to a given height).
+fn car_cg_for(car: &mut Car, pose: &Isometry3<f64>) -> f64 {
     car.set_pose(pose.translation.vector, pose.rotation);
     car.cg_position().y
 }
@@ -103,10 +106,22 @@ fn car_cg_for(car: &mut Car, pose: &m7_physics::nalgebra::Isometry3<f64>) -> f64
 #[test]
 fn dropped_on_roof_and_side_the_body_does_not_bounce() {
     let mut bad = Vec::new();
-    for (name, p) in cars() {
-        for (how, roll) in [("roof", std::f64::consts::PI), ("side", std::f64::consts::FRAC_PI_2)] {
-            for h in [1.0, 3.0, 6.0, 10.0] {
-                let d = drop(&p, roll, h);
+    let all = cars();
+    let hows = [("roof", std::f64::consts::PI), ("side", std::f64::consts::FRAC_PI_2)];
+    let heights = [1.0, 3.0, 6.0, 10.0];
+    // (Each car and attitude in its own thread: one car, built once, found at rest in that
+    // attitude, then dropped from each height.)
+    let jobs: Vec<(usize, f64)> = (0..all.len()).flat_map(|c| hows.map(|(_, roll)| (c, roll))).collect();
+    let drops = par_map(&jobs, |&(c, roll)| {
+        let mut car = neutral(all[c].1.clone());
+        let rest = at_rest(&mut car, UnitQuaternion::from_axis_angle(&Vector3::x_axis(), roll));
+        heights.map(|h| drop(&mut car, rest, h))
+    });
+    let mut drops = drops.into_iter().flatten();
+    for (name, _) in &all {
+        for (how, _) in hows {
+            for h in heights {
+                let d = drops.next().unwrap();
                 println!(
                     "{name} on its {how} from {h} m: rebound {:.2} m, restitution {:.2}, body up.y at the top {:+.2}{}",
                     d.rebound,
@@ -125,8 +140,9 @@ fn dropped_on_roof_and_side_the_body_does_not_bounce() {
 
 /// Driven at 5 m/s, in neutral, square into the face of a 1 m tall block (a square edge)
 /// whose face normal lies `angle` off the world's x axis: how far the centre of mass moves
-/// along the face, and how far the car turns, by the time it has stopped (3 s).
-fn into_face(p: &CarParams, angle: f64) -> (f64, f64, Option<String>) {
+/// along the face, and how far the car turns, by the time it has stopped (3 s). The car
+/// is reset (`Car::reset`) to its start, so one car serves every run.
+fn into_face(car: &mut Car, angle: f64) -> (f64, f64, Option<String>) {
     let a = angle.to_radians();
     // The block's local x axis is (cos yaw, -sin yaw) in world (x, z): its face towards
     // the car at local x = -half_x, normal -ex.
@@ -135,7 +151,6 @@ fn into_face(p: &CarParams, angle: f64) -> (f64, f64, Option<String>) {
     let (hx, hz) = (2.0, 6.0);
     let face = [0.0, 0.0];
     let block = Feature::Block { x: face[0] + hx * ex[0], z: face[1] + hx * ex[1], half_x: hx, half_z: hz, yaw: a, height: 1.0, edge: Edge::Square { width: 0.012 } };
-    let mut car = neutral(p.clone());
     car.set_terrain(Arc::new(Composite::new(0.0, &[block])));
     // The car's centre 5 m short of the face, heading +ex.
     let start = [face[0] - 5.0 * ex[0], face[1] - 5.0 * ex[1]];
@@ -172,10 +187,18 @@ fn into_face(p: &CarParams, angle: f64) -> (f64, f64, Option<String>) {
 #[test]
 fn pushed_out_of_a_face_square_whatever_its_angle_on_the_map() {
     let mut bad = Vec::new();
-    for (name, p) in cars() {
-        let (along0, turn0, _) = into_face(&p, 0.0);
-        for angle in [0.0, 10.0, 20.0, 30.0, 45.0] {
-            let (along, turn, fault) = into_face(&p, angle);
+    let all = cars();
+    let angles = [0.0, 10.0, 20.0, 30.0, 45.0];
+    // (Each car in its own thread, built once for all its runs. The square run, angle 0,
+    // is the reference: a run is deterministic, so it is run once.)
+    let runs = par_map(&all, |(_, p)| {
+        let mut car = neutral(p.clone());
+        angles.map(|a| into_face(&mut car, a))
+    });
+    for ((name, _), runs) in all.iter().zip(&runs) {
+        let (along0, turn0, _) = runs[0];
+        for (&angle, (along, turn, fault)) in angles.iter().zip(runs) {
+            let (along, turn) = (*along, *turn);
             println!("{name} into a face at {angle} deg: {along:+.3} m along it, turned {turn:+.2} deg{}", fault.as_deref().map_or(String::new(), |f| format!(", fault {f}")));
             if fault.is_some() || (along - along0).abs() > 0.03 || (turn - turn0).abs() > 0.5 {
                 bad.push(format!("{name} {angle} deg: along {along:+.3} m, turn {turn:+.2} deg, fault {fault:?}"));
