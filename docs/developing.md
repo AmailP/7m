@@ -276,6 +276,31 @@ cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
 down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
 braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
 
+What is drawn against what the wheels feel, along the whole Tusa - Cefalù route (about
+half a minute; needs the baked scene):
+
+```sh
+cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
+M7_SURVEY_OUT=cells.csv cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
+    # also a CSV of every 32 m cell holding a disagreement over 5 cm, by kind
+```
+
+It samples every chunk along the road on a 0.5 m raster and compares the top drawn
+surface a car could stand on (faces at most 60 degrees off level) with the top level the
+physics feels there. One row per kind of drawn surface: how many points agree within
+2 cm, and how many stand under or over the felt ground in bins (-50 cm, -10, -2, +2,
++10, +50), with the worst of each and its place. Over means the car would sink into what
+is drawn, under that it would float over it. Read the rows with the kind in mind: the
+railway's two rows include the overhead line and the platforms where they are the top
+drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
+sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
+the felt ramp (4 to 15 cm). `crates/m7-scene/examples/lookup_bench.rs` times the
+physics' height lookup along every road with and without the railway's bed
+(`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
+busy machine its figures move by a few nanoseconds from run to run: compare runs taken
+one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
+instructions retired).
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 

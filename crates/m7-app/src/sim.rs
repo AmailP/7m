@@ -1142,8 +1142,20 @@ mod tests {
                         && (now.2 - was.2).sin().abs() < 1e-3,
                     "{station}, {kind:?}: {now:?} vs {was:?}"
                 );
-                let dy = sim.car.chassis_pose().translation.y - y;
-                assert!((0.0..0.5).contains(&dy), "{station}, {kind:?}: {dy} m up");
+                // On the level it was on: the same ground under its centre, not dropped in
+                // from high up, and not set down lower than the car stood by more than the
+                // sleepers stand over the ballast (4 cm; rounded up to 5): 1 m off the lane
+                // at 12000 two wheels stand on the railway's bed beside the road, now felt,
+                // and the car rolled on it stood its origin 8.7 mm over the next car set
+                // down level there (on plain road the next car starts 3 cm higher).
+                let y1 = sim.car.chassis_pose().translation.y;
+                let level = |y: f64| sim.terrain.height_near(was.0, was.1, y);
+                assert_eq!(level(y1), level(y), "{station}, {kind:?}: another level");
+                assert!(
+                    (-0.05..0.5).contains(&(y1 - y)),
+                    "{station}, {kind:?}: {} m up",
+                    y1 - y
+                );
                 assert_clear(&sim, &format!("{station}, {kind:?}"));
                 for _ in 0..200 {
                     sim.tick(&hold);

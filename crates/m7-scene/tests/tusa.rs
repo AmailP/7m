@@ -51,7 +51,9 @@ impl Lcg {
 }
 
 /// The route is one continuous ribbon over its whole length: no height or position jump,
-/// no kink; gradient, plan and vertical radii within road design limits.
+/// no kink; gradient, plan and vertical radii within road design limits. The road's own
+/// surface (`level_height_model`) is what is felt: nothing of the railway's bed stands
+/// over it, the level crossings included (the rails are flush with the road there).
 #[test]
 fn route_is_continuous() {
     let Some((_, t)) = scene() else { return };
@@ -60,12 +62,15 @@ fn route_is_continuous() {
     let ss = t.samples(0);
     let step = 0.05;
     let (mut max_dh, mut max_grad, mut max_dyaw, mut max_dpos) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let mut worst = 0.0;
+    let (mut worst, mut proud) = (0.0, 0.0f64);
     for d in [0.0, -1.8, 1.8] {
         let mut prev: Option<([f64; 2], f64, f64)> = None;
         let mut s = s0;
         while s <= s1 {
-            let (p, yaw, h) = t.road_point(0, s, d);
+            let (p, yaw, felt) = t.road_point(0, s, d);
+            let h = t.level_height_model(p[0], p[1], t.design_y(0, s, d) + 0.3);
+            proud = proud.max(felt - h);
+            assert!(felt >= h, "felt under the road at s {s:.2} d {d}");
             if let Some((pp, py, ph)) = prev {
                 let dh = (h - ph).abs();
                 if dh > max_dh {
@@ -109,8 +114,10 @@ fn route_is_continuous() {
         1.0 / max_vc,
         max_dpos
     );
+    println!("the railway's bed felt at most {proud:.6} m over the road");
     assert!(s1 - s0 > 25_000.0, "route too short");
     assert!(max_dh < 0.01, "height step {max_dh} at s {worst}");
+    assert!(proud <= 0.0, "the bed {proud:.6} m over the road");
     // The 10 % cap is applied before the final smoothing (10.6 % after it, in Cefalù).
     assert!(max_grad < 0.12, "gradient {max_grad}");
     assert!(max_dyaw < 1.5 * step / min_r, "heading kink {max_dyaw}");
@@ -766,7 +773,9 @@ fn village_bollards_stand() {
     let posts: Vec<_> = scene.walls.iter().filter(|w| w.kind == m7_scene::format::wall::FREE && w.pts.len() == 2 && (w.pts[0][0] - w.pts[1][0]).hypot(w.pts[0][1] - w.pts[1][1]) < 0.2).collect();
     let mut off = 0;
     for w in &posts {
-        let g = t.height(w.pts[0][0], w.pts[0][1]);
+        // (the level at its foot: three stand in a street under a rail bridge, whose bed is
+        // the top level there)
+        let g = t.height_near(w.pts[0][0], w.pts[0][1], w.foot[0] + 0.3);
         if w.top[0] - g < 0.6 || w.foot[0] > g + 0.02 {
             off += 1;
             println!("  bollard at ({:.1}, {:.1}): foot {:.2} top {:.2} ground {g:.2}", w.pts[0][0], w.pts[0][1], w.foot[0], w.top[0]);

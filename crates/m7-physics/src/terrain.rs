@@ -22,7 +22,9 @@ pub trait Terrain: Send + Sync {
     }
     /// Surface height at (x, z) for a point at height `y`: on a terrain with several levels
     /// (a bridge deck over a valley, a tunnel under a hill) the level that point belongs to.
-    /// The default (one level) ignores `y`; `height` must equal `height_near(x, z, +inf)`.
+    /// The default (one level) ignores `y`; `height` must equal `height_near(x, z, +inf)`,
+    /// except on a terrain whose wheels feel a surface that is left out of the top seen
+    /// from above (the road scenes' railway bed: `m7_scene::SceneTerrain::height_at`).
     fn height_near(&self, x: f64, z: f64, _y: f64) -> f64 {
         self.height(x, z)
     }
