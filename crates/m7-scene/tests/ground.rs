@@ -10,7 +10,8 @@ use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
     kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
-    CHUNK, FACE, KERB_SEAT, RAIL_OFF, RAIL_TOP, REACH, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    CHUNK, FACE, KERB_SEAT, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP, RAIL_OFF, RAIL_TOP, REACH,
+    SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -141,11 +142,17 @@ fn every_segment_in_every_chunk_it_reaches() {
     for k in sets.keys() {
         let c = t.ground_chunk(k).expect("chunk");
         let set: HashSet<[u64; 9]> = c.tris().iter().map(|g| bits(&g.p)).collect();
-        // (the bed's: the kerbs' are counted by `every_kerb_in_every_chunk_it_reaches`)
+        // (the bed's: the kerbs', platforms' and decks' are counted by their own tests)
         let own = c
             .tris()
             .iter()
-            .filter(|g| g.own && !matches!(g.part, Part::Kerb(_)))
+            .filter(|g| {
+                g.own
+                    && matches!(
+                        g.part,
+                        Part::Ballast | Part::Bank | Part::Sleeper | Part::Rail
+                    )
+            })
             .count();
         per.insert(k, (set, own));
     }
@@ -1085,12 +1092,12 @@ fn a_kerbs_top_is_felt() {
                 &|_, _, _| false,
                 &mut whole,
             );
-            let area = |v: &[([[f64; 3]; 3], m7_scene::ground::KerbFace)]| {
+            let area = |v: &[([[f64; 3]; 3], m7_scene::ground::SlabFace)]| {
                 v.iter()
                     .filter(|q| {
                         matches!(
                             q.1,
-                            m7_scene::ground::KerbFace::Stone | m7_scene::ground::KerbFace::Paving
+                            m7_scene::ground::SlabFace::Stone | m7_scene::ground::SlabFace::Paving
                         )
                     })
                     .map(|(p, _)| {
@@ -1345,7 +1352,7 @@ fn no_step_onto_a_kerb() {
 #[test]
 fn where_kerbs_are_cut() {
     let Some((_, t)) = scene() else { return };
-    let area = |v: &[([[f64; 3]; 3], m7_scene::ground::KerbFace)]| {
+    let area = |v: &[([[f64; 3]; 3], m7_scene::ground::SlabFace)]| {
         v.iter()
             .map(|(p, _)| {
                 0.5 * ((p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
@@ -1485,4 +1492,337 @@ fn no_kerb_stands_on_a_structure() {
         &on[..on.len().min(10)]
     );
     assert!(tallest.0 < 3.0, "a kerb's side {:.2} m tall", tallest.0);
+}
+
+/// A platform's point `o` across at `f` along its segment `k` (as `slab_segment` puts it).
+fn platform_at(p: &m7_scene::ground::Platform, k: usize, f: f64, o: f64) -> [f64; 2] {
+    let (pts, _) = p.points();
+    let (na, nb) = (p.normal(k), p.normal(k + 1));
+    let a = [pts[k][0] + o * na[0], pts[k][1] + o * na[1]];
+    let b = [pts[k + 1][0] + o * nb[0], pts[k + 1][1] + o * nb[1]];
+    [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]
+}
+
+/// The offsets across a platform: its track-side edge and its back, signed.
+fn platform_span(p: &m7_scene::ground::Platform) -> (f64, f64) {
+    (p.side * PLATFORM_EDGE, p.side * PLATFORM_BACK)
+}
+
+/// A platform's top is felt: along every platform every 0.25 m, 5 cm inside its edge and its
+/// back and in its middle, the set's top is the formation + `PLATFORM_TOP` (linear along
+/// each segment) within 1 mm, and what is felt there is at least that (the model's own
+/// ground may stand over it: counted). Points where the platform is cut over another
+/// track's bed (and its ramp, `FACE` more) are left out: at most 150 (146 measured, a
+/// regression band), each by a cut.
+#[test]
+fn a_platforms_top_is_felt() {
+    let Some((scene, t)) = scene() else { return };
+    let ps = t.ground_sets().platforms();
+    assert!(!ps.is_empty(), "no platform");
+    let (mut n, mut over, mut worst, mut cut) = (0usize, 0usize, 0.0f64, 0usize);
+    for p in ps {
+        let (e, b) = platform_span(p);
+        let (pts, top) = p.points();
+        let line = &scene.railway[p.line].pts;
+        for k in 0..pts.len() - 1 {
+            let len = (pts[k + 1][0] - pts[k][0]).hypot(pts[k + 1][1] - pts[k][1]);
+            let m = (len / 0.25).ceil().max(1.0) as usize;
+            for j in 0..=m {
+                let f = (j as f64 / m as f64).clamp(1e-4 / len, 1.0 - 1e-4 / len);
+                let y = top[k] + f * (top[k + 1] - top[k]);
+                // (the formation + the platform's top, from the line itself)
+                let yl = line[p.i0 + k][1] + f * (line[p.i0 + k + 1][1] - line[p.i0 + k][1]);
+                assert!((y - yl - PLATFORM_TOP).abs() < 1e-9);
+                for o in [e + p.side * 0.05, 0.5 * (e + b), b - p.side * 0.05] {
+                    let q = platform_at(p, k, f, o);
+                    if p.near_other_bed(q[0], q[1], y, SHOULDER_HALF + FACE + 0.001) {
+                        cut += 1;
+                        continue;
+                    }
+                    let g = t
+                        .set_top(q[0], q[1], y + 0.3)
+                        .unwrap_or_else(|| panic!("no platform under its top at {q:?}"));
+                    worst = worst.max((g.0 - y).abs());
+                    assert!(
+                        (g.0 - y).abs() < 0.001,
+                        "platform top at {q:?}: {:.4} want {y:.4} ({:?})",
+                        g.0,
+                        g.1
+                    );
+                    assert!(matches!(g.1, Part::Platform(_)), "{:?} at {q:?}", g.1);
+                    let felt = t.level_height(q[0], q[1], y + 0.05);
+                    assert!(felt >= g.0, "felt under the platform at {q:?}");
+                    over += (felt > g.0) as usize;
+                    n += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "{} platforms: {n} points on their tops within {worst:.5} m of the top; {over} where the model's ground stands over it; {cut} left out where a platform is cut over another track's bed",
+        ps.len()
+    );
+    assert!(n > 1_000, "{n}");
+    assert!(cut <= 150, "{cut} left out");
+}
+
+/// The bed beside a platform is the bed as it was: along every platform's track every
+/// 0.25 m, across from 3 m on the far side to just short of the platform's edge (1 mm), at
+/// three heights, the set's answer is the one its other parts give (the chunk without the
+/// platform's triangles), the same bits.
+#[test]
+fn the_bed_beside_a_platform_is_unchanged() {
+    let Some((_, t)) = scene() else { return };
+    let mut n = 0usize;
+    let mut bare: std::collections::HashMap<Key, GroundChunk> = Default::default();
+    for p in t.ground_sets().platforms() {
+        let (e, _) = platform_span(p);
+        let (pts, top) = p.points();
+        for k in 0..pts.len() - 1 {
+            let len = (pts[k + 1][0] - pts[k][0]).hypot(pts[k + 1][1] - pts[k][1]);
+            let m = (len / 0.25).ceil().max(1.0) as usize;
+            for j in 0..m {
+                let f = j as f64 / m as f64;
+                let y = top[k] + f * (top[k + 1] - top[k]) - PLATFORM_TOP;
+                for i in 0..=60 {
+                    // (from 3 m on the far side to 1 mm short of the edge)
+                    let o = p.side * (-3.0 + (e.abs() - 0.001 + 3.0) * i as f64 / 60.0);
+                    let q = platform_at(p, k, f, o);
+                    let key = key_of(q[0], q[1]);
+                    let chunk = bare.entry(key).or_insert_with(|| {
+                        let tris = t
+                            .ground_chunk(key)
+                            .expect("a chunk")
+                            .tris()
+                            .iter()
+                            .copied()
+                            .filter(|g| !matches!(g.part, Part::Platform(_)))
+                            .collect();
+                        GroundChunk::new(key.0 as f64 * CHUNK, key.1 as f64 * CHUNK, tris)
+                    });
+                    for dy in [0.3, 1.0, 2.0] {
+                        let a = t.set_top(q[0], q[1], y + dy).map(|g| g.0.to_bits());
+                        let b = chunk.top(q[0], q[1], y + dy).map(|g| g.0.to_bits());
+                        assert_eq!(a, b, "the bed changed at {q:?}, {o:.3} across");
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{n} lookups beside the platforms: the bed's own");
+    assert!(n > 10_000, "{n}");
+}
+
+/// No platform lies over another track's bed: every corner of every platform triangle is
+/// at least the bed's half width (`SHOULDER_HALF`, the shoulders' foot; 1 mm for rounding)
+/// off every other line's centre line. Printed: the nearest, and where the rule cuts a
+/// platform (its slab's plan area left out). Each triangle is also in the set of its
+/// segment's chunk, inside the outline that marks the coarse map, on marked cells; and no
+/// quad's kept part switches sides.
+#[test]
+fn no_platform_over_another_track() {
+    let Some((scene, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let (mut buf, mut whole) = (Vec::new(), Vec::new());
+    let mut nearest = (f64::INFINITY, [0.0; 3], 0usize);
+    let (mut n, mut switched) = (0usize, 0usize);
+    let area = |v: &[([[f64; 3]; 3], m7_scene::ground::SlabFace)]| {
+        v.iter()
+            .filter(|q| {
+                matches!(
+                    q.1,
+                    m7_scene::ground::SlabFace::Stone | m7_scene::ground::SlabFace::Paving
+                )
+            })
+            .map(|(p, _)| {
+                0.5 * ((p[1][0] - p[0][0]) * (p[2][2] - p[0][2])
+                    - (p[2][0] - p[0][0]) * (p[1][2] - p[0][2]))
+                    .abs()
+            })
+            .sum::<f64>()
+    };
+    for (pi, p) in sets.platforms().iter().enumerate() {
+        let (pts, _) = p.points();
+        let nrm = |k: usize| p.normal(k);
+        let line = p.slab(&nrm);
+        let mut cut = (0usize, 0.0f64, None::<[f64; 2]>);
+        for k in 0..pts.len() - 1 {
+            buf.clear();
+            whole.clear();
+            switched += m7_scene::ground::platform_tris(t, p, k, &mut buf);
+            m7_scene::ground::slab_segment(
+                &line,
+                k,
+                &|x, z| t.ground_at(x, z),
+                &|_, _, _| false,
+                &mut whole,
+            );
+            let gone = area(&whole) - area(&buf);
+            if gone > 1e-6 {
+                cut = (cut.0 + 1, cut.1 + gone, cut.2.or(Some(pts[k])));
+            }
+            let hull = m7_scene::ground::slab_hull(&line, k);
+            let anchor = p.anchor(k);
+            let own: HashSet<[u64; 9]> = t
+                .ground_chunk(key_of(anchor[0], anchor[1]))
+                .expect("chunk")
+                .tris()
+                .iter()
+                .filter(|g| g.own && matches!(g.part, Part::Platform(_)))
+                .map(|g| bits(&g.p))
+                .collect();
+            for (tri, _) in &buf {
+                assert!(
+                    own.contains(&bits(tri)),
+                    "a platform triangle not drawn from its chunk"
+                );
+                for q in tri {
+                    assert!(
+                        (0..hull.len()).all(|h| {
+                            let (a, b) = (hull[h], hull[(h + 1) % hull.len()]);
+                            (b[0] - a[0]) * (q[2] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
+                        }),
+                        "a platform corner outside its outline at {q:?}"
+                    );
+                    assert!(
+                        sets.marked(q[0], q[2]),
+                        "a platform corner unmarked at {q:?}"
+                    );
+                    n += 1;
+                    for (li, l) in scene.railway.iter().enumerate() {
+                        if li == p.line {
+                            continue;
+                        }
+                        for w in l.pts.windows(2) {
+                            let d = [w[1][0] - w[0][0], w[1][2] - w[0][2]];
+                            let dd = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+                            let u = (((q[0] - w[0][0]) * d[0] + (q[2] - w[0][2]) * d[1]) / dd)
+                                .clamp(0.0, 1.0);
+                            let e = (q[0] - w[0][0] - u * d[0]).hypot(q[2] - w[0][2] - u * d[1]);
+                            if e < nearest.0 {
+                                nearest = (e, *q, li);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(at) = cut.2 {
+            println!(
+                "platform {pi} (line {}): cut over another track's bed along {} segments from ({:.1}, {:.1}), {:.1} m2 of slab left out",
+                p.line, cut.0, at[0], at[1], cut.1
+            );
+        }
+    }
+    println!(
+        "{n} platform corners: the nearest to another track's centre line {:.4} m (line {} at ({:.1}, {:.1}))",
+        nearest.0, nearest.2, nearest.1[0], nearest.1[2]
+    );
+    assert!(
+        nearest.0 > SHOULDER_HALF - 0.001,
+        "a platform over another track's bed"
+    );
+    assert_eq!(switched, 0, "quads whose kept part switches sides");
+}
+
+/// No platform stands on a structure: under every platform's top (every 0.25 m, at its
+/// edge, middle and back) the model's level is its ground within 0.6 m (the feet read the
+/// ground, which knows no decks), and its tallest face (top less foot) is under 5 m (by
+/// the bank's rule a face reaches `BANK_UNDER` under the lowest ground within `BANK_OUT`:
+/// tall where the ground falls away behind a platform, 4.25 m measured at (10854.0,
+/// 1392.3); the bound keeps one that reached a valley floor from passing).
+#[test]
+fn no_platform_stands_on_a_structure() {
+    let Some((_, t)) = scene() else { return };
+    let (mut n, mut on, mut worst) = (0usize, Vec::new(), 0.0f64);
+    let mut tallest = (0.0f64, [0.0; 3]);
+    let mut buf = Vec::new();
+    for p in t.ground_sets().platforms() {
+        let (e, b) = platform_span(p);
+        let (pts, top) = p.points();
+        for k in 0..pts.len() - 1 {
+            for j in 0..8 {
+                let f = j as f64 / 8.0;
+                let y = top[k] + f * (top[k + 1] - top[k]);
+                for o in [e, 0.5 * (e + b), b] {
+                    let q = platform_at(p, k, f, o);
+                    let d = t.level_height_bare(q[0], q[1], y - 0.05) - t.ground_at(q[0], q[1]);
+                    worst = worst.max(d.abs());
+                    if d.abs() > 0.6 {
+                        on.push((q, d));
+                    }
+                    n += 1;
+                }
+            }
+            buf.clear();
+            m7_scene::ground::platform_tris(t, p, k, &mut buf);
+            for (tri, _) in &buf {
+                let (lo, hi) = tri.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, q| {
+                    (a.0.min(q[1]), a.1.max(q[1]))
+                });
+                if hi - lo > tallest.0 {
+                    tallest = (hi - lo, tri[0]);
+                }
+            }
+        }
+    }
+    println!(
+        "{n} points under platforms: the model's level is the ground's within {worst:.2} m but at {}; the tallest face {:.2} m at ({:.1}, {:.1})",
+        on.len(),
+        tallest.0,
+        tallest.1[0],
+        tallest.1[2]
+    );
+    assert!(
+        on.is_empty(),
+        "platforms on a structure: {:?}",
+        &on[..on.len().min(10)]
+    );
+    assert!(tallest.0 < 5.0, "a platform's face {:.2} m tall", tallest.0);
+}
+
+/// A roadster set down on a platform's middle, along it, settles on four wheels on the
+/// platform's top.
+#[test]
+fn a_roadster_settles_on_a_platform() {
+    let Some((_, t)) = scene() else { return };
+    for p in t.ground_sets().platforms() {
+        let (e, b) = platform_span(p);
+        let (pts, top) = p.points();
+        let k = pts.len() / 2;
+        let q = platform_at(p, k, 0.0, 0.5 * (e + b));
+        let r = platform_at(p, k, 1.0, 0.5 * (e + b));
+        let yaw = (-(r[1] - q[1])).atan2(r[0] - q[0]);
+        let mut car = Car::new(CarParams::roadster());
+        car.set_terrain(t.clone());
+        car.reset(Vector3::new(q[0], 0.05, q[1]), yaw);
+        for _ in 0..2000 {
+            car.step(
+                0.001,
+                &Controls {
+                    brake: 0.3,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(car.fault().is_none(), "{:?}", car.fault());
+        let tl = car.telemetry();
+        for (i, w) in tl.wheels.iter().enumerate() {
+            assert!(w.fz > 500.0, "wheel {i} carries {:.0} N", w.fz);
+            let g = t.set_top(w.contact.x, w.contact.z, w.contact.y + 0.6);
+            assert!(
+                g.is_some_and(|g| matches!(g.1, Part::Platform(_)) && (g.0 - top[k]).abs() < 0.05),
+                "wheel {i} not on the platform: {g:?}, its top {:.3}",
+                top[k]
+            );
+        }
+        assert_eq!(tl.underbody_force, 0.0, "underbody touches");
+        println!(
+            "on the platform at ({:.1}, {:.1}): the wheels' ground {:.3?} over its top",
+            q[0],
+            q[1],
+            tl.wheels.map(|w| w.terrain_height - top[k])
+        );
+    }
 }

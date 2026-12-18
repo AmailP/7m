@@ -63,24 +63,31 @@ fn at(p: P2, n: P2, tng: P2, d: f64, a: f64) -> P2 {
 /// Within this distance of a station building the track has portal gantries, not masts [m].
 pub(crate) const STATION_REACH: f64 = 85.0;
 
-/// A railway station building (the baker gives `building=train_station` a hipped roof and
-/// the stations' ochre: `bake::features::STATION`; Castel di Tusa's is cream).
+/// A railway station building (`m7_scene::ground::is_station`).
 pub(crate) fn is_station(b: &m7_scene::format::Building) -> bool {
-    matches!(b.wall_rgb, [222, 176, 100] | [236, 226, 198]) && b.roof == m7_scene::format::roof::HIP
+    m7_scene::ground::is_station(b)
 }
 
 /// Mean of a footprint's points.
 pub(crate) fn centre(pts: &[[f64; 2]]) -> [f64; 2] {
-    let n = pts.len().max(1) as f64;
-    [
-        pts.iter().map(|p| p[0]).sum::<f64>() / n,
-        pts.iter().map(|p| p[1]).sum::<f64>() / n,
-    ]
+    m7_scene::ground::centre(pts)
 }
 
-/// A station's platform and gantries: a 0.3 m slab (top 0.9 m over the formation, its
-/// edge a pale strip) along the track nearest the building, on the building's side, about
-/// 150 m; portal gantries every 54 m within `STATION_REACH` spanning every track there.
+/// The colour of a station platform's triangle (`m7_scene::ground::Platform`, drawn from
+/// the ground set's chunk by `road_view::ground_set`): its top grey, its track-side edge a
+/// pale strip, its faces' ramps a darker grey.
+pub(crate) fn platform_colour(f: m7_scene::ground::SlabFace) -> [f32; 4] {
+    use m7_scene::ground::SlabFace;
+    match f {
+        SlabFace::Paving => [0.62, 0.61, 0.58, 1.0],
+        SlabFace::Stone => [0.90, 0.88, 0.80, 1.0],
+        SlabFace::Side | SlabFace::End => [0.50, 0.49, 0.47, 1.0],
+    }
+}
+
+/// A station's gantries: portal gantries every 54 m within `STATION_REACH` spanning every
+/// track there, around the track nearest the building (its platform is the ground set's,
+/// `m7_scene::ground::Platform`, drawn by `road_view::ground_set`).
 fn station(tiles: &mut Tiles, scene: &Scene, b: &m7_scene::format::Building) {
     let c = centre(&b.pts);
     let mut best = (f64::INFINITY, 0usize, 0usize);
@@ -103,52 +110,11 @@ fn station(tiles: &mut Tiles, scene: &Scene, b: &m7_scene::format::Building) {
         let d = [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
         (l[i], d, [-d[1], d[0]])
     };
-    let (p0, _, n0) = frame(best.2);
-    let side = if (c[0] - p0[0]) * n0[0] + (c[1] - p0[2]) * n0[1] >= 0.0 {
-        1.0
-    } else {
-        -1.0
-    };
     let step = if n_pts > 1 {
         (l[1][0] - l[0][0]).hypot(l[1][2] - l[0][2]).max(0.5)
     } else {
         2.0
     };
-    let half = (75.0 / step) as usize;
-    let (i0, i1) = (best.2.saturating_sub(half), (best.2 + half).min(n_pts - 1));
-    for i in i0..i1 {
-        let ((pa, _, na), (pb, _, nb)) = (frame(i), frame(i + 1));
-        let at = |p: [f64; 3], n: [f64; 2], e: f64, dy: f64| {
-            v3(p[0] + side * e * n[0], p[1] + dy, p[2] + side * e * n[1])
-        };
-        let bld = tiles.at(pa[0], pa[2], 2);
-        let inside = at(pa, na, 3.5, -2.0);
-        let (e0, e1, top) = (1.75, 4.75, 0.9);
-        bld.colour = [0.62, 0.61, 0.58, 1.0];
-        bld.quad(
-            at(pa, na, e0 + 0.3, top),
-            at(pb, nb, e0 + 0.3, top),
-            at(pb, nb, e1, top),
-            at(pa, na, e1, top),
-            Some(inside),
-        );
-        bld.colour = [0.50, 0.49, 0.47, 1.0];
-        bld.quad(
-            at(pa, na, e0, 0.2),
-            at(pb, nb, e0, 0.2),
-            at(pb, nb, e0, top),
-            at(pa, na, e0, top),
-            Some(inside),
-        );
-        bld.colour = [0.90, 0.88, 0.80, 1.0];
-        bld.quad(
-            at(pa, na, e0, top),
-            at(pb, nb, e0, top),
-            at(pb, nb, e0 + 0.3, top),
-            at(pa, na, e0 + 0.3, top),
-            Some(inside),
-        );
-    }
     // Gantries.
     let gstep = (54.0 / step).round() as isize;
     for k in -2isize..=2 {

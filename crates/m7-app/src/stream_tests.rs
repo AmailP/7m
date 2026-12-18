@@ -2043,14 +2043,15 @@ fn drawn_railway_is_felt() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// What a chunk's mesh holds of the kerbed pavements is its ground set's kerb triangles
-/// (`road_view::ground_set`): every triangle of the set's chunk drawn from it (`own`,
-/// `Part::Kerb`) is in the chunk's walls' layer, the same corners (as the mesh stores them,
-/// relative to the chunk's corner) in its face's colour, once each. (Nothing else draws a
-/// kerb: `scenery_view` leaves `wall::KERB` to the set. Other walls share the sides'
-/// colour, so the layer is not searched for strays by colour.)
+/// What a chunk's mesh holds of the kerbed pavements and the platforms is its ground set's
+/// triangles (`road_view::ground_set`): every triangle of the set's chunk drawn from it
+/// (`own`, `Part::Kerb` in the walls' layer, `Part::Platform` in layer 2) is in that layer,
+/// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
+/// colour, once each. (Nothing else draws them: `scenery_view` leaves `wall::KERB` and
+/// `structures_view::station` the platform to the set. Other walls share the sides'
+/// colour, so the layers are not searched for strays by colour.)
 #[test]
-fn drawn_kerbs_are_the_sets() {
+fn drawn_kerbs_and_platforms_are_the_sets() {
     use m7_scene::ground::Part;
     let Some((road, sh)) = scene() else {
         return;
@@ -2080,29 +2081,31 @@ fn drawn_kerbs_are_the_sets() {
     for key in g.keys() {
         let Some(ch) = t.ground_chunk(key) else { continue };
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-        let mut want: HashMap<Key3, (usize, [f32; 4])> = HashMap::new();
+        let mut want: HashMap<(u8, Key3), (usize, [f32; 4])> = HashMap::new();
         for tri in ch.tris().iter().filter(|g| g.own) {
-            let Part::Kerb(f) = tri.part else { continue };
+            let (layer, col) = match tri.part {
+                Part::Kerb(f) => (
+                    crate::scenery_view::LAYER_WALLS,
+                    crate::scenery_view::kerb_colour(f, &tri.p),
+                ),
+                Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
+                _ => continue,
+            };
             let w = tri.p.map(|q| road_view::v3(q[0], q[1], q[2]));
             if (w[1] - w[0]).cross(w[2] - w[0]).length_squared() < 1e-14 {
                 tiny += 1;
                 continue;
             }
             let v = w.map(|q| [q.x - x0 as f32, q.y, q.z - z0 as f32]);
-            let e = want
-                .entry(norm(v))
-                .or_insert((0, linear(crate::scenery_view::kerb_colour(f, &tri.p))));
+            let e = want.entry((layer, norm(v))).or_insert((0, linear(col)));
             e.0 += 1;
         }
         if want.is_empty() {
             continue;
         }
         chunks += 1;
-        let mut got: HashMap<Key3, Vec<[f32; 4]>> = HashMap::new();
+        let mut got: HashMap<(u8, Key3), Vec<[f32; 4]>> = HashMap::new();
         for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
-            if layer != crate::scenery_view::LAYER_WALLS {
-                continue;
-            }
             let (
                 Some(bevy::mesh::VertexAttributeValues::Float32x3(p)),
                 Some(bevy::mesh::VertexAttributeValues::Float32x4(col)),
@@ -2114,7 +2117,7 @@ fn drawn_kerbs_are_the_sets() {
                 continue;
             };
             for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
-                let k = norm([c[0], c[1], c[2]]);
+                let k = (layer, norm([c[0], c[1], c[2]]));
                 if want.contains_key(&k) {
                     got.entry(k).or_default().push(cc[0]);
                 }
@@ -2124,13 +2127,13 @@ fn drawn_kerbs_are_the_sets() {
             let drawn = got.get(k).map_or(&[][..], |v| &v[..]);
             assert!(
                 drawn.len() == *c && drawn.iter().all(|d| close(d, col)),
-                "chunk {key:?}: a kerb triangle of the set drawn {} times (colours {drawn:?}), not {c} ({col:?})",
+                "chunk {key:?}: a triangle of the set drawn {} times (colours {drawn:?}), not {c} ({col:?})",
                 drawn.len()
             );
             n += c;
         }
     }
-    eprintln!("{n} kerb triangles in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
+    eprintln!("{n} kerb and platform triangles in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
     assert!(n > 20_000, "{n}");
 }
 

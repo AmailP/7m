@@ -20,6 +20,10 @@
   the asphalt: on the hairpin of Via Dante Alighieri the inner pavement no longer folds
   over the road (it ends with a short gap at the corner), and on a few bends a sliver of
   a centimetre or two along the kerb's road side is left off.
+- The station platforms are felt as they are drawn: a car on one rides on its top (before,
+  it fell through to the ballast under it) and grips as on paving. Their backs and ends
+  are closed, steep faces down to the ground, where the open slab showed before. Where a
+  second track runs in beside a platform, the platform now stops short of its ballast.
 - The sun stands where it really stands over the coast at the shown time, and the sky
   follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
   the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that

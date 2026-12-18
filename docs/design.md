@@ -3110,6 +3110,41 @@ reach of the side roads).
     with the hairpin of Via Dante Alighieri; one core, a loaded machine). Before, the picture
     built every kerb whose box reached a chunk again, whole: up to 14 ms more for that
     chunk.
+- **Station platforms are felt (`ground::Platform`, stage 2 of *drawn is felt*).** The four
+  platforms (one per station building with a track within 40 m) are slabs of the same set,
+  made by the kerbs' code (`slab_segment` on a `SlabLine`: a line, its normals, the slab's
+  span across, its top), drawn from the set's chunk (`road_view::ground_set`, layer 2) and
+  felt by the same rule. Their figures are the old picture's (`structures_view::station`,
+  kept, flagged: no basis of their own): from 1.75 to 4.75 m off the track's centre line
+  on the building's side, the top 0.9 m over the formation, 75 m either side of the track's
+  point nearest the building, a pale strip 0.3 m wide along the track-side edge.
+  - *Shape.* The track-side face, the back and the ends are ramps 1 cm wide inside the
+    slab down to a foot by the bank's rule (before, the picture drew the track-side face
+    only, from 0.2 m up, and left the back and the ends open). The platform covers its own
+    track's shoulder (the higher part is felt: `the_bed_beside_a_platform_is_unchanged`,
+    436 089 lookups off the platform, the bed's own bits). Surface: the pavement's
+    (assumed, flagged).
+  - *Another track's bed.* No platform lies over another track's bed: where one would (within
+    2.6 m, the shoulders' foot, of another line's centre line, its formation within 2 m of
+    the platform's: assumed, the tracks at a station run at one level), that part is cut
+    as a kerb is at the asphalt. It happens once: at the western end of the platform at
+    (3348 to 3380, 251), where a second track runs in beside it, along 16 segments, 21.4 m2
+    left out; the nearest corner to another track's centre line is then 2.5999 m.
+  - *Measured.* `a_platforms_top_is_felt`: 7 891 points within 0.01 mm of the top, 146
+    left out by the cut. `a_roadster_settles_on_a_platform`: on each platform, four wheels
+    on its top within 1 cm. `no_platform_stands_on_a_structure`: under 7 104 points the
+    model's level is its ground; the tallest face is 4.25 m (at (10854.0, 1392.3), where
+    the ground falls away within 3.5 m). In `drawn_against_felt_survey` the platforms'
+    row has 3 083 of its 3 151 points within 2 cm of the felt level (none of 3 169
+    before, 2 967 drawn over 50 cm over it); 68 are over 50 cm, where something drawn
+    stands over the platform (the worst, +7.4 m, the same as before; not examined).
+  - *Cost.* 9 792 triangles (682 515 in the set, 97.3 MB when all are built, 95.8 before);
+    the coarse map marks 158 820 cells (157 893). The bench's points passing the map and
+    the carriageway points passing it are unchanged (474; 1 231 and 18 934), a lookup away
+    from every part costs what it did (1 331 or 1 332 instructions against main's 1 330
+    or 1 331, the run's own spread; the same bits), and the five ride paths are bit for
+    bit as before. Building the platforms takes 17.6 ms on one core, at most 9.0 ms in
+    one chunk (the cut one: its cut's edges are found by halving).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1

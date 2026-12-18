@@ -1952,19 +1952,19 @@ fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
 /// chunk by `road_view::ground_set`: the very triangles the wheels feel): kerbstones along
 /// its edges (and along a cut at a road's asphalt), paving between them shaded per quad
 /// (`p[2]`, its middle), and its sides' and ends' ramps.
-pub(crate) fn kerb_colour(f: m7_scene::ground::KerbFace, p: &[[f64; 3]; 3]) -> [f32; 4] {
-    use m7_scene::ground::KerbFace;
+pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, p: &[[f64; 3]; 3]) -> [f32; 4] {
+    use m7_scene::ground::SlabFace;
     const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
     const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
     const FACE: [f32; 4] = [0.70, 0.69, 0.66, 1.0];
     match f {
-        KerbFace::Stone => KERBSTONE,
-        KerbFace::Paving => {
+        SlabFace::Stone => KERBSTONE,
+        SlabFace::Paving => {
             let jit = hash((p[2][0] * 10.0).floor() as i64, (p[2][2] * 10.0).floor() as i64);
             shade(PAVING, 0.96 + 0.08 * jit)
         }
-        KerbFace::Side => FACE,
-        KerbFace::End => shade(FACE, 0.9),
+        SlabFace::Side => FACE,
+        SlabFace::End => shade(FACE, 0.9),
     }
 }
 

@@ -4032,7 +4032,8 @@ const FLANGEWAY: f32 = 0.08;
 /// layer 2, the concrete sleepers on layer 6 (drawn to 350 m); `low` leaves out the bank's
 /// sides (as it left out the skirts) and the sleepers' side ramps: what is left lies on or
 /// under the felt bed, never over it. Kerbed pavements on the walls' layer, coloured by
-/// face (`scenery_view::kerb_colour`).
+/// face (`scenery_view::kerb_colour`); station platforms on layer 2
+/// (`structures_view::platform_colour`).
 fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
@@ -4055,6 +4056,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 crate::scenery_view::LAYER_WALLS,
                 crate::scenery_view::kerb_colour(f, &tri.p),
             ),
+            Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
         };
         let bld = tiles.at(x0, z0, layer);
         bld.colour = colour;
