@@ -3009,11 +3009,28 @@ reach of the side roads).
     `every_segment_in_every_chunk_it_reaches` (every corner of every triangle within the bed's reach of its segment and in a
     marked cell) and `the_coarse_map_changes_nothing` (446 million lookups on a 0.25 m
     raster over every chunk, the blocks' borders and points 1e-9 m either side of them,
-    under four heights: the same bits with and without the map). Cost, measured with
-    `lookup_bench` on a busy machine: about 71 ns a lookup with the set against 69 for
-    the model alone; counted in instructions retired (which do not depend on the
-    machine's load), a point with no bed near takes about 1 261 against 1 243 for the
-    model alone, 1.4 % more.
+    under four heights: the same bits with and without the map).
+  - *Cost.* Counted in instructions retired (which do not depend on the machine's
+    load; `/usr/bin/time -l`, a run of 101 passes less a run of one), a height lookup
+    at a point with no bed near takes about 1 261 instructions, against 1 225 before
+    the set (2.9 % more; 1 285 against 1 247 at points in a chunk that holds bed but
+    off its cells). Of the 35: about 18 are the coarse map's test and taking the
+    higher of the two levels (1 261 against 1 243 with an empty set); 8 to 15 are the
+    same test and comparison with an empty set (`level_height` calling the set at
+    all); 2 to 4 pass the roughness scale down as an argument (the price of building
+    the bed without the roughness; a thread-local flag read on every lookup cost 12);
+    about 4 are not tied to any one line (how the compiler inlines and lays out the
+    longer path). The village throughput test runs 3.5 % more instructions (1.269e11
+    against 1.226e11), 3.1 % of them the felt level's test and the scale argument
+    (1.231e11 without them). In time, on a busy machine, the lookup bench gives about
+    71 ns with the set, 69 without and 68 before the set, and the village test's
+    streets step as fast as before within the noise (Via Messina 8 175 to 8 743 steps a
+    second with the set, 8 465 to 8 543 without, under the ignored village set).
+    Heights and surfaces of the model alone are bit-identical to before the set at
+    the road roughness 0, 0.5, 1 and 2 (the bench's points and a 0.5 m raster over 40 m
+    either side of every road: 15.2 million points, among them a million in junction
+    patches and 150 000 on bridges' and tunnels' spans; `ground_at`, `level_height`
+    at six heights, `surface_near` and `surface`).
   - *Size.* 602 827 triangles in the 97 chunks the track reaches, 92.4 MB when all are
     built (about 0.95 MB a chunk: a triangle is 80 bytes, its corners as f64, plus the
     cells' lists); building all of them takes about 20 ms on one core. Corners as f32
