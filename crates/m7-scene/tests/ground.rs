@@ -7,11 +7,12 @@
 
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls, Terrain};
+use m7_scene::bake::railway::DeckFrame;
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
     kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
-    CHUNK, FACE, KERB_SEAT, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP, RAIL_OFF, RAIL_TOP, REACH,
-    SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP, RAIL_OFF,
+    RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -1825,4 +1826,220 @@ fn a_roadster_settles_on_a_platform() {
             tl.wheels.map(|w| w.terrain_height - top[k])
         );
     }
+}
+
+/// The height at plan point q of the first of `tris` whose plan holds it (1e-9 for
+/// rounding), interpolated on it.
+fn in_tris(tris: &[([[f64; 3]; 3], Part)], q: [f64; 2]) -> Option<f64> {
+    tris.iter().find_map(|(p, _)| {
+        let [a, b, c] = *p;
+        let det = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let u = ((q[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (q[1] - a[2])) / det;
+        let v = ((b[0] - a[0]) * (q[1] - a[2]) - (q[0] - a[0]) * (b[2] - a[2])) / det;
+        (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9)
+            .then(|| a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]))
+    })
+}
+
+/// Every railway bridge deck's top beyond the bed's shoulders is felt, at the formation,
+/// paved: along each deck every 0.25 m (its ends 1 mm in), across from just past the
+/// shoulders' foot and their ramp (`SHOULDER_HALF` + `FACE` + 1 cm) to 1 cm short of the
+/// parapets (`PARAPET`), the set's top under 0.3 m over the formation is the segment's
+/// drawn top (1 mm; that within 5 mm of the line's formation), a `Part::Deck`, the level felt is not under it, and the surface is the paved
+/// cover's where the deck is what is felt. Printed: the decks with no top beyond the
+/// shoulders, where the model's own level stands over the deck's top, and the points under
+/// another track's bed on a deck that carries two (left out).
+#[test]
+fn a_decks_top_is_felt() {
+    let Some((_, t)) = scene() else { return };
+    let decks = t.ground_sets().deck_records();
+    assert!(!decks.is_empty(), "no rail deck");
+    let (mut n, mut over, mut worst, mut narrow, mut bed) =
+        (0usize, 0usize, 0.0f64, 0usize, 0usize);
+    let mut off = 0usize;
+    let lo = SHOULDER_HALF + FACE + 0.01;
+    for sc in decks {
+        let hi = sc.half - PARAPET - 0.01;
+        if hi <= lo {
+            narrow += 1;
+            continue;
+        }
+        let df = DeckFrame::new(sc).expect("a deck's frame");
+        for i in 0..sc.pts.len() - 1 {
+            // (this segment's top and its neighbours': at an offset on a curved deck the
+            // line's point can lie over the next segment's top)
+            let mut tris = Vec::new();
+            m7_scene::ground::deck_tris(sc, i, &mut tris);
+            for k in [i.checked_sub(1), Some(i + 1)].into_iter().flatten() {
+                if k + 1 < sc.pts.len() {
+                    m7_scene::ground::deck_tris(sc, k, &mut tris);
+                }
+            }
+            let (l0, l1) = (df.lam(i), df.lam(i + 1));
+            let len = (l1 - l0) * df.total;
+            let m = (len / 0.25).ceil().max(1.0) as usize;
+            for j in 0..=m {
+                let f = (j as f64 / m as f64).clamp(1e-3 / len, 1.0 - 1e-3 / len);
+                for k in 0..=4 {
+                    for sd in [-1.0, 1.0] {
+                        let s = sd * (lo + (hi - lo) * k as f64 / 4.0);
+                        let (q, yc) = df.edge(s, l0 + f * (l1 - l0));
+                        // (the drawn top's height there: the segment's two flat triangles;
+                        // on a curved or skewed deck the line's own level `yc` differs from
+                        // it by up to a millimetre or two between the corners)
+                        let Some(y) = in_tris(&tris, q) else {
+                            off += 1;
+                            continue;
+                        };
+                        assert!((y - yc).abs() < 0.005, "{y} {yc} at {q:?}");
+                        // (another track's bed on a deck wide enough for two: counted)
+                        if t.set_top(q[0], q[1], y + 0.05 + 0.6)
+                            .is_some_and(|g| !matches!(g.1, Part::Deck { .. }))
+                        {
+                            bed += 1;
+                            continue;
+                        }
+                        let g = t
+                            .set_top(q[0], q[1], y + 0.3)
+                            .unwrap_or_else(|| panic!("no deck under its top at {q:?}"));
+                        worst = worst.max((g.0 - y).abs());
+                        assert!(
+                            (g.0 - y).abs() < 0.001,
+                            "deck top at {q:?}: {:.4} want {y:.4} ({:?})",
+                            g.0,
+                            g.1
+                        );
+                        assert!(matches!(g.1, Part::Deck { .. }), "{:?} at {q:?}", g.1);
+                        let felt = t.level_height(q[0], q[1], y + 0.05);
+                        assert!(felt >= g.0 - 1e-9, "felt under the deck at {q:?}");
+                        assert_eq!(
+                            t.surface_near(q[0], q[1], y + 0.05).0,
+                            if felt > g.0 {
+                                t.surface_near_model(q[0], q[1], y + 0.05).0
+                            } else {
+                                m7_scene::Surface::Ground(m7_scene::format::Cover::Paved)
+                            },
+                            "surface at {q:?}"
+                        );
+                        over += (felt > g.0) as usize;
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{} rail decks ({narrow} with no top beyond the shoulders): {n} points on their tops within {worst:.5} m; {over} where the model's level stands over it; {bed} under another track's bed on the deck; {off} off the deck's top (its ends' corners)",
+        decks.len()
+    );
+    assert!(n > 1_000, "{n}");
+    assert_eq!(off, 0, "points off the deck's top");
+}
+
+/// A deck's top is never felt from below: over each deck's plan (every 0.5 m along, every
+/// 0.5 m across between the parapets), from the model's level there (the road or ground
+/// under the bridge) where the deck's top stands more than `LEVEL_MARGIN` (0.6 m) over it,
+/// the level felt is the one the set gave without the decks (the chunk's other parts), the
+/// same bits. Printed: the points where the deck's top is within the margin of the level
+/// under it (where the deck lies on the ground, or the ground rises to it at its ends).
+#[test]
+fn a_deck_is_never_felt_from_below() {
+    let Some((_, t)) = scene() else { return };
+    let mut bare: std::collections::HashMap<Key, GroundChunk> = Default::default();
+    let (mut n, mut near, mut roads) = (0usize, 0usize, 0usize);
+    for sc in t.ground_sets().deck_records() {
+        let Some(df) = DeckFrame::new(sc) else {
+            continue;
+        };
+        let inn = sc.half - PARAPET;
+        let m = (df.total / 0.5).ceil().max(1.0) as usize;
+        let w = (2.0 * inn / 0.5).ceil() as usize;
+        for j in 0..=m {
+            for k in 0..=w {
+                let s = -inn + 2.0 * inn * k as f64 / w as f64;
+                let (q, top) = df.edge(s, j as f64 / m as f64);
+                let y = t.level_height_model(q[0], q[1], t.ground_at(q[0], q[1]));
+                if top <= y + 0.6 {
+                    near += 1;
+                    continue;
+                }
+                let key = key_of(q[0], q[1]);
+                let chunk = bare.entry(key).or_insert_with(|| {
+                    let tris = t
+                        .ground_chunk(key)
+                        .map(|c| {
+                            c.tris()
+                                .iter()
+                                .copied()
+                                .filter(|g| !matches!(g.part, Part::Deck { .. }))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    GroundChunk::new(key.0 as f64 * CHUNK, key.1 as f64 * CHUNK, tris)
+                });
+                let model = t.level_height_model(q[0], q[1], y);
+                let want = match chunk.top(q[0], q[1], y + 0.6) {
+                    Some((g, _)) => model.max(g),
+                    None => model,
+                };
+                let felt = t.level_height(q[0], q[1], y);
+                assert_eq!(
+                    felt.to_bits(),
+                    want.to_bits(),
+                    "felt {felt:.3} under the deck at {q:?}, want {want:.3} (deck top {top:.3})"
+                );
+                roads += t.surface_near(q[0], q[1], y).1.is_some() as usize;
+                n += 1;
+            }
+        }
+    }
+    println!(
+        "{n} points under the rail decks felt as without them ({roads} on a road); {near} where the deck's top is within 0.6 m of the level under it, left out"
+    );
+    assert!(n > 1_000, "{n}");
+}
+
+/// Every rail deck segment's top is in the set of every chunk it reaches, drawn from one
+/// (`own`: the chunk its first corner is in), and every corner of it is in a cell the coarse
+/// map marks. Its corners are `deck_quad`'s, flat across, `PARAPET` inside the deck's edges.
+#[test]
+fn every_deck_in_every_chunk_it_reaches() {
+    let Some((_, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let mut per: std::collections::HashMap<Key, HashSet<[u64; 9]>> = Default::default();
+    let mut own = 0usize;
+    for k in sets.keys() {
+        let c = t.ground_chunk(k).expect("chunk");
+        per.insert(k, c.tris().iter().map(|g| bits(&g.p)).collect());
+        own += c
+            .tris()
+            .iter()
+            .filter(|g| g.own && matches!(g.part, Part::Deck { .. }))
+            .count();
+    }
+    let (mut n, mut buf) = (0usize, Vec::new());
+    for sc in sets.deck_records() {
+        let df = DeckFrame::new(sc).expect("a deck's frame");
+        for i in 0..sc.pts.len() - 1 {
+            buf.clear();
+            m7_scene::ground::deck_tris(sc, i, &mut buf);
+            assert_eq!(buf.len(), 2, "a deck segment's top");
+            let start = key_of(buf[0].0[0][0], buf[0].0[0][2]);
+            let (a, ya) = df.edge(sc.half - PARAPET, df.lam(i));
+            assert_eq!([a[0], ya, a[1]], buf[0].0[0], "a deck's corner");
+            for (p, _) in &buf {
+                n += 1;
+                assert!(per[&start].contains(&bits(p)));
+                for q in p {
+                    assert!(sets.marked(q[0], q[2]), "a deck's corner unmarked at {q:?}");
+                    assert!(per[&key_of(q[0], q[2])].contains(&bits(p)));
+                }
+            }
+        }
+    }
+    assert_eq!(own, n, "deck triangles drawn from some chunk against made");
+    println!("{n} deck triangles of {} decks", sets.deck_records().len());
 }

@@ -2043,15 +2043,16 @@ fn drawn_railway_is_felt() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// What a chunk's mesh holds of the kerbed pavements and the platforms is its ground set's
-/// triangles (`road_view::ground_set`): every triangle of the set's chunk drawn from it
-/// (`own`, `Part::Kerb` in the walls' layer, `Part::Platform` in layer 2) is in that layer,
+/// What a chunk's mesh holds of the kerbed pavements, the platforms and the rail decks' tops
+/// is its ground set's triangles (`road_view::ground_set`): every triangle of the set's
+/// chunk drawn from it (`own`, `Part::Kerb` in the walls' layer, `Part::Platform` in layer
+/// 2, `Part::Deck` in the structures' layer) is in that layer,
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
-/// colour, once each. (Nothing else draws them: `scenery_view` leaves `wall::KERB` and
-/// `structures_view::station` the platform to the set. Other walls share the sides'
+/// colour, once each. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
+/// `structures_view::station` the platform and `rail_bridge` the deck's top to the set. Other walls share the sides'
 /// colour, so the layers are not searched for strays by colour.)
 #[test]
-fn drawn_kerbs_and_platforms_are_the_sets() {
+fn drawn_kerbs_platforms_and_decks_are_the_sets() {
     use m7_scene::ground::Part;
     let Some((road, sh)) = scene() else {
         return;
@@ -2089,6 +2090,10 @@ fn drawn_kerbs_and_platforms_are_the_sets() {
                     crate::scenery_view::kerb_colour(f, &tri.p),
                 ),
                 Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
+                Part::Deck { arch } => (
+                    crate::structures_view::LAYER_SCENERY,
+                    crate::structures_view::deck_colour(arch),
+                ),
                 _ => continue,
             };
             let w = tri.p.map(|q| road_view::v3(q[0], q[1], q[2]));
@@ -2133,7 +2138,7 @@ fn drawn_kerbs_and_platforms_are_the_sets() {
             n += c;
         }
     }
-    eprintln!("{n} kerb and platform triangles in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
+    eprintln!("{n} kerb, platform and deck triangles in {chunks} chunks drawn as the set has them; {tiny} under the mesh's smallest triangle, not drawn");
     assert!(n > 20_000, "{n}");
 }
 

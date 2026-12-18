@@ -497,6 +497,11 @@ formation, and grips as on paving. Their backs and ends are closed now, steep fa
 to the ground. Where a second track runs in beside a platform (at the western end of one
 of them, for about 30 m), the platform stops short of that track's ballast.
 
+The rail bridges' decks are felt beside the bed too, flat at the bed's foot between the
+parapets: on the wide street deck of two tracks and on the widest arch a wheel that leaves
+the ballast rides on the deck (before, it fell through to the road or the ravine below).
+From under a bridge nothing of the deck is felt.
+
 ### What you hear and see off the asphalt
 
 Each wheel sounds and marks the ground under it, so you can hear and see which wheels

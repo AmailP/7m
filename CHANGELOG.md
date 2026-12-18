@@ -24,6 +24,8 @@
   it fell through to the ballast under it) and grips as on paving. Their backs and ends
   are closed, steep faces down to the ground, where the open slab showed before. Where a
   second track runs in beside a platform, the platform now stops short of its ballast.
+- The rail bridges' decks are felt between their parapets beside the bed (before, a
+  wheel that left the ballast on a bridge fell through the deck); they look as before.
 - The sun stands where it really stands over the coast at the shown time, and the sky
   follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
   the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that

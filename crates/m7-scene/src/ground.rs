@@ -30,7 +30,8 @@
 //! - shoulders from there straight down to -0.30 m at +-2.6 m (the drawn bank);
 //! - the bank's sides from the shoulders' foot down to 0.5 m under the lowest ground at
 //!   the foot and 3.5 m out, at least 0.6 m (the drawn skirts' rule), none on a railway
-//!   bridge deck nor over ground more than 15 m down (an unmodelled structure);
+//!   bridge deck nor over ground more than 15 m down (an unmodelled structure); on a
+//!   deck the deck's own top lies beside the shoulders, at the formation (`deck_tris`);
 //! - sleepers' tops +0.49 m (0.04 m over the ballast), 2.6 m long, 0.26 m wide, every
 //!   0.6 m of track length (the drawn concrete sleepers);
 //! - rails' tops +0.60 m, the baker's rail top (`terrain::RAIL_TOP`, as
@@ -50,7 +51,8 @@
 //! sleepers keep their pitch along the whole line (they restarted at each 2 m segment),
 //! and a line's ends close with a ramp.
 
-use crate::format::{roof, scenery, wall, Building, Cover, Scene, Wall};
+use crate::bake::railway::DeckFrame;
+use crate::format::{roof, scenery, wall, Building, Cover, Scene, Scenery, Wall};
 use crate::terrain::{SceneTerrain, Surface, LEVEL_MARGIN};
 use std::sync::OnceLock;
 
@@ -81,6 +83,11 @@ pub enum Part {
     Kerb(SlabFace),
     /// A station's platform (`Platform`): its top, its pale edge and its faces' ramps.
     Platform(SlabFace),
+    /// A railway bridge deck's top beside the bed (`deck_tris`), and whether the deck is a
+    /// masonry arch's (the picture's stone; else concrete).
+    Deck {
+        arch: bool,
+    },
 }
 
 impl Part {
@@ -98,6 +105,8 @@ impl Part {
             Part::Kerb(_) => Surface::Pavement,
             // (a platform's concrete and paving: the pavement's surface, assumed; flagged)
             Part::Platform(_) => Surface::Pavement,
+            // (drawn as concrete or stone: the paved cover's grip, assumed; flagged)
+            Part::Deck { .. } => Surface::Ground(Cover::Paved),
         }
     }
 }
@@ -114,6 +123,9 @@ enum Src {
     /// Segment `seg` of station platform `plat` (`GroundSets::platforms`): its slab
     /// (`platform_tris`).
     Platform { plat: u32, seg: u32 },
+    /// Segment `seg` of railway bridge deck `deck` (`GroundSets::deck_records`): its top
+    /// (`deck_tris`).
+    Deck { deck: u32, seg: u32 },
 }
 
 /// One ground triangle (world coordinates). All of them face upwards (a face is a steep
@@ -123,7 +135,7 @@ pub struct GroundTri {
     pub p: [[f64; 3]; 3],
     pub part: Part,
     /// Its source starts in this chunk (a track or kerb segment's first point, a platform
-    /// segment's `Platform::anchor`): the picture draws each triangle once, in its own
+    /// segment's `Platform::anchor`, a deck segment's first corner, `deck_quad`): the picture draws each triangle once, in its own
     /// chunk (a triangle reaching into other chunks is in their sets too).
     pub own: bool,
 }
@@ -1334,6 +1346,60 @@ pub fn platform_tris(
     )
 }
 
+/// How far a railway bridge deck's parapet reaches in from the deck's edge [m] (the
+/// picture's parapet, `structures_view::rail_bridge`: 0.35 m thick; kept, flagged).
+pub const PARAPET: f64 = 0.35;
+
+/// The railway's bridge decks that carry a top (`rail_decks`' records: girder, arch and
+/// street decks, two points or more), in the scene's order.
+pub fn deck_records(scene: &Scene) -> Vec<Scenery> {
+    scene
+        .scenery
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.kind,
+                scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK
+            ) && s.pts.len() >= 2
+        })
+        .cloned()
+        .collect()
+}
+
+/// The plan corners of segment `i` of rail deck `sc`'s top (its points i and i + 1), as the
+/// picture lays the deck (`DeckFrame::edge`: a skewed deck's ends along its abutments),
+/// from `PARAPET` inside one edge to `PARAPET` inside the other, at the formation level:
+/// (left at i, right at i, right at i + 1, left at i + 1). `None` for a deck too narrow.
+pub fn deck_quad(sc: &Scenery, i: usize) -> Option<[[f64; 3]; 4]> {
+    let df = DeckFrame::new(sc)?;
+    let inn = sc.half - PARAPET;
+    if inn <= 0.0 || i + 1 >= sc.pts.len() {
+        return None;
+    }
+    let at = |s: f64, k: usize| {
+        let (p, y) = df.edge(s, df.lam(k));
+        [p[0], y, p[1]]
+    };
+    Some([at(inn, i), at(-inn, i), at(-inn, i + 1), at(inn, i + 1)])
+}
+
+/// Segment `i` of rail deck `sc`'s top (`deck_quad`): two triangles at the formation level,
+/// flat across. Its sides have no ramp: the parapets stand on them (walls: drawn, not
+/// felt), and its ends meet the bed's bank and the abutments. Like the rest of the set it
+/// is felt from at most `LEVEL_MARGIN` under it, so not from a road or valley under the
+/// bridge deeper than that (`a_deck_is_never_felt_from_below`). Where the bed stands
+/// higher (its ballast and shoulders) the bed is felt; beyond the shoulders the deck.
+pub fn deck_tris(sc: &Scenery, i: usize, out: &mut Vec<([[f64; 3]; 3], Part)>) {
+    let Some([a, b, c, d]) = deck_quad(sc, i) else {
+        return;
+    };
+    let part = Part::Deck {
+        arch: sc.kind == scenery::RAIL_ARCH,
+    };
+    out.push(([a, b, c], part));
+    out.push(([a, c, d], part));
+}
+
 /// The plan outline of segment `i` of slab line `l` with any cut left uncut: its four
 /// corners, and on the first and the last segment the end's ramp `FACE` beyond (no
 /// terrain: every triangle `slab_segment` makes lies in their convex hull).
@@ -1605,6 +1671,8 @@ pub struct GroundSets {
     kerbs: Vec<Wall>,
     /// The scene's station platforms (`platforms`).
     platforms: Vec<Platform>,
+    /// The railway's bridge decks' records (`deck_records`), and their plans (`rail_decks`).
+    deck_records: Vec<Scenery>,
     decks: Vec<(Vec<[f64; 2]>, f64)>,
     k0: Key,
     nx: usize,
@@ -1650,6 +1718,7 @@ impl GroundSets {
             lines: Vec::new(),
             kerbs: Vec::new(),
             platforms: Vec::new(),
+            deck_records: Vec::new(),
             decks: Vec::new(),
             k0: (0, 0),
             nx: 0,
@@ -1694,6 +1763,7 @@ impl GroundSets {
             .cloned()
             .collect();
         let platforms = platforms(scene);
+        let deck_records = deck_records(scene);
         if lines.is_empty() && kerbs.is_empty() {
             return GroundSets::empty();
         }
@@ -1719,6 +1789,17 @@ impl GroundSets {
                     seg: si as u32,
                 };
                 hulls.push((src, slab_hull(&p.slab(&nrm), si)));
+            }
+        }
+        for (di, sc) in deck_records.iter().enumerate() {
+            for si in 0..sc.pts.len() - 1 {
+                if let Some(q) = deck_quad(sc, si) {
+                    let src = Src::Deck {
+                        deck: di as u32,
+                        seg: si as u32,
+                    };
+                    hulls.push((src, convex_hull(q.iter().map(|v| [v[0], v[2]]).collect())));
+                }
             }
         }
         for (src, hull) in hulls {
@@ -1872,6 +1953,7 @@ impl GroundSets {
             lines,
             kerbs,
             platforms,
+            deck_records,
             decks: rail_decks(scene),
             k0,
             nx,
@@ -1894,6 +1976,11 @@ impl GroundSets {
     /// The scene's station platforms (`platforms`).
     pub fn platforms(&self) -> &[Platform] {
         &self.platforms
+    }
+
+    /// The railway's bridge decks' records whose tops are in the set (`deck_records`).
+    pub fn deck_records(&self) -> &[Scenery] {
+        &self.deck_records
     }
 
     /// The railway's bridge decks (`rail_decks`).
@@ -2187,6 +2274,14 @@ impl GroundSets {
                     platform_tris(t, p, seg as usize, &mut kbuf);
                     buf.extend(kbuf.drain(..).map(|(q, f)| (q, Part::Platform(f))));
                     p.anchor(seg as usize)
+                }
+                Src::Deck { deck, seg } => {
+                    let sc = &self.deck_records[deck as usize];
+                    deck_tris(sc, seg as usize, &mut buf);
+                    match buf.first() {
+                        Some(q) => [q.0[0][0], q.0[0][2]],
+                        None => continue,
+                    }
                 }
             };
             // (drawn from the chunk its source starts in)

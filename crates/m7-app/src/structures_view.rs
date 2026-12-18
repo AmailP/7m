@@ -85,6 +85,14 @@ pub(crate) fn platform_colour(f: m7_scene::ground::SlabFace) -> [f32; 4] {
     }
 }
 
+/// A railway bridge deck's top (`m7_scene::ground::Part::Deck`, drawn by
+/// `road_view::ground_set`): the masonry's stone on an arch bridge, else dark concrete, at
+/// the middle of the old picture's per-bridge shade (0.9 to 0.95: its 5 % jitter per bridge
+/// is not kept; the top lies under the ballast but for the strip beyond the shoulders).
+pub(crate) fn deck_colour(arch: bool) -> [f32; 4] {
+    shade(if arch { STONE } else { CONCRETE_DARK }, 0.925)
+}
+
 /// A station's gantries: portal gantries every 54 m within `STATION_REACH` spanning every
 /// track there, around the track nearest the building (its platform is the ground set's,
 /// `m7_scene::ground::Platform`, drawn by `road_view::ground_set`).
@@ -1605,15 +1613,9 @@ fn rail_bridge(
     let jit = hash((pts[0][0] * 3.0) as i64, (pts[0][2] * 3.0) as i64);
     for i in 0..n - 1 {
         let mid = 0.5 * (at(i, 0.0, 0.0) + at(i + 1, 0.0, 0.0)) - Vec3::Y * (0.5 * depth) as f32;
-        // Deck top (under the ballast), parapets, underside.
-        bld.colour = shade(if arch { STONE } else { CONCRETE_DARK }, 0.9 + 0.05 * jit);
-        bld.quad(
-            at(i, -half, 0.0),
-            at(i + 1, -half, 0.0),
-            at(i + 1, half, 0.0),
-            at(i, half, 0.0),
-            Some(mid),
-        );
+        // Parapets, underside. (The deck's top between the parapets is the ground set's,
+        // `m7_scene::ground::deck_tris`, drawn by `road_view::ground_set`; under the parapets
+        // it is enclosed by their faces and coping, so not drawn.)
         for sd in [-1.0, 1.0] {
             bld.colour = shade(
                 if arch || slab { STONE } else { CONCRETE },

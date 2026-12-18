@@ -3145,6 +3145,47 @@ reach of the side roads).
     or 1 331, the run's own spread; the same bits), and the five ride paths are bit for
     bit as before. Building the platforms takes 17.6 ms on one core, at most 9.0 ms in
     one chunk (the cut one: its cut's edges are found by halving).
+- **Rail bridge decks' tops are felt (`ground::deck_tris`, stage 2 of *drawn is felt*).**
+  The 16 railway decks (4 plate girder, 9 masonry arch, 3 street decks; no road viaduct of
+  the scenery lies within 10 m of the track, so none carries one) have their top between
+  the parapets (0.35 m in from each edge, the picture's parapet, kept) in the set, flat
+  across at the formation level, two triangles per point of the deck's line, laid as the
+  picture laid them (`DeckFrame::edge`, a skewed deck's ends along its abutments), drawn
+  from the set's chunk (the structures' layer, the old shade's middle: its 5 % per-bridge
+  jitter is not kept) and felt by the set's rule; surface the paved cover's (assumed,
+  flagged). Before, the top was drawn only, and a wheel beyond the bed's shoulders fell
+  through it to the road or valley below.
+  - *Where it is felt.* Beside the bed: the shoulders fall from the ballast's top to 0.30 m
+    under the formation at 2.6 m from the centre line, so they pass under the deck's top at
+    2.16 m (the picture drew the deck over them there too); from there to the parapets the
+    deck is felt: a strip 0.49 m wide on the 3.0 m decks (12 of 16), 9 cm on the two 2.6 m
+    girder decks, and on the street deck of two tracks (6.5 m) and the 4.6 m arch the top
+    between and beside the beds. This is the one place the bed is felt differently: in
+    `drawn_railway_is_felt`, 577 m2 of the shoulders' drawn faces (on the decks) now lie
+    under the set's top, the deck's (93 615 m2 felt within 1 mm, 94 192 before). In
+    `drawn_against_felt_survey` the decks' row has 1 861 of its 3 200 points within 2 cm
+    of the felt level (94 before); 1 330 stand over 50 cm over it (by the drawn heights,
+    the parapets' tops, 0.8 m up, and sides: walls, not felt; not examined point by point).
+    `a_decks_top_is_felt`: 21 949 points within 0.01 mm of the drawn top, 135 where the
+    model's own level stands over it (the decks' ends in the ground), 631 under the second
+    track's bed.
+  - *Never from below.* No ramp goes down from a deck's sides; like the rest of the set it
+    is felt from at most 0.6 m under it. `a_deck_is_never_felt_from_below`: at 12 938 points
+    under the decks (1 071 on a road) the level felt is the set's without the decks, the
+    same bits; 489 points where the deck's top is within 0.6 m of the ground under it (its
+    ends, and the street deck whose formation stands 4 to 50 cm over the ground at its
+    ends) are where a wheel meets the deck's end as a step, as at any slab of the set.
+  - *The set's other triangles unchanged.* Every chunk's other triangles (bed, kerbs, platforms) are the same
+    bits, in the same order, as before the decks (682 515, one hash); `roads_feel_as_before`
+    and `plan_view_is_the_models` pass as they did.
+  - *Cost.* 488 triangles (602 counted in every chunk they reach; 683 117 in the set,
+    97.3 MB when all are built); the coarse map marks 158 850 cells (158 820). A deck over
+    a road marks the road's cells under it: of the bench's points 479 pass the map (474),
+    of the street carriageway points 1 247 (1 231), the other roads' 18 934 (the same). A
+    lookup away from every part costs what it did (1 335 instructions here and on main,
+    the same bits), and the five ride paths are bit for bit as before (none crosses a
+    deck); the slowest of them, on the street, 2 335 568 instructions a step against
+    main's 2 335 149 to 2 335 587.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
