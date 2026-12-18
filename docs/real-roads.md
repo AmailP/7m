@@ -92,6 +92,13 @@ folder of a removed early test scene; not in the repository):
   Nebrodi up to about 1,900 m, the headlands, the Rocca di Cefalù) out to 32 km from the
   scene, and fill the lidar's holes. Without them the scene has no panorama.
 
+The raw data can live outside the checkout: the baker takes the data folder as its
+argument, and the paths in `window.json` are relative to it (the panorama is looked for in
+`../panorama/copernicus/` beside it). Keeping one folder with a subfolder per scene, and
+linking the checkout's `data/` folders to it, lets every branch bake the same inputs
+without network access. The small files tracked in git (`window.json`, `osm*.json`,
+`ortho.json`) stay the reference; copy them there when they change.
+
 The lidar tiles are geographic, but their pixels are a nearest-neighbour copy of a 2 m
 UTM grid; the baker finds that grid and uses its nodes, then resamples to the scene's 2 m
 grid (ETRS89 / UTM 33N). The terrain in the scene is modified from the source: resampled,
