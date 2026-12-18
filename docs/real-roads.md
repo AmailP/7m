@@ -43,8 +43,8 @@ against the manifest, never deletes anything, and ends with the bake commands.
   zips there (the script prints which tiles) and pass them with
   `--lidar-archive FILE_OR_FOLDER`, or pass an archive of the tiles by URL if the
   project publishes one. Checksums are verified either way.
-- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (163 tiles,
-  16.4 MB) from the Sicilian regional map service. They have no stated licence: a
+- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (218 tiles,
+  21.0 MB) from the Sicilian regional map service. They have no stated licence: a
   measuring reference only, never to be committed or redistributed. The bake does not
   need them (it uses `crates/m7-scene/measurements/<scene>.txt` and gives the same bytes).
 - Never fetched: `dem_2m.tif` (regional model, licence not cleared; only for
