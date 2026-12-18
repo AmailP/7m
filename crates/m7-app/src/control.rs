@@ -718,6 +718,8 @@ pub struct Opening {
     pub lan: bool,
     /// The tuning page's key: given, or a new one each run.
     pub key: Option<String>,
+    /// Show the page's address as a QR code on a card when the window opens (`qr`).
+    pub card: bool,
 }
 
 /// State shown on the HUD and in the drawer.
@@ -732,6 +734,9 @@ pub struct ControlUi {
     /// The tuning page's address(es), key included: this computer's, and with
     /// `--control-lan` the network one.
     pub urls: Vec<String>,
+    /// The card with the last address as a QR code is showing (`qr::card_ui`): from the
+    /// start until clicked, again from the drawer's "show QR code".
+    pub card: bool,
 }
 
 struct ClientGuard(Arc<AtomicUsize>);
@@ -756,6 +761,14 @@ pub fn start_server(open: &Opening) -> Option<(ControlServer, Vec<String>)> {
     info!("control channel listening on {host}:{port}");
     for u in &urls {
         info!("tuning page: {u}");
+    }
+    // On the console too, plainly (not through the log, whose prefixes would break the
+    // code's lines): the address a phone needs and its QR code.
+    if let Some(u) = urls.last() {
+        let code = crate::qr::Qr::new(u)
+            .map(|q| q.terminal())
+            .unwrap_or_default();
+        println!("\nTuning page (scan with a phone, or open in a browser):\n{code}{u}\n");
     }
     Some((server, urls))
 }
@@ -975,10 +988,14 @@ pub fn install(app: &mut App, open: &Opening) {
     if let Some((server, urls)) = start_server(open) {
         app.insert_resource(server);
         let mut ui = app.world_mut().resource_mut::<ControlUi>();
-        // The address a phone needs, on screen long enough to type.
-        let shown = urls.last().cloned().unwrap_or_default();
-        ui.toasts.push((format!("tuning page: {shown}"), 20.0));
+        // The address a phone needs, as a QR code with the address under it, until
+        // clicked (`qr::card_ui`; the drawer keeps the address and can show it again).
         ui.urls = urls;
+        ui.card = open.card;
+        app.add_systems(
+            bevy_egui::EguiPrimaryContextPass,
+            crate::qr::card_ui.after(crate::drawer::drawer_ui),
+        );
     }
 }
 

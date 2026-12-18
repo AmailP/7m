@@ -2,13 +2,18 @@
 
 ## Unreleased
 
+- The tuning page's address as a QR code: printed on the console at start, and on a card
+  in the game, the address under it, that stays until clicked (in place of the 20-second
+  note). **show QR code** beside the address in the drawer's **Engine & setups** tab
+  brings the card back. With `--control-lan` the code holds the network address, with
+  `--control` this computer's. `--qr-card` shows the card in a screenshot run.
 - A tuning page in the browser, for a second screen or a phone or tablet: live telemetry
   (speed, gear, revs, pedals, steering, a g-g diagram, each tyre's load, slip and sliding,
   a plot of the last 20 seconds), the drive summary, every setting of the setup drawer on
   its own tab, and the engine, tyres and saved setups. `--control` serves it on this
   computer, `--control-lan` also to phones and tablets on the network, `--control-key`
   keeps the same key between runs. The address, key included, is printed at start, shown
-  for 20 seconds and kept at the top of the drawer's **Engine & setups** tab; the HUD's
+  when the game opens and kept at the top of the drawer's **Engine & setups** tab; the HUD's
   badge reads **WEB** while a page is connected. The control port now closes a connection
   whose first line is neither a JSON object nor an HTTP request, and its JSON-lines
   channel answers this computer only: before, a web page in a browser on the same

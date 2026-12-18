@@ -104,6 +104,7 @@ mod origin;
 mod par;
 mod parking;
 mod paths;
+mod qr;
 mod quality;
 #[cfg(test)]
 mod rail_tests;
@@ -693,6 +694,8 @@ fn run(args: Vec<String>) {
             port: port.unwrap_or(control::DEFAULT_PORT),
             lan,
             key,
+            // The QR card: at a normal start; in a screenshot or bench run with `--qr-card`.
+            card: normal_run || args.iter().any(|a| a == "--qr-card"),
         };
         control::install(&mut app, &open);
     }
