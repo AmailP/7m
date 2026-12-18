@@ -281,7 +281,7 @@ impl Action {
             Action::CarControl => "car's own control (roof, 4x4 lever)",
             Action::Car => "next car",
             Action::StartRun => "start the run (stopped in the start box)",
-            Action::RestartRun => "restart the run (circuit, yard)",
+            Action::RestartRun => "restart the run (circuit, yard, coast road)",
             Action::Minimap => "minimap near / wide / off",
         }
     }

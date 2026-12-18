@@ -139,6 +139,8 @@ pub enum Tab {
     Setups,
     Controller,
     Keyboard,
+    /// The timed runs' records and the driver's name (`road_board`).
+    Records,
 }
 
 impl Tab {
@@ -147,6 +149,7 @@ impl Tab {
         v.push(Tab::Setups);
         v.push(Tab::Controller);
         v.push(Tab::Keyboard);
+        v.push(Tab::Records);
         v
     }
 
@@ -156,6 +159,7 @@ impl Tab {
             Tab::Setups => "setups",
             Tab::Controller => "controller",
             Tab::Keyboard => "keyboard",
+            Tab::Records => "records",
         }
     }
 
@@ -165,6 +169,7 @@ impl Tab {
             Tab::Setups => "Engine & setups",
             Tab::Controller => "Controller",
             Tab::Keyboard => "Keyboard",
+            Tab::Records => "Records",
         }
     }
 
@@ -616,9 +621,17 @@ pub(crate) fn drawer_ui(
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
     mut cam: ResMut<crate::camera::CamState>,
-    flags: Res<crate::UiFlags>,
-    choice: Res<crate::cars::CarChoice>,
-    touch: Res<crate::touch_view::TouchMode>,
+    // Read-only inputs go in as one group: a system takes at most 16 inputs.
+    (flags, choice, touch): (
+        Res<crate::UiFlags>,
+        Res<crate::cars::CarChoice>,
+        Res<crate::touch_view::TouchMode>,
+    ),
+    (mut sky_clock, place): (
+        Option<ResMut<crate::sky_clock::SkyClock>>,
+        Option<Res<crate::sky::Place>>,
+    ),
+    mut runs: Option<ResMut<crate::course_run::Runs>>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -689,10 +702,12 @@ pub(crate) fn drawer_ui(
                             &mut wheel,
                             &mut ffb,
                             &mut gfx,
+                            sky_clock.as_deref_mut().zip(place.as_deref()),
                             &mut cam,
                             choice.persist,
                             now,
                             &mut toasts,
+                            runs.as_deref_mut(),
                         );
                     });
             });
@@ -748,10 +763,12 @@ fn drawer_contents(
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
+    sky: Option<(&mut crate::sky_clock::SkyClock, &crate::sky::Place)>,
     cam: &mut crate::camera::CamState,
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
+    runs: Option<&mut crate::course_run::Runs>,
 ) {
     let def = control::defaults(sim.kind, sim.car.params());
     // Header.
@@ -797,7 +814,7 @@ fn drawer_contents(
                 Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
                     t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
-                Tab::Setups | Tab::Controller => false,
+                Tab::Setups | Tab::Controller | Tab::Records => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
@@ -843,6 +860,11 @@ fn drawer_contents(
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
                     ui.add_space(6.0);
+                    // (only with the real sky: `Place` exists where `sky.rs` runs)
+                    if let Some((clock, place)) = sky {
+                        sky_row(ui, clock, place);
+                        ui.add_space(6.0);
+                    }
                     reverse_view_row(ui, cam);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
@@ -864,6 +886,18 @@ fn drawer_contents(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     keyboard_tab(ui, &mut model.kb, wheel, now);
+                });
+        }
+        Tab::Records => {
+            egui::ScrollArea::vertical()
+                .id_salt("records")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| match runs {
+                    Some(runs) => crate::road_board::records_tab(ui, runs, sim, toasts),
+                    None => {
+                        ui.label(egui::RichText::new("No timed runs in this mode.").color(DIM));
+                    }
                 });
         }
     }
@@ -1076,6 +1110,69 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
 }
 
 /// Graphics quality: auto or a fixed preset (see `quality`).
+/// The time-of-day row's line: the shown and the real time, and the shown day's sunrise
+/// and sunset at the scene (Rome time).
+pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
+    use crate::solar::{local_hm, rise_set};
+    let hm = |t: f64| {
+        let (_, h, m) = local_hm(t);
+        format!("{h:02}:{m:02}")
+    };
+    // (The shown Rome day's UTC midnight: sunrise and sunset in Italy fall inside that UTC
+    // day.)
+    let (day, ..) = local_hm(shown);
+    let (rise, set) = rise_set(day as f64 * 86_400.0, place.lat, place.lon);
+    // (sunrise and sunset to the nearest minute, as the almanacs give them)
+    let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
+    format!(
+        "shown {} (real {}) · sunrise {} · sunset {}",
+        hm(shown),
+        hm(real),
+        or_none(rise),
+        or_none(set)
+    )
+}
+
+/// A time shift for people: `+2:00 h`.
+pub fn shift_label(min: i32) -> String {
+    let sign = match min.signum() {
+        1 => "+",
+        -1 => "-",
+        _ => "",
+    };
+    format!("{sign}{}:{:02} h", min.abs() / 60, min.abs() % 60)
+}
+
+/// The drawer's time-of-day row: the time shift (saved), back to now, and when the sun
+/// rises and sets on the shown day.
+fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
+    use crate::sky_clock::{now_unix, MAX_SHIFT_MIN, SHIFT_STEP_MIN};
+    ui.label(egui::RichText::new("Time of day").color(DIM));
+    ui.horizontal(|ui| {
+        let mut h = f64::from(clock.shift_min) / 60.0;
+        let max = f64::from(MAX_SHIFT_MIN) / 60.0;
+        let s = ui
+            .add(
+                egui::Slider::new(&mut h, -max..=max)
+                    .step_by(f64::from(SHIFT_STEP_MIN) / 60.0)
+                    .show_value(false),
+            )
+            .on_hover_text("moves the sky's time away from the clock (saved)");
+        if s.changed() {
+            clock.set_shift((h * 60.0).round() as i32);
+        }
+        ui.label(shift_label(clock.shift_min));
+        if ui.button("now").clicked() {
+            clock.set_shift(0);
+        }
+    });
+    if clock.fixed.is_some() {
+        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
+    }
+    let real = now_unix();
+    ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
+}
+
 fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
     use crate::quality::Preset;
     ui.label(egui::RichText::new("Graphics quality").color(DIM));
@@ -1190,7 +1287,10 @@ fn setups_tab(
     });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(format!("Setups ({}, {})", kind.label(), model.setups.len())).color(DIM));
+        ui.label(
+            egui::RichText::new(format!("Setups ({}, {})", kind.label(), model.setups.len()))
+                .color(DIM),
+        );
         if ui.small_button("refresh").clicked() {
             model.refresh_setups();
         }
@@ -2031,6 +2131,31 @@ fn func_title(f: Func) -> String {
 }
 
 #[cfg(test)]
+mod sky_tests {
+    use super::*;
+    use crate::solar::unix_from_local;
+
+    #[test]
+    fn sky_row_text() {
+        let place = crate::sky::Place {
+            lat: 38.01,
+            lon: 14.24,
+        };
+        assert_eq!(
+            sky_text(
+                unix_from_local(2026, 12, 17, 16, 46),
+                unix_from_local(2026, 12, 17, 14, 46),
+                &place
+            ),
+            "shown 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
+        );
+        assert_eq!(shift_label(120), "+2:00 h");
+        assert_eq!(shift_label(-45), "-0:45 h");
+        assert_eq!(shift_label(0), "0:00 h");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2061,8 +2186,9 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 3);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 4);
         assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
+        assert_eq!(Tab::from_key("records"), Some(Tab::Records));
     }
 
     #[test]

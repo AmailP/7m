@@ -57,6 +57,18 @@ pub struct Record {
     pub replay: Option<f64>,
     /// Window size (logical pixels), for `--size`.
     pub size: [u32; 2],
+    /// The sky's time [Unix s] (`sky.rs`; `None` where the painted sky is used).
+    pub sky_time: Option<f64>,
+}
+
+/// A sky time as Rome date and time: `(YYYY-MM-DD HH:MM, YYYY-MM-DDTHH:MM)`.
+fn sky_stamp(t: f64) -> (String, String) {
+    let (day, h, m) = crate::solar::local_hm(t);
+    let (y, mo, d) = crate::solar::civil_from_days(day);
+    (
+        format!("{y:04}-{mo:02}-{d:02} {h:02}:{m:02}"),
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}"),
+    )
 }
 
 fn f2(v: f64) -> String {
@@ -100,8 +112,12 @@ impl Record {
     /// A shell command that writes the `--shots` file and runs it.
     pub fn command(&self) -> String {
         let file = self.png.replace(".png", ".shots");
+        let time = self
+            .sky_time
+            .map(|t| format!(" --time {}", sky_stamp(t).1))
+            .unwrap_or_default();
         format!(
-            "echo '{}' > {file} && 7m --scene {} --size {}x{} --shots {file}",
+            "echo '{}' > {file} && 7m --scene {} --size {}x{}{time} --shots {file}",
             self.shots_line(),
             self.scene,
             self.size[0],
@@ -155,6 +171,9 @@ impl Record {
             ),
         ));
         l.push(("car yaw deg", f2(self.car[3])));
+        if let Some(t) = self.sky_time {
+            l.push(("sky time", format!("{} (Rome)", sky_stamp(t).0)));
+        }
         l.push((
             "replay",
             match self.replay {
@@ -212,9 +231,10 @@ pub(crate) fn snapshot_system(
     q_cam: Query<(&Transform, &Projection), With<MainCamera>>,
     views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    (offscreen, streamer): (
+    (offscreen, streamer, sky_clock): (
         Option<Res<crate::camera::OffscreenTarget>>,
         Option<Res<crate::stream::Streamer>>,
+        Option<Res<crate::sky_clock::SkyClock>>,
     ),
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut notes: ResMut<crate::notes::NoteMode>,
@@ -313,6 +333,9 @@ pub(crate) fn snapshot_system(
         hz: rate.hz,
         replay: rewind.active.then(|| rewind.cursor_rel()),
         size,
+        sky_time: sky_clock
+            .filter(|_| crate::sky::enabled())
+            .map(|c| c.shown(crate::sky_clock::now_unix())),
     };
     let captured = Arc::new(AtomicBool::new(false));
     let saved = save(&mut commands, &mut rec, offscreen.as_deref(), &captured);
@@ -575,7 +598,28 @@ mod tests {
             hz: 1000.0,
             replay: None,
             size: [1600, 900],
+            sky_time: Some(crate::solar::unix_from_local(2026, 12, 17, 16, 46)),
         }
+    }
+
+    /// The sky's time is in the sidecar and in the command that redraws the view, so the
+    /// same sun comes back on another day.
+    #[test]
+    fn sky_time_travels() {
+        let r = rec();
+        let s = r.sidecar();
+        assert!(s.contains("sky time: 2026-12-17 16:46 (Rome)\n"), "{s}");
+        assert!(
+            r.command().contains(" --time 2026-12-17T16:46 "),
+            "{}",
+            r.command()
+        );
+        let none = Record {
+            sky_time: None,
+            ..rec()
+        };
+        assert!(!none.sidecar().contains("sky time"));
+        assert!(!none.command().contains("--time"));
     }
 
     #[test]
@@ -600,7 +644,8 @@ mod tests {
             "car yaw deg: 101.25\n",
             "camera target: -1215.50,12.25,442.75\n",
             "command: echo 'shot-20261214-153012-repro.png ",
-            "7m --scene tusa-cefalu --size 1600x900 --shots shot-20261214-153012.shots\n",
+            "7m --scene tusa-cefalu --size 1600x900 --time 2026-12-17T16:46 --shots \
+             shot-20261214-153012.shots\n",
         ] {
             assert!(s.contains(want), "{want:?} not in\n{s}");
         }

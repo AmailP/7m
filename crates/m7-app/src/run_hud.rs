@@ -449,6 +449,20 @@ fn readout_block(ctx: &egui::Context, r: &Readout, gold: bool) -> Block {
         0.0,
         Across::Centre,
     );
+    // The coast road's lines under it: a warning in orange, a record in gold.
+    for n in &r.notes {
+        let colour = if n.starts_with("OFF THE ROUTE")
+            || n.starts_with(crate::course_run::ENDED)
+            || n.contains("NOT A RECORD")
+        {
+            ORANGE
+        } else if n.contains("RECORD") || n.contains("PERSONAL BEST") {
+            GOLD
+        } else {
+            TEXT
+        };
+        rows.row(vec![(lay(ctx, n, BODY, colour), BODY)], 0.0, Across::Centre);
+    }
     // The two bests as one column, their words one under the other.
     let bests: Vec<_> = (r.car_best.iter().chain(r.record.iter()))
         .map(|t| lay(ctx, t, SMALL, DIM))
@@ -1022,6 +1036,7 @@ mod tests {
             state: "finished".into(),
             car_best: Some("car best  1:47.3".into()),
             record: Some("record    1:39.0".into()),
+            notes: Vec::new(),
         };
         let mut h = RunHud::default();
         assert_eq!(h.readout_shown(r.clone()), r, "no card: all of it");
@@ -1190,7 +1205,7 @@ mod tests {
     #[test]
     fn the_run_hud_s_characters_are_in_the_fonts() {
         let ctx = ctx();
-        let mut text = format!("—·−{STAR}+:.!()0123456789 abcdefghijklmnopqrstuvwxyz");
+        let mut text = format!("—·−{STAR}+:.!()0123456789 abcdefghijklmnopqrstuvwxyzù");
         text.push_str(&text.to_uppercase());
         for size in [BODY, BODY + 2.0, CLOCK, SMALL, BIG] {
             let font = egui::FontId::proportional(size);
@@ -1248,6 +1263,7 @@ mod tests {
             state: "next: SAND BERM".into(),
             car_best: Some("car best  1:47.3 · Anna · city car · 17 Dec".into()),
             record: Some("record    1:39.0 · WWWWWWWWWWWW · hatchback 4x4 · 12 Dec".into()),
+            notes: Vec::new(),
         };
         let b = readout_block(&ctx, &r, false);
         tidy(&b, "readout");
@@ -1400,6 +1416,7 @@ mod tests {
             state: "next: HILL 30%".into(),
             car_best: Some("car best  0:58.9 · Anna · hatchback 4x4 · 15 Dec".into()),
             record: Some("record    0:55.2 · Bo · city car · 12 Dec".into()),
+            notes: Vec::new(),
         };
         let readout = readout_block(&ctx, &r, false);
         let popups = popups_block(&ctx, &[("CONE +2 s", 0.0, 1.0, 0.0)]);

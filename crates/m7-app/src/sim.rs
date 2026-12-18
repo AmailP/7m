@@ -65,6 +65,13 @@ pub struct Sim {
     /// (the loop's, the yard's) only from the start of its run until the run is left
     /// (`course_run`). A cone that is not out is neither stepped nor touched by the car.
     pub cones_out: Vec<bool>,
+    /// The coast road's route hints: cones across the side roads' mouths while a timed
+    /// run's clock is going (`course_run`, `road_course::mouths`), with their spots; they
+    /// are hit as the lot's cones are. Empty otherwise.
+    pub hint_cones: Vec<Cone>,
+    hint_spots: Vec<[f64; 2]>,
+    /// Bumped when the hint cones are put out or taken in (the view follows).
+    pub hint_gen: u32,
     pub shaper: InputShaper,
     /// Controls sent to the physics in the last tick.
     pub controls: Controls,
@@ -96,6 +103,9 @@ pub struct Sim {
     pub steer_rate: f64,
     /// Count of teleports / resets (FFB fades out across them).
     pub resets: u32,
+    /// Of those, the resets in place (the reset key, `reset_in_place`): the coast road's
+    /// timed run goes on across one (`course_run`).
+    pub resets_in_place: u32,
     /// A gearbox without synchromesh is shifted for the driver (double declutching and
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
     /// only what the driver does with it. Kept across car and setup changes.
@@ -122,7 +132,11 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|s| s.0)
             .collect()),
-        _ => crate::scene::place_names(id),
+        _ => crate::scene::place_names(id).map(|names| {
+            let mut v = crate::road_course::start_names(id.key());
+            v.extend(names);
+            v
+        }),
     }
 }
 
@@ -149,6 +163,9 @@ impl Sim {
             scene_gen: 0,
             cones_out,
             cones,
+            hint_cones: Vec::new(),
+            hint_spots: Vec::new(),
+            hint_gen: 0,
             shaper: InputShaper::default(),
             controls: Controls::default(),
             pending_up: 0,
@@ -167,6 +184,7 @@ impl Sim {
             steer_torque: 0.0,
             steer_rate: 0.0,
             resets: 0,
+            resets_in_place: 0,
             shift_assist: true,
             kept: Default::default(),
             start_at: None,
@@ -212,6 +230,7 @@ impl Sim {
             }
         }
         self.scene = id;
+        self.take_in_hint_cones();
         // New obstacles: no rail is bent yet.
         self.contact_state = ContactState::default();
         self.scene_gen = self.scene_gen.wrapping_add(1);
@@ -342,7 +361,17 @@ impl Sim {
             self.teleport(p, yaw);
             return Ok(name);
         }
-        if self.road.is_some() {
+        if let Some(road) = self.road.clone() {
+            // The coast road's timed run: its start (`--at lampare`).
+            if crate::road_course::start_names(&road.scene.name)
+                .iter()
+                .any(|n| norm(n) == norm(at))
+            {
+                let r = crate::road_course::resolve(&road.scene, &road.terrain)?;
+                let (p, yaw, level) = crate::road_course::home(&road.terrain, &r);
+                self.teleport_level(p, yaw, level);
+                return Ok(format!("the timed run's start, {}", r.start.name));
+            }
             return self.place_at(at);
         }
         let names = self.start_names();
@@ -362,6 +391,7 @@ impl Sim {
     pub fn start_names(&self) -> Vec<String> {
         let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
         if let Some(r) = &self.road {
+            v.extend(crate::road_course::start_names(&r.scene.name));
             v.extend(r.scene.places.iter().map(|p| p.name.clone()));
         }
         v
@@ -375,11 +405,11 @@ impl Sim {
         let fwd = pose.rotation * Vector3::x();
         let yaw = (-fwd.z).atan2(fwd.x);
         let p = [pose.translation.x, pose.translation.z];
-        if let Some((q, y, level)) = self.road_reset_point(p, yaw) {
-            self.teleport_level(q, y, level);
-            return;
+        match self.road_reset_point(p, yaw) {
+            Some((q, y, level)) => self.teleport_level(q, y, level),
+            None => self.teleport(p, yaw),
         }
-        self.teleport(p, yaw);
+        self.resets_in_place = self.resets_in_place.wrapping_add(1);
     }
 
     /// Nearest right-hand lane point, heading and the height of that road's own level there
@@ -622,6 +652,25 @@ impl Sim {
         }
     }
 
+    /// Put out the route hints' cones, upright on their spots (`hint_cones`).
+    pub fn put_out_hint_cones(&mut self, spots: &[[f64; 2]]) {
+        self.hint_spots = spots.to_vec();
+        self.hint_cones = spots
+            .iter()
+            .map(|c| Cone::on_road(*c, self.terrain.height(c[0], c[1])))
+            .collect();
+        self.hint_gen = self.hint_gen.wrapping_add(1);
+    }
+
+    /// Take the route hints' cones in (none out: nothing happens).
+    pub fn take_in_hint_cones(&mut self) {
+        if !self.hint_cones.is_empty() {
+            self.hint_cones.clear();
+            self.hint_spots.clear();
+            self.hint_gen = self.hint_gen.wrapping_add(1);
+        }
+    }
+
     /// Put all cones back where they started (which of them are out stays as it is; in
     /// a new scene only the lot's are).
     pub fn reset_cones(&mut self) {
@@ -786,6 +835,10 @@ impl Sim {
                 cone.step(DT, &kin, self.terrain.as_ref(), &mut self.cone_forces);
             }
         }
+        // (The route hints are out while they exist.)
+        for cone in &mut self.hint_cones {
+            cone.step(DT, &kin, self.terrain.as_ref(), &mut self.cone_forces);
+        }
         for (f, p) in &self.cone_forces {
             self.car.add_external_force(*f, *p);
         }
@@ -816,6 +869,11 @@ impl Sim {
         for (i, cone) in self.cones.iter_mut().enumerate() {
             if !cone.is_finite() {
                 *cone = Cone::on_spot(self.layout.cones[i], self.terrain.as_ref());
+            }
+        }
+        for (cone, c) in self.hint_cones.iter_mut().zip(&self.hint_spots) {
+            if !cone.is_finite() {
+                *cone = Cone::on_road(*c, self.terrain.height(c[0], c[1]));
             }
         }
     }
@@ -1298,7 +1356,8 @@ mod tests {
             direct_pedals: true,
             ..Default::default()
         };
-        for chosen in [None, Some("-60,12,90")] {
+        // (With and without the chosen start in their own threads: the runs are independent.)
+        crate::par::par_map(&[None, Some("-60,12,90")], |&chosen| {
             let mut sim = Sim::new();
             if let Some(at) = chosen {
                 sim.set_start(at).unwrap();
@@ -1334,7 +1393,7 @@ mod tests {
             // Back to the start: the start (the chosen one when there is one).
             sim.reset_to_start();
             assert!(near(pose(&sim), start), "{chosen:?}: {:?}", pose(&sim));
-        }
+        });
     }
 
     /// Every wheel centre over the ground under it, and no body contact point under it.
@@ -1410,8 +1469,20 @@ mod tests {
                         && (now.2 - was.2).sin().abs() < 1e-3,
                     "{station}, {kind:?}: {now:?} vs {was:?}"
                 );
-                let dy = sim.car.chassis_pose().translation.y - y;
-                assert!((0.0..0.5).contains(&dy), "{station}, {kind:?}: {dy} m up");
+                // On the level it was on: the same ground under its centre, not dropped in
+                // from high up, and not set down lower than the car stood by more than the
+                // sleepers stand over the ballast (4 cm; rounded up to 5): 1 m off the lane
+                // at 12000 two wheels stand on the railway's bed beside the road, now felt,
+                // and the car rolled on it stood its origin 8.7 mm over the next car set
+                // down level there (on plain road the next car starts 3 cm higher).
+                let y1 = sim.car.chassis_pose().translation.y;
+                let level = |y: f64| sim.terrain.height_near(was.0, was.1, y);
+                assert_eq!(level(y1), level(y), "{station}, {kind:?}: another level");
+                assert!(
+                    (-0.05..0.5).contains(&(y1 - y)),
+                    "{station}, {kind:?}: {} m up",
+                    y1 - y
+                );
                 assert_clear(&sim, &format!("{station}, {kind:?}"));
                 for _ in 0..200 {
                     sim.tick(&hold);

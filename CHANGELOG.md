@@ -39,6 +39,30 @@
   and finish lines are painted chequered, and a place's cones are not there until its
   run is started, then rise out of the ground over a second. Knocked cones stay where
   they fell until you leave the place or start again.
+- The coast road (Castel di Tusa to Cefalù): the railway is felt as it is drawn. A car on
+  the track rides on the ballast, the sleepers and the rails (before, it sank into them
+  and stood on the ground under the bed) and on the rail bridges' beds; under a rail
+  bridge the road is felt, not the bed over it. The bed is made once as triangles and the
+  same triangles are drawn and felt; the rails are now the standard gauge apart. At the
+  level crossings the rails are flush with the asphalt (before, they stood up to 13 cm
+  proud where the road's crossfall left it lower) and drawn on it like paint. Everything
+  on the track grips like ballast. The bank's sides are steep faces, and a
+  limit of the model shows there: from the ground beside the track a side up to 0.6 m
+  tall is felt as a step, a taller one (about 2 % of the bank) is not felt and the car
+  runs into the drawn embankment.
+- The sun stands where it really stands over the coast at the shown time, and the sky
+  follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
+  the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that
+  adapts as an eye does. The shown time is the computer's clock in Italian time, moved by
+  the drawer's new **Time of day** row (-12 to +12 hours in 15-minute steps, saved in
+  `sky.json`), which also shows that day's sunrise and sunset. `--time HH:MM` or
+  `--time YYYY-MM-DDTHH:MM` fixes the sky's time for a run; a screenshot's `.txt` keeps
+  it. No night yet: after dusk the light stays at the end of civil twilight. Desktop
+  only: the web build and the iPad keep the painted midday sky. The sun has a glow round
+  it (bloom on the 3D view only: the HUD never glows), so it reads as a sun. Under it
+  the ground casts shadows (quality `medium` and `high`): a slope, a bank or a ridge
+  kilometres away that hides the low sun puts the road, the car and the trees in its
+  shade, within the shadow distance of the camera (100 m on `medium`, 140 m on `high`).
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
   a weathered board beside the start box with a plan of the yard, the same line dashed
@@ -57,6 +81,28 @@
   packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
   patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
   every surface grips and rides exactly as before.
+- A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
+  castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
+  Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
+  crossing of Santa Maria, Bivio Castelbuono, the level crossing of Sant'Ambrogio, Fiume
+  Carbone, Contrada San Cosimo), about 2 km apart. `--at lampare` or the run's restart key
+  (Cmd-Y / Ctrl-Y, gamepad d-pad up) puts the car at the start; the clock starts at the
+  line, with no start box or name prompt. Each split shows its time and the difference to
+  the car's record, in the same readout as the yard's and the loop's, with this set-up's
+  best and the course's record under it (driver, car, day). The course's
+  points are found by name in the scene when it loads, so a new scene file that moves the
+  finish moves the line; each record notes the course version it was set on, older versions'
+  records are kept, and times compare only like for like. Records by driver and by car
+  set-up (engine, tyres, gear changes, input aid, road roughness or wet) with their splits,
+  the day and the game's version, in `road_records.json`; the drawer's new **Records** tab
+  shows them and sets the driver's name (`--driver` for one run). A run with a split missed,
+  autodrive, a setup change on the way or a slowed clock (under 20 frames a second) is shown
+  but not kept. On the road: chequered bands and a gate over the road at the start and the
+  finish, a yellow band at each split, and while the clock is going a row of cones across
+  each of the 27 side roads that meet the route (found from the scene's roads). The readout
+  calls the finish in the last 1.5 km, says when the car is off the route, and when a run
+  ends on the way says why for 30 s. R keeps the clock going on the coast road, and so does
+  a wrong turn. The log has a line for the start, each split, the finish and a run's end.
 - Castel di Tusa: no more torn ground and pale shards across the lanes near the village's
   retaining walls. The ground was cut along a wall's line carried on for metres past the
   wall's bends and ends, and at a bend the side of the wall a point stood on was left to
@@ -71,7 +117,8 @@
   stay as they lie. Until now it went back to the scene's start (or the `--at` start).
   Back to the start still goes to the start, `--at`'s included. On the Scrub
   Loop and the Test Yard a run under way still ends with the change: the new car begins
-  a fresh run.
+  a fresh run. On the coast road it ends too and the readout says why; the new car stays
+  where it stood, and the run starts again from the Lampare line (the restart key).
 - Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (in the browser:
   Cmd-R on a Mac, Ctrl-R elsewhere, and Backspace too, in case a browser keeps those
   keys for its page reload). R alone is still the reset where you are, and does not

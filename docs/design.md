@@ -1864,26 +1864,26 @@ the voice with recordings of these grounds.
 
 **Marks.** A mark is a quad strip in world coordinates (`Mark`: two ends, half width,
 colour, number of lines, and whether it is a print). Rubber marks are unchanged: black,
-unlit, laid where a tyre slides on rubber. On loose ground a loaded wheel (over 300 N)
-leaves a print whether or not it slides: half width from the tyre's width, wider by up
-to half with sinkage (6 cm is deep) and by up to 80 % when sliding, colour per kind
-(dark brown earth, darker flattened grass turning to earth as it sinks, a pale line in
-dry sand, dark wet sand, dark mud, three thin lines of pushed-aside stones on gravel),
-more opaque with sinkage, a little less when sliding. Prints are drawn in a second mesh
-with a lit, alpha-blended material so they take the scene's light like the ground under
-them; rubber marks keep their unlit mesh. Rock and ballast leave only faint scuffs when
-sliding. A print grows while the wheel goes straight on the same kind (up to 3 m a
-piece, within 1.8 degrees of the piece's first step so a bend is not cut, and within 4 mm
-of the ground at a quarter, half and three quarters of its length), so long tracks cost
-few pieces. Points lie on the drawn ground: the physics' level height under the contact
-(`height_near`) goes through the scene's drawn-ground lowering (`mark_ground`, which on
-the road scenes follows the ground drawn up to a few cm lower beside the road); in the
-training area it is the area's own height. Rubber and prints share the graphics preset's
-budget of quads (800 / 2000 / 3000), oldest first: a gravel print is three quads, any
-other piece one. A piece is 80 bytes in memory, at most 240 KB at the high budget.
-Rebuilding both meshes with 3000 quads takes 0.24 to 0.36 ms; laying marks takes under a
-microsecond per frame. The marks are look-only: the physics' own rut memory is separate
-and does not see them.
+unlit (lit under the real sky, see the sky's limits), laid where a tyre slides on rubber.
+On loose ground a loaded wheel (over 300 N) leaves a print whether or not it slides: half
+width from the tyre's width, wider by up to half with sinkage (6 cm is deep) and by up to
+80 % when sliding, colour per kind (dark brown earth, darker flattened grass turning to
+earth as it sinks, a pale line in dry sand, dark wet sand, dark mud, three thin lines of
+pushed-aside stones on gravel), more opaque with sinkage, a little less when sliding.
+Prints are drawn in a second mesh with a lit, alpha-blended material so they take the
+scene's light like the ground under them; rubber marks keep their own mesh, unlit under
+the painted sky. Rock and ballast leave only faint scuffs when sliding. A print grows
+while the wheel goes straight on the same kind (up to 3 m a piece, within 1.8 degrees of
+the piece's first step so a bend is not cut, and within 4 mm of the ground at a quarter,
+half and three quarters of its length), so long tracks cost few pieces. Points lie on the
+drawn ground: the physics' level height under the contact (`height_near`) goes through
+the scene's drawn-ground lowering (`mark_ground`, which on the road scenes follows the
+ground drawn up to a few cm lower beside the road); in the training area it is the area's
+own height. Rubber and prints share the graphics preset's budget of quads (800 / 2000 /
+3000), oldest first: a gravel print is three quads, any other piece one. A piece is 80
+bytes in memory, at most 240 KB at the high budget. Rebuilding both meshes with 3000
+quads takes 0.24 to 0.36 ms; laying marks takes under a microsecond per frame. The marks
+are look-only: the physics' own rut memory is separate and does not see them.
 
 ### The training area (`training.rs`, `training_view.rs`)
 
@@ -2104,7 +2104,8 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   station; the place's record is the lowest of its cars' rows, computed, not stored. Old
   files load with no name and date. Verdicts compare totals at the precision the clock
   shows (tenths), so a tie is not a best. The last name is in `driver.json` (config
-  folder). What is shown is built by pure modules (`results.rs`, `laps.rs`) and drawn
+  folder), the one driver's name the coast road's records use too (`{"driver": name}`;
+  a file this prompt wrote before as `{"name": name}` still loads). What is shown is built by pure modules (`results.rs`, `laps.rs`) and drawn
   in egui (`run_hud.rs`, `name_prompt.rs`) so the text can use dashes and dots the
   Bevy HUD's ASCII font has not. The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
@@ -2221,6 +2222,128 @@ side is in the guide: [the Scrub Loop](manual.md#the-scrub-loop),
   engine-speed dial on any scale (270 degrees from zero to full scale). The city car's
   speedometer and the cup hatchback's rev counter keep their own older needles.
 
+### The sky of the real day (`solar.rs`, `sky_clock.rs`, `sky.rs`)
+
+- **The sun's place.** `solar::sun_position` uses NOAA's solar calculator equations (after
+  Meeus, *Astronomical Algorithms*, chapter 25 and 28): apparent longitude, obliquity,
+  declination and the equation of time, about 0.01 degree, checked against Meeus' example
+  25.a. Refraction from Bennett's formula (Meeus 16.4, standard air); a degree below the
+  horizon and lower its value there is held, the sun being out of sight. Sunrise and
+  sunset are the true centre crossing -0.833 degree (34' refraction, 16' semi-diameter),
+  scanned by the minute and bisected. The place is the road scene's map origin
+  (`origin_latlon`); the parking lot uses the tusa-cefalu origin (38.02 N, 14.137 E).
+- **Time.** The computer's clock, read only in `sky_clock::now_unix`, plus the drawer's
+  shift; `--time` fixes it. Italian time follows the EU rule (UTC+2 from the last Sunday
+  of March to the last Sunday of October, 01:00 UTC), written here, no time-zone crate.
+- **Sky and light.** Bevy's atmosphere (Hillaire 2020: transmittance, multiple scattering,
+  sky view and aerial perspective tables computed on the GPU; Earth's radius, Rayleigh
+  and Mie scattering with 8 km and 1.2 km scale heights). The sun is a directional light
+  of 130 000 lux, the light above the air, which the atmosphere dims and colours on its
+  way down; the atmosphere's environment light replaces the ambient light and the
+  shaded-side fill, and its aerial perspective replaces the distance fog. The clear
+  colour is black (space): the atmosphere adds its light over it, and the old horizon
+  colour behind it washed the whole sky grey. Tonemapping `TonyMcMapface` (AgX greyed
+  the blue).
+- **Exposure.** Bevy's auto exposure meters the frame and sets it as a reflected-light
+  meter does: the average to an 18 % grey (a flat compensation of -2.47 stops, the
+  meter calibration, not a look). At noon on the coast road it lands where a hand-set
+  EV100 14 did; at dusk it opens up, as an eye adapts. The camera's base exposure, from
+  which the meter corrects, is the sunny-16 rule's EV100 15 (Bevy's default is 9.7), and
+  the meter's histogram range moves with it (-13.3 to +2.7 stops instead of -8 to +8), so
+  once the meter has settled the lit scene, the sky and the sun look the same: what
+  changes is the scale the glow works in (a white wall in full sun within a stop or two
+  of 1) and the sun's disc, which overflowed the half-float picture at Bevy's default and
+  now fits it (about 48 600 of 65 504 above the air). Unlit materials are not scaled by
+  the light, only by the meter, which opens up ten stops or more at dusk: black rubber
+  marks came out lighter than the asphalt, so under the real sky the skid marks are drawn
+  lit, as the prints and the ground are (`effects.rs`). Lamps stay unlit: the cup
+  cabin's shift lamps and the tunnel lamps glow at dusk, as lamps do, and at noon read
+  as lamps that are on (the shift lamps checked in pictures; the tunnel lamps, on the
+  motorway slip road above the route, were not looked at). The meter starts each run
+  from no correction and moves 3 stops a second brightening, 1 darkening, so its first
+  seconds differ.
+- **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
+  1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
+  1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
+  it, Bevy's bloom: an energy-conserving glow with no threshold, the eye's and the lens'
+  scatter, at 0.1 (an estimate, by looking: 0, 0.05 and 0.1 compared; Bevy's natural
+  preset is 0.15). Only light far brighter than its surroundings shows a halo: the sun,
+  tens of thousands of times a white wall, and its glints on glass and paint; road lines
+  and the car show none, and the picture darkens by about 5 %, the light the glow moves.
+  The minimap's camera keeps the painted midday's look under the real sky: its exposure
+  and ambient light are the painted sky's, scaled by the sun's 130 000 / 9000 lux (3.85
+  stops), as the atmosphere does not dim the sun there.
+  At Bevy's default base exposure the sun's disc overflowed and the sky was above the
+  bloom's firefly filter's knee, which flattened the sun to the sky's level, hence the
+  base exposure above. The
+  glow is the 3D camera's, drawn before the HUD: text and panels never glow.
+- **The HUD over it.** Cameras drawing into one target share their picture only when
+  they agree on high dynamic range. At full quality the 3D camera draws straight into the
+  window, so the HUD's and egui's cameras are made HDR with it (`camera::match_overlay_hdr`;
+  otherwise each kept a picture of its own, never cleared, over a black scene); with the
+  3D view scaled into its own image (a lower quality's pixel cap) or no sky they stay as
+  they were. Blending is
+  unchanged: an sRGB target blends in linear light as the HDR one does, and the panels'
+  colours over a given scene measure the same as before (a panel over a sky that the real
+  sky makes brighter looks lighter, by the same rule). The egui camera has no tone curve
+  of its own (it would be one more full-screen pass). Under the telemetry panel, where the
+  3D view ends, the old horizon colour is painted: the real sky clears to black and the
+  panel's last few percent showed it.
+- **Limits.** No night: the light and the sky use the sun's true azimuth and its
+  elevation held at -6 degrees (end of civil twilight) once it is lower, a stand-in until
+  street lamps and headlights. No clouds, no moon or stars. The browser (WebGL2: no
+  compute shaders), iOS (no place for the shift in the touch menu yet) and the hole
+  detector (`M7_HOLE_CHECK`: its magenta is the clear colour the atmosphere covers) keep
+  the painted midday dome, fill light, ambient light and fog. The frame-rate cost of the
+  atmosphere and the meter has not been measured on a real graphics card.
+- **The ground's shadows.** Under the painted sky the ground (terrain, water) casts no
+  shadow and the road casts only on `high` (bridge decks): with a high midday sun a slope
+  shades little that a player sees. Under the real sky the December sun stands about 29
+  degrees up at noon, 11 at 15:30 and 7 at 16:00 (on the coast road, 17 December), so the terrain, the road and the far field cast on
+  `medium` and `high` (`stream::chunk_casts`, `stream::far_casts`). Water, lamps, the verge (grass tufts,
+  shrubs, posts: small and many) and the masonry faces (2 cm in front of a plain wall face
+  that casts the wall's shadow already) still cast none. Measured from the scene's own
+  heights along the sun's direction (a scratch test, not kept in the repository: the eye
+  1 m above the road centre every 250 m of the route, the ground toward the sun sampled
+  from `far_ground` out to 15 km and lowered for the earth's curvature), on 17 December 2026 the sun is hidden at
+  15:30 at 9, 16, 20 and 24.7 km along the coast road: by a bank 10-20 m off at km 9,
+  16 and 20, by the slope 145 m away at km 24.7 (the owner's note: the car stood in the
+  sun on a slope the sun did not reach). The game used to draw all of those in the sun.
+  - Distance. The cascades still end at the preset's shadow distance (100 m on `medium`,
+    140 m on `high`): what stands beyond is drawn sunlit even where the hills hide the
+    sun. What stands within it is shaded by casters at any distance toward the sun: Bevy
+    draws the sun's shadow maps with depth clamping, so a caster in front of a cascade's
+    near plane lands on that plane, and the far field (the hills out to 32 km) is a
+    caster. The probe finds spots shaded only by a ridge 1.5-3.6 km away (km 15-20 at
+    08:00 and 16:00-16:15), and renders there show the road in shade with the far field
+    casting and in the sun without it. Limit, not measured: the far field is coarse (64 m
+    cells, 256 m beyond 5 km), and with the sun 2-5 degrees up a cell a few metres too
+    high or low 400-900 m off, near where the loaded chunks end, can shade or light the
+    ground by the car wrongly.
+  - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
+    when it is hidden). Bevy's atmosphere takes the sky's light from the same light's
+    colour and strength, so the sky would go dark with it, and one sample for the whole
+    view is wrong for everything away from that point. Also not taken: a fourth cascade
+    to 600 m on `high` (third to 400 m on `medium`), which would draw trees and slopes up
+    to there in the hills' shade: its median frame rate in the runs below was 17 percent
+    lower on `high` and 8 percent on `medium`, and the last cascade's texel (62 cm on
+    `high`, 83 cm on `medium`) would blur everything near its start.
+  - Bias. Bevy's defaults are kept (depth bias 2 cm, normal bias 1.8): the receiver is
+    moved along its normal by 1.8 x 1.414 (Bevy's worst-case diagonal factor for the sun)
+    x the cascade's texel, the texel being the cascade's bounding diameter over the map's
+    size. From the code with a 55-degree field of view at 16:9 the texels are 1.5, 4.6
+    and 14.6 cm on `high` (offsets 4, 12 and 37 cm), 3.8 and 20.8 cm on `medium` (10 and
+    53 cm). On a
+    slope lit at a grazing angle acne would show first, but there the light falls off
+    with the cosine and no striping showed at 08:30, 12:00, 15:30 or 16:00 on four
+    slopes; the larger normal offset of the last cascade lifts the start of a shadow by
+    at most half a metre at 50-140 m, under 2 pixels at 1600x900.
+  - Cost. Mean frame rate offscreen at 1600x900 on an M5 Max, coast road from km 24.7 on
+    autodrive, 2400 frames, 15:30; old and new builds' casting switched by a temporary
+    switch, runs alternated, while other sessions loaded the machine (load average
+    20-50): median of 8-9 runs `high` 114 fps before and 111 after, `medium` 134 and
+    120 (best 188 and 141), the minimap shown (its own cascades, redrawn 20 times a
+    second, now draw the ground too). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
 `cars/bus.rs` is the bus's game side; its limits:
@@ -2866,10 +2989,119 @@ reach of the side roads).
   Load time and memory in the web build are not measured.
   Tests: `drawn_ground_is_never_over_the_physics_ground` checks every upward triangle of
   the strips in its chunks (centroid and corners) against the felt ground on full and low
-  (at most 4.4 mm over: f32 vertices); `drawn_surfaces_over_felt_along_the_route`
-  (ignored, about 2 min) surveys every kind of drawn surface along the whole route both
-  ways and reports how much of it stands over the felt ground (earth behind walls: 39 411
-  of 107 578 points more than 2 cm over before, worst 4.52 m; none after).
+  (at most 4.4 mm over: f32 vertices); the survey of the time (since replaced by
+  `drawn_against_felt_survey`) reported how much of every kind of drawn surface stood
+  over the felt ground along the route (earth behind walls: 39 411 of 107 578 points more
+  than 2 cm over before, worst 4.52 m; none after).
+- **The railway's bed is felt (`m7_scene::ground`, stage 1 of *drawn is felt*).** The
+  bed is made once as triangles, per 256 m chunk, from the scene's track lines: the
+  ballast (top +0.45 m over the formation within 1.5 m of the centre line, shoulders down
+  to -0.30 m at 2.6 m), the sleepers (top +0.49 m, 2.6 m by 0.26 m, every 0.6 m of line,
+  counted along the whole line so that they do not restart at a segment; they follow the
+  line's grade), the rails (heads 8 cm wide, top +0.60 m, the baker's rail top, their
+  inner faces the standard gauge's 1.435 m apart), the bank's sides (the old skirts'
+  rule, above) and closed line ends. The ballast's, the sleepers' and the heads' figures
+  are the old picture's, kept (flagged: no basis of their own); the old picture had the
+  rails 1 cm higher and 3.75 cm further in (inner faces 1.36 m apart). A face that
+  stands up (a rail's or a sleeper's side, a line's end, the bank's side) is a ramp 1 cm
+  wide in plan, so the felt height is continuous; bends are mitred. No two lines meet end
+  to end in the scene (the nearest ends of different lines are 9.8 m apart), so no joint
+  leaves a slot between two end ramps. A chunk holds every triangle of the segments that
+  reach it, in 1 m cells in 8 x 8 blocks, and is built the first time anything asks for
+  it (the picture's workers, or a wheel in a cell the bed may lie in): the same bits
+  whichever thread asks first and whatever the road roughness setting is then (it is
+  built from the model without the roughness: the few terrain functions it asks,
+  `ground_at_with` and `crossing_road_with`, take the roughness scale as an argument,
+  0 here, and pass it down to where the roughness is added; tests: built in any order
+  and from two threads, with the roughness off and on, both sides of a chunk border).
+  The picture draws each triangle once, in the chunk its segment starts in
+  (`road_view::rail_bed`; ballast, banks and rails on layer 2, the sleepers on layer
+  6); `low` leaves out the bank's sides and the sleepers' steep sides.
+  - *Felt.* The wheels' level (`SceneTerrain::level_height`, and `surface_near` for
+    their grip) is the higher of the model's level and the set's highest ground at or
+    under the asking height + 0.6 m (`LEVEL_MARGIN`): a car on a rail bridge rides on its
+    bed, a car on the road under it does not feel the bed 6 m over it. Not only where
+    the level picked is the ground, as first planned: a level crossing west of the route
+    lies on a road culvert's deck. Every part grips like ballast (`Cover::Ballast`):
+    rail steel and concrete sleepers are not given a grip of their own (assumed; a
+    rail's head is 8 cm of a tyre's width, a sleeper 26 cm of its length).
+  - *Seen from above.* What is placed or drawn by plan stays on the model, as before the
+    bed was felt: `height_at`, `surface` and the trait's `height` and `mu_scale` leave
+    the set out (the car's physics does not ask them; the knocked cones do, through
+    `height`, and so still sink into the bed as before: open; test `plan_view_is_the_models`: the same bits as
+    without the set on a 2 m raster over every chunk the track reaches, and the road's
+    own surface under every rail bridge over a road), and so do the road meshes'
+    asphalt-or-verge choice (`surface_near_model`). The baker samples the terrain
+    without the set (`without_ground_set`), so a rebake places what it derives from the
+    ground as before.
+  - *Level crossings.* The rails are flush with the road, as the baker lays it: every
+    corner of the bed on the crossing road's asphalt or within 0.2 m of its edge is
+    held at or under the road, and what is then wholly at or under it is left out, so
+    on the asphalt the road alone is felt (measured: 0 m over it at every point checked
+    on the three crossings). Near a crossing the bed is cut every 0.1 m along and across
+    (`XING_PIECE`, a choice) so that it rises from the road to its own height within
+    0.2 m of the asphalt's edge. The rails' heads and the dark flangeways inside them
+    across the asphalt are drawn as the road's paint is, 12 mm over the road as drawn
+    (`PAINT_LIFT`), and not felt. Along the crossing roads' lanes and 1.5 m either side
+    the felt height changes by at most 2.4 mm per 5 cm (test
+    `level_crossings_are_continuous`, held under 1 cm, the route's own bound); just off
+    the asphalt, where the road's crossfall leaves the verge under the rails' tops, a
+    wheel meets the bed rising in one 1 cm ramp by up to 0.21 m. `xing_clip` stays: the
+    model's ground beside a crossing is still held under the rails.
+  - *Limits, measured (tests print them).* The bank's sides are ramps 1 cm wide, felt
+    from beside only up to `LEVEL_MARGIN` over the wheel: of 43 294 points along the
+    bank (every 1 m, both sides), 39 842 have the shoulders' foot at or under the ground
+    beside it, 2 527 stand 0-0.6 m over it, and 925 (2.1 %) stand over 0.6 m (up to
+    4.25 m): from the ground beside those a car runs into the drawn embankment instead
+    of onto it (`bank_sides_over_the_ground`). Outside the crossings the bed lies on
+    roads in 28 places, 453 m2 on their paving and 564 m2 on their verges, where the
+    grip is the ballast's: on the coast road around km 9.1, km 11.65-12.25 (the track
+    right beside the road), km 13.6, km 28.5-29.1, and on Via Arconide in Castel di
+    Tusa (`bed_on_the_roads`). Still on the model only: the station platforms (drawn
+    0.6 m over the felt bed beside the track), the rail bridges' and viaducts' own
+    surfaces, the overhead line (drawn only). `drawn_against_felt_survey` (ignored)
+    measures the rest.
+  - *Lookup.* Before any chunk, a coarse map made from the segments alone says where
+    the bed may lie: the 1 m cells whose centre is within 3 m (the bed's reach from its
+    segment) plus half a cell's diagonal and 5 cm of a segment, 150 410 cells, 2.4 % of
+    the chunks the track reaches; kept as one bit per 8 m block over those chunks and a
+    64-bit mask of cells for each of the 4 732 marked blocks. A lookup outside a marked
+    cell (along every road, all but 474 of the 130 914 points `lookup_bench` asks at)
+    reads a bit or two of it and nothing of the chunks, and builds none. Tests
+    `every_segment_in_every_chunk_it_reaches` (every corner of every triangle within the bed's reach of its segment and in a
+    marked cell) and `the_coarse_map_changes_nothing` (446 million lookups on a 0.25 m
+    raster over every chunk, the blocks' borders and points 1e-9 m either side of them,
+    under four heights: the same bits with and without the map).
+  - *Cost.* Counted in instructions retired (which do not depend on the machine's
+    load; `/usr/bin/time -l`, a run of 101 passes less a run of one), a height lookup
+    at a point with no bed near takes about 1 261 instructions, against 1 225 before
+    the set (2.9 % more; 1 285 against 1 247 at points in a chunk that holds bed but
+    off its cells). Of the 36: about 18 are the coarse map's test and taking the
+    higher of the two levels (1 261 against 1 243 with an empty set); 8 to 15 are the
+    same test and comparison with an empty set (`level_height` calling the set at
+    all); 2 to 4 pass the roughness scale down as an argument (the price of building
+    the bed without the roughness; a thread-local flag read on every lookup cost 12);
+    about 4 are not tied to any one line (how the compiler inlines and lays out the
+    longer path). The village throughput test runs 3.5 % more instructions (1.269e11
+    against 1.226e11), 3.1 % of them the felt level's test and the scale argument
+    (1.231e11 without them). In time, on a busy machine, the lookup bench gives about
+    71 ns with the set, 69 without and 68 before the set, and the village test's
+    streets step as fast as before within the noise (Via Messina 8 175 to 8 743 steps a
+    second with the set, 8 465 to 8 543 without, under the ignored village set).
+    Heights and surfaces of the model alone are bit-identical to before the set at
+    the road roughness 0, 0.5, 1 and 2 (the bench's points and a 0.5 m raster over 40 m
+    either side of every road: 15.2 million points, among them a million in junction
+    patches and 150 000 on bridges' and tunnels' spans; `ground_at`, `level_height`
+    at six heights, `surface_near` and `surface`).
+  - *Size.* 602 827 triangles in the 97 chunks the track reaches, 92.4 MB when all are
+    built (about 0.95 MB a chunk: a triangle is 80 bytes, its corners as f64, plus the
+    cells' lists); building all of them takes about 20 ms on one core. Corners as f32
+    (40 bytes a triangle) would about halve it; not done.
+  - *Tests.* `crates/m7-scene/tests/ground.rs` (the bed felt along every line at the
+    centre and on both rails, the roads felt as before, the level crossings, a roadster
+    set on the track settles on four wheels on the bed and drives 30 m) and
+    `drawn_railway_is_felt` (every drawn bed triangle in the set's chunks, full and
+    `low`: none over the felt level at its centroid).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
@@ -3274,11 +3506,14 @@ wall where the deck is too low for an arch; a bridge under 24 m gets one arch up
 wide over the lowest ground, the stream bed); a mapped bridge less than 1.5 m over the
 ground model (a culvert: two, at (-11347, -1385) and (-11893, -1410)) is not drawn - 13 bridges, among them the five-arch
 viaduct behind the fishing beach (56 m) and the 154 m arch viaduct east of the village;
-every tunnel end inside the area gets a portal (24). Drawn: ballast bank, concrete
-sleepers every 0.6 m (to 350 m), rails, masts every 50 m with the contact wire. Skirts
-hang from the bank's foot on both sides to 1 m under the lowest ground beside it (0.6-4
-m; none where the ground lies more than 3 m under it: a bridge; none on `low`), so no
-daylight shows under the ballast where the terrain lattice dips between its nodes; plate girders are
+every tunnel end inside the area gets a portal (24). The bed (ballast bank, concrete
+sleepers every 0.6 m of line, drawn to 350 m, and rails) is the ground set's, drawn and
+felt alike (*The railway's bed is felt* below); drawn only: masts every 50 m with the
+contact wire, and caps where a bank stops at a deck. The bank's sides reach from the
+shoulders' foot to 0.5 m under the lowest ground at the foot and 3.5 m out (at least
+0.6 m; none on a rail deck or over ground more than 15 m down: a bridge; not drawn on
+`low`), so no daylight shows under the ballast where the terrain lattice dips between
+its nodes; plate girders are
 webs 6 cm thick with a bottom flange (two faces on one plane showed one's back). The test
 `rail_profile_is_smooth_and_on_formation` checks the drawn track: gradient at most
 1.2 %, vertical radius 3000 m or more (50 m chords), horizontal radius 250 m or more (40 m

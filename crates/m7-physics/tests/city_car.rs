@@ -15,6 +15,11 @@ use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls};
 
+mod built;
+mod once;
+use built::as_built;
+use once::once;
+
 const DT: f64 = 0.001;
 const WB: f64 = cc::WHEELBASE;
 
@@ -353,8 +358,9 @@ fn acceleration_top_speed_and_gears() {
 /// Shortest stop from 80 km/h over constant pedals [m], and its pedal.
 fn braking(set: TyreSet) -> (f64, f64) {
     let mut best = (f64::INFINITY, 0.0);
+    let mut car = car_on(set);
     for pedal in [0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
-        let mut car = car_on(set);
+        as_built(&mut car);
         car.shift_neutral();
         car.set_motion(Vector3::new(80.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
@@ -388,6 +394,7 @@ fn braking_from_80() {
 }
 
 /// Samples of a constant-steer circle with slowly rising speed.
+#[derive(Clone)]
 struct Sample {
     /// Lateral acceleration in the ground plane, speed × yaw rate [g] (what a skidpad
     /// measures; the body-fixed accelerometer reads more by the roll's share of gravity).
@@ -475,12 +482,17 @@ fn slope(pts: &[(f64, f64)]) -> f64 {
 }
 
 /// Understeer gradient [deg/g], roll [deg/g], limit lateral acceleration [g] and the
-/// rear body's rise per g [mm/g] of a car, printing the samples and the rear jacking force.
-fn cornering_of(car: Car, name: &str) -> (f64, f64, f64, f64) {
-    // The contact path's slope dz/dy at ride height (rear), for the jacking force.
-    let jc = heave_curve(&car, 1)[4].5;
-    // Left turn, 0.2 of lock: a radius of about 20 m at low speed.
-    let (pts, ay_max) = constant_steer(car, -0.2);
+/// rear body's rise per g [mm/g] of a car built from `p`, printing the samples and the
+/// rear jacking force. (Four tests ask for the fitted tyres' run: it is made once.)
+fn cornering_of(p: &CarParams, name: &str) -> (f64, f64, f64, f64) {
+    let (pts, ay_max, jc) = once(&format!("constant steer -0.2, {p:?}"), || {
+        let car = Car::new(p.clone());
+        // The contact path's slope dz/dy at ride height (rear), for the jacking force.
+        let jc = heave_curve(&car, 1)[4].5;
+        // Left turn, 0.2 of lock: a radius of about 20 m at low speed.
+        let (pts, ay_max) = constant_steer(car, -0.2);
+        (pts, ay_max, jc)
+    });
     println!("{name}: lat g, steer less Ackermann deg, roll deg, rear body height mm, rear side forces outer/inner N, jacking {jc:.2} x (outer - inner) N:");
     for p in pts.iter().step_by(150) {
         println!(
@@ -503,7 +515,7 @@ fn cornering_of(car: Car, name: &str) -> (f64, f64, f64, f64) {
 }
 
 fn cornering(set: TyreSet) -> (f64, f64, f64, f64) {
-    cornering_of(car_on(set), set.name())
+    cornering_of(&cc::params_with_tyres(set), set.name())
 }
 
 #[test]
@@ -526,8 +538,7 @@ fn steady_state_cornering() {
 fn tyre_pressures_set_the_balance() {
     let mut res = Vec::new();
     for (pf, pr, name) in [(1.2, 1.6, "factory 1.2 / 1.6 bar"), (1.6, 1.6, "equal 1.6 / 1.6 bar"), (1.2, 1.0, "rear under-inflated 1.2 / 1.0 bar")] {
-        let car = Car::new(cc::params_with(cc::FITTED_TYRES, pf, pr));
-        let r = cornering_of(car, name);
+        let r = cornering_of(&cc::params_with(cc::FITTED_TYRES, pf, pr), name);
         res.push((name, r.0, r.2));
     }
     println!("understeer gradient by pressures:");
@@ -1089,7 +1100,8 @@ fn crash_box_assisted_changes_complete() {
 fn step_cost_against_the_other_cars() {
     let run = |mut car: Car| {
         let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        let n = 20_000;
+        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
+        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
             car.step(DT, &c);

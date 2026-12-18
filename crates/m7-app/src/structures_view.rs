@@ -468,7 +468,7 @@ fn group_bridge(
     let _ = (members, scene);
     let on_asphalt = |p: [f64; 2], y: f64| {
         matches!(
-            t.surface_near(p[0], p[1], y + 0.3).0,
+            t.surface_near_model(p[0], p[1], y + 0.3).0,
             m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
         )
     };
@@ -527,7 +527,7 @@ fn group_bridge(
                     >= 2;
             let gore = verge_cell
                 && (t
-                    .surface_near(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                    .surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
                     .1
                     .is_some_and(|h| t.gore_half_plane(h.road, c.x as f64, c.z as f64).is_some())
                     || t.enclosed_by_paving(c.x as f64, c.z as f64));
@@ -2168,7 +2168,8 @@ mod tests {
         let (mut segs, mut open, mut masts, mut floating) =
             (0usize, Vec::new(), 0usize, Vec::new());
         for l in &scene.railway {
-            for w in l.pts.windows(2) {
+            let mt = m7_scene::ground::miters(&l.pts);
+            for (i, w) in l.pts.windows(2).enumerate() {
                 let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
                 let n = Vec3::new(-(b - a).z, 0.0, (b - a).x).normalize_or_zero();
                 if n == Vec3::ZERO {
@@ -2188,7 +2189,7 @@ mod tests {
                         continue;
                     }
                     segs += 1;
-                    match crate::road_view::rail_skirt(t, &decks, a, b, n, sd) {
+                    match crate::road_view::rail_skirt(t, &decks, a, b, mt[i], mt[i + 1], sd) {
                         None => open.push((a, sd, f32::NAN)),
                         Some([_, _, qb, qa]) => {
                             for (f, bottom) in
@@ -2221,7 +2222,8 @@ mod tests {
                     continue;
                 }
                 let (a, b) = (c - dir * 0.5, c + dir * 0.5);
-                match crate::road_view::rail_skirt(t, &decks, a, b, n, 1.0) {
+                let nn = [n.x as f64, n.z as f64];
+                match crate::road_view::rail_skirt(t, &decks, a, b, nn, nn, 1.0) {
                     Some([_, _, qb, qa]) if 0.5 * (qa.y + qb.y) < g(c + n * 2.6) - 0.1 => {}
                     _ => floating.push((c, f32::NAN)),
                 }

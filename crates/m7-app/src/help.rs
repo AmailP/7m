@@ -184,7 +184,7 @@ pub const CAR: Section = Section {
         ),
         row(
             &[Act(Action::RestartRun)],
-            "restart the timed run (back to the box, name kept)",
+            "restart the timed run (back to the start, name kept)",
         ),
         row(
             &[Act(Action::NextScene)],
@@ -713,7 +713,7 @@ mod tests {
         let c = crate::keymap::cmd_name();
         assert_eq!(
             expand(
-                find("restart the timed run (back to the box, name kept)"),
+                find("restart the timed run (back to the start, name kept)"),
                 &m
             ),
             [cap(&format!("{c}+Y"))]

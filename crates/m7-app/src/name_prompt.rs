@@ -372,25 +372,28 @@ pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
     v
 }
 
-/// The last name, kept between game runs.
+/// The last name, kept between game runs: the one driver's name of the game, the coast
+/// road's records' too (`road_records::load_driver`; the drawer's Records tab sets it).
 pub fn file() -> PathBuf {
     crate::paths::dirs().config.join("driver.json")
 }
 
-/// The name in `path` (`{"name": "Anna"}`), cleaned; none for `{"name": null}`, a missing
-/// or unreadable file, or a name that is not text.
+/// The name in `path` (`{"driver": "Anna"}`; `{"name": "Anna"}` as this prompt wrote it
+/// before the coast road's records shared the file), cleaned; none for
+/// `{"driver": null}`, a missing or unreadable file, or a name that is not text.
 pub fn load_last(path: &Path) -> Option<String> {
     let t = crate::store::read_to_string(path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&t).ok()?;
-    clean_name(v.get("name")?.as_str()?)
+    let name = v.get("driver").or_else(|| v.get("name"))?;
+    clean_name(name.as_str()?)
 }
 
-/// Writes `{"name": "Anna"}`, or `{"name": null}` for no name.
+/// Writes `{"driver": "Anna"}`, or `{"driver": null}` for no name.
 pub fn save_last(path: &Path, name: Option<&str>) -> Result<(), String> {
     if let Some(d) = path.parent() {
         let _ = crate::store::create_dir_all(d);
     }
-    let text = serde_json::to_string_pretty(&serde_json::json!({ "name": name }))
+    let text = serde_json::to_string_pretty(&serde_json::json!({ "driver": name }))
         .map_err(|e| e.to_string())?;
     crate::store::write(path, &text).map_err(|e| format!("cannot save {}: {e}", path.display()))
 }
@@ -922,6 +925,10 @@ mod tests {
         assert_eq!(load_last(&path), None);
         std::fs::write(&path, r#"{"name": 42}"#).unwrap();
         assert_eq!(load_last(&path), None);
+        // The coast road's records read the same file, the same name.
+        save_last(&path, Some("Anna")).unwrap();
+        let t = std::fs::read_to_string(&path).unwrap();
+        assert!(t.contains(r#""driver": "Anna""#), "{t}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

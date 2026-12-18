@@ -736,8 +736,8 @@ fn wall_cell(x: f64, z: f64) -> (i32, i32) {
     ((x / 8.0).floor() as i32, (z / 8.0).floor() as i32)
 }
 
-/// Size of a streamed chunk [m].
-pub const CHUNK: f64 = 256.0;
+/// Size of a streamed chunk [m] (the ground set's chunk, `m7_scene::ground`).
+pub const CHUNK: f64 = m7_scene::ground::CHUNK;
 
 /// Layers whose entities get a visibility range (trees, buildings, walls, props).
 pub(crate) fn layer_range(layer: u8) -> Option<f32> {
@@ -803,6 +803,7 @@ pub(crate) fn build_chunk(
             railway(&mut tiles, t, &l.pts, &stations, &decks);
         }
     }
+    rail_bed(&mut tiles, t, key);
     for c in t.crossings() {
         if tiles.overlaps(line_box(&c.pts), 12.0) {
             level_crossing(&mut tiles, t, c);
@@ -824,6 +825,7 @@ pub(crate) fn build_chunk(
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
+    crate::course_view::draw(&mut tiles, road);
     let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
     let mut out = Vec::new();
     // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'
@@ -2993,7 +2995,8 @@ fn road_mesh(
             let on_asphalt = own_asphalt
                 || (gore.is_none()
                     && matches!(
-                        t.surface_near(c.x as f64, c.z as f64, c.y as f64 + 0.3).0,
+                        t.surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                            .0,
                         m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
                     ));
             let asphalt_c = match a.surf {
@@ -3074,7 +3077,7 @@ fn road_mesh(
                         let (mx, mz) = (m.x as f64, m.z as f64);
                         let paved = off.len() >= 3
                             && matches!(
-                                t.surface_near(mx, mz, m.y as f64 + 0.3).0,
+                                t.surface_near_model(mx, mz, m.y as f64 + 0.3).0,
                                 m7_scene::terrain::Surface::Asphalt
                                     | m7_scene::terrain::Surface::Paint
                             );
@@ -3677,26 +3680,59 @@ fn barrier(tiles: &mut Tiles, pts: &[[f64; 3]]) {
 /// Railway: ballast bank, concrete sleepers and two rails; the overhead line (the line is electrified at
 /// 3 kV DC: OSM `electrified=contact_line`): a mast every 50 m beside the track, its
 /// cantilever over the track and the contact wire.
-/// Level crossing (Italian style, drawn only): dark flangeway strips inside the rails
-/// through it; on each road approach, on the traffic's right, a St Andrew's cross (white
+/// Level crossing (Italian style, drawn only): the rails' heads and dark flangeway strips
+/// inside them across the road, as its paint; on each road approach, on the traffic's right, a St Andrew's cross (white
 /// boards edged red) on a post and a half barrier with its red-and-white boom raised; a
 /// small relay cabin beside the track.
 fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Crossing) {
+    use m7_scene::ground::{RAIL_HALF_W, RAIL_OFF, XING_HOLD, XING_PIECE};
     let bld = tiles.at(c.centre[0], c.centre[1], LAYER_THIN);
-    bld.colour = [0.10, 0.10, 0.10, 1.0];
+    // Over the road's asphalt (and within `XING_HOLD` of its edge) the rails are flush
+    // with the road and felt as the road: the ground set leaves the bed out there. Their
+    // heads and the dark flangeways inside them are drawn on the road as its paint is,
+    // `PAINT_LIFT` over the road as drawn (drawn only, as paint is), in pieces of
+    // `XING_PIECE` wholly in that reach.
+    let on = |p: Vec3| {
+        t.crossing_road(p.x as f64, p.z as f64, p.y as f64, XING_HOLD)
+            .is_some()
+    };
+    let mark = |p: Vec3| {
+        let y = t.level_height_bare(p.x as f64, p.z as f64, p.y as f64 + 0.5) + PAINT_LIFT;
+        Vec3::new(p.x, y as f32, p.z)
+    };
     for w in c.pts.windows(2) {
         let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
         let n = Vec3::new(-(b - a).z, 0.0, (b - a).x).normalize_or_zero();
-        for sd in [-1.0f32, 1.0] {
-            let (i, o) = (n * sd * 0.60, n * sd * 0.68);
-            let up = Vec3::Y * 0.012;
-            bld.quad(
-                a + i + up,
-                b + i + up,
-                b + o + up,
-                a + o + up,
-                Some(a + Vec3::Y * 5.0),
+        let k = ((b - a).length() / XING_PIECE as f32).ceil().max(1.0) as usize;
+        for j in 0..k {
+            let (p, q) = (
+                a + (b - a) * (j as f32 / k as f32),
+                a + (b - a) * ((j + 1) as f32 / k as f32),
             );
+            for sd in [-1.0f32, 1.0] {
+                // (inside face of the head, its outside face, the flangeway's inner edge)
+                let (fi, fo) = (
+                    (RAIL_OFF - RAIL_HALF_W) as f32,
+                    (RAIL_OFF + RAIL_HALF_W) as f32,
+                );
+                let fw = fi - FLANGEWAY;
+                for (lo, hi, colour) in [(fw, fi, [0.10, 0.10, 0.10, 1.0]), (fi, fo, RAIL_RGB)] {
+                    let (i, o) = (n * sd * lo, n * sd * hi);
+                    let cs = [p + i, q + i, q + o, p + o];
+                    if !cs.iter().all(|&v| on(v)) {
+                        continue;
+                    }
+                    bld.colour = colour;
+                    bld.quad(
+                        mark(cs[0]),
+                        mark(cs[1]),
+                        mark(cs[2]),
+                        mark(cs[3]),
+                        // (facing up: the hint is the point the face looks away from)
+                        Some(p - Vec3::Y * 5.0),
+                    );
+                }
+            }
         }
     }
     let m = c.pts.len();
@@ -3778,105 +3814,45 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
     bld.cuboid(base + Vec3::Y * 2.27, Vec3::new(1.25, 0.07, 0.95), rot);
 }
 
-/// The track: masts every 50 m (none within `STATION_REACH` of a station in `stations`:
-/// portal gantries there, `structures_view::station`), contact wire, ballast, sleepers,
-/// rails.
 /// The railway's bridge decks (girder, arch and street decks) in plan: centre line and
-/// half width.
+/// half width (`m7_scene::ground::rail_decks`).
 pub(crate) fn rail_decks(scene: &m7_scene::Scene) -> Vec<(Vec<[f64; 2]>, f64)> {
-    use m7_scene::format::scenery;
-    scene
-        .scenery
-        .iter()
-        .filter(|s| {
-            matches!(
-                s.kind,
-                scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK
-            ) && s.pts.len() >= 2
-        })
-        .map(|s| (s.pts.iter().map(|p| [p[0], p[2]]).collect(), s.half))
-        .collect()
+    m7_scene::ground::rail_decks(scene)
 }
 
 /// Whether (x, z) lies on one of the railway's bridge decks (`rail_decks`, 1 m margin
 /// across, not past its ends).
 pub(crate) fn on_rail_deck(decks: &[(Vec<[f64; 2]>, f64)], x: f64, z: f64) -> bool {
-    decks.iter().any(|(l, half)| {
-        l.windows(2).any(|w| {
-            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
-            let l2 = d[0] * d[0] + d[1] * d[1];
-            if l2 < 1e-12 {
-                return false;
-            }
-            let u = ((x - w[0][0]) * d[0] + (z - w[0][1]) * d[1]) / l2;
-            (0.0..=1.0).contains(&u)
-                && (x - w[0][0] - u * d[0]).hypot(z - w[0][1] - u * d[1]) < half + 1.0
-        })
-    })
+    m7_scene::ground::on_rail_deck(decks, x, z)
 }
 
-/// A railway skirt on side `sd` of segment a-b (`n` its left normal): from the ballast
-/// bank's foot (2.6 m out, 0.3 m under the bed) straight down to 0.5 m under the lowest
-/// drawn ground at the foot and 3.5 m out (at least 0.6 m), at each end; `None` on a bridge
-/// deck (the deck carries the track) or over ground more than 15 m down (an unmodelled
-/// structure). Its top at a and b, then its bottom at b and a.
+/// The railway bank's side on side `sd` of the part a-b of a segment off the decks (`ma`,
+/// `mb` the offset vectors of its cross-sections there, `m7_scene::ground::miters`), as
+/// the ground set has it (`m7_scene::ground::bank`): from the bank's foot (2.6 m out,
+/// 0.3 m under the bed) down to 0.5 m under the lowest drawn ground at the foot and 3.5 m
+/// out (at least 0.6 m); `None` on a bridge deck (the deck carries the track) or over
+/// ground more than 15 m down (an unmodelled structure). Its top at a and b, then its
+/// bottom at b and a.
 pub(crate) fn rail_skirt(
     t: &SceneTerrain,
     decks: &[(Vec<[f64; 2]>, f64)],
     a: Vec3,
     b: Vec3,
-    n: Vec3,
+    ma: [f64; 2],
+    mb: [f64; 2],
     sd: f32,
 ) -> Option<[Vec3; 4]> {
-    let on = |p: Vec3| on_rail_deck(decks, p.x as f64, p.z as f64);
-    if on(a) || on(b) {
-        return None;
-    }
-    let (mut a, mut b) = (a, b);
-    let (fa, fb) = (
-        a + n * (2.6 * sd) - Vec3::Y * 0.3,
-        b + n * (2.6 * sd) - Vec3::Y * 0.3,
-    );
-    // (where the deck's end runs at a skew to the track, the skirt's outer line reaches it
-    // before the bed does: shortened on that side to 5 cm from the deck, not left out - the
-    // far skirt showed its back through the gap, survey shot deck93_undera)
-    match (on(fa), on(fb)) {
-        (true, true) => return None,
-        (false, false) => {}
-        (fa_on, _) => {
-            let (mut lo, mut hi) = if fa_on { (0.0f32, 1.0f32) } else { (1.0, 0.0) };
-            for _ in 0..24 {
-                let m = 0.5 * (lo + hi);
-                if on(fa + (fb - fa) * m) {
-                    lo = m;
-                } else {
-                    hi = m;
-                }
-            }
-            let len = (b - a).length().max(1e-6);
-            let f = (hi + (hi - lo).signum() * 0.05 / len).clamp(0.0, 1.0);
-            let c = a + (b - a) * f;
-            if fa_on {
-                a = c;
-            } else {
-                b = c;
-            }
-        }
-    }
-    let (fa, fb) = (
-        a + n * (2.6 * sd) - Vec3::Y * 0.3,
-        b + n * (2.6 * sd) - Vec3::Y * 0.3,
-    );
-    let g = |p: Vec3| t.ground_at(p.x as f64, p.z as f64) as f32;
-    let (ga, gb) = (
-        g(a + n * (3.5 * sd)).min(g(fa)),
-        g(b + n * (3.5 * sd)).min(g(fb)),
-    );
-    if fa.y - ga > 15.0 || fb.y - gb > 15.0 {
-        return None;
-    }
-    let (da, db) = ((fa.y - ga + 0.5).max(0.6), (fb.y - gb + 0.5).max(0.6));
-    Some([fa, fb, fb - Vec3::Y * db, fa - Vec3::Y * da])
+    let p = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+    let q = m7_scene::ground::bank(
+        &|x, z| t.ground_at(x, z),
+        decks,
+        p(a),
+        p(b),
+        ma,
+        mb,
+        sd as f64,
+    )?;
+    Some(q.map(|r| v3(r[0], r[1], r[2])))
 }
 
 /// The railway's masts: per mast its foot point on the bed's line (`c`) and the unit
@@ -3908,6 +3884,10 @@ pub(crate) fn rail_masts(pts: &[[f64; 3]], stations: &[[f64; 2]]) -> Vec<(Vec3, 
     out
 }
 
+/// The track's masts every 50 m (none within `STATION_REACH` of a station in `stations`:
+/// portal gantries there, `structures_view::station`), its contact wire, and the cross
+/// walls closing the bank where its sides stop at a bridge deck. The bed itself (ballast,
+/// the bank's sides, sleepers, rails) is the ground set's (`rail_bed`).
 fn railway(
     tiles: &mut Tiles,
     t: &SceneTerrain,
@@ -3949,83 +3929,52 @@ fn railway(
         let e = (n + Vec3::Y) * 0.02;
         let side = n - Vec3::Y;
         for k in [-1.0f32, 1.0] {
-            bld.quad(a + h - e, b + h - e, b + h + e, a + h + e, Some(a + h + side * k));
+            bld.quad(
+                a + h - e,
+                b + h - e,
+                b + h + e,
+                a + h + e,
+                Some(a + h + side * k),
+            );
         }
     }
-    // (per segment: whether it has a skirt on either side)
+    // Where the bank's sides stop (at a bridge deck, `m7_scene::ground::bank`), a cross
+    // wall closing the bank between them: through the gap the far side showed its back
+    // (survey shot deck91_e1a). (`low`: the sides are not drawn, nor the walls.)
+    // (per segment: whether it has a bank's side on either side)
+    let m = m7_scene::ground::miters(pts);
     let mut skirted_before: Option<bool> = None;
     for (k, w) in pts.windows(2).enumerate() {
         let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
-        let bld = tiles.at(w[0][0], w[0][2], 2);
         let dir = (b - a).with_y(0.0).normalize_or_zero();
         let n = Vec3::new(-dir.z, 0.0, dir.x);
-        let top = Vec3::Y * 0.45;
-        bld.colour = [0.56, 0.51, 0.46, 1.0];
-        let inside = (a + b) / 2.0 - Vec3::Y * 2.0;
-        bld.quad(
-            a + top - n * 1.5,
-            b + top - n * 1.5,
-            b + top + n * 1.5,
-            a + top + n * 1.5,
-            Some(inside),
-        );
-        bld.quad(
-            a + top + n * 1.5,
-            b + top + n * 1.5,
-            b + n * 2.6 - Vec3::Y * 0.3,
-            a + n * 2.6 - Vec3::Y * 0.3,
-            Some(inside),
-        );
-        bld.quad(
-            a + top - n * 1.5,
-            b + top - n * 1.5,
-            b - n * 2.6 - Vec3::Y * 0.3,
-            a - n * 2.6 - Vec3::Y * 0.3,
-            Some(inside),
-        );
-        // Skirts from the bank's foot down past the drawn ground (its lattice lay up to
-        // a few metres under the bed between nodes: daylight under the ballast; where the
-        // ground beside a road lay 3 m or more under the bed no skirt was drawn and the far
-        // one showed its back through the gap), not on a bridge deck (`rail_skirt`).
-        // (a segment running onto a deck: its skirts on the part off the deck, to 5 cm
-        // from the deck's reach, `on_rail_deck`)
-        let on = |p: Vec3| on_rail_deck(decks, p.x as f64, p.z as f64);
-        let (sa, sb, cut) = if on(a) != on(b) {
-            let (mut lo, mut hi) = if on(a) { (0.0f32, 1.0f32) } else { (1.0, 0.0) };
-            for _ in 0..24 {
-                let m = 0.5 * (lo + hi);
-                if on(a + (b - a) * m) {
-                    lo = m;
+        // (a segment running onto a deck: its bank on the part off the deck, to 5 cm from
+        // the deck's reach, `m7_scene::ground::bank_span`)
+        let span = m7_scene::ground::bank_span(decks, w[0], w[1]);
+        let cut = span.and_then(|(f0, _, c)| {
+            c.map(|f| {
+                let c = a + (b - a) * f as f32;
+                if f0 > 0.0 {
+                    (c, b)
                 } else {
-                    hi = m;
+                    (c, a)
                 }
-            }
-            let len = (b - a).length().max(1e-6);
-            let c = a + (b - a) * (hi + (hi - lo).signum() * 0.05 / len).clamp(0.0, 1.0);
-            if on(a) {
-                (c, b, Some((c, b)))
-            } else {
-                (a, c, Some((c, a)))
-            }
-        } else {
-            (a, b, None)
-        };
-        let skirts = [-1.0f32, 1.0].map(|sd| {
-            if low_geometry() {
-                None
-            } else {
-                rail_skirt(t, decks, sa, sb, n, sd)
-            }
+            })
         });
-        for (q, sd) in skirts.iter().zip([-1.0f32, 1.0]) {
-            if let Some([p, q, r, s]) = *q {
-                bld.quad(p, q, r, s, Some(inside + n * (-2.0 * sd)));
-            }
-        }
-        // Where the skirts stop (at a bridge deck, `rail_skirt`), a cross wall closing the
-        // bank between them: through the gap the far skirt showed its back (survey shot
-        // deck91_e1a). (`low`: no skirts, no walls.)
-        let has = skirts.iter().any(|q| q.is_some());
+        let has = !low_geometry()
+            && span.is_some_and(|(f0, f1, _)| {
+                let l = |f: f64| {
+                    [
+                        m[k][0] + (m[k + 1][0] - m[k][0]) * f,
+                        m[k][1] + (m[k + 1][1] - m[k][1]) * f,
+                    ]
+                };
+                let (pa, pb) = (a + (b - a) * f0 as f32, a + (b - a) * f1 as f32);
+                [-1.0f32, 1.0]
+                    .iter()
+                    .any(|&sd| rail_skirt(t, decks, pa, pb, l(f0), l(f1), sd).is_some())
+            });
+        let on_b = on_rail_deck(decks, w[1][0], w[1][2]);
         let cap = match cut {
             Some((c, away)) if has => Some((c, away)),
             Some(_) => None,
@@ -4041,65 +3990,70 @@ fn railway(
             None => None,
         };
         if let Some((c, away)) = cap {
+            let bld = tiles.at(w[0][0], w[0][2], 2);
             let bottom = |p: Vec3| t.ground_at(p.x as f64, p.z as f64) as f32 - 0.5;
             let (l, r) = (c - n * 2.6 - Vec3::Y * 0.3, c + n * 2.6 - Vec3::Y * 0.3);
             let lo = bottom(l).min(bottom(r)).min(bottom(c));
             if lo < l.y {
-                bld.colour = [0.56, 0.51, 0.46, 1.0];
+                bld.colour = BALLAST_RGB;
                 bld.quad(l, r, r.with_y(lo), l.with_y(lo), Some(away));
-                // (a slab 0.1 m thick: its back face 0.1 m towards the skirts, facing them -
+                // (a slab 0.1 m thick: its back face 0.1 m towards the sides, facing them -
                 // from under the bank on that side the single face showed its back, survey
                 // shots rail0_000b and road95_00005_chase)
                 let o = (away - c).with_y(0.0).normalize_or_zero() * 0.1;
                 let (l2, r2) = (l + o, r + o);
                 bld.quad(l2, r2, r2.with_y(lo), l2.with_y(lo), Some(c - o * 10.0));
                 // (and its bottom edge closed)
-                bld.quad(l.with_y(lo), r.with_y(lo), r2.with_y(lo), l2.with_y(lo), Some((l + r2) * 0.5));
+                bld.quad(
+                    l.with_y(lo),
+                    r.with_y(lo),
+                    r2.with_y(lo),
+                    l2.with_y(lo),
+                    Some((l + r2) * 0.5),
+                );
             }
         }
-        skirted_before = Some(if cut.is_some() { !on(b) && has } else { has });
-        // Concrete sleepers every 0.6 m (drawn to 350 m: layer 6).
-        let len = (b - a).with_y(0.0).length();
-        let k = (len / 0.6).round().max(1.0) as usize;
-        let sl = tiles.at(w[0][0], w[0][2], 6);
-        sl.colour = [0.52, 0.50, 0.47, 1.0];
-        for j in 0..k {
-            let c = a + (b - a) * ((j as f32 + 0.5) / k as f32) + top + Vec3::Y * 0.04;
-            let d = dir * 0.13;
-            sl.quad(
-                c - n * 1.3 - d,
-                c - n * 1.3 + d,
-                c + n * 1.3 + d,
-                c + n * 1.3 - d,
-                Some(c - Vec3::Y),
-            );
-        }
-        let bld = tiles.at(w[0][0], w[0][2], 2);
-        bld.colour = [0.30, 0.28, 0.27, 1.0];
-        for s in [-0.72f32, 0.72] {
-            let o = n * s + top;
-            bld.quad(
-                a + o + Vec3::Y * 0.16 - n * 0.04,
-                b + o + Vec3::Y * 0.16 - n * 0.04,
-                b + o + Vec3::Y * 0.16 + n * 0.04,
-                a + o + Vec3::Y * 0.16 + n * 0.04,
-                Some(a),
-            );
-            bld.quad(
-                a + o - n * 0.04,
-                b + o - n * 0.04,
-                b + o + Vec3::Y * 0.16 - n * 0.04,
-                a + o + Vec3::Y * 0.16 - n * 0.04,
-                Some(a + o + n),
-            );
-            bld.quad(
-                a + o + n * 0.04,
-                b + o + n * 0.04,
-                b + o + Vec3::Y * 0.16 + n * 0.04,
-                a + o + Vec3::Y * 0.16 + n * 0.04,
-                Some(a + o - n),
-            );
-        }
+        skirted_before = Some(if cut.is_some() { !on_b && has } else { has });
+    }
+}
+
+/// The railway's ballast, the bank's colour.
+pub(crate) const BALLAST_RGB: [f32; 4] = [0.56, 0.51, 0.46, 1.0];
+/// The concrete sleepers' colour.
+pub(crate) const SLEEPER_RGB: [f32; 4] = [0.52, 0.50, 0.47, 1.0];
+/// The rails' colour.
+pub(crate) const RAIL_RGB: [f32; 4] = [0.30, 0.28, 0.27, 1.0];
+/// Width of the dark flangeway drawn inside each rail's head across a level crossing [m]
+/// (the old picture's figure, kept; flagged: a real flangeway is about 7 cm).
+const FLANGEWAY: f32 = 0.08;
+
+/// The railway's bed in chunk `key`: the ground set's triangles (`m7_scene::ground`, the
+/// very ones the wheels feel) that this chunk draws (`own`). Ballast, the bank's sides and
+/// rails on layer 2, the concrete sleepers on layer 6 (drawn to 350 m). `low` leaves out
+/// the bank's sides (as it left out the skirts) and the sleepers' side ramps: what is left
+/// lies on or under the felt bed, never over it.
+fn rail_bed(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
+    use m7_scene::ground::Part;
+    let Some(g) = t.ground_chunk(key) else { return };
+    let low = low_geometry();
+    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    for tri in g.tris().iter().filter(|tri| tri.own) {
+        let [a, b, c] = tri.p.map(|q| v3(q[0], q[1], q[2]));
+        let (layer, colour) = match tri.part {
+            Part::Ballast => (2, BALLAST_RGB),
+            Part::Bank if low => continue,
+            Part::Bank => (2, BALLAST_RGB),
+            Part::Sleeper => {
+                if low && (b - a).cross(c - a).normalize_or_zero().y.abs() < 0.5 {
+                    continue;
+                }
+                (6, SLEEPER_RGB)
+            }
+            Part::Rail => (2, RAIL_RGB),
+        };
+        let bld = tiles.at(x0, z0, layer);
+        bld.colour = colour;
+        bld.tri(a, b, c, Some((a + b + c) / 3.0 - Vec3::Y));
     }
 }
 

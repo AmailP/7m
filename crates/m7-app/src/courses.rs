@@ -1,6 +1,7 @@
-//! Timed runs on the Scrub Loop (`--at circuit`) and in the Test Yard (`--at yard`)
-//! (plain data, no Bevy): a run's clock, its penalties, the next station or challenge,
-//! the Scrub Loop's laps, and the best times per place and car.
+//! Timed runs on the Scrub Loop (`--at circuit`), in the Test Yard (`--at yard`) and on
+//! the coast road from Lampare to Cefalù (`road_course`) (plain data, no Bevy): a run's
+//! clock, its penalties, the next station or challenge, the Scrub Loop's laps, and the
+//! best times per place and car (the coast road's records: `road_records`).
 //!
 //! The run only watches the car: it is fed the car's position, nose, heading and speed
 //! after the physics has stepped (`Obs`, at sim time) and never feeds anything back, so
@@ -21,15 +22,22 @@
 //! checks passed: a shortcut) makes the lap or run no time: it is shown, never saved as
 //! a best, and the furthest station counts only up to the first one missed.
 //!
-//! - The Scrub Loop: the clock starts as the car crosses the start/finish line; each
-//!   station's line and the mud chicane's gates are checks in order; crossing the line
-//!   again ends the lap and starts the next (flying laps). A check passed by (the car
-//!   crossing a later one first) is missed. A car that cannot finish keeps the furthest
-//!   station it reached: its result, not a fail.
+//! - The Scrub Loop: once the run is armed in its start box, the clock starts as the car
+//!   crosses the start/finish line; each station's line and the mud chicane's gates are
+//!   checks in order; crossing the line again ends the lap and starts the next (flying
+//!   laps). A check passed by (the car crossing a later one first) is missed. A car that
+//!   cannot finish keeps the furthest station it reached: its result, not a fail.
 //! - The Test Yard: the clock starts as the car leaves the start box after standing
 //!   still in it; each challenge's checks in order (a later challenge's entry line
 //!   crossed first: the ones between are missed); it stops when the car stands still,
 //!   backed into the parking gap.
+//! - The coast road: one way (`Course::one_way`), with no start box and no start key
+//!   (the yard and the loop time nothing without a start; the coast road is a drive, not
+//!   a challenge): the clock starts as the car crosses the start line going west, each
+//!   split is a line across the road crossed the same way, the finish line ends the run.
+//!   A line crossed the other way, or jumped over between two observations (`JUMP`),
+//!   counts for nothing. A split missed (the car never crossed its line) makes the run
+//!   no time, as a station missed whole does.
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
@@ -61,10 +69,17 @@ pub const EIGHT_TURN: f64 = 0.7;
 /// Backed in: at most this far off the bay's axis [rad].
 pub const PARK_ANGLE: f64 = 20.0 * std::f64::consts::PI / 180.0;
 
+/// Farther than this between two observations of a one-way course [m] is a jump (a
+/// teleport the run was not told of), not a drive: no line counts across it. (A choice:
+/// 1000 m/s for the longest physics catch-up of a frame, `sim::MAX_CATCH_UP` 0.05 s.)
+pub const JUMP: f64 = 50.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     Circuit,
     Yard,
+    /// The coast road's timed run (`road_course`).
+    Coast,
 }
 
 impl Place {
@@ -72,6 +87,7 @@ impl Place {
         match self {
             Place::Circuit => "circuit",
             Place::Yard => "yard",
+            Place::Coast => "coast",
         }
     }
 
@@ -79,6 +95,7 @@ impl Place {
         match self {
             Place::Circuit => "SCRUB LOOP",
             Place::Yard => "TEST YARD",
+            Place::Coast => "LAMPARE - CEFALÙ",
         }
     }
 }
@@ -143,9 +160,12 @@ pub struct Course {
     pub start: Start,
     pub steps: Vec<Step>,
     /// Station or challenge names in order (the HUD's "next", the furthest reached).
-    pub stations: Vec<&'static str>,
+    pub stations: Vec<String>,
     /// Laps (the circuit): the last step is the finish line, the next lap starts there.
     pub laps: bool,
+    /// Lines count only when crossed one way (the coast road): from the side where
+    /// `side(a, b, p) > 0` to the other, and not across a jump (`JUMP`).
+    pub one_way: bool,
     /// The course's cones: their spots, and where they are in the lot's cone list.
     pub cones: Vec<[f64; 2]>,
     pub cone_offset: usize,
@@ -158,10 +178,10 @@ pub struct Course {
 impl Course {
     pub fn circuit(c: &Circuit, cone_offset: usize) -> Course {
         let mut steps = Vec::new();
-        let mut stations = vec!["START"];
+        let mut stations = vec!["START".to_string()];
         let mut gate = 0;
         for s in c.stations.iter().skip(1) {
-            stations.push(s.label);
+            stations.push(s.label.to_string());
             let station = stations.len() - 1;
             steps.push(Step {
                 check: Check::Gate { a: s.a, b: s.b },
@@ -183,7 +203,7 @@ impl Course {
             }
         }
         debug_assert_eq!(gate, c.gates.len());
-        stations.push("FINISH");
+        stations.push("FINISH".to_string());
         let s0 = &c.stations[0];
         steps.push(Step {
             check: Check::Gate { a: s0.a, b: s0.b },
@@ -198,6 +218,7 @@ impl Course {
             steps,
             stations,
             laps: true,
+            one_way: false,
             cones: c.cones.clone(),
             cone_offset,
             home: (s0.start, s0.yaw),
@@ -209,7 +230,7 @@ impl Course {
         let mut steps = Vec::new();
         let mut stations = Vec::new();
         for ch in &y.challenges {
-            stations.push(ch.label);
+            stations.push(ch.label.to_string());
             let station = stations.len() - 1;
             for (j, c) in ch.checks.iter().enumerate() {
                 steps.push(Step {
@@ -229,6 +250,7 @@ impl Course {
             steps,
             stations,
             laps: false,
+            one_way: false,
             cones: y.cones.clone(),
             cone_offset,
             home,
@@ -346,6 +368,9 @@ pub enum Event {
     },
     /// A new furthest station.
     Reached(usize),
+    /// A check passed in order (its line crossed): the step and the time since the start
+    /// [s] (the coast road's splits).
+    Passed { step: usize, time: f64 },
     /// A penalty, as it happens (while running).
     Penalty(Penalty),
 }
@@ -414,6 +439,12 @@ pub fn cross_at(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option<f6
     } else {
         (d1 / (d1 - d2)).clamp(0.0, 1.0)
     })
+}
+
+/// Where along p → q (0 to 1) it crosses the course's line a → b: any way, or on a
+/// one-way course only from the side before it (`Course::one_way`).
+fn line_at(course: &Course, p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option<f64> {
+    cross_at(p, q, a, b).filter(|_| !course.one_way || side(a, b, p) > 0.0)
 }
 
 /// (u − o) × (v − o): positive with v to the left of o → u (x east, z south: seen from
@@ -539,6 +570,12 @@ impl Run {
         }
     }
 
+    /// The car was put down elsewhere between the last observation and the next (a reset
+    /// in place on the coast road): no line counts across the move, the clock goes on.
+    pub fn forget_last(&mut self) {
+        self.last = None;
+    }
+
     /// Penalties so far [s].
     pub fn penalties(&self) -> f64 {
         self.counts().seconds()
@@ -630,13 +667,13 @@ impl Run {
     }
 
     /// The next station's name.
-    pub fn next_label(&self, course: &Course) -> &'static str {
+    pub fn next_label<'a>(&self, course: &'a Course) -> &'a str {
         match self.phase {
             Phase::Running => course
                 .steps
                 .get(self.step)
-                .map_or("FINISH", |s| course.stations[s.station]),
-            _ => course.stations[0],
+                .map_or("FINISH", |s| &course.stations[s.station]),
+            _ => &course.stations[0],
         }
     }
 
@@ -652,6 +689,10 @@ impl Run {
             return ev;
         };
         self.now = o.t;
+        // A jump on a one-way course: no line counts across it.
+        if course.one_way && (o.pos[0] - last.pos[0]).hypot(o.pos[1] - last.pos[1]) > JUMP {
+            return ev;
+        }
         // Cones knocked over while running (each once).
         for (k, c) in cones.iter().enumerate() {
             if !self.cones_down[k] && is_down(c) {
@@ -664,6 +705,15 @@ impl Run {
         }
         let sb = &course.start_box;
         match (&course.start, self.phase) {
+            // A one-way course (the coast road) has no start box and no "Who's driving?":
+            // its line starts the clock whenever no run is going, again after a finish
+            // (the car has driven back to it).
+            (Start::Line(l), p) if course.one_way && p != Phase::Running => {
+                if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
+                    self.begin(time_at(&last, &o, f), &mut ev);
+                }
+                return ev;
+            }
             (_, Phase::Idle | Phase::Done) => {
                 // Standing still in the box: ready (the start may be pressed).
                 if in_box(sb, o.pos) && o.speed < STOPPED {
@@ -695,7 +745,7 @@ impl Run {
             }
             (Start::Line(l), Phase::Armed) => {
                 // (Leaving the box does not start it: the line does.)
-                if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
+                if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
                     self.begin(time_at(&last, &o, f), &mut ev);
                 }
                 return ev;
@@ -729,7 +779,7 @@ impl Run {
                 _ => None,
             };
             if let Some(l) = line {
-                if let Some(f) = cross_at(last.pos, o.pos, l[0], l[1]) {
+                if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
                     let k = (j - self.step) as u32;
                     self.missed += k;
                     ev.push(Event::Penalty(Penalty::Missed(k)));
@@ -742,6 +792,10 @@ impl Run {
                     self.step = j - 1;
                     self.advance(course, None, &mut ev);
                     if through {
+                        ev.push(Event::Passed {
+                            step: j,
+                            time: t - self.t0,
+                        });
                         self.advance(course, Some(t), &mut ev);
                         if self.step >= n {
                             // Through the finish line.
@@ -759,7 +813,7 @@ impl Run {
         // When the check was met, if it was.
         let done: Option<f64> = match &step.check {
             Check::Gate { a, b } => {
-                cross_at(last.pos, o.pos, *a, *b).map(|f| time_at(&last, &o, f))
+                line_at(course, last.pos, o.pos, *a, *b).map(|f| time_at(&last, &o, f))
             }
             Check::Round { c, r } => {
                 let d = (o.pos[0] - c[0]).hypot(o.pos[1] - c[1]);
@@ -834,6 +888,10 @@ impl Run {
         };
         if let Some(t) = done {
             self.entered[step.station] = true;
+            ev.push(Event::Passed {
+                step: self.step,
+                time: t - self.t0,
+            });
             self.advance(course, Some(t), &mut ev);
             if self.step >= course.steps.len() {
                 self.finish(course, t, &mut ev);
@@ -2024,7 +2082,7 @@ mod tests {
             let m = mid(s.a, s.b);
             d.path(&[add(m, f, -3.0), add(m, f, 3.0)]);
         }
-        let reached = course.stations[d.run.furthest];
+        let reached = &course.stations[d.run.furthest];
         assert_eq!(
             reached,
             c.stations.iter().find(|s| s.key == "hill").unwrap().label

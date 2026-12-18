@@ -966,7 +966,8 @@ mod tests {
         for n in ["front.spring_rate", "rear.bump_damping", "front.arb_rate", "driveline.ratio_5", "brakes.bias"] {
             assert!(h.contains(&n), "{n} missing on the hatchback 4x4");
         }
-        for k in CarKind::ALL {
+        // (Each car in its own thread: the cars are independent.)
+        crate::par::par_map(&CarKind::ALL, |&k| {
             let p = k.params();
             validate(&p).unwrap();
             let mut car = m7_physics::Car::new(p.clone());
@@ -986,7 +987,7 @@ mod tests {
                 car.apply_params(q).unwrap_or_else(|e| panic!("{k:?} {}: {e}", t.name));
                 car.apply_params(p.clone()).unwrap();
             }
-        }
+        });
     }
 
     /// The city car's own tunables: tyre pressures, on that car only; the common list is

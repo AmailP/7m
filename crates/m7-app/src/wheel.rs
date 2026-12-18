@@ -98,7 +98,7 @@ pub enum Func {
     Handbrake,
     Reset,
     Camera,
-    /// The timed run's restart (circuit, yard); unbound until the driver binds it.
+    /// The timed run's restart (circuit, yard, coast road); unbound until the driver binds it.
     RestartRun,
     /// The timed run's start, stopped in a start box (and the name prompt's Confirm,
     /// `name_prompt::wheel_picks`); unbound until the driver binds it.

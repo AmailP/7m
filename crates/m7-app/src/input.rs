@@ -173,7 +173,7 @@ pub(crate) fn gather_input(
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
         // D-pad down: start the timed run (stopped in a start box).
         start_run |= pad.just_pressed(GamepadButton::DPadDown);
-        // D-pad up: restart the timed run (circuit, yard).
+        // D-pad up: restart the timed run (circuit, yard, coast road).
         restart_run |= pad.just_pressed(GamepadButton::DPadUp);
         // D-pad left: the car's own control (the roof, the 4x4 lever), as X.
         own_control |= pad.just_pressed(GamepadButton::DPadLeft);

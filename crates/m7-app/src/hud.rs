@@ -79,7 +79,8 @@ struct McpText;
 #[derive(Component)]
 struct ReplayTag;
 /// Where the timed run's readout goes (`run_hud` draws it, in egui, with its top at this
-/// node's): an empty node in the top bar's column, under the toasts.
+/// node's): an empty node in the top bar's column, under the toasts. The circuit, the yard
+/// and the coast road.
 #[derive(Component)]
 pub struct RunSlot;
 
@@ -690,7 +691,7 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                     t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
                 });
             });
-            // The timed run's place (circuit, yard), under the toasts: `run_hud` draws
+            // The timed run's place (circuit, yard, coast road), under the toasts: `run_hud` draws
             // there.
             bar.spawn((
                 Node {
@@ -1412,7 +1413,7 @@ mod tests {
 
 /// Latin letters without their accents (the HUD font is ASCII only); other characters
 /// become '-'.
-fn ascii(s: &str) -> String {
+pub(crate) fn ascii(s: &str) -> String {
     s.chars()
         .map(|c| match c {
             'à' | 'á' | 'â' => 'a',
@@ -1422,6 +1423,9 @@ fn ascii(s: &str) -> String {
             'ù' | 'ú' | 'û' => 'u',
             'À' | 'Á' => 'A',
             'È' | 'É' => 'E',
+            'Ì' | 'Í' => 'I',
+            'Ò' | 'Ó' => 'O',
+            'Ù' | 'Ú' => 'U',
             c if c.is_ascii() => c,
             _ => '-',
         })

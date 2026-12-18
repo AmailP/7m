@@ -105,6 +105,23 @@ impl Cone {
         }
     }
 
+    /// A cone standing upright at `at` on a road scene's ground of height `ground` (the
+    /// coast road's route hints): no walls hold it (the car meets it through the same
+    /// geometric contact as anywhere, in the car's own frame, so the road's height needs
+    /// no test of its own).
+    pub fn on_road(at: [f64; 2], ground: f64) -> Cone {
+        Cone::new(
+            at,
+            ground,
+            [
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+            ],
+        )
+    }
+
     /// A cone standing on its layout spot `at`, on the ground there, kept inside the
     /// spot's place (`layout::place_bounds`).
     pub fn on_spot(at: [f64; 2], terrain: &dyn Terrain) -> Cone {
@@ -275,8 +292,9 @@ impl Cone {
         self.q = UnitQuaternion::from_quaternion(self.q.quaternion() + dq);
 
         // Keep inside its own place's walls (lot, yard or loop), from its spot in the
-        // layout: 0.2 m in from each side, a light bounce off the wall (the 0.2 m and the
-        // 0.3 rebound are the lot clamp's figures, kept: design choices, not measured).
+        // layout (none for a cone on a road scene, `Cone::on_road`): 0.2 m in from each
+        // side, a light bounce off the wall (the 0.2 m and the 0.3 rebound are the lot
+        // clamp's figures, kept: design choices, not measured).
         let [x0, x1, z0, z1] = self.bounds;
         let (lo_x, hi_x) = (x0 + 0.2, x1 - 0.2);
         let (lo_z, hi_z) = (z0 + 0.2, z1 - 0.2);

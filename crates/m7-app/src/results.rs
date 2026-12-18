@@ -264,6 +264,8 @@ fn record_word(place: Place) -> &'static str {
     match place {
         Place::Yard => "YARD",
         Place::Circuit => "LOOP",
+        // (The coast road has no cards: its finish is a line of its readout.)
+        Place::Coast => "COAST",
     }
 }
 
@@ -274,6 +276,8 @@ fn missed_word(place: Place, n: u32) -> String {
         (Place::Yard, _) => "CHALLENGES",
         (Place::Circuit, 1) => "STATION",
         (Place::Circuit, _) => "STATIONS",
+        (Place::Coast, 1) => "SPLIT",
+        (Place::Coast, _) => "SPLITS",
     };
     format!("NO TIME: {n} {w} MISSED")
 }

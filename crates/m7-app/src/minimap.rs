@@ -132,7 +132,7 @@ fn setup(
         None,
     ));
     commands.insert_resource(MinimapImage(image.clone()));
-    commands.spawn((
+    let mut cam = commands.spawn((
         MinimapCamera,
         Camera3d::default(),
         Camera {
@@ -156,6 +156,26 @@ fn setup(
         RenderLayers::from_layers(&[0, MARK_LAYER]),
         Transform::from_xyz(0.0, HEIGHT, 0.0).looking_at(Vec3::ZERO, Vec3::X),
     ));
+    if crate::sky::enabled() {
+        // Under the real sky (`sky.rs`) the sun is the 130 000 lux above the air, the
+        // atmosphere (not on this camera) dims it, and there is no ambient light: a map
+        // drawn in it was white at noon and black at dusk. It keeps the painted midday's
+        // look instead: the exposure and the ambient light scaled by the same ratio as the
+        // sun (Bevy's default EV100 9.7, plus log2 of 130 000 / 9000, 3.85 stops). The sun's
+        // direction still follows the clock; with it below the horizon only the ambient
+        // light is left, the shaded side's brightness.
+        let k = bevy::light::light_consts::lux::RAW_SUNLIGHT / crate::world::PAINTED_SUN_LUX;
+        cam.insert((
+            bevy::camera::Exposure {
+                ev100: bevy::camera::Exposure::EV100_BLENDER + k.log2(),
+            },
+            bevy::light::AmbientLight {
+                color: crate::world::AMBIENT_COLOUR,
+                brightness: crate::world::PAINTED_AMBIENT * k,
+                ..default()
+            },
+        ));
+    }
     commands.spawn((
         Marker,
         Mesh3d(meshes.add(marker_mesh())),

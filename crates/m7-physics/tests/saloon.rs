@@ -18,6 +18,13 @@ use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls};
 
+mod built;
+mod once;
+mod par;
+use built::as_built;
+use once::once;
+use par::par_map;
+
 const DT: f64 = 0.001;
 const WB: f64 = sa::WHEELBASE;
 
@@ -1270,8 +1277,9 @@ fn acceleration_top_speed_and_gears() {
 fn braking_from_100() {
     let mut best = (f64::INFINITY, 0.0);
     let mut first = Vec::new();
+    let mut car = car();
     for pedal in [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
-        let mut car = car();
+        as_built(&mut car);
         car.shift_neutral();
         car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
@@ -1326,6 +1334,7 @@ fn braking_from_100() {
 
 // ---- Handling -------------------------------------------------------------------------
 
+#[derive(Clone)]
 struct Sample {
     lat_g: f64,
     steer_less_ack: f64,
@@ -1413,9 +1422,17 @@ fn constant_radius(mut car: Car, radius: f64) -> (Vec<Sample>, f64) {
     (out, ay_max)
 }
 
+/// `constant_radius` on 40 m of a car built from `p`. Several tests ask for the
+/// saloon's run: it is made once (`once`).
+fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
+    once(&format!("constant radius 40 m, {p:?}"), || {
+        constant_radius(Car::new(p.clone()), 40.0)
+    })
+}
+
 #[test]
 fn steady_state_cornering_on_a_constant_radius() {
-    let (pts, ay_max) = constant_radius(car(), 40.0);
+    let (pts, ay_max) = on_40m(&CarParams::saloon());
     println!(
         "40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, loads FL FR RL RR N"
     );
@@ -1574,31 +1591,42 @@ fn lift_run(
 /// dab of brake: yaw rate against the speed-matched reference.
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit) = constant_radius(car(), 40.0);
+    let (_, limit) = on_40m(&CarParams::saloon());
     println!("limit on the 40 m circle {limit:.3} g");
-    let mut res = Vec::new();
-    for frac in [0.90, 0.95] {
+    // (Each lift-off with its reference in its own thread: the runs are independent.
+    // `Car` is not `Clone`: the steady state is driven again for each run, deterministic,
+    // and printed from the first.)
+    let fracs = [0.90, 0.95];
+    let brakes = [0.0, 0.15];
+    let lifts: Vec<(f64, f64)> = fracs.iter().flat_map(|&f| brakes.map(|b| (f, b))).collect();
+    let lifts = par_map(&lifts, |&(frac, brake)| {
         let (car, thr0, steer) = steady_on_circle(frac, limit);
-        let tl = *car.telemetry();
-        let (r0, v0, b0) = (tl.yaw_rate, tl.speed, sideslip(&car));
+        let steady = (*car.telemetry(), sideslip(&car), car.gear(), thr0, steer);
+        let lift = lift_run(car, thr0, steer, brake, None);
+        let reference = lift_run(
+            steady_on_circle(frac, limit).0,
+            thr0,
+            steer,
+            0.0,
+            Some(&lift),
+        );
+        (steady, lift, reference)
+    });
+    let mut lifts = lifts.into_iter().peekable();
+    let mut res = Vec::new();
+    for frac in fracs {
+        let (tl, b0, gear, thr0, steer) = lifts.peek().unwrap().0;
+        let (r0, v0) = (tl.yaw_rate, tl.speed);
         let ay = centripetal_g(&tl);
         println!(
-            "steady at {frac:.2}: {:.1} km/h in {}, lateral {ay:.3} g = {:.3} of the limit, yaw rate {r0:+.3} rad/s, sideslip {:+.2} deg, throttle {thr0:.2}, steer {steer:+.3}",
+            "steady at {frac:.2}: {:.1} km/h in {gear}, lateral {ay:.3} g = {:.3} of the limit, yaw rate {r0:+.3} rad/s, sideslip {:+.2} deg, throttle {thr0:.2}, steer {steer:+.3}",
             3.6 * v0,
-            car.gear(),
             ay / limit,
             b0.to_degrees()
         );
         assert!((ay / limit - frac).abs() < 0.03, "{} vs {frac}", ay / limit);
-        for brake in [0.0, 0.15] {
-            let lift = lift_run(steady_on_circle(frac, limit).0, thr0, steer, brake, None);
-            let reference = lift_run(
-                steady_on_circle(frac, limit).0,
-                thr0,
-                steer,
-                0.0,
-                Some(&lift),
-            );
+        for brake in brakes {
+            let (_, lift, reference) = lifts.next().unwrap();
             let mut excess: f64 = 0.0;
             let mut beta: f64 = 0.0;
             let mut beta_ref: f64 = 0.0;
@@ -2052,7 +2080,8 @@ fn step_cost_against_the_other_cars() {
             steer: 0.2,
             ..Default::default()
         };
-        let n = 20_000;
+        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
+        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
             car.step(DT, &c);

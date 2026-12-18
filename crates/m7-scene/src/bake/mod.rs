@@ -1336,8 +1336,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     // (The track on the ground and on bridges at its design level; none in the tunnels.)
     scene.railway = rail.lines.iter().flat_map(|l| railway::stretches(l, &|on| on != railway::On::Tunnel)).map(|(pts, _)| Line3 { pts }).collect();
-    // Everything below samples the final surface.
-    let t = SceneTerrain::new(&scene);
+    // Everything below samples the final surface (the model's: without the railway's bed
+    // that the game feels on top of it, `ground`, so that what is placed from here on
+    // lands as before the bed was felt).
+    let t = SceneTerrain::new(&scene).without_ground_set();
     let portal_walls = t.portal_walls();
     let taper_walls = t.taper_walls();
     report.push(format!(
