@@ -1403,8 +1403,14 @@ fn resolution_borders_are_closed() {
 /// The earth drawn behind walls that hold ground (the ground set's `Part::Fill`, drawn by
 /// `road_view::ground_set` in its own chunk, every geometry setting) never stands over the ground the physics feels
 /// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
-/// and corners. (The other surfaces a car can stand on are surveyed, with what still
-/// stands over the felt ground, by `drawn_against_felt_survey`.)
+/// and corners. Since the earth joined the set this part is nearly circular: the earth
+/// drawn is the set's own triangles, the ones felt, so it checks the drawing against what
+/// it is drawn from; that the drawn triangles are the set's, bit for bit, is
+/// `drawn_kerbs_platforms_decks_and_earth_are_the_sets`, and that the set's earth is main's,
+/// `the_earths_triangles_are_mains` (`m7-scene`'s `tests/ground.rs`). It is kept as a check
+/// of the drawing's f32 vertices against the felt ground. (The other surfaces a car can
+/// stand on are surveyed, with what still stands over the felt ground, by
+/// `drawn_against_felt_survey`.)
 #[test]
 fn drawn_ground_is_never_over_the_physics_ground() {
     let Some((road, sh)) = scene() else {

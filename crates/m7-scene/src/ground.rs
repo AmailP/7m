@@ -32,9 +32,14 @@
 //! The earth behind walls that hold ground (`backfill`: the strip behind the wall and the
 //! wall's top band, `Part::Fill` and `Part::WallTop`) is in the set too, kept by its own
 //! rule: where the level picked is the ground, the higher of the two, whatever its height
-//! (`SceneTerrain::level_height`), the same bits as when it had an index of its own
-//! (`FillGrid`). Each wall's earth is made once when the set is made, with the road
-//! roughness at `backfill::ROUGHNESS` (the one kind not made at 0).
+//! (`SceneTerrain::level_height`), the same bits as when it had an index of its own. Its
+//! triangles are in the one set and drawn from it. Two pieces of that old index stay, only
+//! to reproduce main's bits: its grid's cell test (`FillGrid`, `FillMeta`) and, at level
+//! crossings, a direct read from the walls (`GroundSets::fill_direct`). They change an
+//! answer only within 44 nm of a 2 m grid line (below), and go when the earth moves to the
+//! set's general rule (stage 6 of *drawn is felt*, with the other agreement adjustments).
+//! Each wall's earth is made once when the set is made, with the road roughness at
+//! `backfill::ROUGHNESS` (the one kind not made at 0).
 //!
 //! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
 //! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same
@@ -133,10 +138,13 @@ impl Part {
             Part::Platform(_) => Surface::Pavement,
             // (drawn as concrete or stone: the paved cover's grip, assumed; flagged)
             Part::Deck { .. } => Surface::Ground(Cover::Paved),
-            // (never asked: `top` never yields the earth behind walls, where a wheel reports
-            // the model's own surface, `SceneTerrain::surface_near_model`, as before the
-            // earth joined the set; grass only stands for it)
-            Part::Fill | Part::WallTop => Surface::Ground(Cover::Grass),
+            // (the one caller, `SceneTerrain::surface_near`, asks for the part `top` gives,
+            // and `top` never yields the earth behind walls: there a wheel reports the
+            // model's own surface, `surface_near_model`, as before the earth joined the set.
+            // A new caller asking for these is a mistake, and loudly so.)
+            Part::Fill | Part::WallTop => unreachable!(
+                "the earth behind walls has no surface of its own: it reports the model's"
+            ),
         }
     }
 }
@@ -1304,10 +1312,16 @@ pub fn station_track(scene: &Scene, b: &Building) -> Option<(usize, usize)> {
 
 /// Whether line `o` continues line `l` end to end, the same track in another record: an end
 /// of one within 1 mm of an end of the other (in plan and level), the two running on from
-/// there in one direction (within 8 degrees: cos 0.99). A second track meeting it at a
-/// switch leaves it at a small angle from a point inside it, not from its end, and one
-/// ending where it ends runs back beside it.
-fn continues(l: &[[f64; 3]], o: &[[f64; 3]]) -> bool {
+/// there in one direction (within about 8 degrees: cos 0.99). Both figures are chosen, not
+/// derived (flagged): 1 mm because records split from one track share the point where they
+/// meet, so their ends agree to rounding, while two tracks' centre lines lie about 4 m apart;
+/// 8 degrees because a track bends by a degree or two between points a few metres apart on
+/// its curves, while a track that ends where another ends and runs back beside it points the
+/// other way. A second track that leaves at a switch from a point inside the line is not
+/// excluded. One that starts at the line's very end and runs on within 8 degrees of it (a
+/// switch at the record's end) counts as the line's own: harmless, as it runs on beyond that
+/// end, so beyond the platform's end too, and never beside the platform.
+pub fn continues(l: &[[f64; 3]], o: &[[f64; 3]]) -> bool {
     if l.len() < 2 || o.len() < 2 {
         return false;
     }
@@ -1585,8 +1599,16 @@ fn tri_meets_cell(p: &[[f64; 3]; 3], x0: f64, z0: f64, eps: f64) -> bool {
 /// (1e-9 tolerance). A point within that tolerance of a triangle but outside its box in
 /// another 2 m cell was not on it. `FillGrid` keeps that grid, and each fill triangle its
 /// box's 2 m cells (`FillMeta`), so that the set answers the same bits at every point.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FillGrid {
+///
+/// This is a leftover of the old index, kept only to reproduce main's bits. A point in a
+/// triangle's box is always in one of its cells, so the cell test turns away only points
+/// outside the box that the barycentric tolerance lets in: at most about 5e-9 of the
+/// triangle's longest plan edge out (8.78 m the longest on tusa-cefalu: 44 nm), and only
+/// where a 2 m grid line passes that close. It goes, with `fill_direct`, when the earth moves
+/// to the set's general rule (stage 6 of *drawn is felt*, with the other agreement
+/// adjustments).
+#[derive(Clone, Copy, Debug)]
+struct FillGrid {
     x0: f64,
     z0: f64,
     /// The grid's size in 2 m cells (0: no earth).
@@ -1714,9 +1736,10 @@ fn fill_y(p: &[[f64; 3]; 3], inv: f64, x: f64, z: f64) -> Option<f64> {
     Some(p[0][1] + u * (p[1][1] - p[0][1]) + v * (p[2][1] - p[0][1]))
 }
 
-/// How far around a fill triangle its cells are taken [m]: a point it is felt at lies
-/// within 5e-9 of its longest edge of it (the 1e-9 barycentric tolerance on each weight),
-/// so twice that, and at least `KERB_MARK`.
+/// How far around a fill triangle its cells are taken [m]. A point the triangle is felt at
+/// may lie outside it, by at most a few 1e-9 of its size (the 1e-9 tolerance on each of its
+/// barycentric weights; 5e-9 of its longest plan edge allowed for): its cells are taken
+/// twice that out, 1e-8 of the longest edge, and at least `KERB_MARK`.
 fn fill_eps(p: &[[f64; 3]; 3]) -> f64 {
     let l = (0..3)
         .map(|k| {
@@ -1755,10 +1778,17 @@ struct FillMeta {
     seg: u32,
 }
 
+/// Whether the 2 m cells `cells` (columns i0..=i1, rows k0..=k1, `FillGrid::cells`) hold
+/// cell `c`.
+#[inline]
+fn cells_hold(cells: [u32; 4], c: (u32, u32)) -> bool {
+    c.0 >= cells[0] && c.0 <= cells[1] && c.1 >= cells[2] && c.1 <= cells[3]
+}
+
 impl FillMeta {
     #[inline]
     fn holds(&self, c: (u32, u32)) -> bool {
-        c.0 >= self.cells[0] && c.0 <= self.cells[1] && c.1 >= self.cells[2] && c.1 <= self.cells[3]
+        cells_hold(self.cells, c)
     }
 }
 
@@ -1806,6 +1836,14 @@ impl GroundChunk {
         kerb_runs: Vec<[u32; 4]>,
     ) -> GroundChunk {
         let fill0 = tris.len() - fill.len();
+        // (the earth's sources are a chunk's last, `Src::Fill`: its triangles are the last
+        // `fill.len()`, and only they)
+        debug_assert!(
+            tris.iter()
+                .enumerate()
+                .all(|(j, t)| (j >= fill0) == matches!(t.part, Part::Fill | Part::WallTop)),
+            "the earth's triangles not last in a chunk"
+        );
         let n = NB * SUB;
         let inv: Vec<f64> = tris
             .iter()
@@ -2500,8 +2538,16 @@ impl GroundSets {
     }
 
     /// The same set holding the earth behind walls alone (`SceneTerrain::without_ground_set`):
-    /// its sources and its marks on the coarse map, its chunks built anew on first use.
+    /// its sources and its marks on the coarse map, its chunks built anew on first use. The
+    /// other parts' sources go with their triangles: `kerbs`, `platforms`, `deck_records` and
+    /// `decks` are empty here, and the railway's lines dropped (the baker, which samples this
+    /// set, asks for none of them; only a chunk's build of those parts reads them).
     pub fn fill_only(mut self) -> GroundSets {
+        self.lines = Vec::new();
+        self.kerbs = Vec::new();
+        self.platforms = Vec::new();
+        self.deck_records = Vec::new();
+        self.decks = Vec::new();
         if self.slots.is_empty() {
             return self;
         }
@@ -2582,7 +2628,9 @@ impl GroundSets {
     /// `fill_at` read from the walls, not from the chunks, for a point within a level
     /// crossing's box (`SceneTerrain::crossing_road_with`, which the bed asks while its
     /// chunk is being built): the earth of the segments that reach such a box
-    /// (`xing_fill`), by the same rule and in the same order, so the same bits.
+    /// (`xing_fill`), by the same rule and in the same order, so the same bits. A leftover
+    /// of the old index, kept only to reproduce main's bits at a crossing (`FillGrid`'s
+    /// note); it goes with the old grid's cell test at stage 6.
     pub fn fill_direct(&self, x: f64, z: f64) -> Option<f64> {
         if self.xing_fill.is_empty() {
             return None;
@@ -2590,22 +2638,12 @@ impl GroundSets {
         let cell = self.fill_grid.cell(x, z)?;
         let mut best: Option<f64> = None;
         for &(fi, si, all) in &self.xing_fill {
-            let seg = FillMeta {
-                cells: all,
-                wall: 0,
-                seg: 0,
-            };
-            if !seg.holds(cell) {
+            if !cells_hold(all, cell) {
                 continue;
             }
             let (w, bf) = &self.fills[fi as usize];
             for (p, _) in fill_tris(w, bf, si as usize) {
-                let m = FillMeta {
-                    cells: self.fill_grid.cells(fill_box(&p)),
-                    wall: 0,
-                    seg: 0,
-                };
-                if !m.holds(cell) {
+                if !cells_hold(self.fill_grid.cells(fill_box(&p)), cell) {
                     continue;
                 }
                 let inv = fill_inv(&p).expect("fill_tris keeps these");
@@ -2988,6 +3026,8 @@ mod tests {
             origin_latlon: [0.0, 0.0],
             start: [0.0, 0.0, 0.0],
             sea_level: 0.0,
+            waters: Vec::new(),
+            water: Default::default(),
             grid: Grid::dense(-200.0, -200.0, 4.0, 101, 101, vec![10.0; 101 * 101]),
             cover: CoverGrid::dense(-200.0, -200.0, 8.0, 50, 50, vec![3; 2500]),
             roads: vec![],

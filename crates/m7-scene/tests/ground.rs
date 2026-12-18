@@ -1542,7 +1542,9 @@ fn platform_span(p: &m7_scene::ground::Platform) -> (f64, f64) {
 fn other_track(scene: &Scene, own: usize, x: f64, z: f64, f: f64) -> f64 {
     let mut best = f64::INFINITY;
     for (li, l) in scene.railway.iter().enumerate() {
-        if li == own {
+        // (a record continuing the platform's own track end to end is its track, as the set
+        // takes it: `ground::continues`)
+        if li == own || m7_scene::ground::continues(&scene.railway[own].pts, &l.pts) {
             continue;
         }
         for w in l.pts.windows(2) {
@@ -1632,8 +1634,18 @@ fn a_platforms_top_is_felt() {
             }
         }
     }
+    // (records continuing a platform's own track, taken as that track by the set and here)
+    let cont = ps
+        .iter()
+        .map(|p| {
+            let own = &scene.railway[p.line].pts;
+            (scene.railway.iter().enumerate())
+                .filter(|(li, l)| *li != p.line && m7_scene::ground::continues(own, &l.pts))
+                .count()
+        })
+        .sum::<usize>();
     println!(
-        "{} platforms: {n} points on their tops within {worst:.5} m of the top; {over} where the model's ground stands over it; {cut} left out where a platform is cut over another track's bed, x {:.1} to {:.1}, z {:.1} to {:.1}",
+        "{} platforms ({cont} records continuing their tracks): {n} points on their tops within {worst:.5} m of the top; {over} where the model's ground stands over it; {cut} left out where a platform is cut over another track's bed, x {:.1} to {:.1}, z {:.1} to {:.1}",
         ps.len(),
         cut_box[0],
         cut_box[1],
@@ -1975,15 +1987,23 @@ const BED_ON_DECKS: (usize, &[[i64; 2]], usize, &[[i64; 2]]) = (
 /// shoulder.
 const SHOULDER_AT_FORMATION: f64 = 1.5 + (2.6 - 1.5) * 0.45 / 0.75;
 
+/// How far the drawn top of a deck stands off its line's level over the shoulder at most [m]:
+/// measured (5.21 mm: the diagonal of a curved deck's two flat triangles), and the band the
+/// test holds it to, the measured figure rounded up to the next millimetre (a regression
+/// band).
+const DECK_LEVEL_OVER_SHOULDER: (f64, f64) = (0.0052, 0.006);
+
 /// Every railway bridge deck's top beyond the bed's shoulders is felt, at the formation,
 /// paved: along each deck every 0.25 m (its ends 1 mm in), across from 5 mm past where the
 /// shoulder comes down to the formation (`SHOULDER_AT_FORMATION`, 2.16 m: from there the
 /// deck stands over the shoulder, its foot and its ramp) to 1 cm short of the parapets
 /// (`PARAPET`), the set's top under 0.3 m over the formation is the segment's drawn top (1
-/// mm; that within 5 mm of the line's formation, 1 cm over the shoulder, where the drawn
-/// quad's diagonal leaves a curved deck's level most), a `Part::Deck`, the level felt is not
+/// mm; that within 5 mm of the line's formation, over the shoulder within
+/// `DECK_LEVEL_OVER_SHOULDER`, where the drawn quad's diagonal leaves a curved deck's level
+/// most), a `Part::Deck`, the level felt is not
 /// under it, and the surface is the paved cover's where the deck is what is felt. The
-/// twelve 3.0 m decks have only 2.16 to 2.64 m of it each side (a 0.49 m strip). Five points
+/// twelve 6 m decks (half width 3.0 m) have only 2.16 to 2.64 m of it each side (a 0.49 m
+/// strip). Five points
 /// across beyond the shoulders' foot and its ramp (`SHOULDER_HALF` + `FACE` + 1 cm), five
 /// over the shoulder. Printed: where the model's own level stands over the deck's top. Left
 /// out, bounded by count and place: the points under a bed (`BED_ON_DECKS`).
@@ -1996,6 +2016,7 @@ fn a_decks_top_is_felt() {
     let mut off = 0usize;
     let lo = SHOULDER_AT_FORMATION + 0.005;
     let (mut three, mut strip, mut level_off) = (0usize, 0usize, 0.0f64);
+    let mut widths = std::collections::BTreeSet::new();
     let mut bed_on: std::collections::BTreeMap<usize, (usize, [f64; 3])> = Default::default();
     let (mut bed_in, mut bed_in_on) = (0usize, std::collections::BTreeSet::new());
     for (di, sc) in decks.iter().enumerate() {
@@ -2006,6 +2027,7 @@ fn a_decks_top_is_felt() {
             2.0 * sc.half
         );
         three += (sc.half == 3.0) as usize;
+        widths.insert((2.0 * sc.half * 100.0).round() as i64);
         let df = DeckFrame::new(sc).expect("a deck's frame");
         for i in 0..sc.pts.len() - 1 {
             // (this segment's top and its neighbours': at an offset on a curved deck the
@@ -2050,7 +2072,11 @@ fn a_decks_top_is_felt() {
                         // foot, 1 cm over the shoulder; the felt top is checked against the
                         // drawn one, to 1 mm, below)
                         let inner = k >= 5;
-                        let tol = if inner { 0.01 } else { 0.005 };
+                        let tol = if inner {
+                            DECK_LEVEL_OVER_SHOULDER.1
+                        } else {
+                            0.005
+                        };
                         assert!((y - yc).abs() < tol, "{y} {yc} at {q:?}");
                         level_off = level_off.max((y - yc).abs() * inner as u8 as f64);
                         // (another track's bed on a deck wide enough for two: counted)
@@ -2105,13 +2131,18 @@ fn a_decks_top_is_felt() {
         .map(|(c, p)| (*c, [p[0].round() as i64, p[2].round() as i64]))
         .collect();
     println!(
-        "{} rail decks ({three} of them 3.0 m): {n} points on their tops within {worst:.5} m ({strip} over the shoulder, {SHOULDER_AT_FORMATION:.3} to {:.2} m out, the drawn top there within {level_off:.4} m of the line's level); {over} where the model's level stands over it; {bed} under another track's bed on the deck, on the decks starting at {places:?}; over the shoulder {bed_in} under a bed (the track's own on a street deck whose line lies off it, or another's), on the decks starting at {bed_in_on:?}; {off} off the deck's top (its ends' corners)",
+        "{} rail decks ({three} of them 6 m wide; widths in cm {widths:?}): {n} points on their tops within {worst:.5} m ({strip} over the shoulder, {SHOULDER_AT_FORMATION:.3} to {:.2} m out, the drawn top there within {level_off:.5} m of the line's level); {over} where the model's level stands over it; {bed} under another track's bed on the deck, on the decks starting at {places:?}; over the shoulder {bed_in} under a bed (the track's own on a street deck whose line lies off it, or another's), on the decks starting at {bed_in_on:?}; {off} off the deck's top (its ends' corners)",
         decks.len(),
         SHOULDER_HALF + FACE + 0.01
     );
     assert!(n > 1_000, "{n}");
     assert_eq!(off, 0, "points off the deck's top");
-    assert_eq!(three, 12, "3.0 m decks");
+    assert_eq!(three, 12, "6 m decks (half width 3.0 m)");
+    assert!(
+        level_off <= DECK_LEVEL_OVER_SHOULDER.1 && level_off >= DECK_LEVEL_OVER_SHOULDER.0 - 1e-4,
+        "the drawn top over the shoulder {level_off:.5} m off the line's level, measured {:.4}",
+        DECK_LEVEL_OVER_SHOULDER.0
+    );
     assert!(strip > 1_000, "{strip} points over the shoulder");
     assert!(
         bed <= BED_ON_DECKS.0,
@@ -2469,8 +2500,10 @@ fn no_platform_on_a_road_or_a_crossing() {
 }
 
 /// The earth behind walls as main felt it: main's own index of it (`backfill::FillIndex`,
-/// removed when the earth joined the set), kept here word for word as the reference the set
-/// must answer the same bits as: every wall's `Backfill::surface` and `Backfill::top`
+/// removed when the earth joined the set), kept here as the reference the set must answer
+/// the same bits as. It is a faithful copy restructured, not the text itself: the same
+/// triangles, grid, cell listing, order and arithmetic, with the block-and-run storage
+/// replaced by a map of cells: every wall's `Backfill::surface` and `Backfill::top`
 /// triangles, those standing on edge in plan left out, on 8 m blocks of 2 m cells from the
 /// corner of their extent, each listed in the cells its plan box overlaps; a point's
 /// highest triangle by the barycentric test with 1e-9 tolerance.
@@ -2695,6 +2728,8 @@ fn the_earth_at_a_level_crossing_is_the_sets() {
     }
     assert!(n > 1000, "{n} points in {} crossings", t.crossings().len());
     println!("{n} points in {} crossings' boxes, {on} on the earth behind a wall ({} wall segments read there)", t.crossings().len(), g.xing_fill_count());
+    // (1 618 measured: the comparison reaches the earth, not only the points beside it)
+    assert!(on > 0, "no point in a crossing's box on the earth");
 }
 
 /// Every wall segment's earth is in the set of every chunk it reaches (each triangle in the
@@ -2746,6 +2781,54 @@ fn every_fill_triangle_in_every_chunk_it_reaches() {
     println!(
         "{n} fill triangles ({tops} of walls' tops) of {} walls",
         sets.fills().len()
+    );
+}
+
+/// The earth's shape is main's: every fill triangle the set is made of (`fill_tris`: every
+/// wall that holds ground in the scene's order, each segment's `Backfill::surface` then its
+/// `Backfill::top`, those standing on edge in plan left out), its part and its nine
+/// coordinates' bits, in that order, hashed (FNV-1a 64 over a part byte, 0 earth or 1 top,
+/// and each coordinate's bits little-endian). `FILL_ON_MAIN` was computed once from main's
+/// own code at fa0b58d (its `FillIndex::build` walk over `t.backfill().walls`, the same
+/// filter, in a throwaway test in a scratch copy of main, not in the repository): a recorded
+/// value, not one taken from this code. With `every_fill_triangle_in_every_chunk_it_reaches`
+/// (each of these in every chunk it reaches, the same bits) it ties the earth felt and drawn
+/// to the earth main felt.
+const FILL_ON_MAIN: (usize, usize, u64) = (118_764, 49_780, 0xfde1_e876_ae45_1921);
+
+#[test]
+fn the_earths_triangles_are_mains() {
+    let Some((_, t)) = scene() else { return };
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |b: &[u8]| {
+        for &x in b {
+            h ^= x as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let (mut n, mut tops, mut longest) = (0usize, 0usize, 0.0f64);
+    for (w, bf) in t.ground_sets().fills() {
+        for i in 0..w.pts.len() - 1 {
+            for (p, part) in m7_scene::ground::fill_tris(w, bf, i) {
+                let tag = (part == Part::WallTop) as u8;
+                for k in 0..3 {
+                    let (a, b) = (p[k], p[(k + 1) % 3]);
+                    longest = longest.max((b[0] - a[0]).hypot(b[2] - a[2]));
+                }
+                n += 1;
+                tops += tag as usize;
+                feed(&[tag]);
+                for q in p.iter().flatten() {
+                    feed(&q.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.2} m");
+    assert_eq!(
+        (n, tops, h),
+        FILL_ON_MAIN,
+        "the earth's triangles against main's"
     );
 }
 
