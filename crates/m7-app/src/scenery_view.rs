@@ -1820,7 +1820,8 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
 
 /// The drawn top of wall `w` at its point `i`.
 
-/// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment).
+/// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment, on its
+/// line and both faces, the end faces with it).
 pub(crate) fn wall_mesh(
     tiles: &mut Tiles,
     t: &SceneTerrain,
@@ -1861,13 +1862,26 @@ pub(crate) fn wall_mesh(
             wall::FREE | wall::RETAINING | wall::RAIL | wall::TERRACE | wall::PARAPET
         )
         && w.thick >= 0.2;
+    // The foot of segment `i` lowered by the deepest `sink` along its line and both faces
+    // (on the line alone, a terrace wall's face in Cefalù on `low`, x -9024.0 z -979.3,
+    // stood 0.38 m over the drawn terrain, which fell 1.02 m within its 0.25 m
+    // half-thickness: `drawn_ground_is_never_over_the_physics_ground` on the full bake of
+    // 2026-12-17).
+    let deepest_at = |i: usize| {
+        [-1.0, 0.0, 1.0]
+            .iter()
+            .flat_map(|&s| {
+                let seg = [side(i, s), side(i + 1, s)];
+                along(&seg, false).collect::<Vec<_>>()
+            })
+            .map(|p| sink(p[0], p[1]))
+            .fold(0.0, f64::max)
+    };
     let seed = (w.pts[0][0] * 10.0) as i64 * 7919 + (w.pts[0][1] * 10.0) as i64;
     let mut u = 0.0;
     for i in 0..n - 1 {
         let (y0a, y0b) = wall_bottom(t, w, i);
-        let deepest = along(&w.pts[i..i + 2], false)
-            .map(|p| sink(p[0], p[1]))
-            .fold(0.0, f64::max);
+        let deepest = deepest_at(i);
         let (y0a, y0b) = (y0a - deepest, y0b - deepest);
         let (y1a, y1b) = (w.top[i], w.top[i + 1]);
         let mid = v3(
@@ -2018,7 +2032,9 @@ pub(crate) fn wall_mesh(
         };
         // (and 0.3 m under the ground just past the end on either side: a wall ending at a
         // drop, e.g. under a guard rail's start, left a slot of sky under its end face)
-        let y0 = y0.min(end_ground(t, w, i) - 0.3).max(w.foot[i] - WALL_SINK);
+        // (lowered as the faces it closes: `deepest_at` of its segment)
+        let y0 = y0.min(end_ground(t, w, i) - 0.3).max(w.foot[i] - WALL_SINK)
+            - deepest_at(if i == 0 { 0 } else { n - 2 });
         bld.quad(
             v3(a[0], y0, a[1]),
             v3(b[0], y0, b[1]),
