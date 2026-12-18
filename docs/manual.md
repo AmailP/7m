@@ -1333,6 +1333,44 @@ way) but does not hold a drift on the stick: in the hold it straightens up to ab
 instead of holding 30-45 (with the stick law before this one it spun), its gentle lift
 straightens the car, and its power-over does not start.
 
+## Tuning from a phone or tablet
+
+The game can show a tuning page in a browser: live telemetry (speed, gear, revs, pedals,
+steering, a g-g diagram of the last 3 seconds, each tyre's load, slip and sliding, and a
+plot of the last 20 seconds), the drive summary, every setting of the setup drawer on its
+own tab, and the engine, tyres and saved setups. Changes made there act at once, as in
+the drawer, whose sliders follow them; a change that rebuilds the car (marked
+**rebuild**) causes a brief hitch, as it does in the drawer.
+
+Start the game with one of these options:
+
+| Option | Who can open the page |
+| --- | --- |
+| `--control` | this computer only (a browser beside the game, or a second screen) |
+| `--control-lan` | also phones and tablets on the same network (Wi-Fi) |
+| `--control-key KEY` | as `--control`, with your own key instead of a new one each run (add `--control-lan` for the network); 10 to 64 lowercase letters, digits or `-` |
+
+The page's address carries a key, for example `http://192.168.1.20:47777/?key=k7m2xq9fha`.
+The game prints it at start, shows it for 20 seconds when it opens, and keeps it at the top
+of the setup drawer's **Engine & setups** tab, where it can be selected and copied. Type it
+in the phone's browser, or open the page without the key and type only the key. Use the
+computer's address (numbers, as shown) or `localhost`: a name for the computer, such as
+`my-mac.local`, is refused. A new key
+is made each run unless `--control-key` gives one, so a bookmark keeps working only with
+`--control-key`. While a page shows live data the HUD's badge reads **WEB** (**MCP + WEB**
+with an MCP client too).
+
+Who else can use it: anyone who can reach the computer on that port and knows the key.
+With `--control-lan` that is anyone on the same network, so use it on a network you trust
+(at home, not on public Wi-Fi): the page is plain HTTP, so the key crosses the Wi-Fi
+unencrypted, and someone watching the network can read it. The key is also in the page's
+address (the browser's history) and on screen while the drawer or the 20-second note shows
+it, so a screenshot or a stream shows it too. Pages of other web sites cannot use it, even
+in a browser on the same computer; a wrong key is answered only after a second, so keys
+cannot be tried quickly, but a key of your own should still not be a word or a name. The AI assistant's channel (`m7-mcp`) answers this computer only,
+with or without `--control-lan`. The firewall may ask whether 7m may accept connections:
+allow it for the phone to reach the page.
+
 ## Telemetry and replay
 
 F3 opens the telemetry panel at the bottom of the window (drag its top edge to resize).

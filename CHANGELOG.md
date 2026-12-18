@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A tuning page in the browser, for a second screen or a phone or tablet: live telemetry
+  (speed, gear, revs, pedals, steering, a g-g diagram, each tyre's load, slip and sliding,
+  a plot of the last 20 seconds), the drive summary, every setting of the setup drawer on
+  its own tab, and the engine, tyres and saved setups. `--control` serves it on this
+  computer, `--control-lan` also to phones and tablets on the network, `--control-key`
+  keeps the same key between runs. The address, key included, is printed at start, shown
+  for 20 seconds and kept at the top of the drawer's **Engine & setups** tab; the HUD's
+  badge reads **WEB** while a page is connected. The control port now closes a connection
+  whose first line is neither a JSON object nor an HTTP request, and its JSON-lines
+  channel answers this computer only: before, a web page in a browser on the same
+  computer could have sent setup commands to a game started with `--control`.
 - The coast road (Castel di Tusa to Cefalù): the railway is felt as it is drawn. A car on
   the track rides on the ballast, the sleepers and the rails (before, it sank into them
   and stood on the ground under the bed) and on the rail bridges' beds; under a rail

@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121212">
+<title>7m tuning</title>
+<!-- The tuning page (control_web.rs): built into the game, served on the control port.
+     Plain HTML, CSS and script, no outside files, so it works on a network without internet. -->
+<style>
+:root{--bg:#121212;--panel:#1d1d1c;--line:#333331;--ink:#eeeeea;--dim:#9a9a94;--hi:#ffd400;--ok:#3fbf6a;--bad:#ef5b4c;--blue:#59a8ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:12px;padding:10px 14px}
+.bar h1{font-size:17px;margin:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.bar h1 small{color:var(--dim);font-weight:400;margin-left:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--bad);flex:none}
+.dot.on{background:var(--ok)}
+nav{display:flex;gap:4px;overflow-x:auto;padding:0 10px 8px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:none;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;min-height:40px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--hi);color:#111;border-color:var(--hi);font-weight:600}
+nav button.changed:not([aria-selected=true]){border-color:var(--hi);color:var(--hi)}
+main{max-width:1100px;margin:0 auto;padding:14px}
+section[hidden]{display:none}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h2{font-size:13px;font-weight:600;color:var(--dim);margin:0 0 8px}
+.big{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+.big b{font-size:56px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.big span{color:var(--dim)}
+.gear{font-size:56px;font-weight:700;color:var(--hi);line-height:1}
+.rpm{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin-top:12px}
+.rpm i{display:block;height:100%;background:var(--hi);width:0}
+.row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3.5em;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.row .num{text-align:right;font-variant-numeric:tabular-nums}
+.meter{height:14px;background:var(--line);border-radius:4px;position:relative;overflow:hidden}
+.meter i{position:absolute;top:0;bottom:0;left:0;background:var(--ok)}
+.meter.brake i{background:var(--bad)}
+.meter.steer i{background:var(--blue)}
+.meter.steer::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--dim)}
+.wheels{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wheel{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.wheel b{display:block;font-size:12px;color:var(--dim);font-weight:600}
+.wheel .slide{height:5px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.wheel .slide i{display:block;height:100%;background:var(--bad);width:0}
+canvas{width:100%;display:block;touch-action:pan-y}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:5px}
+.foot{color:var(--dim);font-size:12px;margin-top:12px}
+.tun{border-bottom:1px solid var(--line);padding:12px 0}
+.tun:last-child{border-bottom:0}
+.tun .head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tun .name{font-weight:600;flex:1 1 11em;cursor:pointer}
+.tun.changed .name{color:var(--hi)}
+.tun .val{display:flex;align-items:center;gap:6px}
+.tun input[type=number]{width:6.5em;font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;text-align:right}
+.tun .unit{color:var(--dim);font-size:13px;min-width:2.5em}
+.tun input[type=range]{width:100%;margin:10px 0 2px;accent-color:var(--hi);height:28px}
+.tun .scale{display:flex;justify-content:space-between;font-size:11px;color:var(--dim)}
+.tun .desc{color:var(--dim);font-size:13px;margin:6px 0 0;display:none}
+.tun.open .desc{display:block}
+.tag{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+button.act{font:inherit;font-size:14px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:44px;cursor:pointer}
+button.act:hover{border-color:var(--dim)}
+button.act.primary{background:var(--hi);color:#111;border-color:var(--hi);font-weight:600}
+button.small{min-height:32px;padding:4px 10px;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.choice button[aria-pressed=true]{background:var(--hi);color:#111;border-color:var(--hi)}
+input[type=text],input[type=password]{font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 10px;flex:1}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+.list{list-style:none;padding:0;margin:0}
+.list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+dl.sum{margin:0;font-size:14px}
+dl.sum div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
+dl.sum dt{color:var(--dim);flex:1 1 50%}dl.sum dd{margin:0;text-align:right;flex:0 1 50%;font-variant-numeric:tabular-nums}
+#toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#000;border:1px solid var(--line);border-radius:8px;padding:10px 14px;max-width:min(92vw,520px);font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:5}
+#toast.show{opacity:1}#toast.err{border-color:var(--bad)}
+#keyform{max-width:420px;margin:40px auto}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(min-width:760px){.big b,.gear{font-size:72px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar"><span class="dot" id="dot" title="live data"></span><h1 id="title">7m tuning<small id="sub"></small></h1></div>
+  <nav id="tabs" role="tablist" aria-label="Pages"></nav>
+</header>
+<main>
+  <form id="keyform" class="card" hidden>
+    <h2>Key</h2>
+    <p>Open the page with the address the game shows (setup drawer, Engine &amp; setups tab, or the line it prints at start), or type the key from it.</p>
+    <div class="actions"><input type="text" id="keyin" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Key"><button class="act primary">Open</button></div>
+  </form>
+
+  <section id="p-live" hidden>
+    <div class="grid">
+      <div class="card">
+        <div class="big"><div><b id="speed">0</b> <span>km/h</span></div><div class="gear" id="gear">N</div><div><b id="rpm" style="font-size:28px">0</b> <span>rpm</span></div></div>
+        <div class="rpm"><i id="rpmbar"></i></div>
+        <div style="margin-top:14px">
+          <div class="row"><span>Throttle</span><div class="meter"><i id="m-thr"></i></div><span class="num" id="n-thr"></span></div>
+          <div class="row"><span>Brake</span><div class="meter brake"><i id="m-brk"></i></div><span class="num" id="n-brk"></span></div>
+          <div class="row"><span>Steer</span><div class="meter steer"><i id="m-str"></i></div><span class="num" id="n-str"></span></div>
+          <div class="row"><span>Handbrake</span><div class="meter brake"><i id="m-hb"></i></div><span class="num" id="n-hb"></span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>g-g (last 3 s)</h2>
+        <canvas id="gg" data-h="240" aria-label="Lateral and longitudinal acceleration"></canvas>
+        <div class="legend"><span id="gtext"></span><span id="yaw"></span><span id="slip"></span></div>
+      </div>
+      <div class="card">
+        <h2>Tyres (load, slip ratio, slip angle; bar: sliding)</h2>
+        <div class="wheels" id="wheels"></div>
+      </div>
+      <div class="card">
+        <h2>Last 20 s</h2>
+        <canvas id="plot" data-h="200" aria-label="Speed, lateral g and longitudinal g over the last 20 seconds"></canvas>
+        <div class="legend"><span><i style="background:var(--hi)"></i>speed</span><span><i style="background:var(--blue)"></i>lateral g</span><span><i style="background:var(--bad)"></i>longitudinal g</span></div>
+      </div>
+    </div>
+    <p class="foot" id="where"></p>
+  </section>
+
+  <section id="p-drive" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>The car</h2>
+        <div class="actions"><button class="act" data-cmd="reset_car">Reset in place</button><button class="act" data-cmd="reset_to_start">Back to start</button></div>
+      </div>
+      <div class="card">
+        <h2>Drive summary</h2>
+        <div class="actions choice" id="sumspan"><button class="act small" data-s="20" aria-pressed="true">20 s</button><button class="act small" data-s="60" aria-pressed="false">60 s</button><button class="act small" data-s="120" aria-pressed="false">120 s</button><button class="act small" id="sumgo">Refresh</button></div>
+        <dl class="sum" id="sum"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-setups" hidden>
+    <div class="grid">
+      <div class="card" id="enginecard"><h2>Engine</h2><div class="actions choice" id="engines"></div></div>
+      <div class="card" id="tyrecard"><h2>Tyres</h2><div class="actions choice" id="tyresets"></div></div>
+      <div class="card">
+        <h2>Save the current setup</h2>
+        <form class="actions" id="saveform"><input type="text" id="savename" placeholder="name: a-z 0-9 _ -" pattern="[a-z0-9_\-]{1,64}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Setup name"><button class="act primary">Save</button></form>
+        <div class="actions"><button class="act" id="resetsetup">Reset whole setup to default</button></div>
+      </div>
+      <div class="card"><h2 id="setupshead">Saved setups</h2><ul class="list" id="setups"></ul></div>
+    </div>
+  </section>
+
+  <section id="p-group" hidden><div class="card" id="tunables"></div></section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const params = new URLSearchParams(location.search);
+let key = params.get('key') || '';
+try { if (key) sessionStorage.setItem('m7key', key); else key = sessionStorage.getItem('m7key') || ''; } catch (e) {}
+
+let car = null;          // describe
+let tunables = [];       // list_tunables
+let tab = 'live';
+let dragging = false;    // a slider is held: no refresh under the finger
+let touched = 0;         // last time the user touched a setting [ms]
+let stale = false;       // values changed in the game while the user was busy here
+let hist = [];           // [t, speed, lat, long]
+let rpmMax = 7000;
+
+function toast(msg, bad) {
+  const t = $('toast');
+  t.textContent = msg; t.className = 'show' + (bad ? ' err' : '');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = '', bad ? 5000 : 2500);
+}
+
+async function call(obj) {
+  try {
+    const r = await fetch('/api', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-M7-Key': key}, body: JSON.stringify(obj)});
+    const v = await r.json();
+    if (r.status === 401) { askKey(); }
+    if (!v.ok) toast(v.error || 'refused', true);
+    return v;
+  } catch (e) { toast('the game is not answering', true); return {ok: false}; }
+}
+
+function askKey() {
+  $('keyform').hidden = false;
+  document.querySelectorAll('main > section').forEach(s => s.hidden = true);
+}
+$('keyform').addEventListener('submit', e => {
+  e.preventDefault();
+  key = $('keyin').value.trim();
+  try { sessionStorage.setItem('m7key', key); } catch (x) {}
+  location.search = '?key=' + encodeURIComponent(key);
+});
+
+// ---- tabs
+function tabsList() {
+  const t = [['live', 'Live'], ['drive', 'Drive']];
+  for (const g of (car ? car.groups : [])) t.push(['g:' + g.key, g.title]);
+  t.push(['setups', 'Engine & setups']);
+  return t;
+}
+function drawTabs() {
+  const changedGroups = new Set(tunables.filter(isChanged).map(t => t.group));
+  $('tabs').innerHTML = tabsList().map(([k, n]) =>
+    `<button role="tab" data-tab="${esc(k)}" aria-selected="${k === tab}" class="${k.startsWith('g:') && changedGroups.has(k.slice(2)) ? 'changed' : ''}">${esc(n)}</button>`).join('');
+}
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  show(b.dataset.tab);
+});
+function show(k) {
+  tab = k;
+  try { sessionStorage.setItem('m7tab', k); } catch (e) {}
+  $('keyform').hidden = true;
+  $('p-live').hidden = k !== 'live';
+  $('p-drive').hidden = k !== 'drive';
+  $('p-setups').hidden = k !== 'setups';
+  $('p-group').hidden = !k.startsWith('g:');
+  drawTabs();
+  if (k.startsWith('g:')) { loadTunables().then(drawGroup); }
+  if (k === 'setups') loadSetups();
+  if (k === 'drive') summary();
+  if (k === 'live') sizeCanvases();
+}
+
+// ---- the car and its setup
+let describing = null;
+function describe() {
+  // One at a time: a car change seen on every event starts it once.
+  if (!describing) describing = describeNow().finally(() => { describing = null; });
+  return describing;
+}
+async function describeNow() {
+  const v = await call({cmd: 'describe'});
+  if (!v.ok) return;
+  car = v;
+  $('title').firstChild.textContent = car.label;
+  await loadTunables();
+  if (!tabsList().some(([k]) => k === tab)) tab = 'live';
+  show(tab);
+}
+async function loadTunables() {
+  const v = await call({cmd: 'list_tunables'});
+  if (v.ok) { tunables = v.tunables; $('sub').textContent = v.engine; }
+}
+const isChanged = t => Math.abs(t.value - t.default) > 1e-9 * Math.max(1, Math.abs(t.default));
+function niceStep(span) {
+  const raw = span / 400, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw);
+}
+const fmt = (x, step) => { const d = Math.max(0, -Math.floor(Math.log10(step))); return Number(x).toFixed(Math.min(d, 6)); };
+
+function drawGroup() {
+  if (!tab.startsWith('g:')) return;
+  const open = new Set([...document.querySelectorAll('.tun.open')].map(r => r.dataset.n));
+  const g = tab.slice(2);
+  const rows = tunables.filter(t => t.group === g);
+  $('tunables').innerHTML = rows.map(t => {
+    const step = niceStep(t.max - t.min);
+    return `<div class="tun${isChanged(t) ? ' changed' : ''}" data-n="${esc(t.name)}">
+      <div class="head"><span class="name" title="show the description">${esc(t.label)}</span>
+        ${t.rebuild ? '<span class="tag" title="rebuilds the car model: a brief hitch">rebuild</span>' : ''}
+        <span class="val"><input type="number" inputmode="decimal" step="${step}" min="${t.min}" max="${t.max}" value="${fmt(t.value, step)}" aria-label="${esc(t.label)}"><span class="unit">${esc(t.unit)}</span></span>
+        ${isChanged(t) ? `<button class="act small" data-reset title="back to ${esc(fmt(t.default, step))}">default</button>` : ''}</div>
+      <input type="range" min="${t.min}" max="${t.max}" step="${step}" value="${t.value}" aria-label="${esc(t.label)} slider">
+      <div class="scale"><span>${esc(fmt(t.min, step))}</span><span>default ${esc(fmt(t.default, step))}</span><span>${esc(fmt(t.max, step))}</span></div>
+      <p class="desc">${esc(t.description)} <span style="opacity:.7">(${esc(t.name)})</span></p></div>`;
+  }).join('') || '<p>Nothing to set here on this car.</p>';
+  document.querySelectorAll('.tun').forEach(r => { if (open.has(r.dataset.n)) r.classList.add('open'); });
+}
+async function setValue(name, value) {
+  const v = await call({cmd: 'set', changes: {[name]: value}});
+  if (v.ok) {
+    const c = v.changes && v.changes[name];
+    if (c) toast(`${name}: ${c.old} → ${c.new} ${c.unit}`);
+  }
+  await loadTunables();
+  drawGroup(); drawTabs();
+}
+const tbox = $('tunables');
+tbox.addEventListener('input', e => {
+  const row = e.target.closest('.tun'); if (!row) return;
+  const other = row.querySelector(e.target.type === 'range' ? 'input[type=number]' : 'input[type=range]');
+  if (e.target.type === 'range') { dragging = true; other.value = fmt(e.target.value, Number(e.target.step)); }
+  else other.value = e.target.value;
+});
+tbox.addEventListener('change', e => {
+  const row = e.target.closest('.tun'); if (!row) return;
+  dragging = false;
+  const x = Number(e.target.value);
+  if (Number.isFinite(x)) setValue(row.dataset.n, x);
+});
+tbox.addEventListener('click', e => {
+  const row = e.target.closest('.tun'); if (!row) return;
+  if (e.target.matches('[data-reset]')) { const t = tunables.find(t => t.name === row.dataset.n); if (t) setValue(t.name, t.default); }
+  else if (e.target.matches('.name')) row.classList.toggle('open');
+});
+tbox.addEventListener('pointerdown', e => { touched = Date.now(); if (e.target.type === 'range') dragging = true; });
+tbox.addEventListener('focusin', () => { touched = Date.now(); });
+addEventListener('pointerup', () => { dragging = false; });
+
+// ---- engine, tyres, setups
+function drawChoices() {
+  if (!car) return;
+  $('enginecard').hidden = car.engines.length < 2;
+  $('engines').innerHTML = car.engines.map(e => `<button class="act" data-engine="${esc(e.code)}" aria-pressed="${e.code === car.engine}">${esc(e.label)}</button>`).join('');
+  $('tyrecard').hidden = !car.tyre_sets.length;
+  $('tyresets').innerHTML = car.tyre_sets.map(s => `<button class="act" data-tyres="${esc(s.key)}" aria-pressed="${s.key === car.tyres}">${esc(s.name)}</button>`).join('');
+}
+async function loadSetups() {
+  drawChoices();
+  const v = await call({cmd: 'list_setups'});
+  if (!v.ok) return;
+  const builtin = new Set(v.builtin);
+  $('setupshead').textContent = `Saved setups (${car ? car.label : ''})`;
+  $('setups').innerHTML = v.setups.map(n => `<li><span>${esc(n)}${builtin.has(n) ? ' <span class="tag">built-in</span>' : ''}</span><button class="act small" data-load="${esc(n)}">Load</button></li>`).join('') || '<li>none yet</li>';
+}
+$('p-setups').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  let v;
+  if (b.dataset.engine) v = await call({cmd: 'set_engine', engine: b.dataset.engine});
+  else if (b.dataset.tyres) v = await call({cmd: 'set_tyres', tyres: b.dataset.tyres});
+  else if (b.dataset.load) v = await call({cmd: 'load_setup', name: b.dataset.load});
+  else if (b.id === 'resetsetup') v = await call({cmd: 'reset_setup'});
+  else return;
+  if (v.ok) { toast(b.dataset.load ? `loaded ${b.dataset.load}` : 'done'); await describe(); }
+});
+$('saveform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('savename').value.trim();
+  const v = await call({cmd: 'save_setup', name});
+  if (v.ok) { toast('saved ' + name); $('savename').value = ''; loadSetups(); }
+});
+
+// ---- drive
+let span = 20;
+$('sumspan').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.s) { span = Number(b.dataset.s); document.querySelectorAll('#sumspan [data-s]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+  summary();
+});
+function flat(o, pre, out) {
+  for (const [k, v] of Object.entries(o)) {
+    const n = pre ? pre + ' ' + k : k;
+    if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, n, out);
+    else if (Array.isArray(v)) out.push([n.replace(/_/g, ' '), !v.length ? 'none' : v.some(x => x && typeof x === 'object') ? `${v.length}` : v.join(', ')]);
+    else out.push([n.replace(/_/g, ' '), v]);
+  }
+  return out;
+}
+async function summary() {
+  const v = await call({cmd: 'drive_summary', seconds: span});
+  if (!v.ok) return;
+  $('sum').innerHTML = flat(v.summary, '', []).map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(typeof x === 'number' ? Math.round(x * 100) / 100 : x)}</dd></div>`).join('');
+}
+$('p-drive').addEventListener('click', async e => {
+  const c = e.target.closest('[data-cmd]'); if (!c) return;
+  const v = await call({cmd: c.dataset.cmd});
+  if (v.ok) toast(c.textContent);
+});
+
+// ---- live
+const wheelsBox = $('wheels');
+function setBar(id, frac, numId, text) { $(id).style.width = (Math.max(0, Math.min(1, frac)) * 100) + '%'; if (numId) $(numId).textContent = text; }
+function setSteer(s) {
+  const m = $('m-str'), x = Math.max(-1, Math.min(1, s));
+  m.style.left = (x < 0 ? 50 + x * 50 : 50) + '%'; m.style.width = Math.abs(x) * 50 + '%';
+  $('n-str').textContent = x.toFixed(2);
+}
+function live(s) {
+  // (Also when the first describe failed, the game still loading: the stream brings it.)
+  if (!car || s.car !== car.car) { describe(); }
+  if (car && (s.engine !== $('sub').textContent)) { $('sub').textContent = s.engine; }
+  $('speed').textContent = Math.round(s.speed_kmh);
+  $('gear').textContent = s.gear === 0 ? 'N' : s.gear < 0 ? 'R' : s.gear;
+  $('rpm').textContent = Math.round(s.rpm);
+  rpmMax = Math.max(rpmMax, s.rpm * 1.05);
+  $('rpmbar').style.width = Math.min(100, s.rpm / rpmMax * 100) + '%';
+  const c = s.controls;
+  setBar('m-thr', c.throttle, 'n-thr', Math.round(c.throttle * 100) + '%');
+  setBar('m-brk', c.brake, 'n-brk', Math.round(c.brake * 100) + '%');
+  setBar('m-hb', c.handbrake, 'n-hb', Math.round(c.handbrake * 100) + '%');
+  setSteer(c.steer);
+  $('gtext').textContent = `lat ${s.lat_g.toFixed(2)} g · long ${s.long_g.toFixed(2)} g`;
+  $('yaw').textContent = `yaw ${s.yaw_rate_dps.toFixed(0)}°/s`;
+  $('slip').textContent = `body slip ${s.body_slip_deg.toFixed(1)}°`;
+  wheelsBox.innerHTML = s.wheels.map(w => `<div class="wheel"><b>${esc(w.wheel)}</b>${Math.round(w.load_n)} N<br>κ ${w.slip_ratio.toFixed(2)} · α ${w.slip_angle_deg.toFixed(1)}°<div class="slide"><i style="width:${Math.min(100, w.sliding * 100)}%"></i></div></div>`).join('');
+  const p = s.position;
+  $('where').textContent = `${p.scene}${p.road ? ` · ${p.road} at ${Math.round(p.station_m)} m, ${p.offset_m.toFixed(1)} m from the centre` : ''} · sim time ${s.sim_time_s.toFixed(1)} s${s.setup_changed_from_default.length ? ` · ${s.setup_changed_from_default.length} settings changed` : ''}`;
+  const t = performance.now() / 1000;
+  hist.push([t, s.speed_kmh, s.lat_g, s.long_g]);
+  while (hist.length && hist[0][0] < t - 20) hist.shift();
+  if (tab === 'live') { drawGG(t); drawPlot(t); }
+}
+function ctx2d(cv) {
+  // (The logical height is data-h: the canvas's own height is in device pixels.)
+  const r = devicePixelRatio || 1, w = cv.clientWidth, h = Number(cv.dataset.h);
+  cv.style.height = h + 'px';
+  if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+function sizeCanvases() { if (hist.length) { const t = hist[hist.length - 1][0]; drawGG(t); drawPlot(t); } }
+addEventListener('resize', sizeCanvases);
+function drawGG(t) {
+  if ($('gg').clientWidth < 40) return; // hidden
+  const [g, w, h] = ctx2d($('gg'));
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 12, scale = R / 1.5;
+  g.strokeStyle = '#333331'; g.lineWidth = 1;
+  for (const gg of [0.5, 1, 1.5]) { g.beginPath(); g.arc(cx, cy, gg * scale, 0, 7); g.stroke(); }
+  g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+  g.fillStyle = '#9a9a94'; g.font = '11px system-ui'; g.fillText('1 g', cx + scale + 3, cy - 3);
+  const pts = hist.filter(p => p[0] > t - 3);
+  g.strokeStyle = 'rgba(255,212,0,.45)'; g.lineWidth = 2; g.beginPath();
+  pts.forEach((p, i) => { const x = cx + p[2] * scale, y = cy - p[3] * scale; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  const last = pts[pts.length - 1];
+  if (last) { g.fillStyle = '#ffd400'; g.beginPath(); g.arc(cx + last[2] * scale, cy - last[3] * scale, 6, 0, 7); g.fill(); }
+}
+function drawPlot(t) {
+  if ($('plot').clientWidth < 40) return; // hidden
+  const [g, w, h] = ctx2d($('plot'));
+  const top = 8, bot = h - 16, X = p => (p[0] - (t - 20)) / 20 * w;
+  const vmax = Math.max(50, ...hist.map(p => p[1])) * 1.1;
+  g.strokeStyle = '#333331'; g.lineWidth = 1; g.beginPath();
+  const mid = (top + bot) / 2; g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
+  g.fillStyle = '#9a9a94'; g.font = '11px system-ui';
+  g.fillText(`${Math.round(vmax)} km/h`, 4, top + 10); g.fillText('±1.5 g', w - 46, top + 10); g.fillText('20 s ago', 4, h - 3); g.fillText('now', w - 26, h - 3);
+  const line = (col, f) => { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); hist.forEach((p, i) => { const y = f(p); i ? g.lineTo(X(p), y) : g.moveTo(X(p), y); }); g.stroke(); };
+  line('#ffd400', p => bot - p[1] / vmax * (bot - top));
+  line('#59a8ff', p => mid - p[2] / 1.5 * (bot - top) / 2);
+  line('#ef5b4c', p => mid - p[3] / 1.5 * (bot - top) / 2);
+}
+
+// ---- the stream, and keeping the setup tabs in step with the game (drawer, MCP)
+let es = null;
+function connect() {
+  es = new EventSource('/events?key=' + encodeURIComponent(key));
+  es.onopen = () => $('dot').classList.add('on');
+  es.onerror = () => { $('dot').classList.remove('on'); };
+  es.onmessage = e => { const v = JSON.parse(e.data); if (v.ok) live(v); };
+}
+setInterval(async () => {
+  if (document.hidden || dragging || !car) return;
+  if (tab.startsWith('g:')) {
+    const before = JSON.stringify(tunables.map(t => t.value));
+    await loadTunables();
+    const busy = dragging || Date.now() - touched < 4000 || document.activeElement.matches('input[type=number]');
+    if (JSON.stringify(tunables.map(t => t.value)) !== before) stale = true;
+    if (stale && !busy) { stale = false; drawGroup(); drawTabs(); }
+  }
+}, 3000);
+
+// ---- start
+if (!key) askKey();
+else {
+  try { tab = sessionStorage.getItem('m7tab') || 'live'; } catch (e) {}
+  describe();
+  connect();
+}
+}
+</script>
+</body>
+</html>
