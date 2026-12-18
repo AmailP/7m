@@ -76,6 +76,7 @@ impl Plugin for CourseRunPlugin {
         }
         app.insert_resource(runs)
             .init_resource::<RestartAsk>()
+            .init_resource::<ResetAsk>()
             .add_systems(
                 Update,
                 update_runs
@@ -94,6 +95,18 @@ impl Plugin for CourseRunPlugin {
 #[derive(Resource, Default)]
 pub struct RestartAsk(pub bool);
 
+/// The reset key (R) was pressed with the car on the Scrub Loop's or the Test Yard's
+/// ground (set by `input`, taken here): the car goes to a safe spot nearby
+/// (`courses::Course::safe_spot`), a penalty if the clock runs, and the run goes on.
+#[derive(Resource, Default)]
+pub struct ResetAsk(pub bool);
+
+/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`).
+pub fn in_a_place(p: [f64; 2]) -> bool {
+    crate::circuit::Circuit::shared().area.holds(p[0], p[1])
+        || crate::test_yard::TestYard::shared().area.holds(p[0], p[1])
+}
+
 #[derive(Resource)]
 pub struct Runs {
     pub courses: Vec<Course>,
@@ -106,6 +119,10 @@ pub struct Runs {
     last_tick: Option<(u64, u32, u32, u32, u32)>,
     /// Where the car was at the last tick seen (x, z).
     last_pos: Option<[f64; 2]>,
+    /// The line the car was last on in a place (`Course::line_at`; R from the land puts
+    /// it back on that one), with the car's resets, car and scene counts then: any
+    /// teleport, reset, new car or scene since forgets it.
+    was_on: Option<(&'static str, (u32, u32, u32))>,
     /// Since when the car has been out of its run's place (sim time).
     out_since: Option<f64>,
     /// The cones' states (kept to fill each frame without allocating).
@@ -159,6 +176,8 @@ pub struct Frame {
     pub autodrive: bool,
     /// Real time of this frame while not paused [s] (0: not counted).
     pub wall_dt: f64,
+    /// The reset key (R) was pressed on a place (`ResetAsk`).
+    pub reset: bool,
 }
 
 impl Runs {
@@ -171,6 +190,7 @@ impl Runs {
             persist: false,
             last_tick: None,
             last_pos: None,
+            was_on: None,
             out_since: None,
             cones: Vec::new(),
             note: None,
@@ -381,6 +401,7 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     }
     runs.built = Some(sim.scene_gen);
     runs.run = None;
+    runs.was_on = None;
     runs.note = None;
     runs.live = None;
     runs.coast = None;
@@ -409,7 +430,8 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     }
 }
 
-/// One update after the physics (or a restart), with what the frame brings.
+/// One update after the physics (or a restart), with what the frame brings (the reset
+/// key (R) pressed on a place among it: `ResetAsk`).
 pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
     if runs.built != Some(sim.scene_gen) {
         build_courses(runs, sim);
@@ -421,9 +443,28 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     }
     if runs.courses.is_empty() {
         runs.run = None;
+        if frame.reset {
+            sim.reset_in_place();
+        }
         return;
     }
     let o = observe(sim);
+    let stamp = (sim.resets, sim.car_gen, sim.scene_gen);
+    if runs.was_on.is_some_and(|w| w.1 != stamp) {
+        runs.was_on = None;
+    }
+    if let Some(b) = runs
+        .courses
+        .iter()
+        .find(|c| c.holds(o.pos))
+        .and_then(|c| c.line_at(o.pos))
+    {
+        runs.was_on = Some((b, stamp));
+    }
+    if frame.reset {
+        reset_on_course(runs, sim, o.pos);
+        return;
+    }
     // On the coast road: how far along the course, and whether on the route at all.
     // (The whole scene is the coast run's place: off the route it goes on.)
     runs.along = None;
@@ -463,6 +504,7 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
             runs.last_tick = None;
             runs.last_pos = None;
             runs.out_since = None;
+            runs.was_on = None;
             runs.coast_best = coast_best(runs, sim);
         }
         return;
@@ -759,21 +801,66 @@ fn coast_best(runs: &Runs, sim: &crate::sim::Sim) -> Option<f64> {
         .map(|r| r.time)
 }
 
+/// R on a place: to the place's safe spot nearest the car (none past a line the run has
+/// not crossed), a penalty if its clock runs; the run goes on (the move ends nothing and
+/// crosses no line). Off the places: as anywhere else.
+fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
+    let Some(k) = runs.courses.iter().position(|c| c.holds(at)) else {
+        sim.reset_in_place();
+        return;
+    };
+    let course = &runs.courses[k];
+    let run = runs.run.as_mut().filter(|r| r.0 == k).map(|r| &mut r.1);
+    let step = run
+        .as_ref()
+        .filter(|r| r.phase == Phase::Running)
+        .map(|r| r.step);
+    let cones: Vec<[f64; 2]> = (0..course.cones.len())
+        .filter_map(|i| sim.cones.get(course.cone_offset + i))
+        .map(|c| [c.x.x, c.x.z])
+        .collect();
+    let spot = course.safe_spot(at, step, &cones, runs.was_on.map(|w| w.0));
+    match spot {
+        Some((p, yaw, _)) => sim.teleport(p, yaw),
+        None => sim.reset_in_place(),
+    }
+    let own = run.is_some();
+    if let Some(run) = run {
+        run.reset();
+    }
+    // Not a jump: the run goes on. Its grace timer (the car out of its place) starts
+    // again only when the car was put back in the run's own place: a run elsewhere keeps
+    // counting, so it still ends.
+    runs.last_tick = Some((
+        sim.ticks,
+        sim.resets,
+        sim.car_gen,
+        sim.scene_gen,
+        sim.resets_in_place,
+    ));
+    runs.last_pos = Some(observe(sim).pos);
+    if own {
+        runs.out_since = None;
+    }
+}
+
 fn update_runs(
     mut runs: ResMut<Runs>,
     mut sim: ResMut<SimRes>,
     mut ask: ResMut<RestartAsk>,
+    mut reset_ask: ResMut<ResetAsk>,
     flags: Res<crate::UiFlags>,
     real: Res<Time<Real>>,
 ) {
-    let restart = std::mem::take(&mut ask.0) && !flags.paused && !flags.frozen;
+    let live = !flags.paused && !flags.frozen;
+    let restart = std::mem::take(&mut ask.0) && live;
     let frame = Frame {
         autodrive: flags.autodrive,
-        wall_dt: if flags.paused || flags.frozen {
-            0.0
-        } else {
-            real.delta_secs_f64()
-        },
+        wall_dt: if live { real.delta_secs_f64() } else { 0.0 },
+        // (Paused too, as R off the places: the car is put down and, with a clock
+        // running, the 5 s counted; the clock stays held. Note mode and replays queue
+        // no R: `input`.)
+        reset: std::mem::take(&mut reset_ask.0) && !flags.frozen,
     };
     step_with(&mut runs, &mut sim.0, restart, frame);
 }
@@ -1075,7 +1162,7 @@ mod tests {
         assert!(r.run.is_none());
         // On the circuit: a run, waiting for the line.
         let c = crate::circuit::Circuit::new();
-        let (p, yaw) = c.start("circuit-hill").unwrap();
+        let (p, yaw) = c.start("circuit-climb").unwrap();
         sim.teleport(p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -1122,7 +1209,7 @@ mod tests {
     #[test]
     fn a_car_change_in_place_ends_the_run() {
         use crate::cars::CarKind;
-        for at in ["circuit-hill", "yard-slalom"] {
+        for at in ["circuit-climb", "yard-slalom"] {
             let mut sim = crate::sim::Sim::new();
             let mut r = runs();
             sim.place(at).unwrap();
