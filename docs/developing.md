@@ -267,6 +267,13 @@ of offering the code to a phone, or, when `--control-lan` was given and no netwo
 was found, to the network connection and a restart (`qr::advice`). Without a code beside
 it (to a file, or none made) the console's advice does not mention scanning.
 
+Copying from the game's egui panels (the card's and the drawer's **copy** buttons, and
+selected text with Cmd+C or Ctrl+C) goes through `crates/m7-app/src/egui_copy.rs`.
+bevy_egui does this only with its `manage_clipboard` feature, which stays off: on Linux it
+would add `smithay-clipboard`, not otherwise in the tree. Instead the copy key is handed to
+egui as its copy event at the start of each pass, and the text egui copies goes to Bevy's
+own clipboard (the one the screenshot key uses). No new dependency.
+
 The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
 dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
 error correction level M. A crate rather than an encoder of our own because the

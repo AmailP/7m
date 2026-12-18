@@ -9,7 +9,11 @@
   holds the network address, with `--control` this computer's, and the card says it opens
   on this computer only (with `--control-lan` and no network address found: to check the
   network connection and restart). On the touch layer a touch on the card does not reach
-  the touch control under it. `--qr-card` shows the card in a screenshot run.
+  the touch control under it. `--qr-card` shows the card in a screenshot run. The card
+  and the drawer list each address with a label (with `--control-lan` this computer's too)
+  and a **copy** button; selected text in the game's panels now copies with Cmd+C or
+  Ctrl+C (before, nothing reached the clipboard). On the console each address stands alone
+  on its line.
 - A tuning page in the browser, for a second screen or a phone or tablet: live telemetry
   (speed, gear, revs, pedals, steering, a g-g diagram, each tyre's load, slip and sliding,
   a plot of the last 20 seconds), the drive summary, every setting of the setup drawer on

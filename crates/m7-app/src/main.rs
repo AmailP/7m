@@ -32,6 +32,7 @@ mod drawer;
 #[cfg(test)]
 mod drift_eval;
 mod drivelog;
+mod egui_copy;
 mod effects;
 mod feel;
 mod field;
