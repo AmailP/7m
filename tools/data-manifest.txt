@@ -9,10 +9,11 @@
 # Not listed (never fetched): the regional dem_2m.tif (licence not cleared). In git, not
 # listed: data/<scene>/{window,osm,osm_extra,ortho}.json.
 # busa (at the end): the Province of Trento's lidar tiles by direct download, and its
-# OpenStreetMap data from the Overpass API, source "overpass:QUERY FILE" (the query, in
+# roads and buildings from the Overpass API, source "overpass:QUERY FILE" (the query, in
 # git, asks for the map as it was at a fixed date). Such a file has no sha256 here ("-")
 # and its size is only what to expect: the service does not give the same bytes twice.
-# The baker checks its content against data/busa/window.json (osm_content).
+# The baker checks its content against data/busa/window.json (osm_content). In git, not
+# listed: data/busa/{window.json,osm_water.json,*.overpassql}.
 data/ss113/mase/dtm/sicilia_140_C38001402_0202_DTM.tiff	4003384	bed6cc42eedec58ca4c8ba4e5a8497d543eee4eeaac2c9e169cf4e69e64a6982	tusa-cefalu	required	manual:https://sim.mase.gov.it/pst/	CC-BY-4.0 (MASE Geoportale Nazionale, PST lidar)
 data/ss113/mase/dtm/sicilia_140_C38001404_0202_DTM.tiff	4003384	35391d999388a0add3826d27b16e311645c5480df2a9866d899365268c68fd9a	tusa-cefalu	required	manual:https://sim.mase.gov.it/pst/	CC-BY-4.0 (MASE Geoportale Nazionale, PST lidar)
 data/ss113/mase/dtm/sicilia_140_C38001406_0202_DTM.tiff	4003384	148ac7547a56bc8a01254ff2a59b487a1397600339dcb33104a2391930ac11fe	tusa-cefalu	required	manual:https://sim.mase.gov.it/pst/	CC-BY-4.0 (MASE Geoportale Nazionale, PST lidar)
@@ -886,5 +887,3 @@ data/panorama/copernicus/Copernicus_DSM_COG_10_N46_00_E010_00_DEM.tif	41806592	d
 data/panorama/copernicus/Copernicus_DSM_COG_10_N46_00_E011_00_DEM.tif	42921831	eaf59e0a1c97c8be53ff38c7ebca4ed1cfd3ba491c4c6dea3302ffe2a5ccb5bb	busa	required	https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E011_00_DEM/Copernicus_DSM_COG_10_N46_00_E011_00_DEM.tif	Copernicus-DEM-GLO-30 (free, attribution required)
 data/busa/osm.json	11407255	-	busa	required	overpass:data/busa/osm.overpassql	ODbL-1.0 (© OpenStreetMap contributors)
 data/busa/osm_extra.json	42891217	-	busa	required	overpass:data/busa/osm_extra.overpassql	ODbL-1.0 (© OpenStreetMap contributors)
-data/busa/osm_water.json	2067575	-	busa	required	overpass:data/busa/osm_water.overpassql	ODbL-1.0 (© OpenStreetMap contributors)
-data/busa/osm_water_rel.json	2117019	-	busa	required	overpass:data/busa/osm_water_rel.overpassql	ODbL-1.0 (© OpenStreetMap contributors)

@@ -26,8 +26,7 @@ pub struct Manifest {
     /// How the terrain and surface model tiles are stored.
     pub terrain_format: TerrainFormat,
     /// What the OSM files of the data folder must hold: (file, [`osm_content`] checksum),
-    /// from `osm_content` in `window.json`. Empty: not checked (files kept in the
-    /// repository).
+    /// from `osm_content` in `window.json`. Empty: not checked.
     pub osm_content: Vec<(String, u64)>,
 }
 
@@ -288,27 +287,21 @@ fn join_rings(mut pieces: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
     rings
 }
 
-/// The water areas of a scene, from `osm_water.json` and `osm_water_rel.json` where the
-/// data folder has them (Overpass JSON with `out geom`: ways and relations tagged
-/// `natural=water`, over the whole panorama; in one file or, to keep each request light,
-/// the ways in the first and the relations in the second): rings in the local frame.
-/// Sorted by OSM id (relations after ways), each once.
+/// The water areas of a scene, from `osm_water.json` if the data folder has one (Overpass
+/// JSON with `out geom`: ways and relations tagged `natural=water`, over the whole
+/// panorama): rings in the local frame. Sorted by OSM id (relations after ways).
 pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, String> {
+    let p = dir.join("osm_water.json");
+    if !p.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     let line = |g: &serde_json::Value| -> Vec<[f64; 2]> {
         g.as_array().map(|g| g.iter().filter_map(|q| Some(frame.latlon_to_local(q["lat"].as_f64()?, q["lon"].as_f64()?))).collect()).unwrap_or_default()
     };
     let mut out = Vec::new();
-    let mut elements: Vec<serde_json::Value> = Vec::new();
-    for file in ["osm_water.json", "osm_water_rel.json"] {
-        let p = dir.join(file);
-        if !p.exists() {
-            continue;
-        }
-        let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
-        elements.append(v["elements"].as_array_mut().ok_or(format!("{}: no elements", p.display()))?);
-    }
-    for e in &elements {
+    for e in v["elements"].as_array().ok_or(format!("{}: no elements", p.display()))? {
         let tags = tags_of(e);
         let tag = |k: &str| tags.iter().find(|t| t.0 == k).map(|t| t.1.clone()).unwrap_or_default();
         if tag("natural") != "water" {
@@ -334,7 +327,6 @@ pub fn read_water(dir: &Path, frame: &LocalFrame) -> Result<Vec<WaterArea>, Stri
         }
     }
     out.sort_by_key(|(rel, w)| (*rel, w.id));
-    out.dedup_by_key(|(rel, w)| (*rel, w.id));
     Ok(out.into_iter().map(|(_, w)| w).collect())
 }
 

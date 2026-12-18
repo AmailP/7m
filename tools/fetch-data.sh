@@ -14,7 +14,7 @@
 #                          zips work as they are), or an http(s):// or file:// URL of an
 #                          archive. May be given more than once.
 #
-# busa takes its OpenStreetMap data from the Overpass API, with the queries in
+# busa takes its roads and buildings from the Overpass API, with the queries in
 # data/busa/*.overpassql: they ask for the map as it was when the scene was made. The
 # service is often busy: the script waits and tries again, and a later run takes up where
 # this one stopped. The baker checks what was fetched (osm_content in window.json).
@@ -82,7 +82,7 @@ matches() {
 # The files that are in git: without them the clone is incomplete, not the data.
 for s in $scenes; do
     case "$s" in
-        busa) in_git="window.json osm.overpassql osm_extra.overpassql osm_water.overpassql osm_water_rel.overpassql" ;;
+        busa) in_git="window.json osm_water.json osm.overpassql osm_extra.overpassql" ;;
         *) in_git="window.json osm.json" ;;
     esac
     for f in $in_git; do
@@ -261,7 +261,7 @@ download() { # url dest bytes sha need
 # again, eight times over about nine minutes.
 overpass_api=${M7_OVERPASS:-https://overpass-api.de/api/interpreter}
 overpass() { # query-file dest
-    local part="$2.part" try
+    local part="$2.part" try why=""
     mkdir -p "$(dirname "$2")" || return 1
     echo "fetching ${2#$root/} from the Overpass API (query ${1#$root/})"
     for try in 1 2 3 4 5 6 7 8; do
@@ -269,12 +269,14 @@ overpass() { # query-file dest
             mv "$part" "$2"
             return 0
         fi
+        # What the service said: an error page, or a remark in a JSON answer.
+        why=$( { sed -e 's/<[^>]*>/ /g' "$part" 2>/dev/null | tr -s ' \n' ' ' | grep -o 'Error *:[^.]*\.\|[0-9][0-9][0-9] [A-Z][a-zA-Z ]*\|"remark"[^}]*' | head -n 1 | cut -c1-110; } || true)
         [ "$try" = 8 ] && break
-        echo "  the service is busy or failed (try $try of 8); waiting $((try * 15)) s"
+        echo "  the service is busy or failed (try $try of 8${why:+: $why}); waiting $((try * 15)) s"
         sleep $((try * 15))
     done
     rm -f "$part"
-    echo "  no answer from the Overpass API: run the script again later (what is fetched is kept)" >&2
+    echo "  no answer from the Overpass API${why:+ ($why)}: run the script again later (what is fetched is kept)" >&2
     return 1
 }
 

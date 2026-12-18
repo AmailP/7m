@@ -25,11 +25,12 @@ controls.json
 !/data/*/osm_extra.json
 !/data/*/window.json
 !/data/*/ortho.json
-# (busa: its OpenStreetMap files are tens of MB and are fetched by tools/fetch-data.sh
-# with the queries kept here)
+# (busa: its roads and buildings are tens of MB and are fetched by tools/fetch-data.sh
+# with the queries kept here; its lake outlines, 4 MB, are kept)
 !/data/*/*.overpassql
 /data/busa/*.json
 !/data/busa/window.json
+!/data/busa/osm_water.json
 
 # Baked real-road scenes (made from /data; kept out of the repository and the packages)
 /assets/scenes/

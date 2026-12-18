@@ -24,7 +24,6 @@
  "osm_content": {
   "osm.json": "bf859ca4159e39e0",
   "osm_extra.json": "67ddd04c942dc16d",
-  "osm_water.json": "603cfec5442cf01e",
-  "osm_water_rel.json": "56acb44cec0dea87"
+  "osm_water.json": "244bf859eee23a8c"
  }
 }
