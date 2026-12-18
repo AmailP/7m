@@ -132,6 +132,12 @@ course from slalom and wet pad to a hill start and reversing into a parking gap
 the penalties explained as they happen, a finish card or lap card, and best times kept per
 car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
+![The Test Yard's start box: the gold light over it, the START board and the chequered line](docs/img/start-box.png)
+
+![A Test Yard run's finish card: driving time, penalties, total and the verdict](docs/img/run-results.png)
+
+![Laps on the Scrub Loop: the lap card at the top, this visit's laps on the right](docs/img/laps.png)
+
 ![The hatchback 4x4 before the Scrub Loop's hill, the 40 % crest and the ruts beyond](docs/img/scrub-loop.png)
 
 ![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
@@ -146,8 +152,9 @@ a build from source ([developing](docs/developing.md)), not in the packages abov
 
 On the iPad the car is driven by touch: a thumb on the left of the screen steers, the
 right thumb works the brake, throttle, gears and handbrake, and a menu picks the car,
-the scene and the replay, swaps the engine, turns the sound off and takes neutral. The
-city car's sunroof has its own button. A controller paired with the iPad works too.
+the scene and the replay, swaps the engine, turns the sound off, takes neutral and starts
+a timed run. The city car's sunroof and the hatchback 4x4's lever have a button of their
+own. A controller paired with the iPad works too.
 
 ![Touch controls on the iPad](docs/img/ipad-touch.png)
 
