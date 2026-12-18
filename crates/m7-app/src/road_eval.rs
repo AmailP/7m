@@ -1316,6 +1316,8 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
     };
     sim.car.set_terrain(sim.terrain.clone());
     sim.layout = Layout::default();
+    // (The lot's cones go with the lot: left in place they stood in the car's way.)
+    sim.cones.clear();
     sim.teleport_level([0.0, 0.0], 0.0, 0.0);
     let hold_brake = RawInput {
         brake: 1.0,

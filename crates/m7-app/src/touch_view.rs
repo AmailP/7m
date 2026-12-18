@@ -73,7 +73,9 @@ impl Plugin for TouchPlugin {
                         .chain()
                         .in_set(crate::Stage::Input)
                         .before(crate::input::gather_input),
-                    (fit_hud, draw_overlay).chain().in_set(crate::Stage::Hud),
+                    (fit_hud, draw_overlay, label_own_control)
+                        .chain()
+                        .in_set(crate::Stage::Hud),
                 ),
             );
             #[cfg(target_os = "ios")]
@@ -99,7 +101,7 @@ fn current_gate(menu: &TouchMenu, flags: &UiFlags) -> Gate {
 /// viewport is the whole window, safe area included, and `mode.insets` are the strips to
 /// keep clear inside it, subtracted once by `layout` (see `read_insets` for why on iOS,
 /// and what the device check must confirm). The ROOF button is in it while the car has a
-/// sunroof (`cars::has_sunroof`, as the sunroof key).
+/// control of its own (`cars::has_own_control`, as its key).
 pub fn update_layout(
     mut mode: ResMut<TouchMode>,
     cams: Query<&Camera, With<crate::camera::HudCamera>>,
@@ -109,7 +111,7 @@ pub fn update_layout(
     let Some(size) = cams.single().ok().and_then(|c| c.logical_viewport_size()) else {
         return;
     };
-    let roof = sim.is_some_and(|s| crate::cars::has_sunroof(s.0.kind));
+    let roof = sim.is_some_and(|s| crate::cars::has_own_control(s.0.kind));
     let l = layout(size, mode.insets, roof);
     if mode.layout != l {
         mode.layout = l;
@@ -326,6 +328,11 @@ pub fn track_touches(
 #[derive(Component)]
 pub struct TouchUi(pub Control);
 
+/// The ROOF button's word: what the car's own control is on the driven car
+/// (`cars::own_control_label`; `label_own_control`).
+#[derive(Component)]
+pub struct OwnControlLabel;
+
 /// The fill inside a pedal, as tall as the pedal's travel.
 #[derive(Component)]
 pub(crate) struct PedalFill(Control);
@@ -478,7 +485,7 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
                         BackgroundColor(colour),
                     ));
                 }
-                p.spawn((
+                let mut text = p.spawn((
                     Text::new(label),
                     TextFont {
                         font_size: size.into(),
@@ -486,6 +493,9 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
                     },
                     TextColor(Color::WHITE),
                 ));
+                if c == Control::Button(Button::Roof) {
+                    text.insert(OwnControlLabel);
+                }
             });
     }
     let clip = commands
@@ -528,6 +538,22 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
     }
 }
 
+/// The ROOF button says what the driven car's own control is (ROOF, 4x4); unchanged on a
+/// car without one (the button is hidden then).
+pub fn label_own_control(
+    sim: Option<Res<crate::SimRes>>,
+    mut texts: Query<&mut Text, With<OwnControlLabel>>,
+) {
+    let Some(word) = sim.and_then(|s| crate::cars::own_control_label(s.0.kind)) else {
+        return;
+    };
+    for mut t in &mut texts {
+        if t.0 != word {
+            t.0 = word.to_string();
+        }
+    }
+}
+
 /// Assigns only on a change, so an overlay at rest does not lay the UI out again.
 fn set<T: PartialEq>(slot: &mut T, v: T) {
     if *slot != v {
@@ -548,7 +574,7 @@ fn shown(on: bool) -> Visibility {
 /// while the overlay is hidden; the driving controls also while paused or under the menu,
 /// the corner buttons only under the menu (it covers the screen). Under the help picture
 /// every control shows, for its labels to sit on. The ROOF button shows only while the
-/// layout has it (a car with a sunroof).
+/// layout has it (a car with its own control).
 #[allow(clippy::type_complexity)]
 pub fn draw_overlay(
     mode: Res<TouchMode>,
@@ -709,11 +735,11 @@ mod tests {
         all
     }
 
-    /// The ROOF button: hidden while the layout has none (a car without a sunroof), shown
-    /// with the corner buttons and on its rect while it has; a tap on it is the sunroof's
-    /// one-frame tap, also while paused (the sunroof key works then too).
+    /// The ROOF button: hidden while the layout has none (a car without its own control),
+    /// shown with the corner buttons and on its rect while it has; a tap on it is the own
+    /// control's one-frame tap, also while paused (its key is let through then too).
     #[test]
-    fn roof_button_only_with_a_sunroof() {
+    fn roof_button_only_with_the_cars_own_control() {
         let mut app = app();
         touch(&mut app, 9, TouchPhase::Started, Vec2::new(1.0, 1.0));
         touch(&mut app, 9, TouchPhase::Ended, Vec2::new(1.0, 1.0));
@@ -730,16 +756,46 @@ mod tests {
         app.world_mut().resource_mut::<UiFlags>().paused = true;
         touch(&mut app, 1, TouchPhase::Started, r.center());
         app.update();
-        assert!(app.world().resource::<TouchFrameRes>().0.sunroof);
+        assert!(app.world().resource::<TouchFrameRes>().0.own_control);
         assert_ne!(node_of(&mut app, roof).2, Visibility::Hidden);
         app.update();
-        assert!(!app.world().resource::<TouchFrameRes>().0.sunroof, "once");
+        assert!(
+            !app.world().resource::<TouchFrameRes>().0.own_control,
+            "once"
+        );
         // The menu open: hidden, and a tap does nothing.
         app.world_mut().resource_mut::<TouchMenu>().open = true;
         touch(&mut app, 2, TouchPhase::Started, r.center());
         app.update();
-        assert!(!app.world().resource::<TouchFrameRes>().0.sunroof);
+        assert!(!app.world().resource::<TouchFrameRes>().0.own_control);
         assert_eq!(node_of(&mut app, roof).2, Visibility::Hidden);
+    }
+
+    /// The ROOF button says what it works: ROOF on the city car, 4x4 on the hatchback 4x4,
+    /// following a change of car.
+    #[test]
+    fn the_roof_button_is_labelled_by_the_car() {
+        use crate::cars::CarKind;
+        let mut app = app();
+        app.add_systems(Update, label_own_control);
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(CarKind::CityCar);
+        app.insert_resource(crate::SimRes(sim));
+        app.update();
+        let text = |app: &mut App| {
+            let mut q = app
+                .world_mut()
+                .query_filtered::<&Text, With<OwnControlLabel>>();
+            let v: Vec<String> = q.iter(app.world()).map(|t| t.0.clone()).collect();
+            v
+        };
+        assert_eq!(text(&mut app), ["ROOF"]);
+        app.world_mut()
+            .resource_mut::<crate::SimRes>()
+            .0
+            .set_car(CarKind::Hatchback4x4);
+        app.update();
+        assert_eq!(text(&mut app), ["4x4"]);
     }
 
     #[test]

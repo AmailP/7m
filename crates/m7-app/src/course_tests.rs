@@ -7,7 +7,7 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
-use crate::course_run::{step, step_with, Frame, Runs};
+use crate::course_run::{self, step, step_with, Frame, Runs};
 use crate::courses::{Course, Phase, Place};
 use crate::loop_tests as lt;
 use crate::shaping::{RawInput, KEY_BRAKE};
@@ -139,9 +139,9 @@ fn phase(r: &Runs) -> Option<(Place, Phase)> {
         .map(|(k, run)| (r.courses[*k].place, run.phase))
 }
 
-/// From the lot through the east gate onto the circuit, over the start line; and from the
-/// lot through the south gate into the yard's start box and out of it. (Place, phase)
-/// after each.
+/// From the lot through the east gate into the circuit's start box, armed there, and over
+/// the start line; and from the lot through the south gate into the yard's start box,
+/// armed, and out of it. (Place, phase) after each.
 fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
     let c = Circuit::new();
     let mut sim = sim_for(kind, lever);
@@ -151,26 +151,24 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
     let s0 = &c.stations[0];
     let mz = 0.5 * (s0.a[1] + s0.b[1]);
     let mx = 0.5 * (s0.a[0] + s0.b[0]);
-    // (Round onto the start line's middle on a 10 m radius, a line the bus follows.)
-    let arc = |deg: f64| {
-        let a = deg.to_radians();
-        [mx - 10.0 + 10.0 * a.cos(), mz - 8.0 + 10.0 * a.sin()]
-    };
-    let ok = follow(
-        &mut sim,
-        &mut r,
-        &[
-            [96.0, -8.0],
-            [106.0, -8.0],
-            arc(-90.0),
-            arc(-60.0),
-            arc(-30.0),
-            arc(0.0),
-            [mx, mz + 8.0],
-        ],
-        6.0,
-        40.0,
+    // Through the gate, into the start box (its centre `[mx, -5]`, where the gate's way
+    // meets the home straight), stopped there.
+    let ok = follow(&mut sim, &mut r, &[[96.0, -8.0], [106.0, -8.0]], 6.0, 30.0);
+    assert!(ok, "{kind:?} through the gate at {:?}", pos(&sim));
+    let ok = follow(&mut sim, &mut r, &[[mx + 0.5, -5.0]], 3.0, 30.0);
+    assert!(ok, "{kind:?} to the loop's start box at {:?}", pos(&sim));
+    stop(&mut sim, &mut r, 2.0);
+    assert_eq!(
+        phase(&r),
+        Some((Place::Circuit, Phase::Ready)),
+        "{kind:?} in the loop's box at {:?}",
+        pos(&sim)
     );
+    assert!(course_run::arm(&mut r, Some("Test".into())));
+    // (The cones come out before the run is armed: `CONE_FADE_S`.)
+    stop(&mut sim, &mut r, crate::courses::CONE_FADE_S + 0.1);
+    assert_eq!(phase(&r).map(|p| p.1), Some(Phase::Armed), "{kind:?} armed");
+    let ok = follow(&mut sim, &mut r, &[[mx, mz + 8.0]], 6.0, 40.0);
     assert!(ok, "{kind:?} onto the circuit at {:?}", pos(&sim));
     let circuit = phase(&r);
 
@@ -197,6 +195,10 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
         "{kind:?} in the box at {:?}",
         pos(&sim)
     );
+    assert!(course_run::arm(&mut r, Some("Test".into())));
+    // (The cones come out before the run is armed: `CONE_FADE_S`.)
+    stop(&mut sim, &mut r, crate::courses::CONE_FADE_S + 0.1);
+    assert_eq!(phase(&r).map(|p| p.1), Some(Phase::Armed), "{kind:?} armed");
     let ok = follow(&mut sim, &mut r, &[[xg, b[3] + 6.0]], 4.0, 20.0);
     assert!(ok, "{kind:?} out of the box");
     [circuit, phase(&r)]

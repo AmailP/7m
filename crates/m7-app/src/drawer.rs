@@ -1524,7 +1524,7 @@ fn controller_tab(
             .and_then(|p| p.get(f))
             .copied();
         ui.horizontal(|ui| {
-            ui.label(small(format!("{:<10}", f.title())).monospace());
+            ui.label(small(func_title(f)).monospace());
             let live = match (&b, &dev) {
                 (Some(b), Some(d)) => {
                     let v = b.value(d.value(b.source), f.bipolar());
@@ -2150,6 +2150,17 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     }
 }
 
+/// A function's title in the Controller tab, padded to the longest title so the rows'
+/// live values and buttons line up (the labels are monospace).
+fn func_title(f: Func) -> String {
+    let w = Func::ALL
+        .iter()
+        .map(|f| f.title().chars().count())
+        .max()
+        .unwrap_or(0);
+    format!("{:<w$}", f.title())
+}
+
 #[cfg(test)]
 mod sky_tests {
     use super::*;
@@ -2178,6 +2189,19 @@ mod sky_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Controller tab's rows line up: every function's title padded to one width, as
+    /// long as the longest ("Car's own control"), the title itself unchanged.
+    #[test]
+    fn controller_titles_line_up() {
+        let longest = Func::ALL.iter().map(|f| f.title().chars().count()).max().unwrap();
+        assert_eq!(longest, "Car's own control".len());
+        for f in Func::ALL {
+            let t = func_title(f);
+            assert_eq!(t.chars().count(), longest, "{f:?}: {t:?}");
+            assert_eq!(t.trim_end(), f.title());
+        }
+    }
 
     #[test]
     fn tabs_cover_registry_once() {

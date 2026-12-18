@@ -1,5 +1,6 @@
-//! Copying text from egui to the system clipboard: selected text with Cmd+C (Ctrl+C off
-//! macOS) and the copy buttons (`egui::Context::copy_text`).
+//! Copying text from egui to the system clipboard: selected text with the copy key (Cmd+C
+//! on macOS, Ctrl+C on Windows and Linux: `keymap::Platform`, the same modifier as the
+//! game's Cmd-R / Ctrl-R) and the copy buttons (`egui::Context::copy_text`).
 //!
 //! bevy_egui does both only with its `manage_clipboard` feature, which this build leaves
 //! off: on Linux it would add `smithay-clipboard`, a crate not otherwise in the tree.
@@ -9,6 +10,14 @@
 //! (`bevy::clipboard::Clipboard`, the one the screenshot key already uses), after
 //! bevy_egui has read the pass's output. Each copy is reported in a toast: copied, or
 //! that the clipboard refused it.
+//!
+//! The key is read from Bevy's keyboard input with the game's own platform choice, not
+//! from egui's `command` modifier (bevy_egui decides that on its own, and on iOS with a
+//! keyboard it would not see Cmd). Bevy's clipboard is the system one on all three
+//! desktop systems (`arboard`): on Linux under Wayland (its data-control protocol, when
+//! the compositor offers it) or X11, whichever the session has. With no display, or a
+//! compositor without that protocol and no X server, there is no system clipboard: the
+//! copy is refused and the toast says so.
 //!
 //! Native builds only (`drawer::DrawerPlugin`): the web build is left as it was, its
 //! panels' text selectable but not copied (not wired or tried there; the web build has no
@@ -33,22 +42,10 @@ impl Plugin for EguiCopyPlugin {
     }
 }
 
-/// Whether this pass's input holds the copy key: C pressed with the command modifier
-/// (Cmd on macOS, Ctrl elsewhere), and no copy event already there.
-pub fn wants_copy(events: &[egui::Event]) -> bool {
-    let key = events.iter().any(|e| {
-        matches!(
-            e,
-            egui::Event::Key {
-                key: egui::Key::C,
-                pressed: true,
-                repeat: false,
-                modifiers,
-                ..
-            } if modifiers.command
-        )
-    });
-    key && !events.iter().any(|e| matches!(e, egui::Event::Copy))
+/// Whether to give egui a copy event this pass: the copy key was pressed (`pressed`,
+/// `keymap::Platform::copy_pressed`) and the pass has no copy event already.
+pub fn wants_copy(pressed: bool, events: &[egui::Event]) -> bool {
+    pressed && !events.iter().any(|e| matches!(e, egui::Event::Copy))
 }
 
 /// The texts egui asked to copy in a pass (empty ones left out).
@@ -59,9 +56,10 @@ pub fn copied_texts(commands: &[egui::OutputCommand]) -> impl Iterator<Item = &s
     })
 }
 
-fn copy_key_to_egui(mut contexts: EguiContexts) -> Result {
+fn copy_key_to_egui(mut contexts: EguiContexts, keys: Res<ButtonInput<KeyCode>>) -> Result {
+    let pressed = crate::keymap::Platform::here().copy_pressed(&keys);
     let ctx = contexts.ctx_mut()?;
-    if ctx.input(|i| wants_copy(&i.events)) {
+    if ctx.input(|i| wants_copy(pressed, &i.events)) {
         ctx.input_mut(|i| i.events.push(egui::Event::Copy));
     }
     Ok(())
@@ -101,32 +99,11 @@ pub fn copy_note<E>(took: &Result<(), E>) -> &'static str {
 mod tests {
     use super::*;
 
-    fn key_c(command: bool, pressed: bool) -> egui::Event {
-        egui::Event::Key {
-            key: egui::Key::C,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: egui::Modifiers {
-                command,
-                ..Default::default()
-            },
-        }
-    }
-
     #[test]
     fn copy_key_becomes_one_copy_event() {
-        assert!(wants_copy(&[key_c(true, true)]));
-        assert!(
-            !wants_copy(&[key_c(false, true)]),
-            "C alone is the camera key"
-        );
-        assert!(!wants_copy(&[key_c(true, false)]), "the release");
-        assert!(
-            !wants_copy(&[key_c(true, true), egui::Event::Copy]),
-            "already there"
-        );
-        assert!(!wants_copy(&[]));
+        assert!(wants_copy(true, &[]));
+        assert!(!wants_copy(false, &[]), "no copy key");
+        assert!(!wants_copy(true, &[egui::Event::Copy]), "already there");
     }
 
     #[test]

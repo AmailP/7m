@@ -202,11 +202,13 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
 /// The drawn body in the chassis frame [m]: its overhangs from the axles (0.76 m in front,
 /// 0.93 m behind, the parked saloon's shell: `vehicles::spec`), its sills (the driven
 /// shell's own figure, `vehicles::SALOON_SILL`, which gives its basis: 0.144 m off the
-/// road on the physics' wheels, where the physics has its sill contact points),
-/// bumpers and roof over the model's ground, and the model's wheel-centre height.
+/// road on the physics' wheels, where the physics has its sill contact points), the
+/// front lower edge (the front valance's lowest point across the middle of the width,
+/// measured on the driven mesh: `cones::tests`) and roof over the model's ground, and
+/// the model's wheel-centre height.
 const OVERHANG: (f64, f64) = (0.76, 0.93);
 const SILL: f64 = crate::vehicles::SALOON_SILL as f64;
-const BUMPER: f64 = 0.45;
+const FRONT: f64 = 0.42;
 const ROOF: f64 = 1.36;
 const MODEL_AXLE: f64 = 0.295;
 
@@ -216,8 +218,8 @@ const MODEL_AXLE: f64 = 0.295;
 /// bumper to bumper as drawn (4.27 m, 70 mm shorter than the published 4.34 m), the
 /// published width, from the sills to the roof, moved by how much the physics' wheel
 /// centres sit below the model's (as the driven body is); the wheels sit inside it, so
-/// the wheel corners are only the tyres below the sills. Cones touch the body at its
-/// bumper height and the tyres at mid-height. (Against walls, rails and other cars
+/// the wheel corners are only the tyres below the sills. Ahead of the front wheels the
+/// body's lower edge is its front valance's (`FRONT`), the tyres' the ground. (Against walls, rails and other cars
 /// nothing is missing under the tail: the body's box spans the whole footprint from the
 /// sills up, below the rear axle's height. Against the ground the rigid axle has no
 /// contact point of its own, as the hatchback 4x4's has none: the physics' underbody
@@ -231,7 +233,6 @@ fn shape() -> &'static CarShape {
         let (tf, tr) = (0.5 * sa::TRACK_FRONT, 0.5 * sa::TRACK_REAR);
         let lift = 0.5 * (sa::wheel_centre_front() + sa::wheel_centre_rear()) - MODEL_AXLE;
         let (sill, roof) = (SILL + lift, ROOF + lift);
-        let mid = 0.5 * r;
         CarShape {
             pieces: [
                 (
@@ -239,12 +240,12 @@ fn shape() -> &'static CarShape {
                     xa + OVERHANG.0,
                     -0.5 * sa::WIDTH,
                     0.5 * sa::WIDTH,
-                    BUMPER + lift,
+                    FRONT + lift,
                 ),
-                (xa - r, xa + r, -tf - hw, -tf + hw, mid),
-                (xa - r, xa + r, tf - hw, tf + hw, mid),
-                (-xa - r, -xa + r, -tr - hw, -tr + hw, mid),
-                (-xa - r, -xa + r, tr - hw, tr + hw, mid),
+                (xa - r, xa + r, -tf - hw, -tf + hw, 0.0),
+                (xa - r, xa + r, tf - hw, tf + hw, 0.0),
+                (-xa - r, -xa + r, -tr - hw, -tr + hw, 0.0),
+                (-xa - r, -xa + r, tr - hw, tr + hw, 0.0),
             ],
             piece_y: [
                 (sill, roof),

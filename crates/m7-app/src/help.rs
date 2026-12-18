@@ -159,7 +159,10 @@ pub const DRIVE: Section = Section {
         row(&[Act(Action::Neutral)], "neutral"),
         row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
         row(&[Act(Action::Engine)], "engine  cup / free intake (cup hatchback)"),
-        row(&[Act(Action::Transfer)], "4x4 lever in / out (hatchback)"),
+        row(
+            &[Act(Action::CarControl)],
+            "car's own control: roof (city car), 4x4 lever (hatchback 4x4)",
+        ),
         row(&[Act(Action::Aids)], "input aids on / off"),
     ],
 };
@@ -170,15 +173,21 @@ pub const CAR: Section = Section {
     rows: &[
         // (Commas, not " / ": with six names the line is as wide as the card allows.)
         row(&[Act(Action::Car)], "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
-        row(&[Act(Action::Sunroof)], "sunroof open / closed (city car)"),
-        row(&[Act(Action::Reset)], "reset: where it is; loop and yard: a safe spot nearby"),
+        row(
+            &[Act(Action::StartRun)],
+            "start a timed run (stopped in the start box)",
+        ),
+        row(
+            &[Act(Action::Reset)],
+            "reset: where it is; loop and yard: a safe spot nearby",
+        ),
         row(
             &[Act(Action::Restart)],
             "back to the start, reset the cones",
         ),
         row(
             &[Act(Action::RestartRun)],
-            "restart the timed run (circuit, yard, coast road)",
+            "restart the timed run (back to the start, name kept)",
         ),
         row(
             &[Act(Action::NextScene)],
@@ -251,9 +260,9 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("X")], "handbrake"),
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
-        row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
+        row(&[Word("d-pad down")], "start a timed run"),
         row(&[Word("d-pad up")], "restart the timed run"),
-        row(&[Word("d-pad left")], "sunroof open / closed (city car)"),
+        row(&[Word("d-pad left")], "car's own control (roof, 4x4 lever)"),
         map(&[Word("d-pad right")], "minimap  near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
@@ -274,9 +283,9 @@ pub const IOS_PAD: Section = Section {
         row(&[Cap("X")], "handbrake"),
         row(&[Cap("Y")], "camera"),
         row(&[Cap("Back")], "reset the car"),
-        row(&[Word("d-pad down")], "4x4 lever (hatchback)"),
+        row(&[Word("d-pad down")], "start a timed run"),
         row(&[Word("d-pad up")], "restart the timed run"),
-        row(&[Word("d-pad left")], "sunroof open / closed (city car)"),
+        row(&[Word("d-pad left")], "car's own control (roof, 4x4 lever)"),
         map(&[Word("d-pad right")], "minimap  near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(
@@ -591,6 +600,18 @@ mod tests {
         }
     }
 
+    /// The controller's d-pad: down starts a timed run, up restarts it, left is the car's
+    /// own control (on the PC's card and the iPad's alike).
+    #[test]
+    fn the_d_pad_rows() {
+        for s in [&GAMEPAD, &IOS_PAD] {
+            let what = |w: &'static str| s.rows.iter().find(|r| r.keys == [Word(w)]).unwrap().what;
+            assert_eq!(what("d-pad down"), "start a timed run");
+            assert_eq!(what("d-pad up"), "restart the timed run");
+            assert_eq!(what("d-pad left"), "car's own control (roof, 4x4 lever)");
+        }
+    }
+
     #[test]
     fn ios_pad_card_names_menu() {
         assert!(IOS_PAD
@@ -680,5 +701,26 @@ mod tests {
         assert_eq!(expand(find("shift up"), &m), [cap("X"), Item::Or, cap("E")]);
         // Fixed keys stay as they are.
         assert_eq!(expand(find("telemetry plots"), &m), [cap("F3")]);
+        // The car's own control, the start and the run's restart, by default.
+        let m = KeyMap::default();
+        assert_eq!(
+            expand(
+                find("car's own control: roof (city car), 4x4 lever (hatchback 4x4)"),
+                &m
+            ),
+            [cap("X"), Item::Or, cap("J")]
+        );
+        assert_eq!(
+            expand(find("start a timed run (stopped in the start box)"), &m),
+            [cap("Y")]
+        );
+        let c = crate::keymap::cmd_name();
+        assert_eq!(
+            expand(
+                find("restart the timed run (back to the start, name kept)"),
+                &m
+            ),
+            [cap(&format!("{c}+Y"))]
+        );
     }
 }

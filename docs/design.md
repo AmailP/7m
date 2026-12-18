@@ -1572,6 +1572,50 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
   circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
   back through penalty contact.
+- **A cone against the car** (`cones`): the cone is a 0.50 m cone on a 0.17 m rim, so
+  its flank leans back 18.8 degrees from the vertical. Each piece of the car's outline
+  is a box from its lower edge (`CarShape::piece_y`: the body's sills or floor, the
+  tyres from the ground) up, except ahead of the front wheels, where the body's lower
+  edge is its front lower edge (the fifth figure of the piece: the drawn body's lowest
+  point there across the middle 0.8 m of its width, measured on each car's mesh, from
+  0.12 m on the roadster to 0.40 m on the saloon). It meets the cone with a face (a rim
+  point or the tip inside the box, pushed out through the nearest side or the
+  underside) or with a lower edge on the flank (the flank's normal at the edge's
+  deepest point). A bumper edge above the base therefore presses the cone away and
+  slightly down, and the force acts where the two meet: no lift of its own and no fixed
+  lever. Each contact is a spring and damper of 25 Hz and a damping ratio of 0.40, a
+  restitution of 0.26 (estimated 0.2-0.5 for a hollow PVC cone on a bumper) while the
+  wall holds. The wall is elastic-plastic: where the springs' sum would pass the load it
+  folds at, 819 N (classical buckling of a thin conical shell with a flexible PVC wall
+  of 25 MPa and 3 mm, both estimates; the same formula gives 330-2900 N over their
+  ranges), the overlap past it is a fold, its work is lost, and on the way out the
+  springs give back only what is left past the fold; the fold springs back once the
+  car is off the cone. So a gentle hit bounces the cone off and a hard one folds it and
+  carries it along. Measured (`sim::tests::cone_hit_square_figures`, hit square): at
+  20 km/h a cone met low leaves at 1.23-1.36 times the car's speed (a restitution of
+  0.23-0.36), at 40 km/h 0.95-1.21 times, at 60 km/h 1.00-1.02 times; one met higher
+  (the saloon, the bus) tips under the car and is run over at 0.6-0.8 times. It rises
+  at most 0.13 m. Fast hits, measured the same way at 90 and 120 km/h on every car:
+  the cone crosses the car's way at no more than 0.10 times its speed (no sideways
+  pop), rises at most 0.23 m (the cup hatchback's at 120 km/h: 0.82 m), reaches
+  0.47-1.02 times the car's speed at 90 km/h and only 0.39-0.47 times at 120, and ends
+  behind the stopped car (the roadster's at 90 km/h just ahead of it). Limits: the rear
+  of the box still reaches down to the sills; the fold is plastic only during one
+  contact and has no shape (the cone keeps its own); and the wall's load stays 819 N
+  however far it has folded. A real cone folded flat is solid against the bumper, but
+  here the overlap a hit needs to bring the cone up to the car's speed grows as the
+  square of the speed (v^2 / 2a, a = 819 N / 1.2 kg = 680 m/s^2: 0.20 m at 60 km/h,
+  0.46 m at 90, 0.81 m at 120), past the cone's own depth along the push (0.13 m
+  square at 0.3 m up). So a fast hit passes partly through the nose: the cone sits up
+  to 0.24-0.43 m inside the car's outline beyond what its wall could fold at 90-120
+  km/h, up to 0.28 m at 20-60 km/h on the cars that meet it high (the saloon) and none
+  at 20-40 km/h on the roadster and the cup hatchback (`Cone::overlap_past_fold`, the
+  cone's chord along the push less its two walls). Stopping the fold at that depth and
+  taking the rest as a rigid impact was tried and measured: it brought the 120 km/h
+  cone to 0.51-0.84 times the car's speed but left 0.12-0.31 m of overlap (a deep
+  overlap pushes the rim points out through the nearest face of the box, which can be
+  its underside or its rear) and changed the saloon's and the bus's hits at 20-40
+  km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
@@ -2265,8 +2309,20 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   of every later one are watched, so wide lines past several stations in a row each count
   as come to). Such a lap or run is shown but never a best, and the furthest station
   counts only up to the first one left out. A check missed at a station the car came to,
-  by any margin, is the 10 s penalty and the time stands. The yard's run is ready only
-  once the car has stopped in the start box. The run is fed once a frame, after the
+  by any margin, is the 10 s penalty and the time stands. A run is started, not found:
+  each place has a 6 m x 6 m start box (the yard's; the loop's on the home straight's
+  track where the gate's way meets it, x 125 to 131, z −8 to −2, centred on the
+  `circuit` start point 12 m before the line, clear of the windrows; sizes and place a
+  design choice), the run is `Ready` once the car stands in it (under 0.2 m/s), the
+  start key opens the name prompt, and the answer arms it: the yard's cones fade in over
+  `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
+  and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
+  the box's exit, a loop run at the line, so a lap is never timed without a start. A
+  cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
+  the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
+  (not the lot's) are out only while a run is armed, running or done, and
+  stay down after the finish until the car leaves the place or a run is started again
+  (the restart puts them back at once, no fade). The run is fed once a frame, after the
   frame's ticks, and takes its times inside the frame: where the path between two
   observations crosses the line, leaves the box, or (the finish) where the speed falls
   through the threshold, linearly. The run only reads the simulation, apart from two
@@ -2275,11 +2331,21 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   5 m of the car left as they lie, and not counted). Its clock is sim time, so pause
   holds it; rewind only draws recorded frames (sim time never goes back) and the run is
   not fed meanwhile. A teleport, a reset in place or a car change ends a run; the reset
-  to a safe spot (R on a place, above) does not. Out of its place, in
+  to a safe spot (R on a place, above) does not: with the clock running it is a
+  `Penalty::Reset` event like any other penalty (its pop-up, the total clock, the count
+  line, `resets` in `best_times.json`). Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
   track and back), then ends and a run starts in the place the car is in; a run not under
   way gives way to the other place at once. Best times per place and car in
-  `best_times.json` (data folder, through `store`, game runs only). The places are built
+  `best_times.json` (data folder, through `store`, game runs only): the total, its driving
+  time and penalties, the driver's name, the local date of the finish and the furthest
+  station; the place's record is the lowest of its cars' rows, computed, not stored. Old
+  files load with no name and date, and a row without `resets` with none. Verdicts compare totals at the precision the clock
+  shows (tenths), so a tie is not a best. The last name is in `driver.json` (config
+  folder), the one driver's name the coast road's records use too (`{"driver": name}`;
+  a file this prompt wrote before as `{"name": name}` still loads). What is shown is built by pure modules (`results.rs`, `laps.rs`) and drawn
+  in egui (`run_hud.rs`, `name_prompt.rs`) so the text can use dashes and dots the
+  Bevy HUD's ASCII font has not. The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
 - **Cost.** The Test Yard's pieces are one mesh with the training area's, its flat

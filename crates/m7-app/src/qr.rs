@@ -312,8 +312,14 @@ fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool, keep: &mut Vec
     );
 }
 
+/// The copy button's hover text, naming the copy key of the platform the game runs on.
+pub fn copy_hint(p: crate::keymap::Platform) -> String {
+    format!("Copy the address (or select it and press {})", p.copy_key())
+}
+
 /// The addresses with their labels (`labelled`; `code_shown`: a QR code is shown with
-/// them), each selectable (Cmd+C or Ctrl+C copies the selection) and with a "copy" button
+/// them), each selectable (the copy key copies the selection: Cmd+C on macOS, Ctrl+C on
+/// Windows and Linux) and with a "copy" button
 /// that copies it whole (`egui_copy` takes it to the clipboard and says whether that
 /// worked). Returns the places of the addresses and the buttons. (The card and the setup
 /// drawer.)
@@ -325,7 +331,9 @@ pub fn address_rows(ui: &mut egui::Ui, urls: &[String], code_shown: bool) -> Vec
                 egui::Label::new(egui::RichText::new(label).size(12.0).color(DIM_TEXT))
                     .selectable(false),
             );
-            let b = ui.small_button("copy").on_hover_text("Copy the address");
+            let b = ui
+                .small_button("copy")
+                .on_hover_text(copy_hint(crate::keymap::Platform::here()));
             if b.clicked() {
                 ui.ctx().copy_text(u.to_string());
             }
@@ -348,6 +356,14 @@ pub fn address_rows(ui: &mut egui::Ui, urls: &[String], code_shown: bool) -> Vec
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn copy_hint_names_this_platforms_key() {
+        use crate::keymap::Platform::*;
+        assert!(super::copy_hint(Apple).ends_with("press Cmd+C)"));
+        assert!(super::copy_hint(Windows).ends_with("press Ctrl+C)"));
+        assert!(super::copy_hint(Linux).ends_with("press Ctrl+C)"));
+    }
+
     use super::*;
 
     // A reader of our own, from the standard (ISO/IEC 18004): enough for codes at level M,

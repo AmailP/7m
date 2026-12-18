@@ -46,21 +46,79 @@ impl From<KeyCode> for Bind {
     }
 }
 
-/// Whether the command modifier is the Cmd (Super) key: on macOS and iOS, and in a
-/// browser on an Apple system (from the browser's user agent); else it is Ctrl.
-pub fn cmd_is_super() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        static APPLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *APPLE.get_or_init(|| {
-            web_sys::window()
-                .and_then(|w| w.navigator().user_agent().ok())
-                .is_some_and(|ua| ["Mac", "iPhone", "iPad"].iter().any(|n| ua.contains(n)))
-        })
+/// The platform as far as the command modifier goes: Cmd (the Super key) on Apple
+/// systems, Ctrl on Windows and Linux. The copy key and the plain-key rule while it is
+/// held (`EDIT_KEYS`) follow the same choice, so the modifier that makes Cmd-R / Ctrl-R
+/// is the one that copies. (Ctrl on macOS and the Windows / Super key elsewhere are no
+/// modifier for the game: held, a plain key does what it does alone, as before.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    /// macOS, iOS, and a browser on an Apple system.
+    Apple,
+    /// Windows, and a browser on Windows.
+    Windows,
+    /// Linux and the other systems, and any other browser.
+    Linux,
+}
+
+impl Platform {
+    /// The platform the game runs on (in a browser, from its user agent).
+    pub fn here() -> Platform {
+        #[cfg(target_arch = "wasm32")]
+        {
+            static HERE: std::sync::OnceLock<Platform> = std::sync::OnceLock::new();
+            *HERE.get_or_init(|| {
+                let ua = web_sys::window()
+                    .and_then(|w| w.navigator().user_agent().ok())
+                    .unwrap_or_default();
+                if ["Mac", "iPhone", "iPad"].iter().any(|n| ua.contains(n)) {
+                    Platform::Apple
+                } else if ua.contains("Windows") {
+                    Platform::Windows
+                } else {
+                    Platform::Linux
+                }
+            })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if cfg!(any(target_os = "macos", target_os = "ios")) {
+                Platform::Apple
+            } else if cfg!(windows) {
+                Platform::Windows
+            } else {
+                Platform::Linux
+            }
+        }
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        cfg!(any(target_os = "macos", target_os = "ios"))
+
+    /// The command modifier's two keys (left and right).
+    pub fn cmd_keys(self) -> [KeyCode; 2] {
+        match self {
+            Platform::Apple => [KeyCode::SuperLeft, KeyCode::SuperRight],
+            Platform::Windows | Platform::Linux => [KeyCode::ControlLeft, KeyCode::ControlRight],
+        }
+    }
+
+    /// The command modifier's name: "Cmd" or "Ctrl".
+    pub fn cmd_name(self) -> &'static str {
+        match self {
+            Platform::Apple => "Cmd",
+            Platform::Windows | Platform::Linux => "Ctrl",
+        }
+    }
+
+    /// The copy key's name as the player reads it: "Cmd+C" or "Ctrl+C".
+    pub fn copy_key(self) -> String {
+        format!("{}+C", self.cmd_name())
+    }
+
+    /// Whether `input` holds the copy key this frame: C pressed now with the command
+    /// modifier held and no Alt (Ctrl+Alt is AltGr on Windows and Linux, which types).
+    pub fn copy_pressed(self, input: &ButtonInput<KeyCode>) -> bool {
+        input.just_pressed(KeyCode::KeyC)
+            && input.any_pressed(self.cmd_keys())
+            && !input.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
     }
 }
 
@@ -71,20 +129,12 @@ pub const EDIT_KEYS: [KeyCode; 4] = [KeyCode::KeyA, KeyCode::KeyC, KeyCode::KeyX
 
 /// The two keys of the command modifier here (left and right).
 pub fn cmd_keys() -> [KeyCode; 2] {
-    if cmd_is_super() {
-        [KeyCode::SuperLeft, KeyCode::SuperRight]
-    } else {
-        [KeyCode::ControlLeft, KeyCode::ControlRight]
-    }
+    Platform::here().cmd_keys()
 }
 
 /// The command modifier's name here: "Cmd" or "Ctrl".
 pub fn cmd_name() -> &'static str {
-    if cmd_is_super() {
-        "Cmd"
-    } else {
-        "Ctrl"
-    }
+    Platform::here().cmd_name()
 }
 
 /// Whether `k` is one of the command modifier's keys here.
@@ -103,7 +153,7 @@ pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
 /// after Bevy's keyboard input; the native macOS build gets its key-ups from winit.)
 #[cfg(target_arch = "wasm32")]
 pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
-    if !cmd_is_super() {
+    if Platform::here() != Platform::Apple {
         return;
     }
     if cmd_held(&input) {
@@ -141,12 +191,14 @@ pub enum Action {
     Mute,
     Pause,
     Screenshot,
-    /// The 4x4 lever (cars with a part-time transfer).
-    Transfer,
+    /// The car's own control (`input::car_control`): the roof on a car with one that
+    /// opens (the city car), else the 4x4 lever (the hatchback 4x4); nothing on the others.
+    CarControl,
     /// The next car.
     Car,
-    /// The fabric roof (the city car).
-    Sunroof,
+    /// The timed run's start: with the car stopped in a start box, "Who's driving?"
+    /// (`course_run::StartAsk`).
+    StartRun,
     /// The timed run on the circuit or in the yard: back to its start, cones up, clock
     /// cleared (`course_run`).
     RestartRun,
@@ -170,7 +222,7 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
             Action::ShiftDown,
             Action::Neutral,
             Action::Engine,
-            Action::Transfer,
+            Action::CarControl,
             Action::Aids,
         ],
     ),
@@ -178,7 +230,7 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
         "Car & scene",
         &[
             Action::Car,
-            Action::Sunroof,
+            Action::StartRun,
             Action::Reset,
             Action::Restart,
             Action::RestartRun,
@@ -219,9 +271,9 @@ impl Action {
         Action::Mute,
         Action::Pause,
         Action::Screenshot,
-        Action::Transfer,
+        Action::CarControl,
         Action::Car,
-        Action::Sunroof,
+        Action::StartRun,
         Action::RestartRun,
         Action::Minimap,
     ];
@@ -252,9 +304,9 @@ impl Action {
             Action::Mute => "engine_sound",
             Action::Pause => "pause",
             Action::Screenshot => "screenshot",
-            Action::Transfer => "four_wheel_drive",
+            Action::CarControl => "car_control",
             Action::Car => "car",
-            Action::Sunroof => "sunroof",
+            Action::StartRun => "start_run",
             Action::RestartRun => "restart_run",
             Action::Minimap => "minimap",
         }
@@ -281,9 +333,9 @@ impl Action {
             Action::Mute => "engine sound on / off",
             Action::Pause => "pause / replay",
             Action::Screenshot => "screenshot + notes",
-            Action::Transfer => "4x4 lever in / out",
+            Action::CarControl => "car's own control (roof, 4x4 lever)",
             Action::Car => "next car",
-            Action::Sunroof => "sunroof open / closed",
+            Action::StartRun => "start the run (stopped in the start box)",
             Action::RestartRun => "restart the run (circuit, yard, coast road)",
             Action::Minimap => "minimap near / wide / off",
         }
@@ -307,6 +359,16 @@ impl Action {
             let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Backspace));
             return [Some(Bind::cmd(K::KeyR)), web];
         }
+        if self == Action::RestartRun {
+            // Cmd-Y (Ctrl-Y off Apple systems): the start's Y with the modifier, a restart
+            // being a start again. (It was Y alone until the start had a key.) In a browser
+            // also Enter, should the browser keep Cmd-Y / Ctrl-Y (history, redo) for
+            // itself. Design choice, assumed: Enter is free outside the name prompt
+            // (which takes every key while open) and a deliberate press, away from the
+            // driving keys; Backspace is back to the start's there.
+            let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Enter));
+            return [Some(Bind::cmd(K::KeyY)), web];
+        }
         let (a, b) = match self {
             Action::Throttle => (K::ArrowUp, Some(K::KeyW)),
             Action::Brake => (K::ArrowDown, Some(K::KeyS)),
@@ -319,7 +381,7 @@ impl Action {
             Action::Engine => (K::KeyL, None),
             Action::Aids => (K::KeyT, None),
             Action::Reset => (K::KeyR, None),
-            Action::Restart => unreachable!("above"),
+            Action::Restart | Action::RestartRun => unreachable!("above"),
             Action::NextScene => (K::KeyG, None),
             Action::Camera => (K::KeyC, None),
             Action::Flex => (K::KeyF, None),
@@ -327,13 +389,13 @@ impl Action {
             Action::Mute => (K::KeyV, None),
             Action::Pause => (K::KeyP, None),
             Action::Screenshot => (K::KeyI, None),
-            // X: the lever's cross-country position; O: the other car.
-            Action::Transfer => (K::KeyX, None),
+            // X: the 4x4 lever's key before the merge; J the sunroof's, kept as a second.
+            Action::CarControl => (K::KeyX, Some(K::KeyJ)),
+            // O: the other car.
             Action::Car => (K::KeyO, None),
-            // J: free, by the other right-hand keys.
-            Action::Sunroof => (K::KeyJ, None),
-            // Y: free, by T and U above the driving keys.
-            Action::RestartRun => (K::KeyY, None),
+            // Y: free, by T and U above the driving keys (the run's restart's until the
+            // start had a key).
+            Action::StartRun => (K::KeyY, None),
             // U: free, beside Y (M, map, is the shift-down key).
             Action::Minimap => (K::KeyU, None),
         };
@@ -342,9 +404,23 @@ impl Action {
 
     /// Defaults this action had before (a saved file holding exactly these was saved with
     /// the defaults of its day and gets today's): back to the start was Backspace until
-    /// it became Cmd-R / Ctrl-R.
+    /// it became Cmd-R / Ctrl-R; the run's restart was Y until the start took it.
     fn old_defaults(self) -> Option<[Option<Bind>; SLOTS]> {
-        (self == Action::Restart).then_some([Some(Bind::key(KeyCode::Backspace)), None])
+        match self {
+            Action::Restart => Some([Some(Bind::key(KeyCode::Backspace)), None]),
+            Action::RestartRun => Some([Some(Bind::key(KeyCode::KeyY)), None]),
+            _ => None,
+        }
+    }
+
+    /// The entries this action was saved under before it had its own (`from_json` reads
+    /// them when its own is missing): the car's own control was the 4x4 lever and the
+    /// sunroof, one action each.
+    fn old_keys(self) -> &'static [&'static str] {
+        match self {
+            Action::CarControl => &["four_wheel_drive", "sunroof"],
+            _ => &[],
+        }
     }
 }
 
@@ -1012,12 +1088,20 @@ impl KeyMap {
     /// Per action: its saved keys, or its defaults when the entry is missing, is not a
     /// list of at most two known key names, names a fixed key, leaves a driving action
     /// without a key, or is exactly an earlier default (`old_defaults`: Backspace for back
-    /// to the start). A key saved for two actions stays with the first (in `Action::ALL`
-    /// order).
+    /// to the start, Y for the run's restart). A missing entry of an action that had
+    /// others before (`old_keys`: the car's own control) takes theirs. A key saved for two
+    /// actions stays with the first (in `Action::ALL` order).
     pub fn from_json(v: &Value) -> KeyMap {
         let mut m = KeyMap::default();
         let parse = |a: Action| -> Option<[Option<Bind>; SLOTS]> {
-            let arr = v.get(a.key())?.as_array()?;
+            let old;
+            let arr = match v.get(a.key()) {
+                Some(x) => x.as_array()?,
+                None => {
+                    old = carried_over(v, a)?;
+                    &old
+                }
+            };
             if arr.len() > SLOTS {
                 return None;
             }
@@ -1060,6 +1144,20 @@ impl KeyMap {
     }
 }
 
+/// A map saved before action `a` had an entry of its own (`Action::old_keys`): the first
+/// key of each old entry, in order, none twice (`None`: no old entry has a key, and `a`
+/// gets its defaults).
+fn carried_over(v: &Value, a: Action) -> Option<Vec<Value>> {
+    let mut out: Vec<Value> = Vec::new();
+    for k in a.old_keys() {
+        let first = v.get(*k).and_then(|x| x.as_array()).and_then(|x| x.first());
+        if let Some(b) = first.filter(|b| !out.contains(b)) {
+            out.push(b.clone());
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1069,8 +1167,8 @@ mod tests {
     #[test]
     fn defaults_are_the_approved_layout() {
         let m = KeyMap::default();
-        // (Back to the start, with its modifier, below.)
-        let want: [(Action, &[KeyCode]); NACT - 1] = [
+        // (Back to the start and the run's restart, with their modifier, below.)
+        let want: [(Action, &[KeyCode]); NACT - 2] = [
             (Action::Throttle, &[K::ArrowUp, K::KeyW]),
             (Action::Brake, &[K::ArrowDown, K::KeyS]),
             (Action::SteerLeft, &[K::ArrowLeft, K::KeyA]),
@@ -1089,10 +1187,9 @@ mod tests {
             (Action::Engine, &[K::KeyL]),
             (Action::Mute, &[K::KeyV]),
             (Action::Screenshot, &[K::KeyI]),
-            (Action::Transfer, &[K::KeyX]),
+            (Action::CarControl, &[K::KeyX, K::KeyJ]),
             (Action::Car, &[K::KeyO]),
-            (Action::Sunroof, &[K::KeyJ]),
-            (Action::RestartRun, &[K::KeyY]),
+            (Action::StartRun, &[K::KeyY]),
             (Action::Minimap, &[K::KeyU]),
         ];
         for (a, ks) in want {
@@ -1108,6 +1205,16 @@ mod tests {
             restart.push(Bind::key(K::Backspace));
         }
         assert_eq!(m.bound(Action::Restart).collect::<Vec<_>>(), restart);
+        // The run's restart: Cmd-Y (Ctrl-Y off Apple systems), Y being the start's; in a
+        // browser Enter too (the browser may keep Cmd-Y / Ctrl-Y for itself).
+        let mut restart_run = vec![Bind::cmd(K::KeyY)];
+        if cfg!(target_arch = "wasm32") {
+            restart_run.push(Bind::key(K::Enter));
+        }
+        assert_eq!(
+            m.bound(Action::RestartRun).collect::<Vec<_>>(),
+            restart_run
+        );
         // Every action once, no binding twice, no fixed key.
         let mut all: Vec<Bind> = Action::ALL.iter().flat_map(|&a| m.bound(a)).collect();
         assert!(all.iter().all(|k| !is_fixed(k.key)));
@@ -1120,6 +1227,56 @@ mod tests {
         }
         let grouped: usize = GROUPS.iter().map(|g| g.1.len()).sum();
         assert_eq!(grouped, NACT);
+    }
+
+    /// A map saved before the two car-specific actions merged: the 4x4 lever's first key
+    /// then the sunroof's become the car's own control (one of each, no key twice); the
+    /// run's restart saved on its old default Y gets Cmd-Y, leaving Y to the start; a
+    /// restart the driver moved keeps its key.
+    #[test]
+    fn old_saved_keys_carry_over_to_the_merged_control() {
+        let m = KeyMap::from_json(
+            &json!({"four_wheel_drive": ["KeyZ"], "sunroof": ["KeyJ"], "restart_run": ["KeyY"]}),
+        );
+        assert_eq!(
+            m.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyZ), Bind::key(K::KeyJ)]
+        );
+        assert_eq!(
+            m.bound(Action::StartRun).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyY)]
+        );
+        assert_eq!(
+            m.bound(Action::RestartRun).collect::<Vec<_>>(),
+            vec![Bind::cmd(K::KeyY)]
+        );
+        let d = KeyMap::from_json(&json!({"four_wheel_drive": ["KeyX"], "sunroof": ["KeyJ"]}));
+        assert_eq!(
+            d.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyX), Bind::key(K::KeyJ)]
+        );
+        let s = KeyMap::from_json(&json!({"four_wheel_drive": ["KeyX"], "sunroof": ["KeyX"]}));
+        assert_eq!(
+            s.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyX)]
+        );
+        let custom = KeyMap::from_json(&json!({"restart_run": ["KeyZ"]}));
+        assert_eq!(
+            custom.bound(Action::RestartRun).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyZ)]
+        );
+        // A map saved since: its own entry wins over the old ones.
+        let new = KeyMap::from_json(
+            &json!({"car_control": ["KeyZ"], "four_wheel_drive": ["KeyX"], "sunroof": ["KeyJ"]}),
+        );
+        assert_eq!(
+            new.bound(Action::CarControl).collect::<Vec<_>>(),
+            vec![Bind::key(K::KeyZ)]
+        );
+        // Saved and loaded again: the same map, under the new names only.
+        let v = m.to_json();
+        assert!(v.get("four_wheel_drive").is_none() && v.get("sunroof").is_none());
+        assert_eq!(KeyMap::from_json(&v), m);
     }
 
     #[test]
@@ -1150,6 +1307,50 @@ mod tests {
         assert_eq!(parse_bind("Mod+Bogus"), None);
     }
 
+    /// The command modifier, its name and the copy key on each platform, by argument.
+    #[test]
+    fn the_modifier_per_platform() {
+        use Platform::*;
+        assert_eq!(Apple.cmd_keys(), [K::SuperLeft, K::SuperRight]);
+        assert_eq!(Windows.cmd_keys(), [K::ControlLeft, K::ControlRight]);
+        assert_eq!(Linux.cmd_keys(), [K::ControlLeft, K::ControlRight]);
+        assert_eq!(
+            [Apple.copy_key(), Windows.copy_key(), Linux.copy_key()],
+            ["Cmd+C", "Ctrl+C", "Ctrl+C"]
+        );
+        let chord = |mods: &[KeyCode]| {
+            let mut i = ButtonInput::<KeyCode>::default();
+            for &k in mods {
+                i.press(k);
+            }
+            i.clear();
+            i.press(K::KeyC);
+            i
+        };
+        for p in [Apple, Windows, Linux] {
+            let own = p.cmd_keys();
+            let other = if p == Apple {
+                K::ControlLeft
+            } else {
+                K::SuperLeft
+            };
+            assert!(p.copy_pressed(&chord(&[own[0]])), "{p:?} left");
+            assert!(p.copy_pressed(&chord(&[own[1]])), "{p:?} right");
+            assert!(!p.copy_pressed(&chord(&[other])), "{p:?}: the other key");
+            assert!(!p.copy_pressed(&chord(&[])), "{p:?}: C alone");
+            assert!(
+                !p.copy_pressed(&chord(&[own[0], K::AltRight])),
+                "{p:?}: with Alt (AltGr)"
+            );
+            // Held, not pressed again: one copy per press.
+            let mut held = chord(&[own[0]]);
+            held.clear();
+            assert!(!p.copy_pressed(&held), "{p:?}: held");
+        }
+        assert_eq!(cmd_name(), Platform::here().cmd_name());
+        assert_eq!(cmd_keys(), Platform::here().cmd_keys());
+    }
+
     /// Cmd-R / Ctrl-R is back to the start and not R's reset; R alone is the reset; the
     /// modifier held with a key no action has with it leaves that key alone.
     #[test]
@@ -1170,21 +1371,28 @@ mod tests {
         input.press(K::KeyO);
         assert!(m.just_pressed(&input, Action::Car, |_| false));
         assert!(m.pressed(&input, Action::Restart) && !m.pressed(&input, Action::Reset));
+        // Cmd-Y / Ctrl-Y restarts the run, not Y's start.
+        input.press(K::KeyY);
+        assert!(m.just_pressed(&input, Action::RestartRun, |_| false));
+        assert!(!m.just_pressed(&input, Action::StartRun, |_| false));
         // Cmd-C / Ctrl-C copies (`egui_copy`): not the camera, nor Cmd-V the sound nor
-        // Cmd-X the lever; held A still steers.
+        // Cmd-X the car's own control; held A still steers.
         input.press(K::KeyC);
         input.press(K::KeyV);
         input.press(K::KeyX);
         input.press(K::KeyA);
         assert!(!m.just_pressed(&input, Action::Camera, |_| false));
         assert!(!m.just_pressed(&input, Action::Mute, |_| false));
-        assert!(!m.just_pressed(&input, Action::Transfer, |_| false));
+        assert!(!m.just_pressed(&input, Action::CarControl, |_| false));
         assert!(m.pressed(&input, Action::SteerLeft));
+        // The car's own control's second key is not an editing key: Cmd-J still works.
+        input.press(K::KeyJ);
+        assert!(m.just_pressed(&input, Action::CarControl, |_| false));
         let mut plain = ButtonInput::<KeyCode>::default();
         plain.press(K::KeyC);
         assert!(m.just_pressed(&plain, Action::Camera, |_| false), "C alone");
         // The other platform's modifier is a plain key here.
-        let other = if cmd_is_super() {
+        let other = if Platform::here() == Platform::Apple {
             K::ControlLeft
         } else {
             K::SuperLeft

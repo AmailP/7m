@@ -78,12 +78,11 @@ struct ToastText;
 struct McpText;
 #[derive(Component)]
 struct ReplayTag;
-/// The timed run's readout on the circuit, in the yard and on the coast road
-/// (`course_run`): the panel and its text.
+/// Where the timed run's readout goes (`run_hud` draws it, in egui, with its top at this
+/// node's): an empty node in the top bar's column, under the toasts. The circuit, the yard
+/// and the coast road.
 #[derive(Component)]
-pub struct RunPanel;
-#[derive(Component)]
-pub struct RunText;
+pub struct RunSlot;
 
 
 fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
@@ -692,31 +691,16 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                     t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
                 });
             });
-            // The timed run (circuit, yard, coast road), centred under the toasts.
-            bar.spawn(Node {
-                width: percent(100),
-                justify_content: JustifyContent::Center,
-                ..default()
-            })
-            .with_children(|p| {
-                p.spawn((
-                    Node {
-                        padding: UiRect::axes(px(12), px(6)),
-                        border_radius: BorderRadius::all(px(8)),
-                        display: Display::None,
-                        ..default()
-                    },
-                    BackgroundColor(PANEL),
-                    RunPanel,
-                ))
-                .with_children(|t| {
-                    t.spawn((
-                        text("", 16.0, Color::srgb(0.95, 0.95, 0.97)),
-                        TextLayout::justify(Justify::Center),
-                        RunText,
-                    ));
-                });
-            });
+            // The timed run's place (circuit, yard, coast road), under the toasts: `run_hud` draws
+            // there.
+            bar.spawn((
+                Node {
+                    width: percent(100),
+                    height: px(0),
+                    ..default()
+                },
+                RunSlot,
+            ));
             bar.spawn(Node {
                 width: percent(100),
                 justify_content: JustifyContent::Center,
@@ -883,8 +867,9 @@ pub fn flex_body(touch: bool, exaggeration: f64, body: &str) -> String {
 }
 
 /// The REPLAY tag (and the replayed-input panel) shows while replaying, unless the pause
-/// is only the touch help picture's or the touch menu's (`ui_pause_only`,
-/// `touch_menu::ui_pause_only`): no replay was asked for.
+/// is only the touch help picture's, the touch menu's (`ui_pause_only`,
+/// `touch_menu::ui_pause_only`) or the name prompt's (`NamePrompt::pause_is_ours`): no
+/// replay was asked for.
 pub fn replay_tag_shows(replaying: bool, ui_pause_only: bool) -> bool {
     replaying && !ui_pause_only
 }
@@ -903,6 +888,8 @@ fn update_hud(
     touch: Option<Res<crate::touch_view::TouchMode>>,
     touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
+    // ("Who's driving?" pauses too: no replay was asked for.)
+    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -987,7 +974,7 @@ fn update_hud(
                 format!(
                     " | 4x4 {}{}",
                     if s.car.transfer_engaged() { "in" } else { "out" },
-                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Transfer))
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::CarControl))
                 )
             } else {
                 String::new()
@@ -997,7 +984,7 @@ fn update_hud(
                 format!(
                     " | roof {}{}",
                     if open { "open" } else { "closed" },
-                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Sunroof))
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::CarControl))
                 )
             } else {
                 String::new()
@@ -1051,7 +1038,8 @@ fn update_hud(
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
-    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
+        || prompt.is_some_and(|p| p.pause_is_ours());
     let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
         replay_tag(
             rewind.cursor_rel(),

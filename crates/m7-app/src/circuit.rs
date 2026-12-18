@@ -62,6 +62,12 @@ pub const BOUNDS: [f64; 4] = [WALL_X + 0.6, 520.0, -165.0, 150.0];
 pub const START: [f64; 2] = [128.0, 10.0];
 /// Half width of the home straight [m].
 pub const WIDE: f64 = 4.5;
+/// The loop's start box (x0, x1, z0, z1) [m]: 6 m x 6 m like the yard's, on the home
+/// straight's track (9 m wide) where the gate's way meets it, level with the gate,
+/// centred on the "circuit" start point (128, −5), 12 m before the line (z 10): within
+/// the place's bounds, on the way's own ground (no windrow, verge or land under it).
+/// DESIGN CHOICE.
+pub const START_BOX: [f64; 4] = [START[0] - 3.0, START[0] + 3.0, -8.0, -2.0];
 /// Radius of a start/finish post [m] (a steel post, as drawn).
 pub const POST_R: f64 = 0.15;
 
@@ -287,11 +293,15 @@ pub enum PropKind {
 pub struct Circuit {
     pub area: Area,
     pub stations: Vec<Station>,
-    /// Painted lines on the ground (the start/finish line only): ends, world.
+    /// Painted lines on the ground (the start box's sides): ends, world.
     pub lines: Vec<([f64; 2], [f64; 2])>,
     /// Start/finish posts (also obstacles).
     pub posts: [[f64; 2]; 2],
-    /// The lap's length along the centre line [m].
+    /// The start/finish line between the posts, painted chequered
+    /// (`circuit_view::chequer`), not in `lines`.
+    pub start_line: [[f64; 2]; 2],
+    /// The lap's length along the centre line [m] (checked by the tests only).
+    #[cfg(test)]
     pub length: f64,
     /// The ways round, each a centre line with a point every metre in the way of travel:
     /// the lap's (first, from the start line) and the Trial's (`Route`).
@@ -1149,6 +1159,12 @@ impl Circuit {
         C.get_or_init(Circuit::new)
     }
 
+    /// A lap ends where it began: the finish line is the start line.
+    #[cfg_attr(not(test), allow(dead_code))] // (the lines' test; one line is painted)
+    pub fn finish_line(&self) -> [[f64; 2]; 2] {
+        self.start_line
+    }
+
     pub fn new() -> Circuit {
         let geo = Geo::new();
         let nx = ((BOUNDS[1] - BOUNDS[0]) / BLOCK).ceil() as usize;
@@ -1204,8 +1220,17 @@ impl Circuit {
                 }
             })
             .collect();
+        // The start/finish line (painted chequered, not among `lines`) and the start
+        // box, painted as the yard's.
         let s0 = &stations[0];
-        let lines = vec![(s0.a, s0.b)];
+        let start_line = [s0.a, s0.b];
+        let [x0, x1, z0, z1] = START_BOX;
+        let lines = vec![
+            ([x0, z0], [x1, z0]),
+            ([x1, z0], [x1, z1]),
+            ([x1, z1], [x0, z1]),
+            ([x0, z1], [x0, z0]),
+        ];
         let posts = [
             [START[0] - WIDE - 1.5, START[1]],
             [START[0] + WIDE + 1.5, START[1]],
@@ -1246,6 +1271,8 @@ impl Circuit {
             stations,
             lines,
             posts,
+            start_line,
+            #[cfg(test)]
             length: lap.len,
             routes,
             props,
@@ -1577,5 +1604,45 @@ mod tests {
             f.triangle_count(),
             c.props.len()
         );
+    }
+
+    /// The start box: on the home straight's track, before the line, level with the gate,
+    /// the "circuit" start point at its middle, its four sides painted.
+    #[test]
+    fn the_start_box_is_on_the_home_straight() {
+        let c = Circuit::new();
+        let [x0, x1, z0, z1] = START_BOX;
+        assert_eq!((x1 - x0, z1 - z0), (6.0, 6.0));
+        // On the way's own ground every half metre over it, edges included: the plain
+        // track (no windrow, verge, land or ford), the lap's line (A), in the place.
+        let course = crate::courses::Course::circuit(&c, 0);
+        for i in 0..=12 {
+            for k in 0..=12 {
+                let (x, z) = (x0 + 0.5 * i as f64, z0 + 0.5 * k as f64);
+                assert_eq!(c.geo.surface(x, z), S_TRACK, "({x}, {z}) on the track");
+                assert_eq!(course.line_at([x, z]), Some("A"), "({x}, {z})");
+                assert!(course.holds([x, z]), "({x}, {z}) in the place");
+            }
+        }
+        for x in [x0, x1] {
+            assert!((x - START[0]).abs() < WIDE, "within the straight's width");
+        }
+        assert!(z1 < START[1], "before the line");
+        assert!(z0 >= GATE_Z[0] && z1 <= GATE_Z[1], "level with the gate");
+        // The "circuit" start point (where the restart key puts the car) at its middle,
+        // facing down the straight: within 0.2 m (it lies 15 m back along the lap's
+        // curve from the line, which runs straight here only to within that).
+        let (p, yaw) = c.start("circuit").unwrap();
+        let centre = [0.5 * (x0 + x1), 0.5 * (z0 + z1)];
+        assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 0.2, "{p:?}");
+        assert!((yaw + std::f64::consts::FRAC_PI_2).abs() < 0.01, "{yaw}");
+        for side in [
+            ([x0, z0], [x1, z0]),
+            ([x1, z0], [x1, z1]),
+            ([x1, z1], [x0, z1]),
+            ([x0, z1], [x0, z0]),
+        ] {
+            assert!(c.lines.contains(&side), "{side:?} painted");
+        }
     }
 }

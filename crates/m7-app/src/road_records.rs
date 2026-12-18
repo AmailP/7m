@@ -15,7 +15,8 @@
 //! whose distance from the start differs by no more than `SPLIT_TOL`. Records of an older
 //! course version are kept and listed under that version's notes.
 //!
-//! The driver's name is a setting of its own (`driver.json` next to `graphics.json`,
+//! The driver's name is the game's one driver's name (`driver.json` next to
+//! `graphics.json`, shared with the timed runs' "Who's driving?", `name_prompt`;
 //! `--driver` for one run), "Player" until one is given; it is never read from the
 //! system's account.
 
@@ -464,12 +465,19 @@ fn driver_file() -> std::path::PathBuf {
     crate::paths::dirs().config.join("driver.json")
 }
 
-/// The saved driver's name (the default when none).
+/// The saved driver's name (the default when none; `name_prompt::load_last` reads the
+/// same file).
 pub fn load_driver() -> String {
     crate::store::read_to_string(&driver_file())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v["driver"].as_str().map(clean_name))
+        .and_then(|v| {
+            let n = v
+                .get("driver")
+                .filter(|n| !n.is_null())
+                .or_else(|| v.get("name"));
+            n.and_then(|n| n.as_str()).map(clean_name)
+        })
         .unwrap_or_else(|| DEFAULT_DRIVER.to_string())
 }
 

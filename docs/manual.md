@@ -52,10 +52,10 @@ outside the lot from a little higher, so no wheel starts below a slope or a bump
 road scene it stays where it was, not moved to a lane as R moves it). The cones stay as
 they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) still
 takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends; the new car stays
-where it is, and its run starts afresh when it crosses the start line or leaves the
-start box. On the coast road a run under way ends too, and the readout says why
-(`RUN ENDED: car changed`); the new car stays where it stood, and the run starts again
-from the Lampare line (the restart key, Y). The choice made in the game is remembered for the next start
+where it is, and a new run needs a new start in the start box. On the coast road a run
+under way ends too, and the readout says why (`RUN ENDED: car changed`); the new car
+stays where it stood, and the run starts again from the Lampare line (the restart key,
+Cmd-Y). The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -82,20 +82,21 @@ Three things in the **Car** row of the drawer belong to the city car only, all r
 in `car.json`: **Gear changes** (assisted or by hand, below; `--no-shift-assist` for one
 run), **Paint**, six period colours (the dashboard and the cabin's metal follow it;
 `--paint ivory` and so on for one run) and **Sunroof** (below). The row's **Tyres** fit
-the other set of tyres (below). The engine key (L) and the 4x4 lever (X) do nothing on
-this car.
+the other set of tyres (below). The engine key (L) does nothing on
+this car, and its X is the roof (below).
 
 ### The city car's sunroof
 
-The city car you drive has a fabric roof, in every paint. J (remappable, **sunroof open /
-closed** in the Keyboard tab), d-pad left on a gamepad or the **Car** row's **Sunroof: closed / open** unclips it
+The city car you drive has a fabric roof, in every paint. X or J (the car's own control,
+remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad, the
+touch layer's ROOF button, or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
 of folds across the rear edge of the opening, over the rear seats; the same again draws
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
 the rear seats, edged in the body's colour: from the driver's seat the sky shows through
 it at the top of the view, and daylight falls on the seats, the floor and the top of the
-dashboard. The key does nothing on the other cars, and it works while paused and in the
-replay.
+dashboard. On the hatchback 4x4 the same key moves the 4x4 lever instead, and it does nothing on the
+other cars; the roof works while paused and in the replay.
 
 The roof is as you left it at the next start (`car.json`, `"sunroof": "open"` or
 `"closed"`; closed until first opened); `--sunroof open` or `--sunroof closed` sets it
@@ -383,11 +384,13 @@ under the body.
 
 ### The 4x4 lever
 
-The hatchback drives its front wheels. X (remappable, **4x4 lever in / out**; on a
-gamepad, D-pad down) moves the lever: in, the rear axle is coupled rigidly to the front
+The hatchback drives its front wheels. X or J (the car's own control, remappable,
+**car's own control** in the Keyboard tab; on a gamepad, d-pad left; on the touch layer,
+the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
 HUD's top line shows **4x4 in** or **4x4 out**, and the drawer's car row has the lever
-too. Every car change starts with the lever out. On the roadster the key does nothing.
+too. Every car change starts with the lever out. On the roadster the key does nothing, and
+the lever does not move while the game is paused (the city car's roof does).
 
 On dry tarmac keep it out. There is no centre differential, so in a corner the front
 wheels, which run on a wider arc, must turn as fast as the rears: the tyres scrub
@@ -755,40 +758,134 @@ is drawn only: the car passes through it.
 On the Scrub Loop, in the Test Yard and on the coast road (see
 [the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
 shows the clock, the penalties so far (none on the coast road) and the next station,
-challenge or split.
+challenge or split. On the Scrub Loop and in the Test Yard nothing is timed until you
+start a run: each place has a start box, and the run begins from there, under your name.
+The coast road has no start box: its clock starts at its start line.
 
-- **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
-  it again, after the ten stations in order (the knoll's line also lies across the
-  Trial); the next lap starts there (flying laps). A
-  car that cannot get round has the furthest station it reached as its result, kept with
-  the best times.
-- **The Test Yard**: come to a stop in the start box ("go when ready"; driving through
-  it does not start a run); the clock starts when you leave it and stops when you stand
-  still for a second backed into the parking gap.
-- **Penalties**: 2 s for each cone knocked over; 10 s for each gate or check missed
-  (passing it by: crossing a later one first), and for driving over the hill start's
-  line without stopping; 3 s for running the nose over the stop box's far line, or for
-  stopping with it a little over the hill start's line (up to 1.5 m). These are the
-  game's own choices.
+**Starting.** Find the gold light over the place's start box (below), drive in and stop:
+the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The readout
+then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
+gamepad, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
+do), or **Start the run** in the touch menu, which lists it only while a start is
+possible. Pressed anywhere else, while rolling, or while paused, it does nothing; pressed
+again once the run is armed in the box, it only asks for the name again.
+
+The press opens **Who's driving?**, filled in with the last name you used, so a single
+Enter (A on a gamepad) is enough to start under it. The game is paused while it is open,
+and it takes every key: Esc does not quit and letters are not shortcuts.
+
+- **Keyboard**: type; Backspace deletes; Enter confirms.
+- **Gamepad**: a letter picker, as on an arcade machine. The d-pad up and down change the
+  letter under the cursor (a space, A to Z, 0 to 9, a dash and a full stop), left and right
+  move along the name; A confirms.
+- **Wheel**: the same picker: the shift paddles change the letter, steering past half lock
+  either way moves the cursor, the **Start run** button confirms (confirming the name
+  unchanged keeps it).
+- **Touch and the web build**: an on-screen keyboard, or the device's own.
+- A name is at most 12 characters, on one line. Esc or B leaves the last name as it was
+  (a dash when there is none) and starts the run under it.
+
+The name belongs to the run and to any best it sets. The last one is kept in `driver.json`
+(see [Where your files live](#where-your-files-live)).
+
+Then the Test Yard's cones rise out of the ground and fade in over a second (see below;
+the Scrub Loop has no cones, and its run is armed after the same second), and the run is
+armed: the readout says **NAME: go when ready** in the Test Yard and **NAME:
+cross the line to start** on the Scrub Loop, with your name (a dash when there is none).
+
+- **The Test Yard** runs from the start box: the clock starts as you leave it, and stops
+  when you stand still for a second backed into the parking gap.
+- **The Scrub Loop** runs from the line: the start box lies on the home straight, level
+  with the gate and 12 m before the line, and the clock starts as you cross the line, so
+  the first lap is a flying lap. It stops as you cross it again, after the ten stations in
+  order (the knoll's line also lies across the Trial, so a lap by the Trial counts), and
+  the next lap starts there; laps follow one another under your name until you
+  leave the loop or restart. A car that cannot get round has the furthest station it
+  reached as its result, kept with the best times.
+- Driving over the loop's line without a start times nothing. Leaving the box without
+  pressing start, or leaving it in that second while the cones are coming out, cancels
+  the start: stop in the box and press it again.
+
+**Restart**: Cmd-Y (Ctrl-Y on Windows and Linux; in the browser Enter as well), a
+gamepad's **d-pad up**, or a wheel's **Restart run** button puts the car back in the
+place's start box, stands the cones up at once and clears the clock. Your name is kept,
+and a run that had been started under it stands armed again in the box (no new prompt;
+the clock starts as it did before); one nobody had started stays unstarted. (Y alone was
+the restart before it became the start; a `controls.json` that holds only that old
+default gets the new one.) Back to the start or a new car end a run, and start the next
+one afresh; R on the loop or in the yard does not (below).
+
+**The clock is the total.** What the clock shows, during the run and after it, is the
+driving time plus the penalties so far, and so are the best times. A line under it counts
+the penalties by kind (`cones 2 · gates 1`).
+
+- **Penalties**: 2 s for each cone knocked over; 10 s for each gate, station line or
+  check missed (passing it by: crossing a later one first; a station's line passed wide),
+  and for driving over the hill start's line without stopping; 3 s for running the nose
+  over the stop box's far line, or for stopping with it a little over the hill start's
+  line (up to 1.5 m); 5 s for each reset (R) while the clock runs. These are the game's
+  own choices. Each one shows a short pop-up at the top of the screen as it is charged,
+  floating up and fading in a second and a half: **CONE +2 s**, **GATE MISSED +10 s**
+  (a station's line too), **OVER THE LINE +3 s** or **RESET +5 s**, and goes onto the
+  clock at once.
 - **No time**: drive round a station or challenge and the lap or run doesn't count. On
   the Scrub Loop that is passing a station more than 4.5 m off the track (3.5 m beyond
   the end of its line); in the Test Yard, never crossing a challenge's way in before
-  going on to a later one. The lap or run shows its time with **NO TIME**, is never kept
-  as a best, and the furthest station counts only up to the first one left out.
+  going on to a later one. The lap or run shows **NO TIME**, is never kept as a best, and
+  the furthest station counts only up to the first one left out.
 - **Run wide and it costs 10 s**: anything missed at a station or challenge the car came
   to (a station's line passed wide, within those 4.5 m; a gate passed wide; the stop
   box overshot; the hill start's line run over) is a 10 s penalty, and the time stands.
 - **Times** are taken where the car crosses a line, leaves the start box or comes to
   rest, not at the frame that sees it.
-- **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
-  as they lie); a cone already down then is not counted.
-- **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
-  tab) puts the car at the place's start, stands the cones up and clears the clock.
-  Back to the start or a new car end a run (R does not: see below). Off the edge of the
-  place, into the lot or onto the
-  other place's ground, a run under way goes on for 10 s (run wide and come back); after
-  that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
-  the clock; a replay does not change the run.
+
+**The Test Yard's finish card.** When the run ends the card counts up line by line over
+the middle of the screen: the **driving time**, a row for each kind of penalty with its
+count and seconds (`3 gates missed +30 s`), a rule and the **total**. A run with no
+penalty carries a **CLEAN RUN** badge. Below it the verdict:
+
+- **NEW YARD RECORD!** if it beats the best of every car (with the old record, who held
+  it and the gain);
+- **NEW BEST!** if it beats this car's best only (the old best, its holder and the gain,
+  and the record under it);
+- **FIRST TIME SET** for the first finish with this car;
+- otherwise how far off this car's best it was, and the record.
+
+A run with a station or challenge missed whole says **NO TIME** and the number of them
+instead of a verdict. The card goes when you drive off (faster than walking pace), go
+back to the start, change car, or after 20 s, and stays put while the game is paused. Verdicts compare what the clock shows,
+to the tenth: a run that only ties the best is not a new best.
+
+**The Scrub Loop's laps.** While driving, the readout shows the lap number, the lap's
+clock and a live gap to the best lap of this visit at the same point of the lap, read at
+each station (`−0.6 s`, green when ahead, orange when behind). Nothing sits in
+the middle of the screen. After each lap a small **lap card** stays at the top, left of
+the readout, for about 4 s while the next lap runs (on a screen too narrow for it, under
+the readout): the lap's total, its driving time and penalties, and **BEST
+LAP** (of this visit), **NEW BEST** (this car's) or **NEW LOOP RECORD**, with the gain. A
+list on the right shows the last 8 laps of this visit, their totals, the best starred (when
+this visit's best lap is older than the last 8, it heads the list in place of the oldest of
+them, so the best is always in it). When you stand still for 3 s with laps
+done, or leave the loop or restart, a **summary** shows once: the laps, the best lap, the
+average, the penalties by kind and seconds, this car's best and the record. It comes
+again only after new laps.
+
+**Finding the start.** A soft column of gold light stands over each place's start box,
+with a gold START board beside the box, and the minimap shows a gold dot there. Stop in
+the box and the light pulses. Both go away once the run is armed and come back after it.
+
+**Start and finish lines** are painted chequered: in the Test Yard the start box's far
+edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop the
+one line between the posts.
+
+**The cones come with the run.** The Test Yard's cones are not there until a run is
+started (the Scrub Loop has none): then they rise out of the ground and fade in over a second,
+and only then is the run armed. After the finish, knocked cones lie where they fell for as
+long as you stay in the place; drive out of it, or start again, and they go and are put
+back. The restart puts them back at once. The lot's training cones are always there. A
+cone knocked over anywhere stays where it lands, in its own place: it is not carried back
+to the lot's wall.
+
 - **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
   facing the way round, at the safe spot nearest where the car is now, on the way it
   last drove, and never past a line it has not crossed. In detail: the spot is on the
@@ -808,15 +905,27 @@ challenge or split.
   on: from the Trial to the Trial, from the lap to the lap, and from the land beyond a
   windrow back onto the way it left (about 35 m from where it stands at most). It never puts
   the car past a station or challenge line it has not crossed, so pressing it again and
-  again never carries it past one. With the clock running each reset costs 5 s, counted in the
-  penalties, and the run goes on. R works while paused too, as everywhere: the car is
-  put down and the 5 s counted, the clock still held. After the car was moved some other
+  again never carries it past one. With the clock running each reset costs 5 s, counted
+  in the penalties (its pop-up, **RESET +5 s**, the clock and the count line show it:
+  `resets 1`), and the run goes on; before the clock starts (in the box, or armed and on
+  the way to the line) a reset costs nothing. R works while paused too, as everywhere:
+  the car is put down and the 5 s counted, the clock still held. After the car was moved some other
   way (back to the start, a new car or scene) the way it drove before is forgotten: R
   from the land then goes to the nearest way. Replay and rewind are unchanged. Elsewhere
   (the lot, the training area, the roads) R puts the car back on its wheels where it is.
-- **Best times** per place and per car (the time with its penalties) and the furthest
-  station on the loop are kept in `best_times.json` (see
-  [Where your files live](#where-your-files-live)); the readout shows the best.
+- **Cones** stand up again when a run or a lap starts (those within 5 m of the car's centre
+  stay as they lie, so none is stood up under or against the car); a cone already down then is not counted.
+- Off the edge of the place, into the lot or onto the other place's ground, a run under
+  way goes on for 10 s (run wide and come back); after that it ends. A run not yet under
+  way gives way at once to the place the car is in. Pausing holds the clock; a replay
+  does not change the run.
+- **Best times** are kept per place and per car (the total, with its driving time and
+  penalties), with the driver's name and the date of the finish, and the furthest station
+  on the loop, in `best_times.json` (see [Where your files live](#where-your-files-live)).
+  The readout and the cards show two lines: `car best  1:47.3 · Anna · city car · 17 Dec`
+  and `record    1:39.0 · Anna · hatchback 4x4 · 12 Dec`, the record being the best of
+  all cars' bests in that place. A file from an earlier version loads; its bests show a
+  dash for the name and the date until they are beaten.
 
 ### The coast road: Lampare to Cefalù
 
@@ -824,10 +933,14 @@ On the real road (`--scene tusa-cefalu`, or G) there is a timed run along the SS
 the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefalù: 22.6 km
 with ten splits on the way.
 
-- **Start**: `--at lampare`, or Y anywhere on the road, puts the car 15 m before the start
-  line in the westbound lane; the scene's own start, at Castel di Tusa, is 0.2 km before
+- **Start**: `--at lampare`, or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
+  Windows and Linux, a gamepad's d-pad up), puts the car 15 m before the start line in
+  the westbound lane; the scene's own start, at Castel di Tusa, is 0.2 km before
   it too. Near the start the readout says how far the line is. The clock starts as you
-  cross it going west, and stops at the finish line in Cefalù.
+  cross it going west, and stops at the finish line in Cefalù. There is no start box and
+  no **Who's driving?** here: the start key (Y) does nothing on the road, and the run is
+  kept under the game's one driver's name, the one **Who's driving?** asks for in the yard
+  and on the loop (also set in the Records tab, below).
 - **On the road**: the start line and the finish line are chequered bands across the
   carriageway under a gate over the road (two grey posts beyond the verges and a banner
   5 m over the road: green at the start, chequered at the finish); each split is a
@@ -843,8 +956,14 @@ with ten splits on the way.
   file moves them; one that runs beside the main road for its first 80 m (a lay-by, a
   frontage lane) gets none.
 - **Splits**: at each one the readout shows its time and, when this car has a record on
-  this course, the difference to that record's time at the same split (minus: ahead).
-  Between splits it shows the next one and how far it is.
+  this course, the difference to that record's time at the same split (minus: ahead);
+  the difference then stays beside the clock until the next split, green when ahead,
+  orange when behind. Between splits it shows the next one and how far it is. Under the
+  readout's lines, as in the yard and on the loop, `car best` (this car and set-up) and
+  `record` (the course's best of every car) with the driver, the car and the day. The
+  finish shows as a line of the readout for 12 s: its time and **RECORD**, **PERSONAL
+  BEST**, **FIRST RECORD**, the difference to this set-up's record, or **NOT A RECORD**
+  and why; there is no finish card on the coast road.
 
   | km | split | where the name comes from |
   | --- | --- | --- |
@@ -874,7 +993,7 @@ with ten splits on the way.
   shows which version each record belongs to.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
-  `Y: restart at the start line`); a new scene has no coast readout, and the log says
+  `Cmd-Y / D-pad up: restart at the start line`); a new scene has no coast readout, and the log says
   why. R does not: the car is put back on its wheels on the road where it was
   (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
   the cost. (A reset that would put it down more than 30 m along the route from where it
@@ -898,7 +1017,11 @@ with ten splits on the way.
   name while its distance from the start is the same within 5 m, so after a rebake that
   moves only the finish the splits before it still compare.
 - **The Records tab** of the setup drawer (Tab) has the driver's name (Player until you
-  type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run), the
+  type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
+  the one name of the game: the name last given to **Who's driving?** in the yard or on
+  the loop shows here, and a name typed here is the one the next prompt offers (Player,
+  the name until you give one, is offered as no name; a name longer than the prompt's 12
+  characters is offered cut, and kept whole if you confirm it unchanged). Then the
   best run per car and per driver on the course as it is now with their splits, and the
   records of older course versions under their notes. They are kept in
   `road_records.json` (see [Where your files live](#where-your-files-live); the web build
@@ -919,9 +1042,10 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
-A second road scene is in the making and not in the packages: the Busa, the plain at the
-head of Lake Garda (`--scene busa`, or G, once its file is in the scenes folder;
-[real-roads.md](real-roads.md#the-busa-in-the-making) says how to bake it). It starts in
+A second road scene, still in the making, comes with every package from the next release
+(after 0.2.1) and with a build from source: the Busa, the plain
+at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
+[real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
 its towns along the SS45bis (`--at arco`) and positions; the lake road and the roads to
 Nago and from Nago to Arco have no kilometre readout.
@@ -944,13 +1068,16 @@ at once with a message saying what it takes, rather than starting somewhere else
   roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
   cup hatchback, 4300 on the bus) with
   the gear in its centre.
-- Top centre on the Scrub Loop and in the Test Yard: the timed run (place, clock,
-  penalties, next station, best; see [Timed runs](#timed-runs)). On the coast road near
-  the start and during the run: the clock, the next split and how far, each split's time
-  and difference, the finish's distance in the last 1.5 km, `OFF THE ROUTE` while the car
-  is more than 60 m from it, `RUN ENDED` and why when a run stops on the way, and this
-  car's record (see
-  [The coast road](#the-coast-road-lampare-to-cefalù)).
+- Top centre on the Scrub Loop, in the Test Yard and on the coast road: the timed run
+  (place, the clock as a total, the penalty counts, the next station, the car's best and
+  the record, or how to start; the penalty pop-ups float under it, and on the loop the
+  lap card beside it; the loop's lap list is on the right; see [Timed runs](#timed-runs)).
+  On the coast road near the start and during the run it shows the next split and how
+  far, each split's time and difference, the finish's distance in the last 1.5 km,
+  `OFF THE ROUTE` while the car is more than 60 m from it, `RUN ENDED` and why when a run
+  stops on the way (see [The coast road](#the-coast-road-lampare-to-cefalù)). Nothing
+  sits in the middle of the screen while you drive; the Test Yard's finish card, with the
+  car stopped, may.
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
@@ -991,15 +1118,15 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | shift up / down | K / M, or E / Q |
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
-| restart the timed run (Scrub Loop, Test Yard, coast road) | Y |
+| start a timed run (stopped in the start box) | Y |
+| restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene | G |
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
 | input aids on / off | T |
 | engine 2.0 l / 1.6 l (roadster) | L |
-| 4x4 lever in / out (hatchback 4x4) | X |
+| car's own control: the city car's roof, the hatchback 4x4's lever | X / J |
 | next car | O |
-| sunroof open / closed (city car) | J |
 | engine sound on / off | V |
 | minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
@@ -1040,9 +1167,12 @@ Apple systems and Ctrl elsewhere, so the file means the same everywhere):
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
 "camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
-[...], "screenshot": [...], "four_wheel_drive": [...], "car": [...], "sunroof": [...], "minimap": [...]}`. A file without the section, a missing action or an entry
+[...], "screenshot": [...], "car_control": [...], "start_run": [...], "restart_run": [...],
+"car": [...], "minimap": [...]}`. A file without the section, a missing action or an entry
 that does not make sense (an unknown name, a fixed key, more than two keys) gives that
-action its default keys.
+action its default keys. A file saved before the car's own control was one action carries
+its `"four_wheel_drive"` and `"sunroof"` entries over to `"car_control"` (one key from
+each, none twice; an entry `"car_control"` in the file wins).
 
 ### Gamepad
 
@@ -1141,8 +1271,9 @@ closes the menu. While the help shows, A or B closes it.
 
 Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
 axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
-shift up, shift down, handbrake, reset, camera, restart run (the timed run; unbound
-until you bind it). After **bind**, move the control: for an
+shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
+the car's own control (the roof, the 4x4 lever); the last three are unbound until you
+bind them. After **bind**, move the control: for an
 axis the one that moves most is taken with its rest and full positions (release, press
 fully, release; for steering: centre, turn fully right, back to centre), so pedals that
 rest at either end and inverted axes just work. For a button, the next press is taken.
@@ -1206,12 +1337,14 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   holds the handbrake while touched.
 - **Corner buttons.** Top left MENU (the touch menu, below) and HELP; top right CAM (next
   camera), RESET (reset the car) and PAUSE (pause and replay, as P). On the city car a
-  ROOF button left of the brake opens and closes the sunroof, as J.
+  ROOF button left of the brake opens and closes the sunroof, as X; on the hatchback 4x4 the
+same button says 4x4 and moves the lever.
 - A touch that lands between two controls takes nothing, and sliding into a control later
   does not take it: lift and touch again. A held steering or pedal key wins over
   touch; touch wins over a controller only while a thumb is on the steering half or a
   pedal.
-- While paused only MENU, HELP, CAM, PAUSE and ROOF show and work; RESET comes back when
+- While paused only MENU, HELP, CAM, PAUSE and ROOF show and work (the roof opens and
+  closes while paused; the hatchback 4x4's lever, on the same button, does not); RESET comes back when
   the game runs again (a paused car is not reset). If the system takes a finger (a
   swipe from the edge, a call, the app going to the background) its control lets go at
   once.
@@ -1227,6 +1360,9 @@ It opens on the current car. Its rows:
 
 - **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G.
+- **Start the run**: listed only while a start is possible (stopped in a start box on the
+  Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
+  touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
 - **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
   engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
@@ -1462,8 +1598,10 @@ can open, and the card and the console say so: for a phone, start with `--contro
 With `--control-lan` but no network found (no Wi-Fi or cable at start) it holds
 `127.0.0.1` too, and the card says to check the network connection and restart the game.
 Each address on the card has a **copy** button, and can be selected with the mouse and
-copied with Cmd+C (Ctrl+C on Windows and Linux); a note says whether it was copied.
-Copying does not hide the card: a click anywhere else on it does; driving goes on
+copied with Cmd+C on macOS, Ctrl+C on Windows and Linux (the button's tip names the key);
+a note says whether it was copied. On Linux the copy goes to the Wayland or X11 clipboard
+of the session; with neither the note says it could not copy. Copying does not hide the
+card: a click anywhere else on it does; driving goes on
 underneath with the keyboard, a controller or a wheel. On the console each address stands
 alone on its line: most terminals open it with Cmd-click or Ctrl-click, and a double or
 triple click selects it whole. The addresses stay at the top of the setup drawer's
@@ -1642,7 +1780,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
-| driver's name (`driver.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| driver's name for every timed run: the last one given to **Who's driving?** or the Records tab (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 
