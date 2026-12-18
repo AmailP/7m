@@ -179,22 +179,34 @@ pub fn verdict(car_before: &Best, record_before: Option<&(String, Best)>, f: &Fi
     if f.skipped > 0 {
         return Verdict::NoTime { skipped: f.skipped };
     }
-    let total = f.total();
+    // Compared at the precision the clock shows (tenths, as `clock_text` rounds them):
+    // what the player reads and the verdict agree, so a run that reads the same as the
+    // best is a tie, not a new best or a record.
+    let total = tenths(f.total());
     // A record row without a total is no record.
-    let record = record_before.and_then(|r| r.1.total.map(|t| (r, t)));
-    match (record, car_before.total) {
+    let record = record_before.and_then(|r| r.1.total.map(|t| (r, tenths(t))));
+    let gain = |old: i64| (old - total) as f64 / 10.0;
+    match (record, car_before.total.map(tenths)) {
         (Some((r, t)), _) if total < t => Verdict::NewRecord {
-            gain: Some(t - total),
+            gain: Some(gain(t)),
             old: Some(r.clone()),
         },
         (None, _) => Verdict::FirstTime { new_record: true },
         (_, None) => Verdict::FirstTime { new_record: false },
         (_, Some(b)) if total < b => Verdict::NewBest {
-            gain: b - total,
+            gain: gain(b),
             old: car_before.clone(),
         },
-        (_, Some(b)) => Verdict::Off { by: total - b },
+        (_, Some(b)) => Verdict::Off {
+            by: (total - b) as f64 / 10.0,
+        },
     }
+}
+
+/// A time in tenths of a second, rounded as the clock text prints it.
+fn tenths(t: f64) -> i64 {
+    // (the same formatting `clock_text` uses, so the two cannot disagree)
+    (format!("{:.1}", t.max(0.0)).parse::<f64>().unwrap_or(0.0) * 10.0).round() as i64
 }
 
 /// How a card line is set.
@@ -810,6 +822,59 @@ mod tests {
             verdict(&Best::default(), Some(&rec), &f),
             Verdict::FirstTime { new_record: false }
         );
+    }
+
+    #[test]
+    fn the_verdict_compares_what_the_clock_shows() {
+        let car = best(107.3, "Anna", "2026-12-17");
+        let rec = (
+            "hatchback-4x4".to_string(),
+            best(99.0, "Anna", "2026-12-12"),
+        );
+        let clean = Counts::default();
+        let v = |t: f64| verdict(&car, Some(&rec), &finish(t, clean, 0));
+        // 0.04 s faster than the car's best: the clock reads 1:47.3 both times, a tie.
+        assert_eq!(clock_text(107.26), clock_text(107.3));
+        assert_eq!(v(107.26), Verdict::Off { by: 0.0 });
+        assert_eq!(
+            texts(&finish_card(
+                Place::Yard,
+                "city-car",
+                &finish(107.26, clean, 0),
+                &v(107.26),
+                &car,
+                Some(&rec)
+            ))
+            .iter()
+            .any(|t| t.0 == "+0.0 s off the car best"),
+            true
+        );
+        // 0.04 s slower: the same tie.
+        assert_eq!(v(107.34), Verdict::Off { by: 0.0 });
+        // A full tenth faster is a new best, shown with a minus.
+        match v(107.2) {
+            Verdict::NewBest { gain, .. } => assert!((gain - 0.1).abs() < 1e-9),
+            o => panic!("{o:?}"),
+        }
+        assert_eq!(signed_s(-0.1), "−0.1 s");
+        // The record: 0.04 faster shows the same clock, so no record; a tenth faster is one.
+        let car_slow = best(120.0, "Anna", "2026-12-17");
+        let r = |t: f64| verdict(&car_slow, Some(&rec), &finish(t, clean, 0));
+        assert!(matches!(r(98.96), Verdict::NewBest { .. }));
+        match r(98.9) {
+            Verdict::NewRecord { gain: Some(g), .. } => assert!((g - 0.1).abs() < 1e-9),
+            o => panic!("{o:?}"),
+        }
+        // A tie with the record at display precision, without a car best: first time, no record.
+        assert_eq!(
+            verdict(&Best::default(), Some(&rec), &finish(98.96, clean, 0)),
+            Verdict::FirstTime { new_record: false }
+        );
+        // Slower by a hair over a tenth shows its sign.
+        match v(107.45) {
+            Verdict::Off { by } => assert!((by - 0.1).abs() < 1e-9 || (by - 0.2).abs() < 1e-9),
+            o => panic!("{o:?}"),
+        }
     }
 
     #[test]
