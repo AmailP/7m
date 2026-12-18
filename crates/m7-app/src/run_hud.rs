@@ -890,7 +890,7 @@ fn run_hud_ui(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::courses::Penalty;
+    use crate::courses::{Penalty, Place};
 
     /// A replay hides the run HUD; the name prompt's own pause does not.
     #[test]
@@ -941,7 +941,7 @@ mod tests {
             skipped: 0,
             splits: vec![],
         };
-        let mut c = results::lap_card(&lap, results::LapTag::None);
+        let mut c = results::lap_card(Place::Circuit, &lap, results::LapTag::None);
         c[0].left = text.to_string();
         c
     }
@@ -1370,14 +1370,22 @@ mod tests {
             skipped: 0,
             splits: vec![],
         };
-        let lines = results::lap_card(&lap, results::LapTag::Record { gain: Some(12.3) });
+        let lines = results::lap_card(
+            crate::courses::Place::Circuit,
+            &lap,
+            results::LapTag::Record { gain: Some(12.3) },
+        );
         let b = card_block(&ctx, &lines, 100.0, LAP_CARD_W, 1.0);
         tidy(&b, "lap card");
         // A prize rings the card in gold, from the line that says so; no time does not.
         let ringed = |b: &Block| b.items.iter().any(|i| matches!(i, Item::Ring(..)));
         assert!(ringed(&b));
         assert!(!ringed(&card_block(&ctx, &lines, 0.1, LAP_CARD_W, 1.0)));
-        let none = results::lap_card(&lap, results::LapTag::NoTime { skipped: 1 });
+        let none = results::lap_card(
+            crate::courses::Place::Circuit,
+            &lap,
+            results::LapTag::NoTime { skipped: 1 },
+        );
         assert!(!ringed(&card_block(&ctx, &none, 100.0, LAP_CARD_W, 1.0)));
         // The lap list: one star, a lap with no time, the pinned best ruled off.
         let list = [
@@ -1431,7 +1439,13 @@ mod tests {
                 skipped: 0,
                 splits: vec![],
             };
-            card_block(&ctx, &results::lap_card(&l, tag), 100.0, LAP_CARD_W, 1.0)
+            card_block(
+                &ctx,
+                &results::lap_card(Place::Circuit, &l, tag),
+                100.0,
+                LAP_CARD_W,
+                1.0,
+            )
         };
         let laps = [
             lap(Counts::default(), results::LapTag::VisitBest { gain: 0.7 }),

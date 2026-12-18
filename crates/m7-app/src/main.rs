@@ -10,6 +10,7 @@ mod bench;
 mod camera;
 mod car_view;
 mod cars;
+mod challenges;
 mod circuit;
 mod circuit_view;
 mod city_cabin;
