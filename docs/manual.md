@@ -695,6 +695,19 @@ clock, the penalties so far and the next station or challenge.
   box overshot; the hill start's line run over) is a 10 s penalty, and the time stands.
 - **Times** are taken where the car crosses a line, leaves the start box or comes to
   rest, not at the frame that sees it.
+- **Finding the start**: a soft column of gold light stands over each place's start box,
+  with a gold START board on the left of the box's far edge, and the minimap shows a
+  gold dot there. Stop in the box and the light lifts over the car and pulses. Both go
+  away once a run is started and come back after it.
+- **Start and finish lines** are painted chequered: in the Test Yard the start box's far
+  edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop
+  the one line between the posts.
+- **The cones come with the run.** The Scrub Loop's and the Test Yard's cones are not
+  there until a run is started: then they rise out of the ground over a second, and
+  only then is the run armed (drive off earlier and the start is void). After the
+  finish, knocked cones lie where they fell for as long as you stay in the place; drive
+  out of it, or start again, and they go and are put back. The restart puts them back
+  at once. The lot's training cones are always there.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
   as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller

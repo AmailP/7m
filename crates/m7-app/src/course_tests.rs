@@ -151,6 +151,9 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
         pos(&sim)
     );
     assert!(course_run::arm(&mut r, Some("Test".into())));
+    // (The cones come out before the run is armed: `CONE_FADE_S`.)
+    stop(&mut sim, &mut r, crate::courses::CONE_FADE_S + 0.1);
+    assert_eq!(phase(&r).map(|p| p.1), Some(Phase::Armed), "{kind:?} armed");
     let ok = follow(&mut sim, &mut r, &[[mx, mz + 8.0]], 6.0, 40.0);
     assert!(ok, "{kind:?} onto the circuit at {:?}", pos(&sim));
     let circuit = phase(&r);
@@ -179,6 +182,9 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
         pos(&sim)
     );
     assert!(course_run::arm(&mut r, Some("Test".into())));
+    // (The cones come out before the run is armed: `CONE_FADE_S`.)
+    stop(&mut sim, &mut r, crate::courses::CONE_FADE_S + 0.1);
+    assert_eq!(phase(&r).map(|p| p.1), Some(Phase::Armed), "{kind:?} armed");
     let ok = follow(&mut sim, &mut r, &[[xg, b[3] + 6.0]], 4.0, 20.0);
     assert!(ok, "{kind:?} out of the box");
     [circuit, phase(&r)]

@@ -37,6 +37,9 @@ use std::f64::consts::TAU;
 
 /// Penalty per cone knocked over [s] (design choice).
 pub const CONE_S: f64 = 2.0;
+/// How long a challenge's cones take to come out when its run is started, and to go when
+/// it is left [s] (a design choice: long enough to see, short enough not to wait for).
+pub const CONE_FADE_S: f64 = 1.0;
 /// Penalty per gate or challenge missed [s] (design choice).
 pub const MISSED_S: f64 = 10.0;
 /// Penalty for running the nose over the stop box's far line, or stopping a little over
@@ -255,7 +258,8 @@ pub fn courses(lot_cones: usize) -> Vec<Course> {
 pub enum Phase {
     /// In the place, not started (not standing in the start box).
     Idle,
-    /// Standing still in the start box: the start may be pressed (`Run::arm`).
+    /// Standing still in the start box: the start may be pressed (`Run::arm`). Stays
+    /// so after the start while the place's cones come out (`Run::arming`).
     Ready,
     /// Started from the box, under a driver's name: the clock starts on leaving the box
     /// (the yard) or crossing the line (the loop).
@@ -361,6 +365,10 @@ pub struct Run {
     pub phase: Phase,
     /// Who started it (from arming on; kept across the loop's laps).
     pub entrant: Option<Entrant>,
+    /// The start was pressed at this time [s] and the place's cones are coming out: the
+    /// run, still `Ready`, becomes `Armed` `CONE_FADE_S` later (`update`), if the car has
+    /// not left the box meanwhile.
+    pub arming: Option<f64>,
     pub t0: f64,
     pub now: f64,
     /// The next step.
@@ -467,6 +475,7 @@ impl Run {
         Run {
             phase: Phase::Idle,
             entrant: None,
+            arming: None,
             t0: 0.0,
             now: 0.0,
             step: 0,
@@ -488,21 +497,28 @@ impl Run {
         }
     }
 
-    /// A new run already armed (the restart key, after a run with an entrant).
+    /// A new run already armed, its cones out at once (the restart key, after a run
+    /// with an entrant).
     pub fn armed(course: &Course, e: Entrant) -> Run {
         let mut r = Run::new(course);
         r.set_armed(e);
         r
     }
 
-    /// The start pressed: in `Ready` or `Armed`, armed under `e` (a new name replaces the
-    /// one before); otherwise false and nothing changes.
+    /// The start pressed, under `e` (a new name replaces the one before). In `Ready` the
+    /// cones begin to come out (`arming`) and the run is armed `CONE_FADE_S` later, in
+    /// `update`; pressed again meanwhile, or in `Armed`, only the name changes. Otherwise
+    /// false and nothing changes.
     #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
     pub fn arm(&mut self, e: Entrant) -> bool {
-        if !matches!(self.phase, Phase::Ready | Phase::Armed) {
-            return false;
+        match self.phase {
+            Phase::Ready => {
+                self.arming.get_or_insert(self.now);
+            }
+            Phase::Armed => {}
+            _ => return false,
         }
-        self.set_armed(e);
+        self.entrant = Some(e);
         true
     }
 
@@ -510,6 +526,7 @@ impl Run {
     fn set_armed(&mut self, e: Entrant) {
         self.phase = Phase::Armed;
         self.entrant = Some(e);
+        self.arming = None;
     }
 
     /// The car's speed at the last observation [m/s] (none yet: infinite).
@@ -661,9 +678,17 @@ impl Run {
                 return ev;
             }
             (_, Phase::Ready) => {
-                // Out of the box without the start: back to idle.
                 if !in_box(sb, o.pos) {
+                    // Out of the box without the start: back to idle. Out of it while
+                    // the cones were coming out: the start is void, nobody's run.
                     self.phase = Phase::Idle;
+                    if self.arming.take().is_some() {
+                        self.entrant = None;
+                    }
+                } else if self.arming.is_some_and(|t| o.t - t >= CONE_FADE_S) {
+                    // The cones are out: armed.
+                    let e = self.entrant.clone().unwrap_or_default();
+                    self.set_armed(e);
                 }
                 return ev;
             }
@@ -1209,6 +1234,8 @@ mod tests {
         d.wait(0.5);
         assert_eq!(d.run.phase, Phase::Ready);
         assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT); // (the cones come out: armed)
+        assert_eq!(d.run.phase, Phase::Armed);
         // Out of the box: the clock starts.
         d.go([x0, 80.0], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1474,7 +1501,14 @@ mod tests {
         assert!(d.run.arm(Entrant {
             name: Some("Anna".into())
         }));
+        // The cones come out first: armed `CONE_FADE_S` after the start, not before.
+        assert_eq!(d.run.phase, Phase::Ready);
+        assert_eq!(d.run.arming, Some(d.t));
+        d.wait(CONE_FADE_S - 2.0 * DT);
+        assert_eq!(d.run.phase, Phase::Ready);
+        d.wait(3.0 * DT);
         assert_eq!(d.run.phase, Phase::Armed);
+        assert_eq!(d.run.arming, None);
         // Armed again (a new name): still armed, the new name kept.
         assert!(d.run.arm(Entrant {
             name: Some("Ben".into())
@@ -1525,6 +1559,20 @@ mod tests {
         assert_eq!(d.run.phase, Phase::Ready);
         assert!(d.run.arm(Entrant::default()));
         d.wait(0.5);
+        assert_eq!(d.run.phase, Phase::Ready, "the cones still coming out");
+        // Off out of the box before they are out: the start is void, nothing is timed.
+        d.go([x0, b[3] + 4.0], false);
+        assert_eq!(d.run.phase, Phase::Idle);
+        assert_eq!((d.run.arming, d.run.entrant.clone()), (None, None));
+        assert!(!d.events.contains(&Event::Started));
+        d.wait(2.0 * CONE_FADE_S);
+        assert_eq!(d.run.phase, Phase::Idle, "and it does not arm later");
+        // Back in, started, the fade waited for: armed, and out of the box starts the
+        // clock.
+        d.go([x0, 69.0], true);
+        d.wait(0.5);
+        assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT);
         assert_eq!(d.run.phase, Phase::Armed, "armed, still in the box");
         d.go([x0, b[3] + 4.0], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1559,6 +1607,8 @@ mod tests {
         d.wait(0.5);
         assert_eq!(d.run.phase, Phase::Ready);
         assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT); // (the cones come out: armed)
+        assert_eq!(d.run.phase, Phase::Armed);
         let t_go = d.t;
         d.go([x0, 73.6], false);
         assert_eq!(d.run.phase, Phase::Running);
@@ -1921,6 +1971,8 @@ mod tests {
         let mut d = Drive::new(&course, [x0, 69.0], [0.0, 1.0]);
         d.wait(0.5);
         assert!(d.run.arm(Entrant::default()));
+        d.wait(CONE_FADE_S + DT); // (the cones come out: armed)
+        assert_eq!(d.run.phase, Phase::Armed);
         d.go([x0, 80.0], false);
         assert_eq!(d.run.phase, Phase::Running);
         // Straight to the bays, past every challenge.

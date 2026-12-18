@@ -1,11 +1,13 @@
 //! The timed run on the circuit and in the yard, on the Bevy side: watches the car after
 //! each physics step (`courses::Run`), shows the readout in the HUD's top bar, keeps the
 //! best times (`courses::Bests`, saved in game runs only), arms a run from its start box
-//! (`start_pressed`, `arm`), and restarts a run on its key.
+//! (`start_pressed`, `arm`), restarts a run on its key, and has each place's cones out
+//! only for a run that was started (`cones_out`).
 //!
 //! Held outside the physics: it reads the car and the cones and never writes them, except
 //! on the restart key (which puts the car at the run's start and stands the cones up, as
-//! the back-to-start key does). The clock is sim time, so it holds still while paused or
+//! the back-to-start key does), at a lap's or run's start (the cones up again) and when
+//! a place's cones come out or go (`sync_cones`). The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 
 use crate::courses::{self, Course, Entrant, Event, Obs, Phase, Place, Run};
@@ -35,6 +37,8 @@ impl Plugin for CourseRunPlugin {
             cones: Vec::new(),
             note: None,
             last_name: None,
+            shown: Vec::new(),
+            now: 0.0,
         })
         .init_resource::<RestartAsk>()
         .add_systems(
@@ -69,6 +73,22 @@ pub struct Runs {
     /// is armed with no name).
     #[cfg_attr(not(test), allow(dead_code))] // (the start prompt's, to come)
     pub last_name: Option<String>,
+    /// Per course: whether its cones are out (`sync_cones`).
+    shown: Vec<ConesShown>,
+    /// Sim time at the last step [s] (the fades are read against it).
+    now: f64,
+}
+
+/// A place's challenge cones, as `sync_cones` last left them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ConesShown {
+    /// Not there: not drawn, not stepped, not touched.
+    Away,
+    /// Out since this time [s], coming out for the first `CONE_FADE_S` (the restart's:
+    /// out at once, since ever).
+    Out(f64),
+    /// Going since this time [s], for `CONE_FADE_S`: drawn as they lie, out of reach.
+    Going(f64),
 }
 
 #[cfg(test)]
@@ -85,6 +105,8 @@ impl Runs {
             cones: Vec::new(),
             note: None,
             last_name: None,
+            shown: Vec::new(),
+            now: 0.0,
         }
     }
 }
@@ -114,19 +136,20 @@ pub fn observe(sim: &crate::sim::Sim) -> Obs {
 }
 
 /// The course's cones as the run sees them, into `out`: moved from the spot [m], axis up
-/// component.
+/// component (a cone that is not out: on its spot, upright).
 pub fn cone_states(sim: &crate::sim::Sim, c: &Course, out: &mut Vec<(f64, f64)>) {
     out.clear();
-    out.extend(c.cones.iter().enumerate().map(
-        |(k, spot)| match sim.cones.get(c.cone_offset + k) {
+    out.extend(c.cones.iter().enumerate().map(|(k, spot)| {
+        let i = c.cone_offset + k;
+        match sim.cones.get(i).filter(|_| sim.cones_out[i]) {
             Some(cone) => {
                 let moved = (cone.x.x - spot[0]).hypot(cone.x.z - spot[1]);
                 let up = (cone.q * m7_physics::nalgebra::Vector3::y()).y;
                 (moved, up)
             }
             None => (0.0, 1.0),
-        },
-    ));
+        }
+    }));
 }
 
 /// How long the car may be out of its place (in the lot, or between places) before its
@@ -177,6 +200,74 @@ pub fn follow(
     }
 }
 
+/// Whether a place's challenge cones are out, and how far they have faded in (0..1: 1
+/// out and standing in full; falling again while they go). `None`: not there.
+pub fn cones_out(runs: &Runs, place: Place) -> Option<f64> {
+    let k = runs.courses.iter().position(|c| c.place == place)?;
+    let part = |since: f64| ((runs.now - since) / courses::CONE_FADE_S).clamp(0.0, 1.0);
+    match *runs.shown.get(k)? {
+        ConesShown::Away => None,
+        ConesShown::Out(t) => Some(part(t)),
+        ConesShown::Going(t) => Some(1.0 - part(t)),
+    }
+}
+
+/// A place's start marker (the light over its start box and the board beside it): how
+/// much of it shows (0..1) and whether it pulses. It shows while no run is under way
+/// there, pulses with the car stopped in the box, goes as the cones come out after the
+/// start, and is back after the finish.
+pub fn start_marker(runs: &Runs, place: Place) -> (f64, bool) {
+    let run = runs
+        .run
+        .as_ref()
+        .filter(|(k, _)| runs.courses[*k].place == place)
+        .map(|r| &r.1);
+    match run.map(|r| (r.phase, r.arming)) {
+        None | Some((Phase::Idle | Phase::Done, _)) => (1.0, false),
+        Some((Phase::Ready, None)) => (1.0, true),
+        Some((Phase::Ready, Some(t))) => (
+            1.0 - ((runs.now - t) / courses::CONE_FADE_S).clamp(0.0, 1.0),
+            false,
+        ),
+        Some((Phase::Armed | Phase::Running, _)) => (0.0, false),
+    }
+}
+
+/// Brings each place's cones out or takes them away, after a step. They come out, fresh
+/// on their spots, when the start is pressed (`Run::arming`), and stay while the run
+/// that was started goes on, and after its finish for as long as the car is in the
+/// place; then (the car out of the place's bounds, or the run ended: a teleport, a new
+/// car, too long away) they go over `CONE_FADE_S`, out of reach from its beginning, and
+/// are put back on their spots at its end. A new start with cones still lying from the
+/// run before puts them back at once and brings them out afresh.
+fn sync_cones(runs: &mut Runs, sim: &mut crate::sim::Sim, pos: [f64; 2]) {
+    runs.shown.resize(runs.courses.len(), ConesShown::Away);
+    for (k, c) in runs.courses.iter().enumerate() {
+        let range = c.cone_offset..c.cone_offset + c.cones.len();
+        let run = runs.run.as_ref().filter(|r| r.0 == k).map(|r| &r.1);
+        let keep = run.is_some_and(|r| {
+            r.entrant.is_some()
+                && (c.holds(pos) || matches!(r.phase, Phase::Armed | Phase::Running))
+        });
+        let shown = &mut runs.shown[k];
+        match (*shown, run.and_then(|r| r.arming)) {
+            (s, Some(t)) if s != ConesShown::Out(t) => {
+                sim.set_cones_out(range, true);
+                *shown = ConesShown::Out(t);
+            }
+            (ConesShown::Out(_), None) if !keep => {
+                sim.set_cones_out(range, false);
+                *shown = ConesShown::Going(runs.now);
+            }
+            (ConesShown::Going(t), None) if runs.now - t >= courses::CONE_FADE_S => {
+                sim.reset_cones_in(range, [f64::INFINITY; 2], 0.0);
+                *shown = ConesShown::Away;
+            }
+            _ => {}
+        }
+    }
+}
+
 fn new_run(runs: &Runs, k: usize) -> Option<(usize, Run)> {
     Some((k, Run::new(&runs.courses[k])))
 }
@@ -209,7 +300,9 @@ pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
 /// One update after the physics (or a restart): pure apart from the resource.
 pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     if sim.road.is_some() {
+        // (No cones on a road; back in the lot only its own are out: `Sim::reset_cones`.)
         runs.run = None;
+        runs.shown.clear();
         return;
     }
     if runs.courses.is_empty() {
@@ -217,6 +310,7 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     }
     let o = observe(sim);
     if restart {
+        runs.now = o.t;
         let k = runs
             .run
             .as_ref()
@@ -235,6 +329,18 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
             runs.note = None;
             runs.last_tick = None;
             runs.out_since = None;
+            // The cones back at once, no fade: out and standing for a run armed again,
+            // away for one nobody started. (The other place's go as for any run left.)
+            let c = &runs.courses[k];
+            let armed = runs.run.as_ref().is_some_and(|r| r.1.phase == Phase::Armed);
+            sim.set_cones_out(c.cone_offset..c.cone_offset + c.cones.len(), armed);
+            runs.shown.resize(runs.courses.len(), ConesShown::Away);
+            runs.shown[k] = if armed {
+                ConesShown::Out(f64::NEG_INFINITY)
+            } else {
+                ConesShown::Away
+            };
+            sync_cones(runs, sim, o.pos);
         }
         return;
     }
@@ -248,6 +354,13 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
         .last_tick
         .is_some_and(|l| l.1 != key.1 || l.2 != key.2 || l.3 != key.3);
     runs.last_tick = Some(key);
+    runs.now = o.t;
+    advance(runs, sim, o, jumped);
+    sync_cones(runs, sim, o.pos);
+}
+
+/// The run followed and updated for one observation (`step`).
+fn advance(runs: &mut Runs, sim: &mut crate::sim::Sim, o: Obs, jumped: bool) {
     let here = runs.courses.iter().position(|c| c.holds(o.pos));
     let now = runs.run.as_ref().map(|r| r.0);
     let busy = runs
@@ -339,6 +452,21 @@ fn update_runs(
 ) {
     let restart = std::mem::take(&mut ask.0) && !flags.paused && !flags.frozen;
     step(&mut runs, &mut sim.0, restart);
+    // For pictures (`M7_ARM_AT`): the start pressed by itself, under no name.
+    if arm_at().is_some_and(|t| sim.0.ticks as f64 * crate::sim::DT >= t) {
+        let waiting = |r: &(usize, Run)| r.1.phase == Phase::Ready && r.1.arming.is_none();
+        if runs.run.as_ref().is_some_and(waiting) {
+            arm(&mut runs, None);
+        }
+    }
+}
+
+/// `M7_ARM_AT=S` (for pictures of a run armed, until the start has its key): from `S`
+/// seconds of sim time on, a run standing ready in its start box is started under no
+/// name, as the start prompt will. Unset: nothing.
+fn arm_at() -> Option<f64> {
+    static AT: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| std::env::var("M7_ARM_AT").ok()?.trim().parse().ok())
 }
 
 /// The readout's lines: place, clock and penalties, the next station, best and furthest.
@@ -356,6 +484,8 @@ pub fn readout(runs: &Runs, car: &str) -> Option<String> {
             Place::Yard => "stop in the start box".to_string(),
         },
         // (The start key comes with the input's start action.)
+        // (While the cones come out after the start: wait for them.)
+        Phase::Ready if run.arming.is_some() => "get set".to_string(),
         Phase::Ready => "press start".to_string(),
         Phase::Armed => match c.place {
             Place::Circuit => "cross the line to start".to_string(),
@@ -615,8 +745,11 @@ mod tests {
             "ready in the box"
         );
         assert_eq!(start_pressed(&r), Some(Place::Yard));
-        // Armed: asked again (a new name).
+        // Started, the cones coming out: asked again (a new name); and armed.
         assert!(arm(&mut r, None));
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
+        assert_eq!(start_pressed(&r), Some(Place::Yard));
+        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
         assert_eq!(start_pressed(&r), Some(Place::Yard));
         // Rolling in the box (3 m/s): not asked, and the run as it was.
@@ -741,5 +874,325 @@ mod tests {
             assert_ne!(run.phase, Phase::Running, "{at}: the run ended");
             assert_eq!(run.penalties(), 0.0, "{at}: a fresh run");
         }
+    }
+
+    /// The indices of `place`'s cones in the sim's list.
+    fn cone_range(r: &Runs, place: Place) -> std::ops::Range<usize> {
+        let c = r.courses.iter().find(|c| c.place == place).unwrap();
+        c.cone_offset..c.cone_offset + c.cones.len()
+    }
+
+    /// Ticks and steps for `s` seconds of sim time.
+    fn run_for(r: &mut Runs, sim: &mut crate::sim::Sim, s: f64) {
+        for _ in 0..(s / crate::sim::DT).round() as usize {
+            sim.tick(&Default::default());
+            step(r, sim, false);
+        }
+    }
+
+    /// Carries the car to (x, z) as it stands (no teleport: the run goes on).
+    fn carry(sim: &mut crate::sim::Sim, x: f64, z: f64) {
+        let pose = sim.car.chassis_pose();
+        let o = m7_physics::nalgebra::Vector3::new(x, pose.translation.y, z);
+        sim.car.set_pose(o, pose.rotation);
+    }
+
+    /// In the yard's start box, stopped, the start pressed under a name, the fade over:
+    /// armed.
+    fn armed_in_the_yard() -> (crate::sim::Sim, Runs) {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        assert!(arm(&mut r, Some("Anna".into())));
+        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        (sim, r)
+    }
+
+    /// Goal 13: a challenge's cones are not there until its run is armed; the start
+    /// brings them out over `CONE_FADE_S`, and only then is the run armed.
+    #[test]
+    fn challenge_cones_wait_for_the_run() {
+        use courses::CONE_FADE_S;
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let y = crate::test_yard::TestYard::shared();
+        let (p, yaw) = y.start("yard").unwrap();
+        sim.teleport(p, yaw);
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        let (yard, lp) = (cone_range(&r, Place::Yard), cone_range(&r, Place::Circuit));
+        assert!(!yard.is_empty() && !lp.is_empty());
+        let none_out = |sim: &crate::sim::Sim, r: &Runs| {
+            cones_out(r, Place::Yard).is_none()
+                && cones_out(r, Place::Circuit).is_none()
+                && yard.clone().chain(lp.clone()).all(|i| !sim.cones_out[i])
+        };
+        // Idle, then ready in the box: no challenge cone is out.
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
+        assert!(none_out(&sim, &r), "idle");
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        assert!(none_out(&sim, &r), "ready");
+        // The start: the fade begins, the yard's cones are there to touch, the run is
+        // not armed yet.
+        assert!(arm(&mut r, Some("Anna".into())));
+        sim.tick(&Default::default());
+        step(&mut r, &mut sim, false);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
+        let f = cones_out(&r, Place::Yard).expect("fading in");
+        assert!(f < 0.05, "just begun: {f}");
+        assert!(yard.clone().all(|i| sim.cones_out[i]));
+        assert_eq!(cones_out(&r, Place::Circuit), None, "the loop's stay away");
+        assert!(lp.clone().all(|i| !sim.cones_out[i]));
+        // Half way: still not armed.
+        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S);
+        let f = cones_out(&r, Place::Yard).unwrap();
+        assert!((f - 0.5).abs() < 0.05, "half way: {f}");
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
+        // The start pressed again meanwhile (a new name) does not begin the fade again.
+        assert!(arm(&mut r, Some("Ben".into())));
+        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S - 0.02);
+        assert_eq!(
+            r.run.as_ref().unwrap().1.phase,
+            Phase::Ready,
+            "armed only after the whole fade"
+        );
+        run_for(&mut r, &mut sim, 0.05);
+        let run = &r.run.as_ref().unwrap().1;
+        assert_eq!(run.phase, Phase::Armed);
+        assert_eq!(
+            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
+            Some("Ben")
+        );
+        assert_eq!(cones_out(&r, Place::Yard), Some(1.0));
+        // No challenge cone stands in or by a start box (one rising under a car).
+        for c in &r.courses {
+            let b = c.start_box;
+            for k in &c.cones {
+                assert!(
+                    k[0] < b[0] - 2.0
+                        || k[0] > b[1] + 2.0
+                        || k[1] < b[2] - 2.0
+                        || k[1] > b[3] + 2.0,
+                    "{:?}: cone {k:?} by the box {b:?}",
+                    c.place
+                );
+            }
+        }
+    }
+
+    /// Goal 13: with no run armed a car driven over a yard cone's spot meets nothing:
+    /// it moves exactly as in a world without cones, and the cone is as it was.
+    #[test]
+    fn a_cone_not_out_is_not_touched() {
+        let n_loop = crate::circuit::Circuit::shared().cones.len();
+        let start = |cones: bool| {
+            let mut sim = crate::sim::Sim::new();
+            let i = sim.layout.lot_cones + n_loop; // the slalom's first
+            let spot = sim.layout.cones[i];
+            if !cones {
+                sim.cones.clear();
+            }
+            let south = crate::test_yard::yaw_of(0.0, 1.0);
+            sim.teleport([spot[0], spot[1] - 6.0], south);
+            let v = m7_physics::nalgebra::Vector3::new(8.0, 0.0, 0.0);
+            sim.car
+                .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
+            (sim, i, spot)
+        };
+        let ((mut sim, i, spot), (mut twin, ..)) = (start(true), start(false));
+        let (mut r, mut rt) = (runs(), runs());
+        let before = sim.cones[i].clone();
+        let input = crate::shaping::RawInput {
+            clutch: 1.0,
+            ..Default::default()
+        };
+        let mut nearest = f64::MAX;
+        for _ in 0..1500 {
+            sim.tick(&input);
+            twin.tick(&input);
+            step(&mut r, &mut sim, false);
+            step(&mut rt, &mut twin, false);
+            assert_eq!(sim.car.state(), twin.car.state());
+            let t = sim.car.chassis_pose().translation;
+            nearest = nearest.min((t.x - spot[0]).hypot(t.z - spot[1]));
+        }
+        assert!(nearest < 0.2, "the car went over the spot: {nearest:.2} m");
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
+        let c = &sim.cones[i];
+        assert!(!c.hit && c.x == before.x && c.q == before.q);
+        assert!(!sim.cones_out[i]);
+    }
+
+    /// Goal 13: after the finish the knocked cones lie where they fell while the driver
+    /// stays in the place; out of its bounds they fade out and are put back; a new start
+    /// brings them out again, standing.
+    #[test]
+    fn knocked_cones_stay_until_you_leave() {
+        use courses::CONE_FADE_S;
+        let (mut sim, mut r) = armed_in_the_yard();
+        let yard = cone_range(&r, Place::Yard);
+        let i = yard.start;
+        let spot = sim.layout.cones[i];
+        // Finished somewhere in the yard, a cone knocked 1 m off its spot.
+        let (p2, _) = crate::test_yard::TestYard::shared()
+            .start("yard-slalom")
+            .unwrap();
+        carry(&mut sim, p2[0], p2[1]);
+        r.run.as_mut().unwrap().1.phase = Phase::Done;
+        sim.cones[i].x.x += 1.0;
+        run_for(&mut r, &mut sim, 3.0);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
+        assert_eq!(cones_out(&r, Place::Yard), Some(1.0), "still out");
+        assert!(yard.clone().all(|k| sim.cones_out[k]));
+        assert!(
+            (sim.cones[i].x.x - spot[0] - 1.0).abs() < 0.05,
+            "where it fell"
+        );
+        // Out of the yard's bounds (into the lot): they fade out, at once out of reach.
+        assert!(!r.courses.iter().any(|c| c.holds([95.0, 40.0])));
+        carry(&mut sim, 95.0, 40.0);
+        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S);
+        let f = cones_out(&r, Place::Yard).expect("fading out");
+        assert!((f - 0.5).abs() < 0.05, "half gone: {f}");
+        assert!(yard.clone().all(|k| !sim.cones_out[k]));
+        assert!(
+            (sim.cones[i].x.x - spot[0] - 1.0).abs() < 0.05,
+            "fading where it fell"
+        );
+        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S + 0.01);
+        assert_eq!(cones_out(&r, Place::Yard), None, "gone");
+        assert!(
+            (sim.cones[i].x.x - spot[0]).abs() < 1e-9 && (sim.cones[i].x.z - spot[1]).abs() < 1e-9,
+            "put back"
+        );
+        // Finished and staying in the yard, then a new start from the box: the cones
+        // that fell are put back and come out afresh.
+        let (mut sim, mut r) = armed_in_the_yard();
+        r.run.as_mut().unwrap().1.phase = Phase::Done;
+        sim.cones[i].x.x += 1.0;
+        run_for(&mut r, &mut sim, 0.5);
+        // (Standing in the box: ready for a new start; the cones still lie.)
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
+        assert_eq!(cones_out(&r, Place::Yard), Some(1.0));
+        assert!((sim.cones[i].x.x - spot[0] - 1.0).abs() < 0.05);
+        assert!(arm(&mut r, None));
+        run_for(&mut r, &mut sim, 0.1);
+        let f = cones_out(&r, Place::Yard).unwrap();
+        assert!(f > 0.05 && f < 0.2, "rising again: {f}");
+        assert!((sim.cones[i].x.x - spot[0]).abs() < 1e-9, "standing");
+        assert!(sim.cones_out[i]);
+    }
+
+    /// Goal 13: the restart key puts the cones back at once: standing and out with the
+    /// run armed again (no fade), gone at once for a run nobody started.
+    #[test]
+    fn restart_puts_cones_back_at_once() {
+        let (mut sim, mut r) = armed_in_the_yard();
+        let yard = cone_range(&r, Place::Yard);
+        let i = yard.start + 2;
+        let spot = sim.layout.cones[i];
+        r.run.as_mut().unwrap().1.phase = Phase::Running;
+        sim.cones[i].x.x += 1.0;
+        sim.cones[i].x.y += 0.3;
+        step(&mut r, &mut sim, true);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        assert_eq!(cones_out(&r, Place::Yard), Some(1.0), "out at once");
+        assert!(yard.clone().all(|k| sim.cones_out[k]));
+        let fresh = crate::cones::Cone::on_spot(spot, sim.terrain.as_ref());
+        assert!(sim.cones[i].x == fresh.x && sim.cones[i].q == fresh.q);
+        // The same again a moment later: nothing fades.
+        run_for(&mut r, &mut sim, 0.2);
+        assert_eq!(cones_out(&r, Place::Yard), Some(1.0));
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        // A run nobody started (no entrant): the restart leaves no cones out.
+        r.run.as_mut().unwrap().1.entrant = None;
+        sim.cones[i].x.x += 1.0;
+        step(&mut r, &mut sim, true);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
+        assert_eq!(cones_out(&r, Place::Yard), None, "gone at once");
+        assert!(yard.clone().all(|k| !sim.cones_out[k]));
+        assert!(sim.cones[i].x == fresh.x, "and back on its spot");
+    }
+
+    /// Goal 13: the lot's training cones are out whatever the runs do, and only cones
+    /// that are out are stepped.
+    #[test]
+    fn lot_cones_are_always_out() {
+        let lot_out = |sim: &crate::sim::Sim| {
+            let n = sim.layout.lot_cones;
+            n > 0 && sim.cones_out.len() == sim.cones.len() && sim.cones_out[..n].iter().all(|o| *o)
+        };
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        assert!(lot_out(&sim), "at the start");
+        run_for(&mut r, &mut sim, 0.1);
+        assert!(r.run.is_none() && lot_out(&sim), "driving in the lot");
+        // A lot cone lifted falls; a yard cone (not out) lifted stays where it is put.
+        let (a, b) = (0, sim.cones.len() - 1);
+        for i in [a, b] {
+            sim.cones[i].x.y += 0.5;
+            sim.cones[i].asleep = false;
+        }
+        let (ya, yb) = (sim.cones[a].x.y, sim.cones[b].x.y);
+        run_for(&mut r, &mut sim, 0.2);
+        assert!(sim.cones[a].x.y < ya - 0.1, "the lot's cone fell");
+        assert_eq!(sim.cones[b].x.y, yb, "the yard's is not stepped");
+        // Through a yard run armed, restarted, left and faded out: the lot's stay out.
+        let (mut sim, mut r) = armed_in_the_yard();
+        assert!(lot_out(&sim), "armed");
+        step(&mut r, &mut sim, true);
+        assert!(lot_out(&sim), "restarted");
+        run_for(&mut r, &mut sim, 0.01);
+        sim.reset_to_start();
+        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.1);
+        assert!(r.run.is_none());
+        assert_eq!(cones_out(&r, Place::Yard), None);
+        assert!(lot_out(&sim), "back in the lot");
+        // On a road and back: as at the start.
+        if sim.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
+            sim.set_scene(crate::scene::SceneId::Lot).unwrap();
+        }
+        assert!(lot_out(&sim), "after a scene change");
+        let n = sim.layout.lot_cones;
+        assert!(sim.cones_out[n..].iter().all(|o| !*o));
+    }
+
+    /// Goal 11: the start marker shows while no run is under way, pulses with the car
+    /// stopped in the box, goes as the cones come, and is back after the finish.
+    #[test]
+    fn the_start_marker_goes_when_the_run_is_armed() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        run_for(&mut r, &mut sim, 0.01);
+        for p in [Place::Yard, Place::Circuit] {
+            assert_eq!(start_marker(&r, p), (1.0, false), "from the lot: {p:?}");
+        }
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p2, yaw2) = crate::test_yard::TestYard::shared()
+            .start("yard-slalom")
+            .unwrap();
+        sim.teleport(p2, yaw2);
+        run_for(&mut r, &mut sim, 0.01);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
+        assert_eq!(start_marker(&r, Place::Yard), (1.0, false), "idle");
+        sim.teleport(p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        assert_eq!(start_marker(&r, Place::Yard), (1.0, true), "ready: pulsing");
+        assert_eq!(start_marker(&r, Place::Circuit), (1.0, false));
+        assert!(arm(&mut r, None));
+        run_for(&mut r, &mut sim, 0.5 * courses::CONE_FADE_S);
+        let (level, pulse) = start_marker(&r, Place::Yard);
+        assert!((level - 0.5).abs() < 0.05 && !pulse, "going: {level}");
+        run_for(&mut r, &mut sim, 0.5 * courses::CONE_FADE_S + 0.01);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        assert_eq!(start_marker(&r, Place::Yard), (0.0, false), "armed");
+        assert_eq!(start_marker(&r, Place::Circuit), (1.0, false));
+        r.run.as_mut().unwrap().1.phase = Phase::Running;
+        assert_eq!(start_marker(&r, Place::Yard), (0.0, false), "running");
+        r.run.as_mut().unwrap().1.phase = Phase::Done;
+        assert_eq!(start_marker(&r, Place::Yard), (1.0, false), "finished");
     }
 }

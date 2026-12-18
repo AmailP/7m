@@ -128,11 +128,14 @@ pub struct Circuit {
     pub stations: Vec<Station>,
     pub cones: Vec<[f64; 2]>,
     pub gates: Vec<Gate>,
-    /// Painted lines on the ground (start/finish, the start box, the hill's stop box):
+    /// Painted lines on the ground (the start box, the hill's stop box):
     /// ends, world.
     pub lines: Vec<([f64; 2], [f64; 2])>,
     /// Start/finish posts (also obstacles).
     pub posts: [[f64; 2]; 2],
+    /// The start/finish line between the posts, painted chequered
+    /// (`circuit_view::chequer`), not in `lines`.
+    pub start_line: [[f64; 2]; 2],
     /// The lap's length along the centre line [m].
     #[cfg_attr(not(test), allow(dead_code))] // (the loop's readout asks for the box now)
     pub length: f64,
@@ -454,6 +457,12 @@ impl Circuit {
     pub fn shared() -> &'static Circuit {
         static C: std::sync::OnceLock<Circuit> = std::sync::OnceLock::new();
         C.get_or_init(Circuit::new)
+    }
+
+    /// A lap ends where it began: the finish line is the start line.
+    #[cfg_attr(not(test), allow(dead_code))] // (the lines' test; one line is painted)
+    pub fn finish_line(&self) -> [[f64; 2]; 2] {
+        self.start_line
     }
 
     pub fn new() -> Circuit {
@@ -819,7 +828,7 @@ impl Circuit {
         ));
         // Start/finish line and posts.
         let s0 = &st[0];
-        lines.push((s0.a, s0.b));
+        let start_line = [s0.a, s0.b];
         // The start box, painted as the yard's.
         let [x0, x1, z0, z1] = START_BOX;
         lines.extend([
@@ -839,6 +848,7 @@ impl Circuit {
             gates,
             lines,
             posts,
+            start_line,
             length,
         }
     }

@@ -76,6 +76,10 @@ pub fn build(b: &mut MeshBuilder, y: &TestYard, t: &dyn Terrain, coarse: bool) -
             Some(p(va) - Vec3::Y),
         );
     }
+    // The start and finish lines, chequered.
+    for l in [y.start_line, y.finish_line] {
+        crate::circuit_view::chequer(b, t, l[0], l[1]);
+    }
     for &(c, yaw, s) in &y.labels {
         let fwd = Vec3::new(yaw.cos() as f32, 0.0, -yaw.sin() as f32);
         let px = (5.5 / crate::scenery_view::text_cols(s) as f32).min(0.2);

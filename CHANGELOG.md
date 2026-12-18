@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A challenge comes alive at its start: a column of gold light and a START board mark
+  the Test Yard's and the Scrub Loop's start boxes (a gold dot on the minimap), start
+  and finish lines are painted chequered, and a place's cones are not there until its
+  run is started, then rise out of the ground over a second. Knocked cones stay where
+  they fell until you leave the place or start again.
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
   a weathered board beside the start box with a plan of the yard, the same line dashed

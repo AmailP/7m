@@ -152,7 +152,7 @@ pub fn land(b: &mut MeshBuilder, flat: &mut FlatMesh, area: &Area, mask: &LoopMa
 
 /// Lettering on an upright board facing `fwd` (the reader looks along −fwd), centred at
 /// `c`, pixels `px` m.
-fn board_text(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, s: &str, px: f32) {
+pub fn board_text(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, s: &str, px: f32) {
     let right = Vec3::Y.cross(fwd).normalize();
     let cols = text_cols(s) as f32;
     let origin = c - right * (0.5 * cols * px) - Vec3::Y * (3.5 * px) + fwd * 0.03;
@@ -215,6 +215,57 @@ fn paint(b: &mut MeshBuilder, t: &dyn Terrain, a: [f64; 2], c: [f64; 2], w: f32)
     );
 }
 
+/// Side of a chequered line's squares [m] (a drawing choice: read as squares from the
+/// driver's seat a few car lengths away).
+pub const CHEQUER: f64 = 0.5;
+/// A chequered line's black (the white is the paint's).
+const CHEQUER_BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
+/// A chequered line over the ground [m]: over the plain paint (4 to 6 mm), whose ends
+/// it meets at a box's corners.
+const CHEQUER_OVER: f32 = 0.008;
+
+/// The squares of a chequered line from `a` to `c`: two rows, one either side of the
+/// line, as many squares along it as fit its length (of `CHEQUER` when the length is a
+/// multiple of it); each its four corners (x, z) and whether it is black. In order
+/// along the line, the row on the left of a → c first; black and white in turn.
+pub fn chequer_cells(a: [f64; 2], c: [f64; 2]) -> Vec<([[f64; 2]; 4], bool)> {
+    let (dx, dz) = (c[0] - a[0], c[1] - a[1]);
+    let len = dx.hypot(dz);
+    let n = (len / CHEQUER).round().max(1.0) as usize;
+    let (d, w) = ([dx / len, dz / len], len / n as f64);
+    let left = [d[1], -d[0]];
+    let at = |s: f64, o: f64| [a[0] + d[0] * s + left[0] * o, a[1] + d[1] * s + left[1] * o];
+    let mut cells = Vec::with_capacity(2 * n);
+    for col in 0..n {
+        for row in 0..2 {
+            let (s0, s1) = (col as f64 * w, (col + 1) as f64 * w);
+            let (o0, o1) = (CHEQUER * (1 - row) as f64, CHEQUER * -(row as f64));
+            cells.push((
+                [at(s0, o0), at(s1, o0), at(s1, o1), at(s0, o1)],
+                (col + row) % 2 == 0,
+            ));
+        }
+    }
+    cells
+}
+
+/// A chequered line painted on the ground from `a` to `c` (`chequer_cells`; heights
+/// from the terrain). Leaves the builder's colour as the paint's.
+pub fn chequer(b: &mut MeshBuilder, t: &dyn Terrain, a: [f64; 2], c: [f64; 2]) {
+    for (q, black) in chequer_cells(a, c) {
+        b.colour = if black { CHEQUER_BLACK } else { PAINT };
+        let p = |v: [f64; 2]| {
+            Vec3::new(
+                v[0] as f32,
+                t.height(v[0], v[1]) as f32 + CHEQUER_OVER,
+                v[1] as f32,
+            )
+        };
+        b.quad(p(q[0]), p(q[1]), p(q[2]), p(q[3]), Some(p(q[0]) - Vec3::Y));
+    }
+    b.colour = PAINT;
+}
+
 /// All of the circuit's ground, its gate, boards and marks: into `b`, and the flat land
 /// and the gate's floor returned as their own indexed mesh. `coarse`: the `low`
 /// preset's lighter geometry.
@@ -238,6 +289,8 @@ pub fn build(b: &mut MeshBuilder, c: &Circuit, t: &dyn Terrain, coarse: bool) ->
     for &(a, e) in &c.lines {
         paint(b, t, a, e, 0.3);
     }
+    // The start/finish line between the posts, chequered.
+    chequer(b, t, c.start_line[0], c.start_line[1]);
     // The start box's mark: 2 m before it, read by a car coming down the straight (as
     // the yard's).
     let sb = START_BOX;
@@ -384,5 +437,90 @@ mod tests {
         // its driving lines.)
         assert!(tris > 5_000 && tris < 400_000, "{tris}");
         assert!(flat.triangles() < 82_000, "{}", flat.triangles());
+    }
+
+    /// Goal 12: each place has one chequered start line and one chequered finish line
+    /// (the loop's are the same line), of half-metre squares, with no plain line under
+    /// them.
+    #[test]
+    fn each_place_has_a_chequered_start_and_finish_line() {
+        use crate::test_yard::{Check, TestYard};
+        let same = |l: &([f64; 2], [f64; 2]), s: [[f64; 2]; 2]| {
+            (l.0 == s[0] && l.1 == s[1]) || (l.0 == s[1] && l.1 == s[0])
+        };
+        // The yard: the start line is the box's exit edge (the car leaves it southwards).
+        let y = TestYard::shared();
+        let b = y.start_box;
+        assert_eq!(y.start_line, [[b[0], b[3]], [b[1], b[3]]]);
+        assert!(
+            !y.lines.iter().any(|l| same(l, y.start_line)),
+            "not doubled"
+        );
+        // (The box's other three sides are still painted.)
+        for side in [
+            [[b[0], b[2]], [b[1], b[2]]],
+            [[b[0], b[2]], [b[0], b[3]]],
+            [[b[1], b[2]], [b[1], b[3]]],
+        ] {
+            assert!(y.lines.iter().any(|l| same(l, side)), "{side:?}");
+        }
+        // Its finish: across the mouth of the last bay, between the two parked cars.
+        let park = y.challenges.last().unwrap();
+        assert_eq!(park.key, "park");
+        let Check::Park { c, half, out } = park.checks[0] else {
+            panic!("the last challenge is the parking")
+        };
+        let mouth = c[1] + out[1] * half[1];
+        assert_eq!(
+            y.finish_line,
+            [[c[0] - half[0], mouth], [c[0] + half[0], mouth]]
+        );
+        let xs: Vec<f64> = y.parked.iter().map(|p| p.0[0]).collect();
+        assert_eq!(xs.len(), 2);
+        assert!(xs[0] < y.finish_line[0][0] && xs[1] > y.finish_line[1][0]);
+        assert!(!y.lines.iter().any(|l| same(l, y.finish_line)));
+        assert_ne!(y.start_line, y.finish_line);
+        // The loop: one line for both, between its posts at the start.
+        let c = Circuit::shared();
+        let line = c.start_line;
+        assert_eq!(c.finish_line(), line);
+        assert_eq!(line, [c.stations[0].a, c.stations[0].b]);
+        assert!(line[0][1] == START[1] && line[1][1] == START[1]);
+        assert!(c.posts[0][0] < line[0][0] && c.posts[1][0] > line[1][0]);
+        assert!(!c.lines.iter().any(|l| same(l, line)), "not doubled");
+        // The timing line the run uses is the one painted.
+        let course = crate::courses::Course::circuit(c, 0);
+        let crate::courses::Start::Line(l) = course.start else {
+            panic!("the loop starts at a line")
+        };
+        assert_eq!(l, line);
+        // The squares: two rows of half-metre squares, black and white in turn, covering
+        // the line's length.
+        for (what, l) in [
+            ("yard start", y.start_line),
+            ("yard finish", y.finish_line),
+            ("loop", line),
+        ] {
+            let len = (l[1][0] - l[0][0]).hypot(l[1][1] - l[0][1]);
+            let cells = chequer_cells(l[0], l[1]);
+            let n = (len / CHEQUER).round() as usize;
+            assert_eq!(cells.len(), 2 * n, "{what}");
+            let mut area = 0.0;
+            for (k, (q, black)) in cells.iter().enumerate() {
+                let (col, row) = (k / 2, k % 2);
+                assert_eq!(*black, (col + row) % 2 == 0, "{what}: cell {k}");
+                let side = |i: usize, j: usize| (q[i][0] - q[j][0]).hypot(q[i][1] - q[j][1]);
+                for (i, j) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+                    assert!((side(i, j) - CHEQUER).abs() < 1e-9, "{what}: a square");
+                }
+                area += side(0, 1) * side(1, 2);
+            }
+            assert!((area - len * 2.0 * CHEQUER).abs() < 1e-6, "{what}");
+            assert_eq!(
+                cells.iter().filter(|c| c.1).count(),
+                n,
+                "{what}: half black"
+            );
+        }
     }
 }

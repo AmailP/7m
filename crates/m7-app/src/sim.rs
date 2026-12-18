@@ -61,6 +61,10 @@ pub struct Sim {
     /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
     pub scene_gen: u32,
     pub cones: Vec<Cone>,
+    /// Per cone: whether it is out. The lot's training cones always are; a challenge's
+    /// (the loop's, the yard's) only from the start of its run until the run is left
+    /// (`course_run`). A cone that is not out is neither stepped nor touched by the car.
+    pub cones_out: Vec<bool>,
     pub shaper: InputShaper,
     /// Controls sent to the physics in the last tick.
     pub controls: Controls,
@@ -126,13 +130,14 @@ impl Sim {
     pub fn new() -> Sim {
         let layout = Layout::parking_lot();
         let terrain: Arc<dyn Terrain> = Arc::new(layout.terrain());
-        let cones = layout
+        let cones: Vec<Cone> = layout
             .cones
             .iter()
             .map(|&c| Cone::on_spot(c, terrain.as_ref()))
             .collect();
         let mut car = Car::new(CarKind::default().params());
         car.set_terrain(terrain.clone());
+        let cones_out = (0..cones.len()).map(|i| i < layout.lot_cones).collect();
         let mut sim = Sim {
             car,
             kind: CarKind::default(),
@@ -142,6 +147,7 @@ impl Sim {
             scene: SceneId::Lot,
             road: None,
             scene_gen: 0,
+            cones_out,
             cones,
             shaper: InputShaper::default(),
             controls: Controls::default(),
@@ -616,7 +622,8 @@ impl Sim {
         }
     }
 
-    /// Put all cones back where they started.
+    /// Put all cones back where they started (which of them are out stays as it is; in
+    /// a new scene only the lot's are).
     pub fn reset_cones(&mut self) {
         self.cones = self
             .layout
@@ -624,6 +631,26 @@ impl Sim {
             .iter()
             .map(|&c| Cone::on_spot(c, self.terrain.as_ref()))
             .collect();
+        let lot = self.layout.lot_cones;
+        if self.cones_out.len() != self.cones.len() {
+            self.cones_out = (0..self.cones.len()).map(|i| i < lot).collect();
+        }
+    }
+
+    /// Brings the cones `range` (of the layout's list) out, each fresh on its spot, or
+    /// takes them away as they lie (not stepped, not touched; `reset_cones_in` puts
+    /// them back).
+    pub fn set_cones_out(&mut self, range: std::ops::Range<usize>, out: bool) {
+        for i in range {
+            let (Some(&c), Some(flag)) = (self.layout.cones.get(i), self.cones_out.get_mut(i))
+            else {
+                continue;
+            };
+            *flag = out;
+            if let (true, Some(cone)) = (out, self.cones.get_mut(i)) {
+                *cone = Cone::on_spot(c, self.terrain.as_ref());
+            }
+        }
     }
 
     /// Stands the cones `range` (of the layout's list) up on their spots again, except
@@ -754,8 +781,10 @@ impl Sim {
 
         // Cones (they also push back on the car).
         self.cone_forces.clear();
-        for cone in &mut self.cones {
-            cone.step(DT, &kin, self.terrain.as_ref(), &mut self.cone_forces);
+        for (cone, out) in self.cones.iter_mut().zip(&self.cones_out) {
+            if *out {
+                cone.step(DT, &kin, self.terrain.as_ref(), &mut self.cone_forces);
+            }
         }
         for (f, p) in &self.cone_forces {
             self.car.add_external_force(*f, *p);
@@ -976,6 +1005,8 @@ mod tests {
         let start = |cones: bool| {
             let mut sim = Sim::new();
             sim.set_car(kind);
+            // (The yard's cones out, as with its run started: `course_run`.)
+            sim.set_cones_out(sim.layout.lot_cones + n_loop..sim.cones.len(), true);
             let spot = sim.layout.cones[sim.layout.lot_cones + n_loop]; // the slalom's first
             if !cones {
                 sim.cones.clear();
