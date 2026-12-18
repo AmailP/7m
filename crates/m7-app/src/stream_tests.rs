@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
     static S: OnceLock<Option<(Arc<RoadScene>, Arc<road_view::Shared>)>> = OnceLock::new();
-    S.get_or_init(|| {
+    let s = S.get_or_init(|| {
         let road = crate::scene::road(crate::scene::SceneId::TusaCefalu)
             .ok()
             .or_else(|| {
@@ -29,7 +29,15 @@ fn scene() -> Option<&'static (Arc<RoadScene>, Arc<road_view::Shared>)> {
         let sh = Arc::new(road_view::shared(&road.terrain, &road.scene));
         Some((road, sh))
     })
-    .as_ref()
+    .as_ref();
+    if s.is_none() {
+        // (every test that needs the scene says so)
+        eprintln!(
+            "*** SKIPPED {}: tusa-cefalu.m7scene not found, nothing checked ***",
+            std::thread::current().name().unwrap_or("a scene check")
+        );
+    }
+    s
 }
 
 fn key_of(x: f64, z: f64) -> Key {
@@ -1392,11 +1400,17 @@ fn resolution_borders_are_closed() {
 /// the mesh is, every foot that reached under the surface of the 2 m lattice of terrain
 /// heights (props' foot vertices, shelter posts; walls' foot columns from `wall_mesh` on
 /// natural ground) reaches under the mesh, and nothing of a prop above its foot moves.
-/// The earth drawn behind walls that hold ground (`scenery_view::wall_backfill`, in the
-/// same chunks, every geometry setting) never stands over the ground the physics feels
+/// The earth drawn behind walls that hold ground (the ground set's `Part::Fill`, drawn by
+/// `road_view::ground_set` in its own chunk, every geometry setting) never stands over the ground the physics feels
 /// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
-/// and corners. (The other surfaces a car can stand on are surveyed, with what still
-/// stands over the felt ground, by `drawn_against_felt_survey`.)
+/// and corners. Since the earth joined the set this part is nearly circular: the earth
+/// drawn is the set's own triangles, the ones felt, so it checks the drawing against what
+/// it is drawn from; that the drawn triangles are the set's, bit for bit, is
+/// `drawn_kerbs_platforms_decks_and_earth_are_the_sets`, and that the set's earth is main's,
+/// `the_earths_triangles_are_mains` (`m7-scene`'s `tests/ground.rs`). It is kept as a check
+/// of the drawing's f32 vertices against the felt ground. (The other surfaces a car can
+/// stand on are surveyed, with what still stands over the felt ground, by
+/// `drawn_against_felt_survey`.)
 #[test]
 fn drawn_ground_is_never_over_the_physics_ground() {
     let Some((road, sh)) = scene() else {
@@ -1600,17 +1614,24 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     }
                 }
             }
-            // The earth behind walls as drawn: never over the ground felt there.
+            // The earth behind walls as drawn (the chunk's own `Part::Fill` triangles, at the
+            // mesh's f32 corners: drawn as the set has them,
+            // `drawn_kerbs_platforms_decks_and_earth_are_the_sets`): never over the ground
+            // felt there.
             {
                 use m7_physics::Terrain;
-                let mut wt = Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]);
-                for (wi, w) in road.scene.walls.iter().enumerate() {
-                    if w.pts.len() >= 2 && w.pts.iter().any(|p| in_chunk(p[0], p[1])) {
-                        crate::scenery_view::wall_backfill(&mut wt, t, wi, w);
-                    }
-                }
-                for (_, m) in wt.into_layers() {
-                    for tri in tops(&m) {
+                let drawn: Vec<[Vec3; 3]> = t
+                    .ground_chunk(key_of(kx, kz))
+                    .map(|c| {
+                        c.tris()
+                            .iter()
+                            .filter(|g| g.own && g.part == m7_scene::ground::Part::Fill)
+                            .map(|g| g.p.map(|q| road_view::v3(q[0], q[1], q[2])))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                {
+                    for tri in drawn {
                         let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
                         let c = [
                             (q[0][0] + q[1][0] + q[2][0]) / 3.0,
@@ -2035,6 +2056,173 @@ fn drawn_railway_is_felt() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
+/// What a chunk's mesh holds of the kerbed pavements, the platforms, the rail decks' tops and
+/// the earth behind walls is its ground set's triangles (`road_view::ground_set`): every
+/// triangle of the set's chunk drawn from it (`own`, `Part::Kerb` in the walls' layer,
+/// `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, `Part::Fill` in the
+/// walls' layer, shaded per wall segment) is in that layer,
+/// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
+/// colour, once each. Where two sources give the same triangle (on tusa-cefalu of scene pack
+/// 3, walls 713 and 714, two retaining walls whose lines overlap along two segments at
+/// (8376, 1183), each with its own earth: 4 triangles, as on main, held to at most 4, each
+/// earth of two different walls within 3 m of that point), it is drawn once per source, each in its source's colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
+/// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
+/// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
+/// colour, so the layers are not searched for strays by colour.)
+#[test]
+fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
+    use m7_scene::ground::Part;
+    let Some((road, sh)) = scene() else {
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let g = t.ground_sets();
+    road_view::LOW_HERE.with(|c| c.set(false));
+    // (a triangle as the mesh stores it: corners relative to the chunk's corner, in f32,
+    // sorted; its colour as the mesh stores it, linear)
+    type Key3 = [[u32; 3]; 3];
+    let norm = |mut v: [[f32; 3]; 3]| -> Key3 {
+        v.sort_by(|a, b| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| x.total_cmp(y))
+                .find(|o| o.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        v.map(|q| q.map(f32::to_bits))
+    };
+    let linear = |c: [f32; 4]| {
+        let l = bevy::color::Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
+        [l.red, l.green, l.blue, l.alpha]
+    };
+    let close = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 1e-6);
+    let (mut n, mut tiny, mut chunks) = (0usize, 0usize, 0usize);
+    let (mut earth, mut twice) = (0usize, 0usize);
+    for key in g.keys() {
+        let Some(ch) = t.ground_chunk(key) else { continue };
+        let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+        let mut want: HashMap<(u8, Key3), Vec<[f32; 4]>> = HashMap::new();
+        // (each triangle's source: the wall of an earth triangle, None for the other parts;
+        // its corners in the world)
+        let mut whence: HashMap<(u8, Key3), Vec<(Option<usize>, [[f64; 3]; 3])>> = HashMap::new();
+        for (j, tri) in ch.tris().iter().enumerate().filter(|(_, g)| g.own) {
+            let mut wall = None;
+            let (layer, col) = match tri.part {
+                Part::Fill => {
+                    let (wi, i) = ch.fill_source(j).expect("a fill triangle's wall");
+                    earth += 1;
+                    wall = Some(wi);
+                    (
+                        crate::scenery_view::LAYER_WALLS,
+                        crate::scenery_view::earth_colour(&road.scene.walls[wi], i),
+                    )
+                }
+                Part::Kerb(f) => {
+                    let (wi, i) = ch.kerb_source(j).expect("a kerb triangle's segment");
+                    let w = &g.kerbs()[wi];
+                    // (the segment named is the triangle's: its corners in its outline)
+                    let hull = m7_scene::ground::kerb_hull(w, i);
+                    assert!(
+                        tri.p.iter().all(|q| (0..hull.len()).all(|h| {
+                            let (a, b) = (hull[h], hull[(h + 1) % hull.len()]);
+                            (b[0] - a[0]) * (q[2] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
+                        })),
+                        "a kerb triangle outside the outline of the segment it is said to be of"
+                    );
+                    (
+                        crate::scenery_view::LAYER_WALLS,
+                        crate::scenery_view::kerb_colour(f, w, i),
+                    )
+                }
+                Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
+                Part::Deck { arch } => (
+                    crate::structures_view::LAYER_SCENERY,
+                    crate::structures_view::deck_colour(arch),
+                ),
+                _ => continue,
+            };
+            let w = tri.p.map(|q| road_view::v3(q[0], q[1], q[2]));
+            if (w[1] - w[0]).cross(w[2] - w[0]).length_squared() < 1e-14 {
+                tiny += 1;
+                continue;
+            }
+            let v = w.map(|q| [q.x - x0 as f32, q.y, q.z - z0 as f32]);
+            want.entry((layer, norm(v))).or_default().push(linear(col));
+            whence
+                .entry((layer, norm(v)))
+                .or_default()
+                .push((wall, tri.p));
+        }
+        if want.is_empty() {
+            continue;
+        }
+        chunks += 1;
+        let mut got: HashMap<(u8, Key3), Vec<[f32; 4]>> = HashMap::new();
+        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+            let (
+                Some(bevy::mesh::VertexAttributeValues::Float32x3(p)),
+                Some(bevy::mesh::VertexAttributeValues::Float32x4(col)),
+            ) = (
+                mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION),
+                mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_COLOR),
+            )
+            else {
+                continue;
+            };
+            for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
+                let k = (layer, norm([c[0], c[1], c[2]]));
+                if want.contains_key(&k) {
+                    got.entry(k).or_default().push(cc[0]);
+                }
+            }
+        }
+        for (k, cols) in &want {
+            let drawn = got.get(k).map_or(&[][..], |v| &v[..]);
+            // (as many times as the set has it, each source's colour once)
+            let mut left: Vec<[f32; 4]> = drawn.to_vec();
+            let all_found = cols.iter().all(|c| {
+                left.iter()
+                    .position(|d| close(d, c))
+                    .map(|i| left.swap_remove(i))
+                    .is_some()
+            });
+            assert!(
+                drawn.len() == cols.len() && all_found,
+                "chunk {key:?}: a triangle of the set drawn {} times (colours {drawn:?}), not {} ({cols:?})",
+                drawn.len(),
+                cols.len()
+            );
+            n += cols.len();
+            if cols.len() > 1 {
+                twice += 1;
+                // (the known pair only: earth, from two different walls, at (8376, 1183))
+                let from = &whence[k];
+                let walls: Vec<Option<usize>> = from.iter().map(|f| f.0).collect();
+                assert!(
+                    walls.iter().all(Option::is_some)
+                        && (1..walls.len()).all(|a| (0..a).all(|b| walls[a] != walls[b])),
+                    "chunk {key:?}: a triangle drawn {} times, not earth of as many walls: {walls:?}",
+                    cols.len()
+                );
+                assert!(
+                    from.iter()
+                        .all(|f| f.1.iter().all(|q| {
+                            (q[0] - 8376.0).abs() < 3.0 && (q[2] - 1183.0).abs() < 3.0
+                        })),
+                    "chunk {key:?}: a triangle drawn {} times away from (8376, 1183): {:?}",
+                    cols.len(),
+                    from[0].1
+                );
+            }
+        }
+    }
+    eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them ({twice} the same from two sources, drawn once for each); {tiny} under the mesh's smallest triangle, not drawn");
+    assert!(n > 20_000 && earth > 50_000, "{n}, {earth}");
+    assert!(twice <= 4, "{twice} triangles the same from two sources");
+    // (none measured: one would be a triangle of the set the picture may leave out)
+    assert_eq!(tiny, 0, "triangles under the mesh's smallest");
+}
+
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a
 /// point, for the surveys (walls' lines, the railway's centre lines).
 struct SegGrid {
@@ -2275,6 +2463,37 @@ fn drawn_against_felt_survey() {
             track.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 9.0);
         }
     }
+    // (the rows split: platforms by the station buildings, the road ends' barriers, the
+    // railway's bridge decks and the viaducts the track runs on)
+    let stations: Vec<[f64; 2]> = road
+        .scene
+        .buildings
+        .iter()
+        .filter(|b| crate::structures_view::is_station(b))
+        .map(|b| crate::structures_view::centre(&b.pts))
+        .collect();
+    let mut barriers = SegGrid::new();
+    for l in &road.scene.barriers {
+        for g in l.pts.windows(2) {
+            barriers.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 3.0);
+        }
+    }
+    let decks = m7_scene::ground::rail_decks(&road.scene);
+    // (viaducts of the `VIADUCT` kind every point of whose axis is within 3 m of a track:
+    // the railway's, `tests/tusa.rs`'s rule; their half widths)
+    let mut rail_viaducts = SegGrid::new();
+    for v in road
+        .scene
+        .scenery
+        .iter()
+        .filter(|v| v.kind == m7_scene::format::scenery::VIADUCT && v.pts.len() >= 2)
+    {
+        if v.pts.iter().all(|q| track.near(q[0], q[2]).is_some_and(|n| n.0 <= 3.0)) {
+            for g in v.pts.windows(2) {
+                rail_viaducts.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], v.half + 1.0, false, v.half + 1.0);
+            }
+        }
+    }
     const LAYERS: [u8; 11] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17];
     // The upward faces of one chunk, in the world.
     let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
@@ -2411,11 +2630,26 @@ fn drawn_against_felt_survey() {
                     2 | 6 | 17 => match rail() {
                         d if d <= 1.5 => "railway: ballast top, sleepers, rails",
                         d if d <= 2.7 => "railway: ballast shoulders",
-                        d if d <= 8.0 => "beside the track (platforms, caps)",
-                        _ => "minor roads, end barriers",
+                        d if d <= 8.0 => {
+                            if stations.iter().any(|c| (c[0] - x).hypot(c[1] - z) <= 90.0) {
+                                "beside the track: platforms (by a station)"
+                            } else {
+                                "beside the track: caps and the rest"
+                            }
+                        }
+                        _ if barriers.near(x, z).is_some_and(|n| n.0 <= 1.5) => {
+                            "road ends' barriers"
+                        }
+                        _ => "minor roads (and the rest of layers 2, 6, 17 off the track)",
                     },
                     9 => "road bridges, tunnels, culverts",
-                    _ => "viaducts and rail bridges (scenery)",
+                    _ if m7_scene::ground::on_rail_deck(&decks, x, z) => {
+                        "railway bridge decks (girder, arch, street decks)"
+                    }
+                    _ if rail_viaducts.near(x, z).is_some_and(|n| n.0 <= n.1) => {
+                        "railway viaducts (the track on them)"
+                    }
+                    _ => "road viaducts, arches' masonry and the rest (scenery)",
                 };
                 let d = y - felt;
                 let e = tally.entry(kind).or_insert(Tally {

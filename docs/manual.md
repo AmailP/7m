@@ -485,7 +485,27 @@ the ground (about 2 % of its length) the side is not felt and the car runs into 
 embankment instead of onto it. Under a rail bridge the road is the road, not the bed over it. At a
 level crossing the rails are flush with the asphalt (their heads are drawn on it, like
 paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
-verge in one step. The station platforms are still drawn only.
+verge in one step.
+
+The kerbed pavements beside the coast road and in the villages are felt as they are
+drawn: a wheel that mounts one rides on its top, 14 cm over the asphalt's edge as baked,
+and grips as on paving (before, it sank into the slab to the pavement under it). The
+kerb's face is a steep 1 cm ramp: a wheel climbs it as a step. Where a pavement would lie
+on a road's asphalt (on the hairpin of Via Dante Alighieri, and by a centimetre or two on
+a few bends) it stops at the asphalt's edge, so the carriageway feels as before.
+
+The four station platforms are felt as they are drawn: a car that climbs onto one (its
+edge stands about 0.45 m over the ballast) rides on its top, 0.9 m over the track's
+formation, and grips as on paving. Their backs and ends are closed now, steep faces down
+to the ground. Where a second track runs in beside a platform (at the western end of one
+of them, for about 30 m), the platform stops short of that track's ballast.
+
+The rail bridges' decks are felt beside the bed too, flat at the bed's foot between the
+parapets: on the wide street deck of two tracks and on the widest arch a wheel that leaves
+the ballast rides on the deck (before, it fell through to the road or the ravine below).
+On the narrower bridges, 6 m wide, the deck is felt as a strip about half a metre wide
+each side, between the ballast's edge and the parapet. From under a bridge nothing of the
+deck is felt.
 
 ### What you hear and see off the asphalt
 

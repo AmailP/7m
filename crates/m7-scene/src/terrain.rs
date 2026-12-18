@@ -890,10 +890,8 @@ pub struct SceneTerrain {
     near: SampleIndex,
     /// Per structure: the index of its bridge group (`Scene::bridge_groups`), or `u32::MAX`.
     bridge_group: Vec<u32>,
-    /// The earth behind walls that hold ground, as drawn: felt by `level_height` (see
-    /// `backfill`).
-    fill: crate::backfill::FillIndex,
-    /// Ground made once as triangles, as drawn (`ground`): the railway's bed, felt by
+    /// Ground made once as triangles, as drawn (`ground`): the railway's bed, kerbs,
+    /// platforms, rail decks' tops and the earth behind walls (`backfill`), felt by
     /// `level_height`.
     ground: crate::ground::GroundSets,
 }
@@ -1347,7 +1345,6 @@ impl SceneTerrain {
                 }
                 v
             },
-            fill: crate::backfill::FillIndex::empty(),
             ground: crate::ground::GroundSets::empty(),
         };
         // The bridge groups' end lines (`RoadRt::group_ends`).
@@ -1373,18 +1370,18 @@ impl SceneTerrain {
             r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
         }
         t.xings = t.find_crossings(scene);
-        // (made against the bare ground: `fill` is still empty here)
-        t.fill = crate::backfill::FillIndex::build(&t, scene);
-        // (after the earth: it is made against the ground without the set)
-        t.ground = crate::ground::GroundSets::new(scene);
+        // (the earth behind walls is made here, against the ground without the set: `ground`
+        // is still empty)
+        t.ground = crate::ground::GroundSets::new(&t, scene);
         t
     }
 
-    /// The same terrain without the ground set (`ground`): the model alone, as before the
-    /// railway's bed was felt. The baker samples this one, so that a rebake places what it
-    /// derives from the ground as before.
+    /// The same terrain without the ground set (`ground`) but for the earth behind walls
+    /// (`Part::Fill`, `Part::WallTop`, felt as before the set): the model alone, as before
+    /// the railway's bed was felt. The baker samples this one, so that a rebake places what
+    /// it derives from the ground as before.
     pub fn without_ground_set(mut self) -> SceneTerrain {
-        self.ground = crate::ground::GroundSets::empty();
+        self.ground = self.ground.fill_only();
         self
     }
 
@@ -1405,10 +1402,10 @@ impl SceneTerrain {
         self.ground.top(self, x, z, ymax)
     }
 
-    /// The earth behind walls that hold ground (`backfill`): per scene wall its strip, as
-    /// the game draws it and `level_height` feels it.
-    pub fn backfill(&self) -> &crate::backfill::FillIndex {
-        &self.fill
+    /// The earth behind scene wall `wi` if it holds ground (`backfill`): its strip, the
+    /// source of the ground set's `Part::Fill` and `Part::WallTop` triangles.
+    pub fn backfill(&self, wi: usize) -> Option<&crate::backfill::Backfill> {
+        self.ground.backfill(wi)
     }
 
     /// The level crossings: runs of track points on a road's asphalt at grade (off any
@@ -1481,7 +1478,24 @@ impl SceneTerrain {
         let on = self.xings.iter().any(|c| {
             x >= c.bb[0] && x <= c.bb[1] && z >= c.bb[2] && z <= c.bb[3] && self.hits(x, z).iter().flatten().any(|h| h.road == c.road && h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + reach)
         });
-        on.then(|| self.level_with_rk(x, z, y, self.fill.at(x, z), rk))
+        // (the earth behind walls read from its walls, not from the set's chunks: this is
+        // asked while a chunk's bed is built, `GroundSets::fill_direct`)
+        on.then(|| self.level_with_rk(x, z, y, self.ground.fill_direct(x, z), rk))
+    }
+
+    /// Whether (x, z) lies more than `inside` inside the asphalt's edge of a road (not past
+    /// its ends) whose surface there, with the road roughness at scale `rk`, is within
+    /// `near` of `y` (a road at another level, under a bridge or over a tunnel, does not
+    /// count).
+    ///
+    /// The roads are `hits`', which keeps one pass of a road that passes (x, z) twice: the
+    /// nearer (inside its formation first, then the smaller offset). On the hairpin of Via
+    /// Dante Alighieri the two legs' formations overlap at the inner corner, where the
+    /// inner edge folds: a point there is judged by the leg it is nearer to, and can be off
+    /// that leg's asphalt while it lies on the other leg's (the kerb's cut follows the
+    /// nearer leg; `the_asphalt_beside_a_kerb_is_mains` leaves those points out, bounded).
+    pub(crate) fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
+        self.hits(x, z).iter().flatten().any(|h| h.beyond == 0.0 && h.lat.asphalt(h.d) - h.d.abs() > inside && (self.plane(h, x, z, rk) - y).abs() <= near)
     }
 
     /// Highest ground allowed at (x, z) by the level crossings: the rails' tops (less 2 cm)
@@ -2648,10 +2662,14 @@ impl SceneTerrain {
     /// others: the higher of it and the level picked (the bed over the valley on a rail
     /// bridge, the rails standing proud of a road's deck at a level crossing on a culvert;
     /// not the bed over a road under a rail bridge, nor over a tunnel).
+    ///
+    /// The earth behind walls (`Part::Fill`, `Part::WallTop`) keeps its own rule: where the
+    /// level picked is the ground, the higher of the two, whatever its height.
     #[inline]
     pub fn level_height(&self, x: f64, z: f64, y: f64) -> f64 {
-        let model = self.level_with(x, z, y, self.fill.at(x, z));
-        match self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+        let (top, fill) = self.ground.tops(self, x, z, y + LEVEL_MARGIN);
+        let model = self.level_with(x, z, y, fill);
+        match top {
             Some((g, _)) => model.max(g),
             None => model,
         }
@@ -2661,12 +2679,17 @@ impl SceneTerrain {
     /// earth behind walls.
     #[inline]
     pub fn level_height_model(&self, x: f64, z: f64, y: f64) -> f64 {
-        self.level_with(x, z, y, self.fill.at(x, z))
+        self.level_with(x, z, y, self.ground.fill_at(self, x, z))
     }
 
     /// `level_height` without the earth behind walls (`backfill`, which is made against it).
     pub fn level_height_bare(&self, x: f64, z: f64, y: f64) -> f64 {
         self.level_with(x, z, y, None)
+    }
+
+    /// `level_height_bare` with the road roughness at scale `rk`.
+    pub(crate) fn level_height_bare_with(&self, x: f64, z: f64, y: f64, rk: f64) -> f64 {
+        self.level_with_rk(x, z, y, None, rk)
     }
 
     /// `level_height` with the earth behind walls at `fill` (if any) taken as ground: where
@@ -2754,7 +2777,12 @@ impl SceneTerrain {
 
     /// The deck or tunnel floor at (x, z), if any (the highest).
     pub fn level_at(&self, x: f64, z: f64) -> Option<f64> {
-        self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z, self.roughness_scale())).reduce(f64::max)
+        self.level_at_with(x, z, self.roughness_scale())
+    }
+
+    /// `level_at` with the road roughness at scale `rk`.
+    pub(crate) fn level_at_with(&self, x: f64, z: f64, rk: f64) -> Option<f64> {
+        self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z, rk)).reduce(f64::max)
     }
 
     /// Height of the model's top level (decks over valleys, hills over tunnels): the
@@ -3082,14 +3110,13 @@ impl SceneTerrain {
 
     /// The surface kind under a wheel at (x, z) on the level a point at height `y` belongs
     /// to (`level_height`), and the road hit if it is on a road's formation: where the
-    /// ground set stands over the model's level (the railway's bed), ballast. Every part of
-    /// the bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
-    /// apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm). Where the
-    /// bed is held level with a crossing road it is the road's surface.
+    /// ground set stands over the model's level, the surface of the set's part there
+    /// (`ground::Part::surface`: ballast on the railway's bed). Where the bed is held level
+    /// with a crossing road it is the road's surface.
     pub fn surface_near(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
-        if let Some((g, _)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+        if let Some((g, part)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
             if g > self.level_height_model(x, z, y) {
-                return (Surface::Ground(Cover::Ballast), None);
+                return (part.surface(), None);
             }
         }
         self.surface_near_model(x, z, y)

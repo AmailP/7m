@@ -11,6 +11,37 @@
 //! its asphalt (and `XING_HOLD` beyond) the bed is held at or under the road and left out
 //! where it is wholly there, so the road alone is felt (`XING_HOLD`, `XING_PIECE`).
 //!
+//! Stage 2 adds the kerbed pavements beside the roads in town (`wall::KERB`, `kerb_segment`):
+//! the slab's top, its sides ramps 1 cm wide inside the slab down to their foot under the
+//! model's ground (the bank's rule), felt by the same rule. A kerb never lies on asphalt:
+//! where its slab would lie on a road's carriageway (more than `KERB_SEAT` inside its edge),
+//! that part is left out, cut at the asphalt's edge.
+//!
+//! It adds the station platforms (`Platform`, `platform_tris`): a slab beside the track
+//! nearest each station building, 1.75 to 4.75 m off its centre line, its top 0.9 m over
+//! the formation, its faces ramps down by the bank's rule like a kerb's, left out where it
+//! would lie over another track's bed (a line continuing its own track end to end is that
+//! track). No platform lies on a road or a level crossing (a test holds it), so none is cut
+//! there. And the railway bridge decks' tops (`deck_tris`): girder, arch and street decks
+//! flat across at the formation from parapet to parapet (`PARAPET`), felt where they stand
+//! over the bed (past its shoulder's crossing of the formation, 2.16 m out); their sides
+//! are the parapets (drawn walls, not felt), their ends meet whatever is beyond (an open
+//! limit: `deck_tris`). The concrete road viaducts carry no track (a test holds it) and are
+//! not in the set.
+//!
+//! The earth behind walls that hold ground (`backfill`: the strip behind the wall and the
+//! wall's top band, `Part::Fill` and `Part::WallTop`) is in the set too, kept by its own
+//! rule: where the level picked is the ground, the higher of the two, whatever its height
+//! (`SceneTerrain::level_height`), the same bits as when it had an index of its own. Its
+//! triangles are in the one set and drawn from it. Two pieces of that old index stay, only
+//! to reproduce main's bits: its grid's cell test (`FillGrid`, `FillMeta`) and, at level
+//! crossings, a direct read from the walls (`GroundSets::fill_direct`). They change an
+//! answer only within 44 nm of a 2 m grid line on tusa-cefalu, 27 nm on busa (below), and
+//! go when the earth moves to the set's general rule (stage 6 of *drawn is felt*, with the
+//! other agreement adjustments).
+//! Each wall's earth is made once when the set is made, with the road roughness at
+//! `backfill::ROUGHNESS` (the one kind not made at 0).
+//!
 //! A chunk's set is built on first use (by the picture's worker threads ahead of the car,
 //! or on the spot by a lookup) and kept. It is a pure function of the scene file: the same
 //! bits whatever asked for it first, in whatever order, on any thread, at any graphics
@@ -24,7 +55,8 @@
 //! - shoulders from there straight down to -0.30 m at +-2.6 m (the drawn bank);
 //! - the bank's sides from the shoulders' foot down to 0.5 m under the lowest ground at
 //!   the foot and 3.5 m out, at least 0.6 m (the drawn skirts' rule), none on a railway
-//!   bridge deck nor over ground more than 15 m down (an unmodelled structure);
+//!   bridge deck nor over ground more than 15 m down (an unmodelled structure); on a
+//!   deck the deck's own top lies beside the shoulders, at the formation (`deck_tris`);
 //! - sleepers' tops +0.49 m (0.04 m over the ballast), 2.6 m long, 0.26 m wide, every
 //!   0.6 m of track length (the drawn concrete sleepers);
 //! - rails' tops +0.60 m, the baker's rail top (`terrain::RAIL_TOP`, as
@@ -44,8 +76,10 @@
 //! sleepers keep their pitch along the whole line (they restarted at each 2 m segment),
 //! and a line's ends close with a ramp.
 
-use crate::format::{scenery, Scene};
-use crate::terrain::SceneTerrain;
+use crate::backfill::Backfill;
+use crate::bake::railway::DeckFrame;
+use crate::format::{roof, scenery, wall, Building, Cover, Scene, Scenery, Wall};
+use crate::terrain::{SceneTerrain, Surface, LEVEL_MARGIN};
 use std::sync::OnceLock;
 
 /// Size of a chunk [m] (the game streams its picture in the same squares).
@@ -70,6 +104,77 @@ pub enum Part {
     Bank,
     Sleeper,
     Rail,
+    /// A kerbed pavement's slab (`wall::KERB`): its top and its faces' ramps, and which
+    /// of them (the picture's colour, drawn from the set).
+    Kerb(SlabFace),
+    /// A station's platform (`Platform`): its top, its pale edge and its faces' ramps.
+    Platform(SlabFace),
+    /// A railway bridge deck's top beside the bed (`deck_tris`), and whether the deck is a
+    /// masonry arch's (the picture's stone; else concrete).
+    Deck {
+        arch: bool,
+    },
+    /// The earth behind a wall that holds ground (`backfill`, `Backfill::surface`): felt by
+    /// its own rule (`GroundSets::fill_at`), never by `top`.
+    Fill,
+    /// That wall's top between its faces where the earth lies behind it (`Backfill::top`;
+    /// drawn by the wall's own mesh, under its coping): felt with the earth.
+    WallTop,
+}
+
+impl Part {
+    /// The surface a wheel on this part grips on. Every part of the bed takes the
+    /// ballast's grip: rail steel and concrete sleepers are not modelled apart (flagged; a
+    /// rail's head is 8 cm of a tyre's width, a sleeper 26 cm).
+    pub fn surface(self) -> Surface {
+        match self {
+            Part::Ballast | Part::Bank | Part::Sleeper | Part::Rail => {
+                Surface::Ground(Cover::Ballast)
+            }
+            // (the pavement's own surface as the model has it on a street's kerbed
+            // pavement: the slab's paving and its kerbstones alike; the kerbstone's own
+            // grip is not modelled apart, flagged)
+            Part::Kerb(_) => Surface::Pavement,
+            // (a platform's concrete and paving: the pavement's surface, assumed; flagged)
+            Part::Platform(_) => Surface::Pavement,
+            // (drawn as concrete or stone: the paved cover's grip, assumed; flagged)
+            Part::Deck { .. } => Surface::Ground(Cover::Paved),
+            // (the one caller, `SceneTerrain::surface_near`, asks for the part `top` gives,
+            // and `top` never yields the earth behind walls (tested on every chunk of the
+            // scene: `top_never_gives_the_earth`): there a wheel reports the model's own
+            // surface, `surface_near_model`, as before the earth joined the set. A caller
+            // asking for these is a mistake: loud in a debug build; in a release bare
+            // earth's grip (`Cover::Grass`: dry grass, bare earth; assumed, flagged) rather
+            // than a panic in the physics' step.)
+            Part::Fill | Part::WallTop => {
+                debug_assert!(
+                    false,
+                    "the earth behind walls has no surface of its own: it reports the model's"
+                );
+                Surface::Ground(Cover::Grass)
+            }
+        }
+    }
+}
+
+/// Where a triangle of the set comes from: what `GroundSets` builds a chunk from, kind by
+/// kind, in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Src {
+    /// Segment `seg` of railway line `line`: its bed (`GroundSets::segment_tris`).
+    Bed { line: u32, seg: u32 },
+    /// Segment `seg` of kerbed pavement `wall` (`GroundSets::kerbs`): its slab
+    /// (`kerb_segment`).
+    Kerb { wall: u32, seg: u32 },
+    /// Segment `seg` of station platform `plat` (`GroundSets::platforms`): its slab
+    /// (`platform_tris`).
+    Platform { plat: u32, seg: u32 },
+    /// Segment `seg` of railway bridge deck `deck` (`GroundSets::deck_records`): its top
+    /// (`deck_tris`).
+    Deck { deck: u32, seg: u32 },
+    /// Segment `seg` of the wall holding ground `wall` (`GroundSets::fills`, by its number
+    /// there): its earth and its top (`fill_tris`). Always the last of a chunk's sources.
+    Fill { wall: u32, seg: u32 },
 }
 
 /// One ground triangle (world coordinates). All of them face upwards (a face is a steep
@@ -78,8 +183,10 @@ pub enum Part {
 pub struct GroundTri {
     pub p: [[f64; 3]; 3],
     pub part: Part,
-    /// Its track segment starts in this chunk: the picture draws each triangle once, in
-    /// its own chunk (a triangle reaching into other chunks is in their sets too).
+    /// Its source starts in this chunk (a track or kerb segment's first point, a platform
+    /// segment's `Platform::anchor`, a deck segment's first corner, `deck_quad`, a wall
+    /// segment's first point for the earth behind it): the picture draws each triangle
+    /// once, in its own chunk (a triangle reaching into other chunks is in their sets too).
     pub own: bool,
 }
 
@@ -137,6 +244,10 @@ pub const XING_HOLD: f64 = 2.0 * XING_PIECE;
 /// bank's ramp 1 cm, a sleeper's corner 0.14 m along past the segment's end, mitring at
 /// the sharpest bend (0.036 rad: 0.04 %); rounded up.
 pub const REACH: f64 = 3.0;
+/// A kerb's triangle marks every cell it overlaps grown by this on every side [m] (so that
+/// a point on its edge, which `GroundChunk::top` takes within 1e-9 of its barycentric
+/// bounds, is in a marked cell whichever side of a cell line it falls).
+const KERB_MARK: f64 = 1e-6;
 /// 1 m cells in blocks of 8 x 8 (as the earth behind walls is indexed, `backfill`).
 const CELL: f64 = 1.0;
 // (`GroundSets::marked` takes a cell's index from metres)
@@ -419,15 +530,12 @@ fn line_end(
 /// The railway's bridge decks (girder, arch and street decks) in plan: centre line and
 /// half width.
 pub fn rail_decks(scene: &Scene) -> Vec<(Vec<[f64; 2]>, f64)> {
-    scene
-        .scenery
-        .iter()
-        .filter(|s| {
-            matches!(
-                s.kind,
-                scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK
-            ) && s.pts.len() >= 2
-        })
+    decks_of(&deck_records(scene))
+}
+
+/// The plans of deck records `recs` (`rail_decks`).
+fn decks_of(recs: &[Scenery]) -> Vec<(Vec<[f64; 2]>, f64)> {
+    recs.iter()
         .map(|s| (s.pts.iter().map(|p| [p[0], p[2]]).collect(), s.half))
         .collect()
 }
@@ -580,6 +688,1120 @@ pub fn bank(
     ])
 }
 
+/// Width of a kerbstone across the slab's top [m] (the drawn kerbstones' figure, kept from
+/// the picture: `0.15 m` or 0.3 of the half width if narrower; flagged, no basis of its
+/// own). The slab's top is three strips: kerbstone, paving, kerbstone (where the slab is
+/// cut at a road's asphalt, the kerbstone runs along the cut).
+const KERBSTONE: f64 = 0.15;
+
+/// How far a kerb's slab may lie over a road's asphalt before it is cut there [m]: `FACE`,
+/// the width of the slab's own road-side face. (The baker lays the slab's road-side edge on
+/// its road's asphalt edge at points 2 m apart; on a bend the straight edge between them
+/// runs over the asphalt by the chord's sagitta, (2 m)^2 / (8 r): up to 3 cm on the scene's
+/// kerbs, measured. An overlap within the face's width is the face itself standing on the
+/// asphalt's edge; deeper, the slab would lie on the carriageway and is cut.)
+pub const KERB_SEAT: f64 = FACE;
+/// Spacing of the cross lines a kerb segment is made of where it is cut [m] (chosen: the
+/// cut runs straight between them; on the asphalt's edges here, bending at radii of 10 m
+/// and more, it departs from the edge by under 0.1^2 / 80 m, about 0.1 mm).
+const KERB_STATION: f64 = 0.1;
+/// Spacing of the points along a slab's edges and across it where asphalt is looked for
+/// [m] (chosen: a fifth of the narrowest slab's paving; the cut's edge is then found to
+/// 5 um between two of them by halving).
+const KERB_PROBE: f64 = 0.02;
+/// Halvings that find a cut's edge between two probes (0.02 m / 2^12, 5 um).
+const KERB_HALVINGS: usize = 12;
+
+/// What a triangle of a slab is (`slab_segment`: `Part::Kerb`, `Part::Platform`; the
+/// picture's colour). A paving triangle's third corner is the middle of its quad (the
+/// picture's shade per quad).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlabFace {
+    /// The strips along the slab's edges (`SlabLine::stone`): a kerb's kerbstones (and
+    /// along a cut), a platform's pale edge.
+    Stone,
+    /// The paving between them.
+    Paving,
+    /// A long side's ramp, `FACE` wide inside the slab, down to its foot.
+    Side,
+    /// An end's ramp (the slab's ends, `FACE` beyond them; a cut across the slab, `FACE`
+    /// inside what remains) and its corners.
+    End,
+}
+
+/// A slab along a line, as `slab_segment` makes it: a kerbed pavement's (`kerb_line`) or a
+/// station platform's (`Platform`).
+pub struct SlabLine<'a> {
+    /// The line's points (plan; two or more) and the slab top's height at each.
+    pub pts: &'a [[f64; 2]],
+    pub top: &'a [f64],
+    /// The unit normal (x, z) at point i: the direction the offsets across are taken along.
+    pub nrm: &'a dyn Fn(usize) -> [f64; 2],
+    /// The slab across: from offset `lo` to `hi` (lo < hi) along the normals.
+    pub lo: f64,
+    pub hi: f64,
+    /// The width of the edge strip (`SlabFace::Stone`) along the lo and the hi edge.
+    pub stone: [f64; 2],
+}
+
+/// A kerbed pavement's slab line: `w.thick` wide centred on its line, its top at `w.top`,
+/// kerbstones `KERBSTONE` wide (0.3 of the half width if narrower) along both edges; `nrm`
+/// is `kerb_normal` over `w`.
+fn kerb_line<'a>(w: &'a Wall, nrm: &'a dyn Fn(usize) -> [f64; 2]) -> SlabLine<'a> {
+    let h = 0.5 * w.thick;
+    SlabLine {
+        pts: &w.pts,
+        top: &w.top,
+        nrm,
+        lo: -h,
+        hi: h,
+        stone: [KERBSTONE.min(0.3 * h); 2],
+    }
+}
+
+/// The unit normal (x, z) of a kerbed pavement's line at its point `i` (from its two
+/// neighbours, the ends from their one segment: as the slab was drawn before it was felt).
+fn kerb_normal(w: &Wall, i: usize) -> [f64; 2] {
+    let n = w.pts.len();
+    let (a, b) = (w.pts[i.saturating_sub(1)], w.pts[(i + 1).min(n - 1)]);
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+    [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]
+}
+
+/// Whether segment `i` of kerbed pavement `w` folds over itself: its slab, `w.thick` wide
+/// between the cross lines at its two points, is not a convex quadrilateral, so somewhere
+/// between them it would lie inside out (the pavement's line on the inside of a bend
+/// tighter than its width, as on the hairpin of Via Dante Alighieri). (The slab's points
+/// are bilinear in the fraction along and the offset across; the map's Jacobian is linear
+/// in each, so it keeps its sign over the slab if it is positive at the four corners.)
+pub fn kerb_folds(w: &Wall, i: usize) -> bool {
+    slab_folds(&kerb_line(w, &|k| kerb_normal(w, k)), i)
+}
+
+/// `kerb_folds` for any slab line: segment `i` of `l` is not a convex quadrilateral.
+fn slab_folds(l: &SlabLine, i: usize) -> bool {
+    let (na, nb) = ((l.nrm)(i), (l.nrm)(i + 1));
+    let (pa, pb) = (l.pts[i], l.pts[i + 1]);
+    let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+    [l.lo, l.hi].iter().any(|&o| {
+        let along = [
+            pb[0] + o * nb[0] - pa[0] - o * na[0],
+            pb[1] + o * nb[1] - pa[1] - o * na[1],
+        ];
+        cross(along, na) <= 0.0 || cross(along, nb) <= 0.0
+    })
+}
+
+/// A cross line of a kerb segment: where along it (0 to 1; beyond at the pavement's ends),
+/// what part of the slab across is kept (offsets from its line), and what it is.
+#[derive(Clone, Copy, PartialEq)]
+enum SlabCross {
+    /// The slab's top, its sides' ramps at the kept part's two edges.
+    Top,
+    /// The foot of an end's ramp: the slab starts after it (`out` the way away from the
+    /// slab along the segment).
+    Entry,
+    /// The foot of an end's ramp: the slab stops before it.
+    Exit,
+}
+
+/// The slab of segment `i` (points i and i + 1) of kerbed pavement `w` (`wall::KERB`, at
+/// least two points): `w.thick` wide centred on its line, its top at `w.top`, but for what
+/// would lie on a road's asphalt (`asphalt(x, z, y)`: (x, z) more than `KERB_SEAT` inside
+/// the asphalt's edge of a road at the level of the slab's top `y`), which is left out, cut
+/// at the asphalt's edge; and for a segment that folds over itself (`kerb_folds`), left
+/// out whole, its neighbours ending at the points they share with it.
+///
+/// Its sides are ramps `FACE` wide inside what is kept, from the top down to their foot on
+/// the kept part's edge: by the bank's rule (`bank`), `BANK_UNDER` under the lowest ground
+/// (`ground`) at the foot and `BANK_OUT` out (the road side's out is over its asphalt), at
+/// least `BANK_MIN` under the top. Nothing outside the slab changes height, the asphalt
+/// beside it included. On the first and the last segment the end's ramp reaches `FACE`
+/// beyond the end; where the cut crosses the slab, the end's ramp lies `FACE` inside what
+/// is kept. Where less than `2 FACE` is kept across, the two ramps meet under the top.
+///
+/// The asphalt is looked for every `KERB_PROBE` along both edges and across both ends;
+/// where none is found the segment is the two cross lines at its points (12 triangles),
+/// else cross lines every `KERB_STATION` and at the cut's ends (found by halving).
+/// Assumed: across one cross line the asphalt leaves one kept part (the longest is kept
+/// if not; on this scene's kerbs it does), and the kept parts of two cross lines in a row
+/// overlap across (the quad between them would cross the asphalt if not). Returns the
+/// number of cross lines in a row whose kept parts do not overlap (none on this scene:
+/// `where_kerbs_are_cut` asserts it).
+pub fn kerb_segment(
+    w: &Wall,
+    i: usize,
+    ground: &dyn Fn(f64, f64) -> f64,
+    asphalt: &dyn Fn(f64, f64, f64) -> bool,
+    out: &mut Vec<([[f64; 3]; 3], SlabFace)>,
+) -> usize {
+    slab_segment(
+        &kerb_line(w, &|k| kerb_normal(w, k)),
+        i,
+        ground,
+        asphalt,
+        out,
+    )
+}
+
+/// `kerb_segment` for any slab line (`SlabLine`): segment `i` of `l`, from `l.lo` to
+/// `l.hi` across, its edge strips `l.stone` wide; the ends' ramps on its first and last
+/// segment; what `asphalt` says is left out, cut.
+pub fn slab_segment(
+    l: &SlabLine,
+    i: usize,
+    ground: &dyn Fn(f64, f64) -> f64,
+    asphalt: &dyn Fn(f64, f64, f64) -> bool,
+    out: &mut Vec<([[f64; 3]; 3], SlabFace)>,
+) -> usize {
+    let n = l.pts.len();
+    if n < 2 || i + 1 >= n || slab_folds(l, i) {
+        return 0;
+    }
+    let (lo, hi) = (l.lo, l.hi);
+    let (na, nb) = ((l.nrm)(i), (l.nrm)(i + 1));
+    let (pa, pb) = (l.pts[i], l.pts[i + 1]);
+    let len = (pb[0] - pa[0]).hypot(pb[1] - pa[1]).max(1e-9);
+    let tng = [(pb[0] - pa[0]) / len, (pb[1] - pa[1]) / len];
+    // (the plan point `o` across at `u` along: between the two points' cross lines, exact
+    // on them, so two segments meet bit for bit)
+    let pt = |u: f64, o: f64| -> [f64; 2] {
+        let a = [pa[0] + o * na[0], pa[1] + o * na[1]];
+        let b = [pb[0] + o * nb[0], pb[1] + o * nb[1]];
+        if u == 0.0 {
+            a
+        } else if u == 1.0 {
+            b
+        } else {
+            [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]
+        }
+    };
+    let top = |u: f64| {
+        if u <= 0.0 {
+            l.top[i]
+        } else if u >= 1.0 {
+            l.top[i + 1]
+        } else {
+            l.top[i] + u * (l.top[i + 1] - l.top[i])
+        }
+    };
+    let on = |u: f64, o: f64| {
+        let p = pt(u, o);
+        asphalt(p[0], p[1], top(u))
+    };
+    // (the bank's rule: `BANK_UNDER` under the lowest ground at `p` and `BANK_OUT` out along
+    // `dir`, at least `BANK_MIN` under the top `y`)
+    let foot = |p: [f64; 2], dir: [f64; 2], y: f64| {
+        let g = ground(p[0], p[1]).min(ground(p[0] + BANK_OUT * dir[0], p[1] + BANK_OUT * dir[1]));
+        (g - BANK_UNDER).min(y - BANK_MIN)
+    };
+    let m = ((hi - lo) / KERB_PROBE).ceil().max(1.0) as usize;
+    let oq = |q: usize| {
+        if q == m {
+            hi
+        } else {
+            lo + (hi - lo) * q as f64 / m as f64
+        }
+    };
+    // (the part kept across at `u`: off the asphalt)
+    let kept = |u: f64| -> Option<(f64, f64)> {
+        let off: Vec<bool> = (0..=m).map(|q| !on(u, oq(q))).collect();
+        let (mut best, mut start) = (None::<(usize, usize)>, None);
+        for q in 0..=m + 1 {
+            match (q <= m && off[q], start) {
+                (true, None) => start = Some(q),
+                (false, Some(a)) => {
+                    if best.is_none_or(|(b0, b1)| q - 1 - a > b1 - b0) {
+                        best = Some((a, q - 1));
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        let (a, b) = best?;
+        let edge = |on_o: f64, off_o: f64| {
+            let (mut x, mut y) = (on_o, off_o);
+            for _ in 0..KERB_HALVINGS {
+                let mid = 0.5 * (x + y);
+                if on(u, mid) {
+                    x = mid
+                } else {
+                    y = mid
+                }
+            }
+            y
+        };
+        let a = if a == 0 { lo } else { edge(oq(a - 1), oq(a)) };
+        let b = if b == m { hi } else { edge(oq(b + 1), oq(b)) };
+        Some((a, b))
+    };
+    let whole = Some((lo, hi));
+    // (a folded neighbour is left out: the slab ends at the point they share)
+    let ka = if i > 0 && slab_folds(l, i - 1) {
+        None
+    } else {
+        kept(0.0)
+    };
+    let kb = if i + 2 < n && slab_folds(l, i + 1) {
+        None
+    } else {
+        kept(1.0)
+    };
+    let k2 = (len / KERB_PROBE).ceil().max(1.0) as usize;
+    let clear = ka == whole
+        && kb == whole
+        && !(0..=k2).any(|j| {
+            let u = j as f64 / k2 as f64;
+            on(u, lo) || on(u, hi)
+        });
+    let d = FACE / len;
+    let mut st: Vec<(f64, (f64, f64), SlabCross)> = Vec::new();
+    if i == 0 {
+        if let Some(v) = ka {
+            st.push((-d, v, SlabCross::Entry));
+        }
+    }
+    if clear {
+        st.push((0.0, (lo, hi), SlabCross::Top));
+        st.push((1.0, (lo, hi), SlabCross::Top));
+    } else {
+        let k = (len / KERB_STATION).ceil().max(1.0) as usize;
+        let mut prev: Option<(f64, bool)> = None;
+        for j in 0..=k {
+            let u = j as f64 / k as f64;
+            let v = if j == 0 {
+                ka
+            } else if j == k {
+                kb
+            } else {
+                kept(u)
+            };
+            if let Some((u0, had)) = prev {
+                if had != v.is_some() {
+                    // (where the cut crosses: halved to the last place with the slab)
+                    let (mut x, mut y) = if had { (u0, u) } else { (u, u0) };
+                    for _ in 0..KERB_HALVINGS {
+                        let mid = 0.5 * (x + y);
+                        if kept(mid).is_some() {
+                            x = mid
+                        } else {
+                            y = mid
+                        }
+                    }
+                    if had {
+                        if x - d > u0 {
+                            if let Some(c) = kept(x - d) {
+                                st.push((x - d, c, SlabCross::Top));
+                            }
+                        }
+                        if let Some(c) = kept(x) {
+                            st.push((x, c, SlabCross::Exit));
+                        }
+                    } else {
+                        if let Some(c) = kept(x) {
+                            st.push((x, c, SlabCross::Entry));
+                        }
+                        if x + d < u {
+                            if let Some(c) = kept(x + d) {
+                                st.push((x + d, c, SlabCross::Top));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(c) = v {
+                st.push((u, c, SlabCross::Top));
+            }
+            prev = Some((u, v.is_some()));
+        }
+        // (between two cross lines the kept part's edges run straight: where a corner of
+        // the asphalt reaches over one of them, as on the inside of a hairpin, a cross line
+        // is put halfway, down to 1 mm apart)
+        let over = |a: &(f64, (f64, f64), SlabCross), b: &(f64, (f64, f64), SlabCross)| {
+            [(a.1 .0, b.1 .0), (a.1 .1, b.1 .1)]
+                .iter()
+                .any(|&(oa, ob)| {
+                    let (p, q) = (pt(a.0, oa), pt(b.0, ob));
+                    let k =
+                        ((q[0] - p[0]).hypot(q[1] - p[1]) / (0.25 * KERB_PROBE)).ceil() as usize;
+                    (1..k).any(|j| {
+                        let f = j as f64 / k as f64;
+                        let y = top(a.0 + f * (b.0 - a.0));
+                        asphalt(p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1]), y)
+                    })
+                })
+        };
+        let mut j = 0;
+        while j + 1 < st.len() {
+            let (a, b) = (st[j], st[j + 1]);
+            if a.2 != SlabCross::Exit && (b.0 - a.0) * len > 1e-3 && over(&a, &b) {
+                let u = 0.5 * (a.0 + b.0);
+                if let Some(c) = kept(u) {
+                    st.insert(j + 1, (u, c, SlabCross::Top));
+                    continue;
+                }
+            }
+            j += 1;
+        }
+    }
+    if i + 2 == n {
+        if let Some(v) = kb {
+            st.push((1.0 + d, v, SlabCross::Exit));
+        }
+    }
+    // (each cross line's six points: the two feet, the top's edges, the kerbstones' inner
+    // edges)
+    let cross = |&(u, (lo, hi), kind): &(f64, (f64, f64), SlabCross)| -> [[f64; 3]; 6] {
+        let r = FACE.min(0.5 * (hi - lo));
+        let mid = |o: f64| o.max(lo + r).min(hi - r);
+        let os = [
+            lo,
+            lo + r,
+            mid(lo + l.stone[0]),
+            mid(hi - l.stone[1]),
+            hi - r,
+            hi,
+        ];
+        let y = top(u);
+        let p = os.map(|o| pt(u, o));
+        let ys = if kind == SlabCross::Top {
+            // (at a point, its own normal, bit for bit: two segments' feet meet there)
+            let nm = if u <= 0.0 {
+                na
+            } else if u >= 1.0 {
+                nb
+            } else {
+                let nm = [na[0] + u * (nb[0] - na[0]), na[1] + u * (nb[1] - na[1])];
+                let l = nm[0].hypot(nm[1]).max(1e-12);
+                [nm[0] / l, nm[1] / l]
+            };
+            let (fl, fh) = (foot(p[0], [-nm[0], -nm[1]], y), foot(p[5], nm, y));
+            let ym = if r >= FACE {
+                y
+            } else {
+                y.min(fl + (y - fl) * r / FACE)
+                    .min(fh + (y - fh) * r / FACE)
+            };
+            [fl, ym, ym, ym, ym, fh]
+        } else {
+            let dir = if kind == SlabCross::Exit {
+                tng
+            } else {
+                [-tng[0], -tng[1]]
+            };
+            p.map(|q| foot(q, dir, y))
+        };
+        std::array::from_fn(|c| [p[c][0], ys[c], p[c][1]])
+    };
+    const ACROSS: [SlabFace; 5] = [
+        SlabFace::Side,
+        SlabFace::Stone,
+        SlabFace::Paving,
+        SlabFace::Stone,
+        SlabFace::Side,
+    ];
+    let mut tri = |p: [[f64; 3]; 3], f: SlabFace| {
+        let det =
+            (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]) - (p[2][0] - p[0][0]) * (p[1][2] - p[0][2]);
+        if det.abs() > 1e-12 {
+            out.push((p, f));
+        }
+    };
+    let mut switched = 0;
+    for s in st.windows(2) {
+        if s[0].2 == SlabCross::Exit {
+            continue;
+        }
+        if s[0].1 .1 < s[1].1 .0 || s[1].1 .1 < s[0].1 .0 {
+            switched += 1;
+        }
+        let end = s[0].2 != SlabCross::Top || s[1].2 != SlabCross::Top;
+        let (a, b) = (cross(&s[0]), cross(&s[1]));
+        for c in 0..5 {
+            let f = if end { SlabFace::End } else { ACROSS[c] };
+            if f == SlabFace::Paving {
+                // (the paving, wide, about its middle: on a bend its quad is not flat, and
+                // two triangles would leave its top up to 1 mm off the slab's line, measured)
+                let q = [a[c], b[c], b[c + 1], a[c + 1]];
+                let m: [f64; 3] =
+                    std::array::from_fn(|k| 0.25 * q.iter().map(|v| v[k]).sum::<f64>());
+                for k in 0..4 {
+                    tri([q[k], q[(k + 1) % 4], m], f);
+                }
+            } else {
+                // (split along the diagonal inside the quad: on a cut, its corners need not
+                // make a convex one)
+                let turn = |p: [f64; 3], q: [f64; 3], r: [f64; 3]| {
+                    (q[0] - p[0]) * (r[2] - p[2]) - (r[0] - p[0]) * (q[2] - p[2])
+                };
+                if turn(a[c], b[c], b[c + 1]) * turn(a[c], b[c + 1], a[c + 1]) >= 0.0 {
+                    tri([a[c], b[c], b[c + 1]], f);
+                    tri([a[c], b[c + 1], a[c + 1]], f);
+                } else {
+                    tri([a[c], b[c], a[c + 1]], f);
+                    tri([b[c], b[c + 1], a[c + 1]], f);
+                }
+            }
+        }
+    }
+    switched
+}
+
+/// `kerb_segment` over `t`'s model: its ground with the road roughness at scale 0 for the
+/// feet, and for the cut its roads' asphalt more than `KERB_SEAT` inside the edge at a level
+/// within `LEVEL_MARGIN` of the slab's top (a road at another level is never felt with the
+/// kerb's top: `SceneTerrain::level_height`).
+pub fn kerb_tris(
+    t: &SceneTerrain,
+    w: &Wall,
+    i: usize,
+    out: &mut Vec<([[f64; 3]; 3], SlabFace)>,
+) -> usize {
+    kerb_segment(
+        w,
+        i,
+        &|x, z| t.ground_at_with(x, z, 0.0),
+        &|x, z, y| kerb_on_asphalt(t, x, z, y, KERB_SEAT),
+        out,
+    )
+}
+
+/// Whether a kerb's slab at (x, z), its top at `y`, would lie more than `inside` inside the
+/// asphalt's edge of a road at its level (`kerb_tris`'s test, with `KERB_SEAT`).
+pub fn kerb_on_asphalt(t: &SceneTerrain, x: f64, z: f64, y: f64, inside: f64) -> bool {
+    t.on_asphalt_with(x, z, y, inside, LEVEL_MARGIN, 0.0)
+}
+
+/// A station building (the baker gives `building=train_station` a hipped roof and the
+/// stations' ochre, `bake::features::STATION`; Castel di Tusa's is cream).
+pub fn is_station(b: &Building) -> bool {
+    matches!(b.wall_rgb, [222, 176, 100] | [236, 226, 198]) && b.roof == roof::HIP
+}
+
+/// Mean of a footprint's points.
+pub fn centre(pts: &[[f64; 2]]) -> [f64; 2] {
+    let n = pts.len().max(1) as f64;
+    [
+        pts.iter().map(|p| p[0]).sum::<f64>() / n,
+        pts.iter().map(|p| p[1]).sum::<f64>() / n,
+    ]
+}
+
+/// A platform's track-side edge and its back, off the track's centre line [m], and its top
+/// over the formation [m]: the figures of the platform the game drew before it was felt
+/// (`structures_view::station`), kept; flagged: they have no basis of their own (the top
+/// stands 0.3 m over the rails' tops, `RAIL_TOP`; not checked against a period figure).
+pub const PLATFORM_EDGE: f64 = 1.75;
+pub const PLATFORM_BACK: f64 = 4.75;
+pub const PLATFORM_TOP: f64 = 0.9;
+/// The pale strip along a platform's edge [m] (the old picture's, kept; flagged).
+const PLATFORM_STRIP: f64 = 0.3;
+/// A platform's length either side of the track's point nearest its building [m] (the old
+/// picture's 150 m, kept; flagged), and how near the building the track must pass (40 m).
+const PLATFORM_HALF: f64 = 75.0;
+const PLATFORM_REACH: f64 = 40.0;
+
+/// A station's platform: a slab along the track nearest the station building (within
+/// `PLATFORM_REACH` of its footprint's centre), on the building's side, from
+/// `PLATFORM_EDGE` to `PLATFORM_BACK` off the track's centre line, its top `PLATFORM_TOP`
+/// over the formation, `PLATFORM_HALF` either side of the track's point nearest the
+/// building (in whole steps of the line's first segment, as drawn before). Its track-side
+/// face, its back and its ends are ramps `FACE` wide inside it, down to their foot by the
+/// bank's rule (`slab_segment`). It never lies over another track's bed: where it would
+/// (within `SHOULDER_HALF` of another line's centre line at its level, as where a second
+/// track runs in beside it at a station's end), that part is left out, cut there as a kerb
+/// is at the asphalt (`platform_tris`). A line that continues its own track end to end
+/// (`continues`) is that track, not another.
+pub struct Platform {
+    /// The line (`Scene::railway`) and its points the platform runs along (i0 to i1).
+    pub line: usize,
+    pub i0: usize,
+    /// The side of the line it is on (1: along the line's left normal, `[-dz, dx]`).
+    pub side: f64,
+    pts: Vec<[f64; 2]>,
+    top: Vec<f64>,
+    nrm: Vec<[f64; 2]>,
+    /// The other lines' segments that pass within `SHOULDER_HALF` + 1 m of its plan box
+    /// (not those of a line continuing its own, `continues`).
+    others: Vec<[[f64; 3]; 2]>,
+}
+
+/// How far another track's formation may lie above or below a platform's formation and
+/// still have its bed kept clear of the platform [m] (assumed, flagged: the tracks at a
+/// station run at one level; a line crossing on a bridge or in a cutting would not).
+const PLATFORM_LEVEL: f64 = 2.0;
+
+impl Platform {
+    /// Whether (x, z) lies over another track's bed at the platform's level: within
+    /// `SHOULDER_HALF` of its centre line, its formation within `PLATFORM_LEVEL` of the
+    /// platform's (top `y` less `PLATFORM_TOP`).
+    fn over_other_bed(&self, x: f64, z: f64, y: f64) -> bool {
+        self.near_other_bed(x, z, y, SHOULDER_HALF)
+    }
+
+    /// `over_other_bed` within `reach` of the other line's centre line.
+    fn near_other_bed(&self, x: f64, z: f64, y: f64, reach: f64) -> bool {
+        let f = y - PLATFORM_TOP;
+        self.others.iter().any(|[a, b]| {
+            // (a segment whose box, grown by `reach`, misses the point: at once)
+            if x < a[0].min(b[0]) - reach
+                || x > a[0].max(b[0]) + reach
+                || z < a[2].min(b[2]) - reach
+                || z > a[2].max(b[2]) + reach
+            {
+                return false;
+            }
+            let d = [b[0] - a[0], b[2] - a[2]];
+            let dd = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+            let u = (((x - a[0]) * d[0] + (z - a[2]) * d[1]) / dd).clamp(0.0, 1.0);
+            (x - a[0] - u * d[0]).hypot(z - a[2] - u * d[1]) < reach
+                && (a[1] + u * (b[1] - a[1]) - f).abs() < PLATFORM_LEVEL
+        })
+    }
+
+    /// Its slab line (offsets along the track's own normals; its point k is the line's
+    /// point i0 + k).
+    pub fn slab<'a>(&'a self, nrm: &'a dyn Fn(usize) -> [f64; 2]) -> SlabLine<'a> {
+        let (lo, hi, stone) = if self.side > 0.0 {
+            (PLATFORM_EDGE, PLATFORM_BACK, [PLATFORM_STRIP, 0.0])
+        } else {
+            (-PLATFORM_BACK, -PLATFORM_EDGE, [0.0, PLATFORM_STRIP])
+        };
+        SlabLine {
+            pts: &self.pts,
+            top: &self.top,
+            nrm,
+            lo,
+            hi,
+            stone,
+        }
+    }
+
+    /// The track's unit normal at the platform's point k (from the line's neighbours of
+    /// its point i0 + k, as the track's frame).
+    pub fn normal(&self, k: usize) -> [f64; 2] {
+        self.nrm[k]
+    }
+
+    /// The point segment `k` is drawn from (`GroundTri::own`: its chunk): the segment's
+    /// first corner on the track side, a corner of its slab (the track's own point may lie
+    /// in another chunk than all of the slab).
+    pub fn anchor(&self, k: usize) -> [f64; 2] {
+        let o = self.side * PLATFORM_EDGE;
+        [
+            self.pts[k][0] + o * self.nrm[k][0],
+            self.pts[k][1] + o * self.nrm[k][1],
+        ]
+    }
+
+    /// Its points (plan) along the track and the platform top's height at each.
+    pub fn points(&self) -> (&[[f64; 2]], &[f64]) {
+        (&self.pts, &self.top)
+    }
+}
+
+/// The track's point nearest a station building `b` (line, point), if one lies within
+/// `PLATFORM_REACH` of its footprint's centre (the platform's and the station's furniture's
+/// track, `structures_view::station`).
+pub fn station_track(scene: &Scene, b: &Building) -> Option<(usize, usize)> {
+    let c = centre(&b.pts);
+    let mut best = (f64::INFINITY, 0usize, 0usize);
+    for (li, l) in scene.railway.iter().enumerate() {
+        for (i, q) in l.pts.iter().enumerate() {
+            let d = (q[0] - c[0]).hypot(q[2] - c[1]);
+            if d < best.0 {
+                best = (d, li, i);
+            }
+        }
+    }
+    (best.0 <= PLATFORM_REACH).then_some((best.1, best.2))
+}
+
+/// Whether line `o` continues line `l` end to end, the same track in another record: an end
+/// of one within 1 mm of an end of the other (in plan and level), the two running on from
+/// there in one direction (within about 8 degrees: cos 0.99). Both figures are chosen, not
+/// derived (flagged): 1 mm because records split from one track share the point where they
+/// meet, so their ends agree to rounding, while two tracks' centre lines lie about 4 m apart;
+/// 8 degrees because a track bends by a degree or two between points a few metres apart on
+/// its curves, while a track that ends where another ends and runs back beside it points the
+/// other way. A second track that leaves at a switch from a point inside the line is not
+/// excluded. One that starts at the line's very end and runs on within 8 degrees of it (a
+/// switch at the record's end) counts as the line's own: harmless, as it runs on beyond that
+/// end, so beyond the platform's end too, and never beside the platform.
+#[doc(hidden)] // (public for the tests' own judge of another track, `other_track`)
+pub fn continues(l: &[[f64; 3]], o: &[[f64; 3]]) -> bool {
+    if l.len() < 2 || o.len() < 2 {
+        return false;
+    }
+    // (each end and the direction from it into its line)
+    let ends = |v: &[[f64; 3]]| {
+        let n = v.len();
+        [(v[0], v[1]), (v[n - 1], v[n - 2])].map(|(a, b)| {
+            let d = [b[0] - a[0], b[2] - a[2]];
+            let len = d[0].hypot(d[1]).max(1e-12);
+            (a, [d[0] / len, d[1] / len])
+        })
+    };
+    ends(l).iter().any(|(p, dp)| {
+        ends(o).iter().any(|(q, dq)| {
+            (p[0] - q[0]).hypot(p[2] - q[2]) < 1e-3
+                && (p[1] - q[1]).abs() < 1e-3
+                && dp[0] * dq[0] + dp[1] * dq[1] < -0.99
+        })
+    })
+}
+
+/// The scene's station platforms (`Platform`), one per station building that has a track
+/// within `PLATFORM_REACH`, in the buildings' order.
+pub fn platforms(scene: &Scene) -> Vec<Platform> {
+    let mut out = Vec::new();
+    for b in scene.buildings.iter().filter(|b| is_station(b)) {
+        let c = centre(&b.pts);
+        let Some((bl, bi)) = station_track(scene, b) else {
+            continue;
+        };
+        let l = &scene.railway[bl].pts;
+        let n = l.len();
+        if n < 2 {
+            continue;
+        }
+        let nrm = |i: usize| {
+            let (a, b) = (l[i.saturating_sub(1)], l[(i + 1).min(n - 1)]);
+            let len = (b[0] - a[0]).hypot(b[2] - a[2]).max(1e-9);
+            [-(b[2] - a[2]) / len, (b[0] - a[0]) / len]
+        };
+        let (p0, n0) = (l[bi], nrm(bi));
+        let side = if (c[0] - p0[0]) * n0[0] + (c[1] - p0[2]) * n0[1] >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let step = (l[1][0] - l[0][0]).hypot(l[1][2] - l[0][2]).max(0.5);
+        let half = (PLATFORM_HALF / step) as usize;
+        let (i0, i1) = (bi.saturating_sub(half), (bi + half).min(n - 1));
+        if i1 <= i0 {
+            continue;
+        }
+        let (mut bx, mut bz) = (
+            [f64::INFINITY, f64::NEG_INFINITY],
+            [f64::INFINITY, f64::NEG_INFINITY],
+        );
+        for q in &l[i0..=i1] {
+            bx = [bx[0].min(q[0]), bx[1].max(q[0])];
+            bz = [bz[0].min(q[2]), bz[1].max(q[2])];
+        }
+        let m = PLATFORM_BACK + SHOULDER_HALF + 1.0;
+        let others = scene
+            .railway
+            .iter()
+            .enumerate()
+            .filter(|(li, o)| *li != bl && !continues(l, &o.pts))
+            .flat_map(|(_, o)| o.pts.windows(2).map(|w| [w[0], w[1]]))
+            .filter(|[a, b]| {
+                a[0].max(b[0]) > bx[0] - m
+                    && a[0].min(b[0]) < bx[1] + m
+                    && a[2].max(b[2]) > bz[0] - m
+                    && a[2].min(b[2]) < bz[1] + m
+            })
+            .collect();
+        out.push(Platform {
+            others,
+            line: bl,
+            i0,
+            side,
+            pts: (i0..=i1).map(|i| [l[i][0], l[i][2]]).collect(),
+            top: (i0..=i1).map(|i| l[i][1] + PLATFORM_TOP).collect(),
+            nrm: (i0..=i1).map(nrm).collect(),
+        });
+    }
+    out
+}
+
+/// Segment `seg` of platform `p` over `t`'s model (`slab_segment`): its feet by the
+/// ground with the road roughness at scale 0; cut where it would lie over another track's
+/// bed (`Platform::over_other_bed`).
+pub fn platform_tris(
+    t: &SceneTerrain,
+    p: &Platform,
+    seg: usize,
+    out: &mut Vec<([[f64; 3]; 3], SlabFace)>,
+) -> usize {
+    let nrm = |k: usize| p.nrm[k];
+    slab_segment(
+        &p.slab(&nrm),
+        seg,
+        &|x, z| t.ground_at_with(x, z, 0.0),
+        &|x, z, y| p.over_other_bed(x, z, y),
+        out,
+    )
+}
+
+/// How far a railway bridge deck's parapet reaches in from the deck's edge [m] (the
+/// picture's parapet, `structures_view::rail_bridge`: 0.35 m thick; kept, flagged).
+pub const PARAPET: f64 = 0.35;
+
+/// The railway's bridge decks that carry a top (`rail_decks`' records: girder, arch and
+/// street decks, two points or more), in the scene's order.
+pub fn deck_records(scene: &Scene) -> Vec<Scenery> {
+    scene
+        .scenery
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.kind,
+                scenery::RAIL_GIRDER | scenery::RAIL_ARCH | scenery::RAIL_DECK
+            ) && s.pts.len() >= 2
+        })
+        .cloned()
+        .collect()
+}
+
+/// The plan corners of segment `i` of rail deck `sc`'s top (its points i and i + 1), as the
+/// picture lays the deck (`DeckFrame::edge`: a skewed deck's ends along its abutments),
+/// from `PARAPET` inside one edge to `PARAPET` inside the other, at the formation level:
+/// (left at i, right at i, right at i + 1, left at i + 1). `None` for a deck too narrow.
+pub fn deck_quad(sc: &Scenery, i: usize) -> Option<[[f64; 3]; 4]> {
+    let df = DeckFrame::new(sc)?;
+    let inn = sc.half - PARAPET;
+    if inn <= 0.0 || i + 1 >= sc.pts.len() {
+        return None;
+    }
+    let at = |s: f64, k: usize| {
+        let (p, y) = df.edge(s, df.lam(k));
+        [p[0], y, p[1]]
+    };
+    Some([at(inn, i), at(-inn, i), at(-inn, i + 1), at(inn, i + 1)])
+}
+
+/// Segment `i` of rail deck `sc`'s top (`deck_quad`): two triangles at the formation level,
+/// flat across. Its sides have no ramp: the parapets stand on them (walls: drawn, not
+/// felt). Nor do its ends: past an end the bed's shoulder goes on, under the deck's top (a
+/// step down of up to its foot's 0.30 m), and beyond the shoulders' foot is the bank's
+/// side, a vertical face down to the ground that starts `DECK_GAP` past the deck's square
+/// end (on a skewed deck's acute side up to 2.97 m past its drawn end), so a wheel that
+/// leaves the deck's end there drops to the ground beside the embankment (up to 4.6 m on
+/// the scene; the abutments are drawn, not felt; an open limit, `the_step_off_a_decks_end`).
+/// Like the rest of the set it is felt from at most `LEVEL_MARGIN` under it, so not from a
+/// road or valley under the bridge deeper than that (`a_deck_is_never_felt_from_below`).
+/// Where the bed stands higher (its ballast and shoulders, out to 2.16 m from the centre
+/// line) the bed is felt; beyond, the deck.
+pub fn deck_tris(sc: &Scenery, i: usize, out: &mut Vec<([[f64; 3]; 3], Part)>) {
+    let Some([a, b, c, d]) = deck_quad(sc, i) else {
+        return;
+    };
+    let part = Part::Deck {
+        arch: sc.kind == scenery::RAIL_ARCH,
+    };
+    out.push(([a, b, c], part));
+    out.push(([a, c, d], part));
+}
+
+/// The plan outline of segment `i` of slab line `l` with any cut left uncut: its four
+/// corners, and on the first and the last segment the end's ramp `FACE` beyond (no
+/// terrain: every triangle `slab_segment` makes lies in their convex hull).
+fn slab_outline(l: &SlabLine, i: usize) -> Vec<[f64; 2]> {
+    let n = l.pts.len();
+    let (na, nb) = ((l.nrm)(i), (l.nrm)(i + 1));
+    let (pa, pb) = (l.pts[i], l.pts[i + 1]);
+    let len = (pb[0] - pa[0]).hypot(pb[1] - pa[1]).max(1e-9);
+    let at = |u: f64, o: f64| {
+        let a = [pa[0] + o * na[0], pa[1] + o * na[1]];
+        let b = [pb[0] + o * nb[0], pb[1] + o * nb[1]];
+        [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]
+    };
+    let mut v = Vec::with_capacity(8);
+    let d = FACE / len;
+    // (a little more than `FACE` beyond, for rounding)
+    let (u0, u1) = (
+        if i == 0 { -1.01 * d } else { 0.0 },
+        if i + 2 == n { 1.0 + 1.01 * d } else { 1.0 },
+    );
+    for u in [u0, u1] {
+        for o in [l.lo, l.hi] {
+            v.push(at(u, o));
+        }
+    }
+    v
+}
+
+/// The plan outline segment `i` of kerbed pavement `w` marks on the coarse map: the convex
+/// hull of `slab_outline`, counter-clockwise (every triangle `kerb_segment` makes lies in
+/// it: `every_kerb_in_every_chunk_it_reaches`).
+pub fn kerb_hull(w: &Wall, i: usize) -> Vec<[f64; 2]> {
+    slab_hull(&kerb_line(w, &|k| kerb_normal(w, k)), i)
+}
+
+/// `kerb_hull` for any slab line.
+pub fn slab_hull(l: &SlabLine, i: usize) -> Vec<[f64; 2]> {
+    convex_hull(slab_outline(l, i))
+}
+
+/// The convex hull of plan points `v`, counter-clockwise (monotone chain; collinear
+/// points dropped).
+fn convex_hull(mut v: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    v.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    v.dedup();
+    if v.len() < 3 {
+        return v;
+    }
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
+    let mut hull: Vec<[f64; 2]> = Vec::with_capacity(2 * v.len());
+    for pass in 0..2 {
+        let start = hull.len();
+        let pts: Vec<[f64; 2]> = if pass == 0 {
+            v.clone()
+        } else {
+            v.iter().rev().copied().collect()
+        };
+        for p in pts {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
+}
+
+/// Whether the triangle `p` (plan: x, z) overlaps the square cell `[x0, x0 + CELL] x
+/// [z0, z0 + CELL]` grown by `eps` on every side (separating axes: the square's two and
+/// the triangle's three edges' normals).
+fn tri_meets_cell(p: &[[f64; 3]; 3], x0: f64, z0: f64, eps: f64) -> bool {
+    let (lo, hi) = ([x0 - eps, z0 - eps], [x0 + CELL + eps, z0 + CELL + eps]);
+    let q = p.map(|v| [v[0], v[2]]);
+    for a in 0..2 {
+        if q.iter().all(|v| v[a] < lo[a]) || q.iter().all(|v| v[a] > hi[a]) {
+            return false;
+        }
+    }
+    let corners = [
+        [lo[0], lo[1]],
+        [hi[0], lo[1]],
+        [hi[0], hi[1]],
+        [lo[0], hi[1]],
+    ];
+    for k in 0..3 {
+        let (a, b, c) = (q[k], q[(k + 1) % 3], q[(k + 2) % 3]);
+        let nrm = [-(b[1] - a[1]), b[0] - a[0]];
+        let side = |v: [f64; 2]| (v[0] - a[0]) * nrm[0] + (v[1] - a[1]) * nrm[1];
+        let s = side(c);
+        if s == 0.0 {
+            continue;
+        }
+        if corners.iter().all(|&v| side(v) * s.signum() < 0.0) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The earth behind walls is felt exactly as it was before it joined the set, when it had
+/// an index of its own: over 8 m blocks of 2 m cells from the corner of its extent, a
+/// triangle counted at a point only where the point's 2 m cell lay in the triangle's plan
+/// box (its corners as `a`, `a + e1`, `a + e2`) and the point passed its barycentric test
+/// (1e-9 tolerance). A point within that tolerance of a triangle but outside its box in
+/// another 2 m cell was not on it. `FillGrid` keeps that grid, and each fill triangle its
+/// box's 2 m cells (`FillMeta`), so that the set answers the same bits at every point.
+///
+/// This is a leftover of the old index, kept only to reproduce main's bits. A point in a
+/// triangle's box is always in one of its cells, so the cell test turns away only points
+/// outside the box that the barycentric tolerance lets in: at most about 5e-9 of the
+/// triangle's longest plan edge out (the longest 8.78 m on tusa-cefalu of scene pack 3: 44
+/// nm; 5.43 m on busa: 27 nm), and only
+/// where a 2 m grid line passes that close. It goes, with `fill_direct`, when the earth moves
+/// to the set's general rule (stage 6 of *drawn is felt*, with the other agreement
+/// adjustments).
+#[derive(Clone, Copy, Debug)]
+struct FillGrid {
+    x0: f64,
+    z0: f64,
+    /// The grid's size in 2 m cells (0: no earth).
+    nx: usize,
+    nz: usize,
+}
+
+/// The old index's block [m] and cells per block side.
+const FILL_BLOCK: f64 = 8.0;
+const FILL_SUB: usize = 4;
+
+impl FillGrid {
+    const NONE: FillGrid = FillGrid {
+        x0: 0.0,
+        z0: 0.0,
+        nx: 0,
+        nz: 0,
+    };
+
+    /// The grid over the plan boxes `bbs` ([x0, x1, z0, z1]) of every fill triangle.
+    fn over(bbs: impl Iterator<Item = [f64; 4]>) -> FillGrid {
+        let mut any = false;
+        let ext = bbs.fold(
+            [
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |e, b| {
+                any = true;
+                [
+                    e[0].min(b[0]),
+                    e[1].max(b[1]),
+                    e[2].min(b[2]),
+                    e[3].max(b[3]),
+                ]
+            },
+        );
+        if !any {
+            return FillGrid::NONE;
+        }
+        let c = FILL_BLOCK;
+        let (x0, z0) = ((ext[0] / c).floor() * c, (ext[2] / c).floor() * c);
+        let nx = ((ext[1] - x0) / c).floor() as usize + 1;
+        let nz = ((ext[3] - z0) / c).floor() as usize + 1;
+        FillGrid {
+            x0,
+            z0,
+            nx: nx * FILL_SUB,
+            nz: nz * FILL_SUB,
+        }
+    }
+
+    /// The 2 m cell of (x, z), `None` outside the grid.
+    #[inline]
+    fn cell(&self, x: f64, z: f64) -> Option<(u32, u32)> {
+        let n = FILL_SUB as f64;
+        let (fx, fz) = (
+            (x - self.x0) / FILL_BLOCK * n,
+            (z - self.z0) / FILL_BLOCK * n,
+        );
+        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
+            return None;
+        }
+        Some((fx as usize as u32, fz as usize as u32))
+    }
+
+    /// The 2 m cells (columns i0..=i1, rows k0..=k1) of the plan box `bb`.
+    fn cells(&self, bb: [f64; 4]) -> [u32; 4] {
+        let f = FILL_BLOCK / FILL_SUB as f64;
+        [
+            ((bb[0] - self.x0) / f).floor() as usize as u32,
+            (((bb[1] - self.x0) / f).floor() as usize).min(self.nx - 1) as u32,
+            ((bb[2] - self.z0) / f).floor() as usize as u32,
+            (((bb[3] - self.z0) / f).floor() as usize).min(self.nz - 1) as u32,
+        ]
+    }
+}
+
+/// A fill triangle's plan box as the old index took it: corner a and a + its edges.
+fn fill_box(p: &[[f64; 3]; 3]) -> [f64; 4] {
+    let (a, e1, e2) = (
+        [p[0][0], p[0][2]],
+        [p[1][0] - p[0][0], p[1][2] - p[0][2]],
+        [p[2][0] - p[0][0], p[2][2] - p[0][2]],
+    );
+    let xs = [a[0], a[0] + e1[0], a[0] + e2[0]];
+    let zs = [a[1], a[1] + e1[1], a[1] + e2[1]];
+    [
+        xs.iter().copied().fold(f64::INFINITY, f64::min),
+        xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        zs.iter().copied().fold(f64::INFINITY, f64::min),
+        zs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    ]
+}
+
+/// 1 / the determinant of `p`'s plan edges, `None` for a triangle standing on edge in plan
+/// (under 1e-9: nothing to feel, as the old index left it out).
+#[inline]
+fn fill_inv(p: &[[f64; 3]; 3]) -> Option<f64> {
+    let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+    let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+    let det = e1[0] * e2[1] - e2[0] * e1[1];
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    Some(1.0 / det)
+}
+
+/// The height of fill triangle `p` over (x, z) if the point is on it (edges included, 1e-9
+/// of the barycentric weights), in the old index's arithmetic.
+#[inline]
+fn fill_y(p: &[[f64; 3]; 3], inv: f64, x: f64, z: f64) -> Option<f64> {
+    let (dx, dz) = (x - p[0][0], z - p[0][2]);
+    let (e1, e2) = (
+        [p[1][0] - p[0][0], p[1][2] - p[0][2]],
+        [p[2][0] - p[0][0], p[2][2] - p[0][2]],
+    );
+    let u = (dx * e2[1] - e2[0] * dz) * inv;
+    let v = (e1[0] * dz - dx * e1[1]) * inv;
+    if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+        return None;
+    }
+    Some(p[0][1] + u * (p[1][1] - p[0][1]) + v * (p[2][1] - p[0][1]))
+}
+
+/// How far around a fill triangle its cells are taken [m]. A point the triangle is felt at
+/// may lie outside it, by at most a few 1e-9 of its size (the 1e-9 tolerance on each of its
+/// barycentric weights; 5e-9 of its longest plan edge allowed for): its cells are taken
+/// twice that out, 1e-8 of the longest edge, and at least `KERB_MARK`.
+fn fill_eps(p: &[[f64; 3]; 3]) -> f64 {
+    let l = (0..3)
+        .map(|k| {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            (b[0] - a[0]).hypot(b[2] - a[2])
+        })
+        .fold(0.0, f64::max);
+    KERB_MARK.max(1e-8 * l)
+}
+
+/// Segment `i` of wall `w`'s earth `bf`: its strip's triangles (`Part::Fill`), then the
+/// wall's top (`Part::WallTop`), those standing on edge in plan left out (`fill_inv`), in
+/// the order the old index held them.
+pub fn fill_tris<'a>(
+    w: &'a Wall,
+    bf: &'a Backfill,
+    i: usize,
+) -> impl Iterator<Item = ([[f64; 3]; 3], Part)> + 'a {
+    bf.surface(i)
+        .map(|p| (p, Part::Fill))
+        .chain(
+            bf.top(w, i)
+                .into_iter()
+                .flatten()
+                .map(|p| (p, Part::WallTop)),
+        )
+        .filter(|(p, _)| fill_inv(p).is_some())
+}
+
+/// Per fill triangle of a chunk: its 2 m cells in the old grid (`FillGrid::cells` of its
+/// `fill_box`), and its scene wall and segment (the picture's shade).
+#[derive(Clone, Copy, Debug)]
+struct FillMeta {
+    cells: [u32; 4],
+    wall: u32,
+    seg: u32,
+}
+
+/// Whether the 2 m cells `cells` (columns i0..=i1, rows k0..=k1, `FillGrid::cells`) hold
+/// cell `c`.
+#[inline]
+fn cells_hold(cells: [u32; 4], c: (u32, u32)) -> bool {
+    c.0 >= cells[0] && c.0 <= cells[1] && c.1 >= cells[2] && c.1 <= cells[3]
+}
+
+impl FillMeta {
+    #[inline]
+    fn holds(&self, c: (u32, u32)) -> bool {
+        cells_hold(self.cells, c)
+    }
+}
+
 /// A chunk's ground triangles and their index.
 pub struct GroundChunk {
     x0: f64,
@@ -594,12 +1816,44 @@ pub struct GroundChunk {
     /// run in `items`; one more at the end.
     start: Vec<u32>,
     items: Vec<u32>,
+    /// The earth behind walls: the triangles from `fill0` on, one `FillMeta` each, and the
+    /// old index's grid they are felt by (`FillGrid`).
+    fill0: u32,
+    fill: Vec<FillMeta>,
+    grid: FillGrid,
+    /// Per kerb segment among its sources, in order: its triangles (from, to) and its
+    /// kerb (`GroundSets::kerbs`) and segment, for the picture's paving shade
+    /// (`kerb_source`).
+    kerb_runs: Vec<[u32; 4]>,
 }
 
 impl GroundChunk {
     /// The index of `tris` over the chunk with corner (x0, z0) (triangles reaching out of
     /// the chunk are kept whole and indexed where they lie in it).
     pub fn new(x0: f64, z0: f64, tris: Vec<GroundTri>) -> GroundChunk {
+        GroundChunk::with_fill(x0, z0, tris, Vec::new(), FillGrid::NONE, Vec::new())
+    }
+
+    /// `new`, the last `fill.len()` of `tris` the earth behind walls: each is indexed in
+    /// the 1 m cells it meets grown by `fill_eps` (`tri_meets_cell`), the cells the coarse
+    /// map marks for it, not by its plan box.
+    fn with_fill(
+        x0: f64,
+        z0: f64,
+        tris: Vec<GroundTri>,
+        fill: Vec<FillMeta>,
+        grid: FillGrid,
+        kerb_runs: Vec<[u32; 4]>,
+    ) -> GroundChunk {
+        let fill0 = tris.len() - fill.len();
+        // (the earth's sources are a chunk's last, `Src::Fill`: its triangles are the last
+        // `fill.len()`, and only they; once per chunk built, so in a release too)
+        assert!(
+            tris.iter()
+                .enumerate()
+                .all(|(j, t)| (j >= fill0) == matches!(t.part, Part::Fill | Part::WallTop)),
+            "the earth's triangles not last in a chunk"
+        );
         let n = NB * SUB;
         let inv: Vec<f64> = tris
             .iter()
@@ -615,7 +1869,7 @@ impl GroundChunk {
             })
             .collect();
         // (the cells a triangle's plan box covers in the chunk, as (block, cell in it))
-        let span = |t: &GroundTri| -> Option<[usize; 4]> {
+        let span = |t: &GroundTri, eps: f64| -> Option<[usize; 4]> {
             let xs = t.p.map(|q| q[0] - x0);
             let zs = t.p.map(|q| q[2] - z0);
             let (xl, xh) = (
@@ -626,26 +1880,41 @@ impl GroundChunk {
                 zs.iter().copied().fold(f64::INFINITY, f64::min),
                 zs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             );
-            if xh < 0.0 || zh < 0.0 || xl > CHUNK || zl > CHUNK {
+            if xh < -eps || zh < -eps || xl > CHUNK + eps || zl > CHUNK + eps {
                 return None;
             }
             let c = |v: f64| ((v / CELL).floor().max(0.0) as usize).min(n - 1);
-            Some([c(xl), c(xh), c(zl), c(zh)])
+            Some([c(xl - eps), c(xh + eps), c(zl - eps), c(zh + eps)])
         };
-        let spans: Vec<Option<[usize; 4]>> = tris
+        // (per triangle: its cells' span, and for the earth the grown distance it meets
+        // them by)
+        let spans: Vec<Option<([usize; 4], f64)>> = tris
             .iter()
             .zip(&inv)
-            .map(|(t, &v)| if v == 0.0 { None } else { span(t) })
-            .collect();
-        let cells = |s: [usize; 4]| {
-            (s[2]..=s[3]).flat_map(move |k| {
-                (s[0]..=s[1]).map(move |i| ((k / SUB) * NB + i / SUB, (k % SUB) * SUB + i % SUB))
+            .enumerate()
+            .map(|(j, (t, &v))| {
+                let eps = if j >= fill0 { fill_eps(&t.p) } else { 0.0 };
+                if v == 0.0 {
+                    None
+                } else {
+                    span(t, eps).map(|s| (s, eps))
+                }
             })
+            .collect();
+        let cells = |j: usize, s: [usize; 4], eps: f64| {
+            let p = tris[j].p;
+            (s[2]..=s[3])
+                .flat_map(move |k| (s[0]..=s[1]).map(move |i| (i, k)))
+                .filter(move |&(i, k)| {
+                    j < fill0 || tri_meets_cell(&p, x0 + i as f64 * CELL, z0 + k as f64 * CELL, eps)
+                })
+                .map(|(i, k)| ((k / SUB) * NB + i / SUB, (k % SUB) * SUB + i % SUB))
         };
         let mut block = vec![u32::MAX; NB * NB];
         let mut nb = 0u32;
-        for s in spans.iter().flatten() {
-            for (b, _) in cells(*s) {
+        for (j, s) in spans.iter().enumerate() {
+            let Some((s, eps)) = *s else { continue };
+            for (b, _) in cells(j, s, eps) {
                 if block[b] == u32::MAX {
                     block[b] = nb;
                     nb += 1;
@@ -654,22 +1923,23 @@ impl GroundChunk {
         }
         let m = nb as usize * SUB * SUB;
         let mut start = vec![0u32; m + 1];
-        for s in spans.iter().flatten() {
-            for (b, k) in cells(*s) {
+        for (j, s) in spans.iter().enumerate() {
+            let Some((s, eps)) = *s else { continue };
+            for (b, k) in cells(j, s, eps) {
                 start[block[b] as usize * SUB * SUB + k + 1] += 1;
             }
         }
         for k in 0..m {
             start[k + 1] += start[k];
         }
-        let mut fill = start.clone();
+        let mut next = start.clone();
         let mut items = vec![0u32; start[m] as usize];
         for (j, s) in spans.iter().enumerate() {
-            let Some(s) = s else { continue };
-            for (b, k) in cells(*s) {
+            let Some((s, eps)) = *s else { continue };
+            for (b, k) in cells(j, s, eps) {
                 let c = block[b] as usize * SUB * SUB + k;
-                items[fill[c] as usize] = j as u32;
-                fill[c] += 1;
+                items[next[c] as usize] = j as u32;
+                next[c] += 1;
             }
         }
         GroundChunk {
@@ -680,6 +1950,10 @@ impl GroundChunk {
             block,
             start,
             items,
+            fill0: fill0 as u32,
+            fill,
+            grid,
+            kerb_runs,
         }
     }
 
@@ -691,15 +1965,31 @@ impl GroundChunk {
     /// Highest ground at or under `ymax` at (x, z) (a point in the chunk), with its part.
     #[inline]
     pub fn top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, Part)> {
+        let (a, e) = self.run(x, z)?;
+        self.top_over(&self.items[a..e], x, z, ymax).0
+    }
+
+    /// The run of `items` listing the cell of (x, z), `None` where it lists nothing.
+    #[inline]
+    fn run(&self, x: f64, z: f64) -> Option<(usize, usize)> {
         let (i, k) = cell_of(self.x0, self.z0, x, z)?;
         let b = self.block[(k / SUB) * NB + i / SUB];
         if b == u32::MAX {
             return None;
         }
         let c = b as usize * SUB * SUB + (k % SUB) * SUB + i % SUB;
-        let (a, e) = (self.start[c] as usize, self.start[c + 1] as usize);
+        Some((self.start[c] as usize, self.start[c + 1] as usize))
+    }
+
+    /// `top` over a cell's `items`, and how many of them came before the earth behind walls
+    /// (a cell's items rise; that earth, last, is not this rule's).
+    #[inline]
+    fn top_over(&self, items: &[u32], x: f64, z: f64, ymax: f64) -> (Option<(f64, Part)>, usize) {
         let mut best: Option<(f64, Part)> = None;
-        for &j in &self.items[a..e] {
+        for (n, &j) in items.iter().enumerate() {
+            if j >= self.fill0 {
+                return (best, n);
+            }
             let t = &self.tris[j as usize];
             let p = &t.p;
             let (dx, dz) = (x - p[0][0], z - p[0][2]);
@@ -720,7 +2010,66 @@ impl GroundChunk {
                 }
             }
         }
+        (best, items.len())
+    }
+
+    /// The highest earth behind walls at (x, z) (a point in the chunk), by the old index's
+    /// rule (`FillGrid`), whatever its height.
+    #[inline]
+    pub fn fill_at(&self, x: f64, z: f64) -> Option<f64> {
+        let (a, e) = self.run(x, z)?;
+        let items = &self.items[a..e];
+        let from = items.partition_point(|&j| j < self.fill0);
+        if from == items.len() {
+            return None;
+        }
+        self.fill_over(&items[from..], x, z)
+    }
+
+    /// The fill triangles `items` (from `fill0` on, rising) at (x, z): their highest, as
+    /// the old index found it (in its order).
+    #[inline]
+    fn fill_over(&self, items: &[u32], x: f64, z: f64) -> Option<f64> {
+        let cell = self.grid.cell(x, z)?;
+        let mut best: Option<f64> = None;
+        for &j in items {
+            if !self.fill[(j - self.fill0) as usize].holds(cell) {
+                continue;
+            }
+            if let Some(y) = fill_y(&self.tris[j as usize].p, self.inv[j as usize], x, z) {
+                best = Some(best.map_or(y, |b: f64| b.max(y)));
+            }
+        }
         best
+    }
+
+    /// `top` and `fill_at` in one look at the cell.
+    #[inline]
+    pub fn tops(&self, x: f64, z: f64, ymax: f64) -> (Option<(f64, Part)>, Option<f64>) {
+        let Some((a, e)) = self.run(x, z) else {
+            return (None, None);
+        };
+        let items = &self.items[a..e];
+        let (best, n) = self.top_over(items, x, z, ymax);
+        if n == items.len() {
+            return (best, None);
+        }
+        (best, self.fill_over(&items[n..], x, z))
+    }
+
+    /// The scene wall and segment fill triangle `j` (of `tris`) belongs to, `None` for a
+    /// triangle of another part.
+    pub fn fill_source(&self, j: usize) -> Option<(usize, usize)> {
+        let m = self.fill.get(j.checked_sub(self.fill0 as usize)?)?;
+        Some((m.wall as usize, m.seg as usize))
+    }
+
+    /// The kerb (`GroundSets::kerbs`) and segment kerb triangle `j` (of `tris`) belongs
+    /// to, `None` for a triangle of another part.
+    pub fn kerb_source(&self, j: usize) -> Option<(usize, usize)> {
+        let j = j as u32;
+        let r = self.kerb_runs[..self.kerb_runs.partition_point(|r| r[0] <= j)].last()?;
+        (j < r[1]).then_some((r[2] as usize, r[3] as usize))
     }
 
     /// Bytes it takes (triangles and index).
@@ -728,6 +2077,8 @@ impl GroundChunk {
         self.tris.capacity() * std::mem::size_of::<GroundTri>()
             + 8 * self.inv.capacity()
             + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity())
+            + self.fill.capacity() * std::mem::size_of::<FillMeta>()
+            + 16 * self.kerb_runs.capacity()
     }
 }
 
@@ -740,24 +2091,43 @@ struct LineRt {
 }
 
 /// The ground sets of a scene's chunks, built on first use: a flat grid of slots over the
-/// chunks the track reaches (empty ones filled from the start).
+/// chunks the set's sources reach (empty ones filled from the start).
 pub struct GroundSets {
     lines: Vec<LineRt>,
+    /// The scene's kerbed pavements (`wall::KERB`, two points or more), in its order.
+    kerbs: Vec<Wall>,
+    /// The scene's station platforms (`platforms`).
+    platforms: Vec<Platform>,
+    /// The railway's bridge decks' records (`deck_records`), and their plans (`rail_decks`).
+    deck_records: Vec<Scenery>,
     decks: Vec<(Vec<[f64; 2]>, f64)>,
+    /// The walls that hold ground with their earth (`backfill`), in the scene's order, made
+    /// once with the set; per scene wall its number among them (`u32::MAX`: none); the old
+    /// index's grid the earth is felt by (`FillGrid`); the walls' segments whose earth can
+    /// lie at a level crossing (`fill_direct`).
+    fills: Vec<(Wall, Backfill)>,
+    fill_wi: Vec<u32>,
+    fill_of: Vec<u32>,
+    fill_grid: FillGrid,
+    xing_fill: Vec<(u32, u32, [u32; 4])>,
     k0: Key,
     nx: usize,
     nz: usize,
     slots: Vec<OnceLock<Option<Box<GroundChunk>>>>,
-    /// Per slot: the (line, segment) pairs whose bed reaches it.
-    segs: Vec<Vec<(u32, u32)>>,
+    /// Per slot: the sources whose triangles reach it, kind by kind (`Src`).
+    segs: Vec<Vec<Src>>,
     /// The coarse map, made from the segments alone (before any chunk is built): one bit
     /// per 8 m block over the slots' grid (row-major, z rows of `nx * NB` blocks), set
     /// where a 1 m cell of it is marked; per set bit, in order, the block's 64 cells as a
     /// mask (`cells`), the count of set bits before each word of `occ` (`rank`). A cell is
     /// marked where a segment's bed may lie in it: its centre within `REACH` of the
     /// segment plus half its diagonal (and 5 cm). Every point of a triangle lies within
-    /// `REACH` of its segment (test `every_segment_in_every_chunk_it_reaches`), so `top`
-    /// answers a point in an unmarked cell at once, without the chunk.
+    /// `REACH` of its segment (test `every_segment_in_every_chunk_it_reaches`). A kerb's
+    /// triangles, made from its record alone, mark the cells they overlap (each cell grown
+    /// by 1 um: `KERB_MARK`), not a reach around their line, so that the carriageway
+    /// beside a kerb stays unmarked but for the cells its edge runs through. The earth
+    /// behind walls marks the cells each of its triangles meets grown by `fill_eps`. So
+    /// `top` and `fill_at` answer a point in an unmarked cell at once, without the chunk.
     occ: Vec<u64>,
     rank: Vec<u32>,
     cells: Vec<u64>,
@@ -778,12 +2148,72 @@ fn cell_of(x0: f64, z0: f64, x: f64, z: f64) -> Option<(usize, usize)> {
     Some(((fx as usize).min(n - 1), (fz as usize).min(n - 1)))
 }
 
+/// Marks on the coarse map's `mask` (blocks of `row` per z row of blocks, over the grid
+/// with corner `g0` and size `gs` in cells) every cell triangle `p` meets grown by `eps`.
+fn mark_tri(mask: &mut [u64], p: &[[f64; 3]; 3], eps: f64, g0: [f64; 2], gs: [i64; 2], row: usize) {
+    let c = |v: f64, o: f64| ((v - o) / CELL).floor() as i64;
+    let (xl, xh, zl, zh) = (
+        p.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min),
+        p.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max),
+        p.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min),
+        p.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max),
+    );
+    for cz in c(zl - eps, g0[1]).max(0)..=c(zh + eps, g0[1]).min(gs[1] - 1) {
+        for cx in c(xl - eps, g0[0]).max(0)..=c(xh + eps, g0[0]).min(gs[0] - 1) {
+            let (x0, z0) = (g0[0] + cx as f64 * CELL, g0[1] + cz as f64 * CELL);
+            if tri_meets_cell(p, x0, z0, eps) {
+                let (cx, cz) = (cx as usize, cz as usize);
+                mask[(cz / SUB) * row + cx / SUB] |= 1 << ((cz % SUB) * SUB + cx % SUB);
+            }
+        }
+    }
+}
+
+/// The coarse map from its blocks' cell masks: `occ`, `rank` and `cells` (`GroundSets`).
+fn compress(mask: &[u64]) -> (Vec<u64>, Vec<u32>, Vec<u64>) {
+    let mut occ = vec![0u64; mask.len().div_ceil(64)];
+    let mut rank = vec![0u32; occ.len()];
+    let mut cells = Vec::new();
+    for (q, &m) in mask.iter().enumerate() {
+        if q % 64 == 0 {
+            rank[q / 64] = cells.len() as u32;
+        }
+        if m != 0 {
+            occ[q / 64] |= 1 << (q % 64);
+            cells.push(m);
+        }
+    }
+    (occ, rank, cells)
+}
+
+/// A slot per chunk, an empty one filled from the start.
+fn slots_for(segs: &[Vec<Src>]) -> Vec<OnceLock<Option<Box<GroundChunk>>>> {
+    segs.iter()
+        .map(|v| {
+            if v.is_empty() {
+                OnceLock::from(None)
+            } else {
+                OnceLock::new()
+            }
+        })
+        .collect()
+}
+
 impl GroundSets {
-    /// No ground set (a scene without a railway, or a terrain built without it).
+    /// No ground set: a scene with no railway line, no kerbed pavement and no wall holding
+    /// ground, or a terrain built without the set.
     pub fn empty() -> GroundSets {
         GroundSets {
             lines: Vec::new(),
+            kerbs: Vec::new(),
+            platforms: Vec::new(),
+            deck_records: Vec::new(),
             decks: Vec::new(),
+            fills: Vec::new(),
+            fill_wi: Vec::new(),
+            fill_of: Vec::new(),
+            fill_grid: FillGrid::NONE,
+            xing_fill: Vec::new(),
             k0: (0, 0),
             nx: 0,
             nz: 0,
@@ -797,8 +2227,11 @@ impl GroundSets {
         }
     }
 
-    /// The sets of `scene`'s chunks; cheap: only notes which chunks each segment reaches.
-    pub fn new(scene: &Scene) -> GroundSets {
+    /// The sets of `scene`'s chunks over terrain `t` (whose own set is still empty); cheap
+    /// but for the earth behind walls, made here once per wall (`backfill`, against the
+    /// ground without the set, with the road roughness at `backfill::ROUGHNESS`): it notes
+    /// which chunks each source reaches and marks the coarse map.
+    pub fn new(t: &SceneTerrain, scene: &Scene) -> GroundSets {
         let lines: Vec<LineRt> = scene
             .railway
             .iter()
@@ -820,8 +2253,165 @@ impl GroundSets {
                 }
             })
             .collect();
-        if lines.is_empty() {
+        let kerbs: Vec<Wall> = scene
+            .walls
+            .iter()
+            .filter(|w| w.kind == wall::KERB && w.pts.len() >= 2)
+            .cloned()
+            .collect();
+        let platforms = platforms(scene);
+        let deck_records = deck_records(scene);
+        let pav = crate::backfill::Paving::new(scene, &|_| true);
+        let mut fill_of = vec![u32::MAX; scene.walls.len()];
+        let mut fills: Vec<(Wall, Backfill)> = Vec::new();
+        let mut fill_wi = Vec::new();
+        for (wi, w) in scene.walls.iter().enumerate() {
+            if let Some(bf) = crate::backfill::backfill(t, w, &pav, crate::backfill::ROUGHNESS) {
+                fill_of[wi] = fills.len() as u32;
+                fill_wi.push(wi as u32);
+                fills.push((w.clone(), bf));
+            }
+        }
+        // (no line, no kerb and no earth: no set. A platform needs a railway line, and the
+        // baker lays a rail deck along a line's own points, `bake::railway`: none is dropped)
+        if lines.is_empty() && kerbs.is_empty() && fills.is_empty() {
             return GroundSets::empty();
+        }
+        let fill_grid = FillGrid::over(fills.iter().flat_map(|(w, bf)| {
+            (0..w.pts.len() - 1).flat_map(move |i| fill_tris(w, bf, i).map(|(p, _)| fill_box(&p)))
+        }));
+        // (each wall segment's earth: its triangles, the distance they mark cells by and
+        // their plan box grown by it)
+        let mut fill_srcs: Vec<(Src, Vec<([[f64; 3]; 3], f64)>, [f64; 4])> = Vec::new();
+        for (fi, (w, bf)) in fills.iter().enumerate() {
+            for si in 0..w.pts.len() - 1 {
+                let v: Vec<([[f64; 3]; 3], f64)> = fill_tris(w, bf, si)
+                    .map(|(p, _)| (p, fill_eps(&p)))
+                    .collect();
+                if v.is_empty() {
+                    continue;
+                }
+                let mut b = [
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                for (p, e) in &v {
+                    for q in p {
+                        b = [
+                            b[0].min(q[0] - e),
+                            b[1].max(q[0] + e),
+                            b[2].min(q[2] - e),
+                            b[3].max(q[2] + e),
+                        ];
+                    }
+                }
+                let src = Src::Fill {
+                    wall: fi as u32,
+                    seg: si as u32,
+                };
+                fill_srcs.push((src, v, b));
+            }
+        }
+        // (the segments whose earth reaches a level crossing's box, in the old grid's
+        // cells: the only earth `crossing_road_with` can ask for)
+        let xing_cells: Vec<[i64; 4]> = t
+            .crossings()
+            .iter()
+            .map(|c| {
+                let g = &fill_grid;
+                let f = |v: f64, o: f64| ((v - o) / FILL_BLOCK * FILL_SUB as f64).floor() as i64;
+                [
+                    f(c.bb[0], g.x0),
+                    f(c.bb[1], g.x0),
+                    f(c.bb[2], g.z0),
+                    f(c.bb[3], g.z0),
+                ]
+            })
+            .collect();
+        // (with the 2 m cells all its triangles' lie in, for a quick look first)
+        let xing_fill: Vec<(u32, u32, [u32; 4])> = fill_srcs
+            .iter()
+            .filter_map(|(src, v, _)| {
+                let Src::Fill { wall, seg } = *src else {
+                    return None;
+                };
+                let rs: Vec<[u32; 4]> = v
+                    .iter()
+                    .map(|(p, _)| fill_grid.cells(fill_box(p)))
+                    .collect();
+                let near = rs.iter().any(|r| {
+                    let r = r.map(|c| c as i64);
+                    xing_cells
+                        .iter()
+                        .any(|x| r[0] <= x[1] && r[1] >= x[0] && r[2] <= x[3] && r[3] >= x[2])
+                });
+                let all = rs.iter().fold([u32::MAX, 0, u32::MAX, 0], |a, r| {
+                    [
+                        a[0].min(r[0]),
+                        a[1].max(r[1]),
+                        a[2].min(r[2]),
+                        a[3].max(r[3]),
+                    ]
+                });
+                near.then_some((wall, seg, all))
+            })
+            .collect();
+        // (every kerb's and platform's segment's plan outline, as the triangles of its convex
+        // hull, and their plan box: the cells and chunks its slab can reach, whatever the
+        // cut leaves)
+        let mut outlines: Vec<(Src, Vec<[[f64; 3]; 3]>, [f64; 4])> = Vec::new();
+        let mut hulls: Vec<(Src, Vec<[f64; 2]>)> = Vec::new();
+        for (wi, w) in kerbs.iter().enumerate() {
+            for si in 0..w.pts.len() - 1 {
+                let src = Src::Kerb {
+                    wall: wi as u32,
+                    seg: si as u32,
+                };
+                hulls.push((src, kerb_hull(w, si)));
+            }
+        }
+        for (pi, p) in platforms.iter().enumerate() {
+            let nrm = |k: usize| p.nrm[k];
+            for si in 0..p.pts.len() - 1 {
+                let src = Src::Platform {
+                    plat: pi as u32,
+                    seg: si as u32,
+                };
+                hulls.push((src, slab_hull(&p.slab(&nrm), si)));
+            }
+        }
+        for (di, sc) in deck_records.iter().enumerate() {
+            for si in 0..sc.pts.len() - 1 {
+                if let Some(q) = deck_quad(sc, si) {
+                    let src = Src::Deck {
+                        deck: di as u32,
+                        seg: si as u32,
+                    };
+                    hulls.push((src, convex_hull(q.iter().map(|v| [v[0], v[2]]).collect())));
+                }
+            }
+        }
+        for (src, hull) in hulls {
+            let v: Vec<[[f64; 3]; 3]> = (1..hull.len().saturating_sub(1))
+                .map(|k| [hull[0], hull[k], hull[k + 1]].map(|q| [q[0], 0.0, q[1]]))
+                .collect();
+            let mut b = [
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for q in &hull {
+                b = [
+                    b[0].min(q[0]),
+                    b[1].max(q[0]),
+                    b[2].min(q[1]),
+                    b[3].max(q[1]),
+                ];
+            }
+            outlines.push((src, v, b));
         }
         let bb = |a: [f64; 3], b: [f64; 3]| {
             [
@@ -848,9 +2438,21 @@ impl GroundSets {
                 ];
             }
         }
+        for b in outlines
+            .iter()
+            .map(|o| &o.2)
+            .chain(fill_srcs.iter().map(|f| &f.2))
+        {
+            ext = [
+                ext[0].min(b[0]),
+                ext[1].max(b[1]),
+                ext[2].min(b[2]),
+                ext[3].max(b[3]),
+            ];
+        }
         let (k0, k1) = (key_of(ext[0], ext[2]), key_of(ext[1], ext[3]));
         let (nx, nz) = ((k1.0 - k0.0 + 1) as usize, (k1.1 - k0.1 + 1) as usize);
-        let mut segs: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * nz];
+        let mut segs: Vec<Vec<Src>> = vec![Vec::new(); nx * nz];
         // (per block of the grid, its cells' mask, while it is made)
         let row = nx * NB;
         let mut mask = vec![0u64; row * nz * NB];
@@ -863,7 +2465,10 @@ impl GroundSets {
                 for kz in lo.1..=hi.1 {
                     for kx in lo.0..=hi.0 {
                         let c = (kz - k0.1) as usize * nx + (kx - k0.0) as usize;
-                        segs[c].push((li as u32, si as u32));
+                        segs[c].push(Src::Bed {
+                            line: li as u32,
+                            seg: si as u32,
+                        });
                     }
                 }
                 // (its cells: centre within REACH of the segment, plus half a cell's
@@ -890,35 +2495,49 @@ impl GroundSets {
                 }
             }
         }
-        let mut occ = vec![0u64; mask.len().div_ceil(64)];
-        let mut rank = vec![0u32; occ.len()];
-        let mut cells = Vec::new();
-        for (q, &m) in mask.iter().enumerate() {
-            if q % 64 == 0 {
-                rank[q / 64] = cells.len() as u32;
+        for (src, v, b) in &outlines {
+            let (lo, hi) = (key_of(b[0], b[2]), key_of(b[1], b[3]));
+            for kz in lo.1..=hi.1 {
+                for kx in lo.0..=hi.0 {
+                    let c = (kz - k0.1) as usize * nx + (kx - k0.0) as usize;
+                    segs[c].push(*src);
+                }
             }
-            if m != 0 {
-                occ[q / 64] |= 1 << (q % 64);
-                cells.push(m);
+            for p in v {
+                mark_tri(&mut mask, p, KERB_MARK, [gx0, gz0], [gw, gh], row);
             }
         }
-        let slots = segs
-            .iter()
-            .map(|v| {
-                if v.is_empty() {
-                    OnceLock::from(None)
-                } else {
-                    OnceLock::new()
+        // (the earth behind walls, last in every slot: each triangle marks the cells it
+        // meets grown by `fill_eps`, as its chunk indexes it)
+        for (src, v, b) in &fill_srcs {
+            let (lo, hi) = (key_of(b[0], b[2]), key_of(b[1], b[3]));
+            for kz in lo.1..=hi.1 {
+                for kx in lo.0..=hi.0 {
+                    let c = (kz - k0.1) as usize * nx + (kx - k0.0) as usize;
+                    segs[c].push(*src);
                 }
-            })
-            .collect();
+            }
+            for (p, e) in v {
+                mark_tri(&mut mask, p, *e, [gx0, gz0], [gw, gh], row);
+            }
+        }
+        let (occ, rank, cells) = compress(&mask);
+        let decks = decks_of(&deck_records);
         GroundSets {
             lines,
-            decks: rail_decks(scene),
+            kerbs,
+            platforms,
+            deck_records,
+            decks,
+            fills,
+            fill_wi,
+            fill_of,
+            fill_grid,
+            xing_fill,
             k0,
             nx,
             nz,
-            slots,
+            slots: slots_for(&segs),
             segs,
             occ,
             rank,
@@ -926,6 +2545,144 @@ impl GroundSets {
             g0: [gx0, gz0],
             gsize: [gw as u64, gh as u64],
         }
+    }
+
+    /// The same set holding the earth behind walls alone (`SceneTerrain::without_ground_set`):
+    /// its sources and its marks on the coarse map, its chunks built anew on first use. The
+    /// other parts' sources go with their triangles: `kerbs`, `platforms`, `deck_records` and
+    /// `decks` are empty here, and the railway's lines dropped (the baker, which samples this
+    /// set, asks for none of them; only a chunk's build of those parts reads them).
+    pub fn fill_only(mut self) -> GroundSets {
+        self.lines = Vec::new();
+        self.kerbs = Vec::new();
+        self.platforms = Vec::new();
+        self.deck_records = Vec::new();
+        self.decks = Vec::new();
+        if self.slots.is_empty() {
+            return self;
+        }
+        for v in self.segs.iter_mut() {
+            v.retain(|s| matches!(s, Src::Fill { .. }));
+        }
+        let row = self.nx * NB;
+        let mut mask = vec![0u64; row * self.nz * NB];
+        let gs = [self.gsize[0] as i64, self.gsize[1] as i64];
+        for (w, bf) in &self.fills {
+            for si in 0..w.pts.len() - 1 {
+                for (p, _) in fill_tris(w, bf, si) {
+                    mark_tri(&mut mask, &p, fill_eps(&p), self.g0, gs, row);
+                }
+            }
+        }
+        (self.occ, self.rank, self.cells) = compress(&mask);
+        self.slots = slots_for(&self.segs);
+        self
+    }
+
+    /// The earth behind scene wall `wi` (`backfill`), if it holds ground.
+    pub fn backfill(&self, wi: usize) -> Option<&Backfill> {
+        let k = *self.fill_of.get(wi)?;
+        self.fills.get(k as usize).map(|f| &f.1)
+    }
+
+    /// Scene wall `wi` if it holds ground (`backfill`).
+    pub fn fill_wall(&self, wi: usize) -> Option<&Wall> {
+        let k = *self.fill_of.get(wi)?;
+        self.fills.get(k as usize).map(|f| &f.0)
+    }
+
+    /// The walls that hold ground and their earth, in the scene's order (`Src::Fill`'s
+    /// numbers).
+    pub fn fills(&self) -> &[(Wall, Backfill)] {
+        &self.fills
+    }
+
+    /// The highest earth behind walls at (x, z) (`GroundChunk::fill_at`), whatever its
+    /// height; the coarse map first.
+    #[inline]
+    pub fn fill_at(&self, t: &SceneTerrain, x: f64, z: f64) -> Option<f64> {
+        self.chunk_at(t, x, z)?.fill_at(x, z)
+    }
+
+    /// `top` and `fill_at` in one look (`GroundChunk::tops`).
+    #[inline]
+    pub fn tops(
+        &self,
+        t: &SceneTerrain,
+        x: f64,
+        z: f64,
+        ymax: f64,
+    ) -> (Option<(f64, Part)>, Option<f64>) {
+        match self.chunk_at(t, x, z) {
+            Some(c) => c.tops(x, z, ymax),
+            None => (None, None),
+        }
+    }
+
+    /// The chunk of (x, z) where the coarse map marks its cell (built now if it was not).
+    #[inline]
+    fn chunk_at(&self, t: &SceneTerrain, x: f64, z: f64) -> Option<&GroundChunk> {
+        if !self.marked(x, z) {
+            return None;
+        }
+        let (fx, fz) = ((x * (1.0 / CHUNK)).floor(), (z * (1.0 / CHUNK)).floor());
+        if !(fx >= self.k0.0 as f64 && fz >= self.k0.1 as f64) {
+            return None;
+        }
+        let c = self.slot(fx as i64, fz as i64)?;
+        self.slots[c]
+            .get_or_init(|| self.build(t, (fx as i32, fz as i32), c))
+            .as_deref()
+    }
+
+    /// `fill_at` read from the walls, not from the chunks, for a point within a level
+    /// crossing's box (`SceneTerrain::crossing_road_with`, which the bed asks while its
+    /// chunk is being built): the earth of the segments that reach such a box
+    /// (`xing_fill`), by the same rule and in the same order, so the same bits. A leftover
+    /// of the old index, kept only to reproduce main's bits at a crossing (`FillGrid`'s
+    /// note); it goes with the old grid's cell test at stage 6.
+    pub fn fill_direct(&self, x: f64, z: f64) -> Option<f64> {
+        if self.xing_fill.is_empty() {
+            return None;
+        }
+        let cell = self.fill_grid.cell(x, z)?;
+        let mut best: Option<f64> = None;
+        for &(fi, si, all) in &self.xing_fill {
+            if !cells_hold(all, cell) {
+                continue;
+            }
+            let (w, bf) = &self.fills[fi as usize];
+            for (p, _) in fill_tris(w, bf, si as usize) {
+                if !cells_hold(self.fill_grid.cells(fill_box(&p)), cell) {
+                    continue;
+                }
+                let inv = fill_inv(&p).expect("fill_tris keeps these");
+                if let Some(y) = fill_y(&p, inv, x, z) {
+                    best = Some(best.map_or(y, |b: f64| b.max(y)));
+                }
+            }
+        }
+        best
+    }
+
+    /// The segments of walls whose earth can lie at a level crossing (`fill_direct`).
+    pub fn xing_fill_count(&self) -> usize {
+        self.xing_fill.len()
+    }
+
+    /// The scene's kerbed pavements the set holds (`wall::KERB`, in the scene's order).
+    pub fn kerbs(&self) -> &[Wall] {
+        &self.kerbs
+    }
+
+    /// The scene's station platforms (`platforms`).
+    pub fn platforms(&self) -> &[Platform] {
+        &self.platforms
+    }
+
+    /// The railway's bridge decks' records whose tops are in the set (`deck_records`).
+    pub fn deck_records(&self) -> &[Scenery] {
+        &self.deck_records
     }
 
     /// The railway's bridge decks (`rail_decks`).
@@ -950,7 +2707,8 @@ impl GroundSets {
             .as_deref()
     }
 
-    /// Highest ground of the set at or under `ymax` at (x, z), with its part.
+    /// Highest ground of the set at or under `ymax` at (x, z), with its part (never the
+    /// earth behind walls: `fill_at`).
     ///
     /// Away from the bed it reads the coarse map only (`marked`): a chunk is looked at, and
     /// built, only for a point in a cell the bed may lie in.
@@ -971,10 +2729,9 @@ impl GroundSets {
         coarse: bool,
     ) -> Option<(f64, Part)> {
         if coarse {
-            if !self.marked(x, z) {
-                return None;
-            }
-        } else if self.slots.is_empty() {
+            return self.chunk_at(t, x, z)?.top(x, z, ymax);
+        }
+        if self.slots.is_empty() {
             return None;
         }
         let (fx, fz) = ((x * (1.0 / CHUNK)).floor(), (z * (1.0 / CHUNK)).floor());
@@ -1030,7 +2787,8 @@ impl GroundSets {
         )
     }
 
-    /// The keys of the chunks the track reaches.
+    /// The keys of the chunks the set's sources reach (the track's bed, kerbs, platforms,
+    /// decks, the earth behind walls).
     pub fn keys(&self) -> Vec<Key> {
         (0..self.slots.len())
             .filter(|&c| !self.segs[c].is_empty())
@@ -1199,21 +2957,172 @@ impl GroundSets {
     fn build(&self, t: &SceneTerrain, key: Key, c: usize) -> Option<Box<GroundChunk>> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut tris = Vec::new();
-        let mut buf = Vec::new();
-        for &(li, si) in &self.segs[c] {
+        let mut fill = Vec::new();
+        let mut kerb_runs = Vec::new();
+        let (mut buf, mut kbuf) = (Vec::new(), Vec::new());
+        for &src in &self.segs[c] {
             buf.clear();
-            self.segment_tris(t, li as usize, si as usize, &mut buf);
-            let a = self.lines[li as usize].pts[si as usize];
-            let own = key_of(a[0], a[2]) == key;
+            let a = match src {
+                Src::Bed { line, seg } => {
+                    self.segment_tris(t, line as usize, seg as usize, &mut buf);
+                    let a = self.lines[line as usize].pts[seg as usize];
+                    [a[0], a[2]]
+                }
+                Src::Kerb { wall, seg } => {
+                    let w = &self.kerbs[wall as usize];
+                    kerb_tris(t, w, seg as usize, &mut kbuf);
+                    let j = tris.len() as u32;
+                    kerb_runs.push([j, j + kbuf.len() as u32, wall, seg]);
+                    buf.extend(kbuf.drain(..).map(|(p, f)| (p, Part::Kerb(f))));
+                    w.pts[seg as usize]
+                }
+                Src::Platform { plat, seg } => {
+                    let p = &self.platforms[plat as usize];
+                    platform_tris(t, p, seg as usize, &mut kbuf);
+                    buf.extend(kbuf.drain(..).map(|(q, f)| (q, Part::Platform(f))));
+                    p.anchor(seg as usize)
+                }
+                Src::Deck { deck, seg } => {
+                    let sc = &self.deck_records[deck as usize];
+                    deck_tris(sc, seg as usize, &mut buf);
+                    match buf.first() {
+                        Some(q) => [q.0[0][0], q.0[0][2]],
+                        None => continue,
+                    }
+                }
+                Src::Fill { wall, seg } => {
+                    let (w, bf) = &self.fills[wall as usize];
+                    let n = buf.len();
+                    buf.extend(fill_tris(w, bf, seg as usize));
+                    let sw = self.fill_wi[wall as usize];
+                    fill.extend(buf[n..].iter().map(|(p, _)| FillMeta {
+                        cells: self.fill_grid.cells(fill_box(p)),
+                        wall: sw,
+                        seg,
+                    }));
+                    w.pts[seg as usize]
+                }
+            };
+            // (drawn from the chunk its source starts in)
+            let own = key_of(a[0], a[1]) == key;
             tris.extend(buf.iter().map(|&(p, part)| GroundTri { p, part, own }));
         }
-        Some(Box::new(GroundChunk::new(x0, z0, tris)))
+        Some(Box::new(GroundChunk::with_fill(
+            x0,
+            z0,
+            tris,
+            fill,
+            self.fill_grid,
+            kerb_runs,
+        )))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A scene of flat ground with railway lines `railway` and one station building, a
+    /// 10 x 6 m footprint whose centre is at (cx, cz).
+    fn station_scene(railway: Vec<Vec<[f64; 3]>>, cx: f64, cz: f64) -> Scene {
+        use crate::format::*;
+        Scene {
+            name: "t".into(),
+            title: "t".into(),
+            attribution: vec![],
+            notes: vec![],
+            zone: 33,
+            origin_utm: [0.0, 0.0],
+            origin_latlon: [0.0, 0.0],
+            start: [0.0, 0.0, 0.0],
+            sea_level: 0.0,
+            waters: Vec::new(),
+            water: Default::default(),
+            grid: Grid::dense(-200.0, -200.0, 4.0, 101, 101, vec![10.0; 101 * 101]),
+            cover: CoverGrid::dense(-200.0, -200.0, 8.0, 50, 50, vec![3; 2500]),
+            roads: vec![],
+            rails: vec![],
+            barriers: vec![],
+            railway: railway.into_iter().map(|pts| Line3 { pts }).collect(),
+            minor: vec![],
+            trees: vec![],
+            structures: vec![],
+            patches: vec![],
+            islands: vec![],
+            paint: vec![],
+            buildings: vec![Building {
+                pts: vec![
+                    [cx - 5.0, cz - 3.0],
+                    [cx + 5.0, cz - 3.0],
+                    [cx + 5.0, cz + 3.0],
+                    [cx - 5.0, cz + 3.0],
+                ],
+                foot: 10.0,
+                floor: 10.0,
+                height: 6.0,
+                roof: roof::HIP,
+                roof_h: 2.0,
+                ridge: 0.0,
+                wall_rgb: [222, 176, 100],
+                roof_rgb: [150, 80, 60],
+            }],
+            walls: vec![],
+            props: vec![],
+            scenery: vec![],
+            bridge_groups: vec![],
+            places: vec![],
+            panorama: Default::default(),
+            rough: RoughSpec::default(),
+        }
+    }
+
+    /// A platform's own track continuing in another record end to end (both ways round)
+    /// does not cut it; a second track beside it, or one running on from its end the other
+    /// way (back beside it), does.
+    #[test]
+    fn a_track_continuing_end_to_end_is_the_platforms_own() {
+        // (along +x at z = 0, 2 m points; the station 10 m off on the left normal, -z)
+        let run = |x0: f64, x1: f64| -> Vec<[f64; 3]> {
+            let n = ((x1 - x0) / 2.0).abs().round() as usize;
+            (0..=n)
+                .map(|i| [x0 + (x1 - x0) * i as f64 / n as f64, 10.0, 0.0])
+                .collect()
+        };
+        let beside = |x0: f64, x1: f64| -> Vec<[f64; 3]> {
+            run(x0, x1)
+                .into_iter()
+                .map(|p| [p[0], p[1], -4.0])
+                .collect()
+        };
+        let back = vec![[0.0, 10.0, 0.0], [-20.0, 10.0, -3.0], [-60.0, 10.0, -3.5]];
+        // (whether the platform is cut 1 m in from its start, x = -100, and from its end)
+        for (name, other, cut) in [
+            ("on from its end", run(0.0, 120.0), [false, false]),
+            (
+                "on from its end, drawn the other way",
+                run(120.0, 0.0),
+                [false, false],
+            ),
+            ("on from its start", run(-220.0, -100.0), [false, false]),
+            // (from 10 m past the station, farther from it than the platform's track)
+            ("beside it", beside(-40.0, 0.0), [false, true]),
+            ("back beside it from its end", back, [false, true]),
+        ] {
+            let sc = station_scene(vec![run(-100.0, 0.0), other], -50.0, -10.0);
+            let ps = platforms(&sc);
+            assert_eq!(ps.len(), 1, "{name}");
+            let p = &ps[0];
+            assert_eq!(p.line, 0, "{name}");
+            let (pts, top) = p.points();
+            assert_eq!((pts[0][0], pts[pts.len() - 1][0]), (-100.0, 0.0), "{name}");
+            for (e, k, dx) in [(0, 0, 1.0), (1, pts.len() - 1, -1.0)] {
+                // (on its track-side strip, 0.5 m in from its edge)
+                let o = p.side * (PLATFORM_EDGE + 0.5);
+                let (x, z) = (pts[k][0] + dx, pts[k][1] + o * p.normal(k)[1]);
+                assert_eq!(p.over_other_bed(x, z, top[k]), cut[e], "{name}: ({x}, {z})");
+            }
+        }
+    }
 
     /// A chunk from hand-made segments over flat ground at `g` (banks included).
     fn chunk_of(lines: &[Vec<[f64; 3]>], g: f64, key: Key) -> GroundChunk {
@@ -1428,6 +3337,288 @@ mod tests {
             assert!((w[1] - w[0] - SLEEPER_PITCH).abs() < 0.002, "{runs:?}");
         }
         assert!((runs[0] - 0.3).abs() < 0.002, "{runs:?}");
+    }
+
+    /// A kerbed pavement by hand: along +x from x = 250 to 262 at z = `z` (2 m segments,
+    /// so it crosses the border of chunks (0, 0) and (1, 0)), 1.6 m wide, its top at `top`
+    /// rising 1 cm per metre, its foot 0.19 m under the top.
+    fn kerb_wall(z: f64, top: f64) -> Wall {
+        let pts: Vec<[f64; 2]> = (0..=6).map(|i| [250.0 + 2.0 * i as f64, z]).collect();
+        let tops: Vec<f64> = pts.iter().map(|p| top + 0.01 * (p[0] - 250.0)).collect();
+        Wall {
+            foot: tops.iter().map(|t| t - 0.19).collect(),
+            top: tops,
+            pts,
+            thick: 1.6,
+            kind: wall::KERB,
+        }
+    }
+
+    /// The ground under `kerb_wall`'s slab: 0.2 m under its top, rising with it.
+    fn kerb_ground(x: f64) -> f64 {
+        10.14 - 0.20 + 0.01 * (x - 250.0)
+    }
+
+    /// `kerb_wall`'s slab over `kerb_ground`, no asphalt.
+    fn hand_kerb(w: &Wall) -> Vec<GroundTri> {
+        let mut out = Vec::new();
+        for i in 0..w.pts.len() - 1 {
+            kerb_segment(w, i, &|x, _| kerb_ground(x), &|_, _, _| false, &mut out);
+        }
+        out.into_iter()
+            .map(|(p, f)| GroundTri {
+                p,
+                part: Part::Kerb(f),
+                own: true,
+            })
+            .collect()
+    }
+
+    /// A platform's slab by hand: along `kerb_wall`'s line (+x, z = 100, its top 10.14
+    /// rising 1 cm per metre), from 1.75 to 4.75 m to its left (+z), its pale strip 0.3 m
+    /// along the track-side edge; a second track's centre line runs at z = 106 from x = 256
+    /// on, its bed (2.6 m) over the platform's back part there.
+    #[test]
+    fn a_platform_is_its_top_ramps_inside_it_and_keeps_off_another_bed() {
+        let w = kerb_wall(100.0, 10.14);
+        let nrm = |_: usize| [0.0, 1.0];
+        let l = SlabLine {
+            pts: &w.pts,
+            top: &w.top,
+            nrm: &nrm,
+            lo: PLATFORM_EDGE,
+            hi: PLATFORM_BACK,
+            stone: [PLATFORM_STRIP, 0.0],
+        };
+        let other = |x: f64, z: f64, _: f64| {
+            (if x >= 256.0 {
+                (z - 106.0).abs()
+            } else {
+                (x - 256.0).hypot(z - 106.0)
+            }) < SHOULDER_HALF
+        };
+        let mut out = Vec::new();
+        for i in 0..w.pts.len() - 1 {
+            assert_eq!(
+                slab_segment(&l, i, &|x, _| kerb_ground(x), &other, &mut out),
+                0
+            );
+        }
+        let tris: Vec<GroundTri> = out
+            .iter()
+            .map(|&(p, f)| GroundTri {
+                p,
+                part: Part::Platform(f),
+                own: true,
+            })
+            .collect();
+        let cs = [0.0, CHUNK].map(|x0| GroundChunk::new(x0, 0.0, tris.clone()));
+        let at = |x: f64, z: f64| cs[(x >= CHUNK) as usize].top(x, z, f64::INFINITY);
+        let y = |x: f64, z: f64| at(x, z).map(|q| q.0);
+        let top = |x: f64| 10.14 + 0.01 * (x - 250.0);
+        // The top, its pale strip along the track-side edge, nothing off the slab.
+        assert!((y(253.0, 103.0).unwrap() - top(253.0)).abs() < 1e-9);
+        assert_eq!(at(253.0, 101.9).unwrap().1, Part::Platform(SlabFace::Stone));
+        assert_eq!(
+            at(253.0, 102.2).unwrap().1,
+            Part::Platform(SlabFace::Paving)
+        );
+        assert_eq!(
+            at(253.0, 104.7).unwrap().1,
+            Part::Platform(SlabFace::Paving)
+        );
+        assert!(y(253.0, 101.7499).is_none());
+        assert!(y(253.0, 104.7501).is_none());
+        // The track-side face and the back: ramps inside the slab, down under the ground.
+        assert!(y(253.0, 101.7501).unwrap() < kerb_ground(253.0));
+        assert!(y(253.0, 104.7499).unwrap() < kerb_ground(253.0));
+        // The end's ramp `FACE` beyond the first point.
+        assert!(y(249.995, 103.0).unwrap() < top(250.0));
+        assert!(y(249.989, 103.0).is_none());
+        // Kept off the other track's bed: cut at 2.6 m from its line (z = 103.4), the cut's
+        // ramp inside what is kept.
+        for x in [257.0, 259.0, 261.5] {
+            assert!(y(x, 103.41).is_none_or(|g| g < kerb_ground(x)), "{x}");
+            assert!(y(x, 104.5).is_none_or(|g| g < kerb_ground(x)), "{x}");
+            assert!((y(x, 103.38).unwrap() - top(x)).abs() < 1e-9, "{x}");
+        }
+        // Felt over its ground: continuous across and along.
+        let f = |x: f64, z: f64| y(x, z).map_or(kerb_ground(x), |v| v.max(kerb_ground(x)));
+        for x in [250.0, 253.0, 255.9, 256.5, 258.0, 262.0] {
+            assert_continuous(&|u| f(x, u), 100.0, 106.0, &format!("across at {x}"));
+        }
+        for z in [101.76, 103.0, 103.395, 104.0, 104.74] {
+            assert_continuous(&|u| f(u, z), 249.0, 263.0, &format!("along at {z}"));
+        }
+        assert!(tris.iter().all(|t| t.part.surface() == Surface::Pavement));
+    }
+
+    #[test]
+    fn a_kerb_is_its_top_and_ramps_inside_it() {
+        let w = kerb_wall(100.0, 10.14);
+        let cs = [0.0, CHUNK].map(|x0| GroundChunk::new(x0, 0.0, hand_kerb(&w)));
+        let y = |x: f64, z: f64| {
+            cs[(x >= CHUNK) as usize]
+                .top(x, z, f64::INFINITY)
+                .map(|q| q.0)
+        };
+        let c = &cs[0];
+        // The top, across and along (1 cm per metre along).
+        for d in [-0.79, -0.7, 0.0, 0.5, 0.79] {
+            let g = y(253.0, 100.0 + d).unwrap();
+            assert!((g - 10.17).abs() < 1e-9, "{d}: {g}");
+        }
+        // The faces' ramps lie inside the slab: nothing at 0.8 m from its line and beyond,
+        // the ramp's foot on the edge itself.
+        assert!(y(253.0, 100.0 + 0.8001).is_none());
+        assert!(y(253.0, 100.0 - 0.8001).is_none());
+        let g = y(253.0, 100.0 + 0.7999).unwrap();
+        assert!(g < 10.17 - 0.18, "{g}");
+        // The ends' ramps reach `FACE` beyond the end.
+        assert!(y(249.995, 100.0).unwrap() < 10.14);
+        assert!(y(249.989, 100.0).is_none());
+        // Felt over its ground: continuous across and along.
+        let g0 = kerb_ground;
+        let f = |x: f64, z: f64| y(x, z).map_or(g0(x), |v| v.max(g0(x)));
+        for x in [250.0, 251.0, 255.5, 262.0] {
+            assert_continuous(&|u| f(x, 100.0 + u), -1.5, 1.5, &format!("across at {x}"));
+        }
+        for d in [-0.795, -0.5, 0.0, 0.795] {
+            assert_continuous(&|u| f(u, 100.0 + d), 249.0, 263.0, &format!("along at {d}"));
+        }
+        assert!(c
+            .tris()
+            .iter()
+            .all(|t| t.part.surface() == Surface::Pavement));
+    }
+
+    /// Where the slab would lie on asphalt it is cut at the asphalt's edge, its ramps
+    /// `FACE` inside what is kept: along its road side (asphalt reaching 0.3 m into the
+    /// slab from x = 253.3 to 256.7) and right across it (from x = 258 to 259).
+    #[test]
+    fn a_kerb_is_cut_at_the_asphalt() {
+        let w = kerb_wall(100.0, 10.14);
+        let asphalt = |x: f64, z: f64, _: f64| {
+            (z < 99.5 && (253.3..=256.7).contains(&x)) || (258.0..=259.0).contains(&x)
+        };
+        let mut out = Vec::new();
+        for i in 0..w.pts.len() - 1 {
+            kerb_segment(&w, i, &|x, _| kerb_ground(x), &asphalt, &mut out);
+        }
+        let tris: Vec<GroundTri> = out
+            .iter()
+            .map(|&(p, f)| GroundTri {
+                p,
+                part: Part::Kerb(f),
+                own: true,
+            })
+            .collect();
+        let cs = [0.0, CHUNK].map(|x0| GroundChunk::new(x0, 0.0, tris.clone()));
+        let y = |x: f64, z: f64| {
+            cs[(x >= CHUNK) as usize]
+                .top(x, z, f64::INFINITY)
+                .map(|q| q.0)
+        };
+        let top = |x: f64| 10.14 + 0.01 * (x - 250.0);
+        // Nothing on the asphalt, the top beside it, the ramp between.
+        assert!(y(255.0, 99.49).is_none_or(|g| g < kerb_ground(255.0)));
+        assert!((y(255.0, 99.52).unwrap() - top(255.0)).abs() < 1e-9);
+        assert!(y(255.0, 99.505).unwrap() < top(255.0) - 0.1);
+        for x in [258.01, 258.5, 258.99] {
+            assert!(y(x, 100.0).is_none_or(|g| g < kerb_ground(x)), "{x}");
+        }
+        assert!((y(257.98, 100.0).unwrap() - top(257.98)).abs() < 1e-9);
+        assert!(y(257.995, 100.0).unwrap() < top(257.995) - 0.1);
+        assert!((y(259.02, 100.0).unwrap() - top(259.02)).abs() < 1e-9);
+        // Felt over its ground: continuous across and along.
+        let f = |x: f64, z: f64| y(x, z).map_or(kerb_ground(x), |v| v.max(kerb_ground(x)));
+        for x in [253.0, 253.3, 254.0, 256.7, 257.995, 258.5, 259.005] {
+            assert_continuous(&|u| f(x, 100.0 + u), -1.5, 1.5, &format!("across at {x}"));
+        }
+        for d in [-0.795, -0.5, -0.31, 0.0, 0.795] {
+            assert_continuous(&|u| f(u, 100.0 + d), 249.0, 263.0, &format!("along at {d}"));
+        }
+        // The kerbstone runs along the cut.
+        let stone_at = |x: f64, z: f64| {
+            out.iter().any(|(p, k)| {
+                *k == SlabFace::Stone
+                    && GroundChunk::new(
+                        0.0,
+                        0.0,
+                        vec![GroundTri {
+                            p: *p,
+                            part: Part::Kerb(*k),
+                            own: true,
+                        }],
+                    )
+                    .top(x, z, f64::INFINITY)
+                    .is_some()
+            })
+        };
+        assert!(stone_at(255.0, 99.55));
+        assert!(!stone_at(255.0, 99.75));
+    }
+
+    /// Two kinds in one cell (a kerb's slab over a bed's shoulder) and across a chunk's
+    /// border: the higher at or under the asking height is felt, the same bits from the
+    /// chunks on both sides of the border.
+    #[test]
+    fn two_kinds_in_one_cell_and_across_a_border() {
+        // (the bed along x at z = 100, formation 10; the kerb's line 2.9 m off it, its slab
+        // from 2.1 to 3.7 m: over the shoulder from 2.1 to 2.6 m, its top 0.2 m over the
+        // formation)
+        let bed: Vec<[f64; 3]> = (0..=10)
+            .map(|i| [246.0 + 2.0 * i as f64, 10.0, 100.0])
+            .collect();
+        let w = kerb_wall(102.9, 10.2);
+        let both = |key: Key| {
+            let mut c = chunk_of(&[bed.clone()], 9.0, key);
+            c = GroundChunk::new(
+                c.x0,
+                c.z0,
+                c.tris.iter().copied().chain(hand_kerb(&w)).collect(),
+            );
+            c
+        };
+        let (a, b) = (both((0, 0)), both((1, 0)));
+        let mut n = 0;
+        for k in 0..400 {
+            let z = 100.0 + 1.9 + 0.002 * k as f64;
+            for ymax in [f64::INFINITY, 10.2, 10.0, 9.0] {
+                let (p, q) = (a.top(256.0, z, ymax), b.top(256.0, z, ymax));
+                assert_eq!(
+                    p.map(|v| (v.0.to_bits(), v.1)),
+                    q.map(|v| (v.0.to_bits(), v.1)),
+                    "{z} {ymax}"
+                );
+                // (the higher of the two at or under ymax)
+                let only = |tris: &[GroundTri]| {
+                    GroundChunk::new(256.0, 0.0, tris.to_vec()).top(256.0, z, ymax)
+                };
+                let kb: Vec<GroundTri> = hand_kerb(&w);
+                let bd: Vec<GroundTri> = b
+                    .tris
+                    .iter()
+                    .copied()
+                    .filter(|t| !matches!(t.part, Part::Kerb(_)))
+                    .collect();
+                let want = match (only(&kb), only(&bd)) {
+                    (Some(u), Some(v)) => Some(if u.0 >= v.0 { u } else { v }),
+                    (u, v) => u.or(v),
+                };
+                assert_eq!(
+                    p.map(|v| v.0.to_bits()),
+                    want.map(|v| v.0.to_bits()),
+                    "{z} {ymax}"
+                );
+                if let (Some(u), Some(v)) = (only(&kb), only(&bd)) {
+                    if u.0 != v.0 {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert!(n > 100, "{n} points where both kinds lie");
     }
 
     #[test]
