@@ -840,6 +840,19 @@ pub(crate) fn telemetry_ui(
             .unwrap_or(default_h)
             .clamp(170.0, (screen.height() * 0.7).max(170.0));
         panel_h = h;
+        // Under the panel (where the HUD's viewport, and the 3D view's, end) the window
+        // kept its clear colour, the painted sky's horizon, which shows through the
+        // panel's last few percent. The real sky clears to black (`world.rs`), so that
+        // backdrop is painted here, for the panel to look the same over either.
+        let [r, g, b] = crate::world::HORIZON.map(|c| (c * 255.0).round() as u8);
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(screen.left(), screen.bottom() - h),
+                screen.right_bottom(),
+            ),
+            0.0,
+            egui::Color32::from_rgb(r, g, b),
+        );
         egui::Area::new(egui::Id::new("telemetry_panel"))
             .anchor(egui::Align2::LEFT_BOTTOM, [0.0, 0.0])
             .order(egui::Order::Middle)

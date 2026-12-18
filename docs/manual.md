@@ -1165,8 +1165,39 @@ rear perch; its rows for gear changes, tyres and paint are in the **Car** row. S
 are per car: the roadster's are the files in the setups folder, the hatchback's those in
 its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are the roadster's.
-It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate))
-and the **Reverse view** row (below).
+It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
+the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
+(see [Reverse view](#reverse-view)).
+
+### Time of day
+
+The sun stands where it really stands over the coast between Castel di Tusa and Cefalù at
+the shown time: the computer's clock, in Italian time (UTC+1, UTC+2 in summer), moved by
+the **Time of day** row's shift. The sky, the sunlight and the haze on the far hills follow
+it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
+and violet at sunset. The exposure adapts to the light as an eye does, so the picture
+brightens over a few seconds after the sun has gone. The parking lot uses the same place.
+
+The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`); **now**
+sets it back to the clock. Below the slider the row shows the shown and the real time and
+the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
+07:13 and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
+the sky's time for one run (Italian time; not saved), and the row says so.
+
+The sun is a small disc with a glow round it, as a camera sees it. From the coast road it
+goes behind the hills inland well before sunset, and from then on the road and the car are
+in the hills' shade. The ground casts shadows on `medium` and `high` quality: a slope
+turned away from the low sun shades the car and the bushes standing on it, a bank beside
+the road shades the road, and a ridge kilometres away shades the whole stretch. Shadows
+are drawn only within 100 m (`medium`) or 140 m (`high`) of the camera, so trees and
+slopes further off stay in the sun even where the hills hide it; on `low` there are no
+shadows at all.
+
+There is no night yet: after dusk the light goes no darker than at the end of civil
+twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
+with the glow on the side of the sky where the sun is. Street lamps and headlights would
+come first. In the web build and on the iPad the sky stays the old painted midday and the
+row is not there; nor are there clouds yet.
 
 ### Reverse view
 
@@ -1350,6 +1381,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
 | sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 2048 px, 140 m |
+| the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
 | road scene loaded around the car | 400 m | 700 m | 900 m |
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m | 455 / 770 / 245 m | 650 / 1100 / 350 m |
@@ -1422,7 +1454,9 @@ triangles and draws headlessly along the whole road, both ways. If you have such
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game
-adds no compute passes, textures or texture arrays (all colour is in the vertices).
+adds no textures or texture arrays (all colour is in the vertices). The sky (see [Time of
+day](#time-of-day)) uses Bevy's atmosphere and its exposure meter, which are compute
+passes: their cost on a real graphics card has not been measured yet.
 
 ## Where your files live
 
@@ -1430,6 +1464,7 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | graphics quality and reverse view (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
