@@ -93,7 +93,8 @@ Workspace:
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
   drives on (see [real-roads.md](real-roads.md)).
 
-Design notes: [design.md](design.md).
+Design notes: [design.md](design.md). How the crates and the game's modules fit together,
+as diagrams: [architecture.md](architecture.md).
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,

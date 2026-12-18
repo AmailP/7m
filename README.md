@@ -178,6 +178,8 @@ city car's sunroof has its own button. A controller paired with the iPad works t
   the map.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
+- [Architecture](docs/architecture.md): the crates and how they fit together, as C4
+  diagrams, with a review.
 - [Design notes](docs/design.md) and the [changelog](CHANGELOG.md).
 
 ## Licence
