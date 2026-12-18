@@ -430,6 +430,30 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
     up_ok(ck, "square kerb", sim);
 }
 
+/// Stands back on its spot every cone knocked earlier that lies in a crash's way: within
+/// 2.5 m of the line from 3 m behind `start` to `aim` (the car's half width and a margin;
+/// its tail reaches 1.4 m behind its origin). It stays counted as knocked. The crash
+/// cases measure the car against their obstacle, not against a cone left lying where
+/// another case sent it.
+fn clear_run_up(sim: &mut Sim, start: [f64; 2], aim: [f64; 2]) {
+    let (dx, dz) = (aim[0] - start[0], aim[1] - start[1]);
+    let len = dx.hypot(dz).max(1e-9);
+    let (ux, uz) = (dx / len, dz / len);
+    for i in 0..sim.cones.len().min(sim.layout.cones.len()) {
+        let spot = sim.layout.cones[i];
+        let c = &sim.cones[i];
+        let (px, pz) = (c.x.x - start[0], c.x.z - start[1]);
+        let along = (px * ux + pz * uz).clamp(-3.0, len);
+        let off = (px - along * ux).hypot(pz - along * uz);
+        let moved = (c.x.x - spot[0]).hypot(c.x.z - spot[1]) > 0.1;
+        if moved && off < 2.5 {
+            let hit = c.hit;
+            sim.cones[i] = crate::cones::Cone::on_spot(spot, sim.terrain.as_ref());
+            sim.cones[i].hit = hit;
+        }
+    }
+}
+
 /// Crash test: from `start` heading `yaw`, full throttle at `aim` for up to `secs`, then
 /// check that contact stopped the car without an explosion.
 pub(crate) fn crash(
@@ -441,6 +465,7 @@ pub(crate) fn crash(
     aim: [f64; 2],
     secs: f64,
 ) {
+    clear_run_up(sim, start, aim);
     sim.teleport(start, yaw);
     sim.stats = Default::default();
     let mut impact_speed = 0.0;

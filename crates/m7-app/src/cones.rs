@@ -29,21 +29,25 @@ const CT_GROUND: f64 = 40.0;
 /// Normal stiffness of the cone against the car [N/m] (the cone's thin PVC wall giving:
 /// an estimate, kept from before) and its damping [N s/m]. On the 1.2 kg cone they make a
 /// contact of sqrt(K/m) = 158 rad/s (25 Hz) with a damping ratio C / (2 sqrt(K m)) = 0.40,
-/// a restitution exp(-pi z / sqrt(1 - z^2)) = 0.26 and half a period of 22 ms: inside the
-/// 0.2-0.5 estimated for a hollow PVC cone against a steel or plastic bumper (a soft,
-/// thin-walled body folding at the contact; estimate, no measured figure found), so the
-/// damping is kept, not set from a target.
+/// a restitution exp(-pi z / sqrt(1 - z^2)) = 0.26 and half a period of 22 ms while the
+/// wall stays below its fold load (`F_FOLD`): inside the 0.2-0.5 estimated for a hollow
+/// PVC cone against a steel or plastic bumper (estimate, no measured figure found), so
+/// the damping is kept, not set from a target. A harder hit folds the wall: that work
+/// is lost and the restitution falls towards nothing (measured, square hits: the cone
+/// leaves at 1.23-1.36 x the car's speed at 20 km/h, 0.95-1.21 x at 40, 1.00-1.02 x at
+/// 60 km/h where it is met low enough to be pushed ahead).
 const K_CAR: f64 = 3.0e4;
 const C_CAR: f64 = 150.0;
 /// PVC on painted steel or plastic (estimate: dry polymer-on-paint friction, 0.3-0.4).
 const MU_CAR: f64 = 0.3;
-/// The most the cone's hollow wall carries before it folds [N], bounding the sum of the
-/// car's normal forces on it: the classical buckling load of a thin conical shell,
-/// 2 pi E t^2 cos^2 a / sqrt(3 (1 - nu^2)), with a = 18.8 deg (the half angle), a flexible
-/// PVC wall of E = 25 MPa (estimate: the middle of 10-50 MPa for plasticised PVC) and
-/// t = 3 mm (estimate for a 0.5 m cone), nu = 0.45: 819 N. An upper bound: real shells
-/// fold below the classical load, and a side load (a bumper on the flank, a car over a
-/// lying cone) folds it sooner. The figure spans 330-2900 N over those estimates' ranges.
+/// The load at which the cone's hollow wall folds [N]: the sum of the car's springs on it
+/// never passes it, the overlap past it being plastic (`Cone::fold`). The classical
+/// buckling load of a thin conical shell, 2 pi E t^2 cos^2 a / sqrt(3 (1 - nu^2)), with
+/// a = 18.8 deg (the half angle), a flexible PVC wall of E = 25 MPa (estimate: the middle
+/// of 10-50 MPa for plasticised PVC) and t = 3 mm (estimate for a 0.5 m cone),
+/// nu = 0.45: 819 N. An upper bound: real shells fold below the classical load, and a
+/// side load (a bumper on the flank, a car over a lying cone) folds it sooner. The
+/// figure spans 330-2900 N over those estimates' ranges.
 const F_FOLD: f64 = 819.0;
 
 #[derive(Clone, Debug)]
@@ -59,6 +63,10 @@ pub struct Cone {
     pub hit: bool,
     /// The walls of its own place (x0, x1, z0, z1): lot, yard or loop.
     bounds: [f64; 4],
+    /// How far its wall is folded in by the car [m] (`F_FOLD`): taken off every car
+    /// contact's depth, so the spring only gives back what is left past the fold. Back to
+    /// nothing once the car is off it (the flexible PVC springs back between contacts).
+    fold: f64,
 }
 
 /// Body-frame inertia about the CoM (Y is the cone axis).
@@ -90,6 +98,7 @@ impl Cone {
             quiet: 0.0,
             hit: false,
             bounds,
+            fold: 0.0,
         }
     }
 
@@ -173,18 +182,47 @@ impl Cone {
         // lower edge up (`CarShape::piece_y`, chassis frame), at the geometry's own points.
         if near {
             let touches = car_touches(car, base, self.q, &points);
-            // Each contact's normal force, then all of them scaled down together where
-            // their sum would fold the cone's wall (`F_FOLD`).
-            // (At most 50: five pieces, nine points and one edge each.)
+            // The wall is elastic-plastic: where the springs' sum would pass the load it
+            // folds at (`F_FOLD`), the fold grows until it is that load. The overlap past
+            // it is plastic and its work is lost; on the way out the springs give back
+            // only what is left past the fold (at most F_FOLD^2 / 2K, 11 J). Damping acts
+            // on top, the sum never above the fold load.
+            // (At most 50 contacts: five pieces, nine points and one edge each.)
+            let n_touch = touches.len().min(50);
+            let springs = |fold: f64| -> f64 {
+                touches[..n_touch]
+                    .iter()
+                    .map(|t| K_CAR * (t.depth - fold).max(0.0))
+                    .sum()
+            };
+            if n_touch == 0 {
+                self.fold = 0.0;
+            } else if springs(self.fold) > F_FOLD {
+                // The sum falls as the fold grows: bisect for the fold that holds it at
+                // the load (to well under a micrometre).
+                let deepest = touches.iter().fold(self.fold, |a, t| a.max(t.depth));
+                let (mut lo, mut hi) = (self.fold, deepest);
+                for _ in 0..30 {
+                    let mid = 0.5 * (lo + hi);
+                    if springs(mid) > F_FOLD {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                self.fold = hi;
+            }
             let mut normal = [0.0; 50];
-            let n_touch = touches.len().min(normal.len());
             let mut sum = 0.0;
             for (touch, f) in touches.iter().zip(normal.iter_mut()) {
-                let r = touch.point - self.x;
-                let rel =
-                    self.v + self.w.cross(&r) - car.point_velocity(&Point3::from(touch.point));
-                *f = (K_CAR * touch.depth - C_CAR * rel.dot(&touch.normal)).max(0.0);
-                sum += *f;
+                let d = touch.depth - self.fold;
+                if d > 0.0 {
+                    let r = touch.point - self.x;
+                    let rel =
+                        self.v + self.w.cross(&r) - car.point_velocity(&Point3::from(touch.point));
+                    *f = (K_CAR * d - C_CAR * rel.dot(&touch.normal)).max(0.0);
+                    sum += *f;
+                }
             }
             let scale = if sum > F_FOLD { F_FOLD / sum } else { 1.0 };
             for (touch, fn_) in touches.iter().zip(&normal[..n_touch]) {

@@ -1584,16 +1584,19 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   deepest point). A bumper edge above the base therefore presses the cone away and
   slightly down, and the force acts where the two meet: no lift of its own and no fixed
   lever. Each contact is a spring and damper of 25 Hz and a damping ratio of 0.40, a
-  restitution of 0.26 (estimated 0.2-0.5 for a hollow PVC cone on a bumper); their sum
-  is bounded by the load at which the cone's wall folds, 819 N (classical buckling of a
-  thin conical shell with a flexible PVC wall of 25 MPa and 3 mm, both estimates; the
-  same formula gives 330-2900 N over their ranges). Measured
-  (`sim::tests::cone_hit_square_figures`): hit square at 20-60 km/h, a cone met low
-  (the roadster, the cup hatchback) leaves at about 1-1.65 times the car's speed and
-  slides; one met higher (the saloon, the bus) tips under the car and is run over. It
-  rises at most 0.13 m. Limits: the rear of the box still reaches down to the sills;
-  the fold is a bound on the force, not a model of the folding (the cone keeps its
-  shape).
+  restitution of 0.26 (estimated 0.2-0.5 for a hollow PVC cone on a bumper) while the
+  wall holds. The wall is elastic-plastic: where the springs' sum would pass the load it
+  folds at, 819 N (classical buckling of a thin conical shell with a flexible PVC wall
+  of 25 MPa and 3 mm, both estimates; the same formula gives 330-2900 N over their
+  ranges), the overlap past it is a fold, its work is lost, and on the way out the
+  springs give back only what is left past the fold; the fold springs back once the
+  car is off the cone. So a gentle hit bounces the cone off and a hard one folds it and
+  carries it along. Measured (`sim::tests::cone_hit_square_figures`, hit square): at
+  20 km/h a cone met low leaves at 1.23-1.36 times the car's speed (a restitution of
+  0.23-0.36), at 40 km/h 0.95-1.21 times, at 60 km/h 1.00-1.02 times; one met higher
+  (the saloon, the bus) tips under the car and is run over at 0.6-0.8 times. It rises
+  at most 0.13 m. Limits: the rear of the box still reaches down to the sills; the
+  fold is plastic only during one contact and has no shape (the cone keeps its own).
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
