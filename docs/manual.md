@@ -80,8 +80,8 @@ Three things in the **Car** row of the drawer belong to the city car only, all r
 in `car.json`: **Gear changes** (assisted or by hand, below; `--no-shift-assist` for one
 run), **Paint**, six period colours (the dashboard and the cabin's metal follow it;
 `--paint ivory` and so on for one run) and **Sunroof** (below). The row's **Tyres** fit
-the other set of tyres (below). The engine key (L) and the 4x4 lever (X) do nothing on
-this car.
+the other set of tyres (below). The engine key (L) does nothing on
+this car, and its X is the roof (below).
 
 ### The city car's sunroof
 
@@ -93,8 +93,8 @@ of folds across the rear edge of the opening, over the rear seats; the same agai
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
 the rear seats, edged in the body's colour: from the driver's seat the sky shows through
 it at the top of the view, and daylight falls on the seats, the floor and the top of the
-dashboard. The key does nothing on the other cars, and it works while paused and in the
-replay.
+dashboard. On the hatchback 4x4 the same key moves the 4x4 lever instead, and it does nothing on the
+other cars; the roof works while paused and in the replay.
 
 The roof is as you left it at the next start (`car.json`, `"sunroof": "open"` or
 `"closed"`; closed until first opened); `--sunroof open` or `--sunroof closed` sets it
@@ -682,7 +682,8 @@ the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The r
 then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
 gamepad, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
 do), or **Start the run** in the touch menu, which lists it only while a start is
-possible. Pressed anywhere else, while rolling, or while paused, it does nothing.
+possible. Pressed anywhere else, while rolling, or while paused, it does nothing; pressed
+again once the run is armed in the box, it only asks for the name again.
 
 The press opens **Who's driving?**, filled in with the last name you used, so a single
 Enter (A on a gamepad) is enough to start under it. The game is paused while it is open,
