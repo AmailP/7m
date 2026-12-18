@@ -661,6 +661,14 @@ fn popups_block(ctx: &egui::Context, popups: &[(&str, f32, f32, f32)]) -> Block 
     }
 }
 
+/// Whether the run HUD is left out: over a replay (`replaying`: the car shown is a
+/// recorded one), since the readout is the live run's. Not under the name prompt's own
+/// pause, which shows the pause point and asked for no replay: the readout and a card
+/// showing stay under "Who's driving?".
+fn over_replay(replaying: bool, prompt_open: bool) -> bool {
+    replaying && !prompt_open
+}
+
 /// Draws the run HUD for this frame.
 #[allow(clippy::too_many_arguments)]
 fn run_hud_ui(
@@ -686,8 +694,7 @@ fn run_hud_ui(
             hud.close_finish();
         }
     }
-    // (Not over a replay: the readout is the live run's.)
-    if rewind.shown().is_some() {
+    if over_replay(rewind.shown().is_some(), prompt.is_open()) {
         return Ok(());
     }
     let touch = touch.filter(|t| t.enabled);
@@ -772,6 +779,15 @@ fn run_hud_ui(
 mod tests {
     use super::*;
     use crate::courses::Penalty;
+
+    /// A replay hides the run HUD; the name prompt's own pause does not.
+    #[test]
+    fn the_hud_stays_under_the_name_prompt() {
+        assert!(!over_replay(false, false), "driving");
+        assert!(over_replay(true, false), "paused or replaying");
+        assert!(!over_replay(true, true), "the prompt's pause");
+        assert!(!over_replay(false, true));
+    }
 
     #[test]
     fn popups_rise_and_fade() {

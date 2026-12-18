@@ -264,7 +264,9 @@ pub fn install(app: &mut App, demo: Demo) {
             let now = sim.0.ticks as f64 * crate::sim::DT;
             let first = staged.is_none();
             if demo == Demo::Prompt {
-                if first {
+                // As in the game: once the car stands ready in the box.
+                let ready = |r: &(usize, Run)| r.1.phase == Phase::Ready;
+                if first && runs.run.as_ref().is_some_and(ready) {
                     staged = Some(stage(&mut runs, demo, sim.0.kind.key()));
                     prompt.open(Place::Yard, Some("ANNA".into()), &mut flags);
                 }
