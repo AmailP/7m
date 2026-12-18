@@ -91,7 +91,17 @@ make_dmg() {
   cp -R "$APP" "$stage/"
   ln -s /Applications "$stage/Applications"
   rm -f "$DMG"
-  hdiutil create -volname "7m $VERSION" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+  # hdiutil fails now and then with "Resource busy" while something (on GitHub's macOS
+  # runners, the system's own file scanning) still holds the files just written: seen on
+  # the second dmg of a notarising run. Tried up to five times, 10 s apart; the last
+  # failure stops the script.
+  local try=1
+  until hdiutil create -volname "7m $VERSION" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null; do
+    if [ "$try" -ge 5 ]; then rm -rf "$stage"; echo "hdiutil create failed $try times" >&2; exit 1; fi
+    echo "hdiutil create failed (try $try), again in 10 s" >&2
+    try=$((try + 1))
+    sleep 10
+  done
   rm -rf "$stage"
   if [ -n "${M7_SIGN_IDENTITY:-}" ]; then
     codesign --force --timestamp -s "$M7_SIGN_IDENTITY" "$DMG"
