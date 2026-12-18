@@ -321,7 +321,7 @@ const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 const PAINT_Y: [f32; 4] = [1.0, 0.82, 0.1, 1.0];
 const CONCRETE: [f32; 4] = [0.78, 0.76, 0.72, 1.0];
 const GRASS: [f32; 4] = [0.30, 0.70, 0.22, 1.0];
-const GRASS_OUT: [f32; 4] = [0.36, 0.66, 0.25, 1.0];
+pub(crate) const GRASS_OUT: [f32; 4] = [0.36, 0.66, 0.25, 1.0];
 const KERB_R: [f32; 4] = [0.88, 0.12, 0.12, 1.0];
 const KERB_W: [f32; 4] = [0.96, 0.96, 0.96, 1.0];
 const POLE: [f32; 4] = [0.35, 0.38, 0.45, 1.0];
@@ -669,7 +669,7 @@ fn ground_feature(b: &mut MeshBuilder, kind: GroundKind, f: &Feature) {
     }
 }
 
-fn tree(b: &mut MeshBuilder, c: Vec3, h: f32, kind: usize) {
+pub(crate) fn tree(b: &mut MeshBuilder, c: Vec3, h: f32, kind: usize) {
     b.colour = [0.45, 0.30, 0.18, 1.0];
     cylinder(b, c, Vec3::Y, h * 0.35, 0.18 * h / 6.0 + 0.08, 6);
     if kind.is_multiple_of(2) {
@@ -1078,8 +1078,15 @@ fn spawn_lot(
     let mut a = MeshBuilder::new();
     let flat = training_view::build(&mut a, training::Area::shared(), coarse);
     let n_area = a.pos.len() / 3;
-    let flat_c = circuit_view::build(&mut a, circuit::Circuit::shared(), terrain, coarse);
-    let n_circuit = a.pos.len() / 3 - n_area;
+    // The Scrub Loop: its ground and what stands on it flat-shaded (the land shows its
+    // facets), a mesh of its own; the gate's floor with the flat grounds.
+    let n_before = a.pos.len() / 3;
+    let mut loop_mesh = MeshBuilder::new();
+    circuit_view::ground(&mut loop_mesh, circuit::Circuit::shared(), coarse);
+    let n_loop_ground = loop_mesh.pos.len() / 3;
+    let flat_c = circuit_view::build(&mut loop_mesh, circuit::Circuit::shared(), terrain, coarse);
+    let n_circuit = loop_mesh.pos.len() / 3;
+    debug_assert_eq!(a.pos.len() / 3, n_before);
     let flat_y = test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain, coarse);
     info!(
         "places: training area {} triangles of flat ground, {} of pieces, stones and paint; \
@@ -1089,8 +1096,30 @@ fn spawn_lot(
         flat_c.triangles(),
         n_circuit,
         flat_y.triangles(),
-        a.pos.len() / 3 - n_area - n_circuit
+        a.pos.len() / 3 - n_area
     );
+    // The loop's ground casts shadows only where it is steep (a bank, a windrow, a berm);
+    // what stands on it always.
+    let steep = |t: usize| t >= n_loop_ground || loop_mesh.nor[3 * t][1] < 0.97;
+    let (casting, v0) = crate::meshes::indexed(&loop_mesh, (0..n_circuit).filter(|&t| steep(t)), None);
+    let (lying, v1) = crate::meshes::indexed(&loop_mesh, (0..n_circuit).filter(|&t| !steep(t)), None);
+    info!(
+        "circuit: {} triangles of ground, {} standing on it, on {} vertices",
+        n_loop_ground,
+        n_circuit - n_loop_ground,
+        v0 + v1
+    );
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(casting)),
+        MeshMaterial3d(vcol.clone()),
+    ));
+    commands.spawn((
+        WorldEntity,
+        Mesh3d(meshes.add(lying)),
+        MeshMaterial3d(vcol.clone()),
+        bevy::light::NotShadowCaster,
+    ));
     // Indexed, the ground's normals smoothed over creases under 35° (the pieces are cut
     // into many triangles sharing their corners; flat-shaded, a bumpy piece showed every
     // physics facet). Triangles lying flat within 15 cm of the land's level cast no

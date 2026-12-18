@@ -159,7 +159,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: back to the start (Cmd-R, Ctrl-R) brings the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
-| `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
+| `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
 | `--driver NAME` | the driver's name for this run's records (not saved; the drawer's Records tab saves one in `driver.json`) |
@@ -241,6 +241,39 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
+The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
+section quotes) are part of the normal run; with `--nocapture` they print their figures.
+The loop is built once per test process (`Circuit::shared()`).
+
+```sh
+cargo test --release -p m7-app -- circuit::tests::the_lap_measures --nocapture
+    # the lap's length, steepest grade, tightest bend, nearest legs and each station's
+    # distance; M7_LAP_PROFILE=1 adds the lap's profile every 10 m
+cargo test --release -p m7-app -- loop_tests --nocapture
+    # a_fair_lap_for_every_car (each car's careful lap time),
+    # the_bowls_berm_gives_a_car_back (into the bowl at 10 and 12 m/s),
+    # the_trial_beside_the_carousel (who gets through the Trial, and its time against
+    # the carousel's); about two minutes on many cores
+cargo test --release -p m7-app -- course_tests --nocapture
+    # R along the lap and the Trial (r_along_the_lap_and_the_trial), from beyond a
+    # windrow (r_from_beyond_a_windrow_is_back_on_the_way), off the track with a run
+    # going, out of the bog (a_car_stuck_in_the_bog_gets_out_with_r); the handbrake on
+    # R's steepest spots (the_handbrake_holds_every_car_where_r_puts_it); the cuts
+    # across the land (cutting_across_the_land); the windrows
+    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off); the step
+    # cost (step_cost_on_the_courses, step_cost_stuck_in_the_mud)
+```
+
+To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
+of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 the roadster, 3 the
+city car, the default, 4 and 5 the cup hatchback on slicks and on road tyres, 6 the
+saloon, 7 the bus) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+quarter second between those distances along the lap [m]:
+
+```sh
+M7_LAP_CAR=6 M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
+```
+
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
 marks") have slow or file-writing checks of their own, all ignored by default. The
 `--autodrive` scripts keep process-wide state, so run these one at a time
@@ -276,6 +309,31 @@ cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
 `--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
 down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
 braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
+
+What is drawn against what the wheels feel, along the whole Tusa - Cefalù route (about
+half a minute; needs the baked scene):
+
+```sh
+cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
+M7_SURVEY_OUT=cells.csv cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
+    # also a CSV of every 32 m cell holding a disagreement over 5 cm, by kind
+```
+
+It samples every chunk along the road on a 0.5 m raster and compares the top drawn
+surface a car could stand on (faces at most 60 degrees off level) with the top level the
+physics feels there. One row per kind of drawn surface: how many points agree within
+2 cm, and how many stand under or over the felt ground in bins (-50 cm, -10, -2, +2,
++10, +50), with the worst of each and its place. Over means the car would sink into what
+is drawn, under that it would float over it. Read the rows with the kind in mind: the
+railway's two rows include the overhead line and the platforms where they are the top
+drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
+sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
+the felt ramp (4 to 15 cm). `crates/m7-scene/examples/lookup_bench.rs` times the
+physics' height lookup along every road with and without the railway's bed
+(`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
+busy machine its figures move by a few nanoseconds from run to run: compare runs taken
+one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
+instructions retired).
 
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.

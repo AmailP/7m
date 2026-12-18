@@ -470,6 +470,20 @@ The ground is dry; wet ground (grass turning to a soft wet loam, softer loam els
 deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
 settings.
 
+The railway beside the coast road (Castel di Tusa to Cefalù) can be driven on: the car
+rides on the ballast, the sleepers and the rails as they are drawn (the sleepers stand 4
+cm over the ballast, the rails 15 cm) and on the rail bridges' beds. Everything there
+grips like ballast (the rails and sleepers have no grip of their own yet), also where the
+bed reaches onto the road's edge (beside the track near km 12 and km 28.5-29 of the coast
+road). The bank's sides are steep faces: a car on the bank feels them as a drop. From
+the ground beside the track a side up to 0.6 m tall is felt as a step (a limit of the
+ground model, not a promise that a car gets up it); where the bank stands taller over
+the ground (about 2 % of its length) the side is not felt and the car runs into the drawn
+embankment instead of onto it. Under a rail bridge the road is the road, not the bed over it. At a
+level crossing the rails are flush with the asphalt (their heads are drawn on it, like
+paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
+verge in one step. The station platforms are still drawn only.
+
 ### What you hear and see off the asphalt
 
 Each wheel sounds and marks the ground under it, so you can hear and see which wheels
@@ -485,14 +499,14 @@ the left). At walking pace all of it is quiet:
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
 | asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
-| gravel, verges, the training yard, the Scrub Loop's track and splash | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
-| grass, the loam strips, ramps and ruts, the Scrub Loop's hill and ruts | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
-| earth (scrub, woods, orchards, the Scrub Loop's land and banks) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
+| gravel, verges, the training yard, the Scrub Loop's track, its ford's bed and its berms' faces | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
+| grass, the loam strips, ramps and ruts, the Scrub Loop's damp loam, its ruts and the Trial's climb | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
+| earth (scrub, woods, orchards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
 | clay | a dull rumble and clods | soil thrown, a sticky suck | a dark brown print |
-| dry sand | a low, quiet rumble | a dull rush of thrown sand (only when the tyre really spins or slides) | a pale line of turned-over sand |
+| dry sand (the Scrub Loop's bowl too) | a low, quiet rumble | a dull rush of thrown sand (only when the tyre really spins or slides) | a pale line of turned-over sand |
 | wet sand | lower still | a softer rush, a little suck | a dark wet print |
-| mud | a thick low rumble and irregular sucks and slaps, more the deeper the tyre sinks | thrown mud and more sucking | a dark wet rut |
-| bare rock, the Scrub Loop's log faces | a louder rough roar and a drumming | half the asphalt's squeal | faint dark scuffs |
+| mud (the Trial's bog too) | a thick low rumble and irregular sucks and slaps, more the deeper the tyre sinks | thrown mud and more sucking | a dark wet rut |
+| bare rock | a louder rough roar and a drumming | half the asphalt's squeal | faint dark scuffs |
 | railway ballast | a loud, coarser crunch | stones thrown against the car | faint pale scuffs |
 
 Off the asphalt a wheel bouncing through ruts or over rough ground also drums. On loose
@@ -591,43 +605,109 @@ over the 40 % crest every car slides on its floor.
 ## The Scrub Loop
 
 Through the gate in the parking lot's east wall, just north of its middle (follow
-**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed
-off-road lap of 1.31 km on gravel through open scrub, with ten stations in order, each
-announced by a yellow board.
-`--at circuit` starts 15 m before the start line, `--at circuit-STATION` (`splash`,
-`sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) just before a
-station, facing the way round. The lap runs south down the home straight, east along the
-south side, north over the hill, west along the north side and back through two hairpins.
-The track is 12 m wide on the start straight and through the moguls, 7 m elsewhere and
-3 m (single track) down the ruts and round the mud hairpin; the scrub beside it is soft
-sandy loam. The banked bends are berms about 1.5 m high with 35° walls (an estimate of
-what a cross-track berm is).
+**SCRUB LOOP** painted on the lot), lies the Scrub Loop (`--at circuit`): a closed dirt
+lap of 1.43 km over gently rolling land, in the manner of a club motocross or rallycross
+track. It has no straight edge and no square corner: sweeping bends of different radius,
+esses, hairpins, a banked sandy bowl, a row of whoops, a climb to a hilltop 12.5 m up and
+the drop from it, driven anticlockwise. Ten stations come in order, each a line across
+the track marked by a pair of small orange flags on thin posts, one on either verge; the
+only line painted across the track is the start/finish line, under a chequered banner on
+two posts. `--at circuit` starts 15 m before the start line, `--at circuit-STATION`
+(`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`,
+`last`) a little before a station, facing the way round.
 
-1. **Start / finish**: the chequered banner over the line on the home straight.
-2. **Water splash**: a dip 30 cm deep with a firm wet gravel bed. There is no water: the
-   physics has none yet (no drag, no wading), so it drives as a dip.
-3. **Sand berm**: a long banked left bend of dry sand.
-4. **Hill 30 %**: a climb of 24 m at 30 % in 10 cm of loam over firm ground, with a
-   painted stop box half way up to stop and start again.
-5. **Crest 40 %**: the last 2.5 m up at 40 % to a blind brow 8.8 m above the land, and
-   2.5 m down at 40 % on the far side; low cars ground out on it.
-6. **Ruts**: down the far side at 20 % on single track, two ruts 20 cm deep in wet loam
-   (the training area's).
-7. **Camber 25 %**: 50 m leaning across at 25 %, the high side to the north.
-8. **Moguls**: 38 m of humps 30 cm high, set off one another so that they lift one wheel
-   at a time.
-9. **Mud chicane**: 40 m of mud 15 cm deep over firm ground, through three cone gates
-   3 m wide set alternately left and right, then a tight banked right hairpin in the mud.
-10. **Log steps**: three steps up of 15, 20 and 25 cm, 8 m apart, then a banked left
-    hairpin down onto the home straight.
+The track is packed gravel, 7 to 9 m wide (the widest on the home straight and in the
+bowl), its edges wandering a little, every bend laid in towards its inside (at most 5 %).
+It runs in shallow cuts and on low fills through the land, which rises and falls round
+it. Off the track the land is loose gravel and soil, 5 cm over a firm bed. A wheel that
+spins there digs in: to pull away on the land, feed in a light throttle (the roadster
+moves off on 15 % of the pedal and not on a quarter); on more, the car stands still
+digging.
 
-What the cars do on the hill (from the game's own runs, `cars_on_the_circuits_hill_and_ruts`,
-see [developing](developing.md); a steady driver feathering the throttle, not tuned): the
-30 % loam stops every car but the 4x4 with the lever in, 8 to 12 m up it even with a
-run-up. The 4x4 with the lever in, taken at a run, gets up, over the brow with its floor
-dragging hard on the top, and down the ruts; stopped in the stop box and started again,
-it makes about 1.5 m/s and stalls 1.2 m onto the 40 % (its open differentials let the
-lighter wheels spin): take the brow with way on.
+1. **Start / finish** on the home straight, running south past the gate, with the
+   spectators' bank (1.8 m high) on its left, a wooden rail along its top and a small
+   marshals' hut at its south end.
+2. A long left sweep onto the south side.
+3. **Ford**: down into a dip about 1.3 m deep, through a ford 14 m long and 15 cm deep,
+   and up the far side on damp loam (3 cm over a firm bed). The water is drawn only: the
+   tyres run on its firm, wet gravel bed, and the water itself (its drag, its wave, its
+   spray) is not in the physics, so the ford drives as a dip.
+4. **Esses**: four linked bends.
+5. **Bowl**: a banked left-hand half circle about 27 m in radius, on 4 cm of dry sand,
+   with a berm round its outside.
+6. **Whoops**: 48 m of rollers 13 cm high and 6 m apart, west through the middle, set a
+   little askew so they rock the car as well as lift it.
+7. **Hairpin**: right, 15 m in radius, the tightest bend of the lap.
+8. **Climb**: east again and up the hill, 9.6 % at its steepest.
+9. **Hilltop**: a left-hand bend on top, 12.5 m above the start.
+10. **Ruts**: on the way down, first 48 m that lean out of their bend at 8 % (off-camber),
+    then two ruts 5 cm deep over 30 m in damp loam.
+11. **Knoll**: the carousel, a long right-hander about 44 m in radius round the knoll.
+12. **Last turn**: north, then a left hairpin about 20 m in radius onto the home straight.
+
+**Windrows and berms.** Both edges of the track are lined with windrows: low rounded
+banks of loose dirt, about 30 cm high (higher and lower by up to a third along the way)
+and 2.5 m across at the base, about a metre out from the edge, as a grader leaves them
+beside a dirt track. On the outside of the tighter bends (under 45 m radius) the windrow
+grows into a berm, 60 cm high on a 6 m base at 24 m radius and tighter, its face packed
+hard. Running off over a windrow costs time and rarely traps a car: run off at 29 km/h,
+turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s, but for one case:
+the cup hatchback on slicks at 20° was turned back by the windrow, slid across the track
+and stopped astride the windrow on the other side. Coming back from the land, from rest
+with a run-up of about 25 m, every car gets back over, square on or at 45°; low cars
+scrape their floor on the crest. How it goes depends on the place: the windrows' height
+wanders (about 15 to 39 cm as the ground has them), and so does the land's loose layer,
+on which a spinning wheel digs in: on one stretch several cars only got back at an angle
+on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
+lever), the city car and the roadster drove off where it was tried (the roadster in
+27 s); the cup hatchback on either tyres, the saloon and the bus stayed beached. On a
+slightly lower stretch the cup hatchback on road tyres got off and the roadster did not.
+The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
+running).
+
+Cutting across the land does not pay: from every leg of the lap to every other leg
+within 80 m of it, the 4x4 with the lever in driving straight across either got stuck
+on the land or a windrow, or missed a station whole (no time).
+
+**What is solid.** The start/finish posts, every tree's trunk and every rock stop a car,
+and so do the spectators' rail and the marshals' hut. The bushes are soft: a car drives
+through them. Nothing stands near the track: trees at least 8 m beyond a windrow's
+outer foot, rocks 5 m, bushes 3 m.
+
+**The Trial** is the one harder way, for those who want it. Just before the carousel a
+narrower way (about 5 m wide) goes straight on where the lap bends left into the
+carousel, runs 143 m through a bog
+(12 m of mud 15 cm deep), across a firm level landing, straight up the knoll's east face
+on 10 cm of loam (up to 24 %), over its top and down the far side (18 %), and rejoins the
+lap before the last turn. The carousel it stands in for is 230 m. The knoll's station
+line runs on across the Trial at the knoll's top, so a lap by the Trial misses nothing.
+It is quicker than the carousel for no car at the careful pace: it is the hard way
+round, not a short cut. A car
+stuck in the bog or on the climb gets out with R (5 s).
+
+What the cars do (the game's own runs, see [developing](developing.md):
+`a_fair_lap_for_every_car` and `the_trial_beside_the_carousel`; a scripted driver, not a
+car's best). The careful driver goes 43 km/h at most, takes bends at a third of a g and
+slows at 1.5 m/s², and takes 18 km/h through the ford and the ruts, 22 km/h over the
+whoops and 25 km/h on the bowl's sand. Every car gets round at that pace with no station
+missed and no penalty, never off the way and with its floor never touching. Into the
+bowl's sand at 43 km/h every car slides 4 to 5.5 m wide onto the berm and comes back off
+it; at 36 km/h none goes more than 2.3 m off its line. The Trial was driven at 22 km/h
+into the bog and up the climb:
+
+| Car | Careful lap | The Trial | Round the carousel |
+| --- | --- | --- | --- |
+| hatchback 4x4, lever in | 2:27.8 | 28.9 s | 19.9 s |
+| hatchback 4x4, lever out | 2:30.3 | 33.4 s | 19.9 s |
+| roadster | 2:27.4 | stuck in the bog | 19.8 s |
+| city car | 2:34.9 | stops on the climb | 20.6 s |
+| cup hatchback, slicks | 2:25.6 | stuck in the bog | 19.8 s |
+| cup hatchback, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
+| saloon | 2:27.7 | stops on the climb | 19.9 s |
+| bus | 2:30.6 | 30.8 s | 20.2 s |
+
+(The Trial's and the carousel's times run from where the Trial leaves the lap to where it
+is back on it.)
 
 ## The Test Yard
 
@@ -678,7 +758,8 @@ shows the clock, the penalties so far (none on the coast road) and the next stat
 challenge or split.
 
 - **The Scrub Loop**: the clock starts as you cross the start line and stops as you cross
-  it again, after the ten stations in order; the next lap starts there (flying laps). A
+  it again, after the ten stations in order (the knoll's line also lies across the
+  Trial); the next lap starts there (flying laps). A
   car that cannot get round has the furthest station it reached as its result, kept with
   the best times.
 - **The Test Yard**: come to a stop in the start box ("go when ready"; driving through
@@ -702,11 +783,37 @@ challenge or split.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car stay
   as they lie); a cone already down then is not counted.
 - **Restart**: Y (gamepad d-pad up; on a wheel, bind **restart run** in the Controller
-  tab) puts the car at the place's start, stands the cones up and clears the clock. R,
-  back to the start or a new car end a run. Off the edge of the place, into the lot or onto the
+  tab) puts the car at the place's start, stands the cones up and clears the clock.
+  Back to the start or a new car end a run (R does not: see below). Off the edge of the
+  place, into the lot or onto the
   other place's ground, a run under way goes on for 10 s (run wide and come back); after
   that it ends. A run not yet under way gives way at once to the place the car is in. Pausing holds
   the clock; a replay does not change the run.
+- **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
+  facing the way round, at the safe spot nearest where the car is now, on the way it
+  last drove, and never past a line it has not crossed. In detail: the spot is on the
+  centre line of the lap or of the Trial (in the Test Yard on the way through the
+  challenges' start points), and at least 3 m from the cones, the posts, the parked cars
+  and, on the Scrub Loop, the trees, rocks, rail and hut. The ground under the whole car must be firm: on the Scrub Loop the track, the
+  bowl's sand, the damp loam and the ruts count as firm, the Trial's bog and its climb's
+  loam and the windrows do not. In the Test Yard it must be level; on the Scrub Loop it
+  may lie on a steady grade along the way of at most 10 % (the steepest on which every
+  car's handbrake holds it, facing up or down), level across, and not in a hollow where
+  water would stand (the ford, a whoop's trough). On the Scrub Loop it is the first such
+  spot back along the way and never more than a metre ahead of the car: from the middle
+  of the Trial's bog R puts the car back before the bog, not on the far bank. If there
+  is no such spot behind the car on its way, R rights the car where it stands. On the lap the spot is at most
+  13 m back; on the Trial up to about 33 m (from the steep way down, back to the knoll's
+  top). It keeps the car on the way it is
+  on: from the Trial to the Trial, from the lap to the lap, and from the land beyond a
+  windrow back onto the way it left (about 35 m from where it stands at most). It never puts
+  the car past a station or challenge line it has not crossed, so pressing it again and
+  again never carries it past one. With the clock running each reset costs 5 s, counted in the
+  penalties, and the run goes on. R works while paused too, as everywhere: the car is
+  put down and the 5 s counted, the clock still held. After the car was moved some other
+  way (back to the start, a new car or scene) the way it drove before is forgotten: R
+  from the land then goes to the nearest way. Replay and rewind are unchanged. Elsewhere
+  (the lot, the training area, the roads) R puts the car back on its wheels where it is.
 - **Best times** per place and per car (the time with its penalties) and the furthest
   station on the loop are kept in `best_times.json` (see
   [Where your files live](#where-your-files-live)); the readout shows the best.
@@ -808,14 +915,15 @@ and a heading in degrees), and on a road scene a distance along the route in met
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
-(`circuit-hill`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
+(`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
 car there, wherever you had driven to. Changing cars (O, the drawer's **Car** row or the
 touch menu's) leaves the new car where the old one stood, and R puts the car back on its
-wheels where it is. The start
+wheels where it is (on the Scrub Loop and in the Test Yard at a safe spot close by: see
+[Timed runs](#timed-runs)). The start
 belongs to the scene it was given for: on another scene (G) the car starts at that
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.

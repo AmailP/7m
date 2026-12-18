@@ -306,8 +306,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             )
         };
         let (x, z) = (p.x + dx, p.z + dz);
-        // (the ground height followed on the terrain)
-        let y = p.y + t.height(x, z) - t.height(p.x, p.z);
+        // (the ground height followed on the terrain, on the level the car is on: under a
+        // rail bridge the street, not the railway's bed over it, now felt)
+        let y = p.y + t.height_near(x, z, p.y) - t.height_near(p.x, p.z, p.y);
         Pose { x, z, h: h1, y }
     };
     // (no plan found: a deeper, wider search)

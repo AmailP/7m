@@ -1396,7 +1396,7 @@ fn resolution_borders_are_closed() {
 /// same chunks, every geometry setting) never stands over the ground the physics feels
 /// (`height_near` at the strip's own height): at every upward-facing triangle's centroid
 /// and corners. (The other surfaces a car can stand on are surveyed, with what still
-/// stands over the felt ground, by `drawn_surfaces_over_felt_along_the_route`.)
+/// stands over the felt ground, by `drawn_against_felt_survey`.)
 #[test]
 fn drawn_ground_is_never_over_the_physics_ground() {
     let Some((road, sh)) = scene() else {
@@ -1924,22 +1924,318 @@ fn drawn_ground_is_never_over_the_physics_ground() {
     road_view::LOW_HERE.with(|c| c.set(false));
 }
 
-/// Every drawn surface a car could stand on against the ground the physics feels, in every
-/// chunk along road 0 (both sides, 60 m out), full and `low`: per upward-facing triangle
-/// (normal 60 degrees or less off the vertical) of the ground-like layers (terrain,
-/// ribbons with their verges, shoulders and pavements, junction patches and their paint,
-/// the wall layer, structures and the minor layers) at its centroid and its corners pulled
-/// 1 cm in, how far it stands over `height_near` at that point (the level a point there
-/// belongs to). Counts over 2 cm, 10 cm and 50 cm, and the worst, by kind; the wall layer
-/// split into kerbs' tops, walls' tops and copings (within 1.25 half thicknesses of a
-/// wall's line) and the earth behind walls (the rest). Printed only (slow, a survey for
-/// the record): `cargo test --release -p m7-app -- --ignored drawn_surfaces_over_felt
-/// --nocapture`.
+/// The railway's bed is drawn where it is felt (`m7_scene::ground`): in every chunk the
+/// ground set holds, built as the game builds it, full and `low`, every upward-facing
+/// triangle (normal 60 degrees or less off the vertical) of the railway's layers (2 and 6)
+/// in the bed's colours (ballast, sleepers, rails; not the masts and wires over it) whose
+/// centroid lies within 2.7 m of a track's line stands, at its centroid, within 1 mm
+/// of the level felt there (`level_height` at its own height: not a road deck or the hill
+/// over a covered stretch) or under it where something else is felt over it (the
+/// model's ground in a cutting, at a platform or a crossing's road; the ballast under its
+/// own sleepers and rails, another line's bed at a turnout; counted and printed by area
+/// in plan). Never over it.
+#[test]
+fn drawn_railway_is_felt() {
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = road.terrain.as_ref();
+    let mut track = SegGrid::new();
+    for l in &road.scene.railway {
+        for g in l.pts.windows(2) {
+            track.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 3.0);
+        }
+    }
+    let keys = t.ground_sets().keys();
+    let bed: Vec<[f32; 4]> = [road_view::BALLAST_RGB, road_view::SLEEPER_RGB, road_view::RAIL_RGB]
+        .iter()
+        .map(|c| {
+            let l = bevy::color::Color::srgba(c[0], c[1], c[2], c[3]).to_linear();
+            [l.red, l.green, l.blue, l.alpha]
+        })
+        .collect();
+    let is_bed = |c: &[f32; 4]| bed.iter().any(|b| (0..4).all(|i| (b[i] - c[i]).abs() < 1e-6));
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        // (triangles checked; their area in plan [m2]: all, felt within 1 mm, under the
+        // model's ground, under another bed; the worst over the felt top and where)
+        let mut n = 0usize;
+        let (mut all, mut on, mut model, mut other) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let mut worst = (f64::NEG_INFINITY, [0.0; 3]);
+        for &key in &keys {
+            let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+            for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+                if !matches!(layer, 2 | 6) {
+                    continue;
+                }
+                let (
+                    Some(bevy::mesh::VertexAttributeValues::Float32x3(p)),
+                    Some(bevy::mesh::VertexAttributeValues::Float32x4(col)),
+                ) = (
+                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION),
+                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_COLOR),
+                )
+                else {
+                    continue;
+                };
+                for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
+                    if !is_bed(&cc[0]) {
+                        continue;
+                    }
+                    let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
+                    let q = [v(c[0]), v(c[1]), v(c[2])];
+                    let e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+                    let e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+                    let nm = [
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
+                    ];
+                    let nl = (nm[0] * nm[0] + nm[1] * nm[1] + nm[2] * nm[2]).sqrt();
+                    if nl < 1e-9 || nm[1] / nl < 0.5 {
+                        continue;
+                    }
+                    let m = [0, 1, 2].map(|i| (q[0][i] + q[1][i] + q[2][i]) / 3.0);
+                    if track.near(m[0], m[2]).is_none_or(|d| d.0 > 2.7) {
+                        continue;
+                    }
+                    n += 1;
+                    let area = 0.5 * nm[1].abs();
+                    all += area;
+                    let d = m[1] - t.level_height(m[0], m[2], m[1]);
+                    if d > worst.0 {
+                        worst = (d, m);
+                    }
+                    if d.abs() <= 0.001 {
+                        on += area;
+                    } else if d < 0.0 && t.level_height_model(m[0], m[2], m[1]) > m[1] + 0.001 {
+                        model += area;
+                    } else if d < 0.0 {
+                        other += area;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "{}: {n} drawn railway triangles within 2.7 m of a track, {all:.0} m2: {on:.0} m2 felt within 1 mm, {model:.0} m2 under the model's ground, {other:.0} m2 under the bed's own sleepers and rails or another line's bed; the most over the felt top {:+.4} m at ({:.1}, {:.2}, {:.1})",
+            if low { "low" } else { "full" },
+            worst.0,
+            worst.1[0],
+            worst.1[1],
+            worst.1[2]
+        );
+        assert!(n > 100_000, "{n} triangles");
+        assert!(worst.0 <= 0.001, "drawn {:+.4} m over the felt top", worst.0);
+        // (regression band: on the scene as baked, 89 % of the area is felt or under the
+        // set's own higher parts, 11 % under the model's ground: the shoulders under a
+        // crossing's road, platforms, cuttings)
+        assert!(on + other > 0.85 * all, "{:.0} of {all:.0} m2 felt", on + other);
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
+}
+
+/// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a
+/// point, for the surveys (walls' lines, the railway's centre lines).
+struct SegGrid {
+    cells: HashMap<(i32, i32), Vec<([f64; 2], [f64; 2], f64, bool)>>,
+}
+
+impl SegGrid {
+    fn new() -> SegGrid {
+        SegGrid {
+            cells: HashMap::new(),
+        }
+    }
+
+    fn add(&mut self, a: [f64; 2], b: [f64; 2], r: f64, flag: bool, reach: f64) {
+        let f = |v: f64| (v / 16.0).floor() as i32;
+        for i in f(a[0].min(b[0]) - reach)..=f(a[0].max(b[0]) + reach) {
+            for k in f(a[1].min(b[1]) - reach)..=f(a[1].max(b[1]) + reach) {
+                self.cells.entry((i, k)).or_default().push((a, b, r, flag));
+            }
+        }
+    }
+
+    /// (distance, radius, flag) of the nearest segment registered around the point.
+    fn near(&self, x: f64, z: f64) -> Option<(f64, f64, bool)> {
+        let c = self
+            .cells
+            .get(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32))?;
+        let mut best: Option<(f64, f64, bool)> = None;
+        for &(a, b, r, flag) in c {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+            let u = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+            let dist = (x - a[0] - u * d[0]).hypot(z - a[1] - u * d[1]);
+            if best.is_none_or(|q| dist < q.0) {
+                best = Some((dist, r, flag));
+            }
+        }
+        best
+    }
+}
+
+/// One triangle as a height function over xz: y = y0 + w1 dy1 + w2 dy2 with the two
+/// barycentric weights linear in (x - x0, z - z0).
+#[derive(Clone, Copy)]
+struct TriEq {
+    x0: f64,
+    z0: f64,
+    y0: f64,
+    a1: f64,
+    b1: f64,
+    a2: f64,
+    b2: f64,
+    dy1: f64,
+    dy2: f64,
+}
+
+/// Upward-facing triangles over one chunk in 1 m cells (the lists flat, one after
+/// another): the highest surface at or under a height at a point. The survey's picture of
+/// "what is drawn", and the measured stand-in for wheels that ask the drawn geometry.
+struct TriGrid {
+    x0: f64,
+    z0: f64,
+    n: usize,
+    start: Vec<u32>,
+    ids: Vec<u32>,
+    tri: Vec<TriEq>,
+    layer: Vec<u8>,
+}
+
+impl TriGrid {
+    fn new(x0: f64, z0: f64, tris: &[(u8, [[f64; 3]; 3])]) -> TriGrid {
+        let n = CHUNK as usize;
+        let span = |q: &[[f64; 3]; 3]| {
+            let lo = |c: usize, o: f64| {
+                ((q.iter().map(|v| v[c]).fold(f64::INFINITY, f64::min) - o).floor() as i64)
+                    .clamp(0, n as i64 - 1) as usize
+            };
+            let hi = |c: usize, o: f64| {
+                ((q.iter().map(|v| v[c]).fold(f64::NEG_INFINITY, f64::max) - o).floor() as i64)
+                    .clamp(0, n as i64 - 1) as usize
+            };
+            (lo(0, x0), hi(0, x0), lo(2, z0), hi(2, z0))
+        };
+        let inside = |q: &[[f64; 3]; 3]| {
+            q.iter()
+                .any(|v| v[0] >= x0 - 64.0 && v[0] <= x0 + CHUNK + 64.0)
+                && q.iter().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max) >= x0
+                && q.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min) <= x0 + CHUNK
+                && q.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max) >= z0
+                && q.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min) <= z0 + CHUNK
+        };
+        let mut tri = Vec::new();
+        let mut layer = Vec::new();
+        let mut spans = Vec::new();
+        for (l, q) in tris {
+            if !inside(q) {
+                continue;
+            }
+            let (e1x, e1z) = (q[1][0] - q[0][0], q[1][2] - q[0][2]);
+            let (e2x, e2z) = (q[2][0] - q[0][0], q[2][2] - q[0][2]);
+            let d = e1x * e2z - e2x * e1z;
+            if d.abs() < 1e-9 {
+                continue;
+            }
+            tri.push(TriEq {
+                x0: q[0][0],
+                z0: q[0][2],
+                y0: q[0][1],
+                a1: e2z / d,
+                b1: -e2x / d,
+                a2: -e1z / d,
+                b2: e1x / d,
+                dy1: q[1][1] - q[0][1],
+                dy2: q[2][1] - q[0][1],
+            });
+            layer.push(*l);
+            spans.push(span(q));
+        }
+        let mut count = vec![0u32; n * n + 1];
+        for s in &spans {
+            for i in s.0..=s.1 {
+                for k in s.2..=s.3 {
+                    count[k * n + i + 1] += 1;
+                }
+            }
+        }
+        for c in 1..count.len() {
+            count[c] += count[c - 1];
+        }
+        let start = count.clone();
+        let mut fill = count;
+        let mut ids = vec![0u32; *start.last().unwrap() as usize];
+        for (t, s) in spans.iter().enumerate() {
+            for i in s.0..=s.1 {
+                for k in s.2..=s.3 {
+                    ids[fill[k * n + i] as usize] = t as u32;
+                    fill[k * n + i] += 1;
+                }
+            }
+        }
+        TriGrid {
+            x0,
+            z0,
+            n,
+            start,
+            ids,
+            tri,
+            layer,
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.start.len() * 4
+            + self.ids.len() * 4
+            + self.tri.len() * std::mem::size_of::<TriEq>()
+            + self.layer.len()
+    }
+
+    /// The highest surface at or under `ymax` at the point, and its layer.
+    #[inline]
+    fn top(&self, x: f64, z: f64, ymax: f64) -> Option<(f64, u8)> {
+        let i = ((x - self.x0) as usize).min(self.n - 1);
+        let k = ((z - self.z0) as usize).min(self.n - 1);
+        let c = k * self.n + i;
+        let mut best = f64::NEG_INFINITY;
+        let mut bl = 0u8;
+        for &t in &self.ids[self.start[c] as usize..self.start[c + 1] as usize] {
+            let q = &self.tri[t as usize];
+            let (dx, dz) = (x - q.x0, z - q.z0);
+            let w1 = q.a1 * dx + q.b1 * dz;
+            let w2 = q.a2 * dx + q.b2 * dz;
+            if w1 >= -1e-7 && w2 >= -1e-7 && w1 + w2 <= 1.0 + 1e-7 {
+                let y = q.y0 + w1 * q.dy1 + w2 * q.dy2;
+                if y > best && y <= ymax {
+                    best = y;
+                    bl = self.layer[t as usize];
+                }
+            }
+        }
+        (best > f64::NEG_INFINITY).then_some((best, bl))
+    }
+}
+
+/// THE MEASUREMENT FOR THE DRAWN / FELT DESIGN (a survey, printed; nothing asserted).
+/// Every chunk along road 0 (both sides, 60 m out), full geometry: on a 0.5 m raster, the
+/// top drawn surface a car could stand on (upward faces, 60 degrees or less off the
+/// vertical, of terrain, ribbons, junctions, walls and the earth behind them, railway,
+/// minor roads, structures; the triangles of the chunk and its eight neighbours) against
+/// the top level the physics feels there (`height_at`). By kind of the top drawn surface:
+/// how many points agree within 2 cm, how many stand over the felt ground (the car sinks
+/// into what is drawn) and under it (the car floats over what is drawn), and the worst of
+/// each with its place. With `M7_SURVEY_OUT` set, a CSV of every 32 m cell holding a
+/// disagreement over 5 cm. Also timed, on the same points: `height_near` against a lookup
+/// in the drawn triangles (1 m cells), the cost of that index and its size.
+/// `cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture`.
 #[test]
 #[ignore]
-fn drawn_surfaces_over_felt_along_the_route() {
+fn drawn_against_felt_survey() {
     use m7_physics::Terrain;
     use m7_scene::format::wall;
+    use std::time::{Duration, Instant};
     let Some((road, sh)) = scene() else {
         eprintln!("tusa-cefalu not baked: skipped");
         return;
@@ -1955,117 +2251,455 @@ fn drawn_surfaces_over_felt_along_the_route() {
         }
         s += 20.0;
     }
-    let walls: Vec<&m7_scene::format::Wall> = road
-        .scene
-        .walls
-        .iter()
-        .filter(|w| w.pts.len() >= 2)
-        .collect();
-    let near_wall = |x: f64, z: f64| -> Option<bool> {
-        walls.iter().find_map(|w| {
-            let r = 1.25 * 0.5 * w.thick + 0.01;
-            w.pts
-                .windows(2)
-                .any(|g| {
-                    let (a, b) = (g[0], g[1]);
-                    let d = [b[0] - a[0], b[1] - a[1]];
-                    let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-                    let u = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
-                    (x - a[0] - u * d[0]).hypot(z - a[1] - u * d[1]) <= r
-                })
-                .then_some(w.kind == wall::KERB)
-        })
-    };
-    for low in [false, true] {
-        road_view::LOW_HERE.with(|c| c.set(low));
-        // kind -> (points, over 2 cm, over 10 cm, over 50 cm, worst, where)
-        let mut tally: std::collections::BTreeMap<
-            String,
-            (usize, usize, usize, usize, f64, [f64; 3]),
-        > = std::collections::BTreeMap::new();
-        for &key in &keys {
-            let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-            for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
-                if ![0u8, 1, 2, 5, 7, 8, 9].contains(&layer) {
+    if let Ok(v) = std::env::var("M7_SURVEY_CHUNKS") {
+        let n: usize = v.parse().unwrap();
+        let step = (keys.len() / n.max(1)).max(1);
+        keys = keys.iter().copied().step_by(step).collect();
+    }
+    let mut walls = SegGrid::new();
+    for w in road.scene.walls.iter().filter(|w| w.pts.len() >= 2) {
+        let r = 1.25 * 0.5 * w.thick + 0.01;
+        for g in w.pts.windows(2) {
+            walls.add(g[0], g[1], r, w.kind == wall::KERB, r + 0.1);
+        }
+    }
+    let mut wide = SegGrid::new();
+    for w in road.scene.walls.iter().filter(|w| w.pts.len() >= 2) {
+        for g in w.pts.windows(2) {
+            wide.add(g[0], g[1], 0.0, false, 3.0);
+        }
+    }
+    let mut track = SegGrid::new();
+    for l in &road.scene.railway {
+        for g in l.pts.windows(2) {
+            track.add([g[0][0], g[0][2]], [g[1][0], g[1][2]], 0.0, false, 9.0);
+        }
+    }
+    const LAYERS: [u8; 11] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17];
+    // The upward faces of one chunk, in the world.
+    let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
+        let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+        let mut out = Vec::new();
+        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+            if !LAYERS.contains(&layer) {
+                continue;
+            }
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
+                mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
+            else {
+                continue;
+            };
+            for c in p.chunks(3) {
+                let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
+                let q = [v(c[0]), v(c[1]), v(c[2])];
+                let e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+                let e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+                let n = [
+                    e1[1] * e2[2] - e1[2] * e2[1],
+                    e1[2] * e2[0] - e1[0] * e2[2],
+                    e1[0] * e2[1] - e1[1] * e2[0],
+                ];
+                let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                if nl < 1e-9 || n[1] / nl < 0.5 {
                     continue;
                 }
-                let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
-                    mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
-                else {
-                    continue;
-                };
-                for c in p.chunks(3) {
-                    let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
-                    let (a, b, cc) = (v(c[0]), v(c[1]), v(c[2]));
-                    let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-                    let e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
-                    let n = [
-                        e1[1] * e2[2] - e1[2] * e2[1],
-                        e1[2] * e2[0] - e1[0] * e2[2],
-                        e1[0] * e2[1] - e1[1] * e2[0],
+                // (details and the rail layer away from the track: chimneys, guard rails)
+                if matches!(layer, 6 | 17) {
+                    let m = [
+                        (q[0][0] + q[1][0] + q[2][0]) / 3.0,
+                        (q[0][2] + q[1][2] + q[2][2]) / 3.0,
                     ];
-                    let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-                    if nl < 1e-9 || n[1] / nl < 0.5 {
+                    if track.near(m[0], m[1]).is_none_or(|n| n.0 > 8.0) {
                         continue;
                     }
-                    let m = [
-                        (a[0] + b[0] + cc[0]) / 3.0,
-                        (a[1] + b[1] + cc[1]) / 3.0,
-                        (a[2] + b[2] + cc[2]) / 3.0,
-                    ];
-                    let mut pts = vec![m];
-                    for q in [a, b, cc] {
-                        let d = ((m[0] - q[0]).powi(2) + (m[2] - q[2]).powi(2)).sqrt();
-                        if d > 0.02 {
-                            let k = 0.01 / d;
-                            pts.push([
-                                q[0] + k * (m[0] - q[0]),
-                                q[1] + k * (m[1] - q[1]),
-                                q[2] + k * (m[2] - q[2]),
-                            ]);
+                }
+                out.push((layer, q));
+            }
+        }
+        out
+    };
+    #[derive(Clone)]
+    struct Tally {
+        n: usize,
+        bins: [usize; 7],
+        up: (f64, [f64; 3]),
+        down: (f64, [f64; 3]),
+    }
+    let mut tally: std::collections::BTreeMap<&'static str, Tally> = Default::default();
+    let mut cells: std::collections::BTreeMap<(&'static str, i32, i32), (usize, f64, f64)> =
+        Default::default();
+    let mut bare = (0usize, 0usize, Vec::<[f64; 3]>::new());
+    let mut cache: HashMap<Key, Arc<Vec<(u8, [[f64; 3]; 3])>>> = HashMap::new();
+    let (mut t_build, mut t_index) = (Duration::ZERO, Duration::ZERO);
+    let (mut n_tri, mut n_bytes, mut n_ids) = (0usize, 0usize, 0usize);
+    // [on paving, elsewhere] x [felt lookup, drawn lookup]
+    let mut timing = [[Duration::ZERO; 2]; 2];
+    let mut timed = [0usize; 2];
+    let mut built = 0usize;
+    for &key in &keys {
+        cache.retain(|k, _| k.0 >= key.0 - 1);
+        let mut tris = Vec::new();
+        for di in -1..=1 {
+            for dk in -1..=1 {
+                let k = (key.0 + di, key.1 + dk);
+                let f = cache.entry(k).or_insert_with(|| {
+                    let t0 = Instant::now();
+                    let f = Arc::new(faces(k));
+                    t_build += t0.elapsed();
+                    built += 1;
+                    f
+                });
+                tris.extend(f.iter().copied());
+            }
+        }
+        let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+        let t0 = Instant::now();
+        let grid = TriGrid::new(x0, z0, &tris);
+        t_index += t0.elapsed();
+        drop(tris);
+        n_tri += grid.tri.len();
+        n_bytes += grid.bytes();
+        n_ids += grid.ids.len();
+        let mut pts: [Vec<[f64; 3]>; 2] = [Vec::new(), Vec::new()];
+        let m = (CHUNK / 0.5) as usize;
+        for k in 0..m {
+            for i in 0..m {
+                let (x, z) = (x0 + (i as f64 + FX) * 0.5, z0 + (k as f64 + FZ) * 0.5);
+                let felt = t.level_height(x, z, f64::INFINITY);
+                let Some((y, layer)) = grid.top(x, z, f64::INFINITY) else {
+                    bare.0 += 1;
+                    if felt > t.sea_level() + 0.03 {
+                        bare.1 += 1;
+                        if bare.2.len() < 12 && bare.1 % 997 == 1 {
+                            bare.2.push([x, felt, z]);
                         }
                     }
-                    for q in pts {
-                        let kind = match layer {
-                            0 => "terrain".to_string(),
-                            1 => "ribbons, verges, shoulders, pavements".to_string(),
-                            7 | 8 => "junction patches and paint".to_string(),
-                            5 => match near_wall(q[0], q[2]) {
-                                Some(true) => "kerbs' tops".to_string(),
-                                Some(false) => "walls' tops and copings".to_string(),
-                                None => "earth behind walls (wall layer)".to_string(),
-                            },
-                            l => format!("layer {l} (structures, railway, minor roads)"),
-                        };
-                        let over = q[1] - t.height_near(q[0], q[2], q[1] + 0.05);
-                        let e =
-                            tally
-                                .entry(kind)
-                                .or_insert((0, 0, 0, 0, f64::NEG_INFINITY, [0.0; 3]));
-                        e.0 += 1;
-                        e.1 += (over > 0.02) as usize;
-                        e.2 += (over > 0.10) as usize;
-                        e.3 += (over > 0.50) as usize;
-                        if over > e.4 {
-                            e.4 = over;
-                            e.5 = q;
-                        }
+                    continue;
+                };
+                let rail = || track.near(x, z).map_or(f64::INFINITY, |n| n.0);
+                let kind: &'static str = match layer {
+                    0 if (y - felt).abs() <= 0.05 => "terrain",
+                    // (a disagreement on the terrain: what is nearby, first match)
+                    0 if (felt - t.height_at_bare(x, z)).abs() > 0.02 => {
+                        "terrain: earth behind a wall felt, not drawn on top"
                     }
+                    0 if rail() <= 6.0 => "terrain: within 6 m of the track",
+                    0 if wide.near(x, z).is_some_and(|n| n.0 <= 2.5) => {
+                        "terrain: within 2.5 m of a wall"
+                    }
+                    0 if !matches!(t.surface(x, z).0, m7_scene::terrain::Surface::Ground(_)) => {
+                        "terrain: felt as road, verge or pavement, drawn as terrain"
+                    }
+                    0 if t.formation_gap(x, z) <= 2.0 => "terrain: within 2 m of a road's edge",
+                    0 if (felt - t.ground_at(x, z)).abs() > 0.02 => {
+                        "terrain: under a deck or over a tunnel"
+                    }
+                    0 if t.formation_gap(x, z).is_finite() => {
+                        "terrain: a road's cutting or embankment (2 m and more from its edge)"
+                    }
+                    0 if (felt - t.natural(x, z)).abs() > 0.02 => {
+                        "terrain: open ground, felt differs from the lattice"
+                    }
+                    0 => "terrain: open ground, felt is the lattice",
+                    1 => "roads (asphalt, verges, pavements, paint)",
+                    7 | 8 => "junctions (paving, islands, paint)",
+                    5 | 14 => match walls.near(x, z).filter(|n| n.0 <= n.1) {
+                        Some((_, _, true)) => "kerbs' tops",
+                        Some((_, _, false)) => "walls' tops",
+                        None => "earth behind walls",
+                    },
+                    2 | 6 | 17 => match rail() {
+                        d if d <= 1.5 => "railway: ballast top, sleepers, rails",
+                        d if d <= 2.7 => "railway: ballast shoulders",
+                        d if d <= 8.0 => "beside the track (platforms, caps)",
+                        _ => "minor roads, end barriers",
+                    },
+                    9 => "road bridges, tunnels, culverts",
+                    _ => "viaducts and rail bridges (scenery)",
+                };
+                let d = y - felt;
+                let e = tally.entry(kind).or_insert(Tally {
+                    n: 0,
+                    bins: [0; 7],
+                    up: (f64::NEG_INFINITY, [0.0; 3]),
+                    down: (f64::INFINITY, [0.0; 3]),
+                });
+                e.n += 1;
+                let b = match d {
+                    d if d < -0.5 => 0,
+                    d if d < -0.1 => 1,
+                    d if d < -0.02 => 2,
+                    d if d <= 0.02 => 3,
+                    d if d <= 0.1 => 4,
+                    d if d <= 0.5 => 5,
+                    _ => 6,
+                };
+                e.bins[b] += 1;
+                if d > e.up.0 {
+                    e.up = (d, [x, y, z]);
+                }
+                if d < e.down.0 {
+                    e.down = (d, [x, y, z]);
+                }
+                if d.abs() > 0.05 {
+                    let c = cells
+                        .entry((kind, (x / 32.0).floor() as i32, (z / 32.0).floor() as i32))
+                        .or_insert((0, f64::NEG_INFINITY, f64::INFINITY));
+                    c.0 += 1;
+                    c.1 = c.1.max(d);
+                    c.2 = c.2.min(d);
+                }
+                if (i + k) % 3 == 0 {
+                    pts[!matches!(layer, 1 | 7 | 8) as usize].push([x, felt, z]);
                 }
             }
         }
-        eprintln!(
-            "low {low}: {} chunks along road 0 ({len:.0} m), drawn over felt:",
-            keys.len()
-        );
-        for (k, e) in &tally {
-            eprintln!(
-                "  {k}: {} points, over 2 cm {}, over 10 cm {}, over 50 cm {}; worst {:.3} m at ({:.1}, {:.2}, {:.1})",
-                e.0, e.1, e.2, e.3, e.4, e.5[0], e.5[1], e.5[2]
-            );
+        for (w, pts) in pts.iter().enumerate() {
+            let t0 = Instant::now();
+            let mut acc = 0.0;
+            for p in pts {
+                acc += t.height_near(p[0], p[2], p[1] + 0.3);
+            }
+            std::hint::black_box(acc);
+            timing[w][0] += t0.elapsed();
+            let t0 = Instant::now();
+            let mut acc = 0.0;
+            for p in pts {
+                acc += grid.top(p[0], p[2], p[1] + 0.3).map_or(0.0, |q| q.0);
+            }
+            std::hint::black_box(acc);
+            timing[w][1] += t0.elapsed();
+            timed[w] += pts.len();
         }
     }
-    road_view::LOW_HERE.with(|c| c.set(false));
+    eprintln!(
+        "{} chunks along road 0 ({len:.0} m), 0.5 m raster; each point is 0.25 m2",
+        keys.len()
+    );
+    eprintln!("top drawn surface minus felt ground, by kind of the drawn surface:");
+    eprintln!("  kind | points | under -50 cm | -50..-10 | -10..-2 | within 2 cm | 2..10 | 10..50 | over 50 cm | worst over (at) | worst under (at)");
+    for (k, e) in &tally {
+        eprintln!(
+            "  {k} | {} | {} | {} | {} | {} | {} | {} | {} | {:+.3} ({:.1}, {:.2}, {:.1}) | {:+.3} ({:.1}, {:.2}, {:.1})",
+            e.n, e.bins[0], e.bins[1], e.bins[2], e.bins[3], e.bins[4], e.bins[5], e.bins[6],
+            e.up.0, e.up.1[0], e.up.1[1], e.up.1[2],
+            e.down.0, e.down.1[0], e.down.1[1], e.down.1[2]
+        );
+    }
+    eprintln!(
+        "  nothing drawn over the point: {} points, {} of them with felt ground over the sea; some: {:?}",
+        bare.0, bare.1, bare.2
+    );
+    let nk = keys.len() as f64;
+    eprintln!(
+        "cost: {built} chunks' meshes built in {:.1} s ({:.0} ms each); the index of drawn triangles {:.1} ms per chunk, {:.0} triangles, {:.1} per 1 m cell, {:.2} MB per chunk",
+        t_build.as_secs_f64(),
+        t_build.as_secs_f64() * 1e3 / built as f64,
+        t_index.as_secs_f64() * 1e3 / nk,
+        n_tri as f64 / nk,
+        n_ids as f64 / nk / (CHUNK * CHUNK),
+        n_bytes as f64 / nk / 1e6
+    );
+    for (w, name) in ["on paving", "elsewhere"].iter().enumerate() {
+        eprintln!(
+            "lookup {name}: {} points; felt model {:.0} ns, drawn triangles {:.0} ns per lookup",
+            timed[w],
+            timing[w][0].as_secs_f64() * 1e9 / timed[w].max(1) as f64,
+            timing[w][1].as_secs_f64() * 1e9 / timed[w].max(1) as f64
+        );
+    }
+    if let Ok(path) = std::env::var("M7_SURVEY_OUT") {
+        let mut out = String::from("kind,x,z,points,max,min\n");
+        for ((k, i, j), c) in &cells {
+            out += &format!(
+                "\"{k}\",{},{},{},{:.3},{:.3}\n",
+                *i as f64 * 32.0 + 16.0,
+                *j as f64 * 32.0 + 16.0,
+                c.0,
+                c.1,
+                c.2
+            );
+        }
+        std::fs::write(&path, out).unwrap();
+        eprintln!(
+            "cells with a disagreement over 5 cm: {} ({path})",
+            cells.len()
+        );
+    }
+}
+
+/// THROWAWAY TRIAL for the drawn / felt design: a ground that answers heights from the
+/// drawn triangles of the 3 x 3 chunks around a place (`TriGrid`, the level under the
+/// asking point's height + 0.6 m), and the surface either from the scene's model or as
+/// plain rigid ground (what a class carried by the triangle would cost: nothing).
+struct MeshGround {
+    scene: Arc<m7_scene::SceneTerrain>,
+    k0: Key,
+    grids: Vec<TriGrid>,
+    surface: bool,
+}
+
+impl MeshGround {
+    #[inline]
+    fn grid(&self, x: f64, z: f64) -> Option<&TriGrid> {
+        let k = key_of(x, z);
+        let (i, j) = (k.0 - self.k0.0 + 1, k.1 - self.k0.1 + 1);
+        ((0..3).contains(&i) && (0..3).contains(&j)).then(|| &self.grids[(j * 3 + i) as usize])
+    }
+}
+
+impl m7_physics::Terrain for MeshGround {
+    fn height(&self, x: f64, z: f64) -> f64 {
+        self.height_near(x, z, f64::INFINITY)
+    }
+    fn height_near(&self, x: f64, z: f64, y: f64) -> f64 {
+        match self.grid(x, z).and_then(|g| g.top(x, z, y + 0.6)) {
+            Some(q) => q.0,
+            None => self.scene.height_near(x, z, y),
+        }
+    }
+    fn ground_near(&self, x: f64, z: f64, y: f64) -> m7_physics::Ground {
+        if self.surface {
+            self.scene.ground_near(x, z, y)
+        } else {
+            m7_physics::Ground::rigid(1.0)
+        }
+    }
+}
+
+/// THROWAWAY TRIAL: the roadster's step cost at five places along the route on the scene's
+/// ground model, on the drawn triangles with the model's surface lookup, and on the drawn
+/// triangles alone; with the ride each gives (RMS of the body's vertical acceleration).
+/// `cargo test --release -p m7-app -- --ignored step_cost_on_drawn_triangles --nocapture`.
+#[test]
+#[ignore]
+fn step_cost_on_drawn_triangles() {
+    use m7_physics::nalgebra::Vector3;
+    use m7_physics::{Car, CarParams, Controls, Terrain};
+    let Some((road, sh)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let t = &road.terrain;
+    let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
+        let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+        let mut out = Vec::new();
+        for (layer, mesh, _) in road_view::build_chunk(road, sh, key) {
+            if ![0u8, 1, 5, 7, 8, 9].contains(&layer) {
+                continue;
+            }
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
+                mesh.attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
+            else {
+                continue;
+            };
+            for c in p.chunks(3) {
+                let v = |q: [f32; 3]| [q[0] as f64 + x0, q[1] as f64, q[2] as f64 + z0];
+                let q = [v(c[0]), v(c[1]), v(c[2])];
+                let n = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0])
+                    - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]);
+                let e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+                let e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+                let nx = e1[1] * e2[2] - e1[2] * e2[1];
+                let nz = e1[0] * e2[1] - e1[1] * e2[0];
+                let nl = (nx * nx + n * n + nz * nz).sqrt();
+                if nl > 1e-9 && n / nl >= 0.5 {
+                    out.push((layer, q));
+                }
+            }
+        }
+        out
+    };
+    eprintln!("place | ground model: us/step, ride RMS m/s2, m driven | drawn triangles + model's surface | drawn triangles alone");
+    for s in [1472.0, 3700.0, 14541.0, 17260.0, 26543.0] {
+        let (p, yaw, _) = t.road_point(0, s, 1.7);
+        let k0 = key_of(p[0], p[1]);
+        let mut all: HashMap<Key, Vec<(u8, [[f64; 3]; 3])>> = HashMap::new();
+        for i in -2..=2 {
+            for j in -2..=2 {
+                all.insert((k0.0 + i, k0.1 + j), faces((k0.0 + i, k0.1 + j)));
+            }
+        }
+        let mut grids = Vec::new();
+        for j in -1..=1 {
+            for i in -1..=1 {
+                let mut tris = Vec::new();
+                for a in -1..=1 {
+                    for b in -1..=1 {
+                        tris.extend(all[&(k0.0 + i + a, k0.1 + j + b)].iter().copied());
+                    }
+                }
+                grids.push(TriGrid::new(
+                    (k0.0 + i) as f64 * CHUNK,
+                    (k0.1 + j) as f64 * CHUNK,
+                    &tris,
+                ));
+            }
+        }
+        let grids = std::cell::RefCell::new(Some(grids));
+        let run = |terrain: Arc<dyn Terrain>| {
+            let mut best = (f64::INFINITY, 0.0, 0.0);
+            for _ in 0..3 {
+                let mut car = Car::new(CarParams::roadster());
+                car.set_terrain(terrain.clone());
+                car.reset(Vector3::new(p[0], 0.05, p[1]), yaw);
+                let (mut vy, mut sum, mut n) = (0.0, 0.0, 0usize);
+                let start = car.cg_position();
+                let t0 = std::time::Instant::now();
+                for i in 0..10_000 {
+                    let thr = if car.telemetry().speed < 8.0 {
+                        0.4
+                    } else {
+                        0.1
+                    };
+                    car.step(
+                        0.001,
+                        &Controls {
+                            throttle: thr,
+                            steer: 0.02 * (i as f64 * 1e-3).sin(),
+                            ..Default::default()
+                        },
+                    );
+                    let v = car.velocity().y;
+                    if i > 2000 {
+                        sum += ((v - vy) / 0.001).powi(2);
+                        n += 1;
+                    }
+                    vy = v;
+                }
+                let us = t0.elapsed().as_secs_f64() * 1e6 / 10_000.0;
+                let c = car.cg_position();
+                if us < best.0 {
+                    best = (
+                        us,
+                        (sum / n as f64).sqrt(),
+                        (c.x - start.x).hypot(c.z - start.z),
+                    );
+                }
+            }
+            best
+        };
+        let a = run(t.clone());
+        let g = grids.borrow_mut().take().unwrap();
+        let mesh = Arc::new(MeshGround {
+            scene: t.clone(),
+            k0,
+            grids: g,
+            surface: true,
+        });
+        let b = run(mesh.clone());
+        let mesh = Arc::new(MeshGround {
+            scene: t.clone(),
+            k0,
+            grids: Arc::try_unwrap(mesh).ok().unwrap().grids,
+            surface: false,
+        });
+        let c = run(mesh);
+        eprintln!(
+            "s {s:.0} | {:.0} us, {:.2}, {:.0} m | {:.0} us, {:.2}, {:.0} m | {:.0} us, {:.2}, {:.0} m",
+            a.0, a.1, a.2, b.0, b.1, b.2, c.0, c.1, c.2
+        );
+    }
 }
 
 /// Who casts the sun's shadow: under the painted sky as before (the ground never, the road

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The coast road (Castel di Tusa to Cefalù): the railway is felt as it is drawn. A car on
+  the track rides on the ballast, the sleepers and the rails (before, it sank into them
+  and stood on the ground under the bed) and on the rail bridges' beds; under a rail
+  bridge the road is felt, not the bed over it. The bed is made once as triangles and the
+  same triangles are drawn and felt; the rails are now the standard gauge apart. At the
+  level crossings the rails are flush with the asphalt (before, they stood up to 13 cm
+  proud where the road's crossfall left it lower) and drawn on it like paint. Everything
+  on the track grips like ballast. The bank's sides are steep faces, and a
+  limit of the model shows there: from the ground beside the track a side up to 0.6 m
+  tall is felt as a step, a taller one (about 2 % of the bank) is not felt and the car
+  runs into the drawn embankment.
 - The sun stands where it really stands over the coast at the shown time, and the sky
   follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
   the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that
@@ -29,10 +40,8 @@
   circle and through the slalom, and worn paint; on the training area a rolled gravel
   yard with wheel lines along its track, and each strip and ramp in its own tone and
   grain (stones on the gravel, puddles on the mud). The Test Yard's asphalt is the lot's,
-  its wet pad darker with standing water. The Scrub Loop looks like a motocross track:
-  packed ochre and red-brown earth with darker driving lines, a worn fringe fading into
-  patchy dry grass with scrub islands and old tracks, the splash muddy; the yard's two parked cars are real cars too. Look only:
-  every surface grips and rides exactly as before.
+  its wet pad darker with standing water; the yard's two parked cars are real cars too.
+  Look only: every surface grips and rides exactly as before.
 - A timed run on the coast road (`tusa-cefalu`): from the Lampare, the beach below the
   castle at Castel di Tusa, 22.6 km west to Cefalù, with ten splits at named places (Camping
   Lo Scoglio, Galleria Tonnara, Milianni, Ponte Pollina, Spiaggia Rais Gerbi, the level
@@ -100,18 +109,32 @@
   tyres). A saved setup that set the drawer's **Handbrake torque** itself keeps
   its figure.
 - Two more places outside the parking lot, each through a new gate. Through the east
-  wall, the Scrub Loop: a 1.31 km off-road lap on gravel with ten stations (a water
-  splash, a dry-sand berm, a 30 % loam climb with a stop box half way, a blind 40 %
-  crest, 20 cm ruts down the far side, a 25 % camber, moguls, a mud chicane round a
-  banked hairpin, log steps of 15 to 25 cm and a banked hairpin home). Through the south
+  wall, the Scrub Loop: a dirt circuit of 1.43 km over gently rolling land, in the manner
+  of a club motocross or rallycross track, driven anticlockwise with no straight edge or
+  square corner: a long sweep, a ford 15 cm deep at the bottom of a dip, esses, a banked
+  bowl of dry sand, whoops, a tight hairpin, a climb of up to 9.6 % to a hilltop 12.5 m
+  up, an off-camber drop into shallow ruts, a long carousel round a knoll and a last
+  hairpin onto the home straight. Ten stations, each a line marked by a pair of small
+  orange flags; the start/finish line under a chequered banner. One harder way, the
+  Trial, goes straight on through a bog and up and over the knoll (up to 24 %) where the
+  lap goes round it: quicker than the carousel for no car at the careful pace, and only the 4x4, the bus and the
+  cup hatchback on road tyres get through it. Every car gets round the lap itself at a
+  careful pace, in about 2:26 to 2:35. Low windrows of loose dirt line both edges of the
+  track, growing into berms on the outside of the tight bends; the land off the track is
+  loose gravel and soil, where a spinning wheel digs in. Cutting across the land does
+  not pay. The trees' trunks, the rocks, the spectators' rail and the marshals' hut are
+  solid; the bushes are not. The whole place is drawn in low-poly facets as one
+  surface, the very triangles the wheels run on: packed ochre and red-brown earth with a
+  darker worn line, dust at the edges, dry grass with olive and green patches and bare
+  stony soil, scattered bushes, rocks and trees, and a spectators' bank. The ford's water
+  is drawn only: the tyres run on its bed, with no water drag or spray yet. Through the south
   wall, the Test Yard: an asphalt driving-school course of ten challenges (start box,
   slalom, a lap of a wet pad with 0.71 of the dry grip, a drift exit gate, offset gates,
   a stop box, a full turn, a figure of eight, a hill start on a 12 % ramp, reversing
   into a gap between two parked cars). `--at circuit`, `--at yard` and `--at` with a
-  station's or challenge's name (`circuit-hill`, `yard-park`, ...). The water splash is
-  a dip with a wet bed: there is no water in the physics yet. The tyres sound and mark
-  the loop's gravel, sand, loam, scrub and mud and the yard's asphalt as they do the
-  training area's (the logs' faces sound as bare rock).
+  station's or challenge's name (`circuit-hilltop`, `yard-park`, ...). The tyres sound
+  and mark the loop's gravel, sand, loam, earth and mud and the yard's asphalt as they
+  do the training area's.
 - Timed runs on both: the clock, penalties (2 s a cone knocked over, 10 s a gate or
   check missed or the hill start's line run over, 3 s over the stop box's line or
   stopped a little over the hill start's) and the next station at the top of the
@@ -123,6 +146,13 @@
   stand up again for each run and lap. A run under way survives up to 10 s off its
   place's edge, in the lot or on the other place's ground. Y (gamepad d-pad up, or a
   wheel button bound to **restart run**) restarts the run.
+- R on the Scrub Loop and in the Test Yard puts the car down at the nearest safe spot on
+  the way it was on (firm, clear of cones, posts and parked cars; level in the Test
+  Yard, on the Scrub Loop on a grade of at most 10 %, where every car's handbrake holds,
+  and out of the ford and the whoops' hollows), facing the way round, never past a
+  line not yet crossed and on the Scrub Loop never ahead of the car; from the land beyond a windrow, back onto the way it left. With
+  the clock running it costs 5 s and the run goes on. Elsewhere R still puts the car
+  back on its wheels where it is.
 - The tyres sound and mark the ground they are on, wheel by wheel. Every tyre now makes
   a rolling roar on every ground, asphalt included, growing with speed (about 9 dB a
   doubling) and fading to nothing at a standstill; at a steady 50 km/h on asphalt it
@@ -156,7 +186,7 @@
   where it used to sink through it (up to 4.5 m) and roll down the hill under it. The low
   setting now draws it behind every wall, as the others do.
 - A start in the parking lot more than about 130 m from its centre (`--at ramp-20`,
-  `--at circuit-sand-berm`, `--at yard-park`) no longer draws the car and the camera away
+  `--at circuit-hilltop`, `--at yard-park`) no longer draws the car and the camera away
   from the lot's world: the lot keeps its drawing origin at its centre.
 - An off-road training area outside the parking lot, through a new gate in the middle
   of its west wall: eight flat strips of asphalt, gravel, grass, wet sand, dry sand,
