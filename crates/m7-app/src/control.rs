@@ -737,6 +737,9 @@ pub struct ControlUi {
     /// The card with the last address as a QR code is showing (`qr::card_ui`): from the
     /// start until clicked, again from the drawer's "show QR code".
     pub card: bool,
+    /// `--control-lan` was given (`qr::advice`: with only this computer's address, the
+    /// network address was not found).
+    pub lan: bool,
     /// The last address's QR code, made once at start (None: it could not be made).
     pub code: Option<crate::qr::Qr>,
     /// Where the card is on screen while it shows [logical px], so that a touch on it
@@ -989,7 +992,7 @@ pub fn install(app: &mut App, open: &Opening) {
         {
             use std::io::{IsTerminal, Write};
             let out = std::io::stdout();
-            let block = crate::qr::console_block(&urls, code.as_ref(), out.is_terminal());
+            let block = crate::qr::console_block(&urls, code.as_ref(), out.is_terminal(), open.lan);
             let mut out = out.lock();
             let _ = out.write_all(block.as_bytes()).and_then(|_| out.flush());
         }
@@ -999,6 +1002,7 @@ pub fn install(app: &mut App, open: &Opening) {
         ui.urls = urls;
         ui.card = open.card;
         ui.code = code;
+        ui.lan = open.lan;
         app.add_systems(
             bevy_egui::EguiPrimaryContextPass,
             crate::qr::card_ui.after(crate::drawer::drawer_ui),

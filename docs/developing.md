@@ -257,12 +257,15 @@ The address is printed at start with its QR code, and shown as a QR code on a ca
 clicked (`crates/m7-app/src/qr.rs`; the drawer's **show QR code** brings it back). The
 console's code uses the upper half block, two module rows a line, with both colours set
 explicitly (256-colour codes 16 and 231, the colour cube's black and white, which terminal
-themes do not remap), so it scans the same on a dark or a light theme. It goes to standard
-output, not the log, whose prefixes would break its lines, and only when that is a
-terminal: to a file or a pipe the addresses are written without the code or escape
-sequences. Write errors are ignored, so a closed standard output does not stop the game.
-For an address only this computer can open (`127.0.0.1`) the card and the console point
-to `--control-lan` instead of offering the code to a phone.
+themes do not remap), meant to keep dark modules on light whatever the terminal's theme
+(not yet scanned from a real terminal with a phone). It goes to standard output, not the
+log, whose prefixes would break its lines, and only when that is a terminal: to a file or
+a pipe the addresses are written without the code or escape sequences. Write errors are
+ignored, so a closed standard output does not stop the game. For an address only this
+computer can open (`127.0.0.1`) the card and the console point to `--control-lan` instead
+of offering the code to a phone, or, when `--control-lan` was given and no network address
+was found, to the network connection and a restart (`qr::advice`). Without a code beside
+it (to a file, or none made) the console's advice does not mention scanning.
 
 The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
 dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at

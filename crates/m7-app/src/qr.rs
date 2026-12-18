@@ -92,24 +92,35 @@ impl Qr {
 }
 
 /// An address only this computer can open (`--control`, or `--control-lan` when the
-/// network address was not found): a phone that scans it opens nothing.
+/// network address was not found): a phone that scans it opens nothing. (The game writes
+/// this computer's address as 127.0.0.1, `control::start_server`.)
 pub fn this_computer_only(url: &str) -> bool {
-    url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")
+    url.starts_with("http://127.0.0.1:")
 }
 
-/// What to do with the code, under it on the card and on the console.
-fn advice(url: &str) -> &'static str {
-    if this_computer_only(url) {
-        "This computer only: open it in a browser here. For a phone or tablet, start the game with --control-lan."
-    } else {
-        "Scan with a phone or tablet on the same network, or type the address in its browser."
+/// What to do with the address `url`, under the code on the card and on the console:
+/// `lan` whether `--control-lan` was given, `code_shown` whether a QR code goes with the
+/// words (not on the console to a file or a pipe).
+pub fn advice(url: &str, lan: bool, code_shown: bool) -> &'static str {
+    match (this_computer_only(url), lan, code_shown) {
+        (true, true, _) => {
+            "No network address was found, so only a browser on this computer can open it: check the network connection and restart the game."
+        }
+        (true, false, _) => {
+            "This computer only: open it in a browser here. For a phone or tablet, start the game with --control-lan."
+        }
+        (false, _, true) => {
+            "Scan with a phone or tablet on the same network, or type the address in its browser."
+        }
+        (false, _, false) => "Type the address in the browser of a phone or tablet on the same network.",
     }
 }
 
 /// The console's block at start: the addresses, key included, and the last one's code
 /// with what to do with it. On a terminal the code is drawn (`Qr::terminal`); elsewhere
-/// (a file, a pipe) the addresses only, without escape sequences.
-pub fn console_block(urls: &[String], code: Option<&Qr>, terminal: bool) -> String {
+/// (a file, a pipe) the addresses only, without escape sequences. `lan`: `--control-lan`
+/// was given.
+pub fn console_block(urls: &[String], code: Option<&Qr>, terminal: bool, lan: bool) -> String {
     let Some(last) = urls.last() else {
         return String::new();
     };
@@ -117,12 +128,11 @@ pub fn console_block(urls: &[String], code: Option<&Qr>, terminal: bool) -> Stri
     for u in urls {
         out += &format!("  {u}\n");
     }
-    if terminal {
-        if let Some(q) = code {
-            out += &q.terminal();
-        }
+    let code = code.filter(|_| terminal);
+    if let Some(q) = code {
+        out += &q.terminal();
     }
-    out += advice(last);
+    out += advice(last, lan, code.is_some());
     out += "\n\n";
     out
 }
@@ -135,6 +145,17 @@ pub fn console_block(urls: &[String], code: Option<&Qr>, terminal: bool) -> Stri
 /// reads from arm's length.
 const CODE_PX: f32 = 260.0;
 
+/// Whether the card is drawn this frame: shown and not in note mode (the owner's note
+/// pictures do not carry the key), with an address and its code. When not, its place is
+/// cleared, so that touches there reach the touch controls again.
+fn card_drawn(cui: &mut crate::control::ControlUi, frozen: bool) -> bool {
+    let drawn = cui.card && !frozen && cui.code.is_some() && !cui.urls.is_empty();
+    if !drawn {
+        cui.card_rect = None;
+    }
+    drawn
+}
+
 /// With the tuning page served: its address as a QR code on a card (top left, under the
 /// HUD's first row), with the address under it, until the card is clicked or tapped. The
 /// setup drawer's "show QR code" button brings it back (`ControlUi::card`). Only a click
@@ -146,15 +167,14 @@ pub fn card_ui(
     mut cui: ResMut<crate::control::ControlUi>,
     flags: Res<crate::UiFlags>,
 ) -> Result {
-    // (Not in note mode: the owner's note pictures do not carry the key.)
-    if !cui.card || flags.frozen || cui.code.is_none() || cui.urls.is_empty() {
-        cui.card_rect = None;
+    if !card_drawn(&mut cui, flags.frozen) {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
     let (Some(url), Some(code)) = (cui.urls.last(), cui.code.as_ref()) else {
         return Ok(());
     };
+    let lan = cui.lan;
     let shown = egui::Area::new(egui::Id::new("tuning_qr"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::LEFT_TOP, [16.0, 84.0])
@@ -166,13 +186,16 @@ pub fn card_ui(
                 .stroke(egui::Stroke::new(1.0, crate::help::EDGE))
                 .corner_radius(12.0)
                 .inner_margin(egui::Margin::same(14))
-                .show(ui, |ui| card(ui, code, url))
+                .show(ui, |ui| card(ui, code, url, lan))
                 .response
                 .interact(egui::Sense::click())
         });
     // Above the help card, which a normal start shows too and which it overlaps.
     ctx.move_to_top(shown.response.layer_id);
     let r = shown.response.rect;
+    // (`track_touches` runs before this pass, so it reads last frame's place. That is fine:
+    // the card does not move, and only a touch in the very frame it first appears reaches
+    // what is under it, as it would a moment before the card showed.)
     // (egui points are the window's logical pixels here: this app leaves egui's own
     // scale at 1.)
     cui.card_rect = Some(bevy::math::Rect::new(r.min.x, r.min.y, r.max.x, r.max.y));
@@ -183,7 +206,7 @@ pub fn card_ui(
     Ok(())
 }
 
-fn card(ui: &mut egui::Ui, code: &Qr, url: &str) {
+fn card(ui: &mut egui::Ui, code: &Qr, url: &str, lan: bool) {
     let width = CODE_PX + 80.0;
     ui.set_width(width);
     ui.spacing_mut().item_spacing.y = 6.0;
@@ -227,7 +250,7 @@ fn card(ui: &mut egui::Ui, code: &Qr, url: &str) {
     ui.label(
         egui::RichText::new(format!(
             "{} Click to hide: the address stays in the setup drawer (Tab).",
-            advice(url)
+            advice(url, lan, true)
         ))
         .size(12.0)
         .color(egui::Color32::from_rgb(150, 156, 178)),
@@ -611,26 +634,59 @@ mod tests {
     }
 
     /// The console: on a terminal the addresses, the code and the advice; elsewhere the
-    /// addresses and the advice only, without escape sequences. An address only this
-    /// computer opens is not offered to a phone.
+    /// addresses and the advice only, without escape sequences, and no word of scanning
+    /// when no code goes with them. An address only this computer opens is not offered to
+    /// a phone: with `--control` the advice is `--control-lan`, with `--control-lan` (no
+    /// network address found) the network connection.
     #[test]
     fn console_block_for_terminal_or_file() {
         let here = "http://127.0.0.1:47777/?key=testkey12345".to_string();
-        let lan = "http://192.168.1.20:47777/?key=testkey12345".to_string();
-        let both = vec![here.clone(), lan.clone()];
-        let q = Qr::new(&lan).unwrap();
-        let tty = console_block(&both, Some(&q), true);
-        assert!(tty.contains(&here) && tty.contains(&lan));
+        let net = "http://192.168.1.20:47777/?key=testkey12345".to_string();
+        let both = vec![here.clone(), net.clone()];
+        let q = Qr::new(&net).unwrap();
+        let tty = console_block(&both, Some(&q), true, true);
+        assert!(tty.contains(&here) && tty.contains(&net));
         assert!(tty.contains(&q.terminal()));
         assert!(tty.contains("Scan with a phone"));
-        let file = console_block(&both, Some(&q), false);
-        assert!(file.contains(&here) && file.contains(&lan));
+        let file = console_block(&both, Some(&q), false, true);
+        assert!(file.contains(&here) && file.contains(&net));
         assert!(!file.contains('\x1b') && !file.contains('\u{2580}'));
-        let local = console_block(std::slice::from_ref(&here), Qr::new(&here).as_ref(), true);
+        assert!(!file.contains("Scan") && file.contains("Type the address"));
+        // (No code could be made: no scanning either.)
+        let none = console_block(&both, None, true, true);
+        assert!(!none.contains("Scan") && none.contains("Type the address"));
+        let one = std::slice::from_ref(&here);
+        let local = console_block(one, Qr::new(&here).as_ref(), true, false);
         assert!(!local.contains("Scan") && local.contains("This computer only"));
         assert!(local.contains("--control-lan"));
-        assert!(this_computer_only(&here) && !this_computer_only(&lan));
-        assert_eq!(console_block(&[], None, true), "");
+        let lost = console_block(one, Qr::new(&here).as_ref(), true, true);
+        assert!(!lost.contains("Scan") && !lost.contains("start the game with --control-lan"));
+        assert!(lost.contains("No network address was found") && lost.contains("restart"));
+        assert!(this_computer_only(&here) && !this_computer_only(&net));
+        assert_eq!(console_block(&[], None, true, false), "");
+    }
+
+    /// The card's place is cleared whenever the card is not drawn (hidden, note mode), so
+    /// that touches there reach the touch controls again.
+    #[test]
+    fn card_place_cleared_when_not_drawn() {
+        let url = "http://127.0.0.1:47777/?key=testkey12345".to_string();
+        let mut cui = crate::control::ControlUi {
+            urls: vec![url.clone()],
+            code: Qr::new(&url),
+            card: true,
+            ..Default::default()
+        };
+        let place = Some(bevy::math::Rect::new(16.0, 84.0, 386.0, 460.0));
+        cui.card_rect = place;
+        assert!(card_drawn(&mut cui, false));
+        assert_eq!(cui.card_rect, place, "kept while drawn (the pass sets it)");
+        assert!(!card_drawn(&mut cui, true), "note mode");
+        assert_eq!(cui.card_rect, None);
+        cui.card_rect = place;
+        cui.card = false;
+        assert!(!card_drawn(&mut cui, false), "hidden");
+        assert_eq!(cui.card_rect, None);
     }
 
     /// Tuning page addresses, from the shortest to the longest a key allows, read back.
