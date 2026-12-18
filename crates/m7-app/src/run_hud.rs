@@ -111,6 +111,8 @@ pub struct RunHud {
     /// The HUD's clock [s]: real seconds while the game runs, standing still through any
     /// pause (`tick`). Pop-ups and cards are born and aged on it.
     clock: f64,
+    /// The game is held this frame (`tick`): nothing expires (`expire`).
+    held: bool,
     /// For pictures (`results_demo`): every pop-up this old and every card that old
     /// [s], whatever the clock says, and nothing expires.
     pub pinned: Option<(f64, f64)>,
@@ -121,6 +123,7 @@ impl RunHud {
     /// (an ordinary pause, a replay, note mode, the name prompt), so that a card paused
     /// over is there on resume with the time it had left.
     pub fn tick(&mut self, dt: f64, held: bool) {
+        self.held = held;
         if !held {
             self.clock += dt;
         }
@@ -174,9 +177,11 @@ impl RunHud {
         }
     }
 
-    /// Drops what has had its time at the HUD's time `now`, the car at `speed` [m/s].
+    /// Drops what has had its time at the HUD's time `now`, the car at `speed` [m/s];
+    /// nothing while the game is held (`tick`: a replay moves the car, so its speed says
+    /// nothing of the driver driving off).
     pub fn expire(&mut self, now: f64, speed: f64) {
-        if self.pinned.is_some() {
+        if self.pinned.is_some() || self.held {
             return;
         }
         self.popups.retain(|p| popup_room(now - p.born) > 0.0);
@@ -698,6 +703,11 @@ fn over_replay(replaying: bool, prompt_open: bool) -> bool {
     replaying && !prompt_open
 }
 
+/// The start's first key for the readout's hint ("Y"; `None` when it has none).
+fn start_key(keys: &crate::keymap::KeyMap) -> Option<String> {
+    keys.first(crate::keymap::Action::StartRun)
+}
+
 /// Draws the run HUD for this frame.
 #[allow(clippy::too_many_arguments)]
 fn run_hud_ui(
@@ -711,6 +721,7 @@ fn run_hud_ui(
     slot: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<crate::hud::RunSlot>>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
+    wheel: Res<crate::wheel::WheelState>,
 ) -> Result {
     let held = flags.paused || flags.frozen || rewind.active || prompt.is_open();
     hud.tick(time.delta_secs_f64(), held);
@@ -731,8 +742,8 @@ fn run_hud_ui(
     }
     let touch = touch.filter(|t| t.enabled);
     let on_touch = touch.is_some();
-    // (The start's key comes with the start action: none named yet.)
-    let readout = crate::course_run::readout(&runs, sim.0.kind.key(), None, on_touch)
+    let key = start_key(&wheel.keys);
+    let readout = crate::course_run::readout(&runs, sim.0.kind.key(), key.as_deref(), on_touch)
         .map(|r| hud.readout_shown(r));
     let laps = runs.session.as_ref().filter(|s| !s.laps.is_empty());
     if readout.is_none() && laps.is_none() && !hud.showing() {
@@ -906,6 +917,42 @@ mod tests {
         h.tick(0.2, false);
         h.expire(h.now(), 0.0);
         assert!(h.finish.is_none());
+    }
+
+    /// Nothing expires while the HUD is held (a pause, a replay, the prompt): a finish card
+    /// shown whole is not closed by the car's speed then (a replay moves the car); it
+    /// closes on the first frame the game runs again.
+    #[test]
+    fn nothing_expires_while_held() {
+        let mut h = RunHud::default();
+        let lines = card("f");
+        let whole = results::reveal_s(lines.len()) + 0.1;
+        h.take([HudEvent::Finish(lines)], 0.0);
+        h.tick(whole, false);
+        h.expire(h.now(), 0.0);
+        assert!(h.finish.is_some(), "standing: it stays");
+        h.tick(1.0 / 60.0, true);
+        h.expire(h.now(), CARD_OFF_SPEED + 10.0);
+        assert!(h.finish.is_some(), "held: the speed does not close it");
+        // (Not even past its longest time, the clock standing.)
+        h.expire(h.now() + CARD_MAX_S, CARD_OFF_SPEED + 10.0);
+        assert!(h.finish.is_some());
+        h.tick(1.0 / 60.0, false);
+        h.expire(h.now(), CARD_OFF_SPEED + 10.0);
+        assert!(h.finish.is_none(), "running again: driven off, gone");
+    }
+
+    /// The readout's hint names the start's first key as the Keyboard tab has it.
+    #[test]
+    fn the_hint_names_the_start_key() {
+        use crate::keymap::{Action, KeyMap};
+        let mut m = KeyMap::default();
+        assert_eq!(start_key(&m).as_deref(), Some("Y"));
+        m.clear(Action::StartRun, 0).unwrap();
+        assert_eq!(start_key(&m), None);
+        m.take_over(Action::StartRun, 0, bevy::prelude::KeyCode::KeyZ)
+            .unwrap();
+        assert_eq!(start_key(&m).as_deref(), Some("Z"));
     }
 
     /// While a card with the two best lines shows (the yard's finish card, the visit's

@@ -356,14 +356,7 @@ pub fn answer(runs: &mut Runs, name: Option<String>) -> bool {
 /// One update after the physics (or a restart): pure apart from the resource.
 pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     if sim.road.is_some() {
-        // (No cones on a road; back in the lot only its own are out: `Sim::reset_cones`.)
-        runs.run = None;
-        runs.shown.clear();
-        // (Another scene: the visit is dropped with no summary, nothing of a run is
-        // shown on a road.)
-        runs.session = None;
-        runs.still_since = None;
-        runs.hud.clear();
+        leave_for_road(runs);
         return;
     }
     if runs.courses.is_empty() {
@@ -420,6 +413,22 @@ pub fn step(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool) {
     runs.now = o.t;
     advance(runs, sim, o, jumped);
     sync_cones(runs, sim, o.pos);
+}
+
+/// On a road (`step`, each frame there): no run, no cones (back in the lot only its own
+/// are out: `Sim::reset_cones`), the visit dropped with no summary; nothing of a run is
+/// shown on a road, so the first frame there clears the cards on screen (the pop-ups
+/// are gone within their 1.5 s).
+fn leave_for_road(runs: &mut Runs) {
+    runs.run = None;
+    runs.shown.clear();
+    runs.session = None;
+    runs.still_since = None;
+    runs.hud.clear();
+    // (Ticks seen: the lot was driven, whatever it left on screen goes, once.)
+    if runs.last_tick.take().is_some() {
+        runs.hud.push(HudEvent::Clear);
+    }
 }
 
 /// The run followed and updated for one observation (`step`).
@@ -597,9 +606,9 @@ pub(crate) fn update_runs(
     }
 }
 
-/// `M7_ARM_AT=S` (for pictures of a run armed, until the start has its key): from `S`
-/// seconds of sim time on, a run standing ready in its start box is started under no
-/// name, through `arm` as the prompt's answer is. Unset: nothing.
+/// `M7_ARM_AT=S` (for pictures of a run armed: an offscreen run has nobody to press the
+/// start): from `S` seconds of sim time on, a run standing ready in its start box is
+/// started under no name, through `arm` as the prompt's answer is. Unset: nothing.
 fn arm_at() -> Option<f64> {
     static AT: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     *AT.get_or_init(|| std::env::var("M7_ARM_AT").ok()?.trim().parse().ok())
@@ -1786,6 +1795,37 @@ mod tests {
         assert_eq!(summaries(&r), 0, "still for 0 s only");
         note_still(&mut r, 0.0, 303.5 + SUMMARY_STILL_S);
         assert_eq!(summaries(&r), 1);
+    }
+
+    /// Off to a road: the cards on screen go at once (one `Clear`, whatever was queued
+    /// dropped), not when their time is up; nothing more is pushed while on the
+    /// road. A road with no lot before it: nothing to clear.
+    #[test]
+    fn a_road_clears_the_cards_on_screen() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        run_for(&mut r, &mut sim, 0.05);
+        r.hud.push(HudEvent::Penalty(Penalty::Cone));
+        leave_for_road(&mut r);
+        assert_eq!(r.hud, [HudEvent::Clear]);
+        assert!(r.run.is_none() && r.session.is_none());
+        r.hud.clear();
+        leave_for_road(&mut r);
+        assert!(r.hud.is_empty(), "once");
+        let mut fresh = runs();
+        leave_for_road(&mut fresh);
+        assert!(fresh.hud.is_empty());
+        // Through `step` on a baked road (skipped without the scene).
+        let mut r = runs();
+        let mut sim = crate::sim::Sim::new();
+        run_for(&mut r, &mut sim, 0.05);
+        if sim.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+            assert_eq!(r.hud, [HudEvent::Clear]);
+        } else {
+            eprintln!("road not baked: the step half skipped");
+        }
     }
 
     /// The restart mid-visit: the cards showing cleared, then the visit's summary, once.

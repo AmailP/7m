@@ -409,8 +409,8 @@ fn save_entry(path: &std::path::Path, key: &str, value: serde_json::Value) -> Re
     crate::store::write(path, &text).map_err(|e| format!("cannot save {}: {e}", path.display()))
 }
 
-/// The sunroof key on a car of `kind`: a roof that opens (`options::Role::Roof`) opens or
-/// closes (true); a car without one has none and nothing changes (false).
+/// A roof that opens (`options::Role::Roof`) on a car of `kind` opens or closes (true; the
+/// car's own control, `input::car_control`); a car without one: nothing changes (false).
 pub fn toggle_sunroof(kind: CarKind) -> bool {
     options::toggle_roof(kind)
 }
@@ -421,9 +421,28 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Whether a car of `kind` has a roof that opens (`options::Role::Roof`: the city car's
-/// fabric roof): the sunroof key works on it, and the touch layer shows its ROOF button.
+/// fabric roof): the car's own control works it (`has_own_control`).
 pub fn has_sunroof(kind: CarKind) -> bool {
     options::find(kind, options::Role::Roof).is_some()
+}
+
+/// Whether a car of `kind` has a control of its own (one key, the gamepad's d-pad left,
+/// the touch layer's ROOF button, `input::car_control`): a roof that opens or a 4x4 lever.
+pub fn has_own_control(kind: CarKind) -> bool {
+    has_sunroof(kind) || kind.has_transfer()
+}
+
+/// What the touch layer's button for the car's own control says: ROOF for a roof that
+/// opens, 4x4 for the lever (the roof first, as `input::car_control` takes it); none on a
+/// car without one.
+pub fn own_control_label(kind: CarKind) -> Option<&'static str> {
+    if has_sunroof(kind) {
+        Some("ROOF")
+    } else if kind.has_transfer() {
+        Some("4x4")
+    } else {
+        None
+    }
 }
 
 /// The car for this run: `--car` (this run only), else the saved choice (not in tool
@@ -826,6 +845,30 @@ mod tests {
         s.set_car(CarKind::Roadster);
         s.set_car(CarKind::Hatchback4x4);
         assert!(!s.car.transfer_engaged());
+    }
+
+    /// The car's own control (one key, one button): the city car's roof, the hatchback
+    /// 4x4's lever; the other cars have none, and no button for it.
+    #[test]
+    fn own_control_by_car() {
+        for k in [CarKind::CityCar, CarKind::Hatchback4x4] {
+            assert!(has_own_control(k), "{k:?}");
+        }
+        for k in [
+            CarKind::Roadster,
+            CarKind::CupHatchback,
+            CarKind::Saloon,
+            CarKind::Bus,
+        ] {
+            assert!(!has_own_control(k), "{k:?}");
+            assert_eq!(own_control_label(k), None, "{k:?}");
+        }
+        assert_eq!(own_control_label(CarKind::CityCar), Some("ROOF"));
+        assert_eq!(own_control_label(CarKind::Hatchback4x4), Some("4x4"));
+        // Every car of the table: the label exactly where there is a control.
+        for k in CarKind::ALL {
+            assert_eq!(own_control_label(k).is_some(), has_own_control(k), "{k:?}");
+        }
     }
 
     #[test]

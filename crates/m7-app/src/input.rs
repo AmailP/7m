@@ -49,10 +49,13 @@ pub(crate) fn gather_input(
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
     // (One parameter for these: a system takes at most 16.)
-    (touch, menu, mut run_ask, mut minimap, mut prompt, mut steer_held): (
+    (touch, menu, (mut run_ask, mut start_ask), mut minimap, mut prompt, mut steer_held): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
-        ResMut<crate::course_run::RestartAsk>,
+        (
+            ResMut<crate::course_run::RestartAsk>,
+            ResMut<crate::course_run::StartAsk>,
+        ),
         ResMut<crate::minimap::MinimapMode>,
         ResMut<crate::name_prompt::NamePrompt>,
         // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
@@ -115,9 +118,9 @@ pub(crate) fn gather_input(
     // (Fixed keys.)
     let mut help = fixed(&[KeyCode::KeyH, KeyCode::F1]);
     let mut neutral = just(Action::Neutral);
-    let mut lever = just(Action::Transfer);
+    let mut own_control = just(Action::CarControl);
+    let mut start_run = just(Action::StartRun);
     let mut restart_run = just(Action::RestartRun);
-    let mut sunroof = just(Action::Sunroof);
     let mut map_toggle = just(Action::Minimap);
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
@@ -168,12 +171,12 @@ pub(crate) fn gather_input(
         // menu, `touch_menu`, whose Help row is the help.)
         help |= pad.just_pressed(GamepadButton::Start) && !touch.0.enabled;
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
-        // D-pad down: the 4x4 lever.
-        lever |= pad.just_pressed(GamepadButton::DPadDown);
+        // D-pad down: start the timed run (stopped in a start box).
+        start_run |= pad.just_pressed(GamepadButton::DPadDown);
         // D-pad up: restart the timed run (circuit, yard).
         restart_run |= pad.just_pressed(GamepadButton::DPadUp);
-        // D-pad left: the sunroof (city car), as J.
-        sunroof |= pad.just_pressed(GamepadButton::DPadLeft);
+        // D-pad left: the car's own control (the roof, the 4x4 lever), as X.
+        own_control |= pad.just_pressed(GamepadButton::DPadLeft);
         // D-pad right: the minimap near / wide / off.
         map_toggle |= pad.just_pressed(GamepadButton::DPadRight);
         // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
@@ -198,6 +201,7 @@ pub(crate) fn gather_input(
     if touch_steer || touch.0.throttle.is_some() || touch.0.brake.is_some() {
         active = "touch".to_string();
     }
+    own_control |= touch.0.own_control;
     up |= touch.0.shift_up;
     down |= touch.0.shift_down;
     reset |= touch.0.reset;
@@ -235,6 +239,8 @@ pub(crate) fn gather_input(
         reset |= wi.pressed[Func::Reset.idx()];
         cam_next |= wi.pressed[Func::Camera.idx()];
         restart_run |= wi.pressed[Func::RestartRun.idx()];
+        start_run |= wi.pressed[Func::StartRun.idx()];
+        own_control |= wi.pressed[Func::CarControl.idx()];
     }
     if let Some(name) = &wi.device {
         let short: String = name.chars().take(28).collect();
@@ -252,11 +258,13 @@ pub(crate) fn gather_input(
         down = false;
         neutral = false;
         reset = false;
-        lever = false;
+        // (The car's own control keeps each car's way from before the two merged: a roof
+        // opens and closes while paused, it is no part of the live car's motion; the 4x4
+        // lever does not, as the shifts.)
+        own_control &= crate::cars::has_sunroof(sim.0.kind);
     }
-    if lever {
-        // (A car without a transfer ignores it.)
-        sim.0.toggle_transfer();
+    if own_control {
+        car_control(&mut sim.0, choice.persist);
     }
     if neutral {
         sim.0.queue_neutral();
@@ -272,6 +280,10 @@ pub(crate) fn gather_input(
     }
     if restart_run && !flags.paused {
         run_ask.0 = true;
+    }
+    // (Taken by `course_run`, which opens "Who's driving?" only standing in a start box.)
+    if start_run && !flags.paused {
+        start_ask.0 = true;
     }
     if just(Action::Restart) && !flags.paused {
         back_to_start(&mut sim.0);
@@ -294,10 +306,6 @@ pub(crate) fn gather_input(
         if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
             warn!("{e}");
         }
-    }
-    // (The gamepad's d-pad left and the touch layer's ROOF button: the same.)
-    if sunroof || touch.0.sunroof {
-        open_close_sunroof(&sim.0, choice.persist);
     }
     if just(Action::NextScene) && !flags.paused {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
@@ -394,9 +402,23 @@ pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
     }
 }
 
-/// The sunroof key: a roof that opens (the city car's fabric roof) opens or closes, saved
-/// with the car's other options unless `persist` is off (a car without one: nothing
-/// happens, false). The touch layer's ROOF button comes here too.
+/// The car's own control (its key, the gamepad's d-pad left, the wheel's button, the touch
+/// layer's ROOF button): the roof if the car has one that opens (`open_close_sunroof`),
+/// else the 4x4 lever (`Sim::toggle_transfer`); false, and nothing changed, on a car with
+/// neither (`cars::has_own_control`).
+pub(crate) fn car_control(sim: &mut crate::sim::Sim, persist: bool) -> bool {
+    if crate::cars::has_sunroof(sim.kind) {
+        return open_close_sunroof(sim, persist);
+    }
+    if !sim.kind.has_transfer() {
+        return false;
+    }
+    sim.toggle_transfer();
+    true
+}
+
+/// A roof that opens (the city car's fabric roof) opens or closes, saved with the car's
+/// other options unless `persist` is off (a car without one: nothing happens, false).
 pub(crate) fn open_close_sunroof(sim: &crate::sim::Sim, persist: bool) -> bool {
     if !crate::cars::toggle_sunroof(sim.kind) {
         return false;
@@ -997,36 +1019,69 @@ mod tests {
         sim
     }
 
+    fn lever(w: &bevy::prelude::World) -> bool {
+        w.resource::<crate::SimRes>().0.car.transfer_engaged()
+    }
+
+    /// X and J are the car's own control: the hatchback 4x4's lever in and out, the city
+    /// car's roof open and closed; the roadster has neither and nothing happens. While
+    /// paused each keeps what it did before the merge: the roof works (J was not a replay
+    /// key), the lever does not (the live car stays as it stopped).
     #[test]
-    fn j_key_opens_and_closes_the_city_cars_roof_only() {
+    fn x_and_j_work_the_cars_own_control() {
         use crate::cars::{self, CarKind};
         use bevy::prelude::KeyCode;
         let _lock = cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let was = cars::city_sunroof_open();
-        let mut w = world(sim_with(CarKind::Roadster));
+        let mut w = world(sim_with(CarKind::Hatchback4x4));
+        assert!(!lever(&w));
+        press(&mut w, KeyCode::KeyX);
+        assert!(lever(&w), "X: the lever in");
+        press(&mut w, KeyCode::KeyJ);
+        assert!(!lever(&w), "J: out again");
+        assert_eq!(cars::city_sunroof_open(), was, "no roof on the hatchback");
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyX);
+        assert!(!lever(&w), "paused: the lever stays");
+        let mut w = world(sim_with(CarKind::CityCar));
+        press(&mut w, KeyCode::KeyX);
+        assert_eq!(cars::city_sunroof_open(), !was, "X: the roof");
+        press(&mut w, KeyCode::KeyJ);
+        assert_eq!(cars::city_sunroof_open(), was, "J: back");
+        w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyJ);
         assert_eq!(
             cars::city_sunroof_open(),
-            was,
-            "the roadster has no roof to open"
+            !was,
+            "paused: the roof still works"
         );
-        let mut w = world(sim_with(CarKind::CityCar));
-        press(&mut w, KeyCode::KeyJ);
-        assert_eq!(cars::city_sunroof_open(), !was);
-        // Also while paused (J is not a replay key).
-        w.resource_mut::<crate::UiFlags>().paused = true;
-        press(&mut w, KeyCode::KeyJ);
+        press(&mut w, KeyCode::KeyX);
         assert_eq!(cars::city_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Roadster));
+        press(&mut w, KeyCode::KeyX);
+        press(&mut w, KeyCode::KeyJ);
+        assert_eq!(cars::city_sunroof_open(), was, "the roadster has no roof");
+        assert!(!lever(&w), "nor a lever");
+        assert!(w
+            .resource::<crate::SimRes>()
+            .0
+            .car
+            .params()
+            .drive
+            .transfer
+            .is_none());
         cars::set_city_sunroof(was);
     }
 
-    /// The touch layer's ROOF tap goes the J key's way.
+    /// The gamepad's d-pad left and the touch layer's ROOF tap go the X key's way: the
+    /// city car's roof, the hatchback 4x4's lever, nothing on the cup hatchback.
     #[test]
-    fn roof_tap_works_the_sunroof_as_j_does() {
+    fn d_pad_left_and_the_roof_tap_are_the_cars_own_control() {
         use crate::cars::{self, CarKind};
         use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::GamepadButton;
         let _lock = cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -1034,44 +1089,27 @@ mod tests {
         let tap = |w: &mut bevy::prelude::World| {
             w.resource_mut::<crate::touch_view::TouchFrameRes>()
                 .0
-                .sunroof = true;
+                .own_control = true;
             w.run_system_once(super::gather_input).unwrap();
             w.resource_mut::<crate::touch_view::TouchFrameRes>()
                 .0
-                .sunroof = false;
+                .own_control = false;
         };
         let mut w = world(sim_with(CarKind::CityCar));
-        tap(&mut w);
+        press_pad(&mut w, GamepadButton::DPadLeft);
         assert_eq!(cars::city_sunroof_open(), !was);
         tap(&mut w);
+        assert_eq!(cars::city_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Hatchback4x4));
+        press_pad(&mut w, GamepadButton::DPadLeft);
+        assert!(lever(&w), "d-pad left: the lever in");
+        tap(&mut w);
+        assert!(!lever(&w), "the tap: out");
         assert_eq!(cars::city_sunroof_open(), was);
         let mut w = world(sim_with(CarKind::CupHatchback));
+        press_pad(&mut w, GamepadButton::DPadLeft);
         tap(&mut w);
-        assert_eq!(cars::city_sunroof_open(), was);
-        cars::set_city_sunroof(was);
-    }
-
-    /// The gamepad's d-pad left goes the J key's way.
-    #[test]
-    fn dpad_left_works_the_sunroof_as_j_does() {
-        use crate::cars::{self, CarKind};
-        use bevy::prelude::GamepadButton;
-        let _lock = cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let was = cars::city_sunroof_open();
-        let mut w = world(sim_with(CarKind::CityCar));
-        press_pad(&mut w, GamepadButton::DPadLeft);
-        assert_eq!(cars::city_sunroof_open(), !was);
-        press_pad(&mut w, GamepadButton::DPadLeft);
-        assert_eq!(cars::city_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::Roadster));
-        press_pad(&mut w, GamepadButton::DPadLeft);
-        assert_eq!(
-            cars::city_sunroof_open(),
-            was,
-            "the roadster has no roof to open"
-        );
+        assert_eq!(cars::city_sunroof_open(), was, "no roof to open");
         cars::set_city_sunroof(was);
     }
 
@@ -1158,17 +1196,178 @@ mod tests {
         assert_eq!(tick(&mut w), 0);
     }
 
-    /// Y asks the timed run to restart (`course_run` takes it), but not while paused.
+    /// Y asks for the start (`course_run` opens the prompt standing in a box), Cmd-Y (Ctrl-Y
+    /// off Apple systems) for the run's restart; neither while paused.
     #[test]
-    fn y_key_asks_for_the_run_restart_but_not_while_paused() {
+    fn y_asks_for_the_start_and_cmd_y_for_the_restart() {
+        use crate::course_run::{RestartAsk, StartAsk};
         use bevy::prelude::KeyCode;
         let mut w = world(crate::sim::Sim::new());
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyY);
-        assert!(!w.resource::<crate::course_run::RestartAsk>().0);
+        press_cmd(&mut w, KeyCode::KeyY);
+        assert!(!w.resource::<StartAsk>().0, "paused: no start");
+        assert!(!w.resource::<RestartAsk>().0, "paused: no restart");
         w.resource_mut::<crate::UiFlags>().paused = false;
         press(&mut w, KeyCode::KeyY);
-        assert!(w.resource::<crate::course_run::RestartAsk>().0);
+        assert!(w.resource::<StartAsk>().0);
+        assert!(!w.resource::<RestartAsk>().0, "Y alone is not the restart");
+        w.resource_mut::<StartAsk>().0 = false;
+        press_cmd(&mut w, KeyCode::KeyY);
+        assert!(w.resource::<RestartAsk>().0);
+        assert!(!w.resource::<StartAsk>().0, "Cmd-Y is not also the start");
+    }
+
+    /// The gamepad's d-pad down asks for the start (it was the 4x4 lever: the lever stays
+    /// as it is); d-pad up is still the restart.
+    #[test]
+    fn d_pad_down_asks_for_the_start() {
+        use crate::course_run::{RestartAsk, StartAsk};
+        use bevy::prelude::GamepadButton;
+        let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
+        press_pad(&mut w, GamepadButton::DPadDown);
+        assert!(w.resource::<StartAsk>().0);
+        assert!(!lever(&w), "the lever unchanged");
+        assert!(!w.resource::<RestartAsk>().0);
+        press_pad(&mut w, GamepadButton::DPadUp);
+        assert!(w.resource::<RestartAsk>().0);
+        // Paused: no start.
+        let mut w = world(crate::sim::Sim::new());
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press_pad(&mut w, GamepadButton::DPadDown);
+        assert!(!w.resource::<StartAsk>().0);
+    }
+
+    /// A bound wheel's two buttons: "Start run" asks for the start, "Car's own control"
+    /// works the hatchback 4x4's lever (both unbound until the driver binds them).
+    #[test]
+    fn the_wheels_start_and_own_control_buttons() {
+        use crate::course_run::StartAsk;
+        use crate::wheel::{Binding, Func, Source, WheelState};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
+        let e = Entity::from_raw_u32(7).unwrap();
+        let (start, own) = (GamepadButton::Other(65830), GamepadButton::Other(65831));
+        {
+            let mut ws = w.resource_mut::<WheelState>();
+            ws.path = std::env::temp_dir().join("m7-unused.json");
+            ws.connect(e, "W", None, None);
+            assert!(ws
+                .profiles
+                .get("W")
+                .is_none_or(|p| p.binds.iter().all(Option::is_none)));
+            for (f, b) in [(Func::StartRun, start), (Func::CarControl, own)] {
+                ws.bind(e, f, Binding::new(Source::Button(b), 0.0, 1.0, f), 0.0);
+            }
+        }
+        let frame = |w: &mut World, b: GamepadButton, v: f32| {
+            w.resource_mut::<WheelState>()
+                .raw(e, Source::Button(b), v, 0.0);
+            w.run_system_once(super::gather_input).unwrap();
+        };
+        frame(&mut w, start, 1.0);
+        assert!(w.resource::<StartAsk>().0);
+        assert!(!lever(&w));
+        frame(&mut w, start, 0.0);
+        frame(&mut w, own, 1.0);
+        assert!(lever(&w), "the lever in");
+    }
+
+    /// End to end, as the player does it: stopped in the yard's start box, Y asks for the
+    /// start; "Who's driving?" opens and pauses; its answer arms the run under the name;
+    /// the cones come out over `CONE_FADE_S` while the game runs; driving off starts the
+    /// clock. (The prompt's own egui system is stood in for by its `tick` and `pick`, as
+    /// it calls them.)
+    #[test]
+    fn y_in_the_box_starts_a_timed_run() {
+        use crate::course_run::{update_runs, Runs};
+        use crate::courses::{Phase, Place, CONE_FADE_S};
+        use crate::name_prompt::{NamePrompt, Pick};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut sim = crate::sim::Sim::new();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(p, yaw);
+        let mut w = world(sim);
+        let mut runs = Runs::for_tests();
+        runs.last_name = Some("Anna".into());
+        w.insert_resource(runs);
+        let frame = |w: &mut World, raw: &crate::shaping::RawInput| {
+            if !w.resource::<crate::UiFlags>().paused {
+                w.resource_mut::<crate::SimRes>().0.tick(raw);
+            }
+            w.run_system_once(update_runs).unwrap();
+        };
+        let phase = |w: &World| w.resource::<Runs>().run.as_ref().map(|r| r.1.phase);
+        let still = crate::shaping::RawInput::default();
+        for _ in 0..2000 {
+            frame(&mut w, &still);
+            if phase(&w) == Some(Phase::Ready) {
+                break;
+            }
+        }
+        assert_eq!(phase(&w), Some(Phase::Ready), "standing in the box");
+        // Y: the start asked for, the prompt open, the game paused.
+        press(&mut w, KeyCode::KeyY);
+        frame(&mut w, &still);
+        assert!(w.resource::<NamePrompt>().is_open());
+        assert_eq!(w.resource::<NamePrompt>().place(), Some(Place::Yard));
+        assert!(w.resource::<crate::UiFlags>().paused);
+        // The prompt's frames: the opening one takes nothing, then Confirm on the name
+        // offered.
+        let answer = w.resource_scope(|w, mut prompt: Mut<NamePrompt>| {
+            let mut flags = w.resource_mut::<crate::UiFlags>();
+            assert_eq!(prompt.pick(Pick::Confirm, &mut flags), None, "first frame");
+            prompt.tick();
+            prompt.pick(Pick::Confirm, &mut flags)
+        });
+        assert_eq!(answer, Some(Some("Anna".into())));
+        assert!(!w.resource::<crate::UiFlags>().paused, "the prompt let go");
+        assert!(crate::course_run::answer(
+            &mut w.resource_mut::<Runs>(),
+            answer.unwrap()
+        ));
+        // The cones come out, then the run is armed.
+        let n = (CONE_FADE_S / crate::sim::DT).ceil() as usize + 2;
+        for _ in 0..n {
+            frame(&mut w, &still);
+        }
+        assert_eq!(phase(&w), Some(Phase::Armed));
+        let out = w
+            .resource::<crate::SimRes>()
+            .0
+            .cones_out
+            .iter()
+            .filter(|o| **o)
+            .count();
+        let lot = w.resource::<crate::SimRes>().0.layout.lot_cones;
+        assert!(
+            out > lot,
+            "the yard's cones out ({out} with the lot's {lot})"
+        );
+        // Driven off: the clock runs, under the name.
+        let go = crate::shaping::RawInput {
+            throttle: 0.6,
+            ..Default::default()
+        };
+        for _ in 0..3000 {
+            frame(&mut w, &go);
+            if phase(&w) == Some(Phase::Running) {
+                break;
+            }
+        }
+        assert_eq!(phase(&w), Some(Phase::Running), "timed");
+        for _ in 0..1000 {
+            frame(&mut w, &go);
+        }
+        let runs = w.resource::<Runs>();
+        let run = &runs.run.as_ref().unwrap().1;
+        assert!(run.total() > 0.5, "the clock ran: {}", run.total());
+        assert_eq!(
+            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
+            Some("Anna")
+        );
     }
 
     #[test]

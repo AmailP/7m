@@ -973,7 +973,7 @@ fn update_hud(
                 format!(
                     " | 4x4 {}{}",
                     if s.car.transfer_engaged() { "in" } else { "out" },
-                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Transfer))
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::CarControl))
                 )
             } else {
                 String::new()
@@ -983,7 +983,7 @@ fn update_hud(
                 format!(
                     " | roof {}{}",
                     if open { "open" } else { "closed" },
-                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Sunroof))
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::CarControl))
                 )
             } else {
                 String::new()

@@ -328,8 +328,8 @@ const STEER_REARM: f64 = 0.25;
 
 /// A bound wheel's picks this frame: shift up Up, shift down Down, steering past
 /// `STEER_PICK` Right or Left once (re-armed under `STEER_REARM`; `steer_held` keeps
-/// which way it is held, 0 for none), the start button Confirm (`Func::RestartRun` until
-/// the start has a function of its own). No Keep: Confirm on the name unchanged keeps it.
+/// which way it is held, 0 for none), the start button (`Func::StartRun`) Confirm. No
+/// Keep: Confirm on the name unchanged keeps it.
 pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
     let mut v = Vec::new();
     if wi.pressed[Func::ShiftUp.idx()] {
@@ -346,7 +346,7 @@ pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
             *steer_held = 0;
         }
     }
-    if wi.pressed[Func::RestartRun.idx()] {
+    if wi.pressed[Func::StartRun.idx()] {
         v.push(Pick::Confirm);
     }
     v
@@ -867,8 +867,12 @@ mod tests {
         wi.pressed[Func::ShiftDown.idx()] = true;
         assert_eq!(wheel_picks(&wi, &mut held), vec![Pick::Down]);
         let mut wi = WheelInput::default();
-        wi.pressed[Func::RestartRun.idx()] = true;
+        wi.pressed[Func::StartRun.idx()] = true;
         assert_eq!(wheel_picks(&wi, &mut held), vec![Pick::Confirm]);
+        // (The run's restart is not a pick.)
+        let mut wi = WheelInput::default();
+        wi.pressed[Func::RestartRun.idx()] = true;
+        assert_eq!(wheel_picks(&wi, &mut held), vec![]);
     }
 
     /// The characters the prompt draws are in the game's egui fonts (the HUD's Fira Mono
