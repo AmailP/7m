@@ -7,8 +7,9 @@
 //!
 //! What it shows comes from `course_run` (`readout`, the `HudEvent` queue) and `results`
 //! (the cards' lines); this module only keeps what is on screen (`RunHud`) and lays it
-//! out. It draws on a background layer and takes no input. Ages run on the real clock,
-//! so a card counts up while the name prompt pauses the game.
+//! out. It draws on a background layer and takes no input. Ages run on the HUD's own
+//! clock (`RunHud::tick`): real seconds while the game runs, held through any pause, so
+//! a card paused over is still there on resume.
 
 use crate::course_run::{HudEvent, Readout, Runs};
 use crate::results::{self, CardLine, Style};
@@ -107,13 +108,41 @@ pub struct RunHud {
     finish: Option<Card>,
     lap: Option<Card>,
     summary: Option<Card>,
+    /// The HUD's clock [s]: real seconds while the game runs, standing still through any
+    /// pause (`tick`). Pop-ups and cards are born and aged on it.
+    clock: f64,
     /// For pictures (`results_demo`): every pop-up this old and every card that old
     /// [s], whatever the clock says, and nothing expires.
     pub pinned: Option<(f64, f64)>,
 }
 
 impl RunHud {
-    /// Takes the run's events at real time `now`.
+    /// A frame of `dt` real seconds: the HUD's clock runs on, unless the game is `held`
+    /// (an ordinary pause, a replay, note mode, the name prompt), so that a card paused
+    /// over is there on resume with the time it had left.
+    pub fn tick(&mut self, dt: f64, held: bool) {
+        if !held {
+            self.clock += dt;
+        }
+    }
+
+    /// The HUD's clock [s] (`tick`).
+    pub fn now(&self) -> f64 {
+        self.clock
+    }
+
+    /// The readout as shown: without its two best lines while a card that carries them
+    /// is showing (the yard's finish card, the visit's summary), so they are on screen
+    /// once.
+    pub fn readout_shown(&self, mut r: Readout) -> Readout {
+        if self.finish.is_some() || self.summary.is_some() {
+            r.car_best = None;
+            r.record = None;
+        }
+        r
+    }
+
+    /// Takes the run's events at the HUD's time `now`.
     pub fn take(&mut self, events: impl IntoIterator<Item = HudEvent>, now: f64) {
         for e in events {
             let card = |lines| Some(Card { lines, born: now });
@@ -145,7 +174,7 @@ impl RunHud {
         }
     }
 
-    /// Drops what has had its time at real time `now`, the car at `speed` [m/s].
+    /// Drops what has had its time at the HUD's time `now`, the car at `speed` [m/s].
     pub fn expire(&mut self, now: f64, speed: f64) {
         if self.pinned.is_some() {
             return;
@@ -678,11 +707,14 @@ fn run_hud_ui(
     sim: Res<crate::SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
     time: Res<Time<Real>>,
+    flags: Res<crate::UiFlags>,
     slot: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<crate::hud::RunSlot>>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
 ) -> Result {
-    let now = time.elapsed_secs_f64();
+    let held = flags.paused || flags.frozen || rewind.active || prompt.is_open();
+    hud.tick(time.delta_secs_f64(), held);
+    let now = hud.now();
     if !runs.hud.is_empty() {
         let events = std::mem::take(&mut runs.hud);
         hud.take(events, now);
@@ -700,7 +732,8 @@ fn run_hud_ui(
     let touch = touch.filter(|t| t.enabled);
     let on_touch = touch.is_some();
     // (The start's key comes with the start action: none named yet.)
-    let readout = crate::course_run::readout(&runs, sim.0.kind.key(), None, on_touch);
+    let readout = crate::course_run::readout(&runs, sim.0.kind.key(), None, on_touch)
+        .map(|r| hud.readout_shown(r));
     let laps = runs.session.as_ref().filter(|s| !s.laps.is_empty());
     if readout.is_none() && laps.is_none() && !hud.showing() {
         return Ok(());
@@ -832,6 +865,88 @@ mod tests {
         let mut c = results::lap_card(&lap, results::LapTag::None);
         c[0].left = text.to_string();
         c
+    }
+
+    /// A pause (an ordinary one, a replay, the name prompt) holds the HUD's clock: a
+    /// finish card paused over for 20 s is still there on resume, as old as it was.
+    #[test]
+    fn a_pause_holds_the_cards_and_popups() {
+        let mut h = RunHud::default();
+        h.tick(5.0, false);
+        let t0 = h.now();
+        h.take(
+            [
+                HudEvent::Finish(card("f")),
+                HudEvent::Penalty(Penalty::Cone),
+            ],
+            t0,
+        );
+        h.tick(0.5, false);
+        h.expire(h.now(), 0.0);
+        let age = h.card_age(h.finish.as_ref().unwrap(), h.now());
+        assert!((age - 0.5).abs() < 1e-9);
+        let rows = h.popup_rows(h.now()).len();
+        assert_eq!(rows, 1);
+        // Paused for 20 s of real time (more than `CARD_MAX_S`), frame by frame.
+        for _ in 0..1200 {
+            h.tick(1.0 / 60.0, true);
+            h.expire(h.now(), 0.0);
+        }
+        let card = h.finish.as_ref().expect("the card is still showing");
+        assert_eq!(h.card_age(card, h.now()), age, "as old as before the pause");
+        assert_eq!(h.popup_rows(h.now()).len(), 1, "the pop-up too");
+        // Resumed: it goes on from there, with the time it had left.
+        h.tick(0.25, false);
+        h.expire(h.now(), 0.0);
+        let card = h.finish.as_ref().unwrap();
+        assert!((h.card_age(card, h.now()) - (age + 0.25)).abs() < 1e-9);
+        h.tick(CARD_MAX_S - age - 0.25 - 0.1, false);
+        h.expire(h.now(), 0.0);
+        assert!(h.finish.is_some(), "its whole time, less the pause");
+        h.tick(0.2, false);
+        h.expire(h.now(), 0.0);
+        assert!(h.finish.is_none());
+    }
+
+    /// While a card with the two best lines shows (the yard's finish card, the visit's
+    /// summary), the readout leaves its own out; they are back when the card closes.
+    #[test]
+    fn the_readout_leaves_the_bests_to_a_card_that_has_them() {
+        let r = Readout {
+            place: "TEST YARD",
+            lap: None,
+            clock: "1:47.3".into(),
+            gap: None,
+            counts: String::new(),
+            state: "finished".into(),
+            car_best: Some("car best  1:47.3".into()),
+            record: Some("record    1:39.0".into()),
+        };
+        let mut h = RunHud::default();
+        assert_eq!(h.readout_shown(r.clone()), r, "no card: all of it");
+        h.take([HudEvent::Lap(card("a"))], 0.0);
+        assert_eq!(
+            h.readout_shown(r.clone()),
+            r,
+            "a lap card has no best lines"
+        );
+        for e in [HudEvent::Finish(card("f")), HudEvent::Summary(card("s"))] {
+            let mut h = RunHud::default();
+            h.take([e], 0.0);
+            let shown = h.readout_shown(r.clone());
+            assert_eq!((shown.car_best, shown.record), (None, None));
+            assert_eq!(
+                (shown.clock.as_str(), shown.state.as_str()),
+                ("1:47.3", "finished")
+            );
+            // The card closed: the lines are back.
+            h.take([HudEvent::Clear], 1.0);
+            assert_eq!(h.readout_shown(r.clone()), r);
+        }
+        // (A card gone by its time, too.)
+        h.take([HudEvent::Summary(card("s"))], 0.0);
+        h.expire(SUMMARY_S + 0.1, 0.0);
+        assert_eq!(h.readout_shown(r.clone()), r);
     }
 
     #[test]
