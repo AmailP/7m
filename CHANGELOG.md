@@ -51,6 +51,29 @@
   whose first line is neither a JSON object nor an HTTP request, and its JSON-lines
   channel answers this computer only: before, a web page in a browser on the same
   computer could have sent setup commands to a game started with `--control`.
+- A second real-road scene in the making, not in the scene pack yet: `busa`, the plain
+  at the head of Lake Garda. The SS45bis round Riva del Garda and Arco (10.1 km) and the
+  streets of Riva's centre, from the Province of Trento's lidar and OpenStreetMap; the
+  car starts in Viale Giancarlo Maroni by the lake. The lake road from Riva to Torbole
+  (the SS240, 4 km along the shore, two tunnels under Monte Brione, the Sarca bridge) is
+  drivable too, and so are the road from Torbole up to Nago and the one from Nago to Arco:
+  a round trip of about 17 km. `7m --scene busa` once it is baked
+  (`m7-bake --scene busa`, see docs/real-roads.md).
+  For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
+  stray road-number tags, take a circle as a drivable area and start on a side street.
+  The credits on the help card and in `SCENE-LICENCE.md` name the Autonomous Province of
+  Trento's lidar (CC BY 4.0) beside the Tusa scene's sources.
+  `tools/fetch-data.sh busa` fetches its sources: the lidar and Copernicus tiles, and
+  OpenStreetMap's roads and buildings as they were on the day the scene was made, which
+  the baker verifies.
+- Road signs no longer stand on the carriageway where a junction's paving or a second
+  lane left them no room at the edge of their road: they stand at the first clear ground
+  to the right of their crossing, or are left out (bakes from now on).
+- Lakes: a road scene can have lakes and reservoirs, each at its own level, measured from
+  the terrain data (Lake Garda at 64.93 m, Lago di Tenno at 573.73 m, 83 more in the
+  distance round the Busa), with a shore band of shallow water like the sea's. A scene
+  need not have a sea. Scene files are now format v8, which also holds ground above
+  605 m (the old limit); files of older formats are still read.
 - The coast road (Castel di Tusa to Cefalù): the railway is felt as it is drawn. A car on
   the track rides on the ballast, the sleepers and the rails (before, it sank into them
   and stood on the ground under the bed) and on the rail bridges' beds; under a rail

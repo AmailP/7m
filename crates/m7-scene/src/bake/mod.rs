@@ -26,6 +26,7 @@ pub mod spec;
 pub mod street;
 pub mod steep;
 pub mod underpass;
+pub mod water;
 pub mod structures;
 pub mod terraces;
 
@@ -58,6 +59,35 @@ pub fn lane_offset(s: &RoadSample) -> f64 {
 pub fn lane_offset_left(s: &RoadSample) -> f64 {
     let edge = s.hw[0] - shoulder(s.hw[0]);
     0.5 * (s.median + edge)
+}
+
+/// How far from its place a start on a side road may be [m].
+const START_ON_REACH: f64 = 30.0;
+
+/// The start of `spec::Start::On`: on the open road passing nearest `p`, in the lane to
+/// the right of the centre line for the way along it nearest to the compass `bearing`
+/// [deg], only a road built from the OSM way `way` if given: (x, z, yaw) and a report line.
+fn start_on(roads: &[Road], p: P2, bearing: f64, way: Option<u64>) -> Result<([f64; 3], String), String> {
+    let mut best: Option<(f64, usize, usize)> = None;
+    for (ri, r) in roads.iter().enumerate().filter(|(_, r)| way.is_none_or(|w| r.osm.contains(&w))) {
+        // (not within 10 m of a ribbon's ends: a junction, a barrier or a dead end)
+        for (i, s) in r.samples.iter().enumerate() {
+            let inner = s.s - r.samples[0].s > 10.0 && r.samples[r.samples.len() - 1].s - s.s > 10.0;
+            if inner && s.flags & flags::CLOSED == 0 && best.is_none_or(|b| line::dist(s.p, p) < b.0) {
+                best = Some((line::dist(s.p, p), ri, i));
+            }
+        }
+    }
+    let (d, ri, i) = best.filter(|b| b.0 <= START_ON_REACH).ok_or(format!("start: no drivable road within {START_ON_REACH} m of its place (nearest: {:.0} m)", best.map_or(f64::INFINITY, |b| b.0)))?;
+    let s = &roads[ri].samples[i];
+    let b = bearing.to_radians();
+    // Forward along the ribbon is the right normal turned left; x east, z south.
+    let fwd = [s.n[1], -s.n[0]];
+    let along = fwd[0] * b.sin() - fwd[1] * b.cos() >= 0.0;
+    let (off, tng) = if along { (lane_offset(s), fwd) } else { (-lane_offset_left(s), [-fwd[0], -fwd[1]]) };
+    let start = [s.p[0] + off * s.n[0], s.p[1] + off * s.n[1], (-tng[1]).atan2(tng[0])];
+    let line = format!("start: on {} ({:?}), {:.1} m from its place, at ({:.1}, {:.1}) facing {:.0} deg from north", roads[ri].name, roads[ri].kind, d, start[0], start[1], (tng[0].atan2(-tng[1]).to_degrees() + 360.0) % 360.0);
+    Ok((start, line))
 }
 
 /// The route ribbon: centre line, profile, widths, crossfall, markings.
@@ -489,6 +519,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let t_start = std::time::Instant::now();
     let prog = |what: &str| eprintln!("m7-bake [{:7.1} s] {what}", t_start.elapsed().as_secs_f64());
     let mut m = input::read_manifest(dir)?;
+    input::check_osm_content(dir, &m)?;
     if let Some(l) = o.lidar {
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
@@ -510,7 +541,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let (early_route, grid_at) = match &o.region {
         Some(r) => {
             prog("region: the route, cutting the inputs");
-            let rt = network::route(&ways, spec.route_ref)?;
+            let rt = network::route(&ways, spec.route_ref, spec.route_skip)?;
             let b = r.grown(region::TERRAIN_MARGIN);
             let at = region::crop_manifest(&mut m, &frame, b)?;
             region::crop_osm(&mut ways, &mut nodes, b, &rt.0.ways);
@@ -578,18 +609,22 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         c
     };
     prog("cleaning the terrain model");
-    let (mut grid, sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
-    grid.quantise();
+    let (mut grid, mut sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
     report.push(format!(
         "terrain grid {} x {} at {} m; no-data pixels: {} sea (seabed made), {} land holes filled",
         grid.nx, grid.nz, grid.cell, n_sea, n_holes
     ));
+    // Lakes and reservoirs, each at its own level; their nodes join the water mask the
+    // land cover is made from.
+    let waters = water::make(&input::read_water(dir, &frame)?, &mut grid, cop.as_ref(), panorama::PANO_REACH, &mut sea);
+    report.extend(waters.report.iter().cloned());
+    grid.quantise();
 
     prog("the route");
     // The route.
     let (route, gaps) = match early_route {
         Some(r) => r,
-        None => network::route(&ways, spec.route_ref)?,
+        None => network::route(&ways, spec.route_ref, spec.route_skip)?,
     };
     for g in &gaps {
         let ll = |p: P2| {
@@ -622,10 +657,16 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         ground::paint_cover(&mut cover, l, 2.0, Cover::Paved);
     }
 
+    // (a start on a side road is set once the roads are built: until then the route point
+    // nearest to it stands in)
     let (start_i, west) = match spec.start {
         Start::Near { latlon, west } => {
             let i = chain::nearest_index(&main_pts, frame.latlon_to_local(latlon[0], latlon[1]));
             (i.clamp(main.barrier[0] as usize + 60, main.barrier[1] as usize - 60), west)
+        }
+        Start::On { latlon, .. } => {
+            let i = chain::nearest_index(&main_pts, frame.latlon_to_local(latlon[0], latlon[1]));
+            (i.clamp(main.barrier[0] as usize + 60, main.barrier[1] as usize - 60), false)
         }
     };
     let origin = main.samples[start_i];
@@ -643,7 +684,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         origin_utm: m.origin_utm,
         origin_latlon: m.origin_latlon,
         start: [start_p[0], start_p[1], start_yaw],
-        sea_level: 0.0,
+        // (a scene with no coastline has no sea)
+        sea_level: if coast.is_empty() { crate::format::NO_SEA } else { 0.0 },
+        waters: waters.list.clone(),
+        water: Default::default(),
         grid,
         cover,
         roads: Vec::new(),
@@ -677,12 +721,36 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let areas: Vec<network::AreaShape> = spec
         .areas
         .iter()
-        .map(|a| network::AreaShape::new(&ways, a.name, frame.latlon_to_local(a.latlon[0], a.latlon[1]), a.radius, a.grow))
+        .map(|a| {
+            let c = frame.latlon_to_local(a.latlon[0], a.latlon[1]);
+            match a.outline {
+                spec::Outline::Residential => network::AreaShape::new(&ways, a.name, c, a.radius, a.grow),
+                spec::Outline::Circle => network::AreaShape::circle(a.name, c, a.radius, a.grow),
+            }
+        })
         .collect();
-    for a in &areas {
-        report.push(format!("drivable area {}: {} landuse=residential polygons ({:.2} km2) grown by {:.0} m", a.name, a.polys.len(), a.polys.iter().map(|(r, _)| features::area_ccw(r).abs()).sum::<f64>() / 1e6, spec.areas.iter().find(|s| s.name == a.name).map_or(0.0, |s| s.grow)));
+    for (a, sa) in areas.iter().zip(spec.areas) {
+        let km2 = a.polys.iter().map(|(r, _)| features::area_ccw(r).abs()).sum::<f64>() / 1e6;
+        report.push(match sa.outline {
+            spec::Outline::Residential => format!("drivable area {}: {} landuse=residential polygons ({:.2} km2) grown by {:.0} m", a.name, a.polys.len(), km2, sa.grow),
+            spec::Outline::Circle => format!("drivable area {}: a circle of {:.0} m round the place ({:.2} km2) grown by {:.0} m", a.name, sa.radius, km2, sa.grow),
+        });
     }
-    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named);
+    let arms: Vec<network::ArmEnds> = spec
+        .arms
+        .iter()
+        .map(|a| network::ArmEnds { name: a.name.into(), road_ref: a.road_ref.into(), ends: [frame.latlon_to_local(a.ends[0][0], a.ends[0][1]), frame.latlon_to_local(a.ends[1][0], a.ends[1][1])] })
+        .collect();
+    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    if !arms.is_empty() {
+        let on: Vec<&network::LinkLine> = lines.iter().filter(|l| l.arm > 0.0).collect();
+        report.push(format!(
+            "arms ({}): {} ribbons with {:.0} m on them",
+            arms.iter().map(|a| format!("{} {}", a.road_ref, a.name)).collect::<Vec<_>>().join(", "),
+            on.len(),
+            on.iter().map(|l| l.arm).sum::<f64>()
+        ));
+    }
     if let Some(r) = &o.region {
         let n = region::clip_lines(&mut lines, r.grown(region::ROUTE_MARGIN), spec.runout);
         report.push(format!("region: {n} links and streets cut at the edge of the region's road margin"));
@@ -938,6 +1006,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     // Ribbons meeting next to a bridge, where no junction patch fits: one surface.
     report.push(format!("ribbons meeting next to a structure fitted to each other: {}", structures::match_nodes(&mut roads, &structs)));
+    if let Start::On { latlon, bearing, way } = spec.start {
+        let (start, line) = start_on(&roads, frame.latlon_to_local(latlon[0], latlon[1]), bearing, way)?;
+        scene.start = start;
+        report.push(line);
+    }
     scene.roads = roads;
     scene.structures = structs;
     // The ground under the decks (the motorway's viaducts first: their deck heights come
@@ -1669,6 +1742,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     prog("panorama");
     scene.panorama = panorama::build(&scene.grid, cop.as_ref());
+    scene.water = waters.cells(&scene.panorama, &scene.grid);
+    if !scene.water.is_empty() {
+        let (n, up) = waters.bed_panorama(&mut scene.panorama, &scene.water, &scene.grid);
+        report.push(format!(
+            "waters in the panorama: {} cells of {} m under water, {n} of them outside the grid put 1 m under their level; {up} dry cells within 2 cells of them raised to 0.5 m over it",
+            scene.water.h.iter().filter(|v| **v != 0.0).count(),
+            scene.water.cell
+        ));
+    }
     if cop.is_some() {
         scene.attribution.push(panorama::ATTRIBUTION.into());
     }

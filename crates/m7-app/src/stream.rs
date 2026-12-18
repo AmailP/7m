@@ -1094,8 +1094,14 @@ pub(crate) fn far_builder(
         if h < sea + 0.2 {
             return h;
         }
+        // (by a lake or reservoir the same with its level: its surface is flat too, its
+        // bed stays where it is and its shore never sinks under it)
+        let lake = t.water_near(x, z);
+        if lake.is_some_and(|l| h < l + 0.2) {
+            return h;
+        }
         let d2 = (x - centre[0]).powi(2) + (z - centre[1]).powi(2);
-        (h - d2 / (2.0 * EARTH_R)).max(sea + 0.5)
+        (h - d2 / (2.0 * EARTH_R)).max(sea + 0.5).max(lake.map_or(f64::NEG_INFINITY, |l| l + 0.5))
     };
     // Ground colour at (x, z), the land cover (blended between its 4 m cells) averaged
     // over a footprint of half-width `r`, in the near terrain's palette.
