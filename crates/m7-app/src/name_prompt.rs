@@ -380,12 +380,14 @@ pub fn file() -> PathBuf {
 
 /// The name in `path` (`{"driver": "Anna"}`; `{"name": "Anna"}` as this prompt wrote it
 /// before the coast road's records shared the file), cleaned; none for
-/// `{"driver": null}`, a missing or unreadable file, or a name that is not text.
+/// `{"driver": null}`, the records' placeholder "Player", a missing or unreadable file,
+/// or a name that is not text.
 pub fn load_last(path: &Path) -> Option<String> {
     let t = crate::store::read_to_string(path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&t).ok()?;
     let name = v.get("driver").or_else(|| v.get("name"))?;
-    clean_name(name.as_str()?)
+    // (The records' placeholder is no name: `course_run::prompt_name`.)
+    clean_name(name.as_str()?).filter(|n| n != crate::road_records::DEFAULT_DRIVER)
 }
 
 /// Writes `{"driver": "Anna"}`, or `{"driver": null}` for no name.
@@ -480,7 +482,9 @@ fn name_prompt_ui(
     if let Some(name) = answer {
         let persist = prompt.persist;
         if crate::course_run::answer(&mut runs, name.clone()) && persist {
-            if let Err(e) = save_last(&file(), name.as_deref()) {
+            // (The driver's name as `answer` left it: whole when confirmed as offered.)
+            let kept = name.is_some().then(|| runs.driver.clone());
+            if let Err(e) = save_last(&file(), kept.as_deref()) {
                 warn!("{e}");
             }
         }
@@ -924,6 +928,9 @@ mod tests {
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(load_last(&path), None);
         std::fs::write(&path, r#"{"name": 42}"#).unwrap();
+        assert_eq!(load_last(&path), None);
+        // The records' placeholder is no name to the prompt.
+        std::fs::write(&path, r#"{"driver": "Player"}"#).unwrap();
         assert_eq!(load_last(&path), None);
         // The coast road's records read the same file, the same name.
         save_last(&path, Some("Anna")).unwrap();

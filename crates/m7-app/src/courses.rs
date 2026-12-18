@@ -36,8 +36,9 @@
 //!   a challenge): the clock starts as the car crosses the start line going west, each
 //!   split is a line across the road crossed the same way, the finish line ends the run.
 //!   A line crossed the other way, or jumped over between two observations (`JUMP`),
-//!   counts for nothing. A split missed (the car never crossed its line) makes the run
-//!   no time, as a station missed whole does.
+//!   counts for nothing. A split missed (the car never crossed its line) costs no
+//!   seconds (the coast road has no penalties: the clock is the total) and makes the run
+//!   no record, as a station missed whole makes a lap no time.
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
@@ -780,9 +781,13 @@ impl Run {
             };
             if let Some(l) = line {
                 if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
-                    let k = (j - self.step) as u32;
-                    self.missed += k;
-                    ev.push(Event::Penalty(Penalty::Missed(k)));
+                    // (A one-way course, the coast road, has no penalty seconds: a split
+                    // missed makes its run no record, `skipped`.)
+                    if !course.one_way {
+                        let k = (j - self.step) as u32;
+                        self.missed += k;
+                        ev.push(Event::Penalty(Penalty::Missed(k)));
+                    }
                     // At that station now (through its entry, or its gate).
                     self.entered[course.steps[j].station] = true;
                     // Through a gate: that one is passed too.

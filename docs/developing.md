@@ -161,7 +161,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or just before one of its stations, facing the way round (`splash`, `sand-berm`, `hill`, `crest`, `ruts`, `camber`, `moguls`, `mud`, `logs`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
-| `--driver NAME` | the driver's name for this run's records (not saved; the drawer's Records tab saves one in `driver.json`) |
+| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
 | `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |

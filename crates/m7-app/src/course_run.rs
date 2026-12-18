@@ -16,7 +16,9 @@
 //!
 //! The coast road has no start box and no "Who's driving?": its clock starts as the car
 //! crosses the start line (`Course::one_way`), and its records are kept under the
-//! driver's name of the drawer's Records tab (`Runs::driver`, `--driver`). Its fair-run
+//! game's one driver's name (`Runs::driver`, `--driver`): the name "Who's driving?"
+//! asks for in the yard and on the loop, also set in the drawer's Records tab
+//! (`prompt_name`). Its fair-run
 //! rules (`coast_verdict`): a teleport (the back-to-start key among them), a new car or a
 //! new scene ends the run. For the first three the readout says so and why for
 //! `ENDED_NOTE_S`; a new scene has no coast readout, and the log says why (on the lot a
@@ -79,12 +81,13 @@ impl Plugin for CourseRunPlugin {
             runs.bests = courses::Bests::load(&courses::Bests::file());
             runs.records = Records::load(&Records::file());
             runs.driver = road_records::load_driver();
-            // (The prompt's last answer, from the game run before: the same file.)
+            // (The prompt's last answer, from the game run before: the same name in its
+            // prompt form, `prompt_name`.)
             runs.last_name = crate::name_prompt::load_last(&crate::name_prompt::file());
         }
         if let Some(d) = &self.driver {
             runs.driver = road_records::clean_name(d);
-            runs.last_name = crate::name_prompt::clean_name(&runs.driver);
+            runs.last_name = prompt_name(&runs.driver);
         }
         app.insert_resource(runs)
             .init_resource::<RestartAsk>()
@@ -278,11 +281,27 @@ impl Runs {
     /// runs).
     pub fn set_driver(&mut self, name: &str) -> Result<(), String> {
         self.driver = road_records::clean_name(name);
-        self.last_name = crate::name_prompt::clean_name(&self.driver);
+        self.last_name = prompt_name(&self.driver);
         if self.persist {
             road_records::save_driver(&self.driver)?;
         }
         Ok(())
+    }
+}
+
+/// The driver's name as "Who's driving?" offers it: its prompt form (one line, at most
+/// the prompt's 12 characters, `name_prompt::clean_name`), none for the records'
+/// placeholder (`road_records::DEFAULT_DRIVER`, "Player": no name given).
+///
+/// One name, two rules: the name kept (`Runs::driver`, `driver.json`) follows the
+/// records' rule (one line, up to 24 characters); the prompt shows and gives back at
+/// most 12. A longer name from the Records tab is offered cut, and kept whole when the
+/// prompt is confirmed unchanged (`answer`); a changed answer is the name from then on.
+pub fn prompt_name(driver: &str) -> Option<String> {
+    if driver == road_records::DEFAULT_DRIVER {
+        None
+    } else {
+        crate::name_prompt::clean_name(driver)
     }
 }
 
@@ -548,8 +567,11 @@ pub fn answer(runs: &mut Runs, name: Option<String>) -> bool {
     if !arm(runs, name.clone()) {
         return false;
     }
-    // (One driver's name: the coast road's records go under it too.)
-    runs.driver = road_records::clean_name(name.as_deref().unwrap_or(""));
+    // (One driver's name: the coast road's records go under it too. Confirmed as offered,
+    // a longer name from the Records tab stays whole: `prompt_name`.)
+    if name.is_none() || name != prompt_name(&runs.driver) {
+        runs.driver = road_records::clean_name(name.as_deref().unwrap_or(""));
+    }
     runs.last_name = name;
     true
 }
@@ -1341,7 +1363,8 @@ fn coast_readout(runs: &Runs, run: &Run, touch: bool) -> Option<Readout> {
     let along = runs.along?;
     let note = runs.note.as_ref().filter(|n| n.1 >= runs.now).map(|n| &n.0);
     let mut notes = Vec::new();
-    let mut clock = run.total();
+    // (The clock: the coast road has no penalty seconds, `Course::one_way`.)
+    let mut clock = run.clock();
     let state = match run.phase {
         // Before the line (again, after a finish: back at the start).
         Phase::Idle | Phase::Ready | Phase::Armed | Phase::Done
@@ -1425,6 +1448,40 @@ mod tests {
 
     fn runs() -> Runs {
         Runs::for_tests()
+    }
+
+    /// One driver's name: the Records tab's placeholder ("Player") is no name to the
+    /// prompt; a Records-tab name longer than the prompt's 12 characters is offered cut
+    /// and kept whole when the prompt is confirmed unchanged; a changed answer is the
+    /// name from then on; no name is the placeholder again.
+    #[test]
+    fn the_prompt_and_the_records_share_one_name() {
+        let mut r = runs();
+        assert_eq!(r.driver, road_records::DEFAULT_DRIVER);
+        assert_eq!(r.last_name, None);
+        r.set_driver("  ").unwrap();
+        assert_eq!(r.driver, road_records::DEFAULT_DRIVER);
+        assert_eq!(r.last_name, None, "the placeholder is not offered");
+        assert_eq!(prompt_name(road_records::DEFAULT_DRIVER), None);
+        let long = "Maria Antonietta Rossi";
+        r.set_driver(long).unwrap();
+        assert_eq!(r.driver, long);
+        let offered = r.last_name.clone().expect("offered");
+        assert_eq!(offered, "Maria Antoni");
+        let mut sim = crate::sim::Sim::new();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(p, yaw);
+        run_for(&mut r, &mut sim, 1.0);
+        assert!(answer(&mut r, Some(offered.clone())));
+        assert_eq!(r.driver, long, "confirmed unchanged: kept whole");
+        assert!(answer(&mut r, Some("Bo".into())));
+        assert_eq!(
+            (r.driver.as_str(), r.last_name.as_deref()),
+            ("Bo", Some("Bo"))
+        );
+        assert!(answer(&mut r, None));
+        assert_eq!(r.driver, road_records::DEFAULT_DRIVER);
+        assert_eq!(r.last_name, None);
     }
 
     #[test]

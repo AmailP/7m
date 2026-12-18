@@ -842,7 +842,8 @@ with ten splits on the way.
   it too. Near the start the readout says how far the line is. The clock starts as you
   cross it going west, and stops at the finish line in Cefalù. There is no start box and
   no **Who's driving?** here: the start key (Y) does nothing on the road, and the run is
-  kept under the driver's name of the Records tab (below).
+  kept under the game's one driver's name, the one **Who's driving?** asks for in the yard
+  and on the loop (also set in the Records tab, below).
 - **On the road**: the start line and the finish line are chequered bands across the
   carriageway under a gate over the road (two grey posts beyond the verges and a banner
   5 m over the road: green at the start, chequered at the finish); each split is a
@@ -921,7 +922,9 @@ with ten splits on the way.
 - **The Records tab** of the setup drawer (Tab) has the driver's name (Player until you
   type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
   the one name of the game: the name last given to **Who's driving?** in the yard or on
-  the loop shows here, and a name typed here is the one the next prompt offers. Then the
+  the loop shows here, and a name typed here is the one the next prompt offers (Player,
+  the name until you give one, is offered as no name; a name longer than the prompt's 12
+  characters is offered cut, and kept whole if you confirm it unchanged). Then the
   best run per car and per driver on the course as it is now with their splits, and the
   records of older course versions under their notes. They are kept in
   `road_records.json` (see [Where your files live](#where-your-files-live); the web build
