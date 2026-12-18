@@ -18,7 +18,9 @@ impl Plugin for CameraPlugin {
             .add_systems(Startup, spawn_camera)
             .add_systems(
                 PostUpdate,
-                fit_view.before(bevy::camera::CameraUpdateSystems),
+                (fit_view, match_overlay_hdr)
+                    .chain()
+                    .before(bevy::camera::CameraUpdateSystems),
             )
             .add_systems(Update, update_camera.in_set(crate::Stage::Camera));
     }
@@ -472,6 +474,9 @@ fn spawn_camera(
             ..default()
         },
         Msaa::Off,
+        // (no tone curve of its own: in high dynamic range, beside the 3D view, the 2D
+        // camera's default would run one more full-screen pass over the finished picture)
+        bevy::core_pipeline::tonemapping::Tonemapping::None,
         bevy_egui::PrimaryEguiContext,
     ));
     if let Some(t) = &offscreen {
@@ -578,6 +583,45 @@ fn fit_view(
         }
         *direct_was = Some(direct);
     }
+}
+
+/// Cameras on one target share their picture only when they agree on high dynamic range
+/// (and MSAA, `fit_view`): when the 3D camera draws straight into the window in HDR (the
+/// real sky, `sky.rs`), the HUD's and the panels' cameras over it are HDR too, or they keep
+/// a picture of their own, never cleared, over a black scene. Otherwise (the 3D view in its
+/// own image, or no sky) they stay as they were. Blending is the same either way: an sRGB
+/// target blends in linear light as the HDR one does.
+#[allow(clippy::type_complexity)]
+fn match_overlay_hdr(
+    mut commands: Commands,
+    view: Option<Res<SceneView>>,
+    main: Query<(&bevy::camera::RenderTarget, Has<bevy::camera::Hdr>), With<MainCamera>>,
+    overlays: Query<
+        (Entity, Has<bevy::camera::Hdr>),
+        Or<(With<HudCamera>, With<bevy_egui::PrimaryEguiContext>)>,
+    >,
+) {
+    let (Some(view), Ok((target, hdr))) = (view, main.single()) else {
+        return;
+    };
+    // (direct: anywhere but the 3D view's own image; a screenshot run's target is an
+    // image too)
+    let own_image = matches!(target, bevy::camera::RenderTarget::Image(t) if t.handle == view.0);
+    let want = overlay_hdr(!own_image, hdr);
+    for (cam, has) in &overlays {
+        if has != want {
+            if want {
+                commands.entity(cam).insert(bevy::camera::Hdr);
+            } else {
+                commands.entity(cam).remove::<bevy::camera::Hdr>();
+            }
+        }
+    }
+}
+
+/// `match_overlay_hdr`'s rule: HDR overlays only over a direct HDR 3D view.
+fn overlay_hdr(direct: bool, main_hdr: bool) -> bool {
+    direct && main_hdr
 }
 
 /// The 3D view's size for a viewport of `full` physical pixels and a pixel cap.
@@ -1094,6 +1138,14 @@ fn update_camera(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlays_in_hdr_only_over_a_direct_hdr_view() {
+        assert!(overlay_hdr(true, true));
+        assert!(!overlay_hdr(false, true), "3D view in its own image");
+        assert!(!overlay_hdr(true, false), "no sky: as before");
+        assert!(!overlay_hdr(false, false));
+    }
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).length() < 1e-4

@@ -24,8 +24,11 @@
 //! | masonry wall faces, verge grass and posts | none | x 0.7 | 220 m, 160 m |
 //! | smoke puffs / skid quads | 40 / 800 | 100 / 2000 | 160 / 3000 |
 //!
-//! On every preset the ground (terrain, junction surfaces, paint, water) casts no shadow;
-//! the road surface casts (bridge decks) only on `high`.
+//! Under the painted sky (web, iPad) the ground (terrain, junction surfaces, paint, water)
+//! casts no shadow on any preset and the road surface casts (bridge decks) only on `high`.
+//! Under the real sky (`sky.rs`) the terrain, the road and the far field cast on `medium`
+//! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
+//! in the shade of the hills.
 
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;

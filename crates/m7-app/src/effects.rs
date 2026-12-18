@@ -39,7 +39,8 @@ pub(crate) struct Mark {
     pub half: f64,
     pub colour: [f32; 4],
     pub lines: u8,
-    /// A print on loose ground: drawn lit, as the ground is (a rubber mark is unlit).
+    /// A print on loose ground: drawn lit, as the ground is (a rubber mark is unlit under
+    /// the painted sky, lit under the real sky: `setup_effects`).
     pub print: bool,
 }
 
@@ -150,7 +151,8 @@ pub(crate) struct WheelMark {
 const DEEP_RUT: f64 = 0.06;
 
 /// The mark a wheel leaves, if any. Colours are sRGB with opacity, blended over the drawn
-/// ground: rubber unlit (as always), prints lit like the ground; choices made by eye on
+/// ground: rubber unlit (as always; lit under the real sky, `setup_effects`), prints lit
+/// like the ground; choices made by eye on
 /// the training area's strips and a road scene's verges.
 pub(crate) fn mark_style(w: &WheelMark) -> Option<MarkStyle> {
     use crate::feel::Feel;
@@ -262,7 +264,17 @@ fn setup_effects(
         base_color: Color::WHITE,
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 1.0,
-        unlit: true,
+        // Unlit under the painted sky, as always. Under the real sky (`sky.rs`) an unlit
+        // colour is not scaled by the light, only by the meter: at dusk, the meter opened
+        // up ten stops or more, black rubber came out lighter than the asphalt it lies
+        // on. There the marks are drawn lit, as the prints and the ground are: their sRGB
+        // colours (`mark_style`, chosen by eye for the unlit look) become the deposit's
+        // albedo, rubber about 0.0015 linear, stone dust about 0.48 (assumed to suit lit
+        // as well; checked in pictures at noon, 16:00 and dusk on the parking lot).
+        unlit: !crate::sky::enabled(),
+        // (Lit: the specular of the road surface under it, `road_view`'s 0.3, an estimate;
+        // Bevy's default 0.5 would give near-black rubber a sheen against a low sun.)
+        reflectance: 0.3,
         depth_bias: 10.0,
         ..default()
     });
@@ -272,6 +284,7 @@ fn setup_effects(
         Mesh3d(mesh.clone()),
         MeshMaterial3d(skid_mat),
         Transform::default(),
+        bevy::light::NotShadowCaster,
     ));
     // Prints are lit as the ground under them is, so their colours read as the ground's
     // palette does (a lighter line in sand stays lighter in the sun).

@@ -115,7 +115,10 @@ mod scene;
 mod scenery_view;
 mod selftest;
 mod shaping;
+mod solar;
 mod sim;
+mod sky;
+mod sky_clock;
 mod snapshot;
 mod store;
 mod stream;
@@ -463,6 +466,20 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
+    // The sky's time: `--time` for this run, else the clock plus the saved time shift (tool
+    // runs: the clock, nothing saved).
+    let sky_fixed = arg_value(&args, "--time").map(|v| {
+        sky_clock::parse_time(&v, solar::local_hm(sky_clock::now_unix()).0)
+            .unwrap_or_else(|e| cli::fail(&format!("--time: {e}")))
+    });
+    let sky_clock = if tool_run {
+        sky_clock::SkyClock::tool_run(sky_fixed)
+    } else {
+        sky_clock::SkyClock {
+            fixed: sky_fixed,
+            ..sky_clock::SkyClock::load()
+        }
+    };
     let graphics = quality::from_args(
         &args,
         screenshot.is_some() || bench.is_some(),
@@ -547,6 +564,7 @@ fn run(args: Vec<String>) {
             .chain(),
     )
     .insert_resource(SimRes(Sim::new()))
+    .insert_resource(sky_clock)
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
@@ -573,6 +591,7 @@ fn run(args: Vec<String>) {
     })
     .add_plugins((
         world::WorldPlugin,
+        sky::SkyPlugin,
         car_view::CarViewPlugin,
         camera::CameraPlugin,
         effects::EffectsPlugin,
