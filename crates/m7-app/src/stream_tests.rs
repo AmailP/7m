@@ -3237,7 +3237,6 @@ fn minor_roads_on_the_terrain_as_built() {
             (cells, strip)
         };
     // (the triangles of `cells` over (x, z), the highest first)
-    // (with `all`, every triangle over (x, z), the highest first)
     let under_all = |cells: &Cells, x: f64, z: f64| -> Vec<[[f64; 3]; 3]> {
         let mut found: Vec<([[f64; 3]; 3], f64)> = Vec::new();
         let Some(list) = cells.get(&((x / 2.0).floor() as i64, (z / 2.0).floor() as i64)) else {
