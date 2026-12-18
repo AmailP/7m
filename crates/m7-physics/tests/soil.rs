@@ -17,7 +17,9 @@ use m7_physics::tyre::TyreParams;
 use m7_physics::{Car, CarParams, Controls, Ground, Soil, SoilKind, Terrain};
 use std::sync::Arc;
 
+mod built;
 mod par;
+use built::as_built;
 use par::par_map;
 
 const DT: f64 = 0.001;
@@ -98,9 +100,9 @@ fn at_load(soil: &Soil, t: &SoilTyre, load: f64) -> SoilWheel {
     wheel_on_soil(soil, t, hi, 0.0, 0.0)
 }
 
-/// Static corner loads on rigid ground [N].
-fn corner_loads(p: &CarParams) -> [f64; 4] {
-    let mut car = Car::new(p.clone());
+/// Static corner loads on rigid ground [N] (`car` put back as built first).
+fn corner_loads(car: &mut Car) -> [f64; 4] {
+    as_built(car);
     for _ in 0..500 {
         car.step(DT, &Controls { brake: 1.0, ..Default::default() });
     }
@@ -132,7 +134,7 @@ fn single_wheel_sinkage_and_motion_resistance() {
     let all: Vec<Entry> = cars().into_iter().filter(|e| !e.lever).collect();
     let axles = |e: &Entry| [("front", e.params.tyre_front.clone()), ("rear", e.params.tyre_rear.clone())];
     let rows = par_map(&all, |e| {
-        let loads = corner_loads(&e.params);
+        let loads = corner_loads(&mut Car::new(e.params.clone()));
         axles(e).map(|(axle, t)| {
             let load = if axle == "front" { 0.5 * (loads[0] + loads[1]) } else { 0.5 * (loads[2] + loads[3]) };
             (load, SoilKind::ALL.map(|kind| resistance_coefficient(&kind.soil(), &t, load)))
@@ -162,9 +164,10 @@ fn single_wheel_sinkage_and_motion_resistance() {
     }
 }
 
-/// Settle `car` on `terrain` with the brakes on, then let it roll in neutral from
-/// `v0` [m/s]; calls `each(car)` every step for `secs`.
-fn coast(mut car: Car, terrain: Arc<dyn Terrain>, v0: f64, secs: f64, mut each: impl FnMut(&Car)) -> Car {
+/// Settle `car`, put back as built, on `terrain` with the brakes on, then let it roll
+/// in neutral from `v0` [m/s]; calls `each(car)` every step for `secs`.
+fn coast(car: &mut Car, terrain: Arc<dyn Terrain>, v0: f64, secs: f64, mut each: impl FnMut(&Car)) {
+    as_built(car);
     car.set_terrain(terrain);
     for _ in 0..2500 {
         car.step(DT, &Controls { brake: 1.0, ..Default::default() });
@@ -173,10 +176,9 @@ fn coast(mut car: Car, terrain: Arc<dyn Terrain>, v0: f64, secs: f64, mut each: 
     car.set_motion(Vector3::new(v0, 0.0, 0.0), Vector3::zeros());
     for _ in 0..(secs / DT) as usize {
         car.step(DT, &Controls::default());
-        each(&car);
+        each(car);
     }
     assert_eq!(car.fault(), None);
-    car
 }
 
 #[test]
@@ -192,48 +194,48 @@ fn coast_down_and_energy_on_loose_ground() {
     // slicks needs its top (0.21: the heaviest front wheels, 65 mm deep, and the slick's
     // own rolling resistance 0.016).
     println!("coast-down in neutral from 5 m/s: deceleration 4 to 3 m/s [g], energy lost in 8 s [J]");
-    // (Every car on every ground in its own thread: the runs are independent.)
+    // (Each car in its own thread, built once for its run on every ground.)
     let grounds = [
         ("asphalt", Ground::rigid(1.0)),
         ("dry sand", Ground::loose(1.0, SoilKind::DrySand.soil())),
         ("sandy loam", Ground::loose(1.0, SoilKind::SandyLoam.soil())),
     ];
     let all: Vec<Entry> = cars().into_iter().filter(|e| !e.lever).collect();
-    let runs: Vec<(usize, usize)> = (0..all.len()).flat_map(|c| (0..grounds.len()).map(move |g| (c, g))).collect();
-    let runs = par_map(&runs, |&(c, g)| {
-        let (e, ground) = (&all[c], grounds[g].1);
-        let (mut t4, mut t3, mut t) = (None, None, 0.0);
-        let (mut e0, mut rise, mut lowest) = (f64::NAN, 0.0f64, f64::INFINITY);
-        let mut sink: f64 = 0.0;
-        let car = coast(Car::new(e.params.clone()), Arc::new(Patch::everywhere(0.0, ground)), 5.0, 8.0, |c| {
-            t += DT;
-            let v = c.velocity().norm();
-            if v < 4.0 && t4.is_none() {
-                t4 = Some(t);
-            }
-            if v < 3.0 && t3.is_none() {
-                t3 = Some(t);
-            }
-            let en = c.energy() + c.stored_energy();
-            if e0.is_nan() {
-                e0 = en;
-            }
-            lowest = lowest.min(en);
-            rise = rise.max(en - lowest);
-            sink = sink.max(c.telemetry().wheels.iter().map(|w| w.sinkage).fold(0.0, f64::max));
-        });
-        let decel = match (t4, t3) {
-            (Some(a), Some(b)) => 1.0 / (b - a) / 9.81,
-            _ => f64::NAN,
-        };
-        let lost = e0 - (car.energy() + car.stored_energy());
-        let weight = car.info().total_mass * 9.81;
-        (decel, lost, rise, sink, weight)
+    let runs = par_map(&all, |e| {
+        let mut car = Car::new(e.params.clone());
+        grounds.map(|(_, ground)| {
+            let (mut t4, mut t3, mut t) = (None, None, 0.0);
+            let (mut e0, mut rise, mut lowest) = (f64::NAN, 0.0f64, f64::INFINITY);
+            let mut sink: f64 = 0.0;
+            coast(&mut car, Arc::new(Patch::everywhere(0.0, ground)), 5.0, 8.0, |c| {
+                t += DT;
+                let v = c.velocity().norm();
+                if v < 4.0 && t4.is_none() {
+                    t4 = Some(t);
+                }
+                if v < 3.0 && t3.is_none() {
+                    t3 = Some(t);
+                }
+                let en = c.energy() + c.stored_energy();
+                if e0.is_nan() {
+                    e0 = en;
+                }
+                lowest = lowest.min(en);
+                rise = rise.max(en - lowest);
+                sink = sink.max(c.telemetry().wheels.iter().map(|w| w.sinkage).fold(0.0, f64::max));
+            });
+            let decel = match (t4, t3) {
+                (Some(a), Some(b)) => 1.0 / (b - a) / 9.81,
+                _ => f64::NAN,
+            };
+            let lost = e0 - (car.energy() + car.stored_energy());
+            let weight = car.info().total_mass * 9.81;
+            (decel, lost, rise, sink, weight)
+        })
     });
-    for (c, e) in all.iter().enumerate() {
+    for (e, runs) in all.iter().zip(&runs) {
         let mut rows = Vec::new();
-        for (g, &(name, _)) in grounds.iter().enumerate() {
-            let (decel, lost, rise, sink, weight) = runs[c * grounds.len() + g];
+        for (&(name, _), &(decel, lost, rise, sink, weight)) in grounds.iter().zip(runs) {
             println!("  {:10} {:10}: {:.3} g, lost {:6.0} J, largest rise {:5.1} J, deepest sinkage {:4.1} mm", e.name, name, decel, lost, rise, sink * 1e3);
             let allow = if name == "asphalt" { 2.0 } else { 0.02 * weight * sink + 2.0 };
             assert!(rise <= allow, "{} on {name}: energy rose {rise} J (allowed {allow})", e.name);
@@ -248,9 +250,9 @@ fn coast_down_and_energy_on_loose_ground() {
 
 /// From rest on `soil` at `grade`, brakes released and the throttle eased to `thr` over
 /// 1.5 s in 1st (`thr` 0: a driver feathering it against wheelspin): distance climbed in
-/// 10 s [m], the largest underbody force [N].
-fn climb_once(e: &Entry, soil: Soil, grade: f64, thr: f64) -> (f64, f64) {
-    let mut car = Car::new(e.params.clone());
+/// 10 s [m], the largest underbody force [N]. `car` is `e`'s, put back as built first.
+fn climb_once(car: &mut Car, e: &Entry, soil: Soil, grade: f64, thr: f64) -> (f64, f64) {
+    as_built(car);
     car.set_terrain(Arc::new(Patch::everywhere(grade, Ground::loose(1.0, soil))));
     car.set_transfer(e.lever);
     let pose = car.chassis_pose();
@@ -310,8 +312,7 @@ fn steady_wheel(soil: &Soil, t: &TyreParams, load: f64, i: f64) -> (f64, f64) {
 /// wheels' gross traction less every wheel's motion resistance (`steady_wheel`; the
 /// undriven ones at no slip), over the weight, at the static loads (tan of the steepest
 /// slope; the load moving back on the slope is left out).
-fn gradeability(e: &Entry, soil: &Soil) -> f64 {
-    let loads = corner_loads(&e.params);
+fn gradeability(e: &Entry, loads: [f64; 4], soil: &Soil) -> f64 {
     let weight: f64 = loads.iter().sum();
     (1..=95)
         .map(|k| {
@@ -351,7 +352,7 @@ fn drawbar_pull_against_slip() {
     let slips: [f64; 9] = [0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8];
     // (The static loads once per car, each car in its own thread: the same on every soil.)
     let all: Vec<Entry> = cars().into_iter().filter(|e| !e.lever).collect();
-    let loads = par_map(&all, |e| corner_loads(&e.params));
+    let loads = par_map(&all, |e| corner_loads(&mut Car::new(e.params.clone())));
     let kinds = [SoilKind::DrySand, SoilKind::SandyLoam, SoilKind::WetSand, SoilKind::Clay, SoilKind::Mud];
     // (Then each soil and car in its own thread: the wheel at 80 % slip, then at each slip.)
     let jobs: Vec<(SoilKind, usize)> = kinds.iter().flat_map(|&k| (0..all.len()).map(move |c| (k, c))).collect();
@@ -408,25 +409,24 @@ fn climb_table_soft_sand_and_mud() {
         .map(|&k| (k.name().to_string(), k.soil(), slopes.iter().position(|s| s.0 == k)))
         .chain([("mud 15 cm on firm ground".to_string(), SoilKind::Mud.soil().with_depth(0.15), None)])
         .collect();
-    // Every run of both tables at once, spread over the cores (the runs are
-    // independent): each slope's soil, car, grade and throttle, then each other flat
-    // soil's car and throttle on grade 0.
+    // Every run of both tables, each car on each soil in its own thread (the runs are
+    // independent; one car, built once, serves all of them): each slope's soil, car,
+    // grade and throttle, then each other flat soil's car and throttle on grade 0.
     let all = cars();
-    let mut jobs: Vec<(Soil, usize, f64, f64)> = Vec::new();
+    let mut jobs: Vec<(Soil, usize, &[f64])> = Vec::new();
     for (kind, _) in &slopes {
-        for c in 0..all.len() {
-            for &g in &grades {
-                jobs.extend(THROTTLES.map(|thr| (kind.soil(), c, g, thr)));
-            }
-        }
+        jobs.extend((0..all.len()).map(|c| (kind.soil(), c, &grades[..])));
     }
     for (_, soil, _) in flats.iter().filter(|f| f.2.is_none()) {
-        for c in 0..all.len() {
-            jobs.extend(THROTTLES.map(|thr| (*soil, c, 0.0, thr)));
-        }
+        jobs.extend((0..all.len()).map(|c| (*soil, c, &[0.0][..])));
     }
-    let done = par_map(&jobs, |&(soil, c, g, thr)| climb_once(&all[c], soil, g, thr));
+    let done = par_map(&jobs, |&(soil, c, grades)| {
+        let mut car = Car::new(all[c].params.clone());
+        grades.iter().flat_map(|&g| THROTTLES.map(|thr| climb_once(&mut car, &all[c], soil, g, thr))).collect::<Vec<_>>()
+    })
+    .concat();
     let mut climbs = done.chunks(THROTTLES.len()).map(climb_best);
+    let loads = par_map(&all, |e| corner_loads(&mut Car::new(e.params.clone())));
     // [slope][car][grade]
     let on_slopes: Vec<Vec<Vec<(f64, f64)>>> = slopes.iter().map(|_| all.iter().map(|_| grades.map(|_| climbs.next().unwrap()).to_vec()).collect()).collect();
 
@@ -434,8 +434,8 @@ fn climb_table_soft_sand_and_mud() {
         let soil = kind.soil();
         println!("{sname}: metres climbed in 10 s from rest (largest underbody force, N)");
         let mut best = Vec::new();
-        for (e, run) in all.iter().zip(runs) {
-            let est = gradeability(e, &soil);
+        for ((e, run), &loads) in all.iter().zip(runs).zip(&loads) {
+            let est = gradeability(e, loads, &soil);
             let mut row = format!("  {:26}", e.name);
             let mut top = None;
             for (&g, &(d, u)) in grades.iter().zip(run) {
@@ -481,8 +481,8 @@ fn a_rut_nearly_holds_a_stopped_car() {
     // suspension's and the tyres' (on sand the car also lands lower, sunk in, with more
     // to give back): the soil's own rebound is checked in `soil`'s unit tests (the dry
     // sand gives back 3 % of the work pressed into it).
-    let held = |e: &Entry, ground: Ground| {
-        let mut car = Car::new(e.params.clone());
+    let held = |car: &mut Car, ground: Ground| {
+        as_built(car);
         car.set_terrain(Arc::new(Patch::everywhere(0.10, ground)));
         let pose = car.chassis_pose();
         let pitch = UnitQuaternion::from_axis_angle(&Vector3::z_axis(), 0.10f64.atan());
@@ -498,8 +498,8 @@ fn a_rut_nearly_holds_a_stopped_car() {
         assert_eq!(car.fault(), None);
         car.cg_position().x - x0
     };
-    let drop = |e: &Entry, ground: Ground| {
-        let mut car = Car::new(e.params.clone());
+    let drop = |car: &mut Car, ground: Ground| {
+        as_built(car);
         car.set_terrain(Arc::new(Patch::everywhere(0.0, ground)));
         let pose = car.chassis_pose();
         car.set_pose(pose.translation.vector + Vector3::new(0.0, 0.15, 0.0), pose.rotation);
@@ -516,20 +516,13 @@ fn a_rut_nearly_holds_a_stopped_car() {
         assert_eq!(car.fault(), None);
         back
     };
-    // (Each car's four runs in their own threads: the runs are independent.)
+    // (Each car in its own thread, built once for its four runs.)
     let all: Vec<Entry> = cars().into_iter().filter(|e| !e.lever).collect();
-    let jobs: Vec<(usize, usize)> = (0..all.len()).flat_map(|c| (0..4).map(move |k| (c, k))).collect();
-    let r = par_map(&jobs, |&(c, k)| {
-        let (e, sand) = (&all[c], Ground::loose(1.0, SoilKind::DrySand.soil()));
-        match k {
-            0 => held(e, sand),
-            1 => held(e, Ground::rigid(1.0)),
-            2 => drop(e, sand),
-            _ => drop(e, Ground::rigid(1.0)),
-        }
+    let r = par_map(&all, |e| {
+        let (mut car, sand) = (Car::new(e.params.clone()), Ground::loose(1.0, SoilKind::DrySand.soil()));
+        [held(&mut car, sand), held(&mut car, Ground::rigid(1.0)), drop(&mut car, sand), drop(&mut car, Ground::rigid(1.0))]
     });
-    for (e, r) in all.iter().zip(r.chunks(4)) {
-        let (sand, asphalt, b_sand, b_asphalt) = (r[0], r[1], r[2], r[3]);
+    for (e, &[sand, asphalt, b_sand, b_asphalt]) in all.iter().zip(&r) {
         println!(
             "{:24}: on a 10 % slope in neutral, 5 s: dry sand {:+.3} m, asphalt {:+.2} m; dropped 15 cm: rose back {:.1} mm on dry sand, {:.1} mm on asphalt",
             e.name,
@@ -634,8 +627,8 @@ fn rigid_ground_is_unchanged() {
             Ground::rigid(0.8)
         }
     }
-    let run = |e: &Entry, t: Arc<dyn Terrain>| {
-        let mut car = Car::new(e.params.clone());
+    let run = |car: &mut Car, e: &Entry, t: Arc<dyn Terrain>| {
+        as_built(car);
         car.set_terrain(t);
         car.set_transfer(e.lever);
         for i in 0..3000 {
@@ -643,11 +636,13 @@ fn rigid_ground_is_unchanged() {
         }
         car.state().map(f64::to_bits)
     };
-    // (Each car's two runs in their own threads: the runs are independent.)
+    // (Each car in its own thread, built once for its two runs.)
     let all = cars();
-    let jobs: Vec<(usize, bool)> = (0..all.len()).flat_map(|c| [(c, false), (c, true)]).collect();
-    let r = par_map(&jobs, |&(c, explicit)| if explicit { run(&all[c], Arc::new(Explicit)) } else { run(&all[c], Arc::new(Plain)) });
-    for (e, r) in all.iter().zip(r.chunks(2)) {
+    let r = par_map(&all, |e| {
+        let mut car = Car::new(e.params.clone());
+        [run(&mut car, e, Arc::new(Plain)), run(&mut car, e, Arc::new(Explicit))]
+    });
+    for (e, r) in all.iter().zip(&r) {
         assert_eq!(r[0], r[1], "{}", e.name);
     }
 }
@@ -710,15 +705,15 @@ fn step_cost_on_and_off_the_road() {
             self.0
         }
     }
-    let run = |e: &Entry, ground: Ground| {
-        let mut car = Car::new(e.params.clone());
+    let run = |car: &mut Car, e: &Entry, ground: Ground| {
+        as_built(car);
         car.set_terrain(Arc::new(Wavy(ground)));
         car.set_transfer(e.lever);
         let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
         for _ in 0..1000 {
             car.step(DT, &c);
         }
-        // (20 s timed when the cost is asserted, 2 s otherwise: printed only.)
+        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
         let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
@@ -729,8 +724,9 @@ fn step_cost_on_and_off_the_road() {
     };
     let mut worst: f64 = 0.0;
     for e in cars() {
-        let on = run(&e, Ground::rigid(1.0));
-        let off = run(&e, Ground::loose(1.0, SoilKind::DrySand.soil()));
+        let mut car = Car::new(e.params.clone());
+        let on = run(&mut car, &e, Ground::rigid(1.0));
+        let off = run(&mut car, &e, Ground::loose(1.0, SoilKind::DrySand.soil()));
         worst = worst.max(off / on);
         println!("step cost {:26}: rigid uneven ground {:.1} µs, dry sand {:.1} µs ({:.2}x)", e.name, on, off, off / on);
     }
@@ -759,10 +755,11 @@ fn spinning_up_in_sand_moves_the_ground_smoothly() {
     let all = cars();
     let onset_of = |e: &Entry| if e.name == "bus" { 30 } else { 0 };
     let runs = par_map(&all, |e| {
-        let loads = corner_loads(&e.params);
+        let mut car = Car::new(e.params.clone());
+        let loads = corner_loads(&mut car);
         let onset = onset_of(e);
         let (mut ds_onset, mut d2_onset) = (0.0f64, 0.0f64);
-        let mut car = Car::new(e.params.clone());
+        as_built(&mut car);
         car.set_terrain(Arc::new(Patch::everywhere(0.0, Ground::loose(1.0, SoilKind::DrySand.soil()))));
         car.set_transfer(e.lever);
         for _ in 0..2000 {

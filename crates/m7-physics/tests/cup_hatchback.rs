@@ -19,8 +19,12 @@ use m7_physics::nalgebra::{Isometry3, Vector3};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls};
 
+mod built;
+mod once;
 mod par;
-use par::par_map;
+use built::as_built;
+use once::once;
+use par::{par_map, par_map_with};
 
 const DT: f64 = 0.001;
 const WB: f64 = ch::WHEELBASE;
@@ -693,8 +697,9 @@ fn race_car_acceleration_and_top_speed() {
 fn braking(trim: Trim) -> (f64, f64, Vec<(f64, Option<usize>)>) {
     let mut best = (f64::INFINITY, 0.0);
     let mut first = Vec::new();
+    let mut car = trim_car(trim);
     for pedal in [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
-        let mut car = trim_car(trim);
+        as_built(&mut car);
         car.shift_neutral();
         car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
@@ -716,7 +721,6 @@ fn braking(trim: Trim) -> (f64, f64, Vec<(f64, Option<usize>)>) {
             best = (d, pedal);
         }
     }
-    let car = trim_car(trim);
     let (p, i) = (car.params(), car.info());
     let share = p.brakes.front_max / (p.brakes.front_max + p.brakes.rear_max);
     let a = (100.0f64 / 3.6).powi(2) / (2.0 * best.0 * 9.81);
@@ -767,8 +771,9 @@ struct Stab {
     dist: f64,
 }
 
-fn stab_stop(params: &CarParams, v_kmh: f64, in_gear: bool, rise: f64) -> Stab {
-    let mut car = Car::new(params.clone());
+/// A stab stop of `car`, put back as built first.
+fn stab_stop(car: &mut Car, v_kmh: f64, in_gear: bool, rise: f64) -> Stab {
+    as_built(car);
     car.set_motion(Vector3::new(40.0 / 3.6, 0.0, 0.0), Vector3::zeros());
     for _ in 1..3 {
         car.step(DT, &Controls { shift_up: true, ..Default::default() });
@@ -779,7 +784,7 @@ fn stab_stop(params: &CarParams, v_kmh: f64, in_gear: bool, rise: f64) -> Stab {
     let mut t = 0.0;
     while car.telemetry().speed < v_kmh / 3.6 && t < 30.0 {
         let mut c = Controls { throttle: 1.0, ..Default::default() };
-        if car.telemetry().rpm > 0.95 * car.params().engine.limiter_rpm && car.gear() < 4 && idle(&car) {
+        if car.telemetry().rpm > 0.95 * car.params().engine.limiter_rpm && car.gear() < 4 && idle(car) {
             c.shift_up = true;
         }
         car.step(DT, &c);
@@ -813,9 +818,10 @@ fn stab_stop(params: &CarParams, v_kmh: f64, in_gear: bool, rise: f64) -> Stab {
 /// The twelve stab stops of the valve rule: from 100 and 80 km/h, in gear and in neutral,
 /// the pedal at once, in 0.05 s (a pad) and in 0.2 s (the keyboard).
 fn stab_set(params: &CarParams, name: &str, print: bool) -> Vec<(String, Stab)> {
-    // (Every stop in its own thread: the stops are independent.)
+    // (The stops side by side, each thread building the car once: the stops are
+    // independent.)
     let jobs: Vec<(f64, bool, f64)> = [100.0, 80.0].into_iter().flat_map(|v| [true, false].into_iter().flat_map(move |g| [0.0, 0.05, 0.2].map(|r| (v, g, r)))).collect();
-    let mut stops = par_map(&jobs, |&(v, in_gear, rise)| stab_stop(params, v, in_gear, rise)).into_iter();
+    let mut stops = par_map_with(&jobs, || Car::new(params.clone()), |car, &(v, in_gear, rise)| stab_stop(car, v, in_gear, rise)).into_iter();
     let mut out = Vec::new();
     for v in [100.0, 80.0] {
         for in_gear in [true, false] {
@@ -882,6 +888,7 @@ fn full_pedal_stops_lock_the_fronts_first() {
 
 // ---- Handling -------------------------------------------------------------------------
 
+#[derive(Clone)]
 struct Sample {
     lat_g: f64,
     steer_less_ack: f64,
@@ -979,12 +986,18 @@ fn constant_radius(mut car: Car, radius: f64) -> (Vec<Sample>, f64, f64) {
     (out, ay_max, fz_in_min)
 }
 
+/// `constant_radius` on 40 m of a car built from `p`. Two tests ask for the race car's
+/// run: it is made once (`once`).
+fn on_40m(p: &CarParams) -> (Vec<Sample>, f64, f64) {
+    once(&format!("constant radius 40 m, {p:?}"), || constant_radius(Car::new(p.clone()), 40.0))
+}
+
 /// Understeer gradient [deg/g], roll [deg/g] and limit [g] on a 40 m radius, printing the
 /// lateral load transfer's front share, the rear compliance steer and the inside rear
 /// wheel's lowest load.
-fn cornering(car: Car, name: &str) -> (f64, f64, f64) {
-    let droop = car.params().rear_coilover.droop_gap;
-    let (pts, ay_max, fz_in_min) = constant_radius(car, 40.0);
+fn cornering(p: &CarParams, name: &str) -> (f64, f64, f64) {
+    let droop = p.rear_coilover.droop_gap;
+    let (pts, ay_max, fz_in_min) = on_40m(p);
     println!("{name}, 40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, rear compliance steer deg (+ out of the turn), loads FL FR RL RR N");
     for p in pts.iter().step_by(200) {
         println!(
@@ -1030,8 +1043,8 @@ fn cornering(car: Car, name: &str) -> (f64, f64, f64) {
 
 #[test]
 fn steady_state_cornering_on_a_constant_radius() {
-    let (k_r, roll_r, ay_r) = cornering(road(), "road car");
-    let (k_c, roll_c, ay_c) = cornering(cup(), "race car");
+    let (k_r, roll_r, ay_r) = cornering(&ch::road_trim(), "road car");
+    let (k_c, roll_c, ay_c) = cornering(&CarParams::cup_hatchback(), "race car");
     // No measured figures for this car. Road car (bands set before the first runs):
     // understeer 1-5 deg/g (front-drive cars of the time), roll 3.5-6.0 deg/g
     // (superminis of the time on their road springs, 4-6 usual, the model without bush
@@ -1126,41 +1139,37 @@ fn lift_run(mut car: Car, thr0: f64, steer: f64, brake: f64, follow: Option<&[(f
 /// lift-off's own effect from the understeering car's turning in as it slows.
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit, _) = constant_radius(cup(), 40.0);
+    let (_, limit, _) = on_40m(&CarParams::cup_hatchback());
     println!("limit on the 40 m circle {limit:.3} g");
-    // (Each fraction's steady state and each lift-off with its reference in its own
-    // thread: the runs are independent.)
+    // (Each lift-off with its reference in its own thread: the runs are independent.
+    // `Car` is not `Clone`: the steady state is driven again for each run, deterministic,
+    // and printed from the first.)
     let fracs = [0.90, 0.95];
     let brakes = [0.0, 0.15];
     let lifts: Vec<(f64, f64)> = fracs.iter().flat_map(|&f| brakes.map(|b| (f, b))).collect();
-    let (steady, lifts) = std::thread::scope(|sc| {
-        let steady = sc.spawn(|| par_map(&fracs, |&frac| steady_on_circle(frac, limit)));
-        let lifts = par_map(&lifts, |&(frac, brake)| {
-            // `Car` is not `Clone`: the steady state is rebuilt for each run (deterministic).
-            let (car, thr0, steer) = steady_on_circle(frac, limit);
-            let lift = lift_run(car, thr0, steer, brake, None);
-            let reference = lift_run(steady_on_circle(frac, limit).0, thr0, steer, 0.0, Some(&lift));
-            (lift, reference)
-        });
-        (steady.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), lifts)
+    let lifts = par_map(&lifts, |&(frac, brake)| {
+        let (car, thr0, steer) = steady_on_circle(frac, limit);
+        let steady = (*car.telemetry(), sideslip(&car), car.gear(), thr0, steer);
+        let lift = lift_run(car, thr0, steer, brake, None);
+        let reference = lift_run(steady_on_circle(frac, limit).0, thr0, steer, 0.0, Some(&lift));
+        (steady, lift, reference)
     });
-    let mut lifts = lifts.into_iter();
+    let mut lifts = lifts.into_iter().peekable();
     let mut res = Vec::new();
-    for (frac, (car, thr0, steer)) in fracs.into_iter().zip(steady) {
-        let tl = *car.telemetry();
-        let (r0, v0, b0) = (tl.yaw_rate, tl.speed, sideslip(&car));
+    for frac in fracs {
+        let (tl, b0, gear, thr0, steer) = lifts.peek().unwrap().0;
+        let (r0, v0) = (tl.yaw_rate, tl.speed);
         let ay = centripetal_g(&tl);
         println!(
-            "steady at {frac:.2}: {:.1} km/h in {}, lateral {ay:.3} g = {:.3} of the limit, yaw rate {r0:+.3} rad/s, sideslip {:+.2} deg, throttle {thr0:.2}, steer {steer:+.3}",
+            "steady at {frac:.2}: {:.1} km/h in {gear}, lateral {ay:.3} g = {:.3} of the limit, yaw rate {r0:+.3} rad/s, sideslip {:+.2} deg, throttle {thr0:.2}, steer {steer:+.3}",
             3.6 * v0,
-            car.gear(),
             ay / limit,
             b0.to_degrees()
         );
         // The steady state is at the fraction asked for within 0.02.
         assert!((ay / limit - frac).abs() < 0.02, "{} vs {frac}", ay / limit);
         for brake in brakes {
-            let (lift, reference) = lifts.next().unwrap();
+            let (_, lift, reference) = lifts.next().unwrap();
             let mut excess: f64 = 0.0;
             let mut beta: f64 = 0.0;
             let mut beta_ref: f64 = 0.0;
@@ -1404,7 +1413,8 @@ fn energy_is_conserved_with_the_twist_beam() {
 fn step_cost_against_the_other_cars() {
     let run = |mut car: Car| {
         let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        let n = 20_000;
+        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
+        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
         let t0 = std::time::Instant::now();
         for _ in 0..n {
             car.step(DT, &c);

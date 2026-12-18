@@ -18,8 +18,10 @@ use m7_physics::cars::cup_hatchback as cup;
 use m7_physics::driveline::handbrake_hw as hw;
 use m7_physics::{Car, CarParams, Controls};
 
+mod built;
 mod par;
-use par::par_map;
+use built::as_built;
+use par::{par_map, par_map_with};
 
 const DT: f64 = 0.001;
 /// How long the lever is held [s].
@@ -75,11 +77,12 @@ fn run_up(car: &mut Car, kmh: f64) {
 
 /// Up to `kmh`, then the handbrake alone, full in 0.1 s, held for `HOLD`: feet off the
 /// pedals (the car's own clutch control lets go as the engine slows) or the clutch pedal
-/// down; the hand wheel straight or turned to `steer` of its lock in 0.2 s.
-fn pull(p: &CarParams, transfer: bool, kmh: f64, clutch: f64, steer: f64) -> Pull {
-    let mut car = Car::new(p.clone());
+/// down; the hand wheel straight or turned to `steer` of its lock in 0.2 s. `car` is put
+/// back as built first.
+fn pull(car: &mut Car, transfer: bool, kmh: f64, clutch: f64, steer: f64) -> Pull {
+    as_built(car);
     car.set_transfer(transfer);
-    run_up(&mut car, kmh);
+    run_up(car, kmh);
     let mut out = Pull {
         kmh: car.telemetry().speed * 3.6,
         gear: car.gear(),
@@ -194,15 +197,18 @@ fn check(name: &str, p: &CarParams, speeds: &[f64], b: &Bands) {
     let need = lock_torque_at_rest(p);
     let hb = p.brakes.handbrake_max;
     println!("{name}: handbrake {hb:.0} Nm per rear wheel; a rear wheel at its rest load holds off {:.0} / {:.0} Nm (the handbrake is {:.2} of the larger)", need[0], need[1], hb / need[0].max(need[1]));
-    // (Every pull in its own thread, the turn's too: the runs are independent.)
+    // (The pulls side by side, the turn's too: the runs are independent. Each thread
+    // builds the car once.)
     let mut jobs: Vec<(f64, f64, f64)> = speeds
         .iter()
         .flat_map(|&kmh| [0.0, 1.0].map(|c| (kmh, c, 0.0)))
         .collect();
     jobs.push((60.0, 0.0, 0.3));
-    let mut pulls = par_map(&jobs, |&(kmh, clutch, steer)| {
-        pull(p, false, kmh, clutch, steer)
-    })
+    let mut pulls = par_map_with(
+        &jobs,
+        || Car::new(p.clone()),
+        |car, &(kmh, clutch, steer)| pull(car, false, kmh, clutch, steer),
+    )
     .into_iter();
     for &kmh in speeds {
         for clutch in [0.0, 1.0] {
@@ -516,11 +522,12 @@ fn a_tenth_weaker_linkage_reported() {
         p.brakes.handbrake_max *= 0.9;
         (name, p, [60.0, 100.0f64.min(top), top])
     });
-    // (Every pull in its own thread: the runs are independent.)
-    let jobs: Vec<(usize, f64)> = (0..cars.len())
-        .flat_map(|c| cars[c].2.map(|kmh| (c, kmh)))
-        .collect();
-    let mut pulls = par_map(&jobs, |&(c, kmh)| pull(&cars[c].1, false, kmh, 0.0, 0.0)).into_iter();
+    // (Each car in its own thread, built once for its pulls.)
+    let pulls = par_map(&cars, |(_, p, speeds)| {
+        let mut car = Car::new(p.clone());
+        speeds.map(|kmh| pull(&mut car, false, kmh, 0.0, 0.0))
+    });
+    let mut pulls = pulls.into_iter().flatten();
     for (name, p, speeds) in &cars {
         for kmh in speeds {
             let r = pulls.next().unwrap();
@@ -530,7 +537,7 @@ fn a_tenth_weaker_linkage_reported() {
     }
     let mut p = CarParams::cup_hatchback();
     p.brakes.handbrake_max *= 0.9;
-    let r = pull(&p, false, 60.0, 0.0, 0.3);
+    let r = pull(&mut Car::new(p.clone()), false, 60.0, 0.0, 0.3);
     println!("cup hatchback (race) at 0.9 of its handbrake ({:.0} Nm), the turn at 60 km/h: rears stopped after {:?} s, held {:?}, heading {:.0} deg", p.brakes.handbrake_max, r.t_lock, r.held, r.yaw_deg);
 }
 
@@ -547,7 +554,7 @@ fn cup_hatchback_race_trim_with_the_production_lever_does_not_lock_the_outside_r
         "{}",
         p.brakes.handbrake_max
     );
-    let r = pull(&p, false, 60.0, 0.0, 0.3);
+    let r = pull(&mut Car::new(p.clone()), false, 60.0, 0.0, 0.3);
     println!(
         "cup hatchback (race) with the production lever, {:.0} Nm: {r:?}",
         p.brakes.handbrake_max
