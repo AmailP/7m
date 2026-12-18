@@ -13,14 +13,15 @@
   whose first line is neither a JSON object nor an HTTP request, and its JSON-lines
   channel answers this computer only: before, a web page in a browser on the same
   computer could have sent setup commands to a game started with `--control`.
-- A second real-road scene in the making, not in the scene pack yet: `busa`, the plain
+- A second real-road scene in the making, in the scene pack and every package: `busa`, the plain
   at the head of Lake Garda. The SS45bis round Riva del Garda and Arco (10.1 km) and the
   streets of Riva's centre, from the Province of Trento's lidar and OpenStreetMap; the
-  car starts in Viale Giancarlo Maroni by the lake. The lake road from Riva to Torbole
+  car starts in Viale Giancarlo Maroni by the lake (on Windows, "Play - Busa, Riva to
+  Arco"). The lake road from Riva to Torbole
   (the SS240, 4 km along the shore, two tunnels under Monte Brione, the Sarca bridge) is
   drivable too, and so are the road from Torbole up to Nago and the one from Nago to Arco:
-  a round trip of about 17 km. `7m --scene busa` once it is baked
-  (`m7-bake --scene busa`, see docs/real-roads.md).
+  a round trip of about 17 km. `7m --scene busa`, or G. Scene pack 3 carries it and a
+  new bake of the coast road (format v8, signs off the carriageway) from the same commit.
   For it the baker reads lidar tiles in the ESRI ASCII grid format, and a scene can skip
   stray road-number tags, take a circle as a drivable area and start on a side street.
   The credits on the help card and in `SCENE-LICENCE.md` name the Autonomous Province of

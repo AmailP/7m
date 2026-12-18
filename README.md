@@ -28,8 +28,9 @@ moves the hour.
 ## Download and first run
 
 Version 0.2.1 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
-64-bit Windows. Every package includes the Castel di Tusa to Cefalù road scene (credits
-and licence: `SCENE-LICENCE.md`).
+64-bit Windows. Every package includes two road scenes, Castel di Tusa to Cefalù and,
+still in the making, the Busa between Riva del Garda and Arco on Lake Garda (credits and
+licence: `SCENE-LICENCE.md`).
 
 ### macOS
 

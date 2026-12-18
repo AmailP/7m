@@ -4,6 +4,7 @@
 START
   Unzip the whole folder first (right click the zip, "Extract All").
   Double click "Play - Castel di Tusa to Cefalu" for the real coast road,
+  "Play - Busa, Riva to Arco" for the roads at the head of Lake Garda,
   or "Play - Parking lot" for the practice lot.
 
   Windows may say "Windows protected your PC" because the game is not

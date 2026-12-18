@@ -9,8 +9,9 @@ of Sicily:
   Viadotto Tusa, Ponte Pollina and Ponte Arancio. You start at Castel di Tusa in the
   right-hand lane facing west (towards Cefalù).
 
-A second scene is in the making and not in the scene pack yet: `busa`, the plain at the
-head of Lake Garda between Riva del Garda and Arco (see [The Busa](#the-busa-in-the-making)).
+A second scene, still in the making, is in the scene pack and the packages too: `busa`,
+the plain at the head of Lake Garda between Riva del Garda and Arco (see
+[The Busa](#the-busa-in-the-making)).
 
 It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
 (about 69 MB); the game only ever reads that file. Start with
@@ -304,10 +305,11 @@ and the tyres feel paint only where it is drawn; the grass gore between divergin
 edged by the asphalt.
 
 The baked scenes and the raw data are kept out of the repository (`/data/` and
-`/assets/scenes/` are git-ignored). The baked `tusa-cefalu` scene is published as a
-"scene pack" on the project's GitHub releases page and is inside every release package;
+`/assets/scenes/` are git-ignored). The baked scenes (`tusa-cefalu` and `busa`, both
+baked from the same commit) are published as a "scene pack" on the project's GitHub
+releases page and are inside every release package;
 `packaging/scenes.txt` names the pack and its SHA-256 sums, and `scripts/fetch-scenes.sh`
-downloads it into `assets/scenes/` (it never overwrites a scene you baked yourself). The
+downloads them into `assets/scenes/` (it never overwrites a scene you baked yourself). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
@@ -324,8 +326,8 @@ Torbole to the roundabout where the east shore road leaves it, 4.0 km. From ther
 SS240 goes on up the ramp above the lake (Pontera nuova) to the roundabout at Nago, 2.1 km,
 and the SS240dir runs from that roundabout north to Arco, 4.9 km, where it meets the
 bypass: a round trip Riva, Torbole, Nago, Arco, Riva of about 17 km. The car starts in Viale Giancarlo Maroni in Riva, by the sailing
-club on the lake shore, facing north. `7m --scene busa` starts there once the scene is
-baked; it is not in the scene pack or the packages.
+club on the lake shore, facing north. `7m --scene busa` starts there; the scene is in the
+scene pack and in every release package.
 
 **Data** (`data/busa/`, 9 x 9 km, ETRS89 / UTM 32N, origin at 45.885 N, 10.842 E):
 
