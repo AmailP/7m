@@ -919,7 +919,8 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
-A second road scene, still in the making, comes with every package: the Busa, the plain
+A second road scene, still in the making, comes with every package from the next release
+(after 0.2.1) and with a build from source: the Busa, the plain
 at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes

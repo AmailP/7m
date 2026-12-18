@@ -14,7 +14,7 @@ the plain at the head of Lake Garda between Riva del Garda and Arco (see
 [The Busa](#the-busa-in-the-making)).
 
 It is built from map data by a baker into one file, `assets/scenes/tusa-cefalu.m7scene`
-(about 69 MB); the game only ever reads that file. Start with
+(about 70 MB); the game only ever reads that file. Start with
 `7m --scene tusa-cefalu`, or press N in the game to switch between the parking lot and
 the road. `--at STATION|TOWN` starts at a station (metres along the route) or at a
 place name (prefix, e.g. `--at Finale`), facing west. On a road scene the HUD's top right
