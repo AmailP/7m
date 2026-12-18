@@ -2986,14 +2986,13 @@ impl SceneTerrain {
 
     /// The surface kind under a wheel at (x, z) on the level a point at height `y` belongs
     /// to (`level_height`), and the road hit if it is on a road's formation: where the
-    /// ground set stands over the model's level (the railway's bed), ballast. Every part of
-    /// the bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
-    /// apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm). Where the
-    /// bed is held level with a crossing road it is the road's surface.
+    /// ground set stands over the model's level, the surface of the set's part there
+    /// (`ground::Part::surface`: ballast on the railway's bed). Where the bed is held level
+    /// with a crossing road it is the road's surface.
     pub fn surface_near(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
-        if let Some((g, _)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+        if let Some((g, part)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
             if g > self.level_height_model(x, z, y) {
-                return (Surface::Ground(Cover::Ballast), None);
+                return (part.surface(), None);
             }
         }
         self.surface_near_model(x, z, y)

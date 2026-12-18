@@ -44,8 +44,8 @@
 //! sleepers keep their pitch along the whole line (they restarted at each 2 m segment),
 //! and a line's ends close with a ramp.
 
-use crate::format::{scenery, Scene};
-use crate::terrain::SceneTerrain;
+use crate::format::{scenery, Cover, Scene};
+use crate::terrain::{SceneTerrain, Surface};
 use std::sync::OnceLock;
 
 /// Size of a chunk [m] (the game streams its picture in the same squares).
@@ -70,6 +70,27 @@ pub enum Part {
     Bank,
     Sleeper,
     Rail,
+}
+
+impl Part {
+    /// The surface a wheel on this part grips on. Every part of the bed takes the
+    /// ballast's grip: rail steel and concrete sleepers are not modelled apart (flagged; a
+    /// rail's head is 8 cm of a tyre's width, a sleeper 26 cm).
+    pub fn surface(self) -> Surface {
+        match self {
+            Part::Ballast | Part::Bank | Part::Sleeper | Part::Rail => {
+                Surface::Ground(Cover::Ballast)
+            }
+        }
+    }
+}
+
+/// Where a triangle of the set comes from: what `GroundSets` builds a chunk from, kind by
+/// kind, in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Src {
+    /// Segment `seg` of railway line `line`: its bed (`GroundSets::segment_tris`).
+    Bed { line: u32, seg: u32 },
 }
 
 /// One ground triangle (world coordinates). All of them face upwards (a face is a steep
@@ -748,8 +769,8 @@ pub struct GroundSets {
     nx: usize,
     nz: usize,
     slots: Vec<OnceLock<Option<Box<GroundChunk>>>>,
-    /// Per slot: the (line, segment) pairs whose bed reaches it.
-    segs: Vec<Vec<(u32, u32)>>,
+    /// Per slot: the sources whose triangles reach it, kind by kind (`Src`).
+    segs: Vec<Vec<Src>>,
     /// The coarse map, made from the segments alone (before any chunk is built): one bit
     /// per 8 m block over the slots' grid (row-major, z rows of `nx * NB` blocks), set
     /// where a 1 m cell of it is marked; per set bit, in order, the block's 64 cells as a
@@ -850,7 +871,7 @@ impl GroundSets {
         }
         let (k0, k1) = (key_of(ext[0], ext[2]), key_of(ext[1], ext[3]));
         let (nx, nz) = ((k1.0 - k0.0 + 1) as usize, (k1.1 - k0.1 + 1) as usize);
-        let mut segs: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nx * nz];
+        let mut segs: Vec<Vec<Src>> = vec![Vec::new(); nx * nz];
         // (per block of the grid, its cells' mask, while it is made)
         let row = nx * NB;
         let mut mask = vec![0u64; row * nz * NB];
@@ -863,7 +884,10 @@ impl GroundSets {
                 for kz in lo.1..=hi.1 {
                     for kx in lo.0..=hi.0 {
                         let c = (kz - k0.1) as usize * nx + (kx - k0.0) as usize;
-                        segs[c].push((li as u32, si as u32));
+                        segs[c].push(Src::Bed {
+                            line: li as u32,
+                            seg: si as u32,
+                        });
                     }
                 }
                 // (its cells: centre within REACH of the segment, plus half a cell's
@@ -1200,11 +1224,17 @@ impl GroundSets {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut tris = Vec::new();
         let mut buf = Vec::new();
-        for &(li, si) in &self.segs[c] {
+        for &src in &self.segs[c] {
             buf.clear();
-            self.segment_tris(t, li as usize, si as usize, &mut buf);
-            let a = self.lines[li as usize].pts[si as usize];
-            let own = key_of(a[0], a[2]) == key;
+            let a = match src {
+                Src::Bed { line, seg } => {
+                    self.segment_tris(t, line as usize, seg as usize, &mut buf);
+                    let a = self.lines[line as usize].pts[seg as usize];
+                    [a[0], a[2]]
+                }
+            };
+            // (drawn from the chunk its source starts in)
+            let own = key_of(a[0], a[1]) == key;
             tris.extend(buf.iter().map(|&(p, part)| GroundTri { p, part, own }));
         }
         Some(Box::new(GroundChunk::new(x0, z0, tris)))
