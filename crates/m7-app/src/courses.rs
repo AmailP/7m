@@ -122,31 +122,8 @@ pub const PARK_ANGLE: f64 = 20.0 * std::f64::consts::PI / 180.0;
 /// 1000 m/s for the longest physics catch-up of a frame, `sim::MAX_CATCH_UP` 0.05 s.)
 pub const JUMP: f64 = 50.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Place {
-    Circuit,
-    Yard,
-    /// The coast road's timed run (`road_course`).
-    Coast,
-}
-
-impl Place {
-    pub fn key(self) -> &'static str {
-        match self {
-            Place::Circuit => "circuit",
-            Place::Yard => "yard",
-            Place::Coast => "coast",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Place::Circuit => "SCRUB LOOP",
-            Place::Yard => "TEST YARD",
-            Place::Coast => "LAMPARE - CEFALÙ",
-        }
-    }
-}
+/// The places with a timed run, each described once (`challenges`).
+pub use crate::challenges::Place;
 
 /// What the run sees of the car after a physics step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -423,11 +400,7 @@ impl Course {
 
     /// The place's ground (none on the coast road: a scene's, with no safe spots).
     pub fn area(&self) -> Option<&'static Area> {
-        match self.place {
-            Place::Circuit => Some(&Circuit::shared().area),
-            Place::Yard => Some(&TestYard::shared().area),
-            Place::Coast => None,
-        }
+        self.place.def().lot.as_ref().map(|c| (c.area)())
     }
 
     /// Whether a spot tagged `tag` lies behind the run waiting at step `step` (not past
@@ -730,13 +703,19 @@ fn nearest(pts: &[[f64; 2]], q: [f64; 2]) -> usize {
         .unwrap_or(0)
 }
 
-/// Both courses, with their cones' places in the lot's cone list (the yard's right after
-/// the lot's own, the circuit has none: `Layout::parking_lot`).
+/// The lot's challenges' courses (`challenges::Place::lot`, in the table's order), with
+/// their cones' places in the lot's cone list: after the lot's own, each challenge's
+/// after the one's before it (`Layout::parking_lot`; the circuit has none, the yard's
+/// come right after the lot's).
 pub fn courses(lot_cones: usize) -> Vec<Course> {
-    vec![
-        Course::circuit(Circuit::shared(), lot_cones),
-        Course::yard(TestYard::shared(), lot_cones),
-    ]
+    let mut at = lot_cones;
+    Place::lot()
+        .map(|(_, c)| {
+            let course = (c.course)(at);
+            at += course.cones.len();
+            course
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

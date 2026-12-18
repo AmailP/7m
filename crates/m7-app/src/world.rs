@@ -323,37 +323,39 @@ struct ConeVis(usize);
 #[derive(Resource)]
 struct ConeLook {
     solid: Handle<StandardMaterial>,
-    /// The loop's and the yard's fading material.
-    fading: [Handle<StandardMaterial>; 2],
-    /// Where the loop's cones begin in the sim's list (after the lot's), and the yard's.
-    first: [usize; 2],
+    /// Each challenge's fading material (`challenges::Place::lot`'s order).
+    fading: Vec<Handle<StandardMaterial>>,
+    /// Where each challenge's cones begin in the sim's list (after the lot's).
+    first: Vec<usize>,
     /// One past the last cone.
     end: usize,
 }
 
 impl ConeLook {
-    /// Where the loop's and the yard's cones begin in the sim's list: the courses' own
-    /// offsets (`courses::courses`, which places them after the lot's), in `update_cones`'
-    /// order of places.
-    fn first(lot_cones: usize) -> [usize; 2] {
+    /// Where each challenge's cones begin in the sim's list: the courses' own offsets
+    /// (`courses::courses`, which places them after the lot's), in the order of the lot's
+    /// challenges (`challenges::Place::lot`).
+    fn first(lot_cones: usize) -> Vec<usize> {
         let cs = crate::courses::courses(lot_cones);
-        [crate::courses::Place::Circuit, crate::courses::Place::Yard].map(|p| {
-            cs.iter()
-                .find(|c| c.place == p)
-                .expect("a course for each place")
-                .cone_offset
-        })
+        crate::challenges::Place::lot()
+            .map(|(p, _)| {
+                cs.iter()
+                    .find(|c| c.place == p)
+                    .expect("a course for each place")
+                    .cone_offset
+            })
+            .collect()
     }
 
-    /// A challenge cone's place (0 the loop, 1 the yard) and how far along its place's
-    /// list it is (0..1); `None` for a lot cone.
+    /// A challenge cone's place (its index among the lot's challenges: 0 the loop, 1 the
+    /// yard) and how far along its place's list it is (0..1); `None` for a lot cone. (A
+    /// place with no cones has an empty range: its cones' index is the next's.)
     fn place(&self, i: usize) -> Option<(usize, f32)> {
-        let k = match i {
-            i if i < self.first[0] => return None,
-            i if i < self.first[1] => 0,
-            _ => 1,
-        };
-        let (a, b) = (self.first[k], if k == 0 { self.first[1] } else { self.end });
+        let k = self.first.iter().rposition(|&f| f <= i)?;
+        let (a, b) = (
+            self.first[k],
+            self.first.get(k + 1).copied().unwrap_or(self.end),
+        );
         Some((k, (i - a) as f32 / (b - a).max(2).saturating_sub(1) as f32))
     }
 }
@@ -1353,14 +1355,16 @@ fn spawn_lot(
     });
     let look = ConeLook {
         solid: cone_mat.clone(),
-        fading: [(); 2].map(|_| {
-            materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                perceptual_roughness: 0.5,
-                alpha_mode: AlphaMode::Blend,
-                ..default()
+        fading: crate::challenges::Place::lot()
+            .map(|_| {
+                materials.add(StandardMaterial {
+                    base_color: Color::WHITE,
+                    perceptual_roughness: 0.5,
+                    alpha_mode: AlphaMode::Blend,
+                    ..default()
+                })
             })
-        }),
+            .collect(),
         first: ConeLook::first(layout.lot_cones),
         end: sim.cones.len(),
     };
@@ -1392,25 +1396,12 @@ fn spawn_lot(
         unlit: true,
         ..default()
     });
-    let yard_box = test_yard::TestYard::shared().start_box;
-    for (place, sb, side, turn) in [
-        // (The loop's board on the land beyond the home straight's east windrow (its
-        // verge and base, and a metre more), turned half way towards the gate the cars
-        // come in by, on the box's other side; the yard's between its box and its east
-        // edge, facing the gate.)
-        (
-            crate::courses::Place::Circuit,
-            circuit::START_BOX,
-            circuit::START[0] + circuit::WIDE + circuit::ROW_VERGE + circuit::ROW_W + 1.0,
-            std::f32::consts::FRAC_PI_4,
-        ),
-        (
-            crate::courses::Place::Yard,
-            yard_box,
-            yard_box[1] + 1.2,
-            0.0,
-        ),
-    ] {
+    // (Each challenge's box is its course's, its board where its entry puts it:
+    // `challenges::Challenge::board`.)
+    let courses = crate::courses::courses(sim.layout.lot_cones);
+    for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
+        let sb = course.start_box;
+        let (side, turn) = (ch.board)(sb);
         let on = |x: f64, z: f64| Vec3::new(x as f32, sim.terrain.height(x, z) as f32, z as f32);
         let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
         commands.spawn((
@@ -1547,13 +1538,13 @@ fn update_cones(
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
-    use crate::courses::Place;
     let Some(look) = look else {
         return;
     };
     // Each place's cones: not there, coming or going (see-through, by so much), or out.
-    let fades = [Place::Circuit, Place::Yard]
-        .map(|p| crate::course_run::cones_out(&runs, p).map(|f| f as f32));
+    let fades: Vec<Option<f32>> = crate::challenges::Place::lot()
+        .map(|(p, _)| crate::course_run::cones_out(&runs, p).map(|f| f as f32))
+        .collect();
     for (k, f) in fades.iter().enumerate() {
         let Some(f) = f.filter(|f| *f < 1.0) else {
             continue;
@@ -1613,13 +1604,13 @@ fn update_start_marks(
         &mut Visibility,
         &MeshMaterial3d<StandardMaterial>,
     )>,
-    // Per place (the loop, the yard): how much shows and how far the light is lifted,
-    // both eased (0..1).
-    mut eased: Local<[[f32; 2]; 2]>,
+    // Per challenge (`challenges::Place::lot`'s order: the loop, the yard): how much
+    // shows and how far the light is lifted, both eased (0..1).
+    mut eased: Local<Vec<[f32; 2]>>,
 ) {
-    use crate::courses::Place;
     let dt = time.delta_secs();
-    for (k, place) in [Place::Circuit, Place::Yard].into_iter().enumerate() {
+    eased.resize(crate::challenges::Place::lot().count(), [0.0; 2]);
+    for (k, (place, _)) in crate::challenges::Place::lot().enumerate() {
         let (level, pulse) = crate::course_run::start_marker(&runs, place);
         let want = [level as f32, if pulse { 1.0 } else { 0.0 }];
         for (e, w) in eased[k].iter_mut().zip(want) {
@@ -1630,7 +1621,9 @@ fn update_start_marks(
     // The pulse: a slow breath, 0.8 Hz, a quarter of the light's density either way.
     let breath = (time.elapsed_secs() * 0.8 * std::f32::consts::TAU).sin();
     for (mark, mut t, mut vis, mat) in &mut q {
-        let [level, lifted] = eased[if mark.place == Place::Circuit { 0 } else { 1 }];
+        let Some([level, lifted]) = mark.place.lot_index().map(|k| eased[k]) else {
+            continue;
+        };
         let v = if level > 0.003 {
             Visibility::Inherited
         } else {
@@ -1735,8 +1728,8 @@ mod tests {
         // The places of the cones in the list: the lot's none, then the loop's, the yard's.
         let look = ConeLook {
             solid: Handle::default(),
-            fading: [Handle::default(), Handle::default()],
-            first: [10, 14],
+            fading: vec![Handle::default(), Handle::default()],
+            first: vec![10, 14],
             end: 20,
         };
         assert_eq!(look.place(0), None);

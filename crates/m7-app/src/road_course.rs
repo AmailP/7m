@@ -31,6 +31,19 @@ use m7_scene::SceneTerrain;
 /// The scene the course is on.
 pub const SCENE_KEY: &str = "tusa-cefalu";
 
+/// The coast road's run in the table of timed places (`challenges`): one way, on its
+/// scene, its course built when the scene loads (`course`); no challenge of the lot.
+/// (It has no cards: its finish is a line of its readout; the record word and what is
+/// missed are a card's.)
+pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
+    key: "coast",
+    label: "LAMPARE - CEFALÙ",
+    record_word: "COAST",
+    missed: ["SPLIT", "SPLITS"],
+    armed: "go when ready",
+    lot: None,
+};
+
 /// How a course point is found in the scene.
 #[derive(Clone, Copy, Debug)]
 pub enum Find {

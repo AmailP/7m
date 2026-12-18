@@ -267,26 +267,15 @@ impl CardLine {
     }
 }
 
-/// The place's record word on its cards.
+/// The place's record word on its cards (`PlaceDef::record_word`).
 fn record_word(place: Place) -> &'static str {
-    match place {
-        Place::Yard => "YARD",
-        Place::Circuit => "LOOP",
-        // (The coast road has no cards: its finish is a line of its readout.)
-        Place::Coast => "COAST",
-    }
+    place.def().record_word
 }
 
-/// What is missed whole at a place: "CHALLENGE(S)" in the yard, "STATION(S)" on the loop.
+/// What is missed whole at a place (`PlaceDef::missed`): "CHALLENGE(S)" in the yard,
+/// "STATION(S)" on the loop.
 fn missed_word(place: Place, n: u32) -> String {
-    let w = match (place, n) {
-        (Place::Yard, 1) => "CHALLENGE",
-        (Place::Yard, _) => "CHALLENGES",
-        (Place::Circuit, 1) => "STATION",
-        (Place::Circuit, _) => "STATIONS",
-        (Place::Coast, 1) => "SPLIT",
-        (Place::Coast, _) => "SPLITS",
-    };
+    let w = place.def().missed[usize::from(n != 1)];
     format!("NO TIME: {n} {w} MISSED")
 }
 
@@ -396,8 +385,8 @@ pub fn lap_tag(v: &Verdict, visit_best_before: Option<f64>, total: f64) -> LapTa
     }
 }
 
-/// The card shown for a few seconds after a lap on the loop.
-pub fn lap_card(lap: &Lap, tag: LapTag) -> Vec<CardLine> {
+/// The card shown for a few seconds after a lap of a place that laps (the loop).
+pub fn lap_card(place: Place, lap: &Lap, tag: LapTag) -> Vec<CardLine> {
     let mut head = CardLine::new(Style::Head, format!("LAP {}", lap.n));
     if lap.timed() {
         head = head.with(Value::Clock(lap.total()));
@@ -422,13 +411,14 @@ pub fn lap_card(lap: &Lap, tag: LapTag) -> Vec<CardLine> {
     };
     match tag {
         LapTag::None => {}
-        LapTag::NoTime { skipped } => c.push(CardLine::new(
-            Style::Verdict,
-            missed_word(Place::Circuit, skipped),
-        )),
+        LapTag::NoTime { skipped } => {
+            c.push(CardLine::new(Style::Verdict, missed_word(place, skipped)))
+        }
         LapTag::VisitBest { gain } => c.push(gained("BEST LAP", Some(gain))),
         LapTag::CarBest { gain } => c.push(gained("NEW BEST", gain)),
-        LapTag::Record { gain } => c.push(gained("NEW LOOP RECORD", gain)),
+        LapTag::Record { gain } => {
+            c.push(gained(&format!("NEW {} RECORD", record_word(place)), gain))
+        }
     }
     c
 }
@@ -900,7 +890,7 @@ mod tests {
             skipped: 0,
             splits: vec![],
         };
-        let card = lap_card(&lap, LapTag::VisitBest { gain: 0.4 });
+        let card = lap_card(Place::Circuit, &lap, LapTag::VisitBest { gain: 0.4 });
         assert_eq!(
             texts(&card),
             vec![
@@ -917,18 +907,18 @@ mod tests {
             counts: Counts::default(),
             ..lap.clone()
         };
-        let card = lap_card(&clean, LapTag::Record { gain: None });
+        let card = lap_card(Place::Circuit, &clean, LapTag::Record { gain: None });
         assert_eq!(card[1].left, "driving 0:59.2");
         assert_eq!(
             texts(&card)[2],
             ("NEW LOOP RECORD".to_string(), "".to_string())
         );
-        let card = lap_card(&clean, LapTag::CarBest { gain: Some(1.5) });
+        let card = lap_card(Place::Circuit, &clean, LapTag::CarBest { gain: Some(1.5) });
         assert_eq!(
             texts(&card)[2],
             ("NEW BEST".to_string(), "−1.5 s".to_string())
         );
-        let card = lap_card(&clean, LapTag::None);
+        let card = lap_card(Place::Circuit, &clean, LapTag::None);
         assert_eq!(card.len(), 2);
         // Every kind: the clock line's words and the seconds together, short enough
         // for the card to sit beside the readout (`run_hud::top_places`).
@@ -941,20 +931,20 @@ mod tests {
             },
             ..lap.clone()
         };
-        let card = lap_card(&all, LapTag::None);
+        let card = lap_card(Place::Circuit, &all, LapTag::None);
         assert_eq!(
             card[1].left,
             "driving 0:59.2 · cones 2 · gates 1 · over 1 +17 s"
         );
         // A missed station: no time.
         let skipped = crate::laps::Lap { skipped: 1, ..lap };
-        let card = lap_card(&skipped, LapTag::NoTime { skipped: 1 });
+        let card = lap_card(Place::Circuit, &skipped, LapTag::NoTime { skipped: 1 });
         assert_eq!(card[0].left, "LAP 4");
         assert_eq!(card[0].value, None);
         assert_eq!(card.last().unwrap().left, "NO TIME: 1 STATION MISSED");
         assert!(is_no_time(card.last().unwrap()));
         assert!(!is_no_time(&card[0]));
-        let best = lap_card(&clean, LapTag::VisitBest { gain: 0.4 });
+        let best = lap_card(Place::Circuit, &clean, LapTag::VisitBest { gain: 0.4 });
         assert!(best.iter().all(|l| !is_no_time(l)));
     }
 
