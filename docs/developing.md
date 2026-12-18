@@ -32,7 +32,9 @@ Packages:
 - `scripts/package-windows.sh`: makes `dist/7m-<version>-windows-x86_64.zip`. On Windows
   (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
   (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
-  cannot be run or tested there.
+  cannot be run or tested there. Every Windows build of the game needs a resource compiler
+  for the icon in `7m.exe`: the Windows SDK's `rc.exe` (installed with the MSVC build
+  tools) or MinGW's `x86_64-w64-mingw32-windres`.
 - `scripts/package-ios.sh [device|sim]`: an iOS build, not yet a release package. Makes
   `dist/ios/7m.app` for a device (`aarch64-apple-ios`) or `dist/ios-sim/7m.app` for the
   simulator, from the plain `7m` binary without an Xcode project. Needs macOS with Xcode
@@ -80,8 +82,21 @@ Packages:
   A third job of a few seconds, `build, test, self-test, web check`, passes only when
   both passed: it is the one check main's rule requires, so the two jobs can be split
   or renamed without touching the rule. It is billed as one more minute.
-- The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
-  assets/icon-1024.png 1024`.
+- The app icon is a drawing, `packaging/icon/icon.svg` (and `icon-fullbleed.svg`, the
+  same without the rounded corners), exported to `assets/`: `icon-1024.png` and
+  `icon-256.png`, `7m.icns` (macOS), `7m.ico` (Windows) and `icon-fullbleed-1024.png`
+  (iOS, which rounds the corners itself and wants an opaque square). Where each platform
+  shows it:
+  - macOS: `7m.icns` in the app bundle (`CFBundleIconFile`), in Finder and in the Dock
+    while the game runs; the game sets no icon of its own there.
+  - Linux: `icon-256.png` as the AppDir's icon and in `usr/share/icons/hicolor`, named by
+    `packaging/linux/7m.desktop`. While the game runs, X11 shows the window icon the game
+    sets from `icon-256.png`; Wayland finds the launcher by the window's app id, `7m`
+    (Bevy's `Window::name`), which the desktop file names as `StartupWMClass=7m`.
+  - Windows: `7m.ico` is built into `7m.exe` as a resource by `crates/m7-app/build.rs`
+    (`winresource`; Windows targets only), so Explorer and shortcuts show it; while the
+    game runs it sets the title bar's and the taskbar's icon from `icon-256.png`.
+  - iOS: PNGs scaled from `icon-fullbleed-1024.png` by `scripts/package-ios.sh`.
 
 ## Workspace and tools
 

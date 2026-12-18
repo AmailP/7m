@@ -4,7 +4,7 @@
 #
 #   scripts/package-macos.sh            build, bundle, sign, make the dmg
 #
-# Needs: Rust (cargo), Xcode command line tools (sips, iconutil, codesign, hdiutil).
+# Needs: Rust (cargo), Xcode command line tools (codesign, hdiutil).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,25 +26,12 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~ --remap-path-prefix
 cargo build --release --locked -p m7-app -p m7-mcp
 BIN="$CARGO_TARGET_DIR/release"
 
-echo "== icon"
-if [ ! -f assets/icon-1024.png ]; then
-  cargo run -q --release --locked -p m7-app --example make_icon -- assets/icon-1024.png 1024
-fi
-ICONSET=$(mktemp -d)/7m.iconset
-mkdir -p "$ICONSET"
-for s in 16 32 128 256 512; do
-  sips -z "$s" "$s" assets/icon-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-  d=$((s * 2))
-  sips -z "$d" "$d" assets/icon-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o assets/7m.icns
-rm -rf "$(dirname "$ICONSET")"
-
 echo "== bundle"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/7m" "$APP/Contents/MacOS/7m"
 cp "$BIN/m7-mcp" "$APP/Contents/MacOS/m7-mcp"
+# The icon (CFBundleIconFile below): Finder shows it, and the Dock while the game runs.
 cp assets/7m.icns "$APP/Contents/Resources/7m.icns"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$APP/Contents/Resources/"
 # The scene pack (packaging/scenes.txt), read by the game from Resources/scenes/.

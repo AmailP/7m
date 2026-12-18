@@ -10,6 +10,11 @@
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
   what the wheels feel.
+- A new app icon, a steering wheel with the "7m" mark and a mouse below it, on red under
+  a chequered band, on macOS, Linux, Windows and iOS. Windows now shows it too: it is
+  built into `7m.exe`, so Explorer and shortcuts show it, and the running game puts it in
+  the title bar and on the taskbar. On Linux under Wayland the running game is matched to
+  its launcher, so the taskbar and dock show the icon there as well.
 - The tuning page's address as a QR code: printed on the console at start (on a terminal; to
   a file the address only), and on a card in the game, the address under it, that stays
   until clicked (in place of the 20-second note). **show QR code** beside the address in
