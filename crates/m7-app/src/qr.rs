@@ -6,8 +6,8 @@
 //! features off): byte mode, error correction level M (15 % of the codewords can be
 //! lost), the smallest version that holds the address. The tests decode its output with a
 //! reader of our own, written from the QR code standard's rules (format bits, masks,
-//! module order, block layout, Reed-Solomon check), which also reads a code made by
-//! another encoder.
+//! module order, block layout, Reed-Solomon check, fixed patterns), which also reads
+//! codes made by another encoder.
 
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
@@ -91,37 +91,70 @@ impl Qr {
     }
 }
 
+/// An address only this computer can open (`--control`, or `--control-lan` when the
+/// network address was not found): a phone that scans it opens nothing.
+pub fn this_computer_only(url: &str) -> bool {
+    url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")
+}
+
+/// What to do with the code, under it on the card and on the console.
+fn advice(url: &str) -> &'static str {
+    if this_computer_only(url) {
+        "This computer only: open it in a browser here. For a phone or tablet, start the game with --control-lan."
+    } else {
+        "Scan with a phone or tablet on the same network, or type the address in its browser."
+    }
+}
+
+/// The console's block at start: the addresses, key included, and the last one's code
+/// with what to do with it. On a terminal the code is drawn (`Qr::terminal`); elsewhere
+/// (a file, a pipe) the addresses only, without escape sequences.
+pub fn console_block(urls: &[String], code: Option<&Qr>, terminal: bool) -> String {
+    let Some(last) = urls.last() else {
+        return String::new();
+    };
+    let mut out = String::from("\nTuning page (the key is in the address):\n");
+    for u in urls {
+        out += &format!("  {u}\n");
+    }
+    if terminal {
+        if let Some(q) = code {
+            out += &q.terminal();
+        }
+    }
+    out += advice(last);
+    out += "\n\n";
+    out
+}
+
 // ---------------------------------------------------------------------------------------
 // The card on screen
 
-/// The card's code side on screen, quiet zone included [px] (about 6 cm on a laptop
-/// screen: scans from arm's length).
+/// The card's code side on screen, quiet zone included [px]. Estimate, not measured:
+/// about 6 cm on a 14-inch laptop screen at its default scaling, which a phone camera
+/// reads from arm's length.
 const CODE_PX: f32 = 260.0;
 
 /// With the tuning page served: its address as a QR code on a card (top left, under the
 /// HUD's first row), with the address under it, until the card is clicked or tapped. The
 /// setup drawer's "show QR code" button brings it back (`ControlUi::card`). Only a click
-/// on the card itself is taken from the game; keys, pads and wheels go on driving.
+/// on the card itself is taken from the game; keys, pads and wheels go on driving, and on
+/// the touch layer a touch that starts on the card reaches no touch control
+/// (`ControlUi::card_rect`, read by `touch_view::track_touches`).
 pub fn card_ui(
     mut contexts: EguiContexts,
     mut cui: ResMut<crate::control::ControlUi>,
     flags: Res<crate::UiFlags>,
-    mut made: Local<Option<(String, Option<Qr>)>>,
 ) -> Result {
     // (Not in note mode: the owner's note pictures do not carry the key.)
-    if !cui.card || flags.frozen {
+    if !cui.card || flags.frozen || cui.code.is_none() || cui.urls.is_empty() {
+        cui.card_rect = None;
         return Ok(());
     }
-    let Some(url) = cui.urls.last().cloned() else {
-        return Ok(());
-    };
-    if made.as_ref().is_none_or(|(u, _)| *u != url) {
-        *made = Some((url.clone(), Qr::new(&url)));
-    }
-    let Some((_, Some(code))) = made.as_ref() else {
-        return Ok(());
-    };
     let ctx = contexts.ctx_mut()?.clone();
+    let (Some(url), Some(code)) = (cui.urls.last(), cui.code.as_ref()) else {
+        return Ok(());
+    };
     let shown = egui::Area::new(egui::Id::new("tuning_qr"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::LEFT_TOP, [16.0, 84.0])
@@ -133,14 +166,19 @@ pub fn card_ui(
                 .stroke(egui::Stroke::new(1.0, crate::help::EDGE))
                 .corner_radius(12.0)
                 .inner_margin(egui::Margin::same(14))
-                .show(ui, |ui| card(ui, code, &url))
+                .show(ui, |ui| card(ui, code, url))
                 .response
                 .interact(egui::Sense::click())
         });
     // Above the help card, which a normal start shows too and which it overlaps.
     ctx.move_to_top(shown.response.layer_id);
+    let r = shown.response.rect;
+    // (egui points are the window's logical pixels here: this app leaves egui's own
+    // scale at 1.)
+    cui.card_rect = Some(bevy::math::Rect::new(r.min.x, r.min.y, r.max.x, r.max.y));
     if shown.inner.clicked() {
         cui.card = false;
+        cui.card_rect = None;
     }
     Ok(())
 }
@@ -187,11 +225,12 @@ fn card(ui: &mut egui::Ui, code: &Qr, url: &str) {
         .wrap(),
     );
     ui.label(
-        egui::RichText::new(
-            "Scan with a phone to open the tuning page. Click to hide: the address stays in the setup drawer (Tab).",
-        )
-            .size(12.0)
-            .color(egui::Color32::from_rgb(150, 156, 178)),
+        egui::RichText::new(format!(
+            "{} Click to hide: the address stays in the setup drawer (Tab).",
+            advice(url)
+        ))
+        .size(12.0)
+        .color(egui::Color32::from_rgb(150, 156, 178)),
     );
 }
 
@@ -200,7 +239,9 @@ mod tests {
     use super::*;
 
     // A reader of our own, from the standard (ISO/IEC 18004): enough for codes at level M,
-    // versions 1 to 10 (addresses up to 213 bytes), in byte, digits and capitals modes.
+    // versions 1 to 6 (addresses up to 106 bytes; the longest tuning page address is 98),
+    // in byte, digits and capitals modes. Read here: versions 3 and 6, ours and another
+    // encoder's.
 
     /// Data codewords of each block, and error-correction codewords per block, at level M.
     fn blocks_m(version: usize) -> (Vec<usize>, usize) {
@@ -211,10 +252,6 @@ mod tests {
             4 => (vec![32; 2], 18),
             5 => (vec![43; 2], 24),
             6 => (vec![27; 4], 16),
-            7 => (vec![31; 4], 18),
-            8 => (vec![38, 38, 39, 39], 22),
-            9 => (vec![36, 36, 36, 37, 37], 22),
-            10 => (vec![43, 43, 43, 43, 44], 26),
             _ => panic!("version {version} is beyond this reader"),
         }
     }
@@ -223,10 +260,6 @@ mod tests {
         match version {
             1 => vec![],
             2..=6 => vec![6, 10 + 4 * version],
-            7 => vec![6, 22, 38],
-            8 => vec![6, 24, 42],
-            9 => vec![6, 26, 46],
-            10 => vec![6, 28, 50],
             _ => unreachable!(),
         }
     }
@@ -306,6 +339,9 @@ mod tests {
             return Err(format!("{n} modules is no QR code size"));
         }
         let version = (n - 17) / 4;
+        if version > 6 {
+            return Err(format!("version {version} is beyond this reader"));
+        }
         // Format bits, the copy around the top-left finder.
         let mut f = 0u32;
         let spots = (0..6)
@@ -336,9 +372,51 @@ mod tests {
         if !dark(8, n - 8) {
             return Err("the dark module is light".into());
         }
-        // Which modules are not data: finders with separators and format bits, timing,
-        // alignment patterns, version bits.
+        // The fixed patterns: three finders (7 x 7 rings round a 3 x 3 centre) in their
+        // light separators, the timing rows between them, the alignment patterns (5 x 5
+        // rings round one module).
         let al = alignment(version);
+        for (fx, fy) in [(0, 0), (n - 7, 0), (0, n - 7)] {
+            for dy in -1i64..8 {
+                for dx in -1i64..8 {
+                    let (x, y) = (fx as i64 + dx, fy as i64 + dy);
+                    if x < 0 || y < 0 || x >= n as i64 || y >= n as i64 {
+                        continue;
+                    }
+                    let ring = dx.min(dy).min(6 - dx).min(6 - dy);
+                    let want = ring == 0 || ring >= 2; // (-1: the separator)
+                    if dark(x as usize, y as usize) != want {
+                        return Err(format!("finder at {fx},{fy}: module {x},{y} is wrong"));
+                    }
+                }
+            }
+        }
+        for i in 8..n - 8 {
+            if dark(i, 6) != (i % 2 == 0) || dark(6, i) != (i % 2 == 0) {
+                return Err(format!("timing pattern wrong at {i}"));
+            }
+        }
+        let last = al.last().copied();
+        for &cy in &al {
+            for &cx in &al {
+                if (cx == 6 && cy == 6)
+                    || (cx == 6 && Some(cy) == last)
+                    || (cy == 6 && Some(cx) == last)
+                {
+                    continue;
+                }
+                for y in cy - 2..=cy + 2 {
+                    for x in cx - 2..=cx + 2 {
+                        let ring = x.abs_diff(cx).max(y.abs_diff(cy));
+                        if dark(x, y) != (ring != 1) {
+                            return Err(format!("alignment pattern at {cx},{cy} is wrong"));
+                        }
+                    }
+                }
+            }
+        }
+        // Which modules are not data: finders with separators and format bits, timing,
+        // alignment patterns.
         let function = |x: usize, y: usize| {
             let finder = (x < 9 && y < 9) || (x >= n - 8 && y < 9) || (x < 9 && y >= n - 8);
             let align = al.iter().any(|&cy| {
@@ -349,9 +427,7 @@ mod tests {
                     !on_finder && x.abs_diff(cx) <= 2 && y.abs_diff(cy) <= 2
                 })
             });
-            let version_bits = version >= 7
-                && ((x >= n - 11 && x < n - 8 && y < 6) || (y >= n - 11 && y < n - 8 && x < 6));
-            finder || align || version_bits || x == 6 || y == 6
+            finder || align || x == 6 || y == 6
         };
         let masked = |x: usize, y: usize| {
             let (i, j) = (y, x);
@@ -500,15 +576,61 @@ mod tests {
     /// the encoder it checks.
     #[test]
     fn reader_reads_another_encoders_code() {
-        let rows = OTHER_ENCODER
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>();
-        let n = rows.len();
-        assert!(rows.iter().all(|r| r.len() == n));
-        let got = read(n, &|x, y| rows[y].as_bytes()[x] == b'1').unwrap();
-        assert_eq!(got, "http://127.0.0.1:47777/?key=testkey12345");
+        for (matrix, text, width) in [
+            (
+                OTHER_ENCODER,
+                "http://127.0.0.1:47777/?key=testkey12345".to_string(),
+                29,
+            ),
+            (OTHER_ENCODER_V6, longest_address(), 41),
+        ] {
+            let rows = matrix
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>();
+            let n = rows.len();
+            assert_eq!(n, width);
+            assert!(rows.iter().all(|r| r.len() == n));
+            let got = read(n, &|x, y| rows[y].as_bytes()[x] == b'1').unwrap();
+            assert_eq!(got, text);
+            // (A finder module changed: refused.)
+            let spoilt = read(n, &|x, y| {
+                (rows[y].as_bytes()[x] == b'1') ^ (x == 3 && y == 1)
+            });
+            assert!(spoilt.is_err());
+        }
+    }
+
+    /// The longest key (64 characters) on the longest network address: 98 bytes.
+    fn longest_address() -> String {
+        format!(
+            "http://192.168.100.200:65535/?key={}",
+            "a1-".repeat(21) + "z"
+        )
+    }
+
+    /// The console: on a terminal the addresses, the code and the advice; elsewhere the
+    /// addresses and the advice only, without escape sequences. An address only this
+    /// computer opens is not offered to a phone.
+    #[test]
+    fn console_block_for_terminal_or_file() {
+        let here = "http://127.0.0.1:47777/?key=testkey12345".to_string();
+        let lan = "http://192.168.1.20:47777/?key=testkey12345".to_string();
+        let both = vec![here.clone(), lan.clone()];
+        let q = Qr::new(&lan).unwrap();
+        let tty = console_block(&both, Some(&q), true);
+        assert!(tty.contains(&here) && tty.contains(&lan));
+        assert!(tty.contains(&q.terminal()));
+        assert!(tty.contains("Scan with a phone"));
+        let file = console_block(&both, Some(&q), false);
+        assert!(file.contains(&here) && file.contains(&lan));
+        assert!(!file.contains('\x1b') && !file.contains('\u{2580}'));
+        let local = console_block(std::slice::from_ref(&here), Qr::new(&here).as_ref(), true);
+        assert!(!local.contains("Scan") && local.contains("This computer only"));
+        assert!(local.contains("--control-lan"));
+        assert!(this_computer_only(&here) && !this_computer_only(&lan));
+        assert_eq!(console_block(&[], None, true), "");
     }
 
     /// Tuning page addresses, from the shortest to the longest a key allows, read back.
@@ -518,10 +640,7 @@ mod tests {
             "http://127.0.0.1:47777/?key=k7m2xq9fha",
             "http://192.168.1.20:47777/?key=k7m2xq9fha",
             "http://192.168.100.200:65535/?key=testkey12345",
-            &format!(
-                "http://192.168.100.200:65535/?key={}",
-                "a1-".repeat(21) + "z"
-            ),
+            &longest_address(),
         ] {
             let q = Qr::new(url).unwrap();
             assert_eq!(read_qr(&q).as_deref(), Ok(url), "{url}");
@@ -540,10 +659,7 @@ mod tests {
                 .width,
             29
         );
-        let longest = format!(
-            "http://192.168.100.200:65535/?key={}",
-            "a1-".repeat(21) + "z"
-        );
+        let longest = longest_address();
         assert_eq!(longest.len(), 98);
         assert_eq!(Qr::new(&longest).unwrap().width, 41);
     }
@@ -627,5 +743,50 @@ mod tests {
         10111010010011001110011110111
         10000010010110001111010000011
         11111110111101111011101011110
+    ";
+
+    /// The other encoder's code for `longest_address()`: version 6, four blocks.
+    const OTHER_ENCODER_V6: &str = "
+        11111110001111101011000110000011001111111
+        10000010001110000011101010010001101000001
+        10111010100111111000100000001100101011101
+        10111010110100111010011110010110001011101
+        10111010111100011101000110000011001011101
+        10000010101001001011110011110101101000001
+        11111110101010101010101010101010101111111
+        00000000100010001110110000001010100000000
+        10111110010000001110011100010000001111100
+        00010001111111101110010100011100011010111
+        11010111011111010001001110100000000000010
+        01111100010011010011110011101011011111010
+        10100110011111001110000001000110010001101
+        00001001001010001110110010011111011011111
+        10110011110011000001001000111000010001110
+        00000100110101001011110011101011110110010
+        11010010010111001111000011000110001000101
+        11111001101011001111010111000111010011011
+        00101010000111000100010101110000000010111
+        10111100000001011111111001011011100010010
+        11110110010000010000010010100110011000101
+        01111101110111001011011110000111011011011
+        10100010001110110100000100010100000010100
+        11111001001101101101101000011101100100010
+        01111010011011010100110011000110111000100
+        00111000100000010010111011101001111011011
+        01100111111011110100011010111101100010011
+        00100000101110011011101010010011100101000
+        00110011011000000110100011010110011001100
+        11101000010011011010010001000011011011011
+        10100110111111001100111110101100001011111
+        10011101010110001010001100011010101100100
+        10001110011011110110000111010111111110100
+        00000000101100100011000110000010100011011
+        11111110000110000010001010001101101011000
+        10000010110000110000100100111010100010100
+        10111010100010001011011010010110111110101
+        10111010111111110101000111100010001101010
+        10111010100110111000010011001011111111010
+        10000010011011111100110100111100101010110
+        11111110100001000001011011011010010110100
     ";
 }

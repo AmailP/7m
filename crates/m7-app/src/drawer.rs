@@ -710,7 +710,7 @@ pub(crate) fn drawer_ui(
                             runs.as_deref_mut(),
                             {
                                 let c = &mut *cui;
-                                (&c.urls[..], &mut c.card)
+                                (&c.urls[..], c.code.is_some(), &mut c.card)
                             },
                         );
                     });
@@ -773,7 +773,7 @@ fn drawer_contents(
     now: f64,
     toasts: &mut Vec<String>,
     runs: Option<&mut crate::course_run::Runs>,
-    tuning: (&[String], &mut bool),
+    tuning: (&[String], bool, &mut bool),
 ) {
     let def = control::defaults(sim.kind, sim.car.params());
     // Header.
@@ -861,7 +861,7 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    tuning_page_row(ui, tuning.0, tuning.1);
+                    tuning_page_row(ui, tuning);
                     car_row(ui, model, sim, persist_car, now);
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
@@ -1233,14 +1233,17 @@ fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
 
 /// With the control channel open: the tuning page's addresses, key included, to type on a
 /// phone or tablet (`control_web`). Selectable, so they can be copied. "show QR code"
-/// brings back the card with the last one as a QR code (`qr::card_ui`).
-fn tuning_page_row(ui: &mut egui::Ui, urls: &[String], card: &mut bool) {
+/// brings back the card with the last one as a QR code (`qr::card_ui`), or the row says
+/// that no code could be made.
+fn tuning_page_row(ui: &mut egui::Ui, (urls, has_code, card): (&[String], bool, &mut bool)) {
     if urls.is_empty() {
         return;
     }
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Tuning page (open in a browser)").color(DIM));
-        if !*card && ui.small_button("show QR code").clicked() {
+        if !has_code {
+            ui.label(egui::RichText::new("(no QR code could be made)").color(DIM));
+        } else if !*card && ui.small_button("show QR code").clicked() {
             *card = true;
         }
     });

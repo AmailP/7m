@@ -177,6 +177,11 @@ on a second screen or on a phone or tablet on the same Wi-Fi: start the game wit
 
 ![The tuning page on a tablet and a phone](docs/img/tuning-page.png)
 
+At the start the game shows the page's address as a QR code, on a card that stays until
+clicked (here with `--control`, this computer only, and a made-up key):
+
+![The tuning page's QR code card](docs/img/tuning-qr-card.png)
+
 ## More
 
 - [Player's guide](docs/manual.md): gamepad and wheel in depth, force feedback, setups,

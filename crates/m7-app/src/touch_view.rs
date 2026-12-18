@@ -295,10 +295,18 @@ pub fn track_touches(
     mode: Res<TouchMode>,
     flags: Res<UiFlags>,
     menu: Res<TouchMenu>,
+    // (Absent where only the touch layer is built.)
+    control: Option<Res<crate::control::ControlUi>>,
 ) {
     let g = current_gate(&menu, &flags);
     state.0.set_gate(g);
+    // The tuning page's QR card (egui, `qr::card_ui`) takes a touch that starts on it: it
+    // starts no finger here, so its moves and its end find none and do nothing.
+    let card = control.and_then(|c| c.card_rect);
     for e in events.read() {
+        if e.phase == TouchPhase::Started && card.is_some_and(|r| r.contains(e.position)) {
+            continue;
+        }
         let phase = match e.phase {
             TouchPhase::Started => Phase::Start,
             TouchPhase::Moved => Phase::Move,
@@ -788,6 +796,39 @@ mod tests {
             .set(GamepadAxis::LeftStickX, -0.5);
         app.update();
         assert!(!visible(&mut app));
+    }
+
+    /// A touch that starts on the tuning page's QR card reaches no touch control under it
+    /// (its moves and its end neither); with the card gone the same touch works.
+    #[test]
+    fn touch_on_the_qr_card_reaches_no_control() {
+        let mut app = app();
+        let l = app.world().resource::<TouchMode>().layout;
+        app.world_mut().insert_resource(crate::control::ControlUi {
+            card_rect: Some(Rect::from_center_size(
+                l.throttle.center(),
+                Vec2::splat(200.0),
+            )),
+            ..default()
+        });
+        touch(&mut app, 1, TouchPhase::Started, l.throttle.center());
+        app.update();
+        touch(
+            &mut app,
+            1,
+            TouchPhase::Moved,
+            l.throttle.center() + Vec2::new(0.0, 5.0),
+        );
+        app.update();
+        assert_eq!(app.world().resource::<TouchFrameRes>().0.throttle, None);
+        touch(&mut app, 1, TouchPhase::Ended, l.throttle.center());
+        app.update();
+        app.world_mut()
+            .resource_mut::<crate::control::ControlUi>()
+            .card_rect = None;
+        touch(&mut app, 2, TouchPhase::Started, l.throttle.center());
+        app.update();
+        assert!(app.world().resource::<TouchFrameRes>().0.throttle.is_some());
     }
 
     #[test]

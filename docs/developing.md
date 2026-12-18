@@ -249,23 +249,33 @@ Against stuck clients: at most 32 connections are served at once; a connection m
 its first line within 10 s (an HTTP request the rest of itself too), and more than 16
 blank lines first close it; a live stream whose client stops reading is dropped after a
 10 s blocked write. The JSON-lines channel keeps no read timeout once it has started, as
-`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency. The page asks the game for `describe` (the car, its engines, tyre sets and
-setup groups, a command added for it) and then uses the commands listed above.
+`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency.
+The page asks the game for `describe` (the car, its engines, tyre sets and setup groups, a
+command added for it) and then uses the commands listed above.
 
 The address is printed at start with its QR code, and shown as a QR code on a card until
 clicked (`crates/m7-app/src/qr.rs`; the drawer's **show QR code** brings it back). The
 console's code uses the upper half block, two module rows a line, with both colours set
 explicitly (256-colour codes 16 and 231, the colour cube's black and white, which terminal
-themes do not remap), so it scans the same on a dark or a light theme; it goes to standard
-output through `println!`, not the log, whose prefixes would break its lines. The code is
-made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
-dependencies of its own), byte mode at error correction level M. A crate rather than an
-encoder of our own because the Reed-Solomon blocks, the module order and the mask choice
-are easy to get subtly wrong and it is well used; its output is checked by a reader of our
-own in the tests (format bits, masks, block layout and each block's error-correction
-codewords, written from the standard), which also reads a code made by another encoder
-(the system's on macOS). The card is not drawn in
-tool runs unless `--qr-card` is given, nor in note mode.
+themes do not remap), so it scans the same on a dark or a light theme. It goes to standard
+output, not the log, whose prefixes would break its lines, and only when that is a
+terminal: to a file or a pipe the addresses are written without the code or escape
+sequences. Write errors are ignored, so a closed standard output does not stop the game.
+For an address only this computer can open (`127.0.0.1`) the card and the console point
+to `--control-lan` instead of offering the code to a phone.
+
+The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
+dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
+error correction level M. A crate rather than an encoder of our own because the
+Reed-Solomon blocks, the module order and the mask choice are easy to get subtly wrong and
+it is well used. Its output is checked in the tests by a reader of our own, written from
+the standard (format bits, fixed patterns, masks, block layout and each block's
+error-correction codewords), for versions 1 to 6, which hold every tuning page address
+(at most 98 bytes); it also reads two codes made by another encoder (the system's on
+macOS), at versions 3 and 6. The card is not drawn in tool runs unless `--qr-card` is
+given, nor in note mode. On the touch layer a touch that starts on the card reaches no
+touch control under it (`touch_view::track_touches` reads the card's place from
+`ControlUi::card_rect`).
 
 ## Tests and physics tools
 

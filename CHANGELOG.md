@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-- The tuning page's address as a QR code: printed on the console at start, and on a card
-  in the game, the address under it, that stays until clicked (in place of the 20-second
-  note). **show QR code** beside the address in the drawer's **Engine & setups** tab
+- The tuning page's address as a QR code: printed on the console at start (on a terminal;
+  to a file the address only), and on a card in the game, the address under it, that stays
+  until clicked (in place of the 20-second note). **show QR code** beside the address in the drawer's **Engine & setups** tab
   brings the card back. With `--control-lan` the code holds the network address, with
-  `--control` this computer's. `--qr-card` shows the card in a screenshot run.
+  `--control` this computer's, and the card says it opens on this computer only. On the
+  touch layer a touch on the card no longer reaches the touch control under it.
+  `--qr-card` shows the card in a screenshot run.
 - A tuning page in the browser, for a second screen or a phone or tablet: live telemetry
   (speed, gear, revs, pedals, steering, a g-g diagram, each tyre's load, slip and sliding,
   a plot of the last 20 seconds), the drive summary, every setting of the setup drawer on

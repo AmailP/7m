@@ -737,6 +737,11 @@ pub struct ControlUi {
     /// The card with the last address as a QR code is showing (`qr::card_ui`): from the
     /// start until clicked, again from the drawer's "show QR code".
     pub card: bool,
+    /// The last address's QR code, made once at start (None: it could not be made).
+    pub code: Option<crate::qr::Qr>,
+    /// Where the card is on screen while it shows [logical px], so that a touch on it
+    /// reaches no touch control under it (`touch_view::track_touches`).
+    pub card_rect: Option<Rect>,
 }
 
 struct ClientGuard(Arc<AtomicUsize>);
@@ -758,18 +763,8 @@ pub fn start_server(open: &Opening) -> Option<(ControlServer, Vec<String>)> {
             None => warn!("tuning page: this computer's network address not found; use it in place of 127.0.0.1"),
         }
     }
+    // (The addresses themselves go to the console once, with their QR code: `install`.)
     info!("control channel listening on {host}:{port}");
-    for u in &urls {
-        info!("tuning page: {u}");
-    }
-    // On the console too, plainly (not through the log, whose prefixes would break the
-    // code's lines): the address a phone needs and its QR code.
-    if let Some(u) = urls.last() {
-        let code = crate::qr::Qr::new(u)
-            .map(|q| q.terminal())
-            .unwrap_or_default();
-        println!("\nTuning page (scan with a phone, or open in a browser):\n{code}{u}\n");
-    }
     Some((server, urls))
 }
 
@@ -987,11 +982,23 @@ pub fn install(app: &mut App, open: &Opening) {
     app.world_mut().resource_mut::<SimRes>().0.log = Some(Box::default());
     if let Some((server, urls)) = start_server(open) {
         app.insert_resource(server);
+        let code = urls.last().and_then(|u| crate::qr::Qr::new(u));
+        // On the console, plainly (not through the log, whose prefixes would break the
+        // code's lines), the code only on a terminal. Write errors are ignored: a closed
+        // standard output must not stop the game.
+        {
+            use std::io::{IsTerminal, Write};
+            let out = std::io::stdout();
+            let block = crate::qr::console_block(&urls, code.as_ref(), out.is_terminal());
+            let mut out = out.lock();
+            let _ = out.write_all(block.as_bytes()).and_then(|_| out.flush());
+        }
         let mut ui = app.world_mut().resource_mut::<ControlUi>();
         // The address a phone needs, as a QR code with the address under it, until
         // clicked (`qr::card_ui`; the drawer keeps the address and can show it again).
         ui.urls = urls;
         ui.card = open.card;
+        ui.code = code;
         app.add_systems(
             bevy_egui::EguiPrimaryContextPass,
             crate::qr::card_ui.after(crate::drawer::drawer_ui),

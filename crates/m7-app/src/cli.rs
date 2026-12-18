@@ -523,7 +523,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Window,
-        about: "Show the tuning page's QR code card in a screenshot or bench run too (it is on at a normal start with the control channel open; the card carries the page's key).",
+        about: "Show the tuning page's QR code card in a screenshot or bench run too (it is on at a normal start with the control channel open; the card carries the page's key). Does nothing without --control, --control-lan or --control-key.",
         values: none,
         default: "",
         needs: None,
