@@ -33,6 +33,30 @@ pub const GATE_X: [f64; 2] = [91.5, 99.0];
 /// two meet on that line and share no ground (a run under way survives a wide line over
 /// it: `course_run::follow`).
 pub const BOUNDS: [f64; 4] = [-60.0, 100.6, WALL_Z + 0.6, 245.0];
+
+/// The Test Yard in the table of timed places (`challenges`): one run from the start box
+/// through the challenges, to the parking gap.
+pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
+    place: crate::challenges::Place::Yard,
+    key: "yard",
+    label: "TEST YARD",
+    record_word: "YARD",
+    missed: ["CHALLENGE", "CHALLENGES"],
+    armed: "go when ready",
+    lot: Some(crate::challenges::Challenge {
+        area: || &TestYard::shared().area,
+        course: |at| crate::courses::Course::yard(TestYard::shared(), at),
+        starts: || {
+            let y = TestYard::shared();
+            let named = y.start_names().into_iter();
+            named
+                .filter_map(|n| y.start(&n).map(|(p, yaw)| (n, p, yaw)))
+                .collect()
+        },
+        // (Between the box and the yard's east edge, facing the gate.)
+        board: |b| (b[1] + 1.2, 0.0),
+    }),
+};
 /// Wet over dry asphalt (see the module notes): the figure used and its source band.
 pub const WET_MU: f64 = 0.6 / 0.85;
 #[cfg_attr(not(test), allow(dead_code))]

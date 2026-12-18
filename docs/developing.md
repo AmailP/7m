@@ -506,6 +506,21 @@ parent commit, as long as that commit can load the scene.
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
 
+## Challenges
+
+Every place with a timed run is one entry of the table in
+`crates/m7-app/src/challenges.rs`: its `Place` (the key the best times are saved under)
+and its `PlaceDef`, written in the place's own module (`circuit::PLACE`,
+`test_yard::PLACE`, `road_course::PLACE`): its name, the words of its cards and readout,
+and, for a challenge on the lot's ground (one challenge per ground), its ground, its
+course, its `--at` points and its START board. What a run does (laps or one finish, a
+line or a box to start, the checks, the cones, where R and the restart key put the car)
+is in the `courses::Course` the entry builds. `Place::lot()` walks the lot's
+challenges; the run, the HUD, the cards, the lot's cones and start markers read from
+there. How to add one, and the rules (start
+box, cones, the triangle budget): `AGENTS.md`, "Adding a challenge". The design and its
+inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
+
 ## The coast road's timed run
 
 The course is defined in `crates/m7-app/src/road_course.rs` (`START`, `FINISH`,

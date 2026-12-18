@@ -182,6 +182,88 @@ tests first and follow them.
 6. **Docs**: manual ("Choosing a car"), help card, README, CHANGELOG "Unreleased",
    `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
 
+## Adding a challenge
+
+A timed challenge is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
+(`Place`, `Place::ALL`, `TABLE`), as a car is one entry in the car table. Read
+`challenges.rs`, `test_yard.rs` (a run with one finish) and `circuit.rs` (laps) and their
+tests first and follow them. The run itself (`courses::Run`), the readout, the cards, the
+best times, the cones' fading, the start light and board and the minimap's dot read the
+entry and its course; none of them is edited for a new challenge.
+
+1. **The entry.** A `Place` variant at the end of the enum, of `ALL` and of `TABLE` (its
+   key is saved: never renamed), and a `PLACE: PlaceDef` in the challenge's own module:
+   - `place`: its own `Place` (the table's tests check each row is its variant's).
+   - `key`: its key in `best_times.json`, also the name of its first `--at` point.
+   - `label`: its name on the readout and the cards; `record_word` ("NEW YARD RECORD!");
+     `missed`, what is missed whole, one and more ("NO TIME: 1 CHALLENGE MISSED");
+     `armed`, the readout's words once the run is started and the clock waits.
+   - `lot: Some(Challenge { .. })` for a challenge on the lot's ground: `area` (its
+     ground), `course` (its `Course` from the cone offset it is given; the lot takes
+     its cones from it), `starts` (its `--at` points, the key first, then
+     `<key>-<part>`), `board` (the START board's x on the start box's far edge and its
+     turn). A scene's run (the coast road) has `lot: None` and builds its course when
+     the scene loads.
+2. **Its course** (`courses::Course`, built by a `Course::<name>` beside `Course::yard`
+   and `Course::circuit`): what the run does comes from it, not from the place. `laps`
+   (the last step is the line, the next lap starts there, lap cards and a visit's
+   summary) or one finish (a finish card); `start`: `Start::Line` (the clock starts at
+   the line) or `Start::Box` (leaving the box); `steps` and `stations` (the checks of
+   `test_yard::Check`, in order, each station's `near` line for a shortcut); `cones`;
+   `home` (where the restart key puts the car: in the start box, facing out); `spots`,
+   `ways`, `obstacles` and `lie` (where R may put the car). Penalties are the same
+   everywhere (`courses::CONE_S`, `MISSED_S`, `OVER_S`, `RESET_S`); a check kind that
+   does not exist yet is a new variant of `Check` (defined in `test_yard.rs`), judged in
+   `courses::Run::update` with its test in `courses.rs`.
+3. **Rules for the ground.**
+   - One challenge per ground. The run, the cones' keeping and R go to the first course
+     whose bounds hold the car (`course_run`), so a second challenge over ground another
+     already has (a reversed loop, say) would never be run, and its start light and
+     minimap dot would stay lit. The places' bounds must not overlap (they may meet on an
+     edge; `challenges::tests::no_two_challenges_share_ground`). Two courses on one
+     ground is a design change to `course_run` (choosing the course by its start box),
+     not a new entry.
+   - The start box is 6 m by 6 m, on plain ground (the way's own surface: no windrow,
+     verge, bank or soft layer under it), inside the place's bounds, and wholly before
+     the first line the clock waits for (the start line, or the first challenge's entry;
+     it may be the box's own far edge). Its home is inside it.
+   - Cones only if the challenge has them, every one inside its own place's bounds (a
+     knocked cone keeps to its place, `layout::place_bounds`). They follow the lot's own
+     and the challenges' before it in the lot's list, so an existing cone keeps its
+     index.
+   - The lot's triangle budget at `low` (`world::tests::lot_scene_triangles`,
+     `bench::BUDGET_TRIS_TARGET`, 300,000): on 18 December 2026 the lot drew 299,806, so
+     **194 triangles of headroom**. A new challenge's own start light, board and dot are
+     shared meshes; its ground and what stands on it need room found first (a coarser
+     mesh at `low` elsewhere) or the owner's word on the budget. Report the frame rate
+     of anything that draws more.
+4. **Its ground** (a challenge has ground of its own, by the rule above): its own
+   geometry module beside `circuit.rs` and `test_yard.rs` (its `Area`, its bounds, its
+   start points, its view module beside `circuit_view.rs`), and the lot's ground plan,
+   which is the lot's, not the table's: its drawing in `world::spawn_lot`, its rectangle
+   in `world::place_rects` (trees and grass keep off it), its bounds in
+   `layout::place_bounds`, a gate in the walls, and what stands on it in
+   `Layout::parking_lot`'s obstacles, appended after every existing one (the physics
+   and the roadster's regression trace depend on the indices). A gate is not only
+   appended: cutting one splits an existing wall piece in its place in the obstacle list
+   (`Layout::parking_lot`, the east and south walls' gates), which changes an existing
+   obstacle and can move a car's run into that wall: save the self-test's output before,
+   diff it after, and run the roadster's regression (`m7-physics --test regression`).
+   The table's `area` puts it in the terrain, `training::place_at` and R's places.
+5. **Its tests**: the table's own (`challenges::tests`) walk every entry with no edit
+   (each row its variant's, keys and names unique, no two challenges' ground
+   overlapping, start box inside the place and before its line, cones inside, `--at`
+   names), and one checks the keys saved before the table stay as they are; add the challenge's own beside `test_yard.rs`'s and `circuit.rs`'s (its
+   geometry, every check met by a scripted drive and missed by a shortcut, R's spots on
+   firm ground) and a run of it in `course_tests.rs`. The self-test must print the same
+   lines for every car.
+6. **Docs and pictures**: a chapter in `docs/manual.md` beside "The Scrub Loop" and "The
+   Test Yard" (and "Timed runs" if it adds a rule), a README picture of it rendered
+   offscreen at 1600x900, `docs/design.md` for its ground and its figures,
+   `docs/developing.md` if it adds a `--results-demo` or an option, CHANGELOG
+   "Unreleased". The help card only if keys change; `help.rs`'s R line names the places
+   with a safe spot ("loop and yard").
+
 ## Scenes
 
 - The parking lot is built in code. Real-road scenes are baked from map and elevation
