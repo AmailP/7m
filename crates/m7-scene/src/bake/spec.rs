@@ -89,6 +89,27 @@ pub enum Start {
     On { latlon: [f64; 2], bearing: f64, way: Option<u64> },
 }
 
+/// An area of the world scene: a scene's spec baked in the world frame touching the earth
+/// at `latlon` (`geo::Tangent`), from the same data folder.
+pub struct WorldArea {
+    pub name: &'static str,
+    pub spec: &'static Spec,
+    /// The frame's point (latitude, longitude) [deg].
+    pub latlon: [f64; 2],
+}
+
+/// Every area of the world scene.
+pub const WORLD: [&WorldArea; 1] = [
+    // The Busa's roads, start and settings, untouched; the frame's point is the `busa`
+    // scene's origin, a round figure inside the lidar window (at most 8.6 km from its
+    // corners).
+    &WorldArea { name: "busa", spec: &BUSA, latlon: [45.885, 10.842] },
+];
+
+pub fn world_area(name: &str) -> Option<&'static WorldArea> {
+    WORLD.iter().copied().find(|a| a.name == name)
+}
+
 /// Every scene the baker knows.
 pub const ALL: [&Spec; 2] = [&TUSA_CEFALU, &BUSA];
 

@@ -23,6 +23,9 @@
 //! from the cache, and `--ortho-cache-nearest` lets a value missing from it be the nearest
 //! cached one within 3 m, else no photo (an approximate bake, reported; without it the bake
 //! fails, naming the value).
+//! `--world AREA` bakes an area of the world scene (`bake::spec::WORLD`): its scene's spec
+//! in the world frame (`geo::Tangent`), from the scene's data folder, written as one file
+//! (default `assets/scenes/world-AREA.m7scene`).
 //! `--compare-sitr` (comparison only) also compares the lidar terrain model with the old
 //! regional model `dem_2m.tif` if it is in the data folder (with `--views`, also a map of
 //! the differences).
@@ -30,7 +33,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu|busa] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
+        println!("usage: m7-bake [--scene tusa-cefalu|busa | --world busa] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
@@ -88,10 +91,24 @@ fn main() {
     let pos: Vec<&String> = args
         .iter()
         .enumerate()
-        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache")))
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--world" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache")))
         .map(|(_, a)| a)
         .collect();
     let by_dir = pos.first().and_then(|d| std::path::Path::new(d.as_str()).file_name()).and_then(|n| m7_scene::bake::spec::by_name(&n.to_string_lossy()));
+    let world = match opt("--world") {
+        None => None,
+        Some(n) => match m7_scene::bake::spec::world_area(&n) {
+            Some(a) if opt("--scene").is_none() && opt("--region").is_none() => Some(a),
+            Some(_) => {
+                eprintln!("m7-bake: --world names its scene itself and is baked whole: no --scene, no --region");
+                std::process::exit(2);
+            }
+            None => {
+                eprintln!("m7-bake: unknown world area '{n}' (known: {})", m7_scene::bake::spec::WORLD.iter().map(|a| a.name).collect::<Vec<_>>().join(", "));
+                std::process::exit(2);
+            }
+        },
+    };
     let spec = match opt("--scene") {
         Some(n) => match m7_scene::bake::spec::by_name(&n) {
             Some(s) => s,
@@ -100,7 +117,7 @@ fn main() {
                 std::process::exit(2);
             }
         },
-        None => by_dir.unwrap_or(&m7_scene::bake::spec::TUSA_CEFALU),
+        None => world.map(|a| a.spec).or(by_dir).unwrap_or(&m7_scene::bake::spec::TUSA_CEFALU),
     };
     let region = match opt("--region").map(|r| m7_scene::bake::region::parse(&r, spec)) {
         None => None,
@@ -110,7 +127,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let name = region.as_ref().map_or(spec.name, |r| r.name.as_str());
+    let world_name = world.map(|a| format!("world-{}", a.name));
+    let name = region.as_ref().map_or(world_name.as_deref().unwrap_or(spec.name), |r| r.name.as_str());
     let dir = pos.first().map(|s| std::path::PathBuf::from(s.as_str())).unwrap_or_else(|| std::path::PathBuf::from("data").join(spec.name));
     let out = match pos.get(1) {
         Some(s) if s.ends_with('/') || std::path::Path::new(s.as_str()).is_dir() => std::path::PathBuf::from(s.as_str()).join(format!("{name}.m7scene")),
@@ -152,7 +170,7 @@ fn main() {
         nearest: flag("--ortho-cache-nearest"),
         path: opt("--ortho-cache").map(std::path::PathBuf::from),
     };
-    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho };
+    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho, world: world.map(|a| a.latlon) };
     let baked = match m7_scene::bake::bake_with_options(&dir, spec, &options) {
         Ok(b) => b,
         Err(e) => {

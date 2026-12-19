@@ -167,7 +167,9 @@ there, in both directions.
 
 ### 5.2 Accuracy
 
-- At the frame's point: true metres, true north.
+- At the frame's point: true metres, true north. *Measured against Vincenty's geodesic
+  on GRS80, out to 10 km in 16 directions from the Busa's point: lengths within 8.7 parts
+  per million, directions within 2.6 microradians.*
 - Away from it the north-south scale drifts with the ellipsoid's curvature: 16 parts per
   million at 10 km north or south *(computed from GRS80: `Nn` grows 64 km per radian of
   latitude there)*, which is 8 cm of position in 10 km. East-west and the plane's own
@@ -179,24 +181,20 @@ there, in both directions.
 
 ### 5.3 To S2 with plain arithmetic
 
-`p` is proportional to `p0 + (x / Ne) e - (z / Nn) n`, which is linear in `(x, z)`. On a
-face, `u` and `v` are ratios of `p`'s components. So
-
-```
-[U]   [h00 h01 h02] [x]
-[V] = [h10 h11 h12] [z]        u = U / W,  v = V / W
-[W]   [h20 h21 h22] [1]
-```
-
-The nine numbers `H` and the face are written in every object. From `(x, z)` the game
-gets `(u, v)` with six multiplications and two divisions, then `(s, t)` with two square
-roots, then the cell. This is the only S2 arithmetic the game does while driving: which
-tile holds this point, which chunk holds that one.
+`p` is proportional to `q = p0 + x ex + z ez` with `ex = e / Ne` and `ez = -n / Nn`, which
+is linear in `(x, z)`. The nine numbers `p0`, `ex`, `ez` are written in every object. From
+`(x, z)` the game gets `q` with six multiplications and six additions, the face from its
+largest component, `(u, v)` as two ratios, `(s, t)` with two square roots, then the cell.
+This is the only S2 arithmetic the game does while driving: which tile holds this point,
+which chunk holds that one. A cell's edges are great circles, so they are straight lines
+in the frame; its corners come back from S2 to `(x, z)` by scaling a direction onto the
+plane (`S2Frame::local_of`).
 
 **The same on every machine.** These steps use only + - x / and sqrt, which IEEE 754
 defines to the last bit, and Rust does not fuse or reorder them. The sines and cosines
-that make `H` run once, in the baker. So every machine and the browser agree on which
-cell a point is in.
+that make `p0`, `ex`, `ez` run once, in the baker. So every machine and the browser agree
+on which cell a point is in. *Checked: a checksum of 10,000 cells is the same natively
+(aarch64-apple-darwin) and in wasm32 under node.*
 
 ### 5.4 One frame per bake
 
@@ -212,11 +210,12 @@ one (section 14).
 uses do not change. New, in `crates/m7-scene/src/s2frame.rs`:
 
 ```rust
-pub struct S2Frame { pub face: u8, pub h: [[f64; 3]; 3] }
+pub struct S2Frame { pub p0: [f64; 3], pub ex: [f64; 3], pub ez: [f64; 3] }
 impl S2Frame {
-    pub fn of(frame: &Tangent, face: u8) -> S2Frame;                  // baker
-    pub fn cell(&self, x: f64, z: f64, level: u8) -> (u32, u32);      // the partition
-    pub fn corners(&self, i: u32, j: u32, level: u8) -> [[f64; 2]; 4];
+    pub fn of(frame: &Tangent) -> S2Frame;                            // baker
+    pub fn cell(&self, x: f64, z: f64, level: u8) -> Cell;            // the partition
+    pub fn corners(&self, c: Cell) -> [[f64; 2]; 4];
+    pub fn cells_in(&self, bbox: [f64; 4], level: u8, step: f64) -> Vec<Cell>;
 }
 ```
 
@@ -510,7 +509,7 @@ u64  FNV-1a 64 of everything before it          (as now)
 | Tag | In | Payload |
 |---|---|---|
 | `TILE` | all | `u8` face, `u8` level, `u32` i, `u32` j; `str` area name; `f64` margin [m]; `u64` bake number (FNV-1a of the area's name, the baker's commit and the inputs' checksums) |
-| `FRAM` | all | `u8` kind (1 = tangent); `f64` lat0, lon0, Ne, Nn; `u8` face; 9 x `f64` H |
+| `FRAM` | all | `u8` kind (1 = tangent); `f64` lat0, lon0, Ne, Nn; 9 x `f64`: `p0`, `ex`, `ez` |
 | `ROAD` | tile | per road, in the roads' order: `u64` identity; `u8` cut marks (1 = its first sample is a cut, 2 = its last); `u32` index of its first sample in the whole road; `f64` the whole road's first and last station; `f32` the whole road's widest half formation |
 | `LINE` | tile | per railway line: `u64` identity; `u8` cut marks; `f64` distance of its first point from the whole line's start |
 | `PARK` | tile | parked vehicles: `u8` kind, `f64` x, z, yaw each (for contact; their look is in the chunks) |
@@ -598,9 +597,17 @@ window, at most 8.6 km from its corners.
 `bake_with_options` takes the frame from the area, not from `window.json`'s UTM origin.
 
 - **The lidar.** The province's tiles are a UTM grid of 0.5 m cells; the frame is turned
-  1.32° against it. Each node of the baker's 2 m grid (square, anchored at the frame's
-  (0, 0)) is the mean of the lidar cells whose centres fall in its 2 x 2 m square: 16 on
-  average, 14 to 18. A plain mean with no filter, as now.
+  1.32° against it. Each node of the baker's 2 m grid sits at whole multiples of 2 m in
+  the frame, and its value is the mean of the lidar cells whose centres fall in the
+  2 x 2 m square round it: 16 on average, 14 to 18. A plain mean with no filter, as now.
+  These are the nodes the game's felt ground is anchored on (`SceneTerrain::natural`),
+  so the world's ground is resampled once less than `busa`'s, whose nodes lie at odd
+  metres in its frame. *Built in step 2: `ascgrid::load_frame`; a cell centre is placed
+  exactly every 10 m along its row and linearly between.*
+- **The window's corners.** The lidar window is a UTM square, turned in the frame; the
+  slivers of the frame's grid outside it (4 % of its nodes at the Busa) are filled as the
+  baker fills any lidar hole: the Copernicus model, with the lidar's difference from it
+  carried in from the edge.
 - **OSM and the Copernicus tiles** go through the frame as they do now.
 - **Nothing else changes**: the route, links, junctions, structures, walls, features and
   checks are the same code on the same kind of grid.
@@ -615,7 +622,8 @@ without a window:
 
 ```
 7m --bake-world AREA [DATA_DIR] OUT_DIR     everything: writes OUT_DIR/f1/...
-m7-bake --world AREA --whole FILE           the area as one scene file (tests, comparisons)
+m7-bake --world AREA [DATA_DIR] [FILE]      the area as one scene file (tests, comparisons;
+                                            default assets/scenes/world-AREA.m7scene)
 m7-bake --info FILE                         also for the new objects: cell, frame, children, parts
 ```
 

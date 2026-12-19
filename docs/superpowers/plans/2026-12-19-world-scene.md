@@ -92,6 +92,38 @@ with the same lines for every existing car and scene, the web build compiling).
 
 Steps 1 to 4 change no shipped behaviour and can be read and merged one at a time.
 
+## Progress
+
+**Step 1, done (19 December 2026).** `s2cell` (cells, numbers, tokens, parents,
+children, neighbours on a face), `geo::Tangent` (the true-metre frame), `s2frame` (metres
+to cells with plain arithmetic, cell corners in the frame).
+- Cells and tokens of 200 points at nine levels equal Google's S2 library for Go's,
+  including both sides of the cube-face edge south of Riva, the poles and the date line.
+- The frame against Vincenty's geodesic on GRS80, to 10 km in 16 directions: lengths
+  within 8.7 parts per million, directions within 2.6 microradians.
+- A checksum of 10,000 cells is the same natively and in wasm32 under node.
+- The Busa's window: 104 tiles, 1,413 chunks, 12 mids, one far (tested).
+
+**Step 2, done (19 December 2026).** `m7-bake --world busa` bakes the Busa in the world
+frame from the `busa` data folder.
+- A UTM-frame bake is unchanged: `busa` from the new baker is byte-identical to the one
+  published in `scenes-3` (`f9db0207...`), and so is the one from the code before.
+- The lidar is averaged straight onto 2 m nodes at whole multiples of 2 m in the frame
+  (`ascgrid::load_frame`), the nodes the felt ground is anchored on: one resampling less
+  than `busa`.
+- Bake: 86 s, 2.6 GB, 86.7 MB (`busa`: 111 s, 2.6 GB, 86.1 MB) on an M5 Max.
+- Beside `busa` (`examples/world_compare.rs`): 214 roads against 216, 33.8 km against
+  33.9; two short streets on the edge of Riva's drivable circle (450 m) fall just outside
+  it in true metres (Via H. Sudermann's 40 m piece, whose points lie 447 to 452 m from the
+  centre, and a 10 m service street); 46 junction surfaces against 47; trees 66,938
+  against 67,005, buildings 11,852 against 11,789, walls 13,619 against 13,489 (the
+  frame's grid reaches into the window's corners).
+- Felt height on the roads at the same places: median difference 3 mm, 95th centile
+  5 cm, largest 1.24 m. Over the window every 20 m: median 3.3 cm, 95th centile 24 cm,
+  largest 15 m (cliffs, where 2 m blocks averaged over other squares differ most).
+- The corners of the frame's grid outside the lidar window (925,000 nodes, 4 %) are
+  filled from the Copernicus model, as any lidar hole.
+
 ## Not in this plan
 
 More areas and the seam between them; fetching an area ahead of time; cube-face edges;

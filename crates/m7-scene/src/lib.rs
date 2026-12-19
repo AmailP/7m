@@ -10,6 +10,8 @@
 //! - [`geo`]: UTM projection and the local frame (X east, Y up, Z south).
 //! - [`mosaic`]: geographic raster tiles (the lidar terrain / surface models) as one sampler.
 //! - [`ascgrid`]: projected ASCII grid tiles (a provincial lidar) block-averaged onto a grid.
+//! - [`s2cell`], [`s2frame`]: S2 cells, the world scene's tiling, and a world frame's metres
+//!   to cells with plain arithmetic.
 
 pub mod backfill;
 pub mod ascgrid;
@@ -20,6 +22,8 @@ pub mod ground;
 pub mod lattice;
 pub mod mosaic;
 pub mod rough;
+pub mod s2cell;
+pub mod s2frame;
 pub mod terrain;
 pub mod tiff;
 

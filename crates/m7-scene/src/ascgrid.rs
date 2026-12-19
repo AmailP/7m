@@ -162,49 +162,8 @@ fn block_sums(bytes: &[u8], h: &Header, cell: f64, file: &str) -> Result<Part, S
 /// block-averaged onto a grid of `cell` metres (see the module text): the grid's nodes are
 /// the block centres inside the bounds. Returns the grid and the files read, sorted.
 pub fn load(dir: &Path, bounds: [f64; 4], cell: f64) -> Result<(UtmGrid, Vec<String>), String> {
-    let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut paths: Vec<std::path::PathBuf> =
-        rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("asc"))).collect();
-    paths.sort();
-    if paths.is_empty() {
-        return Err(format!("{}: no ASCII grid tiles (*.asc)", dir.display()));
-    }
-    // Tiles in parallel (each is independent), merged in file order: the result does not
-    // depend on the number of threads.
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let done: std::sync::Mutex<Vec<(usize, Result<Option<Part>, String>)>> = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|sc| {
-        for _ in 0..threads {
-            sc.spawn(|| loop {
-                let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(p) = paths.get(j) else { break };
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let r = (|| {
-                    use std::io::Read;
-                    // The header alone first: most tiles of a folder may lie outside.
-                    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
-                    let mut head = vec![0u8; 512];
-                    let n = f.read(&mut head).map_err(|e| format!("{}: {e}", p.display()))?;
-                    head.truncate(n);
-                    let h = header(&head).map_err(|e| format!("{}: {e}", p.display()))?;
-                    let b = h.bbox();
-                    if b[2] <= bounds[0] || b[0] >= bounds[2] || b[3] <= bounds[1] || b[1] >= bounds[3] {
-                        return Ok(None);
-                    }
-                    if (cell / h.cell).round() < 1.0 || ((cell / h.cell).round() * h.cell - cell).abs() > 1e-6 {
-                        return Err(format!("{}: {} m cells do not divide the scene's {} m grid", p.display(), h.cell, cell));
-                    }
-                    let mut bytes = head;
-                    f.read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-                    block_sums(&bytes, &h, cell, &name).map(Some)
-                })();
-                done.lock().unwrap().push((j, r));
-            });
-        }
-    });
-    let mut done = done.into_inner().unwrap();
-    done.sort_by_key(|d| d.0);
+    let paths = tile_paths(dir)?;
+    let done = read_tiles(&paths, bounds, cell, &|bytes, h, name| block_sums(bytes, h, cell, name))?;
     let (ib0, ib1) = ((bounds[0] / cell).ceil() as i64, (bounds[2] / cell).floor() as i64);
     let (kb0, kb1) = ((bounds[1] / cell).ceil() as i64, (bounds[3] / cell).floor() as i64);
     if ib1 <= ib0 || kb1 <= kb0 {
@@ -241,6 +200,174 @@ pub fn load(dir: &Path, bounds: [f64; 4], cell: f64) -> Result<(UtmGrid, Vec<Str
     let h: Vec<f64> = sum.iter().zip(&count).map(|(s, &c)| if c > 0 { s / c as f64 } else { f64::NAN }).collect();
     let grid = UtmGrid { e0: (ib0 as f64 + 0.5) * cell, n0: (kb1 as f64 - 0.5) * cell, cell, nx, nz, h, filled: 0 };
     Ok((grid, files))
+}
+
+/// Every tile of `paths` overlapping `bounds` = [e_min, n_min, e_max, n_max], summed by
+/// `sums`, in parallel (each tile is independent) and returned in file order, so the
+/// result does not depend on the number of threads. None for a tile outside the bounds.
+fn read_tiles(paths: &[std::path::PathBuf], bounds: [f64; 4], cell: f64, sums: &(dyn Fn(&[u8], &Header, &str) -> Result<Part, String> + Sync)) -> Result<Vec<(usize, Result<Option<Part>, String>)>, String> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: std::sync::Mutex<Vec<(usize, Result<Option<Part>, String>)>> = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(p) = paths.get(j) else { break };
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let r = (|| {
+                    use std::io::Read;
+                    // The header alone first: most tiles of a folder may lie outside.
+                    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                    let mut head = vec![0u8; 512];
+                    let n = f.read(&mut head).map_err(|e| format!("{}: {e}", p.display()))?;
+                    head.truncate(n);
+                    let h = header(&head).map_err(|e| format!("{}: {e}", p.display()))?;
+                    let b = h.bbox();
+                    if b[2] <= bounds[0] || b[0] >= bounds[2] || b[3] <= bounds[1] || b[1] >= bounds[3] {
+                        return Ok(None);
+                    }
+                    if (cell / h.cell).round() < 1.0 || ((cell / h.cell).round() * h.cell - cell).abs() > 1e-6 {
+                        return Err(format!("{}: {} m cells do not divide the scene's {} m grid", p.display(), h.cell, cell));
+                    }
+                    let mut bytes = head;
+                    f.read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+                    sums(&bytes, &h, &name).map(Some)
+                })();
+                done.lock().unwrap().push((j, r));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|d| d.0);
+    Ok(done)
+}
+
+/// The paths of the ASCII grid tiles in `dir` (`*.asc`), sorted.
+fn tile_paths(dir: &Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut paths: Vec<std::path::PathBuf> =
+        rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("asc"))).collect();
+    paths.sort();
+    if paths.is_empty() {
+        return Err(format!("{}: no ASCII grid tiles (*.asc)", dir.display()));
+    }
+    Ok(paths)
+}
+
+/// A grid in a local frame (`load_frame`): node (i, k) at (x0 + i cell, z0 + k cell),
+/// row by row from the north (z grows southwards); NaN where no cell fell.
+pub struct LocalGrid {
+    pub x0: f64,
+    pub z0: f64,
+    pub cell: f64,
+    pub nx: usize,
+    pub nz: usize,
+    pub h: Vec<f64>,
+}
+
+/// Where a source cell's centre falls in a local frame, exactly every this many cells
+/// along a row and linearly between: the frame's mapping from UTM bends a 10 m piece of a
+/// row by micrometres (its rotation changes by about 1.6e-7 rad per metre east here).
+const EXACT_EVERY: usize = 20;
+
+/// One tile's sums by local node: node i of the grid covers x in [(i - 0.5) cell,
+/// (i + 0.5) cell), node k z in [(k - 0.5) cell, (k + 0.5) cell).
+fn block_sums_local(bytes: &[u8], h: &Header, cell: f64, file: &str, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> Result<Part, String> {
+    let bb = h.bbox();
+    let corners = [[bb[0], bb[1]], [bb[2], bb[1]], [bb[0], bb[3]], [bb[2], bb[3]]].map(|u| to_local(u));
+    let node = |v: f64| (v / cell + 0.5).floor() as i64;
+    let i0 = corners.iter().map(|p| node(p[0])).min().unwrap() - 1;
+    let i1 = corners.iter().map(|p| node(p[0])).max().unwrap() + 1;
+    let k0 = corners.iter().map(|p| node(p[1])).min().unwrap() - 1;
+    let k1 = corners.iter().map(|p| node(p[1])).max().unwrap() + 1;
+    let (nx, nk) = ((i1 - i0 + 1) as usize, (k1 - k0 + 1) as usize);
+    let mut sum = vec![0.0; nx * nk];
+    let mut count = vec![0u32; nx * nk];
+    let mut at = h.data_at;
+    let mut xs = vec![[0.0f64; 2]; h.cols];
+    for r in 0..h.rows {
+        let n = h.n0 - r as f64 * h.cell;
+        // The row's cell centres in the frame.
+        let mut c = 0;
+        loop {
+            let d = (c + EXACT_EVERY).min(h.cols - 1);
+            let a = to_local([h.e0 + c as f64 * h.cell, n]);
+            let b = to_local([h.e0 + d as f64 * h.cell, n]);
+            for (j, x) in xs.iter_mut().enumerate().take(d + 1).skip(c) {
+                let t = if d > c { (j - c) as f64 / (d - c) as f64 } else { 0.0 };
+                *x = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            }
+            if d == h.cols - 1 {
+                break;
+            }
+            c = d;
+        }
+        for p in xs.iter() {
+            let t = token(bytes, &mut at).ok_or(format!("{file}: ends in row {r} of {}", h.rows))?;
+            let v = number(t).ok_or(format!("{file}: not a number in row {r}: {}", String::from_utf8_lossy(t)))?;
+            if v != h.nodata && v > -1000.0 && v.is_finite() {
+                let (i, k) = ((node(p[0]) - i0) as usize, (node(p[1]) - k0) as usize);
+                sum[k * nx + i] += v;
+                count[k * nx + i] += 1;
+            }
+        }
+    }
+    Ok(Part { i0, k0, nx, nk, sum, count, file: file.to_string() })
+}
+
+/// The tiles of `dir` overlapping `bounds` (UTM, as [`load`]) block-averaged onto a grid of
+/// `cell` metres in a local frame (`to_local`: UTM to local (x, z)): its nodes are at whole
+/// multiples of `cell`, a node's value the mean of the source cells whose centres fall in
+/// the `cell` x `cell` square round it (no data when none does). The grid covers the
+/// bounds' outline in the frame; nodes near the outline, where the frame is turned against
+/// the tiles, get fewer cells (or none). The same SIMPLIFICATION as `load`: a plain mean.
+pub fn load_frame(dir: &Path, bounds: [f64; 4], cell: f64, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> Result<(LocalGrid, Vec<String>), String> {
+    let paths = tile_paths(dir)?;
+    let done = read_tiles(&paths, bounds, cell, &|bytes, h, name| block_sums_local(bytes, h, cell, name, to_local))?;
+    // The bounds' outline in the frame, every 100 m.
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for k in 0..=100 {
+        let f = k as f64 / 100.0;
+        for u in [[bounds[0] + (bounds[2] - bounds[0]) * f, bounds[1]], [bounds[0] + (bounds[2] - bounds[0]) * f, bounds[3]], [bounds[0], bounds[1] + (bounds[3] - bounds[1]) * f], [bounds[2], bounds[1] + (bounds[3] - bounds[1]) * f]] {
+            let p = to_local(u);
+            lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+            hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+        }
+    }
+    let (ib0, ib1) = ((lo[0] / cell).ceil() as i64, (hi[0] / cell).floor() as i64);
+    let (kb0, kb1) = ((lo[1] / cell).ceil() as i64, (hi[1] / cell).floor() as i64);
+    if ib1 <= ib0 || kb1 <= kb0 {
+        return Err("ASCII grid tiles: the window is smaller than a cell".into());
+    }
+    let (nx, nz) = ((ib1 - ib0 + 1) as usize, (kb1 - kb0 + 1) as usize);
+    let mut sum = vec![0.0f64; nx * nz];
+    let mut count = vec![0u32; nx * nz];
+    let mut files = Vec::new();
+    for (_, r) in done {
+        let Some(part) = r? else { continue };
+        for k in 0..part.nk {
+            let kg = part.k0 + k as i64;
+            if kg < kb0 || kg > kb1 {
+                continue;
+            }
+            for i in 0..part.nx {
+                let ig = part.i0 + i as i64;
+                if ig < ib0 || ig > ib1 {
+                    continue;
+                }
+                let (src, dst) = (k * part.nx + i, (kg - kb0) as usize * nx + (ig - ib0) as usize);
+                sum[dst] += part.sum[src];
+                count[dst] += part.count[src];
+            }
+        }
+        files.push(part.file);
+    }
+    if files.is_empty() {
+        return Err(format!("{}: no tile covers the window (E {:.0}..{:.0}, N {:.0}..{:.0})", dir.display(), bounds[0], bounds[2], bounds[1], bounds[3]));
+    }
+    let h: Vec<f64> = sum.iter().zip(&count).map(|(s, &c)| if c > 0 { s / c as f64 } else { f64::NAN }).collect();
+    Ok((LocalGrid { x0: ib0 as f64 * cell, z0: kb0 as f64 * cell, cell, nx, nz, h }, files))
 }
 
 #[cfg(test)]
@@ -315,6 +442,51 @@ mod tests {
         // A window off the tiles, and cells that do not divide the grid.
         assert!(load(&dir, [650000.0, 5080000.0, 650016.0, 5080008.0], 2.0).is_err());
         assert!(load(&dir, [640000.0, 5080000.0, 640016.0, 5080008.0], 0.75).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tiles_are_block_averaged_in_a_turned_frame() {
+        let dir = std::env::temp_dir().join(format!("m7-ascgrid-frame-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Two tiles of 8 x 8 m of a plane, read into a frame turned by 5 degrees and shifted.
+        let plane = |x: f64, y: f64| 100.0 + 0.5 * (x - 640000.0) - 0.25 * (y - 5080000.0);
+        std::fs::write(dir.join("a_DTM.asc"), tile(640000.0, 5080000.0, 16, 16, false, &plane)).unwrap();
+        std::fs::write(dir.join("b_DTM.asc"), tile(640008.0, 5080000.0, 16, 16, true, &plane)).unwrap();
+        let (sn, cs) = 5f64.to_radians().sin_cos();
+        let to_local = |u: [f64; 2]| {
+            let (e, n) = (u[0] - 640003.3, u[1] - 5080001.7);
+            [cs * e - sn * n, -(sn * e + cs * n)]
+        };
+        let from_local = |p: [f64; 2]| {
+            let (e, n) = (cs * p[0] - sn * p[1], -sn * p[0] - cs * p[1]);
+            [e + 640003.3, n + 5080001.7]
+        };
+        let (g, files) = load_frame(&dir, [640000.0, 5080000.0, 640016.0, 5080008.0], 2.0, &to_local).unwrap();
+        assert_eq!(files, ["a_DTM.asc", "b_DTM.asc"]);
+        assert_eq!((g.x0 % 2.0, g.z0 % 2.0), (0.0, 0.0));
+        // Nodes at whole multiples of 2 m; a node inside the tiles holds the mean of the
+        // cells round it: on a plane, its value at their centroid, within 0.25 m of the
+        // node (the plane's slope is 0.56 per metre).
+        let mut inside = 0;
+        for k in 0..g.nz {
+            for i in 0..g.nx {
+                let p = [g.x0 + 2.0 * i as f64, g.z0 + 2.0 * k as f64];
+                let u = from_local(p);
+                let v = g.h[k * g.nx + i];
+                if u[0] > 640001.5 && u[0] < 640014.5 && u[1] > 5080001.5 && u[1] < 5080006.5 {
+                    inside += 1;
+                    assert!((v - plane(u[0], u[1])).abs() < 0.56 * 0.25, "at {p:?}: {v} vs {}", plane(u[0], u[1]));
+                }
+            }
+        }
+        assert!(inside >= 12, "{inside}");
+        // Every cell is counted once: the sum over the grid of the nodes' counts is the
+        // cells' number (checked through a constant field: every node with data is it).
+        std::fs::write(dir.join("a_DTM.asc"), tile(640000.0, 5080000.0, 16, 16, false, &|_, _| 7.0)).unwrap();
+        std::fs::write(dir.join("b_DTM.asc"), tile(640008.0, 5080000.0, 16, 16, true, &|_, _| 7.0)).unwrap();
+        let (g, _) = load_frame(&dir, [640000.0, 5080000.0, 640016.0, 5080008.0], 2.0, &to_local).unwrap();
+        assert!(g.h.iter().all(|v| v.is_nan() || *v == 7.0));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

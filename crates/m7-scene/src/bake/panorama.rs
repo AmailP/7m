@@ -8,7 +8,7 @@
 
 use super::line::P2;
 use crate::format::Grid;
-use crate::geo::{utm_to_latlon, LocalFrame};
+use crate::geo::LocalFrame;
 use crate::lattice::Dense;
 use crate::tiff;
 use std::path::Path;
@@ -87,8 +87,7 @@ impl Copernicus {
 
     /// Height at local (x, z), offset applied (0 = sea outside the tiles).
     pub fn at(&self, x: f64, z: f64) -> f64 {
-        let u = self.frame.to_utm([x, z]);
-        let ll = utm_to_latlon(u[0], u[1], self.frame.zone);
+        let ll = self.frame.local_to_latlon([x, z]);
         match self.at_latlon(ll[0], ll[1]) {
             Some(h) if h > 0.0 => h + self.offset,
             _ => 0.0,
@@ -97,8 +96,7 @@ impl Copernicus {
 
     /// Raw height (no offset) at local (x, z).
     pub fn raw(&self, x: f64, z: f64) -> Option<f64> {
-        let u = self.frame.to_utm([x, z]);
-        let ll = utm_to_latlon(u[0], u[1], self.frame.zone);
+        let ll = self.frame.local_to_latlon([x, z]);
         self.at_latlon(ll[0], ll[1])
     }
 }

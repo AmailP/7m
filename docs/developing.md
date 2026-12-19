@@ -96,6 +96,24 @@ Workspace:
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
 
+The world scene (in the making: design in
+`docs/superpowers/specs/2026-12-19-world-scene-design.md`, plan in
+`docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
+(`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
+
+- `m7-bake --world busa DATA_DIR OUT_FILE` bakes the Busa's roads in the world frame from
+  the `busa` data folder, as one scene file (default `assets/scenes/world-busa.m7scene`);
+  not yet tiled, not yet read by the game.
+- `cargo run --release -p m7-scene --example world_compare -- busa.m7scene
+  world-busa.m7scene` puts the two side by side: counts, roads that differ, the felt
+  ground at the same places.
+- `cargo run --release -p m7-scene --example s2_table` prints a checksum of 10,000 cells;
+  built with `--target wasm32-unknown-unknown`, `node tools/s2-table.mjs
+  target/wasm32-unknown-unknown/release/examples/s2_table.wasm` prints the browser's.
+  They must be equal (`s2frame::tests::same_numbers_everywhere` holds the native one).
+- `tools/s2-reference/main.go` made the S2 tests' reference values
+  (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
+
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,
 `cup_hatchback.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder

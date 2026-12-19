@@ -336,10 +336,7 @@ pub fn version_of(scene: &Scene, start: &Point, splits: &[Point], finish: &Point
 /// Station on the route of a mark, if found: (station, how far off the route the thing
 /// itself is [m]).
 pub fn find(scene: &Scene, t: &SceneTerrain, f: Find) -> Result<f64, String> {
-    let frame = m7_scene::geo::LocalFrame {
-        origin: scene.origin_utm,
-        zone: scene.zone,
-    };
+    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
     let on_route = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).map(|(s, d, _)| (s, d.abs()));
     match f {
         Find::Place(name) => scene

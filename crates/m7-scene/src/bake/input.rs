@@ -395,8 +395,7 @@ pub fn resample(mosaic: &Mosaic, frame: &LocalFrame, x0: f64, z0: f64, cell: f64
     let mut h = vec![f64::NAN; nx * nz];
     for k in 0..nz {
         for i in 0..nx {
-            let u = frame.to_utm([x0 + i as f64 * cell, z0 + k as f64 * cell]);
-            let ll = utm_to_latlon(u[0], u[1], frame.zone);
+            let ll = frame.local_to_latlon([x0 + i as f64 * cell, z0 + k as f64 * cell]);
             h[k * nx + i] = mosaic.sample(ll[0], ll[1]);
         }
     }
@@ -428,6 +427,9 @@ fn utm_grid_to_dem(g: &crate::mosaic::UtmGrid, frame: &LocalFrame) -> Dem {
 pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
     if m.terrain_format == TerrainFormat::AscUtm {
         return read_lidar_asc(dir, frame, m);
+    }
+    if frame.tangent.is_some() {
+        return Err("a world frame reads ASCII grid lidar tiles only (\"format\": \"asc-utm\"); the geographic tiles are not handled yet".into());
     }
     let bounds = Some(window_bounds(m));
     let dtm_m = Mosaic::load(&dir.join(&m.dtm_dir), bounds)?;
@@ -478,6 +480,9 @@ pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar,
 /// [`crate::ascgrid`]): block-averaged onto the window's grid, whose nodes are the block
 /// centres. The surface model takes the terrain model's grid.
 fn read_lidar_asc(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    if frame.tangent.is_some() {
+        return read_lidar_asc_frame(dir, frame, m);
+    }
     let (g, mut tiles) = crate::ascgrid::load(&dir.join(&m.dtm_dir), m.bbox, m.cell)?;
     let valid = g.h.iter().filter(|v| v.is_finite()).count();
     let mut note = format!(
@@ -500,6 +505,35 @@ fn read_lidar_asc(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar,
         None
     };
     Ok(Lidar { dtm: utm_grid_to_dem(&g, frame), dsm, tiles, note })
+}
+
+/// `read_lidar_asc` in a world frame: the tiles block-averaged onto 2 m nodes at whole
+/// multiples of the cell in the frame (`ascgrid::load_frame`), the nodes the game's ground
+/// lattice is anchored on (`SceneTerrain::natural`), so the felt ground takes them as they
+/// are, with no resampling.
+fn read_lidar_asc_frame(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    let to_local = |u: [f64; 2]| frame.to_local(u);
+    let dem = |g: crate::ascgrid::LocalGrid| Dem { x0: g.x0, z0: g.z0, cell: g.cell, nx: g.nx, nz: g.nz, h: g.h };
+    let (g, mut tiles) = crate::ascgrid::load_frame(&dir.join(&m.dtm_dir), m.bbox, m.cell, &to_local)?;
+    let valid = g.h.iter().filter(|v| v.is_finite()).count();
+    let mut note = format!(
+        "terrain model: {} ASCII grid tiles block-averaged onto the world frame's {} m nodes (whole multiples of {} m); {} of {} nodes carry data",
+        tiles.len(),
+        m.cell,
+        m.cell,
+        valid,
+        g.h.len()
+    );
+    let dsm_path = dir.join(&m.dsm_dir);
+    let dsm = if dsm_path.is_dir() {
+        let (sg, files) = crate::ascgrid::load_frame(&dsm_path, m.bbox, m.cell, &to_local)?;
+        note += &format!("; surface model: {} tiles, same nodes", files.len());
+        tiles.extend(files);
+        Some(dem(sg))
+    } else {
+        None
+    };
+    Ok(Lidar { dtm: dem(g), dsm, tiles, note })
 }
 
 /// COMPARISON INPUT ONLY (not used to bake): the regional 2 m terrain model `dem_2m.tif`

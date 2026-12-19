@@ -513,6 +513,9 @@ pub struct Options<'a> {
     pub features: Option<&'a Path>,
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
+    /// Bake in the world frame touching the earth at this latitude and longitude [deg]
+    /// (`geo::Tangent`), not in the manifest's UTM frame.
+    pub world: Option<[f64; 2]>,
 }
 
 pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, String> {
@@ -524,7 +527,17 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
-    let frame = LocalFrame { origin: m.origin_utm, zone: m.zone };
+    // The world frame (`world`): true metres about the area's point; else UTM grid metres
+    // about the manifest's origin, as every scene before.
+    let frame = match o.world {
+        Some(ll) => {
+            if o.region.is_some() {
+                return Err("a region bake is made in the scene's own UTM frame, not in a world frame".into());
+            }
+            LocalFrame::tangent(ll[0], ll[1], m.zone)
+        }
+        None => LocalFrame::utm(m.origin_utm, m.zone),
+    };
     let (mut ways, mut nodes) = input::read_osm_all(dir, &frame)?;
     // The landmarks' made-up ways (Torre Selichente's drive), built as the spec's streets.
     let (feats, feats_from) = feature_file::for_bake(spec.name, o.features)?;
@@ -627,10 +640,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => network::route(&ways, spec.route_ref, spec.route_skip)?,
     };
     for g in &gaps {
-        let ll = |p: P2| {
-            let u = frame.to_utm(p);
-            crate::geo::utm_to_latlon(u[0], u[1], m.zone)
-        };
+        let ll = |p: P2| frame.local_to_latlon(p);
         let (a, b) = (ll(g.from), ll(g.to));
         report.push(format!(
             "{} number gap: from {:.5},{:.5} to {:.5},{:.5}, bridged along {:.0} m of the same class ({} roundabout{}): {}",
@@ -676,13 +686,21 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let start_yaw = (-tng[1]).atan2(tng[0]);
 
     let mut scene = Scene {
-        name: o.region.as_ref().map_or(spec.name.into(), |r| r.name.clone()),
-        title: o.region.as_ref().map_or(spec.title.into(), |r| r.title.clone()),
+        name: match (&o.region, o.world) {
+            (Some(r), _) => r.name.clone(),
+            (None, Some(_)) => format!("world-{}", spec.name),
+            (None, None) => spec.name.into(),
+        },
+        title: match (&o.region, o.world) {
+            (Some(r), _) => r.title.clone(),
+            (None, Some(_)) => format!("World: {}", spec.title),
+            (None, None) => spec.title.into(),
+        },
         attribution: spec.attribution.iter().map(|s| s.to_string()).collect(),
         notes: Vec::new(),
         zone: m.zone,
-        origin_utm: m.origin_utm,
-        origin_latlon: m.origin_latlon,
+        origin_utm: frame.origin,
+        origin_latlon: o.world.unwrap_or(m.origin_latlon),
         start: [start_p[0], start_p[1], start_yaw],
         // (a scene with no coastline has no sea)
         sea_level: if coast.is_empty() { crate::format::NO_SEA } else { 0.0 },
@@ -1787,7 +1805,7 @@ fn ss_s(t: &SceneTerrain, road: usize, i: usize) -> f64 {
 /// Debug views of the orthophoto with the baked road edges, for checking alignment.
 pub fn debug_views(dir: &Path, scene: &Scene, out: &Path) -> Result<Vec<std::path::PathBuf>, String> {
     let m = input::read_manifest(dir)?;
-    let frame = LocalFrame { origin: m.origin_utm, zone: m.zone };
+    let frame = LocalFrame::utm(m.origin_utm, m.zone);
     let ortho = input::Ortho::load(dir, &frame, &m)?;
     let mut lines: Vec<(Vec<P2>, [u8; 3])> = Vec::new();
     for r in &scene.roads {

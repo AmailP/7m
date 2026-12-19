@@ -11,7 +11,7 @@ fn main() {
     let scene_path = std::env::var("M7_CROP_SCENE").unwrap_or("assets/scenes/tusa-cefalu.m7scene".into());
     let scene = m7_scene::Scene::load(std::path::Path::new(&scene_path)).expect("load");
     let m = input::read_manifest(dir).unwrap();
-    let frame = m7_scene::geo::LocalFrame { origin: m.origin_utm, zone: m.zone };
+    let frame = m7_scene::geo::LocalFrame::utm(m.origin_utm, m.zone);
     let ortho = input::Ortho::load(dir, &frame, &m).unwrap();
     let mut lines: Vec<(Vec<[f64; 2]>, [u8; 3])> = Vec::new();
     for r in &scene.roads {
