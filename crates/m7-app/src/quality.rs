@@ -179,10 +179,10 @@ impl Preset {
     /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`) in a
     /// scene drawn with the town work's look (`town`, `scene::town_look`) or without it.
     pub fn range(self, group: u8, town: bool) -> Option<f32> {
-        // (the minor roads' strips on `low` with the town work's look: 200 m. In the town
-        // bake of 2026-12-19 they were 56 k of the worst `low` view's 81 k in group 2,
-        // drawn to any distance; about 8 k fewer at 200 m, counted by
-        // `stream::tests::low_quality_budget`)
+        // (the minor roads' strips, `road_view::LAYER_MINOR`: on `low` with the town work's
+        // look drawn to 200 m, elsewhere to any distance as before. In the town bake of
+        // 2026-12-19 they were 56 k of the worst `low` view, drawn to any distance,
+        // counted by `stream::tests::low_quality_budget`)
         if group == crate::road_view::LAYER_MINOR {
             return (self == Preset::Low && town).then_some(200.0);
         }

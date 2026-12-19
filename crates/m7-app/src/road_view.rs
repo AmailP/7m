@@ -91,9 +91,11 @@ pub(crate) const LAYER_VERGE: u8 = 13;
 /// crossing signs and booms): drawn with layer 2 (`stream::layer_group`); a group of its
 /// own only for the hole detector, which does not flag their back faces.
 pub(crate) const LAYER_THIN: u8 = 17;
-/// The minor roads' and tracks' strips on `low` with the town work's look
-/// (`scene::town_look`): a draw group of their own, drawn to 200 m
-/// (`quality::Preset::range`); elsewhere and on the other presets they are layer 2's.
+/// The minor roads' strip (`minor_road`): a group of its own (`stream::layer_group`) only
+/// so that it casts no shadow (`stream::chunk_casts`). It is a mesh of its own in every
+/// chunk already (indexed, `stream::merge_groups`), so the group adds no draw; lying 12 mm
+/// on the drawn terrain, its shadow fell under the terrain's own, and casting it drew one
+/// more mesh into every shadow cascade of every chunk with a track.
 pub(crate) const LAYER_MINOR: u8 = 18;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
@@ -842,14 +844,7 @@ pub(crate) fn build_chunk(
     // brightness kept: which mesh a face belongs to)
     static TINT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let tint = *TINT.get_or_init(|| std::env::var("M7_LAYER_TINT").is_ok_and(|v| v.trim() == "1"));
-    let minor_layer = if low_geometry() && crate::scene::town_look(scene) {
-        LAYER_MINOR
-    } else {
-        2
-    };
-    let shared = minor
-        .into_layers()
-        .map(|((a, b, _), m)| (((a, b, minor_layer), m), true));
+    let shared = minor.into_layers().map(|l| (l, true));
     for (((_, _, layer), mut b), indexed) in tiles.into_layers().map(|l| (l, false)).chain(shared) {
         if b.pos.is_empty() {
             continue;
@@ -4249,7 +4244,7 @@ pub(crate) fn minor_road(
         if !tiles.near(a[0], a[1], 0.0) || !minor_drawn(t, a, b) {
             continue;
         }
-        let bld = tiles.at(a[0], a[1], 2);
+        let bld = tiles.at(a[0], a[1], LAYER_MINOR);
         let colour = [0.47, 0.46, 0.45, 1.0];
         minor_strip(
             a,

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Scene files are now format v9: the baker writes into each file the drawing rules it
+  baked for, and the game draws Cefalù's town work by them rather than by the scene's
+  name. The coast road baked with the town (the next scene pack) gets the town work's
+  drawing; the Busa keeps the drawing of before, chosen in its spec; a file of format v8
+  or older, such as the released scene pack 3, is read and drawn exactly as before
+  (`m7-bake --info` prints which). A game of before this change cannot read a v9 file.
+- With the town work's drawing, two faults that showed only with Cefalù's town are
+  fixed: a long block's cuts into fronts keep 1.05 m clear of its corners (a cut a few
+  centimetres from one left a sliver front whose coping stood in its neighbour, turned
+  inward; cuts move in about 30% of the long blocks, Castel di Tusa's too, each front
+  keeping its colour), and the ground beside a street whose earth strip rises up a bank
+  stays under the strip's line (on Via dei Mulini it came to within 3 cm of the paving).
+  What the wheels feel does not change.
+- Cefalù's Via Pierre is no longer a driven street: its only way in is a passage under a
+  house, which is not built, and entered from its far end against its one-way it was 24%
+  steep with a bend barely wider than a car (a default awaiting a decision: measuring its
+  corner from the lidar, or building the passage, are the other options). The baker
+  leaves out any one-way street entered only through such a passage, and its
+  continuation. In the released scene pack after the next rebake.
+- Developers: the ground and minor-road tests keep their recorded figures per bake, chosen
+  by the scene file's own checksum (`docs/developing.md`, "The earth's hash"): scene pack
+  3's beside the coast road baked with the town, whose baker since pack 3 (retaining
+  walls beside every street on steep ground) changes them all along the coast.
+
+## 0.3.0
+
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
   Bevy also culled them for the two 2D cameras on the window, which draw none, and the
   minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
@@ -16,7 +42,8 @@
   where the ground pushed through, stays on the ground under a viaduct and runs on over
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
-  what the wheels feel.
+  what the wheels feel. The strip casts no shadow of its own (it lies in the ground's):
+  one mesh fewer in every shadow pass for each piece of the map with a track.
 - The macOS app and dmg are signed with a developer ID and notarised by Apple, so macOS
   opens them without the quarantine workaround. `scripts/package-macos.sh` does it when
   given a signing identity and a notary profile, and the release workflow does it from
@@ -29,29 +56,19 @@
   its launcher, so the taskbar and dock show the icon when the launcher is installed; an
   AppImage started on its own, with no launcher installed, still shows a generic icon
   there while it runs.
-- The Cefalù town work draws differently in the coast road baked from now on (the region
-  bake `cefalu-town`, and the coast road with the town in the next scene pack; the Busa
-  keeps the drawing of before, chosen in its spec), and the
+- The Cefalù town work draws differently, for now only in its region bake (`7m --scene
+  cefalu-town`); the coast road gets this with the town in the next scene pack, and the
   released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
-  quality preset: scene files are now format v9, in which the baker writes the drawing
-  rules it baked for, and a file of format v8 or older is drawn as before (`m7-bake
-  --info` prints which). A game of before this change cannot read a v9 file. On `low`: junction and square paving on a 3 m grid (1.5 m where a
+  quality preset. On `low`: junction and square paving on a 3 m grid (1.5 m where a
   retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
   200 m (350 m before), so Cefalù's paved old town and its houses stay within the `low`
   triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along
-  the coast road is 343 k triangles, Cefalù's old town; footpaths drawn since then on the
-  2 m lattice take a bake of 2026-12-19 to 382 k, over the limit, open); and a wall's foot reaches down to
+  the coast road is 343 k triangles, Cefalù's old town); and a wall's foot reaches down to
   the lowest drawn ground under both faces and the ends (in that bake a wall face stood
   0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
   eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic
   buildings) are drawn as monuments: one block in its stone, without a house's windows and
-  door, a row of narrow openings high up. With the same look, two faults that showed
-  only with Cefalù's town are fixed: a long block's cuts into fronts keep 1.05 m clear of
-  its corners (a cut a few centimetres from one left a sliver front whose coping stood in
-  its neighbour, turned inward; cuts move in about 30% of the long blocks, Castel di
-  Tusa's too, each front keeping its colour), and the ground beside a street whose earth
-  strip rises up a bank stays under the strip's line (on Via dei Mulini it came to within
-  3 cm of the paving). What the wheels feel does not change.
+  door, a row of narrow openings high up. What the wheels feel does not change.
 - Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
   save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
   reads the scene again whenever the baker replaces it, rebuilding the world round the car,
@@ -83,12 +100,6 @@
   moves off it into the street's room instead of shrinking to nothing; Vicolo Macello
   starts past the gap by the church of San Giuseppe that no car gets through. In the
   released scene pack after the next rebake.
-- Cefalù's Via Pierre is no longer a driven street: its only way in is a passage under a
-  house, which is not built, and entered from its far end against its one-way it was 24%
-  steep with a bend barely wider than a car (a default awaiting a decision: measuring its
-  corner from the lidar, or building the passage, are the other options). The baker
-  leaves out any one-way street entered only through such a passage, and its
-  continuation.
 - Village ground: a street's retaining wall stands behind its kerbed pavement, not on it
   (on Via Candeloro the bank rose a metre straight off the pavement's edge with the wall
   in front of it); a steep bank beside a street outside the village outlines gets its
@@ -514,8 +525,8 @@
   Roads, the parking lot and the self-test drive exactly as before. Wet ground is in the
   physics, not yet in the settings.
 - `low`'s triangle budget is now a target of 300 k and a hard limit of 360 k (it was 300 k):
-  keeping the off-road ground close to what the wheels roll on costs triangles, and Castel
-  di Tusa (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
+  keeping the off-road ground close to what the wheels roll on costs triangles, and Cefalù
+  (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
   312 k there before). The benchmark reports a run over the target and fails only over the
   limit.
 - Groundwork for iOS: the game compiles for iOS, and `scripts/package-ios.sh` bundles it
