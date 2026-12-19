@@ -173,13 +173,15 @@ bucket if it is missing (private ACL), sets the policy and the CORS rules from
 `packaging/world/`.
 
 **Tools**: `scw` (in `mise.toml`) for the bucket; objects go up with `curl --aws-sigv4`
-(curl 7.75 or later), so nothing else is installed. *The owner was to choose among aws CLI,
-rclone and s3cmd; curl needs none of them. If one of those is preferred, only the script's
-`s3` function and the listing change.*
+(curl 7.75 or later), so nothing else is installed (the owner's choice, over aws CLI,
+rclone and s3cmd).
 
-**Credentials**: a Scaleway API key, stored in the owner's private 1Password (item
-"Scaleway API Key", fields "Access Key ID" and "Secret Key") and given to the script for
-one run only, e.g.
+**Credentials**: the key of an IAM application made for publishing, `7m-world-publisher`,
+whose policy grants Object Storage in the `7m` project only and no deletes (buckets read and
+write, objects read and write, bucket policies). It expires on 19 December 2027 (the
+organization allows a year at most). It is stored in the owner's private 1Password, item
+"Scaleway 7m world publisher" (fields "Access Key ID" and "Secret Key"), and given to the
+script for one run only, e.g.
 
 ```sh
 SCW_ACCESS_KEY="op://Private/<item id>/Access Key ID" \
@@ -188,16 +190,15 @@ SCW_DEFAULT_PROJECT_ID=<the 7m project's id> \
 op run --account <the owner's account> -- scripts/publish-world.sh OUT_DIR
 ```
 
-*The key in use is the owner's user key: it has the user's rights in the whole
-organization, not Object Storage in the `7m` project alone, which the design asked for. An
-IAM application with an Object Storage policy on `7m` would narrow it; not made.*
+Checked: the key lists the project's buckets and is refused reading the organization's
+projects.
 
 The script passes the key to curl on its standard input, never on a command line, and
 never prints it; nothing is written to `~/.config/scw/`.
 
 **Policy** (`packaging/world/policy.json`, filled in by `--setup`): anyone may `GetObject`
-on `BUCKET/f*`; the holder of the API key (`M7_WORLD_OWNER`, `application_id:<id>` or
-`user_id:<id>`) keeps full access, since a Scaleway bucket policy that does not name its
+on `BUCKET/f*`; the principals in `M7_WORLD_OWNER` keep full access (the publisher's
+application and the owner's user), since a Scaleway bucket policy that does not name its
 owner shuts the owner out. **CORS** (`packaging/world/cors.json`): `GET` and `HEAD` from any
 origin, `ETag` and `Content-Length` exposed. *Both are written from the S3 API's shape and
 Scaleway's policy version `2023-04-17`; neither has been applied to a real bucket. Check
@@ -254,17 +255,16 @@ So: a few cents a month while the traffic stays under 75 GB a month.
 ## 4. For the owner to decide
 
 Decided (20 December 2026): organization `vivid-tucan`, a project `7m` in it (made), the
-Paris region (`fr-par`) in one zone for now, the owner's user key from their private
-1Password (so `M7_WORLD_OWNER` is `user_id:<the owner's user id>`).
+Paris region (`fr-par`) in one zone for now, uploads with curl, a narrow key for an IAM
+application `7m-world-publisher` (made; section 2.2).
 
 Open:
 
 1. The bucket's name. Its public address will be
    `https://<bucket>.s3.fr-par.scw.cloud`, which goes into `packaging/world.txt`.
-2. The upload tool: `curl` as built (nothing to install), or aws CLI, rclone or s3cmd.
-3. The cost, accepted, stated again from the smaller Busa the owner is baking.
-4. The cache limit: 4 GB proposed.
-5. Whether to narrow the key (an IAM application limited to Object Storage in `7m`).
+2. The cost, accepted, stated again from the smaller Busa the owner is baking.
+3. The cache limit (1.3): how much of a player's disk the game may fill with world
+   objects it downloaded before it deletes the oldest. 4 GB proposed.
 
 No bucket is created and nothing is uploaded before these answers and the owner's word for
 each step.

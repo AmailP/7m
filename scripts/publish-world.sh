@@ -25,8 +25,9 @@
 #   M7_WORLD_PUBLIC    where players read it (default https://BUCKET.s3.REGION.scw.cloud)
 #   M7_WORLD_CLASS     the objects' storage class (default ONEZONE_IA: one zone of the
 #                      region; the objects can be baked again; STANDARD is multi-zone)
-#   M7_WORLD_OWNER     --setup: the policy's owner principal, e.g. application_id:<id> or
-#                      user_id:<id> (whoever holds the API key keeps full access)
+#   M7_WORLD_OWNER     --setup: who keeps full access, comma-separated principals, e.g.
+#                      application_id:<the publisher's id>,user_id:<the owner's id> (a
+#                      policy that leaves out the key's holder shuts it out)
 #   SCW_ACCESS_KEY, SCW_SECRET_KEY
 #                      the API key (Object Storage, the bucket's project). Read them from
 #                      1Password for the run only, e.g. with `op run`; never printed or
@@ -79,7 +80,9 @@ if [ "$setup" = 1 ]; then
   fi
   policy=$(mktemp)
   trap 'rm -f "$policy"' EXIT
-  sed -e "s|BUCKET|$BUCKET|g" -e "s|OWNER|$M7_WORLD_OWNER|g" packaging/world/policy.json > "$policy"
+  owners=$(printf '%s' "$M7_WORLD_OWNER" | tr -d ' ' | sed -e 's/,/", "/g' -e 's/^/["/' -e 's/$/"]/')
+  sed -e "s|BUCKET|$BUCKET|g" -e "s|\"OWNER\"|$owners|" packaging/world/policy.json > "$policy"
+  python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$policy" 2>/dev/null || die "the policy is not valid JSON (M7_WORLD_OWNER: $M7_WORLD_OWNER)"
   scw object bucket-policy create "$BUCKET" policy="$policy" region="$REGION" >/dev/null
   echo "policy set: anyone reads f*/, $M7_WORLD_OWNER keeps full access"
   scw object bucket-cors create "$BUCKET" cors-configuration=packaging/world/cors.json region="$REGION" >/dev/null
