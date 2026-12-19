@@ -2967,6 +2967,22 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   off in the experiment build: 95.3 fps, p50 9.5 ms, p95 16.8 ms, 1 % low 27.0 fps. A later idea, not measured: a
   lit look at near the flat cost by baking the painted sun's term into the vertex colours
   of the static geometry (it is fixed under the painted sky), with only the car lit live.
+- **A step up it cannot hold (December 2026).** The owner's Intel HD Graphics 630
+  (i3-7100, Linux build of the new `low`, scene pack 4, coast road, 20 s, headless):
+  `low` 95.7 fps mean, 1 % low 29.2 fps, frame p50 9.52 / p95 16.46 / p99 24.23 ms, main
+  thread 9.69 ms (physics 5.02), 288,620 triangles, 77 draws, 0.999 of real time;
+  `medium` 9.6 fps, p50 96 ms, 1.08 M triangles and 2.06 M in shadows, 110 + 144 draws,
+  0.367 of real time. A tenfold gap: after two good minutes on `low` the governor stepped
+  up, and on `medium` it never judged a window, because its guard against mostly skipped
+  windows asked for 15 frames a second (`push` counted frames); the game stayed at 10 fps.
+  Now the guard asks that the judged frames cover half the window's time; one window
+  under half the floor (27.5 fps) steps down at once (two windows otherwise); a step down
+  within two judged windows of a step up ends the tries from below and makes the preset
+  that failed a ceiling (`Governor::ceiling`), saved in `graphics.json` with the
+  adapter's name (`ceiling`, `ceiling_adapter`) and applied on the next start
+  (`start_under`); a choice in the drawer or another adapter forgets it. A machine like
+  this one now spends about 17 s at the higher preset once (5 s hold, about 2 s of
+  pipeline building, one 10 s window), and none on later starts.
 - **Budgets.** `low` is meant for a low-end Windows office PC (an Intel processor about ten
   years old with integrated graphics, two cores) at 1280x720:
   150 mesh draws, triangles with a target of 300 k and a limit of 380 k, no shadow pass,
