@@ -23,13 +23,16 @@
 #   M7_WORLD_ENDPOINT  the S3 endpoint (default https://s3.$M7_WORLD_REGION.scw.cloud;
 #                      requests go to ENDPOINT/BUCKET/KEY)
 #   M7_WORLD_PUBLIC    where players read it (default https://BUCKET.s3.REGION.scw.cloud)
+#   M7_WORLD_CLASS     the objects' storage class (default ONEZONE_IA: one zone of the
+#                      region; the objects can be baked again; STANDARD is multi-zone)
 #   M7_WORLD_OWNER     --setup: the policy's owner principal, e.g. application_id:<id> or
 #                      user_id:<id> (whoever holds the API key keeps full access)
 #   SCW_ACCESS_KEY, SCW_SECRET_KEY
 #                      the API key (Object Storage, the bucket's project). Read them from
 #                      1Password for the run only, e.g. with `op run`; never printed or
 #                      stored by this script.
-#   SCW_DEFAULT_PROJECT_ID  --setup: the project the bucket belongs to
+#   SCW_DEFAULT_PROJECT_ID  --setup: the project the bucket belongs to (7m's; without it
+#                      scw makes the bucket in the key's default project)
 #   M7_BIN             the 7m binary for the check (default target/release/7m)
 #   JOBS               uploads at once (default 8)
 #
@@ -59,11 +62,13 @@ export BUCKET=$M7_WORLD_BUCKET
 export REGION=${M7_WORLD_REGION:-fr-par}
 export ENDPOINT=${M7_WORLD_ENDPOINT:-https://s3.$REGION.scw.cloud}
 export PUBLIC=${M7_WORLD_PUBLIC:-https://$BUCKET.s3.$REGION.scw.cloud}
+export CLASS=${M7_WORLD_CLASS:-ONEZONE_IA}
 [ -n "${SCW_ACCESS_KEY:-}" ] && [ -n "${SCW_SECRET_KEY:-}" ] || die "SCW_ACCESS_KEY and SCW_SECRET_KEY are not set (read them from 1Password for this run)"
 export SCW_ACCESS_KEY SCW_SECRET_KEY
 
 if [ "$setup" = 1 ]; then
   [ -z "$dir" ] || die "--setup takes no folder"
+  [ -n "${SCW_DEFAULT_PROJECT_ID:-}" ] || die "set SCW_DEFAULT_PROJECT_ID to the project the bucket belongs to (else scw uses the key's default project)"
   [ -n "${M7_WORLD_OWNER:-}" ] || die "set M7_WORLD_OWNER to the holder of the API key (application_id:<id> or user_id:<id>)"
   command -v scw >/dev/null || die "scw not found (mise install)"
   if scw object bucket get "$BUCKET" region="$REGION" >/dev/null 2>&1; then
@@ -122,7 +127,7 @@ put() {
   local key=$1 file=$2 cc hdr got
   cc=$(cache_control "$key") || return 1
   if ! s3 PUT "/$key" -T "$file" -H "x-amz-content-sha256: $(sha "$file")" \
-      -H "Cache-Control: $cc" -H "Content-Type: application/octet-stream" -o /dev/null; then
+      -H "Cache-Control: $cc" -H "Content-Type: application/octet-stream" -H "x-amz-storage-class: $CLASS" -o /dev/null; then
     echo "publish-world: $key: the upload failed" >&2
     return 1
   fi

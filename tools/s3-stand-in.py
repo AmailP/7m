@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(p, "wb") as f:
             f.write(body)
         with open(p + ".meta", "w") as f:
-            json.dump({"cache_control": self.headers.get("Cache-Control", ""), "etag": hashlib.md5(body).hexdigest()}, f)
+            json.dump({"cache_control": self.headers.get("Cache-Control", ""), "etag": hashlib.md5(body).hexdigest(), "class": self.headers.get("x-amz-storage-class", "STANDARD")}, f)
         with open(os.path.join(DIR, "put.log"), "a") as f:
             f.write(key + "\n")
         self.reply(200, headers=[("ETag", '"%s"' % hashlib.md5(body).hexdigest())])

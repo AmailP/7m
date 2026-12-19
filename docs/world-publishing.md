@@ -5,8 +5,9 @@ its design, `docs/superpowers/specs/2026-12-19-world-scene-design.md`, sections 
 10.4, says what is asked). This document says what was built for them, where it departs
 from that design and why, what it was checked with, and what the owner still has to decide.
 
-Status: the game side and the publishing script are built and tested locally. No bucket
-exists, nothing has been uploaded, and the game does not read through this yet: the world
+Status: the game side and the publishing script are built and tested locally. The
+Scaleway project `7m` exists (organization `vivid-tucan`, made with `scw` on 20 December
+2026); no bucket exists, nothing has been uploaded, and the game does not read through this yet: the world
 store (`world_store::read_object`, on `feat/world-scene`) calls `world_fetch::get` once the
 two branches meet (one line, by whichever merges second).
 
@@ -176,15 +177,20 @@ bucket if it is missing (private ACL), sets the policy and the CORS rules from
 rclone and s3cmd; curl needs none of them. If one of those is preferred, only the script's
 `s3` function and the listing change.*
 
-**Credentials**: one Scaleway API key scoped to Object Storage in the bucket's project,
-stored in 1Password (account `podprozasro`, vault `Employee`) and given to the script for
+**Credentials**: a Scaleway API key, stored in the owner's private 1Password (item
+"Scaleway API Key", fields "Access Key ID" and "Secret Key") and given to the script for
 one run only, e.g.
 
 ```sh
-SCW_ACCESS_KEY="op://Employee/<item id>/access key" \
-SCW_SECRET_KEY="op://Employee/<item id>/secret key" \
-op run --account podprozasro -- scripts/publish-world.sh OUT_DIR
+SCW_ACCESS_KEY="op://Private/<item id>/Access Key ID" \
+SCW_SECRET_KEY="op://Private/<item id>/Secret Key" \
+SCW_DEFAULT_PROJECT_ID=<the 7m project's id> \
+op run --account <the owner's account> -- scripts/publish-world.sh OUT_DIR
 ```
+
+*The key in use is the owner's user key: it has the user's rights in the whole
+organization, not Object Storage in the `7m` project alone, which the design asked for. An
+IAM application with an Object Storage policy on `7m` would narrow it; not made.*
 
 The script passes the key to curl on its standard input, never on a command line, and
 never prints it; nothing is written to `~/.config/scw/`.
@@ -231,9 +237,11 @@ Storage is billed by the started GB-hour.
 
 For the Busa (1.6 GB of objects, both geometries):
 
-- **Storage**: about €0.03 a month in Multi-AZ (2 GB billed), €0.016 in One Zone. The
-  objects can be baked again from the data folder, so One Zone's lower resilience is
-  acceptable; Multi-AZ is the bucket's default.
+- **Storage**: about €0.016 a month in One Zone, the class chosen (2 GB billed; the
+  script uploads with `x-amz-storage-class: ONEZONE_IA`); Multi-AZ would be €0.03. The
+  objects can be baked again from the data folder, so one zone is enough. *The class's
+  name is the S3 one Scaleway documents for One Zone; it is checked on the first object
+  uploaded to the real bucket.*
 - **Publishing**: reading every object back is 1.6 GB of egress per full publication, inside
   the free 75 GB. A later publication uploads and reads back only what changed.
 - **Players**: starting needs about 7 MB at `low` or 27 MB at full (design 9.3); driving
@@ -245,17 +253,21 @@ So: a few cents a month while the traffic stays under 75 GB a month.
 
 ## 4. For the owner to decide
 
-1. The Scaleway account and project, the region (`fr-par`, `nl-ams` or `pl-waw`) and the
-   bucket's name. Its public address will be `https://<bucket>.s3.<region>.scw.cloud`,
-   which goes into `packaging/world.txt`.
-2. An API key limited to Object Storage in that project, stored in 1Password; and whether
-   it belongs to an IAM application made for publishing (proposed) or to a user. That
-   decides `M7_WORLD_OWNER`.
-3. The upload tool: `curl` as built (nothing to install), or aws CLI, rclone or s3cmd.
-4. The cost above, accepted, and the storage class (Multi-AZ or One Zone).
-5. The cache limit: 4 GB proposed.
+Decided (20 December 2026): organization `vivid-tucan`, a project `7m` in it (made), the
+Paris region (`fr-par`) in one zone for now, the owner's user key from their private
+1Password (so `M7_WORLD_OWNER` is `user_id:<the owner's user id>`).
 
-Nothing is created or uploaded before these answers and the owner's word for each step.
+Open:
+
+1. The bucket's name. Its public address will be
+   `https://<bucket>.s3.fr-par.scw.cloud`, which goes into `packaging/world.txt`.
+2. The upload tool: `curl` as built (nothing to install), or aws CLI, rclone or s3cmd.
+3. The cost, accepted, stated again from the smaller Busa the owner is baking.
+4. The cache limit: 4 GB proposed.
+5. Whether to narrow the key (an IAM application limited to Object Storage in `7m`).
+
+No bucket is created and nothing is uploaded before these answers and the owner's word for
+each step.
 
 ## 5. Merging with the world store
 

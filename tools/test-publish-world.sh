@@ -56,7 +56,9 @@ cc() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["cach
 [ "$(cc f1/LICENCE.txt)" = "public, max-age=300" ] || fail "licence Cache-Control"
 [ "$(cc f1/13/4782141.0000000000000201.m7t)" = "public, max-age=31536000, immutable" ] || fail "tile Cache-Control"
 cmp -s "$store/objects/f1/LICENCE.txt" packaging/world/LICENCE.txt || fail "licence bytes"
-pass "Cache-Control by key; the licence's bytes"
+classes=$(cat "$store"/objects/f1/*/*.meta "$store/objects/f1/LICENCE.txt.meta" | python3 -I -c 'import json, sys; print(sorted({json.loads(l)["class"] for l in sys.stdin.read().replace("}{", "}\n{").splitlines()}))')
+[ "$classes" = "['ONEZONE_IA']" ] || fail "storage classes: $classes"
+pass "Cache-Control by key; every object in one zone (ONEZONE_IA); the licence's bytes"
 
 # 2. Again: nothing to do (the listing comes in pages of five).
 publish || { cat "$tmp/out"; fail "the second publication"; }
