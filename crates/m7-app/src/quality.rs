@@ -30,6 +30,7 @@
 //! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
 //! in the shade of the hills.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -425,7 +426,47 @@ impl Plugin for QualityPlugin {
         let g = self.0.lock().unwrap().take().expect("quality settings");
         CURRENT.store(g.preset as u8, Ordering::Relaxed);
         app.insert_resource(g)
-            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud));
+            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud))
+            .add_systems(
+                PostUpdate,
+                shadow_views_3d_only
+                    .after(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(bevy::light::SimulationLightSystems::UpdateLightFrusta),
+            );
+    }
+}
+
+/// Keep the sun's shadow cascades of the 3D cameras only.
+///
+/// Bevy builds cascades for every active camera with a projection, the two 2D cameras on
+/// the window (the HUD's and egui's) included, and then culls every caster in the scene
+/// against each of their frusta, every frame; but it draws shadow maps only for 3D
+/// cameras (`bevy_pbr`'s `prepare_lights` takes `With<Camera3d>` views). A 2D camera's
+/// cascades are boxes round the render origin (`origin.rs`) as wide as the window is in
+/// pixels, read as metres, and hold most of the loaded scene: on the coast road at `high`,
+/// noon, `--bench` counted 1,300 shadow draws a frame before this and 199 after (it sums
+/// the sun's visible-entity lists of every view: since this change, the 3D views' only),
+/// work for nothing. Removing them
+/// before the frusta are made (`update_directional_light_frusta`) skips that culling and
+/// the extraction of those lists; what is drawn does not change.
+///
+/// The same holds for a 3D camera whose render layers do not meet the light's (Bevy then
+/// gives that view neither the light nor its shadows): the minimap's (`minimap::MAP_LAYER`).
+fn shadow_views_3d_only(
+    cams3d: Query<Option<&RenderLayers>, With<Camera3d>>,
+    mut suns: Query<(&mut bevy::light::Cascades, Option<&RenderLayers>)>,
+) {
+    let base = RenderLayers::default();
+    for (mut c, light) in &mut suns {
+        let light = light.unwrap_or(&base);
+        let keep = |v: &Entity| {
+            cams3d
+                .get(*v)
+                .is_ok_and(|l| l.unwrap_or(&base).intersects(light))
+        };
+        if c.cascades.keys().any(|v| !keep(v)) {
+            c.cascades.retain(|v, _| keep(v));
+        }
     }
 }
 

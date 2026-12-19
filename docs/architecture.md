@@ -225,6 +225,13 @@ sequenceDiagram
 The driver's input is held for the whole frame while its ticks run; the shaping layer ramps
 it, so this shows as up to one frame of latency, not as steps.
 
+Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
+the minimap sees its own layer (`minimap::MAP_LAYER`, which every mesh without layers of its
+own carries beside layer 0, and `world`'s sky fill too) and is lit by a shadowless twin of
+the sun, so only the road view's camera has shadow cascades; `quality` drops the cascades
+Bevy builds for cameras that never draw them (the 2D ones, and the minimap's) before they
+are culled.
+
 ## 5. Review
 
 ### What holds up

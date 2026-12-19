@@ -1511,6 +1511,8 @@ fn spawn_sun(mut commands: Commands) {
     // sunlit side 90 %: the Castel di Tusa station's front; now about 65 %.)
     commands.spawn((
         SkyFill,
+        // (on the minimap's layer too: it lights the map as it lights the road)
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::minimap::MAP_LAYER]),
         DirectionalLight {
             illuminance: 3000.0,
             shadow_maps_enabled: false,
