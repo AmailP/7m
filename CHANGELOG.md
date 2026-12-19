@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- `low` is now lighter on old office computers with integrated graphics: it draws the
-  painted sky of the web and iPad versions (a midday sun without shadows, a fill light,
-  haze) instead of the real day's sky, which cost every pixel its atmosphere, adaptive
-  exposure and glow. The time of day no longer changes the picture on `low`. A soft
-  shade under the car keeps it on the road. `medium` and `high` are unchanged, and
-  changing preset switches the sky at once.
+- `low` is now for old office computers with integrated graphics: it draws the painted
+  sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
+  exposure, glow or tone mapping), and every solid surface in its own colour without light
+  and shade. On an Intel HD Graphics 630 that took `low` from about 18 to 95 frames a
+  second. There is no time of day on `low`. A soft shade under the car keeps it on the
+  road. `medium` and `high` are unchanged, and changing preset switches at once. The web
+  and iPad versions are unchanged.
 
 - On the coast road a car can drive off the end of a railway bridge beside the track onto
   ground. Behind each bridge end the embankment is now as wide as the bridge between its

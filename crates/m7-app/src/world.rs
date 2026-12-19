@@ -40,7 +40,8 @@ impl Plugin for WorldPlugin {
                 .in_set(crate::Stage::View),
         )
         .add_systems(Update, follow_sky.after(crate::Stage::Camera))
-        .add_systems(Update, switch_sky.after(crate::Stage::Hud));
+        .init_resource::<FlatLight>()
+        .add_systems(Update, (switch_sky, flat_light).after(crate::Stage::Hud));
     }
 }
 
@@ -226,6 +227,79 @@ fn spawn_dome(
         bevy::light::NotShadowReceiver,
         bevy::camera::visibility::NoFrustumCulling,
     ));
+}
+
+/// The materials `flat_light` made unlit (and gives their light back when `low` is left).
+#[derive(Resource, Default)]
+pub(crate) struct FlatLight {
+    on: bool,
+    made: bevy::platform::collections::HashSet<AssetId<StandardMaterial>>,
+}
+
+/// Flat lighting on `low` where the build also draws the real sky (`sky::supported`; the
+/// web and iPad builds keep their lit painted sky): every lit opaque standard material is
+/// drawn unlit, in its own colour, from the moment `low` is chosen, new ones as they are added,
+/// and lit again when another preset is chosen. On the owner's HD 630 the lit path cost
+/// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on the
+/// HD 630").
+fn flat_light(
+    mut st: ResMut<FlatLight>,
+    mut events: MessageReader<AssetEvent<StandardMaterial>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let flat = crate::sky::supported() && !crate::sky::enabled();
+    let added: Vec<AssetId<StandardMaterial>> = events
+        .read()
+        .filter_map(|e| match e {
+            AssetEvent::Added { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    set_flat(flat, &mut st, &mut materials, added);
+}
+
+/// `flat_light` for a given mode: switch on or off, or flatten the materials just added.
+pub(crate) fn set_flat(
+    flat: bool,
+    st: &mut FlatLight,
+    materials: &mut Assets<StandardMaterial>,
+    added: Vec<AssetId<StandardMaterial>>,
+) {
+    if flat != st.on {
+        st.on = flat;
+        if flat {
+            let ids: Vec<_> = materials.ids().collect();
+            make_flat(st, materials, ids);
+        } else {
+            for id in std::mem::take(&mut st.made) {
+                if let Some(mut m) = materials.get_mut(id) {
+                    m.unlit = false;
+                }
+            }
+        }
+    } else if flat {
+        make_flat(st, materials, added);
+    }
+}
+
+fn make_flat(
+    st: &mut FlatLight,
+    materials: &mut Assets<StandardMaterial>,
+    ids: Vec<AssetId<StandardMaterial>>,
+) {
+    for id in ids {
+        // (see-through materials stay lit: glass, smoke and marks get their tint from the
+        // light, and a flat windscreen was a pale sheet over the cockpit's view)
+        let opaque = |m: &StandardMaterial| {
+            matches!(m.alpha_mode, AlphaMode::Opaque | AlphaMode::Mask(_))
+        };
+        if materials.get(id).is_some_and(|m| !m.unlit && opaque(m)) {
+            if let Some(mut m) = materials.get_mut(id) {
+                m.unlit = true;
+                st.made.insert(id);
+            }
+        }
+    }
 }
 
 /// What `set_sky` changes.
@@ -1776,6 +1850,37 @@ fn update_start_marks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Flat lighting (`low`): every lit opaque material drawn unlit, new ones too, the
+    /// see-through and the already unlit ones left alone, and all lit again as they were
+    /// when `low` is left.
+    #[test]
+    fn low_draws_opaque_materials_flat_and_gives_their_light_back() {
+        let mut mats = Assets::<StandardMaterial>::default();
+        let lit = mats.add(StandardMaterial::default()).id();
+        let glass = mats
+            .add(StandardMaterial {
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })
+            .id();
+        let unlit = mats
+            .add(StandardMaterial {
+                unlit: true,
+                ..default()
+            })
+            .id();
+        let mut st = FlatLight::default();
+        set_flat(true, &mut st, &mut mats, vec![]);
+        let later = mats.add(StandardMaterial::default()).id();
+        set_flat(true, &mut st, &mut mats, vec![later]);
+        let u = |m: &Assets<StandardMaterial>, id| m.get(id).unwrap().unlit;
+        assert!(u(&mats, lit) && u(&mats, later) && u(&mats, unlit));
+        assert!(!u(&mats, glass));
+        set_flat(false, &mut st, &mut mats, vec![]);
+        assert!(!u(&mats, lit) && !u(&mats, later) && !u(&mats, glass));
+        assert!(u(&mats, unlit));
+    }
 
     /// `low` draws the painted sky (`quality::Preset::painted_sky`): `set_sky` takes the
     /// real sky's parts off the camera (high dynamic range, the atmosphere and its light,
