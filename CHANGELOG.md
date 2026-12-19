@@ -10,6 +10,18 @@
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
   what the wheels feel.
+- The macOS app and dmg are signed with a developer ID and notarised by Apple, so macOS
+  opens them without the quarantine workaround. `scripts/package-macos.sh` does it when
+  given a signing identity and a notary profile, and the release workflow does it from
+  repository secrets for tags (which fail without them) and for hand runs that ask for
+  it; otherwise both sign ad hoc as before.
+- A new app icon, a steering wheel with the "7m" mark and a mouse below it, on red under
+  a chequered band, on macOS, Linux, Windows and iOS. Windows now shows it too: it is
+  built into `7m.exe`, so Explorer and shortcuts show it, and the running game puts it in
+  the title bar and on the taskbar. On Linux under Wayland the running game is matched to
+  its launcher, so the taskbar and dock show the icon when the launcher is installed; an
+  AppImage started on its own, with no launcher installed, still shows a generic icon
+  there while it runs.
 - The Cefalù town work draws differently in the coast road baked from now on (the region
   bake `cefalu-town`, and the coast road with the town in the next scene pack; the Busa
   keeps the drawing of before, chosen in its spec), and the

@@ -523,6 +523,9 @@ fn run(args: Vec<String>) {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "7m".into(),
+            // The Wayland app id and X11 class: the desktop finds the running game's
+            // launcher, and its icon, by it (`7m.desktop`, `StartupWMClass=7m`).
+            name: Some("7m".into()),
             resolution: WindowResolution::new(width, height),
             // iOS: the whole screen. In windowed mode Bevy hands winit the resolution as the
             // window's inner size, and winit 0.30.13 on iOS then makes the UIWindow that size
@@ -945,8 +948,8 @@ fn run(args: Vec<String>) {
     app.run();
 }
 
-/// The window icon (X11 / Windows; macOS and Wayland take it from the app bundle or the
-/// `.desktop` file). Set once, as soon as the window exists.
+/// The window icon (X11, and the title bar and taskbar on Windows; macOS and Wayland take
+/// it from the app bundle or the `.desktop` file). Set once, as soon as the window exists.
 fn set_window_icon(mut done: Local<bool>, _main_thread: bevy::ecs::system::NonSendMarker) {
     if *done || cfg!(target_arch = "wasm32") {
         return;
@@ -977,6 +980,13 @@ fn set_window_icon(mut done: Local<bool>, _main_thread: bevy::ecs::system::NonSe
         if let Ok(icon) = winit::window::Icon::from_rgba(buf, info.width, info.height) {
             for w in ww.windows.values() {
                 w.set_window_icon(Some(icon.clone()));
+                // Windows: the window icon above is the small one (title bar); the
+                // taskbar and Alt+Tab take the big one.
+                #[cfg(target_os = "windows")]
+                winit::platform::windows::WindowExtWindows::set_taskbar_icon(
+                    &**w,
+                    Some(icon.clone()),
+                );
             }
         }
     });
