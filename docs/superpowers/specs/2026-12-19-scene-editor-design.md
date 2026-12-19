@@ -12,7 +12,7 @@ plan (issues 67 to 73, pull request 74) and `docs/scene-pipeline.md`.
 In the owner's words (19 December 2026): "An application where the user can load
 scenes. And view positions with note annotated in the app with i. And ask an agent we
 run to add details, or fix issues. And get its own baked [scene] (only the changed
-tiles). Drive it. And eventually ask to merge (or we decide to merge). The license is
+[scene sections]). Drive it. And eventually ask to merge (or we decide to merge). The license is
 clear since the beginning. Contributions are for everyone to use later. And
 contributions are mostly done via the app, using agents, that we operate. Or the user
 own tokens and agent (if the user configures it via MCP)."
@@ -26,10 +26,10 @@ makes the result from the real source data; the player drives it.
  -----------                 -------------                        --------------
  drive, press I,      ->     load the scene, fly to the     ->    an agent reads the notes,
  pin notes on the            pins, read the notes, pick           edits the scene's inputs,
- picture                     some: "Ask for this"                 bakes the changed tiles,
+ picture                     some: "Ask for this"                 bakes the changed sections,
                                                                   renders before and after
  drive the result     <-     see the pictures, fetch the    <-    the result waits for the
- (a variant of the           changed tiles: "Drive it";           player
+ (a variant of the           changed sections: "Drive it";         player
  scene)                      then "Ask to merge"            ->    the owner's yes: in the
                                                                   next scene pack for all
 ```
@@ -56,9 +56,9 @@ makes the result from the real source data; the player drives it.
   program with no library inside (`docs/architecture.md`, finding 3).
 - **`m7-mcp`** lets an assistant change a car's setup in the running game; it knows
   nothing of scenes.
-- **Tiles are a plan**: the Italy plan's stage 2 (a tile store) and stage 3 (per-tile,
-  repeatable baking with a manifest), with a bake machine and a host for tiles chosen
-  there.
+- **Scene sections are a plan**: the Italy plan's stage 2 (a store of scene sections)
+  and stage 3 (repeatable baking section by section, with a manifest), with a bake
+  machine and a host for the sections chosen there.
 - **Scenes are released under the ODbL 1.0** (`SCENE-LICENCE.md`), since they derive
   from OpenStreetMap data.
 
@@ -68,7 +68,7 @@ makes the result from the real source data; the player drives it.
    The player contributes what only a person on the spot knows: where it is wrong and
    what it should be. The result is the real bake, from the real data, so what the
    player drives is what everyone would get. Cost: a service to run, agent runs to pay
-   for, and "only the changed tiles" waits for the Italy plan's stages 2 and 3; until
+   for, and "only the changed scene sections" waits for the Italy plan's stages 2 and 3; until
    then a request returns its place baked alone.
 2. **Hand tools with the edit laid over the scene in the game** (this note's first
    draft). The player draws paving, walls and trees; the game builds them itself, with
@@ -99,15 +99,15 @@ of `docs/scene-pipeline.md` become this plan's groundwork (the byte-check list, 
 checksums, the override kinds, rules per area). *Cost:* medium, and already wanted.
 
 **A variant: the player's own baked scene** (`m7-scene`, `m7-app`). *What:* the
-released scene with some pieces replaced. With the tile store: the scene's index plus
-the changed tiles, each tile naming its bake, fetched into the player's folder; the
-manifest of the Italy plan's stage 3 says which tiles a change set touched. Before the
-tile store: the request's place baked alone (today's region bake), driven as a scene of
+released scene with some pieces replaced. With the section store: the scene's index plus
+the changed scene sections, each naming its bake, fetched into the player's folder; the
+manifest of the Italy plan's stage 3 says which sections a change set touched. Before the
+section store: the request's place baked alone (today's region bake), driven as a scene of
 its own. The game's scene list becomes data: the released scenes plus what it finds in
 the player's folder, in place of the fixed `SceneId`. A timed run on a variant is kept
 apart from the released scene's records. *Touches:* `scene.rs`, `cli.rs` (`--scene`
 takes a variant), `road_records`, `packaging/scenes.txt`'s role; `format.rs` and the
-baker through the Italy plan. *Cost:* small before tiles; the tile part is the Italy
+baker through the Italy plan. *Cost:* small before scene sections; that part is the Italy
 plan's own work, and this plan is one more reason for its stages 2 and 3.
 
 **The editor** (`7m-edit`, a new crate `m7-edit`; `m7-app` gains a library target).
@@ -139,7 +139,7 @@ bench's tools beside the setup tools), `docs/building-a-town.md`. *Cost:* medium
 
 **The service** (new, outside the game; a note of its own before it is built). Takes
 requests from the editor, runs an agent on the bench in a closed box beside the source
-data, bakes on the Italy plan's bake machine, keeps variants' tiles on its host, shows
+data, bakes on the Italy plan's bake machine, keeps variants' sections on its host, shows
 state and pictures to the sender, and holds the queue the owner merges from. It also
 offers the bench over MCP, so a player's own agent, on the player's tokens, can work a
 request: it gets the notes, the pictures and the facts near a point, sends back a
@@ -166,7 +166,7 @@ request's path), `docs/building-a-town.md`, README pictures.
 | 5 | Merging: "Ask to merge", a change set as a pull request, contributors credited | their work in everyone's game with the next scene pack | a request taken through to a pack once | 1 week |
 | 6 | The service: sending from the editor, agents the project operates, state and pictures in the editor | asks from the app and gets a drivable answer with no one's hands in between | its own note; costs stated first | open |
 | 7 | A player's own agent over MCP | works requests on their own tokens | the same check as any change set | open |
-| 8 | Only the changed tiles: variants as index plus tiles | small downloads, the whole scene with the change in it | with the Italy plan's stages 2 and 3 | theirs |
+| 8 | Only the changed scene sections: variants as index plus sections | small downloads, the whole scene with the change in it | with the Italy plan's stages 2 and 3 | theirs |
 
 Each stage merges and can ship alone. Stages 1 to 5 need no server and no account: the
 project works requests by hand, which is how it learns what the service must do.
@@ -183,7 +183,7 @@ file that scene pack 4 (Cefalù's town) is changing, so it is timed with that wo
 4. **How:** by notes and requests, not by drawing. An agent the project operates adds
    details or fixes issues; or the player's own agent on their own tokens, set up over
    MCP.
-5. **The result:** the player's own baked scene, only the changed tiles, to drive.
+5. **The result:** the player's own baked scene, only the changed scene sections, to drive.
 6. **Merging:** the player asks, or the project decides.
 7. **The licence** is clear from the beginning: contributions are for everyone to use.
 8. **The word** is scene: the scene editor.
@@ -196,7 +196,7 @@ the ground (an agent with the baker and the data can also answer a note about a 
 
 Calls made here, the owner's to overrule: no hand-drawing tools in the first editor
 (approach 2 set aside); requests worked by hand before any service exists; a place
-baked alone standing in for changed tiles until the tile store; a change set never
+baked alone standing in for changed scene sections until the section store; a change set never
 holds code; the bake always done by the project, also for a player's own agent; runs
 on a variant kept apart from the records; the editor on desktop first.
 
@@ -205,7 +205,7 @@ Open, most important first:
 - **What the service costs.** Per request: an agent's run (tokens; the largest and
   least known figure, to be measured in stage 3 on real requests) and a bake (cents on
   the Italy plan's machine). Per month: the box that runs agents and the queue, and the
-  tiles of variants on the host. Figures before stage 6, the owner's decision.
+  sections of variants on the host. Figures before stage 6, the owner's decision.
 - **Who may ask, and how often.** Accounts, limits per sender, and what happens to
   variants nobody merges (kept how long).
 - **Who accepts.** The owner alone at first (proposed); what "we decide to merge" needs
