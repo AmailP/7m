@@ -27,11 +27,10 @@ moves the hour.
 
 ## Download and first run
 
-Version 0.2.1 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
-64-bit Windows. Every package includes the Castel di Tusa to Cefalù road scene (credits
-and licence: `SCENE-LICENCE.md`). From the next release the packages also carry a second
-road scene, still in the making: the Busa between Riva del Garda and Arco on Lake Garda
-(about 86 MB more).
+Version 0.3.0 is built for macOS on Apple silicon, for Linux (x86_64 and aarch64) and for
+64-bit Windows. Every package includes both road scenes (credits and licence:
+`SCENE-LICENCE.md`): the coast road from Castel di Tusa to Cefalù in Sicily, and the
+Busa between Riva del Garda and Arco on Lake Garda, still in the making.
 
 ### macOS
 
@@ -41,21 +40,14 @@ With [Homebrew](https://brew.sh):
 brew install --cask baol/tap/7m
 ```
 
-Or by hand: open `7m-0.2.1-macos-arm64.dmg` and drag **7m** to Applications.
+Or by hand: open `7m-0.3.0-macos-arm64.dmg` and drag **7m** to Applications.
 
-Either way, the app is not signed with an Apple developer ID, so macOS blocks the first
-start. Allow it once, in a terminal:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/7m.app
-```
-
-or try to open 7m, then go to System Settings > Privacy & Security and choose
-**Open Anyway**.
+The app is signed with a developer ID and notarised, so macOS opens it like any other
+downloaded app.
 
 ### Linux
 
-1. `chmod +x 7m-0.2.1-linux-x86_64.AppImage` (or `-aarch64`), then run it. A Vulkan
+1. `chmod +x 7m-0.3.0-linux-x86_64.AppImage` (or `-aarch64`), then run it. A Vulkan
    driver for your GPU is needed (Mesa's `mesa-vulkan-drivers` on most distributions).
 2. For a steering wheel with force feedback, install the udev rule once and replug the
    wheel:
@@ -70,7 +62,7 @@ or try to open 7m, then go to System Settings > Privacy & Security and choose
 
 ### Windows
 
-Unzip `7m-0.2.1-windows-x86_64.zip` anywhere and run `7m.exe` from the unzipped folder
+Unzip `7m-0.3.0-windows-x86_64.zip` anywhere and run `7m.exe` from the unzipped folder
 (keep the `assets` folder beside it: the road scenes are in there). Windows 10 or 11 with a
 DirectX 12 or Vulkan graphics driver is needed.
 
@@ -163,8 +155,7 @@ with ten splits at named places on the way, and keeps records by car and by driv
 ![The timed run on the coast road: 10 m before the start gate at Lampare](docs/img/coast-run.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
-cup hatchback, the saloon and the bus came after version 0.2.1: until the next release they are in
-a build from source ([developing](docs/developing.md)), not in the packages above.
+cup hatchback, the saloon and the bus are in the packages from version 0.3.0.
 
 ![The help screen](docs/img/help.png)
 

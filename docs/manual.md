@@ -1062,8 +1062,8 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
-A second road scene, still in the making, comes with every package from the next release
-(after 0.2.1) and with a build from source: the Busa, the plain
+A second road scene, still in the making, comes with every package from version 0.3.0
+and with a build from source: the Busa, the plain
 at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
@@ -1858,9 +1858,9 @@ This is 0.2: the first release with a real road and a Windows build.
   installed (a distribution package, or an AppImage integrated into the desktop). An
   AppImage started on its own shows a generic icon there while it runs; under X11 the
   game sets the icon itself.
-- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised (see the
-  [README](../README.md#download-and-first-run)); later releases are signed with a
-  developer ID and notarised.
+- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised: allow
+  one once with `xattr -dr com.apple.quarantine /Applications/7m.app`. Releases from 0.3.0
+  are signed with a developer ID and notarised.
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it
