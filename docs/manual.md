@@ -505,7 +505,8 @@ parapets: on the wide street deck of two tracks and on the widest arch a wheel t
 the ballast rides on the deck (before, it fell through to the road or the ravine below).
 On the narrower bridges, 6 m wide, the deck is felt as a strip about half a metre wide
 each side, between the ballast's edge and the parapet. From under a bridge nothing of the
-deck is felt.
+deck is felt. A wheel that leaves a bridge's end beside the track rolls down a short slope
+onto the track's shoulder; beyond the shoulder's edge it still drops off the embankment.
 
 ### What you hear and see off the asphalt
 

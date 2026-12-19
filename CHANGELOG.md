@@ -12,6 +12,13 @@
   graphics with the same triangles, so on such chips the pixels decide the frame rate. With
   the town work's look, minor roads and tracks on `low` are drawn to 200 m (to any
   distance before): Cefalù's old town draws up to about 374 k.
+- On the coast road a car can drive off the end of a railway bridge beside the track onto
+  ground. Behind each bridge end the embankment is now as wide as the bridge between its
+  parapets, 2.2 m past the end (up to 8 m on the skewed bridges), and slopes gently down
+  to the track's shoulder. Before, a wheel there stepped down up to
+  30 cm onto the shoulder, or fell up to 4.6 m to the ground beside the embankment; at the
+  skewed bridges' sharp corners there was a gap up to 3 m long. Beyond the shoulder's
+  edge a wheel still leaves the embankment, now off the side or back of that ground.
 - Scene files are now format v9: the baker writes into each file the drawing rules it
   baked for, and the game draws Cefalù's town work by them rather than by the scene's
   name. The coast road baked with the town (the next scene pack) gets the town work's
