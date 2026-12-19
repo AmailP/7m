@@ -179,6 +179,13 @@ impl Preset {
     /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`) in a
     /// scene drawn with the town work's look (`town`, `scene::town_look`) or without it.
     pub fn range(self, group: u8, town: bool) -> Option<f32> {
+        // (the minor roads' strips, `road_view::LAYER_MINOR`: on `low` with the town work's
+        // look drawn to 200 m, elsewhere to any distance as before. In the town bake of
+        // 2026-12-19 they were 56 k of the worst `low` view, drawn to any distance,
+        // counted by `stream::tests::low_quality_budget`)
+        if group == crate::road_view::LAYER_MINOR {
+            return (self == Preset::Low && town).then_some(200.0);
+        }
         let r = crate::road_view::layer_range(group)?;
         Some(match self {
             Preset::High => r,
@@ -714,6 +721,19 @@ mod tests {
         for p in [Preset::Medium, Preset::High] {
             assert!(!p.painted_sky());
             assert!(p.shadow_under(true).is_some());
+        }
+    }
+
+    /// The minor roads' strips: 200 m on `low` with the town work's look, no range otherwise
+    /// (as before it, on every preset and every scene without the look).
+    #[test]
+    fn minor_roads_to_200_m_only_on_low_with_the_town_look() {
+        let m = crate::road_view::LAYER_MINOR;
+        assert_eq!(Preset::Low.range(m, true), Some(200.0));
+        assert_eq!(Preset::Low.range(m, false), None);
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(m, true), None);
+            assert_eq!(p.range(m, false), None);
         }
     }
 
