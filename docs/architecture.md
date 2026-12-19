@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)"]
         store["store · paths · cli"]
     end
 
@@ -181,7 +181,21 @@ Points that hold the design together:
   baked files of one format (version 8, which added lakes, each at its own level, and
   ground above 605 m; version 7 files still load). The game picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
-  on.
+  on. The list also holds region
+  bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
+  `cefalu-town`, Cefalù's streets): made locally with `m7-bake --region`, never shipped, and
+  skipped by the scene key when their file is missing. With `--watch-scene`,
+  `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
+  reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
+  car. A place's own pieces the map lacks are code in the baker, one module per place
+  (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
+  trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
+  street's dead end and the room to turn there, which decides its no-exit sign).
+  One exception, for a while: the drawing that came with Cefalù's town (`low`'s ranges
+  and paving grid, wall feet, stone monuments) is held back from the released scene pack
+  until the town ships in one, by a switch on the scene's name (`scene::town_look`; today
+  `cefalu-town` only), since nothing in the files tells the two kinds apart. The next
+  pack's `tusa-cefalu` must be added to it.
 
 ## 4. One frame
 
@@ -210,6 +224,13 @@ sequenceDiagram
 
 The driver's input is held for the whole frame while its ticks run; the shaping layer ramps
 it, so this shows as up to one frame of latency, not as steps.
+
+Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
+the minimap sees its own layer (`minimap::MAP_LAYER`, which every mesh without layers of its
+own carries beside layer 0, and `world`'s sky fill too) and is lit by a shadowless twin of
+the sun, so only the road view's camera has shadow cascades; `quality` drops the cascades
+Bevy builds for cameras that never draw them (the 2D ones, and the minimap's) before they
+are culled.
 
 ## 5. Review
 

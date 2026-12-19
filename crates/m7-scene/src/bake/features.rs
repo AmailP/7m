@@ -281,7 +281,7 @@ const FLAT_MIN_AREA: f64 = 150.0;
 /// Flat roofs: light grey and cream.
 const FLAT: [[u8; 3]; 3] = [[196, 194, 188], [214, 208, 192], [184, 180, 172]];
 /// Ruins: rough stone.
-const STONE: [[u8; 3]; 3] = [[172, 160, 140], [160, 148, 128], [184, 170, 150]];
+const STONE: [[u8; 3]; 3] = crate::format::STONE_WALLS;
 
 fn pick<T: Copy>(v: &[T], r: f64) -> T {
     v[((r * v.len() as f64) as usize).min(v.len() - 1)]
@@ -311,10 +311,15 @@ pub fn building_shape(w: &Way) -> Option<Building> {
     let r1 = rng.next();
     // A castle, tower or ruin (OSM building or historic tag): bare stone, no tile roof.
     let historic = matches!(kind, "castle" | "tower" | "ruins") || matches!(w.tag("historic"), Some("castle" | "ruins" | "tower" | "fort"));
+    // A cathedral (Cefalù's, the only one on the route): stone walls under a gabled tile
+    // roof along its length (the nave), its height from the lidar.
+    let cathedral = kind == "cathedral";
     let (mut height, mut rf) = match kind {
         "roof" => (2.8 + 0.4 * r1, roof::SHELTER),
         "ruins" => (1.6 + 1.6 * r1, roof::NONE),
         _ if historic => (6.0 + 1.0 * r1, roof::NONE),
+        // (estimate; `buildings` sets it from the lidar where there is one)
+        _ if cathedral => (12.0 + r1, roof::GABLE),
         // (the line's stations: two storeys under a hipped tile roof, as Tusa's)
         "train_station" => (6.4 + 0.2 * r1, roof::HIP),
         "transportation" | "industrial" | "warehouse" | "commercial" | "retail" if area >= FLAT_MIN_AREA => (4.2 + 1.0 * r1, roof::FLAT),
@@ -365,13 +370,13 @@ pub fn building_shape(w: &Way) -> Option<Building> {
             (wall, if r < 0.15 { pick(&TAN_TILES, r / 0.15) } else { pick(&TILES, (r - 0.15) / 0.85) })
         }
     };
-    let wall_rgb = if historic || w.tag("historic").is_some() { pick(&STONE, rng.next()) } else { wall_rgb };
+    let wall_rgb = if historic || cathedral || w.tag("historic").is_some() { pick(&STONE, rng.next()) } else { wall_rgb };
     // (a few houses peach or pale pink, as photos of the village show; drawn from the way's
     // id, so every other building keeps its colour)
     let tint = (w.id.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) % 100;
     let wall_rgb = match () {
         _ if kind == "train_station" => STATION,
-        _ if historic || w.tag("historic").is_some() || rf == roof::SHELTER || rf == roof::NONE => wall_rgb,
+        _ if historic || cathedral || w.tag("historic").is_some() || rf == roof::SHELTER || rf == roof::NONE => wall_rgb,
         _ if tint < 6 => PEACH,
         _ if tint < 12 => PALE_PINK,
         _ => wall_rgb,
@@ -453,10 +458,242 @@ pub fn lidar_heights(b: &mut Building, above: [f64; 3], q: [f64; 3]) -> bool {
     true
 }
 
+/// A cathedral's towers (`building=cathedral`: Cefalù's, the only one on the route), which
+/// the map does not draw: compact clusters of the lidar surface standing more than 8 m over
+/// the median of the footprint (the nave), each a square stone tower (`roof::KEEP`) round
+/// its cluster, set square to the church, its walls to the median top of the cluster (the
+/// few points of a spire above it left out). A long cluster (a transept over the whole
+/// width) is not a tower. Lidar: Cefalù's west towers stand 39-40 m over the ground at
+/// their tops, the nave 24-25 m, the transept 31-33 m.
+///
+/// Where two towers stand at one end with a strip of the footprint beyond their inner faces
+/// standing 3 m or more below the nave (the porch between them: 13 m on the lidar at
+/// Cefalù), that strip is a flat-topped stone block of its own at its median lidar height,
+/// and the nave ends at the towers' inner faces: the returned cuts (way, a point of the line
+/// and the normal towards the nave) are for `buildings`.
+///
+/// The thresholds are chosen values, set from Cefalù's lidar so that its two west towers
+/// pass and its transept does not, not measured constants: 8 m over the nave (the towers
+/// stand 14-16 m over it, the transept 6-9 m: what of it passes is left out by its shape),
+/// at least 20 cells of 1 m (a few stray points are not a tower), a long side at most 1.8
+/// times the short one and at most 16 m (a tower, not a transept), 8 m the least side of
+/// the square drawn, a tower's walls at least 10 m; a porch 3 m or more below the nave.
+/// A second cathedral would need them checked.
+pub fn cathedral_towers(ways: &[Way], t: &SceneTerrain, ndsm: &dyn Fn(f64, f64) -> f64) -> (Vec<Building>, Vec<String>, Vec<Cut>) {
+    const CELL: f64 = 1.0;
+    let (mut out, mut rep, mut cuts) = (Vec::new(), Vec::new(), Vec::new());
+    for w in ways.iter().filter(|w| w.tag("building") == Some("cathedral")) {
+        let Some(b) = building_shape(w) else { continue };
+        let bb = b.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |q, p| [q[0].min(p[0]), q[1].max(p[0]), q[2].min(p[1]), q[3].max(p[1])]);
+        // (only a cathedral the terrain reaches: outside it the lidar's samples are the
+        // window edge's, not the building's)
+        let g = t.grid();
+        if bb[0] < g.x0 + 20.0 || bb[1] > g.x_max() - 20.0 || bb[2] < g.z0 + 20.0 || bb[3] > g.z_max() - 20.0 {
+            continue;
+        }
+        let (nx, nz) = (((bb[1] - bb[0]) / CELL) as usize + 1, ((bb[3] - bb[2]) / CELL) as usize + 1);
+        let at = |i: usize, k: usize| [bb[0] + (i as f64 + 0.5) * CELL, bb[2] + (k as f64 + 0.5) * CELL];
+        let mut h = vec![f64::NAN; nx * nz];
+        for k in 0..nz {
+            for i in 0..nx {
+                let p = at(i, k);
+                if inside(&b.pts, p) {
+                    h[k * nx + i] = ndsm(p[0], p[1]);
+                }
+            }
+        }
+        let mut all: Vec<f64> = h.iter().copied().filter(|v| v.is_finite()).collect();
+        if all.is_empty() {
+            continue;
+        }
+        all.sort_by(|a, b| a.total_cmp(b));
+        let nave = all[all.len() / 2];
+        let high = nave + 8.0;
+        let mut towers: Vec<(P2, f64)> = Vec::new();
+        let mut seen = vec![false; nx * nz];
+        for start in 0..nx * nz {
+            if seen[start] || !(h[start] >= high) {
+                continue;
+            }
+            let mut cells = vec![start];
+            seen[start] = true;
+            let mut j = 0;
+            while j < cells.len() {
+                let c = cells[j];
+                j += 1;
+                let (i, k) = (c % nx, c / nx);
+                for (di, dk) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                    let (a, z) = (i as i64 + di, k as i64 + dk);
+                    if a < 0 || z < 0 || a >= nx as i64 || z >= nz as i64 {
+                        continue;
+                    }
+                    let n = z as usize * nx + a as usize;
+                    if !seen[n] && h[n] >= high {
+                        seen[n] = true;
+                        cells.push(n);
+                    }
+                }
+            }
+            let pts: Vec<P2> = cells.iter().map(|&c| at(c % nx, c / nx)).collect();
+            // (along and across the church)
+            let (u, v) = ([b.ridge.cos(), b.ridge.sin()], [-b.ridge.sin(), b.ridge.cos()]);
+            // (the mean of the cells: they are not a ring)
+            let c = pts.iter().fold([0.0, 0.0], |m, p| [m[0] + p[0] / pts.len() as f64, m[1] + p[1] / pts.len() as f64]);
+            let span = |d: [f64; 2]| {
+                let s: Vec<f64> = pts.iter().map(|p| (p[0] - c[0]) * d[0] + (p[1] - c[1]) * d[1]).collect();
+                s.iter().copied().fold(f64::NEG_INFINITY, f64::max) - s.iter().copied().fold(f64::INFINITY, f64::min) + CELL
+            };
+            let (su, sv) = (span(u), span(v));
+            if cells.len() < 20 || su.max(sv) > 1.8 * su.min(sv) || su.max(sv) > 16.0 {
+                continue;
+            }
+            // (a square of the cluster's larger side, at least 8 m: the cluster is the
+            // tower's top seen from above, its walls no narrower)
+            let half = 0.5 * su.max(sv).max(8.0);
+            let sq: Vec<P2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|&(a, z)| [c[0] + half * (a * u[0] + z * v[0]), c[1] + half * (a * u[1] + z * v[1])]).collect();
+            let mut sq = sq;
+            if area_ccw(&sq) < 0.0 {
+                sq.reverse();
+            }
+            let samples = footprint_samples(&sq);
+            let hs: Vec<f64> = samples.iter().map(|p| t.height_at(p[0], p[1])).collect();
+            let (foot, floor) = (hs.iter().copied().fold(f64::INFINITY, f64::min), hs.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+            let mut tops: Vec<f64> = pts.iter().map(|p| ndsm(p[0], p[1]) + t.height_at(p[0], p[1])).collect();
+            tops.sort_by(|a, b| a.total_cmp(b));
+            let height = (tops[tops.len() / 2] - floor).max(10.0);
+            rep.push(format!("  {} tower at ({:.0}, {:.0}): {:.0} x {:.0} m on the lidar's top, walls {:.1} m over its floor (nave {:.1} m)", w.tag("name").unwrap_or("cathedral"), c[0], c[1], su, sv, height, nave));
+            out.push(Building { pts: sq, foot, floor, height, roof: roof::KEEP, roof_h: 0.0, ridge: b.ridge, wall_rgb: b.wall_rgb, roof_rgb: b.wall_rgb });
+            towers.push((c, half));
+        }
+        if let Some((cut, porch)) = west_front(&b, &towers, t, ndsm, nave, &mut rep) {
+            // (the towers square to the façade too: its normal is `cut.1`)
+            let (u, v) = (cut.1, [-cut.1[1], cut.1[0]]);
+            let n = out.len();
+            for (k, &(c, half)) in towers.iter().enumerate() {
+                let mut sq: Vec<P2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|&(a, z)| [c[0] + half * (a * u[0] + z * v[0]), c[1] + half * (a * u[1] + z * v[1])]).collect();
+                if area_ccw(&sq) < 0.0 {
+                    sq.reverse();
+                }
+                let tw = &mut out[n - 2 + k];
+                tw.pts = sq;
+                tw.ridge = u[1].atan2(u[0]);
+            }
+            cuts.push(Cut { way: w.id, at: cut.0, toward: cut.1 });
+            out.push(porch);
+        }
+    }
+    if !out.is_empty() {
+        rep.insert(0, format!("cathedral towers from the lidar: {}", out.len() - cuts.len()));
+    }
+    (out, rep, cuts)
+}
+
+/// Where `buildings` ends a footprint (`cathedral_towers`): the part of way `way`'s
+/// footprint on the side of the line through `at` that `toward` points to is kept.
+pub struct Cut {
+    pub way: u64,
+    pub at: P2,
+    pub toward: [f64; 2],
+}
+
+/// The part of a polygon on the side of the line through `o` that `n` points to
+/// (Sutherland-Hodgman against one half-plane).
+pub fn clip_half(pts: &[P2], o: P2, n: [f64; 2]) -> Vec<P2> {
+    let side = |p: &P2| (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1];
+    let mut out = Vec::new();
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        let (sa, sb) = (side(&a), side(&b));
+        if sa >= 0.0 {
+            out.push(a);
+        }
+        if (sa >= 0.0) != (sb >= 0.0) {
+            let f = sa / (sa - sb);
+            out.push([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]);
+        }
+    }
+    out
+}
+
+/// The porch between two towers at one end of a church (`cathedral_towers`): the part of
+/// the footprint beyond the towers' inner faces and between them, if it stands 3 m or more
+/// below the nave on the lidar (the median of its points). The façade is taken square to
+/// the line through the towers, not to the footprint's long side (at Cefalù the two differ
+/// by 8 degrees, 3.4 m over the 24 m between the towers). The footprint beyond the inner
+/// faces and outside the two towers is left out (at Cefalù, slivers of the outline). Returns
+/// the line where the nave ends (a point and the normal towards the nave) and the porch.
+fn west_front(b: &Building, towers: &[(P2, f64)], t: &SceneTerrain, ndsm: &dyn Fn(f64, f64) -> f64, nave: f64, rep: &mut Vec<String>) -> Option<((P2, [f64; 2]), Building)> {
+    if towers.len() != 2 {
+        return None;
+    }
+    let ((p0, h0), (p1, h1)) = (towers[0], towers[1]);
+    let gap = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
+    // (beside each other, with room between them)
+    if gap < h0 + h1 + 4.0 {
+        return None;
+    }
+    let w = [(p1[0] - p0[0]) / gap, (p1[1] - p0[1]) / gap];
+    let mid = [0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])];
+    let c = centroid(&b.pts);
+    // (along the church, away from the nave: the towers stand at one end)
+    let mut a = [-w[1], w[0]];
+    if (mid[0] - c[0]) * a[0] + (mid[1] - c[1]) * a[1] < 0.0 {
+        a = [-a[0], -a[1]];
+    }
+    let along = |p: P2| (p[0] - c[0]) * a[0] + (p[1] - c[1]) * a[1];
+    if along(mid) < 0.25 * b.pts.iter().map(|&p| along(p)).fold(f64::NEG_INFINITY, f64::max) {
+        return None;
+    }
+    let inner = 0.5 * (h0 + h1);
+    let at = [mid[0] - inner * a[0], mid[1] - inner * a[1]];
+    let toward = [-a[0], -a[1]];
+    let mut pts = clip_half(&b.pts, at, a);
+    pts = clip_half(&pts, [p0[0] + h0 * w[0], p0[1] + h0 * w[1]], w);
+    pts = clip_half(&pts, [p1[0] - h1 * w[0], p1[1] - h1 * w[1]], [-w[0], -w[1]]);
+    if area_ccw(&pts) < 0.0 {
+        pts.reverse();
+    }
+    if pts.len() < 3 || area_ccw(&pts) < 10.0 {
+        return None;
+    }
+    let samples = footprint_samples(&pts);
+    let hs: Vec<f64> = samples.iter().map(|p| t.height_at(p[0], p[1])).collect();
+    let (foot, floor) = (hs.iter().copied().fold(f64::INFINITY, f64::min), hs.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    let bb = pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |q, p| [q[0].min(p[0]), q[1].max(p[0]), q[2].min(p[1]), q[3].max(p[1])]);
+    let (mut above, mut over_floor) = (Vec::new(), Vec::new());
+    let mut z = bb[2] + 0.5;
+    while z < bb[3] {
+        let mut x = bb[0] + 0.5;
+        while x < bb[1] {
+            if inside(&pts, [x, z]) {
+                let h = ndsm(x, z);
+                if h.is_finite() {
+                    above.push(h);
+                    over_floor.push(h + t.height_at(x, z) - floor);
+                }
+            }
+            x += 1.0;
+        }
+        z += 1.0;
+    }
+    if above.len() < 10 {
+        return None;
+    }
+    above.sort_by(|a, b| a.total_cmp(b));
+    over_floor.sort_by(|a, b| a.total_cmp(b));
+    let (porch, height) = (above[above.len() / 2], over_floor[over_floor.len() / 2]);
+    if porch > nave - 3.0 || height < 3.0 {
+        return None;
+    }
+    rep.push(format!("  porch between the towers: {:.0} m2, {:.1} m on the lidar (nave {:.1} m), walls {:.1} m over its floor; the nave ends at the towers' inner faces", area_ccw(&pts), porch, nave, height));
+    Some(((at, toward), Building { pts, foot, floor, height, roof: roof::FLAT, roof_h: 0.0, ridge: b.ridge, wall_rgb: b.wall_rgb, roof_rgb: b.wall_rgb }))
+}
+
 /// Buildings from the OSM footprints, standing on the final surface. Footprints that
 /// reach into a road formation are skipped (and counted). `ndsm`: height above ground from
 /// the lidar surface and terrain models, if available (see `lidar_heights`).
-pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) -> f64>, area: &dyn Fn(P2) -> bool) -> (Vec<Building>, Vec<String>) {
+/// `cuts` end footprints at a line (`cathedral_towers`).
+pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) -> f64>, area: &dyn Fn(P2) -> bool, cuts: &[Cut]) -> (Vec<Building>, Vec<String>) {
     let mut out = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut n_lidar = 0;
@@ -464,6 +701,9 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
     let g = t.grid();
     for w in ways {
         let Some(mut b) = building_shape(w) else { continue };
+        for c in cuts.iter().filter(|c| c.way == w.id) {
+            b.pts = clip_half(&b.pts, c.at, c.toward);
+        }
         if b.pts.iter().any(|p| p[0] < g.x0 + 2.0 || p[0] > g.x_max() - 2.0 || p[1] < g.z0 + 2.0 || p[1] > g.z_max() - 2.0) {
             outside += 1;
             continue;
@@ -537,7 +777,15 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
             match (footprint_ndsm(&b.pts, f), footprint_ndsm(&b.pts, &over_floor)) {
                 (Some(above), Some(q)) => {
                     let (h0, r0) = (b.height, b.roof_h);
-                    let used = w.tag("height").is_none() && w.tag("building:levels").is_none() && lidar_heights(&mut b, above, q);
+                    let untagged = w.tag("height").is_none() && w.tag("building:levels").is_none();
+                    // (A cathedral stands above the houses' 25 m: the median of its footprint's
+                    // tops is the nave's roof, the porch being apart, halfway up its rise.)
+                    let used = if untagged && w.tag("building") == Some("cathedral") && q[1] > b.roof_h + 3.0 {
+                        b.height = q[1] - 0.5 * b.roof_h;
+                        true
+                    } else {
+                        untagged && lidar_heights(&mut b, above, q)
+                    };
                     n_lidar += used as usize;
                     note = format!(
                         "lidar above ground p10 {:.1} / p50 {:.1} / p90 {:.1} m, above the floor p90 {:.1} m: {}",
@@ -763,13 +1011,366 @@ pub fn lidar_buildings(t: &SceneTerrain, dtm: &super::input::Dem, dsm: &super::i
     (out, rep)
 }
 
+/// Lot frontage along a block's street side [m]: drawn per lot between these. Estimate:
+/// the old town's terraced houses, measured on the orthophoto as roof widths between the
+/// party walls (most 5-8 m; the palazzi are wider and are their own OSM buildings).
+const LOT_FRONT: [f64; 2] = [5.0, 8.0];
+/// Depth beyond which a lot is two houses back to back [m] (the orthophoto shows the old
+/// town's blocks two houses deep between parallel lanes, 20-30 m; a single house rarely
+/// runs deeper than 15 m).
+const LOT_DEEP: f64 = 16.0;
+
+/// The houses of a town's built-up blocks that OSM does not have, from the lidar, for an
+/// area drawn as an outline (`outline`, the local frame): Cefalù's old town has a few
+/// hundred mapped buildings among more than a thousand houses, and its blocks would stand
+/// empty. Cells of the 2 m grid inside the outline that stand more than 2.5 m above the
+/// bare ground, 1 m or more clear of every road formation (bridges included),
+/// of the rails and walls (`avoid`) and of the buildings already placed (`osm`), not
+/// under the orthophoto's trees (`cover`) and not over a bridge, make blocks
+/// (4-connected). A block is cut into lots along its longer side (frontage 5-8 m,
+/// `LOT_FRONT`), and a deep one across it into houses back to back (`LOT_DEEP`); each lot
+/// is the rectangle its cells span within its strip, trimmed clear of the roads. Heights
+/// from the lidar as for the OSM buildings (`lidar_heights`); the ridge runs along the
+/// block, so the roofs slope down to the lanes as the orthophoto shows. Lots of a block
+/// share their party walls exactly.
+///
+/// Its thresholds are chosen values, not measured ones, set by looking at Cefalù's blocks
+/// over the orthophoto: 2.5 m over the ground (under a storey; cars and walls stay below
+/// it), 1 m clear of roads and buildings and 0.3 m of walls (a lane's width kept open),
+/// raised patches under 30 m2 and lots under 15 m2 left out (sheds, cars, trees the cover
+/// misses), lots at least 3 m deep, trimmed in 0.5 m steps.
+#[allow(clippy::too_many_arguments)]
+pub fn town_blocks(
+    t: &SceneTerrain,
+    dtm: &super::input::Dem,
+    dsm: &super::input::Dem,
+    name: &str,
+    outline: &[P2],
+    cover: &CoverGrid,
+    osm: &[Building],
+    avoid: &[Vec<P2>],
+) -> (Vec<Building>, Vec<String>) {
+    let (nx, nz, c) = (dtm.nx, dtm.nz, dtm.cell);
+    let pos = |i: usize, k: usize| [dtm.x0 + i as f64 * c, dtm.z0 + k as f64 * c];
+    // The distance to the nearest road formation, its bridges included (`formation_gap`
+    // leaves structures out): a bridge's deck stands over the bare ground in the lidar like
+    // a roof, and a house was built on Via Giovanni Meli's bridge at Cefalù. (Tunnels stay
+    // out: a house over one is a real house.) The width is the deck's section at the point.
+    let road_gap = |x: f64, z: f64| {
+        t.hits(x, z)
+            .iter()
+            .flatten()
+            .filter(|h| {
+                h.gap != crate::terrain::NO_GAP
+                    && t.gaps(h.road)[h.gap as usize].kind == crate::format::StructKind::Bridge
+            })
+            .map(|h| h.d.abs() - t.lateral(h.road, h.raw.0, h.raw.1).formation(h.d))
+            .fold(t.formation_gap(x, z), f64::min)
+    };
+    let bb = outline.iter().fold(
+        [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].max(p[0]),
+                b[2].min(p[1]),
+                b[3].max(p[1]),
+            ]
+        },
+    );
+    let ix = |x: f64| ((x - dtm.x0) / c).round().clamp(1.0, (nx - 2) as f64) as usize;
+    let kz = |z: f64| ((z - dtm.z0) / c).round().clamp(1.0, (nz - 2) as f64) as usize;
+    let (i0, i1, k0, k1) = (ix(bb[0]), ix(bb[1]), kz(bb[2]), kz(bb[3]));
+    let w = i1 - i0 + 1;
+    let at = |i: usize, k: usize| (k - k0) * w + (i - i0);
+    let n = w * (k1 - k0 + 1);
+    // What is already there: the placed buildings (grown 1 m) and the lines to keep clear
+    // of, marked on the grid.
+    let mut taken = vec![false; n];
+    let mark = |p: P2, r: f64, taken: &mut Vec<bool>| {
+        let (a0, a1) = (ix(p[0] - r - c), ix(p[0] + r + c));
+        let (b0, b1) = (kz(p[1] - r - c), kz(p[1] + r + c));
+        for k in b0.max(k0)..=b1.min(k1) {
+            for i in a0.max(i0)..=a1.min(i1) {
+                if line::dist(pos(i, k), p) <= r {
+                    taken[at(i, k)] = true;
+                }
+            }
+        }
+    };
+    for b in osm {
+        let (x0, x1, z0, z1) = b.pts.iter().fold(
+            (
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ),
+            |a, p| (a.0.min(p[0]), a.1.max(p[0]), a.2.min(p[1]), a.3.max(p[1])),
+        );
+        if x1 < bb[0] || x0 > bb[1] || z1 < bb[2] || z0 > bb[3] {
+            continue;
+        }
+        for k in kz(z0 - 1.0).max(k0)..=kz(z1 + 1.0).min(k1) {
+            for i in ix(x0 - 1.0).max(i0)..=ix(x1 + 1.0).min(i1) {
+                let p = pos(i, k);
+                let m = b.pts.len();
+                if inside(&b.pts, p)
+                    || (0..m).any(|j| seg_dist(b.pts[j], b.pts[(j + 1) % m], p) < 1.0)
+                {
+                    taken[at(i, k)] = true;
+                }
+            }
+        }
+    }
+    for l in avoid {
+        for s in l.windows(2) {
+            let len = line::dist(s[0], s[1]);
+            let steps = (len / 0.5).ceil().max(1.0) as usize;
+            for j in 0..=steps {
+                let f = j as f64 / steps as f64;
+                mark(
+                    [
+                        s[0][0] + f * (s[1][0] - s[0][0]),
+                        s[0][1] + f * (s[1][1] - s[0][1]),
+                    ],
+                    1.5,
+                    &mut taken,
+                );
+            }
+        }
+    }
+    let green = |p: P2| {
+        let (ci, ck) = (
+            ((p[0] - cover.x0) / cover.cell).floor(),
+            ((p[1] - cover.z0) / cover.cell).floor(),
+        );
+        ci >= 0.0
+            && ck >= 0.0
+            && matches!(
+                cover.class(ci as usize, ck as usize),
+                Some(Cover::Trees | Cover::Scrub | Cover::Orchard | Cover::Sea | Cover::Wetland)
+            )
+    };
+    let mut built = vec![false; n];
+    for k in k0..=k1 {
+        for i in i0..=i1 {
+            let p = pos(i, k);
+            built[at(i, k)] = !taken[at(i, k)]
+                && dsm.at(i, k) - dtm.at(i, k) > 2.5
+                && inside(outline, p)
+                && road_gap(p[0], p[1]) >= 1.0
+                && !green(p)
+                && t.level_at(p[0], p[1])
+                    .is_none_or(|l| l <= t.ground_at(p[0], p[1]) + 1.0);
+        }
+    }
+    let mut seen = vec![false; n];
+    let mut out: Vec<Building> = Vec::new();
+    let (mut n_blocks, mut small, mut no_h, mut trimmed_away) = (0, 0, 0, 0);
+    let mut block_area = 0.0;
+    for start in 0..n {
+        if !built[start] || seen[start] {
+            continue;
+        }
+        let mut cells = vec![start];
+        seen[start] = true;
+        let mut q = 0;
+        while q < cells.len() {
+            let j = cells[q];
+            q += 1;
+            let (i, k) = (i0 + j % w, k0 + j / w);
+            for (di, dk) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                let (ii, kk) = (i as i64 + di, k as i64 + dk);
+                if ii < i0 as i64 || kk < k0 as i64 || ii > i1 as i64 || kk > k1 as i64 {
+                    continue;
+                }
+                let o = at(ii as usize, kk as usize);
+                if built[o] && !seen[o] {
+                    seen[o] = true;
+                    cells.push(o);
+                }
+            }
+        }
+        // (A block smaller than a small house: a car, a shed, a tree the photo calls paved.)
+        if (cells.len() as f64) * c * c < 30.0 {
+            small += 1;
+            continue;
+        }
+        n_blocks += 1;
+        block_area += cells.len() as f64 * c * c;
+        let cps: Vec<P2> = cells.iter().map(|&j| pos(i0 + j % w, k0 + j / w)).collect();
+        let mut corners = Vec::with_capacity(cps.len() * 4);
+        for p in &cps {
+            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                corners.push([p[0] + a * c, p[1] + b * c]);
+            }
+        }
+        let (ang, _, _) = min_rect(&corners);
+        let u = dir_of(ang);
+        let v = [-u[1], u[0]];
+        let uv: Vec<(f64, f64)> = cps
+            .iter()
+            .map(|p| (p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]))
+            .collect();
+        let (u0, u1) = uv.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, p| {
+            (a.0.min(p.0), a.1.max(p.0))
+        });
+        let cen = centroid(&cps);
+        let mut rng = Rng((cen[0] * 1000.0) as i64 as u64
+            ^ ((cen[1] * 1000.0) as i64 as u64).rotate_left(32)
+            ^ 0x70E1_B10C);
+        // Strips along the block: frontages drawn between LOT_FRONT, the last one taking
+        // what is left (merged into the one before when under the smaller frontage).
+        let mut cuts = vec![u0 - 0.5 * c];
+        loop {
+            let last = *cuts.last().unwrap();
+            let f = LOT_FRONT[0] + (LOT_FRONT[1] - LOT_FRONT[0]) * rng.next();
+            if last + f + LOT_FRONT[0] > u1 + 0.5 * c {
+                cuts.push(u1 + 0.5 * c);
+                break;
+            }
+            cuts.push(last + f);
+        }
+        for s in cuts.windows(2) {
+            let (ua, ub) = (s[0], s[1]);
+            // The cells of the strip, as runs along v (a gap of a cell or more: a courtyard
+            // or a lane the roads do not have).
+            let mut vs: Vec<f64> = uv
+                .iter()
+                .filter(|p| p.0 >= ua && p.0 < ub)
+                .map(|p| p.1)
+                .collect();
+            vs.sort_by(|a, b| a.total_cmp(b));
+            vs.dedup_by(|a, b| (*a - *b).abs() < 0.5 * c);
+            let mut runs: Vec<(f64, f64)> = Vec::new();
+            for &x in &vs {
+                match runs.last_mut() {
+                    Some(r) if x - r.1 <= 1.5 * c => r.1 = x,
+                    _ => runs.push((x, x)),
+                }
+            }
+            for (va, vb) in runs {
+                let (va, vb) = (va - 0.5 * c, vb + 0.5 * c);
+                let parts = ((vb - va) / LOT_DEEP).ceil().max(1.0) as usize;
+                for p in 0..parts {
+                    let (mut a, mut b) = (
+                        va + (vb - va) * p as f64 / parts as f64,
+                        va + (vb - va) * (p + 1) as f64 / parts as f64,
+                    );
+                    let rect = |a: f64, b: f64| -> Vec<P2> {
+                        let mut r: Vec<P2> = [(ua, a), (ub, a), (ub, b), (ua, b)]
+                            .iter()
+                            .map(|&(pu, pv)| [pu * u[0] + pv * v[0], pu * u[1] + pv * v[1]])
+                            .collect();
+                        if area_ccw(&r) < 0.0 {
+                            r.reverse();
+                        }
+                        r
+                    };
+                    // Trimmed clear of the roads and the buildings already there: the
+                    // end that clashes moves in by 0.5 m at a time.
+                    let clash = |pts: &[P2], mid: f64| -> (bool, bool) {
+                        let bad = |q: &P2| {
+                            road_gap(q[0], q[1]) < 0.3
+                                || osm.iter().any(|o| inside(&o.pts, *q))
+                        };
+                        let ss = footprint_samples(pts);
+                        let (mut lo, mut hi) = (false, false);
+                        for q in ss.iter().filter(|q| bad(q)) {
+                            let qv = q[0] * v[0] + q[1] * v[1];
+                            if qv < mid {
+                                lo = true;
+                            } else {
+                                hi = true;
+                            }
+                        }
+                        (lo, hi)
+                    };
+                    let mut pts = rect(a, b);
+                    let mut ok = false;
+                    for _ in 0..8 {
+                        let (lo, hi) = clash(&pts, 0.5 * (a + b));
+                        if !lo && !hi {
+                            ok = true;
+                            break;
+                        }
+                        if lo {
+                            a += 0.5;
+                        }
+                        if hi {
+                            b -= 0.5;
+                        }
+                        if b - a < 3.0 {
+                            break;
+                        }
+                        pts = rect(a, b);
+                    }
+                    if !ok || (b - a) < 3.0 || (ub - ua) * (b - a) < 15.0 {
+                        trimmed_away += 1;
+                        continue;
+                    }
+                    let samples = footprint_samples(&pts);
+                    let hs: Vec<f64> = samples.iter().map(|q| t.height_at(q[0], q[1])).collect();
+                    let foot = hs.iter().copied().fold(f64::INFINITY, f64::min);
+                    let floor = hs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let ndsm = |x: f64, z: f64| dsm.sample(x, z) - dtm.sample(x, z);
+                    let over = |x: f64, z: f64| dsm.sample(x, z) - floor;
+                    let (Some(above), Some(qq)) =
+                        (footprint_ndsm(&pts, &ndsm), footprint_ndsm(&pts, &over))
+                    else {
+                        no_h += 1;
+                        continue;
+                    };
+                    let wall_rgb = pick(&WALLS, rng.next());
+                    let r = rng.next();
+                    let roof_rgb = if r < 0.15 {
+                        pick(&TAN_TILES, r / 0.15)
+                    } else {
+                        pick(&TILES, (r - 0.15) / 0.85)
+                    };
+                    let mut bl = Building {
+                        pts,
+                        foot,
+                        floor,
+                        height: 6.0,
+                        roof: roof::GABLE,
+                        roof_h: 1.5,
+                        ridge: ang,
+                        wall_rgb,
+                        roof_rgb,
+                    };
+                    if !lidar_heights(&mut bl, above, qq) {
+                        no_h += 1;
+                        continue;
+                    }
+                    out.push(bl);
+                }
+            }
+        }
+    }
+    let area: f64 = out.iter().map(|b| area_ccw(&b.pts)).sum();
+    let rep = vec![format!(
+        "houses of {name}'s blocks from the lidar (not in OSM): {} ({area:.0} m2) in {n_blocks} blocks ({block_area:.0} m2 of raised cells); {small} raised patches under 30 m2 left out, {trimmed_away} lots trimmed away by the roads or the buildings there, {no_h} without usable heights",
+        out.len()
+    )];
+    (out, rep)
+}
+
 // ---------------------------------------------------------------------------------------
 // Walls
 // ---------------------------------------------------------------------------------------
 
 /// Free-standing walls (`barrier=wall`, `barrier=retaining_wall`) draped on the surface,
-/// points every 2 m or less. Pieces crossing a road formation are cut out.
-pub fn osm_walls(ways: &[Way], t: &SceneTerrain) -> (Vec<Wall>, Vec<String>) {
+/// points every 2 m or less. Pieces crossing a road formation are cut out. A way listed in
+/// `heights` (the feature file's `wall_heights`) takes that height before its tag and the
+/// default.
+pub fn osm_walls(ways: &[Way], t: &SceneTerrain, heights: &[super::feature_file::WallHeight]) -> (Vec<Wall>, Vec<String>) {
     let mut out = Vec::new();
     let mut rep = Vec::new();
     let g = t.grid();
@@ -782,7 +1383,9 @@ pub fn osm_walls(ways: &[Way], t: &SceneTerrain) -> (Vec<Wall>, Vec<String>) {
         // (a city wall - the castle's curtain wall on the headland - stands a storey and more
         // high and is thicker than a garden wall)
         let city = w.tag("barrier") == Some("city_wall");
-        let h = w.tag("height").and_then(parse_num).filter(|h| *h > 0.2 && *h < 10.0).unwrap_or(if kind == wall::RETAINING { 2.0 } else if city { 4.2 } else { 1.8 });
+        // (in range, one a way: checked when the feature file is read)
+        let set = heights.iter().find(|s| s.way == w.id).map(|s| s.height);
+        let h = set.or_else(|| w.tag("height").and_then(parse_num).filter(|h| *h > 0.2 && *h < 10.0)).unwrap_or(if kind == wall::RETAINING { 2.0 } else if city { 4.2 } else { 1.8 });
         // Subdivide keeping the OSM vertices.
         let mut pts: Vec<P2> = vec![w.pts[0]];
         for s in w.pts.windows(2) {
@@ -816,14 +1419,18 @@ pub fn osm_walls(ways: &[Way], t: &SceneTerrain) -> (Vec<Wall>, Vec<String>) {
             out.push(Wall { pts: r, foot, top, thick: if city { 0.8 } else { 0.35 }, kind });
         }
         rep.push(format!(
-            "wall {} ({}): {:.0} m in {} piece(s), {:.1} m high, {} points dropped (on a road formation or off the terrain)",
+            "wall {} ({}): {:.0} m in {} piece(s), {:.1} m high{}, {} points dropped (on a road formation or off the terrain)",
             w.id,
             if kind == wall::FREE { "free" } else { "retaining" },
             len,
             pieces,
             h,
+            if set.is_some() { " (the feature file's)" } else { "" },
             cut
         ));
+    }
+    for s in heights.iter().filter(|s| !ways.iter().any(|w| w.id == s.way && matches!(w.tag("barrier"), Some("wall" | "city_wall" | "retaining_wall")))) {
+        rep.push(format!("wall height in the feature file for way {}: no such wall in the map data read (left out of a region, or a wrong id)", s.way));
     }
     (out, rep)
 }
@@ -1913,6 +2520,94 @@ pub fn speed_signs(t: &SceneTerrain, roads: &[crate::format::Road], ways: &[Way]
     (out, head)
 }
 
+/// No-exit signs (Italian "strada senza uscita") for the streets whose dead end has no
+/// room to turn (`dead_end::dead_ends`), one for each: where the street leaves the road it
+/// is reached from (walking back from the dead end, once 2 m clear of every other road's
+/// formation, the first point within 1 m of one; else the end of its open stretch; never
+/// further in than half-way to the dead end), on the right of the traffic going in, facing
+/// it: 0.3 m off its verge, or where that is taken (a house at the street's edge in an old
+/// town's lanes, a wall, another road) on its own verge, 0.15 m inside its edge (half the
+/// verge where it is narrower). It stands at least 0.25 m from every other road's
+/// formation, 0.2 m from every wall and never in a building; on a junction patch's paving,
+/// which an old town's lanes run through, it may stand (a sign is drawn, not felt).
+/// `value`: the street's road index. `cut`: a region bake's box; the ends outside it
+/// (among them the streets cut at the region's edge) get no sign.
+pub fn no_exit_signs(scene: &crate::format::Scene, t: &SceneTerrain, cut: Option<[f64; 4]>) -> (Vec<Prop>, Vec<String>) {
+    use crate::format::flags;
+    let mut out: Vec<Prop> = Vec::new();
+    let mut rep = Vec::new();
+    let ends: Vec<_> = super::dead_end::dead_ends(scene, t).into_iter().filter(|e| cut.is_none_or(|b| e.p[0] >= b[0] && e.p[0] <= b[2] && e.p[1] >= b[1] && e.p[1] <= b[3])).collect();
+    let in_building = |q: P2| scene.buildings.iter().any(|b| b.pts.iter().any(|v| line::dist(*v, q) < 40.0) && inside(&b.pts, q));
+    let mut skipped = 0;
+    for e in ends.iter().filter(|e| !e.room_to_turn()) {
+        let ss = t.samples(e.road);
+        let name = &scene.roads[e.road].name;
+        // The mouth: from the dead end along the street.
+        let mut k = e.i as i64;
+        let last = if e.back > 0 { ss.len() as i64 - 1 } else { 0 };
+        let mut clear = false;
+        while k != last {
+            let nk = k + e.back;
+            if ss[nk as usize].flags & flags::CLOSED != 0 {
+                break;
+            }
+            k = nk;
+            let p = ss[k as usize].p;
+            let near = gap_except(t, Some(e.road), p[0], p[1]);
+            if clear && near < 1.0 {
+                break;
+            }
+            clear |= near > 2.0;
+        }
+        let mouth = k as usize;
+        // Going in: towards the dead end (index direction -back); its right is the right
+        // of increasing s when that runs towards the dead end.
+        let side = -(e.back as f64);
+        let (s_end, s_mouth) = (ss[e.i].s, ss[mouth].s);
+        let into = (s_end - s_mouth).signum();
+        // (the walls between the mouth and the dead end, as segments)
+        let reach = (s_end - s_mouth).abs() + 20.0;
+        let walls: Vec<(P2, P2)> = scene.walls.iter().filter(|w| w.kind != wall::KERB).flat_map(|w| w.pts.windows(2).map(|p| (p[0], p[1])).collect::<Vec<_>>()).filter(|(a, _)| line::dist(*a, ss[mouth].p) < reach).collect();
+        let ok = |q: P2| gap_except(t, Some(e.road), q[0], q[1]) >= 0.25 && !in_building(q) && walls.iter().all(|&(a, b)| seg_dist(a, b, q) >= 0.2);
+        let ds = (ss[1].s - ss[0].s).max(1e-9);
+        let mut placed = None;
+        let mut st = s_mouth;
+        while (st - s_mouth).abs() <= 0.5 * (s_end - s_mouth).abs() {
+            let off = verge_point(t, e.road, st, side, 0.3);
+            let verge = ss[(((st - ss[0].s) / ds).round().max(0.0) as usize).min(ss.len() - 1)].verge;
+            let on = verge_point(t, e.road, st, side, -(0.15f64.min(0.5 * verge)));
+            if ok(off) {
+                placed = Some((off, st));
+                break;
+            }
+            if ok(on) {
+                placed = Some((on, st));
+                break;
+            }
+            st += into * 0.5;
+        }
+        let Some((q, st)) = placed else {
+            skipped += 1;
+            rep.push(format!("  {name} (road {}): dead end at ({:.0}, {:.0}) without room to turn ({:.0} m²), no room for its sign near its mouth at ({:.0}, {:.0})", e.road, e.p[0], e.p[1], e.paved, ss[mouth].p[0], ss[mouth].p[1]));
+            continue;
+        };
+        // (one sign a street: a street with two such dead ends reached from one mouth)
+        if out.iter().any(|o| o.value as usize == e.road && line::dist([o.p[0], o.p[2]], q) < 3.0) {
+            rep.push(format!("  {name} (road {}): dead end at ({:.0}, {:.0}): its sign is the one placed for its other end", e.road, e.p[0], e.p[1]));
+            continue;
+        }
+        // The heading of the traffic going in, from the street's line at the sign.
+        let (a, _, _) = t.road_point(e.road, st, 0.0);
+        let (b, _, _) = t.road_point(e.road, st + into * 1.0, 0.0);
+        let l = line::dist(a, b).max(1e-9);
+        let h = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        out.push(Prop { kind: prop::NO_EXIT, p: [q[0], t.height_at(q[0], q[1]), q[1]], yaw: yaw_of([-h[0], -h[1]]), value: e.road as f32 });
+        rep.push(format!("  {name} (road {}): dead end at ({:.0}, {:.0}), {:.1} m wide, {:.0} m² to turn in: sign at ({:.1}, {:.1}), {:.0} m in from its mouth", e.road, e.p[0], e.p[1], e.width, e.paved, q[0], q[1], (st - s_mouth).abs()));
+    }
+    rep.insert(0, format!("no-exit signs: {} for {} dead ends without room to turn (of {}); {skipped} without room for the sign", out.len(), ends.iter().filter(|e| !e.room_to_turn()).count(), ends.len()));
+    (out, rep)
+}
+
 /// Zebra crossings (`paint::ZEBRA`) where a crossing lies on a scene ribbon's asphalt: OSM
 /// `highway=crossing` nodes (not `crossing=unmarked` / `no` or `crossing:markings=no`)
 /// and `footway=crossing` (or `highway=footway` with a `crossing` tag) ways where they
@@ -2188,6 +2883,17 @@ mod tests {
         v
     }
 
+    #[test]
+    fn clip_half_keeps_the_side_the_normal_points_to() {
+        let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let east = clip_half(&sq, [4.0, 0.0], [1.0, 0.0]);
+        assert!((area_ccw(&east).abs() - 60.0).abs() < 1e-9, "{east:?}");
+        let west = clip_half(&sq, [4.0, 0.0], [-1.0, 0.0]);
+        assert!((area_ccw(&west).abs() - 40.0).abs() < 1e-9, "{west:?}");
+        assert!(clip_half(&sq, [20.0, 0.0], [1.0, 0.0]).len() < 3);
+        assert_eq!(clip_half(&sq, [-5.0, 0.0], [1.0, 0.0]).len(), 4);
+    }
+
     /// Flat ground at 10 m (200 x 200 m around the origin), a main road along +X through
     /// the origin and a side road from the origin to the south (+Z).
     fn scene() -> Scene {
@@ -2297,7 +3003,7 @@ mod tests {
         let t = SceneTerrain::new(&s);
         let ok = way(1, &[("building", "yes")], &ring(&[[20.0, -30.0], [28.0, -30.0], [28.0, -22.0], [20.0, -22.0]]));
         let on_road = way(2, &[("building", "yes")], &ring(&[[40.0, -6.0], [48.0, -6.0], [48.0, 2.0], [40.0, 2.0]]));
-        let (bs, rep) = buildings(&[ok, on_road], &t, None, &|_| false);
+        let (bs, rep) = buildings(&[ok, on_road], &t, None, &|_| false, &[]);
         assert_eq!(bs.len(), 1, "{rep:?}");
         assert!(rep[0].contains("1 skipped"), "{}", rep[0]);
         assert!((bs[0].foot - 10.0).abs() < 0.05 && (bs[0].floor - 10.0).abs() < 0.05);
@@ -2309,7 +3015,7 @@ mod tests {
         let t = SceneTerrain::new(&s);
         // A wall crossing the side road: cut in two.
         let w = way(5, &[("barrier", "wall")], &[[-30.0, 40.0], [30.0, 40.0]]);
-        let (ws, _) = osm_walls(&[w], &t);
+        let (ws, _) = osm_walls(&[w], &t, &[]);
         assert_eq!(ws.len(), 2);
         for wl in &ws {
             assert_eq!(wl.kind, wall::FREE);
@@ -2317,6 +3023,15 @@ mod tests {
             assert!(wl.top.iter().zip(&wl.foot).all(|(t, f)| (t - f - 1.8).abs() < 1e-9));
             assert!(wl.pts.iter().all(|p| t.formation_gap(p[0], p[1]) > 0.3));
         }
+        // A height from the feature file comes before the tag; an entry for a way that is no
+        // wall is reported.
+        let w = way(6, &[("barrier", "wall"), ("height", "2.5")], &[[-30.0, 70.0], [30.0, 70.0]]);
+        let set = |id| [super::super::feature_file::WallHeight { way: id, height: 0.6 }];
+        let (ws, _) = osm_walls(&[w.clone()], &t, &set(6));
+        assert!(!ws.is_empty() && ws.iter().all(|wl| wl.top.iter().zip(&wl.foot).all(|(t, f)| (t - f - 0.6).abs() < 1e-9)));
+        let (ws, rep) = osm_walls(&[w], &t, &set(7));
+        assert!(ws.iter().all(|wl| wl.top.iter().zip(&wl.foot).all(|(t, f)| (t - f - 2.5).abs() < 1e-9)));
+        assert!(rep.iter().any(|l| l.contains("no such wall")));
     }
 
     #[test]

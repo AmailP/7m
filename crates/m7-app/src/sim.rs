@@ -58,8 +58,11 @@ pub struct Sim {
     /// that scene `reset_to_start` puts the car there instead of the scene's own start, so
     /// the restart key keeps it.
     pub start_at: Option<(SceneId, String)>,
-    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow).
+    /// Bumped on every scene change (the renderer, replay buffer and skid marks follow),
+    /// and when the scene is read again (`reload_scene`).
     pub scene_gen: u32,
+    /// How many of `scene_gen`'s steps were the scene read again, not a scene entered.
+    pub scene_reloads: u32,
     pub cones: Vec<Cone>,
     /// Per cone: whether it is out. The lot's training cones always are; a challenge's
     /// (the loop's, the yard's) only from the start of its run until the run is left
@@ -162,6 +165,7 @@ impl Sim {
             road: None,
             scene_gen: 0,
             cones_out,
+            scene_reloads: 0,
             cones,
             hint_cones: Vec::new(),
             hint_spots: Vec::new(),
@@ -222,7 +226,7 @@ impl Sim {
                 self.terrain = Arc::new(self.layout.terrain());
                 self.road = None;
             }
-            SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::Busa => {
+            SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => {
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
@@ -238,6 +242,28 @@ impl Sim {
         self.reset_cones();
         self.reset_to_start();
         Ok(())
+    }
+
+    /// The current road scene read again (`--watch-scene`: its file was baked anew). The
+    /// world is rebuilt as on a scene switch (a new `scene_gen`), the car stays where it is,
+    /// stopped, on the new ground at the level nearest its own (a street under a bridge
+    /// stays under it), even if the edit put something there. Nothing happens on the lot.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn reload_scene(&mut self, road: Arc<RoadScene>) {
+        if self.road.is_none() {
+            return;
+        }
+        let pose = self.car.chassis_pose();
+        let f = pose.rotation * Vector3::x();
+        let (p, yaw, y) = ([pose.translation.x, pose.translation.z], (-f.z).atan2(f.x), pose.translation.y);
+        self.layout = Layout::road_scene(&road);
+        self.terrain = road.terrain.clone();
+        self.road = Some(road);
+        self.contact_state = ContactState::default();
+        self.scene_gen = self.scene_gen.wrapping_add(1);
+        self.scene_reloads = self.scene_reloads.wrapping_add(1);
+        self.car.set_terrain(self.terrain.clone());
+        self.teleport_level(p, yaw, y);
     }
 
     /// Switch cars: a new car model of that kind on its default setup, at the current

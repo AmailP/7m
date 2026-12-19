@@ -47,8 +47,8 @@ against the manifest, never deletes anything, and ends with the bake commands.
   zips there (the script prints which tiles) and pass them with
   `--lidar-archive FILE_OR_FOLDER`, or pass an archive of the tiles by URL if the
   project publishes one. Checksums are verified either way.
-- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (163 tiles,
-  16.4 MB) from the Sicilian regional map service. They have no stated licence: a
+- Optional, off by default: `--with-ortho` fetches the orthophoto tiles (218 tiles,
+  21.0 MB) from the Sicilian regional map service. They have no stated licence: a
   measuring reference only, never to be committed or redistributed. The bake does not
   need them (it uses `crates/m7-scene/measurements/<scene>.txt` and gives the same bytes).
 - Never fetched: `dem_2m.tif` (regional model, licence not cleared; only for
@@ -243,7 +243,8 @@ bridges at the Castelbuono junction a patch border still has steps of up to 1 cm
 
 A scene spec can name drivable areas (`Spec::areas`: a place, a radius and the
 `landuse=residential` polygons there, grown by 25 m). The baker then builds every
-connected street inside them as a ribbon of its own (`RoadKind::Street`: residential,
+connected street inside them, the streets leaving them up to their next junction and
+a single stretch of street (one OSM edge) joining two kept streets outside them, as a ribbon of its own (`RoadKind::Street`: residential,
 service except driveways, unclassified, living streets, pedestrian ways open to vehicles),
 with junction patches where streets meet. Widths come from the OSM `width` tag, else the
 orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,
@@ -484,7 +485,8 @@ what the signs of a baked scene stand on.
 ## Editing the map
 
 The features no map data has (the village squares and car parks, the jetty, the station's
-retaining wall, the landmarks' positions, the parking rows) are plain text in
+retaining wall, the landmarks' positions, the parking rows, the height of a mapped wall the
+map gives none for, `wall_heights`) are plain text in
 `crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
 is commented; the header says which coordinates each list uses (UTM for the digitised
 outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake
@@ -518,3 +520,32 @@ M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shot
 (one line per picture: output file, `--at` pose, `look` and eye/target `EX,EY,EZ,TX,TY,TZ`.)
 `7m --scene tusa-village` also drives it. When the edit looks right, bake the full scene as
 above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
+
+The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s) and
+`cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s).
+
+### The edit loop
+
+Two terminals: the baker watching the map files, the game watching the scene file.
+
+```sh
+# 1: bake the region, then again after every save of the feature file or of
+#    data/tusa-cefalu/{osm,osm_extra,window}.json
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village --watch
+# 2: drive it; the scene is read again whenever the baker replaces it
+M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --watch-scene
+```
+
+The baker reads the lidar and the map extracts once and keeps them, so a pass after an
+edit skips that part. Each pass writes the scene to a temporary file and renames it into
+place, so the game never reads half a file; a pass that fails (a bad entry in the feature
+file) prints why and leaves the last good scene where it is. A watched pass gives the same
+bytes as a one-shot bake. The game looks at the file once a second; after a change it reads
+the file and builds its physics surface off the frame, then rebuilds the world round the
+car, which stays where it is, stopped (inside a wall or a parked car if the edit put one
+there: Backspace puts it back at the start). A scene left and driven again later shows the
+latest bake. From the save to the new picture takes the bake's time plus a second or two
+(Castel di Tusa: 12 s on the test machine). `--watch-scene` is not in the browser build.
+
+How a new place is declared, built and checked, and how a branch with a map in progress
+is brought up to date: [building-a-town.md](building-a-town.md).

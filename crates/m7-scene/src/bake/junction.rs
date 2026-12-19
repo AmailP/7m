@@ -1033,6 +1033,15 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
                 let across = h.d.abs() > h.lat.asphalt(h.d) && !keep(design(t, &h));
                 let kf = if across { 1.0 - other } else { 1.0 };
                 let kf_bar = if across { 1.0 - other_bar } else { 1.0 };
+                // (A street's attached end, on a road it is joined to: its asphalt carried one
+                // cell past the end, where the cell's centre can fall behind its first
+                // section; a street meeting the
+                // patch at its rim otherwise has its mouth paved with the pavement and kerb of
+                // the road it joins: Via Bagni Cicerone off Via Vittorio Emanuele, Cefalù.)
+                if t.is_street(h.road) && h.beyond > 0.0 && h.beyond <= CELL && h.gap == u16::MAX && h.lat.flags & flags::ATTACHED != 0 && h.lat.flags & flags::CLOSED == 0 && h.d.abs() <= h.lat.asphalt(h.d) && lead.is_some_and(|l| joined(l, h.road)) {
+                    asphalt[c] = true;
+                    roads_in.insert(h.road);
+                }
                 if !on_ribbon(&h) || kf <= 1e-3 {
                     continue;
                 }

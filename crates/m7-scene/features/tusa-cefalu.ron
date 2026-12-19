@@ -7,6 +7,7 @@
 //
 // Coordinates:
 //   - `squares`, `jetties`, `lot_walls`: ETRS89 / UTM 33N (easting, northing) [m], 0.1 m.
+//   - `wall_heights`: an OSM way's id and the wall's height over its foot [m].
 //   - `landmarks`, `parking_rows`, `nose_in_rows`: the scene's local frame (x, z) [m]:
 //     x = easting - 424250.79 (east), z = 4208385.46 - northing (south). The game's
 //     `--at X,Z` and the region bake's `--region X0,Z0,X1,Z1` use the same frame.
@@ -87,6 +88,76 @@ Features(
             setts: true,
             // (its south edge the foot of the retaining wall under the main road: `lot_walls`)
             utm: [(435045.8, 4206972.5), (435100.8, 4206972.5), (435100.8, 4206983.5), (435155.8, 4206985.5), (435155.8, 4206973.5), (435159.8, 4206964.0), (435155.8, 4206961.0), (435150.8, 4206958.2), (435145.8, 4206955.4), (435140.8, 4206953.0), (435135.8, 4206950.9), (435130.8, 4206948.6), (435125.8, 4206945.6), (435120.8, 4206943.4), (435112.8, 4206942.4), (435105.8, 4206943.0), (435100.8, 4206944.0), (435095.8, 4206945.0), (435090.8, 4206946.2), (435085.8, 4206947.2), (435080.8, 4206948.2), (435075.8, 4206949.6), (435070.8, 4206951.3), (435065.8, 4206953.0), (435060.8, 4206955.1), (435055.8, 4206957.6), (435050.8, 4206959.6), (435046.8, 4206962.0)],
+        ),
+        // ---- Cefalù ----
+        // Piazza Duomo, the square below the cathedral's west front: its outline is OSM's
+        // (way 425988647, `area=yes`, `surface=paving_stones`), paved at the lidar level.
+        // Drawn in setts: the scene has no lighter stone-slab paving (an approximation).
+        Square(
+            name: "Piazza Duomo, Cefalù",
+            setts: true,
+            utm: [(414193.8, 4210690.0), (414189.9, 4210660.8), (414189.4, 4210656.8), (414200.6, 4210656.6), (414218.7, 4210663.9), (414245.8, 4210668.8), (414246.2, 4210673.5), (414246.5, 4210676.0), (414246.6, 4210676.8), (414235.6, 4210684.4), (414235.2, 4210694.7), (414239.1, 4210705.4), (414250.5, 4210708.8), (414251.1, 4210712.5), (414225.3, 4210714.7), (414226.8, 4210697.3), (414227.0, 4210695.2)],
+        ),
+        // The cathedral's raised terrace between the square and the west front, inside its
+        // wall (OSM way 316419981, `landuse=religious`, the same line as the wall, way
+        // 425988639): paved and flat, a few palms, on the orthophoto and in public aerial
+        // pictures (look references). Paved at the lidar level, in setts as the square.
+        // The forecourt between Piazza Duomo's ring and the terrace's west face, where the
+        // stair comes down (OSM steps 425988644; a curved kerb round its north side): the
+        // square's ring's points on one side and the terrace's on the other. Unmapped as an
+        // area, it was left to the junction's asphalt.
+        Square(
+            name: "the cathedral's forecourt, Cefalù",
+            setts: true,
+            utm: [(414246.6, 4210676.8), (414235.6, 4210684.4), (414235.2, 4210694.7), (414239.1, 4210705.4), (414250.5, 4210708.8), (414253.2, 4210709.3), (414250.9, 4210693.1), (414248.5, 4210676.5)],
+        ),
+        // The strip between the square's ring, the terrace's south edge and Via Passafiume's
+        // foot (its end at (414255.9, 4210669.4)): the flight up from the square (OSM steps
+        // 294867373), the lane under the terrace's wall (chains 1212882672 and 1212882675
+        // along it) and the foot of the terrace's steps (1212882674, footway 1212882673).
+        // Unmapped as an area, it was left to grass and the junction's asphalt.
+        Square(
+            name: "the lane under the cathedral's terrace, Cefalù",
+            setts: true,
+            utm: [(414245.8, 4210668.8), (414255.9, 4210669.4), (414262.6, 4210668.3), (414277.7, 4210665.9), (414277.7, 4210672.3), (414263.5, 4210674.4), (414248.5, 4210676.5), (414246.6, 4210676.8), (414246.2, 4210673.5)],
+        ),
+        Square(
+            name: "the cathedral's terrace, Cefalù",
+            setts: true,
+            utm: [(414277.7, 4210672.3), (414263.5, 4210674.4), (414248.5, 4210676.5), (414250.9, 4210693.1), (414253.2, 4210709.3), (414267.8, 4210707.2), (414282.4, 4210705.1), (414280.2, 4210689.5)],
+        ),
+        // The Lungomare's sea side, between the road (OSM 27847407) and the beach: on the
+        // orthophoto rows of parked cars on asphalt along the kerb, then paving with trees
+        // and more parking, out to a walkway along the beach's edge, a wall down to the
+        // beach and the lidos. OSM maps the walkways only as centrelines (pedestrian ways
+        // 244696235 and, at the west end, 244696244 along the edge), so the strip was left
+        // to sand up to the road. Outlines made from the OSM lines offset by widths
+        // measured on the orthophoto: the kerb is the road's line 2.8 m to the sea (the
+        // ribbon's half-width, 1.8-2.5 m, and its edge), the asphalt 4.7 m wide from there
+        // (one row of cars), the beach edge the edge walkway's line 1.5 m to the sea (an
+        // estimate to about a metre; its last point 0.6 m further out, clear of the kerb's
+        // line). The round lookout at (413655, 4210217) is not drawn.
+        Square(
+            name: "the Lungomare's parking on the sea side, Cefalù",
+            asphalt: true,
+            utm: [(413922.8, 4210412.8), (413910.4, 4210399.4), (413820.4, 4210307.7), (413759.4, 4210270.4), (413743.9, 4210260.9), (413664.9, 4210211.4), (413557.3, 4210143.9), (413552.2, 4210140.9), (413549.8, 4210144.9), (413554.8, 4210147.9), (413662.4, 4210215.4), (413741.4, 4210264.9), (413757.0, 4210274.5), (413817.3, 4210311.3), (413907.0, 4210402.7), (413919.4, 4210416.0)],
+        ),
+        Square(
+            name: "the Lungomare promenade, Cefalù",
+            parapet: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+            utm: [(413919.4, 4210416.0), (413907.0, 4210402.7), (413817.3, 4210311.3), (413757.0, 4210274.5), (413741.4, 4210264.9), (413662.4, 4210215.4), (413554.8, 4210147.9), (413549.8, 4210144.9), (413563.3, 4210169.1), (413649.5, 4210222.7), (413659.4, 4210228.8), (413744.1, 4210281.9), (413771.4, 4210298.8), (413836.3, 4210339.0), (413843.8, 4210343.6), (413860.7, 4210358.4), (413863.3, 4210360.6), (413868.5, 4210365.1), (413911.6, 4210408.5)],
+        ),
+        // The old harbour's quay (Porto Vecchio), west of the old town: a concrete mole
+        // from the shore by the Spiaggia del Porto Vecchio out to the south-west, a seawall
+        // and rock armour on its sea side, boats moored along its harbour side. OSM maps
+        // only the walkways on it; the lidar has it as ground, so it was drawn as scrub and
+        // grass. Outline read off the orthophoto at 0.125 m a pixel (the seawall's inner
+        // foot, the quay's edges over the harbour and the beach), to about half a metre;
+        // a parapet along the seawall (its height not measured: the scene's own).
+        Square(
+            name: "the old harbour's quay, Cefalù",
+            parapet: [0, 1, 2, 3, 4],
+            utm: [(413880.8, 4210682.4), (413917.0, 4210699.3), (413932.0, 4210718.6), (413945.8, 4210734.3), (413965.8, 4210741.8), (413965.8, 4210728.0), (413948.9, 4210705.5), (413925.8, 4210691.8), (413905.8, 4210685.5), (413883.3, 4210680.5)],
         ),
     ],
     jetties: [
@@ -210,5 +281,12 @@ Features(
     // one bay (2.5 m) further along its first leg, the bays after it in their places.
     nose_in_rows: [
         [(10808.445, 1427.2), (10811.3, 1428.6), (10816.1, 1430.6), (10821.0, 1432.3), (10825.9, 1433.9), (10830.7, 1435.3), (10835.6, 1436.3), (10840.6, 1437.3), (10845.6, 1438.5), (10850.6, 1439.5), (10855.4, 1440.4), (10861.9, 1441.0)],
+    ],
+    wall_heights: [
+        // The low wall between Via Nazario Sauro and the beach in Castel di Tusa (x 10142 to
+        // 10483): mapped without a height (the default, 1.8 m, stood a head high over the
+        // street). 0.6 m: the owner's figure; the lidar's surface over the ground along it
+        // reads 0.2-0.6 m (1.0 m at most).
+        WallHeight(way: 1088937379, height: 0.6),
     ],
 )

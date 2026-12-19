@@ -28,20 +28,30 @@ pub struct Spec {
     /// OSM ways (by id) built as streets though outside every drivable area, up to the
     /// reach: a lane leaving the route to a site (the camping's access road).
     pub streets: &'static [u64],
-    /// The scene name a region bake of this scene is written under (`m7-bake --region`,
-    /// `region::Region`): one the game knows, never the full scene's; None: no region
-    /// bakes.
+    /// The scene name a region bake of a box given by its corners is written under
+    /// (`m7-bake --region X0,Z0,X1,Z1`, `region::Region`): one the game knows, never the
+    /// full scene's; None: no region bakes.
     pub region_scene: Option<&'static str>,
-    /// Named regions for `--region NAME`: [x0, z0, x1, z1] in the local frame [m].
-    pub regions: &'static [(&'static str, [f64; 4])],
+    /// Named regions for `--region NAME`, each written under a scene name of its own.
+    pub regions: &'static [RegionPreset],
+}
+
+/// A named region of a scene (`m7-bake --region NAME`).
+pub struct RegionPreset {
+    pub name: &'static str,
+    /// The scene name it is written under: one the game knows, never the full scene's.
+    pub scene: &'static str,
+    /// [x0, z0, x1, z1] in the local frame [m].
+    pub bbox: [f64; 4],
 }
 
 /// A drivable area: the built-up land (OSM `landuse=residential` polygons) coming within
-/// `radius` of the place, grown by `grow`. Every street (residential, living street,
-/// unclassified, service except driveways and private ones, pedestrian open to vehicles,
-/// and the link classes) inside it that connects to the route is a drivable ribbon, not cut
-/// at the reach; a street leaving it ends at its next junction or `reach` past the edge,
-/// whichever comes first.
+/// `radius` of the place, grown by `grow`; or, where `outline` is given, that outline grown
+/// by `grow` (a town whose built-up polygon is larger than the part to be driven). Every
+/// street (residential, living street, unclassified, service except driveways and private
+/// ones, pedestrian open to vehicles, and the link classes) inside it that connects to the
+/// route is a drivable ribbon, not cut at the reach; a street leaving it ends at its next
+/// junction or `reach` past the edge, whichever comes first.
 pub struct Area {
     pub name: &'static str,
     pub latlon: [f64; 2],
@@ -69,6 +79,19 @@ pub enum Outline {
     /// A circle of the radius round the place: for a town whose built-up land is not
     /// mapped as polygons.
     Circle,
+    /// A drawn outline (latitude, longitude) [deg] in place of the residential polygons.
+    /// `radius` is not used (the street underpasses are looked for inside the outline).
+    Drawn(&'static [[f64; 2]]),
+}
+
+impl Outline {
+    /// The drawn outline's points; empty for an area that has none.
+    pub fn drawn(&self) -> &'static [[f64; 2]] {
+        match self {
+            Outline::Drawn(p) => p,
+            Outline::Residential | Outline::Circle => &[],
+        }
+    }
 }
 
 /// The drivable stretch of the route.
@@ -103,6 +126,42 @@ const ATTRIBUTION: &[&str] = &[
     "This scene file is a database derived from OpenStreetMap, offered under the Open Database License (ODbL) 1.0; see SCENE-LICENCE.md",
 ];
 
+/// Cefal\u{f9}'s drivable streets: its historic centre on the headland, the seafront along
+/// the Lungomare and the modern centre down to Via Roma, the coast road round the Rocca to
+/// the Presidiana harbour, and the streets joining them to the SS113 (Via Gibilmanna, Via
+/// Giovanni Meli). OSM's one residential polygon covers the whole town (38.028-38.042 N,
+/// 14.011-14.030 E), so the area is this outline, drawn on the OSM streets in the scene's
+/// frame (x, z [m]: -11020,-1720 at the west end of the Lungomare round to -11020,-1460 on
+/// Via Roma) and converted to latitude / longitude; it leaves out the Rocca (no streets),
+/// the town south of Via Roma and the SS113 itself.
+const CEFALU_OUTLINE: &[[f64; 2]] = &[
+    [38.034511, 14.011259],
+    [38.036174, 14.016022],
+    [38.037810, 14.017709],
+    [38.040873, 14.017555],
+    [38.041889, 14.020504],
+    [38.041732, 14.023355],
+    [38.041416, 14.028715],
+    [38.041177, 14.032479],
+    [38.037669, 14.033323],
+    [38.036301, 14.031404],
+    [38.035153, 14.034268],
+    [38.034545, 14.037010],
+    [38.033734, 14.037021],
+    [38.033802, 14.034285],
+    [38.034048, 14.031433],
+    [38.034027, 14.028813],
+    [38.040338, 14.029071],
+    [38.040575, 14.025080],
+    [38.033726, 14.025171],
+    [38.032820, 14.024499],
+    [38.033431, 14.022212],
+    [38.033856, 14.019130],
+    [38.033380, 14.016059],
+    [38.033000, 14.013786],
+    [38.032168, 14.011290],
+];
+
 /// The SS113 from just east of Castel di Tusa to the western edge of Cefal\u{f9} (~26 km).
 /// The east end is on the coast east of the village (past the Viadotto Tusa, before the
 /// small bridges at lon 14.284); the west end where the road number resumes west of the
@@ -117,15 +176,32 @@ pub const TUSA_CEFALU: Spec = Spec {
     start: Start::Near { latlon: [38.0083, 14.2524], west: true },
     runout: 20.0,
     reach: 260.0,
-    areas: &[Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0, outline: Outline::Residential }],
+    areas: &[
+        Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0, outline: Outline::Residential },
+        // (the place is the middle of the outline, x -9873, z -1962; `radius` is not used
+        // for an outlined area)
+        Area { name: "Cefal\u{f9}", latlon: [38.0368, 14.0243], radius: 1300.0, grow: 15.0, outline: Outline::Drawn(CEFALU_OUTLINE) },
+    ],
     arms: &[],
     // The asphalt lane from the SS113 down to the pitches of Camping Lo Scoglio.
     streets: &[1160644880],
     region_scene: Some("tusa-village"),
-    // Castel di Tusa: every street of its drivable area (x 9520..10868, z 1153..1688 in the
-    // full bake), the headland and its islets, the fishing beach, the seafront and the
-    // station.
-    regions: &[("village", [9450.0, 950.0, 11000.0, 1750.0])],
+    regions: &[
+        // Castel di Tusa: every street of its drivable area (x 9520..10868, z 1153..1688 in the
+        // full bake), the headland and its islets, the fishing beach, the seafront and the
+        // station.
+        RegionPreset {
+            name: "village",
+            scene: "tusa-village",
+            bbox: [9450.0, 950.0, 11000.0, 1750.0],
+        },
+        // Cefal\u{f9}: its drivable outline (`CEFALU_OUTLINE`) and the SS113 below it.
+        RegionPreset {
+            name: "cefalu",
+            scene: "cefalu-town",
+            bbox: [-11100.0, -2600.0, -8700.0, -1350.0],
+        },
+    ],
 };
 
 const ATTRIBUTION_BUSA: &[&str] = &[

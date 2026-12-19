@@ -30,6 +30,7 @@
 //! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
 //! in the shade of the hills.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -175,15 +176,20 @@ impl Preset {
         }
     }
 
-    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`).
-    pub fn range(self, group: u8) -> Option<f32> {
+    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`) in a
+    /// scene drawn with the town work's look (`town`, `scene::town_look`) or without it.
+    pub fn range(self, group: u8, town: bool) -> Option<f32> {
         let r = crate::road_view::layer_range(group)?;
         Some(match self {
             Preset::High => r,
             Preset::Medium => r * 0.7,
-            // Trees 200 m, buildings and walls 350 m, props 80 m.
+            // Trees 200 m, props 80 m, the rest 350 m; buildings and walls 200 m with the
+            // town work's look. (Cefalù's 1 450 town houses: in the full bake of 2026-12-17
+            // their group took 77 k triangles of the worst `low` view at 350 m, 46 k at
+            // 200 m, counted by `stream::tests::low_quality_budget`.)
             Preset::Low => match group {
                 3 => 200.0,
+                crate::scenery_view::LAYER_BUILDINGS if town => 200.0,
                 6 => 80.0,
                 _ => 350.0,
             },
@@ -457,7 +463,47 @@ impl Plugin for QualityPlugin {
         let g = self.0.lock().unwrap().take().expect("quality settings");
         CURRENT.store(g.preset as u8, Ordering::Relaxed);
         app.insert_resource(g)
-            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud));
+            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud))
+            .add_systems(
+                PostUpdate,
+                shadow_views_3d_only
+                    .after(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(bevy::light::SimulationLightSystems::UpdateLightFrusta),
+            );
+    }
+}
+
+/// Keep the sun's shadow cascades of the 3D cameras only.
+///
+/// Bevy builds cascades for every active camera with a projection, the two 2D cameras on
+/// the window (the HUD's and egui's) included, and then culls every caster in the scene
+/// against each of their frusta, every frame; but it draws shadow maps only for 3D
+/// cameras (`bevy_pbr`'s `prepare_lights` takes `With<Camera3d>` views). A 2D camera's
+/// cascades are boxes round the render origin (`origin.rs`) as wide as the window is in
+/// pixels, read as metres, and hold most of the loaded scene: on the coast road at `high`,
+/// noon, `--bench` counted 1,300 shadow draws a frame before this and 199 after (it sums
+/// the sun's visible-entity lists of every view: since this change, the 3D views' only),
+/// work for nothing. Removing them
+/// before the frusta are made (`update_directional_light_frusta`) skips that culling and
+/// the extraction of those lists; what is drawn does not change.
+///
+/// The same holds for a 3D camera whose render layers do not meet the light's (Bevy then
+/// gives that view neither the light nor its shadows): the minimap's (`minimap::MAP_LAYER`).
+fn shadow_views_3d_only(
+    cams3d: Query<Option<&RenderLayers>, With<Camera3d>>,
+    mut suns: Query<(&mut bevy::light::Cascades, Option<&RenderLayers>)>,
+) {
+    let base = RenderLayers::default();
+    for (mut c, light) in &mut suns {
+        let light = light.unwrap_or(&base);
+        let keep = |v: &Entity| {
+            cams3d
+                .get(*v)
+                .is_ok_and(|l| l.unwrap_or(&base).intersects(light))
+        };
+        if c.cascades.keys().any(|v| !keep(v)) {
+            c.cascades.retain(|v, _| keep(v));
+        }
     }
 }
 
@@ -545,6 +591,7 @@ fn apply(
     mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
     chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
+    streamer: Option<Res<crate::stream::Streamer>>,
 ) {
     let p = g.preset;
     if g.applied == Some(p) {
@@ -576,8 +623,9 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
+    let town = streamer.is_some_and(|s| s.town_look());
     for (e, grp) in &chunks {
-        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
+        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
     }
     g.applied = Some(p);
 }
@@ -619,6 +667,19 @@ mod tests {
             (h.cascades, h.size, h.first, h.distance),
             (3, 2048, 14.0, 140.0)
         );
+    }
+
+    /// Without the town work's look every draw range is the one of before it: `low` draws
+    /// buildings and walls to 350 m, and only the town's look shortens them to 200 m (held
+    /// back from the released scenes, `scene::town_look`).
+    #[test]
+    fn low_draws_buildings_to_350_m_without_the_town_look() {
+        let b = crate::scenery_view::LAYER_BUILDINGS;
+        assert_eq!(Preset::Low.range(b, false), Some(350.0));
+        assert_eq!(Preset::Low.range(b, true), Some(200.0));
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(b, false), p.range(b, true));
+        }
     }
 
     #[test]
