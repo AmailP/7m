@@ -1,9 +1,8 @@
 # Car names: Italian names of our own
 
-Each car gets a name with character: a nickname or model name of ours in the Italian
-manner, with the trade's own word for its body beside it. The names are shown in the game
-and the docs, and they become what is typed and saved, with everything a player has saved
-carried over.
+Each car gets a name with character: a nickname of ours in the Italian manner, with the
+trade's own word for its body beside it. The name is the car's everywhere: what the game
+shows, what is typed and saved, and what the code calls it.
 
 ## The naming rule (for `AGENTS.md`, "Ground rules")
 
@@ -38,7 +37,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 
 ## Where a car's name lives
 
-**Shown names** (text only; no saved data touched):
+**Shown names** (text only):
 
 - `crates/m7-app/src/cars/<car>.rs`: `label` (drawer, HUD, touch menu, O cycle, messages).
 - `crates/m7-app/src/help.rs`: the help card's car lines, and its tests' strings.
@@ -49,21 +48,29 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
   `docs/img/`.
 - Each car's `selftest.rs` lines that print its name.
 
-**Typed and saved keys** (on players' machines; the old ones keep working):
+**Keys** (what is typed and saved):
 
 - `CarDef::key`: `--car`, `?car=` on the web, `car.json`, recordings, the control
-  channel and the MCP server's `car` values; best times and notes where they hold a
+  channel, the MCP server's `car` values, and best times and notes where they hold a
   car's key.
-- `CarDef::setups_subdir`: the folder `setups/<key>/` (the roadster's setups stay in the
-  folder itself). The bus keeps its key and its folder.
-- A new `CarDef::old_keys` list. `CarKind::parse` accepts new and old keys. On start, a
-  saved file holding an old key is read as the new one and written back with it, and an
-  old setups folder is renamed to the new one when the new one is absent; with both
-  present, both are read and nothing is moved.
-- Tests: every old key parses to its car; a scratch `M7_HOME` holding a 0.3.0
-  `car.json`, setups folders and best times starts with the same car, setups and times,
-  and holds the new names afterwards; a second start changes nothing; the table's test
-  that keys are unique covers old and new together.
+- `CarDef::setups_subdir`: the folder `setups/<key>/`, with the built-in setups under it
+  (the roadster's setups stay in the folder itself). The bus keeps its key and folder.
+- Each option's key in `car.json` that carries the car's name (`city_car_paint`).
+- The new keys replace the old ones outright. The manual's "Where your files live" and
+  the CHANGELOG give the new names, so a player can rename a setups folder by hand.
+
+**Code identifiers** (the same word as the table's key, in each language's case):
+
+- `m7-app`: `CarKind` variants and their place in `ALL` and `TABLE`, `cars/<key>.rs`
+  and `cars/<key>/` (selftest, cabin), the two older cabins' files, each car's
+  `VehicleKind` and its builder in `vehicles.rs`, functions and constants that carry a
+  car's name, test names.
+- `m7-physics`: `cars/<key>.rs`, `CarParams::<key>()`, `tests/<key>.rs`.
+- `m7-mcp` and `web`: the cars' names in code and links.
+- `AGENTS.md` ("Adding a car" names the example files), `docs/architecture.md` and
+  `docs/developing.md` where they name files, modules or types.
+- Comments keep saying in English what each car is (a small rear-engined two-door of the
+  1960s); the identifier says what it is called.
 
 ## Stages
 
@@ -71,26 +78,20 @@ Each merges alone and could be released alone.
 
 1. **The rule and the shown names.** The rule in `AGENTS.md`, `label` for the six cars,
    help card, manual, README, CHANGELOG, web link text, MCP descriptions, the help
-   card's picture. Keys untouched.
-2. **New keys accepted.** `old_keys`, `--car` and `?car=` take both, `--help` and the
-   docs show the new ones. Saved files still hold the old keys.
-3. **Saved data carried over.** `car.json`, setups folders, best times and recordings
-   move to the new keys as above, with the tests on a 0.3.0 folder. The manual's "Where
-   your files live" says what was renamed.
+   card's picture.
+2. **Keys.** `key`, `setups_subdir`, the built-in setups' folders, option keys, `--car`
+   and `?car=`, the MCP server's values, docs and `--help`.
+3. **Code identifiers.** One car per commit, a rename with no change of behaviour: the
+   mesh hash tests and the self-test print the same after each.
 4. **Later cars.** The sports saloon, the van and the cut-off-tail hatchback take their
-   names from this table when they become drivable; their parked kinds in `vehicles.rs`
-   keep their rows.
+   names from this table when they become drivable.
 
 ## What stays as it is
 
-- A player's saved setups, best times and car choice: all read, all kept, under the new
-  names after stage 3.
 - The roadster's physics trace (`m7-physics --test regression`) and every figure of every
-  car: this change is words and keys.
-- The code's own identifiers (`CarKind::CityCar`, `cars/city_car.rs`, the physics
-  modules, test names) and the English descriptions in comments: the code says what a
-  car is, the name says what it is called.
+  car: this change is words, keys and identifiers.
+- Every mesh: the hash tests' rows keep their hashes under the new names.
 - `7m --selftest`: its output is saved before each stage and compared after. Lines that
-  print a car's name or key change by that word and nothing else; the full list of
-  changed lines is given to the owner with the stage for acceptance.
+  print a car's name or key change by that word and nothing else; the list of changed
+  lines goes with the stage.
 - Scene names, challenge keys and place names.
