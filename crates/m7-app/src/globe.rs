@@ -21,7 +21,11 @@
 //! Without such a folder the list is a stand-in: the cells the world areas' windows cover
 //! (`cloud_stand_in`).
 //!
-//! For now it opens with `--globe` only. The jump to a place waits for the world scene.
+//! A click chooses a place (a pin); Enter drives there: the world scene becomes the
+//! scene and the car goes onto the nearest road (`globe_jump`). Only where the tile is on
+//! this disk: the download is not built.
+//!
+//! For now it opens with `--globe` only.
 
 use crate::camera::HudCamera;
 use crate::globe_world::{Area, Place};
@@ -107,6 +111,15 @@ impl View {
                 HEIGHT[0], HEIGHT[1]
             )),
             _ => Err(format!("'{s}' is not LAT,LON,KM")),
+        }
+    }
+
+    /// `--globe`'s value: `LAT,LON,KM`, or `LAT,LON,KM,jump` (the place under the camera
+    /// chosen and driven to at once, as a click and Enter would).
+    pub fn parse_option(s: &str) -> Result<(View, bool), String> {
+        match s.strip_suffix(",jump") {
+            Some(v) => Ok((View::parse(v)?, true)),
+            None => Ok((View::parse(s)?, false)),
         }
     }
 
@@ -303,12 +316,17 @@ pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
     out
 }
 
-/// The world folder the globe reads: `M7_WORLD` when it is a folder, else the world's
-/// cache in the user data folder.
+/// The world folder the globe reads: the one the game drives the world scene from
+/// (`world_store::folder`: `M7_WORLD`, `assets/world`, `world` in the user data folder,
+/// the first with a directory in it); with none, `M7_WORLD` when it is a folder (tiles
+/// without a directory), else that `world` folder.
 fn world_folder() -> std::path::PathBuf {
+    if let Some(f) = crate::world_store::folder() {
+        return f;
+    }
     match std::env::var_os("M7_WORLD").map(std::path::PathBuf::from) {
         Some(p) if p.is_dir() => p,
-        _ => crate::paths::dirs().data.join("scenes").join("world"),
+        _ => crate::paths::dirs().data.join("world"),
     }
 }
 
@@ -372,11 +390,19 @@ pub struct Globe {
     applied: Option<bool>,
     /// The game was holding still for another reason when the globe opened.
     was_frozen: bool,
+    /// The place chosen by a click (a direction, S2's axes), and what was last said about
+    /// it (why Enter did nothing).
+    pub pin: Option<[f64; 3]>,
+    pub said: Option<String>,
+    /// `--globe ...,jump`: the place under the camera is to be driven to at once.
+    jump_at_start: bool,
 }
 
 pub struct GlobePlugin {
     /// `--globe [LAT,LON,KM]`: open at the start, there.
     pub open: Option<View>,
+    /// `--globe LAT,LON,KM,jump`: and driven to at once.
+    pub jump: bool,
 }
 
 impl Plugin for GlobePlugin {
@@ -391,7 +417,11 @@ impl Plugin for GlobePlugin {
                 drawn: None,
                 applied: None,
                 was_frozen: false,
+                pin: None,
+                said: None,
+                jump_at_start: self.jump,
             })
+            .init_resource::<crate::globe_jump::Jump>()
             .add_systems(Startup, setup)
             // After the game's input: it reads Esc as "quit" unless the game holds still,
             // so the Esc that closes the globe must not let the game go in the same frame
@@ -402,6 +432,7 @@ impl Plugin for GlobePlugin {
                     apply_open,
                     fit_image,
                     control,
+                    drive_there,
                     place_camera,
                     overlay,
                     labels,
@@ -409,6 +440,14 @@ impl Plugin for GlobePlugin {
                 )
                     .chain()
                     .after(crate::Stage::Input),
+            )
+            // The jump's second half; before the physics, so the car is on its road
+            // before it is stepped.
+            .add_systems(
+                Update,
+                crate::globe_jump::land
+                    .after(crate::Stage::Input)
+                    .before(crate::Stage::Physics),
             );
     }
 }
@@ -429,6 +468,13 @@ struct PlaceName(usize);
 /// The ring at an area's start.
 #[derive(Component)]
 struct AreaMark(usize);
+/// The pin on the place chosen.
+#[derive(Component)]
+struct PinMark;
+const PIN: f32 = 14.0;
+const PIN_INK: [f32; 3] = [0.78, 0.08, 0.20];
+/// A press and release of the mouse that moved less than this is a click [points].
+const CLICK_SLACK: f32 = 4.0;
 /// The most names and rings shown at once.
 const LABELS: usize = 40;
 const MARKS: usize = 8;
@@ -595,6 +641,20 @@ fn setup(
                     BorderColor::all(ink),
                 ));
             }
+            p.spawn((
+                PinMark,
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::None,
+                    width: Val::Px(PIN),
+                    height: Val::Px(PIN),
+                    border: UiRect::all(Val::Px(3.0)),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BorderColor::all(Color::srgb(PIN_INK[0], PIN_INK[1], PIN_INK[2])),
+                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
+            ));
             for i in 0..LABELS {
                 p.spawn((
                     PlaceLabel(i),
@@ -825,7 +885,7 @@ fn view_points(hud: &Query<&Camera, With<HudCamera>>) -> Option<Vec2> {
 
 /// Turning and zooming: drag with the mouse (the ground follows the pointer), the wheel
 /// (or two fingers on a trackpad) zooms; the arrow keys turn, Page Up and Page Down zoom;
-/// Home goes to an area's start.
+/// Home goes to an area's start. A click chooses a place (`drive_there`).
 /// Not in a screenshot run, whose window may be under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn control(
@@ -838,7 +898,10 @@ fn control(
     hud: Query<&Camera, With<HudCamera>>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     world: Res<GlobeWorld>,
+    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    jump: Res<crate::globe_jump::Jump>,
     mut next_area: Local<usize>,
+    mut dragged: Local<Option<f32>>,
 ) {
     if !globe.open || offscreen.is_some() {
         return;
@@ -846,6 +909,22 @@ fn control(
     let Some(size) = view_points(&hud) else {
         return;
     };
+    // A click (a press and release that did not drag) chooses the place under it.
+    if buttons.just_pressed(MouseButton::Left) {
+        *dragged = Some(0.0);
+    }
+    if let Some(d) = dragged.as_mut() {
+        *d += motion.delta.length();
+    }
+    if buttons.just_released(MouseButton::Left) {
+        let still = dragged.take().is_some_and(|d| d < CLICK_SLACK);
+        let at = window.single().ok().and_then(|w| w.cursor_position());
+        if let (true, Some(c), false) = (still, at, jump.pending()) {
+            let (w, h) = (size.x as f64, size.y as f64);
+            globe.pin = globe.view.pick(c.x as f64, c.y as f64, w, h);
+            globe.said = None;
+        }
+    }
     // Home: over the start of an area, the next one at each press.
     if keys.just_pressed(KeyCode::Home) && !world.areas.is_empty() {
         let a = &world.areas[*next_area % world.areas.len()];
@@ -882,6 +961,57 @@ fn control(
     let v = v.clamped();
     if v != globe.view {
         globe.view = v;
+    }
+}
+
+/// What Enter would do at a place: Ok when its tile is on this disk, else why not.
+pub fn can_drive_to(tiles: &GlobeTiles, p: [f64; 3]) -> Result<(), &'static str> {
+    let tile = Cell::of_xyz(p, TILE);
+    if tiles.disk.contains(&tile) {
+        Ok(())
+    } else if tiles.cloud.contains(&tile) {
+        Err("that tile is in the cloud, not on this disk: downloading is not built yet")
+    } else {
+        Err("no tile there: nothing to drive on")
+    }
+}
+
+/// Enter: drive to the place chosen (`globe_jump::ask`; the globe closes when the car is
+/// on its road). With `--globe ...,jump`: the place under the camera, at the first frame.
+fn drive_there(
+    mut globe: ResMut<Globe>,
+    keys: Res<ButtonInput<KeyCode>>,
+    tiles: Res<GlobeTiles>,
+    mut sim: ResMut<crate::SimRes>,
+    mut jump: ResMut<crate::globe_jump::Jump>,
+    time: Res<Time<Real>>,
+) {
+    if !globe.open || jump.pending() {
+        return;
+    }
+    if std::mem::take(&mut globe.jump_at_start) {
+        globe.pin = Some(globe.view.middle());
+    } else if !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
+        return;
+    }
+    let Some(p) = globe.pin else {
+        globe.said = Some("click a place first".into());
+        return;
+    };
+    let done = can_drive_to(&tiles, p)
+        .map_err(String::from)
+        .and_then(|()| {
+            let latlon = s2cell::latlon_of_xyz(p);
+            crate::globe_jump::ask(&mut sim.0, &mut jump, latlon, time.elapsed_secs_f64())
+        });
+    match done {
+        // (the globe stays open, and the game still, until the car is on its road:
+        // `globe_jump::land`)
+        Ok(()) => globe.said = Some("reading the ground there...".into()),
+        Err(e) => {
+            warn!("globe: {e}");
+            globe.said = Some(e);
+        }
     }
 }
 
@@ -1140,6 +1270,7 @@ fn labels(
     mut names: Query<(&PlaceLabel, &mut Node), Without<AreaMark>>,
     mut texts: Query<(&PlaceName, &mut Text)>,
     mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
+    mut pin: Query<&mut Node, (With<PinMark>, Without<PlaceLabel>, Without<AreaMark>)>,
     mut done: Local<Option<(View, [u32; 2])>>,
 ) {
     if !globe.open {
@@ -1148,12 +1279,23 @@ fn labels(
     let Some(size) = view_points(&hud) else {
         return;
     };
+    let (w, h) = (size.x as f64, size.y as f64);
+    // The pin on the place chosen (it moves with a click, not only with the view).
+    for mut node in &mut pin {
+        match globe.pin.and_then(|p| globe.view.project(p, w, h)) {
+            Some((x, y)) => {
+                node.display = Display::Flex;
+                node.left = Val::Px(x as f32 - PIN / 2.0);
+                node.top = Val::Px(y as f32 - PIN / 2.0);
+            }
+            None => node.display = Display::None,
+        }
+    }
     let key = (globe.view, [size.x as u32, size.y as u32]);
     if *done == Some(key) && !world.is_changed() {
         return;
     }
     *done = Some(key);
-    let (w, h) = (size.x as f64, size.y as f64);
     let rings: Vec<Option<(f64, f64)>> = world
         .areas
         .iter()
@@ -1221,7 +1363,7 @@ pub fn describe(tiles: &GlobeTiles, p: [f64; 3]) -> String {
 }
 
 /// The line at the bottom: the place under the pointer (in a screenshot run, with no
-/// pointer: the place under the camera).
+/// pointer: the place under the camera); under it the place chosen and what Enter does.
 fn readout(
     globe: Res<Globe>,
     tiles: Res<GlobeTiles>,
@@ -1245,10 +1387,22 @@ fn readout(
         Some(c) => globe.view.pick(c.x as f64, c.y as f64, w, h),
         None => Some(globe.view.middle()),
     };
-    let line = match hit {
+    let mut line = match hit {
         Some(p) => format!("{}    {:.0} km up", describe(&tiles, p), globe.view.height),
         None => format!("{:.0} km up", globe.view.height),
     };
+    // The place chosen, and what Enter does there.
+    match (&globe.said, globe.pin) {
+        (Some(said), _) => line = format!("{line}\n{said}"),
+        (None, Some(p)) => {
+            let what = match can_drive_to(&tiles, p) {
+                Ok(()) => "Enter: drive there",
+                Err(why) => why,
+            };
+            line = format!("{line}\nchosen: {}    {what}", describe(&tiles, p));
+        }
+        (None, None) => {}
+    }
     if text.0 != line {
         text.0 = line;
     }
@@ -1278,6 +1432,10 @@ mod tests {
                 height: 12.0
             })
         );
+        let v = View::parse("45.885,10.842,12").unwrap();
+        assert_eq!(View::parse_option("45.885,10.842,12,jump"), Ok((v, true)));
+        assert_eq!(View::parse_option("45.885,10.842,12"), Ok((v, false)));
+        assert!(View::parse_option("45.885,10.842,jump").is_err());
         for bad in [
             "",
             "45,10",
@@ -1466,6 +1624,20 @@ mod tests {
         for off in [(820.0, 420.0), (780.0, 450.0)] {
             assert_eq!(labels_for(v, w, h, &places, &[off], 1)[0].3, LABEL_GAP);
         }
+    }
+
+    #[test]
+    fn only_a_tile_on_disk_is_driven_to() {
+        let here = Cell::of_latlon(45.885, 10.842, TILE);
+        let there = Cell::of_latlon(45.95, 10.90, TILE);
+        let tiles = GlobeTiles {
+            cloud: [here, there].into_iter().collect(),
+            disk: [here].into_iter().collect(),
+        };
+        let at = |lat: f64, lon: f64| can_drive_to(&tiles, s2cell::xyz_of_latlon(lat, lon));
+        assert_eq!(at(45.885, 10.842), Ok(()));
+        assert!(at(45.95, 10.90).unwrap_err().contains("cloud"));
+        assert!(at(41.9, 12.5).unwrap_err().contains("no tile"));
     }
 
     #[test]

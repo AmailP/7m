@@ -1,7 +1,9 @@
 # The world scene's globe: design
 
-Status: the first part is built (the sphere, the grid, the lit tiles, a preview behind
-`--globe`); the rest waits for the world scene. Nothing is pushed. It extends
+Status: built behind `--globe`: the sphere, the grid, the lit tiles read from a world
+folder, town names, and the jump to a place on this disk. Waiting for the world scene's
+steps 6 and 7: tiles from the cloud. Not built: the way in and the key while driving,
+touch. Nothing is pushed. It extends
 `2026-12-19-world-scene-design.md` (the world scene) and changes nothing in it.
 
 Figures marked *(measured)* or *(computed)* were obtained on 19 December 2026 on an Apple
@@ -59,8 +61,9 @@ their lights or sky: every colour is the colour on screen.
 | Without a world folder | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
 | Town names close in, a ring at each area's start, Home to go there | built |
 | Knowing which directories exist worldwide | open: section 8, point 1 |
-| The jump | waits for the world scene to be drivable (step 5) |
-| The way in (choosing the world scene opens the globe) and the key while driving | waits for the world scene; the key, the gamepad button and the touch entry are still to be named |
+| The jump: a click chooses a place, Enter drives there | built (`globe_jump`), for a tile on this disk; tried on the Busa from a folder |
+| A jump to a tile in the cloud | waits for the download (step 6): refused, with the reason on screen |
+| The way in (choosing the world scene opens the globe) and the key while driving | not built: the key, the gamepad button and the touch entry are still to be named |
 | Touch: drag and two-finger zoom | not built |
 
 `--globe` is a preview door, to be removed or kept as a tool when the world scene opens
@@ -204,14 +207,40 @@ kinds first; a name that would lie over another, or not wholly in the view, is l
 a name whose text would cross a ring starts after it. Home puts the camera 14 km over an
 area's start, the next area at each press.
 
-## 7. The jump (not built)
+## 7. The jump
 
-As agreed: a click on a place asks for a jump there. The world scene then starts (or
-moves) with that place's tile as the start: its own start-up order (directory, far, mid,
-tiles, chunks) with its progress shown, and the car is put on the nearest road to the
-place, in the right-hand lane, as `--at` does. Where no tile exists nothing happens and
-the readout says "no tile here". Until then the readout follows the pointer and a click
-does nothing.
+A click on the globe (a press and release that did not drag) chooses the place under it:
+a pin, and under the pointer's line the place chosen and what Enter does there. Enter
+drives there; `--globe LAT,LON,KM,jump` does both at the start for the place under the
+camera.
+
+- **Only where the tile is on this disk.** A tile in the cloud is refused with "that tile
+  is in the cloud, not on this disk: downloading is not built yet", a place with no tile
+  with "no tile there: nothing to drive on". Nothing changes then.
+- **First half** (`globe_jump::start`): the world scene becomes the scene if it is not
+  (`world_store`), the place's latitude and longitude become metres in the world's frame,
+  and the car is put there. A place more than 16 km from the frame's point is refused: an
+  area's frame and the drawn positions reach that far (the world scene's design, 5.2, 14).
+  The globe stays open, so the game holds still, and says "reading the ground there...".
+- **Second half** (`globe_jump::land`, every frame): the world's store is asked for the
+  tiles round the place; when every tile on disk within 1.5 km of it is in memory, the
+  nearest road in them is taken (`lane_point`), the car goes onto it and the globe closes.
+  The place and heading become this run's start in the scene, so the restart key comes
+  back to it. With no road in reach the car stays at the place itself, on the ground.
+  After 30 s without the ground the jump is given up and the car is back at the area's
+  start.
+- **The lane** is the game's own rule for putting a car back on a road
+  (`Sim::road_reset_point`): the right-hand lane of the way the car faces, a narrow
+  street's middle, 8 m clear of a road's own end (a barrier closes it). The car faces the
+  longer part of the road. A tile's road is a piece of a whole one: the tile says which of
+  its ends are cuts and where the whole road begins and ends, and the piece's sample is
+  found by its station. `road_reset_point` itself answers nothing in the world scene yet
+  (it reads the single-file scenes), so the rule is repeated in `globe_jump`, not shared.
+- **Why 1.5 km**: the Busa's bake has 34 km of road in 81 km2, so the nearest road can be
+  far from a place in a town. The store reads 2 km round the car, so the tiles within
+  1.5 km are all read. *Measured on the Busa from a folder, M5 Max: a place in Arco's
+  middle, the road 546 m away, the car on it 1.5 to 3.7 s after Enter with 18 tiles read;
+  a place on the road at Torbole, 3 m, 1.0 s, 23 tiles.*
 
 ## 8. Open, for the owner
 
@@ -226,7 +255,7 @@ does nothing.
 3. **Lake Garda**: take the missing large lakes from Natural Earth's fine set (2.7 MB of
    source), or leave the globe without them and let the world's own far objects show the
    lake close in.
-4. **The colours** of the cloud's and the disk's tiles, and the grid's strength.
+4. **The colours** of the cloud's and the disk's tiles, the grid's strength, the pin.
 5. **The file's size**, 1.5 MB in every package: accept, or spend the work to halve it.
 
 ## 9. Not measured, and known rough edges
@@ -239,8 +268,15 @@ does nothing.
   while the globe is open. When the globe is the way into the world scene there is no
   scene under it yet; while driving this has to be solved or measured.
 - **Nobody has used it with a mouse**: the pictures are offscreen renders. Drag
-  directions, the wheel's pace and the keys follow from the arithmetic and its tests,
-  not from use.
+  directions, the wheel's pace, the keys and the click follow from the arithmetic and its
+  tests, not from use; the jump was made with `--globe ...,jump`, never by a click.
+- **Esc while a jump reads its ground** closes the globe; the car is then put on its road
+  a moment later, having stood on the ground at the place meanwhile.
+- **The restart key after a jump** puts the car at the same point on the top level: under
+  a bridge or in a tunnel that is the hill above, not the road.
+- **One offscreen render stalled once** (50 minutes, until stopped) among some thirty that
+  took seconds, while other builds were running on the machine; not seen again, cause not
+  found.
 - **Touch**: not built: no drag with a finger, no two-finger zoom.
 - **The note key** while the globe is open is not handled (both use the game's hold).
 - **Web and iOS**: compiled for the web only as part of the usual check; not run in a
@@ -265,7 +301,13 @@ listed through its directories (a far object not there is noted, a tile under an
 checksum is not on disk, a file nothing lists is not counted), with the places and the
 start at their latitude and longitude; two directories of one area give its places once.
 
-`m7-app` (`globe`): a point picked and put back is the same point, and a place past the
+`m7-app` (`globe_jump`): the words for a position are read back by `--at`'s reader; with a
+baked world (`M7_WORLD`, else skipped): a jump to a place near the Busa's start becomes
+the scene and the place in the frame's metres, the tiles within reach are read, the car
+lands on asphalt, parallel to the road, right of its middle, and over a grid of places no
+landing is within 8 m of a road's own end; a place beyond the frame's reach is refused.
+
+`m7-app` (`globe`): only a tile on disk is driven to; a point picked and put back is the same point, and a place past the
 earth's edge is nowhere; places are named by kind and kept apart, and step aside for a
 ring; a folder without a directory gets the stand-in; the stand-in is the Busa's 104 tiles; the option's values; the middle
 of the view is the place under the camera, east is right and north is up, a hundred

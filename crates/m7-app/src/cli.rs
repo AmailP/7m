@@ -1096,15 +1096,16 @@ pub static OPTIONS: &[Opt] = &[
     Opt {
         name: "--globe",
         short: None,
-        takes: Takes::Optional("LAT,LON,KM"),
+        takes: Takes::Optional("LAT,LON,KM[,jump]"),
         group: Group::Tools,
         about: "Open the world scene's globe over the game: the earth, the grid of the world's\n\
                 objects and the tiles that exist (a preview: docs/developing.md). LAT,LON,KM puts\n\
-                the camera over a place at a height. Esc closes it.",
+                the camera over a place at a height; with ,jump the car is driven to that place\n\
+                at once, as a click and Enter do. Esc closes it.",
         values: none,
         default: "the whole earth, Europe in the middle",
         needs: None,
-        check: |v| crate::globe::View::parse(v).map(|_| ()),
+        check: |v| crate::globe::View::parse_option(v).map(|_| ()),
         example: "--globe 45.885,10.842,12",
     },
     Opt {

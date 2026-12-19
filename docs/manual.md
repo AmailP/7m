@@ -1065,7 +1065,9 @@ car as it drives and builds nothing itself, so it should run on older computers.
 the tiles come from a folder (`M7_WORLD`, else `assets/world`), not yet from the internet.
 If the car reaches ground not read yet, the game stands still until it is there. Not there
 yet: the road and kilometre readout, timed runs, and place names for `--at` (`--at X,Z`
-works).
+works). A globe for choosing where to drive is in the making too: `7m --globe` opens it
+over the game (drag to turn, the wheel to zoom, a click on a green tile and Enter to drive
+there, Esc to close).
 
 ## The HUD
 

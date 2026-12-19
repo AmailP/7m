@@ -261,8 +261,8 @@ mod tests {
                     margin: 0.0,
                     bake: 1,
                 }),
-                roads: Vec::new(),
                 kids,
+                ..Default::default()
             },
         }
     }

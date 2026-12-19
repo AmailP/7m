@@ -143,11 +143,16 @@ colour where they are in the cloud and in another where they are on this machine
 
 - `7m --globe` opens it over the game, which holds still under it; `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
-  kilometres (1.5 to 25,000). Drag turns the earth, the wheel zooms, the arrow keys and
-  Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. The line at the bottom says what is
+  kilometres (1.5 to 25,000); with `,jump` after the height the car is driven to that
+  place at once. Drag turns the earth, the wheel zooms, the arrow keys and
+  Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. A click
+  chooses a place and Enter drives there: the world scene becomes the scene and the car
+  goes onto the nearest road within 1.5 km, in its right-hand lane (`globe_jump`). Only
+  where the tile is on this disk; elsewhere the line at the bottom says why not. The line at the bottom says what is
   under the pointer. With `--screenshot` it is rendered offscreen like any other view.
-- What exists is read from a world folder: `M7_WORLD` when it is a folder, else
-  `scenes/world` in the user data folder. With the folder `7m --bake-world` writes, the
+- What exists is read from the world folder the game drives the world scene from
+  (`world_store::folder`: `M7_WORLD`, else `assets/world`, else `world` in the user data
+  folder). With the folder `7m --bake-world` writes, the
   globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
   shows every tile listed, in the disk's colour where its file is there and the cloud's
   where it is not, names the places close in and rings the area's start; Home puts the
@@ -249,7 +254,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--globe [LAT,LON,KM]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
+| `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
