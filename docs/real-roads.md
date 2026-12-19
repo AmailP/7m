@@ -263,8 +263,11 @@ setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the 
 yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
-refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making));
-the game still reads v3 files.
+refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making)),
+v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
+`Spec::drawing`, `DRAWING_TOWN` for the coast road and 0 for the Busa; the game draws a scene of `DRAWING_TOWN` with the Cefalù town work's
+look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
+keeps its look); the game still reads v3 files, and `m7-bake --info` prints the rules.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets
@@ -522,7 +525,9 @@ M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shot
 above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
 
 The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s) and
-`cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s).
+`cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s). A region baked before
+scene format v9 is drawn without the town work's look (its file carries no drawing rules):
+bake it again.
 
 ### The edit loop
 

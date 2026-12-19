@@ -452,6 +452,8 @@ pub(crate) struct Shared {
     /// Memos of the terrain pieces' level of detail (`piece_lod`), by piece index and
     /// `low_geometry`: the chunks, their neighbours and the far field's seam all ask.
     lod_memo: LodMemo,
+    /// The scene is drawn with the town work's look (`scene::town_look`; `edge_pull`).
+    town: bool,
 }
 
 /// Memos behind `piece_lod`, each bounded (`Memo`): what they hold is a function of the
@@ -685,6 +687,7 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
         rail_pts,
         walls,
         lod_memo: Default::default(),
+        town: crate::scene::town_look(scene),
     }
 }
 
@@ -1234,7 +1237,7 @@ pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// the car mostly is, and the most a vertex there is lowered by a coarse neighbour (no
 /// ledge deeper beside a road). The tighter bound asked for, 0.15 m within 64 m of a road,
 /// cost far more triangles. With 1.5 m elsewhere it draws 345 k at worst on the route
-/// (Cefalù), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
+/// (Castel di Tusa), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
 /// 3 m: 325 k) let the car float over the drawn ground, and the owner chose to raise
 /// `low`'s triangle limit to 360 k instead, the target staying 300 k
 /// (`bench::BUDGET_TRIS_LIMIT`, `BUDGET_TRIS_TARGET`; docs/design.md, "Terrain
@@ -1945,7 +1948,9 @@ const EDGE_PULL_MAX: f64 = 1.2;
 /// secant over the next 3 m, `m`): `Y - m e - 0.15` at `e` inside the edge whose ground is
 /// `Y` (so every triangle from it to a vertex on the slope is under the edge where it
 /// crosses it), at most `EDGE_PULL_MAX` down; inside the strip also 0.15 m under the
-/// strip. None away from every formation.
+/// strip, and with the town work's look (`scene::town_look`) inside a formation with a
+/// strip beside it also under the strip's line extended inwards, at most `EDGE_PULL_MAX`
+/// down. None away from every formation.
 pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option<f64> {
     let mut best: Option<f64> = None;
     let in_rect = crate::junction_view::inside_any(&sh.rects, x, z);
@@ -1976,11 +1981,24 @@ pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option
             .fold(0.0, f64::max)
             .min(2.0);
         let mut y = yo - (m * e).min(EDGE_PULL_MAX) - 0.15;
-        if strip > 0.0 && h.d.abs() > fe {
-            // (under the strip: linear from the formation edge to its outer edge)
+        if strip > 0.0 && (h.d.abs() > fe || sh.town) {
+            // (under the strip: linear from the formation edge to its outer edge; with the
+            // town's look, inside the formation that line extended inwards, at most
+            // `EDGE_PULL_MAX` down: held under the slope beyond the outer edge only, a
+            // vertex inside stood over the extension of a strip rising up a bank, and its
+            // triangles to the vertices past the strip rose over the verge and to within
+            // 3 cm of the asphalt and the pavement, Cefalù's Via dei Mulini in a bake of
+            // the coast road with the town, test `no_grass_on_paving`. Where the strip
+            // falls the extension stands over the formation's edge and changes nothing.)
             let ye = at(fe);
             let f = (h.d.abs() - fe) / strip;
-            y = y.min(ye + f * (yo - ye) - 0.15);
+            let rise = f * (yo - ye);
+            let rise = if f < 0.0 {
+                rise.max(-EDGE_PULL_MAX)
+            } else {
+                rise
+            };
+            y = y.min(ye + rise - 0.15);
         }
         best = Some(best.map_or(y, |b| b.min(y)));
     }

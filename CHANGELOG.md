@@ -9,6 +9,30 @@
   shade under the car keeps it on the road. `medium` and `high` are unchanged, and
   changing preset switches the sky at once.
 
+- Scene files are now format v9: the baker writes into each file the drawing rules it
+  baked for, and the game draws Cefalù's town work by them rather than by the scene's
+  name. The coast road baked with the town (the next scene pack) gets the town work's
+  drawing; the Busa keeps the drawing of before, chosen in its spec; a file of format v8
+  or older, such as the released scene pack 3, is read and drawn exactly as before
+  (`m7-bake --info` prints which). A game of before this change cannot read a v9 file.
+- With the town work's drawing, two faults that showed only with Cefalù's town are
+  fixed: a long block's cuts into fronts keep 1.05 m clear of its corners (a cut a few
+  centimetres from one left a sliver front whose coping stood in its neighbour, turned
+  inward; cuts move in about 30% of the long blocks, Castel di Tusa's too, each front
+  keeping its colour), and the ground beside a street whose earth strip rises up a bank
+  stays under the strip's line (on Via dei Mulini it came to within 3 cm of the paving).
+  What the wheels feel does not change.
+- Cefalù's Via Pierre is no longer a driven street: its only way in is a passage under a
+  house, which is not built, and entered from its far end against its one-way it was 24%
+  steep with a bend barely wider than a car (a default awaiting a decision: measuring its
+  corner from the lidar, or building the passage, are the other options). The baker
+  leaves out any one-way street entered only through such a passage, and its
+  continuation. In the released scene pack after the next rebake.
+- Developers: the ground and minor-road tests keep their recorded figures per bake, chosen
+  by the scene file's own checksum (`docs/developing.md`, "The earth's hash"): scene pack
+  3's beside the coast road baked with the town, whose baker since pack 3 (retaining
+  walls beside every street on steep ground) changes them all along the coast.
+
 ## 0.3.0
 
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.

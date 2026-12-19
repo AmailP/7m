@@ -177,7 +177,8 @@ fn along(pts: &[[f64; 2]], closed: bool) -> impl Iterator<Item = [f64; 2]> + '_ 
     })
 }
 
-/// How `building_mesh` draws a tall bare-stone building (`is_monument`).
+/// How `building_mesh` draws a tall bare-stone building (`is_monument`); `Off` only in a
+/// scene without the town work's look (`Monuments::town_look`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Monuments {
     /// As any other building (a house or a row of houses): the scenes without the town
@@ -187,6 +188,15 @@ pub(crate) enum Monuments {
     On,
     /// As a monument that is a church porch (`church_porches`).
     Porch,
+}
+
+impl Monuments {
+    /// Whether the scene is drawn with the town work's look (`scene::town_look`): with it a
+    /// monument is drawn as one, and a long block's cuts keep clear of its corners
+    /// (`long_block`).
+    pub(crate) fn town_look(self) -> bool {
+        self != Monuments::Off
+    }
 }
 
 /// Building `k` of the scene as drawn (`core`: the village core and its old headland).
@@ -255,10 +265,10 @@ pub(crate) fn building_mesh(
             };
             match long_axis(b) {
                 // (a monument is one building, not a row of houses)
-                _ if monuments != Monuments::Off && is_monument(&hb) => {
+                _ if monuments.town_look() && is_monument(&hb) => {
                     monument(bld, &hb, k, pal, monuments == Monuments::Porch)
                 }
-                Some(axis) if !low => long_block(bld, &hb, k, axis, pal),
+                Some(axis) if !low => long_block(bld, &hb, k, axis, pal, monuments.town_look()),
                 Some(_) => {
                     // `low`: the same triangles, a town facade colour for the whole block.
                     hb.wall_rgb = to_u8(mix(
@@ -873,25 +883,72 @@ fn long_axis(b: &Building) -> Option<P2> {
     (e[1] - e[0] > 18.0).then_some(d)
 }
 
+/// How far a cut across a long block stays from every corner of its footprint, along the
+/// block [m], with the town work's look (`scene::town_look`): the farthest a corner of a
+/// front's offset rings moves from the corner (the eaves' `OVERHANG` out and the coping's
+/// 0.25 m in, each mitre capped at 3 times its distance, `offset_edges`), so no ring of a
+/// front reaches across its cut. A cut 1-15 cm from a corner left a front a sliver or a
+/// narrow wedge there, its coping's inner face standing in the neighbour across the cut,
+/// turned inward (two Cefalù blocks in a bake of the coast road with the town, test
+/// `buildings_are_closed`). Geometry, not a fit.
+const CUT_CLEAR: f64 = 3.0 * OVERHANG;
+
+/// A pitched roof's overhang past the walls (eaves) [m].
+const OVERHANG: f64 = 0.35;
+
+/// The shortest front a moved cut leaves [m]: half the shortest spacing of the cuts (6 m).
+const MIN_FRONT: f64 = 3.0;
+
 /// A long block drawn as a row of fronts: cut across `axis` every 6-10 m, each front its
 /// own facade colour from the town palette, its eaves 0-0.8 m above the block's, and part
 /// of the fronts of a flat-roofed block under a terracotta gable (the rest a tinted flat
-/// roof). Drawn only: footprint, floor and colliders stay as baked.
-fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palette) {
+/// roof). Drawn only: footprint, floor and colliders stay as baked. With the town work's
+/// look (`town`, `scene::town_look`) each cut keeps `CUT_CLEAR` from every corner; without
+/// it the cuts stand where they fall, as before it.
+fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palette, town: bool) {
     let e = extent(&b.pts, d);
     let len = e[1] - e[0];
     let m = (len / (6.0 + 4.0 * hash(k as i64, 707) as f64))
         .round()
         .max(2.0) as usize;
-    let mut cuts = vec![e[0]];
+    let mut nominal = vec![e[0]];
     for j in 1..m {
-        cuts.push(
+        nominal.push(
             e[0] + len * (j as f64 + 0.3 * (hash(k as i64, 710 + j as i64) as f64 - 0.5))
                 / m as f64,
         );
     }
+    nominal.push(e[1]);
+    // (with the town's look, each cut `CUT_CLEAR` or more from every corner along the block:
+    // moved to the nearest place that is, leaving fronts of `MIN_FRONT` or more, else left
+    // out - the two fronts one; without it, the nominal cuts)
+    let mut cuts = vec![e[0]];
+    // (the nominal cut each slice starts at)
+    let mut from = vec![0];
+    if town {
+        let us: Vec<f64> = b.pts.iter().map(|p| p[0] * d[0] + p[1] * d[1]).collect();
+        let clear = |u: f64| us.iter().all(|&c| (c - u).abs() >= CUT_CLEAR - 1e-9);
+        for j in 1..m {
+            let (c, lo, hi) = (
+                nominal[j],
+                cuts[cuts.len() - 1] + MIN_FRONT,
+                nominal[j + 1] - MIN_FRONT,
+            );
+            let at = std::iter::once(c)
+                .chain(us.iter().flat_map(|&u| [u - CUT_CLEAR, u + CUT_CLEAR]))
+                .filter(|&u| u >= lo && u <= hi && clear(u))
+                .min_by(|a, b| (a - c).abs().total_cmp(&(b - c).abs()));
+            if let Some(u) = at {
+                cuts.push(u);
+                from.push(j);
+            }
+        }
+    } else {
+        cuts.extend_from_slice(&nominal[1..m]);
+        from.extend(1..m);
+    }
     cuts.push(e[1]);
-    let inner: Vec<f64> = cuts[1..m].to_vec();
+    let inner: Vec<f64> = cuts[1..cuts.len() - 1].to_vec();
     let v = [-d[1], d[0]];
     let pitched_share = if b.roof == roof::FLAT {
         0.3 + 0.4 * hash(k as i64, 720)
@@ -899,30 +956,35 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palett
         1.0
     };
     let nf = pal.long.len();
-    let mut prev = (hash(k as i64, 711) * nf as f32) as usize % nf;
-    // (each slice of a concave block may fall apart into separate pieces: each drawn as its
-    // own front, closed along its own stretch of the cut - `clip_parts`)
-    let mut slices = Vec::new();
-    for j in 0..m {
-        for a in clip_parts(&b.pts, [-d[0], -d[1], cuts[j]]) {
-            for poly in clip_parts(&a, [d[0], d[1], -cuts[j + 1]]) {
-                slices.push((j, poly));
-            }
+    // (each front's look - facade colour, eaves, gable or flat - is that of the front at the
+    // same nominal cut and piece: where a cut moved or was left out, the block's other
+    // fronts keep theirs, and a block whose cuts all stay draws as before)
+    let nominal_fronts = front_pieces(b, k, d, &nominal, nf);
+    let pieces = if cuts == nominal {
+        nominal_fronts
+    } else {
+        let mut out: Vec<(usize, Vec<P2>, i64, usize)> = Vec::new();
+        for (j, poly, _, _) in front_pieces(b, k, d, &cuts, nf) {
+            let jn = from[j];
+            let q = out.iter().filter(|o| o.0 == jn).count();
+            let (seed, colour) = nominal_fronts
+                .iter()
+                .filter(|o| o.0 == jn)
+                .nth(q)
+                .map(|o| (o.2, o.3))
+                .unwrap_or_else(|| {
+                    let seed = k as i64 * 131 + jn as i64 + 1000 * (q as i64 + 1);
+                    (seed, (hash(seed, 731) * nf as f32) as usize % nf)
+                });
+            out.push((jn, poly, seed, colour));
         }
-    }
-    let mut last = usize::MAX;
+        out
+    };
     let mut fronts: Vec<(i64, Building)> = Vec::new();
-    for (pi, (j, poly)) in slices.into_iter().enumerate() {
-        if poly.len() < 3 || area2(&poly).abs() < 2.0 {
-            continue;
-        }
-        // (a second piece of one slice: a front of its own, seeded apart)
-        let seed = k as i64 * 131 + j as i64 + if j == last { 1000 * pi as i64 } else { 0 };
-        last = j;
+    for (_, poly, seed, colour) in pieces {
         let mut s = b.clone();
         s.pts = poly;
-        prev = (prev + 2 + (hash(seed, 731) * 3.0) as usize) % nf;
-        s.wall_rgb = to_u8(mix(rgb(b.wall_rgb), pal.long[prev], 0.9));
+        s.wall_rgb = to_u8(mix(rgb(b.wall_rgb), pal.long[colour], 0.9));
         s.height += 0.4 * ((hash(seed, 732) * 3.0) as usize).min(2) as f64;
         if hash(seed, 740) < pitched_share {
             let depth = extent(&s.pts, v);
@@ -965,6 +1027,42 @@ fn long_block(bld: &mut MeshBuilder, b: &Building, k: usize, d: P2, pal: &Palett
             false,
         );
     }
+}
+
+/// The fronts of a long block cut at `cuts` (from end to end along `d`): per front its
+/// slice, footprint, seed and facade colour (of the `nf` in the palette), in order along
+/// the block. Each slice of a concave block may fall apart into separate pieces, each its
+/// own front, closed along its own stretch of the cut (`clip_parts`), seeded apart; slivers
+/// under 1 m2 are left out. The colours step on from front to front.
+fn front_pieces(
+    b: &Building,
+    k: usize,
+    d: P2,
+    cuts: &[f64],
+    nf: usize,
+) -> Vec<(usize, Vec<P2>, i64, usize)> {
+    let mut slices = Vec::new();
+    for j in 0..cuts.len() - 1 {
+        for a in clip_parts(&b.pts, [-d[0], -d[1], cuts[j]]) {
+            for poly in clip_parts(&a, [d[0], d[1], -cuts[j + 1]]) {
+                slices.push((j, poly));
+            }
+        }
+    }
+    let mut prev = (hash(k as i64, 711) * nf as f32) as usize % nf;
+    let mut last = usize::MAX;
+    let mut out = Vec::new();
+    for (pi, (j, poly)) in slices.into_iter().enumerate() {
+        if poly.len() < 3 || area2(&poly).abs() < 2.0 {
+            continue;
+        }
+        // (a second piece of one slice: a front of its own, seeded apart)
+        let seed = k as i64 * 131 + j as i64 + if j == last { 1000 * pi as i64 } else { 0 };
+        last = j;
+        prev = (prev + 2 + (hash(seed, 731) * 3.0) as usize) % nf;
+        out.push((j, poly, seed, prev));
+    }
+    out
 }
 
 /// Whether point `p` lies inside ring `pts` (even-odd rule).
@@ -1468,7 +1566,7 @@ fn house(
             if is_inner(b.pts[i], b.pts[(i + 1) % n]) {
                 0.0
             } else {
-                0.35 * ring_s
+                OVERHANG * ring_s
             }
         })
         .collect();

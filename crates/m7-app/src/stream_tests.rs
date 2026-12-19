@@ -1119,30 +1119,37 @@ fn low_drive(
 
 /// Everything else the bench counts in the main pass on `low` (its "other": the far
 /// field, the car, smoke and marks): 23 k at the worst frame of both bench runs of
-/// 2026-12-16 at Cefalù, on main and on 6962626 (measured; the far field alone was
+/// 2026-12-16 at Castel di Tusa, on main and on 6962626 (measured; the far field alone was
 /// 19.6-20.3 k triangles by the streaming log). The far field's and the car's draws are
 /// left out of the draw count (far below its budget).
 const OTHER_LOW_TRIS: usize = 23_000;
 
-/// The stretch of road 0 the `low` bench drives, towards Tusa [m]: the bench's
-/// autodrive passed s 26 443, 26 310 and 26 181 at 10, 20 and 30 s (bench runs of
-/// 2026-12-16), from about 26 570 at the start; widened to 26 100-26 700.
+/// The stretch of road 0 the `low` bench drives, from the scene's start at Castel di Tusa
+/// west towards Cefalù [m] (decreasing station): the bench's autodrive passed s 26 443,
+/// 26 310 and 26 181 at 10, 20 and 30 s (bench runs of 2026-12-16), from about 26 570 at
+/// the start; widened to 26 100-26 700.
 const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 
 /// The `low` preset's per-frame budget in the main pass (`low` draws no shadows), counted
 /// without a window the way `--bench` counts it (`low_drive`) on a drive along the whole
-/// route both ways, every 2 m. Checked against the bench at Cefalù: on 6962626 the
+/// route both ways, every 2 m. Checked against the bench at Castel di Tusa: on 6962626 the
 /// bench's worst frame had 303.2 k (terrain, group 0, 162 k; road 33 k; group 2 22 k;
 /// trees 20 k; buildings 35 k; other 23 k) and this count 302.4 k on the same stretch,
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
 /// 360 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
-/// The released pack (`scenes-3`), drawn as before the town work: 350.0 k at worst, in
-/// Cefalù (s 27 026 towards Tusa), margin 10 k; over the target at km 26-27 and by 2 k at
-/// km 3. With the town work's `low` (3 m junction grid, buildings to 200 m), the full bake
-/// of 2026-12-17 with Cefalù's streets: 343 k, in its old town (s 3 140 towards Cefalù:
-/// road 0 is numbered from Cefalù's end in that bake); without it 441 k, over the limit.
+/// Road 0 is numbered from Cefalù's end (west, s 0) to Castel di Tusa's (east), in scene
+/// pack 3 and in the bakes with Cefalù's town alike (Cefalù's place at s 3 673, Castel di
+/// Tusa's at 26 543 in both). The released pack (`scenes-3`), drawn as before the town
+/// work: 350.0 k at worst, at Castel di Tusa (s 27 026 driving towards Cefalù; logged
+/// before 2026-12-19 as "towards Tusa", the labels then swapped), margin 10 k; over the
+/// target at km 26-27 and by 2 k at km 3. With the town work's `low` (3 m junction grid,
+/// buildings to 200 m), the full bake of 2026-12-17 with Cefalù's streets: 343 k, in
+/// Cefalù's old town (s 3 140 driving towards Tusa; logged as "towards Cefalù"); without
+/// it 441 k, over the limit. The town bake of 2026-12-19 (19e3a35; the minor roads' strips
+/// cut along the 2 m lattice since): 382 k at s 3 122, over the limit, an open failure on
+/// that bake (scene pack 3 passes).
 /// The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
@@ -1161,10 +1168,13 @@ fn low_quality_budget() {
     let mut worst: Option<(usize, String)> = None;
     let mut worst_d = (0, String::new());
     for forward in [true, false] {
+        // (road 0 runs from Cefalù's end, west, to Castel di Tusa's, east: forward is towards
+        // Tusa; the two labels stood the other way round before 2026-12-19, so the figures
+        // logged before then name the opposite direction)
         let way = if forward {
-            "towards Cefalu"
-        } else {
             "towards Tusa"
+        } else {
+            "towards Cefalu"
         };
         let views = low_drive(road, sh, forward, &mut cache);
         let mut km: std::collections::BTreeMap<i64, &LowView> = Default::default();
@@ -3070,11 +3080,52 @@ fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)>
     out
 }
 
-/// The minor-road segments drawn on scene pack 3 (sha256 3ce18890... tusa-cefalu,
-/// f9db0207... busa; `packaging/scenes.txt`): counted by `minor_drawn`, the rule kept from
-/// before the strip was laid flush (recorded, a regression figure).
-const MINOR_SEGMENTS_DRAWN: [(&str, usize, usize); 2] =
-    [("tusa-cefalu", 29_994, 28_834), ("busa", 40_614, 39_498)];
+/// The bakes whose figures the minor-road tests record, by scene and the file's own
+/// checksum (its last 8 bytes): scene pack 3 (sha256 3ce18890... tusa-cefalu, f9db0207...
+/// busa; `packaging/scenes.txt`), and the bake of cefalu-coast-road 19e3a35 (the scene pack
+/// 4 candidate: tusa-cefalu with Cefalù's town, sha256 79471787..., and busa, sha256
+/// dba55d8e...). The baker since pack 3 (ed3cb7f: retaining walls beside every street on
+/// steep ground, not only in villages) holds more ground behind more walls along the whole
+/// coast road, and moves the Busa's figures a little too.
+const MINOR_BAKES: [(&str, u64); 4] = [
+    ("tusa-cefalu", 0xa0f2_581f_338b_8b35),
+    ("busa", 0x1618_0ad7_60d0_6762),
+    ("tusa-cefalu", 0xd3fd_bdd8_0a2f_3197),
+    ("busa", 0x46e7_f02c_c8d8_2a47),
+];
+
+/// The checksum of the scene file at `path` (the one the game read, `RoadScene::path`).
+fn minor_bake(path: &std::path::Path) -> u64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).expect("the scene file");
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::End(-8))
+        .and_then(|_| f.read_exact(&mut b))
+        .expect("its checksum");
+    u64::from_le_bytes(b)
+}
+
+/// The row of a record (by scene, then bake: `MINOR_BAKES`) for scene `name` as read; a
+/// bake without one fails, naming its checksum.
+fn minor_record<T: Copy>(name: &str, path: &std::path::Path, table: &[(&str, u64, T)]) -> T {
+    let b = minor_bake(path);
+    assert!(MINOR_BAKES.contains(&(name, b)), "{name}: an unknown bake {b:#018x}");
+    table
+        .iter()
+        .find(|r| r.0 == name && r.1 == b)
+        .unwrap_or_else(|| panic!("{name}: no figure recorded for the bake {b:#018x}"))
+        .2
+}
+
+/// The minor-road segments drawn and all of them, by bake (`MINOR_BAKES`): counted by
+/// `minor_drawn`, the rule kept from before the strip was laid flush (recorded, a
+/// regression figure).
+const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 4] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, (29_994, 28_834)),
+    ("busa", MINOR_BAKES[1].1, (40_614, 39_498)),
+    ("tusa-cefalu", MINOR_BAKES[2].1, (28_322, 27_084)),
+    ("busa", MINOR_BAKES[3].1, (40_614, 39_497)),
+];
 
 /// The rule that skips a minor road's segment by the scene's roads keeps exactly the
 /// segments it kept before the strip was laid flush: `road_view::minor_drawn` against the
@@ -3110,18 +3161,28 @@ fn minor_roads_drawn_where_they_were() {
             "{name}: {} minor roads, {all} segments, {drawn} drawn",
             road.scene.minor.len()
         );
-        counts.push((name, all, drawn));
+        counts.push((name, road.path.clone(), all, drawn));
     }
-    for (name, all, drawn) in counts {
-        let rec = MINOR_SEGMENTS_DRAWN.iter().find(|r| r.0 == name).unwrap();
-        assert_eq!((all, drawn), (rec.1, rec.2), "{name}");
+    for (name, path, all, drawn) in counts {
+        assert_eq!((all, drawn), minor_record(name, &path, &MINOR_SEGMENTS_DRAWN), "{name}");
     }
 }
 
 /// The most corners of the minor roads' strips more than 2 cm off the felt ground, per
-/// mille, by scene (`minor_roads_lie_on_the_ground`; a bound over the figure measured on
-/// scene pack 3).
-const MINOR_OFF_FELT: [(&str, usize); 2] = [("tusa-cefalu", 8), ("busa", 20)];
+/// mille, by bake (`minor_roads_lie_on_the_ground`; a bound over the figure measured).
+/// On the town bake 26 766 of 1 875 162 corners (14.3 per mille; pack 3 under 8): 16 127
+/// of them where the felt ground is the earth behind a wall, a median 0.93 m over the
+/// strip (pack 3: 2 118), the drawn terrain not carrying the earth of the baker's new walls
+/// (the terrain's own gap along minor roads, stage 3's to close), along the whole coast
+/// (the most at (-6600, 400), (-7700, -700), (4800, 600) and (3100, 700)) as in Cefalù;
+/// the rest as on pack 3. No part of it is the strip under the drawn terrain. Busa: 49 419
+/// of 2 754 315 (17.9 per mille) on the new bake, as on pack 3.
+const MINOR_OFF_FELT: [(&str, u64, usize); 4] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, 8),
+    ("busa", MINOR_BAKES[1].1, 20),
+    ("tusa-cefalu", MINOR_BAKES[2].1, 15),
+    ("busa", MINOR_BAKES[3].1, 20),
+];
 
 /// Minor roads' strips, cut and counted: on both scenes at roughness 0, every triangle of
 /// the strip (`minor_strip`) lies within one triangle of the model's 2 m ground lattice
@@ -3218,7 +3279,7 @@ fn minor_roads_lie_on_the_ground() {
         assert!(lost * 10_000 <= tris, "{name}: {lost} of {tris} lost");
         assert!(tris > 0, "{name}");
         // (MINOR_OFF_FELT: a bound over the figure measured, not a fit)
-        let bound = MINOR_OFF_FELT.iter().find(|r| r.0 == name).unwrap().1;
+        let bound = minor_record(name, &road.path, &MINOR_OFF_FELT);
         assert!(
             off * 1000 <= verts * bound,
             "{name}: {off} of {verts} off the felt ground"
