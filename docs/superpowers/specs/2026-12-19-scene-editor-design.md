@@ -17,16 +17,17 @@ clear since the beginning. Contributions are for everyone to use later. And
 contributions are mostly done via the app, using agents, that we operate. Or the user
 own tokens and agent (if the user configures it via MCP)."
 
-So the editor is not a drawing tool. The player points and says what is wrong or
-missing; an agent does the work the way a town is built today; the project's baker
+So the editor does not build anything itself. The player points, says what is wrong or
+missing, and may sketch it on the ground as a hint; an agent does the work the way a town is built today; the project's baker
 makes the result from the real source data; the player drives it.
 
 ```
  in the game                 in the editor                        at the project
  -----------                 -------------                        --------------
  drive, press I,      ->     load the scene, fly to the     ->    an agent reads the notes,
- pin notes on the            pins, read the notes, pick           edits the scene's inputs,
- picture                     some: "Ask for this"                 bakes the changed sections,
+ pin notes on the            pins, read the notes, sketch         and sketches, edits the
+ picture                     a hint, pick: "Ask for this"         scene's inputs, bakes the
+                                                                  changed sections,
                                                                   renders before and after
  drive the result     <-     see the pictures, fetch the    <-    the result waits for the
  (a variant of the           changed sections: "Drive it";         player
@@ -70,11 +71,12 @@ makes the result from the real source data; the player drives it.
    player drives is what everyone would get. Cost: a service to run, agent runs to pay
    for, and "only the changed scene sections" waits for the Italy plan's stages 2 and 3; until
    then a request returns its place baked alone.
-2. **Hand tools with the edit laid over the scene in the game** (this note's first
-   draft). The player draws paving, walls and trees; the game builds them itself, with
-   no bake. Set aside: it takes the baker apart to share its builders, a live paving
-   differs from the baked one where it meets a road, and it asks players to do the slow
-   hand work the agents are there for. It can return later as a quick preview.
+2. **Hand tools whose result the game builds itself** (this note's first draft). The
+   player draws paving, walls and trees and the game lays them over the scene with no
+   bake. Not taken: it takes the baker apart to share its builders, and a live paving
+   differs from the baked one where it meets a road. What stays of it, by the owner's
+   word: drawing by hand, as sketches and hints for the agent to build from (section
+   4), not as finished pieces.
 3. **The baker and its inputs go to players.** Gigabytes per scene, and sources whose
    licences do not all allow passing them on. Ruled out.
 
@@ -83,10 +85,21 @@ makes the result from the real source data; the player drives it.
 **A request** (new, the contract between all parts). A small folder: the note sets it
 is made from (pictures and pins), a `request.json` with the scene, the checksum of the
 scene file the notes were taken on, each pin's text and its ground point as zone and
-UTM metres, the view to render again, the sender's name, and a state (drafted, sent,
+UTM metres, the sketches drawn for it, the view to render again, the sender's name,
+and a state (drafted, sent,
 in work, ready, merge asked, merged, declined). *Touches:* `notes.rs` writes each set's
 facts as JSON beside the `.txt` (the `.txt` stays, the owner's notes folder is not
 changed otherwise). *Cost:* small.
+
+**A sketch** (new, part of a request). A hand-drawn hint on the ground: an outline
+("the square is paved to here"), a line ("a wall along this, about a metre high"), a
+point or a row of points ("palms here"), each with a few words. It is stored as points
+in zone and UTM metres with its text, drawn in the editor as a coloured line over the
+scene, and built by nobody but the agent. The agent treats it as it treats a note: a
+hint from someone who knows the place, checked against the source data, and named in
+the `basis` of what it builds ("the sender's sketch, moved 0.6 m onto the mapped kerb").
+A sketch that the data contradicts is answered in the report, not followed blindly.
+*Cost:* small; no builder, no bake, no change to the game's drawing beyond lines.
 
 **A change set** (new, what an agent hands back). The difference to the scene's
 tracked inputs, nothing else: entries added to or changed in the feature file, the
@@ -112,8 +125,9 @@ plan's own work, and this plan is one more reason for its stages 2 and 3.
 
 **The editor** (`7m-edit`, a new crate `m7-edit`; `m7-app` gains a library target).
 *What:* loads a scene or a variant with the game's own drawing code; a free camera;
-the player's notes shown as pins at their ground points, with their pictures; notes
-picked into a request; the request's state, the agent's report and its before and after
+the player's notes shown as pins at their ground points, with their pictures; the
+sketch tools (outline, line, points, each with its words); notes and sketches picked
+into a request; the request's state, the agent's report and its before and after
 pictures; "Fetch and drive it", which starts the game on the variant at the first pin;
 "Ask to merge". No car and no physics in it. *Why a library:* the editor must draw a
 scene exactly as the game does; it is the first step of finding 3. The game's web build
@@ -160,7 +174,7 @@ request's path), `docs/building-a-town.md`, README pictures.
 | | Stage | A player gains | Checked by | Effort (rough) |
 | --- | --- | --- | --- | --- |
 | 1 | The flyby: a free camera in the game, "put the car here"; notes also saved as JSON | a look round any scene from the air | pictures; self-test lines unchanged; frame rate | 1 week |
-| 2 | The library, and `7m-edit` as a viewer: scenes, the player's notes as pins, a request saved as a folder | sees every note where it was made; a request to send by hand (a GitHub issue) | same self-test lines from the thin `7m`; packages run what they contain | 2 weeks |
+| 2 | The library, and `7m-edit` as a viewer: scenes, the player's notes as pins, sketches drawn on the ground, a request saved as a folder | sees every note where it was made, sketches what is meant; a request to send by hand (a GitHub issue) | same self-test lines from the thin `7m`; packages run what they contain | 2 weeks |
 | 3 | The agent's bench, run by the project by hand: a request in, a change set, the place baked alone, pictures and a report out | an answer to a request, as files; the owner's own notes go through the same bench | one of the owner's note sets taken through; the check refuses a change set that leaves its area | 2 to 3 weeks |
 | 4 | Variants: the scene list as data, a place baked alone driven from the player's folder, "Fetch and drive it" | drives the answer to their request | released scenes load as before; records kept apart | 1 to 2 weeks |
 | 5 | Merging: "Ask to merge", a change set as a pull request, contributors credited | their work in everyone's game with the next scene pack | a request taken through to a pack once | 1 week |
@@ -180,7 +194,8 @@ file that scene pack 4 (Cefalù's town) is changing, so it is timed with that wo
 2. **Who:** players, from the start.
 3. **Where:** an application of its own, with a web or native interface over a
    backend.
-4. **How:** by notes and requests, not by drawing. An agent the project operates adds
+4. **How:** by notes, hand-drawn sketches and requests. The sketches are hints for the
+   agent to build from, not finished pieces. An agent the project operates adds
    details or fixes issues; or the player's own agent on their own tokens, set up over
    MCP.
 5. **The result:** the player's own baked scene, only the changed scene sections, to drive.
@@ -194,8 +209,7 @@ the ground (an agent with the baker and the data can also answer a note about a 
 
 ## 7. My calls, and what is open
 
-Calls made here, the owner's to overrule: no hand-drawing tools in the first editor
-(approach 2 set aside); requests worked by hand before any service exists; a place
+Calls made here, the owner's to overrule: sketch tools limited to outline, line and points with words; requests worked by hand before any service exists; a place
 baked alone standing in for changed scene sections until the section store; a change set never
 holds code; the bake always done by the project, also for a player's own agent; runs
 on a variant kept apart from the records; the editor on desktop first.
