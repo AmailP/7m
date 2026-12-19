@@ -29,6 +29,60 @@
   its launcher, so the taskbar and dock show the icon when the launcher is installed; an
   AppImage started on its own, with no launcher installed, still shows a generic icon
   there while it runs.
+- The Cefalù town work draws differently, for now only in its region bake (`7m --scene
+  cefalu-town`); the coast road gets this with the town in the next scene pack, and the
+  released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
+  quality preset. On `low`: junction and square paving on a 3 m grid (1.5 m where a
+  retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
+  200 m (350 m before), so Cefalù's paved old town and its houses stay within the `low`
+  triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along
+  the coast road is 343 k triangles, Cefalù's old town); and a wall's foot reaches down to
+  the lowest drawn ground under both faces and the ends (in that bake a wall face stood
+  0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
+  eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic
+  buildings) are drawn as monuments: one block in its stone, without a house's windows and
+  door, a row of narrow openings high up. What the wheels feel does not change.
+- Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
+  save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
+  reads the scene again whenever the baker replaces it, rebuilding the world round the car,
+  which stays where it is: an edit of Castel di Tusa is on screen about 12 s after the save
+  on the test machine. Region bakes are faster with the same output (Cefalù 30 s to 18 s).
+  `docs/building-a-town.md` describes how a place is made drivable.
+- Cefalù in progress, as a region bake (`m7-bake --region cefalu`, `7m --scene
+  cefalu-town`; not in the released scene pack yet): the centre and seafront inside a
+  drawn outline, the old town's houses from the lidar where the map has none, the
+  cathedral in stone with its two bell towers, the arched porch between them and the
+  raised terrace with its stair, railing and palms in front, Piazza Duomo paved, the
+  Lungomare's sea-side parking and promenade with its parapet and line of trees, and the
+  old harbour's quay. The rounds of comparison with the orthophoto and public photos are logged in
+  `docs/building-a-town.md`.
+- Castel di Tusa streets: the lane from the station's parking to the street beside it is
+  built (it ended in sand, and the street beyond started with a step the cars jumped
+  off); one-way streets are no
+  longer joined into one where both leave the same junction. In the released scene pack
+  after the next rebake (Cefalù's Via Antonio Gramsci gains its last stretch with it, and
+  stays apart from Via Luigi Pirandello). The low wall between Via Nazario Sauro and the
+  beach is 0.6 m high (it stood 1.8 m, the default for a wall mapped without a height);
+  a feature file sets a mapped wall's height with `wall_heights`.
+- Village lanes whose dead end has no room to turn a car stay drivable and carry a
+  no-exit sign at their mouth (11 in Cefalù's old town, none needed in Castel di Tusa; in
+  the released scene pack after the next rebake).
+- Cefalù streets: no house stands on Via Giovanni Meli's bridge any more (the lidar took
+  the deck for a roof); Via Pierre is no longer built through the house it passes under
+  (the lane beyond starts at the house's wall); Via Giovanni XXIII, mapped along a wall,
+  moves off it into the street's room instead of shrinking to nothing; Vicolo Macello
+  starts past the gap by the church of San Giuseppe that no car gets through. In the
+  released scene pack after the next rebake.
+- Village ground: a street's retaining wall stands behind its kerbed pavement, not on it
+  (on Via Candeloro the bank rose a metre straight off the pavement's edge with the wall
+  in front of it); a steep bank beside a street outside the village outlines gets its
+  wall too (Via dei Mulini above the railway); a lane meeting a junction at its rim is no
+  longer crossed by the main street's kerb (Via Bagni Cicerone): in the released scene
+  pack after the next rebake. The paving by a wall through a junction no longer ripples
+  along an off-centre lane (Via Pierre's end): a change in the game, but no place in the
+  released scene pack (`scenes-3`) meets it (the ground the wheels feel there is exactly
+  the same, checked on a 5 cm grid along every retaining wall), so it shows after the
+  next rebake.
 - The tuning page's address as a QR code: printed on the console at start (on a terminal; to
   a file the address only), and on a card in the game, the address under it, that stays
   until clicked (in place of the 20-second note). **show QR code** beside the address in

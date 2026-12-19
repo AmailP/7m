@@ -165,6 +165,7 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             )
         })
         .collect();
+    let town = crate::scene::town_look(scene);
     for (pi, p) in t.patches().enumerate() {
         if tiles.overlaps(
             [
@@ -175,7 +176,7 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             ],
             4.0,
         ) {
-            patch_surface(tiles, t, isl, pi, p, &squares);
+            patch_surface(tiles, t, isl, pi, p, &squares, town);
         }
     }
     for (pts, bb, kerb) in &isl.v {
@@ -254,6 +255,7 @@ fn patch_surface(
     pi: usize,
     p: &Patch,
     squares: &[SquareOutline],
+    town: bool,
 ) {
     let (nx, nz) = (p.nx, p.nz);
     let mut hy = vec![f32::NAN; nx * nz];
@@ -312,14 +314,37 @@ fn patch_surface(
         }
         (sqn[j] == 2, sqm[j])
     };
-    // (`low`: every third node, a 1.5 m grid.)
-    let st = if crate::road_view::low_geometry() {
-        3
-    } else {
-        1
+    // (`low`: every sixth node, a 3 m grid, and every third, 1.5 m, in a 3 m block that a
+    // retaining wall's cut reaches (`wall_cut` is asked at a cell's centre and reaches 1 m
+    // from the wall's line: at 3 m a cell the line crosses could be missed, its face drawn
+    // across the step). Cefalù's paving at 1.5 m everywhere: 106 k of the 429 k triangles of
+    // the worst `low` view, at 3 m everywhere 47 k (`stream::tests::low_quality_budget`,
+    // full bake of 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
+    // edge, under which the skirts reach. Only with the town work's look, `town`
+    // (`scene::town_look`); without it 1.5 m everywhere.)
+    let (fine, coarse) = match (crate::road_view::low_geometry(), town) {
+        (true, true) => (3, 6),
+        (true, false) => (3, 3),
+        (false, _) => (1, 1),
     };
-    for k in (0..nz - 1).step_by(st) {
-        for i in (0..nx - 1).step_by(st) {
+    let bnx = (nx - 1).div_ceil(coarse);
+    let mut walled: Vec<Option<bool>> = vec![None; bnx * (nz - 1).div_ceil(coarse)];
+    for k in (0..nz - 1).step_by(fine) {
+        for i in (0..nx - 1).step_by(fine) {
+            let (bi, bk) = (i / coarse, k / coarse);
+            let wall = *walled[bk * bnx + bi].get_or_insert_with(|| {
+                coarse > fine && (0..coarse).step_by(fine).any(|dk| {
+                    (0..coarse).step_by(fine).any(|di| {
+                        let (x, z) = node(bi * coarse + di, bk * coarse + dk);
+                        let m = 0.5 * fine as f64 * p.cell;
+                        t.wall_cut(pi, x + m, z + m).is_some()
+                    })
+                })
+            });
+            let st = if wall { fine } else { coarse };
+            if i % st != 0 || k % st != 0 {
+                continue;
+            }
             let (i1, k1) = ((i + st).min(nx - 1), (k + st).min(nz - 1));
             let idx = [k * nx + i, k * nx + i1, k1 * nx + i1, k1 * nx + i];
             let s4 = idx.map(|j| sd[j]);
@@ -355,14 +380,21 @@ fn patch_surface(
             let sq4 = sqv.map(|q| q.0);
             // (a footway's paving in the village pavements' grey; a square paved in setts in
             // the stone streets' setts, as `SceneTerrain::surface` has it)
+            // (asked at the drawn cell's centre; without the town work's look, `town`, half a
+            // lattice cell in from its corner, as before it)
+            let pm = if town {
+                0.5 * st as f64 * p.cell
+            } else {
+                0.5 * p.cell
+            };
             let paved_as = |kind: u8| {
                 squares.iter().any(|(q, bb, k)| {
                     *k == kind
-                        && cx + 0.5 * p.cell >= bb[0]
-                        && cx + 0.5 * p.cell <= bb[1]
-                        && cz + 0.5 * p.cell >= bb[2]
-                        && cz + 0.5 * p.cell <= bb[3]
-                        && point_in(q, cx + 0.5 * p.cell, cz + 0.5 * p.cell)
+                        && cx + pm >= bb[0]
+                        && cx + pm <= bb[1]
+                        && cz + pm >= bb[2]
+                        && cz + pm <= bb[3]
+                        && point_in(q, cx + pm, cz + pm)
                 })
             };
             let sq_paving = if paved_as(paint::PAVEMENT) {

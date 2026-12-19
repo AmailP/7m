@@ -239,7 +239,9 @@ pub fn retaining_walls(ss: &mut [RoadSample], grid: &Grid, design: &dyn Fn(usize
                 if s.flags & flags::CLOSED != 0 || skip(i) {
                     return false;
                 }
-                let e = s.hw[k] + s.verge;
+                // (The formation's edge: past a kerbed pavement where the street has one, as
+                // `Lateral::formation` has it; the cut steps there.)
+                let e = s.hw[k] + s.verge.max(s.kerb[k]);
                 let at = |u: f64| grid.sample(s.p[0] + side * (e + u) * s.n[0], s.p[1] + side * (e + u) * s.n[1]);
                 let ye = design(i, side * e);
                 let (g0, g1) = (at(0.5), at(2.5));
@@ -307,7 +309,7 @@ pub fn retaining_walls(ss: &mut [RoadSample], grid: &Grid, design: &dyn Fn(usize
                 for (ii, s) in ss.iter_mut().enumerate().take(j).skip(i) {
                     s.flags |= if side < 0.0 { flags::WALL_LEFT } else { flags::WALL_RIGHT };
                     if (ii - i) % 2 == 0 || ii + 1 == j {
-                        let e = s.hw[k] + s.verge + 0.2;
+                        let e = s.hw[k] + s.verge.max(s.kerb[k]) + 0.2;
                         let p = [s.p[0] + side * e * s.n[0], s.p[1] + side * e * s.n[1]];
                         let ye = design(ii, side * (e - 0.2));
                         let g = grid.sample(s.p[0] + side * (e + 2.5) * s.n[0], s.p[1] + side * (e + 2.5) * s.n[1]);
