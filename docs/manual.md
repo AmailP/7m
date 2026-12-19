@@ -1092,8 +1092,9 @@ old town and none in Castel di Tusa. They can still be driven, and you reverse o
 them. A blue square
 sign with a white upright and a red bar across its top stands at the mouth of each one,
 on the right as you turn in. A lane whose end has room to turn has no sign. Some are
-narrower than the wider cars: Via Pierre narrows to 1.6 m of carriageway at one corner,
-and the saloon is 1.70 m wide.
+narrower than the wider cars: one narrows to 1.6 m of carriageway at a corner, and the
+saloon is 1.70 m wide. (Via Pierre, entered only through a passage under a house, is not a
+driven street.)
 
 ## The HUD
 
@@ -1752,13 +1753,14 @@ crowns and no extra hillside crowns; windows without shutters; flat wall tops in
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
 
-The Cefalù town work brings its own drawing, so far only in the region bake you make
-yourself (`cefalu-town`, see [real-roads.md](real-roads.md)); the coast road gets it with
-the town in the next scene pack, and today's scene pack (`scenes-3`: `tusa-cefalu` and
+The Cefalù town work brings its own drawing: in the coast road baked from now on (it
+comes with the town in the next scene pack) and its region bakes (`cefalu-town`,
+`tusa-village`, see [real-roads.md](real-roads.md)); today's scene pack (`scenes-3`: `tusa-cefalu` and
 `busa`) looks as described above at every preset. With it, on `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
-retaining wall), footpaths and tracks coloured into the ground itself rather than laid
-over it as strips (their edges follow the ground's 2 m triangles), and a wall's foot reaching down to the lowest drawn ground under both its
+retaining wall), footpaths and tracks coloured into the ground itself where it is drawn
+at 2 m rather than laid over it as strips (their edges follow its 2 m triangles; strips
+as before over coarser ground), and a wall's foot reaching down to the lowest drawn ground under both its
 faces and its ends; on every preset, a bare-stone building 10 m or more to its eaves (the
 cathedral, the old town's tall historic buildings) is drawn as one block in its stone,
 with a row of narrow openings high up instead of a house's windows and door.
@@ -1808,8 +1810,8 @@ target everywhere except at Castel di Tusa (km 26-27), where it draws up to abou
 scene pack (`scenes-3`), 50 k over the target and 10 k under the limit (its streets,
 paving and buildings, and the off-road ground kept close to what the wheels roll on).
 With the Cefalù town work and its lighter `low` drawing (the next scene pack; a full bake
-of 2026-12-17) it is over the target in Cefalù's old town and at Castel di Tusa, up to
-about 343 k, 43 k over the target and 17 k under the limit. `low_quality_budget` checks the
+of 2026-12-19) it is over the target in Cefalù's old town and at Castel di Tusa, up to
+about 346 k, 46 k over the target and 14 k under the limit. `low_quality_budget` checks the
 triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 

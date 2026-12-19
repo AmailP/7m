@@ -815,14 +815,12 @@ pub(crate) fn build_chunk(
     // (the minor roads' strips in a mesh of their own, indexed: the pieces on one terrain
     // triangle share their corners)
     let mut minor = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
+    // (`low` with the town work's look: in the 2 m pieces drawn in the ground's own
+    // triangles instead, `terrain_mesh_on`)
+    let in_ground = low_lanes_in_ground(scene);
     for l in &scene.minor {
-        // (`low` with the town work's look: drawn in the ground's own triangles instead,
-        // `terrain_mesh_on`)
-        if low_lanes_in_ground(scene) {
-            break;
-        }
         if tiles.overlaps(line_box(&l.pts), 4.0) {
-            minor_road(&mut minor, t, sh, &ground, &l.pts);
+            minor_road(&mut minor, t, sh, &ground, &l.pts, in_ground);
         }
     }
     for (k, tr) in scene.trees.iter().enumerate() {
@@ -2431,7 +2429,9 @@ fn terrain_mesh_on(
                         // (a minor road drawn in the ground, `low_lanes_in_ground`: within
                         // the strip's 2 m half-width of a drawn segment)
                         let cp = [centre.x as f64, centre.z as f64];
-                        if piece_lanes.iter().any(|&(la, lb)| seg_dist(cp, la, lb) <= 2.0) {
+                        if res <= m7_scene::terrain::MESH_CELL
+                            && piece_lanes.iter().any(|&(la, lb)| seg_dist(cp, la, lb) <= 2.0)
+                        {
                             b.colour = MINOR_RGB;
                         }
                         // (across a village retaining wall's line: cut along it)
@@ -4265,13 +4265,15 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
 /// 2 m ground lattice and its diagonals (`minor_strip`), so that every piece lies within
 /// one triangle of the terrain mesh, and is laid on that triangle `PAINT_LIFT` over it
 /// (`minor_ground`, on every setting). A segment belongs to the chunk its start lies in.
-/// Not called on `low` in a scene with the town work's look (`low_lanes_in_ground`).
+/// With `in_ground` (`low_lanes_in_ground`), the pieces lying in a terrain piece drawn at
+/// 2 m are left out: there the ground's own triangles take the strip's colour.
 pub(crate) fn minor_road(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     sh: &Shared,
     ground: &ChunkGround,
     pts: &[[f64; 3]],
+    in_ground: bool,
 ) {
     for w in pts.windows(2) {
         let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
@@ -4289,6 +4291,14 @@ pub(crate) fn minor_road(
                 // (`MeshBuilder::tri` facing up, with the normal of the lattice triangle
                 // the piece lies on, worked out the same way for every piece on it:
                 // `build_chunk` shares their corners)
+                if in_ground {
+                    let c = [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][2] + p[1][2] + p[2][2]) / 3.0];
+                    let (ax, az) = ((c[0] / PIECE).floor() * PIECE, (c[1] / PIECE).floor() * PIECE);
+                    let res = ground.lod(ax, az).map_or_else(|| piece_res(t, sh, ax, az), |l| l.res);
+                    if res <= m7_scene::terrain::MESH_CELL {
+                        return;
+                    }
+                }
                 let [p0, mut p1, mut p2] = p.map(|q| v3(q[0], q[1], q[2]));
                 let n = (p1 - p0).cross(p2 - p0);
                 if n.length_squared() < 1e-14 {
@@ -4312,10 +4322,12 @@ pub(crate) fn minor_road(
 const MINOR_RGB: [f32; 4] = [0.47, 0.46, 0.45, 1.0];
 
 /// Whether the minor roads are drawn in the ground's own triangles rather than as strips
-/// over it: on `low` in a scene drawn with the town work's look (`scene::town_look`). A
+/// over it where the ground is drawn at 2 m (the pieces a road or street runs through):
+/// on `low` in a scene drawn with the town work's look (`scene::town_look`). There a
 /// ground triangle whose centre lies on a drawn segment's 4 m strip takes the strip's
 /// colour (`terrain_mesh_on`), so the lanes cost no triangles; their edges follow the 2 m
-/// ground triangles. (The strips, cut along the ground's 2 m lattice so that each piece
+/// ground triangles. In coarser pieces (4 to 32 m, too coarse to draw a 4 m lane) the
+/// strip is drawn as on the other presets (`minor_road`). (The strips, cut along the ground's 2 m lattice so that each piece
 /// lies on one ground triangle, took 56 k of the 81 k triangles of layer 2 in the chunks
 /// loaded at the worst `low` view of the coast road with Cefalù's old town, its lanes
 /// mostly, and that view to 382 k, over the 360 k limit; counted 2026-12-19.)

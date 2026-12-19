@@ -30,11 +30,11 @@
   rules it baked for, and a file of format v8 or older is drawn as before (`m7-bake
   --info` prints which). A game of before this change cannot read a v9 file. On `low`: junction and square paving on a 3 m grid (1.5 m where a
   retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
-  200 m (350 m before), footpaths and tracks coloured into the ground's own triangles
+  200 m (350 m before), footpaths and tracks coloured into the ground's own triangles where it is drawn at 2 m
   instead of laid over it as strips, so Cefalù's paved old town, its lanes and its houses
   stay within the `low`
   triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along
-  the coast road is 343 k triangles, Cefalù's old town); and a wall's foot reaches down to
+  the coast road is 345.8 k triangles, Cefalù's old town, in a bake of 2026-12-19); and a wall's foot reaches down to
   the lowest drawn ground under both faces and the ends (in that bake a wall face stood
   0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
   eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic
@@ -77,6 +77,12 @@
   moves off it into the street's room instead of shrinking to nothing; Vicolo Macello
   starts past the gap by the church of San Giuseppe that no car gets through. In the
   released scene pack after the next rebake.
+- Cefalù's Via Pierre is no longer a driven street: its only way in is a passage under a
+  house, which is not built, and entered from its far end against its one-way it was 24%
+  steep with a bend barely wider than a car (a default awaiting a decision: measuring its
+  corner from the lidar, or building the passage, are the other options). The baker
+  leaves out any one-way street entered only through such a passage, and its
+  continuation.
 - Village ground: a street's retaining wall stands behind its kerbed pavement, not on it
   (on Via Candeloro the bank rose a metre straight off the pavement's edge with the wall
   in front of it); a steep bank beside a street outside the village outlines gets its

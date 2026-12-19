@@ -2773,8 +2773,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   explicit ranges (trees 200 m, buildings and walls 350 m, 200 m with the town work's
   look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
-  (`scenes-3`) and 343 k in Cefalù's old town with its streets and the town work's look
-  (full bake of 2026-12-17); the open road 150-250 k.
+  (`scenes-3`) and 345.8 k in Cefalù's old town with its streets and the town work's look
+  (full bake of 2026-12-19, lanes coloured into the ground); the open road 150-250 k.
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -2843,7 +2843,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
   each piece lies on one ground triangle) took it back to 382 k with the coast road
   baked with the town (2026-12-19; Cefalù's lanes 56 k of layer 2's 81 k in the loaded
-  chunks); on `low` with the town's look the lanes are now coloured into the ground's own
+  chunks); on `low` with the town's look the lanes are now coloured, where the ground is drawn
+  at 2 m, into its own
   triangles (`road_view::low_lanes_in_ground`, no triangles of their own, their edges
   stepped along the 2 m triangles): 345.8 k, 14 k under the limit. It is held back from the released scenes, which are drawn
   as before, until the town ships in a scene pack. Not done: indexed
@@ -4150,11 +4151,16 @@ back from the dead end, once 2 m clear of every other road's formation, the firs
 within 1 m of one (else the end of its open stretch), no further in than half-way; off
 the verge, or on it where a house, a wall or another road takes that place. A region
 bake signs only the ends inside its box (its cut streets are not dead ends). Cefalù's old
-town has 11, the narrowest Via Pierre at 1.62 m at a corner (the lanes signed so are held
-to 1.6 m, the other streets to 2.2 m). A passage through a building
-(`tunnel=building_passage`) is no street, though cars may use it: no opening is drawn in
-the house (Cefalù's Via Pierre, permit holders only, 3 m headroom; the lane beyond it
-starts at the wall). The cross-section
+town had 11 (bake of 2026-12-17), the narrowest Via Pierre at 1.62 m at a corner (the
+lanes signed so are held to 1.6 m, the other streets to 2.2 m). A passage through a
+building (`tunnel=building_passage`) is no street, though cars may use it: no opening is
+drawn in the house (Cefalù's Via Pierre, permit holders only, 3 m headroom). A one-way
+street whose only way in is such a passage is no driven street either
+(`network::behind_passages`, its continuation too): built as a dead end entered from its
+far end, against its one-way, Via Pierre was 24% steep with a bend barely wider than a
+car, and the street drive could not get through either way. That is a default awaiting
+the owner's word; the other options are its corner's real splay measured from the lidar,
+or the passage built through the house. The cross-section
 (`terrain::Lateral`) adds the kerb (`KERB_UP` 0.12 m over a `KERB_CHAMFER` 3 cm
 smoothstep) beyond the asphalt on a kerbed side, the junction raster carries a kerb
 layer added outside the paved edge, and `Surface::Stone` / `Surface::Pavement` give the

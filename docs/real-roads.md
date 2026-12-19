@@ -264,8 +264,8 @@ yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
 refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making)),
-v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes
-`format::DRAWING`; the game draws a scene of `DRAWING_TOWN` with the Cefalù town work's
+v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
+`Spec::drawing`, `DRAWING_TOWN` for the coast road and 0 for the Busa; the game draws a scene of `DRAWING_TOWN` with the Cefalù town work's
 look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
 keeps its look); the game still reads v3 files, and `m7-bake --info` prints the rules.
 
