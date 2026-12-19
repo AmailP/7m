@@ -3063,8 +3063,7 @@ fn top_never_gives_the_earth() {
 /// asphalt). With the earth in the set 2 287 of 140 423 pass the map on tusa-cefalu of
 /// scene pack 3 (1.63 %; 2 308 on pack 2; f5fe431, before the earth joined the set, 1 247
 /// on pack 2), 3 987 of 532 362 on the town bake (0.75 %: its old town's streets, many
-/// and between walls, but mostly clear of the set): a regression band of 1.64 % of the
-/// points. On the town bake 4 points lie over the earth of a retaining wall's strip under
+/// and between walls, but mostly clear of the set): regression bands of 2 300 and 4 000. On the town bake 4 points lie over the earth of a retaining wall's strip under
 /// Via Giovanni Meli's bridge (-9112.3, -1704.2): the strip at 23.2-23.4 m, the deck at
 /// 26.97 m.
 #[test]
@@ -3098,7 +3097,7 @@ fn a_street_between_walls_passes_the_map_rarely() {
     );
     assert!(n > 100_000, "{n}");
     assert!(
-        pass * 10_000 <= n * 164,
+        pass <= recorded(&[(PACK3, 2300), (TOWN_19E3A35, 4000)]),
         "{pass} of {n} pass the coarse map"
     );
     assert!(

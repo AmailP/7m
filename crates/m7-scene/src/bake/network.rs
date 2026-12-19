@@ -58,17 +58,36 @@ pub fn behind_passages(ways: &[Way]) -> std::collections::HashSet<u64> {
     };
     let passage = |o: &Way| o.tag("tunnel") == Some("building_passage") && is_street_but_passage(o);
     let road = |o: &Way| is_street(o) || o.tag("highway").is_some_and(is_link_class);
+    // (the one-way streets and their entry nodes, then the ways touching each such node,
+    // found once: the loop below looks only at those)
+    let cands: Vec<(&Way, (i64, i64))> = ways
+        .iter()
+        .filter(|w| is_street(w))
+        .filter_map(|w| entry(w).map(|n| (w, n)))
+        .collect();
+    let mut touching: std::collections::HashMap<(i64, i64), Vec<&Way>> =
+        cands.iter().map(|c| (c.1, Vec::new())).collect();
+    for o in ways {
+        let mut seen = std::collections::HashSet::new();
+        for p in &o.pts {
+            let k = key(*p);
+            if seen.insert(k) {
+                if let Some(v) = touching.get_mut(&k) {
+                    v.push(o);
+                }
+            }
+        }
+    }
     let mut out = std::collections::HashSet::new();
     loop {
         let mut grew = false;
-        for w in ways {
-            if out.contains(&w.id) || !is_street(w) {
+        for &(w, n) in &cands {
+            if out.contains(&w.id) {
                 continue;
             }
-            let Some(n) = entry(w) else { continue };
-            let at = |o: &Way| o.id != w.id && o.pts.iter().any(|p| key(*p) == n);
-            let fed = ways.iter().any(|o| at(o) && (passage(o) || out.contains(&o.id)));
-            let other = ways.iter().any(|o| at(o) && road(o) && !out.contains(&o.id));
+            let near = || touching[&n].iter().copied().filter(|o| o.id != w.id);
+            let fed = near().any(|o| passage(o) || out.contains(&o.id));
+            let other = near().any(|o| road(o) && !out.contains(&o.id));
             if fed && !other {
                 out.insert(w.id);
                 grew = true;
