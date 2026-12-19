@@ -209,7 +209,9 @@
   it (bloom on the 3D view only: the HUD never glows), so it reads as a sun. Under it
   the ground casts shadows (quality `medium` and `high`): a slope, a bank or a ridge
   kilometres away that hides the low sun puts the road, the car and the trees in its
-  shade, within the shadow distance of the camera (100 m on `medium`, 140 m on `high`).
+  shade, within the shadow distance of the camera (100 m on `medium`, 650 m on `high`:
+  as far as the trees are drawn, so the road ahead no longer shows in the dawn sun and
+  then falls into a shadow as the car nears it).
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
   a weathered board beside the start box with a plan of the yard, the same line dashed

@@ -2585,9 +2585,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   15:30 at 9, 16, 20 and 24.7 km along the coast road: by a bank 10-20 m off at km 9,
   16 and 20, by the slope 145 m away at km 24.7 (the owner's note: the car stood in the
   sun on a slope the sun did not reach). The game used to draw all of those in the sun.
-  - Distance. The cascades still end at the preset's shadow distance (100 m on `medium`,
-    140 m on `high`): what stands beyond is drawn sunlit even where the hills hide the
-    sun. What stands within it is shaded by casters at any distance toward the sun: Bevy
+  - Distance. The cascades end at the preset's shadow distance (100 m on `medium`,
+    650 m on `high`): what stands beyond is drawn sunlit even where the hills hide the
+    sun (Bevy has no fade past the last cascade: the shader takes a fragment beyond it as
+    lit). What stands within it is shaded by casters at any distance toward the sun: Bevy
     draws the sun's shadow maps with depth clamping, so a caster in front of a cascade's
     near plane lands on that plane, and the far field (the hills out to 32 km) is a
     caster. The probe finds spots shaded only by a ridge 1.5-3.6 km away (km 15-20 at
@@ -2596,24 +2597,70 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     cells, 256 m beyond 5 km), and with the sun 2-5 degrees up a cell a few metres too
     high or low 400-900 m off, near where the loaded chunks end, can shade or light the
     ground by the car wrongly.
+  - The reach on `high` (19 December 2026). It was 140 m. The owner's note: at dawn the
+    road ahead showed in the sun and then fell into a shadow that should have always been
+    there. Measured at their spot, station 2000 of the coast road facing west at 07:45 on
+    19 December (the sun about 4 degrees up in the south-east), by offscreen renders at
+    1600x900 with only the reach changed (140, 400, 600, 900 m; casters, cascades' count
+    and biases as they were). At 140 m the road, the verge and the hillside 150-600 m
+    ahead are sunlit. At 400 m and more that ground is in the hill's shade, and it stays
+    in shade as the car comes near. The probe below (ground toward the sun, from the
+    scene's heights) puts that stretch in the shade too. So the cause was the reach alone,
+    not missing casters: the hill that shades it already cast within 140 m. The reach is
+    now 650 m, the trees' draw range (`road_view::layer_range`, the tree layer): no tree,
+    and no road nearer than the last tree, is drawn sunlit in a hill's shade (test
+    `quality::tests::high_shadows_reach_as_far_as_the_trees`). Under the painted sky (web,
+    iPad: a high sun, the ground not casting, one cascade on the web, where 650 m would
+    blur the car's own shadow to 78 cm a texel) `high` keeps 140 m on 2048 texels
+    (`quality::Preset::shadow_under`). The map grew from 2048 to
+    4096 texels a side so that the nearer cascades stay as sharp: Bevy spaces three
+    cascades geometrically, ending at 14, 95 and 650 m, and a texel is the cascade's
+    bounding diameter over the map's size. At the chase camera's 62 degrees (16:9) that
+    is 0.85, 5.7 and 39 cm, where it was 1.7, 5.3 and 16.8 cm (cascades ending at 14, 44
+    and 140 m): up to 14 m twice as sharp, 14-44 m 8 percent coarser, 44-95 m three times
+    sharper, 95-140 m 2.3 times coarser. Depth memory: 3 x 4096^2 x 4
+    bytes = 201 MB, where it was 50 MB. Renders at 09:30 and 15:00 at four places
+    (Castel di Tusa, Finale, km 9 and 21) show the near and middle shadows unchanged.
+    The same stretch on busa at 08:30 (stations 5000-7000 facing west) shows the same
+    fault before and its fix after. Cost, offscreen at 1600x900 on an M5 Max, 3000 frames
+    on autodrive out of Castel di Tusa at 07:45, a 3300-frame run's wall time less a
+    300-frame run's, old and new alternated, load average 6-17 from other sessions: 109.6
+    fps (9.12 ms) before and 97.9 fps (10.21 ms) after, the mean of two rounds each (a
+    third old run was spoiled by a load spike and dropped). That is +1.1 ms a frame.
+    Shadow-pass draws, from the sun's `CascadesVisibleEntities` in the same runs (mean of
+    3100 frames): the road view's three cascades 240 (61, 75, 104) before and 344 (61,
+    92, 192) after. The other cameras' cascades (the minimap's, on only 20 times a second,
+    and the 2D cameras' of the HUD, which Bevy also builds and culls cascades for and
+    which draw no shadows) listed about 1200 entities in both; since then those views have
+    no cascades (`quality::shadow_views_3d_only`, the minimap's own render layer). The same
+    measurement on the code with that change (main 51fcd56), three alternated rounds at
+    load average 3-5: 8.0 ms a frame (124 fps median) with 140 m on 2048 texels, 9.1 ms
+    (110 fps) with 650 m on 4096; shadow draws of the road view 243 and 355, of every
+    other view 0. The longer reach costs about 1.1 ms a frame in both. Tried and not taken, in runs of the same
+    kind: four cascades of 2048 texels to 400 m, about 98 fps, the cost of the three of
+    4096 to 650 m for a reach of 400 m only (texels 1.7, 5.1, 15.7 and 48 cm).
   - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
     when it is hidden). Bevy's atmosphere takes the sky's light from the same light's
     colour and strength, so the sky would go dark with it, and one sample for the whole
-    view is wrong for everything away from that point. Also not taken: a fourth cascade
-    to 600 m on `high` (third to 400 m on `medium`), which would draw trees and slopes up
-    to there in the hills' shade: its median frame rate in the runs below was 17 percent
-    lower on `high` and 8 percent on `medium`, and the last cascade's texel (62 cm on
-    `high`, 83 cm on `medium`) would blur everything near its start.
+    view is wrong for everything away from that point. Not taken for `medium`: a third
+    cascade to 400 m, which would draw trees and slopes up to there in the hills' shade:
+    its median frame rate in the runs below was 8 percent lower, and the last cascade's
+    texel (83 cm) would blur everything near its start. (A fourth cascade to 600 m on
+    `high`, rejected here first at 17 percent, was replaced by the longer reach above.)
   - Bias. Bevy's defaults are kept (depth bias 2 cm, normal bias 1.8): the receiver is
     moved along its normal by 1.8 x 1.414 (Bevy's worst-case diagonal factor for the sun)
     x the cascade's texel, the texel being the cascade's bounding diameter over the map's
-    size. From the code with a 55-degree field of view at 16:9 the texels are 1.5, 4.6
-    and 14.6 cm on `high` (offsets 4, 12 and 37 cm), 3.8 and 20.8 cm on `medium` (10 and
-    53 cm). On a
+    size. From the code at the chase camera's 62-degree field of view at 16:9 the texels
+    are 0.85, 5.7 and 39 cm on `high` (offsets 2, 15 and 99 cm; before the longer reach
+    1.7, 5.3 and 16.8 cm), 4.4 and 24 cm on `medium` (11 and 61 cm). (Before 19 December
+    these figures were given at 55 degrees, the orbit camera's.) On a
     slope lit at a grazing angle acne would show first, but there the light falls off
     with the cosine and no striping showed at 08:30, 12:00, 15:30 or 16:00 on four
-    slopes; the larger normal offset of the last cascade lifts the start of a shadow by
-    at most half a metre at 50-140 m, under 2 pixels at 1600x900.
+    slopes. The last cascade's normal offset, 99 cm, is about 8 pixels at its start (95 m)
+    and 1.1 at 650 m, at 1600x900 (a pixel is 13 cm at 95 m, 87 cm at 650 m). It moves where a
+    shadow's edge falls by up to that much, which was not measured apart; in the 19
+    December renders (zoomed crops at 09:30 and 15:00, the 95-140 m band) no acne shows
+    and no shadow is visibly lifted off its caster.
   - Cost. Mean frame rate offscreen at 1600x900 on an M5 Max, coast road from km 24.7 on
     autodrive, 2400 frames, 15:30; old and new builds' casting switched by a temporary
     switch, runs alternated, while other sessions loaded the machine (load average
@@ -2818,8 +2865,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   this view no shadow cascades and draws no shadow maps for it (it pairs a view with the
   directional lights whose layers meet its own). Until December 2026 it had them, drawn
   on each redraw: from 300 m up they reached 14-140 m below the camera, so they shaded
-  only ground more than 160 m above the car (hilltops on the wide map); the map has no
-  cast shadows now. One redraw
+  only ground more than 160 m above the car (hilltops on the wide map). With `high`'s
+  reach of 650 m under the real sky ("The ground's shadows") they would shade the whole
+  map at dawn (renders at stations 2000 and 5200, 07:45, before this change); the map has
+  no cast shadows now. One redraw
   cost 0.4-1.7 ms of frame time on an M5 Max (`high`, `medium` and `low`, Finale and the
   km 3 hillside, offscreen 1600x900, every-frame build against the base, best of three;
   another game was running, so the figures are rough), so at 60 fps one frame in three
