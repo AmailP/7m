@@ -2632,7 +2632,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     92, 192) after. The other cameras' cascades (the minimap's, on only 20 times a second,
     and the 2D cameras' of the HUD, which Bevy also builds and culls cascades for and
     which draw no shadows) listed about 1200 entities in both; since then those views have
-    no cascades (`quality::shadow_views_3d_only`, the minimap's own render layer). Tried and not taken, in runs of the same
+    no cascades (`quality::shadow_views_3d_only`, the minimap's own render layer). The same
+    measurement on the code with that change (main 51fcd56), three alternated rounds at
+    load average 3-5: 8.0 ms a frame (124 fps median) with 140 m on 2048 texels, 9.1 ms
+    (110 fps) with 650 m on 4096; shadow draws of the road view 243 and 355, of every
+    other view 0. The longer reach costs about 1.1 ms a frame in both. Tried and not taken, in runs of the same
     kind: four cascades of 2048 texels to 400 m, about 98 fps, the cost of the three of
     4096 to 650 m for a reach of 400 m only (texels 1.7, 5.1, 15.7 and 48 cm).
   - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
