@@ -30,6 +30,42 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The bakes whose figures these tests record, by the scene file's own checksum (its last
+/// 8 bytes, `Scene::write`): tusa-cefalu of scene pack 3 (sha256 3ce18890...,
+/// `packaging/scenes.txt`), and the coast road baked with Cefalù's town from
+/// `~/Developer/data/maps/tusa-cefalu-town` by cefalu-coast-road 19e3a35 (sha256 79471787...,
+/// the scene pack 4 candidate). The second is not the first plus a town: the baker since
+/// pack 3 (ed3cb7f, the town work's walls beside every street on steep ground, all along
+/// the coast) holds more ground behind more walls everywhere; the same baker on pack 3's own
+/// data, without the town, gives figures within a few per cent of the second's (measured
+/// 2026-12-19, not recorded).
+const PACK3: u64 = 0xa0f2_581f_338b_8b35;
+const TOWN_19E3A35: u64 = 0xd3fd_bdd8_0a2f_3197;
+
+/// The checksum of the tusa-cefalu file `scene` read.
+fn bake() -> u64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = std::env::var_os("M7_SCENES")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| root().join("assets/scenes"), PathBuf::from)
+        .join("tusa-cefalu.m7scene");
+    let mut f = std::fs::File::open(&path).expect("the scene file");
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::End(-8)).and_then(|_| f.read_exact(&mut b)).expect("its checksum");
+    u64::from_le_bytes(b)
+}
+
+/// A figure recorded for the bake read (`PACK3`, `TOWN_19E3A35`); a bake without one fails,
+/// naming its checksum, for its figures to be measured and recorded.
+fn recorded<T: Copy>(table: &[(u64, T)]) -> T {
+    let b = bake();
+    table
+        .iter()
+        .find(|r| r.0 == b)
+        .unwrap_or_else(|| panic!("no figure recorded for the bake {b:#018x}: measure and record it"))
+        .1
+}
+
 fn scene() -> Option<&'static (Scene, Arc<SceneTerrain>)> {
     static S: OnceLock<Option<(Scene, Arc<SceneTerrain>)>> = OnceLock::new();
     let s = S
@@ -2192,8 +2228,11 @@ fn a_decks_top_is_felt() {
 }
 
 /// The points under the decks `a_deck_is_never_felt_from_below` leaves out, where a deck's
-/// top is within 0.6 m of the level under it: 489 measured, the band.
-const NEAR_UNDER_DECKS: usize = 489;
+/// top is within 0.6 m of the level under it, by bake: 489 measured on pack 3, the band;
+/// 511 on the town bake, the 22 more (20 of them) under the railway bridge at
+/// (-10610, -1490), at Cefalù's west end, where the ground under the deck now stands
+/// within the margin of its top, and one each at (-6940, -240) and (10680, 1400).
+const NEAR_UNDER_DECKS: [(u64, usize); 2] = [(PACK3, 489), (TOWN_19E3A35, 511)];
 
 /// A deck's top is never felt from below: over each deck's plan (every 0.5 m along, every
 /// 0.5 m across between the parapets), from the model's level there (the road or ground
@@ -2265,7 +2304,7 @@ fn a_deck_is_never_felt_from_below() {
     );
     assert!(n > 1_000, "{n}");
     assert!(roads > 0, "no point under a deck on a road");
-    assert!(near <= NEAR_UNDER_DECKS, "{near} left out");
+    assert!(near <= recorded(&NEAR_UNDER_DECKS), "{near} left out");
 }
 
 /// Every rail deck segment's top is in the set of every chunk it reaches, drawn from one
@@ -2855,7 +2894,10 @@ fn every_fill_triangle_in_every_chunk_it_reaches() {
 /// so it would only check this code against itself. The way to recompute it (a throwaway
 /// test run in a checkout of d330a8c) is in `docs/developing.md`, "The earth's hash". The
 /// same walk there gives scene pack 3's busa 851 771 triangles, 386 616 of walls' tops,
-/// hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu).
+/// hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu). On any other bake
+/// (the town bake: 716 640 triangles, 302 058 of walls' tops, hash 79727b49c12b83ee, a
+/// longest edge of 8.779 m) only the first check is made: main's code at d330a8c reads
+/// format v8 and cannot walk it, and a figure of this code would check it against itself.
 const FILL_ON_MAIN: (usize, usize, u64) = (118_699, 49_748, 0xfdca_04c0_0b77_b267);
 
 /// The longest plan edge of those triangles [m] (tusa-cefalu of scene pack 3: 8.78 m,
@@ -2931,21 +2973,25 @@ fn the_earths_triangles_are_mains() {
         "the set's earth triangles against main's walk"
     );
     println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.4} m; the same bits, parts and order as main's walk made here");
-    assert_eq!(
-        (n, tops),
-        (FILL_ON_MAIN.0, FILL_ON_MAIN.1),
-        "the earth's triangle counts against main's"
-    );
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    assert_eq!(
-        h, FILL_ON_MAIN.2,
-        "the earth's hash against main's (a macOS arm64 build)"
-    );
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    println!(
-        "the hash check against main's ({:016x}) skipped: it is of a macOS arm64 build",
-        FILL_ON_MAIN.2
-    );
+    if bake() == PACK3 {
+        assert_eq!(
+            (n, tops),
+            (FILL_ON_MAIN.0, FILL_ON_MAIN.1),
+            "the earth's triangle counts against main's"
+        );
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        assert_eq!(
+            h, FILL_ON_MAIN.2,
+            "the earth's hash against main's (a macOS arm64 build)"
+        );
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        println!(
+            "the hash check against main's ({:016x}) skipped: it is of a macOS arm64 build",
+            FILL_ON_MAIN.2
+        );
+    } else {
+        println!("not scene pack 3: the counts and hash of main's code are not checked");
+    }
     assert!(
         longest >= FILL_LONGEST_EDGE.0 - 0.01 && longest <= FILL_LONGEST_EDGE.1,
         "the longest plan edge {longest:.4} m, measured {}",
@@ -3012,9 +3058,15 @@ fn top_never_gives_the_earth() {
 /// A narrow village street between walls: the coarse map still turns away the points on
 /// every street's carriageway (every sample, every 0.25 m across its asphalt) but where a part of
 /// the set may lie in their 1 m cell, and none of them feels the earth behind a wall (the
-/// strip stops short of a road's formation). With the earth in the set 2 287 of 140 423 pass
-/// the map on tusa-cefalu of scene pack 3 (1.6 %; 2 308 on pack 2; f5fe431, before the
-/// earth joined the set, 1 247 on pack 2): a regression band of 2 300.
+/// strip stops short of a road's formation, as `backfill::Paving::at` reads it: earth more
+/// than 3 m under a bridge deck the street crosses on is under the bridge, not on its
+/// asphalt). With the earth in the set 2 287 of 140 423 pass the map on tusa-cefalu of
+/// scene pack 3 (1.63 %; 2 308 on pack 2; f5fe431, before the earth joined the set, 1 247
+/// on pack 2), 3 987 of 532 362 on the town bake (0.75 %: its old town's streets, many
+/// and between walls, but mostly clear of the set): a regression band of 1.64 % of the
+/// points. On the town bake 4 points lie over the earth of a retaining wall's strip under
+/// Via Giovanni Meli's bridge (-9112.3, -1704.2): the strip at 23.2-23.4 m, the deck at
+/// 26.97 m.
 #[test]
 fn a_street_between_walls_passes_the_map_rarely() {
     let Some((_, t)) = scene() else { return };
@@ -3028,7 +3080,11 @@ fn a_street_between_walls_passes_the_map_rarely() {
                 n += 1;
                 if g.marked(p[0], p[1]) {
                     pass += 1;
-                    if g.fill_at(t, p[0], p[1]).is_some() {
+                    // (`Paving::at`'s rule: a deck counts within 3 m of the earth)
+                    if g
+                        .fill_at(t, p[0], p[1])
+                        .is_some_and(|f| t.level_at(p[0], p[1]).is_none_or(|l| f > l - 3.0))
+                    {
                         earth.push((ri, p));
                     }
                 }
@@ -3041,7 +3097,10 @@ fn a_street_between_walls_passes_the_map_rarely() {
         earth.len()
     );
     assert!(n > 100_000, "{n}");
-    assert!(pass <= 2300, "{pass} of {n} pass the coarse map");
+    assert!(
+        pass * 10_000 <= n * 164,
+        "{pass} of {n} pass the coarse map"
+    );
     assert!(
         earth.is_empty(),
         "the earth behind a wall on a street's asphalt: {:?}",

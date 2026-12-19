@@ -3073,11 +3073,57 @@ fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)>
     out
 }
 
-/// The minor-road segments drawn on scene pack 3 (sha256 3ce18890... tusa-cefalu,
-/// f9db0207... busa; `packaging/scenes.txt`): counted by `minor_drawn`, the rule kept from
-/// before the strip was laid flush (recorded, a regression figure).
-const MINOR_SEGMENTS_DRAWN: [(&str, usize, usize); 2] =
-    [("tusa-cefalu", 29_994, 28_834), ("busa", 40_614, 39_498)];
+/// The bakes whose figures the minor-road tests record, by scene and the file's own
+/// checksum (its last 8 bytes): scene pack 3 (sha256 3ce18890... tusa-cefalu, f9db0207...
+/// busa; `packaging/scenes.txt`), and the bake of cefalu-coast-road 19e3a35 (the scene pack
+/// 4 candidate: tusa-cefalu with Cefalù's town, sha256 79471787..., and busa, sha256
+/// dba55d8e...). The baker since pack 3 (ed3cb7f: retaining walls beside every street on
+/// steep ground, not only in villages) holds more ground behind more walls along the whole
+/// coast road, and moves the Busa's figures a little too.
+const MINOR_BAKES: [(&str, u64); 4] = [
+    ("tusa-cefalu", 0xa0f2_581f_338b_8b35),
+    ("busa", 0x1618_0ad7_60d0_6762),
+    ("tusa-cefalu", 0xd3fd_bdd8_0a2f_3197),
+    ("busa", 0x46e7_f02c_c8d8_2a47),
+];
+
+/// The checksum of scene `name`'s file, where the game finds it.
+fn minor_bake(name: &str) -> u64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let file = format!("{name}.m7scene");
+    let path = crate::scene::candidates(&file)
+        .into_iter()
+        .find(|p| p.exists())
+        .expect("the scene file");
+    let mut f = std::fs::File::open(&path).expect("the scene file");
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::End(-8))
+        .and_then(|_| f.read_exact(&mut b))
+        .expect("its checksum");
+    u64::from_le_bytes(b)
+}
+
+/// The row of a record (by scene, then bake: `MINOR_BAKES`) for scene `name` as read; a
+/// bake without one fails, naming its checksum.
+fn minor_record<T: Copy>(name: &str, table: &[(&str, u64, T)]) -> T {
+    let b = minor_bake(name);
+    assert!(MINOR_BAKES.contains(&(name, b)), "{name}: an unknown bake {b:#018x}");
+    table
+        .iter()
+        .find(|r| r.0 == name && r.1 == b)
+        .unwrap_or_else(|| panic!("{name}: no figure recorded for the bake {b:#018x}"))
+        .2
+}
+
+/// The minor-road segments drawn and all of them, by bake (`MINOR_BAKES`): counted by
+/// `minor_drawn`, the rule kept from before the strip was laid flush (recorded, a
+/// regression figure).
+const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 4] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, (29_994, 28_834)),
+    ("busa", MINOR_BAKES[1].1, (40_614, 39_498)),
+    ("tusa-cefalu", MINOR_BAKES[2].1, (28_322, 27_084)),
+    ("busa", MINOR_BAKES[3].1, (40_614, 39_497)),
+];
 
 /// The rule that skips a minor road's segment by the scene's roads keeps exactly the
 /// segments it kept before the strip was laid flush: `road_view::minor_drawn` against the
@@ -3116,15 +3162,25 @@ fn minor_roads_drawn_where_they_were() {
         counts.push((name, all, drawn));
     }
     for (name, all, drawn) in counts {
-        let rec = MINOR_SEGMENTS_DRAWN.iter().find(|r| r.0 == name).unwrap();
-        assert_eq!((all, drawn), (rec.1, rec.2), "{name}");
+        assert_eq!((all, drawn), minor_record(name, &MINOR_SEGMENTS_DRAWN), "{name}");
     }
 }
 
 /// The most corners of the minor roads' strips more than 2 cm off the felt ground, per
-/// mille, by scene (`minor_roads_lie_on_the_ground`; a bound over the figure measured on
-/// scene pack 3).
-const MINOR_OFF_FELT: [(&str, usize); 2] = [("tusa-cefalu", 8), ("busa", 20)];
+/// mille, by bake (`minor_roads_lie_on_the_ground`; a bound over the figure measured).
+/// On the town bake 26 766 of 1 875 162 corners (14.3 per mille; pack 3 under 8): 16 127
+/// of them where the felt ground is the earth behind a wall, a median 0.93 m over the
+/// strip (pack 3: 2 118), the drawn terrain not carrying the earth of the baker's new walls
+/// (the terrain's own gap along minor roads, stage 3's to close), along the whole coast
+/// (the most at (-6600, 400), (-7700, -700), (4800, 600) and (3100, 700)) as in Cefalù;
+/// the rest as on pack 3. No part of it is the strip under the drawn terrain. Busa: 49 419
+/// of 2 754 315 (17.9 per mille) on the new bake, as on pack 3.
+const MINOR_OFF_FELT: [(&str, u64, usize); 4] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, 8),
+    ("busa", MINOR_BAKES[1].1, 20),
+    ("tusa-cefalu", MINOR_BAKES[2].1, 15),
+    ("busa", MINOR_BAKES[3].1, 20),
+];
 
 /// Minor roads' strips, cut and counted: on both scenes at roughness 0, every triangle of
 /// the strip (`minor_strip`) lies within one triangle of the model's 2 m ground lattice
@@ -3221,7 +3277,7 @@ fn minor_roads_lie_on_the_ground() {
         assert!(lost * 10_000 <= tris, "{name}: {lost} of {tris} lost");
         assert!(tris > 0, "{name}");
         // (MINOR_OFF_FELT: a bound over the figure measured, not a fit)
-        let bound = MINOR_OFF_FELT.iter().find(|r| r.0 == name).unwrap().1;
+        let bound = minor_record(name, &MINOR_OFF_FELT);
         assert!(
             off * 1000 <= verts * bound,
             "{name}: {off} of {verts} off the felt ground"
