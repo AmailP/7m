@@ -893,7 +893,13 @@ pub fn merge_groups(list: Vec<(u8, Mesh, usize)>) -> Vec<(u8, Mesh, usize)> {
         } else {
             layer_group(layer)
         };
-        match out.iter_mut().find(|o| o.0 == g) {
+        // (an indexed mesh only with indexed ones: `Mesh::merge` keeps the indices only
+        // where both have them)
+        let indexed = m.indices().is_some();
+        match out
+            .iter_mut()
+            .find(|o| o.0 == g && o.1.indices().is_some() == indexed)
+        {
             Some(o) => {
                 if o.1.merge(&m).is_ok() {
                     o.2 += n;
