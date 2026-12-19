@@ -12,7 +12,7 @@ elsewhere. The choice of each name is the owner's.
 ## The naming rule (for `AGENTS.md`, "Ground rules")
 
 > **Each car has a nickname of ours, said with its article, and a trade word.** "La
-> Scheggia", "il Camoscio", "lo Scricciolo": the article belongs to the name wherever it
+> Scheggia", "il Camoscio", "la Piera": the article belongs to the name wherever it
 > is shown, as Italians say it. The nickname is coined the way
 > Italians named their cars themselves: an animal, a diminutive, a word for how the car
 > goes or what it is like, a number or a letter spelled out. The trade word is the
@@ -21,7 +21,7 @@ elsewhere. The choice of each name is the owner's.
 > "il Bus". A new nickname is searched on the web as a car, a maker
 > and a nickname, past and present, in Italy and abroad, and is used when the search
 > finds it free; the search and its date go in the car's design note. Docs introduce a
-> car once as "lo Scricciolo, the city car" and then use the name; the game shows the
+> car once as "la Piera, the city car" and then use the name; the game shows the
 > name alone.
 
 ## The names
@@ -35,7 +35,7 @@ this file.
 |---|---|---|---|
 | roadster (`roadster`) | **la Scheggia**, barchetta (`scheggia`) | A scheggia is a splinter, and "andare come una scheggia" is to go like a shot. Barchetta, little boat, is the coachbuilders' word since the late 1940s for an open two-seater with no roof to speak of. Free. | *Pelèr* (Lake Garda's morning wind): free. **Not cleared**: *Libellula* (a 1964 coachbuilt cabriolet), *Cavalletta* (a 1976 show car), *Settemme* (a current model's name and a past maker's name sit inside it). |
 | hatchback 4x4 (`hatchback-4x4`) | **il Camoscio**, 4x4 (`camoscio`) | The chamois, sure-footed on the mountain. Free. | *Scarpone* (the mountain boot), *Capretta* (the little goat): free. *Stambecco*: **not cleared**, a vehicle in another driving game. |
-| city car (`city-car`) | **lo Scricciolo**, utilitaria (`scricciolo`) | The wren, and the word Italians use fondly for anything tiny. Utilitaria is the period's class word. Free. | *Lampara* (the fishing boats' lamp): free. |
+| city car (`city-car`) | **la Piera**, utilitaria (`piera`) | A woman's name of the grandmothers' time, as families named the little car that was one of them; a pair with la Berta. Utilitaria is the period's class word. Free. | Free: *lo Scricciolo* (the wren, anything tiny), *il Borbottino* (the little grumbler, after its twin's sound), *la Bicilindrina*, *la Briciola*, *la Nocciolina*, *la Pulce*. **Not cleared**: *la Formichina* (a 1950s scooter carried the masculine form), *la Trottolina* (a 1940 microcar). |
 | cup hatchback (`cup-hatchback`) | **la Peperina**, coppa (`peperina`) | A peperina is a peppery, lively one; coppa is the common word for a cup race. Free. | *Furetto* (the ferret): free. |
 | saloon (`saloon`) | **la Paciosa**, berlina (`paciosa`) | Paciosa: placid, easy-going, as a soft six-cylinder family saloon is. Free. | *Seicilindri* (six cylinders spelled out): free as a word, but a current car is named in the same manner with another number. |
 | bus (`bus`) | **il Bus** (`bus`, unchanged) | The plain word, as Italians say it. Nobody's name. | *Pulmino* as its trade word in descriptions. |
