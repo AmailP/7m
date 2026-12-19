@@ -14,8 +14,8 @@ elsewhere. The choice of each name is the owner's.
 > **Each car has a nickname of ours, said with its article, and a trade word.** "La
 > Scheggia", "il Camoscio", "la Piera": the article belongs to the name wherever it
 > is shown, as Italians say it. The nickname is coined the way
-> Italians named their cars themselves: an animal, a diminutive, a word for how the car
-> goes or what it is like, a number or a letter spelled out. The trade word is the
+> Italians named their cars themselves: an animal, a diminutive, a given name, a word for
+> how the car goes or what it is like, a number or a letter spelled out. The trade word is the
 > coachbuilders' and the trade's common one for what the car is (barchetta, berlina,
 > utilitaria, coppa, furgone, 4x4), written small. The bus is called by the plain word,
 > "il Bus". A new nickname is searched on the web as a car, a maker
