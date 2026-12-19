@@ -83,6 +83,7 @@ mod alloc_count {
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
 mod globe;
+mod globe_world;
 mod ground_look;
 mod help;
 mod hud;

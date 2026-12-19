@@ -53,12 +53,14 @@ their lights or sky: every colour is the colour on screen.
 | The earth's data file and its reader (`m7-scene`) | built |
 | The grid's lines, cell patches, lit cells (`m7-scene`) | built |
 | The view: sphere, fills, lines, camera, drag, wheel, keys, readout (`m7-app`) | built, behind `--globe [LAT,LON,KM]` |
-| Tiles on disk, from the cache's folder | built; the folder is empty until the world scene's step 6 |
-| Tiles in the cloud | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104), until the world's directory objects exist (steps 3, 4, 7) |
-| Knowing what exists worldwide | open: section 8, point 1 |
+| What exists, from a world folder's directories followed down to the tiles | built (`globe_world`); tried on the Busa as `7m --bake-world` writes it: 111 tiles |
+| Tiles on disk: those listed whose files are in the folder | built; the cache's folder is empty until the world scene's step 6 |
+| Tiles in the cloud: those listed whose files are not there | built for a folder; over a network it waits for steps 6 and 7 |
+| Without a world folder | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
+| Town names close in, a ring at each area's start, Home to go there | built |
+| Knowing which directories exist worldwide | open: section 8, point 1 |
 | The jump | waits for the world scene to be drivable (step 5) |
 | The way in (choosing the world scene opens the globe) and the key while driving | waits for the world scene; the key, the gamepad button and the touch entry are still to be named |
-| Town names | waits for the far objects, which carry the places (step 4) |
 | Touch: drag and two-finger zoom | not built |
 
 `--globe` is a preview door, to be removed or kept as a tool when the world scene opens
@@ -164,22 +166,43 @@ colours by the share gave a brown that is in no legend; discarded.)
 **The colours** are a choice, shown to the owner in pictures: space dark, sea
 `#b0d6f0`, land `#f1eee6`, coast a grey blue.
 
-## 6. Where the lists of tiles come from
+## 6. Where the lists come from
 
-`GlobeTiles { cloud, disk }` holds cells of level 13. The view only reads it; whoever
-knows fills it.
+`GlobeTiles { cloud, disk }` holds cells of level 13 and `GlobeWorld` the places and the
+areas. The view only reads them; `globe::load_world` fills them once at the start from
+one world folder: `M7_WORLD` when it is a folder, else the world's cache
+(`<data folder>/scenes/world`).
 
-- **On disk**: the names of the files in `f1/13/` of the world's cache
-  (`<data folder>/scenes/world`, or `M7_WORLD` when it is a folder), which are
-  `<token>.<checksum>.m7t` by the world scene's design (10.4). Read once at the start.
-  No file's content is read. *When the world scene's fetching exists it should fill this
-  itself, and keep it up to date as tiles arrive.*
-  The folder `m7-bake --cut-world` writes (the world scene's step 3) has this layout:
-  given as `M7_WORLD` its tiles show as on disk.
-- **In the cloud**: for now the stand-in of section 3. A tile on disk counts as existing
-  whatever the list says. The stand-in is the window's 104 tiles; the bake cuts 108 (the
-  area's grid reaches into the window's corners), so with a cut folder four tiles are
-  lit that the stand-in alone does not have.
+**A folder with directories** (`globe_world::list`): each directory in `f1/5/` is read (a
+small scene file: the frame, the area's start, its places, its far objects' checksums),
+then the far objects it lists, then their mids, whose lists are the tiles. Every tile
+listed exists; it is on disk when its file is in the folder, else in the cloud. Nothing
+is learnt from a file's name.
+
+- **No geometry is read.** A far or mid object lists its children at its end: of each,
+  the first 8 bytes and the last 140 are read (`children_at_end`; 16 children, a `u64`
+  each, between their count and the object's checksum). The object's own checksum is not
+  checked, which would take the whole file. The Busa's 33 far and 44 mid objects are
+  23.5 MB; listing them reads 11 kB. *The same two ranges could be asked of a server, so
+  an area's tiles can be listed from the cloud without downloading its distant view.*
+- A far or mid object that is listed but not in the folder is noted and logged: what is
+  under it is not known, and nothing is lit there.
+- Places and the start are in every directory of an area; they are taken once. A place's
+  latitude and longitude come from the frame the directory states.
+- Tried on the Busa as baked (2 directories, 33 fars, 44 mids): 111 tiles listed, the 111
+  files of `f1/13/`; on a copy with every second tile's file left out: 111 listed, 56 on
+  disk *(measured)*.
+
+**A folder without a directory** (what `m7-bake --cut-world` writes, or nothing at all):
+the stand-in of section 3, and the tiles' files by their names as on disk.
+
+**Names.** A place is named when a point of the screen covers less than a figure for its
+kind (a choice): cities under 3 km, towns under 0.35, villages under 0.06, the rest under
+0.02, which at the usual size is from 3,700, 430, 75 and 25 km up. The more important
+kinds first; a name that would lie over another, or not wholly in the view, is left out;
+40 at most. The HUD's font is ASCII: accents are dropped. A ring marks each area's start;
+a name whose text would cross a ring starts after it. Home puts the camera 14 km over an
+area's start, the next area at each press.
 
 ## 7. The jump (not built)
 
@@ -192,13 +215,13 @@ does nothing.
 
 ## 8. Open, for the owner
 
-1. **Knowing what exists worldwide.** The world scene has no index: a parent lists its
-   children, and the top is up to 6,144 directory objects with fixed names. The game
-   finds its own directory from where the car starts; a globe would have to ask for all
-   6,144 to know which exist. Proposed: one small root object in the bucket listing the
+1. **Knowing which directories exist.** The world scene has no index: a parent lists its
+   children, and the top is up to 6,144 directory objects with fixed names. In a folder
+   they are found by listing it; a bucket's public address does not list. The game finds
+   its own directory from where the car starts; a globe would have to ask for all 6,144
+   to know which exist. Proposed: one small root object in the bucket listing the
    directories that exist. It is an addition to the world scene's design, so it is
-   raised here and not made. The globe would then read the root, and each directory, far
-   and mid as the camera comes down over it.
+   raised here and not made. Below a directory nothing more is needed (section 6).
 2. **The key, the gamepad button and the touch entry** that open the globe while driving.
 3. **Lake Garda**: take the missing large lakes from Natural Earth's fine set (2.7 MB of
    source), or leave the globe without them and let the world's own far objects show the
@@ -236,7 +259,15 @@ on both kinds of face; an inset covers its cell once; the committed earth file h
 land's and water's areas, Rome on land, the mid Atlantic not, the Caspian and Lake
 Superior as water, no triangle over the limit and no coast along the 180th meridian.
 
-`m7-app` (`globe`): the stand-in is the Busa's 104 tiles; the option's values; the middle
+`m7-app` (`globe_world`): the children at an object's end are the ones its whole reader
+gives, and another count, a cut file and another kind of file are refused; a folder is
+listed through its directories (a far object not there is noted, a tile under another
+checksum is not on disk, a file nothing lists is not counted), with the places and the
+start at their latitude and longitude; two directories of one area give its places once.
+
+`m7-app` (`globe`): a point picked and put back is the same point, and a place past the
+earth's edge is nowhere; places are named by kind and kept apart, and step aside for a
+ring; a folder without a directory gets the stand-in; the stand-in is the Busa's 104 tiles; the option's values; the middle
 of the view is the place under the camera, east is right and north is up, a hundred
 points are a hundred times a point's kilometres; what is shown at each height; lit cells
 share out cloud and disk; tiles on disk are named by their cells.

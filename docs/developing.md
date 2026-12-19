@@ -144,13 +144,16 @@ colour where they are in the cloud and in another where they are on this machine
 - `7m --globe` opens it over the game, which holds still under it; `7m --globe
   45.885,10.842,12` puts the camera over a latitude and longitude at a height in
   kilometres (1.5 to 25,000). Drag turns the earth, the wheel zooms, the arrow keys and
-  Page Up / Page Down do the same, Esc closes it. The line at the bottom says what is
+  Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. The line at the bottom says what is
   under the pointer. With `--screenshot` it is rendered offscreen like any other view.
-- The tiles in the cloud are a stand-in for now: the cells the Busa's lidar window
-  touches. The tiles on disk are the files in `f1/13/` of `M7_WORLD` (when it is a
-  folder) or of `scenes/world` in the user data folder, named `<token>.<checksum>.m7t`:
-  the folder `m7-bake --cut-world` writes, given as `M7_WORLD`, shows its tiles as on
-  disk (the Busa: 108, four more than the window's stand-in, at its corners).
+- What exists is read from a world folder: `M7_WORLD` when it is a folder, else
+  `scenes/world` in the user data folder. With the folder `7m --bake-world` writes, the
+  globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
+  shows every tile listed, in the disk's colour where its file is there and the cloud's
+  where it is not, names the places close in and rings the area's start; Home puts the
+  camera over it. The start's log line says what was found. With no directory in the
+  folder the list is a stand-in, the cells the Busa's lidar window touches, and tiles'
+  files (`f1/13/<token>.<checksum>.m7t`, as `m7-bake --cut-world` writes) show as on disk.
 - The earth's land and water are compiled in from `crates/m7-scene/globe/earth.m7globe`
   (1.5 MB), made from Natural Earth's 1:50 million land and lakes (public domain):
   `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and

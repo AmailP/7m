@@ -15,11 +15,16 @@
 //! the sea are blended layers drawn in that order whatever their depth; the sea's depth
 //! hides the far side of each.
 //!
-//! For now it opens with `--globe` only, and the list of tiles in the cloud is a
-//! stand-in: the cells the world areas' windows cover (`cloud_stand_in`), until the
-//! world's directory objects exist. The jump to a place waits for the world scene.
+//! What exists comes from a world folder (`globe_world`: its directories, followed down
+//! to the tiles): the tiles listed, those whose files are there, the places' names and
+//! where each area starts. Close in, the places are named; a ring marks an area's start.
+//! Without such a folder the list is a stand-in: the cells the world areas' windows cover
+//! (`cloud_stand_in`).
+//!
+//! For now it opens with `--globe` only. The jump to a place waits for the world scene.
 
 use crate::camera::HudCamera;
+use crate::globe_world::{Area, Place};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
@@ -150,6 +155,27 @@ impl View {
         g::ray_hit(from_space(eye.map(|v| v / R)), from_space(dir))
     }
 
+    /// Where a place (a direction, S2's axes) is in the view, in points from its top left
+    /// corner; None on the far side of the earth. The inverse of [`View::pick`]. It may be
+    /// outside the view.
+    fn project(self, p: [f64; 3], w: f64, h: f64) -> Option<(f64, f64)> {
+        let p = unit(p);
+        // (in front of the horizon as the camera sees it)
+        if dot(p, self.middle()) <= R / (R + self.height) {
+            return None;
+        }
+        let [eye, right, up, fwd] = self.frame();
+        let q = to_space(p, R);
+        let v = [q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]];
+        let depth = dot(v, fwd);
+        if depth <= 0.0 {
+            return None;
+        }
+        let t = (FOV as f64 / 2.0).tan();
+        let (nx, ny) = (dot(v, right) / depth / (t * w / h), dot(v, up) / depth / t);
+        Some(((nx + 1.0) / 2.0 * w, (1.0 - ny) / 2.0 * h))
+    }
+
     /// The part of the sphere in view, as a cap round the place under the camera [rad]:
     /// out to the view's corners, or to the horizon where a corner looks past the earth.
     fn cap(self, w: f64, h: f64) -> f64 {
@@ -167,6 +193,10 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 fn unit(a: [f64; 3]) -> [f64; 3] {
@@ -251,9 +281,9 @@ pub fn cloud_stand_in() -> BTreeSet<Cell> {
     out
 }
 
-/// The tiles in a folder laid out as the world's bucket and the game's cache are
-/// (`f1/13/<token>.<checksum>.m7t`, the design's section 10.4): the cells their names give.
-#[cfg(not(target_arch = "wasm32"))]
+/// The tiles whose files are in a folder laid out as the world's bucket and the game's
+/// cache are (`f1/13/<token>.<checksum>.m7t`), by their names: for a folder with tiles but
+/// no directory (`m7-bake --cut-world` writes such a one), where nothing lists them.
 pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
     let mut out = BTreeSet::new();
     let Ok(entries) = std::fs::read_dir(dir.join("f1").join(TILE.to_string())) else {
@@ -273,14 +303,62 @@ pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
     out
 }
 
-/// Where tiles on disk are looked for: `M7_WORLD` when it is a folder, else the world's
+/// The world folder the globe reads: `M7_WORLD` when it is a folder, else the world's
 /// cache in the user data folder.
-#[cfg(not(target_arch = "wasm32"))]
-fn disk_folder() -> std::path::PathBuf {
+fn world_folder() -> std::path::PathBuf {
     match std::env::var_os("M7_WORLD").map(std::path::PathBuf::from) {
         Some(p) if p.is_dir() => p,
         _ => crate::paths::dirs().data.join("scenes").join("world"),
     }
+}
+
+/// The places and areas the globe knows (from the world folder's directories).
+#[derive(Resource, Default, Clone)]
+pub struct GlobeWorld {
+    pub places: Vec<Place>,
+    pub areas: Vec<Area>,
+}
+
+/// What exists, from a world folder. With a directory in it: what its directories reach
+/// (`globe_world::list`): every tile listed is in the cloud's colour, those whose files
+/// are there in the disk's. Without one: the stand-in, and the tiles' files by their names.
+pub fn load_world(folder: &std::path::Path) -> (GlobeTiles, GlobeWorld, String) {
+    let l = crate::globe_world::list(folder);
+    if l.directories > 0 {
+        let said = format!(
+            "{}: {} directories, {} tiles listed, {} of them there, {} places, {} areas{}",
+            folder.display(),
+            l.directories,
+            l.tiles.len(),
+            l.on_disk.len(),
+            l.places.len(),
+            l.areas.len(),
+            match l.unread.len() {
+                0 => String::new(),
+                n => format!("; {n} listed objects not read (what is under them is not known), the first: {}", l.unread[0]),
+            }
+        );
+        let tiles = GlobeTiles {
+            cloud: l.tiles.keys().copied().collect(),
+            disk: l.on_disk,
+        };
+        let world = GlobeWorld {
+            places: l.places,
+            areas: l.areas,
+        };
+        return (tiles, world, said);
+    }
+    let disk = tiles_in_folder(folder);
+    let mut cloud = cloud_stand_in();
+    // (a tile on disk exists, whatever the list says)
+    cloud.extend(disk.iter().copied());
+    let said = format!(
+        "{}: no directory; the stand-in's {} tiles, {} tiles' files there",
+        folder.display(),
+        cloud.len(),
+        disk.len()
+    );
+    (GlobeTiles { cloud, disk }, GlobeWorld::default(), said)
 }
 
 /// The globe: whether it is open and where its camera is.
@@ -303,17 +381,10 @@ pub struct GlobePlugin {
 
 impl Plugin for GlobePlugin {
     fn build(&self, app: &mut App) {
-        let mut tiles = GlobeTiles {
-            cloud: cloud_stand_in(),
-            ..default()
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            tiles.disk = tiles_in_folder(&disk_folder());
-        }
-        // (a tile on disk exists, whatever the list says)
-        tiles.cloud.extend(tiles.disk.iter().copied());
+        let (tiles, world, said) = load_world(&world_folder());
+        info!("globe: {said}");
         app.insert_resource(tiles)
+            .insert_resource(world)
             .insert_resource(Globe {
                 open: self.open.is_some(),
                 view: self.open.unwrap_or(View::START).clamped(),
@@ -333,6 +404,7 @@ impl Plugin for GlobePlugin {
                     control,
                     place_camera,
                     overlay,
+                    labels,
                     readout,
                 )
                     .chain()
@@ -348,6 +420,30 @@ struct GlobeCamera;
 struct GlobeRoot;
 #[derive(Component)]
 struct Readout;
+/// A place's name on the globe (one of a fixed number, used again as the view moves): the
+/// node, and the text in it.
+#[derive(Component)]
+struct PlaceLabel(usize);
+#[derive(Component)]
+struct PlaceName(usize);
+/// The ring at an area's start.
+#[derive(Component)]
+struct AreaMark(usize);
+/// The most names and rings shown at once.
+const LABELS: usize = 40;
+const MARKS: usize = 8;
+/// A name's text size [points] and, for keeping names apart, the width of one of its
+/// letters (the HUD's font has one width: 0.6 of the size) and its height.
+const LABEL_SIZE: f32 = 13.0;
+const LABEL_LETTER: f64 = 0.6 * LABEL_SIZE as f64;
+const LABEL_HIGH: f64 = 18.0;
+/// The ring's width [points].
+const MARK: f32 = 16.0;
+/// The height the camera goes to over an area's start (Home) [km]: the Busa's tiles
+/// fill most of the view.
+const AREA_HEIGHT: f64 = 14.0;
+const INK: [f32; 3] = [0.12, 0.15, 0.22];
+
 /// What is made again when the view changes: the grid's lines and the lit cells.
 #[derive(Component)]
 struct Overlay;
@@ -482,6 +578,61 @@ fn setup(
             GlobalZIndex(1000),
         ))
         .with_children(|p| {
+            // The areas' rings and the places' names (under the plates).
+            let ink = Color::srgb(INK[0], INK[1], INK[2]);
+            for i in 0..MARKS {
+                p.spawn((
+                    AreaMark(i),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        width: Val::Px(MARK),
+                        height: Val::Px(MARK),
+                        border: UiRect::all(Val::Px(2.0)),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BorderColor::all(ink),
+                ));
+            }
+            for i in 0..LABELS {
+                p.spawn((
+                    PlaceLabel(i),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        height: Val::Px(LABEL_HIGH as f32),
+                        column_gap: Val::Px(5.0),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ))
+                .with_children(|l| {
+                    l.spawn((
+                        Node {
+                            width: Val::Px(5.0),
+                            height: Val::Px(5.0),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BackgroundColor(ink),
+                    ));
+                    l.spawn((
+                        PlaceName(i),
+                        Text::new(""),
+                        TextFont {
+                            font_size: LABEL_SIZE.into(),
+                            ..default()
+                        },
+                        TextColor(ink),
+                        // (a light edge, so a name reads over a grid line or a lit tile)
+                        TextShadow {
+                            offset: Vec2::splat(1.0),
+                            color: Color::srgba(LAND[0], LAND[1], LAND[2], 0.9),
+                        },
+                    ));
+                });
+            }
             // Both lines of text on a dark plate: the land under them is light.
             let plate = |node: Node| {
                 (
@@ -673,7 +824,8 @@ fn view_points(hud: &Query<&Camera, With<HudCamera>>) -> Option<Vec2> {
 }
 
 /// Turning and zooming: drag with the mouse (the ground follows the pointer), the wheel
-/// (or two fingers on a trackpad) zooms; the arrow keys turn, Page Up and Page Down zoom.
+/// (or two fingers on a trackpad) zooms; the arrow keys turn, Page Up and Page Down zoom;
+/// Home goes to an area's start.
 /// Not in a screenshot run, whose window may be under the pointer.
 #[allow(clippy::too_many_arguments)]
 fn control(
@@ -685,6 +837,8 @@ fn control(
     scroll: Res<AccumulatedMouseScroll>,
     hud: Query<&Camera, With<HudCamera>>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
+    world: Res<GlobeWorld>,
+    mut next_area: Local<usize>,
 ) {
     if !globe.open || offscreen.is_some() {
         return;
@@ -692,6 +846,18 @@ fn control(
     let Some(size) = view_points(&hud) else {
         return;
     };
+    // Home: over the start of an area, the next one at each press.
+    if keys.just_pressed(KeyCode::Home) && !world.areas.is_empty() {
+        let a = &world.areas[*next_area % world.areas.len()];
+        *next_area += 1;
+        globe.view = View {
+            lat: a.start[0],
+            lon: a.start[1],
+            height: AREA_HEIGHT,
+        }
+        .clamped();
+        return;
+    }
     let mut v = globe.view;
     // A point of the screen as degrees of the sphere under the camera (never more than
     // a quarter of a degree a point: from far away the sphere's edge moves faster).
@@ -884,6 +1050,153 @@ fn overlay(
     }
 }
 
+/// How soon a kind of place is named: 0 the first (cities), 3 the last.
+fn place_rank(kind: &str) -> usize {
+    match kind {
+        "city" => 0,
+        "town" => 1,
+        "village" => 2,
+        _ => 3,
+    }
+}
+
+/// A rank's places are named when a point of the screen covers less than this [km]
+/// (a choice: cities from 3,700 km up at the usual size, towns from 430, villages from
+/// 75, the rest from 25).
+const NAMED_UNDER: [f64; 4] = [3.0, 0.35, 0.06, 0.02];
+
+/// The gap between a name's dot and its text [points].
+const LABEL_GAP: f64 = 5.0;
+
+/// The places named in a view `w` by `h` points, and where: (the place's index, x, y of
+/// its dot, the gap between the dot and the text). The more important kinds first, each
+/// in the list's order; a name that would lie over one already taken, or not wholly in
+/// the view, is left out; `max` at most. `marks`: the middles of the areas' rings in the
+/// view: a name whose text would cross a ring starts after it (a wider gap).
+fn labels_for(
+    view: View,
+    w: f64,
+    h: f64,
+    places: &[Place],
+    marks: &[(f64, f64)],
+    max: usize,
+) -> Vec<(usize, f64, f64, f64)> {
+    let km = view.km_per_point(h);
+    let mut order: Vec<usize> = (0..places.len())
+        .filter(|&i| km < NAMED_UNDER[place_rank(&places[i].kind)])
+        .collect();
+    order.sort_by_key(|&i| (place_rank(&places[i].kind), i));
+    let mut taken: Vec<[f64; 4]> = Vec::new();
+    let mut out = Vec::new();
+    let ring = MARK as f64 / 2.0;
+    for i in order {
+        if out.len() >= max {
+            break;
+        }
+        let p = &places[i];
+        let at = s2cell::xyz_of_latlon(p.latlon[0], p.latlon[1]);
+        let Some((x, y)) = view.project(at, w, h) else {
+            continue;
+        };
+        let text = LABEL_LETTER * p.name.chars().count() as f64;
+        // The dot (5 points), the gap, the name; a few points of air round it.
+        let rect = |gap: f64| {
+            [
+                x - 6.0,
+                x + 2.5 + gap + text + 4.0,
+                y - LABEL_HIGH / 2.0,
+                y + LABEL_HIGH / 2.0,
+            ]
+        };
+        let mut gap = LABEL_GAP;
+        for &(mx, my) in marks {
+            let r = rect(gap);
+            let crosses =
+                mx + ring > x + 2.5 && mx - ring < r[1] && my + ring > r[2] && my - ring < r[3];
+            if crosses {
+                gap = gap.max(mx + ring + 3.0 - (x + 2.5));
+            }
+        }
+        let r = rect(gap);
+        if r[0] < 0.0 || r[1] > w || r[2] < 0.0 || r[3] > h {
+            continue;
+        }
+        let over = |t: &[f64; 4]| r[0] < t[1] && t[0] < r[1] && r[2] < t[3] && t[2] < r[3];
+        if taken.iter().any(over) {
+            continue;
+        }
+        taken.push(r);
+        out.push((i, x, y, gap));
+    }
+    out
+}
+
+/// The places' names and the areas' rings, put where their places are in the view.
+#[allow(clippy::type_complexity)]
+fn labels(
+    globe: Res<Globe>,
+    world: Res<GlobeWorld>,
+    hud: Query<&Camera, With<HudCamera>>,
+    mut names: Query<(&PlaceLabel, &mut Node), Without<AreaMark>>,
+    mut texts: Query<(&PlaceName, &mut Text)>,
+    mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
+    mut done: Local<Option<(View, [u32; 2])>>,
+) {
+    if !globe.open {
+        return;
+    }
+    let Some(size) = view_points(&hud) else {
+        return;
+    };
+    let key = (globe.view, [size.x as u32, size.y as u32]);
+    if *done == Some(key) && !world.is_changed() {
+        return;
+    }
+    *done = Some(key);
+    let (w, h) = (size.x as f64, size.y as f64);
+    let rings: Vec<Option<(f64, f64)>> = world
+        .areas
+        .iter()
+        .map(|a| {
+            let at = s2cell::xyz_of_latlon(a.start[0], a.start[1]);
+            globe.view.project(at, w, h)
+        })
+        .collect();
+    let seen: Vec<(f64, f64)> = rings.iter().flatten().copied().collect();
+    let shown = labels_for(globe.view, w, h, &world.places, &seen, LABELS);
+    for (label, mut node) in &mut names {
+        match shown.get(label.0) {
+            Some(&(_, x, y, gap)) => {
+                node.display = Display::Flex;
+                node.column_gap = Val::Px(gap as f32);
+                // (the dot, 5 points wide, on the place)
+                node.left = Val::Px(x as f32 - 2.5);
+                node.top = Val::Px((y - LABEL_HIGH / 2.0) as f32);
+            }
+            None => node.display = Display::None,
+        }
+    }
+    for (name, mut text) in &mut texts {
+        if let Some(&(i, _, _, _)) = shown.get(name.0) {
+            let s = crate::hud::ascii(&world.places[i].name);
+            if text.0 != s {
+                text.0 = s;
+            }
+        }
+    }
+    for (mark, mut node) in &mut marks {
+        let at = rings.get(mark.0).copied().flatten();
+        match at {
+            Some((x, y)) => {
+                node.display = Display::Flex;
+                node.left = Val::Px(x as f32 - MARK / 2.0);
+                node.top = Val::Px(y as f32 - MARK / 2.0);
+            }
+            None => node.display = Display::None,
+        }
+    }
+}
+
 /// What a place is, for the readout: its latitude and longitude, its tile's token, and
 /// whether the tile is in the cloud, on disk, or not there.
 pub fn describe(tiles: &GlobeTiles, p: [f64; 3]) -> String {
@@ -1056,7 +1369,125 @@ mod tests {
         assert!(lit_cells(&tiles, 9, [-middle[0], -middle[1], -middle[2]], 0.5).is_empty());
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_place_is_where_the_ray_through_it_points() {
+        // A point of the view picked and put back is the same point, near and far; a
+        // place on the other side of the earth is nowhere.
+        let (w, h) = (1600.0, 900.0);
+        for v in [
+            View::START,
+            View {
+                lat: 45.885,
+                lon: 10.842,
+                height: 12.0,
+            },
+            View {
+                lat: -70.0,
+                lon: 170.0,
+                height: 900.0,
+            },
+        ] {
+            for (x, y) in [
+                (800.0, 450.0),
+                (700.0, 300.0),
+                (1000.0, 520.0),
+                (640.0, 640.0),
+            ] {
+                let p = v.pick(x, y, w, h).unwrap();
+                let (px, py) = v.project(p, w, h).unwrap();
+                assert!(
+                    (px - x).abs() < 1e-3 && (py - y).abs() < 1e-3,
+                    "{v:?}: {x}, {y} came back as {px}, {py}"
+                );
+            }
+            let m = v.middle();
+            assert!(v.project([-m[0], -m[1], -m[2]], w, h).is_none());
+        }
+        // From far away a place just past the earth's edge is hidden, though in front of
+        // the camera; one just short of it is seen (along the meridian, where a degree of
+        // latitude is a degree of arc).
+        let edge = (R / (R + View::START.height)).acos().to_degrees();
+        let at = |arc: f64| s2cell::xyz_of_latlon(View::START.lat - arc, View::START.lon);
+        assert!(View::START.project(at(edge + 2.0), w, h).is_none());
+        assert!(View::START.project(at(edge - 2.0), w, h).is_some());
+    }
+
+    #[test]
+    fn places_are_named_by_kind_and_kept_apart() {
+        let place = |name: &str, kind: &str, lat: f64, lon: f64| Place {
+            name: name.into(),
+            kind: kind.into(),
+            latlon: [lat, lon],
+        };
+        let places = vec![
+            place("Hamlet", "hamlet", 45.895, 10.80),
+            place("Village", "village", 45.90, 10.86),
+            place("Town", "town", 45.885, 10.842),
+            // (on the town: its name would lie over the town's)
+            place("Under", "town", 45.8851, 10.8421),
+            place("Far away", "town", -30.0, 150.0),
+        ];
+        let (w, h) = (1600.0, 900.0);
+        let at = |height: f64| {
+            let v = View {
+                lat: 45.885,
+                lon: 10.842,
+                height,
+            };
+            labels_for(v, w, h, &places, &[], LABELS)
+                .into_iter()
+                .map(|(i, _, _, _)| places[i].name.as_str())
+                .collect::<Vec<_>>()
+        };
+        // From far: none. Coming down: the town, then the village, then the hamlet; the
+        // town first in the list at every height, the name under it never.
+        assert!(at(2000.0).is_empty());
+        assert_eq!(at(300.0), ["Town"]);
+        assert_eq!(at(50.0), ["Town", "Village"]);
+        assert_eq!(at(12.0), ["Town", "Village", "Hamlet"]);
+        // The town's dot is in the middle of the view; one name at most when asked.
+        let v = View {
+            lat: 45.885,
+            lon: 10.842,
+            height: 12.0,
+        };
+        let l = labels_for(v, w, h, &places, &[], 1);
+        assert_eq!(l.len(), 1);
+        assert!((l[0].1 - 800.0).abs() < 1e-6 && (l[0].2 - 450.0).abs() < 1e-6);
+        assert_eq!(l[0].3, LABEL_GAP);
+        // An area's ring on the name's text: the text starts 3 points after the ring. One
+        // above the name, or left of its dot, changes nothing.
+        let l = labels_for(v, w, h, &places, &[(820.0, 455.0)], 1);
+        assert!(
+            (800.0 + 2.5 + l[0].3 - (820.0 + 8.0 + 3.0)).abs() < 1e-9,
+            "{}",
+            l[0].3
+        );
+        for off in [(820.0, 420.0), (780.0, 450.0)] {
+            assert_eq!(labels_for(v, w, h, &places, &[off], 1)[0].3, LABEL_GAP);
+        }
+    }
+
+    #[test]
+    fn a_folder_without_a_directory_gets_the_stand_in() {
+        let dir = std::env::temp_dir().join(format!("m7-globe-load-{}", std::process::id()));
+        let tiles = dir.join("f1").join("13");
+        std::fs::create_dir_all(&tiles).unwrap();
+        // A tile's file outside the stand-in: on disk, and so existing.
+        let out = Cell::of_latlon(46.5, 11.3, TILE);
+        std::fs::write(
+            tiles.join(format!("{}.0000000000000001.m7t", out.token())),
+            b"",
+        )
+        .unwrap();
+        let (t, w, said) = load_world(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!((t.cloud.len(), t.disk.len()), (105, 1));
+        assert!(t.cloud.contains(&out) && t.disk.contains(&out));
+        assert!(w.places.is_empty() && w.areas.is_empty());
+        assert!(said.contains("no directory"), "{said}");
+    }
+
     #[test]
     fn tiles_on_disk_are_named_by_their_cells() {
         let dir = std::env::temp_dir().join(format!("m7-globe-test-{}", std::process::id()));
