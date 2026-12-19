@@ -525,7 +525,9 @@ M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shot
 above (`--scene tusa-cefalu`) to ship it. `--features FILE` bakes with another feature file.
 
 The presets are `village` (Castel di Tusa, written as `tusa-village`, about 9 s) and
-`cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s).
+`cefalu` (the centre and seafront of Cefalù, `cefalu-town`, about 15 s). A region baked before
+scene format v9 is drawn without the town work's look (its file carries no drawing rules):
+bake it again.
 
 ### The edit loop
 
