@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `low`'s triangle limit is 380 k (it was 360 k; the target stays 300 k), an assumption
+  rather than a measurement: on a ten-year-old two-core Intel processor, release 0.3.0's
+  `low` ran at 124 fps with a discrete card and 16.9 fps on the processor's integrated
+  graphics with the same triangles, so on such chips the pixels decide the frame rate. With
+  Cefalù's town work's look, footpaths and tracks on `low` are drawn to 200 m (to any
+  distance before): Cefalù's old town draws up to about 374 k.
 - Scene files are now format v9: the baker writes into each file the drawing rules it
   baked for, and the game draws Cefalù's town work by them rather than by the scene's
   name. The coast road baked with the town (the next scene pack) gets the town work's

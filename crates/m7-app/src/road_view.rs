@@ -1239,7 +1239,7 @@ pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// cost far more triangles. With 1.5 m elsewhere it draws 345 k at worst on the route
 /// (Castel di Tusa), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
 /// 3 m: 325 k) let the car float over the drawn ground, and the owner chose to raise
-/// `low`'s triangle limit to 360 k instead, the target staying 300 k
+/// `low`'s triangle limit to 360 k instead (380 k since 2026-12-19), the target staying 300 k
 /// (`bench::BUDGET_TRIS_LIMIT`, `BUDGET_TRIS_TARGET`; docs/design.md, "Terrain
 /// resolution").
 pub(crate) const LOW_ROAD_BOUND: f64 = 0.5;

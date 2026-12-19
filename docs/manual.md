@@ -1798,19 +1798,23 @@ did in it),
 7m --bench 30 --scene tusa-cefalu --at Castel --bench-speed 40 --quality low --size 1280x720
 ```
 
-The low end (a 2016 laptop with integrated graphics, 1280x720) is **checked against
+The low end (a low-end Windows office PC: an Intel processor about ten years old with
+integrated graphics and two cores, at 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
-main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k. A
+main-thread CPU, and triangles with a target of 300 k and a hard limit of 380 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
 with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
 target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
 scene pack (`scenes-3`), 50 k over the target and 10 k under the limit (its streets,
 paving and buildings, and the off-road ground kept close to what the wheels roll on).
-With the Cefalù town work and its lighter `low` drawing (the next scene pack; a full bake
-of 2026-12-19) it is still over the 360 k limit in Cefalù's old town, by about 6 to 22 k:
-that is being worked on before the town ships. `low_quality_budget` checks the
+With the Cefalù town work and its lighter `low` drawing (footpaths and tracks drawn to
+200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
+assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
+graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
+card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
+count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
 triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 

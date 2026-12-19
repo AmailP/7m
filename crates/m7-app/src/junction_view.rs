@@ -275,17 +275,16 @@ fn patch_surface(
         }
         (sqn[j] == 2, sqm[j])
     };
-    // (`low` with the town work's look (`town`, `scene::town_look`): every twelfth node,
-    // a 6 m grid, and every third, 1.5 m, in a 6 m block that a retaining wall's cut
-    // reaches (`wall_cut` is asked at a cell's centre and reaches 1 m from the wall's
-    // line: at 3 m a cell the line crosses could be missed, its face drawn across the
-    // step). A 1.5 m block meets a coarse one with nodes along the coarse edge, under which
-    // the skirts reach. Cefalù's paving in the worst `low` view
-    // (`stream::tests::low_quality_budget`): at 1.5 m everywhere 106 k of 429 k triangles,
-    // at 3 m 47 k (full bake of 2026-12-17); the view at 3 m 382 k, at 6 m 369 k (the town
-    // bake of 2026-12-19). Without the town look 1.5 m everywhere, as before.)
+    // (`low`: every sixth node, a 3 m grid, and every third, 1.5 m, in a 3 m block that a
+    // retaining wall's cut reaches (`wall_cut` is asked at a cell's centre and reaches 1 m
+    // from the wall's line: at 3 m a cell the line crosses could be missed, its face drawn
+    // across the step). Cefalù's paving at 1.5 m everywhere: 106 k of the 429 k triangles of
+    // the worst `low` view, at 3 m everywhere 47 k (`stream::tests::low_quality_budget`,
+    // full bake of 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
+    // edge, under which the skirts reach. Only with the town work's look, `town`
+    // (`scene::town_look`); without it 1.5 m everywhere.)
     let (fine, coarse) = match (crate::road_view::low_geometry(), town) {
-        (true, true) => (3, 12),
+        (true, true) => (3, 6),
         (true, false) => (3, 3),
         (false, _) => (1, 1),
     };
