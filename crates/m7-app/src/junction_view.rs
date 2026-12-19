@@ -284,7 +284,7 @@ fn patch_surface(
     // edge, under which the skirts reach. Only with the town work's look, `town`
     // (`scene::town_look`); without it 1.5 m everywhere.)
     let (fine, coarse) = match (crate::road_view::low_geometry(), town) {
-        (true, true) => (3, 6),
+        (true, true) => (3, 12),
         (true, false) => (3, 3),
         (false, _) => (1, 1),
     };
