@@ -1305,7 +1305,17 @@ fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
                     let Some((name, path)) = plans.get(k) else {
                         break;
                     };
+                    // (`VILLAGE_PROGRESS=1`: each drive's start and end on stderr, for a
+                    // watch that stops a run whose drive takes too long)
+                    let progress = std::env::var_os("VILLAGE_PROGRESS").is_some();
+                    let t0 = std::time::Instant::now();
+                    if progress {
+                        eprintln!("VILLAGE START {name}");
+                    }
                     let r = drive(&road, &layout, &mut sim, name, path);
+                    if progress {
+                        eprintln!("VILLAGE DONE {name} in {:.0} s", t0.elapsed().as_secs_f64());
+                    }
                     out.lock().unwrap().push((k, r));
                 }
             });

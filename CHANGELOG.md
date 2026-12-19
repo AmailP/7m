@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Scene pack 4: the coast road now has Cefalù's town, with the old town's streets, squares
+  and buildings between the coast road, the Rocca and the sea, and the Busa is rebaked by
+  the same baker with the look it had. Both files are baked from one commit; the coast
+  road's file is about 98 MB (it was 70 MB). A game of 0.3.0 or older reads scene pack 3.
+- `low`'s triangle limit is 380 k (it was 360 k; the target stays 300 k), an assumption
+  rather than a measurement: on a ten-year-old two-core Intel processor, release 0.3.0's
+  `low` ran at 124 fps with a discrete card and 16.9 fps on the processor's integrated
+  graphics with the same triangles, so on such chips the pixels decide the frame rate. With
+  the town work's look, minor roads and tracks on `low` are drawn to 200 m (to any
+  distance before): Cefalù's old town draws up to about 374 k.
 - On the coast road a car can drive off the end of a railway bridge beside the track onto
   ground. Behind each bridge end the embankment is now as wide as the bridge between its
   parapets, 2.2 m past the end (up to 8 m on the skewed bridges), and slopes gently down

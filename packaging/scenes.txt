@@ -1,11 +1,11 @@
 # The baked scene pack that goes into the release packages.
 #
-# The files are assets of a GitHub release (not in the repository: 70 MB and 86 MB).
+# The files are assets of a GitHub release (not in the repository: 98 MB and 86 MB).
 # scripts/fetch-scenes.sh downloads them into assets/scenes/ and checks the sums.
 # After a rebake: upload the new files to a new scenes-N release and update this file.
 # Licence and credits of the files: SCENE-LICENCE.md.
-base = https://github.com/baol/7m/releases/download/scenes-3
+base = https://github.com/baol/7m/releases/download/scenes-4
 
-f9db0207b3fa590e9bc593f37f0a80aa313e85d41c00373a7706e671f998bb53  busa.m7scene
-3ce188906dfa367676e1e89842c10608f6c51d75f2263ded052f651c1a962806  tusa-cefalu.m7scene
+dba55d8e1dfce0b0a9d5e18502aab9ccbe973e04e459ca509908b20990ac5bd4  busa.m7scene
+79471787f4f2427f15a862a5f93207d7c8c625cb6de492cd1783a1eec80f2bf1  tusa-cefalu.m7scene
 0c3a53a0b517166163dd57a9b4ffe608e6bb3bff54d7e8f0e8bb8e24666a3100  tusa-cefalu.parking.json
