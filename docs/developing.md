@@ -23,8 +23,15 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
-  (ad-hoc signed) and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line
-  tools.
+  and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line tools. Ad-hoc
+  signed by default. With `M7_SIGN_IDENTITY` set to a Developer ID Application identity in
+  the keychain, the app (with the hardened runtime, no entitlements) and the dmg are
+  signed with it; with `M7_NOTARY_PROFILE` too, a `notarytool` keychain profile
+  (`xcrun notarytool store-credentials <name>`; `M7_NOTARY_KEYCHAIN` if it is not in the
+  login keychain), the app is notarised and stapled, then the dmg is made around it,
+  notarised and stapled, and both are checked with `spctl`. Each submission waits for
+  Apple, usually a few minutes and at most 20; a rejection or a timeout stops the script
+  with Apple's log when there is one (`dist/notary-*.json` keeps each answer).
 - `scripts/package-linux.sh x86_64|aarch64`: builds in a Debian bookworm container
   (Docker) and assembles `dist/linux-<arch>/7m.AppDir`. With `APPIMAGETOOL` pointing at an
   `appimagetool` binary it also makes the AppImage; the script never downloads it.
@@ -32,7 +39,9 @@ Packages:
 - `scripts/package-windows.sh`: makes `dist/7m-<version>-windows-x86_64.zip`. On Windows
   (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
   (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
-  cannot be run or tested there.
+  cannot be run or tested there. Every Windows build of the game needs a resource compiler
+  for the icon in `7m.exe`: the Windows SDK's `rc.exe` (installed with the MSVC build
+  tools) or MinGW's `x86_64-w64-mingw32-windres`.
 - `scripts/package-ios.sh [device|sim]`: an iOS build, not yet a release package. Makes
   `dist/ios/7m.app` for a device (`aarch64-apple-ios`) or `dist/ios-sim/7m.app` for the
   simulator, from the plain `7m` binary without an Xcode project. Needs macOS with Xcode
@@ -50,7 +59,14 @@ Packages:
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
-  self-test on Windows.
+  self-test on Windows. For a tag, and for a hand run with **notarise** ticked, the macOS
+  job signs with the Developer ID and notarises, from five repository secrets
+  (`MACOS_CERT_P12` and `MACOS_CERT_PASSWORD`: the certificate and its key as a base64
+  .p12; `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`: an App Store
+  Connect API key for the notary service), put in a keychain of the run's own and deleted
+  at the end of the job. A tag without them fails; a hand run without them warns and
+  signs ad hoc. Notarising adds about 3 to 13 macOS minutes to the run ($0.25 to $1), and
+  the macOS job stops at 70 minutes.
 - Pull requests into main get two Linux ARM jobs side by side,
   `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
   job builds the game with warnings as errors, runs its tests and the self-test (its
@@ -80,8 +96,25 @@ Packages:
   A third job of a few seconds, `build, test, self-test, web check`, passes only when
   both passed: it is the one check main's rule requires, so the two jobs can be split
   or renamed without touching the rule. It is billed as one more minute.
-- The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
-  assets/icon-1024.png 1024`.
+- The app icon is a drawing, `packaging/icon/icon.svg` (and `icon-fullbleed.svg`, the
+  same without the rounded corners), exported to `assets/`: `icon-1024.png` and
+  `icon-256.png`, `7m.icns` (macOS), `7m.ico` (Windows) and `icon-fullbleed-1024.png`
+  (iOS, which rounds the corners itself and wants an opaque square). Where each platform
+  shows it:
+  - macOS: `7m.icns` in the app bundle (`CFBundleIconFile`), in Finder and in the Dock
+    while the game runs; the game sets no icon of its own there.
+  - Linux: `icon-256.png` as the AppDir's icon and in `usr/share/icons/hicolor`, named by
+    `packaging/linux/7m.desktop`. While the game runs, X11 shows the window icon the game
+    sets from `icon-256.png`; Wayland finds the launcher by the window's app id, `7m`
+    (Bevy's `Window::name`), which the desktop file names as `StartupWMClass=7m`. That needs the
+    desktop file installed: an AppImage run on its own, not integrated into the
+    desktop, has none, and Wayland then shows a generic icon while it runs (winit sets
+    no window icon there).
+  - Windows: `7m.ico` is built into `7m.exe` as a resource by `crates/m7-app/build.rs`
+    (`winresource`, built on every host as a build dependency, used only when the
+    target is Windows), so Explorer and shortcuts show it; while the
+    game runs it sets the title bar's and the taskbar's icon from `icon-256.png`.
+  - iOS: PNGs scaled from `icon-fullbleed-1024.png` by `scripts/package-ios.sh`.
 
 ## Workspace and tools
 
