@@ -866,8 +866,8 @@ pub struct ChunkGroup(pub u8);
 /// 0: terrain, junction surfaces and paint (no shadow); 12: the shallow-water band
 /// (alpha-blended over the sea plane, no shadow);
 /// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
-/// structures, scenery; 18: minor roads (no shadow); 3: trees; 4: buildings and walls; 6: props; 11: lights;
-/// 15, 16: parked vehicles' bodies and glass (`parking`).
+/// structures, scenery; 18: minor roads (no shadow); 3: trees; 4: buildings and walls;
+/// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
     match layer {

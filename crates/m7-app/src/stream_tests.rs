@@ -3249,8 +3249,8 @@ const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
 
 /// Minor roads lie on the terrain as drawn, against the meshes as built: on both scenes,
 /// on `high` and on `low`, in every chunk where a minor road's segment starts, each
-/// triangle of the strip (its own layer, `road_view::LAYER_MINOR`) lies on the terrain mesh's triangle under
-/// its centroid (layer 0 of that chunk or its neighbour, the triangle's own vertices and
+/// triangle of the strip (its own layer, `road_view::LAYER_MINOR`) lies on the terrain
+/// mesh's triangle under its centroid (layer 0 of that chunk or its neighbour, the triangle's own vertices and
 /// plane), its corners at that plane plus the lift within 1 mm, except at the recorded
 /// wall cuts (`MINOR_WALL_CUTS`: their counts and worst offsets as recorded); and no
 /// triangle of the strip lies where no terrain is drawn.
