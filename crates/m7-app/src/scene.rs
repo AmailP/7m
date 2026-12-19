@@ -121,6 +121,29 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
     Ok(scene.places.into_iter().map(|p| p.name).collect())
 }
 
+/// Whether `scene` is drawn with the Cefalù town work's look. Four changes of the drawing
+/// came with the town and are held back from the scenes players have (scene pack 3:
+/// `tusa-cefalu`, `busa`) until the town ships in a scene pack; there everything is drawn
+/// as before them:
+/// - `low`: buildings and walls drawn to 200 m, not 350 m (`quality::Preset::range`);
+/// - `low`: junction and square paving on a 3 m grid away from retaining walls, not 1.5 m
+///   everywhere (`junction_view::patch_surface`);
+/// - a bare-stone building 10 m or taller drawn as a monument, not as a house or a row of
+///   houses (`scenery_view::is_monument`);
+/// - a wall's foot lowered by the deepest ground along both its faces, not along its line
+///   alone (`scenery_view::wall_mesh`).
+///
+/// Keyed on the scene's name as its file gives it, because nothing else in the file tells
+/// them apart: pack 3's `tusa-cefalu` and a bake of the coast road with the town are both
+/// format v8 and both named `tusa-cefalu`, with the same fields, and the same tall stone
+/// buildings in Cefalù (the two the town draws as monuments stand in pack 3 with the same
+/// colours and heights). FLAG: the next scene pack's `tusa-cefalu`, with the town, must be
+/// added here when that pack is made (`stream::tests::low_quality_budget` on that bake
+/// fails until it is: with the settings of before, its worst `low` view is over the limit).
+pub(crate) fn town_look(scene: &Scene) -> bool {
+    scene.name == SceneId::CefaluTown.key()
+}
+
 /// The loaded road scenes, one slot per scene: filled on first use, replaced by `replace`
 /// (`--watch-scene`).
 fn cache(id: SceneId) -> &'static Mutex<Option<Result<Arc<RoadScene>, String>>> {

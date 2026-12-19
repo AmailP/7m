@@ -376,6 +376,13 @@ pub struct Streamer {
 }
 
 impl Streamer {
+    /// Whether the streamed scene is drawn with the town work's look (`scene::town_look`).
+    pub fn town_look(&self) -> bool {
+        self.road
+            .as_ref()
+            .is_some_and(|r| crate::scene::town_look(&r.scene))
+    }
+
     /// Height a mark laid on the ground at (x, z), height `y` under the tyre, is drawn at:
     /// off the road (on the 2 m lattice, `SceneTerrain::natural`) the drawn terrain there
     /// where it lies lower (`road_view::drawn_surface`: coarse pieces are drawn up to their
@@ -726,6 +733,7 @@ fn stream(
             (key.1 as f64 * CHUNK - o[1]) as f32,
         );
         let preset = crate::quality::current();
+        let town = st.town_look();
         for (group, m, nt) in list {
             if group > 1 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
                 continue;
@@ -781,7 +789,7 @@ fn stream(
                 ));
                 // (the same visibility range as the chunk's own mesh: else far trees past
                 // their range showed as yellow)
-                style_chunk_entity(&mut e, group, preset);
+                style_chunk_entity(&mut e, group, preset, town);
                 e.insert(bevy::light::NotShadowCaster);
                 ents.push(e.id());
             }
@@ -794,7 +802,7 @@ fn stream(
                 Visibility::Hidden,
                 ChunkGroup(group),
             ));
-            style_chunk_entity(&mut e, group, preset);
+            style_chunk_entity(&mut e, group, preset, town);
             ents.push(e.id());
             event(0, 1);
             event(1, nt as u64);
@@ -911,9 +919,15 @@ pub fn merge_groups(list: Vec<(u8, Mesh, usize)>) -> Vec<(u8, Mesh, usize)> {
 }
 
 /// Visibility range and shadow casting of a chunk entity of draw group `group` under
-/// `preset`.
-pub fn style_chunk_entity(e: &mut EntityCommands, group: u8, preset: crate::quality::Preset) {
-    match preset.range(group) {
+/// `preset`, in a scene drawn with the town work's look (`town`, `scene::town_look`) or
+/// without it.
+pub fn style_chunk_entity(
+    e: &mut EntityCommands,
+    group: u8,
+    preset: crate::quality::Preset,
+    town: bool,
+) {
+    match preset.range(group, town) {
         Some(r) => {
             // Measured from the chunk's corner: allow for the chunk's diagonal.
             e.insert(bevy::camera::visibility::VisibilityRange {

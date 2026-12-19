@@ -2764,14 +2764,16 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   420 m, 32 m beyond, each piece as coarse as its bound (0.5 m in road pieces, 1.5 m
   elsewhere) lets it ("Terrain resolution" below), no terrain triangles whose corners lie
   1 m or more inside a formation or paving, no skirts on piece edges inside a chunk whose
-  neighbour is no coarser; junction surfaces every sixth raster node (3 m; every
-  third, 1.5 m, in a 3 m block a retaining wall's cut reaches); the road
+  neighbour is no coarser; junction surfaces every third raster node (1.5 m; with the
+  town work's look, `scene::town_look`, every sixth, 3 m, and every third in a 3 m block a
+  retaining wall's cut reaches); the road
   ribbon over two samples where the cross-section, the surface and the level do not
   change; 3-sided trunks and 2-ring crowns; windows without shutters; flat wall tops; the
   far field's 64 m cells only within 3 km and 1 km cells beyond; the load radius 400 m and
-  explicit ranges (trees 200 m, buildings and walls 200 m, props 80 m, the rest 350 m). At `low` the
-  worst view (`low_quality_budget`, the 23 k of the far field and the car included) is
-  317 k in Cefalù on the released scenes and 343 k in Cefalù's old town with its streets
+  explicit ranges (trees 200 m, buildings and walls 350 m, 200 m with the town work's
+  look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
+  23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
+  (`scenes-3`) and 343 k in Cefalù's old town with its streets and the town work's look
   (full bake of 2026-12-17); the open road 150-250 k.
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
@@ -2835,10 +2837,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   its own thread) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
   draws and the 360 k limit, and prints every kilometre over the 300 k target: only
-  Cefalù at km 26-27, by 42-46 k. Cefalù's streets (full bake of 2026-12-17) took the
-  worst view to 429 k; `low`'s junction paving on a 3 m grid instead of 1.5 m and its
-  buildings and walls drawn to 200 m instead of 350 m brought it to 343 k (317 k on the
-  released scenes). Not done: indexed
+  Cefalù at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
+  took the worst view to 429-441 k; the town work's `low` (`scene::town_look`: junction
+  paving on a 3 m grid instead of 1.5 m, buildings and walls drawn to 200 m instead of
+  350 m) brought it to 343 k. It is held back from the released scenes, which are drawn
+  as before, until the town ships in a scene pack. Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that
   needed them).
@@ -4304,7 +4307,7 @@ position, so the result does not depend on the order chunks are built in.
   vehicles whose centre lies in the chunk, transformed, to two layers that are their own
   draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
   range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is two boxes (body
-  and cabin, 24 triangles) in the buildings' group instead, drawn to that group's 200 m:
+  and cabin, 24 triangles) in the buildings' group instead, drawn to that group's range:
   no draw call of its own, and the low budget keeps its margin.
 - *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
   its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the

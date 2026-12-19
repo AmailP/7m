@@ -189,6 +189,11 @@ Points that hold the design together:
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign).
+  One exception, for a while: the drawing that came with Cefalù's town (`low`'s ranges
+  and paving grid, wall feet, stone monuments) is held back from the released scene pack
+  until the town ships in one, by a switch on the scene's name (`scene::town_look`; today
+  `cefalu-town` only), since nothing in the files tells the two kinds apart. The next
+  pack's `tusa-cefalu` must be added to it.
 
 ## 4. One frame
 

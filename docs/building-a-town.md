@@ -138,7 +138,9 @@ changed.
   monument (`scenery_view::is_monument`; the baker's stone colours shared as
   `format::STONE_WALLS`): whole, in its stone, with a row of narrow openings high up on
   each wall. On the whole route that is only Cefalù's cathedral and three other tall stone
-  buildings of its old town; Castel di Tusa has none. Still wrong: the porch's three arches,
+  buildings of its old town; Castel di Tusa has none. (Only in scenes drawn with the town
+  work's look, `scene::town_look`: the released scene pack is drawn as before until the
+  town ships in one.) Still wrong: the porch's three arches,
   the towers' tops (arched openings, battlements, small spires), the statues on the
   railing, the cloister and the bishop's palace.
 - Round 7: the towers' tops. A keep 25 m or taller is drawn as a bell tower

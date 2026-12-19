@@ -1098,7 +1098,7 @@ fn low_drive(
             };
             for k in keys {
                 for &(g, n, r) in &cache[&k] {
-                    if let Some(range) = preset.range(g) {
+                    if let Some(range) = preset.range(g, crate::scene::town_look(&road.scene)) {
                         let c = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
                         if (c[0] - cam[0]).hypot(c[1] - cam[1]) > (range + 240.0) as f64 {
                             continue;
@@ -1137,12 +1137,14 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
-/// 360 k). With `low`'s 3 m junction grid and 200 m buildings: the released pack of scenes-2
-/// 317 k at worst, in Cefalù (s 27 028 towards Tusa); the full bake of 2026-12-17 with
-/// Cefalù's streets 343 k, in its old town (s 3 140 towards Cefalù: road 0 is numbered from
-/// Cefalù's end in that bake). The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not
-/// asserted: every kilometre over it is printed with its margin (in that bake Cefalù at
-/// km 3-4 and Castel di Tusa at km 26-27). The bench's drive (`BENCH_DRIVE`) is
+/// 360 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
+/// The released pack (`scenes-3`), drawn as before the town work: 350.0 k at worst, in
+/// Cefalù (s 27 026 towards Tusa), margin 10 k; over the target at km 26-27 and by 2 k at
+/// km 3. With the town work's `low` (3 m junction grid, buildings to 200 m), the full bake
+/// of 2026-12-17 with Cefalù's streets: 343 k, in its old town (s 3 140 towards Cefalù:
+/// road 0 is numbered from Cefalù's end in that bake); without it 441 k, over the limit.
+/// The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre
+/// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
 /// low_quality_budget -- --nocapture` prints the worst of every kilometre.
 #[test]
@@ -1816,7 +1818,13 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                 let columns = |sink: &dyn Fn(f64, f64) -> f64| {
                     let mut wt =
                         Tiles::chunk([kx - 64.0, kx + CHUNK + 64.0, kz - 64.0, kz + CHUNK + 64.0]);
-                    crate::scenery_view::wall_mesh(&mut wt, t, w, sink);
+                    crate::scenery_view::wall_mesh(
+                        &mut wt,
+                        t,
+                        w,
+                        sink,
+                        crate::scene::town_look(&road.scene),
+                    );
                     let mut lowest: HashMap<(i64, i64), (f64, f64)> = HashMap::new();
                     for (_, m) in wt.into_layers() {
                         for v in m.pos {
@@ -1925,7 +1933,16 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     continue;
                 }
                 let mut b1 = MeshBuilder::new();
-                crate::scenery_view::building_mesh(&mut b1, b, 0, None, t, &below, false);
+                // (a shelter: no monument)
+                crate::scenery_view::building_mesh(
+                    &mut b1,
+                    b,
+                    0,
+                    None,
+                    t,
+                    &below,
+                    crate::scenery_view::Monuments::Off,
+                );
                 for p in m7_scene::bake::features::shelter_posts(b) {
                     if !in_chunk(p[0], p[1]) {
                         continue;

@@ -2,22 +2,19 @@
 
 ## Unreleased
 
-- Graphics quality `low`, on every scene, the released scene pack (`scenes-3`) too:
-  junction and square paving drawn on a 3 m grid (was 1.5 m; still 1.5 m where a
-  retaining wall's cut reaches) and buildings, walls and the parked cars' boxes drawn to
-  200 m (was 350 m), so Cefalù's paved old town and its houses stay within the `low`
-  triangle budget. On `scenes-3` the worst `low` view along the coast road falls from
-  350 k to 318 k triangles (Cefalù), and houses 200-350 m away are no longer drawn: seen
-  from the main road at Castel di Tusa, the houses on its headland are gone at `low`. What the wheels
-  feel does not change. Wall feet on `low` reach down to the lowest drawn ground under
-  both faces and the ends (in a bake with Cefalù's town a wall face stood 0.38 m over the
-  drawn ground); on `scenes-3` this lowers the foot of a third to a half of the wall
-  pieces, by up to 1.4 m, under the ground.
-- Tall stone buildings (10 m or more to the eaves, in the baker's bare-stone colours) are
-  drawn as monuments: one block in its stone, without a house's windows and door, a row of
-  narrow openings high up. On every scene, the released ones too: in `scenes-3` five
-  buildings on `tusa-cefalu`, four of them in Cefalù (a row of seven coloured town houses
-  becomes one plain stone block), and three on `busa`.
+- The Cefalù town work draws differently, for now only in its region bake (`7m --scene
+  cefalu-town`); the coast road gets this with the town in the next scene pack, and the
+  released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
+  quality preset. On `low`: junction and square paving on a 3 m grid (1.5 m where a
+  retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
+  200 m (350 m before), so Cefalù's paved old town and its houses stay within the `low`
+  triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along
+  the coast road is 343 k triangles, Cefalù's old town); and a wall's foot reaches down to
+  the lowest drawn ground under both faces and the ends (in that bake a wall face stood
+  0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
+  eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic
+  buildings) are drawn as monuments: one block in its stone, without a house's windows and
+  door, a row of narrow openings high up. What the wheels feel does not change.
 - Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
   save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
   reads the scene again whenever the baker replaces it, rebuilding the world round the car,
