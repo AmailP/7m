@@ -2909,8 +2909,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   `quality::Preset::painted_sky`) in place of the real one, which costs every pixel a
   16-bit high dynamic range target and its tone mapping, the atmosphere's sky and aerial
   perspective with their tables computed on the GPU, its environment light, the exposure
-  meter's histogram and the glow's chain of passes. What is left is flat colour (below) and
-  linear fog, in an 8-bit target without tone mapping, with no multisampling and the view at most 1280x720; the car stands on a
+  meter's histogram and the glow's chain of passes. What is left is flat colour
+  (below) and linear fog, in an 8-bit target without tone mapping, with no multisampling
+  and the view at most 1280x720; the car stands on a
   blended patch (`car_view::ContactBlob`, two rings of 4 vertices, one draw). The
   minimap's camera drops its real-sky exposure with it. Switching happens at run time
   (`world::switch_sky`, `world::set_sky`): the drawer and the governor change between
@@ -2957,12 +2958,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   0.4 ms, half the resolution almost nothing: with all of them off the processor is the
   limit again (main thread 9 ms). The owner's decision (2026-12-19): `low` on the
   desktop is the painted sky, no tone mapping or debanding, and flat lighting
-  (`world::flat_light`: every lit opaque material drawn unlit in its own colour; glass,
-  smoke and marks, which take their tint from the light, stay lit; no brightness factor:
+  (`world::flat_light`: every lit opaque material drawn unlit in its own colour; the
+  see-through ones (glass, smoke, prints, a translucent body), which take their tint from
+  the light, stay lit; no brightness factor:
   the flat colours sit well against the painted sky in the pictures). The web and iPad
   builds keep their lit painted sky (they never draw the real sky, so `flat_light` does
   not run there). Released: 17.6 fps, p50 55.0 ms, 67 % of real time; with these three
-  off: 95.3 fps, p50 9.5 ms, p95 16.8 ms, 1 % low 27.0 fps. A later idea, not measured: a
+  off in the experiment build: 95.3 fps, p50 9.5 ms, p95 16.8 ms, 1 % low 27.0 fps. A later idea, not measured: a
   lit look at near the flat cost by baking the painted sun's term into the vertex colours
   of the static geometry (it is fixed under the painted sky), with only the car lit live.
 - **Budgets.** `low` is meant for a low-end Windows office PC (an Intel processor about ten

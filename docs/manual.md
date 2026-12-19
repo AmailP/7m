@@ -1749,11 +1749,12 @@ the window as before.
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited
 by the work done for every pixel (on an Intel HD Graphics 630 the game as released drew 18
-frames a second on `low`, and about 95 with this). It draws the painted sky of the web and
+frames a second on `low`, and about 95 in a test build with these savings). It draws the painted sky of the web and
 iPad versions and a distant haze in place of the real day's sky, with its atmosphere,
 light that adapts to the brightness, glow and tone mapping, and it draws every solid
 surface in its own colour, without light and shade: a wall facing the sun and one in its
-shade look alike. Glass, smoke and skid marks keep their light. There is no time of day on
+shade look alike. Glass, smoke and tyre prints in loose ground keep their light; a see-through car body
+too. There is no time of day on
 `low`: it is always a bright day, and the drawer's **Time of day** row and `--time` only
 take effect on the other presets. A soft shade lies on the ground under the car, so it
 stands on the road. Picking `medium` or `high` brings the real sky and the light back at

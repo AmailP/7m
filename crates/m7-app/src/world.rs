@@ -41,7 +41,9 @@ impl Plugin for WorldPlugin {
         )
         .add_systems(Update, follow_sky.after(crate::Stage::Camera))
         .init_resource::<FlatLight>()
-        .add_systems(Update, (switch_sky, flat_light).after(crate::Stage::Hud));
+        .add_systems(Update, switch_sky.after(crate::Stage::Hud))
+        // (after Update, so a material added this frame is drawn flat from its first frame)
+        .add_systems(PostUpdate, flat_light);
     }
 }
 
@@ -238,66 +240,56 @@ pub(crate) struct FlatLight {
 
 /// Flat lighting on `low` where the build also draws the real sky (`sky::supported`; the
 /// web and iPad builds keep their lit painted sky): every lit opaque standard material is
-/// drawn unlit, in its own colour, from the moment `low` is chosen, new ones as they are added,
-/// and lit again when another preset is chosen. On the owner's HD 630 the lit path cost
+/// drawn unlit, in its own colour (`set_flat`), and lit again when another preset is chosen. On the owner's HD 630 the lit path cost
 /// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on the
 /// HD 630").
-fn flat_light(
-    mut st: ResMut<FlatLight>,
-    mut events: MessageReader<AssetEvent<StandardMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+fn flat_light(mut st: ResMut<FlatLight>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let flat = crate::sky::supported() && !crate::sky::enabled();
-    let added: Vec<AssetId<StandardMaterial>> = events
-        .read()
-        .filter_map(|e| match e {
-            AssetEvent::Added { id } => Some(*id),
-            _ => None,
-        })
-        .collect();
-    set_flat(flat, &mut st, &mut materials, added);
+    set_flat(flat, &mut st, &mut materials);
 }
 
-/// `flat_light` for a given mode: switch on or off, or flatten the materials just added.
-pub(crate) fn set_flat(
-    flat: bool,
-    st: &mut FlatLight,
-    materials: &mut Assets<StandardMaterial>,
-    added: Vec<AssetId<StandardMaterial>>,
-) {
-    if flat != st.on {
-        st.on = flat;
-        if flat {
-            let ids: Vec<_> = materials.ids().collect();
-            make_flat(st, materials, ids);
-        } else {
-            for id in std::mem::take(&mut st.made) {
-                if let Some(mut m) = materials.get_mut(id) {
-                    m.unlit = false;
-                }
+/// Whether flat lighting draws a material unlit: opaque ones only (see-through materials,
+/// glass and smoke, take their tint from the light, and a flat windscreen was a pale sheet
+/// over the cockpit's view).
+fn flattens(m: &StandardMaterial) -> bool {
+    matches!(m.alpha_mode, AlphaMode::Opaque | AlphaMode::Mask(_))
+}
+
+/// `flat_light` for a given mode, every frame (a few hundred materials: a look at each,
+/// a write only where one changes). While flat: every lit opaque material is made unlit and
+/// remembered, new ones included, and one of those that has since turned see-through (the
+/// car's body in its translucent mode) is lit again. Otherwise every remembered one is lit
+/// again. Materials their owner made unlit stay as they are.
+pub(crate) fn set_flat(flat: bool, st: &mut FlatLight, materials: &mut Assets<StandardMaterial>) {
+    st.on = flat;
+    if !flat {
+        for id in std::mem::take(&mut st.made) {
+            if let Some(mut m) = materials.get_mut(id) {
+                m.unlit = false;
             }
         }
-    } else if flat {
-        make_flat(st, materials, added);
+        return;
     }
-}
-
-fn make_flat(
-    st: &mut FlatLight,
-    materials: &mut Assets<StandardMaterial>,
-    ids: Vec<AssetId<StandardMaterial>>,
-) {
-    for id in ids {
-        // (see-through materials stay lit: glass, smoke and marks get their tint from the
-        // light, and a flat windscreen was a pale sheet over the cockpit's view)
-        let opaque = |m: &StandardMaterial| {
-            matches!(m.alpha_mode, AlphaMode::Opaque | AlphaMode::Mask(_))
-        };
-        if materials.get(id).is_some_and(|m| !m.unlit && opaque(m)) {
-            if let Some(mut m) = materials.get_mut(id) {
-                m.unlit = true;
-                st.made.insert(id);
-            }
+    st.made.retain(|id| materials.get(*id).is_some());
+    let mut to_flat = Vec::new();
+    let mut to_lit = Vec::new();
+    for (id, m) in materials.iter() {
+        if !m.unlit && flattens(m) {
+            to_flat.push(id);
+        } else if m.unlit && !flattens(m) && st.made.contains(&id) {
+            to_lit.push(id);
+        }
+    }
+    for id in to_flat {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.unlit = true;
+            st.made.insert(id);
+        }
+    }
+    for id in to_lit {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.unlit = false;
+            st.made.remove(&id);
         }
     }
 }
@@ -1858,6 +1850,7 @@ mod tests {
     fn low_draws_opaque_materials_flat_and_gives_their_light_back() {
         let mut mats = Assets::<StandardMaterial>::default();
         let lit = mats.add(StandardMaterial::default()).id();
+        let body = mats.add(StandardMaterial::default()).id();
         let glass = mats
             .add(StandardMaterial {
                 alpha_mode: AlphaMode::Blend,
@@ -1871,15 +1864,23 @@ mod tests {
             })
             .id();
         let mut st = FlatLight::default();
-        set_flat(true, &mut st, &mut mats, vec![]);
+        set_flat(true, &mut st, &mut mats);
         let later = mats.add(StandardMaterial::default()).id();
-        set_flat(true, &mut st, &mut mats, vec![later]);
+        // (the car's body turned see-through while flat)
+        mats.get_mut(body).unwrap().alpha_mode = AlphaMode::Blend;
+        set_flat(true, &mut st, &mut mats);
         let u = |m: &Assets<StandardMaterial>, id| m.get(id).unwrap().unlit;
         assert!(u(&mats, lit) && u(&mats, later) && u(&mats, unlit));
-        assert!(!u(&mats, glass));
-        set_flat(false, &mut st, &mut mats, vec![]);
-        assert!(!u(&mats, lit) && !u(&mats, later) && !u(&mats, glass));
+        assert!(!u(&mats, glass) && !u(&mats, body));
+        // (and solid again)
+        mats.get_mut(body).unwrap().alpha_mode = AlphaMode::Opaque;
+        mats.remove(later);
+        set_flat(true, &mut st, &mut mats);
+        assert!(u(&mats, body));
+        set_flat(false, &mut st, &mut mats);
+        assert!(!u(&mats, lit) && !u(&mats, body) && !u(&mats, glass));
         assert!(u(&mats, unlit));
+        assert!(st.made.is_empty());
     }
 
     /// `low` draws the painted sky (`quality::Preset::painted_sky`): `set_sky` takes the
