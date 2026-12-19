@@ -71,12 +71,12 @@ makes the result from the real source data; the player drives it.
    player drives is what everyone would get. Cost: a service to run, agent runs to pay
    for, and "only the changed scene sections" waits for the Italy plan's stages 2 and 3; until
    then a request returns its place baked alone.
-2. **Hand tools whose result the game builds itself** (this note's first draft). The
-   player draws paving, walls and trees and the game lays them over the scene with no
-   bake. Not taken: it takes the baker apart to share its builders, and a live paving
-   differs from the baked one where it meets a road. What stays of it, by the owner's
-   word: drawing by hand, as sketches and hints for the agent to build from (section
-   4), not as finished pieces.
+2. **Sketches the agent builds from.** The player draws on the ground in the editor:
+   an outline for paving, a line for a wall, points for trees, each with a few words.
+   The drawing is a hint. The agent reads it with the notes, checks it against the
+   source data, and builds the real thing through the baker, so what the player drives
+   is always the baked result. The editor only shows the sketch as lines over the
+   scene. This is part of the chosen approach (section 4, "A sketch").
 3. **The baker and its inputs go to players.** Gigabytes per scene, and sources whose
    licences do not all allow passing them on. Ruled out.
 
@@ -128,7 +128,7 @@ plan's own work, and this plan is one more reason for its stages 2 and 3.
 the player's notes shown as pins at their ground points, with their pictures; the
 sketch tools (outline, line, points, each with its words); notes and sketches picked
 into a request; the request's state, the agent's report and its before and after
-pictures; "Fetch and drive it", which starts the game on the variant at the first pin;
+pictures; the result live on screen (next item); "Fetch and drive it", which starts the game on the variant at the first pin;
 "Ask to merge". No car and no physics in it. *Why a library:* the editor must draw a
 scene exactly as the game does; it is the first step of finding 3. The game's web build
 keeps compiling with the editor's panels, so a browser edition is a packaging step.
@@ -136,6 +136,22 @@ keeps compiling with the editor's panels, so a browser edition is a packaging st
 the game gets too as the flyby), `notes.rs` (reading sets back). *Cost:* medium. No new
 dependency for the viewer; talking to the service needs an HTTP client on the desktop,
 to be named with its reason when that stage comes.
+
+**The result, live on screen** (`m7-app` `scene_watch.rs`, `m7-edit`). *What:* while a
+request is in work the editor stays on the scene and shows what the agent is doing in
+plain words (reading, changing, baking, rendering). Each bake the agent finishes for
+the request arrives in the open editor and replaces what is drawn, with no restart: the
+changed sections are fetched and the world is rebuilt round the camera, as
+`--watch-scene` does today for a place baked alone. A switch shows before and after
+from the same spot. The game does the same when it is running on that variant, so the
+player can sit in the car and see the square get its paving. *Why:* the owner's word:
+the user sees the results of an edit request live. *Touches:* `scene_watch.rs` (it
+watches a file today; it gains a second source, the request's results), `scene.rs`,
+`Sim::reload_scene`, the editor's camera in place of the car. *Cost:* small on one
+machine, where the agent's bake lands in a folder the editor watches (stage 3); with
+the service the results come over the network (stage 6). A bake takes 9 to 15 s for a
+place today, so "live" means seconds after each of the agent's rounds, not while it
+types.
 
 **The agent's bench** (new: a runbook and tools, in the repository). *What:* the method
 of `docs/building-a-town.md` as a procedure an agent follows for one request, and the
@@ -175,10 +191,10 @@ request's path), `docs/building-a-town.md`, README pictures.
 | --- | --- | --- | --- | --- |
 | 1 | The flyby: a free camera in the game, "put the car here"; notes also saved as JSON | a look round any scene from the air | pictures; self-test lines unchanged; frame rate | 1 week |
 | 2 | The library, and `7m-edit` as a viewer: scenes, the player's notes as pins, sketches drawn on the ground, a request saved as a folder | sees every note where it was made, sketches what is meant; a request to send by hand (a GitHub issue) | same self-test lines from the thin `7m`; packages run what they contain | 2 weeks |
-| 3 | The agent's bench, run by the project by hand: a request in, a change set, the place baked alone, pictures and a report out | an answer to a request, as files; the owner's own notes go through the same bench | one of the owner's note sets taken through; the check refuses a change set that leaves its area | 2 to 3 weeks |
+| 3 | The agent's bench, run by the project by hand: a request in, a change set, the place baked alone, pictures and a report out; on one machine the editor shows each bake as it lands | an answer to a request, as files; the owner's own notes go through the same bench, with the result live in the editor | one of the owner's note sets taken through; the check refuses a change set that leaves its area | 2 to 3 weeks |
 | 4 | Variants: the scene list as data, a place baked alone driven from the player's folder, "Fetch and drive it" | drives the answer to their request | released scenes load as before; records kept apart | 1 to 2 weeks |
 | 5 | Merging: "Ask to merge", a change set as a pull request, contributors credited | their work in everyone's game with the next scene pack | a request taken through to a pack once | 1 week |
-| 6 | The service: sending from the editor, agents the project operates, state and pictures in the editor | asks from the app and gets a drivable answer with no one's hands in between | its own note; costs stated first | open |
+| 6 | The service: sending from the editor, agents the project operates, state, pictures and each bake live in the editor | asks from the app, watches the answer appear, drives it, with no one's hands in between | its own note; costs stated first | open |
 | 7 | A player's own agent over MCP | works requests on their own tokens | the same check as any change set | open |
 | 8 | Only the changed scene sections: variants as index plus sections | small downloads, the whole scene with the change in it | with the Italy plan's stages 2 and 3 | theirs |
 
@@ -198,7 +214,8 @@ file that scene pack 4 (Cefalù's town) is changing, so it is timed with that wo
    agent to build from, not finished pieces. An agent the project operates adds
    details or fixes issues; or the player's own agent on their own tokens, set up over
    MCP.
-5. **The result:** the player's own baked scene, only the changed scene sections, to drive.
+5. **The result:** the player's own baked scene, only the changed scene sections, to
+   drive; and seen live on screen as the request is worked.
 6. **Merging:** the player asks, or the project decides.
 7. **The licence** is clear from the beginning: contributions are for everyone to use.
 8. **The word** is scene: the scene editor.
