@@ -574,9 +574,10 @@ pub const BUDGET_TRIS_TARGET: u64 = 300_000;
 /// Triangles (main + shadow, max), the limit: 360 k, the owner's decision of 2026-12-16, a
 /// run over it fails. About 4 % headroom over the worst view on the whole route with the
 /// tight off-road ground bounds (`road_view::LOW_ROAD_BOUND`, `LOW_BOUND`) and dry land kept
-/// over the sea: about 345.5 k at s 27 028 towards Tusa, in Cefalù, counted as the bench
-/// counts (`low_quality_budget`). Main draws about 301 k at that view, and about 312 k at
-/// its worst anywhere (Cefalù's streets, junction paving and buildings).
+/// over the sea: about 345.5 k at s 27 028 driving towards Cefalù, at Castel di Tusa,
+/// counted as the bench counts (`low_quality_budget`). Main draws about 301 k at that
+/// view, and about 312 k at its worst anywhere (Castel di Tusa's streets, junction paving
+/// and buildings).
 pub const BUDGET_TRIS_LIMIT: u64 = 360_000;
 pub const BUDGET_DRAWS: u64 = 150;
 pub const BUDGET_CPU_MS: f64 = 6.0;

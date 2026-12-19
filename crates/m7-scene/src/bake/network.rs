@@ -36,6 +36,76 @@ pub fn is_street(w: &Way) -> bool {
         && !matches!(w.tag("motor_vehicle"), Some("no") | Some("private"))
 }
 
+/// One-way streets whose only way in is a passage through a building
+/// (`tunnel=building_passage`, which is not built, `is_street`), by way id: with the
+/// passage left out, their only way in would be against their one-way, from their far
+/// end, so they are not made driven streets (drawn as the ground between the houses). A
+/// street split in several ways is followed: a one-way piece entered only from a piece
+/// already left out is left out too. A way in is any other street or road (`is_street`,
+/// `is_link_class`) touching the piece's entry node (its first point, its last for
+/// `oneway=-1`). Cefalù's Via Pierre (OSM 759596217, 2 m wide, entered through a house at
+/// 3 m headroom): built as a dead end from its far end it was 24% steep with a right-angle
+/// bend barely wider than a car, and the street drive could not get through it either
+/// way. (The owner's default, awaiting their word; their other options: its corner's real
+/// splay measured from the lidar, or the passage built through the house.)
+pub fn behind_passages(ways: &[Way]) -> std::collections::HashSet<u64> {
+    let entry = |w: &Way| -> Option<(i64, i64)> {
+        match w.tag("oneway") {
+            Some("yes") | Some("1") | Some("true") => w.pts.first().map(|p| key(*p)),
+            Some("-1") => w.pts.last().map(|p| key(*p)),
+            _ => None,
+        }
+    };
+    let passage = |o: &Way| o.tag("tunnel") == Some("building_passage") && is_street_but_passage(o);
+    let road = |o: &Way| is_street(o) || o.tag("highway").is_some_and(is_link_class);
+    // (the one-way streets and their entry nodes, then the ways touching each such node,
+    // found once: the loop below looks only at those)
+    let cands: Vec<(&Way, (i64, i64))> = ways
+        .iter()
+        .filter(|w| is_street(w))
+        .filter_map(|w| entry(w).map(|n| (w, n)))
+        .collect();
+    let mut touching: std::collections::HashMap<(i64, i64), Vec<&Way>> =
+        cands.iter().map(|c| (c.1, Vec::new())).collect();
+    for o in ways {
+        let mut seen = std::collections::HashSet::new();
+        for p in &o.pts {
+            let k = key(*p);
+            if seen.insert(k) {
+                if let Some(v) = touching.get_mut(&k) {
+                    v.push(o);
+                }
+            }
+        }
+    }
+    let mut out = std::collections::HashSet::new();
+    loop {
+        let mut grew = false;
+        for &(w, n) in &cands {
+            if out.contains(&w.id) {
+                continue;
+            }
+            let near = || touching[&n].iter().copied().filter(|o| o.id != w.id);
+            let fed = near().any(|o| passage(o) || out.contains(&o.id));
+            let other = near().any(|o| road(o) && !out.contains(&o.id));
+            if fed && !other {
+                out.insert(w.id);
+                grew = true;
+            }
+        }
+        if !grew {
+            return out;
+        }
+    }
+}
+
+/// `is_street` apart from the passage through a building.
+fn is_street_but_passage(w: &Way) -> bool {
+    let mut tags = w.tags.clone();
+    tags.retain(|t| t.0 != "tunnel");
+    is_street(&Way { id: w.id, tags, pts: Vec::new() })
+}
+
 /// A drivable area's outline: the `landuse=residential` polygons coming within `radius` of
 /// a place, grown by `grow`.
 pub struct AreaShape {
@@ -671,16 +741,17 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
     let in_area = |p: P2| areas.iter().any(|a| a.contains(p));
     // Streets inside an area, then streets sharing a node with those (leaving the area).
     let mut street_way = vec![false; ways.len()];
+    let behind = behind_passages(ways);
     if !areas.is_empty() {
         let mut keys = std::collections::HashSet::new();
         for (i, w) in ways.iter().enumerate() {
-            if is_street(w) && w.pts.iter().any(|p| in_area(*p)) {
+            if is_street(w) && !behind.contains(&w.id) && w.pts.iter().any(|p| in_area(*p)) {
                 street_way[i] = true;
                 keys.extend(w.pts.iter().map(|p| key(*p)));
             }
         }
         for (i, w) in ways.iter().enumerate() {
-            if !street_way[i] && is_street(w) && w.pts.iter().any(|p| keys.contains(&key(*p))) {
+            if !street_way[i] && is_street(w) && !behind.contains(&w.id) && w.pts.iter().any(|p| keys.contains(&key(*p))) {
                 street_way[i] = true;
             }
         }
@@ -1107,5 +1178,35 @@ mod tests {
         assert!(is_street(&way(1, &lane, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(!is_street(&way(2, &passage, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(is_street(&way(3, &[("highway", "residential"), ("tunnel", "yes")], &[[0.0, 0.0], [10.0, 0.0]])));
+    }
+
+    /// A one-way street entered only through a passage through a building is not driven,
+    /// nor its continuation; with another street or road at its entry, or two-way, it is.
+    #[test]
+    fn a_one_way_street_behind_a_passage_is_not_driven() {
+        let one = [("highway", "residential"), ("oneway", "yes")];
+        let back = [("highway", "residential"), ("oneway", "-1")];
+        let two = [("highway", "residential")];
+        let tert = [("highway", "tertiary")];
+        let passage = [("highway", "residential"), ("oneway", "yes"), ("tunnel", "building_passage")];
+        let p = |id, pts: &[[f64; 2]]| way(id, &passage, pts);
+        // passage 1 -> one-way 2 -> one-way 3 (split street): both left out
+        let ways = vec![p(1, &[[0.0, 0.0], [10.0, 0.0]]), way(2, &one, &[[10.0, 0.0], [40.0, 0.0]]), way(3, &one, &[[40.0, 0.0], [60.0, 9.0]])];
+        let b = behind_passages(&ways);
+        assert!(b.contains(&2) && b.contains(&3) && !b.contains(&1), "{b:?}");
+        // a two-way street at the entry: driven
+        let mut w2 = ways.clone();
+        w2.push(way(4, &two, &[[10.0, 0.0], [10.0, 30.0]]));
+        assert!(behind_passages(&w2).is_empty());
+        // a tertiary road at the entry: driven
+        let mut w3 = ways.clone();
+        w3.push(way(5, &tert, &[[10.0, -30.0], [10.0, 0.0], [10.0, 30.0]]));
+        assert!(behind_passages(&w3).is_empty());
+        // oneway=-1 drawn the other way: its entry is its last point
+        let w4 = vec![p(1, &[[0.0, 0.0], [10.0, 0.0]]), way(6, &back, &[[40.0, 0.0], [10.0, 0.0]])];
+        assert!(behind_passages(&w4).contains(&6));
+        // a two-way street behind a passage: driven
+        let w5 = vec![p(1, &[[0.0, 0.0], [10.0, 0.0]]), way(7, &two, &[[10.0, 0.0], [40.0, 0.0]])];
+        assert!(behind_passages(&w5).is_empty());
     }
 }
