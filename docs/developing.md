@@ -133,6 +133,29 @@ The world scene (in the making: design in
 - `cargo run --release -p m7-scene --example s2_table` prints a checksum of 10,000 cells;
   built with `--target wasm32-unknown-unknown`, `node tools/s2-table.mjs
   target/wasm32-unknown-unknown/release/examples/s2_table.wasm` prints the browser's.
+
+### The world scene's globe
+
+A preview of the globe the world scene will open
+(`docs/superpowers/specs/2026-12-19-world-globe-design.md`): the earth as a sphere, the
+grid of the world's objects (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
+colour where they are in the cloud and in another where they are on this machine's disk.
+
+- `7m --globe` opens it over the game, which holds still under it; `7m --globe
+  45.885,10.842,12` puts the camera over a latitude and longitude at a height in
+  kilometres (1.5 to 25,000). Drag turns the earth, the wheel zooms, the arrow keys and
+  Page Up / Page Down do the same, Esc closes it. The line at the bottom says what is
+  under the pointer. With `--screenshot` it is rendered offscreen like any other view.
+- The tiles in the cloud are a stand-in for now: the cells the Busa's lidar window
+  touches. The tiles on disk are the files in `f1/13/` of `M7_WORLD` (when it is a
+  folder) or of `scenes/world` in the user data folder, named `<token>.<checksum>.m7t`;
+  empty files with such names are enough to try the second colour.
+- The earth's land and water are compiled in from `crates/m7-scene/globe/earth.m7globe`
+  (1.5 MB), made from Natural Earth's 1:50 million land and lakes (public domain):
+  `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and
+  `cargo run --release -p m7-scene --example globe_pack` writes the file again and prints
+  what it read and made. The same inputs give the same bytes.
+- Without `--globe` nothing of it is made.
   They must be equal (`s2frame::tests::same_numbers_everywhere` holds the native one).
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
@@ -222,6 +245,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
+| `--globe [LAT,LON,KM]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |

@@ -3,7 +3,10 @@
 # (see docs/real-roads.md, "Getting the scene data"). Every file is listed, with its size, sha256,
 # source and licence, in tools/data-manifest.txt.
 #
-#   tools/fetch-data.sh [options] tusa-cefalu|busa|all
+#   tools/fetch-data.sh [options] tusa-cefalu|busa|all|globe
+#
+# globe: not a scene, the two Natural Earth files the world scene's globe is packed from
+# (docs/developing.md, "The world scene's globe"); `all` is the scenes only.
 #
 #   --dry-run              list what would be fetched and the total size; no network
 #   --check                verify what is on disk (size and sha256); no network
@@ -53,10 +56,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 case "$scene" in
-    tusa-cefalu|busa) scenes="$scene" ;;
+    tusa-cefalu|busa|globe) scenes="$scene" ;;
     all) scenes="tusa-cefalu busa" ;;
-    "") echo "fetch-data: which scene? tusa-cefalu, busa or all" >&2; usage ;;
-    *) die "unknown scene '$scene' (known: tusa-cefalu, busa, all)" ;;
+    "") echo "fetch-data: which scene? tusa-cefalu, busa or all (or globe)" >&2; usage ;;
+    *) die "unknown scene '$scene' (known: tusa-cefalu, busa, all, globe)" ;;
 esac
 [ -f "$manifest" ] || die "$manifest is missing"
 
@@ -83,6 +86,7 @@ matches() {
 for s in $scenes; do
     case "$s" in
         busa) in_git="window.json osm_water.json osm.overpassql osm_extra.overpassql" ;;
+        globe) in_git="" ;;
         *) in_git="window.json osm.json" ;;
     esac
     for f in $in_git; do
@@ -163,6 +167,15 @@ EOF
 }
 
 bake_help() {
+    if [ "$scenes" = globe ]; then
+        cat <<EOF
+
+Then pack the globe's file (from the repository root):
+  cargo run --release -p m7-scene --example globe_pack     # -> crates/m7-scene/globe/earth.m7globe
+The same inputs give the same bytes (docs/developing.md, "The world scene's globe").
+EOF
+        return
+    fi
     cat <<EOF
 
 Then bake (from the repository root; output goes to assets/scenes/, where the game looks):

@@ -82,6 +82,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod globe;
 mod ground_look;
 mod help;
 mod hud;
@@ -888,6 +889,15 @@ fn run(args: Vec<String>) {
     // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
+    }
+    // `--globe [LAT,LON,KM]`: the world scene's globe, open over the game from the start
+    // (a preview until the world scene opens it itself). Without the option nothing of
+    // it is made.
+    if args.iter().any(|a| a == "--globe") {
+        let view = arg_value(&args, "--globe")
+            .and_then(|v| globe::View::parse(&v).ok())
+            .unwrap_or(globe::View::START);
+        app.add_plugins(globe::GlobePlugin { open: Some(view) });
     }
 
     if let Some(cfg) = bench {

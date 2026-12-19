@@ -1,0 +1,238 @@
+# The world scene's globe: design
+
+Status: the first part is built (the sphere, the grid, the lit tiles, a preview behind
+`--globe`); the rest waits for the world scene. Nothing is pushed. It extends
+`2026-12-19-world-scene-design.md` (the world scene) and changes nothing in it.
+
+Figures marked *(measured)* or *(computed)* were obtained on 19 December 2026 on an Apple
+M5 Max from this branch. Nothing here was measured on an old computer, and no frame rate
+was measured at all (section 9).
+
+## 1. What is asked
+
+The owner's words, in order:
+
+- "work on a viewer that opens a world sphere in 3d like google earth. the coastal lines
+  should be visible but very minimal. it should be zoomable. it should show our grid in
+  overlay and highlight what are the tiles that are currently available. this artifact
+  should be usable in game in order to jump from one place of the map to another."
+- "globe lives in the game. it is tied to the world-scene scenario. it should wait for the
+  world scene to be built."
+- The car lands on the nearest road to the place chosen (agreed).
+- "it should show the available tiles in the world and the cached ones in a different
+  color, maybe use transparency?" and: "with cached i meant on disk. the difference is in
+  the cloud or available locally."
+- The globe is both the way into the world scene and a map opened while driving in it.
+- A jump to a tile that is not on disk shows the world scene's download, then places the
+  car; a click where no tile is does nothing and says so (agreed).
+- "do what you can now without disturbing the other builder."
+- Natural Earth's medium set, land and lakes; "maybe draw the seas and body of water in
+  light blue?"
+- Close in: the grid and town names, "no roads".
+
+## 2. What it is
+
+A view inside the game that covers the whole window: the earth as a sphere, turned by
+dragging and zoomed from the whole planet down to one tile, with
+
+- the sea and the lakes in light blue, the land pale, the coast as a thin line;
+- the S2 grid of the world scene's objects, finer as the camera comes down: directory
+  (level 5), far (9), mid (11), tile (13);
+- the tiles that exist lit in two see-through colours: in the cloud, and on this
+  machine's disk;
+- a line of text saying what is under the pointer: latitude, longitude, the tile's token
+  and its state.
+
+The game holds still under it. It draws nothing of the game's scenes and uses none of
+their lights or sky: every colour is the colour on screen.
+
+## 3. What is built now, and what waits
+
+| Part | State |
+|---|---|
+| The earth's data file and its reader (`m7-scene`) | built |
+| The grid's lines, cell patches, lit cells (`m7-scene`) | built |
+| The view: sphere, fills, lines, camera, drag, wheel, keys, readout (`m7-app`) | built, behind `--globe [LAT,LON,KM]` |
+| Tiles on disk, from the cache's folder | built; the folder is empty until the world scene's step 6 |
+| Tiles in the cloud | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104), until the world's directory objects exist (steps 3, 4, 7) |
+| Knowing what exists worldwide | open: section 8, point 1 |
+| The jump | waits for the world scene to be drivable (step 5) |
+| The way in (choosing the world scene opens the globe) and the key while driving | waits for the world scene; the key, the gamepad button and the touch entry are still to be named |
+| Town names | waits for the far objects, which carry the places (step 4) |
+| Touch: drag and two-finger zoom | not built |
+
+`--globe` is a preview door, to be removed or kept as a tool when the world scene opens
+the globe itself. Without the option nothing of the globe is made: no camera, no mesh, no
+change to any existing run, test or self-test line.
+
+## 4. The earth's data
+
+**Source.** Natural Earth, 1:50 million, public domain (naturalearthdata.com): the land
+(`ne_50m_land`: 1,421 rings, 58,857 points) and the lakes (`ne_50m_lakes`: 412 lakes,
+53 islands in them), as GeoJSON at a fixed commit of its repository, listed with their
+checksums in `tools/data-manifest.txt` and fetched by `tools/fetch-data.sh globe` into
+`data/natural-earth/` (out of git, as all raw data). *(counted)*
+
+- The land set, not the coastline set, because filling the sea and the land needs closed
+  shapes; it is the same coast.
+- The land has one hole, the Caspian Sea, which the lakes set does not have: it is filled
+  as water.
+- **Lake Garda is not in the medium lakes** (nor Maggiore, Como): at the Busa the globe
+  shows no lake. *Open: section 8, point 3.*
+
+**Everything is done at pack time**, as in the world scene: the game computes no
+triangle of it. `cargo run --release -p m7-scene --example globe_pack` writes
+`crates/m7-scene/globe/earth.m7globe`, which is committed and compiled into the game
+(`include_bytes!`), so the globe works without a network and on every platform with no
+change to any package script.
+
+**Triangles.** Each ring is cut into triangles on the flat map of longitude and latitude,
+where the data's rings are simple (Natural Earth cuts them at the 180th meridian itself),
+by cutting ears, the shortest cut on the sphere first, so the coast's bays and capes are
+closed by small triangles and few long ones are left inland. Then every triangle is split
+(its longest edge halved, the same point from both sides, so triangles still meet corner
+to corner) until no edge is over 2 degrees of arc: a flat triangle then stays within
+0.97 km of the sphere *(computed: the sagitta of a 2 degree chord of 6,371 km)*. An edge
+running round a pole counts by the arc of latitude it sweeps, so the ice round the south
+pole is split properly.
+
+| | Rings read | Triangles | Share of the sphere |
+|---|---|---|---|
+| Land | 1,421 | 80,794 | 28.8251 %, the rings' own area 28.8251 % |
+| Water on the land (lakes, the Caspian) | 413 | 16,930 | 0.2869 %, rings 0.2869 % |
+| Islands in that water | 53 | 702 | 0.0035 % |
+
+*(measured, by the pack tool: the triangles' signed area on the sphere against the
+rings' area by the equal-area sum over their edges.)* 173 land triangles and 2 of the
+water face inwards (thin ones near the poles, 0.0015 % of the sphere together); their
+neighbours cover their place twice, so the fills are drawn from both sides and nothing
+shows. A first version cut ears in ring order: 1.29 million land triangles and a 6.9 MB
+file; shortest cut first gives sixteen times fewer.
+
+**Lines.** The coast is the land's outlines without the 302 edges the flat map adds (along
+the 180th meridian and at the south pole); the shores are the lakes', the Caspian's and
+the islands'. No piece is over a degree.
+
+**The file** (`M7GLOBE`, version 1): the three fills (points as longitude and latitude,
+two 32-bit floats; triangle indices as differences), the two sets of lines, deflated,
+with the FNV-1a 64 of the whole as in the scene format. **1,498,125 bytes** *(measured)*;
+the same inputs give the same bytes *(checked)*. That is more than the 0.2 to 0.3 MB
+estimated when only coast lines were planned: the fills are what add it. It could be
+about halved (the lines repeat the rings' points; points could be stored as small whole
+steps); not done.
+
+## 5. Drawing
+
+One unit of the globe's space is a kilometre; the sphere's radius is 6,371 km. S2's axes
+are turned in order (its z, the north pole, is up), so nothing is mirrored.
+
+- **A camera and an image of its own**, on a render layer nothing else is on, shown by a
+  UI node over the whole view (as the minimap is). 4x MSAA, for the lines. No tone curve.
+- **The sea** is a sphere 3 km under the rest and the only part that writes depth. So the
+  land's flat triangles never dip under it, and its depth hides the far side of
+  everything else. At the earth's edge that is 0.05 % of the radius, under a fifth of a
+  pixel.
+- **Land, water, islands, lit cells, lines** are blended layers that share one place and
+  are drawn in that order by their material's order, whatever their depth: nothing can
+  flicker against anything. (The order is also the pipeline's depth bias, which lines may
+  not have, so the lines are at 0 and the fills count up to them from below.)
+- **Lines** are one pixel wide, a line-list mesh. "Very minimal", as asked.
+- **Precision.** Positions are 32-bit floats of kilometres: 0.4 m steps at the surface,
+  under a pixel at the lowest height (a pixel is 1.2 m there).
+
+The camera is over a latitude and longitude at a height, north up, looking straight
+down: from 25,000 km (the whole earth with room round it) to 1.5 km (one tile fills the
+view). A point of the screen under the camera is `2 h tan(20 deg) / view height`
+kilometres.
+
+**The grid.** A cell's edge is a line of constant s or t on its cube face, a great
+circle. For the cap of the sphere in view, `globe::grid_lines` gives each such line once,
+across the cap's reach on each face, in pieces short enough to stay on the sphere. A
+level's lines appear when its cells are 14 points wide and reach full strength at 28;
+of the levels shown the coarsest is the strongest. From 20,000 km the directory cells
+(272 km) are 17 points wide: the whole earth shows the directory grid and the six cube
+faces' edges.
+
+**The lit tiles.** Shown at the finest of the four levels whose cells are at least
+6 points wide. A tile is in the cloud's colour (orange) or the disk's (green), both
+see-through so the land, the water and the grid show under them. A coarser cell that
+holds tiles is the cloud's colour with a square of the disk's colour in its middle, as
+much of the cell's area as the share of its tiles that are on disk: from far away one can
+see both that a place has tiles and how much of it is on this machine. (Mixing the two
+colours by the share gave a brown that is in no legend; discarded.)
+
+**The colours** are a choice, shown to the owner in pictures: space dark, sea
+`#b0d6f0`, land `#f1eee6`, coast a grey blue.
+
+## 6. Where the lists of tiles come from
+
+`GlobeTiles { cloud, disk }` holds cells of level 13. The view only reads it; whoever
+knows fills it.
+
+- **On disk**: the names of the files in `f1/13/` of the world's cache
+  (`<data folder>/scenes/world`, or `M7_WORLD` when it is a folder), which are
+  `<token>.<checksum>.m7t` by the world scene's design (10.4). Read once at the start.
+  No file's content is read. *When the world scene's fetching exists it should fill this
+  itself, and keep it up to date as tiles arrive.*
+- **In the cloud**: for now the stand-in of section 3. A tile on disk counts as existing
+  whatever the list says.
+
+## 7. The jump (not built)
+
+As agreed: a click on a place asks for a jump there. The world scene then starts (or
+moves) with that place's tile as the start: its own start-up order (directory, far, mid,
+tiles, chunks) with its progress shown, and the car is put on the nearest road to the
+place, in the right-hand lane, as `--at` does. Where no tile exists nothing happens and
+the readout says "no tile here". Until then the readout follows the pointer and a click
+does nothing.
+
+## 8. Open, for the owner
+
+1. **Knowing what exists worldwide.** The world scene has no index: a parent lists its
+   children, and the top is up to 6,144 directory objects with fixed names. The game
+   finds its own directory from where the car starts; a globe would have to ask for all
+   6,144 to know which exist. Proposed: one small root object in the bucket listing the
+   directories that exist. It is an addition to the world scene's design, so it is
+   raised here and not made. The globe would then read the root, and each directory, far
+   and mid as the camera comes down over it.
+2. **The key, the gamepad button and the touch entry** that open the globe while driving.
+3. **Lake Garda**: take the missing large lakes from Natural Earth's fine set (2.7 MB of
+   source), or leave the globe without them and let the world's own far objects show the
+   lake close in.
+4. **The colours** of the cloud's and the disk's tiles, and the grid's strength.
+5. **The file's size**, 1.5 MB in every package: accept, or spend the work to halve it.
+
+## 9. Not measured, and known rough edges
+
+- **Frame rate**: not measured (`--bench` opens a window, and was not asked for). The
+  globe draws about 130,000 triangles (32,000 of them the sea's sphere) and 80,000 line
+  pieces, with the game's scene still
+  drawn under it, unseen: under the real sky Bevy 0.20.1 stops the program when no camera
+  with an atmosphere is drawn, so the 3D view's camera cannot simply be switched off
+  while the globe is open. When the globe is the way into the world scene there is no
+  scene under it yet; while driving this has to be solved or measured.
+- **Nobody has used it with a mouse**: the pictures are offscreen renders. Drag
+  directions, the wheel's pace and the keys follow from the arithmetic and its tests,
+  not from use.
+- **Touch**: not built: no drag with a finger, no two-finger zoom.
+- **The note key** while the globe is open is not handled (both use the game's hold).
+- **Web and iOS**: compiled for the web only as part of the usual check; not run in a
+  browser or on a device.
+- **Many tiles**: the lit cells of the whole world are walked on every change of view.
+  Fine for hundreds; a world's worth needs them kept by cell.
+
+## 10. Tests
+
+`m7-scene` (`globe`): ears fill a ring (square, L, comb; either way round); split
+triangles meet corner to corner; an edge round the pole is split; land, water and islands
+are sorted; the file comes back as written and a changed, cut or foreign file is refused;
+the grid's lines are cell edges over the view (the Busa at tile level, the whole earth at
+directory level, none for a level too fine); a cell's patch covers it and faces outwards
+on both kinds of face; an inset covers its cell once; the committed earth file has the
+land's and water's areas, Rome on land, the mid Atlantic not, the Caspian and Lake
+Superior as water, no triangle over the limit and no coast along the 180th meridian.
+
+`m7-app` (`globe`): the stand-in is the Busa's 104 tiles; the option's values; the middle
+of the view is the place under the camera, east is right and north is up, a hundred
+points are a hundred times a point's kilometres; what is shown at each height; lit cells
+share out cloud and disk; tiles on disk are named by their cells.

@@ -1094,6 +1094,20 @@ pub static OPTIONS: &[Opt] = &[
         example: "--where",
     },
     Opt {
+        name: "--globe",
+        short: None,
+        takes: Takes::Optional("LAT,LON,KM"),
+        group: Group::Tools,
+        about: "Open the world scene's globe over the game: the earth, the grid of the world's\n\
+                objects and the tiles that exist (a preview: docs/developing.md). LAT,LON,KM puts\n\
+                the camera over a place at a height. Esc closes it.",
+        values: none,
+        default: "the whole earth, Europe in the middle",
+        needs: None,
+        check: |v| crate::globe::View::parse(v).map(|_| ()),
+        example: "--globe 45.885,10.842,12",
+    },
+    Opt {
         name: "--ffb-test",
         short: None,
         takes: Takes::Nothing,

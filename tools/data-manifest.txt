@@ -14,6 +14,9 @@
 # and its size is only what to expect: the service does not give the same bytes twice.
 # The baker checks its content against data/busa/window.json (osm_content). In git, not
 # listed: data/busa/{window.json,osm_water.json,*.overpassql}.
+# globe (at the end): Natural Earth's 1:50 million land and lakes, the two files the world
+# scene's globe is packed from (crates/m7-scene/examples/globe_pack.rs), at a fixed commit
+# of its repository. Not a scene: `tools/fetch-data.sh globe`.
 data/ss113/mase/dtm/sicilia_140_C38001402_0202_DTM.tiff	4003384	bed6cc42eedec58ca4c8ba4e5a8497d543eee4eeaac2c9e169cf4e69e64a6982	tusa-cefalu	required	manual:https://sim.mase.gov.it/pst/	CC-BY-4.0 (MASE Geoportale Nazionale, PST lidar)
 data/ss113/mase/dtm/sicilia_140_C38001404_0202_DTM.tiff	4003384	35391d999388a0add3826d27b16e311645c5480df2a9866d899365268c68fd9a	tusa-cefalu	required	manual:https://sim.mase.gov.it/pst/	CC-BY-4.0 (MASE Geoportale Nazionale, PST lidar)
 data/ss113/mase/dtm/sicilia_140_C38001406_0202_DTM.tiff	4003384	148ac7547a56bc8a01254ff2a59b487a1397600339dcb33104a2391930ac11fe	tusa-cefalu	required	manual:https://sim.mase.gov.it/pst/	CC-BY-4.0 (MASE Geoportale Nazionale, PST lidar)
@@ -887,3 +890,5 @@ data/panorama/copernicus/Copernicus_DSM_COG_10_N46_00_E010_00_DEM.tif	41806592	d
 data/panorama/copernicus/Copernicus_DSM_COG_10_N46_00_E011_00_DEM.tif	42921831	eaf59e0a1c97c8be53ff38c7ebca4ed1cfd3ba491c4c6dea3302ffe2a5ccb5bb	busa	required	https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E011_00_DEM/Copernicus_DSM_COG_10_N46_00_E011_00_DEM.tif	Copernicus-DEM-GLO-30 (free, attribution required)
 data/busa/osm.json	11407255	-	busa	required	overpass:data/busa/osm.overpassql	ODbL-1.0 (© OpenStreetMap contributors)
 data/busa/osm_extra.json	42891217	-	busa	required	overpass:data/busa/osm_extra.overpassql	ODbL-1.0 (© OpenStreetMap contributors)
+data/natural-earth/ne_50m_land.geojson	1636166	e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b	globe	required	https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_50m_land.geojson	public domain (Natural Earth, naturalearthdata.com)
+data/natural-earth/ne_50m_lakes.geojson	876018	d350b75978b26fe839b797c2c529b2fb8f47fb3983c03f4964e36d5df9378a52	globe	required	https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_50m_lakes.geojson	public domain (Natural Earth, naturalearthdata.com)

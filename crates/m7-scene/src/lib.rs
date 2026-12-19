@@ -14,12 +14,15 @@
 //!   to cells with plain arithmetic.
 //! - [`world`]: a world area cut into S2 tiles, and the objects they are stored in.
 //! - [`meshfile`]: the world scene's picture objects (finished triangles of an S2 cell).
+//! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
+//!   grid over a view of it.
 
 pub mod backfill;
 pub mod ascgrid;
 pub mod bake;
 pub mod format;
 pub mod geo;
+pub mod globe;
 pub mod ground;
 pub mod lattice;
 pub mod meshfile;
