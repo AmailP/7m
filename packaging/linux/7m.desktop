@@ -5,5 +5,7 @@ GenericName=Driving game
 Comment=Low-fi driving game with sim-level physics
 Exec=7m
 Icon=7m
+# The game window's Wayland app id and X11 class (`Window::name` in main.rs).
+StartupWMClass=7m
 Categories=Game;Simulation;
 Terminal=false

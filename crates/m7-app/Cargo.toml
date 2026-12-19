@@ -28,6 +28,14 @@ winit = { version = "0.30", default-features = false }
 # rules are easy to get subtly wrong, and `qr`'s tests decode its output independently.
 qrcode = { version = "0.15", default-features = false }
 
+# The app icon inside 7m.exe (`build.rs`; built on every host as a build dependency,
+# used only when the target is Windows). The usual way to embed a
+# Windows resource: it finds the SDK's resource compiler for MSVC builds and MinGW's windres
+# for the cross build. Without its `toml` feature (the package's metadata, not needed for an
+# icon) it adds only `version_check`, already in the tree. MIT.
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 # `system_clipboard`: the screenshot key copies its location line to the OS clipboard. Not
 # on iOS, where its clipboard crate would pull in the X11 and Wayland backends; there Bevy
 # keeps an in-app clipboard.

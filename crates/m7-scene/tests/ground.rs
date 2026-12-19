@@ -2842,8 +2842,11 @@ fn every_fill_triangle_in_every_chunk_it_reaches() {
 ///   1 top, and each coordinate's bits little-endian): the one tie of the coordinates to
 ///   main's own code. Its bits are of a macOS build, and Linux's maths library differs in
 ///   the last digits (seen on GitHub's Linux runners: the counts agreed, the hash did not),
-///   as with the roadster's trace (`.github/workflows/ci.yml`); elsewhere the test says the
-///   hash check is skipped.
+///   as with the roadster's trace (`.github/workflows/ci.yml`); elsewhere the test prints
+///   that the hash check is skipped (seen with `--nocapture`: a passing test's output is
+///   not shown otherwise). The hash also rests on the macOS maths library (the roughness
+///   calls sin, cos and exp): a system update could change it, as it could the roadster's
+///   trace; it is then recorded again only after the earth's builder is shown unchanged.
 ///
 /// `FILL_ON_MAIN` is tusa-cefalu of scene pack 3 (sha256 3ce18890..., `packaging/scenes.txt`):
 /// recorded from main's own code at d330a8c, before the earth joined the set, not taken
