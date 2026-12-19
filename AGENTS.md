@@ -303,6 +303,23 @@ entry and its course; none of them is edited for a new challenge.
 - A new scene needs its entry in the scene list (`--scene`, the G cycle), start points,
   the manual and `docs/real-roads.md`.
 
+## Plans on GitHub
+
+A plan (a design note in `docs/superpowers/specs/`) that goes to GitHub comes with its
+issues, all in the same form and all labelled `enhancement`:
+
+- **One issue per stage**, titled "<Topic>, stage N: <what it delivers>". Its body lists
+  what the stage contains and ends with a line that links the design note.
+- **One collector issue**, titled "<Topic>: plan and stages". Its body, in this order:
+  a paragraph on what the thing is, ending "Each stage merges and can ship alone."; a
+  checklist with one line per stage issue (`- [ ] #N stage N: ...`); "Decided (date):"
+  with the decisions taken; "Still open:" with what is left; "Design:" with the note's
+  path, its pull request and its branch until merged.
+
+The collectors of the plans made so far are the models: "Italy as one scene, in sections",
+"The scene editor", "The in-car hi-fi". A stage's pull request names its issue, and the
+collector's box is ticked when the stage merges.
+
 ## Packages and releases
 
 - `scripts/package-macos.sh` makes the app and the dmg for the host architecture.
