@@ -1802,8 +1802,8 @@ most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 m
 main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
-with `--bench` within about 1 k where both were run, near Cefalù), `low` stays under the
-target everywhere except in Cefalù (km 26-27), where it draws up to about 350 k on today's
+with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
+target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
 scene pack (`scenes-3`), 50 k over the target and 10 k under the limit (its streets,
 paving and buildings, and the off-road ground kept close to what the wheels roll on).
 With the Cefalù town work and its lighter `low` drawing (the next scene pack; a full bake

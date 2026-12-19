@@ -1119,30 +1119,35 @@ fn low_drive(
 
 /// Everything else the bench counts in the main pass on `low` (its "other": the far
 /// field, the car, smoke and marks): 23 k at the worst frame of both bench runs of
-/// 2026-12-16 at Cefalù, on main and on 6962626 (measured; the far field alone was
+/// 2026-12-16 at Castel di Tusa, on main and on 6962626 (measured; the far field alone was
 /// 19.6-20.3 k triangles by the streaming log). The far field's and the car's draws are
 /// left out of the draw count (far below its budget).
 const OTHER_LOW_TRIS: usize = 23_000;
 
-/// The stretch of road 0 the `low` bench drives, towards Tusa [m]: the bench's
-/// autodrive passed s 26 443, 26 310 and 26 181 at 10, 20 and 30 s (bench runs of
-/// 2026-12-16), from about 26 570 at the start; widened to 26 100-26 700.
+/// The stretch of road 0 the `low` bench drives, from the scene's start at Castel di Tusa
+/// west towards Cefalù [m] (decreasing station): the bench's autodrive passed s 26 443,
+/// 26 310 and 26 181 at 10, 20 and 30 s (bench runs of 2026-12-16), from about 26 570 at
+/// the start; widened to 26 100-26 700.
 const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 
 /// The `low` preset's per-frame budget in the main pass (`low` draws no shadows), counted
 /// without a window the way `--bench` counts it (`low_drive`) on a drive along the whole
-/// route both ways, every 2 m. Checked against the bench at Cefalù: on 6962626 the
+/// route both ways, every 2 m. Checked against the bench at Castel di Tusa: on 6962626 the
 /// bench's worst frame had 303.2 k (terrain, group 0, 162 k; road 33 k; group 2 22 k;
 /// trees 20 k; buildings 35 k; other 23 k) and this count 302.4 k on the same stretch,
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
 /// 360 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
-/// The released pack (`scenes-3`), drawn as before the town work: 350.0 k at worst, in
-/// Cefalù (s 27 026 towards Tusa), margin 10 k; over the target at km 26-27 and by 2 k at
-/// km 3. With the town work's `low` (3 m junction grid, buildings to 200 m), the full bake
-/// of 2026-12-17 with Cefalù's streets: 343 k, in its old town (s 3 140 towards Cefalù:
-/// road 0 is numbered from Cefalù's end in that bake); without it 441 k, over the limit.
+/// Road 0 is numbered from Cefalù's end (west, s 0) to Castel di Tusa's (east), in scene
+/// pack 3 and in the bakes with Cefalù's town alike (Cefalù's place at s 3 673, Castel di
+/// Tusa's at 26 543 in both). The released pack (`scenes-3`), drawn as before the town
+/// work: 350.0 k at worst, at Castel di Tusa (s 27 026 driving towards Cefalù; logged
+/// before 2026-12-19 as "towards Tusa", the labels then swapped), margin 10 k; over the
+/// target at km 26-27 and by 2 k at km 3. With the town work's `low` (3 m junction grid,
+/// buildings to 200 m), the full bake of 2026-12-17 with Cefalù's streets: 343 k, in
+/// Cefalù's old town (s 3 140 driving towards Tusa; logged as "towards Cefalù"); without
+/// it 441 k, over the limit.
 /// The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
@@ -1161,10 +1166,13 @@ fn low_quality_budget() {
     let mut worst: Option<(usize, String)> = None;
     let mut worst_d = (0, String::new());
     for forward in [true, false] {
+        // (road 0 runs from Cefalù's end, west, to Castel di Tusa's, east: forward is towards
+        // Tusa; the two labels stood the other way round before 2026-12-19, so the figures
+        // logged before then name the opposite direction)
         let way = if forward {
-            "towards Cefalu"
-        } else {
             "towards Tusa"
+        } else {
+            "towards Cefalu"
         };
         let views = low_drive(road, sh, forward, &mut cache);
         let mut km: std::collections::BTreeMap<i64, &LowView> = Default::default();

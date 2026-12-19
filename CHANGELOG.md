@@ -485,8 +485,8 @@
   Roads, the parking lot and the self-test drive exactly as before. Wet ground is in the
   physics, not yet in the settings.
 - `low`'s triangle budget is now a target of 300 k and a hard limit of 360 k (it was 300 k):
-  keeping the off-road ground close to what the wheels roll on costs triangles, and Cefalù
-  (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
+  keeping the off-road ground close to what the wheels roll on costs triangles, and Castel
+  di Tusa (km 26-27) is the only place over the target, by up to about 46 k (345 k at worst; about
   312 k there before). The benchmark reports a run over the target and fails only over the
   limit.
 - Groundwork for iOS: the game compiles for iOS, and `scripts/package-ios.sh` bundles it
