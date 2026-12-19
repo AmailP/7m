@@ -136,7 +136,7 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
 /// Keyed on the scene's name as its file gives it, because nothing else in the file tells
 /// them apart: pack 3's `tusa-cefalu` and a bake of the coast road with the town are both
 /// format v8 and both named `tusa-cefalu`, with the same fields, and the same tall stone
-/// buildings in Cefalù (the two the town draws as monuments stand in pack 3 with the same
+/// buildings in Cefalù (those the town draws as monuments stand in pack 3 with the same
 /// colours and heights). FLAG: the next scene pack's `tusa-cefalu`, with the town, must be
 /// added here when that pack is made (`stream::tests::low_quality_budget` on that bake
 /// fails until it is: with the settings of before, its worst `low` view is over the limit).

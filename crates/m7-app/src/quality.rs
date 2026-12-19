@@ -556,6 +556,19 @@ fn apply(
 mod tests {
     use super::*;
 
+    /// Without the town work's look every draw range is the one of before it: `low` draws
+    /// buildings and walls to 350 m, and only the town's look shortens them to 200 m (held
+    /// back from the released scenes, `scene::town_look`).
+    #[test]
+    fn low_draws_buildings_to_350_m_without_the_town_look() {
+        let b = crate::scenery_view::LAYER_BUILDINGS;
+        assert_eq!(Preset::Low.range(b, false), Some(350.0));
+        assert_eq!(Preset::Low.range(b, true), Some(200.0));
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(b, false), p.range(b, true));
+        }
+    }
+
     #[test]
     fn auto_pick() {
         assert_eq!(pick("IntegratedGpu", "Vulkan", 0x8086), Preset::Low);

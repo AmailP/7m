@@ -1428,10 +1428,10 @@ mod tests {
     /// building, or overlapping another vehicle; every one standing on its wheels.
     #[test]
     fn parked_vehicles_clear_of_lanes_walls_and_each_other() {
-        // (A regression band: about 150 in the released pack of scenes-2; with Cefalù's
-        // streets, 280-282 in the full bakes of 2026-12-17: Castel di Tusa 96, Cefalù 131,
-        // the rest along the route.)
-        for (id, range) in [(SceneId::TusaCefalu, 60..=320usize)] {
+        // (A regression band: 152 in the released pack, scenes-3, counted 2026-12-18; with
+        // Cefalù's streets, 280-282 in the full bakes of 2026-12-17: Castel di Tusa 96,
+        // Cefalù 131, the rest along the route.)
+        for (id, range) in [(SceneId::TusaCefalu, 140..=300usize)] {
             let Ok(road) = scene::road(id) else {
                 eprintln!("{} not baked: parked vehicle check skipped", id.key());
                 continue;
