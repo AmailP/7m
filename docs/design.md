@@ -2840,7 +2840,12 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   Castel di Tusa at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
   took the worst view to 429-441 k; the town work's `low` (`scene::town_look`: junction
   paving on a 3 m grid instead of 1.5 m, buildings and walls drawn to 200 m instead of
-  350 m) brought it to 343 k. It is held back from the released scenes, which are drawn
+  350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
+  each piece lies on one ground triangle) took it back to 382 k with the coast road
+  baked with the town (2026-12-19; Cefalù's lanes 56 k of layer 2's 81 k in the loaded
+  chunks); on `low` with the town's look the lanes are now coloured into the ground's own
+  triangles (`road_view::low_lanes_in_ground`, no triangles of their own, their edges
+  stepped along the 2 m triangles): 345.8 k, 14 k under the limit. It is held back from the released scenes, which are drawn
   as before, until the town ships in a scene pack. Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that

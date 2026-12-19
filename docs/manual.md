@@ -1757,7 +1757,8 @@ yourself (`cefalu-town`, see [real-roads.md](real-roads.md)); the coast road get
 the town in the next scene pack, and today's scene pack (`scenes-3`: `tusa-cefalu` and
 `busa`) looks as described above at every preset. With it, on `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
-retaining wall), and a wall's foot reaching down to the lowest drawn ground under both its
+retaining wall), footpaths and tracks coloured into the ground itself rather than laid
+over it as strips (their edges follow the ground's 2 m triangles), and a wall's foot reaching down to the lowest drawn ground under both its
 faces and its ends; on every preset, a bare-stone building 10 m or more to its eaves (the
 cathedral, the old town's tall historic buildings) is drawn as one block in its stone,
 with a row of narrow openings high up instead of a house's windows and door.

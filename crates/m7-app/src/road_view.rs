@@ -816,6 +816,11 @@ pub(crate) fn build_chunk(
     // triangle share their corners)
     let mut minor = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
     for l in &scene.minor {
+        // (`low` with the town work's look: drawn in the ground's own triangles instead,
+        // `terrain_mesh_on`)
+        if low_lanes_in_ground(scene) {
+            break;
+        }
         if tiles.overlaps(line_box(&l.pts), 4.0) {
             minor_road(&mut minor, t, sh, &ground, &l.pts);
         }
@@ -2271,6 +2276,25 @@ fn terrain_mesh_on(
     let ext = near_extent(t.grid());
     let portals = &sh.portals;
     let (kx0, kz0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    // (`low_lanes_in_ground`: the drawn segments of the minor roads near this chunk, with
+    // their boxes)
+    let lanes: Vec<([f64; 2], [f64; 2], [f64; 4])> = if low_lanes_in_ground(scene) {
+        let keep = [kx0 - 4.0, kx0 + CHUNK + 4.0, kz0 - 4.0, kz0 + CHUNK + 4.0];
+        scene
+            .minor
+            .iter()
+            .filter(|l| {
+                let bb = bbox2(l.pts.iter().map(|p| [p[0], p[2]]));
+                bb[0] <= keep[1] && bb[1] >= keep[0] && bb[2] <= keep[3] && bb[3] >= keep[2]
+            })
+            .flat_map(|l| l.pts.windows(2))
+            .map(|w| ([w[0][0], w[0][2]], [w[1][0], w[1][2]]))
+            .filter(|&(a, b)| minor_drawn(t, a, b))
+            .map(|(a, b)| (a, b, [a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1])]))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let per = (CHUNK / PIECE) as i64;
     for pz in 0..per {
         for px in 0..per {
@@ -2345,6 +2369,16 @@ fn terrain_mesh_on(
             let mut water: Vec<([[f32; 4]; 3], [Vec3; 3])> = Vec::new();
             let piece_lake = t.water_near(c[0], c[1]).is_some();
             let piece_water = water_level(t, c[0], c[1]);
+            let piece_lanes: Vec<([f64; 2], [f64; 2])> = lanes
+                .iter()
+                .filter(|(_, _, bb)| {
+                    bb[0] <= ax + PIECE + 2.0
+                        && bb[1] >= ax - 2.0
+                        && bb[2] <= az + PIECE + 2.0
+                        && bb[3] >= az - 2.0
+                })
+                .map(|&(a, b, _)| (a, b))
+                .collect();
             let b = tiles.at(c[0], c[1], 0);
             for k in 0..n {
                 for i in 0..n {
@@ -2394,6 +2428,12 @@ fn terrain_mesh_on(
                             tri[0].y.max(tri[1].y).max(tri[2].y),
                         );
                         b.colour = terrain_colour(t, scene, centre, slope, jit, ylo, yhi);
+                        // (a minor road drawn in the ground, `low_lanes_in_ground`: within
+                        // the strip's 2 m half-width of a drawn segment)
+                        let cp = [centre.x as f64, centre.z as f64];
+                        if piece_lanes.iter().any(|&(la, lb)| seg_dist(cp, la, lb) <= 2.0) {
+                            b.colour = MINOR_RGB;
+                        }
                         // (across a village retaining wall's line: cut along it)
                         if let Some((parts, curtain)) = wall_cut_tri(t, sh, tri) {
                             for pc in parts {
@@ -4225,6 +4265,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
 /// 2 m ground lattice and its diagonals (`minor_strip`), so that every piece lies within
 /// one triangle of the terrain mesh, and is laid on that triangle `PAINT_LIFT` over it
 /// (`minor_ground`, on every setting). A segment belongs to the chunk its start lies in.
+/// Not called on `low` in a scene with the town work's look (`low_lanes_in_ground`).
 pub(crate) fn minor_road(
     tiles: &mut Tiles,
     t: &SceneTerrain,
@@ -4239,7 +4280,7 @@ pub(crate) fn minor_road(
             continue;
         }
         let bld = tiles.at(a[0], a[1], 2);
-        let colour = [0.47, 0.46, 0.45, 1.0];
+        let colour = MINOR_RGB;
         minor_strip(
             a,
             b,
@@ -4265,6 +4306,29 @@ pub(crate) fn minor_road(
             },
         );
     }
+}
+
+/// Colour of a minor road's or track's strip.
+const MINOR_RGB: [f32; 4] = [0.47, 0.46, 0.45, 1.0];
+
+/// Whether the minor roads are drawn in the ground's own triangles rather than as strips
+/// over it: on `low` in a scene drawn with the town work's look (`scene::town_look`). A
+/// ground triangle whose centre lies on a drawn segment's 4 m strip takes the strip's
+/// colour (`terrain_mesh_on`), so the lanes cost no triangles; their edges follow the 2 m
+/// ground triangles. (The strips, cut along the ground's 2 m lattice so that each piece
+/// lies on one ground triangle, took 56 k of the 81 k triangles of layer 2 in the chunks
+/// loaded at the worst `low` view of the coast road with Cefalù's old town, its lanes
+/// mostly, and that view to 382 k, over the 360 k limit; counted 2026-12-19.)
+pub(crate) fn low_lanes_in_ground(scene: &m7_scene::Scene) -> bool {
+    low_geometry() && crate::scene::town_look(scene)
+}
+
+/// Distance in plan from `p` to the segment from `a` to `b`.
+fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
+    let u = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+    (p[0] - a[0] - u * d[0]).hypot(p[1] - a[1] - u * d[1])
 }
 
 /// Whether the minor road's segment from `a` to `b` (plan) is drawn: not a point, and not
