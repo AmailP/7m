@@ -4168,10 +4168,12 @@ const FLANGEWAY: f32 = 0.08;
 /// under the felt bed, never over it. Kerbed pavements on the walls' layer, coloured by
 /// face (`scenery_view::kerb_colour`); station platforms on layer 2
 /// (`structures_view::platform_colour`); railway bridge decks' tops between the parapets on
-/// the structures' layer (`structures_view::deck_colour`); the earth behind walls that hold
-/// ground on the walls' layer, shaded per wall segment as before (`scenery_view::earth_colour`;
-/// on every geometry setting: it is the ground felt there). The wall's top band, felt with the
-/// earth, is the wall's own mesh's (`scenery_view::wall_mesh`, under its coping).
+/// the structures' layer (`structures_view::deck_colour`), the fills behind their ends on
+/// layer 2 as the bed (top in the ballast's colour, sides as the bank's, not on `low`);
+/// the earth behind walls that hold ground on the walls' layer, shaded per wall segment as
+/// before (`scenery_view::earth_colour`; on every geometry setting: it is the ground felt
+/// there). The wall's top band, felt with the earth, is the wall's own mesh's
+/// (`scenery_view::wall_mesh`, under its coping).
 fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
@@ -4205,6 +4207,10 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 crate::structures_view::LAYER_SCENERY,
                 crate::structures_view::deck_colour(arch),
             ),
+            // (the fill behind a deck's end as the bed's formation: its top in the
+            // ballast's colour, its sides as the bank's, not on `low`)
+            Part::DeckEnd { side: true } if low => continue,
+            Part::DeckEnd { .. } => (2, BALLAST_RGB),
             Part::Fill => {
                 let Some((wi, i)) = g.fill_source(j) else {
                     continue;
