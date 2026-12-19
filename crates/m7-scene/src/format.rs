@@ -14,8 +14,6 @@ pub const VERSION: u32 = 9;
 /// and later): the game draws it with the town's look (`m7-app`'s `scene::town_look`).
 /// Files of v8 and before read as 0, the drawing of before the town work.
 pub const DRAWING_TOWN: u32 = 1;
-/// `Scene::drawing` the baker writes: the rules this baker's scenes are drawn with.
-pub const DRAWING: u32 = DRAWING_TOWN;
 
 /// Land cover of the ground away from the roads (drives friction and colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -738,7 +736,8 @@ pub struct Scene {
     /// The drawing rules the scene was baked for (format v9; 0 in older files): the game
     /// draws a scene of [`DRAWING_TOWN`] or more with the town work's look, an older one as
     /// before it, so a scene pack already in players' hands keeps its look whatever the
-    /// game's version. Written by the baker as [`DRAWING`]; nothing in the bake depends on it.
+    /// game's version. Written by the baker from the scene's spec (`bake::spec::Spec::drawing`); nothing in the
+    /// bake depends on it.
     pub drawing: u32,
     /// Lakes and reservoirs, each with its own level (format v8; none in older files).
     pub waters: Vec<Water>,

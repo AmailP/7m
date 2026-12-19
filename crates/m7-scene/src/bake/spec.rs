@@ -5,6 +5,11 @@
 pub struct Spec {
     pub name: &'static str,
     pub title: &'static str,
+    /// The drawing rules its scenes are written with (`Scene::drawing`): the town work's
+    /// look for the coast road, which carries Cefalù's old town; the drawing of before for
+    /// a scene the town work did not change (the Busa keeps the look of its released pack,
+    /// by the same hold-back as `m7-app`'s `scene::town_look`).
+    pub drawing: u32,
     pub attribution: &'static [&'static str],
     /// OSM `ref` of the route's ways.
     pub route_ref: &'static str,
@@ -169,6 +174,7 @@ const CEFALU_OUTLINE: &[[f64; 2]] = &[
 pub const TUSA_CEFALU: Spec = Spec {
     name: "tusa-cefalu",
     title: "SS113, Castel di Tusa \u{2013} Cefal\u{f9}",
+    drawing: crate::format::DRAWING_TOWN,
     attribution: ATTRIBUTION,
     route_ref: "SS113",
     route_skip: &[],
@@ -219,6 +225,7 @@ const ATTRIBUTION_BUSA: &[&str] = &[
 pub const BUSA: Spec = Spec {
     name: "busa",
     title: "Busa: SS45bis, Riva del Garda \u{2013} Arco",
+    drawing: 0,
     attribution: ATTRIBUTION_BUSA,
     route_ref: "SS45bis",
     // In the middle of Arco, off the bypass the number runs on: 6 m of a tertiary street

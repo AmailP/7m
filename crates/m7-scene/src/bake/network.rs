@@ -36,6 +36,31 @@ pub fn is_street(w: &Way) -> bool {
         && !matches!(w.tag("motor_vehicle"), Some("no") | Some("private"))
 }
 
+/// A one-way street whose way in is a passage through a building (`tunnel=building_passage`,
+/// which is not built, `is_street`) and no other street: with the passage left out, its
+/// only way in would be against its one-way, from its far end, so it is not made a driven
+/// street (it is drawn as the ground between the houses). Cefalù's Via Pierre (OSM 759596217,
+/// 2 m wide, entered through a house at 3 m headroom): built as a dead end from its far end
+/// it was 24% steep with a right-angle bend barely wider than a car, and the street drive
+/// could not get through it either way. (The owner's other options, open: its corner's real
+/// splay measured from the lidar, or the passage built through the house.)
+pub fn behind_passage(ways: &[Way], w: &Way) -> bool {
+    if !matches!(w.tag("oneway"), Some("yes") | Some("1")) || w.pts.is_empty() {
+        return false;
+    }
+    let start = key(w.pts[0]);
+    let touches = |o: &Way| o.pts.iter().any(|p| key(*p) == start);
+    ways.iter().any(|o| o.id != w.id && o.tag("tunnel") == Some("building_passage") && is_street_but_passage(o) && o.pts.last().is_some_and(|p| key(*p) == start))
+        && !ways.iter().any(|o| o.id != w.id && is_street(o) && touches(o))
+}
+
+/// `is_street` apart from the passage through a building.
+fn is_street_but_passage(w: &Way) -> bool {
+    let mut tags = w.tags.clone();
+    tags.retain(|t| t.0 != "tunnel");
+    is_street(&Way { id: w.id, tags, pts: Vec::new() })
+}
+
 /// A drivable area's outline: the `landuse=residential` polygons coming within `radius` of
 /// a place, grown by `grow`.
 pub struct AreaShape {
@@ -674,13 +699,13 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
     if !areas.is_empty() {
         let mut keys = std::collections::HashSet::new();
         for (i, w) in ways.iter().enumerate() {
-            if is_street(w) && w.pts.iter().any(|p| in_area(*p)) {
+            if is_street(w) && !behind_passage(ways, w) && w.pts.iter().any(|p| in_area(*p)) {
                 street_way[i] = true;
                 keys.extend(w.pts.iter().map(|p| key(*p)));
             }
         }
         for (i, w) in ways.iter().enumerate() {
-            if !street_way[i] && is_street(w) && w.pts.iter().any(|p| keys.contains(&key(*p))) {
+            if !street_way[i] && is_street(w) && !behind_passage(ways, w) && w.pts.iter().any(|p| keys.contains(&key(*p))) {
                 street_way[i] = true;
             }
         }
@@ -1107,5 +1132,31 @@ mod tests {
         assert!(is_street(&way(1, &lane, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(!is_street(&way(2, &passage, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(is_street(&way(3, &[("highway", "residential"), ("tunnel", "yes")], &[[0.0, 0.0], [10.0, 0.0]])));
+    }
+
+    /// A one-way street entered only through a passage through a building is not driven;
+    /// with another street at its start, or two-way, it is.
+    #[test]
+    fn a_one_way_street_behind_a_passage_is_not_driven() {
+        let one = [("highway", "residential"), ("oneway", "yes")];
+        let two = [("highway", "residential")];
+        let passage = [("highway", "residential"), ("oneway", "yes"), ("tunnel", "building_passage")];
+        let ways = vec![
+            way(1, &one, &[[0.0, 0.0], [10.0, 0.0]]),
+            way(2, &passage, &[[10.0, 0.0], [20.0, 0.0]]),
+            way(3, &one, &[[20.0, 0.0], [60.0, 0.0], [60.0, -9.0]]),
+            way(4, &two, &[[20.0, 0.0], [20.0, 30.0]]),
+            way(5, &passage, &[[100.0, 0.0], [110.0, 0.0]]),
+            way(6, &one, &[[110.0, 0.0], [150.0, 0.0]]),
+            way(7, &two, &[[110.0, 0.0], [150.0, 5.0]]),
+        ];
+        // 3 has a two-way street (4) at its start; 6 at 110 has 7 there too
+        assert!(!behind_passage(&ways, &ways[2]));
+        assert!(!behind_passage(&ways, &ways[5]));
+        let alone = vec![ways[0].clone(), ways[1].clone(), ways[2].clone()];
+        assert!(behind_passage(&alone, &alone[2]));
+        assert!(!behind_passage(&alone, &alone[0]));
+        let two_way = vec![ways[1].clone(), way(8, &two, &[[20.0, 0.0], [60.0, 0.0]])];
+        assert!(!behind_passage(&two_way, &two_way[1]));
     }
 }

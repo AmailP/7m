@@ -10,8 +10,9 @@
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
   what the wheels feel.
-- The Cefalù town work draws differently in every scene baked from now on (the region
-  bake `cefalu-town`, and the coast road with the town in the next scene pack), and the
+- The Cefalù town work draws differently in the coast road baked from now on (the region
+  bake `cefalu-town`, and the coast road with the town in the next scene pack; the Busa
+  keeps the drawing of before, chosen in its spec), and the
   released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
   quality preset: scene files are now format v9, in which the baker writes the drawing
   rules it baked for, and a file of format v8 or older is drawn as before (`m7-bake

@@ -196,8 +196,9 @@ Points that hold the design together:
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
   format v9) and the game draws a scene with the town's look when they say so
-  (`scene::town_look`): every scene baked from now on has it, a file of version 8 or older
-  (scene pack 3) is drawn as before.
+  (`scene::town_look`): the coast road and its region bakes have it (each scene's spec
+  says which rules it is baked for), the Busa and a file of version 8 or older (scene
+  pack 3) are drawn as before.
 
 ## 4. One frame
 
