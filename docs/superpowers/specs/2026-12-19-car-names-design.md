@@ -24,17 +24,17 @@ carried over.
 
 Each was searched on the web on 19 December 2026 and found to be nobody's car.
 
-| Car (key today) | Name (new key) | Trade word | Where it comes from | Other candidates |
-|---|---|---|---|---|
-| roadster (`roadster`) | **la Scheggia** (`scheggia`) | barchetta | A scheggia is a splinter, and "andare come una scheggia" is to go like a shot. Barchetta, little boat, is the coachbuilders' word for an open two-seater with no roof to speak of. | il Pelèr (Lake Garda's morning wind) |
-| hatchback 4x4 (`hatchback-4x4`) | **il Camoscio** (`camoscio`) | 4x4 | The chamois, sure-footed on the mountain. | lo Scarpone (the mountain boot), la Capretta (the little goat) |
-| city car (`city-car`) | **la Piera** (`piera`) | utilitaria | A woman's name of the grandmothers' time, as families named the little car that was one of them; a pair with la Berta. Utilitaria is the period's class word. | lo Scricciolo (the wren, anything tiny), il Borbottino (the little grumbler, after its twin's sound), la Bicilindrina, la Briciola, la Nocciolina |
-| cup hatchback (`cup-hatchback`) | **la Peperina** (`peperina`) | coppa | A peperina is a peppery, lively one; coppa is the common word for a cup race. | il Furetto (the ferret) |
-| saloon (`saloon`) | **la Paciosa** (`paciosa`) | berlina | Placid, easy-going, as a soft six-cylinder family saloon is. | |
-| bus (`bus`) | **il Bus** (`bus`, unchanged) | | The plain word, as Italians say it. | |
-| sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. | |
-| van (not yet drivable) | **la Berta** (`berta`) | furgone | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. | il Van |
-| cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. | |
+| Car (key today) | Name (new key) | Trade word | Where it comes from |
+|---|---|---|---|
+| roadster (`roadster`) | **la Scheggia** (`scheggia`) | barchetta | A scheggia is a splinter, and "andare come una scheggia" is to go like a shot. Barchetta, little boat, is the coachbuilders' word for an open two-seater with no roof to speak of. |
+| hatchback 4x4 (`hatchback-4x4`) | **il Camoscio** (`camoscio`) | 4x4 | The chamois, sure-footed on the mountain. |
+| city car (`city-car`) | **la Piera** (`piera`) | utilitaria | A woman's name of the grandmothers' time, as families named the little car that was one of them; a pair with la Berta. Utilitaria is the period's class word. |
+| cup hatchback (`cup-hatchback`) | **la Peperina** (`peperina`) | coppa | A peperina is a peppery, lively one; coppa is the common word for a cup race. |
+| saloon (`saloon`) | **la Paciosa** (`paciosa`) | berlina | Placid, easy-going, as a soft six-cylinder family saloon is. |
+| bus (`bus`) | **il Bus** (`bus`, unchanged) | | The plain word, as Italians say it. |
+| sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. |
+| van (not yet drivable) | **la Berta** (`berta`) | furgone | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. |
+| cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
 
 ## Where a car's name lives
 
