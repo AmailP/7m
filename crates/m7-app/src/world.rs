@@ -39,7 +39,11 @@ impl Plugin for WorldPlugin {
                 .chain()
                 .in_set(crate::Stage::View),
         )
-        .add_systems(Update, follow_sky.after(crate::Stage::Camera));
+        .add_systems(Update, follow_sky.after(crate::Stage::Camera))
+        .init_resource::<FlatLight>()
+        .add_systems(Update, switch_sky.after(crate::Stage::Hud))
+        // (after Update, so a material added this frame is drawn flat from its first frame)
+        .add_systems(PostUpdate, flat_light);
     }
 }
 
@@ -202,6 +206,14 @@ fn spawn_sky(
     if crate::sky::enabled() {
         return;
     }
+    spawn_dome(&mut commands, &mut meshes, &mut materials);
+}
+
+fn spawn_dome(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
     commands.spawn((
         SkyDome,
         Mesh3d(meshes.add(sky_mesh())),
@@ -217,6 +229,160 @@ fn spawn_sky(
         bevy::light::NotShadowReceiver,
         bevy::camera::visibility::NoFrustumCulling,
     ));
+}
+
+/// The materials `flat_light` made unlit (and gives their light back when `low` is left).
+#[derive(Resource, Default)]
+pub(crate) struct FlatLight {
+    on: bool,
+    made: bevy::platform::collections::HashSet<AssetId<StandardMaterial>>,
+}
+
+/// Flat lighting on `low` where the build also draws the real sky (`sky::supported`; the
+/// web and iPad builds keep their lit painted sky): every lit opaque standard material is
+/// drawn unlit, in its own colour (`set_flat`), and lit again when another preset is chosen. On the owner's HD 630 the lit path cost
+/// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on the
+/// HD 630").
+fn flat_light(mut st: ResMut<FlatLight>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let flat = crate::sky::supported() && !crate::sky::enabled();
+    set_flat(flat, &mut st, &mut materials);
+}
+
+/// Whether flat lighting draws a material unlit: opaque ones only (see-through materials,
+/// glass and smoke, take their tint from the light, and a flat windscreen was a pale sheet
+/// over the cockpit's view).
+fn flattens(m: &StandardMaterial) -> bool {
+    matches!(m.alpha_mode, AlphaMode::Opaque | AlphaMode::Mask(_))
+}
+
+/// `flat_light` for a given mode, every frame (a few hundred materials: a look at each,
+/// a write only where one changes). While flat: every lit opaque material is made unlit and
+/// remembered, new ones included, and one of those that has since turned see-through (the
+/// car's body in its translucent mode) is lit again. Otherwise every remembered one is lit
+/// again. Materials their owner made unlit stay as they are.
+pub(crate) fn set_flat(flat: bool, st: &mut FlatLight, materials: &mut Assets<StandardMaterial>) {
+    st.on = flat;
+    if !flat {
+        for id in std::mem::take(&mut st.made) {
+            if let Some(mut m) = materials.get_mut(id) {
+                m.unlit = false;
+            }
+        }
+        return;
+    }
+    st.made.retain(|id| materials.get(*id).is_some());
+    let mut to_flat = Vec::new();
+    let mut to_lit = Vec::new();
+    for (id, m) in materials.iter() {
+        if !m.unlit && flattens(m) {
+            to_flat.push(id);
+        } else if m.unlit && !flattens(m) && st.made.contains(&id) {
+            to_lit.push(id);
+        }
+    }
+    for id in to_flat {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.unlit = true;
+            st.made.insert(id);
+        }
+    }
+    for id in to_lit {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.unlit = false;
+            st.made.remove(&id);
+        }
+    }
+}
+
+/// What `set_sky` changes.
+#[derive(bevy::ecs::system::SystemParam)]
+#[allow(clippy::type_complexity)]
+pub(crate) struct SkyParts<'w, 's> {
+    commands: Commands<'w, 's>,
+    suns: Query<
+        'w,
+        's,
+        (&'static mut DirectionalLight, &'static mut Transform),
+        (Without<SkyFill>, Without<crate::minimap::MapSun>),
+    >,
+    fills: Query<'w, 's, Entity, With<SkyFill>>,
+    domes: Query<'w, 's, Entity, With<SkyDome>>,
+    air: crate::sky::AirQuery<'w, 's>,
+    clear: ResMut<'w, ClearColor>,
+    ambient: ResMut<'w, GlobalAmbientLight>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    media: ResMut<'w, Assets<bevy::light::atmosphere::ScatteringMedium>>,
+    curves: ResMut<'w, Assets<bevy::post_process::auto_exposure::AutoExposureCompensationCurve>>,
+}
+
+/// Follow the sky asked for (`sky::enabled`: the real sky, or the painted one on `low`)
+/// where this build can draw both: the clear colour and the ambient light, the sun's
+/// strength, colour and direction, the painted sky's dome and fill light, the atmosphere
+/// and the camera's dress (`sky::dress`, `sky::undress`). The startup systems spawn the
+/// sky of the preset the run starts on; this follows a change of preset (the drawer, the
+/// governor, the adapter's pick on the first frame).
+fn switch_sky(
+    mut last: Local<Option<bool>>,
+    cams: Query<Entity, With<crate::camera::MainCamera>>,
+    new_cam: Query<(), Added<crate::camera::MainCamera>>,
+    parts: Option<SkyParts>,
+) {
+    if !crate::sky::supported() {
+        return;
+    }
+    let real = crate::sky::enabled();
+    if *last == Some(real) && new_cam.is_empty() {
+        return;
+    }
+    let (Ok(cam), Some(mut parts)) = (cams.single(), parts) else {
+        return;
+    };
+    *last = Some(real);
+    set_sky(real, cam, &mut parts);
+}
+
+/// Put on the real sky (`real`) or the painted one, from either.
+pub(crate) fn set_sky(real: bool, cam: Entity, p: &mut SkyParts) {
+    p.clear.0 = if real { Color::BLACK } else { srgb(HORIZON) };
+    p.ambient.brightness = if real { 0.0 } else { PAINTED_AMBIENT };
+    for (mut sun, mut t) in &mut p.suns {
+        if real {
+            // (its direction follows the clock: `sky::update_sun`)
+            sun.illuminance = bevy::light::light_consts::lux::RAW_SUNLIGHT;
+            sun.color = Color::WHITE;
+        } else {
+            sun.illuminance = PAINTED_SUN_LUX;
+            sun.color = PAINTED_SUN_COLOUR;
+            *t = Transform::default().looking_to(PAINTED_SUN_DIR, Vec3::Y);
+        }
+    }
+    crate::sky::undress(&mut p.commands, cam, p.air.iter());
+    if real {
+        for e in p.fills.iter().chain(p.domes.iter()) {
+            p.commands.entity(e).despawn();
+        }
+        p.commands
+            .entity(cam)
+            .remove::<DistanceFog>()
+            .insert(bevy::core_pipeline::tonemapping::DebandDither::Enabled);
+        crate::sky::dress(&mut p.commands, cam, &mut p.media, &mut p.curves);
+    } else {
+        if p.fills.is_empty() {
+            spawn_fill(&mut p.commands);
+        }
+        if p.domes.is_empty() {
+            spawn_dome(&mut p.commands, &mut p.meshes, &mut p.materials);
+        }
+        // No tone mapping or debanding either: on the owner's HD 630 they cost about
+        // 1.5 ms a frame (design.md, "What each part costs on the HD 630"); the painted
+        // sky's colours are within the 8-bit range without them.
+        p.commands.entity(cam).insert((
+            crate::camera::painted_fog(),
+            bevy::core_pipeline::tonemapping::Tonemapping::None,
+            bevy::core_pipeline::tonemapping::DebandDither::Disabled,
+        ));
+    }
 }
 
 /// Keep the dome centred on the camera.
@@ -1489,11 +1655,11 @@ fn spawn_sun(mut commands: Commands) {
             color: if real_sky {
                 Color::WHITE
             } else {
-                Color::srgb(1.0, 0.97, 0.9)
+                PAINTED_SUN_COLOUR
             },
             ..default()
         },
-        Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::new(-0.45, -0.8, 0.35), Vec3::Y),
+        Transform::from_xyz(0.0, 0.0, 0.0).looking_to(PAINTED_SUN_DIR, Vec3::Y),
         CascadeShadowConfigBuilder {
             num_cascades: 3,
             first_cascade_far_bound: 14.0,
@@ -1506,6 +1672,15 @@ fn spawn_sun(mut commands: Commands) {
         // (the atmosphere's environment light lights the shaded side)
         return;
     }
+    spawn_fill(&mut commands);
+}
+
+/// The painted midday sun's direction (the real sky's follows the clock, `sky::update_sun`).
+const PAINTED_SUN_DIR: Vec3 = Vec3::new(-0.45, -0.8, 0.35);
+/// The painted sun's colour.
+const PAINTED_SUN_COLOUR: Color = Color::srgb(1.0, 0.97, 0.9);
+
+fn spawn_fill(commands: &mut Commands) {
     // The light the sunlit ground and the sky throw back onto the faces turned away from
     // the sun: a low, warm light from the opposite side, no shadows. (With the ambient
     // light alone a cream wall facing south or west read dark grey, 30 % of white, its
@@ -1667,6 +1842,137 @@ fn update_start_marks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Flat lighting (`low`): every lit opaque material drawn unlit, new ones too, the
+    /// see-through and the already unlit ones left alone, and all lit again as they were
+    /// when `low` is left.
+    #[test]
+    fn low_draws_opaque_materials_flat_and_gives_their_light_back() {
+        let mut mats = Assets::<StandardMaterial>::default();
+        let lit = mats.add(StandardMaterial::default()).id();
+        let body = mats.add(StandardMaterial::default()).id();
+        let glass = mats
+            .add(StandardMaterial {
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })
+            .id();
+        let unlit = mats
+            .add(StandardMaterial {
+                unlit: true,
+                ..default()
+            })
+            .id();
+        let mut st = FlatLight::default();
+        set_flat(true, &mut st, &mut mats);
+        let later = mats.add(StandardMaterial::default()).id();
+        // (the car's body turned see-through while flat)
+        mats.get_mut(body).unwrap().alpha_mode = AlphaMode::Blend;
+        set_flat(true, &mut st, &mut mats);
+        let u = |m: &Assets<StandardMaterial>, id| m.get(id).unwrap().unlit;
+        assert!(u(&mats, lit) && u(&mats, later) && u(&mats, unlit));
+        assert!(!u(&mats, glass) && !u(&mats, body));
+        // (and solid again)
+        mats.get_mut(body).unwrap().alpha_mode = AlphaMode::Opaque;
+        mats.remove(later);
+        set_flat(true, &mut st, &mut mats);
+        assert!(u(&mats, body));
+        set_flat(false, &mut st, &mut mats);
+        assert!(!u(&mats, lit) && !u(&mats, body) && !u(&mats, glass));
+        assert!(u(&mats, unlit));
+        assert!(st.made.is_empty());
+    }
+
+    /// `low` draws the painted sky (`quality::Preset::painted_sky`): `set_sky` takes the
+    /// real sky's parts off the camera (high dynamic range, the atmosphere and its light,
+    /// the exposure meter, the glow) and puts the painted sky's on (the dome, the fill
+    /// light, the fog, the midday sun, the ambient light), and back, as often as the preset
+    /// changes, with one dome and one fill light at most.
+    #[test]
+    fn low_takes_the_real_sky_off_and_puts_it_back() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::post_process::auto_exposure::{AutoExposure, AutoExposureCompensationCurve};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::light::atmosphere::ScatteringMedium>()
+            .init_asset::<AutoExposureCompensationCurve>()
+            .insert_resource(ClearColor(Color::WHITE))
+            .insert_resource(GlobalAmbientLight::default());
+        let cam = app
+            .world_mut()
+            .spawn((crate::camera::MainCamera, Transform::default()))
+            .id();
+        let sun = app
+            .world_mut()
+            .spawn((DirectionalLight::default(), Transform::default()))
+            .id();
+        let set = |app: &mut App, real: bool| {
+            app.world_mut()
+                .run_system_once(move |mut p: SkyParts| set_sky(real, cam, &mut p))
+                .unwrap();
+        };
+        let count = |app: &mut App| {
+            let w = app.world_mut();
+            (
+                w.query_filtered::<(), With<SkyFill>>().iter(w).count(),
+                w.query_filtered::<(), With<SkyDome>>().iter(w).count(),
+                w.query_filtered::<(), With<bevy::light::Atmosphere>>()
+                    .iter(w)
+                    .count(),
+            )
+        };
+        for _ in 0..2 {
+            set(&mut app, true);
+            let c = app.world().entity(cam);
+            assert!(c.contains::<bevy::camera::Hdr>());
+            assert!(c.contains::<bevy::pbr::AtmosphereSettings>());
+            assert!(c.contains::<bevy::light::AtmosphereEnvironmentMapLight>());
+            assert!(c.contains::<AutoExposure>());
+            assert!(c.contains::<bevy::post_process::bloom::Bloom>());
+            assert!(!c.contains::<DistanceFog>());
+            assert_eq!(
+                c.get::<bevy::core_pipeline::tonemapping::Tonemapping>(),
+                Some(&bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface)
+            );
+            assert_eq!(
+                c.get::<bevy::core_pipeline::tonemapping::DebandDither>(),
+                Some(&bevy::core_pipeline::tonemapping::DebandDither::Enabled)
+            );
+            assert_eq!(count(&mut app), (0, 0, 1));
+            assert_eq!(app.world().resource::<GlobalAmbientLight>().brightness, 0.0);
+            let l = app.world().get::<DirectionalLight>(sun).unwrap();
+            assert_eq!(l.illuminance, bevy::light::light_consts::lux::RAW_SUNLIGHT);
+
+            for _ in 0..2 {
+                set(&mut app, false);
+                let c = app.world().entity(cam);
+                assert!(!c.contains::<bevy::camera::Hdr>());
+                assert!(!c.contains::<bevy::pbr::AtmosphereSettings>());
+                assert!(!c.contains::<bevy::light::AtmosphereEnvironmentMapLight>());
+                assert!(!c.contains::<AutoExposure>());
+                assert!(!c.contains::<bevy::camera::Exposure>());
+                assert!(!c.contains::<bevy::post_process::bloom::Bloom>());
+                assert!(c.contains::<DistanceFog>());
+                assert_eq!(
+                    c.get::<bevy::core_pipeline::tonemapping::Tonemapping>(),
+                    Some(&bevy::core_pipeline::tonemapping::Tonemapping::None)
+                );
+                assert_eq!(
+                    c.get::<bevy::core_pipeline::tonemapping::DebandDither>(),
+                    Some(&bevy::core_pipeline::tonemapping::DebandDither::Disabled)
+                );
+                assert_eq!(count(&mut app), (1, 1, 0));
+                assert_eq!(
+                    app.world().resource::<GlobalAmbientLight>().brightness,
+                    PAINTED_AMBIENT
+                );
+                let l = app.world().get::<DirectionalLight>(sun).unwrap();
+                assert_eq!(l.illuminance, PAINTED_SUN_LUX);
+            }
+        }
+    }
     use bevy::ecs::system::SystemState;
 
     /// The drawing's split of the cone list is the courses': each place's range starts at
