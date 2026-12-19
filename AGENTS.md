@@ -86,15 +86,26 @@ cargo test --release -p m7-app -- --ignored village    # slow; after scene or ro
 cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
 ```
 
-- **One full round per change.** The list above takes 12 minutes on a quiet machine and
-  25–35 when other sessions are checking too, so it is run once a change is finished, not
-  after every fix. While working, build and run only what the change touches: the test
-  files or modules it affects (`cargo test --release -p m7-physics --test saloon`,
-  `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render when
-  the change shows there. Then run the whole list once, before the reviewer reads the
-  change. If the review leads to code changes, run the whole list once more on the final
-  code; a change to docs alone does not need it. A failure in the full round is fixed
-  with targeted runs, then the full round is run once more.
+- **One full round per change, last.** The list above takes 12 minutes on a quiet machine
+  and 25–35 when other sessions are checking too; it heats the machine for everyone, and
+  the same checks on GitHub are paid, so neither is a way to find out whether a change
+  works. The order is:
+  1. While working, build and run only what the change touches: the test files or
+     modules it affects (`cargo test --release -p m7-physics --test saloon`,
+     `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render
+     when the change shows there.
+  2. Run first the tests you think may fail: the ones the change touches, the checks with
+     little margin (budgets, bands, speed floors), anything that failed before. Fix until
+     they are green.
+  3. Then the separate reviewer reads the change. Its findings are fixed with targeted
+     runs again, until the reviewer has nothing left that must or should be fixed.
+  4. Only then, with the latest main merged, run the whole list once, on the final code.
+     A change to docs alone does not need it.
+  A failure in the full round is fixed with targeted runs, then the full round is run
+  once more. Do not run it earlier "to see", do not run it again after a fix that only
+  touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
+  made once, at a moment of low load, not repeated in alternation; one build or test run
+  at a time, also across the agents you started.
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
   `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but

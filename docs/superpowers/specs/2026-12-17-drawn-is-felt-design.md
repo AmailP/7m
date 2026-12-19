@@ -318,7 +318,11 @@ before it gets faster in 3 and 4. That is measured and reported, not assumed.
 - Stages 3 and 4: off the road, slopes are where they look; on the road, nothing should
   be noticeable. Every car's figures on the real roads move a little and their test bands
   are re-checked, each with its reason.
-- Stage 5, only with the owner's word: trees and posts stop the car.
+- Stage 5, only with the owner's word: trees and posts stop the car. Decided on
+  2026-12-18 (the owner's answer, relayed by the merging session, to "Should stage 5 make
+  trees, posts, masts, walls and parapets stop the car?"): "Keep them pass-through for
+  now." Stage 5 is not built; the owner may reopen it. The order after stage 2 is 3
+  (terrain), 4 (roads and junctions), 6 (clearing out).
 
 ## What "agrees" means (the builder's calls)
 
@@ -349,5 +353,10 @@ before it gets faster in 3 and 4. That is measured and reported, not assumed.
 ## Open, for the owner
 
 - The pick of approach A with its two additions.
-- Whether trees, lamp and sign posts and masts become solid (stage 5). It can wait until
-  then.
+- Whether trees, lamp and sign posts and masts become solid (stage 5): answered on
+  2026-12-18, they stay pass-through for now, and so do walls and parapets. What waited
+  for stage 5 stays an open limit, each listed in `docs/design.md`: a wheel passes
+  through a parapet or a wall's face; the drops off a rail bridge deck's ends (0.30 m to
+  the bed's shoulder, up to 4.63 m beyond it) have no abutment to stop at. The deck-end
+  drops could instead be closed as ground, by letting the embankment's sides follow the
+  deck's ends: a matter for stage 3, not decided.

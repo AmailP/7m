@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Minor roads and tracks on the road scenes lie on the ground: their grey strip is laid
+  on the terrain's own triangles as drawn, 12 mm up, where it used to hang about 12 cm
+  over the ground (and dipped under it in places). A car on a track or a service road now
+  stands on the strip, its tyres no longer sunk into it; the strip no longer shows gaps
+  where the ground pushed through, stays on the ground under a viaduct and runs on over
+  the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
+  few retaining walls and tunnel mouths the strip, following the picture, stands off
+  what the wheels feel.
 - The Cefalù town work draws differently, for now only in its region bake (`7m --scene
   cefalu-town`); the coast road gets this with the town in the next scene pack, and the
   released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
