@@ -597,9 +597,19 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     tiles.sort();
     tiles.dedup();
     let sum = m7_scene::world::file_checksum(&bytes);
+    // (the parked vehicles, placed as the game places them in a road scene, for the tiles'
+    // contact: their look is in the chunks, `parking::draw`)
+    let parked = crate::parking::for_road(&road);
     let mut trep = Report::default();
     for &c in &tiles {
         let mut tile = m7_scene::world::cut(whole, c, &area_name, sum);
+        let bb = f.bbox(c);
+        let m = m7_scene::world::MARGIN;
+        tile.world.parked = parked
+            .iter()
+            .filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m)
+            .map(|p| m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw })
+            .collect();
         tile.world.kids = c.children(CHUNK_LEVEL - c.level).flat_map(|k| [low.sums.get(&(k.i, k.j)).copied().unwrap_or(0), full.sums.get(&(k.i, k.j)).copied().unwrap_or(0)]).collect();
         let file = tile.to_bytes();
         let object = m7_scene::world::object_bytes(&file);
@@ -609,7 +619,7 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     }
     trep.sizes.sort();
     trep.seconds = t1.elapsed().as_secs_f64();
-    println!("{}", trep.line("felt tiles"));
+    println!("{} ({} parked vehicles)", trep.line("felt tiles"), parked.len());
     // Mid objects: round the area's fine ground, and every parent of a tile.
     let g = road.terrain.grid();
     let gb = [g.x0 - MID_REACH, g.x_max() + MID_REACH, g.z0 - MID_REACH, g.z_max() + MID_REACH];
@@ -627,7 +637,9 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     fars.extend(parents(mids.iter().copied(), FAR_LEVEL));
     fars.sort();
     fars.dedup();
+    // (in the sea's colour, as `road_view::spawn_road` draws them)
     let mut lakes = MeshBuilder::new();
+    lakes.colour = road_view::SEA;
     road_view::lake_quads(&road, &mut lakes);
     let frep = bake_distant(&road, &f, &fars, Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL, &mrep.sums, Some(&lakes), out)?;
     println!("{}", frep.line("far objects"));
@@ -680,7 +692,7 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
         places: whole.places.clone(),
         panorama: Default::default(),
         rough: whole.rough,
-        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids },
+        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids, parked: Vec::new() },
     }
 }
 

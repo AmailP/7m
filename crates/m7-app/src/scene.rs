@@ -17,11 +17,14 @@ pub enum SceneId {
     TusaVillage,
     /// The Busa between Riva del Garda and Arco (the SS45bis).
     Busa,
+    /// The world scene: baked S2 objects in a folder (`world_store`), not a single file.
+    /// For now the Busa again, baked by `m7-bake --world busa` and `7m --bake-world`.
+    World,
 }
 
 impl SceneId {
     /// Every scene, in the order the N key cycles through them.
-    pub const ALL: [SceneId; 4] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::Busa];
+    pub const ALL: [SceneId; 5] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::Busa, SceneId::World];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
@@ -32,6 +35,7 @@ impl SceneId {
             SceneId::TusaCefalu => "tusa-cefalu",
             SceneId::TusaVillage => "tusa-village",
             SceneId::Busa => "busa",
+            SceneId::World => "world",
         }
     }
     pub fn label(self) -> &'static str {
@@ -40,14 +44,21 @@ impl SceneId {
             SceneId::TusaCefalu => "SS113 Castel di Tusa \u{2013} Cefal\u{f9} (real road)",
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
             SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
+            SceneId::World => "World: the Busa from baked tiles (in the making)",
         }
     }
     /// The baked file of a road scene.
     pub fn file(self) -> Option<String> {
-        (self != SceneId::Lot).then(|| format!("{}.m7scene", self.key()))
+        (self != SceneId::Lot && self != SceneId::World).then(|| format!("{}.m7scene", self.key()))
     }
     /// Whether this scene can be loaded (the lot always; a road scene when its file exists).
     pub fn available(self) -> bool {
+        if self == SceneId::World {
+            #[cfg(target_arch = "wasm32")]
+            return false;
+            #[allow(unreachable_code)]
+            return crate::world_store::folder().is_some();
+        }
         match self.file() {
             None => true,
             #[cfg(target_arch = "wasm32")]

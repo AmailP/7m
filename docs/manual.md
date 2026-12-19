@@ -1059,6 +1059,14 @@ belongs to the scene it was given for: on another scene (G) the car starts at th
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
 
+**The world scene (in the making).** `--scene world` (or G, when its files are there) is the
+Busa again, from baked tiles instead of one scene file: the game reads what is round the
+car as it drives and builds nothing itself, so it should run on older computers. For now
+the tiles come from a folder (`M7_WORLD`, else `assets/world`), not yet from the internet.
+If the car reaches ground not read yet, the game stands still until it is there. Not there
+yet: the road and kilometre readout, timed runs, and place names for `--at` (`--at X,Z`
+works).
+
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on

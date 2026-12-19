@@ -347,7 +347,8 @@ pub fn run(path: &str) -> bool {
     );
 
     let terrain = match scene {
-        SceneId::Lot => None,
+        // (the world scene's roads are in tiles: not checked yet)
+        SceneId::Lot | SceneId::World => None,
         SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::Busa => match crate::scene::road(scene) {
             Ok(s) => Some(s.terrain.clone()),
             Err(e) => {

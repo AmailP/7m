@@ -118,6 +118,12 @@ The world scene (in the making: design in
   view (`11/...mid.m7m`, `9/...far.m7m`) and the directories (`5/<token>.m7t`), then
   checks the folder. `7m --check-world OUT_DIR` checks one: every object listed is there
   under its checksum, nothing is there unlisted.
+- `7m --scene world` drives it: the objects are read from `$M7_WORLD` (the folder holding
+  `f1/`), else `assets/world/` (git ignores it), else `world/` in the user data folder
+  (`world_store`, `world_view`). All reads go through `world_store::read_object`, where
+  the download and the cache come in. `cargo test --release -p m7-app world_store` (with
+  `M7_WORLD` and `M7_SCENES` set) drives the store through 6 km of the Busa and checks the
+  ground felt against the whole area's, bit for bit.
 - `cargo run --release -p m7-scene --example world_compare -- busa.m7scene
   world-busa.m7scene` puts the two side by side: counts, roads that differ, the felt
   ground at the same places.

@@ -776,6 +776,18 @@ pub struct WorldExt {
     pub roads: Vec<RoadPiece>,
     /// `KIDS`: the children's checksums, row by row (0: no such child).
     pub kids: Vec<u64>,
+    /// `PARK`: the parked vehicles a tile's contact needs (the game places them in the
+    /// single-file scenes at load; a world tile carries them, their look is in the chunks).
+    pub parked: Vec<ParkedRec>,
+}
+
+/// A parked vehicle: its kind (the game's `VehicleKind::ALL` index), its footprint's centre
+/// and its heading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParkedRec {
+    pub kind: u8,
+    pub c: [f64; 2],
+    pub yaw: f64,
 }
 
 impl WorldExt {
@@ -1357,6 +1369,17 @@ impl Scene {
             }
             ext.push((b"ROAD", p));
         }
+        if !x.parked.is_empty() {
+            let mut p = W(Vec::new());
+            p.u32(x.parked.len() as u32);
+            for v in &x.parked {
+                p.u8(v.kind);
+                for f in [v.c[0], v.c[1], v.yaw] {
+                    p.f64(f);
+                }
+            }
+            ext.push((b"PARK", p));
+        }
         if !x.kids.is_empty() {
             let mut p = W(Vec::new());
             p.u32(x.kids.len() as u32);
@@ -1407,6 +1430,14 @@ impl Scene {
                         let (id, cut, first) = (p.u32()?, p.u8()?, p.u32()?);
                         let (s0, s1, half, ds0) = (p.f64()?, p.f64()?, p.f64()?, p.f64()?);
                         x.roads.push(RoadPiece { id, cut, first, s0, s1, half, ds0 });
+                    }
+                }
+                b"PARK" => {
+                    let m = p.count(1 << 20)?;
+                    for _ in 0..m {
+                        let kind = p.u8()?;
+                        let (cx, cz, yaw) = (p.f64()?, p.f64()?, p.f64()?);
+                        x.parked.push(ParkedRec { kind, c: [cx, cz], yaw });
                     }
                 }
                 b"KIDS" => {
@@ -1794,6 +1825,7 @@ mod tests {
             tile: Some(TileRec { face: 2, level: 13, i: 147, j: 3097, area: "busa".into(), margin: 128.0, bake: 0xfeed }),
             roads: vec![RoadPiece { id: 7, cut: cut::FIRST, first: 120, s0: -3.0, s1: 9876.5, half: 6.25, ds0: 2.0 }],
             kids: vec![1, 0, 3],
+            parked: vec![ParkedRec { kind: 2, c: [10.5, -3.25], yaw: 1.5 }],
         };
         let b = s.to_bytes();
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), 9);

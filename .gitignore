@@ -34,6 +34,8 @@ controls.json
 
 # Baked real-road scenes (made from /data; kept out of the repository and the packages)
 /assets/scenes/
+# The world scene's baked objects (7m --bake-world; served from object storage)
+/assets/world/
 
 # Web build output (web/build.sh)
 /web/dist/

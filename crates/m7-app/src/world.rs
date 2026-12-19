@@ -251,7 +251,7 @@ fn sync_world(
     }
     let key = world_key(
         sim.0.scene_gen,
-        sim.0.road.is_some(),
+        !sim.0.in_lot(),
         crate::quality::current(),
     );
     if *shown == Some(key) {
@@ -262,6 +262,8 @@ fn sync_world(
         commands.entity(e).despawn();
     }
     let base = match &sim.0.road {
+        // (the world scene: its baked objects are drawn by `world_view`)
+        None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
             // Aerial perspective: next to nothing within a few hundred metres, a clear tint

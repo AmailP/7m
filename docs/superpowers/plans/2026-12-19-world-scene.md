@@ -68,8 +68,10 @@ this machine, more on an old one; and the far field's rebuilds.
 
 ## Steps
 
-Each step ends with the project's checks (build without warnings, tests, `7m --selftest`
-with the same lines for every existing car and scene, the web build compiling).
+Each step ends with targeted checks: the tests the step touches and, where the step shows
+there, `7m --selftest` against its saved copy. The full list (build without warnings, every
+test, the self-test, the web build) runs once before review, after the last step that
+goes into the pull request, with main merged (the owner's rule of 19 December 2026).
 
 1. **S2 and the frame** (`m7-scene`): cells, tokens, the true-metre frame, the
    conversion with plain arithmetic. Tested against Google's library's values. No game
@@ -184,6 +186,29 @@ the folder; `7m --check-world DIR` checks one.
   folder check fails on a stray object, a missing tile and a damaged chunk.
 - Not baked yet: landmark pyramids, sculptures and viaducts (none in the Busa), the sea
   plane (no sea in the Busa); the earth's curvature is the game's to apply (step 5).
+
+**Step 5, first version (19 December 2026): drivable from a folder.** `7m --scene world`
+reads the objects from `$M7_WORLD` or `assets/world` (`world_store`, `world_view`).
+- Physics: `WorldTerrain` answers each point from the tile holding it; tiles are read on
+  two threads within 2 km, let go beyond 2.6 km; the simulation holds while a tile within
+  60 m of the car is not there. Contact: each tile adds its walls, buildings, rails,
+  barriers and parked vehicles (new: the `PARK` record), once; the list only grows.
+- Picture: chunks within the preset's load radius at its geometry, read on three threads;
+  mid objects within 5,120 m without the patches under a chunk shown; far objects without
+  the patches under a mid shown, with the lakes; mid and far lowered for the curvature as
+  seen from the car, again every 400 m.
+- Lot-only things keyed on the scene, not on "no road scene" (timed courses, the reset in
+  a place, the render origin); the sun from the world's place.
+- Tested: the store, driven 6 km across the Busa, gives the area's ground at 1,200 points,
+  bit for bit, and lets go of the tiles behind. Pictures at the start (chase, 260 m up)
+  match `busa`'s; 260 m up 2.5 km away, no holes.
+- Found on the way: the visibility ranges are measured from where an entity stands, so a
+  baked chunk is placed at its middle (its positions moved by a multiple of 64 m);
+  the lakes were baked white.
+- Open: a tile's arrival costs up to 30-35 ms on the main thread (the contact grid is
+  rebuilt over all obstacles so far: 250,000 after 6 km); the obstacles are never let go;
+  no route readout, timed runs or `--at` names; the download, the cache, the measurements
+  on an old computer.
 
 ## Not in this plan
 

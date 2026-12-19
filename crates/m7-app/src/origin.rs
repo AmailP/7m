@@ -100,7 +100,7 @@ pub fn rebase(
     let o = get();
     let new_scene = rb.scene != Some(sim.0.scene_gen);
     rb.scene = Some(sim.0.scene_gen);
-    let Some(n) = target(sim.0.road.is_some(), p.x, p.z, o, new_scene) else {
+    let Some(n) = target(!sim.0.in_lot(), p.x, p.z, o, new_scene) else {
         return;
     };
     set(n);

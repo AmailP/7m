@@ -306,6 +306,7 @@ pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
             tile: Some(TileRec { face: cell.face, level: cell.level, i: cell.i, j: cell.j, area: area.to_string(), margin: MARGIN, bake }),
             roads: pieces,
             kids: Vec::new(),
+            parked: Vec::new(),
         },
     }
 }
@@ -429,6 +430,97 @@ pub fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, ce
         }
     }
     out
+}
+
+/// A felt tile read for the game: its scene and the physics surface over it.
+pub struct Tile {
+    pub cell: Cell,
+    pub scene: Scene,
+    pub terrain: SceneTerrain,
+}
+
+impl Tile {
+    /// A tile from its object's bytes, checked against the checksum its parent lists.
+    pub fn read(object: &[u8], want: u64) -> Result<Tile, String> {
+        let file = object_scene_file(object)?;
+        if file_checksum(&file) != want {
+            return Err("world tile: not the object listed".into());
+        }
+        let scene = Scene::from_bytes(&file)?;
+        let t = scene.world.tile.as_ref().ok_or("world tile: no cell")?;
+        let cell = Cell { face: t.face, level: t.level, i: t.i, j: t.j };
+        let terrain = SceneTerrain::new(&scene);
+        Ok(Tile { cell, scene, terrain })
+    }
+}
+
+/// The world scene's physics surface: a point is answered by the tile whose cell holds it
+/// (the frame's partition, `S2Frame::cell`), as the whole area would answer it
+/// (`compare`). Tiles come and go whole. Where no tile is loaded the ground is far below:
+/// the game holds the simulation before the car gets there (`ready_near`).
+pub struct WorldTerrain {
+    pub frame: S2Frame,
+    tiles: std::sync::RwLock<std::collections::HashMap<(u32, u32), std::sync::Arc<Tile>>>,
+}
+
+/// The height reported where no tile is loaded [m].
+pub const NO_GROUND: f64 = -10_000.0;
+
+impl WorldTerrain {
+    pub fn new(frame: S2Frame) -> WorldTerrain {
+        WorldTerrain { frame, tiles: Default::default() }
+    }
+
+    pub fn insert(&self, t: std::sync::Arc<Tile>) {
+        self.tiles.write().unwrap().insert((t.cell.i, t.cell.j), t);
+    }
+
+    pub fn remove(&self, c: Cell) {
+        self.tiles.write().unwrap().remove(&(c.i, c.j));
+    }
+
+    pub fn has(&self, c: Cell) -> bool {
+        self.tiles.read().unwrap().contains_key(&(c.i, c.j))
+    }
+
+    pub fn loaded(&self) -> Vec<Cell> {
+        self.tiles.read().unwrap().values().map(|t| t.cell).collect()
+    }
+
+    /// The tile holding (x, z), if loaded.
+    #[inline]
+    pub fn tile_at(&self, x: f64, z: f64) -> Option<std::sync::Arc<Tile>> {
+        let c = self.frame.cell(x, z, TILE_LEVEL);
+        self.tiles.read().unwrap().get(&(c.i, c.j)).cloned()
+    }
+
+    /// The tile cells within `r` of (x, z) (their bounding boxes).
+    pub fn cells_near(&self, x: f64, z: f64, r: f64) -> Vec<Cell> {
+        self.frame.cells_in([x - r, x + r, z - r, z + r], TILE_LEVEL, 200.0).into_iter().filter(|&c| {
+            let b = self.frame.bbox(c);
+            let dx = (b[0] - x).max(x - b[1]).max(0.0);
+            let dz = (b[2] - z).max(z - b[3]).max(0.0);
+            dx.hypot(dz) <= r
+        }).collect()
+    }
+}
+
+impl m7_physics::Terrain for WorldTerrain {
+    fn height(&self, x: f64, z: f64) -> f64 {
+        self.tile_at(x, z).map_or(NO_GROUND, |t| t.terrain.height(x, z))
+    }
+    fn mu_scale(&self, x: f64, z: f64) -> f64 {
+        self.tile_at(x, z).map_or(1.0, |t| t.terrain.mu_scale(x, z))
+    }
+    fn height_near(&self, x: f64, z: f64, y: f64) -> f64 {
+        self.tile_at(x, z).map_or(NO_GROUND, |t| t.terrain.height_near(x, z, y))
+    }
+    fn mu_near(&self, x: f64, z: f64, y: f64) -> f64 {
+        self.tile_at(x, z).map_or(1.0, |t| t.terrain.mu_near(x, z, y))
+    }
+    fn ground_near(&self, x: f64, z: f64, y: f64) -> m7_physics::Ground {
+        self.tile_at(x, z).map_or(m7_physics::Ground::rigid(1.0), |t| t.terrain.ground_near(x, z, y))
+    }
 }
 
 #[cfg(test)]

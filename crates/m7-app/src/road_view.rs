@@ -36,7 +36,7 @@ const RAIL: [f32; 4] = [0.72, 0.74, 0.77, 1.0];
 const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
 /// Open sea: deep navy (Sentinel-2 true colour, 2025-04-11, 1-1.4 km off the coast here:
 /// about (5, 19, 39) of 255 - the hue kept, brightened for the game's sun).
-const SEA: [f32; 4] = [0.07, 0.29, 0.52, 1.0];
+pub(crate) const SEA: [f32; 4] = [0.07, 0.29, 0.52, 1.0];
 /// Sea over a shallow seabed (at the shore): clear turquoise-green.
 const SHALLOW: [f32; 4] = [0.22, 0.68, 0.66, 1.0];
 /// Deeper teal between the shallows and the open sea.
