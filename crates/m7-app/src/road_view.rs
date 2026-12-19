@@ -98,6 +98,11 @@ pub(crate) const LAYER_THIN: u8 = 17;
 /// scene's picture bake, `world_bake`), what is kept goes to a builder per (S2 cell of its
 /// anchor, layer), and the ground's triangles (`ground`) to a builder per layer, to be
 /// clipped to the cells afterwards.
+///
+/// In split mode the terrain's plain grid triangles and the drawing calls that make many
+/// triangles from a few numbers (trees, hillside shrubs, masonry: `Call`) are kept as
+/// records, not triangles (`take_grids`, `take_calls`): the picture bake stores them so,
+/// and the game draws them with these same functions.
 #[derive(Default)]
 pub(crate) struct Tiles {
     map: BTreeMap<(i32, i32, u8), MeshBuilder>,
@@ -105,6 +110,8 @@ pub(crate) struct Tiles {
     sink: MeshBuilder,
     split: Option<Split>,
     ground: BTreeMap<u8, MeshBuilder>,
+    grids: Vec<GridPiece>,
+    calls: BTreeMap<(i32, i32, u8), Vec<Call>>,
 }
 
 /// `Tiles`' split mode: the frame's cells of `level` (all on `face`).
@@ -112,6 +119,146 @@ pub(crate) struct Split {
     pub frame: m7_scene::s2frame::S2Frame,
     pub face: u8,
     pub level: u8,
+}
+
+/// A drawing call that makes many triangles from a few numbers, kept as a record by the
+/// picture bake and drawn by the game with the same function (`draw`), so the triangles
+/// are the same bits. What it draws at `low` follows `low_geometry` when drawn (the game
+/// sets it per chunk: `with_low`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Call {
+    /// A tree of the scene (`tree`): placed (`place_tree`), and its index in the list.
+    Tree { tr: m7_scene::format::Tree, k: u32 },
+    /// A hillside olive crown (`hill_cover`).
+    Olive { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
+    /// A hillside scrub clump (`hill_cover`).
+    Scrub { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
+    /// A wall's masonry face (`scenery_view::masonry`).
+    Masonry(crate::scenery_view::MasonryArgs),
+}
+
+impl Call {
+    pub(crate) fn draw(&self, b: &mut MeshBuilder) {
+        match self {
+            Call::Tree { tr, k } => tree(b, tr, *k as usize),
+            Call::Olive { base, r, twist, colour } => {
+                b.colour = *colour;
+                blob(b, *base + Vec3::Y * (0.6 * r + 0.45), *r, Vec3::new(1.0, 0.62, 1.0), 6, 3, *twist);
+            }
+            Call::Scrub { base, r, twist, colour } => {
+                b.colour = *colour;
+                dome(b, *base, *r, 0.7 * r, 5, *twist);
+            }
+            Call::Masonry(m) => crate::scenery_view::masonry_of(b, m),
+        }
+    }
+
+    /// As stored: a kind and 32-bit words (f32 bits, f64 bits as two words, a colour as
+    /// sRGB bytes; colours are stored as the picture stores them, in 1 / 255).
+    pub(crate) fn to_words(&self) -> (u8, Vec<u32>) {
+        let f = |v: f32| v.to_bits();
+        let d = |v: f64| [v.to_bits() as u32, (v.to_bits() >> 32) as u32];
+        let col = |c: &[f32; 4]| u32::from_le_bytes(m7_scene::meshfile::quantise_colour(*c));
+        match self {
+            Call::Tree { tr, k } => (0, vec![f(tr.p[0]), f(tr.p[1]), f(tr.p[2]), f(tr.height), tr.kind as u32, *k]),
+            Call::Olive { base, r, twist, colour } => (1, vec![f(base.x), f(base.y), f(base.z), f(*r), f(*twist), col(colour)]),
+            Call::Scrub { base, r, twist, colour } => (2, vec![f(base.x), f(base.y), f(base.z), f(*r), f(*twist), col(colour)]),
+            Call::Masonry(m) => {
+                let mut w = vec![m.seed as u64 as u32, ((m.seed as u64) >> 32) as u32];
+                for v in [m.a[0], m.a[1], m.b[0], m.b[1], m.u0, m.u1, m.foot[0], m.foot[1], m.top[0], m.top[1]] {
+                    w.extend(d(v));
+                }
+                w.extend([f(m.out.x), f(m.out.y), f(m.out.z), m.rail as u32]);
+                (3, w)
+            }
+        }
+    }
+
+    pub(crate) fn from_words(kind: u8, w: &[u32]) -> Option<Call> {
+        let f = |i: usize| f32::from_bits(w[i]);
+        let d = |i: usize| f64::from_bits(w[i] as u64 | (w[i + 1] as u64) << 32);
+        let col = |i: usize| w[i].to_le_bytes().map(|v| v as f32 / 255.0);
+        Some(match (kind, w.len()) {
+            (0, 6) => Call::Tree { tr: m7_scene::format::Tree { p: [f(0), f(1), f(2)], height: f(3), kind: w[4] as u8 }, k: w[5] },
+            (1, 6) => Call::Olive { base: Vec3::new(f(0), f(1), f(2)), r: f(3), twist: f(4), colour: col(5) },
+            (2, 6) => Call::Scrub { base: Vec3::new(f(0), f(1), f(2)), r: f(3), twist: f(4), colour: col(5) },
+            (3, 26) => Call::Masonry(crate::scenery_view::MasonryArgs {
+                seed: (w[0] as u64 | (w[1] as u64) << 32) as i64,
+                a: [d(2), d(4)],
+                b: [d(6), d(8)],
+                u0: d(10),
+                u1: d(12),
+                foot: [d(14), d(16)],
+                top: [d(18), d(20)],
+                out: Vec3::new(f(22), f(23), f(24)),
+                rail: w[25] != 0,
+            }),
+            _ => return None,
+        })
+    }
+}
+
+/// A terrain piece's grid triangles (`terrain_mesh_on`), kept as a record by the picture
+/// bake: the piece's corner, resolution and vertex heights, per triangle drawn its number
+/// (`(k n + i) 2 + sub`) and colour, and per skirt quad drawn along its edges its segment
+/// (`side n + e`, sides as `terrain_mesh_on` numbers them) and depth. `draw` makes the
+/// triangles the terrain mesh makes, the same bits.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GridPiece {
+    pub ax: f64,
+    pub az: f64,
+    pub res: f64,
+    pub n: usize,
+    pub hs: Vec<f32>,
+    pub tris: Vec<(u32, [f32; 4])>,
+    pub skirts: Vec<(u32, f32)>,
+}
+
+impl GridPiece {
+    /// Triangle `idx`'s corners (world, f32) as the terrain mesh makes them.
+    pub(crate) fn corners(&self, idx: u32) -> [Vec3; 3] {
+        let (n, idx) = (self.n, idx as usize);
+        let (cell, sub) = (idx / 2, idx % 2);
+        let (i, k) = (cell % n, cell / n);
+        let p = |i: usize, k: usize| v3(self.ax + i as f64 * self.res, self.hs[k * (n + 1) + i] as f64, self.az + k as f64 * self.res);
+        let (a, bb, cc, d) = (p(i, k), p(i + 1, k), p(i + 1, k + 1), p(i, k + 1));
+        if sub == 0 {
+            [a, bb, cc]
+        } else {
+            [a, cc, d]
+        }
+    }
+
+    /// One triangle, as `terrain_mesh_on` draws it.
+    pub(crate) fn draw_one(&self, b: &mut MeshBuilder, idx: u32, colour: [f32; 4]) {
+        let tri = self.corners(idx);
+        let centre = (tri[0] + tri[1] + tri[2]) / 3.0;
+        b.colour = colour;
+        b.tri(tri[0], tri[1], tri[2], Some(centre - Vec3::Y));
+    }
+
+    /// The piece's skirts, as `terrain_mesh_on` draws them.
+    pub(crate) fn draw_skirts(&self, b: &mut MeshBuilder) {
+        let n = self.n;
+        let p = |i: usize, k: usize| v3(self.ax + i as f64 * self.res, self.hs[k * (n + 1) + i] as f64, self.az + k as f64 * self.res);
+        let c = [self.ax + 0.5 * PIECE, self.az + 0.5 * PIECE];
+        let inside = v3(c[0], self.hs[(n / 2) * (n + 1) + n / 2] as f64 + 50.0, c[1]);
+        b.colour = SKIRT;
+        for &(seg, depth) in &self.skirts {
+            let (k, e) = (seg as usize / n, seg as usize % n);
+            let (pa, pb) = [(p(e, 0), p(e + 1, 0)), (p(e, n), p(e + 1, n)), (p(0, e), p(0, e + 1)), (p(n, e), p(n, e + 1))][k];
+            let down = Vec3::Y * depth;
+            b.quad(pa, pb, pb - down, pa - down, Some(inside));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn draw(&self, b: &mut MeshBuilder) {
+        for &(idx, c) in &self.tris {
+            self.draw_one(b, idx, c);
+        }
+        self.draw_skirts(b);
+    }
 }
 
 impl Tiles {
@@ -150,6 +297,41 @@ impl Tiles {
     /// The split mode's ground builders, by layer.
     pub(crate) fn take_ground(&mut self) -> BTreeMap<u8, MeshBuilder> {
         std::mem::take(&mut self.ground)
+    }
+
+    /// Whether (x, z) is kept in split mode (else: not in split mode, or outside).
+    pub(crate) fn split_keeps(&self, x: f64, z: f64) -> bool {
+        self.split.is_some() && self.keep.is_some_and(|r| x >= r[0] && x < r[1] && z >= r[2] && z < r[3])
+    }
+
+    /// A terrain piece's grid triangles kept as a record (split mode).
+    pub(crate) fn push_grid(&mut self, g: GridPiece) {
+        self.grids.push(g);
+    }
+
+    pub(crate) fn take_grids(&mut self) -> Vec<GridPiece> {
+        std::mem::take(&mut self.grids)
+    }
+
+    /// The split mode's drawing calls, by (S2 cell i, j, layer).
+    pub(crate) fn take_calls(&mut self) -> BTreeMap<(i32, i32, u8), Vec<Call>> {
+        std::mem::take(&mut self.calls)
+    }
+
+    /// A drawing call anchored at (x, z) in `layer`: drawn now (`at`), or in split mode kept
+    /// as a record in the cell of its anchor.
+    pub(crate) fn call(&mut self, x: f64, z: f64, layer: u8, c: Call) {
+        if self.split.is_none() {
+            c.draw(self.at(x, z, layer));
+            return;
+        }
+        if !self.split_keeps(x, z) {
+            return;
+        }
+        let sp = self.split.as_ref().unwrap();
+        let cell = sp.frame.cell(x, z, sp.level);
+        assert_eq!(cell.face, sp.face, "the picture bake handles one cube face");
+        self.calls.entry((cell.i as i32, cell.j as i32, layer)).or_default().push(c);
     }
 
     pub(crate) fn at(&mut self, x: f64, z: f64, layer: u8) -> &mut MeshBuilder {
@@ -923,7 +1105,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             continue;
         }
         if let Some(tr) = place_tree(t, sh, &ground, tr) {
-            tree(tiles.at(x, z, 3), &tr, k);
+            tiles.call(x, z, 3, Call::Tree { tr, k: k as u32 });
         }
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
@@ -1918,7 +2100,24 @@ pub(crate) fn low_geometry() -> bool {
     if LOW_HERE.with(|c| c.get()) {
         return true;
     }
+    if let Some(v) = LOW_SET.with(|c| c.get()) {
+        return v;
+    }
     LOW_GEOMETRY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+thread_local! {
+    /// `low_geometry` on this thread while drawing a baked chunk's records (`with_low`).
+    static LOW_SET: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with `low_geometry` answering `low` on this thread (the game drawing a baked
+/// chunk's records at the chunk's own geometry, whatever the preset).
+pub(crate) fn with_low<R>(low: bool, f: impl FnOnce() -> R) -> R {
+    let before = LOW_SET.with(|c| c.replace(Some(low)));
+    let r = f();
+    LOW_SET.with(|c| c.set(before));
+    r
 }
 
 #[cfg(test)]
@@ -2377,6 +2576,9 @@ fn terrain_mesh_on(
             let mut water: Vec<([[f32; 4]; 3], [Vec3; 3])> = Vec::new();
             let piece_lake = t.water_near(c[0], c[1]).is_some();
             let piece_water = water_level(t, c[0], c[1]);
+            // (split mode: the plain grid triangles kept as a record, `GridPiece`)
+            let grid_mode = tiles.split_keeps(c[0], c[1]);
+            let mut grid_tris: Vec<(u32, [f32; 4])> = Vec::new();
             let b = tiles.ground(c[0], c[1], 0);
             for k in 0..n {
                 for i in 0..n {
@@ -2443,6 +2645,10 @@ fn terrain_mesh_on(
                             }
                             continue;
                         }
+                        if grid_mode {
+                            grid_tris.push((((k * n + i) * 2 + sub as usize) as u32, b.colour));
+                            continue;
+                        }
                         b.tri(tri[0], tri[1], tri[2], Some(centre - Vec3::Y));
                     }
                 }
@@ -2453,10 +2659,9 @@ fn terrain_mesh_on(
                     water_tri(wb, tri, col);
                 }
             }
-            let b = tiles.at(c[0], c[1], 0);
             // Skirts: 3 m down along the piece edges (hide cracks to coarser neighbours),
             // none over a tunnel (they would hang into the bore).
-            b.colour = SKIRT;
+            let mut grid_skirts: Vec<(u32, f32)> = Vec::new();
             let inside = v3(c[0], hs[(n / 2) * (n + 1) + n / 2] + 50.0, c[1]);
             let nres: [f64; 4] = [(0i64, -1i64), (0, 1), (-1, 0), (1, 0)]
                 .map(|(dx, dz)| piece_res(t, sh, ax + dx as f64 * PIECE, az + dz as f64 * PIECE));
@@ -2507,7 +2712,14 @@ fn terrain_mesh_on(
                     // (across a village retaining wall's line: each part at its side's level
                     // up to the line, as the cut triangles beside it - else a shard of skirt
                     // hangs in front of the wall's face)
-                    if let Some((parts, _)) = wall_cut_tri(t, sh, [pa, pb, pb]) {
+                    let cut = wall_cut_tri(t, sh, [pa, pb, pb]);
+                    if grid_mode && cut.is_none() {
+                        grid_skirts.push(((k * n + e) as u32, depth(k, e)));
+                        continue;
+                    }
+                    let b = tiles.at(c[0], c[1], 0);
+                    b.colour = SKIRT;
+                    if let Some((parts, _)) = cut {
                         for pc in parts {
                             let (lo, hi) = pc.iter().fold((pc[0], pc[0]), |(lo, hi), q| {
                                 let f = |v: Vec3| (v - pa).dot(pb - pa);
@@ -2519,6 +2731,9 @@ fn terrain_mesh_on(
                     }
                     b.quad(pa, pb, pb - down, pa - down, Some(inside));
                 }
+            }
+            if grid_mode {
+                tiles.push_grid(GridPiece { ax, az, res, n, hs: hs.iter().map(|&h| h as f32).collect(), tris: grid_tris, skirts: grid_skirts });
             }
         }
     }
@@ -2747,21 +2962,19 @@ fn hill_cover(
                         }
                     }
                     let k = hash(gi * 101 + 7, gk * 53 + 19);
-                    let b = tiles.at(x, z, 3);
                     let base = Vec3::new(x as f32, y as f32, z as f32);
                     let twist = k * 3.0;
-                    if olive {
+                    let call = if olive {
                         // Grey-green olive crown, rounded, a little off the ground.
                         let r = 1.5 + 0.8 * k;
-                        b.colour = shade([0.40, 0.46, 0.32, 1.0], 0.86 + 0.2 * h2);
-                        blob(b, base + Vec3::Y * (0.6 * r + 0.45), r, Vec3::new(1.0, 0.62, 1.0), 6, 3, twist);
+                        Call::Olive { base, r, twist, colour: shade([0.40, 0.46, 0.32, 1.0], 0.86 + 0.2 * h2) }
                     } else {
                         // Scrub clump (lentisk, broom, dry grass tussock): a low rounded
                         // dome on the ground, olive, dry yellow-green or dark macchia.
                         let r = 0.8 + 0.9 * k;
-                        b.colour = shade(SCRUB_TONES[((h2 * 7.0) as usize) % 3], 0.88 + 0.2 * h1);
-                        dome(b, base, r, 0.7 * r, 5, twist);
-                    }
+                        Call::Scrub { base, r, twist, colour: shade(SCRUB_TONES[((h2 * 7.0) as usize) % 3], 0.88 + 0.2 * h1) }
+                    };
+                    tiles.call(x, z, 3, call);
                 }
             }
         }

@@ -117,7 +117,10 @@ The world scene (in the making: design in
   felt tiles listing their chunks (`13/...m7t`), the mid and far objects of the distant
   view (`11/...mid.m7m`, `9/...far.m7m`) and the directories (`5/<token>.m7t`), then
   checks the folder. `7m --check-world OUT_DIR` checks one: every object listed is there
-  under its checksum, nothing is there unlisted.
+  under its checksum, nothing is there unlisted. A chunk stores its terrain grid, trees,
+  shrubs and masonry as records the game draws with its own functions as it reads it;
+  `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
+  prints what reading and drawing every chunk costs on the machine it runs on.
 - `7m --scene world` drives it: the objects are read from `$M7_WORLD` (the folder holding
   `f1/`), else `assets/world/` (git ignores it), else `world/` in the user data folder
   (`world_store`, `world_view`). All reads go through `world_store::read_object`, where

@@ -1522,6 +1522,24 @@ const RAIL_CAP_STONE: [f32; 4] = [0.76, 0.74, 0.69, 1.0];
 const COURSE: f64 = 0.5;
 const BLOCK: f64 = 1.5;
 
+/// `masonry`'s arguments (a recorded call of the picture bake, `road_view::Call`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MasonryArgs {
+    pub seed: i64,
+    pub a: P2,
+    pub b: P2,
+    pub u0: f64,
+    pub u1: f64,
+    pub foot: [f64; 2],
+    pub top: [f64; 2],
+    pub out: Vec3,
+    pub rail: bool,
+}
+
+pub(crate) fn masonry_of(bld: &mut MeshBuilder, m: &MasonryArgs) {
+    masonry(bld, m.seed, m.a, m.b, m.u0, m.u1, m.foot, m.top, m.out, m.rail);
+}
+
 /// A masonry face over a wall segment: coursed blocks in nearby stone tones, staggered
 /// joints (all from a hash of the wall, the course and the block, so a wall looks the same
 /// on every build), a greyer top course, and darker damp stone near the foot. `a`, `b`:
@@ -1770,17 +1788,11 @@ pub(crate) fn wall_mesh(
                 t.ground_at(c[0], c[1]) > 0.5 * (y1a + y1b) - 0.6
             };
             let (a, b) = if stone && !earth && seg > 0.05 {
-                masonry(
-                    tiles.at(w.pts[i][0], w.pts[i][1], LAYER_MASONRY),
-                    seed,
-                    a,
-                    b,
-                    u,
-                    u + seg,
-                    [y0a, y0b],
-                    [y1a, y1b],
-                    mid,
-                    w.kind == wall::RAIL,
+                tiles.call(
+                    w.pts[i][0],
+                    w.pts[i][1],
+                    LAYER_MASONRY,
+                    crate::road_view::Call::Masonry(MasonryArgs { seed, a, b, u0: u, u1: u + seg, foot: [y0a, y0b], top: [y1a, y1b], out: mid, rail: w.kind == wall::RAIL }),
                 );
                 let k = s * (h - 0.02).max(0.0) / h.max(1e-9);
                 (side(i, k), side(i + 1, k))

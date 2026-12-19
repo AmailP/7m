@@ -60,6 +60,7 @@ south of Riva.
 |---|---|---|---|
 | Triangles in the Busa's chunks | 19.9 million | 87.2 million | none stored |
 | All chunks, deflated | 225 MB | 904 MB | 50 MB, the whole scene |
+| After step 5b (records, not triangles) | 168 MB | 372 MB | |
 | To start | 7 MB | 27 MB | 50 MB |
 | While driving at 100 km/h, not yet cached | 130 kB/s | 530 kB/s | nothing |
 
@@ -209,6 +210,21 @@ reads the objects from `$M7_WORLD` or `assets/world` (`world_store`, `world_view
   rebuilt over all obstacles so far: 250,000 after 6 km); the obstacles are never let go;
   no route readout, timed runs or `--at` names; the download, the cache, the measurements
   on an old computer.
+
+**Step 5b, done (20 December 2026): smaller chunks.** The owner asked for the three
+biggest parts of the chunks to be stored as what makes them, not as triangles:
+- the terrain's grid triangles as each 32 m piece's heights, per-triangle colours and
+  skirt depths (`road_view::GridPiece`);
+- trees and hillside shrubs, and masonry faces, as drawing calls (`road_view::Call`):
+  the arguments of the functions that draw them.
+The game draws both with the same functions when it reads a chunk (`world_bake::expand`);
+the result is the bake's triangles, to the bit (tested), and the game's own chunks are
+unchanged (fingerprint).
+- The Busa: full 1,145 MB to 372 MB, `low` 355 MB to 168 MB; everything 1.6 GB to 610 MB.
+- Reading and drawing a chunk: 1.3 ms at the median and 7.8 ms at most at `low`, 3.4 and
+  20 ms at full (one thread, M5 Max).
+- Left as triangles: buildings and walls (92 MB at full), roads, junction surfaces, the
+  terrain at chunk edges and wall lines.
 
 ## Not in this plan
 

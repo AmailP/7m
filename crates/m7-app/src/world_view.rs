@@ -3,7 +3,9 @@
 //! here: chunks are read (worker threads) and handed to the graphics card as they are.
 //!
 //! - **Chunks** (S2 level 15, about 250 m) within the quality preset's load radius, at its
-//!   geometry (`low` or full); let go beyond its unload radius. Their triangles are
+//!   geometry (`low` or full); let go beyond its unload radius. A chunk's records (its grid
+//!   ground, trees, shrubs, masonry) are drawn on the reading thread by the game's own
+//!   functions (`world_bake::expand`). Their triangles are
 //!   positioned relative to a reference point on the 256 m grid, placed by the floating
 //!   origin as the streamed chunks are.
 //! - **Mid objects** (level 11) within `MID_SHOW` of the car: their ground patches (one per
@@ -197,6 +199,12 @@ impl Default for WorldView {
                 });
                 let d = match r {
                     Ok(mut o) => {
+                        // (its records drawn by the game's own functions: the grid ground,
+                        // trees, shrubs, masonry)
+                        let unknown = crate::world_bake::expand(&mut o);
+                        if unknown > 0 {
+                            warn!("world: {rel}: {unknown} drawing calls of a kind this build does not know, left out");
+                        }
                         centre(&mut o);
                         (c, kind, o.reference, Ok((0..o.parts.len()).filter_map(|k| mesh_of(&o, k, &|_| true, None).map(|(m, n, b)| (o.parts[k].group, m, n, b))).collect()))
                     }
