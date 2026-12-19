@@ -11,7 +11,9 @@ elsewhere. The choice of each name is the owner's.
 
 ## The naming rule (for `AGENTS.md`, "Ground rules")
 
-> **Each car has a nickname of ours and a trade word.** The nickname is coined the way
+> **Each car has a nickname of ours, said with its article, and a trade word.** "La
+> Scheggia", "il Camoscio", "lo Scricciolo": the article belongs to the name wherever it
+> is shown, as Italians say it. The nickname is coined the way
 > Italians named their cars themselves: an animal, a diminutive, a word for how the car
 > goes or what it is like, a number or a letter spelled out. The trade word is the
 > coachbuilders' and the trade's common one for what the car is (barchetta, berlina,
@@ -19,7 +21,7 @@ elsewhere. The choice of each name is the owner's.
 > "il Bus". A new nickname is searched on the web as a car, a maker
 > and a nickname, past and present, in Italy and abroad, and is used when the search
 > finds it free; the search and its date go in the car's design note. Docs introduce a
-> car once as "the Scricciolo, the city car" and then use the name; the game shows the
+> car once as "lo Scricciolo, the city car" and then use the name; the game shows the
 > name alone.
 
 ## The names
@@ -31,15 +33,15 @@ this file.
 
 | Car (key today) | Pick | Where it comes from | Other candidates |
 |---|---|---|---|
-| roadster (`roadster`) | **Scheggia barchetta** (`scheggia`) | A scheggia is a splinter, and "andare come una scheggia" is to go like a shot. Barchetta, little boat, is the coachbuilders' word since the late 1940s for an open two-seater with no roof to speak of. Free. | *Pelèr* (Lake Garda's morning wind): free. **Not cleared**: *Libellula* (a 1964 coachbuilt cabriolet), *Cavalletta* (a 1976 show car), *Settemme* (a current model's name and a past maker's name sit inside it). |
-| hatchback 4x4 (`hatchback-4x4`) | **Camoscio 4x4** (`camoscio`) | The chamois, sure-footed on the mountain. Free. | *Scarpone* (the mountain boot), *Capretta* (the little goat): free. *Stambecco*: **not cleared**, a vehicle in another driving game. |
-| city car (`city-car`) | **Scricciolo utilitaria** (`scricciolo`) | The wren, and the word Italians use fondly for anything tiny. Utilitaria is the period's class word. Free. | *Lampara* (the fishing boats' lamp): free. |
-| cup hatchback (`cup-hatchback`) | **Peperina coppa** (`peperina`) | A peperina is a peppery, lively one; coppa is the common word for a cup race. Free. | *Furetto* (the ferret): free. |
-| saloon (`saloon`) | **Paciosa berlina** (`paciosa`) | Paciosa: placid, easy-going, as a soft six-cylinder family saloon is. Free. | *Seicilindri* (six cylinders spelled out): free as a word, but a current car is named in the same manner with another number. |
+| roadster (`roadster`) | **la Scheggia**, barchetta (`scheggia`) | A scheggia is a splinter, and "andare come una scheggia" is to go like a shot. Barchetta, little boat, is the coachbuilders' word since the late 1940s for an open two-seater with no roof to speak of. Free. | *Pelèr* (Lake Garda's morning wind): free. **Not cleared**: *Libellula* (a 1964 coachbuilt cabriolet), *Cavalletta* (a 1976 show car), *Settemme* (a current model's name and a past maker's name sit inside it). |
+| hatchback 4x4 (`hatchback-4x4`) | **il Camoscio**, 4x4 (`camoscio`) | The chamois, sure-footed on the mountain. Free. | *Scarpone* (the mountain boot), *Capretta* (the little goat): free. *Stambecco*: **not cleared**, a vehicle in another driving game. |
+| city car (`city-car`) | **lo Scricciolo**, utilitaria (`scricciolo`) | The wren, and the word Italians use fondly for anything tiny. Utilitaria is the period's class word. Free. | *Lampara* (the fishing boats' lamp): free. |
+| cup hatchback (`cup-hatchback`) | **la Peperina**, coppa (`peperina`) | A peperina is a peppery, lively one; coppa is the common word for a cup race. Free. | *Furetto* (the ferret): free. |
+| saloon (`saloon`) | **la Paciosa**, berlina (`paciosa`) | Paciosa: placid, easy-going, as a soft six-cylinder family saloon is. Free. | *Seicilindri* (six cylinders spelled out): free as a word, but a current car is named in the same manner with another number. |
 | bus (`bus`) | **il Bus** (`bus`, unchanged) | The plain word, as Italians say it. Nobody's name. | *Pulmino* as its trade word in descriptions. |
-| sports saloon (not yet drivable) | **Lepre berlina sport** (`lepre`) | The hare. Free. | *Faina* (the marten): **not cleared**, a 1949 one-off carried it from its coachbuilder's name. |
-| van (not yet drivable) | **la Berta furgone** (`berta`) | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. Known use: a racing-car constructor who entered Grands Prix in the 1970s carries it as a surname; a delivery van and a racing car are far apart, and the name is chosen knowing it. | *il Van* (the plain word, beside il Bus). |
-| cut-off-tail hatchback (planned) | **Codamozza** (`codamozza`) | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Free; a sports car carries the coachbuilders' term itself as one word, so that form is left to it. | Its own plan decides. |
+| sports saloon (not yet drivable) | **la Lepre**, berlina sport (`lepre`) | The hare. Free. | *Faina* (the marten): **not cleared**, a 1949 one-off carried it from its coachbuilder's name. |
+| van (not yet drivable) | **la Berta**, furgone (`berta`) | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. Known use: a racing-car constructor who entered Grands Prix in the 1970s carries it as a surname; a delivery van and a racing car are far apart, and the name is chosen knowing it. | *il Van* (the plain word, beside il Bus). |
+| cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Free; a sports car carries the coachbuilders' term itself as one word, so that form is left to it. | Its own plan decides. |
 
 Barchetta stays a small-letter trade word: a maker once sold a model under that word
 alone, and coachbuilders still use it freely for the body style. Giardiniera and
