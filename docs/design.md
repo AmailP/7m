@@ -3805,7 +3805,11 @@ reach of the side roads).
 - **Minor roads lie on the terrain as drawn (`road_view::minor_strip`, stage 2b of
   *drawn is felt*).** A minor road or track (the scene's `minor` lines: on tusa-cefalu 583
   lines, 89.8 km, of which 86.3 km drawn; on busa 1 737 lines, 121.6 km, 118.2 km drawn) is
-  drawn as before, a 4 m strip in its own grey, on layer 2, a segment by the chunk its
+  drawn as before, a 4 m strip in its own grey, on a layer of its own that casts no shadow
+  (`road_view::LAYER_MINOR`: lying 12 mm on the terrain, its shadow fell under the
+  terrain's, except at the few wall cuts where it stands off the drawn terrain, where its
+  own small offset shadow is now gone; and casting it drew one more mesh into every shadow cascade of every chunk
+  with a track, 5 to 8 % of the shadow draws in the bench of 2026-12-19), a segment by the chunk its
   start lies in, and only where the segment keeps 3 m from every road's formation (checked
   every metre; `minor_drawn`, the old rule, unchanged: 28 834 of 29 994 segments drawn on
   tusa-cefalu, 39 498 of 40 614 on busa, `minor_roads_drawn_where_they_were` holds both
@@ -4593,7 +4597,7 @@ position, so the result does not depend on the order chunks are built in.
   as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
   `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
   its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
-  red, road green, railway / rails / minor roads blue, buildings yellow, walls cyan,
+  red, road green, railway / rails blue, minor roads olive, buildings yellow, walls cyan,
   junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
   names the layer it came from.
   Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow
