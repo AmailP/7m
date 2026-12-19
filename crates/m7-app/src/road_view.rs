@@ -91,6 +91,12 @@ pub(crate) const LAYER_VERGE: u8 = 13;
 /// crossing signs and booms): drawn with layer 2 (`stream::layer_group`); a group of its
 /// own only for the hole detector, which does not flag their back faces.
 pub(crate) const LAYER_THIN: u8 = 17;
+/// The minor roads' strip (`minor_road`): a group of its own (`stream::layer_group`) only
+/// so that it casts no shadow (`stream::chunk_casts`). It is a mesh of its own in every
+/// chunk already (indexed, `stream::merge_groups`), so the group adds no draw; lying 12 mm
+/// on the drawn terrain, its shadow fell under the terrain's own, and casting it drew one
+/// more mesh into every shadow cascade of every chunk with a track.
+pub(crate) const LAYER_MINOR: u8 = 18;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
@@ -4238,7 +4244,7 @@ pub(crate) fn minor_road(
         if !tiles.near(a[0], a[1], 0.0) || !minor_drawn(t, a, b) {
             continue;
         }
-        let bld = tiles.at(a[0], a[1], 2);
+        let bld = tiles.at(a[0], a[1], LAYER_MINOR);
         let colour = [0.47, 0.46, 0.45, 1.0];
         minor_strip(
             a,
