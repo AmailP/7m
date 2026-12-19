@@ -148,7 +148,8 @@ and the editor lists scenes and layers from the folders itself instead of a file
 too); picking (the ray to the ground from `notes.rs`, and the nearest wall, tree or
 footprint under it); the tools of section 2; a properties panel; an undo list; the list
 of layers with each one on or off; Save; "Drive here", which starts the game at the
-camera's spot. Desktop first (macOS, Linux, Windows); iPad and the browser are open.
+camera's spot. Desktop first (macOS, Linux, Windows); the browser follows with the
+central place (section 6); the iPad is open.
 
 **The game** (`m7-app`). `scene.rs` reads the player's layers from the user folder
 (`edits/<scene>/`, through `store`) and applies them; `--edits FILE` and `--no-edits`;
@@ -183,7 +184,9 @@ crate, the layer's path), `docs/real-roads.md` (the edit loop), README pictures.
 | 4 | Live paving, stairs and terrace edges; undo; `bake/cefalu.rs`'s constants become entries | paves a square or a quay and drives on it | a tracked square as a live layer beside its bake, the difference at its edges measured and shown; Cefalù's pictures unchanged after the move | 3 to 4 weeks |
 | 4b | Ids in the scene file; `Tweak` and hide | changes what is there (a building's colour, height, windows), not only adds | older scene files still load; with a scene pack | 1 to 2 weeks |
 | 5 | Sending in and accepting: the file to send, `--check-layer`, credit, a contributor's page in the docs | their work in everyone's game | a sent-in file taken through to a bake once | 1 week |
-| 6 | Later, each with a note of its own: timed challenges as files edited here; the editor on iPad and in the browser; layers per tile with the Italy plan's stage 3 | | | open |
+| 6 | The central place (section 6): edits submitted from the editor, checked and pictured by a service, accepted by the owner | sends an edit with one button and sees where it stands | a submitted layer taken through to a scene pack once | open; its own note, with monthly costs |
+| 7 | The editing agent (section 6): a place asked for is edited by an agent the project runs | asks for a place and gets it | the agent's layer passes the same checks as a player's | open; its own note, with the cost per request |
+| 8 | Later, each with a note of its own: timed challenges as files edited here; the editor on iPad; layers per tile with the Italy plan's stage 3 | | | open |
 
 Each stage merges and can ship alone. Stages 1 and 2 wait for nothing. Stage 3 is timed
 with the one-world work and with scene pack 4 (Cefalù's town), which changes the same
@@ -191,18 +194,58 @@ feature file. Stage 4b rides on a scene pack that changes the format anyway. Sta
 move of the Cefalù constants is step 3 of
 `docs/scene-pipeline.md`: done once, there or here.
 
-## 6. The owner's decisions (19 December 2026)
+## 6. Where this is going
+
+The owner's direction, given after reading the stages (19 December 2026): "In the end
+this will probably be a backend tool with a web or native ui. Where people can submit
+their edits to a central place. Or ask for some specific places to be edited
+automatically by a dedicated agent we maintain and operate."
+
+Stages 1 to 5 stay as they are, because each leaves a piece that end state needs. What
+the direction adds to them:
+
+- **The layer file is the contract.** A player's editor, the central place and the
+  agent all produce and read the same file. Its head already names the scene, the scene
+  file it was made on and the author; it gains the state of a submission (sent, checked,
+  accepted, in which scene pack).
+- **Everything a service must do runs without a window.** Checking a layer
+  (`--check-layer`), applying it (`Scene::with_layers`) and picturing it (`7m --shots`
+  with `--edits`, offscreen) are command-line steps from stage 3 and 5 on. The service
+  is then those steps behind an address: receive a layer, check it, render before and
+  after pictures, queue it for the owner's yes, and hand accepted layers to the next
+  bake on the Italy plan's bake machine.
+- **The editor's interface must also run in a browser.** The game already builds for
+  the web with the same drawing code; the library of stage 2 keeps that build compiling
+  with the editor's panels in it, so "web or native" is a packaging choice and not a
+  second editor.
+- **The agent is one more author.** It works as the assistant does today on a town:
+  reads the scene and public descriptions, writes entries with their basis, renders
+  pictures, compares, and submits a layer that passes the same checks and waits for the
+  same yes. Its tools are the command-line steps above plus the `m7-mcp` tools left
+  open in section 8. The project's rules bind it as they bind a person: reference
+  pictures are looked at and measured, never copied or traced, and every entry says
+  where it comes from.
+
+To settle in the notes of stages 6 and 7, all the owner's: where the service runs and
+what it costs a month (the Italy plan's host holds files, it does not run checks);
+accounts and how a sender is known; who may accept; the licence a contribution enters
+under; what an agent's run costs and who may ask for one; which reference sources the
+agent may read.
+
+## 7. The owner's decisions (19 December 2026)
 
 1. **What is edited:** a scene, the hand work of a place (paving, walls, stairs, trees,
    parking rows, a building's look). Timed challenges and cars are not in this editor.
 2. **Who edits:** players, from the start.
 3. **Where:** a separate editor program.
-4. **What happens to an edit:** a small file, shown at once, sent in by hand. No server.
+4. **What happens to an edit:** a small file, shown at once, sent in by hand at first;
+   a central place to submit to, and an agent that edits on request, are where it is
+   going (section 6).
 5. **The limit:** an edit adds or changes what stands on the ground. Roads, junctions
    and terrain stay the baker's; in the editor they are pinned notes.
 6. **The word** is scene: the scene editor.
 
-## 7. My calls, and what is open
+## 8. My calls, and what is open
 
 Calls made here, the owner's to overrule: laying edits over at load (approach 1); live
 paving as a patch over the baked ground, close to the bake but not equal to it; ids
@@ -215,8 +258,8 @@ Open, most important first:
 - **The licence of a contribution.** What a sender states (their own work, from the game
   and their own knowledge, nothing copied from other sources) and under which licence it
   enters the scene data. Needed before stage 5; the owner's decision.
-- **How sent-in files arrive:** a GitHub issue with the file attached (proposed, no
-  cost) or a pull request. A Send button and a collection point are left for later.
+- **How sent-in files arrive until the central place exists:** a GitHub issue with the
+  file attached (proposed, no cost) or a pull request.
 - **One file or two in a package.** A separate program can be a second file of the
   game's size or the same file started under another name; the sizes are measured at
   stage 2 and the choice put to the owner then.
