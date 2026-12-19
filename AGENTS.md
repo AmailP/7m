@@ -321,6 +321,12 @@ entry and its course; none of them is edited for a new challenge.
   multi-platform builds to releases, and add no scheduled runs.
 - A release: version in `Cargo.toml`, CHANGELOG section, README download names, then the
   tag, all with the owner's word.
+- Homebrew follows every release, in the same sitting, once the release is published:
+  `Casks/7m.rb` in the tap repository (`baol/homebrew-tap`) gets the new `version` and
+  the `sha256` of the published `7m-<version>-macos-arm64.dmg` (computed from the
+  release's own asset, not from a local build), and its caveats say what is true of that
+  release. Check it with `brew fetch --cask baol/tap/7m`, which downloads the disk image
+  and verifies the checksum, and say in the release report that the cask is updated.
 
 ## Before anything is pushed
 
