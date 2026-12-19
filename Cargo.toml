@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/m7-physics", "crates/m7-app", "crates/m7-mcp", "crates/m7-scene"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 

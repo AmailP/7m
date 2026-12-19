@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
   Bevy also culled them for the two 2D cameras on the window, which draw none, and the
   minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
