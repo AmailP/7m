@@ -662,6 +662,18 @@ mod island_grid_tests {
             assert_eq!(isl.inset(x, z).map(f64::to_bits), isl.inset_plain(x, z).map(f64::to_bits), "at {x},{z}");
         }
     }
+
+    /// `IslandOutline::inset` in the margin outside the box: minus the nearest edge's
+    /// distance; beyond the margin, nothing.
+    #[test]
+    fn outline_margin_outside_the_box() {
+        let sq = Island { pts: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], kerb: 0.12 };
+        let o = IslandOutline::new(&sq);
+        assert_eq!(o.inset(-0.5, 5.0, 1.0), Some(-0.5));
+        assert_eq!(o.inset(-1.5, 5.0, 1.0), None);
+        assert_eq!(o.inset(-0.5, 5.0, 0.0), None);
+        assert_eq!(o.inset(2.0, 5.0, 1.0), Some(2.0));
+    }
 }
 
 struct PatchRt {
@@ -3351,6 +3363,48 @@ fn point_in(pts: &[[f64; 2]], x: f64, z: f64) -> bool {
         }
     }
     inside
+}
+
+/// A raised island's outline with its lookup grid, for the game's drawing (the same inward
+/// distance as the physics' kerbs, `SceneTerrain::patch_height`, to the bit).
+pub struct IslandOutline(IslandRt);
+
+impl IslandOutline {
+    pub fn new(i: &Island) -> IslandOutline {
+        IslandOutline(island_rt(i))
+    }
+
+    /// The island's kerb height [m].
+    pub fn kerb(&self) -> f64 {
+        self.0.kerb
+    }
+
+    /// The outline's points.
+    pub fn pts(&self) -> &[[f64; 2]] {
+        &self.0.pts
+    }
+
+    /// The outline's bounding box (x min, x max, z min, z max).
+    pub fn bb(&self) -> [f64; 4] {
+        self.0.bb
+    }
+
+    /// Inward distance of (x, z) from the outline (negative outside), None farther than
+    /// `margin` outside its bounding box. Inside the box from the grid, in the margin
+    /// round it by walking every edge (the grid covers the box only); the same bits.
+    pub fn inset(&self, x: f64, z: f64, margin: f64) -> Option<f64> {
+        let b = &self.0.bb;
+        if x < b[0] - margin || x > b[1] + margin || z < b[2] - margin || z > b[3] + margin {
+            return None;
+        }
+        if x < b[0] || x > b[1] || z < b[2] || z > b[3] {
+            let isl = &self.0;
+            let best = (0..isl.pts.len()).map(|i| isl.edge_dist(i, x, z)).fold(f64::INFINITY, f64::min);
+            // (outside the box no crossing count can be odd)
+            return Some(-best);
+        }
+        self.0.inset(x, z)
+    }
 }
 
 fn island_rt(i: &Island) -> IslandRt {
