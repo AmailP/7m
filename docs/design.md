@@ -2919,8 +2919,25 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   and `world::tests::low_takes_the_real_sky_off_and_puts_it_back` pin. Two cores also
   leave Bevy's task pools little to spread over: the 6 ms main-thread budget below is
   this Mac's figure, and `--bench-stress` (a processor three times slower) is the only
-  stand-in for it. The budgets stay assumptions until someone runs `--bench --quality
-  low` on such a machine.
+  stand-in for it.
+- **Measured on the owner's low-end machine** (2026-12-19, the owner's runs, release
+  0.3.0's AppImage before the painted sky on `low`; Ubuntu 24.04 headless under `cage`,
+  Intel Core i3-7100: two cores, four threads, 3.9 GHz, 2017; `--bench 30 --quality low
+  --scene tusa-cefalu` at 1280x685, no MSAA, 307 k triangles, 75-76 draws, no shadow
+  draws):
+  - Its integrated Intel HD Graphics 630 (Mesa 24.2.8, ANV): 16.9 fps mean, slowest 1 %
+    8.8 fps, frame p50 56 ms, p95 104 ms; main thread 28.8 ms (physics 23.6, HUD 0.75,
+    other 4.5). The simulation kept 0.645 of real time: past 50 ms of frame
+    (`sim::MAX_CATCH_UP`) the game runs slower instead of catching up. Bound by the
+    graphics: the same processor with a discrete card draws a frame in 7-11 ms.
+  - The same processor with an AMD Radeon RX 590 (radv), three runs: 70.8, 109.5 and
+    124.3 fps mean, p50 11.4 / 8.0 / 7.1 ms, main thread 13.3 / 8.5 / 7.5 ms. Bound by
+    the processor: physics costs about half a core (0.55 ms per 1 ms step, against
+    about 0.1 ms on this Mac: a factor of about 5, not the 3 that `--bench-stress`
+    assumes). Its slow frames in the timed part are physics catching up after a long
+    frame, with no chunk mesh built in them.
+  The 6 ms main-thread budget is missed there by the physics alone; the triangle and
+  draw counts are not the limit.
 - **Budgets.** `low` is meant for a 2016 laptop with integrated graphics at 1280x720:
   150 mesh draws, triangles with a target of 300 k and a limit of 360 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
