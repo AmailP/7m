@@ -148,8 +148,9 @@ colour where they are in the cloud and in another where they are on this machine
   under the pointer. With `--screenshot` it is rendered offscreen like any other view.
 - The tiles in the cloud are a stand-in for now: the cells the Busa's lidar window
   touches. The tiles on disk are the files in `f1/13/` of `M7_WORLD` (when it is a
-  folder) or of `scenes/world` in the user data folder, named `<token>.<checksum>.m7t`;
-  empty files with such names are enough to try the second colour.
+  folder) or of `scenes/world` in the user data folder, named `<token>.<checksum>.m7t`:
+  the folder `m7-bake --cut-world` writes, given as `M7_WORLD`, shows its tiles as on
+  disk (the Busa: 108, four more than the window's stand-in, at its corners).
 - The earth's land and water are compiled in from `crates/m7-scene/globe/earth.m7globe`
   (1.5 MB), made from Natural Earth's 1:50 million land and lakes (public domain):
   `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and

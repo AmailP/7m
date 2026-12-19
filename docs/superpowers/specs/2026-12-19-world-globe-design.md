@@ -174,8 +174,12 @@ knows fills it.
   `<token>.<checksum>.m7t` by the world scene's design (10.4). Read once at the start.
   No file's content is read. *When the world scene's fetching exists it should fill this
   itself, and keep it up to date as tiles arrive.*
+  The folder `m7-bake --cut-world` writes (the world scene's step 3) has this layout:
+  given as `M7_WORLD` its tiles show as on disk.
 - **In the cloud**: for now the stand-in of section 3. A tile on disk counts as existing
-  whatever the list says.
+  whatever the list says. The stand-in is the window's 104 tiles; the bake cuts 108 (the
+  area's grid reaches into the window's corners), so with a cut folder four tiles are
+  lit that the stand-in alone does not have.
 
 ## 7. The jump (not built)
 
