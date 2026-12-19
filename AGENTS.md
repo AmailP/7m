@@ -106,6 +106,13 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
   touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
   made once, at a moment of low load, not repeated in alternation; one build or test run
   at a time, also across the agents you started.
+- **A change is what goes up for review**, not each step of the work. A plan whose steps
+  land in one pull request ends each step with the targeted runs above (the step's own
+  tests, the self-test against its saved copy when the step shows there) and runs the
+  whole list once, after the last step. Only a stage that merges on its own (its own pull
+  request) is a change and gets its own full round. A plan says so: "each step ends with
+  targeted checks; the full list runs once before review", not "each step ends with the
+  project's checks".
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
   `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but
