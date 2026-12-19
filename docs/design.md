@@ -2619,7 +2619,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     switch, runs alternated, while other sessions loaded the machine (load average
     20-50): median of 8-9 runs `high` 114 fps before and 111 after, `medium` 134 and
     120 (best 188 and 141), the minimap shown (its own cascades, redrawn 20 times a
-    second, now draw the ground too). The figures are rough; they stay well above 60.
+    second, then drew the ground too; since the minimap's own render layer it has none,
+    "Performance"). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
 `cars/bus.rs` is the bus's game side; its limits:
@@ -2755,6 +2756,22 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   ranges (`Preset::range`), `low`'s lighter chunk geometry (`road_view::LOW_GEOMETRY`; a
   change re-streams the scene), the render scale (`Preset::pixel_cap`) and the smoke /
   skid-mark counts.
+- **Shadow views.** Bevy builds the sun's cascades for every active camera and culls every
+  caster against each of them: the two 2D cameras (HUD, egui), which never draw shadows,
+  had boxes as wide as the window in pixels, read as metres, round the render origin,
+  holding most of the loaded scene; and the minimap's camera drew three shadow maps of its
+  own on each of its 20 redraws a second. `quality::shadow_views_3d_only` drops the
+  cascades of cameras that do not draw them, and the minimap sees a render layer of its
+  own, lit by a shadowless twin of the sun (minimap, below). Measured with `--bench` on the
+  coast road at `high` (3200x1800, 4x MSAA, roadster, `--time 12:00`, 30 s, M5 Max, 19
+  December 2026, the same quiet window, three runs each): shadow visible-entity lists 1,295
+  a frame (max 1,607) before, 173 (max 196) after, the road view's own; mean 218.5, 217.2
+  fps before, 222.6-224.0 after; slowest 1 % 108.5, 109.8 fps before, 135.5-140.2 after;
+  95th percentile frame 7.4-7.7 ms before, 5.7-5.8 after. A third run before, 148.5 fps,
+  ran while another session compiled and is left out. The worst frame (18-24 ms) did not
+  change. Pictures at Castel di Tusa, Finale and Cefalù at 12:00 and 15:45 (1600x900) show
+  the same view and minimap; a pixel diff is no help there, two runs of one build differ
+  as much (exposure and streaming timing).
 - **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
@@ -2789,9 +2806,15 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   arrow 150 m above it on render layer 1, which only this camera sees. The camera is
   switched on 20 times a second on the game's clock and off in between: an inactive
   camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
-  keeps the last picture. Bevy has no way to give a camera no shadow cascades: the sun's
-  cascades for this view still run, over air (they reach 100-140 m from a camera 300 m up,
-  from the code; not timed apart), and `low`, with no shadows, cost about the same. One redraw
+  keeps the last picture. The camera sees the map's render layer (`minimap::MAP_LAYER`)
+  and the arrow's, not the world's layer 0: every mesh without layers of its own is on
+  layer 0 and the map's (a required component of `Mesh3d`), the shadow-casting sun on
+  layer 0 alone and a twin of it without shadows (`MapSun`) on the map's, so Bevy gives
+  this view no shadow cascades and draws no shadow maps for it (it pairs a view with the
+  directional lights whose layers meet its own). Until December 2026 it had them, drawn
+  on each redraw: from 300 m up they reached 14-140 m below the camera, so they shaded
+  only ground more than 160 m above the car (hilltops on the wide map); the map has no
+  cast shadows now. One redraw
   cost 0.4-1.7 ms of frame time on an M5 Max (`high`, `medium` and `low`, Finale and the
   km 3 hillside, offscreen 1600x900, every-frame build against the base, best of three;
   another game was running, so the figures are rough), so at 60 fps one frame in three

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
+  Bevy also culled them for the two 2D cameras on the window, which draw none, and the
+  minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
+  coast road at noon the slowest 1 % of frames went from about 109 to 138 fps (mean 218 to
+  223 fps). The minimap now has no cast shadows; it showed them only on hilltops far above
+  the car. `--bench`'s shadow draw count now counts the road view only (about 1,300
+  before, 173 after), so earlier figures at `medium` and `high` are not comparable.
 - Minor roads and tracks on the road scenes lie on the ground: their grey strip is laid
   on the terrain's own triangles as drawn, 12 mm up, where it used to hang about 12 cm
   over the ground (and dipped under it in places). A car on a track or a service road now
