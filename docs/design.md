@@ -2898,6 +2898,29 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   median is under 60 fps. Chunk spawns are also capped at 100 k triangles a frame
   (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
   (`graphics.json` is written only by the drawer row).
+- **The reference low end.** The owner's target for `low` (2026-12-19): a Windows office
+  computer about ten years old, an Intel processor with its integrated graphics, two
+  cores at about 3.5 GHz. Taken as the weaker of that class (assumed, nothing measured on
+  one): a two-core desktop part of 2016-17 with 12 to 24 execution units of integrated
+  graphics (roughly 200-400 GFLOPS, a tenth or less of this Mac's), sharing one or two
+  channels of DDR4 (about 17-34 GB/s) with the processor, on Direct3D 12 or Vulkan.
+  Such a part is bound by per-pixel work and memory traffic, not by triangles, so `low`
+  spends on geometry and saves on light: the painted sky (`sky::set_painted`, from
+  `quality::Preset::painted_sky`) in place of the real one, which costs every pixel a
+  16-bit high dynamic range target and its tone mapping, the atmosphere's sky and aerial
+  perspective with their tables computed on the GPU, its environment light, the exposure
+  meter's histogram and the glow's chain of passes. What is left is one directional sun
+  without shadows, a shadowless fill light, ambient light and linear fog, in an 8-bit
+  target, with no multisampling and the view at most 1280x720; the car stands on a
+  blended patch (`car_view::ContactBlob`, two rings of 4 vertices, one draw). The
+  minimap's camera drops its real-sky exposure with it. Switching happens at run time
+  (`world::switch_sky`, `world::set_sky`): the drawer and the governor change between
+  the two skies without a restart, as `quality::tests::low_switches_off_the_shadows_the_samples_and_the_real_sky`
+  and `world::tests::low_takes_the_real_sky_off_and_puts_it_back` pin. Two cores also
+  leave Bevy's task pools little to spread over: the 6 ms main-thread budget below is
+  this Mac's figure, and `--bench-stress` (a processor three times slower) is the only
+  stand-in for it. The budgets stay assumptions until someone runs `--bench --quality
+  low` on such a machine.
 - **Budgets.** `low` is meant for a 2016 laptop with integrated graphics at 1280x720:
   150 mesh draws, triangles with a target of 300 k and a limit of 360 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle

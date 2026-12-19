@@ -217,6 +217,12 @@ impl Preset {
         self == Preset::Low
     }
 
+    /// Whether the painted sky is drawn in place of the real one (`sky::set_painted`):
+    /// on `low`, for old integrated graphics, whose frame is bound by per-pixel work.
+    pub fn painted_sky(self) -> bool {
+        self == Preset::Low
+    }
+
     /// Whether the road surface casts shadows (bridge decks over the ground below).
     pub fn road_casts(self) -> bool {
         self == Preset::High
@@ -462,6 +468,8 @@ impl Plugin for QualityPlugin {
     fn build(&self, app: &mut App) {
         let g = self.0.lock().unwrap().take().expect("quality settings");
         CURRENT.store(g.preset as u8, Ordering::Relaxed);
+        // (the sky the startup systems spawn: `world::switch_sky` follows later changes)
+        crate::sky::set_painted(g.preset.painted_sky());
         app.insert_resource(g)
             .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud))
             .add_systems(
@@ -603,6 +611,8 @@ fn apply(
     }
     CURRENT.store(p as u8, Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
+    // (before the chunks' styles: what casts depends on the sky)
+    crate::sky::set_painted(p.painted_sky());
     commands.entity(cam).insert(p.msaa());
     for (e, mut sun) in &mut suns {
         match p.shadow() {
@@ -623,9 +633,18 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
-    let town = streamer.is_some_and(|s| s.town_look());
+    let town = streamer.as_ref().is_some_and(|s| s.town_look());
     for (e, grp) in &chunks {
         crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
+    }
+    if let Some(far) = streamer.as_ref().and_then(|s| s.far_entity()) {
+        if crate::stream::far_casts(crate::sky::enabled()) {
+            commands
+                .entity(far)
+                .remove::<bevy::light::NotShadowCaster>();
+        } else {
+            commands.entity(far).insert(bevy::light::NotShadowCaster);
+        }
     }
     g.applied = Some(p);
 }
@@ -679,6 +698,22 @@ mod tests {
         assert_eq!(Preset::Low.range(b, true), Some(200.0));
         for p in [Preset::Medium, Preset::High] {
             assert_eq!(p.range(b, false), p.range(b, true));
+        }
+    }
+
+    /// `low` is for old integrated graphics: no shadows, no multisampling, and the painted
+    /// sky (`sky::set_painted`: no atmosphere, high dynamic range, exposure meter or glow);
+    /// `medium` and `high` keep the real sky where it is supported.
+    #[test]
+    fn low_switches_off_the_shadows_the_samples_and_the_real_sky() {
+        assert!(Preset::Low.painted_sky());
+        assert_eq!(Preset::Low.msaa(), Msaa::Off);
+        for real_sky in [true, false] {
+            assert!(Preset::Low.shadow_under(real_sky).is_none());
+        }
+        for p in [Preset::Medium, Preset::High] {
+            assert!(!p.painted_sky());
+            assert!(p.shadow_under(true).is_some());
         }
     }
 

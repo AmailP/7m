@@ -20,7 +20,36 @@ pub struct EffectsPlugin;
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup_effects)
-            .add_systems(Update, (skid_marks, smoke).in_set(crate::Stage::View));
+            .add_systems(Update, (skid_marks, smoke).in_set(crate::Stage::View))
+            .add_systems(Update, skid_light.after(crate::Stage::Hud));
+    }
+}
+
+/// The rubber marks' mesh (the prints' is lit under either sky).
+#[derive(Component)]
+struct RubberMarks;
+
+/// The rubber marks lit under the real sky and unlit under the painted one (`setup_effects`'
+/// material), following a change of sky (`sky::enabled`: `low` draws the painted sky).
+fn skid_light(
+    mut last: Local<Option<bool>>,
+    marks: Query<&MeshMaterial3d<StandardMaterial>, With<RubberMarks>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if !crate::sky::supported() {
+        return;
+    }
+    let real = crate::sky::enabled();
+    if *last == Some(real) {
+        return;
+    }
+    *last = Some(real);
+    for m in &marks {
+        if let Some(mut mat) = materials.get_mut(&m.0) {
+            if mat.unlit == real {
+                mat.unlit = !real;
+            }
+        }
     }
 }
 
@@ -281,6 +310,7 @@ fn setup_effects(
     let mesh = meshes.add(MeshBuilder::placeholder());
     commands.spawn((
         SkidMesh,
+        RubberMarks,
         Mesh3d(mesh.clone()),
         MeshMaterial3d(skid_mat),
         Transform::default(),

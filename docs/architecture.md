@@ -232,6 +232,13 @@ the sun, so only the road view's camera has shadow cascades; `quality` drops the
 Bevy builds for cameras that never draw them (the 2D ones, and the minimap's) before they
 are culled.
 
+Which sky is drawn is decided by the preset at run time: `quality::apply` sets
+`sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what
+casts follows the sky; `world::switch_sky` then dresses or undresses the main camera and
+swaps the atmosphere for the painted dome and fill light, and the minimap's exposure
+(`minimap`) and the skid marks' lighting (`effects`) follow the same flag. Builds without
+the real sky (web, iPad, hole checks) see `sky::supported` false and never switch.
+
 ## 5. Review
 
 ### What holds up

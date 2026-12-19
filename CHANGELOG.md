@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `low` is now lighter on old office computers with integrated graphics: it draws the
+  painted sky of the web and iPad versions (a midday sun without shadows, a fill light,
+  haze) instead of the real day's sky, which cost every pixel its atmosphere, adaptive
+  exposure and glow. The time of day no longer changes the picture on `low`. A soft
+  shade under the car keeps it on the road. `medium` and `high` are unchanged, and
+  changing preset switches the sky at once.
+
 ## 0.3.0
 
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.

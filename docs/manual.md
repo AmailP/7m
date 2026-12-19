@@ -1464,6 +1464,8 @@ the **Time of day** row's shift. The sky, the sunlight and the haze on the far h
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
 brightens over a few seconds after the sun has gone. The parking lot uses the same place.
+On `low`, and in the web and iPad versions, the painted midday sky is drawn instead
+(see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`); **now**
 sets it back to the clock. Below the slider the row shows the shown and the real time and
@@ -1727,7 +1729,8 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | | low | medium | high |
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
-| sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
+| sky and light | painted sky: midday sun, fill light, haze | the real day's sky (web, iPhone and iPad: painted) | the real day's sky (web, iPhone and iPad: painted) |
+| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
 | road scene loaded around the car | 400 m | 700 m | 900 m |
@@ -1740,6 +1743,15 @@ The 3D view is drawn into its own image at the preset's pixel count and scaled u
 window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.
 When the window is within the cap (and always on `high`) the view is drawn straight into
 the window as before.
+
+`low` is meant for old office computers with integrated graphics, whose frame is limited
+by the work done for every pixel. It draws the painted sky of the web and iPad versions:
+a fixed midday sun without shadows, a soft fill light from the other side and a distant
+haze, in place of the real day's sky with its atmosphere, light that adapts to the
+brightness, and glow. The time of day does not change the picture on `low` (the drawer's
+row still sets it for the other presets). A soft shade lies on the ground under the car,
+so it stands on the road without the sun's shadows. Picking `medium` or `high` brings the
+real sky back at once.
 
 `low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
 terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
@@ -1772,7 +1784,10 @@ window unfocused or resized do not count); on an adapter that picked `high` it s
 `medium` unless the median frame itself is slower than 60 fps. It tries one step up
 again after two quiet minutes (at most twice per preset). Its steps last for the session
 only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. In the parking lot and its places a step to or from `low` rebuilds the
-drawn ground, which can freeze the picture for up to about a second on the way up. The
+drawn ground, which can freeze the picture for up to about a second on the way up. A step
+up from `low` anywhere also prepares the real sky's drawing for the first time in the
+run: the picture stops once for about 0.8 s on a recent Mac (65 ms before `low` drew the
+painted sky), longer on old graphics. The
 choice is saved in `graphics.json` beside `controls.json`. The game keeps its full frame
 rate when another window has the focus (a wheel still drives it).
 
