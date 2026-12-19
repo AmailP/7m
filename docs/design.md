@@ -2837,8 +2837,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   explicit ranges (trees 200 m, buildings and walls 350 m, 200 m with the town work's
   look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
-  (`scenes-3`) and 343 k in Cefalù's old town with its streets and the town work's look
-  (full bake of 2026-12-17); the open road 150-250 k.
+  (`scenes-3`) and 366-382 k in Cefalù's old town with its streets and the town work's
+  look (full bake of 2026-12-19: over the limit, open); the open road 150-250 k.
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -2904,15 +2904,21 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   target as "over target" and still passes it; only the limit, and the other budgets,
   fail it (exit code 2). The limit is the owner's decision of 2026-12-16: about 4 %
   headroom over the worst view on the route with the tight off-road ground bounds
-  ("Terrain resolution"), 345.5 k at s 27.0 km towards Tusa in Cefalù (main: about 301 k
+  ("Terrain resolution"), 345.5 k at s 27.0 km driving towards Cefalù, at Castel di Tusa (main: about 301 k
   there, 312 k at its worst anywhere). `low_quality_budget` (no window, `LOW_GEOMETRY` for
   its own thread) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
   draws and the 360 k limit, and prints every kilometre over the 300 k target: only
-  Cefalù at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
+  Castel di Tusa at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
   took the worst view to 429-441 k; the town work's `low` (`scene::town_look`: junction
   paving on a 3 m grid instead of 1.5 m, buildings and walls drawn to 200 m instead of
-  350 m) brought it to 343 k. It is held back from the released scenes, which are drawn
+  350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
+  each piece lies on one ground triangle) took it back to 382 k with the coast road
+  baked with the town (2026-12-19; Cefalù's lanes 56 k of layer 2's 81 k in the loaded
+  chunks). Open: the town bake is over the 360 k limit at `low` until a lighter drawing
+  of the lanes or the ground is found (colouring the lanes into the ground's triangles
+  was tried and dropped: over coarser ground it breaks the lanes up, and with strips kept
+  there the view stays at 366 k). The town work's drawing is held back from the released scenes, which are drawn
   as before, until the town ships in a scene pack. Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that
@@ -2921,7 +2927,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 ## Real-road scenes (`m7-scene`)
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
-(magic `M7SCENE`, format v8, older ones still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
+(magic `M7SCENE`, format v9, v3 to v8 still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
 stored sparsely in 256 m tiles (u16 cm over a base per tile; only tiles within 500 m of a road, building or
 minor road; a 16 m far field everywhere else), a 4 m ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
 junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,
@@ -3186,7 +3192,7 @@ reach of the side roads).
     the chunks loaded as the streaming loads and drops them (350 m in, 550 m out), the
     chase camera's horizontal view against each draw group's bounding box, the visibility
     ranges to the box's centre, and the far field, car and effects at the 23 k the bench
-    measured. On the bench's own drive at Cefalù (s 26.1-26.7 km towards Tusa) it counted
+    measured. On the bench's own drive at Castel di Tusa (s 26.7-26.1 km, towards Cefalù) it counted
     302.4 k where the bench measured 303.2 k, every draw group within 1 k. (The earlier
     count, from a few points with the camera at the car, chunks within the load radius
     only and a 20 k allowance, said 294 k there.) Worst frame, against 274 k on main on the
@@ -3209,10 +3215,10 @@ reach of the side roads).
 
     Keeping dry land over the sea costs about 20 k on Cefalù's shore (it asks 2 m of every
     piece the shoreline crosses); it stays, as the review asked. The whole route is over
-    the 300 k target only in Cefalù (km 26-27), by 42-46 k: 342 k at s 26.3 km towards
-    Cefalù, 341 k at s 26.8 km and 345.5 k at s 27.0 km towards Tusa, 14.5 k under the
+    the 300 k target only at Castel di Tusa (km 26-27), by 42-46 k: 342 k at s 26.3 km
+    towards Tusa, 341 k at s 26.8 km and 345.5 k at s 27.0 km towards Cefalù, 14.5 k under the
     360 k limit. It was over the target there before the terrain work too (64a83c1: 312 k
-    at s 26.3 km towards Cefalù, 301 k at s 27.0 km towards Tusa, by the same count every
+    at s 26.3 km towards Tusa, 301 k at s 27.0 km towards Cefalù, by the same count every
     10 m), from its streets, junction paving and buildings; no bound brings it under. The
     test asserts the limit on the whole route both ways and prints every kilometre over
     the target with its margin.
@@ -4258,11 +4264,16 @@ back from the dead end, once 2 m clear of every other road's formation, the firs
 within 1 m of one (else the end of its open stretch), no further in than half-way; off
 the verge, or on it where a house, a wall or another road takes that place. A region
 bake signs only the ends inside its box (its cut streets are not dead ends). Cefalù's old
-town has 11, the narrowest Via Pierre at 1.62 m at a corner (the lanes signed so are held
-to 1.6 m, the other streets to 2.2 m). A passage through a building
-(`tunnel=building_passage`) is no street, though cars may use it: no opening is drawn in
-the house (Cefalù's Via Pierre, permit holders only, 3 m headroom; the lane beyond it
-starts at the wall). The cross-section
+town had 11 (bake of 2026-12-17), the narrowest Via Pierre at 1.62 m at a corner (the
+lanes signed so are held to 1.6 m, the other streets to 2.2 m). A passage through a
+building (`tunnel=building_passage`) is no street, though cars may use it: no opening is
+drawn in the house (Cefalù's Via Pierre, permit holders only, 3 m headroom). A one-way
+street whose only way in is such a passage is no driven street either
+(`network::behind_passages`, its continuation too): built as a dead end entered from its
+far end, against its one-way, Via Pierre was 24% steep with a bend barely wider than a
+car, and the street drive could not get through either way. That is a default awaiting
+the owner's word; the other options are its corner's real splay measured from the lidar,
+or the passage built through the house. The cross-section
 (`terrain::Lateral`) adds the kerb (`KERB_UP` 0.12 m over a `KERB_CHAMFER` 3 cm
 smoothstep) beyond the asphalt on a kerbed side, the junction raster carries a kerb
 layer added outside the paved edge, and `Surface::Stone` / `Surface::Pavement` give the

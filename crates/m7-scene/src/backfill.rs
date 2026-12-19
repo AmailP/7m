@@ -2,7 +2,7 @@
 //! behind such a wall and the ground the physics feels there (`SceneTerrain::level_height`
 //! takes the higher of the terrain and this surface). Before, the strip was drawn from the
 //! wall's top down to the ground `BACKFILL` m behind while the physics felt the lidar's
-//! rounded slope under it: at Cefalù km 26.6 (x 10066, z 1462) the strip stood 0.8-1.9 m
+//! rounded slope under it: at Castel di Tusa, km 26.6 (x 10066, z 1462), the strip stood 0.8-1.9 m
 //! over the felt ground and a car came to rest drawn half under it.
 //!
 //! The surface is the strip's triangles exactly as drawn (`Backfill::surface`), plus the

@@ -3205,6 +3205,7 @@ mod tests {
             origin_latlon: [0.0, 0.0],
             start: [0.0, 0.0, 0.0],
             sea_level: 0.0,
+            drawing: 0,
             waters: Vec::new(),
             water: Default::default(),
             grid: Grid::dense(-200.0, -200.0, 4.0, 101, 101, vec![10.0; 101 * 101]),

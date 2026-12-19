@@ -384,7 +384,7 @@ fn rail_owner_stretch_s21300_to_21960() {
 }
 
 /// Every car driven head-on and at 45 degrees into the retaining wall under the road at the
-/// owner's note near Cefalù (tusa-cefalu, about 10066, 1460), coasting in neutral from 8 m
+/// owner's note at Castel di Tusa (tusa-cefalu, about 10066, 1460), coasting in neutral from 8 m
 /// out on the grass in front of it at 6, 10, 15 and 22 m/s. The wall's top and the earth
 /// behind it are felt as ground, 3.7 m over the grass: a body point pressed past the wall's
 /// face is pushed back out across it, and the car stops against the wall instead of being
