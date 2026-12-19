@@ -36,7 +36,7 @@ Cefalù's rounds 4 and 5 showed the costs of the present way:
   like the lidar) names each picture, where it was seen and what it shows. Overrides cite
   them by name. Pictures stay look and measurement references, never traced or committed.
 - **Sources keep their licence checks.** Data the owner has not cleared (Catasto) is not
-  read (the `scene-data-sites` skill).
+  read (`docs/scene-data-sites.md`).
 
 ### 2. Rules: automation from what the data says
 
