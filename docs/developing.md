@@ -83,8 +83,10 @@ Packages:
   What it does not cover, and stays a local run before a push:
   - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
     library differs in the last digits): run it on a Mac;
-  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
-    the other `#[ignore]` tests;
+  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`; with
+    `VILLAGE_ONLY=NAME` only the drives whose name contains NAME, with
+    `VILLAGE_PROGRESS=1` each drive's start and end on stderr, so that a watch can stop
+    a run whose drive takes too long) and the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
