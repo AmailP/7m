@@ -17,9 +17,9 @@ use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::railway::DeckFrame;
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    deck_fill_quad, kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
-    CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP, RAIL_OFF,
-    RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    deck_fill_quad, kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key,
+    Part, BALLAST_TOP, CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP,
+    RAIL_OFF, RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -2339,7 +2339,10 @@ fn every_deck_in_every_chunk_it_reaches() {
             }
         }
     }
-    assert_eq!(own_ends, m, "fill triangles drawn from some chunk against made");
+    assert_eq!(
+        own_ends, m,
+        "fill triangles drawn from some chunk against made"
+    );
     println!(
         "{m} triangles of the fills behind {} decks' ends ({sides} sides of 3 each)",
         2 * sets.deck_records().len()
@@ -2492,9 +2495,8 @@ fn the_step_off_a_decks_end() {
                     let from = (0..=1000)
                         .map(|k| k as f64 * 0.01)
                         .find(|&d| {
-                            t.set_top(q[0] + d * o[0], q[1] + d * o[1], y).is_some_and(|g| {
-                                matches!(g.1, Part::Bank | Part::DeckEnd { .. })
-                            })
+                            t.set_top(q[0] + d * o[0], q[1] + d * o[1], y)
+                                .is_some_and(|g| matches!(g.1, Part::Bank | Part::DeckEnd { .. }))
                         })
                         .unwrap_or(f64::INFINITY);
                     if from > gap.0 {
@@ -2580,7 +2582,8 @@ const DECK_END_STEP: [[f64; 2]; 2] = [[0.01, 0.01], [0.01, 0.01]];
 /// the fill and 2.862 m off its back edge in the deck line's band over the shoulder (at
 /// (10112.5, 1368.3): the line lies off the track, so that band is beyond the track's own
 /// shoulders), nothing beyond. Bands 1 cm over the small ones, 4 cm over the drops.
-const DECK_END_ROLL: [[[f64; 2]; 2]; 2] = [[[0.01, 0.01], [0.01, 2.41]], [[0.01, 2.91], [0.01, 0.01]]];
+const DECK_END_ROLL: [[[f64; 2]; 2]; 2] =
+    [[[0.01, 0.01], [0.01, 2.41]], [[0.01, 2.91], [0.01, 0.01]]];
 /// The longest gap at a skewed deck's acute corner, just outside the shoulders' foot,
 /// before the set's ground starts: 0.01 m measured (the first sample past the drawn end;
 /// the fill starts at the end), band 2 cm. Before the fills 2.97 m at (-6953.7, -248.4),
