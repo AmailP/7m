@@ -11,6 +11,7 @@ use crate::meshes::{arc_into, ball, cylinder, section, unit_rod, MeshBuilder};
 use crate::sim::Sim;
 use crate::SimRes;
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
 use m7_physics::nalgebra::{Isometry3, Point3};
 use m7_physics::TubeKind;
 
@@ -19,13 +20,138 @@ pub struct CarViewPlugin;
 impl Plugin for CarViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ViewSettings>()
-            .add_systems(Startup, spawn_car)
+            .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
                 (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
-            );
+            )
+            .add_systems(PostUpdate, place_blob.before(TransformSystems::Propagate));
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The contact shadow
+
+/// A soft dark patch on the ground under the car where the sun casts no shadows (`low`),
+/// so the car does not float: the rectangle the four tyres stand on, laid in their plane,
+/// opaque to `BLOB_DARK` inside and fading to nothing over `BLOB_FADE` of its size at the
+/// edge.
+#[derive(Component)]
+struct ContactBlob;
+
+/// Darkness at the patch's middle (opacity of black; a choice, by eye: about the shade
+/// under a car in the sun on `high`).
+const BLOB_DARK: f32 = 0.6;
+/// The faded rim, as a share of the patch's half size (a choice).
+const BLOB_FADE: f32 = 0.25;
+/// How far the patch reaches past the tyres' centre lines: lengthwise about a tyre's
+/// radius plus the overhangs' shade, crosswise half a tyre and a little (choices) [m].
+const BLOB_PAST_AXLE: f32 = 0.8;
+const BLOB_PAST_TRACK: f32 = 0.35;
+
+fn blob_mesh() -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    // A unit square (x across, z along) in two rings: the inner one dark, the outer clear.
+    let i = 0.5 * (1.0 - BLOB_FADE);
+    let ring = |h: f32| [[-h, 0.0, -h], [h, 0.0, -h], [h, 0.0, h], [-h, 0.0, h]];
+    let mut pos: Vec<[f32; 3]> = ring(i).to_vec();
+    pos.extend(ring(0.5));
+    let col: Vec<[f32; 4]> = (0..8)
+        .map(|k| [0.0, 0.0, 0.0, if k < 4 { BLOB_DARK } else { 0.0 }])
+        .collect();
+    let mut idx: Vec<u32> = vec![0, 2, 1, 0, 3, 2];
+    for k in 0..4u32 {
+        let (a, b) = (k, (k + 1) % 4);
+        idx.extend([a, b, b + 4, a, b + 4, a + 4]);
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 8])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+    .with_inserted_indices(Indices::U32(idx))
+}
+
+fn spawn_blob(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.spawn((
+        ContactBlob,
+        Mesh3d(meshes.add(blob_mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            depth_bias: 20.0,
+            ..default()
+        })),
+        Transform::default(),
+        Visibility::Hidden,
+        // (the road view only: not on the minimap)
+        bevy::camera::visibility::RenderLayers::layer(0),
+        bevy::light::NotShadowCaster,
+        bevy::light::NotShadowReceiver,
+    ));
+}
+
+/// Lay the patch under the shown car's tyres (the drawn wheels, so a replay shows it too:
+/// each wheel's centre less its tyre's unloaded radius, the tyre's few centimetres of
+/// deflection ignored) when the sun casts no shadows.
+#[allow(clippy::type_complexity)]
+fn place_blob(
+    sim: Res<SimRes>,
+    suns: Query<
+        &DirectionalLight,
+        (
+            Without<crate::world::SkyFill>,
+            Without<bevy::camera::visibility::RenderLayers>,
+        ),
+    >,
+    // (the wheels have no parent: their `Transform` is this frame's place, the global one
+    // is last frame's until propagation)
+    wheels: Query<(&WheelVis, &Transform), Without<ContactBlob>>,
+    mut blob: Query<(&mut Transform, &mut Visibility), With<ContactBlob>>,
+) {
+    let Ok((mut t, mut vis)) = blob.single_mut() else {
+        return;
+    };
+    let shadows = suns.iter().any(|s| s.shadow_maps_enabled);
+    let mut p = [None; 4];
+    for (w, g) in &wheels {
+        if w.0 < 4 {
+            let r = sim.0.car.params().tyre(w.0 / 2).radius as f32;
+            p[w.0] = Some(g.translation - Vec3::Y * r);
+        }
+    }
+    let (false, [Some(fl), Some(fr), Some(rl), Some(rr)]) = (shadows, p) else {
+        if *vis != Visibility::Hidden {
+            *vis = Visibility::Hidden;
+        }
+        return;
+    };
+    let (front, rear) = ((fl + fr) * 0.5, (rl + rr) * 0.5);
+    let up = (fr - rl).cross(fl - rr).normalize_or(Vec3::Y);
+    let up = if up.y < 0.0 { -up } else { up };
+    let fwd = (front - rear).reject_from(up).normalize_or(Vec3::Z);
+    let back = -fwd;
+    let right = up.cross(back);
+    let length = (front - rear).length() + 2.0 * BLOB_PAST_AXLE;
+    let width = 0.5 * ((fl - fr).length() + (rl - rr).length()) + 2.0 * BLOB_PAST_TRACK;
+    *t = Transform {
+        translation: (front + rear) * 0.5 + up * 0.02,
+        rotation: Quat::from_mat3(&Mat3::from_cols(right, up, back)),
+        scale: Vec3::new(width, 1.0, length),
+    };
+    if *vis != Visibility::Inherited {
+        *vis = Visibility::Inherited;
     }
 }
 
@@ -1760,6 +1886,34 @@ fn apply_body_mode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The contact patch is dark in the middle and clear at its rim, a unit square to be
+    /// scaled to the car, facing up, every triangle of it.
+    #[test]
+    fn contact_patch_fades_to_its_rim() {
+        use bevy::mesh::VertexAttributeValues as V;
+        let m = blob_mesh();
+        let Some(V::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
+            panic!()
+        };
+        let Some(V::Float32x4(col)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else {
+            panic!()
+        };
+        for (p, c) in pos.iter().zip(col) {
+            let rim = p[0].abs().max(p[2].abs());
+            assert_eq!(p[1], 0.0);
+            assert!(rim <= 0.5);
+            assert_eq!(c[3], if rim == 0.5 { 0.0 } else { BLOB_DARK });
+        }
+        let Some(bevy::mesh::Indices::U32(idx)) = m.indices() else {
+            panic!()
+        };
+        assert_eq!(idx.len(), 3 * 10);
+        for t in idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(pos[t[k] as usize]));
+            assert!((b - a).cross(c - a).y > 0.0, "a triangle faces down: {t:?}");
+        }
+    }
     use crate::cars::CarKind;
     use crate::shaping::RawInput;
 

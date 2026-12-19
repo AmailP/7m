@@ -416,18 +416,7 @@ fn spawn_camera(
                 ..default()
             }),
             Transform::from_xyz(-88.0, 2.5, 0.0).looking_at(Vec3::new(-80.0, 0.5, 0.0), Vec3::Y),
-            DistanceFog {
-                color: Color::srgb(
-                    crate::world::HORIZON[0],
-                    crate::world::HORIZON[1],
-                    crate::world::HORIZON[2],
-                ),
-                falloff: FogFalloff::Linear {
-                    start: 160.0,
-                    end: 520.0,
-                },
-                ..default()
-            },
+            painted_fog(),
         ))
         .id();
     // (The 3D camera alone has the quality's MSAA, in its own image; the two cameras on
@@ -616,6 +605,23 @@ fn match_overlay_hdr(
                 commands.entity(cam).remove::<bevy::camera::Hdr>();
             }
         }
+    }
+}
+
+/// The painted sky's distance fog, into the horizon's colour (the real sky's atmosphere
+/// replaces it: `sky::dress`).
+pub fn painted_fog() -> DistanceFog {
+    DistanceFog {
+        color: Color::srgb(
+            crate::world::HORIZON[0],
+            crate::world::HORIZON[1],
+            crate::world::HORIZON[2],
+        ),
+        falloff: FogFalloff::Linear {
+            start: 160.0,
+            end: 520.0,
+        },
+        ..default()
     }
 }
 
