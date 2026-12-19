@@ -943,7 +943,7 @@ pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
 /// quads: inside the scene's grid over the land cover's water cells (4 m) and the cells
 /// round them, outside it over the coarse water cells (`Scene::water`, 60 m). The quads
 /// reach a cell past the water: the shore is where the ground rises through them.
-fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
+pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     let t = road.terrain.as_ref();
     if t.waters().is_empty() {
         return 0;

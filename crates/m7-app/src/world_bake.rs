@@ -215,7 +215,7 @@ fn object(f: &S2Frame, cell: Cell, kind: Kind, layers: BTreeMap<u8, MeshBuilder>
             part.nor.push(meshfile::quantise_normal(b.nor[3 * t]));
         }
     }
-    MeshObject { cell, kind, reference, parts: groups }
+    MeshObject { cell, kind, reference, parts: groups, kids: Vec::new() }
 }
 
 /// What a bake wrote, per kind.
@@ -224,6 +224,27 @@ pub struct Report {
     pub sizes: Vec<usize>,
     pub triangles: usize,
     pub seconds: f64,
+    /// Each object's cell (i, j) and checksum.
+    pub sums: BTreeMap<(u32, u32), u64>,
+}
+
+impl Report {
+    fn line(&self, what: &str) -> String {
+        let mb = |v: usize| v as f64 / 1e6;
+        let n = self.sizes.len();
+        if n == 0 {
+            return format!("no {what}");
+        }
+        format!(
+            "{n} {what} in {:.1} s: {:.2} million triangles; objects {:.3} / {:.3} / {:.3} MB (smallest / median / largest), {:.1} MB in all",
+            self.seconds,
+            self.triangles as f64 / 1e6,
+            mb(self.sizes[0]),
+            mb(self.sizes[n / 2]),
+            mb(self.sizes[n - 1]),
+            mb(self.sizes.iter().sum())
+        )
+    }
 }
 
 /// The chunks of a whole area at one geometry, written under `out/f1/15/`.
@@ -259,6 +280,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
         let path = out.join("f1").join(o.path(&bytes));
         std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         rep.sizes.push(bytes.len());
+        rep.sums.insert((cell.i, cell.j), MeshObject::checksum(&bytes));
         Ok(())
     };
     for k in k0..=k1 {
@@ -311,26 +333,432 @@ pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), Str
     Ok((RoadScene { scene, terrain, path: file.to_path_buf() }, f, face))
 }
 
-/// `--bake-world`: the chunks of a world area at both geometries.
-pub fn run(file: &str, out: &str) -> Result<(), String> {
-    let (road, f, face) = load_area(std::path::Path::new(file))?;
-    let out = std::path::Path::new(out);
-    for kind in [Kind::ChunkLow, Kind::ChunkFull] {
-        let r = bake_kind(&road, &f, face, kind, out)?;
-        let mb = |v: usize| v as f64 / 1e6;
-        println!(
-            "{} chunks at {} geometry in {:.1} s: {:.1} million triangles; objects {:.3} / {:.3} / {:.3} MB (smallest / median / largest), {:.1} MB in all",
-            r.sizes.len(),
-            kind.name(),
-            r.seconds,
-            r.triangles as f64 / 1e6,
-            mb(r.sizes[0]),
-            mb(r.sizes[r.sizes.len() / 2]),
-            mb(r.sizes[r.sizes.len() - 1]),
-            mb(r.sizes.iter().sum())
-        );
+/// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond
+/// the area's fine ground they are made [m] (the far field's fine ring today: 64 m cells
+/// to 5,120 m round the car; the car stays on the area).
+pub const MID_LEVEL: u8 = 11;
+pub const MID_CELL: f64 = 64.0;
+pub const MID_REACH: f64 = 6000.0;
+/// The far objects' S2 level (about 17 km) and their ground's lattice [m] (the far field's
+/// outer ring today: 256 m cells to 32 km); made wherever the area's panorama reaches.
+pub const FAR_LEVEL: u8 = 9;
+pub const FAR_CELL: f64 = 256.0;
+/// The directory's S2 level (about 270 km): the one object with a fixed name.
+pub const DIR_LEVEL: u8 = 5;
+/// Draw group of the lakes' surfaces in a far object (the sea's material; not a chunk
+/// layer).
+pub const LAKE_GROUP: u8 = 40;
+
+/// The ground of the distant view on a lattice of `cell` m anchored on whole multiples of
+/// it in the frame: heights and colours by the far field's rules today
+/// (`stream::far_builder`, before its lowering for the earth's curvature, which the game
+/// does as it shows an object): the area's ground where it has some, its panorama
+/// elsewhere; the land cover's colours averaged over a third of a cell, the far palette
+/// beyond the cover. A node is the same bits whichever object asks for it.
+struct Land<'a> {
+    road: &'a RoadScene,
+    cell: f64,
+}
+
+impl Land<'_> {
+    fn height(&self, x: f64, z: f64) -> f64 {
+        let t = self.road.terrain.as_ref();
+        let g = t.grid();
+        let pano = &self.road.scene.panorama;
+        let in_grid = x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
+        if in_grid || pano.is_empty() {
+            g.sample(x, z)
+        } else {
+            pano.sample(x, z)
+        }
     }
+    /// (x, y, z) and the sRGB colour of node (i, k).
+    fn node(&self, i: i64, k: i64) -> V {
+        let c = self.cell;
+        let (x, z) = (i as f64 * c, k as f64 * c);
+        let y = self.height(x, z);
+        let sx = (self.height(x + c, z) - self.height(x - c, z)) / (2.0 * c);
+        let sz = (self.height(x, z + c) - self.height(x, z - c)) / (2.0 * c);
+        let slope = sx.hypot(sz) as f32;
+        let g = self.road.terrain.grid();
+        let cover = &self.road.scene.cover;
+        let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() {
+            let r = c / 3.0;
+            let mut acc = [0f32; 4];
+            for dk in [-1.0, 0.0, 1.0] {
+                for di in [-1.0, 0.0, 1.0] {
+                    let q = road_view::cover_blend(cover, x + di * r, z + dk * r);
+                    for j in 0..4 {
+                        acc[j] += q[j] / 9.0;
+                    }
+                }
+            }
+            acc
+        } else {
+            crate::stream::far_base(y as f32)
+        };
+        let jit = 0.5 + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
+        let col = road_view::hillside_detail(road_view::ground_colour(base, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
+        [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64]
+    }
+
+    /// The ground of cell `c`: the lattice's triangles clipped to its outline, with the
+    /// skirt under its edges.
+    fn patch(&self, f: &S2Frame, c: Cell, b: &mut MeshBuilder) {
+        let o = Outline::new(f, c);
+        let bb = f.bbox(c);
+        let cl = self.cell;
+        let (i0, i1) = ((bb[0] / cl).floor() as i64, (bb[1] / cl).ceil() as i64);
+        let (k0, k1) = ((bb[2] / cl).floor() as i64, (bb[3] / cl).ceil() as i64);
+        let w = (i1 - i0 + 1) as usize;
+        let nodes: Vec<V> = (k0..=k1).flat_map(|k| (i0..=i1).map(move |i| (i, k))).map(|(i, k)| self.node(i, k)).collect();
+        let at = |i: i64, k: i64| nodes[(k - k0) as usize * w + (i - i0) as usize];
+        let sea = self.road.terrain.sea_level();
+        let has_sea = self.road.terrain.has_sea();
+        let mut ground = MeshBuilder::new();
+        for k in k0..k1 {
+            for i in i0..i1 {
+                let q = [at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)];
+                if has_sea && q.iter().all(|v| v[1] < sea + 0.2) {
+                    continue;
+                }
+                for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+                    let poly = clip(&tri, &o);
+                    if poly.len() < 3 || area(&poly) < 1e-9 {
+                        continue;
+                    }
+                    for j in 1..poly.len() - 1 {
+                        push_up(&mut ground, [poly[0], poly[j], poly[j + 1]]);
+                    }
+                }
+            }
+        }
+        let mut sk = MeshBuilder::new();
+        skirts(&ground, &o, &mut sk);
+        b.pos.extend(ground.pos);
+        b.nor.extend(ground.nor);
+        b.col.extend(ground.col);
+        b.pos.extend(sk.pos);
+        b.nor.extend(sk.nor);
+        b.col.extend(sk.col);
+    }
+}
+
+/// A triangle with its face's normal, wound to face up.
+fn push_up(b: &mut MeshBuilder, t: [V; 3]) {
+    let p = t.map(|v| bevy::math::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32));
+    let n = (p[1] - p[0]).cross(p[2] - p[0]);
+    let (t, n) = if n.y < 0.0 { ([t[0], t[2], t[1]], -n) } else { (t, n) };
+    push_tri(b, t, n.normalize_or_zero().into());
+}
+
+/// Triangles in world coordinates as a part of an object with reference point `r`.
+fn part_of(b: &MeshBuilder, r: [f64; 3], part: &mut Part) {
+    let off = [r[0] as f32, r[2] as f32];
+    for t in 0..b.pos.len() / 3 {
+        for k in 0..3 {
+            let p = b.pos[3 * t + k];
+            part.pos.push([p[0] - off[0], p[1], p[2] - off[1]]);
+            part.col.push(meshfile::quantise_colour(b.col[3 * t + k]));
+        }
+        part.nor.push(meshfile::quantise_normal(b.nor[3 * t]));
+    }
+}
+
+fn reference_of(f: &S2Frame, c: Cell) -> [f64; 3] {
+    let bb = f.bbox(c);
+    [(bb[0] / CHUNK).floor() * CHUNK, 0.0, (bb[2] / CHUNK).floor() * CHUNK]
+}
+
+/// The children's checksums of `c`, `levels` down, row by row (0: none).
+fn kids_of(c: Cell, levels: u8, sums: &BTreeMap<(u32, u32), u64>) -> Vec<u64> {
+    c.children(levels).map(|k| sums.get(&(k.i, k.j)).copied().unwrap_or(0)).collect()
+}
+
+fn write(out: &std::path::Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = out.join("f1").join(rel);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The distant view's objects of `level` (mid or far): a patch of ground per child of
+/// `patch_level`, its children's checksums from `kid_sums` (`kid_level`), and for a far
+/// object the lakes' surfaces.
+#[allow(clippy::too_many_arguments)]
+fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell: f64, patch_level: u8, kid_level: u8, kid_sums: &BTreeMap<(u32, u32), u64>, lakes: Option<&MeshBuilder>, out: &std::path::Path) -> Result<Report, String> {
+    let t0 = std::time::Instant::now();
+    let land = Land { road, cell };
+    let next = AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let n = next.fetch_add(1, Ordering::Relaxed);
+                let Some(&c) = cells.get(n) else { break };
+                let r = reference_of(f, c);
+                let mut ground = Part { group: 0, ..Default::default() };
+                for child in c.children(patch_level - c.level) {
+                    let mut b = MeshBuilder::new();
+                    land.patch(f, child, &mut b);
+                    let first = ground.nor.len() as u32;
+                    part_of(&b, r, &mut ground);
+                    ground.ranges.push((first, ground.nor.len() as u32 - first, child.id()));
+                }
+                let mut parts = vec![ground];
+                if let Some(lk) = lakes {
+                    let o = Outline::new(f, c);
+                    let mut b = MeshBuilder::new();
+                    for t in 0..lk.pos.len() / 3 {
+                        let v: [V; 3] = std::array::from_fn(|k| {
+                            let (p, q) = (lk.pos[3 * t + k], lk.col[3 * t + k]);
+                            [p[0] as f64, p[1] as f64, p[2] as f64, q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
+                        });
+                        let bb = [v.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max), v.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max)];
+                        let cb = f.bbox(c);
+                        if bb[1] < cb[0] || bb[0] > cb[1] || bb[3] < cb[2] || bb[2] > cb[3] {
+                            continue;
+                        }
+                        let poly = clip(&v, &o);
+                        if poly.len() < 3 || area(&poly) < 1e-9 {
+                            continue;
+                        }
+                        for j in 1..poly.len() - 1 {
+                            push_up(&mut b, [poly[0], poly[j], poly[j + 1]]);
+                        }
+                    }
+                    if !b.pos.is_empty() {
+                        let mut p = Part { group: LAKE_GROUP, ..Default::default() };
+                        part_of(&b, r, &mut p);
+                        parts.push(p);
+                    }
+                }
+                let o = MeshObject { cell: c, kind, reference: r, parts, kids: kids_of(c, kid_level - c.level, kid_sums) };
+                let bytes = o.to_bytes();
+                let res = write(out, &o.path(&bytes), &bytes).map(|_| (c, o.triangles(), bytes.len(), MeshObject::checksum(&bytes)));
+                done.lock().unwrap().push(res);
+            });
+        }
+    });
+    let mut rep = Report::default();
+    for r in done.into_inner().unwrap() {
+        let (c, tris, size, sum) = r?;
+        rep.triangles += tris;
+        rep.sizes.push(size);
+        rep.sums.insert((c.i, c.j), sum);
+    }
+    rep.sizes.sort();
+    rep.seconds = t0.elapsed().as_secs_f64();
+    Ok(rep)
+}
+
+/// The parents of `cells` at `level`, sorted.
+fn parents(cells: impl Iterator<Item = Cell>, level: u8) -> Vec<Cell> {
+    let mut v: Vec<Cell> = cells.map(|c| c.parent(level)).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn cells_of(sums: &BTreeMap<(u32, u32), u64>, face: u8, level: u8) -> impl Iterator<Item = Cell> + '_ {
+    sums.keys().map(move |&(i, j)| Cell { face, level, i, j })
+}
+
+/// `--bake-world`: everything of a world area, children before parents (design, 10.3):
+/// the chunks at both geometries, the felt tiles listing their chunks, the mid objects
+/// listing their tiles, the far objects listing their mids, the directory listing its far
+/// objects; then the folder checked (`check_folder`). `out` must hold no `f1` yet.
+pub fn run(file: &str, out: &str) -> Result<(), String> {
+    let t0 = std::time::Instant::now();
+    let out = std::path::Path::new(out);
+    if out.join("f1").exists() {
+        return Err(format!("{} already holds a world (f1): bake into an empty folder", out.display()));
+    }
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let (road, f, face) = load_area(std::path::Path::new(file))?;
+    let whole = &road.scene;
+    let area_name = whole.name.strip_prefix("world-").unwrap_or(&whole.name).to_string();
+    let landmarks = whole.buildings.iter().filter(|b| b.roof == m7_scene::format::roof::PYRAMID || b.roof == m7_scene::format::roof::SCULPTURE).count() + whole.scenery.iter().filter(|s| s.kind == m7_scene::format::scenery::VIADUCT).count();
+    if landmarks > 0 {
+        println!("NOTE: {landmarks} far landmarks and viaducts are not baked into the distant view yet (the far field draws them today)");
+    }
+    // Chunks.
+    let low = bake_kind(&road, &f, face, Kind::ChunkLow, out)?;
+    println!("{}", low.line("chunks at low geometry"));
+    let full = bake_kind(&road, &f, face, Kind::ChunkFull, out)?;
+    println!("{}", full.line("chunks at full geometry"));
+    // Felt tiles: the area's tile cells and every parent of a chunk; each lists its 16
+    // chunks, low and full.
+    let t1 = std::time::Instant::now();
+    let mut tiles: Vec<Cell> = m7_scene::world::tile_cells(whole);
+    tiles.extend(parents(cells_of(&low.sums, face, CHUNK_LEVEL).chain(cells_of(&full.sums, face, CHUNK_LEVEL)), m7_scene::world::TILE_LEVEL));
+    tiles.sort();
+    tiles.dedup();
+    let sum = m7_scene::world::file_checksum(&bytes);
+    let mut trep = Report::default();
+    for &c in &tiles {
+        let mut tile = m7_scene::world::cut(whole, c, &area_name, sum);
+        tile.world.kids = c.children(CHUNK_LEVEL - c.level).flat_map(|k| [low.sums.get(&(k.i, k.j)).copied().unwrap_or(0), full.sums.get(&(k.i, k.j)).copied().unwrap_or(0)]).collect();
+        let file = tile.to_bytes();
+        let object = m7_scene::world::object_bytes(&file);
+        write(out, &m7_scene::world::object_path(c, &file), &object)?;
+        trep.sizes.push(object.len());
+        trep.sums.insert((c.i, c.j), m7_scene::world::file_checksum(&file));
+    }
+    trep.sizes.sort();
+    trep.seconds = t1.elapsed().as_secs_f64();
+    println!("{}", trep.line("felt tiles"));
+    // Mid objects: round the area's fine ground, and every parent of a tile.
+    let g = road.terrain.grid();
+    let gb = [g.x0 - MID_REACH, g.x_max() + MID_REACH, g.z0 - MID_REACH, g.z_max() + MID_REACH];
+    let mut mids = f.cells_in(gb, MID_LEVEL, 1000.0);
+    mids.extend(parents(tiles.iter().copied(), MID_LEVEL));
+    mids.sort();
+    mids.dedup();
+    let mrep = bake_distant(&road, &f, &mids, Kind::Mid, MID_CELL, CHUNK_LEVEL, m7_scene::world::TILE_LEVEL, &trep.sums, None, out)?;
+    println!("{}", mrep.line("mid objects"));
+    // Far objects: wherever the panorama reaches, and every parent of a mid; the lakes'
+    // surfaces in them.
+    let pano = &whole.panorama;
+    let pb = if pano.is_empty() { [gb[0] - 26_000.0, gb[1] + 26_000.0, gb[2] - 26_000.0, gb[3] + 26_000.0] } else { [pano.x0, pano.x0 + pano.cell * (pano.nx - 1) as f64, pano.z0, pano.z0 + pano.cell * (pano.nz - 1) as f64] };
+    let mut fars = f.cells_in(pb, FAR_LEVEL, 4000.0);
+    fars.extend(parents(mids.iter().copied(), FAR_LEVEL));
+    fars.sort();
+    fars.dedup();
+    let mut lakes = MeshBuilder::new();
+    road_view::lake_quads(&road, &mut lakes);
+    let frep = bake_distant(&road, &f, &fars, Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL, &mrep.sums, Some(&lakes), out)?;
+    println!("{}", frep.line("far objects"));
+    // The directory: what the game reads first.
+    for d in parents(fars.iter().copied(), DIR_LEVEL) {
+        let dir = directory(whole, d, &area_name, sum, kids_of(d, FAR_LEVEL - d.level, &frep.sums));
+        let file = dir.to_bytes();
+        write(out, &format!("{}/{}.m7t", d.level, d.token()), &m7_scene::world::object_bytes(&file))?;
+        println!("directory {d}: {} far objects listed", dir.world.kids.iter().filter(|&&k| k != 0).count());
+    }
+    let c = check_folder(out)?;
+    println!("checked: {c}; all in {:.0} s", t0.elapsed().as_secs_f64());
     Ok(())
+}
+
+/// The directory of level-5 cell `d`: a scene file holding the frame, the area's start,
+/// places, credits, waters and sea level, and its far objects' checksums.
+fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<u64>) -> m7_scene::Scene {
+    use m7_scene::format::*;
+    let empty = m7_scene::lattice::Lattice::new(0.0, 0.0, 1.0, 2, 2, 2);
+    Scene {
+        name: "world".into(),
+        title: "World".into(),
+        attribution: whole.attribution.clone(),
+        notes: Vec::new(),
+        zone: whole.zone,
+        origin_utm: whole.origin_utm,
+        origin_latlon: whole.origin_latlon,
+        start: whole.start,
+        sea_level: whole.sea_level,
+        waters: whole.waters.clone(),
+        water: Default::default(),
+        grid: Grid { fine: empty.clone(), far: Default::default() },
+        cover: CoverGrid { cells: empty, far: Default::default() },
+        roads: Vec::new(),
+        rails: Vec::new(),
+        barriers: Vec::new(),
+        railway: Vec::new(),
+        minor: Vec::new(),
+        trees: Vec::new(),
+        structures: Vec::new(),
+        patches: Vec::new(),
+        islands: Vec::new(),
+        paint: Vec::new(),
+        buildings: Vec::new(),
+        walls: Vec::new(),
+        props: Vec::new(),
+        scenery: Vec::new(),
+        bridge_groups: Vec::new(),
+        places: whole.places.clone(),
+        panorama: Default::default(),
+        rough: whole.rough,
+        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids },
+    }
+}
+
+/// Every object a folder's directories reach, down to the chunks: each under the checksum
+/// its parent lists, of its cell and kind; and no object there that none lists. Returns
+/// what was counted.
+pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
+    use m7_scene::world;
+    let base = out.join("f1");
+    let mut seen = std::collections::BTreeSet::new();
+    let read = |rel: &str| std::fs::read(base.join(rel)).map_err(|e| format!("{rel}: listed but not there ({e})"));
+    let mesh = |rel: &str, c: Cell, kind: Kind, sum: u64| -> Result<MeshObject, String> {
+        let b = read(rel)?;
+        let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+        if o.cell != c || o.kind != kind || MeshObject::checksum(&b) != sum {
+            return Err(format!("{rel}: not the object listed"));
+        }
+        Ok(o)
+    };
+    let scene = |rel: &str, c: Cell, sum: Option<u64>| -> Result<m7_scene::Scene, String> {
+        let file = world::object_scene_file(&read(rel)?).map_err(|e| format!("{rel}: {e}"))?;
+        let s = m7_scene::Scene::from_bytes(&file).map_err(|e| format!("{rel}: {e}"))?;
+        let t = s.world.tile.as_ref().ok_or(format!("{rel}: no cell"))?;
+        if (t.face, t.level, t.i, t.j) != (c.face, c.level, c.i, c.j) || sum.is_some_and(|v| v != world::file_checksum(&file)) {
+            return Err(format!("{rel}: not the object listed"));
+        }
+        Ok(s)
+    };
+    let mut counts = [0usize; 6];
+    let dirs = std::fs::read_dir(base.join(DIR_LEVEL.to_string())).map_err(|e| format!("{}: {e}", base.display()))?;
+    for e in dirs.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let d = Cell::from_token(name.trim_end_matches(".m7t")).filter(|c| c.level == DIR_LEVEL).ok_or(format!("{name}: not a directory's name"))?;
+        let rel = format!("{DIR_LEVEL}/{name}");
+        let dir = scene(&rel, d, None)?;
+        seen.insert(rel);
+        counts[0] += 1;
+        for (fc, &fs) in d.children(FAR_LEVEL - d.level).zip(&dir.world.kids).filter(|x| *x.1 != 0) {
+            let rel = format!("{}/{}.{fs:016x}.far.m7m", fc.level, fc.token());
+            let far = mesh(&rel, fc, Kind::Far, fs)?;
+            seen.insert(rel);
+            counts[1] += 1;
+            for (mc, &ms) in fc.children(MID_LEVEL - fc.level).zip(&far.kids).filter(|x| *x.1 != 0) {
+                let rel = format!("{}/{}.{ms:016x}.mid.m7m", mc.level, mc.token());
+                let mid = mesh(&rel, mc, Kind::Mid, ms)?;
+                seen.insert(rel);
+                counts[2] += 1;
+                for (tc, &ts) in mc.children(world::TILE_LEVEL - mc.level).zip(&mid.kids).filter(|x| *x.1 != 0) {
+                    let rel = format!("{}/{}.{ts:016x}.m7t", tc.level, tc.token());
+                    let tile = scene(&rel, tc, Some(ts))?;
+                    seen.insert(rel);
+                    counts[3] += 1;
+                    for (k, cc) in tc.children(CHUNK_LEVEL - tc.level).enumerate() {
+                        for (j, kind) in [(0, Kind::ChunkLow), (1, Kind::ChunkFull)] {
+                            let cs = tile.world.kids.get(2 * k + j).copied().unwrap_or(0);
+                            if cs == 0 {
+                                continue;
+                            }
+                            let rel = format!("{}/{}.{cs:016x}.{}.m7m", cc.level, cc.token(), kind.name());
+                            mesh(&rel, cc, kind, cs)?;
+                            seen.insert(rel);
+                            counts[4 + j] += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Nothing unlisted.
+    for level in [FAR_LEVEL, MID_LEVEL, world::TILE_LEVEL, CHUNK_LEVEL] {
+        for e in std::fs::read_dir(base.join(level.to_string())).into_iter().flatten().flatten() {
+            let rel = format!("{level}/{}", e.file_name().to_string_lossy());
+            if !seen.contains(&rel) {
+                return Err(format!("{rel}: there, but no parent lists it"));
+            }
+        }
+    }
+    Ok(format!("{} directories, {} far, {} mid, {} tiles, {} chunks at low and {} at full geometry, each where its parent lists it, nothing unlisted", counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]))
 }
 
 #[cfg(test)]
@@ -385,7 +813,8 @@ mod tests {
         };
         let key = |p: [f32; 3], c: [f32; 4]| (p.map(f32::to_bits), c.map(f32::to_bits));
         for low in [true, false] {
-            road_view::LOW_GEOMETRY.store(low, Ordering::Relaxed);
+            // (this thread only: other tests share the process)
+            road_view::LOW_HERE.with(|c| c.set(low));
             let sh = road_view::shared(&road.terrain, &road.scene);
             let (mut tris, mut ground_area) = (0usize, 0.0f64);
             for n in 0..24i32 {
@@ -428,6 +857,57 @@ mod tests {
             }
             eprintln!("{} geometry: {tris} triangles of 24 chunks the same; {:.2} km2 of ground clipped to cells", if low { "low" } else { "full" }, ground_area / 1e6);
         }
-        road_view::LOW_GEOMETRY.store(false, Ordering::Relaxed);
+        road_view::LOW_HERE.with(|c| c.set(false));
+    }
+
+    #[test]
+    fn distant_patches_cover_their_cells_and_meet() {
+        // Mid patches (64 m lattice) of chunk cells and far patches (256 m) of mid cells on
+        // the Busa (no sea: every cell is covered): the ground's plan area is the cell's,
+        // and two neighbours have the same points on their shared edge, to the bit.
+        let Some((road, f, _)) = busa_area() else {
+            eprintln!("world-busa.m7scene not in $M7_SCENES: skipped");
+            return;
+        };
+        for (cell, level) in [(MID_CELL, CHUNK_LEVEL), (FAR_CELL, MID_LEVEL)] {
+            let land = Land { road, cell };
+            let a = f.cell(150.0, -80.0, level);
+            let b = a.neighbours()[4].unwrap();
+            let edge_points = |c: Cell| {
+                let mut m = MeshBuilder::new();
+                land.patch(f, c, &mut m);
+                let flat: Vec<[V; 3]> = (0..m.pos.len() / 3)
+                    .map(|t| std::array::from_fn(|q| { let p = m.pos[3 * t + q]; [p[0] as f64, p[1] as f64, p[2] as f64, 0.0, 0.0, 0.0, 0.0] }))
+                    .filter(|t: &[V; 3]| area(t) > 1e-6)
+                    .collect();
+                let k = f.corners(c);
+                let poly: Vec<V> = k.iter().map(|p| [p[0], 0.0, p[1], 0.0, 0.0, 0.0, 0.0]).collect();
+                let got: f64 = flat.iter().map(|t| area(t)).sum();
+                assert!((got - area(&poly)).abs() < 1e-6 * area(&poly) + 0.05, "{c}: ground {got} m2, cell {} m2", area(&poly));
+                // (the points on a's (s1) edge, which is b's (s0) edge)
+                let (p, q) = if c == a { (k[1], k[2]) } else { (k[0], k[3]) };
+                let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+                let mut on: Vec<[u32; 3]> = flat.iter().flatten().filter(|v| (side(p, q, v[0], v[2]) / len).abs() < 1e-3).map(|v| [(v[0] as f32).to_bits(), (v[1] as f32).to_bits(), (v[2] as f32).to_bits()]).collect();
+                on.sort();
+                on.dedup();
+                on
+            };
+            let (ea, eb) = (edge_points(a), edge_points(b));
+            assert!(ea.len() >= 3, "{}", ea.len());
+            assert_eq!(ea, eb, "lattice {cell} m: the two patches part along their edge");
+        }
+    }
+
+    #[test]
+    fn children_are_listed_row_by_row() {
+        let c = Cell { face: 2, level: 11, i: 36, j: 774 };
+        let mut sums = BTreeMap::new();
+        sums.insert((36 * 4 + 1, 774 * 4), 7u64);
+        sums.insert((36 * 4, 774 * 4 + 2), 9u64);
+        let k = kids_of(c, 2, &sums);
+        assert_eq!(k.len(), 16);
+        assert_eq!((k[1], k[8]), (7, 9));
+        assert_eq!(k.iter().filter(|&&v| v != 0).count(), 2);
+        assert_eq!(parents([c.child(1, 0, 2), c.child(3, 3, 2), c].into_iter(), 11), vec![c]);
     }
 }

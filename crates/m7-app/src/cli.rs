@@ -1056,6 +1056,19 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
     Opt {
+        name: "--check-world",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Check a baked world folder: every object its directories reach is there under\n\
+                the checksum its parent lists, and nothing is there unlisted.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--check-world tiles",
+    },
+    Opt {
         name: "--bake-out",
         short: None,
         takes: Takes::Value("DIR"),

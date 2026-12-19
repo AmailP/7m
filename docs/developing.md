@@ -110,11 +110,14 @@ The world scene (in the making: design in
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
-- `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes the area's picture: its
-  chunks (S2 level 15, about 250 m) at `low` and full geometry, written as
-  `OUT_DIR/f1/15/<token>.<checksum>.low.m7m` and `.full.m7m` (no window; about 2.5 min and
-  3 GB for the Busa, 1.5 GB of objects). The game's own chunk builder makes them
-  (`world_bake`).
+- `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
+  area into `OUT_DIR/f1/` (an empty folder; no window; about 2.5 min and 3 GB for the Busa,
+  1.6 GB of objects): its chunks (S2 level 15, about 250 m) at `low` and full geometry,
+  made by the game's own chunk builder (`15/<token>.<checksum>.low.m7m`, `.full.m7m`), the
+  felt tiles listing their chunks (`13/...m7t`), the mid and far objects of the distant
+  view (`11/...mid.m7m`, `9/...far.m7m`) and the directories (`5/<token>.m7t`), then
+  checks the folder. `7m --check-world OUT_DIR` checks one: every object listed is there
+  under its checksum, nothing is there unlisted.
 - `cargo run --release -p m7-scene --example world_compare -- busa.m7scene
   world-busa.m7scene` puts the two side by side: counts, roads that differ, the felt
   ground at the same places.

@@ -416,6 +416,16 @@ fn run(args: Vec<String>) {
             std::env::temp_dir().join(format!("m7-selftest-{}", std::process::id())),
         );
     }
+    if let Some(i) = args.iter().position(|a| a == "--check-world") {
+        match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
+            Ok(c) => println!("{c}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--bake-world") {
         // The world scene's picture, baked from a world area (`world_bake`); no window.
         let file = &args[i + 1];

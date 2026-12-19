@@ -168,8 +168,22 @@ bakes the picture of a world area into S2 level-15 objects at `low` and full geo
   1,145 MB; 2 min 26 s, 3 GB. Over the estimate (225 and 904 MB): the skirts, the
   split triangles, a 4 % larger grid.
 - Encodings measured: none lossless is smaller than the plain one (the design, 9.2).
-- Not yet: mid and far objects (4b), the parents' lists of children (4c), anything shown
-  in the game (step 5).
+- Not yet: anything shown in the game (step 5).
+
+**Steps 4b and 4c, done (19 December 2026).** The distant view and the parents:
+`7m --bake-world` now bakes everything of an area, children before parents, and checks
+the folder; `7m --check-world DIR` checks one.
+- Mid objects (level 11): ground on a 64 m lattice, a patch per chunk cell; far objects
+  (level 9): 256 m, a patch per mid cell, and the lakes' surfaces. Heights and colours by
+  the far field's rules. Patches clipped to their cells as the chunks are, with skirts.
+- Felt tiles list their 16 chunks (both geometries), mids their tiles, fars their mids,
+  the directories (level 5) their fars, with the frame, start, places, credits, waters.
+- The Busa, all of it in 2 min 17 s: 1,465 + 1,466 chunks, 111 tiles, 44 mids, 33 fars,
+  2 directories (the 73 km panorama crosses a level-5 cell's edge); 1.6 GB.
+- Tested: patches cover their cells and meet their neighbours at the same points; the
+  folder check fails on a stray object, a missing tile and a damaged chunk.
+- Not baked yet: landmark pyramids, sculptures and viaducts (none in the Busa), the sea
+  plane (no sea in the Busa); the earth's curvature is the game's to apply (step 5).
 
 ## Not in this plan
 

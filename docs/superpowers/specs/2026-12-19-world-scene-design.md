@@ -331,31 +331,38 @@ the group's material, visibility range and shadow setting, which stay the game's
 
 ### 7.3 The mid object (level 11) and the far object (level 9)
 
-They replace the far field the game rebuilds today.
+*Built in step 4b (`world_bake::Land`, `bake_distant`); this section describes what was
+built.* They replace the far field the game rebuilds today.
 
-| | Mid | Far |
+| | Mid (level 11, 4.3 x 3.7 km) | Far (level 9, 17.1 x 14.7 km) |
 |---|---|---|
-| Ground vertices | the level-17 nodes (67 x 57 m apart) | the level-15 nodes (267 x 230 m); a `low` variant at the level-13 nodes (about 1 km), as `low` has today beyond 3 km |
-| Cut into patches | one per chunk: 256 | one per mid cell: 16 |
-| Also drawn in it | lakes, far landmarks, viaducts | lakes |
-| Heights | the area's ground where there is lidar, the Copernicus model elsewhere, as the panorama today | the same |
-| Colours | the far field's rule today: the ground palette of the cover, averaged over the vertex's footprint | the same |
-| Triangles | about 32 per patch and its skirt: some 10,000 an object | about 8,000 an object |
+| Ground lattice | 64 m, anchored on whole multiples of 64 m in the frame | 256 m, the same |
+| Cut into patches | one per chunk cell (level 15): 256 | one per mid cell (level 11): 16 |
+| Made | round the area's fine ground out to 6 km (the far field's fine ring is 5,120 m round the car), and over every tile | wherever the area's panorama reaches (73 km at the Busa), and over every mid |
+| Also in it | | the lakes' surfaces (`road_view::lake_quads`, as the game spawns them today), clipped to the cell, draw group `LAKE_GROUP` |
+| The Busa | 44 objects, 1.62 million triangles, 18.6 MB | 33 objects, 0.45 million triangles, 5.7 MB |
 
-- A patch's edge follows the cell's edge and has a skirt, so a patch and whatever is
-  shown beside it (a chunk, another patch) leave no hole. Their vertices along the edge
-  need not coincide: the skirts close the difference, as between ground pieces of
-  different resolution today.
-- **One mesh, many patches.** A mid or far object is one vertex buffer with a list of
-  triangles per patch. The game draws the lists of the patches that are not replaced by
-  something finer, by copying those lists into the index buffer when the set changes.
-  That is a copy of a few thousand numbers, not a mesh being built.
-- **The earth's curvature.** Today the far field's vertices are lowered for it when the
-  mesh is rebuilt. Here each mid and far object is moved as a whole: lowered by the drop
-  at its middle and tilted by the slope of the drop there, as seen from the car, updated
-  as the car moves. Across an object the error of this is 0.3 m for a mid and 5 m for a
-  far *(computed: half its width squared over twice the radius 6371 km / 0.87)*, at 5
-  and 32 km, under its skirts.
+- **Heights and colours** by the far field's rules today (`stream::far_builder`): the
+  area's ground where it has some, its panorama elsewhere; the land cover's colours
+  averaged over a third of a cell, the far palette beyond the cover. A lattice node is
+  computed by one function from its position, so it is the same bits in every object
+  that holds it.
+- **Patches** are the lattice's triangles clipped to the patch cell's outline, as the
+  chunks' ground is (the same clipping), with the same 20 m skirt under every edge. Two
+  neighbouring patches have the same points on their shared edge, to the bit, and a
+  patch covers its cell's area (tested, `distant_patches_cover_their_cells_and_meet`).
+  A patch and the chunk beside it do not share points (the chunk's ground is finer): the
+  skirts close the step, as between the game's terrain pieces of different resolution.
+- **One object, many patches**: a part holds all its patches' triangles with a range per
+  patch (first triangle, count, the patch cell's id), so the game draws the patches not
+  replaced by something finer by choosing ranges.
+- **The earth's curvature** is not baked: the far field lowers its vertices as seen from
+  the car; the game will do it per object as it shows one (step 5).
+- **Not baked yet**: landmark pyramids, sculptures and viaducts, which the far field draws
+  today over every distance (the Busa has none; the bake says so when an area has some);
+  the sea plane (the Busa has no sea; the directory carries the sea level).
+- On a scene with a sea, lattice squares wholly under it are left out, as the far field
+  does.
 
 ### 7.4 What decides what is shown
 
@@ -536,7 +543,10 @@ u64  FNV-1a 64 of everything before it          (as now)
 | `LINE` | tile | not written yet (railway lines are whole): per railway line, its identity, cut marks and the distance of its first point from the whole line's start |
 | `PARK` | tile | parked vehicles: `u8` kind, `f64` x, z, yaw each (for contact; their look is in the chunks) |
 | `KIDS` | tile | its 16 chunks, row by row: `u64` checksum of the `low` object, `u64` of the `full`, 0 = none |
-| `KIDS` | mid, far, directory | its 16 (directory: 256) children, row by row: `u64` checksum, 0 = no such child |
+| `KIDS` | directory | its 256 far objects, row by row: `u64` checksum, 0 = no such child |
+
+Mid and far objects are picture objects (9.2) and carry their children's checksums in
+their own last field.
 | `MESH` | mid, far | the picture (section 9.2) |
 
 A road's identity is its index in the area's bake (with the area's name and checksum in
@@ -655,30 +665,36 @@ window, at most 8.6 km from its corners.
 The area is not `busa` in other coordinates: its ground is averaged over other squares,
 so every fitted profile and placed object differs a little. Step 2 reports how much.
 
-### 10.3 The command
+### 10.3 The commands
 
-The picture's code is in the game, so the world's baker is the game's program run
-without a window:
+*As built in steps 2 to 4.*
 
 ```
-7m --bake-world AREA [DATA_DIR] OUT_DIR     everything: writes OUT_DIR/f1/...
-m7-bake --world AREA [DATA_DIR] [FILE]      the area as one scene file (tests, comparisons;
-                                            default assets/scenes/world-AREA.m7scene)
-m7-bake --info FILE                         also for the new objects: cell, frame, children, parts
+m7-bake --world AREA [DATA_DIR] [FILE]       the area as one scene file
+                                             (default assets/scenes/world-AREA.m7scene)
+7m --bake-world FILE --bake-out DIR          everything else, into DIR/f1/ (an empty folder)
+7m --check-world DIR                         the folder checked (also at the end of a bake)
+m7-bake --cut-world FILE DIR                 the felt tiles alone (without their chunks' list)
+m7-bake --info FILE                          a scene file or a felt tile / directory object
 ```
 
-Order: bake the area; cut the felt tiles; build the picture at `low` and at full (38 s
-of one core each for the chunks, measured); cut it; make the mid and far objects; write
-parents after their children. On one machine the same commit and inputs give the same
-bytes. The bake prints each kind's object count and sizes and the reports of 11.1.
+`--bake-world`, children before parents: the chunks at `low` and at full; the felt tiles
+(the area's tile cells and every parent of a chunk), each listing its 16 chunks' two
+checksums; the mid objects, each listing its 16 tiles; the far objects, each listing its
+16 mids; the directories (level 5), each listing its 256 far objects and holding the frame,
+the start, the places, the credits, the waters and the sea level. Then `check_folder`:
+every object a directory reaches is there under the checksum its parent lists, of its
+cell and kind, and nothing unlisted is there (shown to fail on a stray object, a missing
+tile and a damaged chunk). The Busa: 2 min 17 s, 3 GB, on an M5 Max; 1.6 GB of objects
+(chunks 1,500 MB, tiles 68, mid 19, far 6).
 
 ### 10.4 The bucket
 
 ```
 <base>/f1/LICENCE.txt
 <base>/f1/5/<token>.m7t                         Cache-Control: public, max-age=300
-<base>/f1/9/<token>.<checksum>.m7t              Cache-Control: public, max-age=31536000, immutable
-<base>/f1/11/<token>.<checksum>.m7t             the same
+<base>/f1/9/<token>.<checksum>.far.m7m          Cache-Control: public, max-age=31536000, immutable
+<base>/f1/11/<token>.<checksum>.mid.m7m         the same
 <base>/f1/13/<token>.<checksum>.m7t             the same
 <base>/f1/15/<token>.<checksum>.low.m7m         the same
 <base>/f1/15/<token>.<checksum>.full.m7m        the same

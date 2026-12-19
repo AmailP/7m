@@ -13,6 +13,7 @@
 //!         1 / 32767), colours (3 x 4 x u8 a triangle, sRGB, alpha last), ranges
 //!         (u32 first triangle, u32 count, u64 the cell's id: the patches of a mid or far
 //!         object)
+//! u32 children, u64 each: their checksums row by row (0: no such child; mid and far)
 //! u64 FNV-1a 64 of everything before it
 //! ```
 //!
@@ -77,6 +78,9 @@ pub struct MeshObject {
     pub kind: Kind,
     pub reference: [f64; 3],
     pub parts: Vec<Part>,
+    /// Its children's checksums, row by row (0: no such child): a mid object's tiles, a
+    /// far object's mids. Empty for a chunk.
+    pub kids: Vec<u64>,
 }
 
 /// A unit normal as stored.
@@ -134,9 +138,18 @@ impl MeshObject {
             b.extend_from_slice(&(z.len() as u64).to_le_bytes());
             b.extend_from_slice(&z);
         }
+        b.extend_from_slice(&(self.kids.len() as u32).to_le_bytes());
+        for k in &self.kids {
+            b.extend_from_slice(&k.to_le_bytes());
+        }
         let h = fnv1a(&b);
         b.extend_from_slice(&h.to_le_bytes());
         b
+    }
+
+    /// Its checksum (the file's trailer; the name its parent lists it by).
+    pub fn checksum(bytes: &[u8]) -> u64 {
+        u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap())
     }
 
     pub fn from_bytes(b: &[u8]) -> Result<MeshObject, String> {
@@ -190,10 +203,15 @@ impl MeshObject {
             let ranges = rb.chunks_exact(16).map(|c| (u32::from_le_bytes(c[0..4].try_into().unwrap()), u32::from_le_bytes(c[4..8].try_into().unwrap()), u64::from_le_bytes(c[8..16].try_into().unwrap()))).collect();
             parts.push(Part { group, pos, nor, col, ranges });
         }
+        let nk = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+        if nk > 1 << 16 {
+            return Err("picture object: implausible child count".into());
+        }
+        let kids = (0..nk).map(|_| take(8).map(|c| u64::from_le_bytes(c.try_into().unwrap()))).collect::<Result<Vec<_>, _>>()?;
         if at != body.len() {
             return Err("picture object: trailing data".into());
         }
-        Ok(MeshObject { cell, kind, reference, parts })
+        Ok(MeshObject { cell, kind, reference, parts, kids })
     }
 
     /// Its path under the format generation's folder:
@@ -217,6 +235,7 @@ mod tests {
                 Part { group: 0, pos: vec![[0.0, 1.0, 2.0], [3.5, -4.0, 5.25], [6.0, 7.0, 8.0]], nor: vec![quantise_normal([0.0, 1.0, 0.0])], col: vec![[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 128]], ranges: vec![] },
                 Part { group: 4, pos: vec![], nor: vec![], col: vec![], ranges: vec![(0, 0, 77)] },
             ],
+            kids: vec![0, 5, 0x1234_5678_9abc_def0],
         };
         let b = o.to_bytes();
         assert_eq!(MeshObject::from_bytes(&b).unwrap(), o);
