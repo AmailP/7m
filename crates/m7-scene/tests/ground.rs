@@ -2344,7 +2344,7 @@ fn every_deck_in_every_chunk_it_reaches() {
         "fill triangles drawn from some chunk against made"
     );
     println!(
-        "{m} triangles of the fills behind {} decks' ends ({sides} sides of 3 each)",
+        "{m} triangles of the fills behind {} decks' ends ({sides} sides of the 3 per end)",
         2 * sets.deck_records().len()
     );
 }
@@ -2589,6 +2589,173 @@ const DECK_END_ROLL: [[[f64; 2]; 2]; 2] =
 /// the fill starts at the end), band 2 cm. Before the fills 2.97 m at (-6953.7, -248.4),
 /// where the bank's side started (the old band 3.0 m).
 const DECK_END_GAP: f64 = 0.02;
+
+/// How far from a tunnel portal's face every fill behind a deck's end stays [m] (stated
+/// here: a fill nearer would run into the headwall's foot, `railway::portal_solids`,
+/// 0.5 m in front of it and `half + 3` m either side, and would need a cut of its own;
+/// measured on tusa-cefalu of scene pack 3: 64 m, from a street deck's end).
+const FILL_PORTAL_CLEAR: f64 = 30.0;
+
+/// No fill behind a deck's end (`deck_fill_quad`, its outline grown by its sides' `FACE`)
+/// lies on anything it would have to be cut at, so none is: sampled every 0.1 m, no point
+/// on a road's asphalt (`kerb_on_asphalt`, the kerbs' rule, at the fill's level), in a
+/// level crossing's box or on its road within the level margin, on another deck's plan
+/// (`on_rail_deck`, its 1 m margin), in a kerb's or a platform's outline (`kerb_hull`,
+/// `slab_hull`); no tunnel portal's face within `FILL_PORTAL_CLEAR`. Printed: the nearest
+/// of each.
+#[test]
+fn no_deck_fill_on_a_road_or_a_structure() {
+    let Some((scene, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let decks = sets.deck_records();
+    let plans = sets.decks();
+    let inside = |h: &[[f64; 2]], q: [f64; 2]| {
+        h.len() >= 3
+            && (0..h.len()).all(|k| {
+                let (a, b) = (h[k], h[(k + 1) % h.len()]);
+                (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
+            })
+    };
+    // (every kerb's and platform's segment outline, with its plan box)
+    let mut hulls: Vec<(Vec<[f64; 2]>, [f64; 4])> = Vec::new();
+    let mut add = |h: Vec<[f64; 2]>| {
+        let b = h.iter().fold(
+            [
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |b, q| {
+                [
+                    b[0].min(q[0]),
+                    b[1].max(q[0]),
+                    b[2].min(q[1]),
+                    b[3].max(q[1]),
+                ]
+            },
+        );
+        hulls.push((h, b));
+    };
+    for w in sets.kerbs() {
+        for i in 0..w.pts.len() - 1 {
+            add(kerb_hull(w, i));
+        }
+    }
+    for p in sets.platforms() {
+        let nrm = |k: usize| p.normal(k);
+        let l = p.slab(&nrm);
+        for i in 0..p.points().0.len() - 1 {
+            add(m7_scene::ground::slab_hull(&l, i));
+        }
+    }
+    let portals: Vec<[f64; 3]> = scene
+        .scenery
+        .iter()
+        .filter(|s| s.kind == m7_scene::format::scenery::PORTAL && !s.pts.is_empty())
+        .map(|s| s.pts[0])
+        .collect();
+    let (mut n, mut hit) = (0usize, Vec::new());
+    let (mut near_portal, mut near_xing) = (f64::INFINITY, f64::INFINITY);
+    for (di, sc) in decks.iter().enumerate() {
+        let others: Vec<_> = plans
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != di)
+            .map(|(_, d)| d.clone())
+            .collect();
+        for end in 0..2 {
+            let (q, o) = deck_fill_quad(sc, end).expect("a deck end's fill");
+            // (grown by the sides' and the back's ramps: along the end edge outwards, and
+            // `o` at the back)
+            let c = [q[0][0] - q[1][0], q[0][2] - q[1][2]];
+            let cl = c[0].hypot(c[1]);
+            let g = 1.01 * FACE;
+            let along = |v: [f64; 3], k: f64, b: f64| {
+                [
+                    v[0] + k * c[0] / cl * g + b * o[0] * g,
+                    v[1],
+                    v[2] + k * c[1] / cl * g + b * o[1] * g,
+                ]
+            };
+            let corners = [
+                along(q[0], 1.0, 0.0),
+                along(q[1], -1.0, 0.0),
+                along(q[2], -1.0, 1.0),
+                along(q[3], 1.0, 1.0),
+            ];
+            let e = q[0];
+            for p in &portals {
+                near_portal = near_portal.min((p[0] - e[0]).hypot(p[2] - e[2]));
+            }
+            let len = (corners[0][0] - corners[3][0])
+                .hypot(corners[0][2] - corners[3][2])
+                .max((corners[1][0] - corners[2][0]).hypot(corners[1][2] - corners[2][2]));
+            let (mu, mv) = ((len / 0.1).ceil() as usize, (cl / 0.1).ceil() as usize);
+            for i in 0..=mu {
+                for j in 0..=mv {
+                    let (u, v) = (i as f64 / mu as f64, j as f64 / mv as f64);
+                    let lerp = |a: [f64; 3], b: [f64; 3], f: f64| {
+                        [0, 1, 2].map(|r| a[r] + f * (b[r] - a[r]))
+                    };
+                    let p = lerp(
+                        lerp(corners[0], corners[1], v),
+                        lerp(corners[3], corners[2], v),
+                        u,
+                    );
+                    let xy = [p[0], p[2]];
+                    n += 1;
+                    let mut what = Vec::new();
+                    if kerb_on_asphalt(t, p[0], p[2], p[1], 0.0) {
+                        what.push("asphalt");
+                    }
+                    if t.crossing_road(p[0], p[2], p[1], 0.0)
+                        .is_some_and(|r| (r - p[1]).abs() <= 0.6)
+                    {
+                        what.push("crossing road");
+                    }
+                    for x in t.crossings() {
+                        near_xing = near_xing.min((p[0] - x.centre[0]).hypot(p[2] - x.centre[1]));
+                        if p[0] >= x.bb[0] && p[0] <= x.bb[1] && p[2] >= x.bb[2] && p[2] <= x.bb[3]
+                        {
+                            what.push("crossing box");
+                        }
+                    }
+                    if m7_scene::ground::on_rail_deck(&others, p[0], p[2]) {
+                        what.push("another deck");
+                    }
+                    if hulls.iter().any(|(h, b)| {
+                        xy[0] >= b[0]
+                            && xy[0] <= b[1]
+                            && xy[1] >= b[2]
+                            && xy[1] <= b[3]
+                            && inside(h, xy)
+                    }) {
+                        what.push("kerb or platform");
+                    }
+                    if !what.is_empty() {
+                        hit.push((di, end, xy, what));
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{n} points on the fills behind {} decks' ends: {} on something; the nearest tunnel portal {near_portal:.1} m from a fill's corner, the nearest level crossing's centre {near_xing:.1} m",
+        decks.len() * 2,
+        hit.len()
+    );
+    assert!(n > 10_000, "{n}");
+    assert!(
+        hit.is_empty(),
+        "fills on something: {:?}",
+        &hit[..hit.len().min(10)]
+    );
+    assert!(
+        near_portal > FILL_PORTAL_CLEAR,
+        "a tunnel portal {near_portal:.1} m from a deck's end"
+    );
+}
 
 /// No platform lies on a road: at every platform triangle of the set (its corners and its
 /// points every 0.25 m or closer) no road's asphalt (`kerb_on_asphalt`, at the road

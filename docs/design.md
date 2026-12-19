@@ -3656,45 +3656,58 @@ reach of the side roads).
     same bits; 489 points where the deck's top is within 0.6 m of the ground under it (its
     ends, and the street deck whose formation stands 4 to 50 cm over the ground at its
     ends) are where a wheel meets the deck's end as a step, as at any slab of the set.
-  - *Off a deck's end: the fills (`ground::deck_end_tris`, `Part::DeckEnd`).* A deck's
-    top ends square to its line (along the abutment on a skewed deck). Before, past the
-    end the bed's shoulder went on under the deck's top, so a wheel between 2.16 and 2.6 m
-    from the centre line stepped down up to 0.30 m (at (-6929.5, -234.6)); beyond 2.6 m it
-    left the deck over the bank's side and dropped to the ground beside the embankment, up
-    to 4.63 m (at (-12628.0, -1244.5)), 3.78 m on the street decks whose line lies up to
-    1.2 m off the track's (at (10109.8, 1365.4)); and on the four skewed decks the bank's
-    side started 5 cm past the deck's square end, leaving a gap up to 2.97 m long past the
-    drawn end at the acute corner (at (-6953.7, -248.4)). Now behind each of the 32 ends a
-    fill closes these as ground of the set (felt and drawn): its top, two triangles, starts
-    at the deck's end edge at the deck's level (the deck's own corners, the same bits) and
-    falls straight out along the deck's end segment to a back edge square to it,
-    `DECK_FILL` = 2.2 m past the deck's farther end corner (chosen, flagged: the drawn
-    abutment block's 2.2 m reach along the line; on a skewed deck the fill is up to 8.1 m
-    long on its acute side), 1 cm under the shoulders' foot (the deck's last point's level
+  - *Off a deck's end: the fills (`ground::deck_end_tris`, `Part::DeckEnd`).* A deck's top
+    ends square to its line (along the abutment on a skewed deck). Before, past the end the
+    bed's shoulder went on under the deck's top, so a wheel between 2.16 and 2.6 m from the
+    centre line stepped down up to 0.30 m (at (-6929.5, -234.6)); beyond 2.6 m it left the
+    deck over the bank's side and dropped to the ground beside the embankment, up to 4.63 m
+    (at (-12628.0, -1244.5)), 3.78 m on the street decks whose line lies up to 1.2 m off the
+    track's (at (10109.8, 1365.4)); and on the four skewed decks the bank's side started 5
+    cm past the deck's square end, leaving a gap up to 2.97 m long past the drawn end at the
+    corner farther back (at (-6953.7, -248.4)). Closing these drops as ground had been left
+    to stage 3, not decided; the owner's plan for stage 3 (2026-12-19) settled the deck ends
+    as wanted, and this is that step. Now behind each of the 32 ends a fill closes these as
+    ground of the set (felt and drawn): its top, two triangles, starts at the deck's end
+    edge at the deck's level (the deck's own corners, the same bits) and falls straight out
+    along the deck's end segment to a back edge square to it, `DECK_FILL` = 2.2 m past the
+    deck's farther end corner (chosen, flagged, with no published or drawn figure behind it:
+    the length over which the fall to the shoulders' foot is about 14 %, a slope a wheel
+    rolls down; the drawn abutment block lies under the deck, 0.2 m outside the end face to
+    2.2 m inward, and is not its basis; on a skewed deck the fill is up to 8.1 m long at the
+    corner farther back), 1 cm under the shoulders' foot (the deck's last point's level
     carried on its end segment's grade; chosen as `SINK`, so the shoulder stands over it
-    there). The fall, 0.31 m over 2.2 m, is 14 %. Across it spans the deck's top, parapet
-    to parapet: under the ballast it is buried, over the shoulder it is felt until the
-    shoulder rises over it, so a wheel leaving the deck over the shoulder rolls down onto
-    the shoulder. Its two sides and its back fall to the ground by the bank's rule (`FACE`
-    out, `BANK_UNDER` under the lowest ground at the corner and 3.5 m out), drawn as the
-    bank's sides (not on `low`); its top in the ballast's colour, the ballast's grip
-    (assumed, flagged). No fill lies on a road's asphalt, over another deck or near a
-    tunnel portal (the nearest 64 m off), so none is cut and the street decks' ends are
-    filled like the others. `the_step_off_a_decks_end`, rolling a wheel every 1 cm from
-    the end to 1 m past the back edge: off the end at most 8 mm (the fill's own fall over
-    5 cm; bands 1 cm, the old ones 0.31, 4.65, 3.80 and 0.05 m), on the fill at most 6 mm
-    in 2 cm (falls off a sleeper's or rail's side, the bed's own 4 cm, not counted), at
-    its back edge over the shoulder 6 mm; the gap at a skewed deck's acute corner 1 cm (the
-    first sample). *Open limit:* beyond the shoulders' foot a wheel still leaves the
-    embankment, now off the fill's back edge or side (lower by about 0.31 m than off the
-    deck's end): at most 2.37 m on the decks on the track's line (the 4 cm strip of a 6 m
-    deck beyond the foot, at (10026.4, 1275.8)) and 2.86 m on the street decks, in the
-    band of the deck's line that lies beyond the track's own shoulders (at
-    (10112.5, 1368.3)). The fill is no wider than the deck, so it adds no cliff wider than
-    the deck's end made before. The abutments stay drawn, not felt (the owner keeps solids
-    pass-through for now). *Cost:* 256 triangles (2 per top, 2 per side; 96 sides), after
-    every deck segment in each chunk's order, so every other triangle keeps its place but
-    the earth behind walls in the chunks of a deck end, which comes after them.
+    there; measured, the back edge lies at least 9.9 mm under the track's own shoulders'
+    foot, at (10335.8, 1443.8), so the deck's end grade carried on misses the track's by
+    under 0.1 mm there). The fall, 0.31 m over 2.2 m, is 14 %. On a skewed deck the top's
+    two triangles are two planes with a crease (the end edge skewed, the back edge square):
+    up to about 15 % across in one of them on the 8.1 m fill, nowhere over the formation.
+    Across it spans the deck's top, parapet to parapet: under the ballast it is buried, over
+    the shoulder it is felt until the shoulder rises over it, so a wheel leaving the deck
+    over the shoulder rolls down onto the shoulder. Its two sides and its back fall to the
+    ground by the bank's rule (`FACE` out, `BANK_UNDER` under the lowest ground at the
+    corner and 3.5 m out), drawn as the bank's sides (not on `low`); its top in the
+    ballast's colour, the ballast's grip (assumed, flagged). No fill lies on a road's
+    asphalt, a level crossing, another deck, a kerb or a platform, and none is within 30 m
+    of a tunnel portal (the nearest 63.9 m off), so none is cut and the street decks' ends
+    are filled like the others (`no_deck_fill_on_a_road_or_a_structure`, every 0.1 m over
+    every fill). A minor road's drawn strip passes under one fill's corner by 4 cm in plan
+    (at (11766.2, 1253.6), deck end (11765.1, 1249.2), the strip on the ground some 4 m
+    under the fill): drawn only, at the foot of the fill's side, not felt.
+    `the_step_off_a_decks_end`, rolling a wheel every 1 cm from the end to 1 m past the back
+    edge: off the end at most 8 mm (the fill's own fall over 5 cm; bands 1 cm, the old ones
+    0.31, 4.65, 3.80 and 0.05 m), on the fill at most 6 mm in 2 cm (falls off a sleeper's or
+    rail's side, the bed's own 4 cm, not counted), at its back edge over the shoulder 6 mm;
+    the gap at a skewed deck's corner farther back 1 cm (the first sample). *Open limit:*
+    beyond the shoulders' foot a wheel still leaves the embankment, now off the fill's back
+    edge or side (lower by about 0.31 m than off the deck's end): at most 2.37 m on the
+    decks on the track's line (the 4 cm strip of a 6 m deck beyond the foot, at (10026.4,
+    1275.8)) and 2.86 m on the street decks, in the band of the deck's line that lies beyond
+    the track's own shoulders (at (10112.5, 1368.3)). The fill is no wider than the deck, so
+    it adds no cliff wider than the deck's end made before. The abutments stay drawn, not
+    felt (the owner keeps solids pass-through for now). *Cost:* 256 triangles (2 per top, 2
+    per side; 96 sides), after every deck segment in each chunk's order, so every other
+    triangle keeps its place but the earth behind walls in the chunks of a deck end, which
+    comes after them.
   - *The set's other triangles unchanged.* Every chunk's other triangles (bed, kerbs, platforms) are the same
     bits, in the same order, as before the decks (682 515, one hash); `roads_feel_as_before`
     and `plan_view_is_the_models` pass as they did.

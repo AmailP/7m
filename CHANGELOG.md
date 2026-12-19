@@ -3,8 +3,9 @@
 ## Unreleased
 
 - On the coast road a car can drive off the end of a railway bridge beside the track onto
-  ground. Behind each bridge end the embankment is now as wide as the bridge for 2.2 m
-  and slopes gently down to the track's shoulder. Before, a wheel there stepped down up to
+  ground. Behind each bridge end the embankment is now as wide as the bridge between its
+  parapets, 2.2 m past the end (up to 8 m on the skewed bridges), and slopes gently down
+  to the track's shoulder. Before, a wheel there stepped down up to
   30 cm onto the shoulder, or fell up to 4.6 m to the ground beside the embankment; at the
   skewed bridges' sharp corners there was a gap up to 3 m long. Beyond the shoulder's
   edge a wheel still leaves the embankment, now off the side or back of that ground.

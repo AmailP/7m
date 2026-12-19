@@ -4152,10 +4152,10 @@ const FLANGEWAY: f32 = 0.08;
 /// (`structures_view::platform_colour`); railway bridge decks' tops between the parapets on
 /// the structures' layer (`structures_view::deck_colour`), the fills behind their ends on
 /// layer 2 as the bed (top in the ballast's colour, sides as the bank's, not on `low`);
-/// the earth behind walls that hold
-/// ground on the walls' layer, shaded per wall segment as before (`scenery_view::earth_colour`;
-/// on every geometry setting: it is the ground felt there). The wall's top band, felt with the
-/// earth, is the wall's own mesh's (`scenery_view::wall_mesh`, under its coping).
+/// the earth behind walls that hold ground on the walls' layer, shaded per wall segment as
+/// before (`scenery_view::earth_colour`; on every geometry setting: it is the ground felt
+/// there). The wall's top band, felt with the earth, is the wall's own mesh's
+/// (`scenery_view::wall_mesh`, under its coping).
 fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };

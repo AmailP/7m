@@ -1508,9 +1508,12 @@ pub fn deck_tris(sc: &Scenery, i: usize, out: &mut Vec<([[f64; 3]; 3], Part)>) {
 }
 
 /// How far the fill behind a rail deck's end reaches along the track past the deck's
-/// farther end corner [m] (chosen, flagged: the drawn abutment block's reach along the
-/// line, 2.2 m from the end face, `DeckFrame::abutment`; over it the fill falls from the
-/// deck's level to under the shoulders' foot, 0.31 m: 14 %, 8 degrees).
+/// farther end corner [m] (chosen, flagged; no published or drawn figure behind it: the
+/// length over which the fill's fall from the deck's level to under the shoulders' foot,
+/// 0.31 m, is about 14 %, 8 degrees, a slope a car's wheel rolls down without bottoming,
+/// while the fill stays short beside the embankment. The drawn abutment block,
+/// `DeckFrame::abutment`, lies under the deck, from 0.2 m outside the end face to 2.2 m
+/// inward, so it is not the basis.)
 pub const DECK_FILL: f64 = 2.2;
 
 /// How far under the shoulders' foot the fill's back edge lies [m] (chosen, flagged: as
@@ -1522,8 +1525,8 @@ const DECK_FILL_SINK: f64 = 0.01;
 /// deck `sc`: [A, B, B', A'], A and B the deck top's end corners (`deck_quad`'s, the same
 /// bits: the fill shares the deck's end edge), A' and B' straight out from them along the
 /// deck's end segment to one line square to it, `DECK_FILL` past the farther of the two
-/// (on a skewed deck the corner at its obtuse side; past the deck's last point if both lie
-/// short of it), at the deck's last point's level carried on its end segment's grade
+/// (on a skewed deck the corner farther out; past the deck's last point if both lie short
+/// of it), at the deck's last point's level carried on its end segment's grade
 /// `DECK_FILL_SINK` under the shoulders' foot. And the outward direction (plan, unit).
 /// `None` for a deck without a top.
 pub fn deck_fill_quad(sc: &Scenery, end: usize) -> Option<([[f64; 3]; 4], [f64; 2])> {
@@ -1577,7 +1580,10 @@ fn deck_fill_edges(qd: &[[f64; 3]; 4], o: [f64; 2]) -> [([f64; 3], [f64; 3], [f6
 /// deck's level, where the deck's top ends) falling to its back edge under the shoulders'
 /// foot, so that a wheel leaving the deck over the shoulder rolls down it onto the shoulder
 /// (felt where it stands over the bed; under the ballast it is buried), and on a skewed deck
-/// it covers the gap between the deck's drawn end and the bank's side at the acute corner.
+/// it covers the gap between the deck's drawn end and the bank's side at the corner farther
+/// back. On a skewed deck the top's two triangles are two planes with a crease (the back
+/// edge is square to the line, the end edge skewed): up to about 15 % across in one of them
+/// on the longest fill (8.1 m), nowhere over the formation.
 /// Its two sides and its back fall to the ground by the bank's rule (`bank`: `BANK_UNDER`
 /// under the lowest ground at the top's corner and `BANK_OUT` out, at least `BANK_MIN`, none
 /// over ground more than `BANK_MAX_DROP` down), `FACE` outwards. Within the deck's width:

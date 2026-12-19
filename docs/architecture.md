@@ -166,8 +166,8 @@ Points that hold the design together:
   by a tool run.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
-  fills behind their ends, the earth behind retaining walls) is one classified set of triangles per 256 m chunk
-  (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
+  fills behind their ends, the earth behind retaining walls) is one classified set of
+  triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
   triangles (all but the walls' tops, which each wall's own mesh draws) and
   `SceneTerrain` answers the wheels from the same triangles, so the picture
   and the physics cannot drift apart there. A coarse map turns a lookup away at once
