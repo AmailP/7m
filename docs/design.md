@@ -2837,8 +2837,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   explicit ranges (trees 200 m, buildings and walls 350 m, 200 m with the town work's
   look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
-  (`scenes-3`) and 345.8 k in Cefalù's old town with its streets and the town work's look
-  (full bake of 2026-12-19, lanes coloured into the ground); the open road 150-250 k.
+  (`scenes-3`) and 366-382 k in Cefalù's old town with its streets and the town work's
+  look (full bake of 2026-12-19: over the limit, open); the open road 150-250 k.
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -2915,10 +2915,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
   each piece lies on one ground triangle) took it back to 382 k with the coast road
   baked with the town (2026-12-19; Cefalù's lanes 56 k of layer 2's 81 k in the loaded
-  chunks); on `low` with the town's look the lanes are now coloured, where the ground is drawn
-  at 2 m, into its own
-  triangles (`road_view::low_lanes_in_ground`, no triangles of their own, their edges
-  stepped along the 2 m triangles): 345.8 k, 14 k under the limit. It is held back from the released scenes, which are drawn
+  chunks). Open: the town bake is over the 360 k limit at `low` until a lighter drawing
+  of the lanes or the ground is found (colouring the lanes into the ground's triangles
+  was tried and dropped: over coarser ground it breaks the lanes up, and with strips kept
+  there the view stays at 366 k). The town work's drawing is held back from the released scenes, which are drawn
   as before, until the town ships in a scene pack. Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that

@@ -37,11 +37,10 @@
   rules it baked for, and a file of format v8 or older is drawn as before (`m7-bake
   --info` prints which). A game of before this change cannot read a v9 file. On `low`: junction and square paving on a 3 m grid (1.5 m where a
   retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
-  200 m (350 m before), footpaths and tracks coloured into the ground's own triangles where it is drawn at 2 m
-  instead of laid over it as strips, so Cefalù's paved old town, its lanes and its houses
-  stay within the `low`
+  200 m (350 m before), so Cefalù's paved old town and its houses stay within the `low`
   triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along
-  the coast road is 345.8 k triangles, Cefalù's old town, in a bake of 2026-12-19); and a wall's foot reaches down to
+  the coast road is 343 k triangles, Cefalù's old town; footpaths drawn since then on the
+  2 m lattice take a bake of 2026-12-19 to 382 k, over the limit, open); and a wall's foot reaches down to
   the lowest drawn ground under both faces and the ends (in that bake a wall face stood
   0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
   eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic

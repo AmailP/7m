@@ -1759,9 +1759,7 @@ comes with the town in the next scene pack) and its region bakes (`cefalu-town`,
 `tusa-village`, see [real-roads.md](real-roads.md)); today's scene pack (`scenes-3`: `tusa-cefalu` and
 `busa`) looks as described above at every preset. With it, on `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
-retaining wall), footpaths and tracks coloured into the ground itself where it is drawn
-at 2 m rather than laid over it as strips (their edges follow its 2 m triangles; strips
-as before over coarser ground), and a wall's foot reaching down to the lowest drawn ground under both its
+retaining wall), and a wall's foot reaching down to the lowest drawn ground under both its
 faces and its ends; on every preset, a bare-stone building 10 m or more to its eaves (the
 cathedral, the old town's tall historic buildings) is drawn as one block in its stone,
 with a row of narrow openings high up instead of a house's windows and door.
@@ -1811,8 +1809,8 @@ target everywhere except at Castel di Tusa (km 26-27), where it draws up to abou
 scene pack (`scenes-3`), 50 k over the target and 10 k under the limit (its streets,
 paving and buildings, and the off-road ground kept close to what the wheels roll on).
 With the Cefalù town work and its lighter `low` drawing (the next scene pack; a full bake
-of 2026-12-19) it is over the target in Cefalù's old town and at Castel di Tusa, up to
-about 346 k, 46 k over the target and 14 k under the limit. `low_quality_budget` checks the
+of 2026-12-19) it is still over the 360 k limit in Cefalù's old town, by about 6 to 22 k:
+that is being worked on before the town ships. `low_quality_budget` checks the
 triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 

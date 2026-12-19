@@ -3151,7 +3151,7 @@ fn minor_roads_lie_on_the_ground() {
             let a = l.pts[0];
             let ground = road_view::ChunkGround::new(&t, &sh, key_of(a[0], a[2]));
             let mut tiles = Tiles::default();
-            road_view::minor_road(&mut tiles, &t, &sh, &ground, &l.pts, false);
+            road_view::minor_road(&mut tiles, &t, &sh, &ground, &l.pts);
             let mut drawn = 0usize;
             for (_, b) in tiles.into_layers() {
                 for p in &b.pos {
