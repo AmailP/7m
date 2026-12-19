@@ -1,14 +1,9 @@
----
-name: scene-data-sites
-description: How to fetch the source data of a real-road scene (lidar, elevation, OSM, orthophotos, the published scene pack) from the sites that serve it, and how to do it politely. Use before downloading anything for a scene under data/, or when extending a scene's window to a new place.
----
-
 # Fetching scene data, politely
 
 The real-road scenes are baked from data on public services run by ministries, regions
 and volunteers. They are not mirrors: one request at a time, pauses between requests,
 nothing fetched twice. Read `docs/real-roads.md` ("Getting the scene data") first; this
-skill adds how each site works and what to watch for.
+page adds how each site works and what to watch for.
 
 ## Before anything
 

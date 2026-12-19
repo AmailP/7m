@@ -18,7 +18,7 @@
 //! | | low | medium | high |
 //! |---|---|---|---|
 //! | MSAA | off | 2x | 4x |
-//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 2048, 140 m |
+//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 4096, 650 m (painted sky: 2048, 140 m) |
 //! | streamed chunks loaded within | 500 m | 700 m | 900 m |
 //! | detail ranges (trees, buildings, props) | x 0.45 | x 0.7 | x 1 |
 //! | masonry wall faces, verge grass and posts | none | x 0.7 | 220 m, 160 m |
@@ -30,6 +30,7 @@
 //! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
 //! in the shade of the hills.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -49,6 +50,27 @@ pub struct Shadow {
     pub first: f32,
     pub distance: f32,
 }
+
+/// How far from the camera the sun's shadows are drawn on `high` under the real sky [m]:
+/// as far as the trees are (`road_view::layer_range` of the tree layer, 650 m; test
+/// `high_shadows_reach_as_far_as_the_trees`), so no tree, and no road or slope nearer than
+/// the last tree drawn, stands in the sun where a hill, a house or a tree row hides it.
+/// Past the last cascade Bevy draws everything sunlit, with no fade: at the 140 m this
+/// was, road 150-600 m ahead showed in the dawn sun and fell into the hill's shade as
+/// the car came within 140 m of it (the owner's note, 19 December 2026; renders at
+/// station 2000 of the coast road at 07:45, `docs/design.md`).
+pub const HIGH_SHADOW_REACH: f32 = 650.0;
+
+/// The side of each cascade's shadow map on `high` [px]. With the reach at 650 m the three
+/// cascades end at 14, 95 and 650 m (Bevy spaces them geometrically), and a texel is the
+/// cascade's bounding diameter (35, 234 and 1594 m at the chase camera's 62-degree field
+/// of view, `camera.rs`, 16:9; Bevy's `calculate_cascade`) over this: 0.85, 5.7 and 39 cm.
+/// At 2048, as it was to 140 m (1.7, 5.3, 16.8 cm), they would be 1.7, 11 and 78 cm: the
+/// shadows of trees and houses 15-95 m ahead twice as coarse as before. Three maps of this
+/// size are 201 MB of depth (4 bytes a texel), where three of 2048 were 50 MB. Four
+/// cascades of 2048 to 400 m (67 MB) cost about the same frame time in the runs but reach
+/// only 400 m (`docs/design.md`, "The ground's shadows").
+pub const HIGH_SHADOW_MAP: usize = 4096;
 
 impl Preset {
     pub const ALL: [Preset; 3] = [Preset::Low, Preset::Medium, Preset::High];
@@ -101,7 +123,17 @@ impl Preset {
         }
     }
 
+    /// The sun's shadows of this preset under this build's sky (`sky::enabled`).
     pub fn shadow(self) -> Option<Shadow> {
+        self.shadow_under(crate::sky::enabled())
+    }
+
+    /// The sun's shadows of this preset under the real sky (`real_sky`) or the painted one.
+    /// The painted sky's midday sun throws short shadows and its ground does not cast
+    /// (`stream::chunk_casts`), and the web build has one cascade: there `high` keeps its
+    /// 140 m on 2048 texels, which a 650 m reach in one cascade of 2048 would blur to 78 cm
+    /// a texel under the car (at the chase camera's 62 degrees).
+    pub fn shadow_under(self, real_sky: bool) -> Option<Shadow> {
         match self {
             Preset::Low => None,
             Preset::Medium => Some(Shadow {
@@ -109,6 +141,12 @@ impl Preset {
                 size: 1024,
                 first: 18.0,
                 distance: 100.0,
+            }),
+            Preset::High if real_sky => Some(Shadow {
+                cascades: 3,
+                size: HIGH_SHADOW_MAP,
+                first: 14.0,
+                distance: HIGH_SHADOW_REACH,
             }),
             Preset::High => Some(Shadow {
                 cascades: 3,
@@ -425,7 +463,47 @@ impl Plugin for QualityPlugin {
         let g = self.0.lock().unwrap().take().expect("quality settings");
         CURRENT.store(g.preset as u8, Ordering::Relaxed);
         app.insert_resource(g)
-            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud));
+            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud))
+            .add_systems(
+                PostUpdate,
+                shadow_views_3d_only
+                    .after(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(bevy::light::SimulationLightSystems::UpdateLightFrusta),
+            );
+    }
+}
+
+/// Keep the sun's shadow cascades of the 3D cameras only.
+///
+/// Bevy builds cascades for every active camera with a projection, the two 2D cameras on
+/// the window (the HUD's and egui's) included, and then culls every caster in the scene
+/// against each of their frusta, every frame; but it draws shadow maps only for 3D
+/// cameras (`bevy_pbr`'s `prepare_lights` takes `With<Camera3d>` views). A 2D camera's
+/// cascades are boxes round the render origin (`origin.rs`) as wide as the window is in
+/// pixels, read as metres, and hold most of the loaded scene: on the coast road at `high`,
+/// noon, `--bench` counted 1,300 shadow draws a frame before this and 199 after (it sums
+/// the sun's visible-entity lists of every view: since this change, the 3D views' only),
+/// work for nothing. Removing them
+/// before the frusta are made (`update_directional_light_frusta`) skips that culling and
+/// the extraction of those lists; what is drawn does not change.
+///
+/// The same holds for a 3D camera whose render layers do not meet the light's (Bevy then
+/// gives that view neither the light nor its shadows): the minimap's (`minimap::MAP_LAYER`).
+fn shadow_views_3d_only(
+    cams3d: Query<Option<&RenderLayers>, With<Camera3d>>,
+    mut suns: Query<(&mut bevy::light::Cascades, Option<&RenderLayers>)>,
+) {
+    let base = RenderLayers::default();
+    for (mut c, light) in &mut suns {
+        let light = light.unwrap_or(&base);
+        let keep = |v: &Entity| {
+            cams3d
+                .get(*v)
+                .is_ok_and(|l| l.unwrap_or(&base).intersects(light))
+        };
+        if c.cascades.keys().any(|v| !keep(v)) {
+            c.cascades.retain(|v, _| keep(v));
+        }
     }
 }
 
@@ -555,6 +633,41 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `high` under the real sky shades everything out to the last tree drawn, and its
+    /// cascades end where `HIGH_SHADOW_MAP`'s texel figures say.
+    #[test]
+    fn high_shadows_reach_as_far_as_the_trees() {
+        let s = Preset::High.shadow_under(true).unwrap();
+        assert_eq!(Some(s.distance), crate::road_view::layer_range(3));
+        assert_eq!(s.distance, HIGH_SHADOW_REACH);
+        assert_eq!(s.size, 4096);
+        let c = CascadeShadowConfigBuilder {
+            num_cascades: s.cascades,
+            first_cascade_far_bound: s.first,
+            maximum_distance: s.distance,
+            ..default()
+        }
+        .build();
+        assert_eq!(c.bounds.len(), 3);
+        for (got, want) in c.bounds.iter().zip([14.0, 95.4, 650.0]) {
+            assert!((got - want).abs() < 0.1, "{:?}", c.bounds);
+        }
+        // (the other presets, and `high` under the painted sky, are as they were)
+        for real_sky in [true, false] {
+            assert_eq!(Preset::Low.shadow_under(real_sky), None);
+            let m = Preset::Medium.shadow_under(real_sky).unwrap();
+            assert_eq!(
+                (m.cascades, m.size, m.first, m.distance),
+                (2, 1024, 18.0, 100.0)
+            );
+        }
+        let h = Preset::High.shadow_under(false).unwrap();
+        assert_eq!(
+            (h.cascades, h.size, h.first, h.distance),
+            (3, 2048, 14.0, 140.0)
+        );
+    }
 
     /// Without the town work's look every draw range is the one of before it: `low` draws
     /// buildings and walls to 350 m, and only the town's look shortens them to 200 m (held

@@ -3,7 +3,7 @@
 How a place on the SS113 (Castel di Tusa, Cefalù, and the places after them) is made
 drivable, and how a branch with a map in progress is brought up to date with the tools.
 The data and baking are in [real-roads.md](real-roads.md); where the data comes from and
-how to fetch it politely is in `.claude/skills/scene-data-sites/SKILL.md`.
+how to fetch it politely is in `docs/scene-data-sites.md`.
 
 ## The method
 

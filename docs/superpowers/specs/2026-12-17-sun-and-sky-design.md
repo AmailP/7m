@@ -62,7 +62,11 @@ the sky's code open to a cloud layer.
 - The 3D view renders into an image target without HDR today (`camera.rs`); Bevy's
   physically based atmosphere needs an HDR camera.
 - The shadow cascades must keep working as the sun moves; very low sun makes long shadows
-  and shadow-map acne to watch for.
+  and shadow-map acne to watch for. (Later, 19 December 2026: past the last cascade Bevy
+  draws everything sunlit, so at dawn road beyond the 140 m reach of `high` showed in the
+  sun and fell into the hills' shade as the car neared it. `high` now reaches 650 m, the
+  trees' draw range, with 4096-texel maps; figures and cost in `docs/design.md`, "The
+  ground's shadows".)
 - Every assumed value flagged with its basis (AGENTS.md).
 
 ## Night until night lighting exists (call by Claude; the owner did not object)

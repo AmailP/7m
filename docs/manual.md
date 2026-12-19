@@ -1477,9 +1477,10 @@ goes behind the hills inland well before sunset, and from then on the road and t
 in the hills' shade. The ground casts shadows on `medium` and `high` quality: a slope
 turned away from the low sun shades the car and the bushes standing on it, a bank beside
 the road shades the road, and a ridge kilometres away shades the whole stretch. Shadows
-are drawn only within 100 m (`medium`) or 140 m (`high`) of the camera, so trees and
-slopes further off stay in the sun even where the hills hide it; on `low` there are no
-shadows at all.
+are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
+ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
+drawn only within 100 m, so trees and slopes further off stay in the sun even where the
+hills hide it; on `low` there are no shadows at all.
 
 There is no night yet: after dusk the light goes no darker than at the end of civil
 twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
@@ -1727,7 +1728,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | | low | medium | high |
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
-| sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 2048 px, 140 m |
+| sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
 | road scene loaded around the car | 400 m | 700 m | 900 m |

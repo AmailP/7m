@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
+  Bevy also culled them for the two 2D cameras on the window, which draw none, and the
+  minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
+  coast road at noon the slowest 1 % of frames went from about 109 to 138 fps (mean 218 to
+  223 fps). The minimap now has no cast shadows; it showed them only on hilltops far above
+  the car. `--bench`'s shadow draw count now counts the road view only (about 1,300
+  before, 173 after), so earlier figures at `medium` and `high` are not comparable.
 - Minor roads and tracks on the road scenes lie on the ground: their grey strip is laid
   on the terrain's own triangles as drawn, 12 mm up, where it used to hang about 12 cm
   over the ground (and dipped under it in places). A car on a track or a service road now
@@ -219,7 +226,9 @@
   it (bloom on the 3D view only: the HUD never glows), so it reads as a sun. Under it
   the ground casts shadows (quality `medium` and `high`): a slope, a bank or a ridge
   kilometres away that hides the low sun puts the road, the car and the trees in its
-  shade, within the shadow distance of the camera (100 m on `medium`, 140 m on `high`).
+  shade, within the shadow distance of the camera (100 m on `medium`, 650 m on `high`:
+  as far as the trees are drawn, so the road ahead no longer shows in the dawn sun and
+  then falls into a shadow as the car nears it).
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
   a weathered board beside the start box with a plan of the yard, the same line dashed
