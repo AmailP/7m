@@ -1807,10 +1807,10 @@ benchmark run over the target is reported "over target" and still passes; one ov
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
 with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
 target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
-scene pack (`scenes-3`), 50 k over the target and 10 k under the limit (its streets,
+scene pack (`scenes-3`), 50 k over the target and 30 k under the limit (its streets,
 paving and buildings, and the off-road ground kept close to what the wheels roll on).
-With the Cefalù town work and its lighter `low` drawing (footpaths and tracks drawn to
-200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
+With the Cefalù town work and its lighter `low` drawing (minor roads and tracks drawn
+to 200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
 assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
 graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
 card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle

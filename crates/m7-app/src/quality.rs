@@ -689,6 +689,19 @@ mod tests {
         }
     }
 
+    /// The minor roads' strips: 200 m on `low` with the town work's look, no range otherwise
+    /// (as before it, on every preset and every scene without the look).
+    #[test]
+    fn minor_roads_to_200_m_only_on_low_with_the_town_look() {
+        let m = crate::road_view::LAYER_MINOR;
+        assert_eq!(Preset::Low.range(m, true), Some(200.0));
+        assert_eq!(Preset::Low.range(m, false), None);
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(m, true), None);
+            assert_eq!(p.range(m, false), None);
+        }
+    }
+
     #[test]
     fn auto_pick() {
         assert_eq!(pick("IntegratedGpu", "Vulkan", 0x8086), Preset::Low);

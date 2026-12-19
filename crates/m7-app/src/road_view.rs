@@ -95,7 +95,9 @@ pub(crate) const LAYER_THIN: u8 = 17;
 /// so that it casts no shadow (`stream::chunk_casts`). It is a mesh of its own in every
 /// chunk already (indexed, `stream::merge_groups`), so the group adds no draw; lying 12 mm
 /// on the drawn terrain, its shadow fell under the terrain's own, and casting it drew one
-/// more mesh into every shadow cascade of every chunk with a track.
+/// more mesh into every shadow cascade of every chunk with a track. Its own group also gives
+/// it its own draw range: 200 m on `low` with the town work's look (`quality::Preset::range`),
+/// which the old town's `low` triangle budget counts on.
 pub(crate) const LAYER_MINOR: u8 = 18;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed

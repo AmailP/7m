@@ -565,8 +565,9 @@ fn frame_end(
     }
 }
 
-/// Per-frame budgets of `low` quality (the reference low end: a 2016 laptop with integrated
-/// graphics at 1280x720; draws, pixels and CPU estimates for that machine, not measured on
+/// Per-frame budgets of `low` quality (the reference low end: a low-end Windows office PC,
+/// an Intel processor about ten years old with integrated graphics and two cores, at
+/// 1280x720; draws, pixels and CPU estimates for that machine, not measured on
 /// one).
 /// Triangles (main + shadow, max), the target: 300 k, the original `low` budget. A run over
 /// it is reported "over target" and still passes.

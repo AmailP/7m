@@ -2908,7 +2908,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   discrete card and 16.9 fps on the processor's integrated graphics, so on such a chip the
   frame is bound by per-pixel work and a few per cent of triangles decide nothing; it is
   revisited when `low` holds 60 fps there. Cefalù's old town draws up to 373.6 k (the town
-  bake of 2026-12-19, footpaths and tracks drawn to 200 m on `low` with the town look).
+  bake of 2026-12-19, minor roads and tracks drawn to 200 m on `low` with the town look).
   Before, 360 k, the owner's decision of 2026-12-16: about 4 %
   headroom over the worst view on the route with the tight off-road ground bounds
   ("Terrain resolution"), 345.5 k at s 27.0 km driving towards Cefalù, at Castel di Tusa (main: about 301 k
@@ -3820,7 +3820,7 @@ reach of the side roads).
   *drawn is felt*).** A minor road or track (the scene's `minor` lines: on tusa-cefalu 583
   lines, 89.8 km, of which 86.3 km drawn; on busa 1 737 lines, 121.6 km, 118.2 km drawn) is
   drawn as before, a 4 m strip in its own grey, on a layer of its own that casts no shadow
-  (`road_view::LAYER_MINOR`: lying 12 mm on the terrain, its shadow fell under the
+  and, on `low` with the town look, is drawn to 200 m (`road_view::LAYER_MINOR`: lying 12 mm on the terrain, its shadow fell under the
   terrain's, except at the few wall cuts where it stands off the drawn terrain, where its
   own small offset shadow is now gone; and casting it drew one more mesh into every shadow cascade of every chunk
   with a track, 5 to 8 % of the shadow draws in the bench of 2026-12-19), a segment by the chunk its
