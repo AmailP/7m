@@ -2629,8 +2629,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     third old run was spoiled by a load spike and dropped). That is +1.1 ms a frame.
     Shadow-pass draws, from the sun's `CascadesVisibleEntities` in the same runs (mean of
     3100 frames): the road view's three cascades 240 (61, 75, 104) before and 344 (61,
-    92, 192) after. The minimap's cascades list about 1200 in both, drawn only on the
-    frames the minimap camera is on (20 a second). Tried and not taken, in runs of the same
+    92, 192) after. The other cameras' cascades (the minimap's, on only 20 times a second,
+    and the 2D cameras' of the HUD, which Bevy also builds and culls cascades for and
+    which draw no shadows) listed about 1200 entities in both. Tried and not taken, in runs of the same
     kind: four cascades of 2048 texels to 400 m, about 98 fps, the cost of the three of
     4096 to 650 m for a reach of 400 m only (texels 1.7, 5.1, 15.7 and 48 cm).
   - Rejected: a horizon test (one sample of the terrain toward the sun, dimming the sun
