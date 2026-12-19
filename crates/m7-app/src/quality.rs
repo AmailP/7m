@@ -669,14 +669,8 @@ fn govern(
     }
     let ms = time.delta_secs() * 1e3;
     let preset = g.preset;
-    let ceiling = g.gov.ceiling;
+    let (ceiling, tries_up, since_up) = (g.gov.ceiling, g.gov.tries_up, g.gov.since_up);
     let step = g.gov.push(ms, now, preset, skip);
-    if g.gov.ceiling != ceiling {
-        if let (Some(c), Some(name), true) = (g.gov.ceiling, g.adapter.as_deref(), g.persist) {
-            info!("graphics quality {} is not held here: auto stays under it", c.name());
-            save_ceiling(&file(), c, name);
-        }
-    }
     if let Some(step) = step {
         let next = match step {
             Step::Down => preset.down(),
@@ -693,11 +687,19 @@ fn govern(
                 "graphics quality stays medium (median {:.1} ms: the slow frames are hitches)",
                 g.gov.median_ms
             );
+            // (no step down, so no failed step up either)
+            (g.gov.ceiling, g.gov.tries_up, g.gov.since_up) = (ceiling, tries_up, since_up);
         } else if let Some(p) = next {
             g.preset = p;
             let msg = format!("graphics quality {} -> {} (auto)", preset.name(), p.name());
             info!("{msg}");
             ui.toasts.push((msg, now + 4.0));
+        }
+    }
+    if g.gov.ceiling != ceiling {
+        if let (Some(c), Some(name), true) = (g.gov.ceiling, g.adapter.clone(), g.persist) {
+            info!("graphics quality {} is not held here: auto stays under it", c.name());
+            save_ceiling(&file(), c, &name);
         }
     }
 }

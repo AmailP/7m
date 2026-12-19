@@ -1773,9 +1773,9 @@ hitches, frames in which scenery was loaded or the preset changed, and time with
 window unfocused or resized do not count); on an adapter that picked `high` it stops at
 `medium` unless the median frame itself is slower than 60 fps. A frame rate under
 about 27 fps steps down after one stretch. It tries one step up again after two quiet
-minutes (at most twice per preset). If it has to step back down at once, it does not try
-that preset again, and remembers it in `graphics.json` for this graphics adapter: later
-starts begin below it. Its other steps last for the session only. Picking a preset by
+minutes (at most twice per preset). If it has to step back down within the first two
+stretches (about 20 s), it does not try that preset again, and remembers it in
+`graphics.json` for this graphics adapter: later starts begin below it. Its other steps last for the session only. Picking a preset by
 hand, or `auto` again, in the drawer forgets what it learned and turns the governor off
 (or starts it afresh, for `auto`). In the parking lot and its places a step to or from `low` rebuilds the
 drawn ground, which can freeze the picture for up to about a second on the way up. The
