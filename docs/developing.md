@@ -127,6 +127,17 @@ The world scene (in the making: design in
   They must be equal (`s2frame::tests::same_numbers_everywhere` holds the native one).
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
+- Fetching and publishing ([world-publishing.md](world-publishing.md)): `world_fetch::get`
+  gives an object by its name under `f1/`, from `$M7_WORLD` (a folder holding `f1/`, or
+  an `http(s)://` base), else from the bucket named in `packaging/world.txt`; downloads
+  are checked and cached in `scenes/world/` in the user data folder. `cargo test
+  --release -p m7-app world_fetch` runs it against a local server;
+  `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
+  -- --ignored --nocapture` fetches every object of a baked folder through it.
+  `scripts/publish-world.sh [--dry-run] OUT_DIR` uploads a baked folder to the bucket
+  (`--setup` makes the bucket, its policy and CORS: `packaging/world/`), with the API key
+  from 1Password; `tools/test-publish-world.sh` runs the script against a local stand-in
+  for the S3 API (`tools/s3-stand-in.py`).
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,

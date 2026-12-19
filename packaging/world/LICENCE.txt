@@ -1,0 +1,34 @@
+7m world scene: licence of the objects under f1/
+
+These objects are the world scene of the driving game 7m (https://github.com/baol/7m),
+baked from the sources below: felt tiles (.m7t, scene files of the format the game reads)
+and picture objects (.m7m, finished triangles). Together they are a database derived from
+OpenStreetMap data, made available under the Open Database License (ODbL) 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/). You may copy, share and adapt them as
+long as you keep these credits and offer any database you derive from them under the same
+licence.
+
+Sources and credits (the Busa area, the only one so far):
+
+- Roads, railway, lakes, buildings, land cover: (c) OpenStreetMap contributors, ODbL 1.0.
+  https://www.openstreetmap.org/copyright
+- Terrain: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018 (terrain model and
+  first-return surface model; Servizio Geologico), CC BY 4.0.
+  https://siat.provincia.tn.it/geonetwork/
+  Modified: averaged from 0.5 m onto a 2 m grid in the area's own frame, with the roads,
+  junctions, embankments and cuttings carved in and drawn beds under the lakes.
+- Far ground and lidar hole filling: contains modified Copernicus DEM data, (c) DLR e.V.
+  2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
+  the European Union and ESA. Modified: resampled, shifted by the median lidar - Copernicus
+  difference, blended into the lidar; the levels of the lakes beyond the lidar, and the
+  cells of their beds and shores set from those levels.
+
+Landmarks, houses and vegetation are simplified low-poly models made for the game; they
+are not surveys of the real objects.
+
+Open point: the terrain is CC BY 4.0 data inside an ODbL database. Both licences are
+honoured by the credits above, but whether CC BY 4.0 material may be relicensed as part of
+an ODbL database without the source's agreement is not settled. If the Province objects,
+the terrain layer is the part to take out or to license separately.
+
+The game's code is under the MIT or Apache 2.0 licence; it is not part of these objects.

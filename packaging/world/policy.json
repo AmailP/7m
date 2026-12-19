@@ -1,0 +1,20 @@
+{
+  "Version": "2023-04-17",
+  "Id": "7m-world",
+  "Statement": [
+    {
+      "Sid": "AnyoneReadsTheWorld",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": ["s3:GetObject"],
+      "Resource": ["BUCKET/f*"]
+    },
+    {
+      "Sid": "ThePublisherKeepsFullAccess",
+      "Effect": "Allow",
+      "Principal": { "SCW": "OWNER" },
+      "Action": ["*"],
+      "Resource": ["BUCKET", "BUCKET/*"]
+    }
+  ]
+}

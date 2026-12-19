@@ -151,6 +151,7 @@ mod web;
 mod wheel;
 mod world;
 mod world_bake;
+mod world_fetch;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};

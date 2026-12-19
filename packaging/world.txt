@@ -1,0 +1,7 @@
+# Where the game downloads the world scene's objects from (docs/world-publishing.md).
+#
+# One line `base = URL`: the objects are at URL/f1/<level>/<name>. It is compiled into the
+# game. M7_WORLD, when set, wins: a folder holding f1/, or another http(s) base.
+# Until the bucket exists there is no base line, and the world scene needs M7_WORLD.
+#
+# base = https://<bucket>.s3.<region>.scw.cloud

@@ -1,0 +1,266 @@
+# The world scene: fetching and publishing
+
+Steps 6 and 7 of the world scene's plan (`docs/superpowers/plans/2026-12-19-world-scene.md`;
+its design, `docs/superpowers/specs/2026-12-19-world-scene-design.md`, sections 8.7 and
+10.4, says what is asked). This document says what was built for them, where it departs
+from that design and why, what it was checked with, and what the owner still has to decide.
+
+Status: the game side and the publishing script are built and tested locally. No bucket
+exists, nothing has been uploaded, and the game does not read through this yet: the world
+store (`world_store::read_object`, on `feat/world-scene`) calls `world_fetch::get` once the
+two branches meet (one line, by whichever merges second).
+
+Figures marked *(measured)* were taken on 19-20 December 2026 on an Apple M5 Max, with the
+Busa baked from commit `7a94968` (3,121 objects, 1,592 MB). The owner is reworking the
+Busa in the world scene to make it much smaller: the sizes and the cost in section 3 are
+this bake's, and are stated again from the new bake before anything is uploaded.
+
+## 1. In the game: `world_fetch`
+
+One entry point, `world_fetch::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
+its name under `f1/` (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
+`13/<token>.<sum>.m7t`, `15/...low.m7m` and `.full.m7m`; the sum is 16 hexadecimal digits).
+A name that is not one of these is refused before anything is read: no other folder, no
+`..`.
+
+### 1.1 Where objects come from
+
+The first that is set:
+
+1. `M7_WORLD`: a folder holding `f1/`, or an `http(s)://` base holding `f1/`;
+2. the `base = URL` line of `packaging/world.txt`, compiled into the game. Until the bucket
+   exists it has none, and the world scene needs `M7_WORLD`.
+
+**A folder** is read as it is: it is the bake's, and the bake checked it (`7m --bake-world`
+ends with `--check-world`). Nothing is copied. *Departs from a first reading of the design,
+which checks every object: checking a felt tile means inflating it, up to 28 ms for the
+largest (measured), and the store inflates it again to read it. Done on every read from a
+folder, that would double the cost step 5 is measuring against its 50 ms budget.*
+
+**Over HTTP** every object is checked where it enters the machine, once:
+
+| Object | Checked |
+|---|---|
+| picture (`.m7m`) | its last 8 bytes are the FNV-1a 64 of the rest, and equal the sum in its name |
+| felt tile (`.m7t`) | inflated (`world::object_scene_file`), the scene file's trailer is the FNV-1a 64 of the rest and equals the sum in its name |
+| directory (`5/...m7t`) | inflated, its scene file whole; its name carries no sum |
+
+Checking the whole Busa *(measured, the largest of each kind)*: a directory 0.1 ms, a far
+object 0.3 ms, a mid 0.7 ms, a chunk 3.7 ms, a felt tile 27.8 ms.
+
+### 1.2 Downloads
+
+Native builds use `ureq` 3 with rustls and the Mozilla root certificates compiled in
+(`webpki-roots`), the same on every system. The crypto provider is ureq's default,
+aws-lc-rs: rustls deprecated its ring provider in 0.23.48. *aws-lc-sys builds a C library;
+it built here on macOS; the Linux container, the MinGW cross-build, Windows and iOS have not
+been tried with it.*
+
+- 10 s to connect, 30 s for the whole object; objects over 64 MB are refused (the largest
+  is 2.7 MB).
+- Three tries, 1 and 2 s apart, for anything that may pass on a second try: no connection,
+  a cut transfer, a 408, 429 or 5xx answer, bytes that fail their check. Any other answer
+  (404: a listed child that is not there; 403) fails at once. A failed object is tried
+  again when it is next asked for.
+- At most four downloads at once (`DOWNLOADS`), whichever threads ask: the design's four
+  download threads, kept as a limit because the store's own threads do the asking.
+- A downloaded object is written beside its place as `<name>.<pid>-<n>.part` and renamed
+  into place, so a file in the cache is always whole and checked; two threads fetching the
+  same object each write their own part and the second rename puts the same bytes.
+
+### 1.3 The cache
+
+`<user data folder>/scenes/world/f1/<rel>`: the user data folder of `paths.rs` (on macOS
+`~/Library/Application Support/7m/`; `M7_HOME` moves it).
+
+- An object named by its checksum is taken from the cache without asking the network.
+- A directory (fixed name) is asked for once a run, with the ETag it was last given
+  (`If-None-Match`, kept beside it as `<name>.etag`). A 304 keeps the cached copy; a new
+  one replaces it. Without an answer, or with an answer that fails its check, the cached
+  copy is used, a warning is logged and `world_fetch::out_of_date()` says so (for a line on
+  screen; nothing shows it yet). With no answer and no cached copy, `get` fails.
+- The cache is kept under `CACHE_LIMIT` (*4 GB, proposed; for the owner*): after each
+  object is stored, if the cache is over the limit, the files used longest ago are deleted
+  until it is at 95 % of it. A file's modification time is set when it is used. Never
+  deleted: an object used in this run (asked for, from the network or the cache), which is
+  this layer's reading of "never one in use": it does not know what the store still holds.
+  When everything left was used in this run, the next trim waits until the cache has grown
+  by another 5 % of the limit, so a long drive past the limit does not rescan the cache for
+  every object.
+- `.part` files an hour old, left by a run that stopped, are deleted when the cache is
+  counted.
+
+### 1.4 The web build
+
+`get` cannot wait for the network in a browser. There it never blocks: it hands over an
+object that has arrived, otherwise asks for it (`fetch`, with the browser's HTTP cache, which
+follows the bucket's Cache-Control) and fails with an error that `world_fetch::is_pending`
+recognises: ask again on a later frame. Objects are checked as on native builds. The source
+is `packaging/world.txt` only (no environment in a browser). *Compiled for wasm32; never
+run: the world store uses threads and does not run in the browser yet.*
+
+### 1.5 Tests
+
+`cargo test --release -p m7-app world_fetch`, against a small HTTP server inside the tests
+(it can cut a transfer, answer 304/403/404, count requests and connections, and be switched
+off):
+
+| Test | Passes when |
+|---|---|
+| names | the five kinds are read; 14 malformed names, `..` and other folders are refused |
+| checks | whole objects pass; another object's bytes, a byte changed inside, a truncation fail |
+| source | `M7_WORLD` (folder, http, empty) before the list; a list with no base gives none |
+| clean start | downloaded, checked, cached, no `.part` left; asked again (this run and the next), the network is not asked |
+| server off | cached objects and the directory come from the cache, the world is said to be out of date; an uncached object fails; with no cache nothing is written |
+| cut transfer | tried again and passes; always cut: three tries, nothing cached, tried again when asked again |
+| wrong checksum | refused, not cached |
+| missing | a 404 or 403 fails after one request; a name that is not an object's is not asked for |
+| directory | asked once a run; the next run sends its ETag and keeps its copy on 304; a new one replaces it; a damaged one is refused and the cached one used |
+| cache limit | the oldest unused objects go; one used in this run is spared although it is the oldest |
+| concurrent trims | 400 objects stored by 16 threads into a cache of 1 byte: none of them is deleted |
+| four at once | 12 threads asking: at most four connections open |
+| folder | read as it is, nothing copied, only objects' names |
+
+The concurrent-trim test came from the run below: a trim in one thread deleted an object
+another thread had just renamed into place but not yet marked as used (813 objects lost
+out of 3,121). Objects are now marked before they are renamed into place.
+
+`M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world --
+--ignored --nocapture` fetches every object of a baked folder from a local server into an
+empty cache (cache limit 1 GiB, so trimming runs), compares every byte, then reads them all
+again with the server off. The Busa *(measured)*: 3,121 objects, 1,591.8 MB, fetched and
+checked in 2.2 s by 8 threads (4 downloads at once), read again from the cache in 0.2 s.
+
+## 2. In the bucket
+
+### 2.1 Layout and headers
+
+As the design's 10.4: `<base>/f1/LICENCE.txt`, `f1/5/<token>.m7t`, and every other object
+under its level, named by its checksum. Cache-Control comes from
+`packaging/world/cache-control.txt` (first matching pattern):
+
+| Keys | Cache-Control |
+|---|---|
+| `f1/5/*` (directories), `f1/LICENCE.txt` | `public, max-age=300` |
+| everything else under `f1/` | `public, max-age=31536000, immutable` |
+
+Content-Type is `application/octet-stream` for objects. `packaging/world/LICENCE.txt` is
+`SCENE-LICENCE.md`'s text for the world (OpenStreetMap, ODbL; the Province of Trento's
+lidar, CC BY 4.0; Copernicus DEM), with the same open point.
+
+### 2.2 Publishing: `scripts/publish-world.sh`
+
+```
+scripts/publish-world.sh --setup                     bucket, policy, CORS
+scripts/publish-world.sh [--dry-run] [--no-check] OUT_DIR
+```
+
+1. The folder is checked (`7m --check-world OUT_DIR`; `--no-check` skips it).
+2. The bucket's keys under `f1/` are listed (paged).
+3. An object the bucket holds under the same name must have the same size, or the run
+   stops before uploading anything. Objects it does not hold are uploaded children first,
+   one level at a time (15, 13, 11, 9), eight at once, and each is read back **through the
+   public address**, as a player would read it, compared byte for byte (SHA-256) and with
+   its Cache-Control. A level must be whole before the next begins.
+4. Only then are the licence and the directories uploaded (when their bytes differ from
+   what the bucket holds: the listing's ETag is the MD5 of a single upload) and read back.
+   A player sees the old world or the new one.
+5. Nothing is deleted. Objects no longer listed stay (removing them is a later tool).
+
+`--dry-run` lists the bucket and prints what would go up. `--setup` uses `scw`: creates the
+bucket if it is missing (private ACL), sets the policy and the CORS rules from
+`packaging/world/`.
+
+**Tools**: `scw` (in `mise.toml`) for the bucket; objects go up with `curl --aws-sigv4`
+(curl 7.75 or later), so nothing else is installed. *The owner was to choose among aws CLI,
+rclone and s3cmd; curl needs none of them. If one of those is preferred, only the script's
+`s3` function and the listing change.*
+
+**Credentials**: one Scaleway API key scoped to Object Storage in the bucket's project,
+stored in 1Password (account `podprozasro`, vault `Employee`) and given to the script for
+one run only, e.g.
+
+```sh
+SCW_ACCESS_KEY="op://Employee/<item id>/access key" \
+SCW_SECRET_KEY="op://Employee/<item id>/secret key" \
+op run --account podprozasro -- scripts/publish-world.sh OUT_DIR
+```
+
+The script passes the key to curl on its standard input, never on a command line, and
+never prints it; nothing is written to `~/.config/scw/`.
+
+**Policy** (`packaging/world/policy.json`, filled in by `--setup`): anyone may `GetObject`
+on `BUCKET/f*`; the holder of the API key (`M7_WORLD_OWNER`, `application_id:<id>` or
+`user_id:<id>`) keeps full access, since a Scaleway bucket policy that does not name its
+owner shuts the owner out. **CORS** (`packaging/world/cors.json`): `GET` and `HEAD` from any
+origin, `ETag` and `Content-Length` exposed. *Both are written from the S3 API's shape and
+Scaleway's policy version `2023-04-17`; neither has been applied to a real bucket. Check
+them against Scaleway's documentation, and read the result back, when the bucket is made.*
+
+### 2.3 Tests
+
+`tools/test-publish-world.sh` runs the script against `tools/s3-stand-in.py`, a local
+stand-in for the part of the S3 API it uses (standard-library Python). The stand-in checks
+every request's SigV4 signature and the payload hash of every upload, and pages its
+listings five keys at a time. Checked: the order (each level whole, then the licence and
+the directories), Cache-Control by key, the licence's bytes, nothing uploaded twice (three
+pages listed), a new chunk and a changed directory uploaded with the chunk first, a damaged
+read-back stopping the run before the directories, a held object of another size stopping
+it before any upload, `--dry-run` writing nothing, a wrong secret refused at the listing and
+not printed.
+
+The whole Busa through the script into the stand-in *(measured)*: the folder's check, then
+3,119 objects (1,591.8 MB) uploaded and read back in 87 s, then the licence and the two
+directories; every stored object equal to the folder's; a second run uploaded nothing.
+
+**Not tried**: a real bucket. Scaleway's own handling of curl's signature, the policy, the
+CORS rules and the public address have not been seen.
+
+## 3. What it costs
+
+Scaleway's price list, read on 20 December 2026 (Paris region, before tax):
+
+| | Price |
+|---|---|
+| Standard Multi-AZ storage | €0.01606 per GB a month |
+| Standard One Zone storage | €0.00803 per GB a month |
+| Requests, ingress | included |
+| Egress | 75 GB free every month, then €0.01 per GB |
+
+Storage is billed by the started GB-hour.
+
+For the Busa (1.6 GB of objects, both geometries):
+
+- **Storage**: about €0.03 a month in Multi-AZ (2 GB billed), €0.016 in One Zone. The
+  objects can be baked again from the data folder, so One Zone's lower resilience is
+  acceptable; Multi-AZ is the bucket's default.
+- **Publishing**: reading every object back is 1.6 GB of egress per full publication, inside
+  the free 75 GB. A later publication uploads and reads back only what changed.
+- **Players**: starting needs about 7 MB at `low` or 27 MB at full (design 9.3); driving
+  everywhere at full fetches the whole 1.6 GB once, after which the cache serves it. The
+  free 75 GB a month is about 45 players fetching all of it at full, or about 2,700 starts;
+  past that, €0.016 for a whole Busa.
+
+So: a few cents a month while the traffic stays under 75 GB a month.
+
+## 4. For the owner to decide
+
+1. The Scaleway account and project, the region (`fr-par`, `nl-ams` or `pl-waw`) and the
+   bucket's name. Its public address will be `https://<bucket>.s3.<region>.scw.cloud`,
+   which goes into `packaging/world.txt`.
+2. An API key limited to Object Storage in that project, stored in 1Password; and whether
+   it belongs to an IAM application made for publishing (proposed) or to a user. That
+   decides `M7_WORLD_OWNER`.
+3. The upload tool: `curl` as built (nothing to install), or aws CLI, rclone or s3cmd.
+4. The cost above, accepted, and the storage class (Multi-AZ or One Zone).
+5. The cache limit: 4 GB proposed.
+
+Nothing is created or uploaded before these answers and the owner's word for each step.
+
+## 5. Merging with the world store
+
+`world_store::read_object(root, rel)` (on `feat/world-scene` since `979a448`) reads
+`root.join(rel)` today. Wiring this in is its body becoming `crate::world_fetch::get(rel)`.
+Then `M7_WORLD` means the same in both: a folder holding `f1/`, or an http(s) base. The
+store's other folders (`assets/world/`, `world/` in the user data folder) are its own
+choice; with this layer, the user data folder's world is the cache, `scenes/world/`.

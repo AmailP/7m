@@ -1,0 +1,7 @@
+# Cache-Control of the world's objects in the bucket, by key (scripts/publish-world.sh).
+# The first pattern that matches wins (shell patterns). Directories and the licence have
+# fixed names and change when the world is published again: five minutes. Every other
+# object is named by its checksum and never changes: a year, immutable.
+f1/5/*            public, max-age=300
+f1/LICENCE.txt    public, max-age=300
+f1/*              public, max-age=31536000, immutable
