@@ -91,6 +91,14 @@ pub(crate) const LAYER_VERGE: u8 = 13;
 /// crossing signs and booms): drawn with layer 2 (`stream::layer_group`); a group of its
 /// own only for the hole detector, which does not flag their back faces.
 pub(crate) const LAYER_THIN: u8 = 17;
+/// The minor roads' strip (`minor_road`): a group of its own (`stream::layer_group`) only
+/// so that it casts no shadow (`stream::chunk_casts`). It is a mesh of its own in every
+/// chunk already (indexed, `stream::merge_groups`), so the group adds no draw; lying 12 mm
+/// on the drawn terrain, its shadow fell under the terrain's own, and casting it drew one
+/// more mesh into every shadow cascade of every chunk with a track. Its own group also gives
+/// it its own draw range: 200 m on `low` with the town work's look (`quality::Preset::range`),
+/// which the old town's `low` triangle budget counts on.
+pub(crate) const LAYER_MINOR: u8 = 18;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
@@ -446,6 +454,8 @@ pub(crate) struct Shared {
     /// Memos of the terrain pieces' level of detail (`piece_lod`), by piece index and
     /// `low_geometry`: the chunks, their neighbours and the far field's seam all ask.
     lod_memo: LodMemo,
+    /// The scene is drawn with the town work's look (`scene::town_look`; `edge_pull`).
+    town: bool,
 }
 
 /// Memos behind `piece_lod`, each bounded (`Memo`): what they hold is a function of the
@@ -679,6 +689,7 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
         rail_pts,
         walls,
         lod_memo: Default::default(),
+        town: crate::scene::town_look(scene),
     }
 }
 
@@ -1228,9 +1239,9 @@ pub(crate) const GROUND_BOUND: f64 = 0.05;
 /// the car mostly is, and the most a vertex there is lowered by a coarse neighbour (no
 /// ledge deeper beside a road). The tighter bound asked for, 0.15 m within 64 m of a road,
 /// cost far more triangles. With 1.5 m elsewhere it draws 345 k at worst on the route
-/// (Cefalù), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
+/// (Castel di Tusa), counted as `--bench` counts (`low_quality_budget`); looser bounds (1.5 m and
 /// 3 m: 325 k) let the car float over the drawn ground, and the owner chose to raise
-/// `low`'s triangle limit to 360 k instead, the target staying 300 k
+/// `low`'s triangle limit to 360 k instead (380 k since 2026-12-19), the target staying 300 k
 /// (`bench::BUDGET_TRIS_LIMIT`, `BUDGET_TRIS_TARGET`; docs/design.md, "Terrain
 /// resolution").
 pub(crate) const LOW_ROAD_BOUND: f64 = 0.5;
@@ -1939,7 +1950,9 @@ const EDGE_PULL_MAX: f64 = 1.2;
 /// secant over the next 3 m, `m`): `Y - m e - 0.15` at `e` inside the edge whose ground is
 /// `Y` (so every triangle from it to a vertex on the slope is under the edge where it
 /// crosses it), at most `EDGE_PULL_MAX` down; inside the strip also 0.15 m under the
-/// strip. None away from every formation.
+/// strip, and with the town work's look (`scene::town_look`) inside a formation with a
+/// strip beside it also under the strip's line extended inwards, at most `EDGE_PULL_MAX`
+/// down. None away from every formation.
 pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option<f64> {
     let mut best: Option<f64> = None;
     let in_rect = crate::junction_view::inside_any(&sh.rects, x, z);
@@ -1970,11 +1983,24 @@ pub(crate) fn edge_pull(t: &SceneTerrain, sh: &Shared, x: f64, z: f64) -> Option
             .fold(0.0, f64::max)
             .min(2.0);
         let mut y = yo - (m * e).min(EDGE_PULL_MAX) - 0.15;
-        if strip > 0.0 && h.d.abs() > fe {
-            // (under the strip: linear from the formation edge to its outer edge)
+        if strip > 0.0 && (h.d.abs() > fe || sh.town) {
+            // (under the strip: linear from the formation edge to its outer edge; with the
+            // town's look, inside the formation that line extended inwards, at most
+            // `EDGE_PULL_MAX` down: held under the slope beyond the outer edge only, a
+            // vertex inside stood over the extension of a strip rising up a bank, and its
+            // triangles to the vertices past the strip rose over the verge and to within
+            // 3 cm of the asphalt and the pavement, Cefalù's Via dei Mulini in a bake of
+            // the coast road with the town, test `no_grass_on_paving`. Where the strip
+            // falls the extension stands over the formation's edge and changes nothing.)
             let ye = at(fe);
             let f = (h.d.abs() - fe) / strip;
-            y = y.min(ye + f * (yo - ye) - 0.15);
+            let rise = f * (yo - ye);
+            let rise = if f < 0.0 {
+                rise.max(-EDGE_PULL_MAX)
+            } else {
+                rise
+            };
+            y = y.min(ye + rise - 0.15);
         }
         best = Some(best.map_or(y, |b| b.min(y)));
     }
@@ -4144,10 +4170,12 @@ const FLANGEWAY: f32 = 0.08;
 /// under the felt bed, never over it. Kerbed pavements on the walls' layer, coloured by
 /// face (`scenery_view::kerb_colour`); station platforms on layer 2
 /// (`structures_view::platform_colour`); railway bridge decks' tops between the parapets on
-/// the structures' layer (`structures_view::deck_colour`); the earth behind walls that hold
-/// ground on the walls' layer, shaded per wall segment as before (`scenery_view::earth_colour`;
-/// on every geometry setting: it is the ground felt there). The wall's top band, felt with the
-/// earth, is the wall's own mesh's (`scenery_view::wall_mesh`, under its coping).
+/// the structures' layer (`structures_view::deck_colour`), the fills behind their ends on
+/// layer 2 as the bed (top in the ballast's colour, sides as the bank's, not on `low`);
+/// the earth behind walls that hold ground on the walls' layer, shaded per wall segment as
+/// before (`scenery_view::earth_colour`; on every geometry setting: it is the ground felt
+/// there). The wall's top band, felt with the earth, is the wall's own mesh's
+/// (`scenery_view::wall_mesh`, under its coping).
 fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
@@ -4181,6 +4209,10 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 crate::structures_view::LAYER_SCENERY,
                 crate::structures_view::deck_colour(arch),
             ),
+            // (the fill behind a deck's end as the bed's formation: its top in the
+            // ballast's colour, its sides as the bank's, not on `low`)
+            Part::DeckEnd { side: true } if low => continue,
+            Part::DeckEnd { .. } => (2, BALLAST_RGB),
             Part::Fill => {
                 let Some((wi, i)) = g.fill_source(j) else {
                     continue;
@@ -4220,7 +4252,7 @@ pub(crate) fn minor_road(
         if !tiles.near(a[0], a[1], 0.0) || !minor_drawn(t, a, b) {
             continue;
         }
-        let bld = tiles.at(a[0], a[1], 2);
+        let bld = tiles.at(a[0], a[1], LAYER_MINOR);
         let colour = [0.47, 0.46, 0.45, 1.0];
         minor_strip(
             a,

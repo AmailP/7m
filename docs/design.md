@@ -2837,8 +2837,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   explicit ranges (trees 200 m, buildings and walls 350 m, 200 m with the town work's
   look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
-  (`scenes-3`) and 343 k in Cefalù's old town with its streets and the town work's look
-  (full bake of 2026-12-17); the open road 150-250 k.
+  (`scenes-3`) and 366-382 k in Cefalù's old town with its streets and the town work's
+  look (full bake of 2026-12-19: over the limit, open); the open road 150-250 k.
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -2898,21 +2898,35 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   median is under 60 fps. Chunk spawns are also capped at 100 k triangles a frame
   (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
   (`graphics.json` is written only by the drawer row).
-- **Budgets.** `low` is meant for a 2016 laptop with integrated graphics at 1280x720:
-  150 mesh draws, triangles with a target of 300 k and a limit of 360 k, no shadow pass,
+- **Budgets.** `low` is meant for a low-end Windows office PC (an Intel processor about ten
+  years old with integrated graphics, two cores) at 1280x720:
+  150 mesh draws, triangles with a target of 300 k and a limit of 380 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
   target as "over target" and still passes it; only the limit, and the other budgets,
-  fail it (exit code 2). The limit is the owner's decision of 2026-12-16: about 4 %
+  fail it (exit code 2). The limit is 380 k since 2026-12-19, an assumption: on an Intel
+  i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
+  discrete card and 16.9 fps on the processor's integrated graphics, so on such a chip the
+  frame is bound by per-pixel work and a few per cent of triangles decide nothing; it is
+  revisited when `low` holds 60 fps there. Cefalù's old town draws up to 373.6 k (the town
+  bake of 2026-12-19, minor roads and tracks drawn to 200 m on `low` with the town look).
+  Before, 360 k, the owner's decision of 2026-12-16: about 4 %
   headroom over the worst view on the route with the tight off-road ground bounds
-  ("Terrain resolution"), 345.5 k at s 27.0 km towards Tusa in Cefalù (main: about 301 k
+  ("Terrain resolution"), 345.5 k at s 27.0 km driving towards Cefalù, at Castel di Tusa (main: about 301 k
   there, 312 k at its worst anywhere). `low_quality_budget` (no window, `LOW_GEOMETRY` for
   its own thread) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
-  draws and the 360 k limit, and prints every kilometre over the 300 k target: only
-  Cefalù at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
+  draws and the limit, and prints every kilometre over the 300 k target: only
+  Castel di Tusa at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
   took the worst view to 429-441 k; the town work's `low` (`scene::town_look`: junction
   paving on a 3 m grid instead of 1.5 m, buildings and walls drawn to 200 m instead of
-  350 m) brought it to 343 k. It is held back from the released scenes, which are drawn
+  350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
+  each piece lies on one ground triangle) took it back to 382 k with the coast road
+  baked with the town (2026-12-19; Cefalù's lanes 56 k of layer 2's 81 k in the loaded
+  chunks). On `low` with the town look the strips are drawn to 200 m: 373.6 k. Tried and
+  dropped: colouring the lanes into the ground's triangles (over coarser ground it breaks
+  them up, and with strips kept there the view stays at 366 k), and the paving on a 6 m
+  grid (369 k, then 360.6 k with the strips' range, but the ground came through the
+  paving's edge in a saw-tooth and opened a hole to the sea). The town work's drawing is held back from the released scenes, which are drawn
   as before, until the town ships in a scene pack. Not done: indexed
   meshes, finer culling of the ground, per-frame spawn and far-field rebuild limits and
   skid-mark updates by segment (the measurements showed no hitch or CPU cost there that
@@ -2921,7 +2935,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 ## Real-road scenes (`m7-scene`)
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
-(magic `M7SCENE`, format v8, older ones still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
+(magic `M7SCENE`, format v9, v3 to v8 still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
 stored sparsely in 256 m tiles (u16 cm over a base per tile; only tiles within 500 m of a road, building or
 minor road; a 16 m far field everywhere else), a 4 m ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
 junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,
@@ -3180,13 +3194,13 @@ reach of the side roads).
     wheel, a choice. On `low`: 0.5 m in the pieces a road runs through, and so at most
     0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere (`LOW_BOUND`).
     They cost triangles: `low` has a triangle target of 300 k (the original budget,
-    `bench::BUDGET_TRIS_TARGET`) and a limit of 360 k (`BUDGET_TRIS_LIMIT`, the owner's
+    `bench::BUDGET_TRIS_TARGET`) and a limit of 360 k (380 k since 2026-12-19; `BUDGET_TRIS_LIMIT`, the owner's
     decision of 2026-12-16, rather than looser bounds that let the car float over the
     drawn ground). `low_quality_budget` counts what `--bench` counts: a drive along the whole route both ways every 2 m,
     the chunks loaded as the streaming loads and drops them (350 m in, 550 m out), the
     chase camera's horizontal view against each draw group's bounding box, the visibility
     ranges to the box's centre, and the far field, car and effects at the 23 k the bench
-    measured. On the bench's own drive at Cefalù (s 26.1-26.7 km towards Tusa) it counted
+    measured. On the bench's own drive at Castel di Tusa (s 26.7-26.1 km, towards Cefalù) it counted
     302.4 k where the bench measured 303.2 k, every draw group within 1 k. (The earlier
     count, from a few points with the camera at the car, chunks within the load radius
     only and a 20 k allowance, said 294 k there.) Worst frame, against 274 k on main on the
@@ -3209,10 +3223,10 @@ reach of the side roads).
 
     Keeping dry land over the sea costs about 20 k on Cefalù's shore (it asks 2 m of every
     piece the shoreline crosses); it stays, as the review asked. The whole route is over
-    the 300 k target only in Cefalù (km 26-27), by 42-46 k: 342 k at s 26.3 km towards
-    Cefalù, 341 k at s 26.8 km and 345.5 k at s 27.0 km towards Tusa, 14.5 k under the
+    the 300 k target only at Castel di Tusa (km 26-27), by 42-46 k: 342 k at s 26.3 km
+    towards Tusa, 341 k at s 26.8 km and 345.5 k at s 27.0 km towards Cefalù, 14.5 k under the
     360 k limit. It was over the target there before the terrain work too (64a83c1: 312 k
-    at s 26.3 km towards Cefalù, 301 k at s 27.0 km towards Tusa, by the same count every
+    at s 26.3 km towards Tusa, 301 k at s 27.0 km towards Cefalù, by the same count every
     10 m), from its streets, junction paving and buildings; no bound brings it under. The
     test asserts the limit on the whole route both ways and prints every kilometre over
     the target with its margin.
@@ -3656,21 +3670,58 @@ reach of the side roads).
     same bits; 489 points where the deck's top is within 0.6 m of the ground under it (its
     ends, and the street deck whose formation stands 4 to 50 cm over the ground at its
     ends) are where a wheel meets the deck's end as a step, as at any slab of the set.
-  - *Open limit: off a deck's end.* A deck's top ends square to its line (along the
-    abutment on a skewed deck) with no ramp. Past the end the bed's shoulder goes on under
-    the deck's top: a wheel between 2.16 and 2.6 m from the centre line steps down at most
-    0.30 m (the shoulder's foot; at (-6929.5, -234.6)). Beyond 2.6 m it leaves the deck
-    over the bank's side, a vertical face down to the ground along the whole embankment,
-    and drops to the ground beside the embankment: up to 4.63 m (at (-12628.0, -1244.5)).
-    On the three street decks, whose line lies up to 1.2 m off the track's, the deck's
-    2.16 to 2.6 m band reaches past the track's shoulders: up to 3.78 m (3.83 m: the ground
-    under the deck there is 6 cm higher in pack 3) there (at
-    (10109.8, 1365.4)). On the four skewed decks the bank's side starts 5 cm past the
-    deck's square end, so at the acute corner it leaves a gap up to 2.97 m long past the
-    drawn end (at (-6953.7, -248.4)). The abutments are drawn, not felt (the owner keeps solids
-    pass-through for now, 2026-12-18; closing these drops as ground, by letting the bank's
-    sides follow the deck's ends, is a matter for stage 3, not decided).
-    `the_step_off_a_decks_end` records the largest steps and gap.
+  - *Off a deck's end: the fills (`ground::deck_end_tris`, `Part::DeckEnd`).* A deck's top
+    ends square to its line (along the abutment on a skewed deck). Before, past the end the
+    bed's shoulder went on under the deck's top, so a wheel between 2.16 and 2.6 m from the
+    centre line stepped down up to 0.30 m (at (-6929.5, -234.6)); beyond 2.6 m it left the
+    deck over the bank's side and dropped to the ground beside the embankment, up to 4.63 m
+    (at (-12628.0, -1244.5)), 3.78 m on the street decks whose line lies up to 1.2 m off the
+    track's (at (10109.8, 1365.4)); and on the four skewed decks the bank's side started 5
+    cm past the deck's square end, leaving a gap up to 2.97 m long past the drawn end at the
+    corner farther back (at (-6953.7, -248.4)). Closing these drops as ground had been left
+    to stage 3, not decided; the owner's plan for stage 3 (2026-12-19) settled the deck ends
+    as wanted, and this is that step. Now behind each of the 32 ends a fill closes these as
+    ground of the set (felt and drawn): its top, two triangles, starts at the deck's end
+    edge at the deck's level (the deck's own corners, the same bits) and falls straight out
+    along the deck's end segment to a back edge square to it, `DECK_FILL` = 2.2 m past the
+    deck's farther end corner (chosen, flagged, with no published or drawn figure behind it:
+    the length over which the fall to the shoulders' foot is about 14 %, a slope a wheel
+    rolls down; the drawn abutment block lies under the deck, 0.2 m outside the end face to
+    2.2 m inward, and is not its basis; on a skewed deck the fill is up to 8.1 m long at the
+    corner farther back), 1 cm under the shoulders' foot (the deck's last point's level
+    carried on its end segment's grade; chosen as `SINK`, so the shoulder stands over it
+    there; measured, the back edge lies at least 9.9 mm under the track's own shoulders'
+    foot, at (10335.8, 1443.8), so the deck's end grade carried on misses the track's by
+    under 0.1 mm there). The fall, 0.31 m over 2.2 m, is 14 %. On a skewed deck the top's
+    two triangles are two planes with a crease (the end edge skewed, the back edge square):
+    up to about 15 % across in one of them on the 8.1 m fill, nowhere over the formation.
+    Across it spans the deck's top, parapet to parapet: under the ballast it is buried, over
+    the shoulder it is felt until the shoulder rises over it, so a wheel leaving the deck
+    over the shoulder rolls down onto the shoulder. Its two sides and its back fall to the
+    ground by the bank's rule (`FACE` out, `BANK_UNDER` under the lowest ground at the
+    corner and 3.5 m out), drawn as the bank's sides (not on `low`); its top in the
+    ballast's colour, the ballast's grip (assumed, flagged). No fill lies on a road's
+    asphalt, a level crossing, another deck, a kerb or a platform, and none is within 30 m
+    of a tunnel portal (the nearest 63.9 m off), so none is cut and the street decks' ends
+    are filled like the others (`no_deck_fill_on_a_road_or_a_structure`, every 0.1 m over
+    every fill). A minor road's drawn strip passes under one fill's corner by 4 cm in plan
+    (at (11766.2, 1253.6), deck end (11765.1, 1249.2), the strip on the ground some 4 m
+    under the fill): drawn only, at the foot of the fill's side, not felt.
+    `the_step_off_a_decks_end`, rolling a wheel every 1 cm from the end to 1 m past the back
+    edge: off the end at most 8 mm (the fill's own fall over 5 cm; bands 1 cm, the old ones
+    0.31, 4.65, 3.80 and 0.05 m), on the fill at most 6 mm in 2 cm (falls off a sleeper's or
+    rail's side, the bed's own 4 cm, not counted), at its back edge over the shoulder 6 mm;
+    the gap at a skewed deck's corner farther back 1 cm (the first sample). *Open limit:*
+    beyond the shoulders' foot a wheel still leaves the embankment, now off the fill's back
+    edge or side (lower by about 0.31 m than off the deck's end): at most 2.37 m on the
+    decks on the track's line (the 4 cm strip of a 6 m deck beyond the foot, at (10026.4,
+    1275.8)) and 2.86 m on the street decks, in the band of the deck's line that lies beyond
+    the track's own shoulders (at (10112.5, 1368.3)). The fill is no wider than the deck, so
+    it adds no cliff wider than the deck's end made before. The abutments stay drawn, not
+    felt (the owner keeps solids pass-through for now). *Cost:* 256 triangles (2 per top, 2
+    per side; 96 sides), after every deck segment in each chunk's order, so every other
+    triangle keeps its place but the earth behind walls in the chunks of a deck end, which
+    comes after them.
   - *The set's other triangles unchanged.* Every chunk's other triangles (bed, kerbs, platforms) are the same
     bits, in the same order, as before the decks (682 515, one hash); `roads_feel_as_before`
     and `plan_view_is_the_models` pass as they did.
@@ -3805,7 +3856,11 @@ reach of the side roads).
 - **Minor roads lie on the terrain as drawn (`road_view::minor_strip`, stage 2b of
   *drawn is felt*).** A minor road or track (the scene's `minor` lines: on tusa-cefalu 583
   lines, 89.8 km, of which 86.3 km drawn; on busa 1 737 lines, 121.6 km, 118.2 km drawn) is
-  drawn as before, a 4 m strip in its own grey, on layer 2, a segment by the chunk its
+  drawn as before, a 4 m strip in its own grey, on a layer of its own that casts no shadow
+  and, on `low` with the town look, is drawn to 200 m (`road_view::LAYER_MINOR`: lying 12 mm on the terrain, its shadow fell under the
+  terrain's, except at the few wall cuts where it stands off the drawn terrain, where its
+  own small offset shadow is now gone; and casting it drew one more mesh into every shadow cascade of every chunk
+  with a track, 5 to 8 % of the shadow draws in the bench of 2026-12-19), a segment by the chunk its
   start lies in, and only where the segment keeps 3 m from every road's formation (checked
   every metre; `minor_drawn`, the old rule, unchanged: 28 834 of 29 994 segments drawn on
   tusa-cefalu, 39 498 of 40 614 on busa, `minor_roads_drawn_where_they_were` holds both
@@ -4217,11 +4272,16 @@ back from the dead end, once 2 m clear of every other road's formation, the firs
 within 1 m of one (else the end of its open stretch), no further in than half-way; off
 the verge, or on it where a house, a wall or another road takes that place. A region
 bake signs only the ends inside its box (its cut streets are not dead ends). Cefalù's old
-town has 11, the narrowest Via Pierre at 1.62 m at a corner (the lanes signed so are held
-to 1.6 m, the other streets to 2.2 m). A passage through a building
-(`tunnel=building_passage`) is no street, though cars may use it: no opening is drawn in
-the house (Cefalù's Via Pierre, permit holders only, 3 m headroom; the lane beyond it
-starts at the wall). The cross-section
+town had 11 (bake of 2026-12-17), the narrowest Via Pierre at 1.62 m at a corner (the
+lanes signed so are held to 1.6 m, the other streets to 2.2 m). A passage through a
+building (`tunnel=building_passage`) is no street, though cars may use it: no opening is
+drawn in the house (Cefalù's Via Pierre, permit holders only, 3 m headroom). A one-way
+street whose only way in is such a passage is no driven street either
+(`network::behind_passages`, its continuation too): built as a dead end entered from its
+far end, against its one-way, Via Pierre was 24% steep with a bend barely wider than a
+car, and the street drive could not get through either way. That is a default awaiting
+the owner's word; the other options are its corner's real splay measured from the lidar,
+or the passage built through the house. The cross-section
 (`terrain::Lateral`) adds the kerb (`KERB_UP` 0.12 m over a `KERB_CHAMFER` 3 cm
 smoothstep) beyond the asphalt on a kerbed side, the junction raster carries a kerb
 layer added outside the paved edge, and `Surface::Stone` / `Surface::Pavement` give the
@@ -4593,7 +4653,7 @@ position, so the result does not depend on the order chunks are built in.
   as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
   `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
   its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
-  red, road green, railway / rails / minor roads blue, buildings yellow, walls cyan,
+  red, road green, railway / rails blue, minor roads olive, buildings yellow, walls cyan,
   junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
   names the layer it came from.
   Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow

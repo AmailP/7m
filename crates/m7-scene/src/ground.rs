@@ -25,9 +25,11 @@
 //! there. And the railway bridge decks' tops (`deck_tris`): girder, arch and street decks
 //! flat across at the formation from parapet to parapet (`PARAPET`), felt where they stand
 //! over the bed (past its shoulder's crossing of the formation, 2.16 m out); their sides
-//! are the parapets (drawn walls, not felt), their ends meet whatever is beyond (an open
-//! limit: `deck_tris`). The concrete road viaducts carry no track (a test holds it) and are
-//! not in the set.
+//! are the parapets (drawn walls, not felt); behind each end a fill (`deck_end_tris`) falls
+//! from the deck's level to the bed's shoulder over `DECK_FILL`, so a wheel leaving the
+//! deck beside the track rolls onto ground (beyond the shoulders' foot it still leaves the
+//! embankment, over the fill's side or back). The concrete road viaducts carry no track (a
+//! test holds it) and are not in the set.
 //!
 //! The earth behind walls that hold ground (`backfill`: the strip behind the wall and the
 //! wall's top band, `Part::Fill` and `Part::WallTop`) is in the set too, kept by its own
@@ -114,6 +116,12 @@ pub enum Part {
     Deck {
         arch: bool,
     },
+    /// The fill behind a railway bridge deck's end (`deck_end_tris`): its top (`side`
+    /// false) and its sides' ramps down to the ground (true; drawn as the bank's sides are:
+    /// not on `low`).
+    DeckEnd {
+        side: bool,
+    },
     /// The earth behind a wall that holds ground (`backfill`, `Backfill::surface`): felt by
     /// its own rule (`GroundSets::fill_at`), never by `top`.
     Fill,
@@ -128,7 +136,9 @@ impl Part {
     /// rail's head is 8 cm of a tyre's width, a sleeper 26 cm).
     pub fn surface(self) -> Surface {
         match self {
-            Part::Ballast | Part::Bank | Part::Sleeper | Part::Rail => {
+            // (the fill behind a deck's end: the formation's earth with the bed's ballast
+            // spread over it, the ballast's grip; assumed, flagged)
+            Part::Ballast | Part::Bank | Part::Sleeper | Part::Rail | Part::DeckEnd { .. } => {
                 Surface::Ground(Cover::Ballast)
             }
             // (the pavement's own surface as the model has it on a street's kerbed
@@ -172,6 +182,9 @@ enum Src {
     /// Segment `seg` of railway bridge deck `deck` (`GroundSets::deck_records`): its top
     /// (`deck_tris`).
     Deck { deck: u32, seg: u32 },
+    /// End `end` (0 at its first point, 1 at its last) of railway bridge deck `deck`: the
+    /// fill behind it (`deck_end_tris`). After every deck segment among a chunk's sources.
+    DeckEnd { deck: u32, end: u32 },
     /// Segment `seg` of the wall holding ground `wall` (`GroundSets::fills`, by its number
     /// there): its earth and its top (`fill_tris`). Always the last of a chunk's sources.
     Fill { wall: u32, seg: u32 },
@@ -1476,12 +1489,9 @@ pub fn deck_quad(sc: &Scenery, i: usize) -> Option<[[f64; 3]; 4]> {
 
 /// Segment `i` of rail deck `sc`'s top (`deck_quad`): two triangles at the formation level,
 /// flat across. Its sides have no ramp: the parapets stand on them (walls: drawn, not
-/// felt). Nor do its ends: past an end the bed's shoulder goes on, under the deck's top (a
-/// step down of up to its foot's 0.30 m), and beyond the shoulders' foot is the bank's
-/// side, a vertical face down to the ground that starts `DECK_GAP` past the deck's square
-/// end (on a skewed deck's acute side up to 2.97 m past its drawn end), so a wheel that
-/// leaves the deck's end there drops to the ground beside the embankment (up to 4.6 m on
-/// the scene; the abutments are drawn, not felt; an open limit, `the_step_off_a_decks_end`).
+/// felt). Nor do its ends: past each end lies the fill behind it (`deck_end_tris`), which
+/// starts at the deck's end edge at its level and falls to the bed's shoulder (the
+/// abutments are drawn, not felt; `the_step_off_a_decks_end`).
 /// Like the rest of the set it is felt from at most `LEVEL_MARGIN` under it, so not from a
 /// road or valley under the bridge deeper than that (`a_deck_is_never_felt_from_below`).
 /// Where the bed stands higher (its ballast and shoulders, out to 2.16 m from the centre
@@ -1495,6 +1505,131 @@ pub fn deck_tris(sc: &Scenery, i: usize, out: &mut Vec<([[f64; 3]; 3], Part)>) {
     };
     out.push(([a, b, c], part));
     out.push(([a, c, d], part));
+}
+
+/// How far the fill behind a rail deck's end reaches along the track past the deck's
+/// farther end corner [m] (chosen, flagged; no published or drawn figure behind it: the
+/// length over which the fill's fall from the deck's level to under the shoulders' foot,
+/// 0.31 m, is about 14 %, 8 degrees, a slope a car's wheel rolls down without bottoming,
+/// while the fill stays short beside the embankment. The drawn abutment block,
+/// `DeckFrame::abutment`, lies under the deck, from 0.2 m outside the end face to 2.2 m
+/// inward, so it is not the basis.)
+pub const DECK_FILL: f64 = 2.2;
+
+/// How far under the shoulders' foot the fill's back edge lies [m] (chosen, flagged: as
+/// `SINK`, 1 cm, so that the bed's shoulder there stands over it although the fill's level
+/// comes from the deck's last segment's grade, not the track's beyond the end).
+const DECK_FILL_SINK: f64 = 0.01;
+
+/// The top of the fill behind end `end` (0 at the deck's first point, 1 at its last) of rail
+/// deck `sc`: [A, B, B', A'], A and B the deck top's end corners (`deck_quad`'s, the same
+/// bits: the fill shares the deck's end edge), A' and B' straight out from them along the
+/// deck's end segment to one line square to it, `DECK_FILL` past the farther of the two
+/// (on a skewed deck the corner farther out; past the deck's last point if both lie short
+/// of it), at the deck's last point's level carried on its end segment's grade
+/// `DECK_FILL_SINK` under the shoulders' foot. And the outward direction (plan, unit).
+/// `None` for a deck without a top.
+pub fn deck_fill_quad(sc: &Scenery, end: usize) -> Option<([[f64; 3]; 4], [f64; 2])> {
+    let n = sc.pts.len();
+    if n < 2 {
+        return None;
+    }
+    let (a, b) = if end == 0 {
+        let q = deck_quad(sc, 0)?;
+        (q[0], q[1])
+    } else {
+        let q = deck_quad(sc, n - 2)?;
+        (q[3], q[2])
+    };
+    let (p, q) = if end == 0 {
+        (sc.pts[0], sc.pts[1])
+    } else {
+        (sc.pts[n - 1], sc.pts[n - 2])
+    };
+    let len = (p[0] - q[0]).hypot(p[2] - q[2]);
+    if len < 1e-9 {
+        return None;
+    }
+    let o = [(p[0] - q[0]) / len, (p[2] - q[2]) / len];
+    let grade = (p[1] - q[1]) / len;
+    let d = |v: [f64; 3]| (v[0] - p[0]) * o[0] + (v[2] - p[2]) * o[1];
+    let reach = d(a).max(d(b)).max(0.0) + DECK_FILL;
+    let y = p[1] + grade * reach + SHOULDER_FOOT - DECK_FILL_SINK;
+    let back = |v: [f64; 3]| {
+        let k = reach - d(v);
+        [v[0] + o[0] * k, y, v[2] + o[1] * k]
+    };
+    Some(([a, b, back(b), back(a)], o))
+}
+
+/// The fill's three outer edges (`deck_fill_quad`): (top corner, top corner, outward unit
+/// direction in plan): the side from A to A', the back from A' to B', the side from B' to B.
+fn deck_fill_edges(qd: &[[f64; 3]; 4], o: [f64; 2]) -> [([f64; 3], [f64; 3], [f64; 2]); 3] {
+    let [a, b, bb, ab] = *qd;
+    // (across from B to A, less its part along the track: A's side outwards)
+    let c = [a[0] - b[0], a[2] - b[2]];
+    let along = c[0] * o[0] + c[1] * o[1];
+    let s = [c[0] - along * o[0], c[1] - along * o[1]];
+    let l = s[0].hypot(s[1]).max(1e-12);
+    let s = [s[0] / l, s[1] / l];
+    [(a, ab, s), (ab, bb, o), (bb, b, [-s[0], -s[1]])]
+}
+
+/// The fill behind end `end` of rail deck `sc` (`deck_fill_quad`), closing the drop off the
+/// deck's end beside the track: its top, two triangles from the deck's end edge (at the
+/// deck's level, where the deck's top ends) falling to its back edge under the shoulders'
+/// foot, so that a wheel leaving the deck over the shoulder rolls down it onto the shoulder
+/// (felt where it stands over the bed; under the ballast it is buried), and on a skewed deck
+/// it covers the gap between the deck's drawn end and the bank's side at the corner farther
+/// back. On a skewed deck the top's two triangles are two planes with a crease (the back
+/// edge is square to the line, the end edge skewed): up to about 15 % across in one of them
+/// on the longest fill (8.1 m), nowhere over the formation.
+/// Its two sides and its back fall to the ground by the bank's rule (`bank`: `BANK_UNDER`
+/// under the lowest ground at the top's corner and `BANK_OUT` out, at least `BANK_MIN`, none
+/// over ground more than `BANK_MAX_DROP` down), `FACE` outwards. Within the deck's width:
+/// beyond the shoulders' foot (2.6 m) a wheel still leaves the embankment, now over the
+/// fill's side or back, lower by up to 0.31 m than off the deck's end before.
+pub fn deck_end_tris(
+    ground: &dyn Fn(f64, f64) -> f64,
+    sc: &Scenery,
+    end: usize,
+    out: &mut Vec<([[f64; 3]; 3], Part)>,
+) {
+    let Some((qd, o)) = deck_fill_quad(sc, end) else {
+        return;
+    };
+    let [a, b, bb, ab] = qd;
+    let top = Part::DeckEnd { side: false };
+    out.push(([a, b, bb], top));
+    out.push(([a, bb, ab], top));
+    let depth = |p: [f64; 3], u: [f64; 2]| {
+        let g = ground(p[0], p[2]).min(ground(p[0] + u[0] * BANK_OUT, p[2] + u[1] * BANK_OUT));
+        (p[1] - g <= BANK_MAX_DROP).then(|| (p[1] - g + BANK_UNDER).max(BANK_MIN))
+    };
+    for (p, q, u) in deck_fill_edges(&qd, o) {
+        let (Some(dp), Some(dq)) = (depth(p, u), depth(q, u)) else {
+            continue;
+        };
+        let lp = [p[0] + u[0] * FACE, p[1] - dp, p[2] + u[1] * FACE];
+        let lq = [q[0] + u[0] * FACE, q[1] - dq, q[2] + u[1] * FACE];
+        let side = Part::DeckEnd { side: true };
+        out.push(([p, q, lq], side));
+        out.push(([p, lq, lp], side));
+    }
+}
+
+/// The plan outline the fill behind end `end` of rail deck `sc` marks on the coarse map: the
+/// convex hull of its top's corners and its sides' feet (`FACE` out, a little more for
+/// rounding), counter-clockwise.
+pub fn deck_end_hull(sc: &Scenery, end: usize) -> Option<Vec<[f64; 2]>> {
+    let (qd, o) = deck_fill_quad(sc, end)?;
+    let mut v: Vec<[f64; 2]> = qd.iter().map(|q| [q[0], q[2]]).collect();
+    for (p, q, u) in deck_fill_edges(&qd, o) {
+        for c in [p, q] {
+            v.push([c[0] + u[0] * 1.01 * FACE, c[2] + u[1] * 1.01 * FACE]);
+        }
+    }
+    Some(convex_hull(v))
 }
 
 /// The plan outline of segment `i` of slab line `l` with any cut left uncut: its four
@@ -2393,6 +2528,19 @@ impl GroundSets {
                 }
             }
         }
+        // (the fills behind the decks' ends after every deck segment, so that every other
+        // triangle keeps its place in its chunk; the earth behind walls stays last)
+        for (di, sc) in deck_records.iter().enumerate() {
+            for end in 0..2 {
+                if let Some(h) = deck_end_hull(sc, end) {
+                    let src = Src::DeckEnd {
+                        deck: di as u32,
+                        end: end as u32,
+                    };
+                    hulls.push((src, h));
+                }
+            }
+        }
         for (src, hull) in hulls {
             let v: Vec<[[f64; 3]; 3]> = (1..hull.len().saturating_sub(1))
                 .map(|k| [hull[0], hull[k], hull[k + 1]].map(|q| [q[0], 0.0, q[1]]))
@@ -2954,6 +3102,20 @@ impl GroundSets {
         }
     }
 
+    /// Every triangle of the fill behind end `end` (0 or 1) of rail deck `deck`
+    /// (`deck_records`, `deck_end_tris`), its sides made from the model without the road
+    /// roughness (`ground_at_with` at 0): the same bits whatever the roughness setting.
+    pub fn deck_end_tris(
+        &self,
+        t: &SceneTerrain,
+        deck: usize,
+        end: usize,
+        out: &mut Vec<([[f64; 3]; 3], Part)>,
+    ) {
+        let ground = |x: f64, z: f64| t.ground_at_with(x, z, 0.0);
+        deck_end_tris(&ground, &self.deck_records[deck], end, out);
+    }
+
     fn build(&self, t: &SceneTerrain, key: Key, c: usize) -> Option<Box<GroundChunk>> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
         let mut tris = Vec::new();
@@ -2985,6 +3147,13 @@ impl GroundSets {
                 Src::Deck { deck, seg } => {
                     let sc = &self.deck_records[deck as usize];
                     deck_tris(sc, seg as usize, &mut buf);
+                    match buf.first() {
+                        Some(q) => [q.0[0][0], q.0[0][2]],
+                        None => continue,
+                    }
+                }
+                Src::DeckEnd { deck, end } => {
+                    self.deck_end_tris(t, deck as usize, end as usize, &mut buf);
                     match buf.first() {
                         Some(q) => [q.0[0][0], q.0[0][2]],
                         None => continue,
@@ -3036,6 +3205,7 @@ mod tests {
             origin_latlon: [0.0, 0.0],
             start: [0.0, 0.0, 0.0],
             sea_level: 0.0,
+            drawing: 0,
             waters: Vec::new(),
             water: Default::default(),
             grid: Grid::dense(-200.0, -200.0, 4.0, 101, 101, vec![10.0; 101 * 101]),

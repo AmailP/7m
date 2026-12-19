@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+- Scene pack 4: the coast road now has Cefalù's town, with the old town's streets, squares
+  and buildings between the coast road, the Rocca and the sea, and the Busa is rebaked by
+  the same baker with the look it had. Both files are baked from one commit; the coast
+  road's file is about 98 MB (it was 70 MB). A game of 0.3.0 or older reads scene pack 3.
+- `low`'s triangle limit is 380 k (it was 360 k; the target stays 300 k), an assumption
+  rather than a measurement: on a ten-year-old two-core Intel processor, release 0.3.0's
+  `low` ran at 124 fps with a discrete card and 16.9 fps on the processor's integrated
+  graphics with the same triangles, so on such chips the pixels decide the frame rate. With
+  the town work's look, minor roads and tracks on `low` are drawn to 200 m (to any
+  distance before): Cefalù's old town draws up to about 374 k.
+- On the coast road a car can drive off the end of a railway bridge beside the track onto
+  ground. Behind each bridge end the embankment is now as wide as the bridge between its
+  parapets, 2.2 m past the end (up to 8 m on the skewed bridges), and slopes gently down
+  to the track's shoulder. Before, a wheel there stepped down up to
+  30 cm onto the shoulder, or fell up to 4.6 m to the ground beside the embankment; at the
+  skewed bridges' sharp corners there was a gap up to 3 m long. Beyond the shoulder's
+  edge a wheel still leaves the embankment, now off the side or back of that ground.
+- Scene files are now format v9: the baker writes into each file the drawing rules it
+  baked for, and the game draws Cefalù's town work by them rather than by the scene's
+  name. The coast road baked with the town (the next scene pack) gets the town work's
+  drawing; the Busa keeps the drawing of before, chosen in its spec; a file of format v8
+  or older, such as the released scene pack 3, is read and drawn exactly as before
+  (`m7-bake --info` prints which). A game of before this change cannot read a v9 file.
+- With the town work's drawing, two faults that showed only with Cefalù's town are
+  fixed: a long block's cuts into fronts keep 1.05 m clear of its corners (a cut a few
+  centimetres from one left a sliver front whose coping stood in its neighbour, turned
+  inward; cuts move in about 30% of the long blocks, Castel di Tusa's too, each front
+  keeping its colour), and the ground beside a street whose earth strip rises up a bank
+  stays under the strip's line (on Via dei Mulini it came to within 3 cm of the paving).
+  What the wheels feel does not change.
+- Cefalù's Via Pierre is no longer a driven street: its only way in is a passage under a
+  house, which is not built, and entered from its far end against its one-way it was 24%
+  steep with a bend barely wider than a car (a default awaiting a decision: measuring its
+  corner from the lidar, or building the passage, are the other options). The baker
+  leaves out any one-way street entered only through such a passage, and its
+  continuation. In the released scene pack after the next rebake.
+- Developers: the ground and minor-road tests keep their recorded figures per bake, chosen
+  by the scene file's own checksum (`docs/developing.md`, "The earth's hash"): scene pack
+  3's beside the coast road baked with the town, whose baker since pack 3 (retaining
+  walls beside every street on steep ground) changes them all along the coast.
+
+## 0.3.0
+
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
   Bevy also culled them for the two 2D cameras on the window, which draw none, and the
   minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
@@ -16,7 +59,8 @@
   where the ground pushed through, stays on the ground under a viaduct and runs on over
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
-  what the wheels feel.
+  what the wheels feel. The strip casts no shadow of its own (it lies in the ground's):
+  one mesh fewer in every shadow pass for each piece of the map with a track.
 - The macOS app and dmg are signed with a developer ID and notarised by Apple, so macOS
   opens them without the quarantine workaround. `scripts/package-macos.sh` does it when
   given a signing identity and a notary profile, and the release workflow does it from

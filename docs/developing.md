@@ -83,8 +83,10 @@ Packages:
   What it does not cover, and stays a local run before a push:
   - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
     library differs in the last digits): run it on a Mac;
-  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
-    the other `#[ignore]` tests;
+  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`; with
+    `VILLAGE_ONLY=NAME` only the drives whose name contains NAME, with
+    `VILLAGE_PROGRESS=1` each drive's start and end on stderr, so that a watch can stop
+    a run whose drive takes too long) and the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
@@ -475,7 +477,13 @@ skipped (seen with `--nocapture`). On every platform the test also walks the ear
 did (`backfill::backfill` at roughness 1 per wall, then `Backfill::surface` and `top`), and
 holds the set's earth to it triangle for triangle: that shares the earth's builder with
 the set, so it checks what the set does with the earth (which walls, the order, the parts,
-the on-edge rule), not the builder itself. The figure comes from
+the on-edge rule), not the builder itself. The counts and hash are checked on scene pack
+3 only (the test reads the file's own checksum, its last 8 bytes); on another bake only
+the walk is, since main's code of then cannot read a newer file. The ground and
+minor-road tests' other recorded figures are kept by bake in the same way (`PACK3` and
+`TOWN_19E3A35` in `ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
+fails and names its checksum, and its figures are measured, their causes found, and
+recorded beside the others. The figure comes from
 main's own code, which this tree no longer has (main's index of the earth, and its
 `Backfill` without the roughness argument), so it cannot be recomputed here: the test's
 copy of that index (`OldFill`) and its walk read this tree's `Backfill`, and would only

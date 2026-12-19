@@ -17,9 +17,9 @@ use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::railway::DeckFrame;
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
-    CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP, RAIL_OFF,
-    RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
+    deck_fill_quad, kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key,
+    Part, BALLAST_TOP, CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP,
+    RAIL_OFF, RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashSet;
@@ -28,6 +28,42 @@ use std::sync::{Arc, OnceLock};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The bakes whose figures these tests record, by the scene file's own checksum (its last
+/// 8 bytes, `Scene::write`): tusa-cefalu of scene pack 3 (sha256 3ce18890...,
+/// `packaging/scenes.txt`), and the coast road baked with Cefalù's town from
+/// `~/Developer/data/maps/tusa-cefalu-town` by cefalu-coast-road 19e3a35 (sha256 79471787...,
+/// the scene pack 4 candidate). The second is not the first plus a town: the baker since
+/// pack 3 (ed3cb7f, the town work's walls beside every street on steep ground, all along
+/// the coast) holds more ground behind more walls everywhere; the same baker on pack 3's own
+/// data, without the town, gives figures within a few per cent of the second's (measured
+/// 2026-12-19, not recorded).
+const PACK3: u64 = 0xa0f2_581f_338b_8b35;
+const TOWN_19E3A35: u64 = 0xd3fd_bdd8_0a2f_3197;
+
+/// The checksum of the tusa-cefalu file `scene` read.
+fn bake() -> u64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = std::env::var_os("M7_SCENES")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| root().join("assets/scenes"), PathBuf::from)
+        .join("tusa-cefalu.m7scene");
+    let mut f = std::fs::File::open(&path).expect("the scene file");
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::End(-8)).and_then(|_| f.read_exact(&mut b)).expect("its checksum");
+    u64::from_le_bytes(b)
+}
+
+/// A figure recorded for the bake read (`PACK3`, `TOWN_19E3A35`); a bake without one fails,
+/// naming its checksum, for its figures to be measured and recorded.
+fn recorded<T: Copy>(table: &[(u64, T)]) -> T {
+    let b = bake();
+    table
+        .iter()
+        .find(|r| r.0 == b)
+        .unwrap_or_else(|| panic!("no figure recorded for the bake {b:#018x}: measure and record it"))
+        .1
 }
 
 fn scene() -> Option<&'static (Scene, Arc<SceneTerrain>)> {
@@ -2192,8 +2228,11 @@ fn a_decks_top_is_felt() {
 }
 
 /// The points under the decks `a_deck_is_never_felt_from_below` leaves out, where a deck's
-/// top is within 0.6 m of the level under it: 489 measured, the band.
-const NEAR_UNDER_DECKS: usize = 489;
+/// top is within 0.6 m of the level under it, by bake: 489 measured on pack 3, the band;
+/// 511 on the town bake, the 22 more (20 of them) under the railway bridge at
+/// (-10610, -1490), at Cefalù's west end, where the ground under the deck now stands
+/// within the margin of its top, and one each at (-6940, -240) and (10680, 1400).
+const NEAR_UNDER_DECKS: [(u64, usize); 2] = [(PACK3, 489), (TOWN_19E3A35, 511)];
 
 /// A deck's top is never felt from below: over each deck's plan (every 0.5 m along, every
 /// 0.5 m across between the parapets), from the model's level there (the road or ground
@@ -2265,7 +2304,7 @@ fn a_deck_is_never_felt_from_below() {
     );
     assert!(n > 1_000, "{n}");
     assert!(roads > 0, "no point under a deck on a road");
-    assert!(near <= NEAR_UNDER_DECKS, "{near} left out");
+    assert!(near <= recorded(&NEAR_UNDER_DECKS), "{near} left out");
 }
 
 /// Every rail deck segment's top is in the set of every chunk it reaches, drawn from one
@@ -2306,6 +2345,47 @@ fn every_deck_in_every_chunk_it_reaches() {
     }
     assert_eq!(own, n, "deck triangles drawn from some chunk against made");
     println!("{n} deck triangles of {} decks", sets.deck_records().len());
+    // (and the fills behind their ends: the top's two triangles and two for each side
+    // that has one, drawn from the chunk of the top's first corner)
+    let own_ends: usize = sets
+        .keys()
+        .iter()
+        .map(|&k| {
+            t.ground_chunk(k)
+                .expect("chunk")
+                .tris()
+                .iter()
+                .filter(|g| g.own && matches!(g.part, Part::DeckEnd { .. }))
+                .count()
+        })
+        .sum();
+    let (mut m, mut sides) = (0usize, 0usize);
+    for di in 0..sets.deck_records().len() {
+        for end in 0..2 {
+            buf.clear();
+            sets.deck_end_tris(t, di, end, &mut buf);
+            assert!(buf.len() >= 2, "deck {di} end {end}: no fill");
+            sides += (buf.len() - 2) / 2;
+            let start = key_of(buf[0].0[0][0], buf[0].0[0][2]);
+            for (p, part) in &buf {
+                m += 1;
+                assert!(matches!(part, Part::DeckEnd { .. }));
+                assert!(per[&start].contains(&bits(p)));
+                for q in p {
+                    assert!(sets.marked(q[0], q[2]), "a fill's corner unmarked at {q:?}");
+                    assert!(per[&key_of(q[0], q[2])].contains(&bits(p)));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        own_ends, m,
+        "fill triangles drawn from some chunk against made"
+    );
+    println!(
+        "{m} triangles of the fills behind {} decks' ends ({sides} sides of the 3 per end)",
+        2 * sets.deck_records().len()
+    );
 }
 
 /// No track runs on a concrete viaduct (`scenery::VIADUCT`: the road viaducts, whose deck
@@ -2350,13 +2430,18 @@ fn no_track_on_a_viaduct() {
 /// every 5 cm each side of the deck's line, the deck's top at the end less the level felt
 /// 1 cm and 5 cm past it (asked at the deck's top + 5 cm). The ends are as drawn: a skewed
 /// deck's along its abutments. Recorded apart: the decks whose line is the track's (both
-/// ends on a track point), and the street decks whose line lies off the track. And on the
-/// skewed decks, the gap in the bank's side at the acute corner: how far along the track
-/// from the deck's drawn end at the shoulders' foot the bank's side starts. An open limit
-/// (docs/design.md): past the end the bed's shoulder goes on, lower than the deck's top,
-/// and beyond the shoulders' foot the bank's side falls to the ground (a vertical face, as
-/// along the whole embankment), so a wheel that leaves the deck's end there falls to the
-/// ground beside the embankment. Bands: the measured largest steps (`DECK_END_STEP`).
+/// ends on a track point), and the street decks whose line lies off the track. Then the
+/// same wheel rolled on, every 1 cm straight out to 1 m past the fill's back edge
+/// (`deck_fill_quad`): the largest fall within 2 cm on the fill and at or past its back
+/// edge (asked 5 cm over the level felt the centimetre before; a fall off a sleeper's or a
+/// rail's side, the bed's own 4 cm, not counted). And on the skewed decks the gap
+/// at the acute corner: how far along the track from the deck's drawn end, just outside the
+/// shoulders' foot, the set's ground starts (the bank's side or the fill). Since the fills
+/// (`deck_end_tris`) a wheel leaving a deck's end rolls onto the fill: over the shoulder it
+/// comes down onto the shoulder without a step; beyond the shoulders' foot it leaves the
+/// embankment over the fill's back edge or side, as it would leave the embankment's side
+/// anywhere (an open limit, docs/design.md). Bands: the measured largest (`DECK_END_STEP`,
+/// `DECK_END_ROLL`, `DECK_END_GAP`).
 #[test]
 fn the_step_off_a_decks_end() {
     let Some((scene, t)) = scene() else { return };
@@ -2371,6 +2456,9 @@ fn the_step_off_a_decks_end() {
     // (per kind of deck (the track's line, off it) and band (over the shoulder, beyond
     // it): step, place, deck)
     let mut worst = [[(0.0f64, [0.0; 2], 0usize); 2]; 2];
+    // (rolled on: per kind, band and where (on the fill, at or past its back edge): fall,
+    // place, deck)
+    let mut roll = [[[(0.0f64, [0.0; 2], 0usize); 2]; 2]; 2];
     let mut gap = (0.0f64, [0.0; 2], 0usize);
     let (mut n, mut skewed, mut off_axis) = (0usize, 0usize, 0usize);
     for (di, sc) in decks.iter().enumerate() {
@@ -2384,6 +2472,7 @@ fn the_step_off_a_decks_end() {
         let inn = sc.half - PARAPET - 0.01;
         for end in [0usize, 1] {
             let lam = end as f64;
+            let (fill, fo) = deck_fill_quad(sc, end).expect("a deck end's fill");
             // (outwards along the line at the end, at offset s)
             let out = |s: f64| {
                 let (u0, u1) = df.ends_at(s);
@@ -2400,10 +2489,38 @@ fn the_step_off_a_decks_end() {
                 for sd in [-1.0, 1.0] {
                     let (q, y) = df.edge(sd * s, lam);
                     let o = out(sd * s);
-                    let felt = |d: f64| t.level_height(q[0] + d * o[0], q[1] + d * o[1], y + 0.05);
-                    let step = (y - felt(0.01)).max(y - felt(0.05));
+                    let at = |d: f64| [q[0] + d * o[0], q[1] + d * o[1]];
+                    let felt = |d: f64, y: f64| {
+                        let p = at(d);
+                        t.level_height(p[0], p[1], y + 0.05)
+                    };
+                    let step = (y - felt(0.01, y)).max(y - felt(0.05, y));
                     if step > worst[kind][band].0 {
                         worst[kind][band] = (step, q, di);
+                    }
+                    // (to the fill's back edge along o: it is square to the fill's own
+                    // outward direction, through its back corners)
+                    let back = ((fill[3][0] - q[0]) * fo[0] + (fill[3][2] - q[1]) * fo[1])
+                        / (o[0] * fo[0] + o[1] * fo[1]);
+                    // (the level felt the two centimetres before, and whether a wheel there
+                    // was on a sleeper or a rail: its side's fall is the bed's, not counted)
+                    let (mut hist, mut k) = ([(y, false); 2], 1usize);
+                    while (k as f64) * 0.01 <= back + 1.0 {
+                        let d = k as f64 * 0.01;
+                        let h = felt(d, hist[1].0);
+                        let p = at(d);
+                        let on_bed = t.set_top(p[0], p[1], h + 1e-6).is_some_and(|g| {
+                            g.0 >= h - 1e-9 && matches!(g.1, Part::Sleeper | Part::Rail)
+                        });
+                        // (over 2 cm: a face's ramp is 1 cm wide, and a sample may fall on it)
+                        let w = (d > back - 0.005) as usize;
+                        for (hp, bed) in hist {
+                            if !bed && hp - h > roll[kind][band][w].0 {
+                                roll[kind][band][w] = (hp - h, p, di);
+                            }
+                        }
+                        hist = [hist[1], (h, on_bed)];
+                        k += 1;
                     }
                     n += 1;
                 }
@@ -2411,14 +2528,14 @@ fn the_step_off_a_decks_end() {
             }
             if skew && axis {
                 for sd in [-1.0, 1.0] {
-                    // (just outside the shoulders' foot: on the bank's side where it is)
+                    // (just outside the shoulders' foot: on the bank's side or the fill)
                     let (q, y) = df.edge(sd * (SHOULDER_HALF + 0.002), lam);
                     let o = out(sd * SHOULDER_HALF);
                     let from = (0..=1000)
                         .map(|k| k as f64 * 0.01)
                         .find(|&d| {
                             t.set_top(q[0] + d * o[0], q[1] + d * o[1], y)
-                                .is_some_and(|g| g.1 == Part::Bank)
+                                .is_some_and(|g| matches!(g.1, Part::Bank | Part::DeckEnd { .. }))
                         })
                         .unwrap_or(f64::INFINITY);
                     if from > gap.0 {
@@ -2441,9 +2558,23 @@ fn the_step_off_a_decks_end() {
             worst[kind][1].1[1],
             2.0 * half(worst[kind][1].2),
         );
+        for (band, bname) in [(0, "over the shoulder"), (1, "beyond the shoulders")] {
+            let r = &roll[kind][band];
+            println!(
+                "  rolled on {bname}: the largest fall within 2 cm on the fill {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide), at or past its back edge {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide)",
+                r[0].0,
+                r[0].1[0],
+                r[0].1[1],
+                2.0 * half(r[0].2),
+                r[1].0,
+                r[1].1[0],
+                r[1].1[1],
+                2.0 * half(r[1].2),
+            );
+        }
     }
     println!(
-        "{n} points at {} decks' ends ({skewed} skewed, {off_axis} off the track's line); on a skewed deck the bank's side starts at most {:.2} m past the deck's drawn end at the shoulders' foot, at ({:.1}, {:.1})",
+        "{n} points at {} decks' ends ({skewed} skewed, {off_axis} off the track's line); on a skewed deck the set's ground starts at most {:.2} m past the deck's drawn end just outside the shoulders' foot, at ({:.1}, {:.1})",
         decks.len(),
         gap.0,
         gap.1[0],
@@ -2457,21 +2588,213 @@ fn the_step_off_a_decks_end() {
                 "{kind} {band}: {:?}",
                 worst[kind][band]
             );
+            for w in 0..2 {
+                assert!(
+                    roll[kind][band][w].0 <= DECK_END_ROLL[kind][band][w],
+                    "rolled on {kind} {band} {w}: {:?}",
+                    roll[kind][band][w]
+                );
+            }
         }
     }
     assert!(gap.0 <= DECK_END_GAP, "{gap:?}");
 }
 
 /// The largest steps `the_step_off_a_decks_end` records off a deck's end [m] (regression
-/// bands over the measured, tusa-cefalu of scene pack 3): on the decks on the track's line
-/// 0.301 m over the shoulder (its foot, 0.30 m under the formation, at (-6929.5, -234.6))
-/// and 4.627 m beyond it (the ground beside the embankment at (-12628.0, -1244.5)); on the
-/// street decks off it 3.781 m (3.830 m on pack 2, at the same point) over the shoulder's
-/// band of the deck's line (at (10109.8, 1365.4), 1.2 m off the track: beyond the track's
-/// own shoulders) and 0.030 m beyond it (the 13 m deck of two tracks).
-/// The longest gap in the bank's side at a skewed deck's end, 2.97 m at (-6953.7, -248.4).
-const DECK_END_STEP: [[f64; 2]; 2] = [[0.31, 4.65], [3.80, 0.05]];
-const DECK_END_GAP: f64 = 3.0;
+/// bands over the measured, tusa-cefalu of scene pack 3). With the fills behind the ends
+/// (`deck_end_tris`): 0.008 m on the decks on the track's line, over the shoulder and
+/// beyond it (at (-6929.5, -234.6), the fill's own fall over 5 cm on the skewed deck's
+/// acute side), 0.007 m on the street decks; band 1 cm. Before the fills (the old bands
+/// 0.31, 4.65, 3.80 and 0.05 m): on the decks on the track's line 0.301 m over the shoulder
+/// (its foot, 0.30 m under the formation, at (-6929.5, -234.6)) and 4.627 m beyond it (the
+/// ground beside the embankment at (-12628.0, -1244.5)); on the street decks off it 3.781 m
+/// (3.830 m on pack 2, at the same point) over the shoulder's band of the deck's line (at
+/// (10109.8, 1365.4), 1.2 m off the track: beyond the track's own shoulders) and 0.030 m
+/// beyond it (the 13 m deck of two tracks).
+const DECK_END_STEP: [[f64; 2]; 2] = [[0.01, 0.01], [0.01, 0.01]];
+/// The largest falls within 2 cm rolling on past the end (`the_step_off_a_decks_end`; per
+/// kind of deck, band across, on the fill and at or past its back edge) [m], measured: on
+/// the decks on the track's line 0.006 m on the fill and over the shoulder at its back edge
+/// (a wheel comes down onto the shoulder: no step), and beyond the shoulders' foot 2.366 m
+/// off the fill's back edge (at (10026.4, 1275.8): the 4 cm of a 6 m deck beyond the
+/// embankment's foot, where a wheel leaves the embankment); on the street decks 0.003 m on
+/// the fill and 2.862 m off its back edge in the deck line's band over the shoulder (at
+/// (10112.5, 1368.3): the line lies off the track, so that band is beyond the track's own
+/// shoulders), nothing beyond. Bands 1 cm over the small ones, 4 cm over the drops.
+const DECK_END_ROLL: [[[f64; 2]; 2]; 2] =
+    [[[0.01, 0.01], [0.01, 2.41]], [[0.01, 2.91], [0.01, 0.01]]];
+/// The longest gap at a skewed deck's acute corner, just outside the shoulders' foot,
+/// before the set's ground starts: 0.01 m measured (the first sample past the drawn end;
+/// the fill starts at the end), band 2 cm. Before the fills 2.97 m at (-6953.7, -248.4),
+/// where the bank's side started (the old band 3.0 m).
+const DECK_END_GAP: f64 = 0.02;
+
+/// How far from a tunnel portal's face every fill behind a deck's end stays [m] (stated
+/// here: a fill nearer would run into the headwall's foot, `railway::portal_solids`,
+/// 0.5 m in front of it and `half + 3` m either side, and would need a cut of its own;
+/// measured on tusa-cefalu of scene pack 3: 64 m, from a street deck's end).
+const FILL_PORTAL_CLEAR: f64 = 30.0;
+
+/// No fill behind a deck's end (`deck_fill_quad`, its outline grown by its sides' `FACE`)
+/// lies on anything it would have to be cut at, so none is: sampled every 0.1 m, no point
+/// on a road's asphalt (`kerb_on_asphalt`, the kerbs' rule, at the fill's level), in a
+/// level crossing's box or on its road within the level margin, on another deck's plan
+/// (`on_rail_deck`, its 1 m margin), in a kerb's or a platform's outline (`kerb_hull`,
+/// `slab_hull`); no tunnel portal's face within `FILL_PORTAL_CLEAR`. Printed: the nearest
+/// of each.
+#[test]
+fn no_deck_fill_on_a_road_or_a_structure() {
+    let Some((scene, t)) = scene() else { return };
+    let sets = t.ground_sets();
+    let decks = sets.deck_records();
+    let plans = sets.decks();
+    let inside = |h: &[[f64; 2]], q: [f64; 2]| {
+        h.len() >= 3
+            && (0..h.len()).all(|k| {
+                let (a, b) = (h[k], h[(k + 1) % h.len()]);
+                (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= -1e-9
+            })
+    };
+    // (every kerb's and platform's segment outline, with its plan box)
+    let mut hulls: Vec<(Vec<[f64; 2]>, [f64; 4])> = Vec::new();
+    let mut add = |h: Vec<[f64; 2]>| {
+        let b = h.iter().fold(
+            [
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |b, q| {
+                [
+                    b[0].min(q[0]),
+                    b[1].max(q[0]),
+                    b[2].min(q[1]),
+                    b[3].max(q[1]),
+                ]
+            },
+        );
+        hulls.push((h, b));
+    };
+    for w in sets.kerbs() {
+        for i in 0..w.pts.len() - 1 {
+            add(kerb_hull(w, i));
+        }
+    }
+    for p in sets.platforms() {
+        let nrm = |k: usize| p.normal(k);
+        let l = p.slab(&nrm);
+        for i in 0..p.points().0.len() - 1 {
+            add(m7_scene::ground::slab_hull(&l, i));
+        }
+    }
+    let portals: Vec<[f64; 3]> = scene
+        .scenery
+        .iter()
+        .filter(|s| s.kind == m7_scene::format::scenery::PORTAL && !s.pts.is_empty())
+        .map(|s| s.pts[0])
+        .collect();
+    let (mut n, mut hit) = (0usize, Vec::new());
+    let (mut near_portal, mut near_xing) = (f64::INFINITY, f64::INFINITY);
+    for (di, sc) in decks.iter().enumerate() {
+        let others: Vec<_> = plans
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != di)
+            .map(|(_, d)| d.clone())
+            .collect();
+        for end in 0..2 {
+            let (q, o) = deck_fill_quad(sc, end).expect("a deck end's fill");
+            // (grown by the sides' and the back's ramps: along the end edge outwards, and
+            // `o` at the back)
+            let c = [q[0][0] - q[1][0], q[0][2] - q[1][2]];
+            let cl = c[0].hypot(c[1]);
+            let g = 1.01 * FACE;
+            let along = |v: [f64; 3], k: f64, b: f64| {
+                [
+                    v[0] + k * c[0] / cl * g + b * o[0] * g,
+                    v[1],
+                    v[2] + k * c[1] / cl * g + b * o[1] * g,
+                ]
+            };
+            let corners = [
+                along(q[0], 1.0, 0.0),
+                along(q[1], -1.0, 0.0),
+                along(q[2], -1.0, 1.0),
+                along(q[3], 1.0, 1.0),
+            ];
+            let e = q[0];
+            for p in &portals {
+                near_portal = near_portal.min((p[0] - e[0]).hypot(p[2] - e[2]));
+            }
+            let len = (corners[0][0] - corners[3][0])
+                .hypot(corners[0][2] - corners[3][2])
+                .max((corners[1][0] - corners[2][0]).hypot(corners[1][2] - corners[2][2]));
+            let (mu, mv) = ((len / 0.1).ceil() as usize, (cl / 0.1).ceil() as usize);
+            for i in 0..=mu {
+                for j in 0..=mv {
+                    let (u, v) = (i as f64 / mu as f64, j as f64 / mv as f64);
+                    let lerp = |a: [f64; 3], b: [f64; 3], f: f64| {
+                        [0, 1, 2].map(|r| a[r] + f * (b[r] - a[r]))
+                    };
+                    let p = lerp(
+                        lerp(corners[0], corners[1], v),
+                        lerp(corners[3], corners[2], v),
+                        u,
+                    );
+                    let xy = [p[0], p[2]];
+                    n += 1;
+                    let mut what = Vec::new();
+                    if kerb_on_asphalt(t, p[0], p[2], p[1], 0.0) {
+                        what.push("asphalt");
+                    }
+                    if t.crossing_road(p[0], p[2], p[1], 0.0)
+                        .is_some_and(|r| (r - p[1]).abs() <= 0.6)
+                    {
+                        what.push("crossing road");
+                    }
+                    for x in t.crossings() {
+                        near_xing = near_xing.min((p[0] - x.centre[0]).hypot(p[2] - x.centre[1]));
+                        if p[0] >= x.bb[0] && p[0] <= x.bb[1] && p[2] >= x.bb[2] && p[2] <= x.bb[3]
+                        {
+                            what.push("crossing box");
+                        }
+                    }
+                    if m7_scene::ground::on_rail_deck(&others, p[0], p[2]) {
+                        what.push("another deck");
+                    }
+                    if hulls.iter().any(|(h, b)| {
+                        xy[0] >= b[0]
+                            && xy[0] <= b[1]
+                            && xy[1] >= b[2]
+                            && xy[1] <= b[3]
+                            && inside(h, xy)
+                    }) {
+                        what.push("kerb or platform");
+                    }
+                    if !what.is_empty() {
+                        hit.push((di, end, xy, what));
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{n} points on the fills behind {} decks' ends: {} on something; the nearest tunnel portal {near_portal:.1} m from a fill's corner, the nearest level crossing's centre {near_xing:.1} m",
+        decks.len() * 2,
+        hit.len()
+    );
+    assert!(n > 10_000, "{n}");
+    assert!(
+        hit.is_empty(),
+        "fills on something: {:?}",
+        &hit[..hit.len().min(10)]
+    );
+    assert!(
+        near_portal > FILL_PORTAL_CLEAR,
+        "a tunnel portal {near_portal:.1} m from a deck's end"
+    );
+}
 
 /// No platform lies on a road: at every platform triangle of the set (its corners and its
 /// points every 0.25 m or closer) no road's asphalt (`kerb_on_asphalt`, at the road
@@ -2855,7 +3178,10 @@ fn every_fill_triangle_in_every_chunk_it_reaches() {
 /// so it would only check this code against itself. The way to recompute it (a throwaway
 /// test run in a checkout of d330a8c) is in `docs/developing.md`, "The earth's hash". The
 /// same walk there gives scene pack 3's busa 851 771 triangles, 386 616 of walls' tops,
-/// hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu).
+/// hash 317116a313aabed5 (not asserted: these tests read tusa-cefalu). On any other bake
+/// (the town bake: 716 640 triangles, 302 058 of walls' tops, hash 79727b49c12b83ee, a
+/// longest edge of 8.779 m) only the first check is made: main's code at d330a8c reads
+/// format v8 and cannot walk it, and a figure of this code would check it against itself.
 const FILL_ON_MAIN: (usize, usize, u64) = (118_699, 49_748, 0xfdca_04c0_0b77_b267);
 
 /// The longest plan edge of those triangles [m] (tusa-cefalu of scene pack 3: 8.78 m,
@@ -2931,21 +3257,25 @@ fn the_earths_triangles_are_mains() {
         "the set's earth triangles against main's walk"
     );
     println!("{n} fill triangles, {tops} of walls' tops, hash {h:016x}; longest plan edge {longest:.4} m; the same bits, parts and order as main's walk made here");
-    assert_eq!(
-        (n, tops),
-        (FILL_ON_MAIN.0, FILL_ON_MAIN.1),
-        "the earth's triangle counts against main's"
-    );
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    assert_eq!(
-        h, FILL_ON_MAIN.2,
-        "the earth's hash against main's (a macOS arm64 build)"
-    );
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    println!(
-        "the hash check against main's ({:016x}) skipped: it is of a macOS arm64 build",
-        FILL_ON_MAIN.2
-    );
+    if bake() == PACK3 {
+        assert_eq!(
+            (n, tops),
+            (FILL_ON_MAIN.0, FILL_ON_MAIN.1),
+            "the earth's triangle counts against main's"
+        );
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        assert_eq!(
+            h, FILL_ON_MAIN.2,
+            "the earth's hash against main's (a macOS arm64 build)"
+        );
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        println!(
+            "the hash check against main's ({:016x}) skipped: it is of a macOS arm64 build",
+            FILL_ON_MAIN.2
+        );
+    } else {
+        println!("not scene pack 3: the counts and hash of main's code are not checked");
+    }
     assert!(
         longest >= FILL_LONGEST_EDGE.0 - 0.01 && longest <= FILL_LONGEST_EDGE.1,
         "the longest plan edge {longest:.4} m, measured {}",
@@ -3012,9 +3342,14 @@ fn top_never_gives_the_earth() {
 /// A narrow village street between walls: the coarse map still turns away the points on
 /// every street's carriageway (every sample, every 0.25 m across its asphalt) but where a part of
 /// the set may lie in their 1 m cell, and none of them feels the earth behind a wall (the
-/// strip stops short of a road's formation). With the earth in the set 2 287 of 140 423 pass
-/// the map on tusa-cefalu of scene pack 3 (1.6 %; 2 308 on pack 2; f5fe431, before the
-/// earth joined the set, 1 247 on pack 2): a regression band of 2 300.
+/// strip stops short of a road's formation, as `backfill::Paving::at` reads it: earth more
+/// than 3 m under a bridge deck the street crosses on is under the bridge, not on its
+/// asphalt). With the earth in the set 2 287 of 140 423 pass the map on tusa-cefalu of
+/// scene pack 3 (1.63 %; 2 308 on pack 2; f5fe431, before the earth joined the set, 1 247
+/// on pack 2), 3 987 of 532 362 on the town bake (0.75 %: its old town's streets, many
+/// and between walls, but mostly clear of the set): regression bands of 2 300 and 4 000. On the town bake 4 points lie over the earth of a retaining wall's strip under
+/// Via Giovanni Meli's bridge (-9112.3, -1704.2): the strip at 23.2-23.4 m, the deck at
+/// 26.97 m.
 #[test]
 fn a_street_between_walls_passes_the_map_rarely() {
     let Some((_, t)) = scene() else { return };
@@ -3028,7 +3363,11 @@ fn a_street_between_walls_passes_the_map_rarely() {
                 n += 1;
                 if g.marked(p[0], p[1]) {
                     pass += 1;
-                    if g.fill_at(t, p[0], p[1]).is_some() {
+                    // (`Paving::at`'s rule: a deck counts within 3 m of the earth)
+                    if g
+                        .fill_at(t, p[0], p[1])
+                        .is_some_and(|f| t.level_at(p[0], p[1]).is_none_or(|l| f > l - 3.0))
+                    {
                         earth.push((ri, p));
                     }
                 }
@@ -3041,7 +3380,10 @@ fn a_street_between_walls_passes_the_map_rarely() {
         earth.len()
     );
     assert!(n > 100_000, "{n}");
-    assert!(pass <= 2300, "{pass} of {n} pass the coarse map");
+    assert!(
+        pass <= recorded(&[(PACK3, 2300), (TOWN_19E3A35, 4000)]),
+        "{pass} of {n} pass the coarse map"
+    );
     assert!(
         earth.is_empty(),
         "the earth behind a wall on a street's asphalt: {:?}",

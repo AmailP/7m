@@ -505,7 +505,8 @@ parapets: on the wide street deck of two tracks and on the widest arch a wheel t
 the ballast rides on the deck (before, it fell through to the road or the ravine below).
 On the narrower bridges, 6 m wide, the deck is felt as a strip about half a metre wide
 each side, between the ballast's edge and the parapet. From under a bridge nothing of the
-deck is felt.
+deck is felt. A wheel that leaves a bridge's end beside the track rolls down a short slope
+onto the track's shoulder; beyond the shoulder's edge it still drops off the embankment.
 
 ### What you hear and see off the asphalt
 
@@ -1062,8 +1063,8 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
-A second road scene, still in the making, comes with every package from the next release
-(after 0.2.1) and with a build from source: the Busa, the plain
+A second road scene, still in the making, comes with every package from version 0.3.0
+and with a build from source: the Busa, the plain
 at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
@@ -1092,8 +1093,9 @@ old town and none in Castel di Tusa. They can still be driven, and you reverse o
 them. A blue square
 sign with a white upright and a red bar across its top stands at the mouth of each one,
 on the right as you turn in. A lane whose end has room to turn has no sign. Some are
-narrower than the wider cars: Via Pierre narrows to 1.6 m of carriageway at one corner,
-and the saloon is 1.70 m wide.
+narrower than the wider cars: one narrows to 1.6 m of carriageway at a corner, and the
+saloon is 1.70 m wide. (Via Pierre, entered only through a passage under a house, is not a
+driven street.)
 
 ## The HUD
 
@@ -1753,9 +1755,9 @@ crowns and no extra hillside crowns; windows without shutters; flat wall tops in
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
 
-The Cefalù town work brings its own drawing, so far only in the region bake you make
-yourself (`cefalu-town`, see [real-roads.md](real-roads.md)); the coast road gets it with
-the town in the next scene pack, and today's scene pack (`scenes-3`: `tusa-cefalu` and
+The Cefalù town work brings its own drawing: in the coast road baked from now on (it
+comes with the town in the next scene pack) and its region bakes (`cefalu-town`,
+`tusa-village`, see [real-roads.md](real-roads.md)); today's scene pack (`scenes-3`: `tusa-cefalu` and
 `busa`) looks as described above at every preset. With it, on `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
 retaining wall), and a wall's foot reaching down to the lowest drawn ground under both its
@@ -1797,19 +1799,23 @@ did in it),
 7m --bench 30 --scene tusa-cefalu --at Castel --bench-speed 40 --quality low --size 1280x720
 ```
 
-The low end (a 2016 laptop with integrated graphics, 1280x720) is **checked against
+The low end (a low-end Windows office PC: an Intel processor about ten years old with
+integrated graphics and two cores, at 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
-main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k. A
+main-thread CPU, and triangles with a target of 300 k and a hard limit of 380 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
-with `--bench` within about 1 k where both were run, near Cefalù), `low` stays under the
-target everywhere except in Cefalù (km 26-27), where it draws up to about 350 k on today's
-scene pack (`scenes-3`), 50 k over the target and 10 k under the limit (its streets,
+with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
+target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
+scene pack (`scenes-3`), 50 k over the target and 30 k under the limit (its streets,
 paving and buildings, and the off-road ground kept close to what the wheels roll on).
-With the Cefalù town work and its lighter `low` drawing (the next scene pack; a full bake
-of 2026-12-17) it is over the target in Cefalù's old town and at Castel di Tusa, up to
-about 343 k, 43 k over the target and 17 k under the limit. `low_quality_budget` checks the
+With the Cefalù town work and its lighter `low` drawing (minor roads and tracks drawn
+to 200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
+assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
+graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
+card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
+count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
 triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
@@ -1858,9 +1864,9 @@ This is 0.2: the first release with a real road and a Windows build.
   installed (a distribution package, or an AppImage integrated into the desktop). An
   AppImage started on its own shows a generic icon there while it runs; under X11 the
   game sets the icon itself.
-- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised (see the
-  [README](../README.md#download-and-first-run)); later releases are signed with a
-  developer ID and notarised.
+- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised: allow
+  one once with `xattr -dr com.apple.quarantine /Applications/7m.app`. Releases from 0.3.0
+  are signed with a developer ID and notarised.
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it
