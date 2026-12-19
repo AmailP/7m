@@ -152,6 +152,8 @@ mod wheel;
 mod world;
 mod world_bake;
 mod world_fetch;
+mod world_store;
+mod world_view;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
@@ -670,6 +672,7 @@ fn run(args: Vec<String>) {
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
     .add_plugins(stream::StreamPlugin)
+    .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
         origin::rebase.in_set(Stage::Physics).after(step_physics),

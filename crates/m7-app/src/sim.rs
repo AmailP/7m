@@ -54,6 +54,11 @@ pub struct Sim {
     /// Which world this is, and the road scene's data when it is one.
     pub scene: SceneId,
     pub road: Option<Arc<RoadScene>>,
+    /// The world scene's baked objects when it is the scene (`world_store`; `road` is then
+    /// None).
+    pub world: Option<Arc<crate::world_store::World>>,
+    /// The world scene: the simulation is holding, the ground round the car not read yet.
+    pub world_hold: bool,
     /// This run's chosen start (`--at`) and the scene it was chosen in (`set_start`): in
     /// that scene `reset_to_start` puts the car there instead of the scene's own start, so
     /// the restart key keeps it.
@@ -132,6 +137,8 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|s| s.0)
             .collect()),
+        // (`--at X,Z` only, for now)
+        SceneId::World => Ok(Vec::new()),
         _ => crate::scene::place_names(id).map(|names| {
             let mut v = crate::road_course::start_names(id.key());
             v.extend(names);
@@ -160,6 +167,8 @@ impl Sim {
             terrain,
             scene: SceneId::Lot,
             road: None,
+            world: None,
+            world_hold: false,
             scene_gen: 0,
             cones_out,
             cones,
@@ -221,12 +230,21 @@ impl Sim {
                 self.layout = Layout::parking_lot();
                 self.terrain = Arc::new(self.layout.terrain());
                 self.road = None;
+                self.world = None;
             }
             SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::Busa => {
                 let road = crate::scene::road(id)?;
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
                 self.road = Some(road);
+                self.world = None;
+            }
+            SceneId::World => {
+                let w = crate::world_store::world()?;
+                self.layout = w.layout();
+                self.terrain = w.terrain.clone();
+                self.road = None;
+                self.world = Some(w);
             }
         }
         self.scene = id;
@@ -312,6 +330,13 @@ impl Sim {
             self.car.set_transfer(on);
         }
         self.car.transfer_engaged()
+    }
+
+    /// Whether the scene is the parking lot (with its places: the training area, the Scrub
+    /// Loop, the Test Yard). Not the same as having no road scene: the world scene has none
+    /// either.
+    pub fn in_lot(&self) -> bool {
+        self.scene == SceneId::Lot
     }
 
     /// Back to the start: this run's chosen start when there is one for this scene
@@ -597,7 +622,7 @@ impl Sim {
         // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
         // high enough that no wheel starts below a slope or a hump (the highest ground in
         // a square of 2.6 m half side, past the cars' half wheelbase and half track).
-        let lift = if self.road.is_some() {
+        let lift = if self.road.is_some() || self.world.is_some() {
             0.12
         } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
             let h0 = area.height(p[0], p[1]);
@@ -962,6 +987,21 @@ impl Sim {
 
     pub fn advance(&mut self, dt: f64, raw: &RawInput) -> u32 {
         self.stats.frame_peak = 0.0;
+        // The world scene: its tiles come and go round the car; the simulation holds while
+        // the ground round the car is not read yet (time stops; nothing is lost).
+        if let Some(w) = self.world.clone() {
+            let p = self.car.cg_position();
+            w.pump([p.x, p.z], &mut self.layout);
+            let ready = w.ready_near([p.x, p.z]);
+            if ready != !self.world_hold {
+                bevy::log::info!("world: {}", if ready { "the ground is there, driving on" } else { "holding: the ground round the car is not read yet" });
+            }
+            self.world_hold = !ready;
+            if !ready {
+                self.accumulator = 0.0;
+                return 0;
+            }
+        }
         self.accumulator += dt.min(MAX_CATCH_UP);
         let mut n = 0;
         while self.accumulator >= DT {

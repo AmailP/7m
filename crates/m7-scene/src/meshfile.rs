@@ -13,9 +13,22 @@
 //!         1 / 32767), colours (3 x 4 x u8 a triangle, sRGB, alpha last), ranges
 //!         (u32 first triangle, u32 count, u64 the cell's id: the patches of a mid or far
 //!         object)
+//! u32 grids, u64 deflated length, then deflated (version 2):
+//!         per grid f64 ax, az, res, u8 n, u32 triangles, u32 skirts; then every grid's
+//!         (n + 1)^2 heights (f32), every triangle's number (u16), every triangle's colour
+//!         (4 x u8), every skirt's segment (u16), every skirt's depth (f32)
+//! u32 calls, u64 deflated length, then deflated (version 2):
+//!         per call u8 group, u8 kind, u8 words; then every call's words (u32)
 //! u32 children, u64 each: their checksums row by row (0: no such child; mid and far)
 //! u64 FNV-1a 64 of everything before it
 //! ```
+//!
+//! Grids and calls (version 2) are records of what the game draws with its own functions
+//! (`m7-app`'s `road_view::GridPiece`, `road_view::Call`): a terrain piece's grid
+//! triangles (its corner, resolution, vertex heights, and per triangle drawn its number
+//! and colour), and drawing calls that make many triangles from a few numbers (trees,
+//! shrubs, masonry). Drawn, they are the triangles the bake would have stored, the same
+//! bits; stored so, the Busa's chunks are a fraction of the size. Grids are in draw group 0.
 //!
 //! Triangles are lists (no shared vertices): the flat-shaded picture has a normal per face.
 //! Positions are `f32`, relative to the reference point as the game draws them; normals and
@@ -26,7 +39,7 @@ use crate::format::fnv1a;
 use crate::s2cell::Cell;
 
 pub const MAGIC: &[u8; 8] = b"M7MESH\0\0";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// What an object is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,12 +85,38 @@ impl Part {
     }
 }
 
+/// A terrain piece's grid triangles (see the module text): its corner (world), the grid's
+/// cell [m] and cells a side, the (n + 1)^2 vertex heights row by row, per triangle drawn
+/// its number and colour (sRGB), and per skirt quad along its edges its segment and depth.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GridRec {
+    pub ax: f64,
+    pub az: f64,
+    pub res: f64,
+    pub n: u8,
+    pub hs: Vec<f32>,
+    pub tris: Vec<(u16, [u8; 4])>,
+    pub skirts: Vec<(u16, f32)>,
+}
+
+/// A drawing call: its draw group, its kind and its arguments as 32-bit words (the game's
+/// `road_view::Call`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CallRec {
+    pub group: u8,
+    pub kind: u8,
+    pub words: Vec<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeshObject {
     pub cell: Cell,
     pub kind: Kind,
     pub reference: [f64; 3],
     pub parts: Vec<Part>,
+    /// Records drawn by the game (version 2): positions in them are world positions.
+    pub grids: Vec<GridRec>,
+    pub calls: Vec<CallRec>,
     /// Its children's checksums, row by row (0: no such child): a mid object's tiles, a
     /// far object's mids. Empty for a chunk.
     pub kids: Vec<u64>,
@@ -138,6 +177,61 @@ impl MeshObject {
             b.extend_from_slice(&(z.len() as u64).to_le_bytes());
             b.extend_from_slice(&z);
         }
+        // Grids: headers, then the columns.
+        let mut g = Vec::new();
+        for r in &self.grids {
+            assert_eq!(r.hs.len(), (r.n as usize + 1) * (r.n as usize + 1), "a grid's heights");
+            for v in [r.ax, r.az, r.res] {
+                g.extend_from_slice(&v.to_le_bytes());
+            }
+            g.push(r.n);
+            g.extend_from_slice(&(r.tris.len() as u32).to_le_bytes());
+            g.extend_from_slice(&(r.skirts.len() as u32).to_le_bytes());
+        }
+        for r in &self.grids {
+            for h in &r.hs {
+                g.extend_from_slice(&h.to_le_bytes());
+            }
+        }
+        for r in &self.grids {
+            for t in &r.tris {
+                g.extend_from_slice(&t.0.to_le_bytes());
+            }
+        }
+        for r in &self.grids {
+            for t in &r.tris {
+                g.extend_from_slice(&t.1);
+            }
+        }
+        for r in &self.grids {
+            for k in &r.skirts {
+                g.extend_from_slice(&k.0.to_le_bytes());
+            }
+        }
+        for r in &self.grids {
+            for k in &r.skirts {
+                g.extend_from_slice(&k.1.to_le_bytes());
+            }
+        }
+        let z = miniz_oxide::deflate::compress_to_vec_zlib(&g, 6);
+        b.extend_from_slice(&(self.grids.len() as u32).to_le_bytes());
+        b.extend_from_slice(&(z.len() as u64).to_le_bytes());
+        b.extend_from_slice(&z);
+        // Calls: headers, then the words.
+        let mut c = Vec::new();
+        for r in &self.calls {
+            assert!(r.words.len() < 256, "a call's words");
+            c.extend_from_slice(&[r.group, r.kind, r.words.len() as u8]);
+        }
+        for r in &self.calls {
+            for w in &r.words {
+                c.extend_from_slice(&w.to_le_bytes());
+            }
+        }
+        let z = miniz_oxide::deflate::compress_to_vec_zlib(&c, 6);
+        b.extend_from_slice(&(self.calls.len() as u32).to_le_bytes());
+        b.extend_from_slice(&(z.len() as u64).to_le_bytes());
+        b.extend_from_slice(&z);
         b.extend_from_slice(&(self.kids.len() as u32).to_le_bytes());
         for k in &self.kids {
             b.extend_from_slice(&k.to_le_bytes());
@@ -203,6 +297,79 @@ impl MeshObject {
             let ranges = rb.chunks_exact(16).map(|c| (u32::from_le_bytes(c[0..4].try_into().unwrap()), u32::from_le_bytes(c[4..8].try_into().unwrap()), u64::from_le_bytes(c[8..16].try_into().unwrap()))).collect();
             parts.push(Part { group, pos, nor, col, ranges });
         }
+        let inflate = |z: &[u8]| miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(z, 1 << 30).map_err(|e| format!("picture object: {e:?}"));
+        // Grids.
+        let ng = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+        let zl = u64::from_le_bytes(take(8)?.try_into().unwrap()) as usize;
+        let g = inflate(take(zl)?)?;
+        let mut grids = Vec::with_capacity(ng);
+        {
+            let mut at = 0usize;
+            let mut rd = |n: usize| -> Result<&[u8], String> {
+                let s = g.get(at..at + n).ok_or("picture object: grids truncated")?;
+                at += n;
+                Ok(s)
+            };
+            let mut heads = Vec::with_capacity(ng);
+            for _ in 0..ng {
+                let f = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
+                let (ax, az, res) = (f(rd(8)?), f(rd(8)?), f(rd(8)?));
+                let n = rd(1)?[0];
+                let nt = u32::from_le_bytes(rd(4)?.try_into().unwrap()) as usize;
+                let ns = u32::from_le_bytes(rd(4)?.try_into().unwrap()) as usize;
+                heads.push((ax, az, res, n, nt, ns));
+            }
+            let mut hs: Vec<Vec<f32>> = Vec::with_capacity(ng);
+            for h in &heads {
+                let m = (h.3 as usize + 1) * (h.3 as usize + 1);
+                hs.push(rd(4 * m)?.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect());
+            }
+            let mut idx: Vec<Vec<u16>> = Vec::with_capacity(ng);
+            for h in &heads {
+                idx.push(rd(2 * h.4)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect());
+            }
+            let mut cols: Vec<Vec<[u8; 4]>> = Vec::with_capacity(ng);
+            for h in &heads {
+                cols.push(rd(4 * h.4)?.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect());
+            }
+            let mut segs: Vec<Vec<u16>> = Vec::with_capacity(ng);
+            for h in &heads {
+                segs.push(rd(2 * h.5)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect());
+            }
+            for (k, h) in heads.iter().enumerate() {
+                let depths: Vec<f32> = rd(4 * h.5)?.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+                grids.push(GridRec {
+                    ax: h.0,
+                    az: h.1,
+                    res: h.2,
+                    n: h.3,
+                    hs: std::mem::take(&mut hs[k]),
+                    tris: idx[k].iter().copied().zip(std::mem::take(&mut cols[k])).collect(),
+                    skirts: segs[k].iter().copied().zip(depths).collect(),
+                });
+            }
+            if at != g.len() {
+                return Err("picture object: grids' size is wrong".into());
+            }
+        }
+        // Calls.
+        let nc = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+        let zl = u64::from_le_bytes(take(8)?.try_into().unwrap()) as usize;
+        let c = inflate(take(zl)?)?;
+        let mut calls = Vec::with_capacity(nc);
+        {
+            let heads = c.get(..3 * nc).ok_or("picture object: calls truncated")?;
+            let mut at = 3 * nc;
+            for h in heads.chunks_exact(3) {
+                let n = h[2] as usize;
+                let w = c.get(at..at + 4 * n).ok_or("picture object: calls truncated")?;
+                at += 4 * n;
+                calls.push(CallRec { group: h[0], kind: h[1], words: w.chunks_exact(4).map(|q| u32::from_le_bytes(q.try_into().unwrap())).collect() });
+            }
+            if at != c.len() {
+                return Err("picture object: calls' size is wrong".into());
+            }
+        }
         let nk = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
         if nk > 1 << 16 {
             return Err("picture object: implausible child count".into());
@@ -211,7 +378,7 @@ impl MeshObject {
         if at != body.len() {
             return Err("picture object: trailing data".into());
         }
-        Ok(MeshObject { cell, kind, reference, parts, kids })
+        Ok(MeshObject { cell, kind, reference, parts, grids, calls, kids })
     }
 
     /// Its path under the format generation's folder:
@@ -235,6 +402,8 @@ mod tests {
                 Part { group: 0, pos: vec![[0.0, 1.0, 2.0], [3.5, -4.0, 5.25], [6.0, 7.0, 8.0]], nor: vec![quantise_normal([0.0, 1.0, 0.0])], col: vec![[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 128]], ranges: vec![] },
                 Part { group: 4, pos: vec![], nor: vec![], col: vec![], ranges: vec![(0, 0, 77)] },
             ],
+            grids: vec![GridRec { ax: 32.0, az: -64.0, res: 16.0, n: 2, hs: (0..9).map(|v| v as f32 * 0.5).collect(), tris: vec![(0, [1, 2, 3, 255]), (7, [9, 9, 9, 255])], skirts: vec![(1, 3.5), (5, 2.25)] }],
+            calls: vec![CallRec { group: 3, kind: 0, words: vec![1, 2, 3, 4, 5, 6] }, CallRec { group: 14, kind: 3, words: (0..26).collect() }],
             kids: vec![0, 5, 0x1234_5678_9abc_def0],
         };
         let b = o.to_bytes();
@@ -242,5 +411,9 @@ mod tests {
         assert!(MeshObject::from_bytes(&b[..b.len() - 1]).is_err());
         assert_eq!(o.path(&b), format!("15/{}.{:016x}.full.m7m", o.cell.token(), u64::from_le_bytes(b[b.len() - 8..].try_into().unwrap())));
         assert_eq!(quantise_normal([1.0, -1.0, 0.5]), [32767, -32767, 16384]);
+        // A colour stored in 1 / 255 and read back as a fraction comes back the same.
+        for v in 0..=255u8 {
+            assert_eq!(quantise_colour([v as f32 / 255.0; 4]), [v; 4]);
+        }
     }
 }

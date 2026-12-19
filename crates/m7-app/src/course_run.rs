@@ -634,6 +634,8 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
         runs.hud.push(HudEvent::Clear);
     }
     match &sim.road {
+        // (the world scene has no road scene and no courses yet)
+        None if !sim.in_lot() => {}
         None => runs.courses = courses::courses(sim.layout.lot_cones),
         Some(road) => match road_course::resolve(&road.scene, &road.terrain) {
             Ok(r) => {

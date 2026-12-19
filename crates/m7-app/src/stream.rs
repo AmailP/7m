@@ -473,7 +473,7 @@ impl Streamer {
 
     /// Nothing waiting: every chunk in range is built and shown with its far mesh.
     pub fn settled(&self) -> bool {
-        self.road.is_none() || (self.plan.settled() && self.far.is_some())
+        (self.road.is_none() || (self.plan.settled() && self.far.is_some())) && crate::world_view::settled()
     }
 }
 

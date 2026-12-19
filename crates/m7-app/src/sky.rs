@@ -130,12 +130,16 @@ fn spawn_atmosphere(
 
 /// The scene's place: the road scene's map origin, the lot's `LOT_PLACE`.
 pub fn follow_place(sim: Res<SimRes>, mut place: ResMut<Place>) {
-    let p = match &sim.0.road {
-        Some(road) => Place {
+    let p = match (&sim.0.road, &sim.0.world) {
+        (Some(road), _) => Place {
             lat: road.scene.origin_latlon[0],
             lon: road.scene.origin_latlon[1],
         },
-        None => Place::default(),
+        (None, Some(w)) => Place {
+            lat: w.directory.origin_latlon[0],
+            lon: w.directory.origin_latlon[1],
+        },
+        (None, None) => Place::default(),
     };
     if *place != p {
         *place = p;

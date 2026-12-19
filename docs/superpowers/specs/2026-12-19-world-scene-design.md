@@ -558,36 +558,58 @@ must equal the one in the object's name.
 
 ### 9.2 The picture format (`meshfile`)
 
-*As built in step 4a (`crates/m7-scene/src/meshfile.rs`).*
+*As built in steps 4a and 5b (`crates/m7-scene/src/meshfile.rs`, version 2).*
 
 ```
-"M7MESH\0\0", u32 1
+"M7MESH\0\0", u32 2
 u8 face, u8 level, u32 i, u32 j          the cell
 u8 kind                                  0 chunk at low geometry, 1 chunk at full, 2 mid, 3 far
 f64 x, y, z                              the reference point positions are relative to
-u32 number of parts                      a chunk: its draw groups
+u32 number of parts                      triangles stored as such, by draw group
   each part:  u8 group, u32 triangles, u32 ranges, u64 deflated length, then deflated:
               positions (9 x f32 a triangle), normals (3 x i16 a triangle: the face's),
               colours (3 x 4 x u8 a triangle, sRGB), ranges (u32 first triangle,
               u32 count, u64 cell id: the patches of a mid or far object)
+u32 grids, u64 deflated length, deflated: per grid f64 ax, az, res, u8 n, u32 triangles,
+              u32 skirts; then every grid's (n + 1)^2 heights (f32), every triangle's number
+              (u16), every triangle's colour (4 x u8), every skirt's segment (u16) and
+              depth (f32)
+u32 calls, u64 deflated length, deflated: per call u8 group, u8 kind, u8 words; then
+              every call's words (u32)
+u32 children, u64 each                   their checksums, row by row (mid and far)
 u64 FNV-1a 64 of everything before it
 ```
 
-- Triangle lists, no shared vertices: the picture is flat-shaded, a normal per face.
-- The reference point is the cell's bounding box's corner snapped to 256 m (as the game's
-  chunk corners), so positions are the game's world positions minus it, in `f32`.
-- Normals and colours are quantised (`i16`, and `u8` sRGB as the palette writes them: a
-  step of 1 / 255). Positions are exact.
-- Each part is deflated on its own. Reading is inflating and widening normals and
-  colours; no geometry is computed.
-- **Encodings measured** (step 4a, 120 objects of each geometry, sizes against the plain
-  encoding): bytes shuffled by significance 1.24 (full) and 1.23 (`low`); shared vertices
-  1.18 and 1.20; shared vertices shuffled 1.04 and 1.13; positions to the millimetre,
-  delta-coded, with shared vertices (lossy) 0.84 and 0.97. Deflate already finds the
-  repeats; only giving up exact positions gains, and little on `low`. Kept: the plain
-  encoding.
+- **Triangles** where nothing smaller describes them: roads, junction surfaces, buildings,
+  walls, props, parked vehicles, the shallow-water band, and the terrain's triangles that
+  cross a chunk's edge (clipped) or a village retaining wall's line (cut).
+- **Grids** (step 5b): a 32 m terrain piece's grid triangles that lie wholly in the chunk
+  (the piece's corner, its resolution, its vertex heights, per triangle drawn its number
+  and colour) and the skirts along its edges (per quad its segment and depth). The game
+  draws them with `road_view::GridPiece`, the same arithmetic the terrain mesh uses.
+- **Calls** (step 5b): drawing calls that make many triangles from a few numbers: a tree
+  (its placed position, height, kind and index), a hillside olive or scrub clump (base,
+  radius, twist, colour), a wall's masonry face (the arguments of `masonry`). The game
+  runs the same functions (`road_view::Call::draw`) at the chunk's own geometry.
+- **The same bits.** Drawn, grids and calls give the triangles the bake would otherwise
+  have stored, positions, normals and colours to the bit (`world_bake::tests::
+  objects_draw_what_the_bake_had`; the game's own chunks unchanged: a fingerprint of 60
+  Busa chunks at both geometries). Nothing is placed, measured or decided when they are
+  drawn.
+- **Cost in the game** (`world_bake::tests::chunk_read_cost`, one thread of an M5 Max):
+  reading and drawing a chunk 1.3 ms at the median, 7.8 ms at most at `low`; 3.4 ms and
+  20 ms at full; on the readers' threads, not the frame's.
+- **Encodings measured** for triangles (step 4a): none lossless smaller than the plain one.
 
 ### 9.3 Sizes, and what baking costs
+
+**Baked in step 5b, with grids and calls** (the Busa, the same 1,465 and 1,466 chunks):
+`low` 168 MB (median object 0.10 MB), full 372 MB (median 0.19 MB); everything with tiles,
+mid and far objects 610 MB. Of full's 372 MB: grids 134, buildings and walls 92 (still
+triangles), other terrain triangles (clipped at chunk edges, cut at walls, junction
+surfaces) 78, calls 41, roads 15. Of `low`'s 168: grids 65, buildings and walls 50, other
+terrain 39. Download for a computer on `low`: 168 + 68 (tiles) + 24 (distant view) =
+260 MB for the whole Busa.
 
 **Baked in step 4a** (the Busa area in the world frame, 1,465 S2 chunks): `low` 26.3
 million triangles, 354.5 MB (median object 0.23 MB, largest 1.10 MB), baked in 39 s; full

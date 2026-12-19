@@ -286,7 +286,7 @@ pub(crate) fn gather_input(
     if reset {
         // On the Scrub Loop or the Test Yard: to a safe spot nearby (`course_run`).
         let c = sim.0.car.cg_position();
-        if sim.0.road.is_none() && crate::course_run::in_a_place([c.x, c.z]) {
+        if sim.0.in_lot() && crate::course_run::in_a_place([c.x, c.z]) {
             reset_ask.0 = true;
         } else {
             sim.0.reset_in_place();
