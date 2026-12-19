@@ -148,8 +148,11 @@ frame from the `busa` data folder.
 - **Open: building a tile's surface takes 46 ms at the median and 174 ms at most (all
   tiles in parallel), 80 ms one at a time, on an M5 Max**: over the design's budget of
   50 ms on an old computer before any is measured there. The walls take about half, the
-  shore band over the whole water raster about a tenth. Step 5 measures it on the
-  yardstick machine and decides between making these faster and baking them.
+  shore band over the whole water raster about a tenth, and the road surface's fine
+  roughness texture 23 ms (measured: `rough::tests::speed`): the same 2 MB texture for
+  every tile, made again by each (it can be made once a start and shared). Step 5
+  measures it on the yardstick machine and decides between making these faster and
+  baking them.
 
 ## Not in this plan
 
