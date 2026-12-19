@@ -17,7 +17,7 @@ use m7_physics::{Car, CarParams, Controls, Terrain};
 use m7_scene::bake::railway::DeckFrame;
 use m7_scene::bake::{lane_offset, lane_offset_left};
 use m7_scene::ground::{
-    kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
+    deck_fill_quad, kerb_folds, kerb_hull, kerb_on_asphalt, key_of, GroundChunk, GroundTri, Key, Part, BALLAST_TOP,
     CHUNK, FACE, KERB_SEAT, PARAPET, PLATFORM_BACK, PLATFORM_EDGE, PLATFORM_TOP, RAIL_OFF,
     RAIL_TOP, REACH, SHOULDER_HALF, SLEEPER_TOP, XING_HOLD, XING_PIECE,
 };
@@ -2306,6 +2306,44 @@ fn every_deck_in_every_chunk_it_reaches() {
     }
     assert_eq!(own, n, "deck triangles drawn from some chunk against made");
     println!("{n} deck triangles of {} decks", sets.deck_records().len());
+    // (and the fills behind their ends: the top's two triangles and two for each side
+    // that has one, drawn from the chunk of the top's first corner)
+    let own_ends: usize = sets
+        .keys()
+        .iter()
+        .map(|&k| {
+            t.ground_chunk(k)
+                .expect("chunk")
+                .tris()
+                .iter()
+                .filter(|g| g.own && matches!(g.part, Part::DeckEnd { .. }))
+                .count()
+        })
+        .sum();
+    let (mut m, mut sides) = (0usize, 0usize);
+    for di in 0..sets.deck_records().len() {
+        for end in 0..2 {
+            buf.clear();
+            sets.deck_end_tris(t, di, end, &mut buf);
+            assert!(buf.len() >= 2, "deck {di} end {end}: no fill");
+            sides += (buf.len() - 2) / 2;
+            let start = key_of(buf[0].0[0][0], buf[0].0[0][2]);
+            for (p, part) in &buf {
+                m += 1;
+                assert!(matches!(part, Part::DeckEnd { .. }));
+                assert!(per[&start].contains(&bits(p)));
+                for q in p {
+                    assert!(sets.marked(q[0], q[2]), "a fill's corner unmarked at {q:?}");
+                    assert!(per[&key_of(q[0], q[2])].contains(&bits(p)));
+                }
+            }
+        }
+    }
+    assert_eq!(own_ends, m, "fill triangles drawn from some chunk against made");
+    println!(
+        "{m} triangles of the fills behind {} decks' ends ({sides} sides of 3 each)",
+        2 * sets.deck_records().len()
+    );
 }
 
 /// No track runs on a concrete viaduct (`scenery::VIADUCT`: the road viaducts, whose deck
@@ -2350,13 +2388,18 @@ fn no_track_on_a_viaduct() {
 /// every 5 cm each side of the deck's line, the deck's top at the end less the level felt
 /// 1 cm and 5 cm past it (asked at the deck's top + 5 cm). The ends are as drawn: a skewed
 /// deck's along its abutments. Recorded apart: the decks whose line is the track's (both
-/// ends on a track point), and the street decks whose line lies off the track. And on the
-/// skewed decks, the gap in the bank's side at the acute corner: how far along the track
-/// from the deck's drawn end at the shoulders' foot the bank's side starts. An open limit
-/// (docs/design.md): past the end the bed's shoulder goes on, lower than the deck's top,
-/// and beyond the shoulders' foot the bank's side falls to the ground (a vertical face, as
-/// along the whole embankment), so a wheel that leaves the deck's end there falls to the
-/// ground beside the embankment. Bands: the measured largest steps (`DECK_END_STEP`).
+/// ends on a track point), and the street decks whose line lies off the track. Then the
+/// same wheel rolled on, every 1 cm straight out to 1 m past the fill's back edge
+/// (`deck_fill_quad`): the largest fall within 2 cm on the fill and at or past its back
+/// edge (asked 5 cm over the level felt the centimetre before; a fall off a sleeper's or a
+/// rail's side, the bed's own 4 cm, not counted). And on the skewed decks the gap
+/// at the acute corner: how far along the track from the deck's drawn end, just outside the
+/// shoulders' foot, the set's ground starts (the bank's side or the fill). Since the fills
+/// (`deck_end_tris`) a wheel leaving a deck's end rolls onto the fill: over the shoulder it
+/// comes down onto the shoulder without a step; beyond the shoulders' foot it leaves the
+/// embankment over the fill's back edge or side, as it would leave the embankment's side
+/// anywhere (an open limit, docs/design.md). Bands: the measured largest (`DECK_END_STEP`,
+/// `DECK_END_ROLL`, `DECK_END_GAP`).
 #[test]
 fn the_step_off_a_decks_end() {
     let Some((scene, t)) = scene() else { return };
@@ -2371,6 +2414,9 @@ fn the_step_off_a_decks_end() {
     // (per kind of deck (the track's line, off it) and band (over the shoulder, beyond
     // it): step, place, deck)
     let mut worst = [[(0.0f64, [0.0; 2], 0usize); 2]; 2];
+    // (rolled on: per kind, band and where (on the fill, at or past its back edge): fall,
+    // place, deck)
+    let mut roll = [[[(0.0f64, [0.0; 2], 0usize); 2]; 2]; 2];
     let mut gap = (0.0f64, [0.0; 2], 0usize);
     let (mut n, mut skewed, mut off_axis) = (0usize, 0usize, 0usize);
     for (di, sc) in decks.iter().enumerate() {
@@ -2384,6 +2430,7 @@ fn the_step_off_a_decks_end() {
         let inn = sc.half - PARAPET - 0.01;
         for end in [0usize, 1] {
             let lam = end as f64;
+            let (fill, fo) = deck_fill_quad(sc, end).expect("a deck end's fill");
             // (outwards along the line at the end, at offset s)
             let out = |s: f64| {
                 let (u0, u1) = df.ends_at(s);
@@ -2400,10 +2447,38 @@ fn the_step_off_a_decks_end() {
                 for sd in [-1.0, 1.0] {
                     let (q, y) = df.edge(sd * s, lam);
                     let o = out(sd * s);
-                    let felt = |d: f64| t.level_height(q[0] + d * o[0], q[1] + d * o[1], y + 0.05);
-                    let step = (y - felt(0.01)).max(y - felt(0.05));
+                    let at = |d: f64| [q[0] + d * o[0], q[1] + d * o[1]];
+                    let felt = |d: f64, y: f64| {
+                        let p = at(d);
+                        t.level_height(p[0], p[1], y + 0.05)
+                    };
+                    let step = (y - felt(0.01, y)).max(y - felt(0.05, y));
                     if step > worst[kind][band].0 {
                         worst[kind][band] = (step, q, di);
+                    }
+                    // (to the fill's back edge along o: it is square to the fill's own
+                    // outward direction, through its back corners)
+                    let back = ((fill[3][0] - q[0]) * fo[0] + (fill[3][2] - q[1]) * fo[1])
+                        / (o[0] * fo[0] + o[1] * fo[1]);
+                    // (the level felt the two centimetres before, and whether a wheel there
+                    // was on a sleeper or a rail: its side's fall is the bed's, not counted)
+                    let (mut hist, mut k) = ([(y, false); 2], 1usize);
+                    while (k as f64) * 0.01 <= back + 1.0 {
+                        let d = k as f64 * 0.01;
+                        let h = felt(d, hist[1].0);
+                        let p = at(d);
+                        let on_bed = t.set_top(p[0], p[1], h + 1e-6).is_some_and(|g| {
+                            g.0 >= h - 1e-9 && matches!(g.1, Part::Sleeper | Part::Rail)
+                        });
+                        // (over 2 cm: a face's ramp is 1 cm wide, and a sample may fall on it)
+                        let w = (d > back - 0.005) as usize;
+                        for (hp, bed) in hist {
+                            if !bed && hp - h > roll[kind][band][w].0 {
+                                roll[kind][band][w] = (hp - h, p, di);
+                            }
+                        }
+                        hist = [hist[1], (h, on_bed)];
+                        k += 1;
                     }
                     n += 1;
                 }
@@ -2411,14 +2486,15 @@ fn the_step_off_a_decks_end() {
             }
             if skew && axis {
                 for sd in [-1.0, 1.0] {
-                    // (just outside the shoulders' foot: on the bank's side where it is)
+                    // (just outside the shoulders' foot: on the bank's side or the fill)
                     let (q, y) = df.edge(sd * (SHOULDER_HALF + 0.002), lam);
                     let o = out(sd * SHOULDER_HALF);
                     let from = (0..=1000)
                         .map(|k| k as f64 * 0.01)
                         .find(|&d| {
-                            t.set_top(q[0] + d * o[0], q[1] + d * o[1], y)
-                                .is_some_and(|g| g.1 == Part::Bank)
+                            t.set_top(q[0] + d * o[0], q[1] + d * o[1], y).is_some_and(|g| {
+                                matches!(g.1, Part::Bank | Part::DeckEnd { .. })
+                            })
                         })
                         .unwrap_or(f64::INFINITY);
                     if from > gap.0 {
@@ -2441,9 +2517,23 @@ fn the_step_off_a_decks_end() {
             worst[kind][1].1[1],
             2.0 * half(worst[kind][1].2),
         );
+        for (band, bname) in [(0, "over the shoulder"), (1, "beyond the shoulders")] {
+            let r = &roll[kind][band];
+            println!(
+                "  rolled on {bname}: the largest fall within 2 cm on the fill {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide), at or past its back edge {:.3} m at ({:.1}, {:.1}) (a deck {:.1} m wide)",
+                r[0].0,
+                r[0].1[0],
+                r[0].1[1],
+                2.0 * half(r[0].2),
+                r[1].0,
+                r[1].1[0],
+                r[1].1[1],
+                2.0 * half(r[1].2),
+            );
+        }
     }
     println!(
-        "{n} points at {} decks' ends ({skewed} skewed, {off_axis} off the track's line); on a skewed deck the bank's side starts at most {:.2} m past the deck's drawn end at the shoulders' foot, at ({:.1}, {:.1})",
+        "{n} points at {} decks' ends ({skewed} skewed, {off_axis} off the track's line); on a skewed deck the set's ground starts at most {:.2} m past the deck's drawn end just outside the shoulders' foot, at ({:.1}, {:.1})",
         decks.len(),
         gap.0,
         gap.1[0],
@@ -2457,21 +2547,45 @@ fn the_step_off_a_decks_end() {
                 "{kind} {band}: {:?}",
                 worst[kind][band]
             );
+            for w in 0..2 {
+                assert!(
+                    roll[kind][band][w].0 <= DECK_END_ROLL[kind][band][w],
+                    "rolled on {kind} {band} {w}: {:?}",
+                    roll[kind][band][w]
+                );
+            }
         }
     }
     assert!(gap.0 <= DECK_END_GAP, "{gap:?}");
 }
 
 /// The largest steps `the_step_off_a_decks_end` records off a deck's end [m] (regression
-/// bands over the measured, tusa-cefalu of scene pack 3): on the decks on the track's line
-/// 0.301 m over the shoulder (its foot, 0.30 m under the formation, at (-6929.5, -234.6))
-/// and 4.627 m beyond it (the ground beside the embankment at (-12628.0, -1244.5)); on the
-/// street decks off it 3.781 m (3.830 m on pack 2, at the same point) over the shoulder's
-/// band of the deck's line (at (10109.8, 1365.4), 1.2 m off the track: beyond the track's
-/// own shoulders) and 0.030 m beyond it (the 13 m deck of two tracks).
-/// The longest gap in the bank's side at a skewed deck's end, 2.97 m at (-6953.7, -248.4).
-const DECK_END_STEP: [[f64; 2]; 2] = [[0.31, 4.65], [3.80, 0.05]];
-const DECK_END_GAP: f64 = 3.0;
+/// bands over the measured, tusa-cefalu of scene pack 3). With the fills behind the ends
+/// (`deck_end_tris`): 0.008 m on the decks on the track's line, over the shoulder and
+/// beyond it (at (-6929.5, -234.6), the fill's own fall over 5 cm on the skewed deck's
+/// acute side), 0.007 m on the street decks; band 1 cm. Before the fills (the old bands
+/// 0.31, 4.65, 3.80 and 0.05 m): on the decks on the track's line 0.301 m over the shoulder
+/// (its foot, 0.30 m under the formation, at (-6929.5, -234.6)) and 4.627 m beyond it (the
+/// ground beside the embankment at (-12628.0, -1244.5)); on the street decks off it 3.781 m
+/// (3.830 m on pack 2, at the same point) over the shoulder's band of the deck's line (at
+/// (10109.8, 1365.4), 1.2 m off the track: beyond the track's own shoulders) and 0.030 m
+/// beyond it (the 13 m deck of two tracks).
+const DECK_END_STEP: [[f64; 2]; 2] = [[0.01, 0.01], [0.01, 0.01]];
+/// The largest falls within 2 cm rolling on past the end (`the_step_off_a_decks_end`; per
+/// kind of deck, band across, on the fill and at or past its back edge) [m], measured: on
+/// the decks on the track's line 0.006 m on the fill and over the shoulder at its back edge
+/// (a wheel comes down onto the shoulder: no step), and beyond the shoulders' foot 2.366 m
+/// off the fill's back edge (at (10026.4, 1275.8): the 4 cm of a 6 m deck beyond the
+/// embankment's foot, where a wheel leaves the embankment); on the street decks 0.003 m on
+/// the fill and 2.862 m off its back edge in the deck line's band over the shoulder (at
+/// (10112.5, 1368.3): the line lies off the track, so that band is beyond the track's own
+/// shoulders), nothing beyond. Bands 1 cm over the small ones, 4 cm over the drops.
+const DECK_END_ROLL: [[[f64; 2]; 2]; 2] = [[[0.01, 0.01], [0.01, 2.41]], [[0.01, 2.91], [0.01, 0.01]]];
+/// The longest gap at a skewed deck's acute corner, just outside the shoulders' foot,
+/// before the set's ground starts: 0.01 m measured (the first sample past the drawn end;
+/// the fill starts at the end), band 2 cm. Before the fills 2.97 m at (-6953.7, -248.4),
+/// where the bank's side started (the old band 3.0 m).
+const DECK_END_GAP: f64 = 0.02;
 
 /// No platform lies on a road: at every platform triangle of the set (its corners and its
 /// points every 0.25 m or closer) no road's asphalt (`kerb_on_asphalt`, at the road

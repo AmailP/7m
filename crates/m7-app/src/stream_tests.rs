@@ -2129,7 +2129,8 @@ fn drawn_railway_is_felt() {
 /// What a chunk's mesh holds of the kerbed pavements, the platforms, the rail decks' tops and
 /// the earth behind walls is its ground set's triangles (`road_view::ground_set`): every
 /// triangle of the set's chunk drawn from it (`own`, `Part::Kerb` in the walls' layer,
-/// `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, `Part::Fill` in the
+/// `Part::Platform` in layer 2, `Part::Deck` in the structures' layer, the fills behind the
+/// decks' ends (`Part::DeckEnd`) in layer 2 in the ballast's colour, `Part::Fill` in the
 /// walls' layer, shaded per wall segment) is in that layer,
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
 /// colour, once each. Where two sources give the same triangle (on tusa-cefalu of scene pack
@@ -2209,6 +2210,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     crate::structures_view::LAYER_SCENERY,
                     crate::structures_view::deck_colour(arch),
                 ),
+                Part::DeckEnd { .. } => (2, road_view::BALLAST_RGB),
                 _ => continue,
             };
             let w = tri.p.map(|q| road_view::v3(q[0], q[1], q[2]));
