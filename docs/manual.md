@@ -1852,8 +1852,14 @@ This is 0.2: the first release with a real road and a Windows build.
   sound, gamepad, wheel). Wayland and X11 are both enabled.
 - The Windows release build runs the self-test on a GitHub Windows machine (the self-test
   drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
-  beside the game, and `7m.exe` has no icon yet.
-- macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
+  beside the game.
+- On Linux under Wayland the dock shows the game's icon only when its launcher is
+  installed (a distribution package, or an AppImage integrated into the desktop). An
+  AppImage started on its own shows a generic icon there while it runs; under X11 the
+  game sets the icon itself.
+- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised (see the
+  [README](../README.md#download-and-first-run)); later releases are signed with a
+  developer ID and notarised.
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it

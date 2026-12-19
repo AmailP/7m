@@ -62,10 +62,8 @@ fi
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$APP/"
 
 # Icon: PNGs at the bundle root, named in CFBundleIcons (no asset catalog).
-if [ ! -f assets/icon-1024.png ]; then
-  cargo run -q --release --locked -p m7-app --example make_icon -- assets/icon-1024.png 1024
-fi
-icon() { sips -z "$1" "$1" assets/icon-1024.png --out "$APP/$2" >/dev/null; }
+# iOS draws the rounded corners itself and wants an opaque square: the full-bleed picture.
+icon() { sips -z "$1" "$1" assets/icon-fullbleed-1024.png --out "$APP/$2" >/dev/null; }
 icon 120 AppIcon60x60@2x.png
 icon 180 AppIcon60x60@3x.png
 icon 152 AppIcon76x76@2x~ipad.png

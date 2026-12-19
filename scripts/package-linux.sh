@@ -33,10 +33,6 @@ IMAGE="m7-linux-build:$ARCH"
 mkdir -p "$OUT"
 
 NATIVE=${M7_NATIVE:-}
-if [ ! -f assets/icon-256.png ]; then
-  echo "assets/icon-256.png is missing: run cargo run --release -p m7-app --example make_icon -- assets/icon-256.png 256" >&2
-  exit 1
-fi
 if [ -n "$NATIVE" ]; then
   if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != "$ARCH" ]; then
     echo "M7_NATIVE=1 needs a Linux $ARCH host (this is $(uname -s) $(uname -m))" >&2
