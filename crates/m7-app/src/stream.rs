@@ -865,8 +865,8 @@ pub struct ChunkGroup(pub u8);
 /// and whether they cast shadows. The group is named after its first layer.
 /// 0: terrain, junction surfaces and paint (no shadow); 12: the shallow-water band
 /// (alpha-blended over the sea plane, no shadow);
-/// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway, minor
-/// roads, structures, scenery; 3: trees; 4: buildings and walls; 6: props; 11: lights;
+/// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
+/// structures, scenery; 18: minor roads (no shadow); 3: trees; 4: buildings and walls; 6: props; 11: lights;
 /// 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
@@ -965,8 +965,9 @@ pub fn style_chunk_entity(
 /// shadow distance (`quality::Preset::shadow`), so what stands beyond it is drawn in the
 /// sun, but anything toward the sun, at any distance, shades what stands within it (Bevy
 /// draws a caster in front of a cascade at the cascade's near plane). Never cast: water,
-/// lamps, the verge's tufts and posts (small, many) and the masonry faces (the plain wall
-/// face 2 cm behind them casts the wall's shadow).
+/// lamps, the verge's tufts and posts (small, many), the masonry faces (the plain wall
+/// face 2 cm behind them casts the wall's shadow) and the minor roads' strip (12 mm on the
+/// terrain, which casts its shadow).
 pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
     match group {
         0 => real_sky,
@@ -974,6 +975,7 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
         crate::road_view::LAYER_WATER
         | crate::structures_view::LAYER_LIGHTS
         | crate::road_view::LAYER_VERGE
+        | crate::road_view::LAYER_MINOR
         | crate::scenery_view::LAYER_MASONRY => false,
         _ => true,
     }
