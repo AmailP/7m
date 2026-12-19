@@ -138,15 +138,20 @@ impl Preset {
         }
     }
 
-    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`).
-    pub fn range(self, group: u8) -> Option<f32> {
+    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`) in a
+    /// scene drawn with the town work's look (`town`, `scene::town_look`) or without it.
+    pub fn range(self, group: u8, town: bool) -> Option<f32> {
         let r = crate::road_view::layer_range(group)?;
         Some(match self {
             Preset::High => r,
             Preset::Medium => r * 0.7,
-            // Trees 200 m, buildings and walls 350 m, props 80 m.
+            // Trees 200 m, props 80 m, the rest 350 m; buildings and walls 200 m with the
+            // town work's look. (Cefalù's 1 450 town houses: in the full bake of 2026-12-17
+            // their group took 77 k triangles of the worst `low` view at 350 m, 46 k at
+            // 200 m, counted by `stream::tests::low_quality_budget`.)
             Preset::Low => match group {
                 3 => 200.0,
+                crate::scenery_view::LAYER_BUILDINGS if town => 200.0,
                 6 => 80.0,
                 _ => 350.0,
             },
@@ -508,6 +513,7 @@ fn apply(
     mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
     chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
+    streamer: Option<Res<crate::stream::Streamer>>,
 ) {
     let p = g.preset;
     if g.applied == Some(p) {
@@ -539,8 +545,9 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
+    let town = streamer.is_some_and(|s| s.town_look());
     for (e, grp) in &chunks {
-        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
+        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
     }
     g.applied = Some(p);
 }
@@ -548,6 +555,19 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without the town work's look every draw range is the one of before it: `low` draws
+    /// buildings and walls to 350 m, and only the town's look shortens them to 200 m (held
+    /// back from the released scenes, `scene::town_look`).
+    #[test]
+    fn low_draws_buildings_to_350_m_without_the_town_look() {
+        let b = crate::scenery_view::LAYER_BUILDINGS;
+        assert_eq!(Preset::Low.range(b, false), Some(350.0));
+        assert_eq!(Preset::Low.range(b, true), Some(200.0));
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(b, false), p.range(b, true));
+        }
+    }
 
     #[test]
     fn auto_pick() {

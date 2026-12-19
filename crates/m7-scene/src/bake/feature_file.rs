@@ -28,6 +28,18 @@ pub struct Features {
     pub parking_rows: Vec<Vec<P2>>,
     #[serde(default)]
     pub nose_in_rows: Vec<Vec<P2>>,
+    #[serde(default)]
+    pub wall_heights: Vec<WallHeight>,
+}
+
+/// The height of a mapped wall (`barrier=wall`, an OSM way) where the map gives none and
+/// the baker's default does not fit (`wall_heights`): over its foot [m], over 0.2 and
+/// under 10 m, one entry a way.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallHeight {
+    pub way: u64,
+    pub height: f64,
 }
 
 /// The landmarks' points (`landmarks`), in the scene's local frame.
@@ -70,10 +82,10 @@ pub struct ParkingRows {
 /// The feature files built into the binary: (scene, text).
 const BUILT_IN: [(&str, &str); 1] = [("tusa-cefalu", include_str!("../../features/tusa-cefalu.ron"))];
 
-/// The scene whose feature file a scene uses: a region bake's (`Spec::region_scene`) is its
-/// source scene's.
+/// The scene whose feature file a scene uses: a region bake's (`Spec::region_scene`, a
+/// preset's `RegionPreset::scene`) is its source scene's.
 fn source_scene(scene: &str) -> &str {
-    super::spec::ALL.iter().find(|s| s.region_scene == Some(scene)).map_or(scene, |s| s.name)
+    super::spec::ALL.iter().find(|s| s.region_scene == Some(scene) || s.regions.iter().any(|r| r.scene == scene)).map_or(scene, |s| s.name)
 }
 
 /// The feature file of a scene in this crate's source folder, if there is one.
@@ -136,7 +148,10 @@ pub fn read_sidecar(scene_file: &Path) -> Option<ParkingRows> {
 pub fn write_sidecar(scene_file: &Path, rows: &ParkingRows) -> Result<PathBuf, String> {
     let p = sidecar(scene_file);
     let text = serde_json::to_string_pretty(rows).map_err(|e| e.to_string())?;
-    std::fs::write(&p, text + "\n").map_err(|e| format!("{}: {e}", p.display()))?;
+    // (whole or not at all: written beside it, then renamed into place)
+    let part = p.with_extension("json.part");
+    std::fs::write(&part, text + "\n").map_err(|e| format!("{}: {e}", part.display()))?;
+    std::fs::rename(&part, &p).map_err(|e| format!("{}: {e}", p.display()))?;
     Ok(p)
 }
 
@@ -199,6 +214,17 @@ pub fn parse(text: &str, file: &str) -> Result<Features, String> {
             return bad("nose-in row", &format!("#{}", k + 1), "nose_in_rows", format!("a row needs 2 points or more ({} given)", r.len()));
         }
     }
+    for (k, w) in f.wall_heights.iter().enumerate() {
+        // (an entry has no name: its line is the one of its way, the last one for a way
+        // listed twice)
+        let line = text.rfind(&format!("way: {}", w.way)).map(|at| text[..at].lines().count().max(1)).unwrap_or(1);
+        if !(w.height > 0.2 && w.height < 10.0) {
+            return Err(format!("{file}:{line}: wall height of way {}, field `height`: {} m is outside 0.2-10 m", w.way, w.height));
+        }
+        if f.wall_heights[..k].iter().any(|o| o.way == w.way) {
+            return Err(format!("{file}:{line}: wall height of way {}, field `way`: the way is listed twice", w.way));
+        }
+    }
     if let Some(l) = &f.landmarks {
         for (name, pts, min) in [("seawall", &l.seawall, 2), ("europa", &l.europa, 2), ("torre_lane", &l.torre_lane, 2), ("lampare", &l.lampare, 3), ("bank", &l.bank, 3)] {
             if pts.len() < min {
@@ -257,12 +283,13 @@ mod tests {
     #[test]
     fn the_built_in_file_parses() {
         let (f, _) = for_bake("tusa-cefalu", None).unwrap();
-        assert_eq!(f.squares.len(), 9);
+        assert_eq!(f.squares.len(), 16);
         assert_eq!(f.jetties.len(), 1);
         assert_eq!(f.lot_walls.len(), 3);
         assert!(f.landmarks.is_some());
         assert_eq!(f.parking_rows.len(), 1);
         assert_eq!(f.nose_in_rows.len(), 1);
+        assert_eq!(f.wall_heights.len(), 1);
         // The region bake's scene reads its source scene's file.
         assert_eq!(built_in_parking("tusa-village"), f.parking());
         // A scene without a feature file has none.
@@ -294,6 +321,14 @@ mod tests {
         let bad = text.replacen("asphalt: true,", "asphalt: true,\n            setts: true,", 1);
         let e = parse(&bad, "f.ron").unwrap_err();
         assert!(e.contains("setts"), "{e}");
+        // A wall height out of range, a wall listed twice.
+        let bad = text.replacen("height: 0.6)", "height: 40.0)", 1);
+        let e = parse(&bad, "f.ron").unwrap_err();
+        let line = bad[..bad.find("way: 1088937379").unwrap()].lines().count();
+        assert!(e.starts_with(&format!("f.ron:{line}:")) && e.contains("way 1088937379") && e.contains("height"), "{e}");
+        let bad = text.replacen("WallHeight(way: 1088937379, height: 0.6),", "WallHeight(way: 1088937379, height: 0.6), WallHeight(way: 1088937379, height: 0.8),", 1);
+        let e = parse(&bad, "f.ron").unwrap_err();
+        assert!(e.contains("listed twice"), "{e}");
     }
 
     #[test]

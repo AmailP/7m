@@ -521,6 +521,11 @@ pub struct Building {
     pub roof_rgb: [u8; 3],
 }
 
+/// The baker's bare-stone wall colours (castles, ruins, historic buildings and the
+/// cathedral, `bake::features`): the game draws a tall building in one of them as a
+/// monument, without a house's rows of windows (`scenery_view::house`).
+pub const STONE_WALLS: [[u8; 3]; 3] = [[172, 160, 140], [160, 148, 128], [184, 170, 150]];
+
 pub mod roof {
     pub const FLAT: u8 = 0;
     pub const GABLE: u8 = 1;
@@ -614,7 +619,7 @@ pub struct Prop {
     pub p: [f64; 3],
     pub yaw: f64,
     /// Milestone: km; speed limit: km/h; town sign: index into `Scene::places` (the
-    /// name on it; negative: no name).
+    /// name on it; negative: no name); no-exit sign: index into `Scene::roads` (its street).
     pub value: f32,
 }
 
@@ -638,6 +643,10 @@ pub mod prop {
     pub const LAMP: u8 = 9;
     /// Cafe parasol: a pole with a round canopy.
     pub const PARASOL: u8 = 10;
+    /// No-exit sign at the mouth of a street whose dead end has no room to turn (Italian
+    /// "strada senza uscita"); `yaw`: facing the traffic going in; `value`: the street's
+    /// index in `Scene::roads`.
+    pub const NO_EXIT: u8 = 11;
 }
 
 /// Static scenery not reachable by the car (the motorway's viaducts and tunnel portals).

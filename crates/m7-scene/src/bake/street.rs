@@ -42,6 +42,17 @@ const LANE_PIN_SLACK: f64 = 0.02;
 pub const CROWN: f64 = 0.02;
 /// How far rays look for a façade [m].
 const RAY: f64 = 12.0;
+/// Façades closer than this leave no way through for a car [m]: the narrowest
+/// carriageway (2 x `MIN_HALF`) with the façade gap and the 5 cm verge it keeps there each
+/// side.
+const PINCH: f64 = 2.0 * (MIN_HALF + FACADE_GAP + 0.05);
+/// How far ahead of a dead end's last point no house may stand [m]: the clearance a side
+/// keeps (`MIN_HALF` + `VERGE` + `FACADE_GAP`), taken the same ahead.
+const END_CLEAR: f64 = MIN_HALF + VERGE + FACADE_GAP;
+/// An outline point this near the mapped line is on it [m]: counted on the side its
+/// footprint lies (a chosen margin, above the few centimetres between a way and the
+/// outline it was drawn along).
+const ON_OUTLINE: f64 = 0.2;
 
 /// OSM building footprints for ray casts (a 16 m cell hash of polygons).
 pub struct Facades {
@@ -413,6 +424,46 @@ pub fn build(
     while b0 > a0 && blocked(b0 - 1) {
         b0 -= 1;
     }
+    // A dead end is cut back past the last place in the street's first half (each end its
+    // own half, so the two cuts never cross; a chosen window) where the façades stand
+    // closer than the narrowest street (`PINCH`: no car gets through, and nothing beyond is
+    // within its reach: Cefalù's Vicolo Macello, between the church of San Giuseppe and a
+    // house). One that stops at a house's wall (Via Pierre, whose passage through the house
+    // is not built), or that a cut leaves facing the house of the pinch, is cut back until
+    // the wall is `END_CLEAR` ahead of it. A dead end is an end with no other street's
+    // junction node within 3 m (the radius the junction pins use below) on no earlier
+    // road's formation (within 1 m past its end, or on its bridge or in its tunnel: a
+    // street can continue a link from the link's last sample; 1 m a chosen margin).
+    let dead = |i: usize| -> bool {
+        !ctx.nodes.iter().any(|(q, _)| line::dist(*q, p[i]) < 3.0)
+            && !prev.hits(p[i][0], p[i][1]).into_iter().flatten().any(|h| (h.beyond < 1.0 || h.gap != u16::MAX) && h.d.abs() <= h.lat.formation(h.d))
+    };
+    // (In a house: still inside `ON_OUTLINE` out either side, not a line drawn along its wall.)
+    let in_house_at = |q: P2, n: P2| fac.inside(q) && [-1.0, 1.0].iter().all(|&sd| fac.inside([q[0] + sd * ON_OUTLINE * n[0], q[1] + sd * ON_OUTLINE * n[1]]));
+    let in_house = |i: usize| in_house_at(p[i], nrm[i]);
+    let shut = |i: usize| in_house(i) || fac.ray(p[i], nrm[i]) + fac.ray(p[i], [-nrm[i][0], -nrm[i][1]]) < PINCH;
+    // (At an end, looking out of the street: from `i` away from `j`, its neighbour.)
+    let walled = |i: usize, j: usize| {
+        let (dx, dz) = (p[i][0] - p[j][0], p[i][1] - p[j][1]);
+        let l = dx.hypot(dz).max(1e-9);
+        in_house(i) || in_house_at([p[i][0] + END_CLEAR * dx / l, p[i][1] + END_CLEAR * dz / l], nrm[i])
+    };
+    if a0 == 0 && n0 > 1 && dead(0) {
+        if let Some(j) = (0..(n0 / 2).min(b0)).filter(|&i| shut(i)).last() {
+            a0 = j + 1;
+        }
+        while a0 + 1 < b0 && walled(a0, a0 + 1) {
+            a0 += 1;
+        }
+    }
+    if b0 == n0 && n0 > 1 && dead(n0 - 1) {
+        if let Some(j) = ((n0 - n0 / 2).max(a0)..n0).find(|&i| shut(i)) {
+            b0 = j.max(a0);
+        }
+        while b0 > a0 + 1 && walled(b0 - 1, b0 - 2) {
+            b0 -= 1;
+        }
+    }
     let trimmed = [a0 as f64, (n0 - b0) as f64];
     if b0 - a0 < 10 {
         return None;
@@ -510,6 +561,17 @@ pub fn build(
             let dir = [sd * nrm[i][0], sd * nrm[i][1]];
             fac_d[i][k] = fac.ray(p[i], dir);
         }
+        // (A line drawn along a wall can lie a few centimetres inside it, where both rays
+        // start in the house: the side it gets out of within `ON_OUTLINE` is looked along
+        // from there, and the house stands on the line on the other side.)
+        if fac.inside(p[i]) {
+            let out = |sd: f64| [p[i][0] + sd * ON_OUTLINE * nrm[i][0], p[i][1] + sd * ON_OUTLINE * nrm[i][1]];
+            match (fac.inside(out(-1.0)), fac.inside(out(1.0))) {
+                (true, false) => fac_d[i] = [0.0, ON_OUTLINE + fac.ray(out(1.0), nrm[i])],
+                (false, true) => fac_d[i] = [ON_OUTLINE + fac.ray(out(-1.0), [-nrm[i][0], -nrm[i][1]]), 0.0],
+                _ => {}
+            }
+        }
     }
     // Footprint outlines between the rays: each outline point counts at the section it
     // projects onto (lateral distance), so corners poking out between rays are seen.
@@ -522,7 +584,21 @@ pub fn build(
                 continue;
             }
             let d = v[0] * nrm[i][0] + v[1] * nrm[i][1];
-            let k = if d < 0.0 { 0 } else { 1 };
+            // (An outline the mapped line runs along: its points fall either side of the
+            // line by a few centimetres; they count on the side the footprint is on, so the
+            // carriageway moves off it into the room the other side has: Via Giovanni XXIII
+            // at Cefalù, drawn along a house's wall. The side is looked for 0.5 m either side
+            // of the point itself, a chosen distance past `ON_OUTLINE`.)
+            let k = if d.abs() < ON_OUTLINE {
+                let probe = |sd: f64| fac.inside([q[0] + sd * 0.5 * nrm[i][0], q[1] + sd * 0.5 * nrm[i][1]]);
+                match (probe(-1.0), probe(1.0)) {
+                    (true, false) => 0,
+                    (false, true) => 1,
+                    _ => (d >= 0.0) as usize,
+                }
+            } else {
+                (d >= 0.0) as usize
+            };
             fac_d[i][k] = fac_d[i][k].min(d.abs());
         }
     }
