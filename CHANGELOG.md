@@ -24,7 +24,13 @@
   0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
   eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic
   buildings) are drawn as monuments: one block in its stone, without a house's windows and
-  door, a row of narrow openings high up. What the wheels feel does not change.
+  door, a row of narrow openings high up. With the same look, two faults that showed
+  only with Cefalù's town are fixed: a long block's cuts into fronts keep 1.05 m clear of
+  its corners (a cut a few centimetres from one left a sliver front whose coping stood in
+  its neighbour, turned inward; cuts move in about 30% of the long blocks, Castel di
+  Tusa's too, each front keeping its colour), and the ground beside a street whose earth
+  strip rises up a bank stays under the strip's line (on Via dei Mulini it came to within
+  3 cm of the paving). What the wheels feel does not change.
 - Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
   save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
   reads the scene again whenever the baker replaces it, rebuilding the world round the car,

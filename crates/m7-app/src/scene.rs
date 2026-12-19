@@ -130,7 +130,14 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
 /// - a bare-stone building 10 m or taller drawn as a monument, not as a house or a row of
 ///   houses (`scenery_view::is_monument`);
 /// - a wall's foot lowered by the deepest ground along both its faces, not along its line
-///   alone (`scenery_view::wall_mesh`).
+///   alone (`scenery_view::wall_mesh`);
+///
+/// and two fixes of drawing faults that showed only with the town (on pack 3 they would
+/// move cuts and ground vertices where nothing was wrong):
+/// - a long block's cuts kept 1.05 m clear of its footprint's corners
+///   (`scenery_view::long_block`);
+/// - the ground inside a formation held under a rising strip's line
+///   (`road_view::edge_pull`).
 ///
 /// Read from the scene file: the drawing rules the baker wrote (`Scene::drawing`, format
 /// v9), so every scene baked from now on, the coast road with the town, its region bakes
