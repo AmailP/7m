@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
   Bevy also culled them for the two 2D cameras on the window, which draw none, and the
   minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
@@ -16,7 +18,8 @@
   where the ground pushed through, stays on the ground under a viaduct and runs on over
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
-  what the wheels feel.
+  what the wheels feel. The strip casts no shadow of its own (it lies in the ground's):
+  one mesh fewer in every shadow pass for each piece of the map with a track.
 - The macOS app and dmg are signed with a developer ID and notarised by Apple, so macOS
   opens them without the quarantine workaround. `scripts/package-macos.sh` does it when
   given a signing identity and a notary profile, and the release workflow does it from

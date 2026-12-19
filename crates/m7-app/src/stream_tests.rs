@@ -2566,7 +2566,7 @@ fn drawn_against_felt_survey() {
             }
         }
     }
-    const LAYERS: [u8; 11] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17];
+    const LAYERS: [u8; 12] = [0, 1, 2, 5, 6, 7, 8, 9, 10, 14, 17, road_view::LAYER_MINOR];
     // The upward faces of one chunk, in the world.
     let faces = |key: Key| -> Vec<(u8, [[f64; 3]; 3])> {
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
@@ -2699,7 +2699,7 @@ fn drawn_against_felt_survey() {
                         Some((_, _, false)) => "walls' tops",
                         None => "earth behind walls",
                     },
-                    2 | 6 | 17 => match rail() {
+                    2 | 6 | 17 | road_view::LAYER_MINOR => match rail() {
                         d if d <= 1.5 => "railway: ballast top, sleepers, rails",
                         d if d <= 2.7 => "railway: ballast shoulders",
                         d if d <= 8.0 => {
@@ -3010,10 +3010,14 @@ fn step_cost_on_drawn_triangles() {
 
 /// Who casts the sun's shadow: under the painted sky as before (the ground never, the road
 /// on `high`); under the real sky the terrain, the road and the far field on every preset;
-/// water, lamps, the verge and the masonry faces never; trees, buildings and the rest
-/// always.
+/// water, lamps, the verge, the masonry faces and the minor roads' strip never (the strip
+/// in a group of its own: `layer_group`); trees, buildings and the rest always.
 #[test]
 fn chunk_shadow_casters() {
+    assert_eq!(
+        crate::stream::layer_group(road_view::LAYER_MINOR),
+        road_view::LAYER_MINOR
+    );
     use crate::quality::Preset;
     assert!(!far_casts(false));
     assert!(far_casts(true));
@@ -3027,6 +3031,7 @@ fn chunk_shadow_casters() {
                 road_view::LAYER_WATER,
                 crate::structures_view::LAYER_LIGHTS,
                 road_view::LAYER_VERGE,
+                road_view::LAYER_MINOR,
                 crate::scenery_view::LAYER_MASONRY,
             ] {
                 assert!(!chunk_casts(g, p, sky), "{g} {p:?}");
@@ -3246,8 +3251,8 @@ const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
 
 /// Minor roads lie on the terrain as drawn, against the meshes as built: on both scenes,
 /// on `high` and on `low`, in every chunk where a minor road's segment starts, each
-/// triangle of the strip (layer 2, its colour) lies on the terrain mesh's triangle under
-/// its centroid (layer 0 of that chunk or its neighbour, the triangle's own vertices and
+/// triangle of the strip (its own layer, `road_view::LAYER_MINOR`) lies on the terrain
+/// mesh's triangle under its centroid (layer 0 of that chunk or its neighbour, the triangle's own vertices and
 /// plane), its corners at that plane plus the lift within 1 mm, except at the recorded
 /// wall cuts (`MINOR_WALL_CUTS`: their counts and worst offsets as recorded); and no
 /// triangle of the strip lies where no terrain is drawn.
@@ -3265,7 +3270,7 @@ fn minor_roads_on_the_terrain_as_built() {
             let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
             let (mut cells, mut strip): (Cells, _) = (HashMap::new(), Vec::new());
             for (layer, mesh, _) in chunk_lists(road, sh, k) {
-                if layer != 0 && layer != 2 {
+                if layer != 0 && layer != road_view::LAYER_MINOR {
                     continue;
                 }
                 let (
@@ -3281,7 +3286,7 @@ fn minor_roads_on_the_terrain_as_built() {
                 for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
                     let q = [c[0], c[1], c[2]]
                         .map(|v| [v[0] as f64 + x0, v[1] as f64, v[2] as f64 + z0]);
-                    if layer == 2 {
+                    if layer == road_view::LAYER_MINOR {
                         if (0..3).all(|j| (cc[0][j] - grey[j]).abs() < 1e-4) {
                             strip.push(q);
                         }
