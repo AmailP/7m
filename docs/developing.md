@@ -104,6 +104,12 @@ The world scene (in the making: design in
 - `m7-bake --world busa DATA_DIR OUT_FILE` bakes the Busa's roads in the world frame from
   the `busa` data folder, as one scene file (default `assets/scenes/world-busa.m7scene`);
   not yet tiled, not yet read by the game.
+- `m7-bake --cut-world world-busa.m7scene OUT_DIR` cuts the area into its felt tiles
+  (S2 level 13, about 1 km), written as `OUT_DIR/f1/13/<token>.<checksum>.m7t`;
+  `m7-bake --info` reads one. `cargo test --release -p m7-scene --test world_cut` checks
+  that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
+  and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
+  7 m by default).
 - `cargo run --release -p m7-scene --example world_compare -- busa.m7scene
   world-busa.m7scene` puts the two side by side: counts, roads that differ, the felt
   ground at the same places.

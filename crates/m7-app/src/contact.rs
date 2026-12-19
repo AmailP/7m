@@ -1573,6 +1573,7 @@ mod tests {
             places: vec![],
             panorama: Default::default(),
             rough: RoughSpec::default(),
+            world: Default::default(),
         }
     }
 

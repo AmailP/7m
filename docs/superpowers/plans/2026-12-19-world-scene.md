@@ -124,6 +124,33 @@ frame from the `busa` data folder.
 - The corners of the frame's grid outside the lidar window (925,000 nodes, 4 %) are
   filled from the Copernicus model, as any lidar hole.
 
+**Step 3, done (19 December 2026).** Format v9 and the felt tiles.
+- `format::WorldExt`: the frame (`FRAM`), the tile's cell (`TILE`), the road pieces
+  (`ROAD`), children (`KIDS`), written as tagged extensions after the v8 sections; a
+  scene without them is written as v8, byte for byte as before (`busa` from the new baker:
+  still `f9db0207...`).
+- `world::cut`: a tile of a whole area (the design, 6); `m7-bake --cut-world` writes them
+  as objects (`13/<token>.<checksum>.m7t`, the scene file deflated).
+- **Tile equals whole** (`tests/world_cut.rs`): every tile, written and read back,
+  answers as the whole area at points every 7 m over its cell and every 0.5 m along its
+  edges, bit for bit: height, the level and ground felt at four heights, land cover, the
+  roads located there. The Busa: 108 tiles, 2,577,131 points. The Tusa coast (railway,
+  level crossings, a bridge group; given a frame for the test): 104 tiles, 2,932,313
+  points. At the design's density (every 3 m): 12,129,292 and 14,019,772 points, none
+  differing. Shown to fail when it should: a box shrunk inside the cell, a piece's widest
+  formation off by 0.5 m, the ground's margin 4 m short.
+- Found and fixed by the test: the weight of overlapping roads near their ends measured a
+  road's length from its samples (a piece's length is not its road's: 2.3 cm at one point
+  of the Tusa coast); the 8 m road index is anchored on multiples of 8 m in world scenes.
+- Sizes: 67.7 MB for the Busa's 108 tiles (median 0.57 MB, largest 2.58 MB), against
+  50 MB for the area in one deflated file. Cut by distance to the cell's outline with 32 m
+  ground blocks; by the bounding box with 256 m blocks it was 130 MB.
+- **Open: building a tile's surface takes 46 ms at the median and 174 ms at most (all
+  tiles in parallel), 80 ms one at a time, on an M5 Max**: over the design's budget of
+  50 ms on an old computer before any is measured there. The walls take about half, the
+  shore band over the whole water raster about a tenth. Step 5 measures it on the
+  yardstick machine and decides between making these faster and baking them.
+
 ## Not in this plan
 
 More areas and the seam between them; fetching an area ahead of time; cube-face edges;

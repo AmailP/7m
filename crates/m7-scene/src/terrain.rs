@@ -384,6 +384,9 @@ struct RoadRt {
     reach: f64,
     /// A street of a drivable area (`RoadKind::Street`).
     street: bool,
+    /// Its length from its first station to its last [m] (a world tile's piece: its whole
+    /// road's, `format::RoadPiece`).
+    len: f64,
     /// Per gap: for a member of a bridge group, the group deck's frame and end lines
     /// (origin, unit axis, first and last end line along it): a point is on the deck
     /// between the two common end lines, whatever station its projection has (a member's
@@ -1030,8 +1033,12 @@ impl SceneTerrain {
                 .collect();
             let street = r.kind == RoadKind::Street;
             let form = |s: &RoadSample, k: usize| s.hw[k] + s.verge.max(s.kerb[k]);
-            let reach = ss.iter().map(|s| form(s, 0).max(form(s, 1))).fold(0.0, f64::max) + if street { STREET_BLEND } else { BLEND1 };
-            let mut lim = inner_limits(ss);
+            // (a world tile's road is a piece of a whole road: its widest formation and its
+            // first section's length are the whole road's, `format::RoadPiece`, so the piece
+            // gets the same surface)
+            let piece = scene.world.roads.get(ri);
+            let reach = piece.map_or_else(|| ss.iter().map(|s| form(s, 0).max(form(s, 1))).fold(0.0, f64::max), |p| p.half) + if street { STREET_BLEND } else { BLEND1 };
+            let mut lim = inner_limits(ss, piece.map(|p| p.ds0));
             let mut hold = vec![[false; 2]; ss.len()];
             if !street && !scene.railway.is_empty() {
                 let mut cap = vec![[f64::INFINITY; 2]; ss.len()];
@@ -1112,7 +1119,8 @@ impl SceneTerrain {
                 let in_gap = |q: &RoadSample| gaps.iter().any(|g| q.s > g.s[0] - 1.0 && q.s < g.s[1] + 1.0);
                 wall_weights(ss, &|i| ss[i].flags & flags::CLOSED == 0 && !in_gap(&ss[i]))
             };
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street });
+            let len = piece.map_or(ss[ss.len() - 1].s - ss[0].s, |p| p.s1 - p.s0);
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         let patches: Vec<PatchRt> = scene
@@ -1205,6 +1213,11 @@ impl SceneTerrain {
         if boxes.is_empty() {
             lo = [0.0, 0.0];
             hi = [1.0, 1.0];
+        }
+        // (in a world scene the cells lie on whole multiples of the cell in the frame, so
+        // a tile's cells are the whole area's)
+        if scene.world.frame.is_some() {
+            lo = [(lo[0] / icell).floor() * icell, (lo[1] / icell).floor() * icell];
         }
         let inx = (((hi[0] - lo[0]) / icell).ceil() as usize).max(1);
         let inz = (((hi[1] - lo[1]) / icell).ceil() as usize).max(1);
@@ -1305,9 +1318,15 @@ impl SceneTerrain {
                 }
             }
         }
-        let spans: Vec<(f64, f64, f64)> = roads
+        // (a piece of a world tile is rough as its whole road: seeded by the whole road's
+        // index, tabulated over its whole stations)
+        let spans: Vec<(u64, f64, f64, f64)> = roads
             .iter()
-            .map(|r| (r.samples[0].s, r.samples[r.samples.len() - 1].s, r.samples.iter().map(|s| (s.hw[0] + s.verge.max(s.kerb[0])).max(s.hw[1] + s.verge.max(s.kerb[1]))).fold(0.0, f64::max)))
+            .enumerate()
+            .map(|(i, r)| match scene.world.roads.get(i) {
+                Some(p) => (p.id as u64, p.s0, p.s1, p.half),
+                None => (i as u64, r.samples[0].s, r.samples[r.samples.len() - 1].s, r.samples.iter().map(|s| (s.hw[0] + s.verge.max(s.kerb[0])).max(s.hw[1] + s.verge.max(s.kerb[1]))).fold(0.0, f64::max)),
+            })
             .collect();
         let mut t = SceneTerrain {
             xings: Vec::new(),
@@ -2345,7 +2364,8 @@ impl SceneTerrain {
         let route = hits.iter().flatten().find(|o| o.road == 0 && Self::in_formation(o));
         let route_w = route.map_or(1.0, |r| smoothstep((r.d.abs() - r.lat.asphalt(r.d)) / SHARE_EDGE));
         let weight = |o: &Hit| {
-            let len = self.road_length(o.road);
+            // (the whole road's length: a world tile's piece is weighed as its road)
+            let len = self.roads[o.road].len;
             let e = smoothstep((o.lat.formation(o.d) - o.d.abs()) / SHARE_EDGE) * smoothstep(o.s.min(len - o.s) / SHARE_END);
             1e-3 + e * if o.road == 0 { 1.0 } else { route_w }
         };
@@ -3333,7 +3353,7 @@ fn island_rt(i: &Island) -> IslandRt {
 /// Per section and side, how far from the centre line the embankment may reach: 0.85 of
 /// the radius on the inside of curves (the smallest within 30 m either side), unlimited
 /// outside.
-fn inner_limits(ss: &[RoadSample]) -> Vec<[f64; 2]> {
+fn inner_limits(ss: &[RoadSample], ds0: Option<f64>) -> Vec<[f64; 2]> {
     let n = ss.len();
     let kappa: Vec<f64> = (0..n)
         .map(|i| {
@@ -3352,7 +3372,11 @@ fn inner_limits(ss: &[RoadSample]) -> Vec<[f64; 2]> {
             1e9
         }
     };
-    let ds = if n > 1 { (ss[1].s - ss[0].s).max(1e-9) } else { 1.0 };
+    let ds = match ds0 {
+        Some(d) => d.max(1e-9),
+        None if n > 1 => (ss[1].s - ss[0].s).max(1e-9),
+        None => 1.0,
+    };
     let w = (30.0 / ds).ceil() as usize;
     (0..n)
         .map(|i| {

@@ -226,57 +226,60 @@ format: the area's scene, cut.
 
 ### 6.1 Content
 
+*Built in step 3 (`crates/m7-scene/src/world.rs`); this section describes what was built.*
+
 | Section | In a tile |
 |---|---|
 | name, title, attribution | `<area>:<token>`, the area's title and credits |
-| ground (`grid.fine`) | the area's 2 m square lattice, with only the blocks that come within 16 m of the cell. Blocks are 32 x 32 nodes (64 m) here, not 128, so little beyond the cell is carried |
-| coarse ground (`grid.far`), covers | the area's, cut to the same box |
-| water | the area's water raster cut to the cell plus 240 m (`WATER_SHORE`), and the waters it names |
-| roads | pieces (section 6.2) |
+| ground (`grid.fine`), cover (`cover.cells`) | the area's lattices in their own geometry (origin, cell, node numbering), cut into 32 m blocks (16 nodes of ground, 8 of cover) instead of the area's 256 m, with only the blocks that come within `GROUND_MARGIN` (8 m) of the cell and hold data |
+| coarse ground (`grid.far`), coarse cover, water raster | the area's grids in their own geometry, their values kept within the margin (the water raster within `WATER_MARGIN`, 480 m: the shore band is 240 m wide) and 0 elsewhere; deflate makes the rest small |
+| waters | the area's whole list (names and levels: a few dozen) |
+| roads | pieces (section 6.2), with the `ROAD` record |
 | rails, barriers, walls, islands, paint, scenery, patches, buildings, structures and bridge groups, trees, props, railway and minor lines | by the cutting rules (section 6.2); buildings, trees, walls and props are there as obstacles for contact, their look is in the chunks |
 | roughness settings | the area's |
-| panorama, places, start | empty: the far view is baked (section 7), places are in the far object |
+| panorama, places | empty: the far view is baked (section 7), places are in the far object |
 
-The ground is the lattice the tyres feel today, node for node, with no conversion at
-load. A node is in every tile whose box holds it, with the same height.
+Why the grids keep the area's geometry: a grid whose origin is moved interpolates in other
+floating-point steps, and the last bits of a height change. Kept as they are, a tile's
+nodes are the area's nodes, read by the same arithmetic. The cost is memory: a tile's
+coarse grids are as large as the area's (4.5 MB of scene file at the least, mostly zeros,
+0.01 MB as an object). *Flagged: to be revisited when areas grow.*
 
 ### 6.2 Cutting
 
-With margin `m` (starting figure 128 m) and the cell grown by it:
+Distances are to the cell's outline (a convex quadrilateral in the frame), not to its
+bounding box: a cell turned 15° has a bounding box twice its area.
 
 | Element | Goes into the tile when | Kept as |
 |---|---|---|
-| road | a sample lies in the grown cell | the run of samples there, one more at each end, extended to hold every structure and bridge group it touches whole |
-| railway, minor lines | a point lies in the grown cell | the run of points, one more at each end |
-| rails, barriers, walls, islands, paint, scenery | its box meets the grown cell | whole |
-| structure, bridge group | its road piece is in the tile | whole, with the indexes rewritten to the tile's lists |
-| patch (junction surface) | its rectangle meets the grown cell | whole |
-| building | its outline meets the grown cell | whole |
-| tree, prop, parked vehicle | it lies in the grown cell | as is |
+| road | a sample lies within `MARGIN` (128 m) of the cell | one piece per road: from the first such sample to the last (a road that leaves and comes back stays one piece, as in the whole area), one sample more at each end, extended to hold whole every structure it carries and, through bridge groups, the other members and their roads |
+| rails, barriers, walls, islands, paint, scenery, railway and minor lines, junction surfaces, buildings | its bounding box may come within the margin | whole |
+| structure, bridge group | its road's piece overlaps it | whole, with the indexes rewritten to the tile's lists |
+| tree, prop | it lies within the margin | as is |
 
-A road that leaves the grown cell and comes back is two pieces with the same identity.
+Railway lines are kept whole for now (exact by construction: the sleepers keep their pitch
+from the line's start). *Flagged: a world of long lines needs them cut, with the `LINE`
+record of 9.1.*
 
 ### 6.3 What the surface derives at load
 
-Each must come out the same from a piece as from the whole. Expected, to be shown by the
-equality test (section 11.2):
+Each must come out the same from a piece as from the whole. What step 3 found:
 
-| Derived in `SceneTerrain::new` | Reach | Holds in a tile because |
-|---|---|---|
-| segments, the cell index of roads (`MAX_HITS` nearest) | a road's formation plus `BLEND1` (24 m) | the margin |
-| `inner_limits`, wall weights (`WALL_TAPER` 10 m, `WALL_BRIDGE` 12 m) | along the road, tens of metres | the margin; to verify |
-| the embankment's cap beside the railway, eased 0.5 m per metre | about 80 m along the road | the margin |
-| gaps, bridge groups and their end lines | the structure | structures and groups are whole |
-| patches, islands, zebras | the patch | patches are whole |
-| level crossings | road and track together | the margin |
-| the earth behind walls (`backfill`) | the wall and the ground by it | walls whole; to verify |
-| the railway bed (`ground`); sleepers keep their pitch from the line's start | the line | the `LINE` extension |
-| the shore within `WATER_SHORE` | 240 m | the water raster's cut |
-| roughness, seeded by the road and tabulated along its stations | the whole road | the `ROAD` extension: seeded by the road's identity, tabulated on the whole road's 0.5 m stations for the piece's stretch; repair patches drawn for the whole road and kept where they reach the piece |
-| nearest sample of a road at any distance (`nearest_on`) | unbounded | not a tile's: the world answers from the tiles in memory, for readouts only |
+| Derived in `SceneTerrain::new` | Holds in a tile because |
+|---|---|
+| segments; the 8 m index of roads near each point (`MAX_HITS` nearest) | the margin; in a world scene the index's cells lie on whole multiples of 8 m in the frame, so a tile's cells are the area's |
+| a road's reach (its widest formation plus the fade) | the whole road's widest formation, from `ROAD` |
+| the curvature limits (`inner_limits`, a 30 m window sized by the first section's length) | the whole road's first section's length, from `ROAD` |
+| the embankment's cap beside the railway, eased at 0.5 m per metre | the margin where it matters: the easing carries a low cap for kilometres, but past the formation plus 24 m it is clipped and has no effect (measured: 690 samples of the Tusa route differ in the raw value, none in the clipped one) |
+| the weight of overlapping roads near their ends (`SHARE_END`) | the whole road's length, from `ROAD`: measured from stations, it assumed a road starting at station 0 (found by the test: 2.3 cm at one point of the Tusa coast) |
+| roughness: seeded by the road's index, tabulated over its stations, repair patches drawn along it | seeded by the whole road's index, over its whole stations and widest formation, from `ROAD` |
+| wall weights, gaps, bridge groups, junction surfaces, islands, zebras, level crossings, the earth behind walls, the railway bed, the shore band | the margin, structures and groups whole, railway lines whole |
+| the nearest sample of a road at any distance (`nearest_on`) | not a tile's: readouts only, answered from the tiles in memory (step 5) |
 
-An entry that fails the test is fixed by a wider margin or by baking its result into the
-tile. A cut end of a road is not an end: no end cap, no closing of the embankment.
+**Margins measured** with the test of 11.2 at the Busa: the roads pass from 32 m (16 m
+fails), the ground from 0 m (-4 m fails). Kept: 128 m and 8 m. The Busa has no railway,
+and the railway's easing is the longest reach expected; the Tusa coast, cut with a frame
+borrowed for the test, passes at 128 m.
 
 ## 7. The picture objects
 
@@ -397,8 +400,11 @@ On a worker thread, once per tile, about a kilometre of driving apart:
   first use; here made at read, so no wheel waits for them);
 - the obstacle index for contact (`ObstacleGrid`).
 
-The whole Busa takes 1.05 s for this today on this machine *(measured)*, so about 10 ms
-a tile here (an estimate). **Budget: 50 ms of one background thread per tile on the
+The whole Busa takes 1.05 s for this today on this machine *(measured)*. A tile took 46 ms
+at the median and 174 ms at most when all were built in parallel, 80 ms each one at a
+time (step 3, M5 Max). Of the 80, the walls take 40 to 45 ms (the earth behind them and
+the walls through junction surfaces), the water's shore band 8 to 10 ms (computed over the
+area's whole water raster, which every tile carries). **Budget: 50 ms of one background thread per tile on the
 yardstick machine** (section 13 asks which). Step 5 measures it there. If it is over,
 the tables are baked into the tile too; they are not baked from the start because that
 ties the file to the game's internal structures, and a change to the physics surface's
@@ -504,21 +510,23 @@ u64  FNV-1a 64 of everything before it          (as now)
 
 - A scene with no extension is written as version 8, byte for byte as today: the shipped
   scenes and their checksums in `packaging/scenes.txt` do not change.
+- From v9 a byte says whether the places' start poses follow (in v8 they were whatever
+  came after the bridge groups), then a `u32` count of extensions.
 - A reader skips a tag it does not know. Versions 3 to 8 are still read.
 
 | Tag | In | Payload |
 |---|---|---|
-| `TILE` | all | `u8` face, `u8` level, `u32` i, `u32` j; `str` area name; `f64` margin [m]; `u64` bake number (FNV-1a of the area's name, the baker's commit and the inputs' checksums) |
+| `TILE` | all | `u8` face, `u8` level, `u32` i, `u32` j; `str` area name; `f64` margin [m]; `u64` the whole area's file checksum |
 | `FRAM` | all | `u8` kind (1 = tangent); `f64` lat0, lon0, Ne, Nn; 9 x `f64`: `p0`, `ex`, `ez` |
-| `ROAD` | tile | per road, in the roads' order: `u64` identity; `u8` cut marks (1 = its first sample is a cut, 2 = its last); `u32` index of its first sample in the whole road; `f64` the whole road's first and last station; `f32` the whole road's widest half formation |
-| `LINE` | tile | per railway line: `u64` identity; `u8` cut marks; `f64` distance of its first point from the whole line's start |
+| `ROAD` | tile | `u32` count; per road, in the roads' order: `u32` the whole road's index in the area; `u8` cut marks (1 = its first sample is a cut, 2 = its last); `u32` index of its first sample in the whole road; `f64` the whole road's first and last station, its widest half formation and its first section's length |
+| `LINE` | tile | not written yet (railway lines are whole): per railway line, its identity, cut marks and the distance of its first point from the whole line's start |
 | `PARK` | tile | parked vehicles: `u8` kind, `f64` x, z, yaw each (for contact; their look is in the chunks) |
 | `KIDS` | tile | its 16 chunks, row by row: `u64` checksum of the `low` object, `u64` of the `full`, 0 = none |
 | `KIDS` | mid, far, directory | its 16 (directory: 256) children, row by row: `u64` checksum, 0 = no such child |
 | `MESH` | mid, far | the picture (section 9.2) |
 
-A road's identity is FNV-1a 64 of the area's name and the road's index in the area's
-bake: the same in every tile that holds a piece of it.
+A road's identity is its index in the area's bake (with the area's name and checksum in
+`TILE`): the same in every tile that holds a piece of it.
 
 A file is stored as: `"M7TILE\0\0"`, `u32` 1, `u64` length, then the scene bytes
 zlib-deflated (miniz_oxide). The scene's own checksum is checked after inflating and
@@ -560,8 +568,9 @@ of 256 m (an S2 chunk there is 6 % smaller):
 | While driving at 100 km/h | 130 kB/s | 530 kB/s (4 Mbit/s) | nothing |
 | While driving at 200 km/h | 260 kB/s | 1,060 kB/s (8.5 Mbit/s) | nothing |
 
-Estimated, to be reported by the bake: felt tiles about 0.6 MB each deflated (the scene's
-50 MB over 104 tiles, plus margins); mid and far objects under 0.3 MB each.
+Felt tiles, measured in step 3: 108 objects, 0.57 MB at the median, 2.58 MB at most, 67.7 MB
+in all (the area whole: 50 MB deflated; the margins carry the rest). Estimated: mid and far
+objects under 0.3 MB each.
 
 What this says:
 

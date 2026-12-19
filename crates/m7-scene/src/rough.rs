@@ -114,12 +114,14 @@ fn smoothstep(u: f64) -> f64 {
 
 impl Roughness {
     /// `roads[i] = (s0, s1, half)`: station range and largest |d| of road i.
-    pub fn new(spec: &RoughSpec, roads: &[(f64, f64, f64)]) -> Roughness {
+    /// Per road: (the index it is seeded by, first and last station, widest half
+    /// formation). A road's surface depends only on these, so a piece of a road (a world
+    /// tile's) given its whole road's figures is as rough as the whole road.
+    pub fn new(spec: &RoughSpec, roads: &[(u64, f64, f64, f64)]) -> Roughness {
         let gd0 = spec.gd0.max(0.0);
         let roads = roads
             .iter()
-            .enumerate()
-            .map(|(i, &(s0, s1, half))| {
+            .map(|&(i, s0, s1, half)| {
                 let mut rng = Rng(spec.seed ^ (i as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03));
                 let (s0, s1) = (s0.min(s1), s0.max(s1));
                 let table = long_wave(&mut rng, gd0, s1 - s0);
@@ -464,10 +466,10 @@ mod tests {
     }
 
     /// A small road network: a 3 km main road, a 260 m side road and eight short links.
-    fn test_roads() -> Vec<(f64, f64, f64)> {
-        let mut r = vec![(0.0, 3040.0, 12.0), (0.0, 260.0, 9.0)];
+    fn test_roads() -> Vec<(u64, f64, f64, f64)> {
+        let mut r = vec![(0, 0.0, 3040.0, 12.0), (1, 0.0, 260.0, 9.0)];
         for i in 0..8 {
-            r.push((0.0, 50.0 + 20.0 * i as f64, 4.0));
+            r.push((2 + i, 0.0, 50.0 + 20.0 * i as f64, 4.0));
         }
         r
     }
@@ -536,7 +538,7 @@ mod tests {
     fn spectrum() {
         let gd0 = 32e-6;
         let len = 40_000.0;
-        let ro = Roughness::new(&spec(gd0, 3), &[(0.0, len, 4.0)]);
+        let ro = Roughness::new(&spec(gd0, 3), &[(0, 0.0, len, 4.0)]);
         // Long wave, along each track.
         let dx = 0.5;
         let want_l = band_var(gd0, N_LO, N_MID);
@@ -593,13 +595,13 @@ mod tests {
         let mut rng = Rng(21);
         for _ in 0..300_000 {
             let r = (rng.u64() % roads.len() as u64) as usize;
-            let (s0, s1, half) = roads[r];
+            let (_, s0, s1, half) = roads[r];
             let s = s0 - 5.0 + (s1 - s0 + 10.0) * rng.f64();
             let d = (rng.f64() * 2.4 - 1.2) * half;
             check(r, s, d, 3000.0 * (rng.f64() - 0.5), 3000.0 * (rng.f64() - 0.5));
         }
         // Across every patch edge and corner, the table ends and the tile wraps.
-        for (r, &(rs0, rs1, _)) in roads.iter().enumerate() {
+        for (r, &(_, rs0, rs1, _)) in roads.iter().enumerate() {
             for p in ro.patches(r) {
                 for &s in &[p.s[0], p.s[1]] {
                     for i in -40..40 {
@@ -700,7 +702,7 @@ mod tests {
             let mut full = Vec::new();
             let mut bare = Vec::new();
             for seed in 0..8u64 {
-                let ro = Roughness::new(&spec(gd0, 1000 + seed), &[(0.0, len, 4.0)]);
+                let ro = Roughness::new(&spec(gd0, 1000 + seed), &[(0, 0.0, len, 4.0)]);
                 let n = (len / dx) as usize + 1;
                 let p: Vec<f64> = (0..n).map(|i| i as f64 * dx).map(|s| ro.at(0, s, TRACK, 50.0 + s * cx, -20.0 + s * cz)).collect();
                 full.push(iri(&p, dx));
@@ -724,7 +726,7 @@ mod tests {
         let _tex = texture(1);
         let tex_ms = t0.elapsed().as_secs_f64() * 1e3;
         let table_bytes: usize = ro.roads.iter().map(|r| r.table.len() * 8 + r.patches.len() * std::mem::size_of::<RepairPatch>()).sum();
-        let km: f64 = roads.iter().map(|r| (r.1 - r.0) * 1e-3).sum();
+        let km: f64 = roads.iter().map(|r| (r.2 - r.1) * 1e-3).sum();
         println!(
             "new(): {gen:.1} ms (texture alone {tex_ms:.1} ms); road tables {:.1} KB for {km:.2} km = {:.1} KB/km; texture {} KB",
             table_bytes as f64 / 1024.0,

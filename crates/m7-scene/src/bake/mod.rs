@@ -726,6 +726,13 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         places: Vec::new(),
         panorama: Default::default(),
         rough: crate::format::RoughSpec::default(),
+        world: crate::format::WorldExt {
+            frame: frame.tangent.map(|t| {
+                let f = crate::s2frame::S2Frame::of(&t);
+                crate::format::FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez }
+            }),
+            ..Default::default()
+        },
     };
 
     prog("links and side roads");

@@ -2,13 +2,17 @@
 //! (`*.m7scene`). Plain data; the runtime queries live in `terrain`.
 //!
 //! Layout: magic `M7SCENE\0`, `u32` format version, then the sections in a fixed order
-//! (see `Scene::write`), then an FNV-1a 64 checksum of everything before it. Strings are
+//! (see `Scene::write`), then an FNV-1a 64 checksum of everything before it. Version 9 is
+//! version 8 followed by tagged extensions (the world scene's records, [`WorldExt`]); a
+//! scene without any is written as version 8, byte for byte as before. Strings are
 //! `u32` length + UTF-8. Writing is deterministic: the same `Scene` gives the same bytes.
 
 use crate::lattice::{Dense, Lattice};
 
 pub const MAGIC: &[u8; 8] = b"M7SCENE\0";
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
+/// The version a scene without world records is written as.
+pub const PLAIN_VERSION: u32 = 8;
 
 /// Land cover of the ground away from the roads (drives friction and colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -754,6 +758,81 @@ pub struct Scene {
     /// Far-field heights around everything (not drivable; empty if none).
     pub panorama: Dense,
     pub rough: RoughSpec,
+    /// The world scene's records (format v9; empty in every other scene).
+    pub world: WorldExt,
+}
+
+/// The world scene's records, written as tagged extensions of format v9
+/// (docs/superpowers/specs/2026-12-19-world-scene-design.md, 9.1). Empty in every scene
+/// before the world scene.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct WorldExt {
+    /// `FRAM`: the world frame the scene's metres are in.
+    pub frame: Option<FrameRec>,
+    /// `TILE`: the S2 cell this scene is the tile of (None: a whole area).
+    pub tile: Option<TileRec>,
+    /// `ROAD`: per road of a tile, the whole road it is a piece of (empty: the roads are
+    /// whole).
+    pub roads: Vec<RoadPiece>,
+    /// `KIDS`: the children's checksums, row by row (0: no such child).
+    pub kids: Vec<u64>,
+}
+
+impl WorldExt {
+    pub fn is_empty(&self) -> bool {
+        *self == WorldExt::default()
+    }
+}
+
+/// A world frame (`geo::Tangent` and its `s2frame::S2Frame` numbers).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameRec {
+    pub lat0: f64,
+    pub lon0: f64,
+    pub ne: f64,
+    pub nn: f64,
+    pub p0: [f64; 3],
+    pub ex: [f64; 3],
+    pub ez: [f64; 3],
+}
+
+/// The cell a tile covers, and what it was cut from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TileRec {
+    pub face: u8,
+    pub level: u8,
+    pub i: u32,
+    pub j: u32,
+    /// The area's name (`bake::spec::WorldArea`).
+    pub area: String,
+    /// How far beyond the cell its content reaches [m].
+    pub margin: f64,
+    /// The whole area's checksum (its file's FNV-1a 64).
+    pub bake: u64,
+}
+
+/// A road of a tile: the piece of a whole road of the area, with what the runtime needs
+/// of the whole one to give the piece the same surface (`terrain::SceneTerrain::new`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadPiece {
+    /// The whole road's index in the area.
+    pub id: u32,
+    /// 1: the piece's first sample is a cut, not the road's end; 2: its last.
+    pub cut: u8,
+    /// The index of its first sample in the whole road.
+    pub first: u32,
+    /// The whole road's first and last station [m].
+    pub s0: f64,
+    pub s1: f64,
+    /// The whole road's widest half formation (asphalt plus verge or kerb) [m].
+    pub half: f64,
+    /// The whole road's first section's length [m].
+    pub ds0: f64,
+}
+
+pub mod cut {
+    pub const FIRST: u8 = 1;
+    pub const LAST: u8 = 2;
 }
 
 /// FNV-1a 64-bit hash.
@@ -1020,7 +1099,7 @@ pub const SDF_STEP: f64 = 0.05;
 
 impl Scene {
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.to_bytes_as(VERSION)
+        self.to_bytes_as(if self.world.is_empty() { PLAIN_VERSION } else { VERSION })
     }
 
     /// Whether the scene has a sea (see [`NO_SEA`]).
@@ -1031,7 +1110,8 @@ impl Scene {
     /// The file in format `version`: this one, or v7 (heights to 605 m only, no waters),
     /// kept to check that such files are still read.
     fn to_bytes_as(&self, version: u32) -> Vec<u8> {
-        assert!(version == VERSION || version == 7);
+        assert!((7..=VERSION).contains(&version));
+        assert!(version == VERSION || self.world.is_empty(), "world records need format v{VERSION}");
         let v8 = version >= 8;
         let mut w = W(Vec::with_capacity(4 << 20));
         w.0.extend_from_slice(MAGIC);
@@ -1213,8 +1293,13 @@ impl Scene {
                 w.u32(k);
             }
         }
-        // Optional: the places' start poses (only written when one has one).
-        if self.places.iter().any(|p| p.start.is_some()) {
+        // Optional: the places' start poses (only written when one has one; from v9 a byte
+        // says whether they follow).
+        let poses = self.places.iter().any(|p| p.start.is_some());
+        if version >= 9 {
+            w.u8(poses as u8);
+        }
+        if poses {
             for pl in &self.places {
                 match pl.start {
                     Some(v) => {
@@ -1227,9 +1312,116 @@ impl Scene {
                 }
             }
         }
+        if version >= 9 {
+            self.write_world(&mut w);
+        }
         let h = fnv1a(&w.0);
         w.0.extend_from_slice(&h.to_le_bytes());
         w.0
+    }
+
+    /// The world records as tagged extensions: `u32` count, then each a 4-byte tag, its
+    /// `u32` length and its payload.
+    fn write_world(&self, w: &mut W) {
+        let x = &self.world;
+        let mut ext: Vec<(&[u8; 4], W)> = Vec::new();
+        if let Some(f) = &x.frame {
+            let mut p = W(Vec::new());
+            p.u8(1);
+            for v in [f.lat0, f.lon0, f.ne, f.nn].iter().chain(&f.p0).chain(&f.ex).chain(&f.ez) {
+                p.f64(*v);
+            }
+            ext.push((b"FRAM", p));
+        }
+        if let Some(t) = &x.tile {
+            let mut p = W(Vec::new());
+            p.u8(t.face);
+            p.u8(t.level);
+            p.u32(t.i);
+            p.u32(t.j);
+            p.str(&t.area);
+            p.f64(t.margin);
+            p.0.extend_from_slice(&t.bake.to_le_bytes());
+            ext.push((b"TILE", p));
+        }
+        if !x.roads.is_empty() {
+            let mut p = W(Vec::new());
+            p.u32(x.roads.len() as u32);
+            for r in &x.roads {
+                p.u32(r.id);
+                p.u8(r.cut);
+                p.u32(r.first);
+                for v in [r.s0, r.s1, r.half, r.ds0] {
+                    p.f64(v);
+                }
+            }
+            ext.push((b"ROAD", p));
+        }
+        if !x.kids.is_empty() {
+            let mut p = W(Vec::new());
+            p.u32(x.kids.len() as u32);
+            for k in &x.kids {
+                p.0.extend_from_slice(&k.to_le_bytes());
+            }
+            ext.push((b"KIDS", p));
+        }
+        w.u32(ext.len() as u32);
+        for (tag, p) in ext {
+            w.0.extend_from_slice(tag);
+            w.u32(p.0.len() as u32);
+            w.0.extend_from_slice(&p.0);
+        }
+    }
+
+    /// The world records (see `write_world`); a tag this build does not know is skipped.
+    fn read_world(r: &mut R) -> Result<WorldExt, String> {
+        let mut x = WorldExt::default();
+        let n = r.count(1 << 10)?;
+        for _ in 0..n {
+            let tag: [u8; 4] = r.take(4)?.try_into().unwrap();
+            let len = r.count(1 << 30)?;
+            let body = r.take(len)?;
+            let mut p = R { b: body, at: 0 };
+            let u64v = |p: &mut R| -> Result<u64, String> { Ok(u64::from_le_bytes(p.take(8)?.try_into().unwrap())) };
+            match &tag {
+                b"FRAM" => {
+                    if p.u8()? != 1 {
+                        return Err("scene file: unknown world frame kind".into());
+                    }
+                    let mut v = [0.0; 13];
+                    for e in v.iter_mut() {
+                        *e = p.f64()?;
+                    }
+                    x.frame = Some(FrameRec { lat0: v[0], lon0: v[1], ne: v[2], nn: v[3], p0: [v[4], v[5], v[6]], ex: [v[7], v[8], v[9]], ez: [v[10], v[11], v[12]] });
+                }
+                b"TILE" => {
+                    let (face, level, i, j) = (p.u8()?, p.u8()?, p.u32()?, p.u32()?);
+                    let area = p.str()?;
+                    let margin = p.f64()?;
+                    let bake = u64v(&mut p)?;
+                    x.tile = Some(TileRec { face, level, i, j, area, margin, bake });
+                }
+                b"ROAD" => {
+                    let m = p.count(100_000)?;
+                    for _ in 0..m {
+                        let (id, cut, first) = (p.u32()?, p.u8()?, p.u32()?);
+                        let (s0, s1, half, ds0) = (p.f64()?, p.f64()?, p.f64()?, p.f64()?);
+                        x.roads.push(RoadPiece { id, cut, first, s0, s1, half, ds0 });
+                    }
+                }
+                b"KIDS" => {
+                    let m = p.count(1 << 16)?;
+                    for _ in 0..m {
+                        x.kids.push(u64v(&mut p)?);
+                    }
+                }
+                _ => continue,
+            }
+            if p.at != body.len() {
+                return Err(format!("scene file: extension {} has trailing data", String::from_utf8_lossy(&tag)));
+            }
+        }
+        Ok(x)
     }
 
     pub fn from_bytes(b: &[u8]) -> Result<Scene, String> {
@@ -1465,13 +1657,15 @@ impl Scene {
                 bridge_groups.push(g);
             }
         }
-        if r.at < body.len() {
+        let poses = if version >= 9 { r.u8()? == 1 } else { r.at < body.len() };
+        if poses {
             for pl in places.iter_mut() {
                 if r.take(1)?[0] == 1 {
                     pl.start = Some([r.f64()?, r.f64()?, r.f64()?]);
                 }
             }
         }
+        let world = if version >= 9 { Scene::read_world(&mut r)? } else { WorldExt::default() };
         if r.at != body.len() {
             return Err("scene file: trailing data".into());
         }
@@ -1507,6 +1701,7 @@ impl Scene {
             places,
             panorama,
             rough,
+            world,
         })
     }
 
@@ -1584,7 +1779,43 @@ mod tests {
             places: vec![Place { name: "Here".into(), kind: "village".into(), s: 12.5, p: [1.0, 2.0], start: None }, Place { name: "There".into(), kind: "camping".into(), s: 20.0, p: [3.0, 4.0], start: Some([5.0, 6.0, 0.5]) }],
             panorama: Dense { x0: -100.0, z0: -50.0, cell: 60.0, nx: 2, nz: 2, h: vec![0.0, 1000.5, 1500.0, -3.0] },
             rough: RoughSpec::default(),
+            world: WorldExt::default(),
         }
+    }
+
+    #[test]
+    fn world_records_round_trip() {
+        let mut s = sample();
+        // (no start poses: the plain file then ends with the places, and v9 goes on from there)
+        s.places.iter_mut().for_each(|p| p.start = None);
+        let plain = s.to_bytes();
+        s.world = WorldExt {
+            frame: Some(FrameRec { lat0: 45.885, lon0: 10.842, ne: 6389169.7, nn: 6368372.7, p0: [0.68, 0.13, 0.72], ex: [1e-7, 2e-7, 0.0], ez: [3e-8, -4e-8, 5e-8] }),
+            tile: Some(TileRec { face: 2, level: 13, i: 147, j: 3097, area: "busa".into(), margin: 128.0, bake: 0xfeed }),
+            roads: vec![RoadPiece { id: 7, cut: cut::FIRST, first: 120, s0: -3.0, s1: 9876.5, half: 6.25, ds0: 2.0 }],
+            kids: vec![1, 0, 3],
+        };
+        let b = s.to_bytes();
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), 9);
+        assert_eq!(Scene::from_bytes(&b).unwrap(), s);
+        // The v8 part is the plain file's, the places' pose byte and the extensions follow.
+        assert_eq!(&b[12..plain.len() - 8], &plain[12..plain.len() - 8]);
+        // With start poses too.
+        let mut posed = s.clone();
+        posed.places[0].start = Some([1.0, 2.0, 3.0]);
+        assert_eq!(Scene::from_bytes(&posed.to_bytes()).unwrap(), posed);
+        // An unknown extension is skipped.
+        let mut w = W(b[..b.len() - 8].to_vec());
+        let at = w.0.len();
+        let n = u32::from_le_bytes(w.0[plain.len() - 8 + 1..plain.len() - 8 + 5].try_into().unwrap());
+        w.0[plain.len() - 8 + 1..plain.len() - 8 + 5].copy_from_slice(&(n + 1).to_le_bytes());
+        w.0.extend_from_slice(b"XTRA");
+        w.u32(2);
+        w.0.extend_from_slice(&[9, 9]);
+        assert!(w.0.len() > at);
+        let h = fnv1a(&w.0);
+        w.0.extend_from_slice(&h.to_le_bytes());
+        assert_eq!(Scene::from_bytes(&w.0).unwrap(), s);
     }
 
     #[test]
@@ -1628,8 +1859,9 @@ mod tests {
     fn versions_read_and_refused() {
         let s = sample();
         let b = s.to_bytes();
-        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), VERSION);
-        assert_eq!(VERSION, 8);
+        // (a scene without world records is written as v8, as before v9)
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), PLAIN_VERSION);
+        assert_eq!((PLAIN_VERSION, VERSION), (8, 9));
         // (the version re-stamped, the checksum made again)
         let stamp = |v: u32| {
             let mut c = b[..b.len() - 8].to_vec();

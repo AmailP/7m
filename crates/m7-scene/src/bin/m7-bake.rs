@@ -26,6 +26,9 @@
 //! `--world AREA` bakes an area of the world scene (`bake::spec::WORLD`): its scene's spec
 //! in the world frame (`geo::Tangent`), from the scene's data folder, written as one file
 //! (default `assets/scenes/world-AREA.m7scene`).
+//! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles
+//! (`world::cut`), written as objects `OUT_DIR/f1/13/<token>.<checksum>.m7t`.
+//! `--info` reads such an object too.
 //! `--compare-sitr` (comparison only) also compares the lidar terrain model with the old
 //! regional model `dem_2m.tif` if it is in the data folder (with `--views`, also a map of
 //! the differences).
@@ -33,12 +36,28 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu|busa | --world busa] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n       m7-bake --info FILE.m7scene | --osm-content DATA_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
+        println!("usage: m7-bake [--scene tusa-cefalu|busa | --world busa] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE]\n       m7-bake --info FILE.m7scene|FILE.m7t | --osm-content DATA_DIR | --cut-world WORLD-AREA.m7scene OUT_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets: village for tusa-cefalu), written as the region's scene (tusa-village)\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
+    if let Some(f) = opt("--cut-world") {
+        let Some(out) = args.iter().position(|a| a == "--cut-world").and_then(|i| args.get(i + 2)) else {
+            eprintln!("m7-bake: --cut-world WORLD-AREA.m7scene OUT_DIR");
+            std::process::exit(2);
+        };
+        if let Err(e) = cut_world(std::path::Path::new(&f), std::path::Path::new(out)) {
+            eprintln!("m7-bake: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Some(f) = opt("--info") {
-        match m7_scene::format::Scene::load(std::path::Path::new(&f)) {
+        let read = || -> Result<m7_scene::format::Scene, String> {
+            let b = std::fs::read(&f).map_err(|e| format!("{f}: {e}"))?;
+            let b = if b.starts_with(b"M7TILE") { m7_scene::world::object_scene_file(&b)? } else { b };
+            m7_scene::format::Scene::from_bytes(&b)
+        };
+        match read() {
             Ok(s) => {
                 let g = &s.grid;
                 println!("{}: {} ({})", f, s.name, s.title);
@@ -51,6 +70,13 @@ fn main() {
                 }
                 for p in &s.places {
                     println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
+                }
+                if let Some(fr) = &s.world.frame {
+                    println!("world frame at {:.6}, {:.6}", fr.lat0, fr.lon0);
+                }
+                if let Some(t) = &s.world.tile {
+                    let c = m7_scene::s2cell::Cell { face: t.face, level: t.level, i: t.i, j: t.j };
+                    println!("tile {c} of area {} (margin {} m, cut from {:016x}); {} road pieces, {} of them cut", t.area, t.margin, t.bake, s.world.roads.len(), s.world.roads.iter().filter(|r| r.cut != 0).count());
                 }
             }
             Err(e) => eprintln!("m7-bake: {e}"),
@@ -237,4 +263,41 @@ fn main() {
             Err(e) => eprintln!("m7-bake: views: {e}"),
         }
     }
+}
+
+/// `--cut-world`: every felt tile of a baked world area, written as objects.
+fn cut_world(file: &std::path::Path, out: &std::path::Path) -> Result<(), String> {
+    use m7_scene::world;
+    let t0 = std::time::Instant::now();
+    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let whole = m7_scene::format::Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+    if whole.world.frame.is_none() || whole.world.tile.is_some() {
+        return Err(format!("{}: not a whole world area (bake one with --world)", file.display()));
+    }
+    let area = whole.name.strip_prefix("world-").unwrap_or(&whole.name).to_string();
+    let sum = world::file_checksum(&bytes);
+    let cells = world::tile_cells(&whole);
+    let dir = out.join("f1").join(world::TILE_LEVEL.to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut sizes = Vec::new();
+    for &c in &cells {
+        let file = world::cut(&whole, c, &area, sum).to_bytes();
+        let object = world::object_bytes(&file);
+        let path = out.join("f1").join(world::object_path(c, &file));
+        std::fs::write(&path, &object).map_err(|e| format!("{}: {e}", path.display()))?;
+        sizes.push(object.len());
+    }
+    sizes.sort();
+    let mb = |v: usize| v as f64 / 1e6;
+    println!(
+        "{} tiles of {area} written to {} in {:.1} s: objects {:.2} / {:.2} / {:.2} MB (smallest / median / largest), {:.1} MB in all",
+        cells.len(),
+        dir.display(),
+        t0.elapsed().as_secs_f64(),
+        mb(sizes[0]),
+        mb(sizes[sizes.len() / 2]),
+        mb(sizes[sizes.len() - 1]),
+        mb(sizes.iter().sum())
+    );
+    Ok(())
 }
