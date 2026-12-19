@@ -15,8 +15,8 @@ elsewhere. The choice of each name is the owner's.
 > Italians named their cars themselves: an animal, a diminutive, a word for how the car
 > goes or what it is like, a number or a letter spelled out. The trade word is the
 > coachbuilders' and the trade's common one for what the car is (barchetta, berlina,
-> utilitaria, coppa, 4x4), written small. The bus and the van are called by the plain
-> word, "il Bus" and "il Van". A new nickname is searched on the web as a car, a maker
+> utilitaria, coppa, furgone, 4x4), written small. The bus is called by the plain word,
+> "il Bus". A new nickname is searched on the web as a car, a maker
 > and a nickname, past and present, in Italy and abroad, and is used when the search
 > finds it free; the search and its date go in the car's design note. Docs introduce a
 > car once as "the Scricciolo, the city car" and then use the name; the game shows the
@@ -38,7 +38,7 @@ this file.
 | saloon (`saloon`) | **Paciosa berlina** (`paciosa`) | Paciosa: placid, easy-going, as a soft six-cylinder family saloon is. Free. | *Seicilindri* (six cylinders spelled out): free as a word, but a current car is named in the same manner with another number. |
 | bus (`bus`) | **il Bus** (`bus`, unchanged) | The plain word, as Italians say it. Nobody's name. | *Pulmino* as its trade word in descriptions. |
 | sports saloon (not yet drivable) | **Lepre berlina sport** (`lepre`) | The hare. Free. | *Faina* (the marten): **not cleared**, a 1949 one-off carried it from its coachbuilder's name. |
-| van (not yet drivable) | **il Van** (`van`, unchanged) | The plain word, beside il Bus. Nobody's name. | *la Berta* (a woman's name, a seabird, the pile-driver's ram): **not cleared**, it is the name of a racing-car constructor who entered Grands Prix in the 1970s. |
+| van (not yet drivable) | **la Berta furgone** (`berta`) | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. Known use: a racing-car constructor who entered Grands Prix in the 1970s carries it as a surname; a delivery van and a racing car are far apart, and the name is chosen knowing it. | *il Van* (the plain word, beside il Bus). |
 | cut-off-tail hatchback (planned) | **Codamozza** (`codamozza`) | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Free; a sports car carries the coachbuilders' term itself as one word, so that form is left to it. | Its own plan decides. |
 
 Barchetta stays a small-letter trade word: a maker once sold a model under that word
