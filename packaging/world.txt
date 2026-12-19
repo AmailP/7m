@@ -2,6 +2,5 @@
 #
 # One line `base = URL`: the objects are at URL/f1/<level>/<name>. It is compiled into the
 # game. M7_WORLD, when set, wins: a folder holding f1/, or another http(s) base.
-# Until the bucket exists there is no base line, and the world scene needs M7_WORLD.
-#
-# base = https://<bucket>.s3.<region>.scw.cloud
+# The bucket: 7m-world, Scaleway Object Storage, Paris (project 7m, organization vivid-tucan).
+base = https://7m-world.s3.fr-par.scw.cloud

@@ -5,16 +5,20 @@ its design, `docs/superpowers/specs/2026-12-19-world-scene-design.md`, sections 
 10.4, says what is asked). This document says what was built for them, where it departs
 from that design and why, what it was checked with, and what the owner still has to decide.
 
-Status: the game side and the publishing script are built and tested locally. The
-Scaleway project `7m` exists (organization `vivid-tucan`, made with `scw` on 20 December
-2026); no bucket exists, nothing has been uploaded, and the game does not read through this yet: the world
+Status: the game side and the publishing script are built and tested locally. On Scaleway
+(20 December 2026, with `scw`): the project `7m` in the organization `vivid-tucan`, the
+publisher's application and key, and the bucket `7m-world` in Paris with its policy and
+CORS rules, read back and checked (section 2.4). Nothing has been uploaded, and the game
+does not read through this yet: the world
 store (`world_store::read_object`, on `feat/world-scene`) calls `world_fetch::get` once the
 two branches meet (one line, by whichever merges second).
 
 Figures marked *(measured)* were taken on 19-20 December 2026 on an Apple M5 Max, with the
-Busa baked from commit `7a94968` (3,121 objects, 1,592 MB). The owner is reworking the
-Busa in the world scene to make it much smaller: the sizes and the cost in section 3 are
-this bake's, and are stated again from the new bake before anything is uploaded.
+Busa baked from commit `7a94968` (3,121 objects, 1,592 MB). Since `15a1d52` on
+`feat/world-scene` (meshfile version 2: the ground, trees, shrubs and masonry stored as
+records) the Busa is 610 MB; section 3's cost is from that figure, reported by that
+branch. Objects baked before it are version 1, which the game refuses: the first upload is
+a new bake.
 
 ## 1. In the game: `world_fetch`
 
@@ -80,7 +84,7 @@ been tried with it.*
   one replaces it. Without an answer, or with an answer that fails its check, the cached
   copy is used, a warning is logged and `world_fetch::out_of_date()` says so (for a line on
   screen; nothing shows it yet). With no answer and no cached copy, `get` fails.
-- The cache is kept under `CACHE_LIMIT` (*4 GB, proposed; for the owner*): after each
+- The cache is kept under `CACHE_LIMIT` (4 GB, the owner's choice): after each
   object is stored, if the cache is over the limit, the files used longest ago are deleted
   until it is at 95 % of it. A file's modification time is set when it is used. Never
   deleted: an object used in this run (asked for, from the network or the cache), which is
@@ -220,8 +224,23 @@ The whole Busa through the script into the stand-in *(measured)*: the folder's c
 3,119 objects (1,591.8 MB) uploaded and read back in 87 s, then the licence and the two
 directories; every stored object equal to the folder's; a second run uploaded nothing.
 
-**Not tried**: a real bucket. Scaleway's own handling of curl's signature, the policy, the
-CORS rules and the public address have not been seen.
+### 2.4 The bucket as made
+
+`7m-world`, made on 20 December 2026 by `publish-world.sh --setup` with the publisher's key
+and read back with `scw`:
+
+- owned by the `7m` project, in `fr-par`, private ACL, no versioning;
+- the policy as stored: anyone `s3:GetObject` on `7m-world/f*`; full access for the
+  publisher's application and the owner's user on the bucket and everything in it;
+- the CORS rules as stored, and a browser's preflight from another origin answered with
+  `GET, HEAD`, origin `*`, `ETag` and `Content-Length` exposed;
+- anonymous: listing the bucket and reading outside `f1/` are refused (403); a missing
+  key under `f1/` is a 404, so reading there is allowed;
+- the publisher's key lists the bucket through curl's signature (`--dry-run`: 0 objects
+  held, nothing written).
+
+**Not tried yet**: an upload to it, so the storage class, Cache-Control and the read-back
+on Scaleway are unseen until the first publication.
 
 ## 3. What it costs
 
@@ -236,38 +255,33 @@ Scaleway's price list, read on 20 December 2026 (Paris region, before tax):
 
 Storage is billed by the started GB-hour.
 
-For the Busa (1.6 GB of objects, both geometries):
+For the Busa at 610 MB (full chunks 372 MB, `low` 168 MB, tiles 68 MB, distant view
+24 MB; as reported by `feat/world-scene` for `15a1d52`):
 
-- **Storage**: about €0.016 a month in One Zone, the class chosen (2 GB billed; the
-  script uploads with `x-amz-storage-class: ONEZONE_IA`); Multi-AZ would be €0.03. The
+- **Storage**: about €0.008 a month in One Zone, the class chosen (1 GB billed; the
+  script uploads with `x-amz-storage-class: ONEZONE_IA`); Multi-AZ would be €0.016. The
   objects can be baked again from the data folder, so one zone is enough. *The class's
   name is the S3 one Scaleway documents for One Zone; it is checked on the first object
   uploaded to the real bucket.*
-- **Publishing**: reading every object back is 1.6 GB of egress per full publication, inside
-  the free 75 GB. A later publication uploads and reads back only what changed.
-- **Players**: starting needs about 7 MB at `low` or 27 MB at full (design 9.3); driving
-  everywhere at full fetches the whole 1.6 GB once, after which the cache serves it. The
-  free 75 GB a month is about 45 players fetching all of it at full, or about 2,700 starts;
-  past that, €0.016 for a whole Busa.
+- **Publishing**: reading every object back is 610 MB of egress per full publication,
+  inside the free 75 GB. A later publication uploads and reads back only what changed.
+- **Players**: a player who drives everywhere fetches each object once, after which the
+  cache serves it: about 260 MB at `low`, 464 MB at full. The free 75 GB a month is about
+  290 such players at `low` or 160 at full; past that, €0.005 for a whole Busa at full.
 
-So: a few cents a month while the traffic stays under 75 GB a month.
+So: under a cent a month while the traffic stays under 75 GB a month. Accepted by the owner
+on 20 December 2026.
 
 ## 4. For the owner to decide
 
-Decided (20 December 2026): organization `vivid-tucan`, a project `7m` in it (made), the
-Paris region (`fr-par`) in one zone for now, uploads with curl, a narrow key for an IAM
-application `7m-world-publisher` (made; section 2.2).
+Decided (20 December 2026): organization `vivid-tucan`, a project `7m` in it, the Paris
+region (`fr-par`) in one zone for now, uploads with curl, a narrow key for an IAM
+application `7m-world-publisher` (section 2.2), the bucket `7m-world`
+(`https://7m-world.s3.fr-par.scw.cloud`, in `packaging/world.txt`), the cost (section 3),
+and a cache limit of 4 GB (1.3: how much of a player's disk the game may fill with world
+objects before it deletes the oldest).
 
-Open:
-
-1. The bucket's name. Its public address will be
-   `https://<bucket>.s3.fr-par.scw.cloud`, which goes into `packaging/world.txt`.
-2. The cost, accepted, stated again from the smaller Busa the owner is baking.
-3. The cache limit (1.3): how much of a player's disk the game may fill with world
-   objects it downloaded before it deletes the oldest. 4 GB proposed.
-
-No bucket is created and nothing is uploaded before these answers and the owner's word for
-each step.
+Open: the first upload, of a bake from `15a1d52` or later, with the owner's word.
 
 ## 5. Merging with the world store
 

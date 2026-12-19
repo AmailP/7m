@@ -29,8 +29,8 @@ pub const GENERATION: &str = "f1";
 /// `packaging/world.txt`: the bucket's base, when there is one.
 const LIST: &str = include_str!("../../../packaging/world.txt");
 
-/// The cache's size limit [bytes]. *Proposed, for the owner to decide: 4 GB. The Busa
-/// whole is 1.6 GB of objects, both geometries.*
+/// The cache's size limit [bytes]: 4 GB, the owner's choice. The Busa whole is 610 MB of
+/// objects, both geometries (meshfile version 2).
 pub const CACHE_LIMIT: u64 = 4_000_000_000;
 
 /// Downloads at once (the design's four download threads).
