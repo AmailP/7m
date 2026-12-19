@@ -2938,6 +2938,26 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     frame, with no chunk mesh built in them.
   The 6 ms main-thread budget is missed there by the physics alone; the triangle and
   draw counts are not the limit.
+- **What each part costs on the HD 630** (the owner's runs, 2026-12-19, same machine,
+  a Linux build of the experiment branch `bench-light-switches` 60cafab, `low`, the
+  coast road, 20 s, `--bench-off` as listed; mean fps, slowest 1 % fps, frame p50 / p95
+  / p99 ms, main thread ms with physics in brackets, real-time factor):
+
+  | off | mean | 1 % | p50 | p95 | p99 | main (physics) | real time |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | nothing | 17.6 | 9.3 | 55.0 | 100.9 | 105.9 | 28.5 (23.2) | 0.673 |
+  | sky | 59.6 | 16.0 | 14.5 | 31.2 | 57.0 | 12.7 (8.3) | 0.993 |
+  | sky, post | 64.7 | 16.3 | 13.0 | 30.5 | 57.4 | 12.3 (7.7) | 0.990 |
+  | sky, post, light | 95.3 | 27.0 | 9.5 | 16.8 | 24.1 | 9.7 (5.1) | 0.998 |
+  | sky, post, light, minimap | 99.8 | 33.9 | 9.1 | 15.6 | 20.2 | 9.3 (4.8) | 1.000 |
+  | the same at view scale 0.5 | 106.3 | 31.9 | 8.5 | 15.3 | 20.4 | 8.6 (4.2) | 1.001 |
+
+  The real sky is most of the cost: the painted sky alone takes the median frame from
+  55 to 14.5 ms and the game back to real time. Tone mapping and debanding are worth
+  about 1.5 ms, lit materials about 3.5 ms (and half the slow tail), the minimap about
+  0.4 ms, half the resolution almost nothing: with all of them off the processor is the
+  limit again (main thread 9 ms). `low` therefore draws the painted sky without tone
+  mapping or debanding; the lit materials stay until a cheaper lit path is measured.
 - **Budgets.** `low` is meant for a 2016 laptop with integrated graphics at 1280x720:
   150 mesh draws, triangles with a target of 300 k and a limit of 360 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle

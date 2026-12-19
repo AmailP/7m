@@ -296,7 +296,10 @@ pub(crate) fn set_sky(real: bool, cam: Entity, p: &mut SkyParts) {
         for e in p.fills.iter().chain(p.domes.iter()) {
             p.commands.entity(e).despawn();
         }
-        p.commands.entity(cam).remove::<DistanceFog>();
+        p.commands
+            .entity(cam)
+            .remove::<DistanceFog>()
+            .insert(bevy::core_pipeline::tonemapping::DebandDither::Enabled);
         crate::sky::dress(&mut p.commands, cam, &mut p.media, &mut p.curves);
     } else {
         if p.fills.is_empty() {
@@ -305,7 +308,14 @@ pub(crate) fn set_sky(real: bool, cam: Entity, p: &mut SkyParts) {
         if p.domes.is_empty() {
             spawn_dome(&mut p.commands, &mut p.meshes, &mut p.materials);
         }
-        p.commands.entity(cam).insert(crate::camera::painted_fog());
+        // No tone mapping or debanding either: on the owner's HD 630 they cost about
+        // 1.5 ms a frame (design.md, "What each part costs on the HD 630"); the painted
+        // sky's colours are within the 8-bit range without them.
+        p.commands.entity(cam).insert((
+            crate::camera::painted_fog(),
+            bevy::core_pipeline::tonemapping::Tonemapping::None,
+            bevy::core_pipeline::tonemapping::DebandDither::Disabled,
+        ));
     }
 }
 
@@ -1816,6 +1826,14 @@ mod tests {
             assert!(c.contains::<AutoExposure>());
             assert!(c.contains::<bevy::post_process::bloom::Bloom>());
             assert!(!c.contains::<DistanceFog>());
+            assert_eq!(
+                c.get::<bevy::core_pipeline::tonemapping::Tonemapping>(),
+                Some(&bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface)
+            );
+            assert_eq!(
+                c.get::<bevy::core_pipeline::tonemapping::DebandDither>(),
+                Some(&bevy::core_pipeline::tonemapping::DebandDither::Enabled)
+            );
             assert_eq!(count(&mut app), (0, 0, 1));
             assert_eq!(app.world().resource::<GlobalAmbientLight>().brightness, 0.0);
             let l = app.world().get::<DirectionalLight>(sun).unwrap();
@@ -1831,6 +1849,14 @@ mod tests {
                 assert!(!c.contains::<bevy::camera::Exposure>());
                 assert!(!c.contains::<bevy::post_process::bloom::Bloom>());
                 assert!(c.contains::<DistanceFog>());
+                assert_eq!(
+                    c.get::<bevy::core_pipeline::tonemapping::Tonemapping>(),
+                    Some(&bevy::core_pipeline::tonemapping::Tonemapping::None)
+                );
+                assert_eq!(
+                    c.get::<bevy::core_pipeline::tonemapping::DebandDither>(),
+                    Some(&bevy::core_pipeline::tonemapping::DebandDither::Disabled)
+                );
                 assert_eq!(count(&mut app), (1, 1, 0));
                 assert_eq!(
                     app.world().resource::<GlobalAmbientLight>().brightness,
