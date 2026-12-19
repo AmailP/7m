@@ -1,8 +1,9 @@
 # The scene editor
 
-A design note for a later build. Today's facts are read from the docs and the code of
-main `e85ebc9` (release 0.3.0, scene pack 3). Efforts are rough estimates. It builds on
-the Italy plan (issues 67 to 73, pull request 74) and on `docs/scene-pipeline.md`.
+A design note for a later build, approved on 19 December 2026. Today's facts are read
+from the docs and the code of main `e85ebc9` (release 0.3.0, scene pack 3). Efforts are
+rough estimates. It builds on the Italy plan (issues 67 to 73, pull request 74) and on
+`docs/scene-pipeline.md`.
 
 ## 1. What the editor is
 
