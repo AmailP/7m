@@ -154,6 +154,23 @@ frame from the `busa` data folder.
   measures it on the yardstick machine and decides between making these faster and
   baking them.
 
+**Step 4a, done (19 December 2026).** The chunks: `7m --bake-world FILE --bake-out DIR`
+bakes the picture of a world area into S2 level-15 objects at `low` and full geometry
+(`world_bake`, `m7_scene::meshfile`).
+- The game's own chunk builder, run square chunk by square chunk with a split mode in
+  `road_view::Tiles`: drawn things whole to the cell of their anchor, the ground's
+  triangles clipped to the cells, a 20 m skirt under every cell edge. The game's own
+  chunks are bit for bit as before (a fingerprint of 60 Busa chunks).
+- Tested: the split build holds the game's triangles, each once (24 chunks, both
+  geometries); the clipped ground covers the same area, each piece in its cell; a
+  triangle across an edge is cut at the same points from both sides, to the bit.
+- The Busa: 1,465 chunks; `low` 26.3 million triangles, 354.5 MB; full 95.6 million,
+  1,145 MB; 2 min 26 s, 3 GB. Over the estimate (225 and 904 MB): the skirts, the
+  split triangles, a 4 % larger grid.
+- Encodings measured: none lossless is smaller than the plain one (the design, 9.2).
+- Not yet: mid and far objects (4b), the parents' lists of children (4c), anything shown
+  in the game (step 5).
+
 ## Not in this plan
 
 More areas and the seam between them; fetching an area ahead of time; cube-face edges;

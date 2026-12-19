@@ -94,12 +94,24 @@ pub(crate) const LAYER_THIN: u8 = 17;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
-/// the rest goes to a scratch builder that is thrown away.
+/// the rest goes to a scratch builder that is thrown away. With `split` too (the world
+/// scene's picture bake, `world_bake`), what is kept goes to a builder per (S2 cell of its
+/// anchor, layer), and the ground's triangles (`ground`) to a builder per layer, to be
+/// clipped to the cells afterwards.
 #[derive(Default)]
 pub(crate) struct Tiles {
     map: BTreeMap<(i32, i32, u8), MeshBuilder>,
     keep: Option<[f64; 4]>,
     sink: MeshBuilder,
+    split: Option<Split>,
+    ground: BTreeMap<u8, MeshBuilder>,
+}
+
+/// `Tiles`' split mode: the frame's cells of `level` (all on `face`).
+pub(crate) struct Split {
+    pub frame: m7_scene::s2frame::S2Frame,
+    pub face: u8,
+    pub level: u8,
 }
 
 impl Tiles {
@@ -108,6 +120,36 @@ impl Tiles {
             keep: Some(keep),
             ..Default::default()
         }
+    }
+
+    /// A chunk's square [x0, x1, z0, z1] built for the picture bake (see the type).
+    pub(crate) fn split(keep: [f64; 4], split: Split) -> Tiles {
+        Tiles {
+            keep: Some(keep),
+            split: Some(split),
+            ..Default::default()
+        }
+    }
+
+    /// The builder for the ground's own triangles (the terrain mesh, the shallow-water
+    /// band) anchored at (x, z): `at` but in the split mode, where they are kept apart.
+    pub(crate) fn ground(&mut self, x: f64, z: f64, layer: u8) -> &mut MeshBuilder {
+        if self.split.is_none() {
+            return self.at(x, z, layer);
+        }
+        let r = self.keep.expect("split mode has a square");
+        if x < r[0] || x >= r[1] || z < r[2] || z >= r[3] {
+            if self.sink.pos.len() > 30_000 {
+                self.sink = MeshBuilder::new();
+            }
+            return &mut self.sink;
+        }
+        self.ground.entry(layer).or_insert_with(MeshBuilder::new)
+    }
+
+    /// The split mode's ground builders, by layer.
+    pub(crate) fn take_ground(&mut self) -> BTreeMap<u8, MeshBuilder> {
+        std::mem::take(&mut self.ground)
     }
 
     pub(crate) fn at(&mut self, x: f64, z: f64, layer: u8) -> &mut MeshBuilder {
@@ -134,7 +176,14 @@ impl Tiles {
                     }
                     return &mut self.sink;
                 }
-                (0, 0, layer)
+                match &self.split {
+                    None => (0, 0, layer),
+                    Some(sp) => {
+                        let c = sp.frame.cell(x, z, sp.level);
+                        assert_eq!(c.face, sp.face, "the picture bake handles one cube face");
+                        (c.i as i32, c.j as i32, layer)
+                    }
+                }
             }
             None => ((x / TILE).floor() as i32, (z / TILE).floor() as i32, layer),
         };
@@ -758,10 +807,64 @@ pub(crate) fn build_chunk(
     sh: &Shared,
     key: (i32, i32),
 ) -> Vec<(u8, Mesh, usize)> {
+    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    let tiles = chunk_tiles(road, sh, key, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]));
+    let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
+    let mut out = Vec::new();
+    // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'
+    // brightness kept: which mesh a face belongs to)
+    static TINT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let tint = *TINT.get_or_init(|| std::env::var("M7_LAYER_TINT").is_ok_and(|v| v.trim() == "1"));
+    for ((_, _, layer), mut b) in tiles.into_layers() {
+        if b.pos.is_empty() {
+            continue;
+        }
+        if tint {
+            tint_layer(&mut b, layer);
+        }
+        for p in &mut b.pos {
+            p[0] -= off.x;
+            p[2] -= off.z;
+        }
+        let n = b.pos.len() / 3;
+        out.push((layer, b.build(), n));
+    }
+    out
+}
+
+/// `M7_LAYER_TINT=1`: each layer in a colour of its own, its own colours' brightness kept.
+fn tint_layer(b: &mut MeshBuilder, layer: u8) {
+    const TINTS: [[f32; 3]; 8] = [
+        [0.9, 0.2, 0.2],
+        [0.2, 0.4, 0.95],
+        [0.95, 0.9, 0.2],
+        [0.2, 0.9, 0.3],
+        [0.9, 0.3, 0.9],
+        [0.2, 0.9, 0.9],
+        [1.0, 0.6, 0.1],
+        [0.6, 0.3, 0.1],
+    ];
+    let k = match layer {
+        0 => 0,
+        1 => 1,
+        crate::junction_view::LAYER_JUNCTION => 2,
+        crate::structures_view::LAYER_STRUCTURES => 3,
+        crate::scenery_view::LAYER_WALLS => 4,
+        crate::scenery_view::LAYER_MASONRY => 5,
+        crate::scenery_view::LAYER_BUILDINGS => 6,
+        _ => 7,
+    };
+    for c in &mut b.col {
+        let l = 0.4 + 0.6 * (0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]);
+        *c = [TINTS[k][0] * l, TINTS[k][1] * l, TINTS[k][2] * l, 1.0];
+    }
+}
+
+/// Everything of chunk `key` drawn into `tiles` (world coordinates; `tiles` keeps what is
+/// anchored in the chunk's square).
+pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut tiles: Tiles) -> Tiles {
     let t = road.terrain.as_ref();
     let scene = &road.scene;
-    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-    let mut tiles = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
     let ground = ChunkGround::new(t, sh, key);
     terrain_mesh_on(&mut tiles, t, scene, sh, key, &ground);
     if !low_geometry() {
@@ -826,50 +929,7 @@ pub(crate) fn build_chunk(
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
     crate::course_view::draw(&mut tiles, road);
-    let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
-    let mut out = Vec::new();
-    // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'
-    // brightness kept: which mesh a face belongs to)
-    static TINT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let tint = *TINT.get_or_init(|| std::env::var("M7_LAYER_TINT").is_ok_and(|v| v.trim() == "1"));
-    for ((_, _, layer), mut b) in tiles.into_layers() {
-        if b.pos.is_empty() {
-            continue;
-        }
-        if tint {
-            const TINTS: [[f32; 3]; 8] = [
-                [0.9, 0.2, 0.2],
-                [0.2, 0.4, 0.95],
-                [0.95, 0.9, 0.2],
-                [0.2, 0.9, 0.3],
-                [0.9, 0.3, 0.9],
-                [0.2, 0.9, 0.9],
-                [1.0, 0.6, 0.1],
-                [0.6, 0.3, 0.1],
-            ];
-            let k = match layer {
-                0 => 0,
-                1 => 1,
-                crate::junction_view::LAYER_JUNCTION => 2,
-                crate::structures_view::LAYER_STRUCTURES => 3,
-                crate::scenery_view::LAYER_WALLS => 4,
-                crate::scenery_view::LAYER_MASONRY => 5,
-                crate::scenery_view::LAYER_BUILDINGS => 6,
-                _ => 7,
-            };
-            for c in &mut b.col {
-                let l = 0.4 + 0.6 * (0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]);
-                *c = [TINTS[k][0] * l, TINTS[k][1] * l, TINTS[k][2] * l, 1.0];
-            }
-        }
-        for p in &mut b.pos {
-            p[0] -= off.x;
-            p[2] -= off.z;
-        }
-        let n = b.pos.len() / 3;
-        out.push((layer, b.build(), n));
-    }
-    out
+    tiles
 }
 
 /// The level of the water a point is by: the lake or reservoir within
@@ -2317,7 +2377,7 @@ fn terrain_mesh_on(
             let mut water: Vec<([[f32; 4]; 3], [Vec3; 3])> = Vec::new();
             let piece_lake = t.water_near(c[0], c[1]).is_some();
             let piece_water = water_level(t, c[0], c[1]);
-            let b = tiles.at(c[0], c[1], 0);
+            let b = tiles.ground(c[0], c[1], 0);
             for k in 0..n {
                 for i in 0..n {
                     let (a, bb, cc, d) = (p(i, k), p(i + 1, k), p(i + 1, k + 1), p(i, k + 1));
@@ -2388,7 +2448,7 @@ fn terrain_mesh_on(
                 }
             }
             if !water.is_empty() {
-                let wb = tiles.at(c[0], c[1], LAYER_WATER);
+                let wb = tiles.ground(c[0], c[1], LAYER_WATER);
                 for (col, tri) in water {
                     water_tri(wb, tri, col);
                 }

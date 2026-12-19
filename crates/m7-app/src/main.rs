@@ -150,6 +150,7 @@ mod village;
 mod web;
 mod wheel;
 mod world;
+mod world_bake;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
@@ -414,6 +415,16 @@ fn run(args: Vec<String>) {
             paths::HOME_ENV,
             std::env::temp_dir().join(format!("m7-selftest-{}", std::process::id())),
         );
+    }
+    if let Some(i) = args.iter().position(|a| a == "--bake-world") {
+        // The world scene's picture, baked from a world area (`world_bake`); no window.
+        let file = &args[i + 1];
+        let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
+        if let Err(e) = world_bake::run(file, out) {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
+        return;
     }
     if let Some(i) = args.iter().position(|a| a == "--where") {
         let path = args

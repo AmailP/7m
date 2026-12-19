@@ -285,25 +285,39 @@ borrowed for the test, passes at 128 m.
 
 ### 7.1 How the baker makes them
 
-The picture is made by the code that makes it in the game today (`road_view`,
-`junction_view`, `structures_view`, `scenery_view`, `parking`, the draw-group merge of
-`stream`), run offline over the whole area, twice: once at `low` geometry, once at full.
-Nothing in that code changes how it decides what a thing looks like.
+*Built in step 4a (`crates/m7-app/src/world_bake.rs`, `7m --bake-world`); this section
+describes what was built.*
 
-Then each finished triangle goes to a level-15 cell:
+The picture is made by the code that makes it in the game today: `road_view::chunk_tiles`
+(the terrain, roads, junctions, structures, scenery, buildings, trees, parked vehicles)
+for each 256 m square chunk of the area, as the game builds it, twice: at `low` geometry
+and at full. Its `Tiles` gains a split mode, and nothing else in the drawing changes (the
+game's chunks are bit for bit as before: a fingerprint of 60 Busa chunks at both
+geometries, taken before and after).
 
-- **The ground's triangles are clipped to the cell.** A triangle across a cell's edge is
-  split along the edge, once, and each part goes to its side. So a chunk's ground covers
-  its cell exactly, and neighbours share the vertices on their edge.
-- **Everything else goes whole to the cell that holds its anchor** (the point the game
-  already uses to assign it to a chunk): a house, a tree, a stretch of road or wall is
+In the split mode each finished triangle goes to a level-15 cell:
+
+- **Everything drawn goes whole to the cell that holds its anchor** (the point the game
+  already keeps it by in a square chunk): a house, a tree, a stretch of road or wall is
   never split.
-- **A skirt** hangs 20 m under every edge of a chunk's ground (`SEAM_SKIRT`, as the far
-  field has today).
+- **The ground's own triangles** (the terrain mesh, `Tiles::ground`, and the shallow-water
+  band) **are clipped to the cells they cross** (Sutherland-Hodgman against the cell's
+  outline, a fan in each). A crossing of an edge is computed from the segment's ends and
+  the edge's corners each taken in a fixed order, so the two cells sharing the edge find
+  the same point, to the bit (tested). The pieces' own skirts (vertical, under 32 m
+  pieces of different resolution) go by their anchor.
+- **A skirt** hangs `SKIRT_DEPTH` (20 m, as the far field's today) under every stretch of
+  a cell's ground that lies on its outline, facing out, in the skirt colour.
+- A cell is written once every square chunk under it is built (rows in order, a row's
+  chunks on worker threads, merged in a fixed order). A cell with nothing drawn in it is
+  not written.
 
-Because the area was built whole, a ground piece's resolution, the heights of shared
-vertices and the smoothed normals are already consistent everywhere; nothing is matched
-at the cuts.
+Flat-shaded triangles have a normal per face, so clipping changes no shading; colours are
+interpolated along the cut edge.
+
+**Tested** (`world_bake::tests`): for 24 square chunks at each geometry, the split build's
+triangles are the game's, each once (465,384 at `low`, 1,393,194 at full); the clipped
+ground covers the plan area the game's did, every piece inside its cell.
 
 ### 7.2 The chunk object (level 15)
 
@@ -534,27 +548,44 @@ must equal the one in the object's name.
 
 ### 9.2 The picture format (`meshfile`)
 
+*As built in step 4a (`crates/m7-scene/src/meshfile.rs`).*
+
 ```
 "M7MESH\0\0", u32 1
 u8 face, u8 level, u32 i, u32 j          the cell
-f64 x, y, z                              the reference point its vertices are relative to
-u32 number of parts                      chunk: its draw groups; mid/far: one
-  each part:  u8 group, u32 vertices, u32 indices, u32 ranges, u64 deflated length
-              then deflated: positions (3 x f32), normals (3 x i8), colours (4 x u8, sRGB),
-              indices (u32; none: every three vertices are a triangle),
-              ranges (mid/far: per patch, first index and count)
+u8 kind                                  0 chunk at low geometry, 1 chunk at full, 2 mid, 3 far
+f64 x, y, z                              the reference point positions are relative to
+u32 number of parts                      a chunk: its draw groups
+  each part:  u8 group, u32 triangles, u32 ranges, u64 deflated length, then deflated:
+              positions (9 x f32 a triangle), normals (3 x i16 a triangle: the face's),
+              colours (3 x 4 x u8 a triangle, sRGB), ranges (u32 first triangle,
+              u32 count, u64 cell id: the patches of a mid or far object)
 u64 FNV-1a 64 of everything before it
 ```
 
-- Each part is deflated on its own, so a part is read without the others.
-- Reading is: inflate, widen normals and colours to the layout the graphics card takes
-  today. No geometry is computed.
-- This is the **plain encoding** the sizes below were measured with. Step 4 also
-  measures sharing vertices between triangles and whole-millimetre positions; whichever
-  is smaller and still read without computing geometry is taken. *Not promised: the
-  gain is unknown until measured.*
+- Triangle lists, no shared vertices: the picture is flat-shaded, a normal per face.
+- The reference point is the cell's bounding box's corner snapped to 256 m (as the game's
+  chunk corners), so positions are the game's world positions minus it, in `f32`.
+- Normals and colours are quantised (`i16`, and `u8` sRGB as the palette writes them: a
+  step of 1 / 255). Positions are exact.
+- Each part is deflated on its own. Reading is inflating and widening normals and
+  colours; no geometry is computed.
+- **Encodings measured** (step 4a, 120 objects of each geometry, sizes against the plain
+  encoding): bytes shuffled by significance 1.24 (full) and 1.23 (`low`); shared vertices
+  1.18 and 1.20; shared vertices shuffled 1.04 and 1.13; positions to the millimetre,
+  delta-coded, with shared vertices (lossy) 0.84 and 0.97. Deflate already finds the
+  repeats; only giving up exact positions gains, and little on `low`. Kept: the plain
+  encoding.
 
 ### 9.3 Sizes, and what baking costs
+
+**Baked in step 4a** (the Busa area in the world frame, 1,465 S2 chunks): `low` 26.3
+million triangles, 354.5 MB (median object 0.23 MB, largest 1.10 MB), baked in 39 s; full
+95.6 million triangles, 1,145 MB (median 0.77 MB, largest 2.69 MB), baked in 105 s; 3 GB
+of memory, an M5 Max. More than the estimate below, made from the game's own square
+chunks: the cell-edge skirts, the triangles split at the cells' edges, and the frame's
+grid, 4 % larger than `busa`'s (the lidar window turned in it). The rest of this section
+is the estimate as it was made.
 
 Measured for the Busa's 81 km2 with the plain encoding, on the game's 1,296 square chunks
 of 256 m (an S2 chunk there is 6 % smaller):

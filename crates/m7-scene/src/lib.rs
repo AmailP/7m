@@ -13,6 +13,7 @@
 //! - [`s2cell`], [`s2frame`]: S2 cells, the world scene's tiling, and a world frame's metres
 //!   to cells with plain arithmetic.
 //! - [`world`]: a world area cut into S2 tiles, and the objects they are stored in.
+//! - [`meshfile`]: the world scene's picture objects (finished triangles of an S2 cell).
 
 pub mod backfill;
 pub mod ascgrid;
@@ -21,6 +22,7 @@ pub mod format;
 pub mod geo;
 pub mod ground;
 pub mod lattice;
+pub mod meshfile;
 pub mod mosaic;
 pub mod rough;
 pub mod s2cell;
