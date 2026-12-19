@@ -1,0 +1,772 @@
+# World scene: design
+
+Status: proposal, waiting for the owner's word. Nothing is built. The plan that orders the
+work is `docs/superpowers/plans/2026-12-19-world-scene.md`; where the two differ, this
+document is the later one.
+
+Figures marked *(measured)*, *(computed)* or *(counted)* were obtained on 19 December 2026
+on this machine (Apple M5 Max, 18 cores) from the code at `1782b0d` and the `busa` scene of
+`scenes-3`. Every other figure is a design figure: the step that builds the thing checks
+it and reports it.
+
+## 1. What is asked
+
+The owner's words, in order:
+
+- "a new scene called world scene that is not meant to be stored locally but loaded from
+  an object storage on scaleway. it should be tiled. use as much as possible the same
+  format but make it tiled. put only the busa area for now"
+- "not necessarily an index file, maybe tile coordinates file/objects convention is
+  enough. everything should be tiled we aim to do a world map. ... bucket should be
+  public read. doesn't exist yet. you should upload the files ask me for credentials.
+  ... they don't come with the game package. the game will download and keep them
+  cached. ... it is a new scene, same roads as busa at the moment"
+- "tiles should be ready to load."
+- "S2 from the start" (after UTM squares and H3 hexagons were weighed)
+- "maybe we need also low res tiles for far scene rendering?"
+- "I want everything to be done at bake time, I want the game to be playable by old
+  computers"
+
+Assumed, because asked and not yet answered (section 13 lists them again):
+
+- when the car reaches the edge of what is loaded, the simulation holds;
+- where the lidar ends inside a tile, coarser ground stands in and no lidar is fetched;
+- the far view shows what it shows today (no houses or roads beyond the loaded chunks).
+
+## 2. What the code is today, and what was measured
+
+| Fact | Where | |
+|---|---|---|
+| One file per scene, read whole: `busa.m7scene` 86 MB, 50 MB gzipped | `format.rs`, `scene.rs` | *(measured)* |
+| It holds descriptions, not triangles: ground heights, roads as cross-sections, buildings as outlines, trees as points | `format.rs` | |
+| Read in 0.11 s; the physics surface over the whole scene built in 1.05 s | `scene::road` | *(measured)* |
+| The picture is built while driving: 256 m square chunks on three worker threads, as they come within 900 m | `stream.rs` | |
+| Building one chunk: 25 ms at the median, 48 ms at the 95th centile, 470 ms at most, on one core; all 1,296 chunks of the Busa: 38 s of one core | `road_view::build_chunk` | *(measured)* |
+| The Busa's chunks hold 19.9 million triangles at `low` geometry and 87.2 million at full; as plain vertex data 1.14 GB and 4.97 GB, deflated 225 MB and 904 MB | the same | *(measured; plain encoding, no shared vertices)* |
+| The far field is one mesh rebuilt on a worker whenever the set of shown chunks changes | `stream.rs` | |
+| `low` is meant for a 2016 laptop with integrated graphics at 1280 x 720: 300,000 triangles in view, 6 ms of main thread | `docs/design.md`, "Budgets" | |
+| Parked vehicles are placed when a scene loads: 79 in the Busa, 148 ms | `parking.rs` | *(measured)* |
+| The surface the tyres feel off the road is a 2 m square lattice anchored at the frame's (0, 0); roads are whole ribbons; the surface derives limits, wall weights, gaps, roughness tables per road at load | `SceneTerrain` | |
+| The frame is UTM grid metres: 0.015 % short of true metres and 1.32° off true north at the Busa | `geo.rs` | *(computed)* |
+| The code that builds the picture is in the game (`m7-app`), not in the baker (`m7-scene`); the game depends on the baker's crate, not the other way | `Cargo.toml` | |
+| The native game has no HTTP client | `m7-app/Cargo.toml` | |
+
+This machine says nothing about an old computer: its chunk times are those of the fastest
+core the game will meet.
+
+## 3. The shape of the design
+
+```
+ lidar, OSM, Copernicus      7m --bake-world busa                    publish-world.sh
+ (data/busa, as for busa) ─► 1. bake the area whole, one frame  ─►  objects in a  ─►  bucket
+                             2. build every triangle of it          folder, named     (public)
+                             3. cut both into S2 cells              by S2 token          │
+                                                                                         │
+     the game:  download ─► cache on disk ─► read ─► show            ◄───────────────────┘
+                no triangle is computed; physics looks its ground up
+```
+
+Three rules carry it.
+
+**Everything is done at bake time.** A picture object holds finished triangles: the game
+inflates them and hands them to the graphics card. A felt object holds the finished
+ground and roads: the game reads them and looks heights up. The game builds no mesh,
+places no object, and rebuilds nothing when a neighbour arrives or leaves.
+
+**The area is built whole, then cut.** The baker makes the whole area's physics and the
+whole area's picture as the game makes them for one scene today, and only then sorts the
+results into cells. So nothing has to match across a cut: it was one piece.
+
+**S2 says where, not what.** Which cell, its name, its parent and its children follow
+from S2. What a cell holds is final geometry, in metres, in a frame the object states.
+
+What the game still computes when it reads a felt tile is listed in section 8.3, with a
+budget.
+
+## 4. S2 as used here
+
+S2 is used as published (s2geometry.io): the unit sphere, six cube faces, the quadratic
+projection, cells numbered along a Hilbert curve. A place's latitude and longitude
+(ETRS89, which the data is in; within 1 m of WGS84) are taken as the sphere's, as S2's
+users do.
+
+### 4.1 Coordinates
+
+For a point `p = (cos lat cos lon, cos lat sin lon, sin lat)`:
+
+- **face** 0..5: the axis of `p`'s largest component, +3 if that component is negative;
+- **(u, v)** on the face, each in [-1, 1]: for face 2, `u = -px / pz`, `v = -py / pz`
+  (the other faces as S2 defines them);
+- **(s, t)** in [0, 1]: `s = 0.5 sqrt(1 + 3u)` for `u >= 0`, else `1 - 0.5 sqrt(1 - 3u)`;
+  back: `u = (4 s^2 - 1) / 3` for `s >= 0.5`, else `(1 - 4 (1 - s)^2) / 3`;
+- **(i, j) at level L**: `i = floor(s 2^L)`, `j = floor(t 2^L)`. A level-L cell is
+  `(face, L, i, j)`. Its edges are great circles. Its four children fill it exactly.
+
+### 4.2 Levels and objects
+
+| Level | At the Busa *(computed)* | Object | Holds | Used |
+|---|---|---|---|---|
+| 15 | 267 x 230 m | **chunk** (picture), `low` and `full` | every finished triangle in the cell | within 900 m of the car |
+| 13 | 1,067 x 918 m | **tile** (felt) | ground, roads, obstacles: what the physics needs; its 16 chunks' names | within 2 km |
+| 11 | 4.3 x 3.7 km | **mid** (picture) | ground at 64 m, lakes, landmarks, viaducts, in one patch per chunk; its 16 tiles' names | 900 m to 5 km |
+| 9 | 17.1 x 14.7 km | **far** (picture) | ground at 256 m, lakes, in one patch per mid cell; places; its 16 mids' names | 5 to 32 km |
+| 5 | 272 x 230 km | **directory** | its 256 fars' names | once a start |
+
+At the Busa the cells' sides run 14.9° east of north and 7.8° north of west, meeting at
+83° and 97°. Across the globe a level's cells differ by up to a factor of two in area
+(S2's published figures). The Busa's lidar window touches 104 tiles and 1,413 chunks,
+in 12 mids, one far (9, 193) and one directory (0, 12), all on face 2 *(computed)*. The
+nearest cube-face edge is at latitude 44.48° on that meridian, 156 km south.
+
+### 4.3 Names
+
+A cell's 64-bit number is S2's (`S2CellId`: three face bits, the Hilbert position, a
+marker bit), and its **token** is that number in hexadecimal without trailing zeros.
+An object is named by its cell's token. Any S2 library or web tool can then tell which
+object covers a place.
+
+### 4.4 The module
+
+`crates/m7-scene/src/s2cell.rs`, no dependency:
+
+```rust
+pub struct Cell { pub face: u8, pub level: u8, pub i: u32, pub j: u32 }
+impl Cell {
+    pub fn of_latlon(lat: f64, lon: f64, level: u8) -> Cell;   // baker and start-up only (uses sin, cos)
+    pub fn id(self) -> u64;            pub fn from_id(id: u64) -> Option<Cell>;
+    pub fn token(self) -> String;      pub fn from_token(t: &str) -> Option<Cell>;
+    pub fn parent(self, level: u8) -> Cell;
+    pub fn child(self, di: u32, dj: u32, levels: u8) -> Cell;
+    pub fn neighbours(self) -> [Option<Cell>; 8];   // None across a face edge (section 14)
+}
+pub fn st_to_uv(s: f64) -> f64;   pub fn uv_to_st(u: f64) -> f64;
+```
+
+The Rust `s2` crate (0.2.0) is not used: it is not assessed, and this is about 300 lines.
+
+## 5. Frames: where metres come from
+
+Roads, buildings, triangles and physics need a flat frame in metres. S2 has none, so an
+object states the frame its metres are in.
+
+### 5.1 Definition
+
+A frame has a point `(lat0, lon0)`. With `p0` its unit vector, `e = (-sin lon0, cos lon0,
+0)` (east) and `n = (-sin lat0 cos lon0, -sin lat0 sin lon0, cos lat0)` (north), a point
+`p` on the sphere has
+
+```
+xi = (p . e) / (p . p0)        x =  Ne xi        Ne = a / sqrt(1 - e2 sin^2 lat0)
+eta = (p . n) / (p . p0)       z = -Nn eta       Nn = a (1 - e2) / (1 - e2 sin^2 lat0)^1.5
+```
+
+with `a`, `e2` of GRS80. `x` is metres east, `z` metres south, `y` the height the data
+gives (above the geoid), as in every scene today. `Ne` and `Nn` are the ellipsoid's two
+radii of curvature at the frame's point, so a metre in the frame is a metre on the ground
+there, in both directions.
+
+### 5.2 Accuracy
+
+- At the frame's point: true metres, true north.
+- Away from it the north-south scale drifts with the ellipsoid's curvature: 16 parts per
+  million at 10 km north or south *(computed from GRS80: `Nn` grows 64 km per radian of
+  latitude there)*, which is 8 cm of position in 10 km. East-west and the plane's own
+  stretch are smaller (the plane: `r^2 / R^2`, 2.5 parts per million at 10 km).
+- For comparison, today's frame is 150 parts per million short everywhere and turned
+  1.32°.
+- An area baked in one frame is therefore kept under about 30 km across. *Flagged: a
+  choice, not a limit of the format.*
+
+### 5.3 To S2 with plain arithmetic
+
+`p` is proportional to `p0 + (x / Ne) e - (z / Nn) n`, which is linear in `(x, z)`. On a
+face, `u` and `v` are ratios of `p`'s components. So
+
+```
+[U]   [h00 h01 h02] [x]
+[V] = [h10 h11 h12] [z]        u = U / W,  v = V / W
+[W]   [h20 h21 h22] [1]
+```
+
+The nine numbers `H` and the face are written in every object. From `(x, z)` the game
+gets `(u, v)` with six multiplications and two divisions, then `(s, t)` with two square
+roots, then the cell. This is the only S2 arithmetic the game does while driving: which
+tile holds this point, which chunk holds that one.
+
+**The same on every machine.** These steps use only + - x / and sqrt, which IEEE 754
+defines to the last bit, and Rust does not fuse or reorder them. The sines and cosines
+that make `H` run once, in the baker. So every machine and the browser agree on which
+cell a point is in.
+
+### 5.4 One frame per bake
+
+All objects baked together state the same frame, and their content is in it without any
+conversion. The game's working frame is the frame of the tile the car starts in. An
+object of another frame is placed by a rotation and a shift: that is for more areas than
+one (section 14).
+
+### 5.5 Code
+
+`geo.rs`: `LocalFrame` gains a kind, `Utm` (as now, the existing scenes) or `Tangent`
+(above). `to_local`, `to_utm` and `latlon_to_local` keep their meaning, so the baker's 54
+uses do not change. New, in `crates/m7-scene/src/s2frame.rs`:
+
+```rust
+pub struct S2Frame { pub face: u8, pub h: [[f64; 3]; 3] }
+impl S2Frame {
+    pub fn of(frame: &Tangent, face: u8) -> S2Frame;                  // baker
+    pub fn cell(&self, x: f64, z: f64, level: u8) -> (u32, u32);      // the partition
+    pub fn corners(&self, i: u32, j: u32, level: u8) -> [[f64; 2]; 4];
+}
+```
+
+## 6. The felt tile (level 13)
+
+What the physics and the contact need for one cell. It is a scene file of the existing
+format: the area's scene, cut.
+
+### 6.1 Content
+
+| Section | In a tile |
+|---|---|
+| name, title, attribution | `<area>:<token>`, the area's title and credits |
+| ground (`grid.fine`) | the area's 2 m square lattice, with only the blocks that come within 16 m of the cell. Blocks are 32 x 32 nodes (64 m) here, not 128, so little beyond the cell is carried |
+| coarse ground (`grid.far`), covers | the area's, cut to the same box |
+| water | the area's water raster cut to the cell plus 240 m (`WATER_SHORE`), and the waters it names |
+| roads | pieces (section 6.2) |
+| rails, barriers, walls, islands, paint, scenery, patches, buildings, structures and bridge groups, trees, props, railway and minor lines | by the cutting rules (section 6.2); buildings, trees, walls and props are there as obstacles for contact, their look is in the chunks |
+| roughness settings | the area's |
+| panorama, places, start | empty: the far view is baked (section 7), places are in the far object |
+
+The ground is the lattice the tyres feel today, node for node, with no conversion at
+load. A node is in every tile whose box holds it, with the same height.
+
+### 6.2 Cutting
+
+With margin `m` (starting figure 128 m) and the cell grown by it:
+
+| Element | Goes into the tile when | Kept as |
+|---|---|---|
+| road | a sample lies in the grown cell | the run of samples there, one more at each end, extended to hold every structure and bridge group it touches whole |
+| railway, minor lines | a point lies in the grown cell | the run of points, one more at each end |
+| rails, barriers, walls, islands, paint, scenery | its box meets the grown cell | whole |
+| structure, bridge group | its road piece is in the tile | whole, with the indexes rewritten to the tile's lists |
+| patch (junction surface) | its rectangle meets the grown cell | whole |
+| building | its outline meets the grown cell | whole |
+| tree, prop, parked vehicle | it lies in the grown cell | as is |
+
+A road that leaves the grown cell and comes back is two pieces with the same identity.
+
+### 6.3 What the surface derives at load
+
+Each must come out the same from a piece as from the whole. Expected, to be shown by the
+equality test (section 11.2):
+
+| Derived in `SceneTerrain::new` | Reach | Holds in a tile because |
+|---|---|---|
+| segments, the cell index of roads (`MAX_HITS` nearest) | a road's formation plus `BLEND1` (24 m) | the margin |
+| `inner_limits`, wall weights (`WALL_TAPER` 10 m, `WALL_BRIDGE` 12 m) | along the road, tens of metres | the margin; to verify |
+| the embankment's cap beside the railway, eased 0.5 m per metre | about 80 m along the road | the margin |
+| gaps, bridge groups and their end lines | the structure | structures and groups are whole |
+| patches, islands, zebras | the patch | patches are whole |
+| level crossings | road and track together | the margin |
+| the earth behind walls (`backfill`) | the wall and the ground by it | walls whole; to verify |
+| the railway bed (`ground`); sleepers keep their pitch from the line's start | the line | the `LINE` extension |
+| the shore within `WATER_SHORE` | 240 m | the water raster's cut |
+| roughness, seeded by the road and tabulated along its stations | the whole road | the `ROAD` extension: seeded by the road's identity, tabulated on the whole road's 0.5 m stations for the piece's stretch; repair patches drawn for the whole road and kept where they reach the piece |
+| nearest sample of a road at any distance (`nearest_on`) | unbounded | not a tile's: the world answers from the tiles in memory, for readouts only |
+
+An entry that fails the test is fixed by a wider margin or by baking its result into the
+tile. A cut end of a road is not an end: no end cap, no closing of the embankment.
+
+## 7. The picture objects
+
+### 7.1 How the baker makes them
+
+The picture is made by the code that makes it in the game today (`road_view`,
+`junction_view`, `structures_view`, `scenery_view`, `parking`, the draw-group merge of
+`stream`), run offline over the whole area, twice: once at `low` geometry, once at full.
+Nothing in that code changes how it decides what a thing looks like.
+
+Then each finished triangle goes to a level-15 cell:
+
+- **The ground's triangles are clipped to the cell.** A triangle across a cell's edge is
+  split along the edge, once, and each part goes to its side. So a chunk's ground covers
+  its cell exactly, and neighbours share the vertices on their edge.
+- **Everything else goes whole to the cell that holds its anchor** (the point the game
+  already uses to assign it to a chunk): a house, a tree, a stretch of road or wall is
+  never split.
+- **A skirt** hangs 20 m under every edge of a chunk's ground (`SEAM_SKIRT`, as the far
+  field has today).
+
+Because the area was built whole, a ground piece's resolution, the heights of shared
+vertices and the smoothed normals are already consistent everywhere; nothing is matched
+at the cuts.
+
+### 7.2 The chunk object (level 15)
+
+For each draw group (`stream::layer_group`: ground, road, buildings, trees, thin things,
+water band, vehicles, glass, ...): the group's number and its triangles. Two objects per
+chunk: `low` and `full`. An old computer downloads only `low`.
+
+The game shows a chunk by inflating it and handing each group to the graphics card with
+the group's material, visibility range and shadow setting, which stay the game's
+(`stream::style_chunk_entity`, the quality preset).
+
+### 7.3 The mid object (level 11) and the far object (level 9)
+
+They replace the far field the game rebuilds today.
+
+| | Mid | Far |
+|---|---|---|
+| Ground vertices | the level-17 nodes (67 x 57 m apart) | the level-15 nodes (267 x 230 m); a `low` variant at the level-13 nodes (about 1 km), as `low` has today beyond 3 km |
+| Cut into patches | one per chunk: 256 | one per mid cell: 16 |
+| Also drawn in it | lakes, far landmarks, viaducts | lakes |
+| Heights | the area's ground where there is lidar, the Copernicus model elsewhere, as the panorama today | the same |
+| Colours | the far field's rule today: the ground palette of the cover, averaged over the vertex's footprint | the same |
+| Triangles | about 32 per patch and its skirt: some 10,000 an object | about 8,000 an object |
+
+- A patch's edge follows the cell's edge and has a skirt, so a patch and whatever is
+  shown beside it (a chunk, another patch) leave no hole. Their vertices along the edge
+  need not coincide: the skirts close the difference, as between ground pieces of
+  different resolution today.
+- **One mesh, many patches.** A mid or far object is one vertex buffer with a list of
+  triangles per patch. The game draws the lists of the patches that are not replaced by
+  something finer, by copying those lists into the index buffer when the set changes.
+  That is a copy of a few thousand numbers, not a mesh being built.
+- **The earth's curvature.** Today the far field's vertices are lowered for it when the
+  mesh is rebuilt. Here each mid and far object is moved as a whole: lowered by the drop
+  at its middle and tilted by the slope of the drop there, as seen from the car, updated
+  as the car moves. Across an object the error of this is 0.3 m for a mid and 5 m for a
+  far *(computed: half its width squared over twice the radius 6371 km / 0.87)*, at 5
+  and 32 km, under its skirts.
+
+### 7.4 What decides what is shown
+
+For every chunk within reach: the chunk object if it is within the load radius and in
+memory, else its patch in the mid object. For every mid cell: the mid object if within
+5 km and in memory, else its patch in the far object. With today's radii and the same
+hysteresis (`LOAD` 900 m, `UNLOAD` 1,150 m, the preset's own).
+
+### 7.5 What the game no longer does in the world scene
+
+- build chunk meshes on worker threads;
+- measure and choose the ground's resolution;
+- rebuild the far field;
+- place parked vehicles;
+- merge layers into draw groups.
+
+The existing scenes (`busa`, `tusa-cefalu`) keep working as they do.
+
+## 8. The game
+
+### 8.1 Names in the code
+
+| New | Where | What |
+|---|---|---|
+| `s2cell`, `s2frame` | `m7-scene` | sections 4 and 5 |
+| `format::TileInfo`, `Scene::tile: Option<TileInfo>` | `m7-scene` | the extensions, read and written |
+| `world::Tile`, `world::WorldTerrain` | `m7-scene` | a read tile; `m7_physics::Terrain` over the tiles in memory |
+| `meshfile` | `m7-scene` | the picture objects' format, read and written (no Bevy) |
+| `world_bake` | `m7-app` | `7m --bake-world`: the picture, built and cut |
+| `world_store` | `m7-app` | what is wanted, its state, loading and dropping |
+| `world_view` | `m7-app` | showing chunks, mid and far objects |
+| `world_fetch` | `m7-app` | source (folder, HTTP, cache), native and web |
+| `SceneId::World` | `m7-app` | key `world`, label "World (downloaded)" |
+
+### 8.2 The world terrain
+
+- `height`, `height_near`, `mu_near`, `ground_near` at `(x, z)`: `S2Frame::cell(x, z, 13)`
+  names the tile; that tile's `SceneTerrain` answers, unchanged code on a cut scene. The
+  last tile is remembered per thread.
+- **The partition is exact**: one function says which tile, so every point belongs to
+  exactly one, and both tiles agree on a point of their shared edge because each equals
+  the whole there (section 11.2).
+- **Where no tile exists** (the parent lists none): the world ends. The car is stopped
+  there as at a wall, and a line says so. *Flagged: a first rule; the roads end in
+  barriers before it.*
+- Tiles are inserted and removed whole; a query sees a tile or does not.
+
+### 8.3 What is still computed when a felt tile is read
+
+On a worker thread, once per tile, about a kilometre of driving apart:
+
+- inflating and parsing the file;
+- `SceneTerrain::new` on the tile's cut scene: the index of which road pieces lie in
+  which cell, the per-road limits, the roughness tables of the tile's road pieces, the
+  earth behind walls, the railway bed's triangles for the tile's chunks (today made on
+  first use; here made at read, so no wheel waits for them);
+- the obstacle index for contact (`ObstacleGrid`).
+
+The whole Busa takes 1.05 s for this today on this machine *(measured)*, so about 10 ms
+a tile here (an estimate). **Budget: 50 ms of one background thread per tile on the
+yardstick machine** (section 13 asks which). Step 5 measures it there. If it is over,
+the tables are baked into the tile too; they are not baked from the start because that
+ties the file to the game's internal structures, and a change to the physics surface's
+code would need every tile baked again.
+
+Computed once a start, as today: the road's short-wave roughness texture.
+
+### 8.4 The stores
+
+State per object: wanted, fetching, reading (a worker), ready, shown, dropped.
+
+| Object | Wanted within | Dropped beyond | Basis |
+|---|---|---|---|
+| tile (felt) | 2,000 m of the car, nearest first, measured from the point `LEAD` seconds ahead | 2,600 m | the car must never wait for ground |
+| chunk | the preset's load radius (900 m) plus 300 m fetched ahead | its unload radius (1,150 m) | as today's chunks |
+| mid | 5,120 m + 1 km | + 2 km | the far field's inner radius today |
+| far | 32,768 m | | its outer radius today |
+
+**Holding.** The simulation advances only while the tile under the car and every tile
+within 60 m of it are ready. Otherwise it holds: time stops, the picture stays, a line
+says "loading the road ahead". At 200 km/h a tile is 17 s of driving and tiles are
+fetched 2 km ahead, so holding means the network failed, not that the car was fast.
+
+**A chunk that is late** is not a hold: its patch of the mid object stays on screen
+until it arrives. The car then drives on ground that is felt right and drawn coarse.
+*Flagged: on a slow line at speed this will be seen; section 9.3.*
+
+**Order of a start.** Directory, far, mid, the tiles round the start, the chunks round
+the start, then the game begins. Progress is shown as objects and megabytes.
+
+### 8.5 Showing
+
+- A chunk's groups are uploaded at most `SPAWN_TRIS` (100,000 triangles) a frame, as now.
+- Chunk meshes are chunk-relative 32-bit floats about a reference point written in the
+  object, placed by the floating origin as now.
+- Mid and far objects: one entity each; its index buffer rewritten when the shown set
+  changes, its transform updated for the curvature when the car has moved 100 m.
+
+### 8.6 Contact, and everything that assumes one scene
+
+`Sim` keeps `road: Option<Arc<RoadScene>>` for the single-file scenes and gains
+`world: Option<Arc<World>>`. Obstacles are made per tile when it is read and looked up
+in the tiles near the car. A rail bent in a tile is forgotten when the tile is dropped.
+*Flagged.*
+
+The audit of step 5 goes through every module that reads a scene. Expected outcome:
+
+| Module | In the world scene |
+|---|---|
+| `road_view`, `junction_view`, `structures_view`, `scenery_view`, `parking` | run in the bake only |
+| `stream` | not used; `world_view` shows baked objects |
+| `layout`, `contact`, `incidents` | per tile near the car |
+| skid marks and smoke off the road (`stream::mark_ground`) | on the felt ground; on `low`, away from roads, the drawn ground can lie up to 1.5 m under it, as the car does today |
+| `sky`, `solar` | the frame's point for latitude and longitude |
+| `minimap` | roads of the tiles in memory |
+| `input` (kilometre readout), `telemetry`, `drivelog` | the road under the car by identity and station; no route kilometre |
+| `road_course`, `course_run`, `road_records`, `road_board`, `village`, `road_eval` | off: they belong to the Tusa route |
+| `rewind` | within the tiles in memory; a rewind past a dropped tile waits for it |
+| `notes`, `snapshot` | position written as latitude and longitude as well |
+| `--at` | a place's name from the far object, or `LAT,LON` in degrees |
+| `--replay` | records the directory's checksums; refused on other tiles |
+| the quality preset | chooses `low` or `full` chunks; a change shows the other set as it arrives |
+
+Whatever is off is named in the manual.
+
+### 8.7 Fetching and the cache
+
+Source, first that is set: `M7_WORLD` (a folder or an `http(s)://` base), else the base
+in `packaging/world.txt` (compiled in, one line, like `packaging/scenes.txt`).
+
+Native (`ureq`, rustls):
+
+- four download threads; 10 s to connect, 30 s per object; three tries with 1, 2, 4 s
+  between; then the object is failed and tried again when next wanted;
+- an object goes to `<data folder>/scenes/world/f1/<level>/<name>.part`, is checked,
+  then renamed into place: a file in the cache is always whole and checked;
+- a cached file is used without asking the network (its name carries its checksum);
+- directories (fixed names) are asked for once a start with `If-None-Match`; without a
+  network the cached copy is used and a line says the world may be out of date;
+- with no network and no cache: the parking lot, and the reason on screen;
+- the cache is kept under a limit by deleting the files used longest ago, never one in
+  use. *Proposed: 4 GB; the Busa whole is 1.2 GB with both geometries.*
+
+Web: `fetch` with the browser's cache. Reading an object is inflating and copying, on
+the main thread there; step 6 measures the hitch.
+
+iOS: as native; the cache is in the app's data folder. Not tried on a device in this
+work.
+
+## 9. Files, sizes and what they cost
+
+### 9.1 The scene format, version 9 (felt, mid, far, directory)
+
+Version 9 is version 8 followed by tagged extensions:
+
+```
+... sections of v8 ...
+u8   places have start poses (1) or not (0); if 1, a pose or a 0 byte per place, as in v8
+u32  number of extensions
+     each: 4 bytes tag, u32 length, payload
+u64  FNV-1a 64 of everything before it          (as now)
+```
+
+- A scene with no extension is written as version 8, byte for byte as today: the shipped
+  scenes and their checksums in `packaging/scenes.txt` do not change.
+- A reader skips a tag it does not know. Versions 3 to 8 are still read.
+
+| Tag | In | Payload |
+|---|---|---|
+| `TILE` | all | `u8` face, `u8` level, `u32` i, `u32` j; `str` area name; `f64` margin [m]; `u64` bake number (FNV-1a of the area's name, the baker's commit and the inputs' checksums) |
+| `FRAM` | all | `u8` kind (1 = tangent); `f64` lat0, lon0, Ne, Nn; `u8` face; 9 x `f64` H |
+| `ROAD` | tile | per road, in the roads' order: `u64` identity; `u8` cut marks (1 = its first sample is a cut, 2 = its last); `u32` index of its first sample in the whole road; `f64` the whole road's first and last station; `f32` the whole road's widest half formation |
+| `LINE` | tile | per railway line: `u64` identity; `u8` cut marks; `f64` distance of its first point from the whole line's start |
+| `PARK` | tile | parked vehicles: `u8` kind, `f64` x, z, yaw each (for contact; their look is in the chunks) |
+| `KIDS` | tile | its 16 chunks, row by row: `u64` checksum of the `low` object, `u64` of the `full`, 0 = none |
+| `KIDS` | mid, far, directory | its 16 (directory: 256) children, row by row: `u64` checksum, 0 = no such child |
+| `MESH` | mid, far | the picture (section 9.2) |
+
+A road's identity is FNV-1a 64 of the area's name and the road's index in the area's
+bake: the same in every tile that holds a piece of it.
+
+A file is stored as: `"M7TILE\0\0"`, `u32` 1, `u64` length, then the scene bytes
+zlib-deflated (miniz_oxide). The scene's own checksum is checked after inflating and
+must equal the one in the object's name.
+
+### 9.2 The picture format (`meshfile`)
+
+```
+"M7MESH\0\0", u32 1
+u8 face, u8 level, u32 i, u32 j          the cell
+f64 x, y, z                              the reference point its vertices are relative to
+u32 number of parts                      chunk: its draw groups; mid/far: one
+  each part:  u8 group, u32 vertices, u32 indices, u32 ranges, u64 deflated length
+              then deflated: positions (3 x f32), normals (3 x i8), colours (4 x u8, sRGB),
+              indices (u32; none: every three vertices are a triangle),
+              ranges (mid/far: per patch, first index and count)
+u64 FNV-1a 64 of everything before it
+```
+
+- Each part is deflated on its own, so a part is read without the others.
+- Reading is: inflate, widen normals and colours to the layout the graphics card takes
+  today. No geometry is computed.
+- This is the **plain encoding** the sizes below were measured with. Step 4 also
+  measures sharing vertices between triangles and whole-millimetre positions; whichever
+  is smaller and still read without computing geometry is taken. *Not promised: the
+  gain is unknown until measured.*
+
+### 9.3 Sizes, and what baking costs
+
+Measured for the Busa's 81 km2 with the plain encoding, on the game's 1,296 square chunks
+of 256 m (an S2 chunk there is 6 % smaller):
+
+| | `low` | full | Today |
+|---|---|---|---|
+| Triangles in the chunks | 19.9 million | 87.2 million | none stored |
+| Chunks, deflated, all | 225 MB | 904 MB | |
+| A chunk, mean | 0.17 MB | 0.70 MB | |
+| To start (about 39 chunks within 900 m) | 7 MB | 27 MB | 50 MB, the whole scene |
+| While driving at 100 km/h | 130 kB/s | 530 kB/s (4 Mbit/s) | nothing |
+| While driving at 200 km/h | 260 kB/s | 1,060 kB/s (8.5 Mbit/s) | nothing |
+
+Estimated, to be reported by the bake: felt tiles about 0.6 MB each deflated (the scene's
+50 MB over 104 tiles, plus margins); mid and far objects under 0.3 MB each.
+
+What this says:
+
+- Baking moves the work of building chunks out of the game: 25 ms a chunk at the median
+  and up to 470 ms on this machine's core, more on an old one. It also removes the far
+  field's rebuilds.
+- It costs download: 4.5 times today's scene at `low`, 18 times at full, and a steady
+  stream while driving through places not yet in the cache.
+- Once a place is in the cache, nothing is downloaded and nothing is built.
+- An old computer on a slow line is served by `low`: 7 MB to start, 130 kB/s at
+  100 km/h.
+- A way to fetch a whole area ahead of time ("download the Busa": 225 MB at `low`) is
+  the obvious companion. *Not in this design; section 14.*
+
+## 10. The bake and the bucket
+
+### 10.1 A world area
+
+`bake/spec.rs` gains
+
+```rust
+pub struct WorldArea { pub name: &'static str, pub spec: &'static Spec, pub frame_latlon: [f64; 2], pub data: &'static str }
+pub const WORLD: [&WorldArea; 1] = [&WorldArea { name: "busa", spec: &BUSA, frame_latlon: [45.885, 10.842], data: "busa" }];
+```
+
+The Busa's roads, start and settings are `BUSA`'s, untouched. Its inputs are
+`data/busa`'s (the same `window.json`, OSM files and lidar): nothing is downloaded and no
+new input is tracked. The frame's point is `busa`'s origin, a round figure inside the
+window, at most 8.6 km from its corners.
+
+### 10.2 Baking the area in the frame
+
+`bake_with_options` takes the frame from the area, not from `window.json`'s UTM origin.
+
+- **The lidar.** The province's tiles are a UTM grid of 0.5 m cells; the frame is turned
+  1.32° against it. Each node of the baker's 2 m grid (square, anchored at the frame's
+  (0, 0)) is the mean of the lidar cells whose centres fall in its 2 x 2 m square: 16 on
+  average, 14 to 18. A plain mean with no filter, as now.
+- **OSM and the Copernicus tiles** go through the frame as they do now.
+- **Nothing else changes**: the route, links, junctions, structures, walls, features and
+  checks are the same code on the same kind of grid.
+
+The area is not `busa` in other coordinates: its ground is averaged over other squares,
+so every fitted profile and placed object differs a little. Step 2 reports how much.
+
+### 10.3 The command
+
+The picture's code is in the game, so the world's baker is the game's program run
+without a window:
+
+```
+7m --bake-world AREA [DATA_DIR] OUT_DIR     everything: writes OUT_DIR/f1/...
+m7-bake --world AREA --whole FILE           the area as one scene file (tests, comparisons)
+m7-bake --info FILE                         also for the new objects: cell, frame, children, parts
+```
+
+Order: bake the area; cut the felt tiles; build the picture at `low` and at full (38 s
+of one core each for the chunks, measured); cut it; make the mid and far objects; write
+parents after their children. On one machine the same commit and inputs give the same
+bytes. The bake prints each kind's object count and sizes and the reports of 11.1.
+
+### 10.4 The bucket
+
+```
+<base>/f1/LICENCE.txt
+<base>/f1/5/<token>.m7t                         Cache-Control: public, max-age=300
+<base>/f1/9/<token>.<checksum>.m7t              Cache-Control: public, max-age=31536000, immutable
+<base>/f1/11/<token>.<checksum>.m7t             the same
+<base>/f1/13/<token>.<checksum>.m7t             the same
+<base>/f1/15/<token>.<checksum>.low.m7m         the same
+<base>/f1/15/<token>.<checksum>.full.m7m        the same
+```
+
+- `f1` is the format generation: a game reads the one it knows, and an older game keeps
+  working when `f2` appears beside it.
+- `<checksum>` is the object's FNV-1a 64 as 16 hexadecimal digits, the one its parent
+  lists. It guards against damage, not against tampering; the transport is HTTPS.
+  *Flagged.*
+- **Publishing** (`scripts/publish-world.sh OUT_DIR`): upload every object with a
+  checksum in its name that is not there yet, read each back and compare, then upload
+  the directories. A player sees the old world or the new one. Objects no longer listed
+  are left; removing them is a later tool.
+- **Bucket**: Scaleway Object Storage, S3 API. Public read by a bucket policy allowing
+  `s3:GetObject` to everyone on `f*/`; CORS allowing `GET` and `HEAD` from any origin.
+  Both are files in `packaging/world/` applied by the script. *To be checked against
+  Scaleway's documentation when the bucket is made: I have not used their API here.*
+- **Credentials**: an API key limited to Object Storage in one project, in 1Password,
+  given to the upload tool through the environment and never printed. The upload tool
+  (an S3 command-line client) is installed only with the owner's word.
+- **Licence**: every object carries its attribution; `LICENCE.txt` is
+  `SCENE-LICENCE.md`'s text for the world (terrain: Provincia Autonoma di Trento, CC BY
+  4.0; map data: OpenStreetMap contributors, ODbL; far ground: Copernicus DEM). The
+  same data is already public in the `scenes-3` release.
+- **Cost**: stated from Scaleway's price list before the bucket is made: about 1.2 GB
+  stored for the Busa, and traffic that is now megabytes per player and drive.
+
+## 11. Tests and what is reported
+
+### 11.1 Reported (figures, no pass mark)
+
+- The area beside `busa`: road count and lengths; height difference along every road
+  (median, 95th centile, largest) and over the window; counts of trees, buildings,
+  walls, props.
+- Objects: count, smallest, median, largest and total size per kind, raw and deflated,
+  for the plain encoding and the two others of 9.2.
+- Bake time and memory.
+- On this machine and on the yardstick machine: time to read a felt tile; time to read
+  a chunk; main-thread time of the frame that shows one; memory on a drive across the
+  Busa; frame rate on that drive beside `busa`'s at the same preset (60 a second is the
+  floor).
+- Download to start and per kilometre, `low` and full.
+- Pictures from the same spots in `busa` and in the world, at `low` and at full,
+  1600 x 900, looked at; the same after a chunk was held back (the coarse patch under
+  the car).
+
+### 11.2 Tests (pass or fail)
+
+| Test | Passes when |
+|---|---|
+| S2 values | cells, numbers and tokens of 200 points (the Busa, the face edge, the poles, the date line) equal Google's library's, written into the test |
+| children | every cell's four children tile it; a point on a shared edge is given to exactly one cell |
+| frame | distances and bearings to 10 km against Vincenty's on GRS80, within 20 parts per million |
+| same on the web | a table of 10,000 `cell` results computed natively equals the one computed in `wasm32` (under a wasm runtime if one is at hand; else reported as not run) |
+| format | a v9 scene round-trips; a scene without extensions is byte-equal to its v8 file; `busa.m7scene` and `tusa-cefalu.m7scene` read as before; a picture object round-trips |
+| **tile equals whole** | for every tile, at a point every 3 m of its cell and every 0.25 m along its edges: `height_near`, `ground_near`, the hits and the cover of the tile's surface equal the whole area's, to the bit |
+| **picture equals whole** | every triangle of the whole area's picture that is not ground is in exactly one chunk; the ground triangles of each chunk cover its cell with no gap and no overlap (areas add up; edges shared with the neighbour vertex for vertex) |
+| patches | the patches of a mid object cover its cell; of a far object, its cell |
+| children listed | every child a parent lists is in the folder under that checksum; none is there unlisted |
+| determinism | two bakes on one machine give the same bytes |
+| drive | a recorded drive of the Busa's round trip gives the same trace on tiles as on the whole area; with tiles arriving in another order; with a tile 5 s late (the hold) |
+| no building | on that drive the game's mesh builders are never called (a counter) |
+| existing scenes | `7m --selftest` prints the same lines for every car; the chunk mesh hashes of `tusa-cefalu` are unchanged; the roadster's regression trace is untouched |
+| fetching | against a local server: a clean start; a second start with the server off; a truncated object; a checksum that does not match; a 404 for a listed child |
+| cache | the limit is kept; a file in use is not deleted |
+
+Tests read objects from a folder (`M7_WORLD`), never the network. The bucket is checked
+by hand after an upload.
+
+## 12. Steps
+
+1. `s2cell`, `s2frame`, the `Tangent` frame, their tests. No game change.
+2. The area: the baker in the frame, `--whole`, the report beside `busa`.
+3. Format v9 and the felt cut; tile equals whole.
+4. The picture bake: `7m --bake-world`, `meshfile`, chunks, mid and far objects,
+   parents; picture equals whole; the sizes of the three encodings.
+5. The game from a folder: world terrain, stores, showing, the hold, the audit; the
+   drive, the frame rate, the pictures, the times on the yardstick machine.
+6. Fetching and the cache, native and web.
+7. The bucket and the upload, each with the owner's word.
+8. Docs, pictures, review.
+
+Steps 1 to 4 change no shipped behaviour and can be read and merged one at a time.
+
+## 13. For the owner to decide
+
+1. **The cost of baking** (9.3): 225 MB at `low` and 904 MB at full for the Busa, a
+   stream while driving, against 50 MB once today. Go ahead as designed?
+2. **The yardstick machine**: which old computer is "playable" measured on? The
+   project's budget names a 2016 laptop with integrated graphics; is there one to run
+   step 5 on?
+3. **The tables of a felt tile** (8.3): computed when the tile is read, baked only if
+   over 50 ms on the yardstick machine. Or baked regardless?
+4. **Holding** when the car outruns the felt tiles; a coarse patch when it outruns the
+   chunks (8.4). Assumed.
+5. **Edge tiles**: coarser ground where the lidar ends, no new lidar. Assumed.
+6. **The far view as today** (no houses beyond the chunks). Assumed.
+7. **What is off in the world scene at first** (8.6): the route's kilometre readout,
+   timed road courses and records.
+8. **Reference values for the S2 tests**: installing Google's S2 library once, in a
+   scratch folder, to generate them.
+9. **The cache limit**: 4 GB.
+10. At step 7: the Scaleway account and project, the region, the bucket's name, the API
+    key, the upload tool.
+
+## 14. Not in this design
+
+The format leaves room for each; none is solved here.
+
+- **More areas.** Each has its frame; an object of another frame is placed by a rotation
+  and a shift. Where two areas meet, the later bake takes the earlier one's edge: a
+  bake-time rule to be designed, with which bake owns a cell on the seam.
+- **Fetching an area ahead** ("download the Busa") and showing what is cached.
+- **Cube-face edges.** `(i, j)` turn there; `neighbours` returns none across one. The
+  nearest is 156 km south of Riva.
+- **Long drives.** The working frame is good to about 16 km from its point for drawn
+  32-bit floats, as today; beyond, it has to follow the car.
+- **Baking the packaged scenes' pictures** (`busa`, `tusa-cefalu`) the same way.
+- **More levels for the far view** (houses and roads in simple form).
+- **Removing old objects** from the bucket.
+
+## 15. Risks
+
+- **Size and bandwidth.** The measured figures are for a plain encoding. If no encoding
+  brings full geometry down enough, full may have to stay for fast lines, or be built
+  by the game as today on machines that can.
+- **The picture's code run offline.** It was written to run per chunk in the game; run
+  over a whole area it must not depend on the window, the preset in force or the order
+  of chunks. The "picture equals whole" test and a second bake's bytes show it.
+- **Coarse ground under the car** when a chunk is late (8.4).
+- **The margin.** Section 6.3 gives expectations; an effect that reaches further is
+  found by "tile equals whole" and costs a wider margin or one more baked value.
+- **One route assumed.** 57 places in the game and the scene library ask for "road 0"
+  *(counted)*. The audit may switch off more than section 8.6 expects.
+- **A change of look means a new bake and upload** of every chunk, where today it means
+  a new game.
+- **Scaleway.** Policy and CORS are written from the S3 API's general shape, unchecked.
+- **Nobody has driven it**, and nothing here was measured on an old computer.
