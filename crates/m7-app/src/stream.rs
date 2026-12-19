@@ -376,6 +376,12 @@ pub struct Streamer {
 }
 
 impl Streamer {
+    /// The far field's entity, if one is drawn (`quality::apply` restyles it when the sky
+    /// changes: `far_casts`).
+    pub fn far_entity(&self) -> Option<Entity> {
+        self.far
+    }
+
     /// Whether the streamed scene is drawn with the town work's look (`scene::town_look`).
     pub fn town_look(&self) -> bool {
         self.road

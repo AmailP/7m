@@ -53,13 +53,32 @@ const BEVY_EV100: f32 = bevy::camera::Exposure::EV100_BLENDER;
 /// the glow moves). Bevy's `NATURAL` uses 0.15.
 const GLOW: f32 = 0.1;
 
-/// Whether this build and run use the real sky.
-pub fn enabled() -> bool {
+/// Whether this build and run can draw the real sky.
+pub fn supported() -> bool {
     enabled_for(
         crate::world::hole_check(),
         cfg!(target_arch = "wasm32"),
         cfg!(target_os = "ios"),
     )
+}
+
+/// The painted sky asked for where the real one could be drawn: the `low` preset
+/// (`quality::apply`, `set_painted`). Low is for old integrated graphics, whose frame is
+/// bound by per-pixel work: the real sky costs every pixel an HDR target, the atmosphere's
+/// sky and aerial perspective, its environment light, and the exposure meter, the bloom
+/// and the tone mapping passes after it; the painted sky (the web and iPad builds' look)
+/// is a dome, a fixed midday sun without shadows, the light it throws back, ambient light
+/// and distance fog, in an 8-bit target.
+static PAINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ask for the painted sky (`true`) or the real one where supported.
+pub fn set_painted(painted: bool) {
+    PAINTED.store(painted, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the real sky is drawn now: supported, and not switched off by the preset.
+pub fn enabled() -> bool {
+    supported() && !PAINTED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `enabled`'s rule: not with the hole detector on (its magenta below the horizon is the
@@ -102,31 +121,59 @@ pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
-        if !enabled() {
+        if !supported() {
             return;
         }
+        // (The camera's dress and the atmosphere follow `enabled`: `world::switch_sky`.)
         app.add_plugins(bevy::post_process::auto_exposure::AutoExposurePlugin)
             .init_resource::<Place>()
             .insert_resource(WallClock(now_unix))
-            .add_systems(Startup, spawn_atmosphere)
             .add_systems(
                 Update,
-                (follow_place, update_sun, dress_camera)
+                // (the place always: the drawer's time row reads it on `low` too)
+                (follow_place, update_sun.run_if(enabled))
                     .chain()
                     .after(crate::Stage::View),
             );
     }
 }
 
-fn spawn_atmosphere(
-    mut commands: Commands,
-    mut media: ResMut<Assets<bevy::light::atmosphere::ScatteringMedium>>,
+/// The atmosphere's entity (`dress`, `undress`).
+#[derive(Component)]
+pub struct Air;
+
+/// Put the real sky on: the atmosphere and the main camera's high dynamic range, sky
+/// light, metered exposure and glow (`world::switch_sky`).
+pub fn dress(
+    commands: &mut Commands,
+    cam: Entity,
+    media: &mut Assets<bevy::light::atmosphere::ScatteringMedium>,
+    curves: &mut Assets<bevy::post_process::auto_exposure::AutoExposureCompensationCurve>,
 ) {
     // Earth's radius and air: Rayleigh and Mie scattering with 8 km and 1.2 km scale heights
     // (Bevy's `ScatteringMedium::earth`, after Hillaire 2020).
     let medium = media.add(bevy::light::atmosphere::ScatteringMedium::default());
-    commands.spawn(bevy::light::Atmosphere::earth(medium));
+    commands.spawn((Air, bevy::light::Atmosphere::earth(medium)));
+    dress_camera(commands, cam, curves);
 }
+
+/// Take the real sky off again (`dress`): the camera keeps only what the painted sky uses.
+pub fn undress(commands: &mut Commands, cam: Entity, air: impl Iterator<Item = Entity>) {
+    for e in air {
+        commands.entity(e).despawn();
+    }
+    commands.entity(cam).remove::<(
+        bevy::camera::Hdr,
+        bevy::pbr::AtmosphereSettings,
+        bevy::light::AtmosphereEnvironmentMapLight,
+        bevy::post_process::auto_exposure::AutoExposure,
+        bevy::camera::Exposure,
+        bevy::post_process::bloom::Bloom,
+    )>();
+}
+
+/// The atmosphere's entities (`world::switch_sky`).
+pub type AirQuery<'w, 's> = Query<'w, 's, Entity, With<Air>>;
 
 /// The scene's place: the road scene's map origin, the lot's `LOT_PLACE`.
 pub fn follow_place(sim: Res<SimRes>, mut place: ResMut<Place>) {
@@ -164,38 +211,35 @@ pub fn update_sun(
 /// aerial perspective replaces it). The glow is drawn before the HUD, so its text and
 /// panels never glow.
 fn dress_camera(
-    mut commands: Commands,
-    cams: Query<Entity, Added<crate::camera::MainCamera>>,
-    mut curves: ResMut<Assets<bevy::post_process::auto_exposure::AutoExposureCompensationCurve>>,
+    commands: &mut Commands,
+    cam: Entity,
+    curves: &mut Assets<bevy::post_process::auto_exposure::AutoExposureCompensationCurve>,
 ) {
     use bevy::post_process::auto_exposure::{AutoExposure, AutoExposureCompensationCurve};
-    for cam in &cams {
-        // (the meter's ranges move with the base exposure, so it meters as at Bevy's)
-        let shift = BASE_EV100 - BEVY_EV100;
-        let flat = AutoExposureCompensationCurve::from_curve(
-            bevy::curve::cubic_splines::LinearSpline::new([
-                Vec2::new(-16.0 - shift, METER_STOPS),
-                Vec2::new(16.0 - shift, METER_STOPS),
-            ]),
-        )
+    // (the meter's ranges move with the base exposure, so it meters as at Bevy's)
+    let shift = BASE_EV100 - BEVY_EV100;
+    let flat =
+        AutoExposureCompensationCurve::from_curve(bevy::curve::cubic_splines::LinearSpline::new([
+            Vec2::new(-16.0 - shift, METER_STOPS),
+            Vec2::new(16.0 - shift, METER_STOPS),
+        ]))
         .expect("a flat line is a valid curve");
-        commands.entity(cam).remove::<DistanceFog>().insert((
-            bevy::camera::Hdr,
-            bevy::pbr::AtmosphereSettings::default(),
-            bevy::light::AtmosphereEnvironmentMapLight::default(),
-            bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
-            AutoExposure {
-                compensation_curve: curves.add(flat),
-                range: (-8.0 - shift)..=(8.0 - shift),
-                ..default()
-            },
-            bevy::camera::Exposure { ev100: BASE_EV100 },
-            bevy::post_process::bloom::Bloom {
-                intensity: GLOW,
-                ..bevy::post_process::bloom::Bloom::NATURAL
-            },
-        ));
-    }
+    commands.entity(cam).remove::<DistanceFog>().insert((
+        bevy::camera::Hdr,
+        bevy::pbr::AtmosphereSettings::default(),
+        bevy::light::AtmosphereEnvironmentMapLight::default(),
+        bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
+        AutoExposure {
+            compensation_curve: curves.add(flat),
+            range: (-8.0 - shift)..=(8.0 - shift),
+            ..default()
+        },
+        bevy::camera::Exposure { ev100: BASE_EV100 },
+        bevy::post_process::bloom::Bloom {
+            intensity: GLOW,
+            ..bevy::post_process::bloom::Bloom::NATURAL
+        },
+    ));
 }
 
 #[cfg(test)]

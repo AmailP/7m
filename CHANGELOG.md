@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `low` is now for old office computers with integrated graphics: it draws the painted
+  sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
+  exposure, glow or tone mapping), and every solid surface in its own colour without light
+  and shade. On an Intel HD Graphics 630 a test build with these savings took `low`
+  from about 18 to 95 frames a second. There is no time of day on `low`. A soft shade under the car keeps it on the
+  road. `medium` and `high` are unchanged, and changing preset switches at once. The web
+  and iPad versions are unchanged.
+
 - The automatic graphics quality no longer gets stuck: on a slow graphics chip that ran
   `low` well, it used to step up to `medium` after two minutes and stay there at about
   10 frames a second. Now it steps back down after one stretch of 10 s, does not try that

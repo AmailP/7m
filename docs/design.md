@@ -2898,6 +2898,75 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   median is under 60 fps. Chunk spawns are also capped at 100 k triangles a frame
   (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
   (`graphics.json` is written only by the drawer row).
+- **The reference low end.** The owner's target for `low` (2026-12-19): a Windows office
+  computer about ten years old, an Intel processor with its integrated graphics, two
+  cores at about 3.5 GHz. Taken as the weaker of that class (assumed, nothing measured on
+  one): a two-core desktop part of 2016-17 with 12 to 24 execution units of integrated
+  graphics (roughly 200-400 GFLOPS, a tenth or less of this Mac's), sharing one or two
+  channels of DDR4 (about 17-34 GB/s) with the processor, on Direct3D 12 or Vulkan.
+  Such a part is bound by per-pixel work and memory traffic, not by triangles, so `low`
+  spends on geometry and saves on light: the painted sky (`sky::set_painted`, from
+  `quality::Preset::painted_sky`) in place of the real one, which costs every pixel a
+  16-bit high dynamic range target and its tone mapping, the atmosphere's sky and aerial
+  perspective with their tables computed on the GPU, its environment light, the exposure
+  meter's histogram and the glow's chain of passes. What is left is flat colour
+  (below) and linear fog, in an 8-bit target without tone mapping, with no multisampling
+  and the view at most 1280x720; the car stands on a
+  blended patch (`car_view::ContactBlob`, two rings of 4 vertices, one draw). The
+  minimap's camera drops its real-sky exposure with it. Switching happens at run time
+  (`world::switch_sky`, `world::set_sky`): the drawer and the governor change between
+  the two skies without a restart, as `quality::tests::low_switches_off_the_shadows_the_samples_and_the_real_sky`
+  and `world::tests::low_takes_the_real_sky_off_and_puts_it_back` pin. Two cores also
+  leave Bevy's task pools little to spread over: the 6 ms main-thread budget below is
+  this Mac's figure, and `--bench-stress` (a processor three times slower) is the only
+  stand-in for it.
+- **Measured on the owner's low-end machine** (2026-12-19, the owner's runs, release
+  0.3.0's AppImage before the painted sky on `low`; Ubuntu 24.04 headless under `cage`,
+  Intel Core i3-7100: two cores, four threads, 3.9 GHz, 2017; `--bench 30 --quality low
+  --scene tusa-cefalu` at 1280x685, no MSAA, 307 k triangles, 75-76 draws, no shadow
+  draws):
+  - Its integrated Intel HD Graphics 630 (Mesa 24.2.8, ANV): 16.9 fps mean, slowest 1 %
+    8.8 fps, frame p50 56 ms, p95 104 ms; main thread 28.8 ms (physics 23.6, HUD 0.75,
+    other 4.5). The simulation kept 0.645 of real time: past 50 ms of frame
+    (`sim::MAX_CATCH_UP`) the game runs slower instead of catching up. Bound by the
+    graphics: the same processor with a discrete card draws a frame in 7-11 ms.
+  - The same processor with an AMD Radeon RX 590 (radv), three runs: 70.8, 109.5 and
+    124.3 fps mean, p50 11.4 / 8.0 / 7.1 ms, main thread 13.3 / 8.5 / 7.5 ms. Bound by
+    the processor: physics costs about half a core (0.55 ms per 1 ms step, against
+    about 0.1 ms on this Mac: a factor of about 5, not the 3 that `--bench-stress`
+    assumes). Its slow frames in the timed part are physics catching up after a long
+    frame, with no chunk mesh built in them.
+  The 6 ms main-thread budget is missed there by the physics alone; the triangle and
+  draw counts are not the limit.
+- **What each part costs on the HD 630** (the owner's runs, 2026-12-19, same machine,
+  a Linux build of the experiment branch `bench-light-switches` 60cafab, `low`, the
+  coast road, 20 s, `--bench-off` as listed; mean fps, slowest 1 % fps, frame p50 / p95
+  / p99 ms, main thread ms with physics in brackets, real-time factor):
+
+  | off | mean | 1 % | p50 | p95 | p99 | main (physics) | real time |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | nothing | 17.6 | 9.3 | 55.0 | 100.9 | 105.9 | 28.5 (23.2) | 0.673 |
+  | sky | 59.6 | 16.0 | 14.5 | 31.2 | 57.0 | 12.7 (8.3) | 0.993 |
+  | sky, post | 64.7 | 16.3 | 13.0 | 30.5 | 57.4 | 12.3 (7.7) | 0.990 |
+  | sky, post, light | 95.3 | 27.0 | 9.5 | 16.8 | 24.1 | 9.7 (5.1) | 0.998 |
+  | sky, post, light, minimap | 99.8 | 33.9 | 9.1 | 15.6 | 20.2 | 9.3 (4.8) | 1.000 |
+  | the same at view scale 0.5 | 106.3 | 31.9 | 8.5 | 15.3 | 20.4 | 8.6 (4.2) | 1.001 |
+
+  The real sky is most of the cost: the painted sky alone takes the median frame from
+  55 to 14.5 ms and the game back to real time. Tone mapping and debanding are worth
+  about 1.5 ms, lit materials about 3.5 ms (and half the slow tail), the minimap about
+  0.4 ms, half the resolution almost nothing: with all of them off the processor is the
+  limit again (main thread 9 ms). The owner's decision (2026-12-19): `low` on the
+  desktop is the painted sky, no tone mapping or debanding, and flat lighting
+  (`world::flat_light`: every lit opaque material drawn unlit in its own colour; the
+  see-through ones (glass, smoke, prints, a translucent body), which take their tint from
+  the light, stay lit; no brightness factor:
+  the flat colours sit well against the painted sky in the pictures). The web and iPad
+  builds keep their lit painted sky (they never draw the real sky, so `flat_light` does
+  not run there). Released: 17.6 fps, p50 55.0 ms, 67 % of real time; with these three
+  off in the experiment build: 95.3 fps, p50 9.5 ms, p95 16.8 ms, 1 % low 27.0 fps. A later idea, not measured: a
+  lit look at near the flat cost by baking the painted sun's term into the vertex colours
+  of the static geometry (it is fixed under the painted sky), with only the car lit live.
 - **A step up it cannot hold (December 2026).** The owner's Intel HD Graphics 630
   (i3-7100, Linux build of the new `low`, scene pack 4, coast road, 20 s, headless):
   `low` 95.7 fps mean, 1 % low 29.2 fps, frame p50 9.52 / p95 16.46 / p99 24.23 ms, main
