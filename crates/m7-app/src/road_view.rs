@@ -91,6 +91,10 @@ pub(crate) const LAYER_VERGE: u8 = 13;
 /// crossing signs and booms): drawn with layer 2 (`stream::layer_group`); a group of its
 /// own only for the hole detector, which does not flag their back faces.
 pub(crate) const LAYER_THIN: u8 = 17;
+/// The minor roads' and tracks' strips on `low` with the town work's look
+/// (`scene::town_look`): a draw group of their own, drawn to 200 m
+/// (`quality::Preset::range`); elsewhere and on the other presets they are layer 2's.
+pub(crate) const LAYER_MINOR: u8 = 18;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
@@ -838,7 +842,14 @@ pub(crate) fn build_chunk(
     // brightness kept: which mesh a face belongs to)
     static TINT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let tint = *TINT.get_or_init(|| std::env::var("M7_LAYER_TINT").is_ok_and(|v| v.trim() == "1"));
-    let shared = minor.into_layers().map(|l| (l, true));
+    let minor_layer = if low_geometry() && crate::scene::town_look(scene) {
+        LAYER_MINOR
+    } else {
+        2
+    };
+    let shared = minor
+        .into_layers()
+        .map(|((a, b, _), m)| (((a, b, minor_layer), m), true));
     for (((_, _, layer), mut b), indexed) in tiles.into_layers().map(|l| (l, false)).chain(shared) {
         if b.pos.is_empty() {
             continue;

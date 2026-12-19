@@ -1147,7 +1147,9 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// target at km 26-27 and by 2 k at km 3. With the town work's `low` (3 m junction grid,
 /// buildings to 200 m), the full bake of 2026-12-17 with Cefalù's streets: 343 k, in
 /// Cefalù's old town (s 3 140 driving towards Tusa; logged as "towards Cefalù"); without
-/// it 441 k, over the limit.
+/// it 441 k, over the limit. The town bake of 2026-12-19 (19e3a35; the minor roads' strips
+/// cut along the 2 m lattice since): 382 k at s 3 122, over the limit, an open failure on
+/// that bake (scene pack 3 passes).
 /// The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
@@ -3087,15 +3089,10 @@ const MINOR_BAKES: [(&str, u64); 4] = [
     ("busa", 0x46e7_f02c_c8d8_2a47),
 ];
 
-/// The checksum of scene `name`'s file, where the game finds it.
-fn minor_bake(name: &str) -> u64 {
+/// The checksum of the scene file at `path` (the one the game read, `RoadScene::path`).
+fn minor_bake(path: &std::path::Path) -> u64 {
     use std::io::{Read, Seek, SeekFrom};
-    let file = format!("{name}.m7scene");
-    let path = crate::scene::candidates(&file)
-        .into_iter()
-        .find(|p| p.exists())
-        .expect("the scene file");
-    let mut f = std::fs::File::open(&path).expect("the scene file");
+    let mut f = std::fs::File::open(path).expect("the scene file");
     let mut b = [0u8; 8];
     f.seek(SeekFrom::End(-8))
         .and_then(|_| f.read_exact(&mut b))
@@ -3105,8 +3102,8 @@ fn minor_bake(name: &str) -> u64 {
 
 /// The row of a record (by scene, then bake: `MINOR_BAKES`) for scene `name` as read; a
 /// bake without one fails, naming its checksum.
-fn minor_record<T: Copy>(name: &str, table: &[(&str, u64, T)]) -> T {
-    let b = minor_bake(name);
+fn minor_record<T: Copy>(name: &str, path: &std::path::Path, table: &[(&str, u64, T)]) -> T {
+    let b = minor_bake(path);
     assert!(MINOR_BAKES.contains(&(name, b)), "{name}: an unknown bake {b:#018x}");
     table
         .iter()
@@ -3159,10 +3156,10 @@ fn minor_roads_drawn_where_they_were() {
             "{name}: {} minor roads, {all} segments, {drawn} drawn",
             road.scene.minor.len()
         );
-        counts.push((name, all, drawn));
+        counts.push((name, road.path.clone(), all, drawn));
     }
-    for (name, all, drawn) in counts {
-        assert_eq!((all, drawn), minor_record(name, &MINOR_SEGMENTS_DRAWN), "{name}");
+    for (name, path, all, drawn) in counts {
+        assert_eq!((all, drawn), minor_record(name, &path, &MINOR_SEGMENTS_DRAWN), "{name}");
     }
 }
 
@@ -3277,7 +3274,7 @@ fn minor_roads_lie_on_the_ground() {
         assert!(lost * 10_000 <= tris, "{name}: {lost} of {tris} lost");
         assert!(tris > 0, "{name}");
         // (MINOR_OFF_FELT: a bound over the figure measured, not a fit)
-        let bound = minor_record(name, &MINOR_OFF_FELT);
+        let bound = minor_record(name, &road.path, &MINOR_OFF_FELT);
         assert!(
             off * 1000 <= verts * bound,
             "{name}: {off} of {verts} off the felt ground"
@@ -3327,7 +3324,9 @@ fn minor_roads_on_the_terrain_as_built() {
             let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
             let (mut cells, mut strip): (Cells, _) = (HashMap::new(), Vec::new());
             for (layer, mesh, _) in chunk_lists(road, sh, k) {
-                if layer != 0 && layer != 2 {
+                // (the strips: layer 2, or their own on `low` with the town look)
+                let strips = layer == 2 || layer == road_view::LAYER_MINOR;
+                if layer != 0 && !strips {
                     continue;
                 }
                 let (
@@ -3343,7 +3342,7 @@ fn minor_roads_on_the_terrain_as_built() {
                 for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
                     let q = [c[0], c[1], c[2]]
                         .map(|v| [v[0] as f64 + x0, v[1] as f64, v[2] as f64 + z0]);
-                    if layer == 2 {
+                    if strips {
                         if (0..3).all(|j| (cc[0][j] - grey[j]).abs() < 1e-4) {
                             strip.push(q);
                         }
