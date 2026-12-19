@@ -8,7 +8,14 @@
 use crate::lattice::{Dense, Lattice};
 
 pub const MAGIC: &[u8; 8] = b"M7SCENE\0";
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
+
+/// `Scene::drawing` of a scene baked with the Cefalù town work's drawing rules (format v9
+/// and later): the game draws it with the town's look (`m7-app`'s `scene::town_look`).
+/// Files of v8 and before read as 0, the drawing of before the town work.
+pub const DRAWING_TOWN: u32 = 1;
+/// `Scene::drawing` the baker writes: the rules this baker's scenes are drawn with.
+pub const DRAWING: u32 = DRAWING_TOWN;
 
 /// Land cover of the ground away from the roads (drives friction and colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -728,6 +735,11 @@ pub struct Scene {
     pub start: [f64; 3],
     /// The sea's level [m]; [`NO_SEA`] in a scene with no sea.
     pub sea_level: f64,
+    /// The drawing rules the scene was baked for (format v9; 0 in older files): the game
+    /// draws a scene of [`DRAWING_TOWN`] or more with the town work's look, an older one as
+    /// before it, so a scene pack already in players' hands keeps its look whatever the
+    /// game's version. Written by the baker as [`DRAWING`]; nothing in the bake depends on it.
+    pub drawing: u32,
     /// Lakes and reservoirs, each with its own level (format v8; none in older files).
     pub waters: Vec<Water>,
     /// Which water body lies where: per cell 0 = none, else 1 + its index in `waters`
@@ -1037,10 +1049,10 @@ impl Scene {
         self.sea_level > NO_SEA + 1.0
     }
 
-    /// The file in format `version`: this one, or v7 (heights to 605 m only, no waters),
-    /// kept to check that such files are still read.
+    /// The file in format `version`: this one, v8 (no drawing rules) or v7 (also heights to
+    /// 605 m only, no waters), kept to check that such files are still read.
     fn to_bytes_as(&self, version: u32) -> Vec<u8> {
-        assert!(version == VERSION || version == 7);
+        assert!(version == VERSION || version == 8 || version == 7);
         let v8 = version >= 8;
         let mut w = W(Vec::with_capacity(4 << 20));
         w.0.extend_from_slice(MAGIC);
@@ -1054,6 +1066,9 @@ impl Scene {
             w.f64(*v);
         }
         w.f64(self.sea_level);
+        if version >= 9 {
+            w.u32(self.drawing);
+        }
         if v8 {
             w.u32(self.waters.len() as u32);
             for wt in &self.waters {
@@ -1252,7 +1267,9 @@ impl Scene {
         let mut r = R { b: body, at: 8 };
         let version = r.u32()?;
         // v3 (no pavements, surface classes or patch kerbs), v4 (no skewed deck ends), v5 (no
-        // bridge groups) and v6 (no `paint::SETTS`; the same layout) are still read.
+        // bridge groups), v6 (no `paint::SETTS`; the same layout), v7 (no waters, heights to
+        // 605 m) and v8 (no drawing rules: read as 0, the drawing of before the town work)
+        // are still read.
         if !(3..=VERSION).contains(&version) {
             return Err(format!("scene file format v{version}, this build reads v3 to v{VERSION}: bake it again"));
         }
@@ -1268,6 +1285,7 @@ impl Scene {
             *v = r.f64()?;
         }
         let sea_level = r.f64()?;
+        let drawing = if version >= 9 { r.u32()? } else { 0 };
         let v8 = version >= 8;
         let (mut waters, mut water) = (Vec::new(), Dense::default());
         if v8 {
@@ -1494,6 +1512,7 @@ impl Scene {
             origin_latlon: [f[2], f[3]],
             start: [f[4], f[5], f[6]],
             sea_level,
+            drawing,
             waters,
             water,
             grid,
@@ -1549,6 +1568,7 @@ mod tests {
             origin_latlon: [3.0, 4.0],
             start: [5.0, 6.0, 0.5],
             sea_level: 0.0,
+            drawing: DRAWING_TOWN,
             waters: vec![Water { name: "pond".into(), level: 65.25 }],
             water: Dense { x0: -100.0, z0: -50.0, cell: 60.0, nx: 2, nz: 2, h: vec![0.0, 1.0, 1.0, 0.0] },
             grid: {
@@ -1629,7 +1649,7 @@ mod tests {
         s.grid = Grid::dense(-1.0, -1.0, 2.0, 2, 2, vec![1577.93, 1210.0, 950.0, 1000.01]);
         s.grid.quantise();
         assert_eq!(Scene::from_bytes(&s.to_bytes()).unwrap().grid, s.grid);
-        let old = Scene::from_bytes(&Scene { waters: Vec::new(), water: Dense::default(), ..s.clone() }.to_bytes_as(7)).unwrap();
+        let old = Scene::from_bytes(&Scene { waters: Vec::new(), water: Dense::default(), drawing: 0, ..s.clone() }.to_bytes_as(7)).unwrap();
         assert!((old.grid.fine.get(0, 0) as f64 - 605.34).abs() < 1e-3);
     }
 
@@ -1638,7 +1658,7 @@ mod tests {
         let s = sample();
         let b = s.to_bytes();
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), VERSION);
-        assert_eq!(VERSION, 8);
+        assert_eq!(VERSION, 9);
         // (the version re-stamped, the checksum made again)
         let stamp = |v: u32| {
             let mut c = b[..b.len() - 8].to_vec();
@@ -1647,9 +1667,14 @@ mod tests {
             c.extend_from_slice(&h.to_le_bytes());
             c
         };
-        // A v7 file (heights to 605 m, no waters) is still read, and a v6 one, which has
-        // the same layout (it only lacks `paint::SETTS`).
-        let old = Scene { waters: Vec::new(), water: Dense::default(), ..s.clone() };
+        // A v8 file (no drawing rules) is still read, as the drawing of before the town work
+        // (0); so is a v7 file (heights to 605 m, no waters), and a v6 one, which has the
+        // same layout (it only lacks `paint::SETTS`).
+        let b8 = s.to_bytes_as(8);
+        assert_eq!(u32::from_le_bytes(b8[8..12].try_into().unwrap()), 8);
+        assert_eq!(b8.len() + 4, b.len());
+        assert_eq!(Scene::from_bytes(&b8).unwrap(), Scene { drawing: 0, ..s.clone() });
+        let old = Scene { waters: Vec::new(), water: Dense::default(), drawing: 0, ..s.clone() };
         let b7 = old.to_bytes_as(7);
         assert_eq!(Scene::from_bytes(&b7).unwrap(), old);
         let mut b6 = b7[..b7.len() - 8].to_vec();

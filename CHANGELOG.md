@@ -10,10 +10,12 @@
   the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
   few retaining walls and tunnel mouths the strip, following the picture, stands off
   what the wheels feel.
-- The Cefalù town work draws differently, for now only in its region bake (`7m --scene
-  cefalu-town`); the coast road gets this with the town in the next scene pack, and the
+- The Cefalù town work draws differently in every scene baked from now on (the region
+  bake `cefalu-town`, and the coast road with the town in the next scene pack), and the
   released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
-  quality preset. On `low`: junction and square paving on a 3 m grid (1.5 m where a
+  quality preset: scene files are now format v9, in which the baker writes the drawing
+  rules it baked for, and a file of format v8 or older is drawn as before (`m7-bake
+  --info` prints which). A game of before this change cannot read a v9 file. On `low`: junction and square paving on a 3 m grid (1.5 m where a
   retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
   200 m (350 m before), so Cefalù's paved old town and its houses stay within the `low`
   triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along

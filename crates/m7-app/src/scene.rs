@@ -123,8 +123,7 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
 
 /// Whether `scene` is drawn with the Cefalù town work's look. Four changes of the drawing
 /// came with the town and are held back from the scenes players have (scene pack 3:
-/// `tusa-cefalu`, `busa`) until the town ships in a scene pack; there everything is drawn
-/// as before them:
+/// `tusa-cefalu`, `busa`); there everything is drawn as before them:
 /// - `low`: buildings and walls drawn to 200 m, not 350 m (`quality::Preset::range`);
 /// - `low`: junction and square paving on a 3 m grid away from retaining walls, not 1.5 m
 ///   everywhere (`junction_view::patch_surface`);
@@ -133,15 +132,13 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
 /// - a wall's foot lowered by the deepest ground along both its faces, not along its line
 ///   alone (`scenery_view::wall_mesh`).
 ///
-/// Keyed on the scene's name as its file gives it, because nothing else in the file tells
-/// them apart: pack 3's `tusa-cefalu` and a bake of the coast road with the town are both
-/// format v8 and both named `tusa-cefalu`, with the same fields, and the same tall stone
-/// buildings in Cefalù (those the town draws as monuments stand in pack 3 with the same
-/// colours and heights). FLAG: the next scene pack's `tusa-cefalu`, with the town, must be
-/// added here when that pack is made (`stream::tests::low_quality_budget` on that bake
-/// fails until it is: with the settings of before, its worst `low` view is over the limit).
+/// Read from the scene file: the drawing rules the baker wrote (`Scene::drawing`, format
+/// v9), so every scene baked from now on, the coast road with the town, its region bakes
+/// and the Busa alike, is drawn with this look, and a file of format v8 or older (scene
+/// pack 3) as before it, whatever the game's version. (Before format v9 this was keyed on
+/// the scene's name, `cefalu-town`: nothing else told pack 3 from a bake with the town.)
 pub(crate) fn town_look(scene: &Scene) -> bool {
-    scene.name == SceneId::CefaluTown.key()
+    scene.drawing >= m7_scene::format::DRAWING_TOWN
 }
 
 /// The loaded road scenes, one slot per scene: filled on first use, replaced by `replace`

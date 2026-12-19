@@ -2849,7 +2849,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 ## Real-road scenes (`m7-scene`)
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
-(magic `M7SCENE`, format v8, older ones still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
+(magic `M7SCENE`, format v9, v3 to v8 still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
 stored sparsely in 256 m tiles (u16 cm over a base per tile; only tiles within 500 m of a road, building or
 minor road; a 16 m far field everywhere else), a 4 m ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
 junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,

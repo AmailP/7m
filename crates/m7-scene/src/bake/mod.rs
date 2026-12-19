@@ -736,6 +736,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         start: [start_p[0], start_p[1], start_yaw],
         // (a scene with no coastline has no sea)
         sea_level: if coast.is_empty() { crate::format::NO_SEA } else { 0.0 },
+        // (the drawing rules of this baker: every scene baked from now on, region bakes too)
+        drawing: crate::format::DRAWING,
         waters: waters.list.clone(),
         water: Default::default(),
         grid,

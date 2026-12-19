@@ -178,8 +178,9 @@ Points that hold the design together:
   route: its land and track are one height field (`field.rs`) whose triangles are both
   driven on and drawn.
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
-  baked files of one format (version 8, which added lakes, each at its own level, and
-  ground above 605 m; version 7 files still load). The game picks one from its scene
+  baked files of one format (version 9, which added the drawing rules a scene was baked
+  for; version 8 added lakes, each at its own level, and ground above 605 m; files of
+  version 3 to 8 still load). The game picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
   bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
@@ -191,11 +192,12 @@ Points that hold the design together:
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign).
-  One exception, for a while: the drawing that came with Cefalù's town (`low`'s ranges
-  and paving grid, wall feet, stone monuments) is held back from the released scene pack
-  until the town ships in one, by a switch on the scene's name (`scene::town_look`; today
-  `cefalu-town` only), since nothing in the files tells the two kinds apart. The next
-  pack's `tusa-cefalu` must be added to it.
+  One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
+  grid, wall feet, stone monuments) is held back from the scene files players already
+  have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
+  format v9) and the game draws a scene with the town's look when they say so
+  (`scene::town_look`): every scene baked from now on has it, a file of version 8 or older
+  (scene pack 3) is drawn as before.
 
 ## 4. One frame
 
