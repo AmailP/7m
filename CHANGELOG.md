@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The automatic graphics quality no longer gets stuck: on a slow graphics chip that ran
+  `low` well, it used to step up to `medium` after two minutes and stay there at about
+  10 frames a second. Now it steps back down after one stretch of 10 s, does not try that
+  preset again, and remembers it for the graphics adapter, so later starts stay below it.
+
 - Scene pack 4: the coast road now has Cefalù's town, with the old town's streets, squares
   and buildings between the coast road, the Rocca and the sea, and the Busa is rebaked by
   the same baker with the look it had. Both files are baked from one commit; the coast

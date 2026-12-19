@@ -1771,9 +1771,13 @@ other integrated and software renderers: `low`; anything else: `medium`) and the
 when one frame in ten is slower than 55 fps in two 10 s stretches running (isolated
 hitches, frames in which scenery was loaded or the preset changed, and time with the
 window unfocused or resized do not count); on an adapter that picked `high` it stops at
-`medium` unless the median frame itself is slower than 60 fps. It tries one step up
-again after two quiet minutes (at most twice per preset). Its steps last for the session
-only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. In the parking lot and its places a step to or from `low` rebuilds the
+`medium` unless the median frame itself is slower than 60 fps. A frame rate under
+about 27 fps steps down after one stretch. It tries one step up again after two quiet
+minutes (at most twice per preset). If it has to step back down at once, it does not try
+that preset again, and remembers it in `graphics.json` for this graphics adapter: later
+starts begin below it. Its other steps last for the session only. Picking a preset by
+hand, or `auto` again, in the drawer forgets what it learned and turns the governor off
+(or starts it afresh, for `auto`). In the parking lot and its places a step to or from `low` rebuilds the
 drawn ground, which can freeze the picture for up to about a second on the way up. The
 choice is saved in `graphics.json` beside `controls.json`. The game keeps its full frame
 rate when another window has the focus (a wheel still drives it).

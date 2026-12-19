@@ -6,8 +6,10 @@
 //! vendor id -> `high`; other integrated and software renderers -> `low`; unknown ->
 //! `medium`), then a frame-time governor steps it down only when the game cannot hold
 //! 60 fps: one frame in ten slower than 55 fps (60 less a margin for the jitter of a 60 Hz
-//! display) in two 10 s windows in a row. It tries one step up again after a quiet while
-//! (two minutes with nine frames in ten at 58 fps or better), at most twice per preset.
+//! display) in two 10 s windows in a row, or in one far below it (under half). It tries
+//! one step up again after a quiet while (two minutes with nine frames in ten at 58 fps or
+//! better), at most twice per preset; a step up that has to be undone within two windows
+//! is not tried again and is saved as this adapter's ceiling for later starts.
 //! Single slow frames never count. A toast says when it
 //! changes. Choosing a preset by hand turns the governor off. The choice is saved in
 //! `graphics.json` next to `controls.json` (`--quality` applies to one run only; `--bench`
@@ -271,6 +273,11 @@ pub struct Governor {
     good_s: f64,
     /// Up-steps tried per preset (index = preset), capped so it cannot oscillate.
     tries_up: [u8; 3],
+    /// Windows judged since the last step up (`None`: no step up yet, or it held).
+    since_up: Option<u32>,
+    /// The lowest preset this machine failed to hold after a step up: never stepped up to
+    /// again (this session, and the next ones through `graphics.json`, `Graphics::ceiling`).
+    pub ceiling: Option<Preset>,
     /// No decision before this time [s] (after a change or a long frame).
     hold_until: f64,
     /// Median frame time of the last judged window [ms].
@@ -282,6 +289,9 @@ pub const GOV_WINDOW: f64 = 10.0;
 pub const GOV_SLOW_FPS: f64 = 55.0;
 pub const GOV_GOOD_FPS: f64 = 58.0;
 pub const GOV_UP_AFTER: f64 = 120.0;
+/// A step down within this many judged windows of a step up means the step up failed
+/// (two windows: the two slow ones a step down needs).
+pub const GOV_FAILED_UP_WINDOWS: u32 = 2;
 
 /// `--bench`: count frames of an unfocused window too (bench windows often are).
 pub static BENCH_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -316,9 +326,14 @@ impl Governor {
         let span = now - self.window_t;
         self.window_t = now;
         let mut w = std::mem::take(&mut self.window);
-        // (Mostly skipped frames: no verdict.)
-        if (w.len() as f64) < 0.5 * span * 30.0 {
+        // (Mostly skipped frames: no verdict. Judged by the time the frames cover, not by
+        // their number, so a window at 10 fps is judged too.)
+        let judged_s: f64 = w.iter().map(|&ms| f64::from(ms)).sum::<f64>() / 1000.0;
+        if w.is_empty() || judged_s < 0.5 * span {
             return None;
+        }
+        if let Some(n) = self.since_up.as_mut() {
+            *n += 1;
         }
         w.sort_by(|a, b| a.total_cmp(b));
         self.median_ms = w[w.len() / 2];
@@ -327,25 +342,40 @@ impl Governor {
         if fps90 < GOV_SLOW_FPS {
             self.slow_windows += 1;
             self.good_s = 0.0;
-            if self.slow_windows >= 2 && preset.down().is_some() {
+            // (two slow windows running, or one under half the floor: far too slow to wait)
+            let far = fps90 < 0.5 * GOV_SLOW_FPS;
+            let lower = preset.down().filter(|_| self.slow_windows >= 2 || far);
+            if let Some(lower) = lower {
                 self.slow_windows = 0;
                 self.hold_until = now + 5.0;
+                if self.since_up.is_some_and(|n| n <= GOV_FAILED_UP_WINDOWS) {
+                    // (the step up failed: no more tries from below, and remember it)
+                    self.tries_up[lower as usize] = 2;
+                    self.ceiling = Some(self.ceiling.map_or(preset, |c| c.min(preset)));
+                }
+                self.since_up = None;
                 return Some(Step::Down);
             }
         } else {
             self.slow_windows = 0;
+            if self.since_up.is_some_and(|n| n > GOV_FAILED_UP_WINDOWS) {
+                self.since_up = None;
+            }
             if fps90 >= GOV_GOOD_FPS {
                 self.good_s += span;
             } else {
                 self.good_s = 0.0;
             }
             if self.good_s >= f64::from_bits(UP_AFTER.load(Ordering::Relaxed))
-                && preset.up().is_some()
+                && preset
+                    .up()
+                    .is_some_and(|u| self.ceiling.is_none_or(|c| u < c))
                 && self.tries_up[preset as usize] < 2
             {
                 self.tries_up[preset as usize] += 1;
                 self.good_s = 0.0;
                 self.hold_until = now + 5.0;
+                self.since_up = Some(0);
                 return Some(Step::Up);
             }
         }
@@ -366,6 +396,11 @@ pub struct Graphics {
     pub detect: bool,
     gov: Governor,
     applied: Option<Preset>,
+    /// The ceiling saved by an earlier run (`ceiling`, `ceiling_adapter` in `graphics.json`):
+    /// the preset the governor failed to hold, and the adapter it failed on.
+    saved_ceiling: Option<(Preset, String)>,
+    /// This run's adapter name (set on detection).
+    adapter: Option<String>,
 }
 
 impl Graphics {
@@ -391,7 +426,11 @@ impl Graphics {
                 self.gov = Governor::default();
             }
         }
+        // (a choice in the drawer, auto included, starts afresh: the learned ceiling goes)
+        self.gov.ceiling = None;
+        self.saved_ceiling = None;
         if self.persist {
+            forget_ceiling(&file());
             save(if self.auto {
                 "auto"
             } else {
@@ -434,6 +473,54 @@ fn load_saved() -> Option<String> {
     saved_setting(&file(), "quality")
 }
 
+/// The governor's saved ceiling in `path`: the preset and the adapter's name.
+pub fn saved_ceiling(path: &std::path::Path) -> Option<(Preset, String)> {
+    let p = Preset::parse(&saved_setting(path, "ceiling")?)?;
+    Some((p, saved_setting(path, "ceiling_adapter")?))
+}
+
+/// Save the governor's ceiling for `adapter` in `path`.
+pub fn save_ceiling(path: &std::path::Path, p: Preset, adapter: &str) {
+    save_setting(path, "ceiling", p.name());
+    save_setting(path, "ceiling_adapter", adapter);
+}
+
+/// Remove the governor's ceiling from `path` (the other settings stay).
+pub fn forget_ceiling(path: &std::path::Path) {
+    let Some(mut v) = crate::store::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return;
+    };
+    let Some(o) = v.as_object_mut() else {
+        return;
+    };
+    let (a, b) = (o.remove("ceiling"), o.remove("ceiling_adapter"));
+    if a.is_none() && b.is_none() {
+        return;
+    }
+    if let Err(e) = crate::store::write(path, &(v.to_string() + "\n")) {
+        warn!("cannot save {}: {e}", path.display());
+    }
+}
+
+/// Where auto starts on an adapter: the preset it picked, kept under a ceiling saved for
+/// this adapter (`saved`: preset and adapter name; another adapter's ceiling is ignored).
+pub fn start_under(picked: Preset, adapter: &str, saved: Option<&(Preset, String)>) -> (Preset, Option<Preset>) {
+    match saved {
+        Some((c, name)) if name == adapter => {
+            let p = if picked >= *c {
+                c.down().unwrap_or(Preset::Low)
+            } else {
+                picked
+            };
+            (p, Some(*c))
+        }
+        _ => (picked, None),
+    }
+}
+
 fn save(q: &str) {
     save_setting(&file(), "quality", q);
 }
@@ -460,6 +547,12 @@ pub fn from_args(args: &[String], tool_run: bool, screenshot: bool) -> Graphics 
         gov: Governor::default(),
         applied: None,
         picked: None,
+        saved_ceiling: if arg.is_none() && !tool_run && fixed.is_none() {
+            saved_ceiling(&file())
+        } else {
+            None
+        },
+        adapter: None,
     }
 }
 
@@ -539,14 +632,26 @@ fn govern(
                 .ok()
                 .and_then(|v| Preset::parse(&v))
                 .unwrap_or(p);
+            let (start, ceiling) = start_under(p, &a.name, g.saved_ceiling.as_ref());
             info!(
-                "graphics: {} ({:?}, {:?}) -> quality {}",
+                "graphics: {} ({:?}, {:?}) -> quality {}{}",
                 a.name,
                 a.device_type,
                 a.backend,
-                p.name()
+                start.name(),
+                ceiling.map_or(String::new(), |c| format!(
+                    " (kept under {}, which it could not hold before)",
+                    c.name()
+                ))
             );
-            g.preset = p;
+            // (another adapter's ceiling says nothing about this one)
+            if g.saved_ceiling.is_some() && ceiling.is_none() && g.persist {
+                forget_ceiling(&file());
+            }
+            g.saved_ceiling = None;
+            g.gov.ceiling = ceiling;
+            g.adapter = Some(a.name.clone());
+            g.preset = start;
             g.picked = Some(p);
         }
     }
@@ -564,7 +669,15 @@ fn govern(
     }
     let ms = time.delta_secs() * 1e3;
     let preset = g.preset;
-    if let Some(step) = g.gov.push(ms, now, preset, skip) {
+    let ceiling = g.gov.ceiling;
+    let step = g.gov.push(ms, now, preset, skip);
+    if g.gov.ceiling != ceiling {
+        if let (Some(c), Some(name), true) = (g.gov.ceiling, g.adapter.as_deref(), g.persist) {
+            info!("graphics quality {} is not held here: auto stays under it", c.name());
+            save_ceiling(&file(), c, name);
+        }
+    }
+    if let Some(step) = step {
         let next = match step {
             Step::Down => preset.down(),
             Step::Up => preset.up(),
@@ -779,5 +892,81 @@ mod tests {
             ups += feed(&mut g, &mut t, 130.0, 16.6, Preset::Medium).len();
         }
         assert!(ups <= 2, "{ups}");
+    }
+
+    /// A window at 10 fps is judged (the guard counts the frames' time, not their number),
+    /// and one that slow, under half the floor, steps down at once.
+    #[test]
+    fn governor_judges_a_window_at_10_fps_and_steps_down_at_once() {
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        let s = feed(&mut g, &mut t, 10.5, 100.0, Preset::Medium);
+        assert_eq!(s, vec![Step::Down]);
+        // (between half the floor and the floor: two windows, as before)
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        assert!(feed(&mut g, &mut t, 10.5, 30.0, Preset::Medium).is_empty());
+        assert_eq!(feed(&mut g, &mut t, 10.5, 30.0, Preset::Medium), vec![Step::Down]);
+    }
+
+    /// A step up that cannot be held ends the tries from the lower preset and sets the
+    /// ceiling; a step up that holds does neither.
+    #[test]
+    fn governor_remembers_a_failed_step_up() {
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        assert_eq!(feed(&mut g, &mut t, 131.0, 10.0, Preset::Low), vec![Step::Up]);
+        assert_eq!(feed(&mut g, &mut t, 20.0, 100.0, Preset::Medium), vec![Step::Down]);
+        assert_eq!(g.ceiling, Some(Preset::Medium));
+        assert!(feed(&mut g, &mut t, 600.0, 10.0, Preset::Low).is_empty());
+        // (held: three good windows, then a slow spell much later is load, not a failure)
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        assert_eq!(feed(&mut g, &mut t, 131.0, 10.0, Preset::Low), vec![Step::Up]);
+        assert!(feed(&mut g, &mut t, 60.0, 10.0, Preset::Medium).is_empty());
+        assert_eq!(feed(&mut g, &mut t, 20.0, 100.0, Preset::Medium), vec![Step::Down]);
+        assert_eq!(g.ceiling, None);
+        // (and the ceiling stops a step up to it, not below it)
+        let mut g = Governor {
+            ceiling: Some(Preset::High),
+            ..Default::default()
+        };
+        let mut t = 0.0;
+        assert_eq!(feed(&mut g, &mut t, 131.0, 10.0, Preset::Low), vec![Step::Up]);
+        assert!(feed(&mut g, &mut t, 300.0, 10.0, Preset::Medium).is_empty());
+    }
+
+    /// The saved ceiling: read back, kept for its adapter only, forgotten on a choice in
+    /// the drawer, the other settings left in place.
+    #[test]
+    fn saved_ceiling_is_read_respected_and_forgotten() {
+        let dir = std::env::temp_dir().join(format!("m7-ceiling-{}", std::process::id()));
+        let path = dir.join("graphics.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        save_setting(&path, "quality", "auto");
+        save_ceiling(&path, Preset::Medium, "Intel HD 630");
+        let saved = saved_ceiling(&path);
+        assert_eq!(saved, Some((Preset::Medium, "Intel HD 630".to_string())));
+        assert_eq!(
+            start_under(Preset::Medium, "Intel HD 630", saved.as_ref()),
+            (Preset::Low, Some(Preset::Medium))
+        );
+        assert_eq!(
+            start_under(Preset::Low, "Intel HD 630", saved.as_ref()),
+            (Preset::Low, Some(Preset::Medium))
+        );
+        assert_eq!(start_under(Preset::Medium, "another", saved.as_ref()), (Preset::Medium, None));
+        let mut g = Graphics {
+            persist: false,
+            saved_ceiling: saved,
+            ..from_args(&[], true, false)
+        };
+        g.gov.ceiling = Some(Preset::Medium);
+        g.choose(Some(Preset::High));
+        assert_eq!((g.gov.ceiling, g.saved_ceiling.clone()), (None, None));
+        forget_ceiling(&path);
+        assert_eq!(saved_ceiling(&path), None);
+        assert_eq!(saved_setting(&path, "quality").as_deref(), Some("auto"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
