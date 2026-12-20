@@ -24,7 +24,9 @@ a new bake.
 
 One entry point, `world_fetch::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
 its name under `f1/` (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
-`13/<token>.<sum>.m7t`, `15/...low.m7m` and `.full.m7m`; the sum is 16 hexadecimal digits).
+`13/<token>.<sum>.m7t`, `15/...low.m7m` and `.full.m7m`; the pictures from above,
+`9|11|13/<token>.<sum>.top.m7p`, and a directory's list of them, `5/<token>.top.m7l`; the
+sum is 16 hexadecimal digits).
 A name that is not one of these is refused before anything is read: no other folder, no
 `..`.
 
@@ -33,8 +35,9 @@ A name that is not one of these is refused before anything is read: no other fol
 The first that is set:
 
 1. `M7_WORLD`: a folder holding `f1/`, or an `http(s)://` base holding `f1/`;
-2. the `base = URL` line of `packaging/world.txt`, compiled into the game. Until the bucket
-   exists it has none, and the world scene needs `M7_WORLD`.
+2. a baked world in `assets/world`, here or beside the program (a developer's: the
+   packages carry none);
+3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket.
 
 **A folder** is read as it is: it is the bake's, and the bake checked it (`7m --bake-world`
 ends with `--check-world`). Nothing is copied. *Departs from a first reading of the design,
@@ -49,9 +52,34 @@ folder, that would double the cost step 5 is measuring against its 50 ms budget.
 | picture (`.m7m`) | its last 8 bytes are the FNV-1a 64 of the rest, and equal the sum in its name |
 | felt tile (`.m7t`) | inflated (`world::object_scene_file`), the scene file's trailer is the FNV-1a 64 of the rest and equals the sum in its name |
 | directory (`5/...m7t`) | inflated, its scene file whole; its name carries no sum |
+| picture from above (`.top.m7p`) | as a picture object: its last 8 bytes, equal to the sum in its name |
+| list of pictures (`5/...top.m7l`) | whole (its last 8 bytes); its name carries no sum, and it is asked for as a directory is |
 
 Checking the whole Busa *(measured, the largest of each kind)*: a directory 0.1 ms, a far
 object 0.3 ms, a mid 0.7 ms, a chunk 3.7 ms, a felt tile 27.8 ms.
+
+### 1.1a Finding the directories, and an object's end
+
+A bucket does not list (2.4), and nothing is an index. `world_fetch::directories` finds
+the directories by name: from the places the game knows to be in the world (`seeds`: the
+world areas' own points, `m7_scene::bake::spec::WORLD`), each one's level-5 cell is asked
+for, then the neighbours of every directory found, until none is new. A neighbour that is
+not there answers 404 (checked on the bucket); any other failure of a neighbour is logged
+and taken as none. Without the network (the first directory came from the cache), the
+directories in the cache are used, as found before. From a folder: those in it.
+*The Busa: its two directories and their nine other neighbours, 11 requests a run.*
+*Limits: a directory across a cube face's edge is not a neighbour here (`Cell::neighbours`
+gives none there; the Busa's is on such an edge, 156 km from the nearest ground it has);
+an area that nothing the game knows leads to is not found. A list of the directories that
+exist, one small object, would lift both; not made.*
+
+`world_fetch::tail(rel, n)` gives an object's last bytes: of its file when it is at hand,
+else by a range request (`Range: bytes=-n`, 206; checked on the bucket), unchecked and not
+cached. The globe reads a far or mid object's list of children so (140 bytes of each).
+
+`world_fetch::ready()` says whether the world can be opened without waiting for the
+network (a folder, or the first directory in the cache): the scene key offers the world
+only then. `--scene world` and the globe open it regardless.
 
 ### 1.2 Downloads
 
@@ -141,12 +169,15 @@ checked in 2.2 s by 8 threads (4 downloads at once), read again from the cache i
 ### 2.1 Layout and headers
 
 As the design's 10.4: `<base>/f1/LICENCE.txt`, `f1/5/<token>.m7t`, and every other object
-under its level, named by its checksum. Cache-Control comes from
+under its level, named by its checksum. The pictures from above (`m7_scene::topview`, the
+globe's map) are objects like the others, beside those of their level:
+`f1/<9|11|13>/<token>.<sum>.top.m7p`; which there are, a list beside each directory says,
+under a fixed name as the directory's: `f1/5/<token>.top.m7l`. Cache-Control comes from
 `packaging/world/cache-control.txt` (first matching pattern):
 
 | Keys | Cache-Control |
 |---|---|
-| `f1/5/*` (directories), `f1/LICENCE.txt` | `public, max-age=300` |
+| `f1/5/*` (directories, lists of pictures), `f1/LICENCE.txt` | `public, max-age=300` |
 | everything else under `f1/` | `public, max-age=31536000, immutable` |
 
 Content-Type is `application/octet-stream` for objects. `packaging/world/LICENCE.txt` is
@@ -308,17 +339,32 @@ Open: the first upload, of a bake from `15a1d52` or later, with the owner's word
 
 ## 5. The game and the bucket
 
-`feat/world-scene` is merged into this branch (`0565a03`). Its store reads every object
-through `world_store::read_object(root, rel)`, from a folder. Turning that into
-`crate::world_fetch::get(rel)` is not enough for the bucket: `World::open` finds the
-directories by listing `f1/5/`, and the bucket refuses listing (no index, by design).
+Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 
-What it needs: the game names its first directory without listing, from a place it knows.
-Proposed: the level-5 cell of the area's start, computed from a latitude and longitude the
-game holds (the world area's `frame_latlon`, 45.885, 10.842 for the Busa),
-fetched as `5/<token>.m7t`; then its S2 neighbours' directories by name, a 404 meaning none
-(`world_fetch::get`'s error says `HTTP 404`). Not built: `world_store` was the other
-stream's; it is now this branch's to change.
+- `world_store::read_object(root, rel)` fetches (`world_fetch::get`) when `root` is this
+  run's cache, and reads a baked folder as it is otherwise. `World::open` finds the
+  directories by name (1.1a) and reads the far objects side by side.
+- `M7_WORLD` means the same everywhere: a folder holding `f1/`, or an http(s) base. The
+  user data folder's world is the cache, `scenes/world/`.
+- The globe reads the world through the same source, in the background
+  (`globe_world::Run`): a tile is on this disk when its object is in the folder or the
+  cache; a tile that is not is fetched when it is driven to.
 
-Then `M7_WORLD` means the same in both: a folder holding `f1/`, or an http(s) base. With
-this layer, the user data folder's world is the cache, `scenes/world/`.
+*Tried on the bucket from an empty cache (M5 Max, a home line): `7m --scene world` opened
+the world in 4.9 s (2 directories, 33 far objects, 16 mid objects and 24 tiles round the
+start) and drove at Riva with 54 MB in the cache; the globe then listed 111 tiles, 24 of
+them on disk, in under 4 s for the whole run; a jump to Arco, whose tiles were not on
+disk, put the car on its road 10.2 s after Enter, the cache then 90 MB.*
+
+**The pictures from above are not in the bucket yet**: `7m --bake-world` makes them now
+and `7m --bake-top DIR` adds them to a folder baked before (the published Busa's: 123
+pictures, 46.2 MB, and one list). `scripts/publish-world.sh DIR` uploads them with their
+levels and the list with the directories (tested against the stand-in). The upload waits
+for the owner's word.
+
+Open:
+- An offline start with nothing cached waits out the tries of the first directory
+  (10 s to connect, three tries) before it says no.
+- The store has two reading threads: of a download, the tiles round a place come two at a
+  time (the 10 s of the jump above).
+- Not run: the full check round, the web build in a browser, a reviewer.

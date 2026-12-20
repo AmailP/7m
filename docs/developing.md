@@ -152,14 +152,18 @@ colour where they are in the cloud and in another where they are on this machine
   globe then dives onto the place and the game's camera comes down behind the car, in one
   move (`globe_shot`); `M7_GLOBE_HOLD=S` stops that S seconds into the descent, for a
   picture of the moment. The line at the bottom says what is under the pointer. With `--screenshot` it is rendered offscreen like any other view.
-- `7m --bake-top DIR` bakes the globe's map of a baked world folder: a picture from
-  straight above of every tile in it, drawn from its own chunks, and of the mid and far
-  cells above them, into `DIR/f1/top/` (the Busa: 46 MB, 5 s). The globe shows them on
-  the tiles that are on disk, close in. `cargo run --release -p m7-scene --example
+- The globe's map is pictures from straight above of every tile, drawn from its own
+  chunks, and of the mid and far cells above them: objects like the world's others
+  (`<level>/<token>.<sum>.top.m7p`, listed for each directory in `5/<token>.top.m7l`).
+  `7m --bake-world` makes them; `7m --bake-top DIR` adds them to a folder baked before
+  (the Busa: 46 MB, 5 s); `7m --check-world` checks them; `scripts/publish-world.sh`
+  uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
-- What exists is read from the world folder the game drives the world scene from
-  (`world_store::folder`: `M7_WORLD`, else `assets/world`, else `world` in the user data
-  folder). With the folder `7m --bake-world` writes, the
+- What exists is read in the background from the source the game drives the world scene
+  from (`world_fetch`: `M7_WORLD`, a folder or an http(s) base; else a baked world in
+  `assets/world`; else the bucket of `packaging/world.txt`, with its cache in
+  `scenes/world` of the user data folder). A tile is on this disk when it is in that folder
+  or cache; one that is not is fetched when it is driven to. With the folder `7m --bake-world` writes, the
   globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
   shows every tile listed, in the disk's colour where its file is there and the cloud's
   where it is not, names the places close in and rings the area's start; Home puts the
@@ -262,7 +266,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
-| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, into `DIR/f1/top/` |
+| `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |

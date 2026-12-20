@@ -22,6 +22,9 @@
 //! - The web build: the browser's `fetch` and its HTTP cache; `get` never blocks there (see
 //!   `web`).
 
+// (the web build has no world store yet: what only the store uses is not used there)
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use m7_scene::s2cell::Cell;
 use std::path::PathBuf;
 

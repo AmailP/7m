@@ -1061,8 +1061,10 @@ at once with a message saying what it takes, rather than starting somewhere else
 
 **The world scene (in the making).** `--scene world` (or G, when its files are there) is the
 Busa again, from baked tiles instead of one scene file: the game reads what is round the
-car as it drives and builds nothing itself, so it should run on older computers. For now
-the tiles come from a folder (`M7_WORLD`, else `assets/world`), not yet from the internet.
+car as it drives and builds nothing itself, so it should run on older computers. The
+tiles are downloaded as you drive and kept on this computer (in `scenes/world` of the data
+folder, 4 GB at most); `M7_WORLD` names another place to take them from, a folder or an
+address.
 If the car reaches ground not read yet, the game stands still until it is there. Not there
 yet: the road and kilometre readout, timed runs, and place names for `--at` (`--at X,Z`
 works). A globe for choosing where to drive is in the making too: `7m --globe` opens it

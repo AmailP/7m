@@ -6,8 +6,8 @@
 #
 # Checked: the order (each level whole before its parents, the licence and the directories
 # last), Cache-Control by key, paging of the bucket's listing, nothing uploaded twice, a
-# changed directory uploaded again, a damaged read-back stopping the run before the
-# directories, a held object of another size stopping it, --dry-run writing nothing, a
+# changed directory uploaded again, pictures from above and their lists, a damaged
+# read-back stopping the run before the directories, a held object of another size stopping it, --dry-run writing nothing, a
 # wrong key refused. Needs bash, curl with --aws-sigv4, python3.
 set -euo pipefail
 
@@ -124,5 +124,25 @@ t=$(( $(date +%s) - t0 ))
 grep -q "holds 25[0-9][0-9] objects" "$tmp/out" || fail "listing: $(grep holds "$tmp/out")"
 [ "$t" -le 30 ] || fail "listing 2,500 keys in pages of 1,000 took $t s"
 pass "a bucket of 2,500 keys in pages of 1,000 listed in $t s"
+
+# 9. Pictures from above and a directory's list of them (m7_scene::topview): a picture goes
+# up with the objects of its level, for good; the list with the directories, last, and again
+# when it changes.
+rm -f "$store/page"
+publish || { cat "$tmp/out"; fail "the publication before the pictures"; }
+n=$(puts)
+obj 13 4782141.00000000000000a1.top.m7p 400
+obj 9 47821.00000000000000a2.top.m7p 300
+obj 5 4784.top.m7l 60
+publish || { cat "$tmp/out"; fail "the pictures' publication"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "f1/13/4782141.00000000000000a1.top.m7p f1/9/47821.00000000000000a2.top.m7p f1/5/4784.top.m7l " ] ||
+  fail "pictures: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+[ "$(cc f1/13/4782141.00000000000000a1.top.m7p)" = "public, max-age=31536000, immutable" ] || fail "picture Cache-Control"
+[ "$(cc f1/5/4784.top.m7l)" = "public, max-age=300" ] || fail "list Cache-Control: $(cc f1/5/4784.top.m7l)"
+n=$(puts)
+head -c 70 /dev/urandom > "$world/f1/5/4784.top.m7l"
+publish || { cat "$tmp/out"; fail "the changed list"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "f1/5/4784.top.m7l " ] || fail "changed list: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+pass "pictures go up with their levels, for good; a directory's list of them last, and again when it changes"
 
 echo "PUBLISH TEST PASSED"

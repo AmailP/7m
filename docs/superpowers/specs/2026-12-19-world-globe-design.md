@@ -1,10 +1,10 @@
 # The world scene's globe: design
 
-Status: built behind `--globe`: the sphere, the grid, the lit tiles read from a world
-folder, the map (pictures of the tiles from above), an area's five main names, and the
-jump to a place on this disk in one camera move down to the car. Waiting for the world
-scene's steps 6 and 7: tiles from the cloud. Not built: the way in and the key while
-driving, touch. Nothing is pushed. It extends
+Status: built behind `--globe`: the sphere, the grid, the tiles of the world read from
+the bucket or a folder (in the cloud, on this disk), the map (pictures of the cells from
+above), an area's five main names, and the jump to any tile, fetched if need be, in one
+camera move down to the car. Waiting for the owner's word: the pictures' upload. Not
+built: the way in and the key while driving, touch. Nothing is pushed. It extends
 `2026-12-19-world-scene-design.md` (the world scene) and changes nothing in it.
 
 Figures marked *(measured)* or *(computed)* were obtained on 19 December 2026 on an Apple
@@ -56,16 +56,16 @@ their lights or sky: every colour is the colour on screen.
 | The earth's data file and its reader (`m7-scene`) | built |
 | The grid's lines, cell patches, lit cells (`m7-scene`) | built |
 | The view: sphere, fills, lines, camera, drag, wheel, keys, readout (`m7-app`) | built, behind `--globe [LAT,LON,KM]` |
-| What exists, from a world folder's directories followed down to the tiles | built (`globe_world`); tried on the Busa as `7m --bake-world` writes it: 111 tiles |
-| Tiles on disk: those listed whose files are in the folder | built; the cache's folder is empty until the world scene's step 6 |
-| Tiles in the cloud: those listed whose files are not there | built for a folder; over a network it waits for steps 6 and 7 |
-| Without a world folder | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
+| What exists, from the world's directories followed down to the tiles | built (`globe_world`), read in the background from this run's source; tried on the bucket: 111 tiles |
+| Tiles on disk: those listed that are in the folder or the cache | built; asked again once a second while the globe is open |
+| Tiles in the cloud: those listed that are not | built; driven to, they are fetched |
+| When no directory can be read | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
 | An area's five main names close in, a ring at its start, Home to go there | built |
-| The map: pictures of the tiles on disk from straight above, baked by `7m --bake-top` | built (section 11); the Busa: 110 tiles, 46 MB |
+| The map: pictures of the cells from straight above, objects of the world like the others | built (section 11); the Busa: 123 pictures, 46 MB; **not uploaded yet** |
 | Knowing which directories exist worldwide | open: section 8, point 1 |
 | The jump: a click chooses a place, Enter drives there | built (`globe_jump`), for a tile on this disk; tried on the Busa from a folder |
 | The jump's shot: the globe dives onto the place and hands over to the game's camera, which comes down behind the car | built (section 12); seen as stills of six moments, not yet in motion |
-| A jump to a tile in the cloud | waits for the download (step 6): refused, with the reason on screen |
+| A jump to a tile in the cloud | built: its ground is fetched first (Arco from the bucket: 10 s) |
 | The way in (choosing the world scene opens the globe) and the key while driving | not built: the key, the gamepad button and the touch entry are still to be named |
 | Touch: drag and two-finger zoom | not built |
 
@@ -174,33 +174,43 @@ colours by the share gave a brown that is in no legend; discarded.)
 
 ## 6. Where the lists come from
 
-`GlobeTiles { cloud, disk }` holds cells of level 13 and `GlobeWorld` the places and the
-areas. The view only reads them; `globe::load_world` fills them once at the start from
-one world folder: `M7_WORLD` when it is a folder, else the world's cache
-(`<data folder>/scenes/world`).
+`GlobeTiles { cloud, disk, sums, fetches }` holds cells of level 13 and `GlobeWorld` the
+places and the areas. The view only reads them. They are filled on a thread of its own
+when the globe is made (`globe::load_world`, taken in by `receive`), through a reader
+(`globe_world::Reader`): this run's source (`Run`: `world_fetch`, a baked folder or the
+bucket with its cache), or a folder (`Folder`: the bake's own use and the tests). Until it
+is done the globe shows the earth alone.
 
-**A folder with directories** (`globe_world::list`): each directory in `f1/5/` is read (a
-small scene file: the frame, the area's start, its places, its far objects' checksums),
-then the far objects it lists, then their mids, whose lists are the tiles. Every tile
-listed exists; it is on disk when its file is in the folder, else in the cloud. Nothing
-is learnt from a file's name.
+**Following the lists** (`globe_world::list`): each directory is read (a small scene file:
+the frame, the area's start, its places, its far objects' checksums), then the far objects
+it lists, then their mids, whose lists are the tiles. Every tile listed exists; it is on
+this disk when its object is in the folder or the cache, else in the cloud. Nothing is
+learnt from a file's name.
 
-- **No geometry is read.** A far or mid object lists its children at its end: of each,
-  the first 8 bytes and the last 140 are read (`children_at_end`; 16 children, a `u64`
-  each, between their count and the object's checksum). The object's own checksum is not
-  checked, which would take the whole file. The Busa's 33 far and 44 mid objects are
-  23.5 MB; listing them reads 11 kB. *The same two ranges could be asked of a server, so
-  an area's tiles can be listed from the cloud without downloading its distant view.*
-- A far or mid object that is listed but not in the folder is noted and logged: what is
-  under it is not known, and nothing is lit there.
+- **The directories** of a bucket cannot be listed: they are found by name from the
+  places the game knows to be in the world (`world_fetch::directories`;
+  docs/world-publishing.md, 1.1a). So the globe shows the areas this build knows of, and
+  what is around them: an area nothing leads to would need a list of the directories.
+  *Open: section 8, point 1.*
+- **No geometry is read.** A far or mid object lists its children at its end: its last
+  140 bytes are read (16 children, a `u64` each, between their count and the object's
+  checksum), of a file its end, of the bucket a range request. Nothing else of the object
+  is checked. Of a download the far objects are fetched whole all the same (5.5 MB for the
+  Busa, once): the game reads every one when it opens the world, and they are then in the
+  cache. The mid objects' ends are asked for again every run (44 requests for the Busa).
+- A far or mid object that cannot be read is noted and logged: what is under it is not
+  known, and nothing is lit there.
 - Places and the start are in every directory of an area; they are taken once. A place's
   latitude and longitude come from the frame the directory states.
-- Tried on the Busa as baked (2 directories, 33 fars, 44 mids): 111 tiles listed, the 111
-  files of `f1/13/`; on a copy with every second tile's file left out: 111 listed, 56 on
-  disk *(measured)*.
+- **Which tiles are on this disk** is asked again once a second while the globe is open:
+  a drive or a jump brings tiles into the cache.
+- *Tried on the bucket (the Busa, an empty cache but for 24 tiles a drive had fetched):
+  2 directories, 111 tiles listed, 24 on disk, the whole run under 4 s. From a baked
+  folder: 111 listed, 111 on disk.*
 
-**A folder without a directory** (what `m7-bake --cut-world` writes, or nothing at all):
-the stand-in of section 3, and the tiles' files by their names as on disk.
+**When no directory can be read** (no network and nothing cached, or a folder of tiles
+alone as `m7-bake --cut-world` writes): the stand-in of section 3, and the tiles' files of
+the folder by their names as on disk.
 
 **Names.** The owner: "we need much less names of places. pick only the most important
 4/5 in busa". Of each area the globe names its five most important places
@@ -226,9 +236,11 @@ a pin, and under the pointer's line the place chosen and what Enter does there. 
 drives there; `--globe LAT,LON,KM,jump` does both at the start for the place under the
 camera.
 
-- **Only where the tile is on this disk.** A tile in the cloud is refused with "that tile
-  is in the cloud, not on this disk: downloading is not built yet", a place with no tile
-  with "no tile there: nothing to drive on". Nothing changes then.
+- **Where there is a tile.** On this disk: at once. In the cloud: when the source is a
+  download, its ground is fetched as the world's store asks for it, and the globe says
+  "fetching the ground there..." meanwhile; from a folder that lacks it, it is refused
+  ("that tile is listed, but it is not in this folder"). A place with no tile: "no tile
+  there: nothing to drive on". After 90 s without the ground the jump is given up.
 - **First half** (`globe_jump::start`): the world scene becomes the scene if it is not
   (`world_store`), the place's latitude and longitude become metres in the world's frame,
   and the car is put there. A place more than 16 km from the frame's point is refused: an
@@ -271,10 +283,9 @@ camera.
 4. **The colours** of the cloud's and the disk's tiles, the grid's strength, the pin.
 5. **The file's size**, 1.5 MB in every package: accept, or spend the work to halve it.
 6. **The fifth name** (section 6): S. Giorgio by the rule; say which places if others.
-7. **The pictures' place** (section 11): made by a command of their own into `f1/top/`
-   of a world folder. Should the world's bake make them, its parents list them and the
-   bucket carry them (46 MB for the Busa beside its 1.6 GB), so that the globe can show
-   the map of tiles that are not on disk yet?
+7. **The pictures' upload** (section 11): decided that they go into the bucket; they are
+   baked beside the published Busa (123 pictures, 46.2 MB, one list) and the script
+   carries them. The upload itself waits for the owner's word, as every upload does.
 8. **Pictures by the game's renderer or by this one** (section 11): the map is drawn by a
    small renderer of its own, in a fixed midday light. It matches the game's colours and
    shapes, not its sky, its shadows or the hour.
@@ -302,8 +313,11 @@ camera.
   dark blue.
 - **The sea is not in the pictures** (the Busa has none; the bake's sea plane is not
   baked yet either): a coastal area would show its sea bed.
-- **Pictures are read on the main thread**, four a frame at most (a megabyte each to
-  inflate): not measured as frame time.
+- **The pictures are not in the bucket yet**: from the bucket the globe shows the tiles'
+  colours without the map until they are uploaded (the owner's word).
+- **A place in the cloud is slow to reach the first time**: 10 s for Arco from the bucket
+  (the store fetches two tiles at a time), with only the words "fetching the ground
+  there..." to show for it, no progress.
 - **Nobody has used it with a mouse**: the pictures are offscreen renders. Drag
   directions, the wheel's pace, the keys and the click follow from the arithmetic and its
   tests, not from use; the jump was made with `--globe ...,jump`, never by a click.
@@ -380,16 +394,27 @@ more trees than at `low`).
 made a quarter the size; a far cell's is its mids' the same way. The globe shows the
 finest level whose cells are at least 256 points wide on screen (a picture is then
 between half and twice its own size), and the far ones from 64 points: at the usual size
-tile pictures below 5.9 km, mid pictures to 23.6 km, far ones to 377 km. A few are read
-each frame as they come into view and 64 are kept. Over a picture a cell on this disk
+tile pictures below 5.9 km, mid pictures to 23.6 km, far ones to 377 km. They are
+read in the background as they come into view and 64 are kept. Over a picture a cell on this disk
 keeps its green as a 1.5 point edge only.
 
-**Where they are.** `7m --bake-top DIR` writes them into `DIR/f1/top/<level>/
-<token>.<checksum>.m7p`, the checksum being the one the pictured tile, mid or far object
-is listed by, so a picture belongs to one bake of its object and older ones are removed.
-The world's own folder check does not look there (`7m --check-world` passes with them).
-The file (`M7TOP`): the cell, the size, the pixels as differences along each row,
-deflated, with the scene format's checksum.
+**Where they are.** The owner: "map pictures go into the bucket." They are objects of the
+world like the others: beside those of their level, named by their own checksum,
+`<level>/<token>.<checksum>.top.m7p`, so a picture never changes under its name and is
+checked as it is fetched. Which there are, a list says: one for each directory, of the
+pictures of the cells in it, under a fixed name beside the directory,
+`5/<token>.top.m7l` (asked for once a run, as the directory is). `7m --bake-world` makes
+them at its end; `7m --bake-top DIR` adds them to a folder baked before and removes the
+ones that are not its own; `7m --check-world` checks every picture a list names and takes
+any other for a stray; `scripts/publish-world.sh` uploads them with their levels and the
+lists with the directories. The files: `M7TOP` (the cell, the size, the pixels as
+differences along each row, deflated) and `M7TOPS` (the directory's cell, then each
+pictured cell and its checksum), both ending in the scene format's checksum.
+
+**On the globe** a picture is read on one of three threads of its own, from the folder or
+fetched into the cache, when its cell comes into view; it appears when it is there. Tiles
+in the cloud have their pictures too: the map shows what is there before it is fetched.
+Over a picture a cell keeps its colour, the disk's or the cloud's, as a 1.5 point edge.
 
 *Measured on the Busa (M5 Max): 110 tile pictures 43.0 MB (0.39 MB each on average),
 12 mid 3.0 MB, 1 far 0.2 MB, all in 4.9 s; one tile has nothing to draw. A tile at full
