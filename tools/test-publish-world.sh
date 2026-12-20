@@ -107,4 +107,22 @@ grep -q "cannot list" "$tmp/out" || { cat "$tmp/out"; fail "no word of the refus
 grep -q "wrong" "$tmp/out" && fail "the secret was printed"
 pass "a wrong key is refused, and not printed"
 
+# 8. A bucket listed as Scaleway lists it (1,000 keys a page, 2,500 held): quickly.
+python3 -I -c '
+import hashlib, json, os, sys
+store = sys.argv[1]
+for k in range(2500):
+    d = os.path.join(store, "objects", "f1", "15")
+    p = os.path.join(d, "4782%05dc.%016x.low.m7m" % (k, 0x1000 + k))
+    open(p, "wb").write(b"x")
+    json.dump({"cache_control": "", "etag": hashlib.md5(b"x").hexdigest(), "class": "ONEZONE_IA"}, open(p + ".meta", "w"))
+' "$store"
+echo 1000 > "$store/page"
+t0=$(date +%s)
+timeout 120 scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "listing a large bucket"; }
+t=$(( $(date +%s) - t0 ))
+grep -q "holds 25[0-9][0-9] objects" "$tmp/out" || fail "listing: $(grep holds "$tmp/out")"
+[ "$t" -le 30 ] || fail "listing 2,500 keys in pages of 1,000 took $t s"
+pass "a bucket of 2,500 keys in pages of 1,000 listed in $t s"
+
 echo "PUBLISH TEST PASSED"

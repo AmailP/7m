@@ -212,13 +212,20 @@ them against Scaleway's documentation, and read the result back, when the bucket
 
 `tools/test-publish-world.sh` runs the script against `tools/s3-stand-in.py`, a local
 stand-in for the part of the S3 API it uses (standard-library Python). The stand-in checks
-every request's SigV4 signature and the payload hash of every upload, and pages its
-listings five keys at a time. Checked: the order (each level whole, then the licence and
+every request's SigV4 signature and the payload hash of every upload, pages its listings
+five keys at a time (or as many as a test asks), and quotes ETags as Scaleway does
+(`&#34;`). Checked: the order (each level whole, then the licence and
 the directories), Cache-Control by key, the licence's bytes, nothing uploaded twice (three
 pages listed), a new chunk and a changed directory uploaded with the chunk first, a damaged
 read-back stopping the run before the directories, a held object of another size stopping
 it before any upload, `--dry-run` writing nothing, a wrong secret refused at the listing and
-not printed.
+not printed, and a bucket of 2,500 keys listed in pages of 1,000 within 30 s.
+
+The last two came from the first publication to the real bucket, after it: Scaleway quotes
+ETags as `&#34;`, which the script did not strip, so the licence and the directories would
+have gone up again on every run; and splitting a page of 1,000 keys with bash's own
+replacement took minutes (the stand-in's pages of five hid it). Both fixed; the old script
+fails each check.
 
 The whole Busa through the script into the stand-in *(measured)*: the folder's check, then
 3,119 objects (1,591.8 MB) uploaded and read back in 87 s, then the licence and the two
@@ -239,8 +246,24 @@ and read back with `scw`:
 - the publisher's key lists the bucket through curl's signature (`--dry-run`: 0 objects
   held, nothing written).
 
-**Not tried yet**: an upload to it, so the storage class, Cache-Control and the read-back
-on Scaleway are unseen until the first publication.
+### 2.5 Published
+
+The Busa, baked from `0565a03` (`feat/world-scene`'s `15a1d52` merged; meshfile version 2),
+published on 20 December 2026: 3,119 objects (632.7 MB), then the licence and the two
+directories, every one read back through the public address and equal, in 4 min 53 s.
+Checked by hand after it:
+
+- an object, a directory and the licence answer with their Cache-Control (a year and
+  immutable; 300 s for the fixed names), `x-amz-storage-class: ONEZONE_IA`, and the bake's
+  bytes;
+- a request from another origin gets `Access-Control-Allow-Origin: *`; anonymous listing is
+  still refused;
+- a second run (`--dry-run`): the bucket holds 3,122 objects under `f1/`, nothing to
+  upload (44 s).
+
+The same bake through the game's fetch layer from a local server: all 3,121 objects equal,
+1.4 s. The game has not read the bucket itself: the world store finds its directories by
+listing a folder, which the bucket refuses (section 5).
 
 ## 3. What it costs
 
@@ -283,10 +306,19 @@ objects before it deletes the oldest).
 
 Open: the first upload, of a bake from `15a1d52` or later, with the owner's word.
 
-## 5. Merging with the world store
+## 5. The game and the bucket
 
-`world_store::read_object(root, rel)` (on `feat/world-scene` since `979a448`) reads
-`root.join(rel)` today. Wiring this in is its body becoming `crate::world_fetch::get(rel)`.
-Then `M7_WORLD` means the same in both: a folder holding `f1/`, or an http(s) base. The
-store's other folders (`assets/world/`, `world/` in the user data folder) are its own
-choice; with this layer, the user data folder's world is the cache, `scenes/world/`.
+`feat/world-scene` is merged into this branch (`0565a03`). Its store reads every object
+through `world_store::read_object(root, rel)`, from a folder. Turning that into
+`crate::world_fetch::get(rel)` is not enough for the bucket: `World::open` finds the
+directories by listing `f1/5/`, and the bucket refuses listing (no index, by design).
+
+What it needs: the game names its first directory without listing, from a place it knows.
+Proposed: the level-5 cell of the area's start, computed from a latitude and longitude the
+game holds (the world area's `frame_latlon`, 45.885, 10.842 for the Busa),
+fetched as `5/<token>.m7t`; then its S2 neighbours' directories by name, a 404 meaning none
+(`world_fetch::get`'s error says `HTTP 404`). Not built: `world_store` was the other
+stream's; it is now this branch's to change.
+
+Then `M7_WORLD` means the same in both: a folder holding `f1/`, or an http(s) base. With
+this layer, the user data folder's world is the cache, `scenes/world/`.

@@ -179,10 +179,12 @@ while :; do
       -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   fi) || die "cannot list the bucket $BUCKET at $ENDPOINT"
   flat=$(printf '%s' "$page" | tr -d '\r\n')
-  # (one <Contents> a line; bash, as sed's \n in a replacement is not a newline everywhere)
-  printf '%s\n' "${flat//<Contents>/$'\n'}" |
+  # One <Contents> a line (sed with an escaped newline: bash's own ${x//...} takes minutes on
+  # a page of 1,000 keys). ETags come quoted as &quot;, &#34; or ".
+  printf '%s\n' "$flat" | sed 's/<Contents>/\
+/g' |
     sed -n 's/.*<Key>\([^<]*\)<\/Key>.*<ETag>\([^<]*\)<\/ETag>.*<Size>\([0-9]*\)<\/Size>.*/\1 \3 \2/p' |
-    sed 's/&quot;//g; s/"//g' >> "$held"
+    sed 's/&quot;//g; s/&#34;//g; s/"//g' >> "$held"
   token=$(printf '%s' "$flat" | sed -n 's/.*<NextContinuationToken>\([^<]*\)<\/NextContinuationToken>.*/\1/p')
   [ -n "$token" ] || break
 done

@@ -7,7 +7,8 @@
 - Path-style requests to /BUCKET/KEY and /BUCKET?list-type=2: the SigV4 signature is
   checked (AWS4-HMAC-SHA256, the key and region given), and on PUT the
   x-amz-content-sha256 header against the body. PUT keeps the body, its Cache-Control and
-  its MD5 as the ETag. Listings come five keys a page, so paging is exercised.
+  its MD5 as the ETag. Listings come five keys a page, so paging is exercised (DIR/page
+  holds another page size, if present); ETags are quoted as Scaleway quotes them (&#34;).
 - /public/KEY: anyone reads (GET), with the Cache-Control and ETag it was put with.
 - The objects are kept under DIR; PUTs are logged in order to DIR/put.log.
 - DIR/damage holds a key (if present): that object is read back with one byte changed.
@@ -143,16 +144,17 @@ class Handler(BaseHTTPRequestHandler):
                     keys.append(os.path.relpath(os.path.join(root, name), STORE).replace(os.sep, "/"))
         keys = sorted(k for k in keys if k.startswith(q.get("prefix", "")))
         start = int(q.get("continuation-token", "0") or 0)
-        page = keys[start:start + PAGE]
+        size = int(open(os.path.join(DIR, "page")).read()) if os.path.isfile(os.path.join(DIR, "page")) else PAGE
+        page = keys[start:start + size]
         items = []
         for k in page:
             p = path_of(k)
             meta = json.load(open(p + ".meta"))
-            items.append("<Contents><Key>%s</Key><LastModified>2026-12-20T00:00:00.000Z</LastModified><ETag>&quot;%s&quot;</ETag><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>" % (k, meta["etag"], os.path.getsize(p)))
-        more = start + PAGE < len(keys)
+            items.append("<Contents><Key>%s</Key><LastModified>2026-12-20T00:00:00.000Z</LastModified><ETag>&#34;%s&#34;</ETag><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>" % (k, meta["etag"], os.path.getsize(p)))
+        more = start + size < len(keys)
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult><Name>%s</Name><KeyCount>%d</KeyCount><IsTruncated>%s</IsTruncated>%s%s</ListBucketResult>' % (
             BUCKET, len(page), "true" if more else "false", "".join(items),
-            "<NextContinuationToken>%d</NextContinuationToken>" % (start + PAGE) if more else "")
+            "<NextContinuationToken>%d</NextContinuationToken>" % (start + size) if more else "")
         self.reply(200, xml.encode(), [("Content-Type", "application/xml")])
 
 
