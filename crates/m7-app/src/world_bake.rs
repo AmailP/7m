@@ -776,6 +776,8 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
         write(out, &format!("{}/{}.m7t", d.level, d.token()), &m7_scene::world::object_bytes(&file))?;
         println!("directory {d}: {} far objects listed", dir.world.kids.iter().filter(|&&k| k != 0).count());
     }
+    // The globe's map: every tile's picture from above, and the cells' above them.
+    println!("{}", crate::globe_top::run(&out.to_string_lossy())?);
     let c = check_folder(out)?;
     println!("checked: {c}; all in {:.0} s", t0.elapsed().as_secs_f64());
     Ok(())
@@ -849,8 +851,14 @@ pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
     };
     let mut counts = [0usize; 6];
     let dirs = std::fs::read_dir(base.join(DIR_LEVEL.to_string())).map_err(|e| format!("{}: {e}", base.display()))?;
+    let mut lists: Vec<String> = Vec::new();
     for e in dirs.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
+        // (a directory's list of its cells' pictures from above: checked below)
+        if name.ends_with(".top.m7l") {
+            lists.push(name);
+            continue;
+        }
         let d = Cell::from_token(name.trim_end_matches(".m7t")).filter(|c| c.level == DIR_LEVEL).ok_or(format!("{name}: not a directory's name"))?;
         let rel = format!("{DIR_LEVEL}/{name}");
         let dir = scene(&rel, d, None)?;
@@ -887,6 +895,27 @@ pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
             }
         }
     }
+    // The pictures from above (`m7_scene::topview`): each list beside a directory read, and
+    // every picture it names there, of its cell and under its checksum.
+    let mut pictures = 0usize;
+    for name in lists {
+        use m7_scene::topview::{TopList, TopPicture};
+        let rel = format!("{DIR_LEVEL}/{name}");
+        let list = TopList::from_bytes(&read(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
+        if TopList::path(list.cell) != rel || !seen.contains(&format!("{DIR_LEVEL}/{}.m7t", list.cell.token())) {
+            return Err(format!("{rel}: not the list of a directory here"));
+        }
+        for (c, sum) in list.pictures {
+            let rel = TopPicture::path(c, sum);
+            let b = read(&rel)?;
+            let p = TopPicture::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+            if p.cell != c || TopPicture::checksum(&b) != sum {
+                return Err(format!("{rel}: not the picture listed"));
+            }
+            seen.insert(rel);
+            pictures += 1;
+        }
+    }
     // Nothing unlisted.
     for level in [FAR_LEVEL, MID_LEVEL, world::TILE_LEVEL, CHUNK_LEVEL] {
         for e in std::fs::read_dir(base.join(level.to_string())).into_iter().flatten().flatten() {
@@ -896,7 +925,7 @@ pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
             }
         }
     }
-    Ok(format!("{} directories, {} far, {} mid, {} tiles, {} chunks at low and {} at full geometry, each where its parent lists it, nothing unlisted", counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]))
+    Ok(format!("{} directories, {} far, {} mid, {} tiles, {} chunks at low and {} at full geometry, {pictures} pictures from above, each where its parent lists it, nothing unlisted", counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]))
 }
 
 #[cfg(test)]

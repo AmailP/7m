@@ -57,7 +57,9 @@ impl SceneId {
             #[cfg(target_arch = "wasm32")]
             return false;
             #[allow(unreachable_code)]
-            return crate::world_store::folder().is_some();
+            // (a baked folder; or the bucket, once its first directory is in the cache: the
+            // scene key does not wait for the network)
+            return crate::world_fetch::ready();
         }
         match self.file() {
             None => true,

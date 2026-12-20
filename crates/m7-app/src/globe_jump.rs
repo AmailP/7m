@@ -31,8 +31,9 @@ pub const FRAME_REACH: f64 = 16_000.0;
 /// within it are read before the road is chosen. Inside the store's own reach round the
 /// car (`world_store::TILE_WANT`, 2 km), so it reads them all.
 pub const ROAD_REACH: f64 = 1500.0;
-/// A jump whose ground is not there after this long is given up [s].
-pub const GIVE_UP: f64 = 30.0;
+/// A jump whose ground is not there after this long is given up [s] (of a download the
+/// tiles round the place are some megabytes to fetch).
+pub const GIVE_UP: f64 = 90.0;
 
 /// A jump under way: where to (the world frame's metres), and since when [s, real time].
 #[derive(Resource, Default)]
@@ -209,18 +210,19 @@ pub fn landing(w: &crate::world_store::World, p: [f64; 2]) -> Option<Landing> {
 }
 
 /// Whether every tile round `p` that the road is looked for in is in memory: the tiles
-/// within [`ROAD_REACH`] that are on disk (`disk`: the globe's list; a tile not on it is
-/// not waited for), and the ground under the car itself.
+/// within [`ROAD_REACH`] that can be had (`there`: the globe's list of those on this disk,
+/// or of all listed when they are fetched; a tile not on it is not waited for), and the
+/// ground under the car itself.
 pub fn ground_is_there(
     w: &crate::world_store::World,
-    disk: &std::collections::BTreeSet<s2cell::Cell>,
+    there: &std::collections::BTreeSet<s2cell::Cell>,
     p: [f64; 2],
 ) -> bool {
     w.ready_near(p)
         && w.terrain
             .cells_near(p[0], p[1], ROAD_REACH)
             .into_iter()
-            .all(|c| w.terrain.has(c) || !disk.contains(&c))
+            .all(|c| w.terrain.has(c) || !there.contains(&c))
 }
 
 /// The second half (see the module's words).
@@ -244,7 +246,13 @@ pub fn land(
     // The store reads round the car as the simulation asks; the game holds still under
     // the globe and nobody asks, so ask here.
     w.pump(p, &mut sim.layout);
-    if !ground_is_there(&w, &tiles.disk, p) {
+    // (of a download every tile listed is to be had, fetched as the store asks for it)
+    let there = if tiles.fetches {
+        &tiles.cloud
+    } else {
+        &tiles.disk
+    };
+    if !ground_is_there(&w, there, p) {
         if now - since > GIVE_UP {
             jump.pending = None;
             let m =
@@ -326,7 +334,7 @@ mod tests {
         assert_eq!(sim.scene, SceneId::World);
         // The store reads the ground round the place (every tile in the road's reach:
         // the globe's list of what is on disk is the folder's own).
-        let disk = crate::globe_world::list(&crate::world_store::folder().unwrap()).on_disk;
+        let disk = crate::globe_world::list(&crate::globe_world::Run).on_disk;
         assert!(!ground_is_there(&w, &disk, p) || w.terrain.loaded().len() > 4);
         let t0 = std::time::Instant::now();
         while !ground_is_there(&w, &disk, p) {

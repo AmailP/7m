@@ -1,26 +1,29 @@
-//! The globe's map: pictures of a world folder's cells from straight above
+//! The globe's map: pictures of the world's cells from straight above
 //! (`m7_scene::topview`; docs/superpowers/specs/2026-12-19-world-globe-design.md, 11).
 //!
-//! - [`bake`], `7m --bake-top DIR`: every tile in the folder drawn from its own chunks
-//!   (full geometry where the tile lists it, else low; their records drawn by the game's
-//!   own functions, `world_bake::expand`) and the lakes of the far object
-//!   over it; then each mid cell's picture from its tiles', each far cell's from its mids'.
-//!   Written beside the world's objects as `f1/top/<level>/<token>.<checksum>.m7p`, the
-//!   checksum being the one the pictured object is listed by, so a picture is of one bake
-//!   of its object. No window, no graphics card: the same bytes on every machine.
-//! - [`Tops`]: the pictures the globe has in memory, read when a cell comes into view at
-//!   the zoom its level suits and let go when many others have been wanted since.
+//! - [`bake`], `7m --bake-top DIR` (and the end of `7m --bake-world`): every tile in the
+//!   folder drawn from its own chunks (full geometry where the tile lists it, else low;
+//!   their records drawn by the game's own functions, `world_bake::expand`) and the lakes
+//!   of the far object over it; then each mid cell's picture from its tiles', each far
+//!   cell's from its mids'. Written beside the world's objects of their level, named by
+//!   their own checksums as those are (`<level>/<token>.<checksum>.top.m7p`), with one
+//!   list for each directory of the pictures of its cells (`5/<token>.top.m7l`). No
+//!   window, no graphics card: the same bytes on every machine.
+//! - [`Tops`]: the pictures the globe has in memory. A picture is read (from the folder,
+//!   or fetched and kept in the cache) on a thread of its own when its cell comes into
+//!   view at the zoom its level suits, and let go when many others have been wanted since.
 
-use crate::globe_world::Listing;
-use crate::world_bake::{CHUNK_LEVEL, FAR_LEVEL, LAKE_GROUP, MID_LEVEL};
+use crate::globe_world::{Folder, Listing, Reader};
+use crate::world_bake::{CHUNK_LEVEL, DIR_LEVEL, FAR_LEVEL, LAKE_GROUP, MID_LEVEL};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use m7_scene::meshfile::MeshObject;
 use m7_scene::s2cell::Cell;
-use m7_scene::topview::{Canvas, TopPicture, SIZE};
+use m7_scene::topview::{Canvas, TopList, TopPicture, SIZE};
 use m7_scene::world::TILE_LEVEL;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 /// The levels pictures are made for: tiles, mids, fars.
@@ -32,15 +35,19 @@ fn drawn_group(g: u8) -> bool {
     !matches!(g, 11..=13)
 }
 
-/// One tile from above: its chunks, then the lakes.
+fn read_file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
+}
+
+/// One tile from above: its chunks, then the lakes. `root`: the folder's `f1`.
 fn tile_picture(
     root: &Path,
     cell: Cell,
     sum: u64,
     fars: &HashMap<Cell, Arc<MeshObject>>,
 ) -> Result<TopPicture, String> {
-    let rel = format!("{}/{}.{sum:016x}.m7t", cell.level, cell.token());
-    let object = crate::world_store::read_object(root, &rel)?;
+    let rel = crate::globe_world::tile_name(cell, sum);
+    let object = read_file(root, &rel)?;
     let file = m7_scene::world::object_scene_file(&object).map_err(|e| format!("{rel}: {e}"))?;
     let scene = m7_scene::Scene::from_bytes(&file).map_err(|e| format!("{rel}: {e}"))?;
     let frame = m7_scene::world::s2frame(&scene).ok_or(format!("{rel}: no frame"))?;
@@ -56,7 +63,7 @@ fn tile_picture(
             (0, s) => format!("{}/{}.{s:016x}.low.m7m", c.level, c.token()),
             (s, _) => format!("{}/{}.{s:016x}.full.m7m", c.level, c.token()),
         };
-        let bytes = crate::world_store::read_object(root, &rel)?;
+        let bytes = read_file(root, &rel)?;
         let mut o = MeshObject::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
         // A chunk stores its ground, trees and masonry as records of what to draw: drawn
         // here as the game draws them when it reads the chunk.
@@ -77,16 +84,18 @@ fn tile_picture(
 pub struct Baked {
     pub pictures: [usize; 3],
     pub bytes: [usize; 3],
-    /// Cells with nothing to draw (no picture written).
+    /// The directories' lists written.
+    pub lists: usize,
+    /// Tiles with nothing to draw (no picture written).
     pub empty: usize,
-    /// Older pictures removed (of objects no longer listed).
+    /// Older pictures and lists removed (not of this bake).
     pub removed: usize,
 }
 
 /// Bake the pictures of everything `folder`'s directories reach that is in the folder.
 pub fn bake(folder: &Path) -> Result<Baked, String> {
-    let l: Listing = crate::globe_world::list(folder);
-    if l.directories == 0 {
+    let l: Listing = crate::globe_world::list(&Folder(folder.to_path_buf()));
+    if l.dirs.is_empty() {
         return Err(format!(
             "{}: no world directory (f1/5/): nothing to picture",
             folder.display()
@@ -104,8 +113,8 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
             continue;
         };
         let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
-        let mut o = MeshObject::from_bytes(&crate::world_store::read_object(&root, &rel)?)
-            .map_err(|e| format!("{rel}: {e}"))?;
+        let mut o =
+            MeshObject::from_bytes(&read_file(&root, &rel)?).map_err(|e| format!("{rel}: {e}"))?;
         o.parts.retain(|p| p.group == LAKE_GROUP);
         fars.insert(fc, Arc::new(o));
     }
@@ -127,20 +136,30 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
         }
     });
     let mut out = Baked::default();
-    let mut written: Vec<String> = Vec::new();
-    let mut write = |p: &TopPicture, of: u64, out: &mut Baked| -> Result<(), String> {
-        let rel = TopPicture::path(p.cell, of);
+    let mut written: HashSet<String> = HashSet::new();
+    let mut listed: BTreeMap<Cell, Vec<(Cell, u64)>> = BTreeMap::new();
+    let put = |rel: String, bytes: &[u8], written: &mut HashSet<String>| -> Result<(), String> {
         let file = root.join(&rel);
         std::fs::create_dir_all(file.parent().unwrap())
             .map_err(|e| format!("{}: {e}", file.display()))?;
-        let bytes = p.to_bytes();
-        std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-        let k = LEVELS.iter().position(|&v| v == p.cell.level).unwrap();
-        out.pictures[k] += 1;
-        out.bytes[k] += bytes.len();
-        written.push(rel);
+        std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+        written.insert(rel);
         Ok(())
     };
+    let mut write =
+        |p: &TopPicture, out: &mut Baked, written: &mut HashSet<String>| -> Result<(), String> {
+            let bytes = p.to_bytes();
+            let sum = TopPicture::checksum(&bytes);
+            put(TopPicture::path(p.cell, sum), &bytes, written)?;
+            let k = LEVELS.iter().position(|&v| v == p.cell.level).unwrap();
+            out.pictures[k] += 1;
+            out.bytes[k] += bytes.len();
+            listed
+                .entry(p.cell.parent(DIR_LEVEL))
+                .or_default()
+                .push((p.cell, sum));
+            Ok(())
+        };
     let mut tiles: BTreeMap<Cell, TopPicture> = BTreeMap::new();
     for p in done.into_inner().unwrap() {
         let p = p?;
@@ -148,32 +167,49 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
             out.empty += 1;
             continue;
         }
-        write(&p, l.tiles[&p.cell], &mut out)?;
+        write(&p, &mut out, &mut written)?;
         tiles.insert(p.cell, p);
     }
-    // Each coarser level from the one below it.
+    // Each coarser level from the one below it (where the world has that cell's object).
     let mut below = tiles;
-    for (level, sums) in [(MID_LEVEL, &l.mids), (FAR_LEVEL, &l.fars)] {
+    for (level, objects) in [(MID_LEVEL, &l.mids), (FAR_LEVEL, &l.fars)] {
         let mut here: BTreeMap<Cell, TopPicture> = BTreeMap::new();
         let mut groups: BTreeMap<Cell, Vec<&TopPicture>> = BTreeMap::new();
         for p in below.values() {
             groups.entry(p.cell.parent(level)).or_default().push(p);
         }
         for (c, kids) in groups {
-            let Some(&sum) = sums.get(&c) else { continue };
+            if !objects.contains_key(&c) {
+                continue;
+            }
             let p = TopPicture::mosaic(c, kids, SIZE);
-            write(&p, sum, &mut out)?;
+            write(&p, &mut out, &mut written)?;
             here.insert(c, p);
         }
         below = here;
     }
-    // Pictures of an older bake of these cells: gone.
-    for level in LEVELS {
-        let dir = root.join("top").join(level.to_string());
+    // Each directory's list of the pictures of its cells.
+    for (dir, mut pictures) in listed {
+        pictures.sort();
+        put(
+            TopList::path(dir),
+            &TopList {
+                cell: dir,
+                pictures,
+            }
+            .to_bytes(),
+            &mut written,
+        )?;
+        out.lists += 1;
+    }
+    // Pictures and lists that are not of this bake: gone.
+    for level in LEVELS.into_iter().chain([DIR_LEVEL]) {
+        let dir = root.join(level.to_string());
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.ends_with(".m7p")
-                && !written.contains(&format!("top/{level}/{name}"))
+            let ours = name.ends_with(".top.m7p") || name.ends_with(".top.m7l");
+            if ours
+                && !written.contains(&format!("{level}/{name}"))
                 && std::fs::remove_file(e.path()).is_ok()
             {
                 out.removed += 1;
@@ -189,13 +225,14 @@ pub fn run(folder: &str) -> Result<String, String> {
     let b = bake(Path::new(folder))?;
     let mb = |n: usize| n as f64 / 1e6;
     Ok(format!(
-        "{folder}/f1/top: {} tile pictures ({:.1} MB), {} mid ({:.1} MB), {} far ({:.1} MB), {SIZE} pixels a side; {} tiles with nothing to draw; {} older pictures removed; {:.1} s",
+        "{folder}: pictures from above: {} of tiles ({:.1} MB), {} of mid cells ({:.1} MB), {} of far cells ({:.1} MB), {SIZE} pixels a side, listed in {} directories; {} tiles with nothing to draw; {} older ones removed; {:.1} s",
         b.pictures[0],
         mb(b.bytes[0]),
         b.pictures[1],
         mb(b.bytes[1]),
         b.pictures[2],
         mb(b.bytes[2]),
+        b.lists,
         b.empty,
         b.removed,
         t0.elapsed().as_secs_f64()
@@ -212,8 +249,8 @@ pub const SHOWN_FROM: f64 = 256.0;
 pub const FAR_FROM: f64 = 64.0;
 /// Pictures kept in memory at most (4 bytes a pixel: a megabyte each).
 const KEEP: usize = 64;
-/// Pictures read in a frame at most (a read is a few milliseconds).
-pub const READS_A_FRAME: usize = 4;
+/// The threads that read pictures.
+const READERS: usize = 3;
 
 /// The level whose pictures suit a view, from how wide each level's cells are on screen
 /// [points] (`width(level)`).
@@ -235,30 +272,62 @@ pub struct Shown {
 /// The pictures the globe knows and has in memory.
 #[derive(Resource, Default)]
 pub struct Tops {
-    /// The `f1` folder they are read from.
-    pub root: std::path::PathBuf,
-    /// The checksum each cell's picture is named by (`Listing`'s tiles, mids and fars).
-    pub sums: HashMap<Cell, u64>,
-    /// In memory; None: there is no picture of that cell (not baked, or not readable).
+    /// The pictures there are, with their checksums (`Listing::pictures`).
+    pub sums: BTreeMap<Cell, u64>,
+    /// In memory; None: that picture could not be read.
     shown: HashMap<Cell, Option<Shown>>,
+    /// Asked of the readers and not shown yet.
+    asked: HashSet<Cell>,
+    /// To the readers, and what they have read since (`begin` collects it).
+    ask: Option<Sender<(Cell, u64)>>,
+    got: Option<Mutex<Receiver<(Cell, Option<TopPicture>)>>>,
+    read: HashMap<Cell, Option<TopPicture>>,
     tick: u64,
 }
 
 impl Tops {
-    pub fn new(folder: &Path, l: &Listing) -> Tops {
-        let mut sums: HashMap<Cell, u64> = l.on_disk.iter().map(|c| (*c, l.tiles[c])).collect();
-        sums.extend(l.mids.iter().map(|(c, s)| (*c, *s)));
-        sums.extend(l.fars.iter().map(|(c, s)| (*c, *s)));
+    /// The pictures of a listing, read through `reader` on threads of their own.
+    pub fn new(reader: Arc<dyn Reader>, l: &Listing) -> Tops {
+        let (ask, asked) = channel::<(Cell, u64)>();
+        let (give, got) = channel::<(Cell, Option<TopPicture>)>();
+        let asked = Arc::new(Mutex::new(asked));
+        for _ in 0..READERS {
+            let (asked, give, reader) = (asked.clone(), give.clone(), reader.clone());
+            std::thread::spawn(move || loop {
+                let Ok((c, sum)) = asked.lock().unwrap().recv() else {
+                    return;
+                };
+                let p = reader
+                    .whole(&TopPicture::path(c, sum))
+                    .and_then(|b| TopPicture::from_bytes(&b))
+                    .ok()
+                    .filter(|p| p.cell == c);
+                if give.send((c, p)).is_err() {
+                    return;
+                }
+            });
+        }
         Tops {
-            root: folder.join("f1"),
-            sums,
+            sums: l.pictures.clone(),
+            ask: Some(ask),
+            got: Some(Mutex::new(got)),
             ..default()
         }
     }
 
-    /// A new round of drawing: what is asked for from now on is in use.
+    /// A new round of drawing: what the readers have read is taken in, and what is asked
+    /// for from now on is in use.
     pub fn begin(&mut self) {
         self.tick += 1;
+        if let Some(got) = &self.got {
+            let got = got.lock().unwrap();
+            self.read.extend(got.try_iter());
+        }
+    }
+
+    /// The cells of a level that have pictures.
+    pub fn cells(&self, level: u8) -> impl Iterator<Item = Cell> + '_ {
+        self.sums.keys().copied().filter(move |c| c.level == level)
     }
 
     /// Whether the cell's picture is in memory.
@@ -266,15 +335,14 @@ impl Tops {
         self.shown.get(&c).is_some_and(|s| s.is_some())
     }
 
-    /// The picture of a cell, read if it is not in memory and `reads` allows (it is then
-    /// counted down). `Err(())`: there is one, not read yet (ask again next frame).
-    /// `make_mesh`: the cell's patch with the picture's 0 to 1 coordinates; `look`: the
-    /// material that shows an image.
+    /// The picture of a cell. `Ok(None)`: there is none. `Err(())`: it is being read (it
+    /// is asked for if it was not): ask again on a later frame. `make_mesh`: the cell's
+    /// patch with the picture's 0 to 1 coordinates; `look`: the material that shows an
+    /// image.
     #[allow(clippy::result_unit_err)]
     pub fn get(
         &mut self,
         c: Cell,
-        reads: &mut usize,
         images: &mut Assets<Image>,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
@@ -285,15 +353,15 @@ impl Tops {
             return Ok(None);
         };
         if !self.shown.contains_key(&c) {
-            if *reads == 0 {
+            let Some(read) = self.read.remove(&c) else {
+                if self.asked.insert(c) {
+                    if let Some(ask) = &self.ask {
+                        let _ = ask.send((c, sum));
+                    }
+                }
                 return Err(());
-            }
-            *reads -= 1;
-            let rel = TopPicture::path(c, sum);
-            let read = crate::world_store::read_object(&self.root, &rel)
-                .and_then(|b| TopPicture::from_bytes(&b))
-                .ok()
-                .filter(|p| p.cell == c);
+            };
+            self.asked.remove(&c);
             let shown = read.map(|p| {
                 let mut image = Image::new(
                     bevy::render::render_resource::Extent3d {
@@ -370,29 +438,58 @@ mod tests {
         assert_eq!(at(3.9), None);
     }
 
-    /// With a baked world (`M7_WORLD`, else skipped), into a folder of its own that only
-    /// links to it: every tile gets a picture, mostly drawn; the levels above are their
-    /// children's; a second bake writes the same bytes and removes nothing.
+    /// With a baked world (`M7_WORLD` a folder, else skipped), into a folder of its own that
+    /// only links to it: every tile gets a picture, mostly drawn, under its own checksum;
+    /// the levels above are their children's; each directory lists its cells' pictures; the
+    /// folder still passes the world's check; a second bake writes the same bytes and
+    /// removes a picture that is not its own.
     #[test]
     fn a_world_folder_is_pictured() {
-        let Some(src) = crate::world_store::folder() else {
-            eprintln!("no baked world (M7_WORLD): the pictures' test is skipped");
+        let Some(crate::world_fetch::Source::Folder(src)) = crate::world_fetch::source() else {
+            eprintln!("no baked world folder (M7_WORLD): the pictures' test is skipped");
             return;
         };
         let dir = std::env::temp_dir().join(format!("m7-globe-top-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
-        std::fs::create_dir_all(dir.join("f1")).unwrap();
-        for level in ["5", "9", "11", "13", "15"] {
-            std::os::unix::fs::symlink(src.join("f1").join(level), dir.join("f1").join(level))
-                .unwrap();
+        // Links to the world's objects, one by one (so that what is written goes here).
+        for level in [5u8, 9, 11, 13, 15] {
+            let to = dir.join("f1").join(level.to_string());
+            std::fs::create_dir_all(&to).unwrap();
+            for e in std::fs::read_dir(src.join("f1").join(level.to_string()))
+                .unwrap()
+                .flatten()
+            {
+                let name = e.file_name().to_string_lossy().to_string();
+                if !name.contains(".top.") {
+                    std::os::unix::fs::symlink(e.path(), to.join(name)).unwrap();
+                }
+            }
         }
-        let l = crate::globe_world::list(&dir);
+        let reader = Folder(dir.clone());
+        let before = crate::globe_world::list(&reader);
+        assert!(before.pictures.is_empty());
         let b = bake(&dir).unwrap();
-        assert_eq!(b.pictures[0] + b.empty, l.on_disk.len());
+        assert_eq!(b.pictures[0] + b.empty, before.on_disk.len());
         assert!(
             b.pictures[0] > 50 && b.pictures[1] >= 4 && b.pictures[2] >= 1,
             "{b:?}"
         );
+        assert_eq!(
+            b.lists,
+            before
+                .dirs
+                .iter()
+                .filter(|d| before.on_disk.iter().any(|t| d.contains(*t)))
+                .count()
+        );
+        // Listed: every picture written, each under its checksum.
+        let l = crate::globe_world::list(&reader);
+        assert_eq!(l.pictures.len(), b.pictures.iter().sum::<usize>());
+        let read = |c: Cell| {
+            let bytes = reader.whole(&TopPicture::path(c, l.pictures[&c])).unwrap();
+            assert_eq!(TopPicture::checksum(&bytes), l.pictures[&c]);
+            (TopPicture::from_bytes(&bytes).unwrap(), bytes)
+        };
         // A tile at the area's start: all of it drawn, and its mid's picture holds it in
         // its sixteenth.
         let tile = *l
@@ -404,48 +501,37 @@ mod tests {
                     .any(|a| Cell::of_latlon(a.start[0], a.start[1], TILE_LEVEL) == **c)
             })
             .unwrap();
-        let read = |c: Cell, sum: u64| {
-            TopPicture::from_bytes(
-                &std::fs::read(dir.join("f1").join(TopPicture::path(c, sum))).unwrap(),
-            )
-            .unwrap()
-        };
-        let p = read(tile, l.tiles[&tile]);
+        let (p, first) = read(tile);
         assert_eq!((p.cell, p.size), (tile, SIZE));
         assert!(p.cover() > 0.99, "{}", p.cover());
         let mid = tile.parent(MID_LEVEL);
-        let m = read(mid, l.mids[&mid]);
-        assert_eq!(
-            m,
-            TopPicture::mosaic(
-                mid,
-                l.on_disk
-                    .iter()
-                    .filter(|c| mid.contains(**c))
-                    .map(|c| read(*c, l.tiles[c]))
-                    .collect::<Vec<_>>()
-                    .iter(),
-                SIZE
-            )
+        let kids: Vec<TopPicture> = l
+            .pictures
+            .keys()
+            .filter(|c| c.level == TILE_LEVEL && mid.contains(**c))
+            .map(|c| read(*c).0)
+            .collect();
+        assert_eq!(read(mid).0, TopPicture::mosaic(mid, kids.iter(), SIZE));
+        // The world's own check takes the pictures as listed objects.
+        let checked = crate::world_bake::check_folder(&dir).unwrap();
+        assert!(
+            checked.contains(&format!("{} pictures", l.pictures.len())),
+            "{checked}"
         );
-        let first =
-            std::fs::read(dir.join("f1").join(TopPicture::path(tile, l.tiles[&tile]))).unwrap();
-        // Again: the same, nothing removed; a picture of another bake is.
+        // Again: the same, nothing of its own removed; a picture that is not its own is.
         std::fs::write(
-            dir.join("f1/top/13")
-                .join(format!("{}.{:016x}.m7p", tile.token(), 1)),
+            dir.join("f1/13")
+                .join(format!("{}.{:016x}.top.m7p", tile.token(), 1)),
             b"old",
         )
         .unwrap();
+        assert!(crate::world_bake::check_folder(&dir).is_err());
         let again = bake(&dir).unwrap();
         assert_eq!(
-            (again.pictures, again.bytes, again.removed),
-            (b.pictures, b.bytes, 1)
+            (again.pictures, again.bytes, again.lists, again.removed),
+            (b.pictures, b.bytes, b.lists, 1)
         );
-        assert_eq!(
-            std::fs::read(dir.join("f1").join(TopPicture::path(tile, l.tiles[&tile]))).unwrap(),
-            first
-        );
+        assert_eq!(read(tile).1, first);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

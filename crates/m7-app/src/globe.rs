@@ -15,9 +15,10 @@
 //! the sea are blended layers drawn in that order whatever their depth; the sea's depth
 //! hides the far side of each.
 //!
-//! What exists comes from a world folder (`globe_world`: its directories, followed down
-//! to the tiles): the tiles listed, those whose files are there, the places' names and
-//! where each area starts. Close in, the places are named; a ring marks an area's start.
+//! What exists comes from the world itself (`globe_world`: its directories, followed
+//! down to the tiles), read in the background from this run's source: a baked folder, or
+//! the bucket with its cache (`world_fetch`). The tiles listed, those on this disk, the
+//! places' names and where each area starts. Close in, the places are named; a ring marks an area's start.
 //! Without such a folder the list is a stand-in: the cells the world areas' windows cover
 //! (`cloud_stand_in`).
 //!
@@ -26,15 +27,15 @@
 //!
 //! A click chooses a place (a pin); Enter drives there, in one camera move from the globe
 //! down to the back of the car (`shot`, `globe_shot`): the world scene becomes the
-//! scene and the car goes onto the nearest road (`globe_jump`). Only where the tile is on
-//! this disk: the download is not built.
+//! scene and the car goes onto the nearest road (`globe_jump`). A tile that is not on this
+//! disk is fetched first, when the source is a download.
 //!
 //! For now it opens with `--globe` only.
 
 use crate::camera::HudCamera;
 use crate::globe_shot::{DIVE_RATE, DIVE_TO, SLIDE_RATE};
 use crate::globe_top::Tops;
-use crate::globe_world::{Area, Place};
+use crate::globe_world::{Area, Listing, Place, Reader};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
@@ -44,6 +45,7 @@ use bevy::prelude::*;
 use m7_scene::globe as g;
 use m7_scene::s2cell::{self, Cell};
 use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 
 /// The earth's land and water (`cargo run -p m7-scene --example globe_pack`).
 const EARTH: &[u8] = include_bytes!("../../m7-scene/globe/earth.m7globe");
@@ -248,6 +250,10 @@ fn cell_km(level: u8) -> f64 {
 pub struct GlobeTiles {
     pub cloud: BTreeSet<Cell>,
     pub disk: BTreeSet<Cell>,
+    /// The checksum each listed tile's object is named by (none in the stand-in).
+    pub sums: std::collections::BTreeMap<Cell, u64>,
+    /// Whether a tile that is not on this disk can be fetched (the source is a download).
+    pub fetches: bool,
 }
 
 /// The tile level (the world scene's felt tiles).
@@ -322,73 +328,130 @@ pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
     out
 }
 
-/// The world folder the globe reads: the one the game drives the world scene from
-/// (`world_store::folder`: `M7_WORLD`, `assets/world`, `world` in the user data folder,
-/// the first with a directory in it); with none, `M7_WORLD` when it is a folder (tiles
-/// without a directory), else that `world` folder.
-fn world_folder() -> std::path::PathBuf {
-    if let Some(f) = crate::world_store::folder() {
-        return f;
-    }
-    match std::env::var_os("M7_WORLD").map(std::path::PathBuf::from) {
-        Some(p) if p.is_dir() => p,
-        _ => crate::paths::dirs().data.join("world"),
-    }
-}
-
-/// The places and areas the globe knows (from the world folder's directories).
+/// The places and areas the globe knows (from the world's directories).
 #[derive(Resource, Default, Clone)]
 pub struct GlobeWorld {
     pub places: Vec<Place>,
     pub areas: Vec<Area>,
 }
 
-/// What exists, from a world folder. With a directory in it: what its directories reach
-/// (`globe_world::list`): every tile listed is in the cloud's colour, those whose files
-/// are there in the disk's. Without one: the stand-in, and the tiles' files by their names.
-pub fn load_world(folder: &std::path::Path) -> (GlobeTiles, GlobeWorld, Tops, String) {
-    let l = crate::globe_world::list(folder);
-    if l.directories > 0 {
-        let tops = Tops::new(folder, &l);
+/// What exists, read through `reader`. With a directory: what the directories reach
+/// (`globe_world::list`): every tile listed is in the cloud's colour, those on this disk in
+/// the disk's. Without one: the stand-in, and the tiles' files of the folder by their
+/// names. Also returned: the listing (for the pictures), and what was found in words.
+pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, String) {
+    let l = crate::globe_world::list(reader);
+    let unread = match l.unread.len() {
+        0 => String::new(),
+        n => format!(
+            "; {n} not read (what is under them is not known), the first: {}",
+            l.unread[0]
+        ),
+    };
+    if !l.dirs.is_empty() {
         let said = format!(
-            "{}: {} directories, {} tiles listed, {} of them there, {} places, {} areas{}",
-            folder.display(),
-            l.directories,
+            "{}: {} directories, {} tiles listed, {} of them on this disk, {} pictures from above, {} places, {} areas{unread}",
+            reader.name(),
+            l.dirs.len(),
             l.tiles.len(),
             l.on_disk.len(),
+            l.pictures.len(),
             l.places.len(),
             l.areas.len(),
-            match l.unread.len() {
-                0 => String::new(),
-                n => format!("; {n} listed objects not read (what is under them is not known), the first: {}", l.unread[0]),
-            }
         );
         let tiles = GlobeTiles {
             cloud: l.tiles.keys().copied().collect(),
-            disk: l.on_disk,
+            disk: l.on_disk.clone(),
+            sums: l.tiles.clone(),
+            fetches: l.fetches,
         };
         let world = GlobeWorld {
-            places: important(l.places, NAMED),
-            areas: l.areas,
+            places: important(l.places.clone(), NAMED),
+            areas: l.areas.clone(),
         };
-        return (tiles, world, tops, said);
+        return (tiles, world, l, said);
     }
-    let disk = tiles_in_folder(folder);
+    let disk = reader
+        .home()
+        .map(|f| tiles_in_folder(&f))
+        .unwrap_or_default();
     let mut cloud = cloud_stand_in();
     // (a tile on disk exists, whatever the list says)
     cloud.extend(disk.iter().copied());
     let said = format!(
-        "{}: no directory; the stand-in's {} tiles, {} tiles' files there",
-        folder.display(),
+        "{}: no directory; the stand-in's {} tiles, {} tiles' files there{unread}",
+        reader.name(),
         cloud.len(),
         disk.len()
     );
-    (
-        GlobeTiles { cloud, disk },
-        GlobeWorld::default(),
-        Tops::default(),
-        said,
-    )
+    let tiles = GlobeTiles {
+        cloud,
+        disk,
+        ..default()
+    };
+    (tiles, GlobeWorld::default(), l, said)
+}
+
+/// What the background reading of the world hands the globe when it is done.
+type Loaded = (GlobeTiles, GlobeWorld, Listing, String);
+
+/// The reading of the world under way (`receive` takes what it hands over), and the
+/// reader, kept for the pictures and for asking what is on this disk.
+#[derive(Resource)]
+struct Source {
+    reader: Arc<dyn Reader>,
+    loading: Mutex<Option<std::sync::mpsc::Receiver<Loaded>>>,
+}
+
+/// The world as read in the background, taken in: the tiles, the places, the pictures.
+fn receive(
+    source: Res<Source>,
+    mut globe: ResMut<Globe>,
+    mut tiles: ResMut<GlobeTiles>,
+    mut world: ResMut<GlobeWorld>,
+    mut tops: ResMut<Tops>,
+) {
+    let mut loading = source.loading.lock().unwrap();
+    let Some(got) = loading.as_ref().and_then(|r| r.try_recv().ok()) else {
+        return;
+    };
+    *loading = None;
+    let (t, w, listing, said) = got;
+    info!("globe: {said}");
+    *tiles = t;
+    *world = w;
+    *tops = Tops::new(source.reader.clone(), &listing);
+    globe.loaded = true;
+    globe.drawn = None;
+    if crate::world_fetch::out_of_date() {
+        globe.said = Some("no answer from the network: the world shown may be out of date".into());
+    }
+}
+
+/// Which listed tiles are on this disk, asked again once a second while the globe is open:
+/// a drive or a jump fetches tiles into the cache.
+fn on_disk_now(
+    source: Res<Source>,
+    mut globe: ResMut<Globe>,
+    mut tiles: ResMut<GlobeTiles>,
+    time: Res<Time<Real>>,
+    mut next: Local<f64>,
+) {
+    let now = time.elapsed_secs_f64();
+    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() {
+        return;
+    }
+    *next = now + 1.0;
+    let disk: BTreeSet<Cell> = tiles
+        .sums
+        .iter()
+        .filter(|(c, s)| source.reader.has(&crate::globe_world::tile_name(**c, **s)))
+        .map(|(c, _)| *c)
+        .collect();
+    if disk != tiles.disk {
+        tiles.disk = disk;
+        globe.drawn = None;
+    }
 }
 
 /// The places named on the globe at most, of each area.
@@ -474,6 +537,8 @@ pub struct Globe {
     jump_at_start: bool,
     /// The camera move of the jump under way.
     pub shot: Option<Shot>,
+    /// Whether the world has been read (`receive`): before, nothing is known to exist.
+    pub loaded: bool,
 }
 
 pub struct GlobePlugin {
@@ -485,11 +550,21 @@ pub struct GlobePlugin {
 
 impl Plugin for GlobePlugin {
     fn build(&self, app: &mut App) {
-        let (tiles, world, tops, said) = load_world(&world_folder());
-        info!("globe: {said}");
-        app.insert_resource(tiles)
-            .insert_resource(world)
-            .insert_resource(tops)
+        // The world is read on a thread of its own (of a download it is some seconds of
+        // requests); until it is done the globe shows the earth alone.
+        let reader: Arc<dyn Reader> = Arc::new(crate::globe_world::Run);
+        let (give, loading) = std::sync::mpsc::channel::<Loaded>();
+        let for_thread = reader.clone();
+        std::thread::spawn(move || {
+            let _ = give.send(load_world(&*for_thread));
+        });
+        app.insert_resource(GlobeTiles::default())
+            .insert_resource(GlobeWorld::default())
+            .insert_resource(Tops::default())
+            .insert_resource(Source {
+                reader,
+                loading: Mutex::new(Some(loading)),
+            })
             .insert_resource(Globe {
                 open: self.open.is_some(),
                 view: self.open.unwrap_or(View::START).clamped(),
@@ -500,6 +575,7 @@ impl Plugin for GlobePlugin {
                 said: None,
                 jump_at_start: self.jump,
                 shot: None,
+                loaded: false,
             })
             .init_resource::<crate::globe_jump::Jump>()
             .add_systems(Startup, setup)
@@ -509,6 +585,8 @@ impl Plugin for GlobePlugin {
             .add_systems(
                 Update,
                 (
+                    receive,
+                    on_disk_now,
                     apply_open,
                     fit_image,
                     control,
@@ -1079,13 +1157,14 @@ fn control(
     }
 }
 
-/// What Enter would do at a place: Ok when its tile is on this disk, else why not.
+/// What Enter would do at a place: Ok when its tile is on this disk, or can be fetched;
+/// else why not.
 pub fn can_drive_to(tiles: &GlobeTiles, p: [f64; 3]) -> Result<(), &'static str> {
     let tile = Cell::of_xyz(p, TILE);
-    if tiles.disk.contains(&tile) {
+    if tiles.disk.contains(&tile) || (tiles.cloud.contains(&tile) && tiles.fetches) {
         Ok(())
     } else if tiles.cloud.contains(&tile) {
-        Err("that tile is in the cloud, not on this disk: downloading is not built yet")
+        Err("that tile is listed, but it is not in this folder")
     } else {
         Err("no tile there: nothing to drive on")
     }
@@ -1101,7 +1180,8 @@ fn drive_there(
     mut jump: ResMut<crate::globe_jump::Jump>,
     time: Res<Time<Real>>,
 ) {
-    if !globe.open || jump.pending() {
+    // (a jump asked for at the start waits until the world has been read)
+    if !globe.open || jump.pending() || (globe.jump_at_start && !globe.loaded) {
         return;
     }
     if std::mem::take(&mut globe.jump_at_start) {
@@ -1123,7 +1203,14 @@ fn drive_there(
         // (the globe stays open, and the game still, until the shot has come down to the
         // car: `shot`)
         Ok(()) => {
-            globe.said = Some("reading the ground there...".into());
+            let on_disk = tiles.disk.contains(&Cell::of_xyz(p, TILE));
+            globe.said = Some(
+                match on_disk {
+                    true => "reading the ground there...",
+                    false => "fetching the ground there...",
+                }
+                .into(),
+            );
             globe.shot = Some(Shot::Dive { still: 0.0 });
         }
         Err(e) => {
@@ -1294,8 +1381,8 @@ fn picture_mesh(c: Cell) -> Mesh {
     .with_inserted_indices(Indices::U32(tris))
 }
 
-/// With a picture under it, a cell on this disk keeps its colour as an edge of this width
-/// only [points]: the picture says the rest.
+/// With a picture under it, a cell keeps its colour (the disk's or the cloud's) as an edge
+/// of this width only [points]: the picture says the rest.
 const PICTURED_EDGE: f64 = 1.5;
 
 /// The share of a cell's area inside that edge, for a cell `wide` points across (never
@@ -1351,17 +1438,15 @@ fn overlay(
     let (middle, cap) = (v.middle(), v.cap(w, h));
     let (strength, cell_level) = levels_for(v, h);
 
-    // The map: the pictures of the cells on this disk, of the level that suits the zoom
-    // (a few read each frame until all in view are in memory).
+    // The map: the pictures of the cells in view, of the level that suits the zoom (read
+    // in the background, of a download fetched: each appears when it is there).
     tops.begin();
     let picture_level = crate::globe_top::level_for(|l| cell_km(l) / v.km_per_point(h));
     if let Some(level) = picture_level {
-        let mut reads = crate::globe_top::READS_A_FRAME;
-        let cells: BTreeSet<Cell> = tiles.disk.iter().map(|c| c.parent(level)).collect();
+        let cells: Vec<Cell> = tops.cells(level).collect();
         for c in cells.into_iter().filter(|c| near_cap(*c, middle, cap)) {
             let shown = tops.get(
                 c,
-                &mut reads,
                 &mut images,
                 &mut meshes,
                 &mut materials,
@@ -1384,7 +1469,7 @@ fn overlay(
                     ));
                 }
                 Ok(None) => {}
-                // (more to read: this again next frame)
+                // (being read: this again next frame)
                 Err(()) => globe.drawn = None,
             }
         }
@@ -1393,26 +1478,30 @@ fn overlay(
     // The lit cells. A tile is in the cloud's colour or the disk's. A coarser cell holding
     // tiles of both is the cloud's colour with a square of the disk's in its middle, as
     // much of the cell's area as the share of its tiles that are on disk. Over a picture
-    // the disk's colour is an edge round the cell only: the picture says the rest.
+    // a cell's colour is an edge round it only: the picture says the rest.
     let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (cloud, disk) = (linear(CLOUD), linear(DISK));
     for (c, on_disk) in lit_cells(&tiles, cell_level, middle, cap) {
         // (a piece of a cell no longer than a degree, as the lines')
         let n = (cell_km(c.level) / R).to_degrees().ceil().max(1.0) as usize;
         let pictured = picture_level.is_some_and(|l| c.level >= l && tops.has(c.parent(l)));
-        let (square, frame) = match (pictured, on_disk >= 1.0) {
+        // (all of one state: its colour as an edge; of both, a coarser cell: the cloud's
+        // as a frame, the middle left to the picture)
+        let whole = on_disk >= 1.0 || on_disk <= 0.0;
+        let (square, frame) = match (pictured, whole) {
             (true, true) => (Vec::new(), Vec::new()),
             (true, false) => (Vec::new(), g::cell_inset(c, n, on_disk as f64).1),
             (false, _) => g::cell_inset(c, n, on_disk as f64),
         };
-        let edge = match (pictured, on_disk >= 1.0) {
+        let edge = match (pictured, whole) {
             (true, true) => {
                 let wide = cell_km(c.level) / v.km_per_point(h);
                 g::cell_inset(c, n, inside_edge(wide)).1
             }
             _ => Vec::new(),
         };
-        for (parts, colour) in [(frame, cloud), (square, disk), (edge, disk)] {
+        let edge_colour = if on_disk >= 1.0 { disk } else { cloud };
+        for (parts, colour) in [(frame, cloud), (square, disk), (edge, edge_colour)] {
             for (p, t) in parts {
                 let base = pos.len() as u32;
                 pos.extend(p.iter().map(|&d| vertex(d, R)));
@@ -1810,7 +1899,11 @@ mod tests {
     fn lit_cells_share_out_cloud_and_disk() {
         let cloud = cloud_stand_in();
         let disk: BTreeSet<Cell> = cloud.iter().copied().take(26).collect();
-        let tiles = GlobeTiles { cloud, disk };
+        let tiles = GlobeTiles {
+            cloud,
+            disk,
+            ..default()
+        };
         let middle = s2cell::xyz_of_latlon(45.885, 10.842);
         // At tile level each cell is all or nothing; at far level one cell, a quarter on
         // disk; a view on the other side of the earth has none.
@@ -2028,17 +2121,25 @@ mod tests {
     }
 
     #[test]
-    fn only_a_tile_on_disk_is_driven_to() {
+    fn a_tile_is_driven_to_when_it_is_here_or_can_be_fetched() {
         let here = Cell::of_latlon(45.885, 10.842, TILE);
         let there = Cell::of_latlon(45.95, 10.90, TILE);
-        let tiles = GlobeTiles {
+        let mut tiles = GlobeTiles {
             cloud: [here, there].into_iter().collect(),
             disk: [here].into_iter().collect(),
+            ..default()
         };
-        let at = |lat: f64, lon: f64| can_drive_to(&tiles, s2cell::xyz_of_latlon(lat, lon));
-        assert_eq!(at(45.885, 10.842), Ok(()));
-        assert!(at(45.95, 10.90).unwrap_err().contains("cloud"));
-        assert!(at(41.9, 12.5).unwrap_err().contains("no tile"));
+        let at =
+            |t: &GlobeTiles, lat: f64, lon: f64| can_drive_to(t, s2cell::xyz_of_latlon(lat, lon));
+        // From a folder: only what is in it. From a download: every tile listed.
+        assert_eq!(at(&tiles, 45.885, 10.842), Ok(()));
+        assert!(at(&tiles, 45.95, 10.90)
+            .unwrap_err()
+            .contains("not in this folder"));
+        assert!(at(&tiles, 41.9, 12.5).unwrap_err().contains("no tile"));
+        tiles.fetches = true;
+        assert_eq!(at(&tiles, 45.95, 10.90), Ok(()));
+        assert!(at(&tiles, 41.9, 12.5).unwrap_err().contains("no tile"));
     }
 
     #[test]
@@ -2053,7 +2154,7 @@ mod tests {
             b"",
         )
         .unwrap();
-        let (t, w, _, said) = load_world(&dir);
+        let (t, w, _, said) = load_world(&crate::globe_world::Folder(dir.clone()));
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!((t.cloud.len(), t.disk.len()), (105, 1));
         assert!(t.cloud.contains(&out) && t.disk.contains(&out));

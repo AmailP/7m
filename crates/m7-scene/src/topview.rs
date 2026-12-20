@@ -17,7 +17,11 @@
 //! as the palette has it). Colours are shaded as stored (sRGB); a choice, for a map.
 //!
 //! The file (`M7TOP`, version 1): the cell, the size, the pixels (RGBA, each row as
-//! differences from the pixel to its left, deflated), FNV-1a 64 of all before it.
+//! differences from the pixel to its left, deflated), FNV-1a 64 of all before it. As every
+//! object of the world it is named by that checksum, beside the objects of its level:
+//! `<level>/<token>.<checksum>.top.m7p`. Which pictures there are, a list says
+//! ([`TopList`]): one for each directory, of the pictures of the cells in it, under a fixed
+//! name beside the directory, `5/<token>.top.m7l`.
 
 use crate::format::fnv1a;
 use crate::meshfile::{MeshObject, Part};
@@ -25,6 +29,7 @@ use crate::s2cell::Cell;
 use crate::s2frame::S2Frame;
 
 pub const MAGIC: &[u8; 8] = b"M7TOP\0\0\0";
+pub const LIST_MAGIC: &[u8; 8] = b"M7TOPS\0\0";
 pub const VERSION: u32 = 1;
 /// A picture's side [pixels]: a tile's (about 1 km) at 2 m a pixel.
 pub const SIZE: u32 = 512;
@@ -117,11 +122,15 @@ impl TopPicture {
         Ok(TopPicture { cell, size, rgba })
     }
 
-    /// Its path under the format generation's folder, by the checksum of the world object
-    /// it is the picture of (a tile, a mid or a far object: a new bake of that object is
-    /// a new name): `top/<level>/<token>.<checksum>.m7p`.
-    pub fn path(cell: Cell, of: u64) -> String {
-        format!("top/{}/{}.{of:016x}.m7p", cell.level, cell.token())
+    /// A written picture's checksum (the file's trailer): what it is named and listed by.
+    pub fn checksum(bytes: &[u8]) -> u64 {
+        u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap())
+    }
+
+    /// A picture's path under the format generation's folder:
+    /// `<level>/<token>.<checksum>.top.m7p`.
+    pub fn path(cell: Cell, sum: u64) -> String {
+        format!("{}/{}.{sum:016x}.top.m7p", cell.level, cell.token())
     }
 
     /// The picture of a cell from its descendants' of one level: each made smaller (the
@@ -161,6 +170,76 @@ impl TopPicture {
             }
         }
         TopPicture { cell: parent, size, rgba }
+    }
+}
+
+/// The pictures of the cells in a directory's cell (level 5): each with its checksum.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TopList {
+    /// The directory's cell.
+    pub cell: Cell,
+    /// The pictured cells (finer than the directory's, in it), sorted, and their pictures'
+    /// checksums.
+    pub pictures: Vec<(Cell, u64)>,
+}
+
+impl TopList {
+    /// `LIST_MAGIC`, version, the directory's cell, the count, then per picture its cell's
+    /// level and position and its checksum; FNV-1a 64 of all before it.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut b = LIST_MAGIC.to_vec();
+        b.extend_from_slice(&VERSION.to_le_bytes());
+        b.push(self.cell.face);
+        b.push(self.cell.level);
+        b.extend_from_slice(&self.cell.i.to_le_bytes());
+        b.extend_from_slice(&self.cell.j.to_le_bytes());
+        b.extend_from_slice(&(self.pictures.len() as u32).to_le_bytes());
+        for (c, sum) in &self.pictures {
+            assert!(self.cell.contains(*c), "{c} is not in {}", self.cell);
+            b.push(c.level);
+            b.extend_from_slice(&c.i.to_le_bytes());
+            b.extend_from_slice(&c.j.to_le_bytes());
+            b.extend_from_slice(&sum.to_le_bytes());
+        }
+        let h = fnv1a(&b);
+        b.extend_from_slice(&h.to_le_bytes());
+        b
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<TopList, String> {
+        if b.len() < 8 + 4 + 10 + 4 + 8 || &b[..8] != LIST_MAGIC {
+            return Err("not a 7m list of top pictures".into());
+        }
+        let (body, tail) = b.split_at(b.len() - 8);
+        if fnv1a(body) != u64::from_le_bytes(tail.try_into().unwrap()) {
+            return Err("list of top pictures: checksum mismatch (damaged or truncated)".into());
+        }
+        let v = u32::from_le_bytes(body[8..12].try_into().unwrap());
+        if v != VERSION {
+            return Err(format!("list of top pictures: version {v}, this build reads {VERSION}"));
+        }
+        let u32_at = |at: usize| u32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+        let cell = Cell { face: body[12], level: body[13], i: u32_at(14), j: u32_at(18) };
+        let n = u32_at(22) as usize;
+        if body.len() != 26 + 17 * n {
+            return Err("list of top pictures: wrong length".into());
+        }
+        let mut pictures = Vec::with_capacity(n);
+        for k in 0..n {
+            let at = 26 + 17 * k;
+            let c = Cell { face: cell.face, level: body[at], i: u32_at(at + 1), j: u32_at(at + 5) };
+            if c.level <= cell.level || c.level > crate::s2cell::MAX_LEVEL || !cell.contains(c) {
+                return Err("list of top pictures: a cell outside its directory".into());
+            }
+            pictures.push((c, u64::from_le_bytes(body[at + 9..at + 17].try_into().unwrap())));
+        }
+        Ok(TopList { cell, pictures })
+    }
+
+    /// A directory's list's path under the format generation's folder:
+    /// `<level>/<token>.top.m7l`.
+    pub fn path(cell: Cell) -> String {
+        format!("{}/{}.top.m7l", cell.level, cell.token())
     }
 }
 
@@ -412,7 +491,20 @@ mod tests {
         bad[40] ^= 1;
         assert!(TopPicture::from_bytes(&bad).is_err());
         assert!(TopPicture::from_bytes(&bytes[..bytes.len() - 2]).is_err());
-        assert_eq!(TopPicture::path(cell, 0xabc), format!("top/13/{}.0000000000000abc.m7p", cell.token()));
+        assert_eq!(TopPicture::checksum(&bytes), fnv1a(&bytes[..bytes.len() - 8]));
+        assert_eq!(TopPicture::path(cell, 0xabc), format!("13/{}.0000000000000abc.top.m7p", cell.token()));
+        // The list of a directory's pictures comes back too, and says so when it is
+        // damaged or names a cell that is not the directory's.
+        let dir = cell.parent(5);
+        let list = TopList { cell: dir, pictures: vec![(cell.parent(9), 7), (cell.parent(11), 8), (cell, TopPicture::checksum(&bytes))] };
+        let lb = list.to_bytes();
+        assert_eq!(TopList::from_bytes(&lb).unwrap(), list);
+        assert_eq!(TopList::path(dir), format!("5/{}.top.m7l", dir.token()));
+        let mut bad = lb.clone();
+        bad[30] ^= 1;
+        assert!(TopList::from_bytes(&bad).is_err());
+        assert!(TopList::from_bytes(&lb[..lb.len() - 1]).is_err());
+        assert!(TopList::from_bytes(&bytes).is_err());
         // Its mid cell's picture: this tile in its sixteenth, a quarter the size, the same
         // colour; the rest see-through.
         let mid = cell.parent(11);

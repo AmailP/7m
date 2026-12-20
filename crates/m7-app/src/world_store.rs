@@ -42,21 +42,12 @@ pub const HOLD_REACH: f64 = 60.0;
 /// The loader threads.
 const WORKERS: usize = 2;
 
-/// Where the world's folder is: `$M7_WORLD`, else `assets/world` here or next to (or
-/// above) the executable, else `world` in the user data folder; the first holding `f1/5`.
+/// The folder holding the `f1/` this run's world is read from (`world_fetch::home`): a
+/// baked folder (`$M7_WORLD`, else `assets/world` here or by the program), else the cache
+/// of the download (`$M7_WORLD` as an http(s) base, else the bucket of
+/// `packaging/world.txt`).
 pub fn folder() -> Option<PathBuf> {
-    let mut c = Vec::new();
-    if let Some(d) = std::env::var_os("M7_WORLD").filter(|v| !v.is_empty()) {
-        c.push(PathBuf::from(d));
-    }
-    c.push(PathBuf::from("assets/world"));
-    if let Ok(exe) = std::env::current_exe() {
-        for dir in exe.ancestors().skip(1).take(5) {
-            c.push(dir.join("assets/world"));
-        }
-    }
-    c.push(crate::paths::dirs().data.join("world"));
-    c.into_iter().find(|p| p.join("f1").join(crate::world_bake::DIR_LEVEL.to_string()).is_dir())
+    crate::world_fetch::home()
 }
 
 enum Job {
@@ -104,10 +95,14 @@ pub struct World {
 }
 
 /// An object's bytes by its path under `f1/` (`5/<token>.m7t`, `13/<token>.<sum>.m7t`,
-/// `15/<token>.<sum>.full.m7m`, ...). Every read of the world's objects goes through here:
-/// for now from the local folder; the download and the cache (`world_fetch`, steps 6 and
-/// 7) come in here.
+/// `15/<token>.<sum>.full.m7m`, ...). Every read of the world's objects goes through here.
+/// `root` is the `f1` folder: the cache of this run's download, and the object is fetched
+/// when it is not there yet (`world_fetch::get`: checked, kept); or a baked folder, read as
+/// it is.
 pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    if root.parent().is_some_and(crate::world_fetch::is_fetched) {
+        return crate::world_fetch::get(rel);
+    }
     std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
 }
 
@@ -161,11 +156,17 @@ impl World {
         let root = folder.join("f1");
         let dir_level = crate::world_bake::DIR_LEVEL;
         let mut dirs = Vec::new();
-        let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
-        let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".m7t")).collect();
-        names.sort();
-        for n in names {
-            let b = read_object(&root, &format!("{dir_level}/{n}"))?;
+        // The directories: listed in a baked folder; of a download, which cannot be listed,
+        // found by name from the places known to be in the world (`world_fetch`).
+        let objects: Vec<(String, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
+            crate::world_fetch::directories()?.into_iter().map(|(c, b)| (crate::world_fetch::directory_name(c), b)).collect()
+        } else {
+            let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
+            let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".m7t")).collect();
+            names.sort();
+            names.into_iter().map(|n| read_object(&root, &format!("{dir_level}/{n}")).map(|b| (n, b))).collect::<Result<_, _>>()?
+        };
+        for (n, b) in objects {
             let s = Scene::from_bytes(&m7_scene::world::object_scene_file(&b).map_err(|e| format!("{n}: {e}"))?).map_err(|e| format!("{n}: {e}"))?;
             dirs.push(s);
         }
@@ -181,14 +182,28 @@ impl World {
         for d in &dirs {
             let t = d.world.tile.as_ref().ok_or("world directory: no cell")?;
             let dc = Cell { face: t.face, level: t.level, i: t.i, j: t.j };
-            for (fc, &sum) in dc.children(crate::world_bake::FAR_LEVEL - dc.level).zip(&d.world.kids).filter(|x| *x.1 != 0) {
-                let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
-                let b = read_object(&root, &rel)?;
-                let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
-                if o.cell != fc || MeshObject::checksum(&b) != sum {
-                    return Err(format!("{rel}: not the object listed"));
-                }
-                fars.push(Arc::new(o));
+            let listed: Vec<(Cell, u64)> = dc.children(crate::world_bake::FAR_LEVEL - dc.level).zip(&d.world.kids).filter(|x| *x.1 != 0).map(|(c, &s)| (c, s)).collect();
+            // (side by side: from a download they are a few megabytes the first time)
+            let root = &root;
+            let read: Vec<Result<MeshObject, String>> = std::thread::scope(|sc| {
+                let asks: Vec<_> = listed
+                    .iter()
+                    .map(|&(fc, sum)| {
+                        sc.spawn(move || {
+                            let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
+                            let b = read_object(root, &rel)?;
+                            let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+                            if o.cell != fc || MeshObject::checksum(&b) != sum {
+                                return Err(format!("{rel}: not the object listed"));
+                            }
+                            Ok(o)
+                        })
+                    })
+                    .collect();
+                asks.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            for o in read {
+                fars.push(Arc::new(o?));
             }
         }
         let (jtx, jrx) = channel::<Job>();
@@ -455,7 +470,7 @@ pub fn dist_to(f: &S2Frame, c: Cell, p: [f64; 2]) -> f64 {
 pub fn world() -> Result<Arc<World>, String> {
     static W: std::sync::OnceLock<Result<Arc<World>, String>> = std::sync::OnceLock::new();
     W.get_or_init(|| {
-        let f = folder().ok_or("no world folder: bake one (7m --bake-world) and point M7_WORLD at it, or put it in assets/world")?;
+        let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) base, or put a baked world in assets/world")?;
         World::open(&f).map(Arc::new)
     })
     .clone()
