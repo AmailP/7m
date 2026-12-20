@@ -396,8 +396,13 @@ deflated, with the scene format's checksum.
 geometry: 16 chunks, 1.46 million triangles, 0.56 million of them seen, 0.32 s (at
 `low`: 0.43 million, 0.18 s). The same bake twice gives the same bytes (tested).*
 
-`cargo run --release -p m7-scene --example top_show -- WORLD_DIR LAT,LON OUT.jpg [full]`
-draws one tile as a JPEG to look at (or a baked `.m7p`).
+A chunk stores its ground, trees and masonry as records of what to draw (meshfile
+version 2); the bake draws them into triangles with the game's own functions
+(`world_bake::expand`) before picturing them, and stops on a record it does not know.
+From the Busa's version 2 objects the pictures come out the same sizes as from version 1.
+
+`cargo run --release -p m7-scene --example top_show -- FILE.m7p OUT.jpg` writes a baked
+picture as a JPEG to look at.
 
 ## 12. The shot of a jump
 

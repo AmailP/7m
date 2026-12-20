@@ -9,7 +9,8 @@
 //! a cell's patch takes the picture with plain 0 to 1 coordinates. Pixels where nothing
 //! is drawn are see-through.
 //!
-//! Drawing ([`Canvas`]): every triangle is put on the cell's (s, t) through the world
+//! Drawing ([`Canvas`]): every triangle of an object's parts (a chunk's records are drawn
+//! into its parts first, by the game: `m7-app`'s `world_bake::expand`) is put on the cell's (s, t) through the world
 //! frame (`S2Frame::st`, plain arithmetic), and at each sample the highest one wins, as
 //! seen from above. A triangle's colour is its corners', shaded by its slope against a
 //! light from the north-west, 45 degrees up (the map makers' convention; level ground is
@@ -326,7 +327,7 @@ mod tests {
             }
             part.nor.push(quantise_normal(*nor));
         }
-        MeshObject { cell, kind: Kind::ChunkLow, reference, parts: vec![part], kids: Vec::new() }
+        MeshObject { cell, kind: Kind::ChunkLow, reference, parts: vec![part], grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
     }
 
     /// Two triangles over a box of the frame.

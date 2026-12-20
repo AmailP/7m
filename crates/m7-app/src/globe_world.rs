@@ -286,6 +286,8 @@ mod tests {
                 col: vec![[9, 9, 9, 255]; 3],
                 ranges: vec![(0, 1, 77)],
             }],
+            grids: Vec::new(),
+            calls: Vec::new(),
             kids,
         }
         .to_bytes()

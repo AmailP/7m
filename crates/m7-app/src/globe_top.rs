@@ -2,7 +2,8 @@
 //! (`m7_scene::topview`; docs/superpowers/specs/2026-12-19-world-globe-design.md, 11).
 //!
 //! - [`bake`], `7m --bake-top DIR`: every tile in the folder drawn from its own chunks
-//!   (full geometry where the tile lists it, else low) and the lakes of the far object
+//!   (full geometry where the tile lists it, else low; their records drawn by the game's
+//!   own functions, `world_bake::expand`) and the lakes of the far object
 //!   over it; then each mid cell's picture from its tiles', each far cell's from its mids'.
 //!   Written beside the world's objects as `f1/top/<level>/<token>.<checksum>.m7p`, the
 //!   checksum being the one the pictured object is listed by, so a picture is of one bake
@@ -56,7 +57,13 @@ fn tile_picture(
             (s, _) => format!("{}/{}.{s:016x}.full.m7m", c.level, c.token()),
         };
         let bytes = crate::world_store::read_object(root, &rel)?;
-        let o = MeshObject::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
+        let mut o = MeshObject::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
+        // A chunk stores its ground, trees and masonry as records of what to draw: drawn
+        // here as the game draws them when it reads the chunk.
+        let unknown = crate::world_bake::expand(&mut o);
+        if unknown > 0 {
+            return Err(format!("{rel}: {unknown} records this build cannot draw"));
+        }
         canvas.draw(&o, drawn_group);
     }
     if let Some(far) = fars.get(&cell.parent(FAR_LEVEL)) {

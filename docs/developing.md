@@ -156,7 +156,7 @@ colour where they are in the cloud and in another where they are on this machine
   straight above of every tile in it, drawn from its own chunks, and of the mid and far
   cells above them, into `DIR/f1/top/` (the Busa: 46 MB, 5 s). The globe shows them on
   the tiles that are on disk, close in. `cargo run --release -p m7-scene --example
-  top_show -- DIR LAT,LON OUT.jpg` draws one tile as a JPEG to look at.
+  top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
 - What exists is read from the world folder the game drives the world scene from
   (`world_store::folder`: `M7_WORLD`, else `assets/world`, else `world` in the user data
   folder). With the folder `7m --bake-world` writes, the
