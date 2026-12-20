@@ -11,8 +11,9 @@
 //!    round the place, and once every tile within [`ROAD_REACH`] is in memory the car goes
 //!    onto the nearest road in them, in its right-hand lane, facing the road's own way
 //!    ([`lane_point`]); that becomes this run's start in the scene (the restart key comes
-//!    back to it), and the globe closes. With no road in reach the car stays at the place
-//!    itself, on the ground.
+//!    back to it). With no road in reach the car stays at the place itself, on the
+//!    ground. The globe then comes down to the car in one camera move and closes
+//!    (`globe_shot`).
 //!
 //! The lane is found in the tiles in memory: each tile's surface knows the road pieces in
 //! its cell and 128 m round it (`m7_scene::world::MARGIN`).
@@ -37,6 +38,9 @@ pub const GIVE_UP: f64 = 30.0;
 #[derive(Resource, Default)]
 pub struct Jump {
     pending: Option<([f64; 2], f64)>,
+    /// Where the car of the last jump was put (latitude, longitude [deg]), until the
+    /// jump's shot has come down to it (`globe::shot`).
+    pub landed: Option<[f64; 2]>,
 }
 
 impl Jump {
@@ -173,6 +177,7 @@ pub fn ask(
 ) -> Result<(), String> {
     let p = start(sim, latlon)?;
     jump.pending = Some((p, now));
+    jump.landed = None;
     info!(
         "globe: jump to N {:.5} E {:.5}, the world frame's ({:.0}, {:.0})",
         latlon[0], latlon[1], p[0], p[1]
@@ -246,13 +251,14 @@ pub fn land(
                 "the ground at that place could not be read: the car is back at the area's start";
             warn!("globe: {m}");
             globe.said = Some(m.into());
+            globe.shot = None;
             sim.start_at = None;
             sim.reset_to_start();
         }
         return;
     }
     jump.pending = None;
-    match landing(&w, p) {
+    let at = match landing(&w, p) {
         Some((q, yaw, level, far)) => {
             // The start for this run (the restart key), then the car on the road's own
             // level (a deck, a tunnel's floor).
@@ -265,6 +271,7 @@ pub fn land(
                 now - since,
                 w.terrain.loaded().len()
             );
+            q
         }
         None => {
             let _ = sim.set_start(&at_words(p, 0.0));
@@ -272,11 +279,12 @@ pub fn land(
                 "globe: no road within {ROAD_REACH:.0} m of the place: the car is on the ground there, {:.1} s after the jump",
                 now - since
             );
+            p
         }
-    }
-    globe.open = false;
-    globe.pin = None;
-    globe.said = None;
+    };
+    // The globe stays open: its shot comes down to the car (`globe::shot`), then closes
+    // it. Closed meanwhile (Esc), there is no shot and nothing more to do.
+    jump.landed = Some(s2cell::latlon_of_xyz(w.frame.xyz(at[0], at[1])));
 }
 
 #[cfg(test)]

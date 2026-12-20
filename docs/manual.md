@@ -1066,8 +1066,9 @@ the tiles come from a folder (`M7_WORLD`, else `assets/world`), not yet from the
 If the car reaches ground not read yet, the game stands still until it is there. Not there
 yet: the road and kilometre readout, timed runs, and place names for `--at` (`--at X,Z`
 works). A globe for choosing where to drive is in the making too: `7m --globe` opens it
-over the game (drag to turn, the wheel to zoom, a click on a green tile and Enter to drive
-there, Esc to close).
+over the game (drag to turn, the wheel to zoom, Esc to close). Close in it shows a map of
+the tiles on this computer; click a place on it and press Enter, and the view dives onto
+the place and comes down behind the car on the nearest road.
 
 ## The HUD
 

@@ -25,10 +25,13 @@ use std::path::Path;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub name: String,
-    /// OpenStreetMap's `place` value: city, town, village, suburb, hamlet, ...
+    /// OpenStreetMap's `place` value: city, town, village, suburb, hamlet, ...; or
+    /// `city_limit`, a place named by the route's own entry signs.
     pub kind: String,
     /// Latitude and longitude [deg].
     pub latlon: [f64; 2],
+    /// The area it is in (`Area::name`).
+    pub area: String,
 }
 
 /// A baked area: its name and where its car starts (latitude, longitude) [deg].
@@ -45,6 +48,9 @@ pub struct Listing {
     pub directories: usize,
     /// Every tile listed, with the checksum its mid object names it by.
     pub tiles: BTreeMap<Cell, u64>,
+    /// The mid and far objects read, with the checksums their parents name them by.
+    pub mids: BTreeMap<Cell, u64>,
+    pub fars: BTreeMap<Cell, u64>,
     /// Those whose file is in the folder.
     pub on_disk: BTreeSet<Cell>,
     pub places: Vec<Place>,
@@ -128,13 +134,10 @@ pub fn list(folder: &Path) -> Listing {
             let latlon = |x: f64, z: f64| s2cell::latlon_of_xyz(f.xyz(x, z));
             let same =
                 |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+            let tile = dir.world.tile.as_ref();
+            let name = tile.map(|t| t.area.clone()).unwrap_or_default();
             let area = Area {
-                name: dir
-                    .world
-                    .tile
-                    .as_ref()
-                    .map(|t| t.area.clone())
-                    .unwrap_or_default(),
+                name: name.clone(),
                 start: latlon(dir.start[0], dir.start[1]),
             };
             if !l
@@ -155,6 +158,7 @@ pub fn list(folder: &Path) -> Listing {
                         name: p.name.clone(),
                         kind: p.kind.clone(),
                         latlon: at,
+                        area: name.clone(),
                     });
                 }
             }
@@ -169,6 +173,7 @@ pub fn list(folder: &Path) -> Listing {
                     continue;
                 }
             };
+            l.fars.insert(fc, fs);
             let mids = fc.children(MID_LEVEL - fc.level).zip(mids);
             for (mc, ms) in mids.filter(|x| x.1 != 0) {
                 let rel = format!("{}/{}.{ms:016x}.mid.m7m", mc.level, mc.token());
@@ -179,6 +184,7 @@ pub fn list(folder: &Path) -> Listing {
                         continue;
                     }
                 };
+                l.mids.insert(mc, ms);
                 let tiles = mc.children(TILE_LEVEL - mc.level).zip(tiles);
                 for (tc, ts) in tiles.filter(|x| x.1 != 0) {
                     l.tiles.insert(tc, ts);
@@ -399,6 +405,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(l.directories, 1);
         assert_eq!(l.tiles, tiles.into_iter().collect());
+        assert_eq!(l.mids, [(mid, mid_sum)].into_iter().collect());
+        assert_eq!(l.fars, [(far, far_sum)].into_iter().collect());
+        assert!(l.places.iter().all(|p| p.area == "busa"));
         assert_eq!(l.on_disk, [tile, others[0]].into_iter().collect());
         assert_eq!(l.unread.len(), 1, "{:?}", l.unread);
         assert!(l.unread[0].starts_with(&format!("9/{}.", gone.token())));

@@ -84,6 +84,8 @@ mod alloc_count {
 mod ffb;
 mod globe;
 mod globe_jump;
+mod globe_shot;
+mod globe_top;
 mod globe_world;
 mod ground_look;
 mod help;
@@ -425,6 +427,18 @@ fn run(args: Vec<String>) {
     if let Some(i) = args.iter().position(|a| a == "--check-world") {
         match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
             Ok(c) => println!("{c}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--bake-top") {
+        // The globe's map: pictures of a baked world folder from above (`globe_top`); no
+        // window.
+        match globe_top::run(&args[i + 1]) {
+            Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
                 std::process::exit(1);

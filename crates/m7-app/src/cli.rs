@@ -1056,6 +1056,19 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
     Opt {
+        name: "--bake-top",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Bake the globe's map of a baked world folder: a picture from straight above of\n\
+                every tile in it, and of the cells above them, written into DIR/f1/top/. No window.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--bake-top tiles",
+    },
+    Opt {
         name: "--check-world",
         short: None,
         takes: Takes::Value("DIR"),

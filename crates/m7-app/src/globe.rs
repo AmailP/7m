@@ -21,13 +21,19 @@
 //! Without such a folder the list is a stand-in: the cells the world areas' windows cover
 //! (`cloud_stand_in`).
 //!
-//! A click chooses a place (a pin); Enter drives there: the world scene becomes the
+//! Close in, the tiles on this disk show the map: pictures of the world from straight
+//! above, baked from its own objects (`globe_top`, `m7_scene::topview`).
+//!
+//! A click chooses a place (a pin); Enter drives there, in one camera move from the globe
+//! down to the back of the car (`shot`, `globe_shot`): the world scene becomes the
 //! scene and the car goes onto the nearest road (`globe_jump`). Only where the tile is on
 //! this disk: the download is not built.
 //!
 //! For now it opens with `--globe` only.
 
 use crate::camera::HudCamera;
+use crate::globe_shot::{DIVE_RATE, DIVE_TO, SLIDE_RATE};
+use crate::globe_top::Tops;
 use crate::globe_world::{Area, Place};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -340,9 +346,10 @@ pub struct GlobeWorld {
 /// What exists, from a world folder. With a directory in it: what its directories reach
 /// (`globe_world::list`): every tile listed is in the cloud's colour, those whose files
 /// are there in the disk's. Without one: the stand-in, and the tiles' files by their names.
-pub fn load_world(folder: &std::path::Path) -> (GlobeTiles, GlobeWorld, String) {
+pub fn load_world(folder: &std::path::Path) -> (GlobeTiles, GlobeWorld, Tops, String) {
     let l = crate::globe_world::list(folder);
     if l.directories > 0 {
+        let tops = Tops::new(folder, &l);
         let said = format!(
             "{}: {} directories, {} tiles listed, {} of them there, {} places, {} areas{}",
             folder.display(),
@@ -361,10 +368,10 @@ pub fn load_world(folder: &std::path::Path) -> (GlobeTiles, GlobeWorld, String) 
             disk: l.on_disk,
         };
         let world = GlobeWorld {
-            places: l.places,
+            places: important(l.places, NAMED),
             areas: l.areas,
         };
-        return (tiles, world, said);
+        return (tiles, world, tops, said);
     }
     let disk = tiles_in_folder(folder);
     let mut cloud = cloud_stand_in();
@@ -376,7 +383,76 @@ pub fn load_world(folder: &std::path::Path) -> (GlobeTiles, GlobeWorld, String) 
         cloud.len(),
         disk.len()
     );
-    (GlobeTiles { cloud, disk }, GlobeWorld::default(), said)
+    (
+        GlobeTiles { cloud, disk },
+        GlobeWorld::default(),
+        Tops::default(),
+        said,
+    )
+}
+
+/// The places named on the globe at most, of each area.
+pub const NAMED: usize = 5;
+
+/// The places the globe names: of each area the `n` most important. By kind (cities,
+/// towns, the places the route's own entry signs name, villages, the rest) and, within a
+/// kind, in the bake's order (along the route).
+pub fn important(places: Vec<Place>, n: usize) -> Vec<Place> {
+    let mut areas: Vec<(String, Vec<Place>)> = Vec::new();
+    for p in places {
+        match areas.iter_mut().find(|a| a.0 == p.area) {
+            Some(a) => a.1.push(p),
+            None => areas.push((p.area.clone(), vec![p])),
+        }
+    }
+    let mut out = Vec::new();
+    for (_, mut of_area) in areas {
+        // (a stable sort: the bake's order within a kind)
+        of_area.sort_by_key(|p| place_rank(&p.kind));
+        of_area.truncate(n);
+        out.extend(of_area);
+    }
+    out
+}
+
+/// The camera move of a jump (`globe_shot`): while one runs, the globe's camera is its,
+/// not the player's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shot {
+    /// The globe's camera dives onto the place; `still`: seconds its height has been at
+    /// the dive's end, waiting for the car's place or for the ground to be drawn.
+    Dive { still: f64 },
+    /// The game's camera comes down from above the car to where the player's camera is,
+    /// the globe fading out over it; `t`: seconds so far, `rate0`: the rate the dive
+    /// arrived with (0 after a wait).
+    Descent { t: f64, rate0: f64 },
+}
+
+/// The dive waits this long at most for the ground to be drawn, then goes on [s].
+const DRAW_WAIT: f64 = 6.0;
+
+/// One step of the dive: the height shrinks (or grows) towards the dive's end at its
+/// rate, and the camera slides towards over `target` (latitude, longitude).
+fn dive_step(v: View, target: [f64; 2], dt: f64) -> View {
+    let a = 1.0 - (-SLIDE_RATE * dt).exp();
+    let dlon = (target[1] - v.lon + 180.0).rem_euclid(360.0) - 180.0;
+    let k = (DIVE_RATE * dt).exp();
+    View {
+        lat: v.lat + (target[0] - v.lat) * a,
+        lon: (v.lon + dlon * a + 180.0).rem_euclid(360.0) - 180.0,
+        height: if v.height > DIVE_TO {
+            (v.height / k).max(DIVE_TO)
+        } else {
+            (v.height * k).min(DIVE_TO)
+        },
+    }
+}
+
+/// `M7_GLOBE_HOLD=S`: the descent stops S seconds in and stays (pictures of a moment of
+/// the shot: with `--globe LAT,LON,KM,jump --screenshot`).
+fn descent_hold() -> Option<f64> {
+    static HOLD: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *HOLD.get_or_init(|| std::env::var("M7_GLOBE_HOLD").ok()?.parse().ok())
 }
 
 /// The globe: whether it is open and where its camera is.
@@ -396,6 +472,8 @@ pub struct Globe {
     pub said: Option<String>,
     /// `--globe ...,jump`: the place under the camera is to be driven to at once.
     jump_at_start: bool,
+    /// The camera move of the jump under way.
+    pub shot: Option<Shot>,
 }
 
 pub struct GlobePlugin {
@@ -407,10 +485,11 @@ pub struct GlobePlugin {
 
 impl Plugin for GlobePlugin {
     fn build(&self, app: &mut App) {
-        let (tiles, world, said) = load_world(&world_folder());
+        let (tiles, world, tops, said) = load_world(&world_folder());
         info!("globe: {said}");
         app.insert_resource(tiles)
             .insert_resource(world)
+            .insert_resource(tops)
             .insert_resource(Globe {
                 open: self.open.is_some(),
                 view: self.open.unwrap_or(View::START).clamped(),
@@ -420,6 +499,7 @@ impl Plugin for GlobePlugin {
                 pin: None,
                 said: None,
                 jump_at_start: self.jump,
+                shot: None,
             })
             .init_resource::<crate::globe_jump::Jump>()
             .add_systems(Startup, setup)
@@ -433,6 +513,7 @@ impl Plugin for GlobePlugin {
                     fit_image,
                     control,
                     drive_there,
+                    shot,
                     place_camera,
                     overlay,
                     labels,
@@ -448,6 +529,14 @@ impl Plugin for GlobePlugin {
                 crate::globe_jump::land
                     .after(crate::Stage::Input)
                     .before(crate::Stage::Physics),
+            )
+            // The shot's last part on the game's camera: over what the game's own camera
+            // system has just put there, and after the shot's clock.
+            .add_systems(
+                Update,
+                crate::globe_shot::fly
+                    .after(crate::Stage::Camera)
+                    .after(shot),
             );
     }
 }
@@ -457,6 +546,10 @@ struct GlobeCamera;
 /// The node that shows the globe's image over the whole view.
 #[derive(Component)]
 struct GlobeRoot;
+/// Everything over the globe's picture (names, marks, the two plates): hidden while the
+/// globe fades into the game's view.
+#[derive(Component)]
+struct Chrome;
 #[derive(Component)]
 struct Readout;
 /// A place's name on the globe (one of a fixed number, used again as the view moves): the
@@ -483,6 +576,8 @@ const MARKS: usize = 8;
 const LABEL_SIZE: f32 = 13.0;
 const LABEL_LETTER: f64 = 0.6 * LABEL_SIZE as f64;
 const LABEL_HIGH: f64 = 18.0;
+/// The room left and right of a name on its plate [points].
+const LABEL_PAD: f32 = 4.0;
 /// The ring's width [points].
 const MARK: f32 = 16.0;
 /// The height the camera goes to over an area's start (Home) [km]: the Busa's tiles
@@ -623,131 +718,143 @@ fn setup(
             // (over the 3D view and the HUD)
             GlobalZIndex(1000),
         ))
-        .with_children(|p| {
-            // The areas' rings and the places' names (under the plates).
-            let ink = Color::srgb(INK[0], INK[1], INK[2]);
-            for i in 0..MARKS {
-                p.spawn((
-                    AreaMark(i),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        display: Display::None,
-                        width: Val::Px(MARK),
-                        height: Val::Px(MARK),
-                        border: UiRect::all(Val::Px(2.0)),
-                        border_radius: BorderRadius::MAX,
-                        ..default()
-                    },
-                    BorderColor::all(ink),
-                ));
-            }
-            p.spawn((
-                PinMark,
+        .with_children(|root| {
+            root.spawn((
+                Chrome,
                 Node {
                     position_type: PositionType::Absolute,
-                    display: Display::None,
-                    width: Val::Px(PIN),
-                    height: Val::Px(PIN),
-                    border: UiRect::all(Val::Px(3.0)),
-                    border_radius: BorderRadius::MAX,
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
                     ..default()
                 },
-                BorderColor::all(Color::srgb(PIN_INK[0], PIN_INK[1], PIN_INK[2])),
-                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
-            ));
-            for i in 0..LABELS {
-                p.spawn((
-                    PlaceLabel(i),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        display: Display::None,
-                        height: Val::Px(LABEL_HIGH as f32),
-                        column_gap: Val::Px(5.0),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ))
-                .with_children(|l| {
-                    l.spawn((
+            ))
+            .with_children(|p| {
+                // The areas' rings and the places' names (under the plates).
+                let ink = Color::srgb(INK[0], INK[1], INK[2]);
+                for i in 0..MARKS {
+                    p.spawn((
+                        AreaMark(i),
                         Node {
-                            width: Val::Px(5.0),
-                            height: Val::Px(5.0),
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            width: Val::Px(MARK),
+                            height: Val::Px(MARK),
+                            border: UiRect::all(Val::Px(2.0)),
                             border_radius: BorderRadius::MAX,
                             ..default()
                         },
-                        BackgroundColor(ink),
-                    ));
-                    l.spawn((
-                        PlaceName(i),
-                        Text::new(""),
-                        TextFont {
-                            font_size: LABEL_SIZE.into(),
-                            ..default()
-                        },
-                        TextColor(ink),
-                        // (a light edge, so a name reads over a grid line or a lit tile)
-                        TextShadow {
-                            offset: Vec2::splat(1.0),
-                            color: Color::srgba(LAND[0], LAND[1], LAND[2], 0.9),
-                        },
-                    ));
-                });
-            }
-            // Both lines of text on a dark plate: the land under them is light.
-            let plate = |node: Node| {
-                (
-                    Node {
-                        position_type: PositionType::Absolute,
-                        padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
-                        column_gap: Val::Px(8.0),
-                        align_items: AlignItems::Center,
-                        border_radius: BorderRadius::all(Val::Px(6.0)),
-                        ..node
-                    },
-                    BackgroundColor(Color::srgba(SPACE[0], SPACE[1], SPACE[2], 0.82)),
-                )
-            };
-            let words = |s: &str| {
-                (
-                    Text::new(s),
-                    TextFont {
-                        font_size: 14.0.into(),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.86, 0.89, 0.93)),
-                )
-            };
-            p.spawn(plate(Node {
-                left: Val::Px(14.0),
-                bottom: Val::Px(12.0),
-                ..default()
-            }))
-            .with_children(|l| {
-                l.spawn((Readout, words("")));
-            });
-            p.spawn(plate(Node {
-                left: Val::Px(14.0),
-                top: Val::Px(12.0),
-                ..default()
-            }))
-            .with_children(|l| {
-                for (c, name) in [(CLOUD, "in the cloud"), (DISK, "on this disk")] {
-                    l.spawn((
-                        Node {
-                            width: Val::Px(13.0),
-                            height: Val::Px(13.0),
-                            ..default()
-                        },
-                        BackgroundColor(over_land(c)),
-                    ));
-                    l.spawn((
-                        words(name),
-                        Node {
-                            margin: UiRect::right(Val::Px(10.0)),
-                            ..default()
-                        },
+                        // (white with a dark line round it: seen on the land and on the map)
+                        BorderColor::all(Color::WHITE),
+                        Outline::new(Val::Px(1.0), Val::ZERO, ink),
                     ));
                 }
+                p.spawn((
+                    PinMark,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        width: Val::Px(PIN),
+                        height: Val::Px(PIN),
+                        border: UiRect::all(Val::Px(3.0)),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BorderColor::all(Color::srgb(PIN_INK[0], PIN_INK[1], PIN_INK[2])),
+                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
+                ));
+                for i in 0..LABELS {
+                    p.spawn((
+                        PlaceLabel(i),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            height: Val::Px(LABEL_HIGH as f32),
+                            column_gap: Val::Px(5.0),
+                            align_items: AlignItems::Center,
+                            padding: UiRect::horizontal(Val::Px(LABEL_PAD)),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        // (a light plate: a name reads over the pale land and the map alike)
+                        BackgroundColor(Color::srgba(LAND[0], LAND[1], LAND[2], 0.82)),
+                    ))
+                    .with_children(|l| {
+                        l.spawn((
+                            Node {
+                                width: Val::Px(5.0),
+                                height: Val::Px(5.0),
+                                border_radius: BorderRadius::MAX,
+                                ..default()
+                            },
+                            BackgroundColor(ink),
+                        ));
+                        l.spawn((
+                            PlaceName(i),
+                            Text::new(""),
+                            TextFont {
+                                font_size: LABEL_SIZE.into(),
+                                ..default()
+                            },
+                            TextColor(ink),
+                        ));
+                    });
+                }
+                // Both lines of text on a dark plate: the land under them is light.
+                let plate = |node: Node| {
+                    (
+                        Node {
+                            position_type: PositionType::Absolute,
+                            padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+                            column_gap: Val::Px(8.0),
+                            align_items: AlignItems::Center,
+                            border_radius: BorderRadius::all(Val::Px(6.0)),
+                            ..node
+                        },
+                        BackgroundColor(Color::srgba(SPACE[0], SPACE[1], SPACE[2], 0.82)),
+                    )
+                };
+                let words = |s: &str| {
+                    (
+                        Text::new(s),
+                        TextFont {
+                            font_size: 14.0.into(),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.86, 0.89, 0.93)),
+                    )
+                };
+                p.spawn(plate(Node {
+                    left: Val::Px(14.0),
+                    bottom: Val::Px(12.0),
+                    ..default()
+                }))
+                .with_children(|l| {
+                    l.spawn((Readout, words("")));
+                });
+                p.spawn(plate(Node {
+                    left: Val::Px(14.0),
+                    top: Val::Px(12.0),
+                    ..default()
+                }))
+                .with_children(|l| {
+                    for (c, name) in [(CLOUD, "in the cloud"), (DISK, "on this disk")] {
+                        l.spawn((
+                            Node {
+                                width: Val::Px(13.0),
+                                height: Val::Px(13.0),
+                                ..default()
+                            },
+                            BackgroundColor(over_land(c)),
+                        ));
+                        l.spawn((
+                            words(name),
+                            Node {
+                                margin: UiRect::right(Val::Px(10.0)),
+                                ..default()
+                            },
+                        ));
+                    }
+                });
             });
         });
 
@@ -819,10 +926,12 @@ fn apply_open(
     mut flags: ResMut<crate::UiFlags>,
     mut cams: Query<&mut Camera, With<GlobeCamera>>,
     mut panels: Query<&mut Camera, (With<bevy_egui::PrimaryEguiContext>, Without<GlobeCamera>)>,
-    mut root: Query<&mut Node, With<GlobeRoot>>,
+    mut root: Query<(&mut Node, &mut ImageNode), With<GlobeRoot>>,
+    mut chrome: Query<&mut Visibility, With<Chrome>>,
 ) {
     if globe.open && keys.just_pressed(KeyCode::Escape) {
         globe.open = false;
+        globe.shot = None;
     }
     if globe.applied == Some(globe.open) {
         return;
@@ -842,8 +951,13 @@ fn apply_open(
     for mut c in &mut panels {
         c.is_active = !open;
     }
-    for mut n in &mut root {
+    for (mut n, mut image) in &mut root {
         n.display = if open { Display::Flex } else { Display::None };
+        // (as it was before a shot faded it)
+        image.color = Color::WHITE;
+    }
+    for mut v in &mut chrome {
+        *v = Visibility::Inherited;
     }
     globe.applied = Some(open);
 }
@@ -903,7 +1017,8 @@ fn control(
     mut next_area: Local<usize>,
     mut dragged: Local<Option<f32>>,
 ) {
-    if !globe.open || offscreen.is_some() {
+    // (during a jump's shot the camera is the shot's)
+    if !globe.open || offscreen.is_some() || globe.shot.is_some() {
         return;
     }
     let Some(size) = view_points(&hud) else {
@@ -1005,12 +1120,101 @@ fn drive_there(
             crate::globe_jump::ask(&mut sim.0, &mut jump, latlon, time.elapsed_secs_f64())
         });
     match done {
-        // (the globe stays open, and the game still, until the car is on its road:
-        // `globe_jump::land`)
-        Ok(()) => globe.said = Some("reading the ground there...".into()),
+        // (the globe stays open, and the game still, until the shot has come down to the
+        // car: `shot`)
+        Ok(()) => {
+            globe.said = Some("reading the ground there...".into());
+            globe.shot = Some(Shot::Dive { still: 0.0 });
+        }
         Err(e) => {
             warn!("globe: {e}");
             globe.said = Some(e);
+        }
+    }
+}
+
+/// The clock of a jump's shot, and the globe's side of it (`globe_shot` has the words):
+/// the dive on the globe's camera; then, while the game's camera comes down
+/// (`globe_shot::fly`), the globe's camera with it and its picture fading; at the end the
+/// globe closes and the game goes on.
+#[allow(clippy::too_many_arguments)]
+fn shot(
+    mut globe: ResMut<Globe>,
+    mut jump: ResMut<crate::globe_jump::Jump>,
+    mut sim: ResMut<crate::SimRes>,
+    time: Res<Time<Real>>,
+    offscreen: Option<Res<crate::camera::OffscreenTarget>>,
+    mut image: Query<&mut ImageNode, With<GlobeRoot>>,
+    mut chrome: Query<&mut Visibility, With<Chrome>>,
+) {
+    let Some(now) = globe.shot else {
+        return;
+    };
+    if !globe.open {
+        globe.shot = None;
+        return;
+    }
+    // (a screenshot run steps evenly, whatever the machine is doing)
+    let dt = match offscreen {
+        Some(_) => 1.0 / 60.0,
+        None => time.delta_secs_f64().min(0.05),
+    };
+    match now {
+        Shot::Dive { still } => {
+            // Over the car's place once it is known, over the place chosen until then.
+            let Some(target) = jump.landed.or(globe.pin.map(s2cell::latlon_of_xyz)) else {
+                globe.shot = None;
+                return;
+            };
+            if !jump.pending() && jump.landed.is_none() {
+                // (the jump was given up: `globe_jump::land` has said why)
+                globe.shot = None;
+                return;
+            }
+            let mut v = dive_step(globe.view, target, dt);
+            let to = s2cell::xyz_of_latlon(target[0], target[1]);
+            let there = v.height == DIVE_TO && g::angle(v.middle(), to) * R * 1000.0 < 2.0;
+            // The game holds still, so nobody else asks the store for the car's ground.
+            if let (Some(_), Some(w)) = (jump.landed, sim.0.world.clone()) {
+                let p = sim.0.car.cg_position();
+                w.pump([p.x, p.z], &mut sim.0.layout);
+            }
+            let drawn =
+                jump.landed.is_some() && (crate::world_view::settled() || still > DRAW_WAIT);
+            if there && drawn {
+                v.lat = target[0];
+                v.lon = target[1];
+                globe.view = v;
+                // (arriving in motion, the descent goes on at the dive's rate)
+                let rate0 = if still < 0.05 { DIVE_RATE } else { 0.0 };
+                globe.shot = Some(Shot::Descent { t: 0.0, rate0 });
+                for mut vis in &mut chrome {
+                    *vis = Visibility::Hidden;
+                }
+            } else {
+                let still = if v.height == DIVE_TO { still + dt } else { 0.0 };
+                globe.view = v;
+                globe.shot = Some(Shot::Dive { still });
+            }
+        }
+        Shot::Descent { t, rate0 } => {
+            let t = (t + dt).min(descent_hold().unwrap_or(f64::INFINITY));
+            if t >= crate::globe_shot::DESCENT {
+                globe.shot = None;
+                globe.open = false;
+                globe.pin = None;
+                globe.said = None;
+                jump.landed = None;
+                return;
+            }
+            globe.shot = Some(Shot::Descent { t, rate0 });
+            // The globe's camera comes down with the game's while its picture fades (the
+            // game's ends some metres from the car: any figure does for these first
+            // moments).
+            globe.view.height = crate::globe_shot::distance(t, rate0, 7.0) / 1000.0;
+            for mut i in &mut image {
+                i.color = Color::WHITE.with_alpha(crate::globe_shot::globe_alpha(t));
+            }
         }
     }
 }
@@ -1059,6 +1263,47 @@ fn levels_for(view: View, h: f64) -> ([f32; 4], u8) {
 
 /// The lit cells of a level over a cap: each with how much of it is in the cloud's
 /// colour and how much on disk's (the share of its tiles that are on disk).
+/// Whether a cell is in or near a cap of the sphere (its middle within the cap's reach
+/// and a cell and a half).
+fn near_cap(c: Cell, middle: [f64; 3], cap: f64) -> bool {
+    let k = c.corners_xyz();
+    let mid = unit([0, 1, 2].map(|i| k[0][i] + k[1][i] + k[2][i] + k[3][i]));
+    g::angle(mid, middle) <= cap + 1.5 * cell_km(c.level) / R
+}
+
+/// A cell's patch for its picture: the patch's corners take the picture's 0 to 1.
+fn picture_mesh(c: Cell) -> Mesh {
+    const N: usize = 4;
+    let (pts, tris) = g::st_patch(c.face, c.st_bounds(), N);
+    let uv: Vec<[f32; 2]> = (0..=N)
+        .flat_map(|j| (0..=N).map(move |i| [i as f32 / N as f32, j as f32 / N as f32]))
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        pts.iter().map(|&d| vertex(d, R)).collect::<Vec<_>>(),
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_NORMAL,
+        pts.iter().map(|&d| vertex(d, 1.0)).collect::<Vec<_>>(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+    .with_inserted_indices(Indices::U32(tris))
+}
+
+/// With a picture under it, a cell on this disk keeps its colour as an edge of this width
+/// only [points]: the picture says the rest.
+const PICTURED_EDGE: f64 = 1.5;
+
+/// The share of a cell's area inside that edge, for a cell `wide` points across (never
+/// under a half).
+fn inside_edge(wide: f64) -> f64 {
+    (1.0 - 2.0 * PICTURED_EDGE / wide.max(1.0)).max(0.7).powi(2)
+}
+
 fn lit_cells(tiles: &GlobeTiles, level: u8, middle: [f64; 3], cap: f64) -> Vec<(Cell, f32)> {
     let mut all: std::collections::BTreeMap<Cell, (u32, u32)> = Default::default();
     for c in &tiles.cloud {
@@ -1067,13 +1312,8 @@ fn lit_cells(tiles: &GlobeTiles, level: u8, middle: [f64; 3], cap: f64) -> Vec<(
     for c in &tiles.disk {
         all.entry(c.parent(level)).or_default().1 += 1;
     }
-    let reach = cap + 1.5 * cell_km(level) / R;
     all.into_iter()
-        .filter(|(c, _)| {
-            let k = c.corners_xyz();
-            let mid = unit([0, 1, 2].map(|i| k[0][i] + k[1][i] + k[2][i] + k[3][i]));
-            g::angle(mid, middle) <= reach
-        })
+        .filter(|(c, _)| near_cap(*c, middle, cap))
         .map(|(c, (n, d))| (c, d as f32 / n.max(1) as f32))
         .collect()
 }
@@ -1088,6 +1328,9 @@ fn overlay(
     hud: Query<&Camera, With<HudCamera>>,
     old: Query<Entity, With<Overlay>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut tops: ResMut<Tops>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     if !globe.open {
         return;
@@ -1108,16 +1351,68 @@ fn overlay(
     let (middle, cap) = (v.middle(), v.cap(w, h));
     let (strength, cell_level) = levels_for(v, h);
 
+    // The map: the pictures of the cells on this disk, of the level that suits the zoom
+    // (a few read each frame until all in view are in memory).
+    tops.begin();
+    let picture_level = crate::globe_top::level_for(|l| cell_km(l) / v.km_per_point(h));
+    if let Some(level) = picture_level {
+        let mut reads = crate::globe_top::READS_A_FRAME;
+        let cells: BTreeSet<Cell> = tiles.disk.iter().map(|c| c.parent(level)).collect();
+        for c in cells.into_iter().filter(|c| near_cap(*c, middle, cap)) {
+            let shown = tops.get(
+                c,
+                &mut reads,
+                &mut images,
+                &mut meshes,
+                &mut materials,
+                picture_mesh,
+                |image| StandardMaterial {
+                    base_color_texture: Some(image),
+                    ..layer(Color::WHITE, -3.5)
+                },
+            );
+            match shown {
+                Ok(Some(s)) => {
+                    commands.spawn((
+                        Overlay,
+                        Mesh3d(s.mesh.clone()),
+                        MeshMaterial3d(s.material.clone()),
+                        Transform::default(),
+                        RenderLayers::layer(LAYER),
+                        bevy::light::NotShadowCaster,
+                        bevy::light::NotShadowReceiver,
+                    ));
+                }
+                Ok(None) => {}
+                // (more to read: this again next frame)
+                Err(()) => globe.drawn = None,
+            }
+        }
+    }
+
     // The lit cells. A tile is in the cloud's colour or the disk's. A coarser cell holding
     // tiles of both is the cloud's colour with a square of the disk's in its middle, as
-    // much of the cell's area as the share of its tiles that are on disk.
+    // much of the cell's area as the share of its tiles that are on disk. Over a picture
+    // the disk's colour is an edge round the cell only: the picture says the rest.
     let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (cloud, disk) = (linear(CLOUD), linear(DISK));
     for (c, on_disk) in lit_cells(&tiles, cell_level, middle, cap) {
         // (a piece of a cell no longer than a degree, as the lines')
         let n = (cell_km(c.level) / R).to_degrees().ceil().max(1.0) as usize;
-        let (square, frame) = g::cell_inset(c, n, on_disk as f64);
-        for (parts, colour) in [(frame, cloud), (square, disk)] {
+        let pictured = picture_level.is_some_and(|l| c.level >= l && tops.has(c.parent(l)));
+        let (square, frame) = match (pictured, on_disk >= 1.0) {
+            (true, true) => (Vec::new(), Vec::new()),
+            (true, false) => (Vec::new(), g::cell_inset(c, n, on_disk as f64).1),
+            (false, _) => g::cell_inset(c, n, on_disk as f64),
+        };
+        let edge = match (pictured, on_disk >= 1.0) {
+            (true, true) => {
+                let wide = cell_km(c.level) / v.km_per_point(h);
+                g::cell_inset(c, n, inside_edge(wide)).1
+            }
+            _ => Vec::new(),
+        };
+        for (parts, colour) in [(frame, cloud), (square, disk), (edge, disk)] {
             for (p, t) in parts {
                 let base = pos.len() as u32;
                 pos.extend(p.iter().map(|&d| vertex(d, R)));
@@ -1180,20 +1475,22 @@ fn overlay(
     }
 }
 
-/// How soon a kind of place is named: 0 the first (cities), 3 the last.
+/// How important a kind of place is: 0 the most (cities), then towns, the places the
+/// route's own entry signs name (`city_limit`), villages, the rest.
 fn place_rank(kind: &str) -> usize {
     match kind {
         "city" => 0,
         "town" => 1,
-        "village" => 2,
-        _ => 3,
+        "city_limit" => 2,
+        "village" => 3,
+        _ => 4,
     }
 }
 
 /// A rank's places are named when a point of the screen covers less than this [km]
-/// (a choice: cities from 3,700 km up at the usual size, towns from 430, villages from
-/// 75, the rest from 25).
-const NAMED_UNDER: [f64; 4] = [3.0, 0.35, 0.06, 0.02];
+/// (a choice: cities from 3,700 km up at the usual size, towns from 430, the signed
+/// places and villages from 60, the rest from 25).
+const NAMED_UNDER: [f64; 5] = [3.0, 0.35, 0.05, 0.05, 0.02];
 
 /// The gap between a name's dot and its text [points].
 const LABEL_GAP: f64 = 5.0;
@@ -1232,10 +1529,10 @@ fn labels_for(
         // The dot (5 points), the gap, the name; a few points of air round it.
         let rect = |gap: f64| {
             [
-                x - 6.0,
-                x + 2.5 + gap + text + 4.0,
-                y - LABEL_HIGH / 2.0,
-                y + LABEL_HIGH / 2.0,
+                x - 2.5 - LABEL_PAD as f64 - 2.0,
+                x + 2.5 + gap + text + LABEL_PAD as f64 + 2.0,
+                y - LABEL_HIGH / 2.0 - 1.0,
+                y + LABEL_HIGH / 2.0 + 1.0,
             ]
         };
         let mut gap = LABEL_GAP;
@@ -1312,7 +1609,7 @@ fn labels(
                 node.display = Display::Flex;
                 node.column_gap = Val::Px(gap as f32);
                 // (the dot, 5 points wide, on the place)
-                node.left = Val::Px(x as f32 - 2.5);
+                node.left = Val::Px(x as f32 - 2.5 - LABEL_PAD);
                 node.top = Val::Px((y - LABEL_HIGH / 2.0) as f32);
             }
             None => node.display = Display::None,
@@ -1576,6 +1873,7 @@ mod tests {
             name: name.into(),
             kind: kind.into(),
             latlon: [lat, lon],
+            area: "busa".into(),
         };
         let places = vec![
             place("Hamlet", "hamlet", 45.895, 10.80),
@@ -1627,6 +1925,109 @@ mod tests {
     }
 
     #[test]
+    fn an_area_names_its_five_most_important_places() {
+        let place = |name: &str, kind: &str, area: &str| Place {
+            name: name.into(),
+            kind: kind.into(),
+            latlon: [45.9, 10.8],
+            area: area.into(),
+        };
+        // The Busa's kinds, in the bake's order: two towns among hamlets and villages,
+        // three places with entry signs; and another area with two places.
+        let places = vec![
+            place("Torbole", "city_limit", "busa"),
+            place("Alboletta", "hamlet", "busa"),
+            place("Riva del Garda", "town", "busa"),
+            place("Varone", "village", "busa"),
+            place("S. Giorgio", "city_limit", "busa"),
+            place("Nago", "city_limit", "busa"),
+            place("Arco", "town", "busa"),
+            place("Bolognano", "village", "busa"),
+            place("Castel di Tusa", "village", "tusa"),
+            place("Milianni", "hamlet", "tusa"),
+        ];
+        let names: Vec<String> = important(places, NAMED)
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Riva del Garda",
+                "Arco",
+                "Torbole",
+                "S. Giorgio",
+                "Nago",
+                "Castel di Tusa",
+                "Milianni"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_dive_comes_down_at_its_rate_and_slides_over_its_target() {
+        // From 14 km over Riva to the dive's end over a place 500 m north-east: the height
+        // shrinks 9 times a second until it is there, never past it; the camera is within
+        // 2 m of the target after 2 s.
+        let target = [45.8885, 10.8465];
+        let mut v = View {
+            lat: 45.885,
+            lon: 10.842,
+            height: 14.0,
+        };
+        let (mut t, mut reached): (f64, Option<f64>) = (0.0, None);
+        let off = |v: View| {
+            g::angle(v.middle(), s2cell::xyz_of_latlon(target[0], target[1])) * R * 1000.0
+        };
+        assert!(off(v) > 400.0);
+        while t < 2.0 {
+            let next = dive_step(v, target, 1.0 / 60.0);
+            assert!(next.height <= v.height && next.height >= DIVE_TO);
+            assert!(off(next) <= off(v));
+            if next.height == DIVE_TO && reached.is_none() {
+                reached = Some(t);
+            }
+            v = next;
+            t += 1.0 / 60.0;
+        }
+        // ln(14 / 1.2) / 2.2 = 1.12 s.
+        assert!((reached.unwrap() - 1.12).abs() < 0.03, "{reached:?}");
+        assert!(off(v) < 2.0, "{} m off after 2 s", off(v));
+        // From below the end's height it comes up to it; across the 180th meridian it
+        // slides the short way.
+        let low = dive_step(
+            View {
+                lat: 0.0,
+                lon: 0.0,
+                height: 0.5,
+            },
+            [0.0, 0.0],
+            5.0,
+        );
+        assert_eq!(low.height, DIVE_TO);
+        let over = dive_step(
+            View {
+                lat: 0.0,
+                lon: 179.0,
+                height: 5.0,
+            },
+            [0.0, -179.0],
+            0.1,
+        );
+        assert!(over.lon > 179.0 || over.lon < -179.0, "{}", over.lon);
+    }
+
+    #[test]
+    fn a_pictured_cell_keeps_a_thin_edge() {
+        // 1.5 points each side whatever the zoom: of a tile 108 points wide (14 km up) and
+        // one 380 wide (4 km up); a cell too small for that keeps half its area clear.
+        let edge = |wide: f64| wide * (1.0 - inside_edge(wide).sqrt()) / 2.0;
+        assert!((edge(108.0) - PICTURED_EDGE).abs() < 1e-9);
+        assert!((edge(380.0) - PICTURED_EDGE).abs() < 1e-9);
+        assert!((inside_edge(4.0) - 0.49).abs() < 1e-9);
+    }
+
+    #[test]
     fn only_a_tile_on_disk_is_driven_to() {
         let here = Cell::of_latlon(45.885, 10.842, TILE);
         let there = Cell::of_latlon(45.95, 10.90, TILE);
@@ -1652,7 +2053,7 @@ mod tests {
             b"",
         )
         .unwrap();
-        let (t, w, said) = load_world(&dir);
+        let (t, w, _, said) = load_world(&dir);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!((t.cloud.len(), t.disk.len()), (105, 1));
         assert!(t.cloud.contains(&out) && t.disk.contains(&out));

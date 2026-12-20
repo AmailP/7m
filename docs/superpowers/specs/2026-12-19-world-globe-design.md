@@ -1,9 +1,10 @@
 # The world scene's globe: design
 
 Status: built behind `--globe`: the sphere, the grid, the lit tiles read from a world
-folder, town names, and the jump to a place on this disk. Waiting for the world scene's
-steps 6 and 7: tiles from the cloud. Not built: the way in and the key while driving,
-touch. Nothing is pushed. It extends
+folder, the map (pictures of the tiles from above), an area's five main names, and the
+jump to a place on this disk in one camera move down to the car. Waiting for the world
+scene's steps 6 and 7: tiles from the cloud. Not built: the way in and the key while
+driving, touch. Nothing is pushed. It extends
 `2026-12-19-world-scene-design.md` (the world scene) and changes nothing in it.
 
 Figures marked *(measured)* or *(computed)* were obtained on 19 December 2026 on an Apple
@@ -59,9 +60,11 @@ their lights or sky: every colour is the colour on screen.
 | Tiles on disk: those listed whose files are in the folder | built; the cache's folder is empty until the world scene's step 6 |
 | Tiles in the cloud: those listed whose files are not there | built for a folder; over a network it waits for steps 6 and 7 |
 | Without a world folder | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
-| Town names close in, a ring at each area's start, Home to go there | built |
+| An area's five main names close in, a ring at its start, Home to go there | built |
+| The map: pictures of the tiles on disk from straight above, baked by `7m --bake-top` | built (section 11); the Busa: 110 tiles, 46 MB |
 | Knowing which directories exist worldwide | open: section 8, point 1 |
 | The jump: a click chooses a place, Enter drives there | built (`globe_jump`), for a tile on this disk; tried on the Busa from a folder |
+| The jump's shot: the globe dives onto the place and hands over to the game's camera, which comes down behind the car | built (section 12); seen as stills of six moments, not yet in motion |
 | A jump to a tile in the cloud | waits for the download (step 6): refused, with the reason on screen |
 | The way in (choosing the world scene opens the globe) and the key while driving | not built: the key, the gamepad button and the touch entry are still to be named |
 | Touch: drag and two-finger zoom | not built |
@@ -199,11 +202,20 @@ is learnt from a file's name.
 **A folder without a directory** (what `m7-bake --cut-world` writes, or nothing at all):
 the stand-in of section 3, and the tiles' files by their names as on disk.
 
-**Names.** A place is named when a point of the screen covers less than a figure for its
-kind (a choice): cities under 3 km, towns under 0.35, villages under 0.06, the rest under
-0.02, which at the usual size is from 3,700, 430, 75 and 25 km up. The more important
-kinds first; a name that would lie over another, or not wholly in the view, is left out;
-40 at most. The HUD's font is ASCII: accents are dropped. A ring marks each area's start;
+**Names.** The owner: "we need much less names of places. pick only the most important
+4/5 in busa". Of each area the globe names its five most important places
+(`globe::important`). The bake has no figure for importance (no population), so it goes
+by kind: cities, towns, the places the route's own entry signs name (`city_limit`),
+villages, the rest; within a kind in the bake's order, along the route. For the Busa, of
+its 38 places: **Riva del Garda, Arco** (its two towns), **Torbole, S. Giorgio, Nago**
+(the three with entry signs). *S. Giorgio is there by the rule, not by anyone's choice:
+a village such as Varone or Bolognano could be meant instead; a list written by hand in
+the area's bake would settle it.* A place is named when a point of the screen covers
+less than a figure for its kind (a choice): cities under 3 km, towns under 0.35, the
+others under 0.05 (the rest under 0.02), which at the usual size is from 3,700, 430 and
+60 km up. A name that would lie over another, or not wholly in the view, is left out.
+Each is on a light plate, to be read over the pale land and the dark map alike. The
+HUD's font is ASCII: accents are dropped. A ring marks each area's start;
 a name whose text would cross a ring starts after it. Home puts the camera 14 km over an
 area's start, the next area at each press.
 
@@ -224,7 +236,8 @@ camera.
   The globe stays open, so the game holds still, and says "reading the ground there...".
 - **Second half** (`globe_jump::land`, every frame): the world's store is asked for the
   tiles round the place; when every tile on disk within 1.5 km of it is in memory, the
-  nearest road in them is taken (`lane_point`), the car goes onto it and the globe closes.
+  nearest road in them is taken (`lane_point`) and the car goes onto it. The globe then
+  comes down to the car and closes (section 12).
   The place and heading become this run's start in the scene, so the restart key comes
   back to it. With no road in reach the car stays at the place itself, on the ground.
   After 30 s without the ground the jump is given up and the car is back at the area's
@@ -257,6 +270,16 @@ camera.
    lake close in.
 4. **The colours** of the cloud's and the disk's tiles, the grid's strength, the pin.
 5. **The file's size**, 1.5 MB in every package: accept, or spend the work to halve it.
+6. **The fifth name** (section 6): S. Giorgio by the rule; say which places if others.
+7. **The pictures' place** (section 11): made by a command of their own into `f1/top/`
+   of a world folder. Should the world's bake make them, its parents list them and the
+   bucket carry them (46 MB for the Busa beside its 1.6 GB), so that the globe can show
+   the map of tiles that are not on disk yet?
+8. **Pictures by the game's renderer or by this one** (section 11): the map is drawn by a
+   small renderer of its own, in a fixed midday light. It matches the game's colours and
+   shapes, not its sky, its shadows or the hour.
+9. **The shot's figures** (section 12): 1.2 km where the globe hands over, 3 s down to
+   the car, 0.45 s of fade: say if it should be slower, faster or longer.
 
 ## 9. Not measured, and known rough edges
 
@@ -267,6 +290,20 @@ camera.
   with an atmosphere is drawn, so the 3D view's camera cannot simply be switched off
   while the globe is open. When the globe is the way into the world scene there is no
   scene under it yet; while driving this has to be solved or measured.
+- **The shot has not been watched in motion**: it was rendered as stills of six moments
+  (the hand-over, mid-fade, the fade's end, 1.0, 1.8 and 2.5 s) and its smoothness is the
+  tests' word (the camera never turns more than 3 degrees in a 200th of a second, never
+  moves away from the car, keeps the car within 12 degrees of the picture's middle).
+- **The game's HUD shows during the descent** (dials, the frame rate's line reading 0,
+  a toast): the globe's picture fades and the HUD is under it.
+- **By night the map is a day picture**: the game follows the clock, the pictures are in
+  a fixed light, so after dark the shot fades from a bright map into a dark scene.
+- **The lakes are two blues**: the globe's own light blue, and in the pictures the game's
+  dark blue.
+- **The sea is not in the pictures** (the Busa has none; the bake's sea plane is not
+  baked yet either): a coastal area would show its sea bed.
+- **Pictures are read on the main thread**, four a frame at most (a megabyte each to
+  inflate): not measured as frame time.
 - **Nobody has used it with a mouse**: the pictures are offscreen renders. Drag
   directions, the wheel's pace, the keys and the click follow from the arithmetic and its
   tests, not from use; the jump was made with `--globe ...,jump`, never by a click.
@@ -313,3 +350,95 @@ ring; a folder without a directory gets the stand-in; the stand-in is the Busa's
 of the view is the place under the camera, east is right and north is up, a hundred
 points are a hundred times a point's kilometres; what is shown at each height; lit cells
 share out cloud and disk; tiles on disk are named by their cells.
+`m7-scene` (`topview`), `m7-app` (`globe_top`, `globe_shot`): sections 11 and 12.
+
+## 11. The map: pictures from straight above
+
+The owner: "can you do ortho pictures from above and use them in the map?" Taken to mean
+pictures of our own baked world, not aerial photographs (those would be a download and a
+licence to clear).
+
+**What a picture is** (`m7_scene::topview`). An S2 cell seen from straight above, 512 by
+512 pixels over the cell's own (s, t) square, so a cell's children are its quarters and a
+cell's patch on the globe takes its picture with plain 0 to 1 coordinates. A tile is
+about a kilometre: 2 m a pixel. Where nothing is drawn the picture is see-through and
+the globe's land shows.
+
+**How it is drawn.** By a small renderer of its own, with no window and no graphics card
+(the same bytes on every machine): each triangle of the tile's chunk objects, the
+objects the game itself draws, is put on the cell's (s, t) through the world frame, and
+at each of 2 x 2 samples a pixel the highest one wins. So the picture has the ground's
+colours, the roads and their paint, the roofs, the trees. A triangle's colour is its
+corners', shaded by its slope against a light from the north-west, 45 degrees up, level
+ground staying as the palette has it (the map makers' convention; a choice). Left out:
+lamps, verge tufts and the shallow-water band. The lakes' surfaces come from the far
+object over the tile, with the same highest-wins rule, so the shore is where the ground
+rises out of the water. Full geometry is used where the tile lists it (roof ridges and
+more trees than at `low`).
+
+**The levels.** Tiles are drawn; a mid cell's picture is its tiles' side by side, each
+made a quarter the size; a far cell's is its mids' the same way. The globe shows the
+finest level whose cells are at least 256 points wide on screen (a picture is then
+between half and twice its own size), and the far ones from 64 points: at the usual size
+tile pictures below 5.9 km, mid pictures to 23.6 km, far ones to 377 km. A few are read
+each frame as they come into view and 64 are kept. Over a picture a cell on this disk
+keeps its green as a 1.5 point edge only.
+
+**Where they are.** `7m --bake-top DIR` writes them into `DIR/f1/top/<level>/
+<token>.<checksum>.m7p`, the checksum being the one the pictured tile, mid or far object
+is listed by, so a picture belongs to one bake of its object and older ones are removed.
+The world's own folder check does not look there (`7m --check-world` passes with them).
+The file (`M7TOP`): the cell, the size, the pixels as differences along each row,
+deflated, with the scene format's checksum.
+
+*Measured on the Busa (M5 Max): 110 tile pictures 43.0 MB (0.39 MB each on average),
+12 mid 3.0 MB, 1 far 0.2 MB, all in 4.9 s; one tile has nothing to draw. A tile at full
+geometry: 16 chunks, 1.46 million triangles, 0.56 million of them seen, 0.32 s (at
+`low`: 0.43 million, 0.18 s). The same bake twice gives the same bytes (tested).*
+
+`cargo run --release -p m7-scene --example top_show -- WORLD_DIR LAT,LON OUT.jpg [full]`
+draws one tile as a JPEG to look at (or a baked `.m7p`).
+
+## 12. The shot of a jump
+
+The owner: "when click enter can you zoom into the map and do an effect like you slide
+into the car? like a single camera shot from top to the back of the car".
+
+Two cameras make one move (`globe::shot`, `globe_shot`). The game holds still
+throughout.
+
+1. **The dive**, on the globe's camera. Its height shrinks by the same factor every
+   second (9 times: from 14 km to the end in 1.1 s, from the whole earth in 4.4 s) down
+   to 1.2 km, while it slides over the place chosen and then, once the car has its road,
+   over the car. It waits at 1.2 km only if the car is not placed yet or the ground
+   round it is not drawn (the world view's own "nothing is waiting"), 6 s at most.
+2. **The hand-over.** At 1.2 km the game's camera is put straight above the car, north
+   up, with the globe's field of view (40 degrees): the two cameras then see the same
+   ground at the same size, the map's picture on the scene it was drawn from. The
+   globe's picture fades out over 0.45 s while both come on down together. 1.2 km is
+   where the chunks drawn round the car (900 m) fill the view.
+3. **The descent**, on the game's camera, 3 s. Its distance from the car shrinks on a
+   curve of its logarithm that starts at the dive's rate (so the zoom neither stops nor
+   jumps at the hand-over; from rest after a wait) and ends at rest. From 0.6 s on it
+   swings from above to where the player's own camera stands (the chase camera behind
+   the car, usually; any camera does), looking at the car, its upright turning from
+   north to that camera's; over the last 1.2 s it is eased onto that camera exactly.
+   The field of view goes from the globe's to the camera's with the swing, and the fog
+   is thinned for the height as the game's top-down camera does.
+
+At the end the globe closes and the game goes on from the camera it would have had. Esc
+during the shot closes the globe at once; the car is on its road all the same.
+
+`M7_GLOBE_HOLD=S` stops the descent S seconds in and keeps it there, for pictures of a
+moment (`--globe LAT,LON,KM,jump --screenshot`; `--time` gives them a daylight).
+
+Tests (`globe_shot`): the distance comes down without a stop or a jump and starts at the
+rate it is handed; the camera starts straight above, north up, east right, and ends on
+the game's camera exactly; the way down is smooth and keeps the car in view; a camera
+inside the car is an end as good as any. (`globe`): the dive comes down at its rate and
+slides over its target, the short way across the 180th meridian. (`topview`): the
+highest thing is seen and level ground keeps its colour; slopes are lit from the
+north-west; the file comes back and a parent is its children side by side.
+(`globe_top`): the level follows the zoom; with a baked world, every tile is pictured,
+the levels above are their children's, and a second bake writes the same bytes and
+removes an older picture.

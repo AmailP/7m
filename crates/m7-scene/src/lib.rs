@@ -14,6 +14,7 @@
 //!   to cells with plain arithmetic.
 //! - [`world`]: a world area cut into S2 tiles, and the objects they are stored in.
 //! - [`meshfile`]: the world scene's picture objects (finished triangles of an S2 cell).
+//! - [`topview`]: pictures of the world's cells from straight above, the globe's map.
 //! - [`globe`]: the world scene's globe: the earth's land and water as triangles, the S2
 //!   grid over a view of it.
 
@@ -32,6 +33,7 @@ pub mod s2cell;
 pub mod s2frame;
 pub mod terrain;
 pub mod tiff;
+pub mod topview;
 pub mod world;
 
 pub use format::{Cover, Road, RoadKind, RoadSample, Scene};
