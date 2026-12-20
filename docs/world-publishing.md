@@ -293,8 +293,16 @@ Checked by hand after it:
   upload (44 s).
 
 The same bake through the game's fetch layer from a local server: all 3,121 objects equal,
-1.4 s. The game has not read the bucket itself: the world store finds its directories by
-listing a folder, which the bucket refuses (section 5).
+1.4 s. The game reads the bucket itself since section 5.
+
+**The pictures from above**, with the owner's word, on 20 December 2026: baked beside that
+bake (`7m --bake-top`), 123 pictures (46.2 MB: 110 of tiles, 12 of mid cells, one of a far
+cell) with their levels, then one list (`f1/5/4784.top.m7l`, 2,125 bytes), every one read
+back and equal, in 59 s. The dry run before it: the bucket held 3,122 objects, and nothing
+but these 124 was to go up. After it: a picture answers with a year and immutable, the
+list with 300 s, and a picture's bytes are the bake's; from an empty cache the globe on the
+bucket lists 111 tiles and 123 pictures and shows the Busa's map (8.4 MB fetched: the far
+objects and 12 pictures). The bucket now holds 3,246 objects under `f1/`, 679 MB.
 
 ## 3. What it costs
 
@@ -356,11 +364,9 @@ start) and drove at Riva with 54 MB in the cache; the globe then listed 111 tile
 them on disk, in under 4 s for the whole run; a jump to Arco, whose tiles were not on
 disk, put the car on its road 10.2 s after Enter, the cache then 90 MB.*
 
-**The pictures from above are not in the bucket yet**: `7m --bake-world` makes them now
-and `7m --bake-top DIR` adds them to a folder baked before (the published Busa's: 123
-pictures, 46.2 MB, and one list). `scripts/publish-world.sh DIR` uploads them with their
-levels and the list with the directories (tested against the stand-in). The upload waits
-for the owner's word.
+**The pictures from above** are in the bucket (2.5): `7m --bake-world` makes them now and
+`7m --bake-top DIR` adds them to a folder baked before; `scripts/publish-world.sh DIR`
+uploads them with their levels and the list with the directories.
 
 Open:
 - An offline start with nothing cached waits out the tries of the first directory

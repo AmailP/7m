@@ -3,8 +3,8 @@
 Status: built behind `--globe`: the sphere, the grid, the tiles of the world read from
 the bucket or a folder (in the cloud, on this disk), the map (pictures of the cells from
 above), an area's five main names, and the jump to any tile, fetched if need be, in one
-camera move down to the car. Waiting for the owner's word: the pictures' upload. Not
-built: the way in and the key while driving, touch. Nothing is pushed. It extends
+camera move down to the car. The Busa's pictures are in the bucket. Not built: the way
+in and the key while driving, touch. Nothing is pushed. It extends
 `2026-12-19-world-scene-design.md` (the world scene) and changes nothing in it.
 
 Figures marked *(measured)* or *(computed)* were obtained on 19 December 2026 on an Apple
@@ -61,7 +61,7 @@ their lights or sky: every colour is the colour on screen.
 | Tiles in the cloud: those listed that are not | built; driven to, they are fetched |
 | When no directory can be read | **a stand-in**: the cells each world area's lidar window touches (the Busa: 104) |
 | An area's five main names close in, a ring at its start, Home to go there | built |
-| The map: pictures of the cells from straight above, objects of the world like the others | built (section 11); the Busa: 123 pictures, 46 MB; **not uploaded yet** |
+| The map: pictures of the cells from straight above, objects of the world like the others | built (section 11); the Busa: 123 pictures, 46 MB, in the bucket since 20 December 2026 |
 | Knowing which directories exist worldwide | open: section 8, point 1 |
 | The jump: a click chooses a place, Enter drives there | built (`globe_jump`), for a tile on this disk; tried on the Busa from a folder |
 | The jump's shot: the globe dives onto the place and hands over to the game's camera, which comes down behind the car | built (section 12); seen as stills of six moments, not yet in motion |
@@ -283,9 +283,7 @@ camera.
 4. **The colours** of the cloud's and the disk's tiles, the grid's strength, the pin.
 5. **The file's size**, 1.5 MB in every package: accept, or spend the work to halve it.
 6. **The fifth name** (section 6): S. Giorgio by the rule; say which places if others.
-7. **The pictures' upload** (section 11): decided that they go into the bucket; they are
-   baked beside the published Busa (123 pictures, 46.2 MB, one list) and the script
-   carries them. The upload itself waits for the owner's word, as every upload does.
+7. *(Decided and done: the pictures are in the bucket, docs/world-publishing.md, 2.5.)*
 8. **Pictures by the game's renderer or by this one** (section 11): the map is drawn by a
    small renderer of its own, in a fixed midday light. It matches the game's colours and
    shapes, not its sky, its shadows or the hour.
@@ -313,8 +311,6 @@ camera.
   dark blue.
 - **The sea is not in the pictures** (the Busa has none; the bake's sea plane is not
   baked yet either): a coastal area would show its sea bed.
-- **The pictures are not in the bucket yet**: from the bucket the globe shows the tiles'
-  colours without the map until they are uploaded (the owner's word).
 - **A place in the cloud is slow to reach the first time**: 10 s for Arco from the bucket
   (the store fetches two tiles at a time), with only the words "fetching the ground
   there..." to show for it, no progress.
