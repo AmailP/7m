@@ -8,8 +8,8 @@
   note on the ground; each note goes to `7m-notes` with its picture, its place along the
   course, the way it is nearest to, its street and its latitude and longitude. [ ], Home
   and End jump along the course, and G goes to a kilometre or to a line, a place or a street
-  by its name. A gamepad flies it too: the left stick's click opens it, the sticks and
-  triggers fly and turn, A drops a pin, B leaves. `--course-map [KM[,HEIGHT]]` opens it from
+  by its name. A gamepad flies it too: the left stick's click opens it in a start box
+  before the start, the sticks and triggers fly and turn, A drops a pin, B leaves. `--course-map [KM[,HEIGHT]]` opens it from
   the command line.
 - A run that ends with an error says so by its exit code: 2 for `--bench` over its budget (as
   the manual says), 1 for a picture not captured or a scripted note not kept. It was always 0.

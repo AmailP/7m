@@ -324,7 +324,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Word("d-pad left")], "car's own control"),
         map(&[Word("d-pad right")], "minimap: near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
-        row(&[Word("left stick click")], "course map"),
+        row(&[Word("left stick click")], "course map, in a start box"),
         row(&[Cap("Start")], "this help"),
     ],
 };
@@ -348,7 +348,7 @@ pub const IOS_PAD: Section = Section {
         row(&[Word("d-pad left")], "car's own control"),
         map(&[Word("d-pad right")], "minimap: near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
-        row(&[Word("left stick click")], "course map"),
+        row(&[Word("left stick click")], "course map, in a start box"),
         row(
             &[Cap("Menu")],
             "touch menu (help is in it); d-pad and A in it, B closes",

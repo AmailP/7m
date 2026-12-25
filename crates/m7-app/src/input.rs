@@ -225,6 +225,7 @@ pub(crate) const PAD_MAP: [(PadIn, Function); 19] = [
     // Right stick up / down: one shift per push.
     (PadIn::Push(GamepadAxis::RightStickY, true), Function::ShiftUp),
     (PadIn::Push(GamepadAxis::RightStickY, false), Function::ShiftDown),
+    // The course map, in a start box before the start (`course_run::before_the_start`).
     (PadIn::Button(GamepadButton::LeftThumb), Function::CourseMap),
 ];
 
@@ -266,10 +267,11 @@ pub(crate) fn gather_input(
     capture: Res<crate::UiCapture>,
     mut rstick_held: Local<bool>,
     touch: Res<crate::touch_view::TouchFrameRes>,
-    (mut prompt, pane, quit): (
+    (mut prompt, pane, quit, runs): (
         ResMut<crate::name_prompt::NamePrompt>,
         Res<crate::records_pane::RecordsPane>,
         Res<crate::esc::QuitCard>,
+        Res<crate::course_run::Runs>,
     ),
     // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
     mut steer_held: Local<i8>,
@@ -436,6 +438,11 @@ pub(crate) fn gather_input(
                     // (On the touch layer Start is the controller's Menu button: it opens
                     // the touch menu, `touch_menu`, whose Help row is the help.)
                     if b == GamepadButton::Start && touch.0.enabled {
+                        continue;
+                    }
+                    // (A thumb may press the steering stick while driving: the map opens from
+                    // a gamepad in a start box alone, before the start.)
+                    if f == Function::CourseMap && !crate::course_run::before_the_start(&runs) {
                         continue;
                     }
                     asked.held.insert_if(f, pad.pressed(b));
@@ -1895,14 +1902,28 @@ mod tests {
         use crate::controls::{Function, Seat};
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
-        let asked = |set: &dyn Fn(&mut Gamepad)| {
-            let mut w = world(crate::sim::Sim::new());
+        let asked_at = |start: &str, set: &dyn Fn(&mut Gamepad)| {
+            let mut sim = crate::sim::Sim::new();
+            if start != "lot" {
+                sim.place(0, start).unwrap();
+            }
+            let mut w = world(sim);
+            // (Until the car stands there.)
+            for _ in 0..2000 {
+                w.resource_mut::<crate::SimRes>().0.tick(&Default::default());
+                w.run_system_once(crate::course_run::update_runs).unwrap();
+                let runs = w.resource::<crate::course_run::Runs>();
+                if start == "lot" || crate::course_run::before_the_start(runs) {
+                    break;
+                }
+            }
             let mut pad = Gamepad::default();
             set(&mut pad);
             w.spawn(pad);
             w.run_system_once(super::gather_input).unwrap();
             *w.resource::<Seat>().frame()
         };
+        let asked = |set: &dyn Fn(&mut Gamepad)| asked_at("lot", set);
         let moved = |a: &crate::controls::actions::Actions| {
             a.raw.steer != 0.0 || a.raw.throttle != 0.0 || a.raw.brake != 0.0
         };
@@ -1914,6 +1935,13 @@ mod tests {
                 PadIn::Trigger(b) => asked(&|p| {
                     p.analog_mut().set(b, 1.0);
                 }),
+                // (In a start box alone.)
+                PadIn::Button(b) if f == Function::CourseMap => {
+                    let press = |p: &mut Gamepad| p.digital_mut().press(b);
+                    let out = asked(&press);
+                    assert!(out.held.is_empty() && out.pressed.is_empty());
+                    asked_at("yard", &press)
+                }
                 PadIn::Button(b) => asked(&|p| p.digital_mut().press(b)),
                 PadIn::Push(x, up) => {
                     asked(&|p| {

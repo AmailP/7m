@@ -899,6 +899,14 @@ pub fn start_pressed(runs: &Runs) -> Option<Place> {
         .then(|| runs.courses[*k].place)
 }
 
+/// Whether the car stands in a challenge's start box and its start has not been pressed: where
+/// and when a gamepad opens the course map (the key opens it anywhere).
+pub fn before_the_start(runs: &Runs) -> bool {
+    let run = runs.run.as_ref().map(|(_, r)| r);
+    start_pressed(runs).is_some()
+        && run.is_some_and(|r| r.phase == Phase::Ready && r.arming.is_none())
+}
+
 /// Arms the run under `name` (`None`: no name). False, and nothing changed, without a run
 /// in `Ready` or `Armed`. The last name is not touched: that is the prompt's (`answer`).
 pub fn arm(runs: &mut Runs, name: Option<String>) -> bool {
@@ -2591,6 +2599,37 @@ mod tests {
             }
         }
         false
+    }
+
+    /// Before the start, in the box of every challenge of the lot (the road's:
+    /// `road_course_tests`): not elsewhere, not rolling, not once the start is pressed.
+    #[test]
+    fn before_the_start_in_every_box() {
+        for (place, _) in Place::lot() {
+            let mut sim = crate::sim::Sim::new();
+            let mut r = runs();
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+            assert!(!before_the_start(&r), "in the lot");
+            sim.place(0, place.def().key).unwrap();
+            assert!(tick_until(&mut r, &mut sim, Phase::Ready), "{place:?}");
+            assert!(before_the_start(&r), "{place:?}");
+            assert!(arm(&mut r, None));
+            assert!(!before_the_start(&r), "{place:?}: accepted");
+            run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
+            for phase in [Phase::Armed, Phase::Running, Phase::Done, Phase::Idle] {
+                r.run.as_mut().unwrap().1.phase = phase;
+                assert!(!before_the_start(&r), "{place:?}: {phase:?}");
+            }
+            sim.place(0, place.def().key).unwrap();
+            assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+            let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
+            let still = m7_physics::nalgebra::Vector3::zeros();
+            sim.cars[0].car.set_motion(v, still);
+            sim.tick(&Default::default());
+            step(&mut r, &mut sim, false);
+            assert!(!before_the_start(&r), "{place:?}: rolling");
+        }
     }
 
     #[test]

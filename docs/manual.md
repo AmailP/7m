@@ -1997,11 +1997,13 @@ letter of the name); the card stays in the picture and takes no click until note
 
 ### The course map
 
-F, or the left stick's click on a gamepad, opens the course map: the game holds still and
-the view becomes a camera that flies free over the scene, with the timed run's course
-drawn over it. It is for looking at a course and leaving notes on it without driving
-there: the coast run's 24 km are crossed in about ten seconds. F, Esc or a gamepad's B
-leaves; the car, its run and its clock are as they were.
+F opens the course map: the game holds still and the view becomes a camera that flies free
+over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
+click opens it while the car stands in a challenge's start box and its start has not been
+pressed; elsewhere, and during a run, the click does nothing. The map is for looking at a
+course and leaving notes on it without driving there: the coast run's 24 km are crossed in
+about ten seconds. F, Esc or a gamepad's B leaves; the car, its run and its clock are as
+they were.
 
 What is drawn, always on top so the course is found behind hills and houses:
 

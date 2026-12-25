@@ -2017,6 +2017,27 @@ fn hint_cones_only_while_the_clock_goes() {
     }
 }
 
+/// The road's start box, as the lot's (`course_run`'s test of the rule): a gamepad opens the
+/// course map there before the start, not once it is pressed, nor down the road.
+#[test]
+fn a_gamepad_opens_the_map_in_the_roads_box() {
+    use crate::course_run::before_the_start;
+    let Some(r) = road() else { return };
+    let mut g = Road::idle(&r);
+    for _ in 0..400 {
+        g.sim.tick(&Default::default());
+        step(&mut g.runs, &mut g.sim, false);
+    }
+    assert_eq!(g.phase(), Some(Phase::Ready));
+    assert!(before_the_start(&g.runs));
+    course_run::arm_here(&mut g.runs, &mut g.sim);
+    assert!(!before_the_start(&g.runs));
+    let c = resolved(&r);
+    let mut g = Road::idle(&r);
+    g.put(c.station(4_700.0), -1.8, c.dir);
+    assert!(!before_the_start(&g.runs));
+}
+
 /// A hint cone is a real cone on the road too: the car, rolling at 40 km/h out of the
 /// start box into one standing 12 m ahead at the ground's own height (the forecourt, some
 /// 3 m above the sea), knocks it away, and it is not held by the lot's walls kilometres
