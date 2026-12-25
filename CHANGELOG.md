@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The course map (F): the game holds still and a camera flies free over the scene, with
+  the timed run's course drawn over it: the main way, the other ways in, the cones, the
+  off-route limit, the start, the splits and the finish. A left click drops a numbered
+  note on the ground; each note goes to `7m-notes` with its picture, its place along the
+  course, the way it is nearest to, its street and its latitude and longitude. [ ], Home
+  and End jump along the course; `--course-map [KM[,HEIGHT]]` opens it from the command
+  line.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.

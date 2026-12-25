@@ -1463,6 +1463,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | neutral | N |
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
+| the course map ("The course map" below) | F |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene (in the world scene: next place; not during a timed run) | G |
 | open / close the globe (world scene, beta; in a browser a key of your choice) | Cmd-G (Ctrl-G on Windows and Linux) |
@@ -1993,6 +1994,60 @@ data folder when there is no Desktop); a toast says where. The web build copies 
 with the location line instead. Notes can be taken over the records pane too (I or F12,
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
+
+### The course map
+
+F opens the course map: the game holds still and the view becomes a camera that flies
+free over the scene, with the timed run's course drawn over it. It is for looking at a
+course and leaving notes on it without driving there: the coast run's 24 km are crossed in
+about ten seconds. F or Esc leaves; the car, its run and its clock are as they were.
+
+What is drawn, always on top so the course is found behind hills and houses:
+
+- the main way, a thick yellow line, with a number each kilometre;
+- the other ways in to the finish, cyan, each with its name along it;
+- the route's cones, orange triangles;
+- the off-route limit, two thin pale lines beside the way outside the towns;
+- the start's box and line in green, the finish's line in white, and every split's line
+  with its name and its kilometres;
+- the notes' pins.
+
+The plate at the top left says, for the ground under the middle of the picture, how far
+along the course it is, how far off it, which way it is nearest to, the street, and its
+latitude and longitude; then the camera's height and speed. The keys are along the bottom.
+
+| Action | Keys |
+| --- | --- |
+| fly forward / back / left / right | W / S / A / D |
+| up / down | E / Q |
+| turn and pitch | right mouse button and drag, or the arrow keys |
+| roll left / right, level the horizon | Z / C, X |
+| faster / slower | mouse wheel; Shift held is five times |
+| previous / next line of the course | [ / ] |
+| the start / the finish | Home / End |
+| a note | left click |
+| leave | F or Esc |
+
+Flying goes over the ground along the camera's heading, whichever way it looks; E and Q
+change the height. The speed follows the height above the ground: two heights a second,
+never under 5 m/s nor over 3 km/s, so the camera is quick up high and slow by a kerb. A
+jump to a line puts the camera 120 m over the course and as far behind it.
+
+A left click drops a numbered pin on the ground under the pointer and opens its text:
+Enter keeps it, a click on a pin edits it, an empty note removes the pin and the others
+renumber. Each note kept is written at once to `7m-notes` (the folder of "Screenshots and
+notes"): one `shot-DATE-TIME.txt` for the visit, written again at every change, and one
+picture per note, `shot-DATE-TIME-note-N.png`, with the pin and the course on it. For each
+note the text holds the ground point, the course and the kilometres along it, the metres
+off it, the way it is nearest to (`main`, a way in by its name, or `none` beyond the
+off-route limit), the street, the latitude and longitude, and a `--shots` line that draws
+the same view again. The ground point is where the ray through the pointer meets the
+terrain: a click on a roof gives the ground behind the house, and the note then carries a
+line saying the ray passed through a building. Where the fine ground has not been read yet
+(just after a long flight) a click says so and drops nothing: it comes within a second.
+
+The fine ground and the houses are drawn round the camera as far as when driving; beyond,
+the picture is the coarse far ground. The map is not in the browser version.
 
 ## Setup drawer
 

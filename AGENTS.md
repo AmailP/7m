@@ -83,7 +83,11 @@ When asked to look for comments or notes, list that folder newest first, read th
 and look at the `-pins.png` of every set newer than the last one handled. A note is
 anchored to its pin: work out which part is under the pixel before answering, and say what
 you took it to mean. The `.txt` carries a `--shots` line that re-renders the same view, to
-check a fix from the same spot. Never edit or delete the owner's notes. Comments may also
+check a fix from the same spot. A set whose `.txt` begins `kind: course map` was taken on
+the course map (F): it has one picture per note (`shot-DATE-TIME-note-N.png`) and, for each
+note, a `place` line (course, kilometres along it, metres off, the way it is nearest to,
+street, latitude and longitude), a `view` line with its own `--shots` line, and a `building`
+line when the ray passed through a house on its way to the ground. Never edit or delete the owner's notes. Comments may also
 be on GitHub (pull requests and issues of the repository).
 
 ## Running and checking
