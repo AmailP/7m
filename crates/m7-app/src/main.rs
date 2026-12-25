@@ -1408,15 +1408,20 @@ fn screenshot_driver(
     if notes::busy() {
         return;
     }
-    if let Some(f) = plan.done_at {
-        if plan.frame > f + 2 {
-            exit.write(AppExit::Success);
+    match plan.done_at {
+        Some(f) if plan.frame > f + 2 => {
+            // (A run whose scripted notes had problems says so by its exit code too.)
+            exit.write(match course_map::failed() {
+                true => AppExit::error(),
+                false => AppExit::Success,
+            });
         }
-    }
-    // Safety net: never hang if capture fails.
-    if plan.frame > plan.frames + 600 {
-        error!("screenshot was not captured; exiting");
-        exit.write(AppExit::error());
+        // Safety net: never hang if capture fails.
+        None if plan.frame > plan.frames + 600 => {
+            error!("screenshot was not captured; exiting");
+            exit.write(AppExit::error());
+        }
+        _ => {}
     }
 }
 

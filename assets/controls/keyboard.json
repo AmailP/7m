@@ -90,7 +90,8 @@
     "map_prev_line": ["BracketLeft"],
     "map_next_line": ["BracketRight"],
     "map_first": ["Home"],
-    "map_last": ["End"]
+    "map_last": ["End"],
+    "map_go_to": ["KeyG"]
   },
   "reserved": ["F4-F11", "F13-F35"],
   "settings": {

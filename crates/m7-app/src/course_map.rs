@@ -10,15 +10,20 @@
 //!   view's camera after the game's own system. It flies level at a speed that follows its
 //!   height over the ground (`speed`), and jumps to views of the course's lines (`Aim`).
 //! - **The course** is the open ground's (`road_course::here`), drawn by `draw`.
+//! - **Go to** (`goto`): a kilometre, or the name of a line, a way in, a town, a street or a
+//!   place, typed in a box.
 //! - **Notes**: a click casts the note mode's ray (`notes::ground`) onto the ground in memory
 //!   and opens a text box; every note kept writes the visit's set again (`text`) into the notes
-//!   folder and takes a picture with the pins.
+//!   folder and takes a picture with the pins. A note whose words or number change has its
+//!   picture taken again from its own view. (A browser has no files: the set's text goes to the
+//!   clipboard.)
 //!
 //! `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops those notes as clicks
 //! would, one after the other, each once the ground under it is read; an offscreen run ends
-//! when they are written (`notes::busy`).
+//! when they are written (`notes::busy`), with an error if one had a problem (`failed`).
 
 pub mod draw;
+pub mod goto;
 pub mod text;
 
 use crate::camera::{CamState, HudCamera, MainCamera, OffscreenTarget};
@@ -31,7 +36,8 @@ use bevy::math::{DQuat, DVec3};
 use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
-use std::collections::VecDeque;
+use goto::{Spot, Where};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -65,12 +71,34 @@ const ROUND: f64 = 300.0;
 const FRAMES: u32 = 5;
 /// Frames a picture may take.
 const PICTURE_FRAMES: u32 = 600;
+/// How long a scripted run waits for the map to open: the scene to come up and whatever holds
+/// the game to let it go [s].
+const OPEN_WITHIN: f64 = 60.0;
+/// A scripted note's camera stands this share of its height behind the point (a choice: 76
+/// degrees down, so that a hillside or a house seldom stands between).
+const STEEP: f64 = 0.25;
+/// A scripted note this far from the point asked for is told of [m].
+const LANDED: f64 = 3.0;
+/// The named streets of the course are looked for at points this far apart [m], this near the
+/// course's line, where the ground is in memory.
+const STREET_STEP: f64 = 20.0;
+const STREET_NEAR: f64 = 10.0;
+/// How long a message stays, and one that tells of a problem [s].
+const SAY_S: f64 = 4.0;
+const PROBLEM_S: f64 = 10.0;
 
 /// `--course-map` was given and its view is not there yet: a picture waits for it.
 static COMING: AtomicBool = AtomicBool::new(false);
 
 pub fn coming() -> bool {
     COMING.load(Ordering::SeqCst)
+}
+
+/// The scripted notes had a problem: the run ends with an error.
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+pub fn failed() -> bool {
+    FAILED.load(Ordering::SeqCst)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -207,12 +235,13 @@ fn facing(f: DVec3, up: DVec3) -> DQuat {
     DQuat::from_mat3(&bevy::math::DMat3::from_cols(right, right.cross(f), -f)).normalize()
 }
 
-/// A view of a point of the ground: from `height` over it and as far behind it, against `dir`.
+/// A view of a point of the ground: from `height` over it and `back` behind it, against `dir`.
 #[derive(Clone, Copy, Debug)]
 struct Aim {
     at: [f64; 2],
     dir: [f64; 2],
     height: f64,
+    back: f64,
 }
 
 impl Aim {
@@ -220,7 +249,7 @@ impl Aim {
     fn eye(&self, y: f64) -> Eye {
         let p = DVec3::new(self.at[0], y, self.at[1]);
         let back = DVec3::new(-self.dir[0], 0.0, -self.dir[1]);
-        Eye::looking(p + (back + DVec3::Y) * self.height, p)
+        Eye::looking(p + back * self.back + DVec3::Y * self.height, p)
     }
 }
 
@@ -234,6 +263,8 @@ struct Chart {
     course: Arc<Resolved>,
     main: Path,
     drawn: draw::Course,
+    /// The named streets the course's ways go along, as their ground came into memory.
+    streets: BTreeMap<String, Where>,
 }
 
 impl Chart {
@@ -248,6 +279,36 @@ impl Chart {
             drawn: draw::Course::new(&course, &main),
             main,
             course,
+            streets: BTreeMap::new(),
+        }
+    }
+
+    /// Takes the names of the course's streets round `at` (x, z) whose ground is in memory.
+    fn meet_streets(&mut self, sim: &crate::sim::Sim, at: [f64; 2]) {
+        let Some(roads) = sim.roads() else {
+            return;
+        };
+        let c = &self.course;
+        let ways = c.ins.iter().skip(1).map(|w| (&w.path, None));
+        for (path, from) in [(&self.main, Some(-c.at_line))].into_iter().chain(ways) {
+            for k in 0..=(path.len() / STREET_STEP) as usize {
+                let u = k as f64 * STREET_STEP;
+                let Some(p) = path.point(u) else {
+                    continue;
+                };
+                if (p[0] - at[0]).hypot(p[1] - at[1]) > crate::world_store::TILE_WANT {
+                    continue;
+                }
+                let on = roads.street_at(p[0], p[1], STREET_NEAR, m7_scene::roads::Which::Any);
+                let name = on.as_ref().map(|on| on.road().name.as_str());
+                if let Some(name) = name.and_then(crate::road_course::street_name) {
+                    let to = match from {
+                        Some(m) => Where::Along((m + u).max(0.0)),
+                        None => Where::At(p, Some(path.way(u))),
+                    };
+                    self.streets.entry(name.to_string()).or_insert(to);
+                }
+            }
         }
     }
 
@@ -285,12 +346,30 @@ struct Edit {
     serial: u64,
 }
 
-/// A picture under way: the note's number, whether it was asked for, the frames since.
-struct Picture {
+/// A picture to take: the note's number, and whether it is one of a note kept before, taken again
+/// from that note's own view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shot {
     k: usize,
-    asked: bool,
-    frames: u32,
+    again: bool,
+}
+
+/// The picture under way: how long it has waited for its ground [s, frames], and the frames
+/// since it was asked for.
+struct Picture {
+    shot: Shot,
+    waited: (f64, u32),
+    asked: Option<u32>,
     done: Arc<AtomicBool>,
+}
+
+/// The open box of `Function::MapGoTo`.
+struct GoTo {
+    buf: String,
+    focus: bool,
+    /// The match chosen, by its place in the list shown.
+    row: usize,
+    spots: Vec<Spot>,
 }
 
 /// What the cross-hair is on.
@@ -311,7 +390,8 @@ struct Script {
 pub struct CourseMap {
     pub open: bool,
     applied: bool,
-    was_frozen: bool,
+    /// What the game was like under it: held still, the help card open, the drawer open.
+    was: [bool; 3],
     /// The option's view, opened once the scene is up; how long it has waited [s].
     ask: Option<Open>,
     waited: f64,
@@ -337,10 +417,19 @@ pub struct CourseMap {
     notes: Vec<text::Dropped>,
     edit: Option<Edit>,
     serial: u64,
-    /// The visit's set: folder and name, once a note was kept.
+    go: Option<GoTo>,
+    /// The visit's set: folder and name, once a note was kept; whether its file is as the notes
+    /// are.
     set: Option<(PathBuf, String)>,
+    saved: bool,
     taken: String,
+    head: Head,
+    /// The set's text for the clipboard, where there are no files.
+    clip: Option<String>,
     picture: Option<Picture>,
+    pending: VecDeque<Shot>,
+    /// Where the camera goes back to after the pictures taken again.
+    home: Option<Eye>,
     problems: Vec<String>,
     /// A line for the player, and how long it stays [s].
     say: Option<(String, f64)>,
@@ -352,7 +441,7 @@ impl Default for CourseMap {
         CourseMap {
             open: false,
             applied: false,
-            was_frozen: false,
+            was: [false; 3],
             ask: None,
             waited: 0.0,
             eye: Eye {
@@ -374,9 +463,15 @@ impl Default for CourseMap {
             notes: Vec::new(),
             edit: None,
             serial: 0,
+            go: None,
             set: None,
+            saved: false,
             taken: String::new(),
+            head: Head::default(),
+            clip: None,
             picture: None,
+            pending: VecDeque::new(),
+            home: None,
             problems: Vec::new(),
             say: None,
             script: None,
@@ -388,7 +483,32 @@ impl CourseMap {
     fn tell(&mut self, s: impl Into<String>) {
         let s = s.into();
         info!("course map: {s}");
-        self.say = Some((s, 4.0));
+        self.say = Some((s, SAY_S));
+    }
+
+    /// What went wrong with a note, a picture or the set: said, and kept for the set's text.
+    fn problem(&mut self, s: impl Into<String>) {
+        let s = s.into();
+        warn!("course map: {s}");
+        self.say = Some((s.clone(), PROBLEM_S));
+        if !self.problems.contains(&s) {
+            self.problems.push(s);
+        }
+    }
+
+    /// Pictures are being taken: the camera and the clicks are theirs.
+    fn shooting(&self) -> bool {
+        self.picture.is_some() || (self.saved && !self.pending.is_empty())
+    }
+
+    /// Something is still to be done before a run may end.
+    fn busy(&self) -> bool {
+        self.script.is_some() || self.shooting()
+    }
+
+    /// A text box has the keys.
+    fn typing(&self) -> bool {
+        self.edit.is_some() || self.go.is_some()
     }
 
     fn goto(&mut self, aim: Aim) {
@@ -397,8 +517,8 @@ impl CourseMap {
         self.jumped = Some((0.0, 0));
     }
 
-    /// The view of the course at `m` metres. Whether there is a course.
-    fn goto_course(&mut self, m: f64, height: f64) -> bool {
+    /// The view of the course at `m` metres, `back` behind it. Whether there is a course.
+    fn goto_course(&mut self, m: f64, height: f64, back: f64) -> bool {
         let Some(c) = &self.chart else {
             return false;
         };
@@ -406,9 +526,84 @@ impl CourseMap {
         let Some((at, dir)) = c.course.point_at(m) else {
             return false;
         };
-        self.goto(Aim { at, dir, height });
+        self.goto(Aim {
+            at,
+            dir,
+            height,
+            back,
+        });
         self.on = Some(m);
         true
+    }
+
+    fn goto_spot(&mut self, to: Where) {
+        match to {
+            Where::Along(m) => {
+                self.goto_course(m, HEIGHT, HEIGHT);
+            }
+            Where::At(at, dir) => {
+                let h = self.eye.heading();
+                self.goto(Aim {
+                    at,
+                    dir: dir.unwrap_or([h.x, h.z]),
+                    height: HEIGHT,
+                    back: HEIGHT,
+                });
+            }
+        }
+    }
+
+    /// Opens the box of where to go, with what can be gone to now.
+    fn open_go(&mut self, sim: &crate::sim::Sim) {
+        let at = [self.eye.pos.x, self.eye.pos.z];
+        let car = sim.ground_place();
+        let mut spots = Vec::new();
+        if let Some(c) = &mut self.chart {
+            spots = goto::of_course(&c.course);
+            for p in [at, car] {
+                c.meet_streets(sim, p);
+            }
+            spots.extend(goto::of_streets(&c.streets));
+        }
+        spots.extend(goto::of_scene(sim));
+        self.go = Some(GoTo {
+            buf: String::new(),
+            focus: true,
+            row: 0,
+            spots,
+        });
+    }
+
+    /// Goes where the box's words say, or says why not (the box stays).
+    fn go(&mut self) {
+        let Some(g) = &self.go else {
+            return;
+        };
+        if let Some(km) = goto::number(&g.buf) {
+            let long = self.chart.as_ref().map(|c| c.course.length());
+            match long {
+                Some(l) if 1000.0 * km <= l => {
+                    self.go = None;
+                    self.goto_spot(Where::Along(1000.0 * km));
+                }
+                Some(l) => self.tell(format!("the course is {:.2} km long", l / 1000.0)),
+                None => self.tell("no course on this ground"),
+            }
+            return;
+        }
+        let found = goto::best(&g.spots, &g.buf);
+        match found.get(g.row).map(|i| g.spots[*i].clone()) {
+            Some(s) => {
+                self.go = None;
+                self.goto_spot(s.to);
+                self.tell(s.line());
+            }
+            None if g.buf.trim().is_empty() => self.go = None,
+            None => {
+                let words = g.buf.trim().to_string();
+                self.tell(format!("nothing here is called \"{words}\""));
+            }
+        }
     }
 
     /// Opens with the view `ask` wants: the course at its distance, else at the car's place
@@ -424,13 +619,26 @@ impl CourseMap {
             Some(a) => a.km.map(|k| 1000.0 * k).or(by_car).or(Some(0.0)),
             None => by_car,
         };
-        if m.is_some_and(|m| self.goto_course(m, height)) {
+        let long = self.chart.as_ref().map(|c| c.course.length());
+        if let (Some(k), Some(l)) = (ask.and_then(|a| a.km), long) {
+            if 1000.0 * k > l {
+                let line = format!("the course is {:.2} km long, not {k}: its end", l / 1000.0);
+                warn!("course map: {line}");
+                self.tell(line);
+            }
+        }
+        if m.is_some_and(|m| self.goto_course(m, height, height)) {
             return;
         }
         let yaw = sim.cars[0].car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
         let l = yaw.x.hypot(yaw.z).max(1e-9);
         let dir = [yaw.x / l, yaw.z / l];
-        self.goto(Aim { at, dir, height });
+        self.goto(Aim {
+            at,
+            dir,
+            height,
+            back: height,
+        });
     }
 }
 
@@ -451,25 +659,53 @@ enum Meets {
     Ground([f64; 3]),
     /// It passes over ground still being read.
     Loading,
+    /// The ground there is beyond what is read round the camera, or beyond the ray's reach.
+    Far,
     Nothing,
+}
+
+impl Meets {
+    /// Why there is no ground, in words.
+    fn why(&self) -> &'static str {
+        match self {
+            Meets::Ground(_) => "",
+            Meets::Loading => "ground still loading",
+            Meets::Far => "too far: fly closer",
+            Meets::Nothing => "no ground there",
+        }
+    }
+}
+
+/// Ground not in memory `d` metres from the camera: the store reads it only within its reach (and
+/// looks round again every 25 m).
+fn unread(d: f64) -> Meets {
+    if d > crate::world_store::TILE_WANT - 25.0 {
+        Meets::Far
+    } else {
+        Meets::Loading
+    }
 }
 
 /// The ground under the picture's pixel `px`: the note mode's ray on the ground in memory.
 fn meets(sim: &crate::sim::Sim, view: &View, px: [f64; 2]) -> Meets {
-    // (The first place on the ray without ground: beyond the world's edge, or not read.)
+    // (The first place on the ray whose ground is not read; beyond the world's edge there is
+    // none to read.)
     let hole = std::cell::Cell::new(None);
     let hit = notes::ground(view, px, |x, z, y| {
         let h = sim.terrain.height_near(x, z, y);
-        if h <= m7_scene::world::NO_GROUND && hole.get().is_none() {
+        let none = h <= m7_scene::world::NO_GROUND && hole.get().is_none();
+        if none && !read_round(sim, [x, z], 1.0) {
             hole.set(Some([x, z]));
         }
         h
     });
-    if hole.get().is_some_and(|p| !read_round(sim, p, 1.0)) {
-        return Meets::Loading;
+    if let Some([x, z]) = hole.get() {
+        return unread((x - view.eye[0]).hypot(z - view.eye[2]));
     }
     match hit {
         notes::Ground::Hit(p, _) => Meets::Ground(p),
+        // (Looking down: the ground lies past the ray's end.)
+        notes::Ground::Sky(dir) if dir[1] < 0.0 => Meets::Far,
         _ => Meets::Nothing,
     }
 }
@@ -529,7 +765,11 @@ impl Plugin for CourseMapPlugin {
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                map_ui.after(crate::drawer::drawer_ui),
+                // (After the "Try this" card: the keys are not the map's yet when it looks
+                // for the one that closes it.)
+                map_ui
+                    .after(crate::drawer::drawer_ui)
+                    .after(crate::try_card::card_ui),
             );
     }
 }
@@ -543,19 +783,31 @@ fn toggle(
     sim: Res<crate::SimRes>,
     time: Res<Time<Real>>,
     flags: Res<crate::UiFlags>,
+    offscreen: Option<Res<OffscreenTarget>>,
+    mut exit: MessageWriter<AppExit>,
 ) {
     if map.ask.is_some() && !map.open {
         map.waited += time.delta_secs_f64();
         let up = !sim.0.world_hold && sim.0.ticks > 200;
         if (up || map.waited > GIVE_UP) && !flags.frozen {
             map.open = true;
+        } else if map.waited > OPEN_WITHIN && (offscreen.is_some() || map.script.is_some()) {
+            // (A run with nobody at it: something else holds the game, the globe say.)
+            error!(
+                "--course-map: something else held the game for {OPEN_WITHIN:.0} s: the map was not opened, no note was written"
+            );
+            map.ask = None;
+            map.script = None;
+            COMING.store(false, Ordering::SeqCst);
+            FAILED.store(true, Ordering::SeqCst);
+            exit.write(AppExit::error());
         }
         return;
     }
     if !map.open {
         // (The input reads no key while another mode holds the game.)
         map.open = seat.frame().pressed.contains(Function::CourseMap) && !flags.frozen;
-    } else if map.edit.is_none() {
+    } else if !map.typing() {
         let players = crate::controls::players::players();
         let given = crate::controls::driver::read_keyboard(&wheel.keys, players, &keys, false);
         if given.shared.pressed.contains(Function::CourseMap) {
@@ -575,8 +827,11 @@ fn apply_open(
     mut drawer: ResMut<crate::drawer::DrawerModel>,
     mut commands: Commands,
     cams: Query<(Entity, &ViewId), (With<MainCamera>, With<CamState>)>,
-    sim: Res<crate::SimRes>,
+    mut sim: ResMut<crate::SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
+    gfx: Option<Res<crate::quality::Graphics>>,
+    mut runs: ResMut<crate::course_run::Runs>,
+    (mut ui, time): (ResMut<crate::control::ControlUi>, Res<Time>),
 ) {
     if map.open == map.applied {
         return;
@@ -588,17 +843,22 @@ fn apply_open(
             map.open = false;
             return;
         }
-        map.was_frozen = flags.frozen;
+        map.was = [flags.frozen, flags.help, drawer.open];
         flags.frozen = true;
         flags.help = false;
         drawer.open = false;
         map.floor = car[1];
         map.fps = 0.0;
         map.chart = crate::road_course::here(&sim.0).map(Chart::of);
+        map.head = Head {
+            scene: sim.0.scene.key().to_string(),
+            quality: gfx.map_or(String::new(), |g| g.label()),
+        };
         // (One set a visit.)
         map.notes.clear();
         map.problems.clear();
         map.set = None;
+        map.saved = false;
         map.taken = String::new();
         let ask = map.ask.take();
         map.first_view(ask, &sim.0, car);
@@ -611,16 +871,36 @@ fn apply_open(
         );
     } else {
         place.release(WHO);
-        flags.frozen = map.was_frozen;
+        let [frozen, help, open] = map.was;
+        flags.frozen = frozen;
+        flags.help = help;
+        drawer.open = open;
         map.edit = None;
+        map.go = None;
         map.drag = false;
-        map.view = None;
+        map.home = None;
+        map.script = None;
         COMING.store(false, Ordering::SeqCst);
-        if map.script.take().is_some() || map.picture.take().is_some() {
-            notes::MAP_BUSY.store(false, Ordering::SeqCst);
+        // (What is still to be taken is not: its old picture is gone, and the set says so.)
+        let under_way = map.picture.take().filter(|p| p.asked.is_none());
+        let left: Vec<usize> = under_way.map(|p| p.shot.k).into_iter().collect();
+        let left = left.into_iter().chain(map.pending.drain(..).map(|s| s.k));
+        let left: Vec<String> = left.map(|k| k.to_string()).collect();
+        if !left.is_empty() {
+            let of = left.join(", ");
+            map.problem(format!(
+                "the map was closed before the picture of note {of} was taken"
+            ));
+            map.write();
+        }
+        map.view = None;
+        if !map.problems.is_empty() {
+            let msg = format!("course map: {}", map.problems.join("; "));
+            ui.toast(msg, time.elapsed_secs_f64() + PROBLEM_S);
         }
         info!("course map: closed");
     }
+    crate::course_run::look_at(&mut runs, &mut sim.0, map.open);
     // (The engine takes the ranges of what casts from one camera of its choice for all of them,
     // and that may be one by the car, the minimap's: far from it no house had a shadow.)
     for (e, _) in cams.iter().filter(|c| *c.1 == ViewId::FIRST) {
@@ -654,6 +934,7 @@ fn fly(
     mut place: ResMut<crate::view_place::ViewPlace>,
     mut rate: ResMut<crate::PhysRate>,
     offscreen: Option<Res<OffscreenTarget>>,
+    (pads, wheel): (Query<(Entity, &Gamepad)>, Res<crate::wheel::WheelState>),
 ) {
     if !map.open {
         return;
@@ -688,31 +969,53 @@ fn fly(
         }
     }
 
-    // The hands. (Not in a screenshot run, whose window may be under the pointer; no key
-    // while a note is typed.)
-    let hands = offscreen.is_none();
-    let typing = map.edit.is_some();
+    // The camera is a note's own while its picture is taken again, and goes back after.
+    let shooting = map.shooting();
+    match map.picture.as_ref().map(|p| p.shot) {
+        Some(Shot { k, again: true }) => {
+            if let Some(n) = map.notes.get(k - 1) {
+                map.home.get_or_insert(map.eye);
+                map.eye = Eye {
+                    pos: DVec3::from(n.view.eye),
+                    rot: n.view.rot,
+                };
+                map.aim = None;
+            }
+        }
+        _ if !shooting => {
+            if let Some(home) = map.home.take() {
+                map.eye = home;
+            }
+        }
+        _ => {}
+    }
+
+    // The hands. (Not in a screenshot run, whose window may be under the pointer; no key and
+    // no gamepad while something is typed; none while pictures are taken.)
+    let hands = offscreen.is_none() && !shooting;
+    let typing = map.typing();
     let mut ask = Ask {
         factor: 1.0,
         ..Ask::default()
     };
     if hands && !typing {
-        let held = |f| bindings::keyboard().fixed_held(&keys, f) as i32;
-        let pressed = |f| bindings::keyboard().fixed_pressed(&keys, f);
-        let both = |a, b| (held(a) - held(b)) as f64;
-        ask.go = DVec3::new(
-            both(Function::MapForward, Function::MapBack),
-            both(Function::MapUp, Function::MapDown),
-            both(Function::MapRight, Function::MapLeft),
-        );
-        let turn = TURN.to_radians() * dt;
-        let tilt = TILT.to_radians() * dt;
-        ask.yaw = turn * both(Function::MapTurnRight, Function::MapTurnLeft);
-        ask.pitch = tilt * both(Function::MapPitchUp, Function::MapPitchDown);
-        ask.roll = tilt * both(Function::MapRollRight, Function::MapRollLeft);
+        let pad = wheel.pick_pad(pads.iter().map(|(e, _)| e));
+        let pad = pad.filter(|_| wheel.capture.is_none());
+        let pad = pad.and_then(|e| pads.get(e).ok()).map(|(_, p)| p);
+        let pressed = |f| {
+            bindings::keyboard().fixed_pressed(&keys, f) || pad.is_some_and(|p| pad_pressed(p, f))
+        };
+        let held = |f| {
+            let key = bindings::keyboard().fixed_held(&keys, f);
+            f64::from(u8::from(key)).max(pad.map_or(0.0, |p| pad_held(p, f)))
+        };
+        ask = asked(held, dt);
         ask.level = pressed(Function::MapLevel);
-        if held(Function::MapFast) > 0 {
-            ask.factor = 5.0;
+        if pressed(Function::MapNote) {
+            map.pin(sim);
+        }
+        if pressed(Function::MapGoTo) {
+            map.open_go(sim);
         }
         let jump = [
             (Function::MapPrevLine, Some(false)),
@@ -738,7 +1041,7 @@ fn fly(
                 None => stops.last().copied(),
             };
             if let Some(m) = m {
-                map.goto_course(m, HEIGHT);
+                map.goto_course(m, HEIGHT, HEIGHT);
             }
         }
     }
@@ -804,6 +1107,42 @@ fn fly(
     if let Some(c) = &mut map.chart {
         c.drawn
             .read(at, |p| surface(sim, p[0], p[1], f64::INFINITY));
+    }
+}
+
+/// How far the gamepad holds `f` on the map (0..1), and whether a button of it was pressed for it
+/// now.
+fn pad_held(pad: &Gamepad, f: Function) -> f64 {
+    let of_f = crate::input::MAP_PAD.iter().filter(|(_, g)| *g == f);
+    of_f.map(|(i, _)| i.amount(pad)).fold(0.0, f64::max)
+}
+
+fn pad_pressed(pad: &Gamepad, f: Function) -> bool {
+    use crate::input::PadIn;
+    let now = |i: &PadIn| matches!(i, PadIn::Button(b) if pad.just_pressed(*b));
+    crate::input::MAP_PAD.iter().any(|(i, g)| *g == f && now(i))
+}
+
+/// What is asked of the camera in a frame of `dt` seconds, `held` telling how far each of the
+/// map's functions is (0..1).
+fn asked(held: impl Fn(Function) -> f64, dt: f64) -> Ask {
+    let both = |a, b| held(a) - held(b);
+    let (turn, tilt) = (TURN.to_radians() * dt, TILT.to_radians() * dt);
+    Ask {
+        go: DVec3::new(
+            both(Function::MapForward, Function::MapBack),
+            both(Function::MapUp, Function::MapDown),
+            both(Function::MapRight, Function::MapLeft),
+        ),
+        yaw: turn * both(Function::MapTurnRight, Function::MapTurnLeft),
+        pitch: tilt * both(Function::MapPitchUp, Function::MapPitchDown),
+        roll: tilt * both(Function::MapRollRight, Function::MapRollLeft),
+        level: false,
+        factor: if held(Function::MapFast) > 0.0 {
+            5.0
+        } else {
+            1.0
+        },
     }
 }
 
@@ -875,11 +1214,7 @@ impl CourseMap {
         let view = self.view.clone().ok_or("no view yet")?;
         let ground = match meets(sim, &view, px) {
             Meets::Ground(p) => p,
-            Meets::Loading => return Err("the ground there is still loading: no note".into()),
-            Meets::Nothing => {
-                let far = notes::MAX_RAY;
-                return Err(format!("no ground within {far:.0} m there: no note"));
-            }
+            none => return Err(format!("{}: no note", none.why())),
         };
         let f = self.eye.forward();
         // (30 m ahead; straight down nudged towards the picture's up, as a screenshot's, so
@@ -907,36 +1242,73 @@ impl CourseMap {
         text::whereabouts(course, sim.roads(), p)
     }
 
-    /// The text of note `i` (`None`: a new note) is `words` from now on: kept, or deleted
-    /// when empty, the later ones a number down. Writes the set again.
-    fn keep(&mut self, note: Result<usize, Box<text::Dropped>>, words: &str, head: Head) {
+    /// The words of a note, or of a new one, are `words` from now on: kept, or the note deleted
+    /// when they are empty, the later ones a number down. (A bare pin left without words stays.)
+    /// Writes the set again.
+    fn keep(&mut self, note: Result<usize, Box<text::Dropped>>, words: &str) {
         let words = notes::one_line(words);
         match note {
             Err(_) if words.is_empty() => return,
             Err(mut new) => {
                 new.pin.text = words;
-                self.notes.push(*new);
-                self.picture = Some(Picture {
-                    k: self.notes.len(),
-                    asked: false,
-                    frames: 0,
-                    done: Arc::default(),
-                });
-                notes::MAP_BUSY.store(true, Ordering::SeqCst);
+                self.add(*new);
+                return;
             }
+            Ok(i) if self.notes[i].pin.text == words => return,
             Ok(i) if words.is_empty() => {
+                let before = self.notes.len();
                 self.notes.remove(i);
-                if let Some((dir, base)) = &self.set {
-                    remove_picture(dir, base, i + 1, self.notes.len());
-                }
+                self.stale(i + 1..=before);
             }
-            Ok(i) => self.notes[i].pin.text = words,
+            Ok(i) => {
+                self.notes[i].pin.text = words;
+                self.stale(i + 1..=i + 1);
+            }
         }
-        self.write(head);
+        self.write();
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn write(&mut self, head: Head) {
+    fn add(&mut self, new: text::Dropped) {
+        self.notes.push(new);
+        let k = self.notes.len();
+        self.pending.push_back(Shot { k, again: false });
+        self.write();
+    }
+
+    /// A pin without words on the ground under the cross-hair.
+    fn pin(&mut self, sim: &crate::sim::Sim) {
+        let Some(r) = self.view.as_ref().map(|v| v.rect) else {
+            return;
+        };
+        match self.drop_at(sim, [r[0] + 0.5 * r[2], r[1] + 0.5 * r[3]]) {
+            Ok(d) => self.add(d),
+            Err(why) => self.tell(why),
+        }
+    }
+
+    /// The pictures of these numbers are not of the notes that have them now: they go, and those
+    /// of the notes there are, are taken again.
+    fn stale(&mut self, ks: std::ops::RangeInclusive<usize>) {
+        let Some((dir, base)) = self.set.clone() else {
+            return;
+        };
+        for k in ks {
+            let file = dir.join(text::picture(&base, k));
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    self.problem(format!("cannot delete {}: {e}", file.display()));
+                }
+                _ => {}
+            }
+            self.pending.retain(|s| s.k != k);
+            if k <= self.notes.len() {
+                self.pending.push_back(Shot { k, again: true });
+            }
+        }
+    }
+
+    /// Writes the visit's set, new or again.
+    fn write(&mut self) {
         if self.set.is_none() {
             let (stamp, taken) = crate::snapshot::now_stamp();
             let dir = notes::notes_dir_here();
@@ -962,101 +1334,155 @@ impl CourseMap {
         });
         let head = text::Head {
             taken: self.taken.clone(),
-            scene: head.scene,
+            scene: self.head.scene.clone(),
             course,
             size: self.view.as_ref().map_or([0, 0], |v| v.size),
-            quality: head.quality,
+            quality: self.head.quality.clone(),
             fps: self.fps,
             problems: self.problems.clone(),
         };
+        if cfg!(target_arch = "wasm32") {
+            // (A browser has no files.)
+            self.pending.clear();
+            self.clip = Some(text::set_text("", &head, &self.notes));
+            return;
+        }
         let file = dir.join(format!("{base}.txt"));
         let text = text::set_text(&base, &head, &self.notes);
         let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, text));
         let n = self.notes.len();
+        self.saved = written.is_ok();
         match written {
+            // (A problem being told of stays on the screen.)
+            Ok(()) if self.say.as_ref().is_some_and(|s| s.1 > SAY_S) => {}
             Ok(()) => self.tell(format!(
                 "{n} note{} in {}",
                 if n == 1 { "" } else { "s" },
                 file.display()
             )),
-            Err(e) => self.tell(format!("cannot write {}: {e}", file.display())),
+            Err(e) => self.problem(format!("cannot write {}: {e}", file.display())),
         }
-    }
-
-    /// (A browser has no files.)
-    #[cfg(target_arch = "wasm32")]
-    fn write(&mut self, _: Head) {
-        self.tell("notes are kept by the desktop version only");
     }
 }
 
 /// What of a set's head the game knows, not the map.
+#[derive(Default)]
 struct Head {
     scene: String,
     quality: String,
 }
 
-impl Head {
-    fn of(sim: &crate::sim::Sim, gfx: &crate::quality::Graphics) -> Head {
-        Head {
-            scene: sim.scene.key().to_string(),
-            quality: gfx.label(),
-        }
+impl CourseMap {
+    /// Whether what is seen now is the scene as it is: some frames since the camera jumped, the
+    /// ground read round the camera and the point looked at, and all of it drawn.
+    fn settled(&self, sim: &crate::sim::Sim, frames: u32) -> bool {
+        let p = self.eye.pos;
+        let f = self.eye.forward();
+        let down = (p.y - self.floor).max(0.0) / (-f.y).max(0.1);
+        let at = [p.x + f.x * down, p.z + f.z * down];
+        frames > FRAMES
+            && self.aim.is_none()
+            && read_round(sim, [p.x, p.z], ROUND)
+            && read_round(sim, at, ROUND)
+            && crate::world_view::settled()
     }
 }
 
-/// Note `k` is deleted, `left` are left: its picture goes and the later ones take their notes'
-/// new numbers. (Pictures of this visit, made by the map.)
-fn remove_picture(dir: &std::path::Path, base: &str, k: usize, left: usize) {
-    let at = |k: usize| dir.join(text::picture(base, k));
-    let _ = std::fs::remove_file(at(k));
-    for k in k..=left {
-        let _ = std::fs::rename(at(k + 1), at(k));
-    }
-}
-
-/// The picture of a note just kept: asked for in the frame after, when its text box is gone,
-/// and waited for.
+/// The notes' pictures, one after the other: that of a note just kept in the frame after, when
+/// its text box is gone; one taken again once its note's own view is settled. Each is waited for
+/// until its file is there.
 fn pictures(
     mut commands: Commands,
     mut map: ResMut<CourseMap>,
+    sim: Res<crate::SimRes>,
+    time: Res<Time<Real>>,
     offscreen: Option<Res<OffscreenTarget>>,
+    clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
 ) {
     let map = &mut *map;
-    let Some(p) = map.picture.as_mut() else {
-        return;
+    if let Some(text) = map.clip.take() {
+        let copied = clipboard.is_some_and(|mut c| c.set_text(text.clone()).is_ok());
+        match copied {
+            true => map.tell(format!("{} notes copied", map.notes.len())),
+            false => map.problem(format!("the notes could not be copied: {text}")),
+        }
+    }
+    if map.picture.is_none() && map.saved {
+        map.picture = map.pending.pop_front().map(|shot| Picture {
+            shot,
+            waited: (0.0, 0),
+            asked: None,
+            done: Arc::default(),
+        });
+    } else if let Some(mut p) = map.picture.take() {
+        if !take(
+            map,
+            &mut p,
+            &sim.0,
+            time.delta_secs_f64(),
+            &mut commands,
+            &offscreen,
+        ) {
+            map.picture = Some(p);
+        }
+    }
+    let busy = map.busy();
+    if notes::MAP_BUSY.load(Ordering::SeqCst) != busy {
+        notes::MAP_BUSY.store(busy, Ordering::SeqCst);
+    }
+}
+
+/// A frame of picture `p`. Whether it is over, its file there or a problem told.
+fn take(
+    map: &mut CourseMap,
+    p: &mut Picture,
+    sim: &crate::sim::Sim,
+    dt: f64,
+    commands: &mut Commands,
+    offscreen: &Option<Res<OffscreenTarget>>,
+) -> bool {
+    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+    let Some((dir, base)) = map.set.clone() else {
+        return true;
     };
-    p.frames += 1;
-    if !p.asked {
-        p.asked = true;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some((dir, base)) = &map.set {
-            use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
-            let shot = match offscreen.as_deref() {
-                Some(o) => o.screenshot(),
-                None => Screenshot::primary_window(),
-            };
-            let done = p.done.clone();
-            commands
-                .spawn(shot)
-                .observe(save_to_disk(dir.join(text::picture(base, p.k))))
-                .observe(move |_: On<ScreenshotCaptured>| done.store(true, Ordering::SeqCst));
-            return;
+    let k = p.shot.k;
+    let file = dir.join(text::picture(&base, k));
+    let Some(frames) = p.asked.as_mut() else {
+        p.waited.0 += dt;
+        p.waited.1 += 1;
+        if p.shot.again && !map.settled(sim, p.waited.1) {
+            if p.waited.0 <= GIVE_UP {
+                return false;
+            }
+            map.problem(format!(
+                "the picture of note {k}: the ground there was not all read and drawn in {GIVE_UP:.0} s"
+            ));
+            map.write();
         }
-        let _ = (&mut commands, &offscreen);
-        p.done.store(true, Ordering::SeqCst);
-    }
+        let shot = match offscreen.as_deref() {
+            Some(o) => o.screenshot(),
+            None => Screenshot::primary_window(),
+        };
+        let done = p.done.clone();
+        commands
+            .spawn(shot)
+            .observe(save_to_disk(file))
+            .observe(move |_: On<ScreenshotCaptured>| done.store(true, Ordering::SeqCst));
+        p.asked = Some(0);
+        return false;
+    };
+    *frames += 1;
     let done = p.done.load(Ordering::SeqCst);
-    if done || p.frames > PICTURE_FRAMES {
-        if !done {
-            let k = p.k;
-            map.tell(format!("the picture of note {k} was not captured"));
-        }
-        map.picture = None;
-        if map.script.is_none() {
-            notes::MAP_BUSY.store(false, Ordering::SeqCst);
-        }
+    if done && std::fs::metadata(&file).is_ok_and(|m| m.len() > 0) {
+        return true;
     }
+    if *frames <= PICTURE_FRAMES {
+        return false;
+    }
+    let what = if done { "saved" } else { "captured" };
+    map.problem(format!("the picture of note {k} was not {what}"));
+    map.write();
+    true
 }
 
 /// The scripted notes, one after the other: over the course at its distance, the ground there
@@ -1065,7 +1491,6 @@ fn pictures(
 fn script(
     mut map: ResMut<CourseMap>,
     sim: Res<crate::SimRes>,
-    gfx: Res<crate::quality::Graphics>,
     time: Res<Time<Real>>,
     mut first: Local<(f64, u32)>,
 ) {
@@ -1074,72 +1499,87 @@ fn script(
     }
     let map = &mut *map;
     let sim = &sim.0;
-    // (Settled: the frames since the jump, so that what is said is of the new place, the
-    // ground read round the point looked at and the camera, and all of it drawn.)
-    let settled = |map: &CourseMap, frames: u32| {
-        let p = map.eye.pos;
-        let f = map.eye.forward();
-        let down = (p.y - map.floor).max(0.0) / (-f.y).max(0.1);
-        let at = [p.x + f.x * down, p.z + f.z * down];
-        frames > FRAMES
-            && map.aim.is_none()
-            && read_round(sim, [p.x, p.z], ROUND)
-            && read_round(sim, at, ROUND)
-            && crate::world_view::settled()
-    };
     if coming() {
         let (t, frames) = &mut *first;
         *t += time.delta_secs_f64();
         *frames += 1;
-        if settled(map, *frames) || *t > GIVE_UP {
+        if map.settled(sim, *frames) || *t > GIVE_UP {
             info!("course map: the first view after {t:.1} s, {frames} frames");
             COMING.store(false, Ordering::SeqCst);
         }
         return;
     }
-    if map.picture.is_some() {
+    if map.shooting() {
         return;
     }
     let Some(mut s) = map.script.take() else {
         return;
     };
     let Some((km, words)) = s.left.front().cloned() else {
-        // (All written: the run may end.)
-        if !map.problems.is_empty() && map.notes.is_empty() {
-            error!("course map: no scripted note: {}", map.problems.join("; "));
+        // (The run may end; the set has every problem, the last note's too.)
+        if !map.problems.is_empty() {
+            map.write();
+            error!(
+                "course map: {} scripted notes kept, {} problems: {}",
+                map.notes.len(),
+                map.problems.len(),
+                map.problems.join("; ")
+            );
+            FAILED.store(true, Ordering::SeqCst);
         }
-        notes::MAP_BUSY.store(false, Ordering::SeqCst);
         return;
     };
+    let m = 1000.0 * km;
     match s.since.as_mut() {
         None => {
-            if map.goto_course(1000.0 * km, HEIGHT) {
-                s.since = Some((0.0, 0));
-            } else {
-                map.problems
-                    .push(format!("km {km}: no course on this ground"));
-                s.left.pop_front();
+            let ends = map.chart.as_ref();
+            let ends = ends.map(|c| [-c.course.at_line, c.course.length()]);
+            let why = match ends {
+                Some([from, to]) if m < from || m > to + 0.5 => {
+                    Some(format!("the course is {:.3} km long: no note", to / 1000.0))
+                }
+                None => Some("no course on this ground: no note".into()),
+                _ if !map.goto_course(m, HEIGHT, STEEP * HEIGHT) => {
+                    Some("the course has no point there: no note".into())
+                }
+                _ => None,
+            };
+            match why {
+                None => s.since = Some((0.0, 0)),
+                Some(why) => {
+                    map.problem(format!("km {km}: {why}"));
+                    s.left.pop_front();
+                }
             }
         }
         Some((t, frames)) => {
             *t += time.delta_secs_f64();
             *frames += 1;
-            let there = settled(map, *frames);
+            let there = map.settled(sim, *frames);
             if there || *t > GIVE_UP {
                 if !there {
-                    map.problems.push(format!(
+                    map.problem(format!(
                         "km {km}: the ground there was not all read and drawn in {GIVE_UP:.0} s"
                     ));
                 }
                 s.since = None;
                 s.left.pop_front();
                 let dropped = map
-                    .course_pixel(sim, 1000.0 * km)
+                    .course_pixel(sim, m)
                     .ok_or("the point is not in view".to_string())
                     .and_then(|px| map.drop_at(sim, px));
                 match dropped {
-                    Ok(d) => map.keep(Err(Box::new(d)), &words, Head::of(sim, &gfx)),
-                    Err(e) => map.problems.push(format!("km {km}: {e}")),
+                    Ok(d) => {
+                        let off = map.off_the_point(&d, m);
+                        map.keep(Err(Box::new(d)), &words);
+                        if let Some(off) = off.filter(|d| *d > LANDED) {
+                            let k = map.notes.len();
+                            map.problem(format!(
+                                "note {k} (km {km}): the ground met is {off:.1} m from the course's point"
+                            ));
+                        }
+                    }
+                    Err(e) => map.problem(format!("km {km}: {e}")),
                 }
             }
         }
@@ -1148,6 +1588,12 @@ fn script(
 }
 
 impl CourseMap {
+    /// How far over the ground `d` lies from the course's point at `m` metres [m].
+    fn off_the_point(&self, d: &text::Dropped, m: f64) -> Option<f64> {
+        let ([x, z], _) = self.chart.as_ref()?.course.point_at(m)?;
+        Some((d.ground[0] - x).hypot(d.ground[2] - z))
+    }
+
     /// The picture's pixel the course's point at `m` metres is seen on.
     fn course_pixel(&self, sim: &crate::sim::Sim, m: f64) -> Option<[f64; 2]> {
         let c = &self.chart.as_ref()?.course;
@@ -1175,7 +1621,6 @@ pub(crate) fn map_ui(
     mut map: ResMut<CourseMap>,
     mut cap: ResMut<crate::UiCapture>,
     sim: Res<crate::SimRes>,
-    gfx: Res<crate::quality::Graphics>,
     wheel: Res<crate::wheel::WheelState>,
     mut frame: Local<u32>,
 ) -> Result {
@@ -1215,12 +1660,8 @@ pub(crate) fn map_ui(
                     place: Some(w),
                 }
             }
-            Meets::Loading => Under {
-                words: "ground loading".into(),
-                place: None,
-            },
-            Meets::Nothing => Under {
-                words: format!("no ground within {:.0} m", notes::MAX_RAY),
+            none => Under {
+                words: none.why().into(),
                 place: None,
             },
         };
@@ -1228,9 +1669,10 @@ pub(crate) fn map_ui(
 
     egui::Area::new(egui::Id::new("course_map"))
         .order(egui::Order::Foreground)
-        .fixed_pos(screen.min)
+        .fixed_pos(lens.rect.min)
         .show(&ctx, |ui| {
-            let catcher = ui.allocate_rect(screen, egui::Sense::click());
+            // (The view alone: the telemetry panel under it keeps its clicks.)
+            let catcher = ui.allocate_rect(lens.rect, egui::Sense::click());
             let clicked = catcher.clicked();
             let esc = ctx.input(|i| crate::keymap::fixed_typed(i, Function::Back));
             // The pins, on the ground they were dropped on.
@@ -1272,19 +1714,23 @@ pub(crate) fn map_ui(
                     .is_some_and(|e| matches!(e.note, Ok(k) if k == i));
                 if let Some(p) = p {
                     if !editing {
-                        notes::paint_label(&painter, *p, &map.notes[i].pin.text, screen);
+                        notes::paint_label(&painter, *p, text::words(&map.notes[i].pin), screen);
                     }
                     notes::paint_pin(&painter, *p, i + 1);
                 }
             }
             if let Some(kept) = closed {
                 if let Some(e) = map.edit.take().filter(|_| kept) {
-                    map.keep(e.note, &e.buf, Head::of(sim, &gfx));
+                    map.keep(e.note, &e.buf);
                 }
                 return;
             }
+            if map.go.is_some() {
+                go_ui(ui, map, lens.rect, esc, clicked);
+                return;
+            }
             let at = catcher.interact_pointer_pos().filter(|_| clicked);
-            let (Some(pos), None, None) = (at, &map.edit, &map.picture) else {
+            let (Some(pos), None, false) = (at, &map.edit, map.shooting()) else {
                 return;
             };
             let hit = |p: &Option<egui::Pos2>| p.is_some_and(|p| p.distance(pos) <= notes::PIN_R);
@@ -1310,7 +1756,7 @@ pub(crate) fn map_ui(
         });
 
     // (A note's picture has its pin where the cross-hair would lie, and no message.)
-    let shooting = map.picture.is_some();
+    let shooting = map.shooting();
     if !shooting {
         draw::cross(&painter, lens.rect.center());
     }
@@ -1352,6 +1798,79 @@ pub(crate) fn map_ui(
     Ok(())
 }
 
+/// The box of where to go, at the top of the view: a line to type in, and what it may mean.
+fn go_ui(ui: &mut egui::Ui, map: &mut CourseMap, view: egui::Rect, esc: bool, clicked: bool) {
+    use crate::keymap::{fixed_first, fixed_typed};
+    let Some(g) = map.go.as_mut() else {
+        return;
+    };
+    let typed = |f| ui.ctx().input(|i| fixed_typed(i, f));
+    let (up, down, enter) = (
+        typed(Function::Up),
+        typed(Function::Down),
+        typed(Function::Accept),
+    );
+    let wide = 380.0_f32.min(view.width() - 20.0);
+    let top = view.center_top() + egui::vec2(-0.5 * wide, 70.0);
+    let at = |row: usize| {
+        let y = 32.0 + 24.0 * row as f32;
+        egui::Rect::from_min_size(top + egui::vec2(0.0, y), egui::vec2(wide, 22.0))
+    };
+    let found = goto::best(&g.spots, &g.buf);
+    let km = goto::number(&g.buf);
+    let mut rows: Vec<String> = found.iter().map(|i| g.spots[*i].line()).collect();
+    if let Some(km) = km {
+        rows = vec![format!("km {km} of the course")];
+    } else if rows.is_empty() && !g.buf.trim().is_empty() {
+        rows = vec!["nothing here is called that".into()];
+    }
+    let last = rows.len().saturating_sub(1);
+    g.row = match (up, down) {
+        (true, false) => g.row.saturating_sub(1),
+        (false, true) => g.row + 1,
+        _ => g.row,
+    }
+    .min(last);
+    let plate = egui::Rect::from_min_max(top, at(rows.len()).left_top() + egui::vec2(wide, 0.0));
+    ui.painter()
+        .rect_filled(plate.expand(8.0), 6.0, crate::help::PANEL);
+    let line = egui::Rect::from_min_size(top, egui::vec2(wide, 24.0));
+    let hint = format!(
+        "go to: a km, a line, a place, a street ({} goes)",
+        fixed_first(Function::Accept)
+    );
+    let te = ui.put(
+        line,
+        egui::TextEdit::singleline(&mut g.buf)
+            .id(egui::Id::new("course_map_go"))
+            .hint_text(hint)
+            .desired_width(wide),
+    );
+    if g.focus || !te.has_focus() {
+        te.request_focus();
+        g.focus = false;
+    }
+    if te.changed() {
+        g.row = 0;
+    }
+    let mut chosen = None;
+    for (i, words) in rows.into_iter().enumerate() {
+        let on = i == g.row;
+        let r = ui.put(at(i), egui::Button::selectable(on, words).truncate());
+        if r.clicked() {
+            chosen = Some(i);
+        }
+    }
+    if let Some(i) = chosen {
+        g.row = i;
+    }
+    if esc || clicked {
+        map.go = None;
+    } else if enter || chosen.is_some() {
+        map.go();
+    }
+}
+
 /// The cross-hair's place in words.
 fn under_words(w: &text::Whereabouts) -> String {
     let mut out = Vec::new();
@@ -1375,7 +1894,15 @@ fn under_words(w: &text::Whereabouts) -> String {
 fn keys_line(map: &crate::keymap::KeyMap) -> String {
     use crate::keymap::fixed_first as k;
     use Function as F;
-    let all = |fs: &[F]| fs.iter().map(|f| k(*f)).collect::<Vec<_>>().join(" ");
+    // (Four keys of one kind, the arrows, by the word they share.)
+    let all = |fs: &[F]| {
+        let names: Vec<String> = fs.iter().map(|f| k(*f)).collect();
+        let last = |n: &String| n.split_once(' ').map(|w| w.1.to_string());
+        match last(&names[0]) {
+            Some(w) if names.iter().all(|n| last(n).as_ref() == Some(&w)) => format!("{w}s"),
+            _ => names.join(" "),
+        }
+    };
     let mut leave = map.caps(F::CourseMap);
     leave.push(k(F::Back));
     [
@@ -1384,11 +1911,20 @@ fn keys_line(map: &crate::keymap::KeyMap) -> String {
             all(&[F::MapForward, F::MapLeft, F::MapBack, F::MapRight])
         ),
         format!("{} up / down", all(&[F::MapUp, F::MapDown])),
-        "right drag, arrows turn".into(),
+        format!(
+            "right drag, {} turn",
+            all(&[
+                F::MapTurnLeft,
+                F::MapTurnRight,
+                F::MapPitchUp,
+                F::MapPitchDown
+            ])
+        ),
         format!("{} roll", all(&[F::MapRollLeft, F::MapRollRight])),
         format!("{} level", k(F::MapLevel)),
-        "wheel, Shift speed".into(),
+        format!("wheel, {} speed", k(F::MapFast)),
         "click note".into(),
+        format!("{} go to", k(F::MapGoTo)),
         format!("{} lines", all(&[F::MapPrevLine, F::MapNextLine])),
         format!("{} start / finish", all(&[F::MapFirst, F::MapLast])),
         format!("{} leave", leave.join(" ")),
@@ -1521,12 +2057,15 @@ pub(crate) mod tests {
             at: [500.0, -200.0],
             dir: [0.0, -1.0],
             height: 120.0,
+            back: 120.0,
         };
         let e = aim.eye(30.0);
         near(e.pos, DVec3::new(500.0, 150.0, -80.0));
         let to = DVec3::new(500.0, 30.0, -200.0) - e.pos;
         near(e.forward(), to.normalize());
         near(e.heading(), DVec3::NEG_Z);
+        let steep = Aim { back: 30.0, ..aim };
+        near(steep.eye(30.0).pos, DVec3::new(500.0, 150.0, -170.0));
     }
 
     #[test]
@@ -1576,28 +2115,83 @@ pub(crate) mod tests {
         }
     }
 
+    /// A pin at `g` on the ground, seen by a camera over it.
+    fn dropped(g: [f64; 3], words: &str) -> text::Dropped {
+        text::Dropped {
+            pin: Pin {
+                px: [800.0, 450.0],
+                text: words.into(),
+            },
+            ground: g,
+            view: View {
+                eye: [g[0], g[1] + 100.0, g[2]],
+                rot: DQuat::IDENTITY,
+                fov_y: 1.0,
+                aspect: 16.0 / 9.0,
+                rect: [0.0, 0.0, 1600.0, 900.0],
+                size: [1600, 900],
+            },
+            target: g,
+            place: text::Whereabouts::default(),
+            building: None,
+        }
+    }
+
+    /// An open map whose set goes to a folder of the test's own.
+    fn map(folder: &str) -> (CourseMap, PathBuf) {
+        let name = format!("m7-course-map-{folder}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        let map = CourseMap {
+            open: true,
+            set: Some((dir.clone(), "shot-x".into())),
+            ..CourseMap::default()
+        };
+        (map, dir)
+    }
+
+    fn world(map: CourseMap) -> World {
+        let mut w = World::new();
+        w.insert_resource(map);
+        w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
+        w.init_resource::<Time<Real>>();
+        w.insert_resource(crate::UiFlags {
+            paused: false,
+            autodrive: false,
+            waiting: false,
+            frozen: false,
+            help: true,
+        });
+        w
+    }
+
+    fn the(w: &World) -> &CourseMap {
+        w.resource::<CourseMap>()
+    }
+
+    fn pass(w: &mut World, s: f64) {
+        let dt = std::time::Duration::from_secs_f64(s);
+        w.resource_mut::<Time<Real>>().advance_by(dt);
+    }
+
     /// Open, the game holds still, the HUD is away, the view place is the map's and the map's
-    /// camera is the one shadows' ranges are taken from; closed, all of it is as it was, and an
-    /// open text box is gone.
+    /// camera is the one shadows' ranges are taken from; closed, all of it is as it was, the help
+    /// card and the drawer too, and an open text box is gone.
     #[test]
     fn closing_puts_everything_back() {
         use crate::view_place::ViewPlace;
         use bevy::camera::ShadowLodOrigin;
         use bevy::ecs::system::RunSystemOnce;
         for frozen in [false, true] {
-            let mut w = World::new();
-            w.insert_resource(CourseMap::default());
-            w.insert_resource(crate::UiFlags {
-                paused: false,
-                autodrive: false,
-                waiting: false,
-                frozen,
-                help: true,
-            });
+            let mut w = world(CourseMap::default());
+            w.resource_mut::<crate::UiFlags>().frozen = frozen;
             w.init_resource::<ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
+            w.resource_mut::<crate::drawer::DrawerModel>().open = true;
             w.init_resource::<crate::telemetry::Rewind>();
-            w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
+            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<Time>();
+            w.insert_resource(crate::course_run::Runs::for_tests());
             let hud = w
                 .spawn((crate::hud::HudRoot::Dials, Visibility::Inherited))
                 .id();
@@ -1609,7 +2203,9 @@ pub(crate) mod tests {
                 w.run_system_once(apply_open).unwrap();
             };
             step(&mut w, true);
-            assert!(w.resource::<crate::UiFlags>().frozen && !w.resource::<crate::UiFlags>().help);
+            let flags = w.resource::<crate::UiFlags>();
+            assert!(flags.frozen && !flags.help);
+            assert!(!w.resource::<crate::drawer::DrawerModel>().open);
             assert!(w.resource::<ViewPlace>().held().is_some());
             assert_eq!(*w.get::<Visibility>(hud).unwrap(), Visibility::Hidden);
             assert!(w.get::<ShadowLodOrigin>(cam).is_some());
@@ -1620,29 +2216,273 @@ pub(crate) mod tests {
                 serial: 1,
             });
             step(&mut w, false);
-            assert_eq!(w.resource::<crate::UiFlags>().frozen, frozen);
+            let flags = w.resource::<crate::UiFlags>();
+            assert_eq!((flags.frozen, flags.help), (frozen, true));
+            assert!(w.resource::<crate::drawer::DrawerModel>().open);
             assert!(w.resource::<ViewPlace>().held().is_none());
             assert_eq!(*w.get::<Visibility>(hud).unwrap(), Visibility::Inherited);
             assert!(w.get::<ShadowLodOrigin>(cam).is_none());
-            assert!(w.resource::<CourseMap>().edit.is_none());
+            assert!(the(&w).edit.is_none());
+            assert!(!the(&w).busy());
         }
     }
 
-    /// A deleted note's picture goes and the later ones take their notes' new numbers.
+    /// The key closes it, but not while something is typed.
+    #[test]
+    fn its_key_closes_it() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = world(CourseMap {
+            open: true,
+            ..CourseMap::default()
+        });
+        w.init_resource::<crate::controls::Seat>();
+        w.init_resource::<crate::wheel::WheelState>();
+        w.init_resource::<Messages<AppExit>>();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        let mut own = Function::CourseMap.defaults().into_iter().flatten();
+        keys.press(own.next().unwrap().key);
+        w.insert_resource(keys);
+        w.resource_mut::<CourseMap>().go = Some(GoTo {
+            buf: String::new(),
+            focus: false,
+            row: 0,
+            spots: Vec::new(),
+        });
+        w.run_system_once(toggle).unwrap();
+        assert!(the(&w).open, "an f typed");
+        w.resource_mut::<CourseMap>().go = None;
+        w.run_system_once(toggle).unwrap();
+        assert!(!the(&w).open);
+    }
+
+    /// A run whose game never lets go for the map does not wait for ever: it ends with an error.
+    #[test]
+    fn a_run_whose_map_cannot_open_ends() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = world(CourseMap {
+            ask: Some(Open::default()),
+            script: Some(Script {
+                left: [(1.0, "a".to_string())].into(),
+                since: None,
+            }),
+            ..CourseMap::default()
+        });
+        w.resource_mut::<crate::UiFlags>().frozen = true;
+        w.init_resource::<crate::controls::Seat>();
+        w.init_resource::<crate::wheel::WheelState>();
+        w.init_resource::<ButtonInput<KeyCode>>();
+        w.init_resource::<Messages<AppExit>>();
+        pass(&mut w, OPEN_WITHIN - 1.0);
+        w.run_system_once(toggle).unwrap();
+        assert!(the(&w).busy() && w.resource::<Messages<AppExit>>().is_empty());
+        pass(&mut w, 2.0);
+        w.run_system_once(toggle).unwrap();
+        assert!(!the(&w).busy() && !the(&w).open);
+        let out = w.resource_mut::<Messages<AppExit>>().drain().next();
+        assert_eq!(out, Some(AppExit::error()));
+    }
+
+    /// Scripted notes that cannot be dropped are told of in the set, the last one too, beside the
+    /// ones kept; and the run is free to end, as failed.
+    #[test]
+    fn a_scripts_failures_are_in_the_set() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut m, dir) = map("script");
+        m.chart = Some(Chart::of(Arc::new(resolved())));
+        m.notes = vec![dropped([5.0, 0.0, 5.0], "kept")];
+        m.script = Some(Script {
+            left: [(500.0, "beyond".into()), (1.0, "never read".into())].into(),
+            since: None,
+        });
+        let mut w = world(m);
+        let mut frames = 0;
+        while the(&w).script.is_some() {
+            pass(&mut w, 1.0);
+            w.run_system_once(script).unwrap();
+            frames += 1;
+            assert!(frames < 100, "it ends");
+        }
+        let text = std::fs::read_to_string(dir.join("shot-x.txt"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let text = text.unwrap();
+        for want in [
+            "\nproblem: km 500: the course is ",
+            "\nproblem: km 1: the ground there was not all read",
+            "\nproblem: km 1: the point is not in view\n",
+            "\nnotes: 1\n",
+        ] {
+            assert!(text.contains(want), "{want:?} in {text}");
+        }
+        assert!(frames as f64 >= GIVE_UP);
+        assert!(failed() && !the(&w).busy());
+    }
+
+    /// A folder that cannot be written is a problem told, not a wait: nothing is busy, and the
+    /// next note tries again.
+    #[test]
+    fn an_unwritable_folder_is_told() {
+        let (mut m, dir) = map("unwritable");
+        // (A file where the folder should be.)
+        std::fs::write(&dir, "in the way").unwrap();
+        m.keep(Err(Box::new(dropped([0.0; 3], ""))), "one");
+        assert!(!m.saved && !m.busy());
+        assert!(
+            m.problems[0].starts_with("cannot write"),
+            "{:?}",
+            m.problems
+        );
+        std::fs::remove_file(&dir).unwrap();
+        m.keep(Err(Box::new(dropped([0.0; 3], ""))), "two");
+        let text = std::fs::read_to_string(dir.join("shot-x.txt")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(text.contains("problem: cannot write") && text.contains("notes: 2"));
+        // (Both notes' pictures are still to be taken.)
+        assert!(m.saved && m.busy());
+        assert_eq!(m.pending.len(), 2);
+    }
+
+    /// The pictures of notes whose number or words changed go, and are taken again from the
+    /// notes' own views; the others stay. A bare pin left empty stays a pin.
     #[test]
     fn pictures_follow_their_notes() {
-        let dir = std::env::temp_dir().join(format!("m7-course-map-{}", std::process::id()));
+        let (mut m, dir) = map("pictures");
         std::fs::create_dir_all(&dir).unwrap();
-        let at = |k: usize| dir.join(text::picture("shot-x", k));
-        for k in 1..=4 {
-            std::fs::write(at(k), format!("{k}")).unwrap();
+        for k in 0..4 {
+            m.keep(Err(Box::new(dropped([k as f64; 3], ""))), &format!("n{k}"));
         }
-        remove_picture(&dir, "shot-x", 2, 3);
-        let left: Vec<_> = (1..=4)
-            .map(|k| std::fs::read_to_string(at(k)).ok())
-            .collect();
+        m.add(dropped([9.0; 3], ""));
+        assert_eq!(m.pending.len(), 5);
+        m.pending.clear();
+        let at = |k: usize| dir.join(text::picture("shot-x", k));
+        for k in 1..=5 {
+            std::fs::write(at(k), "a picture").unwrap();
+        }
+        let again = |ks: &[usize]| -> Vec<Shot> {
+            let shot = |&k: &usize| Shot { k, again: true };
+            ks.iter().map(shot).collect()
+        };
+        let there = || -> Vec<usize> { (1..=5).filter(|k| at(*k).exists()).collect() };
+        // The same words, or a bare pin left bare: nothing changes.
+        m.keep(Ok(0), " n0 ");
+        m.keep(Ok(4), "");
+        assert_eq!((there().len(), m.pending.len(), m.notes.len()), (5, 0, 5));
+        m.keep(Ok(0), "other words");
+        assert_eq!(
+            (there(), &m.pending),
+            (vec![2, 3, 4, 5], &again(&[1]).into())
+        );
+        // The third deleted: its number and the later ones are other notes' now.
+        m.keep(Ok(2), "");
+        let left: Vec<&str> = m.notes.iter().map(|n| n.pin.text.as_str()).collect();
+        assert_eq!(left, ["other words", "n1", "n3", ""]);
+        assert_eq!(there(), [2]);
+        assert_eq!(m.pending, again(&[1, 3, 4]));
+        assert!(m.problems.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
-        let want = [Some("1"), Some("3"), Some("4"), None];
-        assert_eq!(left, want.map(|s| s.map(String::from)));
+    }
+
+    /// A picture that never comes is given up and told of in the set, and nothing waits on.
+    #[test]
+    fn a_picture_that_never_comes_is_told() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut m, dir) = map("never");
+        m.keep(Err(Box::new(dropped([0.0; 3], ""))), "one");
+        assert!(m.busy());
+        let mut w = world(m);
+        let mut frames = 0;
+        while the(&w).busy() {
+            w.run_system_once(pictures).unwrap();
+            frames += 1;
+            assert!(frames < 2 * PICTURE_FRAMES, "it ends");
+        }
+        let text = std::fs::read_to_string(dir.join("shot-x.txt")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(text.contains("\nproblem: the picture of note 1 was not captured\n"));
+    }
+
+    /// Why a click finds no ground: the sky, or ground farther than the ray goes; and, of ground
+    /// not in memory, farther than the store reads round the camera or on its way.
+    #[test]
+    fn no_ground_says_why() {
+        let sim = crate::sim::Sim::new();
+        let at = |y: f64, target: [f64; 3]| {
+            let eye = DVec3::new(0.0, y, 0.0);
+            let mut v = dropped([0.0; 3], "").view;
+            (v.eye, v.rot) = (eye.to_array(), Eye::looking(eye, DVec3::from(target)).rot);
+            meets(&sim, &v, [800.0, 450.0])
+        };
+        assert!(matches!(at(50.0, [0.0; 3]), Meets::Ground(_)));
+        assert_eq!(at(5000.0, [0.0; 3]), Meets::Far);
+        assert_eq!(at(50.0, [100.0, 80.0, 0.0]), Meets::Nothing);
+        assert_eq!(unread(300.0), Meets::Loading);
+        assert_eq!(unread(2500.0), Meets::Far);
+    }
+
+    /// The gamepad's sticks and triggers fly and turn as the keys do, as far as they are pushed;
+    /// their rest is nothing; a button is a press.
+    #[test]
+    fn the_gamepad_flies() {
+        let ask = |set: &dyn Fn(&mut Gamepad)| {
+            let mut p = Gamepad::default();
+            set(&mut p);
+            asked(|f| pad_held(&p, f), 0.5)
+        };
+        let axis = |a: GamepadAxis, v: f32| {
+            ask(&move |p| {
+                p.analog_mut().set(a, v);
+            })
+        };
+        let rest = Ask {
+            factor: 1.0,
+            ..Ask::default()
+        };
+        assert_eq!(axis(GamepadAxis::LeftStickY, 0.05), rest);
+        assert_eq!(axis(GamepadAxis::LeftStickY, 1.0).go, DVec3::X);
+        assert_eq!(axis(GamepadAxis::LeftStickY, -1.0).go, -DVec3::X);
+        assert_eq!(axis(GamepadAxis::LeftStickX, 1.0).go, DVec3::Z);
+        let half = axis(GamepadAxis::LeftStickX, -0.54).go.z;
+        assert!((half + 0.5).abs() < 1e-6, "{half}");
+        let turn = (0.5 * TURN).to_radians();
+        assert_eq!(axis(GamepadAxis::RightStickX, 1.0).yaw, turn);
+        assert!(axis(GamepadAxis::RightStickY, 1.0).pitch > 0.0);
+        let trigger = |b: GamepadButton| {
+            ask(&move |p| {
+                p.analog_mut().set(b, 1.0);
+            })
+        };
+        assert_eq!(trigger(GamepadButton::RightTrigger2).go, DVec3::Y);
+        assert_eq!(trigger(GamepadButton::LeftTrigger2).go, -DVec3::Y);
+        let mut p = Gamepad::default();
+        p.digital_mut().press(GamepadButton::RightTrigger);
+        assert!(asked(|f| pad_held(&p, f), 0.5).roll > 0.0);
+        p.digital_mut().press(GamepadButton::South);
+        assert!(pad_pressed(&p, Function::MapNote));
+        assert!(!pad_pressed(&p, Function::MapLevel));
+        // Every row is a function of the map's own mode.
+        for (i, f) in crate::input::MAP_PAD {
+            assert!(f.def().when.map, "{i:?}");
+        }
+    }
+
+    /// The box goes to the kilometre or the name typed, and stays open when there is none.
+    #[test]
+    fn the_box_goes_there() {
+        let (mut m, _) = map("go");
+        m.chart = Some(Chart::of(Arc::new(resolved())));
+        let sim = crate::sim::Sim::new();
+        let mut typed = |words: &str| {
+            m.on = None;
+            m.open_go(&sim);
+            m.go.as_mut().unwrap().buf = words.into();
+            m.go();
+            (m.on, m.go.take().is_some())
+        };
+        assert_eq!(typed("12.5"), (Some(12_500.0), false));
+        assert_eq!(typed("999"), (None, true));
+        assert_eq!(typed("no such place"), (None, true));
+        assert_eq!(typed(""), (None, false));
+        let r = resolved();
+        let (on, open) = typed(&r.splits[2].name.to_uppercase());
+        assert_eq!((on, open), (Some(r.splits[2].m), false));
     }
 }

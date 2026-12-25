@@ -2707,7 +2707,7 @@ fn pad_shown(w: &WheelState) -> bool {
 /// The built-in map of a plain gamepad (`input::PAD_MAP`), a row for each function with its
 /// inputs and whether one of them is on; then the wheel's functions it has no input for.
 fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
-    use crate::input::PAD_MAP;
+    use crate::input::{PadIn, MAP_PAD, PAD_MAP};
     let small = |t: String| egui::RichText::new(t).size(12.0);
     let row = |ui: &mut egui::Ui, title: &str, inputs: String, live: &str| {
         ui.horizontal(|ui| {
@@ -2717,22 +2717,29 @@ fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
         });
     };
     ui.label(small("built in: a gamepad's buttons can be changed once bindings are read from files".into()).color(DIM));
-    let mut seen: Vec<Function> = Vec::new();
-    for (_, f) in PAD_MAP {
-        if seen.contains(&f) {
-            continue;
+    // (A row for each function of `map`; those listed.)
+    let list = |ui: &mut egui::Ui, map: &'static [(PadIn, Function)]| {
+        let mut seen: Vec<Function> = Vec::new();
+        for &(_, f) in map {
+            if seen.contains(&f) {
+                continue;
+            }
+            seen.push(f);
+            let of_f = || map.iter().filter(move |(_, g)| *g == f).map(|(i, _)| *i);
+            let inputs = of_f().map(|i| i.label()).collect::<Vec<_>>().join(", ");
+            let on = of_f().any(|i| d.value(i.source()).is_some_and(|v| i.on(v)));
+            row(ui, f.def().title, inputs, if on { "ON" } else { "-" });
         }
-        seen.push(f);
-        let of_f = || PAD_MAP.iter().filter(move |(_, g)| *g == f).map(|(i, _)| *i);
-        let inputs = of_f().map(|i| i.label()).collect::<Vec<_>>().join(", ");
-        let on = of_f().any(|i| d.value(i.source()).is_some_and(|v| i.on(v)));
-        row(ui, f.def().title, inputs, if on { "ON" } else { "-" });
-    }
+        seen
+    };
+    let seen = list(ui, &PAD_MAP);
     for f in Func::ALL {
         if !seen.contains(&Function::from(f)) {
             row(ui, f.title(), "not on a gamepad".into(), "");
         }
     }
+    ui.label(small("on the course map:".into()).color(DIM));
+    list(ui, &MAP_PAD);
 }
 
 /// A function's title in the Controller tab, padded to the longest title so the rows'

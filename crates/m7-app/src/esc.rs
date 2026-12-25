@@ -433,6 +433,55 @@ mod tests {
         );
     }
 
+    /// The course map with the "Try this" card over it: the first Esc is the card's, the next
+    /// closes the map; B closes the map once the card is gone; neither while a note is typed.
+    #[test]
+    fn the_try_card_over_the_course_map() {
+        use crate::course_map::CourseMap;
+        use crate::try_card::TryCard;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<ButtonInput<KeyCode>>();
+        w.insert_resource(UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: true,
+            waiting: false,
+        });
+        w.init_resource::<QuitCard>();
+        w.init_resource::<Typing>();
+        w.init_resource::<crate::notes::NoteMode>();
+        w.init_resource::<crate::name_prompt::NamePrompt>();
+        w.init_resource::<crate::drawer::DrawerModel>();
+        w.init_resource::<crate::records_pane::RecordsPane>();
+        w.init_resource::<crate::touch_menu::TouchMenu>();
+        w.insert_resource(TryCard::build(None, Some("fly"), true));
+        w.init_resource::<CourseMap>();
+        let press = |w: &mut World, esc: bool| {
+            w.resource_mut::<CourseMap>().open = true;
+            let pad = w.spawn(Gamepad::default()).id();
+            if esc {
+                w.resource_mut::<ButtonInput<KeyCode>>()
+                    .press(KeyCode::Escape);
+            } else {
+                let mut p = w.get_mut::<Gamepad>(pad).unwrap();
+                p.digital_mut().press(GamepadButton::East);
+            }
+            w.run_system_once(esc_rule).unwrap();
+            w.despawn(pad);
+            w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            assert!(!w.resource::<QuitCard>().open);
+            w.resource::<CourseMap>().open
+        };
+        assert!(press(&mut w, true), "the card's");
+        w.resource_mut::<TryCard>().shown = false;
+        assert!(!press(&mut w, true));
+        assert!(!press(&mut w, false));
+        w.resource_mut::<Typing>().0 = true;
+        assert!(press(&mut w, true) && press(&mut w, false), "typing");
+    }
+
     /// The card's pause is its own: let go when it closes, kept when the game was paused.
     #[test]
     fn the_card_pauses_only_what_it_paused() {

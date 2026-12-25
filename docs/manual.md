@@ -1997,16 +1997,18 @@ letter of the name); the card stays in the picture and takes no click until note
 
 ### The course map
 
-F opens the course map: the game holds still and the view becomes a camera that flies
-free over the scene, with the timed run's course drawn over it. It is for looking at a
-course and leaving notes on it without driving there: the coast run's 24 km are crossed in
-about ten seconds. F or Esc leaves; the car, its run and its clock are as they were.
+F, or the left stick's click on a gamepad, opens the course map: the game holds still and
+the view becomes a camera that flies free over the scene, with the timed run's course
+drawn over it. It is for looking at a course and leaving notes on it without driving
+there: the coast run's 24 km are crossed in about ten seconds. F, Esc or a gamepad's B
+leaves; the car, its run and its clock are as they were.
 
 What is drawn, always on top so the course is found behind hills and houses:
 
 - the main way, a thick yellow line, with a number each kilometre;
 - the other ways in to the finish, cyan, each with its name along it;
-- the route's cones, orange triangles;
+- the route's cones, orange triangles; the cones themselves stand on the road under them, as
+  they do once a run is started, so one that is missing is seen missing;
 - the off-route limit, two thin pale lines beside the way outside the towns;
 - the start's box and line in green, the finish's line in white, and every split's line
   with its name and its kilometres;
@@ -2016,38 +2018,54 @@ The plate at the top left says, for the ground under the middle of the picture, 
 along the course it is, how far off it, which way it is nearest to, the street, and its
 latitude and longitude; then the camera's height and speed. The keys are along the bottom.
 
-| Action | Keys |
-| --- | --- |
-| fly forward / back / left / right | W / S / A / D |
-| up / down | E / Q |
-| turn and pitch | right mouse button and drag, or the arrow keys |
-| roll left / right, level the horizon | Z / C, X |
-| faster / slower | mouse wheel; Shift held is five times |
-| previous / next line of the course | [ / ] |
-| the start / the finish | Home / End |
-| a note | left click |
-| leave | F or Esc |
+| Action | Keys and mouse | Gamepad |
+| --- | --- | --- |
+| fly forward / back / left / right | W / S / A / D | left stick |
+| up / down | E / Q | RT / LT |
+| turn and pitch | right mouse button and drag, or the arrow keys | right stick |
+| roll left / right, level the horizon | Z / C, X | LB / RB, right stick's click |
+| faster / slower | mouse wheel; Shift held is five times | how far the stick is pushed |
+| previous / next line of the course | [ / ] | d-pad left / right |
+| the start / the finish | Home / End | d-pad up / down |
+| go to a kilometre or a name | G | |
+| a note | left click | A, under the cross-hair |
+| leave | F or Esc | B |
 
 Flying goes over the ground along the camera's heading, whichever way it looks; E and Q
 change the height. The speed follows the height above the ground: two heights a second,
 never under 5 m/s nor over 3 km/s, so the camera is quick up high and slow by a kerb. A
 jump to a line puts the camera 120 m over the course and as far behind it.
 
+G opens a line to type in. A number is a kilometre of the course (`12.3`); words are looked
+for in the names of the start, the splits, the finish, the other ways in, the course's towns,
+its streets and the scene's places, whatever their capitals and accents. Up to six that match
+are listed, those that begin with the words first; the up and down arrows choose, Enter or a
+click goes, Esc closes the line. A street is found once its ground has been read: near the
+camera or the car when G is pressed, or where G was pressed before on this visit.
+
 A left click drops a numbered pin on the ground under the pointer and opens its text:
 Enter keeps it, a click on a pin edits it, an empty note removes the pin and the others
-renumber. Each note kept is written at once to `7m-notes` (the folder of "Screenshots and
+renumber. A on a gamepad keeps a pin under the cross-hair at once, without words: it shows
+"(pin)", and a click on it opens its text; such a pin stays when its text is left empty. Each
+note kept is written at once to `7m-notes` (the folder of "Screenshots and
 notes"): one `shot-DATE-TIME.txt` for the visit, written again at every change, and one
-picture per note, `shot-DATE-TIME-note-N.png`, with the pin and the course on it. For each
+picture per note, `shot-DATE-TIME-note-N.png`, with the pin and the course on it. When a
+note's text changes or a deleted one renumbers those after it, their pictures are taken
+again: the camera goes to each note's own view and comes back, and takes no keys meanwhile.
+What cannot be written is said on the screen, and as a `problem:` line in the text. For each
 note the text holds the ground point, the course and the kilometres along it, the metres
 off it, the way it is nearest to (`main`, a way in by its name, or `none` beyond the
 off-route limit), the street, the latitude and longitude, and a `--shots` line that draws
 the same view again. The ground point is where the ray through the pointer meets the
 terrain: a click on a roof gives the ground behind the house, and the note then carries a
-line saying the ray passed through a building. Where the fine ground has not been read yet
-(just after a long flight) a click says so and drops nothing: it comes within a second.
+line saying the ray passed through a building. Where the fine ground is still being read
+(just after a long flight) a click says "ground still loading" and drops nothing: it comes
+within a second or so. Ground more than 2 km from the camera is not read at all: there a
+click says "too far: fly closer".
 
 The fine ground and the houses are drawn round the camera as far as when driving; beyond,
-the picture is the coarse far ground. The map is not in the browser version.
+the picture is the coarse far ground. In the browser, which has no folder to write to, each
+note kept copies the text of all of them to the clipboard, without pictures.
 
 ## Setup drawer
 

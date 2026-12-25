@@ -1005,6 +1005,7 @@ mod tests {
             (F::MapNextLine, &[K::BracketRight]),
             (F::MapFirst, &[K::Home]),
             (F::MapLast, &[K::End]),
+            (F::MapGoTo, &[K::KeyG]),
         ];
         const RAISE: &str = "a key became the game's: count the revision up";
         for text in [KEYBOARD.text, KEYBOARD_FIXTURE] {

@@ -239,6 +239,8 @@ pub type Built = (u32, bool, u64);
 
 #[derive(Resource)]
 pub struct Runs {
+    /// The course is looked at from above (`look_at`): its hint cones are out.
+    looked_at: bool,
     /// The coast run's first, where it is built: the lot's come after it as their brick is
     /// read, and end no coast run.
     pub courses: Vec<Course>,
@@ -372,6 +374,7 @@ impl Runs {
     pub fn for_tests_or_tools() -> Runs {
         let keys = crate::keymap::KeyMap::default();
         Runs {
+            looked_at: false,
             courses: Vec::new(),
             run: None,
             bests: courses::Bests::default(),
@@ -816,7 +819,8 @@ pub fn held_text(runs: &Runs, why: Held) -> String {
 /// The coast road's route hints' cones are out while its run is accepted (`accepted`)
 /// and not yet over: put out fresh when the start is pressed, taken in at the finish
 /// (they are real cones on a road the car drives on) and when the run is left.
-/// (`M7_HINT_CONES=1` keeps them out with no run, for pictures.)
+/// (`M7_HINT_CONES=1` keeps them out with no run, for pictures; the course map has them out
+/// while it is open, `look_at`.)
 fn sync_hints(runs: &Runs, sim: &mut crate::sim::Sim) {
     if runs.coast.is_none() || runs.hint_spots.is_empty() {
         return;
@@ -825,12 +829,20 @@ fn sync_hints(runs: &Runs, sim: &mut crate::sim::Sim) {
         .run
         .as_ref()
         .is_some_and(|(k, r)| runs.courses[*k].place == Place::Coast && r.phase == Phase::Done);
-    let want = accepted(runs, Place::Coast) > 0.0 && !done;
+    let want = runs.looked_at || accepted(runs, Place::Coast) > 0.0 && !done;
     if want && sim.hint_cones.is_empty() {
         sim.put_out_hint_cones(&runs.hint_spots);
     } else if !want && !sim.hint_cones.is_empty() && !hint_cones_env() {
         sim.take_in_hint_cones();
     }
+}
+
+/// The course is looked at from above (`on`), or no longer: its hint cones are out meanwhile as an
+/// accepted run has them, and taken in at once after, before a car moves; those of a run under
+/// way stay as they lie.
+pub(crate) fn look_at(runs: &mut Runs, sim: &mut crate::sim::Sim, on: bool) {
+    runs.looked_at = on;
+    sync_hints(runs, sim);
 }
 
 /// `M7_HINT_CONES=1`: the route hints out with no run going (debug and pictures).

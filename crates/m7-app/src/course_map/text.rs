@@ -4,7 +4,7 @@
 //! note's ray went through, and the scripted notes of `M7_COURSE_MAP_NOTES`.
 
 use crate::notes::{one_line, Ground, Pin, View};
-use crate::road_course::{Path, Resolved};
+use crate::road_course::{street_name, Path, Resolved};
 use crate::snapshot::{f2, xyz};
 use m7_scene::format::{roof, Building};
 use m7_scene::roads::{Roads, Which};
@@ -58,12 +58,9 @@ pub fn whereabouts(
     roads: Option<&dyn Roads>,
     p: [f64; 2],
 ) -> Whereabouts {
-    // (A baked street without a name of its own is called after its kind: "residential
-    // street".)
     let street = roads
         .and_then(|r| r.street_at(p[0], p[1], STREET_REACH, Which::Any))
-        .map(|on| on.road().name.clone())
-        .filter(|n| !n.is_empty() && !n.ends_with(" street"));
+        .and_then(|on| street_name(&on.road().name).map(str::to_string));
     Whereabouts {
         course: course.and_then(|(id, r, main)| {
             let (m, off) = r.locate(p)?;
@@ -105,12 +102,24 @@ pub struct Dropped {
     pub building: Option<f64>,
 }
 
+/// What a pin without words has in their place.
+pub const BARE: &str = "(pin)";
+
+/// A note's words, a bare pin's `BARE`.
+pub fn words(pin: &Pin) -> &str {
+    if pin.text.is_empty() {
+        BARE
+    } else {
+        &pin.text
+    }
+}
+
 /// A note's picture, by the set's name and the note's number.
 pub fn picture(base: &str, k: usize) -> String {
     format!("{base}-note-{k}.png")
 }
 
-/// The lines of note `k` of the set `base`.
+/// The lines of note `k` of the set `base` (empty: a set without files, so without pictures).
 pub fn note_lines(base: &str, k: usize, n: &Dropped) -> Vec<String> {
     let [x, y, z] = n.ground;
     let eye = n.view.eye;
@@ -120,16 +129,24 @@ pub fn note_lines(base: &str, k: usize, n: &Dropped) -> Vec<String> {
         .sqrt();
     let hit = Ground::Hit([x, y, z], far);
     let png = picture(base, k);
+    let taken = match base {
+        "" => String::new(),
+        _ => format!("picture {png} | "),
+    };
+    let pin = Pin {
+        text: words(&n.pin).into(),
+        ..n.pin
+    };
     // (`--shots`: the car, which it hides, on the note's ground, where the scene is then
     // read; heading the way the camera looks.)
     let yaw = (eye[2] - n.target[2])
         .atan2(n.target[0] - eye[0])
         .to_degrees();
     let mut out = vec![
-        crate::notes::note_line(k, &n.pin, n.view.size, &hit),
+        crate::notes::note_line(k, &pin, n.view.size, &hit),
         format!("note {k} place: {}", n.place.line()),
         format!(
-            "note {k} view: picture {png} | eye {} | target {} | shots line {} {},{},{},free look {},{}",
+            "note {k} view: {taken}eye {} | target {} | shots line {} {},{},{},free look {},{}",
             xyz(eye),
             xyz(n.target),
             png.replace(".png", "-repro.png"),
@@ -455,6 +472,33 @@ mod tests {
             ]
         );
         assert_eq!(read_set(&set_text("s", &Head::default(), &[])), []);
+    }
+
+    /// A pin without words says so in the file; a set without files names no pictures.
+    #[test]
+    fn a_bare_pin_and_a_set_without_files() {
+        let bare = dropped([5.0, -0.5, 7.25], Whereabouts::default(), "");
+        let text = set_text("", &Head::default(), &[bare]);
+        assert_eq!(read_set(&text)[0].text, BARE);
+        assert!(!text.contains("picture"), "{text}");
+        assert!(text.contains("\nnote 1 view: eye "), "{text}");
+    }
+
+    /// Only the baker's own words for a street without a name are none.
+    #[test]
+    fn a_street_called_after_its_kind_has_no_name() {
+        for made_up in ["", " street", "residential street", "living_street street"] {
+            assert_eq!(street_name(made_up), None, "{made_up:?}");
+        }
+        for name in [
+            "Via Roma",
+            "Old street",
+            "Baker Street",
+            "main road street",
+            "street",
+        ] {
+            assert_eq!(street_name(name), Some(name));
+        }
     }
 
     /// The main way's own points are its; a point well down another way in has that one's

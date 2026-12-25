@@ -70,7 +70,7 @@ pub fn held(place: Option<&ViewPlace>) -> Option<[f64; 2]> {
 /// Every frame, after the cars and the replay moved and before the origin follows: the car's
 /// place, or, held, the bricks read round the held place and round the live car. (The game
 /// holds still under whoever holds the place, so neither the simulation nor the replay asks
-/// for any.)
+/// for any. The cones of the ground read stand as they do before a car.)
 pub fn follow(mut place: ResMut<ViewPlace>, rewind: Res<Rewind>, mut sim: ResMut<crate::SimRes>) {
     if place.held().is_none() {
         let car = rewind.place(&sim.0);
@@ -83,6 +83,7 @@ pub fn follow(mut place: ResMut<ViewPlace>, rewind: Res<Rewind>, mut sim: ResMut
         let live = sim.ground_place();
         w.pump_round(&[[x, z], live], &mut sim.layout);
     }
+    sim.stand_cones();
 }
 
 #[cfg(test)]
@@ -114,6 +115,29 @@ mod tests {
         w.resource_mut::<ViewPlace>().release("map");
         w.run_system_cached(follow).unwrap();
         assert_eq!(w.resource::<ViewPlace>().at(), car);
+    }
+
+    /// The render origin's place (`origin::rebase`, by its own steps: the origin is one for the
+    /// whole process, the other tests' too) goes to a held place far away, and back to the car
+    /// when it is let go.
+    #[test]
+    fn the_origin_follows_the_place() {
+        use crate::origin::{snapped, target};
+        let (sim, rewind) = (Sim::new(), Rewind::default());
+        let mut p = ViewPlace::default();
+        let mut origin = [0.0, 0.0];
+        let mut rebase = |p: &ViewPlace| {
+            let ([x, _, z], _) = at(Some(p), &rewind, &sim);
+            origin = target(true, x, z, origin, false).unwrap_or(origin);
+            origin
+        };
+        assert_eq!(rebase(&p), [0.0, 0.0]);
+        let far = [50_000.0, 120.0, -30_000.0];
+        assert!(p.hold("map", far, [0.0; 3]));
+        assert_eq!(rebase(&p), snapped(far[0], far[2]));
+        p.release("map");
+        let car = rewind.place(&sim).0;
+        assert_eq!(rebase(&p), snapped(car[0], car[2]));
     }
 
     /// A second holder neither takes the place nor lets it go.

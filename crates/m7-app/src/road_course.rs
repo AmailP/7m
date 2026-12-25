@@ -176,7 +176,7 @@ impl Path {
     }
 
     /// The way the line runs at `u` [m] along it (a unit vector, x, z).
-    fn way(&self, u: f64) -> [f64; 2] {
+    pub fn way(&self, u: f64) -> [f64; 2] {
         let i = self.at.partition_point(|&a| a <= u).clamp(1, self.pts.len() - 1);
         let (a, b) = (self.pts[i - 1], self.pts[i]);
         let l = (self.at[i] - self.at[i - 1]).max(1e-9);
@@ -290,6 +290,15 @@ pub struct Resolved {
     pub version: String,
     /// The ground's identity, kept with a time (`scene_id`; bricks', their region).
     pub scene: String,
+}
+
+/// A baked road's name, if it has one of its own: the baker calls a street without a name after
+/// its kind on the map ("residential street", "living_street street"; `m7_scene::bake`,
+/// `street.rs`). ("Baker Street", "Old street" are names.)
+pub fn street_name(name: &str) -> Option<&str> {
+    let kind = name.strip_suffix(" street");
+    let made_up = kind.is_some_and(|k| k.chars().all(|c| c.is_ascii_lowercase() || c == '_'));
+    (!name.is_empty() && !made_up).then_some(name)
 }
 
 /// How far from the car the course's own street is looked for [m] (a choice: past any

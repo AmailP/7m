@@ -105,6 +105,8 @@ struct Laid {
     pts: Vec<[f64; 2]>,
     y: Vec<f64>,
     unread: usize,
+    /// The heights it is drawn at (`heights`), kept until one is read; empty while none is.
+    drawn: Vec<f64>,
 }
 
 impl Laid {
@@ -120,21 +122,28 @@ impl Laid {
             pts.extend((0..n).map(part));
         }
         pts.extend(line.last());
+        Laid::points(pts)
+    }
+
+    fn points(pts: Vec<[f64; 2]>) -> Laid {
         Laid {
             y: vec![f64::NAN; pts.len()],
             unread: pts.len(),
+            drawn: Vec::new(),
             pts,
         }
     }
 
-    /// Reads the heights not had yet near `at`, at most `budget` of them.
+    /// Reads the heights not had yet near `at`, at most `budget` of them, and has what it is
+    /// drawn at follow.
     fn read(&mut self, at: [f64; 2], budget: &mut usize, h: &impl Fn([f64; 2]) -> Option<f64>) {
-        if self.unread == 0 {
+        let before = self.unread;
+        if before == 0 {
             return;
         }
         for (p, y) in self.pts.iter().zip(&mut self.y) {
             if *budget == 0 {
-                return;
+                break;
             }
             if !y.is_nan() || (p[0] - at[0]).hypot(p[1] - at[1]) > READ_NEAR {
                 continue;
@@ -144,6 +153,9 @@ impl Laid {
                 *y = v;
                 self.unread -= 1;
             }
+        }
+        if self.unread != before {
+            self.drawn = self.heights().unwrap_or_default();
         }
     }
 
@@ -186,6 +198,8 @@ struct Line {
     /// A way's name, repeated along it; a line's words; a kilometre's number.
     name: String,
     laid: Laid,
+    /// The main way's point nearest its beginning: its height until one of its own is read.
+    by: usize,
 }
 
 /// A course ready to be drawn.
@@ -200,7 +214,13 @@ impl Course {
         let mut add = |kind: Kind, name: String, line: &[[f64; 2]]| {
             if line.len() > 1 {
                 let laid = Laid::new(line);
-                lines.push(Line { kind, name, laid });
+                let by = 0;
+                lines.push(Line {
+                    kind,
+                    name,
+                    laid,
+                    by,
+                });
             }
         };
         for side in [-1.0, 1.0] {
@@ -245,12 +265,21 @@ impl Course {
         ];
         add(Kind::Start, String::new(), &square);
         add(Kind::Start, r.start.name.clone(), &r.start_line);
-        let cones = Laid {
-            y: vec![f64::NAN; r.hints.len()],
-            unread: r.hints.len(),
-            pts: r.hints.clone(),
-        };
-        Course { lines, cones }
+        let way = lines.iter().find(|l| l.kind == Kind::Main);
+        let way = way.map_or(Vec::new(), |l| l.laid.pts.clone());
+        for l in &mut lines {
+            let Some(&p) = l.laid.pts.first() else {
+                continue;
+            };
+            let far = |q: &[f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
+            let all = way.iter().enumerate();
+            let near = all.min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
+            l.by = near.map_or(0, |n| n.0);
+        }
+        Course {
+            lines,
+            cones: Laid::points(r.hints.clone()),
+        }
     }
 
     /// Takes the heights of the ground that came into memory round `at` (x, z).
@@ -275,21 +304,13 @@ impl Course {
     /// Paints it; `floor` is the height of what no ground was read for yet.
     pub fn paint(&self, painter: &egui::Painter, lens: &Lens, floor: f64) {
         let main = self.lines.iter().find(|l| l.kind == Kind::Main);
-        let main = main.map(|l| (&l.laid, l.laid.heights()));
+        let main: &[f64] = main.map_or(&[], |l| &l.laid.drawn);
         let mut words: Vec<(Pos2, String, Color32, f32)> = Vec::new();
         for l in &self.lines {
             // (A short line whose ground is not read lies at the main way's height by it.)
-            let ys = l.laid.heights().unwrap_or_else(|| {
-                let by = l.laid.pts.first().and_then(|p| {
-                    let (m, ys) = main.as_ref()?;
-                    let ys = ys.as_ref()?;
-                    let far = |i: usize| (m.pts[i][0] - p[0]).hypot(m.pts[i][1] - p[1]);
-                    let i = (0..m.pts.len()).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
-                    Some(ys[i])
-                });
-                vec![by.unwrap_or(floor); l.laid.pts.len()]
-            });
-            let at = |i: usize| [l.laid.pts[i][0], ys[i] + LIFT, l.laid.pts[i][1]];
+            let by = main.get(l.by).copied().unwrap_or(floor);
+            let y = |i: usize| l.laid.drawn.get(i).copied().unwrap_or(by);
+            let at = |i: usize| [l.laid.pts[i][0], y(i) + LIFT, l.laid.pts[i][1]];
             let (width, color) = match l.kind {
                 Kind::Limit => (1.0, LIMIT),
                 Kind::Other => (3.0, OTHER),
@@ -337,9 +358,8 @@ impl Course {
                 }
             }
         }
-        let ys = self.cones.heights();
         for (i, p) in self.cones.pts.iter().enumerate() {
-            let y = ys.as_ref().map_or(floor, |y| y[i]);
+            let y = self.cones.drawn.get(i).copied().unwrap_or(floor);
             if let Some(c) = lens.point([p[0], y, p[1]]) {
                 if lens.rect.expand(10.0).contains(c) {
                     cone(painter, c);
@@ -556,10 +576,13 @@ mod tests {
             (0..=4).all(|i| ys[i] == want[i]) && (6..=10).all(|i| ys[i] == want[i]),
             "{ys:?}"
         );
+        // What is drawn is what was read, kept from one frame to the next.
+        assert_eq!(l.drawn, ys);
         // Kept, once read, and read no more than asked.
         budget = 2;
         l.read([0.0, 0.0], &mut budget, &|_| Some(9.0));
         assert_eq!((budget, l.unread, l.heights().unwrap()[0]), (0, 5, 1.0));
+        assert_eq!(l.drawn, l.heights().unwrap());
         budget = 100;
         l.read([5000.0, 0.0], &mut budget, &|_| Some(9.0));
         assert_eq!(l.unread, 5);

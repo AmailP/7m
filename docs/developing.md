@@ -307,8 +307,9 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
 ### The course map
 
 `course_map.rs` (the mode, the camera, the notes), `course_map/draw.rs` (what is drawn,
-flat on the picture from projected world points) and `course_map/text.rs` (the notes'
-text, written and read back). The manual's "The course map" says what a player sees.
+flat on the picture from projected world points), `course_map/goto.rs` (the names G finds)
+and `course_map/text.rs` (the notes' text, written and read back). The manual's "The course
+map" says what a player sees.
 
 - `7m --course-map [KM[,HEIGHT]]` opens the map once the scene is up, the camera HEIGHT
   metres (120) over the course at KM and as far behind it; without KM at the car's place
@@ -316,18 +317,26 @@ text, written and read back). The manual's "The course map" says what a player s
   once the ground round the camera is drawn:
   `M7_SNAPSHOT_AT_FRAME=999999 7m --scene world --course-map 24.1,600 --size 1600x900 --screenshot map.png`.
 - `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops a note on the course at
-  each distance, as a click there would (the same ray, the same writing), waits for the
-  ground under each (20 s at most, said in the text if it gives up) and ends the run when
-  the set is in `$M7_HOME/7m-notes`. `course_map::text::read_set` reads a set's text back
-  (course, kilometres, metres off, way, street, latitude and longitude, text): a session
-  acts on a note from its `.txt` alone.
+  each distance, as a click there would (the same ray, from a steeper view; the same
+  writing), waits for the ground under each (20 s at most) and, with `--screenshot`, ends the
+  run when the set and its pictures are in `$M7_HOME/7m-notes`. Whatever went wrong (a
+  distance beyond the course's end, ground not read, a note more than 3 m from the point
+  asked for, a file not written) is a `problem:` line of the set and a warning in the log,
+  and the run's exit code is 1. So it is when the map cannot open within 60 s because
+  something else holds the game (the globe). `course_map::text::read_set` reads a set's text
+  back (course, kilometres, metres off, way, street, latitude and longitude, text): a
+  session acts on a note from its `.txt` alone.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
-  camera, and the car's ground is kept for leaving.
+  camera, and the car's ground is kept for leaving. The cones of the ground read stand round
+  the camera too (`Sim::stand_cones`), the route's hint cones as an accepted run has them
+  (`course_run::look_at`); they are taken in again on leaving.
 - Its keys are functions of the table that act in the map's own mode (`When::map`), bound
   in `assets/controls/keyboard.json` under `fixed`; `course_map` itself is a key of the
-  layouts and can be changed in the drawer. A hidden run takes no keys or mouse while the
-  map is open: the scripted notes and the option are how it is driven there.
+  layouts and can be changed in the drawer. The gamepad's are `input::MAP_PAD`, beside the
+  driving map `PAD_MAP`, and listed under it in the Controller tab. A hidden run takes no
+  keys or mouse while the map is open: the scripted notes and the option are how it is
+  driven there.
 - The course comes from `road_course::here` (`Resolved`): nothing in the map names a
   course or a place.
 

@@ -185,11 +185,23 @@ impl PadIn {
             PadIn::Stick(_) | PadIn::Trigger(_) => v.abs() > 0.02,
         }
     }
+
+    /// How far it is pressed or pushed (0..1; a stick's position -1..1), a stick's rest taken
+    /// off as for the steering: what flies the course map.
+    pub(crate) fn amount(self, pad: &Gamepad) -> f64 {
+        let axis = |a: GamepadAxis| f64::from(deadzone(pad.get(a).unwrap_or(0.0), 0.08));
+        match self {
+            PadIn::Button(b) => f64::from(u8::from(pad.pressed(b))),
+            PadIn::Trigger(b) => f64::from(pad.get(b).unwrap_or(0.0)).clamp(0.0, 1.0),
+            PadIn::Stick(a) => axis(a),
+            PadIn::Push(a, up) => (if up { axis(a) } else { -axis(a) }).max(0.0),
+        }
+    }
 }
 
 /// What a plain gamepad gives, the whole of its built-in map (Xbox layout: A is South, B
 /// East, X West, Y North): `gather_input` drives by it and the Controller tab lists it.
-pub(crate) const PAD_MAP: [(PadIn, Function); 18] = [
+pub(crate) const PAD_MAP: [(PadIn, Function); 19] = [
     (PadIn::Stick(GamepadAxis::LeftStickX), Function::Steer),
     (PadIn::Trigger(GamepadButton::RightTrigger2), Function::Throttle),
     (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::Brake),
@@ -213,6 +225,32 @@ pub(crate) const PAD_MAP: [(PadIn, Function); 18] = [
     // Right stick up / down: one shift per push.
     (PadIn::Push(GamepadAxis::RightStickY, true), Function::ShiftUp),
     (PadIn::Push(GamepadAxis::RightStickY, false), Function::ShiftDown),
+    (PadIn::Button(GamepadButton::LeftThumb), Function::CourseMap),
+];
+
+/// What the same gamepad gives while the course map is open, which reads it itself
+/// (`course_map`); a stick's push there is as far as it goes (`PadIn::amount`). B leaves by
+/// `esc`'s one rule.
+pub(crate) const MAP_PAD: [(PadIn, Function); 19] = [
+    (PadIn::Push(GamepadAxis::LeftStickY, true), Function::MapForward),
+    (PadIn::Push(GamepadAxis::LeftStickY, false), Function::MapBack),
+    (PadIn::Push(GamepadAxis::LeftStickX, false), Function::MapLeft),
+    (PadIn::Push(GamepadAxis::LeftStickX, true), Function::MapRight),
+    (PadIn::Trigger(GamepadButton::RightTrigger2), Function::MapUp),
+    (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::MapDown),
+    (PadIn::Push(GamepadAxis::RightStickX, false), Function::MapTurnLeft),
+    (PadIn::Push(GamepadAxis::RightStickX, true), Function::MapTurnRight),
+    (PadIn::Push(GamepadAxis::RightStickY, true), Function::MapPitchUp),
+    (PadIn::Push(GamepadAxis::RightStickY, false), Function::MapPitchDown),
+    (PadIn::Button(GamepadButton::LeftTrigger), Function::MapRollLeft),
+    (PadIn::Button(GamepadButton::RightTrigger), Function::MapRollRight),
+    (PadIn::Button(GamepadButton::RightThumb), Function::MapLevel),
+    (PadIn::Button(GamepadButton::DPadLeft), Function::MapPrevLine),
+    (PadIn::Button(GamepadButton::DPadRight), Function::MapNextLine),
+    (PadIn::Button(GamepadButton::DPadUp), Function::MapFirst),
+    (PadIn::Button(GamepadButton::DPadDown), Function::MapLast),
+    (PadIn::Button(GamepadButton::South), Function::MapNote),
+    (PadIn::Button(GamepadButton::East), Function::Back),
 ];
 
 /// Reads the player's devices into their seat: the positions asked for, what gave them, and

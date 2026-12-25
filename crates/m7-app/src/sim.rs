@@ -661,12 +661,10 @@ impl Sim {
         // Off the route on a named street of a village: its name first.
         if let Some(on) = roads.street_at(at[0], at[1], AROUND, Which::Any) {
             let r = on.road();
-            if r.kind == m7_scene::format::RoadKind::Street
-                && on.d.abs() < 8.0
-                && !r.name.is_empty()
-                && !r.name.ends_with(" street")
-            {
-                out = format!("{} | {out}", r.name);
+            if r.kind == m7_scene::format::RoadKind::Street && on.d.abs() < 8.0 {
+                if let Some(name) = crate::road_course::street_name(&r.name) {
+                    out = format!("{name} | {out}");
+                }
             }
         }
         // (the places whose station is counted along this route)
@@ -853,6 +851,14 @@ impl Sim {
             }
             self.hint_out[i] = ground;
         }
+    }
+
+    /// What a step of the cars does for the cones of the ground just read, while the cars hold
+    /// still and the view is somewhere else (`view_place::follow`): the cones the layout gained
+    /// and the hint cones stand on their spots.
+    pub fn stand_cones(&mut self) {
+        self.sync_cones();
+        self.stand_hint_cones();
     }
 
     /// Take the route hints' cones in (none out: nothing happens).
@@ -1275,7 +1281,7 @@ impl Goal {
 
 /// The scene's named places (the bricks' list also holds each start again as a jump point
 /// of the globe's).
-fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
+pub(crate) fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
     r.places().iter().filter(|p| p.kind != "start")
 }
 
