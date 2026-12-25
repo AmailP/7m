@@ -453,6 +453,11 @@ flags are read from the cars' descriptors; a test fails for any `"--name"` the c
 that is not in the list. Options are written in full with the value after a space
 (`--car piera`).
 
+A run of the game ends with the exit status of what ended it: 0, or 1 for a picture that
+was not captured (`--screenshot`, `--shots`) or a scripted note of the course map not kept,
+or 2 for `--bench` over its budget. `--selftest` and the other tools that open no window
+end by themselves: 0 when they pass, 1 when they do not.
+
 A wrong command line stops 7m before anything opens, with one line on standard error
 naming the problem and the valid choices, and exit status 2: an unknown option (with the
 nearest name, `did you mean --car?`), a missing value, a value that is not one of the
