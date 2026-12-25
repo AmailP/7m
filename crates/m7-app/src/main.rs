@@ -1244,7 +1244,11 @@ fn run(args: Vec<String>) {
     }
     #[cfg(target_arch = "wasm32")]
     web::install(&mut app);
-    app.run();
+    // (What the run ends with is the program's exit code: a picture not captured, a bench over
+    // its budget.)
+    if let AppExit::Error(code) = app.run() {
+        std::process::exit(code.get().into());
+    }
 }
 
 /// The game's one window, held to the very end on the main thread.

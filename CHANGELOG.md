@@ -9,6 +9,8 @@
   course, the way it is nearest to, its street and its latitude and longitude. [ ], Home
   and End jump along the course; `--course-map [KM[,HEIGHT]]` opens it from the command
   line.
+- A run that ends with an error says so by its exit code: 2 for `--bench` over its budget (as
+  the manual says), 1 for a picture not captured or a scripted note not kept. It was always 0.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
   this machine's bricks, and without any the parking lot is the one scene.
