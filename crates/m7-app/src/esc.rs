@@ -8,8 +8,8 @@
 //! dismisses it). While one of them is on top this rule
 //! does nothing; they act on it themselves.
 //!
-//! A controller's B closes the layers that pause the game and take its buttons (the quit
-//! card, the records pane), the same way, and never asks to quit: in driving B is a
+//! A controller's B closes the layers that hold the game and take its buttons (the quit
+//! card, the records pane, the course map), the same way, and never asks to quit: in driving B is a
 //! shift (the touch menu's B is the menu's own back button). In a browser tab, and on
 //! iOS, nothing quits (`help::can_quit`): Esc only closes.
 //!
@@ -36,11 +36,12 @@ pub enum Layer {
     TouchMenu,
     Help,
     Drawer,
+    CourseMap,
 }
 
 impl Layer {
     /// Topmost first.
-    pub const STACK: [Layer; 11] = [
+    pub const STACK: [Layer; 12] = [
         Layer::QuitCard,
         Layer::Typing,
         Layer::Notes,
@@ -53,6 +54,7 @@ impl Layer {
         Layer::TouchMenu,
         Layer::Help,
         Layer::Drawer,
+        Layer::CourseMap,
     ];
 
     /// The layers for which Esc is a word of their own.
@@ -65,7 +67,7 @@ impl Layer {
 
     /// The layers B closes: those that pause the game and take the controller's buttons.
     pub fn closed_by_b(self) -> bool {
-        matches!(self, Layer::QuitCard | Layer::Records)
+        matches!(self, Layer::QuitCard | Layer::Records | Layer::CourseMap)
     }
 }
 
@@ -183,7 +185,7 @@ impl Plugin for EscPlugin {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn esc_rule(
+pub(crate) fn esc_rule(
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
     mut flags: ResMut<UiFlags>,
@@ -198,6 +200,7 @@ fn esc_rule(
     mut menu: ResMut<crate::touch_menu::TouchMenu>,
     try_card: Option<Res<crate::try_card::TryCard>>,
     mut globe: Option<ResMut<crate::globe::Globe>>,
+    mut map: Option<ResMut<crate::course_map::CourseMap>>,
 ) {
     let esc = [Function::Back, Function::Quit]
         .into_iter()
@@ -211,7 +214,7 @@ fn esc_rule(
         open[i] = match l {
             Layer::QuitCard => quit.open,
             Layer::Typing => typing.0,
-            // (The globe holds the game still too: that is no note mode.)
+            // (The globe and the course map hold the game still too: that is no note mode.)
             Layer::Notes => notes.holds(),
             Layer::Prompt => prompt.is_open(),
             Layer::KeyCapture => drawer.open && drawer.kb.capture.is_some(),
@@ -221,6 +224,7 @@ fn esc_rule(
             Layer::Help => flags.help,
             Layer::Drawer => drawer.open,
             Layer::Globe => globe.as_ref().is_some_and(|g| g.open),
+            Layer::CourseMap => map.as_ref().is_some_and(|m| m.open),
         };
     }
     // (Esc and B in the same frame: one press, Esc's.)
@@ -236,6 +240,11 @@ fn esc_rule(
             Layer::Globe => {
                 if let Some(g) = globe.as_mut() {
                     g.close();
+                }
+            }
+            Layer::CourseMap => {
+                if let Some(m) = map.as_mut() {
+                    m.open = false;
                 }
             }
             Layer::Typing | Layer::Notes | Layer::Prompt | Layer::KeyCapture | Layer::TryCard => {}
@@ -332,8 +341,8 @@ mod tests {
     /// nothing is open; where nothing quits (a browser tab) it does nothing then.
     #[test]
     fn esc_closes_from_the_top_then_asks() {
-        let mut open = vec![Layer::Globe, Layer::Drawer, Layer::Help, Layer::Records];
-        for want in [Layer::Globe, Layer::Records, Layer::Help, Layer::Drawer] {
+        let mut open = vec![Layer::CourseMap, Layer::Globe, Layer::Drawer, Layer::Help, Layer::Records];
+        for want in [Layer::Globe, Layer::Records, Layer::Help, Layer::Drawer, Layer::CourseMap] {
             assert_eq!(on_press(&with(&open), false, true), Does::Close(want));
             open.retain(|l| *l != want);
         }
@@ -342,6 +351,10 @@ mod tests {
             on_press(&with(&open), false, false),
             Does::Nothing,
             "web: no quit"
+        );
+        assert_eq!(
+            on_press(&with(&[Layer::Globe]), false, true),
+            Does::Close(Layer::Globe)
         );
         // The card on top: Esc stays (closes the card).
         assert_eq!(
@@ -388,6 +401,12 @@ mod tests {
                 Does::Nothing,
                 "{l:?}"
             );
+            // (A note of the course map being typed: its box closes, not the map.)
+            assert_eq!(
+                on_press(&with(&[l, Layer::CourseMap]), false, true),
+                Does::Nothing,
+                "{l:?}"
+            );
         }
     }
 
@@ -402,6 +421,10 @@ mod tests {
         assert_eq!(
             on_press(&with(&[Layer::QuitCard]), true, true),
             Does::Close(Layer::QuitCard)
+        );
+        assert_eq!(
+            on_press(&with(&[Layer::CourseMap]), true, true),
+            Does::Close(Layer::CourseMap)
         );
         assert_eq!(on_press(&with(&[]), true, true), Does::Nothing);
         assert_eq!(

@@ -196,6 +196,8 @@ pub const CAR: Section = Section {
         row(&[Act(Function::BackToStart)], "back to the start"),
         row(&[Act(Function::RestartRun)], "restart the timed run"),
         row(&[Act(Function::NextScene)], "next scene"),
+        // (The map's own keys are in its bottom line, `course_map::keys_line`.)
+        row(&[Act(Function::CourseMap)], "course map: open / close"),
     ],
 };
 

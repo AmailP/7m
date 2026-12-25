@@ -160,6 +160,21 @@ impl Path {
         best
     }
 
+    /// The point at `u` [m] along it (past an end: that end; `None`: no line).
+    pub fn point(&self, u: f64) -> Option<[f64; 2]> {
+        let (first, last) = (*self.pts.first()?, *self.pts.last()?);
+        if u <= 0.0 || self.pts.len() < 2 {
+            return Some(first);
+        }
+        if u >= self.len() {
+            return Some(last);
+        }
+        let i = self.at.partition_point(|&a| a <= u).clamp(1, self.pts.len() - 1);
+        let (a, b) = (self.pts[i - 1], self.pts[i]);
+        let f = (u - self.at[i - 1]) / (self.at[i] - self.at[i - 1]).max(1e-9);
+        Some([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])])
+    }
+
     /// The way the line runs at `u` [m] along it (a unit vector, x, z).
     fn way(&self, u: f64) -> [f64; 2] {
         let i = self.at.partition_point(|&a| a <= u).clamp(1, self.pts.len() - 1);
@@ -299,6 +314,37 @@ impl Resolved {
     /// to the finish is that way's).
     pub fn locate(&self, p: [f64; 2]) -> Option<(f64, f64)> {
         self.nearest(p).map(|(m, d, _)| (m, d))
+    }
+
+    /// The point `m` metres along the course (negative: in the box, before the line) and the
+    /// way the run goes there (a unit vector, x, z): on the climb, the route or the course's
+    /// own way in. Past an end, that end. What `locate` finds again.
+    pub fn point_at(&self, m: f64) -> Option<([f64; 2], [f64; 2])> {
+        let own = self.ins.first()?;
+        let (path, u) = if m < self.climb_len {
+            (&self.climb, m + self.at_line)
+        } else if m < own.from {
+            (&self.route, m - self.climb_len)
+        } else {
+            (&own.path, m - own.from)
+        };
+        if path.pts.len() < 2 {
+            return None;
+        }
+        Some((path.point(u)?, path.way(u)))
+    }
+
+    /// The course's own line from the box to the finish: the climb, the route and its own way
+    /// in, in one.
+    pub fn main_way(&self) -> Path {
+        let own = self.ins.first().map_or(&[][..], |w| &w.path.pts[..]);
+        let mut pts: Vec<[f64; 2]> = Vec::new();
+        for p in self.climb.pts.iter().chain(&self.route.pts).chain(own) {
+            if pts.last().is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-3) {
+                pts.push(*p);
+            }
+        }
+        Path::new(pts)
     }
 
     /// `locate`, and a third figure: along the course as a stretch of it sees it (on a

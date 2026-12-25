@@ -52,8 +52,11 @@ const TOAST_S: f64 = 8.0;
 /// Whether note mode or its writing is under way (an offscreen run waits for it).
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// The same for the course map's notes (`course_map`), which are written on their own.
+pub(crate) static MAP_BUSY: AtomicBool = AtomicBool::new(false);
+
 pub fn busy() -> bool {
-    BUSY.load(Ordering::SeqCst)
+    BUSY.load(Ordering::SeqCst) || MAP_BUSY.load(Ordering::SeqCst)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -81,7 +84,7 @@ pub fn notes_dir(
 
 /// The notes folder for this run (`HOME`, on Windows `USERPROFILE`).
 #[cfg(not(target_arch = "wasm32"))]
-fn notes_dir_here() -> PathBuf {
+pub(crate) fn notes_dir_here() -> PathBuf {
     let v = |k: &str| std::env::var_os(k).map(PathBuf::from);
     let home = if cfg!(windows) {
         // (A Desktop kept in OneDrive is not under the profile folder.)
@@ -715,14 +718,14 @@ fn copy_clean(_: &Shot, _: &Out) -> Result<bool, String> {
 // ---------------------------------------------------------------------------------------
 // Drawing
 
-const PIN_R: f32 = 11.0;
+pub(crate) const PIN_R: f32 = 11.0;
 const PIN_FILL: egui::Color32 = egui::Color32::from_rgb(222, 52, 36);
 const LABEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 0, 0, 200);
 const BAR_H: f32 = 26.0;
 
 /// Where a label or text box of `size` goes beside the pin at `c`: to its right, or to
 /// its left near the right edge; inside the screen.
-fn beside(c: egui::Pos2, size: egui::Vec2, screen: egui::Rect) -> egui::Rect {
+pub(crate) fn beside(c: egui::Pos2, size: egui::Vec2, screen: egui::Rect) -> egui::Rect {
     let mut x = c.x + PIN_R + 6.0;
     if x + size.x > screen.max.x - 4.0 {
         x = c.x - PIN_R - 6.0 - size.x;
@@ -748,31 +751,44 @@ fn paint_pins(
 ) {
     for (i, p) in pins.0.iter().enumerate() {
         let c = screen.min + egui::vec2(p.px[0], p.px[1]) / ppp;
-        if Some(i) != skip_label && !p.text.is_empty() {
-            let g = painter.layout(
-                p.text.clone(),
-                egui::FontId::proportional(15.0),
-                egui::Color32::WHITE,
-                320.0,
-            );
-            let r = beside(c, g.size() + egui::vec2(12.0, 8.0), screen);
-            painter.rect_filled(r, egui::CornerRadius::same(4), LABEL_BG);
-            painter.galley(r.min + egui::vec2(6.0, 4.0), g, egui::Color32::WHITE);
+        if Some(i) != skip_label {
+            paint_label(painter, c, &p.text, screen);
         }
-        painter.circle(
-            c,
-            PIN_R,
-            PIN_FILL,
-            egui::Stroke::new(2.0, egui::Color32::WHITE),
-        );
-        painter.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            (i + 1).to_string(),
-            egui::FontId::proportional(14.0),
-            egui::Color32::WHITE,
-        );
+        paint_pin(painter, c, i + 1);
     }
+}
+
+/// The words of the pin at `c`, beside it.
+pub(crate) fn paint_label(painter: &egui::Painter, c: egui::Pos2, text: &str, screen: egui::Rect) {
+    if text.is_empty() {
+        return;
+    }
+    let g = painter.layout(
+        text.to_string(),
+        egui::FontId::proportional(15.0),
+        egui::Color32::WHITE,
+        320.0,
+    );
+    let r = beside(c, g.size() + egui::vec2(12.0, 8.0), screen);
+    painter.rect_filled(r, egui::CornerRadius::same(4), LABEL_BG);
+    painter.galley(r.min + egui::vec2(6.0, 4.0), g, egui::Color32::WHITE);
+}
+
+/// A pin at `c` with its number.
+pub(crate) fn paint_pin(painter: &egui::Painter, c: egui::Pos2, n: usize) {
+    painter.circle(
+        c,
+        PIN_R,
+        PIN_FILL,
+        egui::Stroke::new(2.0, egui::Color32::WHITE),
+    );
+    painter.text(
+        c,
+        egui::Align2::CENTER_CENTER,
+        n.to_string(),
+        egui::FontId::proportional(14.0),
+        egui::Color32::WHITE,
+    );
 }
 
 /// Note mode's overlay: the bar, the pins and the text box; clicks and keys.

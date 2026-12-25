@@ -723,10 +723,11 @@ pub(crate) fn drawer_ui(
     mut gfx: ResMut<crate::quality::Graphics>,
     mut reverse: ResMut<crate::camera::ReverseSetting>,
     // Read-only inputs go in as one group: a system takes at most 16 inputs.
-    (flags, choice, touch): (
+    (flags, choice, touch, course_map): (
         Res<crate::UiFlags>,
         Res<crate::cars::CarChoice>,
         Res<crate::touch_view::TouchMode>,
+        Option<Res<crate::course_map::CourseMap>>,
     ),
     (sky_clock, place, mut pane, quit): (
         Option<Res<crate::sky_clock::SkyClock>>,
@@ -826,8 +827,8 @@ pub(crate) fn drawer_ui(
                         );
                     });
             });
-    } else if !touch.enabled {
-        // Edge handle.
+    } else if !touch.enabled && !course_map.is_some_and(|m| m.open) {
+        // Edge handle. (The course map has the view to itself.)
         egui::Area::new(egui::Id::new("setup_handle"))
             .anchor(egui::Align2::RIGHT_CENTER, [0.0, -60.0])
             .order(egui::Order::Foreground)

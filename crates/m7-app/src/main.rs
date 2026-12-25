@@ -29,6 +29,7 @@ mod cli;
 mod cloth_roof;
 mod cones;
 mod contact;
+mod course_map;
 mod course_run;
 mod course_view;
 #[cfg(test)]
@@ -862,6 +863,13 @@ fn run(args: Vec<String>) {
     .add_plugins(records_pane::RecordsPanePlugin)
     // Esc: what is open on top closes; with nothing open, the quit card.
     .add_plugins(esc::EscPlugin)
+    // The course map (F): the scene and the course from a camera that flies free, and notes.
+    .add_plugins(course_map::CourseMapPlugin {
+        open: args
+            .iter()
+            .any(|a| a == "--course-map")
+            .then(|| arg_value(&args, "--course-map").and_then(|v| course_map::parse_option(&v).ok()).unwrap_or_default()),
+    })
     // The run's readout, pop-ups and cards.
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
@@ -1364,7 +1372,8 @@ fn screenshot_driver(
     mut exit: MessageWriter<AppExit>,
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
-    if !plan.taken && !streamer.settled() && plan.wait < 2000 {
+    // (With `--course-map`, the ground under the map's view.)
+    if !plan.taken && (!streamer.settled() || course_map::coming()) && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }
