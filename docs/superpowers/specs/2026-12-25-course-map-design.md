@@ -113,7 +113,7 @@ note 1: pixel 800,450 of 1600x900; ground -68623.05,2.95,-36567.98 (10.27 m from
 note 1 place: course coast | km 24.105 | 3.2 m off | way main | street Via Roma | lat 38.038315 lon 14.020064
 note 1 view: picture shot-STAMP-note-1.png | eye x,y,z | target x,y,z | shots line OUT X,Z,YAW,free look EX,EY,EZ,TX,TY,TZ
 note 1 building: the ray passed through a building 14.2 m before the ground
-note 1 picture: out of date: taken before the note was changed
+note 1 picture: out of date: taken before the words were changed
 ```
 
 `way` is `main`, a way in by its name, or `none` beyond the off-route limit. The

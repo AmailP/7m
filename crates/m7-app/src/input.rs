@@ -15,6 +15,7 @@ use crate::controls::players::players;
 use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
 use crate::controls::{bindings, DeviceKind, Function, Seat, Source};
+use crate::wheel::Func;
 use crate::{SimRes, UiFlags};
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -210,26 +211,63 @@ impl PadIn {
     }
 }
 
-/// What was held when an overlay that holds the game still (`UiFlags::frozen`) let it go: each does
-/// nothing for the car until it has been released once.
+/// Under an overlay that holds the game still (`UiFlags::frozen`), what was held for the car and
+/// what was pressed for the overlay. Held without a break since before, an input acts at once when
+/// the game goes on (the driver never let go of the brake); one that was at rest at any moment
+/// under the overlay does nothing for the car until it is released.
 #[derive(Default)]
 pub(crate) struct StillHeld {
-    keys: FunctionSet,
+    /// Held for the car.
+    keys: Vec<KeyCode>,
     pad: Vec<PadIn>,
+    wheel: Vec<Func>,
+    /// To be released first.
+    wait_keys: Vec<KeyCode>,
+    wait_pad: Vec<PadIn>,
+    wait_wheel: Vec<Func>,
 }
 
 impl StillHeld {
-    /// While the game holds still: what is held now.
-    fn note(&mut self, keys: FunctionSet, pad: Option<&Gamepad>) {
-        self.keys = keys;
+    /// Once a frame, whether the game holds still in it or not. (Of a wheel its buttons: the rim
+    /// and the pedals are where they are.)
+    fn look(
+        &mut self,
+        frozen: bool,
+        keys: &ButtonInput<KeyCode>,
+        pad: Option<&Gamepad>,
+        wheel: &crate::wheel::WheelInput,
+    ) {
         let held = |i: &PadIn| pad.is_some_and(|p| !i.at_rest(p));
-        self.pad = PAD_MAP.iter().map(|m| m.0).filter(held).collect();
+        let on: Vec<PadIn> = PAD_MAP.iter().map(|m| m.0).filter(held).collect();
+        let down: Vec<KeyCode> = keys.get_pressed().copied().collect();
+        fn sort<T: PartialEq + Copy>(frozen: bool, now: &[T], car: &mut Vec<T>, wait: &mut Vec<T>) {
+            let but = |of: &[T]| now.iter().filter(|i| !of.contains(i)).copied().collect();
+            if frozen {
+                car.retain(|i| now.contains(i));
+                *wait = but(car);
+            } else {
+                wait.retain(|i| now.contains(i));
+                *car = but(wait);
+            }
+        }
+        sort(frozen, &down, &mut self.keys, &mut self.wait_keys);
+        sort(frozen, &on, &mut self.pad, &mut self.wait_pad);
+        let turned = |f: &Func| wheel.held[f.idx()];
+        let on: Vec<Func> = Func::ALL.into_iter().filter(turned).collect();
+        sort(frozen, &on, &mut self.wheel, &mut self.wait_wheel);
     }
 
-    /// While it runs: what is released counts again.
-    fn release(&mut self, keys: FunctionSet, pad: Option<&Gamepad>) {
-        self.keys = self.keys.minus(self.keys.minus(keys));
-        self.pad.retain(|i| pad.is_some_and(|p| !i.at_rest(p)));
+    /// The keyboard without the keys that wait (none: nothing waits).
+    fn keys_for_the_car(&self, keys: &ButtonInput<KeyCode>) -> Option<ButtonInput<KeyCode>> {
+        if self.wait_keys.is_empty() {
+            return None;
+        }
+        let mut k = keys.clone();
+        k.reset_all();
+        for key in keys.get_pressed().filter(|k| !self.wait_keys.contains(k)) {
+            k.press(*key);
+        }
+        Some(k)
     }
 }
 
@@ -334,19 +372,13 @@ pub(crate) fn gather_input(
         .pick_pad(gamepads.iter().map(|(e, _)| e))
         .filter(|_| wheel.capture.is_none());
     let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
-    let held_keys = || {
-        let given = read_keyboard(&wheel.keys, players(), &keys, false);
-        given.seat(1).merged(given.shared).held
-    };
-    if flags.frozen {
-        still.note(held_keys(), pad);
-    } else if !still.keys.is_empty() || !still.pad.is_empty() {
-        still.release(held_keys(), pad);
-    }
+    // (Read once a frame whatever has the controls, so no button press is left over for
+    // afterwards.)
+    let wi = wheel.poll();
+    still.look(flags.frozen, &keys, pad, &wi);
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
-    // notes); the wheel is still read so no button press is left over for afterwards.
+    // notes).
     if flags.frozen {
-        let _ = wheel.poll();
         said("dropped (the game holds the keys)");
         return;
     }
@@ -354,7 +386,6 @@ pub(crate) fn gather_input(
     // no pause, no shortcut. The wheel is read for its picks, which the prompt takes (its
     // own system reads the controller and the keyboard).
     if prompt.is_open() {
-        let wi = wheel.poll();
         let picks = crate::name_prompt::wheel_picks(&wi, &mut steer_held);
         prompt.queue(picks);
         said("dropped (the game holds the keys)");
@@ -363,7 +394,6 @@ pub(crate) fn gather_input(
     // The records pane and the quit card have them too (their own systems read the
     // controller and the keys).
     if pane.is_open() || quit.open {
-        let _ = wheel.poll();
         said("dropped (the game holds the keys)");
         return;
     }
@@ -386,7 +416,11 @@ pub(crate) fn gather_input(
         let given = read_keyboard(&wheel.keys, players(), &keys, paused);
         // (One car, and player 1 drives it.)
         let mut read = given.seat(1).merged(given.shared);
-        read.held = read.held.minus(still.keys);
+        if let Some(k) = still.keys_for_the_car(&keys) {
+            let car = read_keyboard(&wheel.keys, players(), &k, paused);
+            let car = car.seat(1).merged(car.shared).held;
+            read.held = read.held.minus(read.held.minus(car));
+        }
         read
     } else {
         Reading::default()
@@ -434,7 +468,7 @@ pub(crate) fn gather_input(
     if let Some(pad) = pad {
         // (The positions of the map's sticks and triggers; nothing mapped reads 0.)
         let at = |f: Function| {
-            let live = PAD_MAP.iter().filter(|(i, _)| !still.pad.contains(i));
+            let live = PAD_MAP.iter().filter(|(i, _)| !still.wait_pad.contains(i));
             let found = live.into_iter().find_map(|(i, g)| match i {
                 PadIn::Stick(a) if *g == f => Some(pad.get(*a)),
                 PadIn::Trigger(b) if *g == f => Some(pad.get(*b)),
@@ -468,7 +502,7 @@ pub(crate) fn gather_input(
         }
         // A stick's pushes: one press per push (past 60 %, re-armed under 30 %).
         let pushed = PAD_MAP.iter().find_map(|(i, _)| match i {
-            PadIn::Push(..) if still.pad.contains(i) => None,
+            PadIn::Push(..) if still.wait_pad.contains(i) => None,
             PadIn::Push(a, _) => Some(pad.get(*a).unwrap_or(0.0)),
             _ => None,
         });
@@ -480,7 +514,7 @@ pub(crate) fn gather_input(
             *rstick_held = false;
         }
         for (i, f) in PAD_MAP {
-            if still.pad.contains(&i) {
+            if still.wait_pad.contains(&i) {
                 continue;
             }
             match i {
@@ -543,7 +577,6 @@ pub(crate) fn gather_input(
 
     // Bound wheel / pedals: they win for the functions they bind (keys still override while
     // held), with no shaping and no aids (only their response curve, linear by default).
-    let wi = wheel.poll();
     if let Some(s) = wi.steer {
         if !key_left && !key_right {
             r.steer = s;
@@ -560,9 +593,9 @@ pub(crate) fn gather_input(
         asked.from.pedals = Some(DeviceKind::Wheel);
     }
     r.clutch = wi.clutch.unwrap_or(0.0);
-    for w in crate::wheel::Func::ALL {
+    for w in Func::ALL {
         let f = Function::from(w);
-        asked.held.insert_if(f, wi.held[w.idx()]);
+        asked.held.insert_if(f, wi.held[w.idx()] && !still.wait_wheel.contains(&w));
         asked
             .pressed
             .insert_if(f, one_shot(f) && wi.pressed[w.idx()]);
@@ -1253,11 +1286,11 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 
 #[cfg(test)]
 mod tests {
-    /// What was held when the game came back from holding still does nothing until it has been
-    /// released once: keys, buttons, the triggers, the sticks and their pushes. What was not held
-    /// is as ever, and nothing held changes nothing.
+    /// What was pressed while the game held still does nothing when it goes on until it has been
+    /// released once: keys, buttons, the triggers, the sticks and their pushes. What was held all
+    /// along, from before, acts at once; what was not held is as ever.
     #[test]
-    fn what_was_held_waits_for_its_release() {
+    fn what_was_pressed_for_an_overlay_waits_for_its_release() {
         use crate::controls::{actions::Actions, Function, Seat};
         use bevy::prelude::*;
         let app = |keys: &[Function], pad: Gamepad| {
@@ -1335,6 +1368,111 @@ mod tests {
         frame(&mut w, &mut sys, true);
         w.resource_mut::<ButtonInput<KeyCode>>().press(down[0]);
         assert!(frame(&mut w, &mut sys, false).raw.throttle > 0.0);
+
+        // Held for the car from before, all along (the note's keys typed meanwhile): it acts in
+        // the first frame, as it did in the last.
+        let mut car = Gamepad::default();
+        car.analog_mut().set(GamepadButton::LeftTrigger2, 0.8);
+        car.analog_mut().set(GamepadAxis::LeftStickX, 0.6);
+        car.analog_mut().set(GamepadAxis::RightStickY, 1.0);
+        let (mut w, pad, sys, down) = app(&[Function::Brake, Function::Throttle], car);
+        let mut sys: Sys = Box::new(sys);
+        w.resource_mut::<ButtonInput<KeyCode>>().press(down[0]);
+        let before = frame(&mut w, &mut sys, false);
+        assert!(before.raw.brake > 0.0);
+        assert!(before.pressed.contains(Function::ShiftUp));
+        frame(&mut w, &mut sys, true);
+        w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyN);
+        w.resource_mut::<ButtonInput<KeyCode>>().press(down[1]);
+        frame(&mut w, &mut sys, true);
+        let a = frame(&mut w, &mut sys, false);
+        assert_eq!(a.raw.brake, before.raw.brake);
+        assert_eq!(a.raw.throttle, 0.0, "pressed for the overlay");
+        assert!(a.pressed.is_empty(), "one shift a push: {a:?}");
+        w.resource_mut::<ButtonInput<KeyCode>>().release_all();
+        // The keys up: the pad's own brake and stick, held all along too.
+        let a = frame(&mut w, &mut sys, false);
+        assert!(a.raw.brake > 0.0 && a.raw.steer != 0.0, "{a:?}");
+        // Under the next overlay the stick is at rest for one frame, then flies the map; it comes
+        // back near its rest, not to it, and waits; the brake never let go is still a brake.
+        let stick = |w: &mut World, v: f32| {
+            let mut p = w.get_mut::<Gamepad>(pad).unwrap();
+            p.analog_mut().set(GamepadAxis::LeftStickX, v);
+        };
+        for v in [0.0, 1.0] {
+            stick(&mut w, v);
+            frame(&mut w, &mut sys, true);
+        }
+        for v in [1.0, 0.3, 0.8] {
+            stick(&mut w, v);
+            let a = frame(&mut w, &mut sys, false);
+            assert!(a.raw.steer == 0.0 && a.raw.brake > 0.0, "{v}: {a:?}");
+        }
+        // (Waiting through a second overlay, it waits on.)
+        frame(&mut w, &mut sys, true);
+        assert_eq!(frame(&mut w, &mut sys, false).raw.steer, 0.0);
+        stick(&mut w, 0.0);
+        frame(&mut w, &mut sys, false);
+        stick(&mut w, 0.8);
+        assert!(frame(&mut w, &mut sys, false).raw.steer != 0.0);
+    }
+
+    /// So a wheel's buttons: the handbrake pulled under the overlay waits, held all along it is
+    /// still a handbrake; the rim and the pedals are where they are, always.
+    #[test]
+    fn a_wheels_buttons_wait_and_its_rim_does_not() {
+        use crate::controls::Seat;
+        use crate::wheel::{Binding, Func, Profile, Source};
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        let e = w.spawn_empty().id();
+        let button = |n: u32| Source::Button(GamepadButton::Other((1 << 16) | n));
+        let axis = |n: u32| Source::Axis(GamepadAxis::Other((3 << 16) | n));
+        let mut p = Profile::default();
+        for (f, s) in [
+            (Func::Steer, axis(0)),
+            (Func::Throttle, axis(2)),
+            (Func::Handbrake, button(0x120)),
+            (Func::ShiftUp, button(0x121)),
+        ] {
+            p.binds[f.idx()] = Some(Binding::new(s, 0.0, 1.0, f));
+        }
+        let mut wheel = w.resource_mut::<crate::wheel::WheelState>();
+        wheel.connect(e, "A wheel", None, None);
+        wheel.profiles.insert("A wheel".into(), p);
+        let mut sys = IntoSystem::into_system(super::gather_input);
+        sys.initialize(&mut w);
+        let mut frame = |frozen: bool, set: &[(Source, f32)]| {
+            for (s, v) in set {
+                w.resource_mut::<crate::wheel::WheelState>().raw(e, *s, *v, 0.0);
+            }
+            w.resource_mut::<crate::UiFlags>().frozen = frozen;
+            sys.run((), &mut w).unwrap();
+            *w.resource::<Seat>().frame()
+        };
+        let (rim, pedal) = ((axis(0), 0.5), (axis(2), 1.0));
+        let (brake, shift) = (button(0x120), button(0x121));
+        // Held all along: at once, and one shift for one press.
+        let a = frame(false, &[(brake, 1.0), (shift, 1.0)]);
+        assert_eq!(a.raw.handbrake, 1.0);
+        assert!(a.pressed.contains(super::Function::ShiftUp));
+        frame(true, &[]);
+        let a = frame(false, &[]);
+        assert!(a.raw.handbrake == 1.0 && a.pressed.is_empty(), "{a:?}");
+        // Let go and pulled again under the overlay: it waits, with the rim and the pedal, turned
+        // and pressed there too, at once where they are.
+        frame(true, &[(brake, 0.0), (shift, 0.0)]);
+        frame(true, &[(brake, 1.0), (shift, 1.0), rim, pedal]);
+        for _ in 0..2 {
+            let a = frame(false, &[]);
+            assert!(a.raw.handbrake == 0.0 && a.pressed.is_empty(), "{a:?}");
+            assert!(a.held.is_empty(), "{a:?}");
+            assert!(a.raw.steer != 0.0 && a.raw.throttle > 0.0, "{a:?}");
+        }
+        frame(false, &[(brake, 0.0), (shift, 0.0)]);
+        let a = frame(false, &[(brake, 1.0), (shift, 1.0)]);
+        assert_eq!(a.raw.handbrake, 1.0);
+        assert!(a.pressed.contains(super::Function::ShiftUp));
     }
 
     /// The left stick's click asks for the map in a start box; not there under a pause (a

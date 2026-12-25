@@ -331,7 +331,9 @@ map" says what a player sees.
   on a note from its `.txt` alone. The text and each picture are written beside the old file
   and put in its place whole, so a run ended at any moment leaves a set that is true: a note
   whose picture is missing or older than its pins has a `picture:` line
-  (`text::Taken::late`).
+  (`text::Taken::late`). One ended in the middle of a save can leave a
+  `shot-STAMP….part.png` or a `shot-STAMP.txt.part`: no text names them, the game neither
+  reads nor deletes those of earlier visits, and they can be thrown away.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round

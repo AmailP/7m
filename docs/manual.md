@@ -2003,9 +2003,12 @@ click opens it while the car stands in a challenge's start box and its start has
 pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
 nothing. The map is for looking at a course and leaving notes on it without driving there:
 the coast run's 24 km are crossed in about ten seconds. F, Esc or a gamepad's B leaves;
-the car, its run and its clock are as they were. A key, a gamepad's button, stick or
-trigger still held then does nothing to the car until it has been let go once (so it is
-too after notes on a screenshot and after the globe).
+the car, its run and its clock are as they were. What you held before opening it and never
+let go acts at once, as if the map had not been there: a brake is still a brake. A key, a
+button (a wheel's too), a stick or a trigger pressed while the map was open, to fly or to
+leave, does nothing to the car until you let it go once: the stick back to its middle, the
+trigger up. A wheel's rim and pedals always count where they are. It is the same after
+notes on a screenshot and after the globe.
 
 What is drawn, always on top so the course is found behind hills and houses:
 
@@ -2031,7 +2034,7 @@ latitude and longitude; then the camera's height and speed. The keys are along t
 | faster / slower | mouse wheel; Shift held is five times | how far the stick is pushed |
 | previous / next line of the course | [ / ] | d-pad left / right |
 | the start / the finish | Home / End | d-pad up / down |
-| go to a kilometre or a name | G | |
+| go to a kilometre or a name (Cmd-G or Ctrl-G too: the globe's keys open this box while the map is open) | G | |
 | a note | left click | A, under the cross-hair |
 | leave | F or Esc | B |
 
@@ -2088,8 +2091,9 @@ before. Ground more than 2 km from the camera is not read at all: there a click 
 far: fly closer".
 
 The fine ground and the houses are drawn round the camera as far as when driving; beyond,
-the picture is the coarse far ground. In the browser, which has no folder to write to, each
-note kept copies the text of all of them to the clipboard, without pictures.
+the picture is the coarse far ground. In the browser, which has no folder to write to,
+each note kept sends the text of all of them to the clipboard, without pictures; the
+browser does not say whether it took it, so paste it somewhere before closing the page.
 
 ## Setup drawer
 

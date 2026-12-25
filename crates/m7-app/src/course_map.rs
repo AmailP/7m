@@ -570,7 +570,14 @@ impl CourseMap {
         }
         for t in &self.pics {
             let now = text::marks(&self.notes, t.pic);
-            if !now.is_empty() && t.late(&now).is_some() && !self.pending.contains(&t.pic) {
+            // (The one under way is taken as the notes are now, or was asked for as they are.)
+            let coming = self.picture.as_ref().is_some_and(|p| {
+                p.pic == t.pic && p.then.as_ref().is_none_or(|(_, marks)| *marks == now)
+            });
+            if now.is_empty() || coming || self.pending.contains(&t.pic) {
+                continue;
+            }
+            if t.late(&now).is_some() {
                 self.pending.push_back(t.pic);
             }
         }
@@ -1620,7 +1627,7 @@ fn pictures(
     if let Some(text) = map.clip.take() {
         let copied = clipboard.is_some_and(|mut c| c.set_text(text.clone()).is_ok());
         match copied {
-            true => map.tell(format!("{} notes copied", map.notes.len())),
+            true => map.tell(format!("{} notes sent to the clipboard", map.notes.len())),
             false => map.problem(format!("the notes could not be copied: {text}")),
         }
     }
@@ -2717,6 +2724,112 @@ pub(crate) mod tests {
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// A picture's whole way without a graphics card: asked for, captured (an image of the test's),
+    /// saved beside the old one and put in its place, the text after it. One that cannot be saved
+    /// leaves the old one. Asked to leave while it is on its way, it is not asked for again, and
+    /// closed then it is no problem. A deleted note's picture goes after the text that names it.
+    #[test]
+    fn a_picture_is_saved_beside_the_old_one() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+        let shot = |format: TextureFormat, grey: u8| {
+            let size = Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            };
+            let usage = bevy::asset::RenderAssetUsages::default();
+            Image::new_fill(size, TextureDimension::D2, &[grey; 4], format, usage)
+        };
+        let good = TextureFormat::Rgba8UnormSrgb;
+        // The next picture asked for, and what the camera gives for it.
+        let ask = |w: &mut World| {
+            // (It is the next one's turn in one frame, and asked for in the next.)
+            for _ in 0..2 {
+                w.run_system_once(pictures).unwrap();
+            }
+            w.flush();
+            let mut q = w.query_filtered::<Entity, With<Screenshot>>();
+            q.single(w).unwrap()
+        };
+        let give = |w: &mut World, entity: Entity, image: Image| {
+            w.trigger(ScreenshotCaptured { entity, image });
+            w.despawn(entity);
+            w.run_system_once(pictures).unwrap();
+        };
+        let (mut m, dir) = map("save");
+        m.eye.pos = DVec3::new(0.0, 100.0, 0.0);
+        m.add(pin_from([0.0, 100.0, 0.0], [0.0; 3]));
+        m.eye.rot = m.notes[0].view.rot;
+        let png = dir.join("shot-x-pins-1.png");
+        let names = |dir: &std::path::Path| {
+            let all = std::fs::read_dir(dir).unwrap();
+            let mut all: Vec<_> = all.map(|f| f.unwrap().file_name()).collect();
+            all.sort();
+            all
+        };
+        let mut w = world(m);
+        let e = ask(&mut w);
+        // (Leaving, and again, with its file still to come: once is enough.)
+        for _ in 0..2 {
+            assert!(w.resource_mut::<CourseMap>().leave());
+            assert!(the(&w).pending.is_empty());
+        }
+        assert!(!png.exists());
+        give(&mut w, e, shot(good, 9));
+        assert!(!the(&w).shooting() && the(&w).problems.is_empty());
+        let first = std::fs::read(&png).unwrap();
+        assert!(whole(&png));
+        assert_eq!(told(&dir)[0].1, None);
+        assert_eq!(names(&dir), ["shot-x-pins-1.png", "shot-x.txt"]);
+
+        // A second pin, and a picture that cannot be saved: the old one stays, and it is said.
+        let late = "out of date: taken before pin 2 came in";
+        for (format, now) in [(TextureFormat::Rgba16Uint, Some(late)), (good, None)] {
+            let mut m = w.resource_mut::<CourseMap>();
+            m.finishing = false;
+            if m.notes.len() == 1 {
+                m.add(pin_from([5.0, 100.0, 0.0], [5.0, 0.0, 0.0]));
+            }
+            m.finish();
+            let e = ask(&mut w);
+            assert_eq!(std::fs::read(&png).unwrap(), first);
+            let image = match format {
+                f if f == good => shot(f, 200),
+                f => Image::new_fill(
+                    shot(good, 0).texture_descriptor.size,
+                    TextureDimension::D2,
+                    &[0; 8],
+                    f,
+                    bevy::asset::RenderAssetUsages::default(),
+                ),
+            };
+            give(&mut w, e, image);
+            assert_eq!(std::fs::read(&png).unwrap() == first, now.is_some());
+            assert_eq!(told(&dir)[0].1.as_deref(), now);
+            assert_eq!(names(&dir), ["shot-x-pins-1.png", "shot-x.txt"]);
+        }
+        let said = "the picture of the pins (1) was not saved";
+        assert_eq!(the(&w).problems, [said]);
+
+        // Both pins given words and deleted, the text unwritable: the picture it names stays,
+        // and goes with the text that no longer does.
+        let txt = dir.join("shot-x.txt");
+        std::fs::remove_file(&txt).unwrap();
+        std::fs::create_dir_all(txt.join("in the way")).unwrap();
+        let mut m = w.resource_mut::<CourseMap>();
+        for _ in 0..2 {
+            m.keep(Ok(0), "x");
+            m.keep(Ok(0), "");
+        }
+        assert!(m.notes.is_empty() && !m.saved && png.exists());
+        std::fs::remove_dir_all(&txt).unwrap();
+        m.write();
+        assert!(m.saved && !png.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A file cut short is not a picture.
