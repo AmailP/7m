@@ -1768,7 +1768,9 @@ before the built-in one; a copy that does not read, gives a way its ground does 
 moves the gate's posts off the ones standing, or has no START board on the box's far edge
 is named in the log and the game's own file is used. A bake of the lot's brick reads the
 game's own files only. With `--watch-challenges` a
-saved copy moves the box, the board, the lines, the home and R's spots a second later. The
+saved copy moves the box (its paint and the START word before it with it), the board,
+the lines, the home and R's spots a second later; the yard's and the loop's own ground
+paint stays, being the ground's. The
 lot's cones are part of its physics and are placed once a launch: a copy that moves, adds
 or takes away a cone is refused, and its `--at` points are taken at the next launch.
 `challenge_file::tests::the_lot_files_agree_with_their_ground` checks the game's own files
