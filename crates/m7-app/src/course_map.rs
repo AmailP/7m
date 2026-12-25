@@ -1289,6 +1289,10 @@ impl CourseMap {
     /// The pictures of these numbers are not of the notes that have them now: they go, and those
     /// of the notes there are, are taken again.
     fn stale(&mut self, ks: std::ops::RangeInclusive<usize>) {
+        if cfg!(target_arch = "wasm32") {
+            // (A browser has no files: there are no pictures.)
+            return;
+        }
         let Some((dir, base)) = self.set.clone() else {
             return;
         };
@@ -1311,7 +1315,10 @@ impl CourseMap {
     fn write(&mut self) {
         if self.set.is_none() {
             let (stamp, taken) = crate::snapshot::now_stamp();
+            #[cfg(not(target_arch = "wasm32"))]
             let dir = notes::notes_dir_here();
+            #[cfg(target_arch = "wasm32")]
+            let dir = PathBuf::new();
             // (A free name: an earlier set is never written over.)
             let free = |b: &str| {
                 let pics = dir.join(format!("{b}.png"));
