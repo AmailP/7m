@@ -27,6 +27,10 @@ the car's ground alone.
 
 - The function `course_map` in the function table, key F in the keyboard's data file, its
   words on the help card. F or Esc leaves; the car, its run and its clock are as they were.
+- From a gamepad the left stick's click opens it only while the car stands still in a start
+  box and its run is ready and not started (the owner's ruling of 25 December 2026: "Only
+  inside the box, before accepting the race."); B leaves. A stick, trigger or key held on
+  leaving does nothing to the car until it has been let go once.
 - `--course-map [KM[,HEIGHT]]` opens it at a distance along the course (default the car's
   place along it, else the start), for hidden pictures and scripted runs.
 - The course is the one of the open ground (`road_course::here`); with none the map opens
@@ -36,17 +40,18 @@ the car's ground alone.
 
 Position in world metres (f64) and a free orientation.
 
-| | keyboard and mouse | pad (second try) |
+| | keyboard and mouse | pad |
 |---|---|---|
 | forward, back, left, right | W S A D | left stick |
 | up, down | E Q | triggers |
 | turn, pitch | right button drag, arrows | right stick |
 | roll, level | Z C, X | bumpers, right stick click |
 | speed | wheel; Shift five times | |
-| note | left click | A, under the cross-hair |
+| note | left click | A: a bare pin under the cross-hair |
 | previous, next line | [ ] | d-pad left, right |
-| start, finish | Home, End | |
-| go to (second try) | G: a km, a place, a line, a street | |
+| start, finish | Home, End | d-pad up, down |
+| go to | G: a km, a place, a line, a street | |
+| open | F | left stick click, in a start box before the start |
 | leave | F, Esc | B |
 
 The speed follows the height above the ground: two heights a second, 5 m/s at least,
@@ -86,8 +91,15 @@ slows. A click where the ground is not in memory yet says so and drops nothing.
 
 The notes folder and its machinery (`notes::notes_dir`, the ray onto the terrain, the note
 line, the `key: value` text). One set per visit, `shot-STAMP.txt`, written again at every
-note kept, and one picture per note, `shot-STAMP-note-K.png`, taken with the pin and the
-course on it.
+note kept. A note with words has a picture of its own, `shot-STAMP-note-K.png`, taken with
+the pin and the course on it. Bare pins (a pad's A, no words) share pictures,
+`shot-STAMP-pins-N.png`: a pin that the set's latest shared picture shows (in its frame
+with a tenth to spare, within 300 m of its eye) takes that picture, else a new one is
+taken. A picture that has gained pins, or whose note changed its number or words, is taken
+again from its own view when the map is left, since taking it moves the camera; the old
+file stays until the new one is saved, and until then the note's `picture` line says it is
+out of date, so the text is true whenever the game ends. A second bare pin within 5 cm of
+the last bare one is refused.
 
 ```
 kind: course map
@@ -101,6 +113,7 @@ note 1: pixel 800,450 of 1600x900; ground -68623.05,2.95,-36567.98 (10.27 m from
 note 1 place: course coast | km 24.105 | 3.2 m off | way main | street Via Roma | lat 38.038315 lon 14.020064
 note 1 view: picture shot-STAMP-note-1.png | eye x,y,z | target x,y,z | shots line OUT X,Z,YAW,free look EX,EY,EZ,TX,TY,TZ
 note 1 building: the ray passed through a building 14.2 m before the ground
+note 1 picture: out of date: taken before the note was changed
 ```
 
 `way` is `main`, a way in by its name, or `none` beyond the off-route limit. The
@@ -119,7 +132,8 @@ Each step ends with targeted checks; the full list runs once before review.
 2. The course drawn.
 3. Notes, the scripted hook and its test; jumps by [ ], Home and End. First try.
 4. Go to by km and by name; the pad. Second try.
-5. Docs, help card and pictures; reviewer; the full round.
+5. Shared pictures for bare pins, after the first set of 228 notes (1.2 GB of pictures).
+6. Docs, help card and pictures; reviewer; the full round.
 
 ## Non-goals
 
