@@ -470,7 +470,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the boxes, flags and course stand where the files now put them. A coast run under way is left as it is until it is over. The Scrub Loop's and the Test Yard's boxes on the lot and its deck are drawn again at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--watch-challenges` | read your copies of the list of challenges and of the challenges' files (`challenges/list.json`, `coast.json`, `circuit.json` and `yard.json` in the data folder) again whenever they change: the boxes, flags, boards and courses stand where the files now put them. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
@@ -1720,25 +1720,61 @@ challenge is baked into a scene: an entry's box and flag stand only where its co
 built on the ground (`course_run::built`, the courses the run reads; an entry with no
 course file has none), drawn by one path on every ground (`world::spawn_start`): on the
 lot and its deck at sea the loop's and the yard's box stands where the list's `start`
-puts it, of the size its course gives (`Course::start_box`, until `circuit.json` and
-`yard.json` carry it), and the coast run's where its file's `box` does. The
-coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
+puts it, of the size its file gives (`circuit.json`, `yard.json`), and the coast run's
+where its file's `box` does. Every
+run is judged by its own file's box: the list's is drawn only within 0.5 m of it
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
 read instead at the next launch; a copy that does not read is named in the log with its
 line and field, and the game's own list is used. With `7m --watch-challenges` the game
-reads the copies of the list and of `coast.json` again a second after they are saved
-(`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
+reads the copies of the list and of the challenges' files again a second after they are
+saved (`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
 is checked against the ground the car is on, and the painted
-boxes, the flags and the course's marks move to where the files now put them. The boxes of the Scrub Loop and the Test Yard, on the lot and on its deck in the
-bricks, keep the place they were drawn at until the next launch. What is
+boxes, the flags and the course's marks move to where the files now put them; a lot file
+is checked against its ground (`challenge_file::reload_lot`) and the lot's starts are
+drawn again, on the lot and on its deck in the bricks (`world::redraw_lot_starts`). What is
 built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
 save. A coast run under way is not changed: the change waits until it is over. The list
 is also read by the globe (a ring at every challenge whose run the side shown holds) and the records
-pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
-their starts from their courses in code; a test checks their entries against them.
+pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does).
+
+## The Scrub Loop's and the Test Yard's files
+
+The lot's two courses are data files, `assets/challenges/circuit.json` and `yard.json`,
+built into the game, in the shape every challenge file has (`challenge_file.rs`) on the
+lot's frame (`"frame": "lot"`): a point is the lot's metres and a way a car's yaw
+(`yaw_rad`), written so that it reads back to the bit. Each gives the name and the
+readout's words (the readout and the cards still take theirs from the table of timed
+places, `challenges.rs`), the bounds, the start box (its middle, turn and size), its line and the
+gate's posts, the START board, the checkpoints in order (a gate, a ring, a figure of
+eight, a stop box or line, a parking bay, with the lines that judge a shortcut: `entry`,
+`near`, `alt`, `alt_near`; checkpoints of one name in a row are one station), the
+finish, the cones, the restart key's home, the `--at` points (`starts`), the R key's
+ways (`r_ways`), how their ground is judged (`lie`) and anything more R keeps clear of
+(`keep_clear`). The code keeps what judges a run (`courses::Run` and the check kinds).
+
+What is the ground's comes from the ground (`courses::place_ground`): an R way named by a
+key the ground has (the loop's `A` and `trial`) is the ground's own centre line, and
+points given with it must be those to a millimetre; a way the ground lacks (the yard's,
+round its tasks) carries its points and the step its spots are taken at (`every_m`). The
+loop's trees and stones and the yard's parked cars, which R keeps clear of, are the
+ground's too. While the lot is built in code its ground is code; on bricks it is the
+brick's.
+
+A copy in the user's folder (`challenges/circuit.json`, `challenges/yard.json`) is read
+before the built-in one; a copy that does not read, gives a way its ground does not fit,
+moves the gate's posts off the ones standing, or has no START board on the box's far edge
+is named in the log and the game's own file is used. A bake of the lot's brick reads the
+game's own files only. With `--watch-challenges` a
+saved copy moves the box, the board, the lines, the home and R's spots a second later. The
+lot's cones are part of its physics and are placed once a launch: a copy that moves, adds
+or takes away a cone is refused, and its `--at` points are taken at the next launch.
+`challenge_file::tests::the_lot_files_agree_with_their_ground` checks the game's own files
+against the ground drawn in code (the loop's gates and posts, the yard's tasks, cones and
+box), and the lot's hashes (`lot_guard_tests`) that the courses are the ones driven
+before.
 
 ## The coast road's timed run
 

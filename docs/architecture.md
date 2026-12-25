@@ -191,7 +191,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -201,7 +201,7 @@ flowchart TB
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -476,8 +476,7 @@ Points that hold the design together:
   challenges' files, not from the ground meshes: the coast run's from `coast.json`'s box
   (`course_view::StartBox::placed`, drawn by `course_view::world_starts`), the loop's and the yard's middle and turn
   from their entries' start in `list.json` (`world::lot_start`, on the lot and on its
-  deck), their size still from `Course::start_box` until `circuit.json` and `yard.json`
-  give it in the next stage. No chunk, brick or place mesh (`circuit_view`,
+  deck), their size and board from their files, `circuit.json` and `yard.json`. No chunk, brick or place mesh (`circuit_view`,
   `test_yard_view`) paints a start box. Times are saved in game runs only, never by a
   tool run.
 - **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any
@@ -558,10 +557,13 @@ Points that hold the design together:
   paint, raised ground, the places' pieces and height fields) is one run of bytes
   (`lot_record.rs`): tagged sections, every f64 kept as its bits. `Layout::parking_lot`
   reads it; it is written once a run from the builders (`Layout::built_lot`,
-  `Layout::terrain_built`), and a test holds that the two give the same lot to the bit.
+  `Layout::terrain_built`) and the challenges' files (their cones and `--at` points,
+  `Layout::with_challenges`), and a test holds that the two give the same lot to the bit.
   Still read from the builders' statics: the loop's and the yard's own geometry
-  (`Circuit::shared`, `TestYard::shared`) and the courses and R's spots built on them,
-  `training::place_at`, the places' looks and sounds, and the views.
+  (`Circuit::shared`, `TestYard::shared`) and what a course takes from its ground (R's
+  ways and what stands on the land, `courses::place_ground`), `training::place_at`, the
+  places' looks and sounds, and the views. The courses themselves are their files
+  (`challenge_file::lot`).
 - **A ground of the game's own stands on a platform** (`lot_brick.rs`). The set's `metadata/grounds/` gives a
   name and a point; the platform under the point is ground of the set (`m7_scene::decks`, a rule of `m7-open`'s), and its top the
   height. When a set's regions are opened, `lot_brick::Standing` takes the point to the whole metre of its region's
@@ -661,10 +663,10 @@ Points that hold the design together:
   where the course is not built, else its ground opened, then `Sim::put_in_box`,
   the globe's way into a box too).
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
-  the coast run's file again when they change, moves `challenge_list`'s generation on (by
-  which `course_view::marks` and `road_course::here` build again), once no timed run is under way. The lot's two starts
-  (`world::lot_start`) are drawn once, when the lot is spawned, and follow the files at the
-  next launch.
+  the challenges' files again when they change, moves `challenge_list`'s generation on (by
+  which `course_view::marks`, `road_course::here` and `course_run`'s courses build again), once no
+  timed run is under way; a lot file is taken in by `challenge_file::reload_lot` and the lot's
+  starts are drawn again (`world::redraw_lot_starts`).
 
 ## 4. One frame
 

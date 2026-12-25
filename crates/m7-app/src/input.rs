@@ -1981,7 +1981,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::KeyCode;
         let mut sim = crate::sim::Sim::new();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         let mut runs = Runs::for_tests();
@@ -2466,7 +2466,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut sim = crate::sim::Sim::new();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         let mut w = world(sim);
         let mut runs = Runs::for_tests();

@@ -1,6 +1,7 @@
-//! `--watch-challenges`: read the list of challenges and the coast run's file again when
-//! the user's copies change (`challenge_file::user_file`: `list.json` and `coast.json` in
-//! the user's `challenges` folder). Native builds only.
+//! `--watch-challenges`: read the list of challenges, the coast run's file and the lot's
+//! two challenges' files again when the user's copies change (`challenge_file::user_file`:
+//! `list.json`, `coast.json`, `circuit.json` and `yard.json` in the user's `challenges`
+//! folder). Native builds only.
 //!
 //! Once a second the two files' modification times are compared with those last seen (a
 //! copy made or removed is a change too: then the game's own is read). A change waits
@@ -10,8 +11,10 @@
 //! in (`challenge_list::file_moved`), and the flags, the painted start boxes, the course's
 //! marks and the run's course are made again from the new figures. A file that does not read
 //! keeps what is there, is reported once (its name, the line and the field) and is tried
-//! again when it changes again. On the lot the list is read again and nothing is rebuilt: its challenges are
-//! built in code, and the list is read there by the globe and the drawer only.
+//! again when it changes again. A lot challenge's file is read again
+//! (`challenge_file::reload_lot`): its course is taken in, the runs' courses built again, and its
+//! start drawn again on the lot and on its deck; its `--at` points, like its cones, are the lot's
+//! list's, made once a launch, and one whose cones moved waits for the next launch.
 
 use crate::course_run::Runs;
 use crate::courses::Phase;
@@ -24,18 +27,23 @@ pub fn install(app: &mut App) {
         .add_systems(Update, watch);
 }
 
-/// The files watched, by their ids (`challenge_file::user_file`): the list and the coast
-/// run's file.
-const FILES: [&str; 2] = ["list", crate::road_course::PLACE.key];
+/// The files watched, by their ids (`challenge_file::user_file`): the list, the coast
+/// run's file and the lot's two challenges'.
+const FILES: [&str; 4] = [
+    "list",
+    crate::road_course::PLACE.key,
+    crate::circuit::PLACE.key,
+    crate::test_yard::PLACE.key,
+];
 
 #[derive(Resource, Default)]
 struct Watch {
     next_look: f64,
     /// The files' modification times when last looked at (none: no user's copy); none
     /// before the first look, whose files are those the game has read.
-    seen: Option<[Option<SystemTime>; 2]>,
+    seen: Option<[Option<SystemTime>; 4]>,
     /// The files changed since they were last taken in.
-    waiting: [bool; 2],
+    waiting: [bool; 4],
     /// The wait for a run under way has been said.
     told: bool,
 }
@@ -85,7 +93,27 @@ fn watch(
         return;
     }
     w.told = false;
-    let [list, coast] = std::mem::take(&mut w.waiting);
+    let [list, coast, circuit, yard] = std::mem::take(&mut w.waiting);
+    // The lot's challenges: their courses and starts read again; the runs' courses are
+    // built again from them and their starts drawn again, wherever the lot is drawn
+    // (`world::redraw_lot_starts`, `world::sync_lot_on_bricks`, by the list's generation).
+    let lot = [
+        (circuit, crate::circuit::PLACE.place),
+        (yard, crate::test_yard::PLACE.place),
+    ];
+    for place in lot
+        .into_iter()
+        .filter(|(changed, _)| *changed)
+        .map(|(_, p)| p)
+    {
+        match crate::challenge_file::reload_lot(place) {
+            Ok(()) => {
+                crate::challenge_list::file_moved();
+                info!("--watch-challenges: {}.json read again", place.key());
+            }
+            Err(e) => warn!("--watch-challenges: {e}; {} stays as it was", place.key()),
+        }
+    }
     if list {
         match crate::challenge_list::reload() {
             Ok(n) => info!("--watch-challenges: the list read again, {n} challenges"),

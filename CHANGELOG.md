@@ -126,6 +126,14 @@
   from its run file. The Test Yard's box is painted with the loop's wider lines (30 cm).
   A box in the world scene has its minimap dot and arrow, and its flag is lowered during a
   run there, as on the lot.
+- The Scrub Loop and the Test Yard are read from their files, `challenges/circuit.json` and
+  `challenges/yard.json`, as the coast run is from its own: the start box, the board, the
+  checkpoints, the cones, the restart key's home, the `--at` points and R's ways. A copy
+  in the data folder is read first, and with `--watch-challenges` a saved copy moves the
+  lot's boxes, boards and courses a second later; a copy that moves a cone is refused
+  (the cones are placed once a launch). The courses are the ones driven before, to the
+  bit. For developers: serde_json reads numbers with its `float_roundtrip` feature, so a
+  file's points come back to the bit as they were written.
 - The cars and the parked cars are drawn from their models: every cabin has its modelled
   steering wheel, seats, dials and lever, and the bodies their modelled shapes. The models
   are files in the game, built from their sources in the repository (`models/build.sh`;

@@ -2340,7 +2340,7 @@ mod tests {
         let offered = r.last_name.clone().expect("offered");
         assert_eq!(offered, "Maria Antoni");
         let mut sim = crate::sim::Sim::new();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         run_for(&mut r, &mut sim, 1.0);
         assert!(answer(&mut r, Some(offered.clone())));
@@ -2422,8 +2422,7 @@ mod tests {
     fn a_wide_line_by_the_slalom_keeps_the_yard_run() {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        let y = crate::test_yard::TestYard::new();
-        let (p, yaw) = y.start("yard-slalom").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard-slalom").unwrap();
         sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -2458,8 +2457,7 @@ mod tests {
         step(&mut r, &mut sim, false);
         assert!(r.run.is_none());
         // On the circuit: a run, waiting for the line.
-        let c = crate::circuit::Circuit::new();
-        let (p, yaw) = c.start("circuit-climb").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("circuit-climb").unwrap();
         sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -2556,7 +2554,7 @@ mod tests {
         let y = crate::test_yard::TestYard::shared();
         let b = y.start_box;
         let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
-        let (p, yaw) = y.start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 1e-9, "{p:?}");
         sim.teleport(0, p, yaw);
         assert!(
@@ -2583,7 +2581,7 @@ mod tests {
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
         assert_eq!(start_pressed(&r), None, "rolling");
         // The yard finished, standing away from the box: not asked.
-        let (p2, yaw2) = y.start("yard-slalom").unwrap();
+        let (p2, yaw2) = crate::challenges::lot_start("yard-slalom").unwrap();
         sim.teleport(0, p2, yaw2);
         for _ in 0..200 {
             sim.tick(&Default::default());
@@ -2595,9 +2593,8 @@ mod tests {
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
         assert_eq!(start_pressed(&r), None, "finished, away from the box");
         // The loop: ready in its box, then mid-lap.
-        let c = crate::circuit::Circuit::shared();
-        let (p, yaw) = c.start("circuit").unwrap();
-        let sb = crate::circuit::START_BOX;
+        let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
+        let sb = crate::courses::Course::lot(crate::challenges::Place::Circuit, 0).start_box;
         assert!(p[0] > sb[0] && p[0] < sb[1] && p[1] > sb[2] && p[1] < sb[3]);
         sim.teleport(0, p, yaw);
         assert!(
@@ -2622,13 +2619,13 @@ mod tests {
         let y = crate::test_yard::TestYard::shared();
         let b = y.start_box;
         let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
-        let (p, yaw) = y.start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         assert!(answer(&mut r, Some("Anna".into())));
         assert_eq!(r.last_name.as_deref(), Some("Anna"));
         // Under way, somewhere else in the yard, a cone down.
-        let (p2, yaw2) = y.start("yard-slalom").unwrap();
+        let (p2, yaw2) = crate::challenges::lot_start("yard-slalom").unwrap();
         {
             let run = &mut r.run.as_mut().unwrap().1;
             run.phase = Phase::Running;
@@ -2722,7 +2719,7 @@ mod tests {
     fn armed_in_the_yard() -> (crate::sim::Sim, Runs) {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         assert!(arm(&mut r, Some("Anna".into())));
@@ -2759,7 +2756,7 @@ mod tests {
     fn a_start_ask_in_the_box_opens_the_prompt() {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         r.last_name = Some("Anna".into());
@@ -2881,7 +2878,7 @@ mod tests {
     fn the_prompt_answer_arms_after_the_fade() {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         r.last_name = Some("Anna".into());
@@ -2918,8 +2915,7 @@ mod tests {
         use courses::CONE_FADE_S;
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        let y = crate::test_yard::TestYard::shared();
-        let (p, yaw) = y.start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -3038,8 +3034,7 @@ mod tests {
         let i = yard.start;
         let spot = sim.layout.cones[i];
         // Finished somewhere in the yard, a cone knocked 1 m off its spot.
-        let (p2, _) = crate::test_yard::TestYard::shared()
-            .start("yard-slalom")
+        let (p2, _) = crate::challenges::lot_start("yard-slalom")
             .unwrap();
         carry(&mut sim, p2[0], p2[1]);
         r.run.as_mut().unwrap().1.phase = Phase::Done;
@@ -3170,9 +3165,8 @@ mod tests {
         for p in [Place::Yard, Place::Circuit] {
             assert_eq!(start_marker(&r, p), (1.0, false), "from the lot: {p:?}");
         }
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        let (p2, yaw2) = crate::test_yard::TestYard::shared()
-            .start("yard-slalom")
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
+        let (p2, yaw2) = crate::challenges::lot_start("yard-slalom")
             .unwrap();
         sim.teleport(0, p2, yaw2);
         run_for(&mut r, &mut sim, 0.01);
@@ -3593,8 +3587,7 @@ mod tests {
     #[test]
     fn a_restart_mid_visit_summarises_once() {
         let mut sim = crate::sim::Sim::new();
-        let c = crate::circuit::Circuit::new();
-        let (p, yaw) = c.start("circuit").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
         sim.teleport(0, p, yaw);
         let mut r = runs();
         sim.tick(&Default::default());
@@ -3646,7 +3639,7 @@ mod tests {
     fn a_jump_clears_the_finish_card() {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -3717,7 +3710,7 @@ mod tests {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         let mut hud = crate::run_hud::RunHud::default();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         assert_eq!(scene_held(&r), None, "standing in the box, nothing started");
@@ -3774,7 +3767,7 @@ mod tests {
     fn a_run_of_laps_holds_the_scene() {
         let mut sim = crate::sim::Sim::new();
         let mut hud = crate::run_hud::RunHud::default();
-        let (p, yaw) = crate::circuit::Circuit::shared().start("circuit").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
         sim.teleport(0, p, yaw);
         let mut r = runs();
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));

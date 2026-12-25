@@ -17,7 +17,6 @@
 //! description and `same_as`), so a pack and the bricks of the same place share one
 //! version; `same_as` names earlier versions that drive the same course.
 
-#[cfg(test)]
 use crate::courses::{Course, Lie, Place, Start, Step};
 use crate::data_file::{self, join, key, FileError, Seg};
 use crate::test_yard::Check;
@@ -114,6 +113,29 @@ pub struct Checkpoint {
     pub check: Check,
     pub visible: bool,
     pub from: String,
+    /// The line that moves the run on to it, past any before (`courses::Step::entry`):
+    /// a Test Yard challenge's entry on its first check.
+    pub entry: Option<[[f64; 2]; 2]>,
+    /// Crossing it counts as coming to the station (`courses::Step::near`).
+    pub near: Option<[[f64; 2]; 2]>,
+    /// A second line for the check where another way passes it by, and its own `near`
+    /// (`courses::Step::alt`, `alt_near`: the Scrub Loop's Trial).
+    pub alt: Option<[[f64; 2]; 2]>,
+    pub alt_near: Option<[[f64; 2]; 2]>,
+}
+
+/// A way the R key puts the car back on (`courses::Spot`): its line's key; its points in
+/// the way of travel, only for a way the ground does not have (the Test Yard's corners; a
+/// way the ground has is the ground's, `courses::PlaceGround`, and points given for it must
+/// be its own to a millimetre); a point every `every` metres between them where given; and
+/// whether its spots' steps are counted from the first way's point nearest its own first
+/// (`tag_from_first`: the Trial beside the lap) or from the start.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RWay {
+    pub key: String,
+    pub pts: Vec<[f64; 2]>,
+    pub every: Option<f64>,
+    pub tag_from_first: bool,
 }
 
 /// A town the route passes through: any of its streets will do within `reach` of the
@@ -166,6 +188,17 @@ pub struct Challenge {
     pub cones: Vec<[f64; 2]>,
     /// The ground's bounds (x0, x1, z0, z1) [m], none on a road.
     pub bounds: Option<[f64; 4]>,
+    /// Where the restart key puts the car (x, z, yaw), if not the box's middle facing
+    /// along it.
+    pub home: Option<([f64; 2], f64)>,
+    /// The named start points (`--at`), the challenge's key first.
+    pub starts: Vec<(String, [f64; 2], f64)>,
+    /// The R key's ways, how their ground is judged (`courses::Lie`), and what R keeps
+    /// clear of besides the cones, the gate's posts and the ground's solids (centre and
+    /// radius).
+    pub r_ways: Vec<RWay>,
+    pub lie: Lie,
+    pub keep_clear: Vec<([f64; 2], f64)>,
     pub version: String,
     pub same_as: Vec<String>,
 }
@@ -311,6 +344,34 @@ impl Reader<'_> {
         self.arr(w, &path)?.iter().enumerate().map(one).collect()
     }
 
+    /// A turn at `at` in the object `v`: its `yaw_rad` (on the lot: a figure written to the
+    /// bit), else the frame's heading key (`heading_deg`, `yaw_deg`).
+    fn turn(&self, v: &Value, path: &[Seg], at: &Value) -> Result<f64, FileError> {
+        if self.frame == Frame::Lot {
+            if let Some(x) = self.opt(v, "yaw_rad") {
+                return self.num(x, &join(path, key("yaw_rad")));
+            }
+        }
+        let k = match self.frame {
+            Frame::Earth => "heading_deg",
+            Frame::Lot => "yaw_deg",
+        };
+        self.heading(self.get(v, path, k)?, &join(path, key(k)), at)
+    }
+
+    /// An optional line `k` of `v`.
+    fn opt_pair(
+        &self,
+        v: &Value,
+        path: &[Seg],
+        k: &str,
+    ) -> Result<Option<[[f64; 2]; 2]>, FileError> {
+        match self.opt(v, k) {
+            None => Ok(None),
+            Some(l) => self.pair(l, &join(path, key(k))).map(Some),
+        }
+    }
+
     fn leg(&self, v: &Value, path: &[Seg]) -> Result<Leg, FileError> {
         let osm_ways = self.ways(v, path, "osm_ways")?;
         let streets = match self.opt(v, "streets") {
@@ -387,9 +448,11 @@ impl Reader<'_> {
                 c: self.pair(f("at")?, &at("at"))?,
                 r: self.positive(f("r_m")?, &at("r_m"))?,
             },
+            // The box's two sides (`far_side`, `near_side`); a checkpoint's `near` is
+            // the line that judges a shortcut.
             "stop_box" => Check::StopBox {
-                far: self.pair(f("far")?, &at("far"))?,
-                near: self.pair(f("near")?, &at("near"))?,
+                far: self.pair(f("far_side")?, &at("far_side"))?,
+                near: self.pair(f("near_side")?, &at("near_side"))?,
             },
             "stop_line" => {
                 let [a, b] = self.pair(f("line")?, &at("line"))?;
@@ -459,11 +522,7 @@ impl Reader<'_> {
         let bp = join(&sp, key("box"));
         let at = self.get(bx, &bp, "at")?;
         let box_at = self.point(at, &join(&bp, key("at")))?;
-        let head_key = match self.frame {
-            Frame::Earth => "heading_deg",
-            Frame::Lot => "yaw_deg",
-        };
-        let box_yaw = self.heading(self.get(bx, &bp, head_key)?, &join(&bp, key(head_key)), at)?;
+        let box_yaw = self.turn(bx, &bp, at)?;
         let size = self.arr(self.get(bx, &bp, "size_m")?, &join(&bp, key("size_m")))?;
         let zp = join(&bp, key("size_m"));
         if size.len() != 2 {
@@ -478,19 +537,16 @@ impl Reader<'_> {
             Some(b) => {
                 let p = join(&sp, key("board"));
                 let at = self.get(b, &p, "at")?;
-                Some((
-                    self.point(at, &join(&p, key("at")))?,
-                    self.heading(self.get(b, &p, head_key)?, &join(&p, key(head_key)), at)?,
-                ))
+                Some((self.point(at, &join(&p, key("at")))?, self.turn(b, &p, at)?))
             }
         };
         let laps = kind == Kind::Lap;
         let finish = match self.opt(root, "finish") {
-            None if laps => None,
+            None if laps || kind == Kind::TestDrive => None,
             None => {
                 return Err(self.err(
                     top,
-                    "field \"finish\" is missing (only a lap ends at its start)".into(),
+                    "field \"finish\" is missing (only a lap ends at its start, a test drive at its last check)".into(),
                 ))
             }
             Some(f) => Some(self.gate(f, &[key("finish")], "FINISH")?),
@@ -559,6 +615,10 @@ impl Reader<'_> {
                         Some(_) => self.str(v, p, "from")?.to_string(),
                         None => String::new(),
                     },
+                    entry: self.opt_pair(v, p, "entry")?,
+                    near: self.opt_pair(v, p, "near")?,
+                    alt: self.opt_pair(v, p, "alt")?,
+                    alt_near: self.opt_pair(v, p, "alt_near")?,
                 })
             })?,
             finish_either_way: match self.opt(root, "finish") {
@@ -572,6 +632,56 @@ impl Reader<'_> {
                 Some(c) => self.points(c, &[key("cones")], 0)?,
             },
             bounds,
+            home: match self.opt(root, "home") {
+                None => None,
+                Some(h) => {
+                    let p = [key("home")];
+                    let at = self.get(h, &p, "at")?;
+                    Some((self.point(at, &join(&p, key("at")))?, self.turn(h, &p, at)?))
+                }
+            },
+            starts: self.list(root, "starts", |v, p| {
+                let at = self.get(v, p, "at")?;
+                Ok((
+                    self.str(v, p, "name")?.to_string(),
+                    self.point(at, &join(p, key("at")))?,
+                    self.turn(v, p, at)?,
+                ))
+            })?,
+            r_ways: self.list(root, "r_ways", |v, p| {
+                Ok(RWay {
+                    key: self.str(v, p, "key")?.to_string(),
+                    pts: match self.opt(v, "points") {
+                        None => Vec::new(),
+                        Some(x) => self.points(x, &join(p, key("points")), 2)?,
+                    },
+                    every: match self.opt(v, "every_m") {
+                        None => None,
+                        Some(x) => Some(self.positive(x, &join(p, key("every_m")))?),
+                    },
+                    tag_from_first: self.bool_or(v, p, "tag_from_first", false)?,
+                })
+            })?,
+            lie: match self.opt(root, "lie") {
+                None => Lie::Level,
+                Some(_) => match self.str(root, top, "lie")? {
+                    "level" => Lie::Level,
+                    "rolling" => Lie::Rolling,
+                    other => {
+                        return Err(self.err(
+                            &[key("lie")],
+                            format!("\"{other}\" is neither \"level\" nor \"rolling\""),
+                        ))
+                    }
+                },
+            },
+            keep_clear: self.list(root, "keep_clear", |v, p| {
+                let at = self.get(v, p, "at")?;
+                Ok((
+                    self.point(at, &join(p, key("at")))?,
+                    self.positive(self.get(v, p, "r_m")?, &join(p, key("r_m")))?,
+                ))
+            })?,
             version: version_of(root),
             // (An earlier version counts while the file is as it was when it was found the
             // same: its `for`.)
@@ -629,6 +739,8 @@ pub fn built_in(id: &str) -> Option<&'static str> {
     match id {
         "coast" => Some(include_str!("../../../assets/challenges/coast.json")),
         "list" => Some(include_str!("../../../assets/challenges/list.json")),
+        "circuit" => Some(include_str!("../../../assets/challenges/circuit.json")),
+        "yard" => Some(include_str!("../../../assets/challenges/yard.json")),
         _ => None,
     }
 }
@@ -646,6 +758,87 @@ pub fn load(id: &str) -> Option<(String, String)> {
     }
     built_in(id).map(|t| (format!("{id}.json (built in)"), t.to_string()))
 }
+
+/// A challenge of the lot, read from its file (`load`: the user's copy, else the game's
+/// own) once, and again after `reload_lot`. A user's copy that does not read is said in the
+/// log and the game's own is used: the lot's challenges are always there.
+pub fn lot(place: Place) -> std::sync::Arc<Challenge> {
+    let mut held = LOT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, c)) = held.iter().find(|(p, _)| *p == place) {
+        return c.clone();
+    }
+    let id = place.key();
+    let own = || lot_own(place);
+    let c = match load(id).map(|(name, text)| read_on_ground(place, &name, &text)) {
+        Some(Ok(c)) => c,
+        Some(Err(e)) => {
+            bevy::log::warn!("{e}: the game's own {id}.json is used");
+            own()
+        }
+        None => own(),
+    };
+    let c = std::sync::Arc::new(c);
+    held.push((place, c.clone()));
+    c
+}
+
+/// `--watch-challenges`: the lot challenge `place` read again from its file (the user's
+/// copy, else the game's own) and taken in, if it reads and keeps its cones where the lot
+/// has them (the cones are the lot's props, placed once a launch). The error says why not;
+/// what was there stays.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub fn reload_lot(place: Place) -> Result<(), String> {
+    let id = place.key();
+    let (name, text) = load(id).ok_or_else(|| format!("{id}.json: not found"))?;
+    let c = read_on_ground(place, &name, &text)?;
+    if c.cones != lot(place).cones {
+        return Err(format!(
+            "{name}: its cones moved, taken in at the next launch"
+        ));
+    }
+    let mut held = LOT.lock().unwrap_or_else(|e| e.into_inner());
+    held.retain(|(p, _)| *p != place);
+    held.push((place, std::sync::Arc::new(c)));
+    Ok(())
+}
+
+/// A lot challenge's file read and checked against its ground: its R ways
+/// (`Challenge::ways_on`), its gate's posts where the ground has them standing, and its
+/// START board, which a lot challenge needs, on the start box's far edge.
+fn read_on_ground(place: Place, name: &str, text: &str) -> Result<Challenge, String> {
+    let c = read(name, text, None).map_err(|e| e.to_string())?;
+    let ground = crate::courses::place_ground(place);
+    c.ways_on(&ground).map_err(|e| format!("{name}: {e}"))?;
+    if c.start.posts != ground.posts {
+        return Err(format!(
+            "{name}: start.posts should be where the ground's posts stand, {:?}",
+            ground.posts
+        ));
+    }
+    let far = c.box_at[1] + 0.5 * c.box_size[1];
+    match c.board {
+        None => return Err(format!("{name}: start.board is missing")),
+        Some((at, _)) if (at[1] - far).abs() > 1e-3 => {
+            return Err(format!(
+                "{name}: start.board should stand on the start box's far edge, z {far}"
+            ))
+        }
+        Some(_) => {}
+    }
+    Ok(c)
+}
+
+/// The game's own file of the lot challenge `place`, read (not the user's copy): for a
+/// bake and for the tests that check the game's own files.
+pub fn lot_own(place: Place) -> Challenge {
+    let id = place.key();
+    let text = built_in(id).expect("a lot challenge's file is built in");
+    read_on_ground(place, &format!("{id}.json (built in)"), text)
+        .unwrap_or_else(|e| panic!("the game's own {id}.json: {e}"))
+}
+
+static LOT: std::sync::Mutex<Vec<(Place, std::sync::Arc<Challenge>)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// The fields in the order a file is written in.
 #[cfg(test)]
@@ -668,6 +861,11 @@ const ORDER: &[&str] = &[
     "finish",
     "towns",
     "cones",
+    "home",
+    "starts",
+    "r_ways",
+    "lie",
+    "keep_clear",
     "same_as",
     "kind",
     "from",
@@ -675,9 +873,14 @@ const ORDER: &[&str] = &[
     "at",
     "heading_deg",
     "yaw_deg",
+    "yaw_rad",
     "size_m",
     "r_m",
     "line",
+    "entry",
+    "near",
+    "alt",
+    "alt_near",
     "posts",
     "board",
     "flag",
@@ -692,6 +895,10 @@ const ORDER: &[&str] = &[
     "either_way",
     "to",
     "reach_m",
+    "key",
+    "points",
+    "every_m",
+    "tag_from_first",
 ];
 
 /// A file's text as the game's own are laid out: indented, a point or a short list of numbers on one line,
@@ -741,39 +948,80 @@ pub fn pretty(v: &Value) -> String {
 
 impl Challenge {
     /// The run's course for the timer (`courses::Course`): the start (its line or its box),
-    /// a step per checkpoint, and the finish (a lap's: its start line again); `place` is
-    /// its row in the table of timed places. (The coast run's course is built on the
-    /// scene's roads, `road_course::from_file`; the lot's challenges use this from stage 2
-    /// of the design note on.)
-    #[cfg(test)]
-    pub fn course(&self, place: Place, cone_offset: usize) -> Course {
+    /// a step per checkpoint, and the finish (a lap's: its start line again, unless the
+    /// file names its own; a test drive without one ends at its last check); `place` is its
+    /// row in the table of timed places, `ways` the ground's ways the spots lie on
+    /// (`Course::ways`: the ground's, not the file's). Checkpoints in a row of one name are
+    /// one station (a Test Yard challenge and its checks), and those named as the start
+    /// are the start's. (The coast run's course is built on the scene's roads,
+    /// `road_course::from_file`.)
+    pub fn course(
+        &self,
+        place: Place,
+        cone_offset: usize,
+        ground: &crate::courses::PlaceGround,
+    ) -> Course {
         let mut steps = Vec::new();
         let mut stations = vec![self.start.name.clone()];
         for cp in &self.checkpoints {
-            stations.push(cp.name.clone());
+            if stations.last() != Some(&cp.name) {
+                stations.push(cp.name.clone());
+            }
             steps.push(Step {
                 check: cp.check.clone(),
+                entry: cp.entry,
+                near: cp.near,
+                alt: cp.alt,
+                alt_near: cp.alt_near,
+                station: stations.len() - 1,
+            });
+        }
+        let end = match (&self.finish, self.laps) {
+            (Some(f), _) => Some(f),
+            (None, true) => Some(&self.start),
+            (None, false) => None,
+        };
+        if let Some(end) = end {
+            stations.push(end.name.clone());
+            let [a, b] = end.line;
+            steps.push(Step {
+                check: Check::Gate { a, b },
                 entry: None,
                 near: None,
-                alt: None,
+                alt: self.finish_either_way.then_some([b, a]),
                 alt_near: None,
                 station: stations.len() - 1,
             });
         }
-        let end = self.finish.as_ref().unwrap_or(&self.start);
-        stations.push(end.name.clone());
-        let [a, b] = end.line;
-        steps.push(Step {
-            check: Check::Gate { a, b },
-            entry: None,
-            near: None,
-            alt: self.finish_either_way.then_some([b, a]),
-            alt_near: None,
-            station: stations.len() - 1,
-        });
         let [w, d] = [0.5 * self.box_size[0], 0.5 * self.box_size[1]];
         let m = self.box_at;
         let start_box = [m[0] - w, m[0] + w, m[1] - d, m[1] + d];
+        // The R key's spots: along each way, each tagged with the first step whose line is
+        // still ahead of it (`courses::tag_route`).
+        let mut spots = Vec::new();
+        let mut first: Vec<usize> = Vec::new();
+        let mut first_pts: Vec<[f64; 2]> = Vec::new();
+        let lines = self.ways_on(ground).unwrap_or_else(|e| {
+            bevy::log::warn!("{}: {e}; the R key has no spots here", self.id);
+            Vec::new()
+        });
+        for (k, (w, pts)) in self.r_ways.iter().zip(lines).enumerate() {
+            let pts = match w.every {
+                None => pts,
+                Some(e) => crate::courses::every(&pts, e),
+            };
+            let from = if w.tag_from_first && k > 0 {
+                first[crate::courses::nearest(&first_pts, pts[0])]
+            } else {
+                0
+            };
+            let tags = crate::courses::tag_route(&steps, &pts, from, self.laps);
+            spots.extend(crate::courses::spots_of(&pts, &tags, k));
+            if k == 0 {
+                first = tags;
+                first_pts = pts;
+            }
+        }
         Course {
             place,
             bounds: self
@@ -790,14 +1038,52 @@ impl Challenge {
             one_way: self.one_way,
             cones: self.cones.clone(),
             cone_offset,
-            home: (m, self.box_yaw),
+            home: self.home.unwrap_or((m, self.box_yaw)),
             start_box,
             box_yaw: self.box_yaw,
-            spots: Vec::new(),
-            obstacles: Vec::new(),
-            ways: Vec::new(),
-            lie: Lie::Level,
+            spots,
+            // What R keeps clear of: the start gate's posts, what stands on the ground,
+            // and the file's own.
+            obstacles: (self.start.posts.iter().flatten())
+                .map(|&p| (p, crate::circuit::POST_R))
+                .chain(ground.solids.iter().copied())
+                .chain(self.keep_clear.iter().copied())
+                .collect(),
+            ways: ground.ways.clone(),
+            lie: self.lie,
         }
+    }
+
+    /// The points of each of the R key's ways on `ground`: the ground's own line for a key
+    /// it has (the file's points, if given, must be those to a millimetre), else the file's.
+    pub fn ways_on(
+        &self,
+        ground: &crate::courses::PlaceGround,
+    ) -> Result<Vec<Vec<[f64; 2]>>, String> {
+        let near = |p: &[f64; 2], q: &[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) <= 1e-3;
+        self.r_ways
+            .iter()
+            .map(|w| match ground.lines.iter().find(|(k, _)| *k == w.key) {
+                Some((_, own)) => {
+                    let same =
+                        w.pts.len() == own.len() && w.pts.iter().zip(own).all(|(p, q)| near(p, q));
+                    if w.pts.is_empty() || same {
+                        Ok(own.clone())
+                    } else {
+                        Err(format!(
+                            "the R key's way \"{}\" is the ground's: the file's points \
+                             for it are not the ground's",
+                            w.key
+                        ))
+                    }
+                }
+                None if w.pts.len() >= 2 => Ok(w.pts.clone()),
+                None => Err(format!(
+                    "the R key's way \"{}\" is not the ground's and has no points",
+                    w.key
+                )),
+            })
+            .collect()
     }
 }
 
@@ -818,7 +1104,7 @@ mod tests {
         assert_eq!(c.kind, Kind::Lap);
         assert_eq!(c.frame, Frame::Lot);
         assert!(c.laps && c.finish.is_none());
-        let course = c.course(Place::Circuit, 7);
+        let course = c.course(Place::Circuit, 7, &Default::default());
         // (The start box, a step per checkpoint, the lap's line last: the start line.)
         assert!(matches!(course.start, Start::Box(_)));
         assert_eq!(course.steps.len(), c.checkpoints.len() + 1);
@@ -857,7 +1143,7 @@ mod tests {
         assert!((c.legs[0].line[1][0] - 1000.0).abs() < 1e-6);
         // (Heading east is a yaw of 0: forward +x.)
         assert!(c.box_yaw.abs() < 1e-6, "{}", c.box_yaw);
-        let course = c.course(Place::Coast, 0);
+        let course = c.course(Place::Coast, 0, &Default::default());
         assert!(matches!(course.start, Start::Line(_)));
         assert!(course.one_way && !course.laps);
         assert!(course.steps.last().unwrap().alt.is_some());
@@ -928,6 +1214,94 @@ mod tests {
             read("lap.json", &now, None).unwrap().same_as,
             vec!["0badc0de".to_string()]
         );
+    }
+
+    /// An R way the ground has comes from the ground: named alone, or with its own points
+    /// to a millimetre; other points are refused, and a way the ground lacks needs points.
+    #[test]
+    fn an_r_way_of_the_ground_is_the_ground_s() {
+        let ground = crate::courses::PlaceGround {
+            ways: Vec::new(),
+            lines: vec![("A", vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])],
+            solids: Vec::new(),
+            posts: None,
+        };
+        let mut c = lap();
+        let way = |key: &str, pts: Vec<[f64; 2]>| RWay {
+            key: key.into(),
+            pts,
+            every: None,
+            tag_from_first: false,
+        };
+        c.r_ways = vec![way("A", Vec::new())];
+        assert_eq!(c.ways_on(&ground).unwrap()[0], ground.lines[0].1);
+        c.r_ways = vec![way("A", vec![[0.0, 0.0005], [1.0, 0.0], [2.0, 0.0]])];
+        assert_eq!(
+            c.ways_on(&ground).unwrap()[0],
+            ground.lines[0].1,
+            "the ground's wins"
+        );
+        c.r_ways = vec![way("A", vec![[0.0, 0.01], [1.0, 0.0], [2.0, 0.0]])];
+        assert!(c.ways_on(&ground).is_err(), "a centimetre off is refused");
+        c.r_ways = vec![way("B", Vec::new())];
+        assert!(
+            c.ways_on(&ground).is_err(),
+            "no points and not the ground's"
+        );
+        c.r_ways = vec![way("B", vec![[5.0, 5.0], [6.0, 5.0]])];
+        assert_eq!(c.ways_on(&ground).unwrap()[0], vec![[5.0, 5.0], [6.0, 5.0]]);
+    }
+
+    /// The game's own lot files read, are as `pretty` writes them, and agree with the ground
+    /// they are drawn on (`circuit::Circuit`'s stations and posts, `test_yard::TestYard`'s
+    /// challenges, cones and box, from which the ground's paint is made).
+    #[test]
+    fn the_lot_files_agree_with_their_ground() {
+        for id in ["circuit", "yard"] {
+            let text = built_in(id).unwrap();
+            let v: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(pretty(&v), text, "{id}.json as `pretty` writes it");
+        }
+        let c = crate::circuit::Circuit::shared();
+        let loop_ = lot_own(Place::Circuit);
+        let st = &c.stations;
+        assert_eq!(loop_.start.line, [st[0].a, st[0].b]);
+        assert_eq!(loop_.start.posts, Some(c.posts));
+        let lines: Vec<Check> = st[1..]
+            .iter()
+            .map(|s| Check::Gate { a: s.a, b: s.b })
+            .collect();
+        let file: Vec<Check> = loop_.checkpoints.iter().map(|k| k.check.clone()).collect();
+        assert_eq!(file, lines, "the loop's stations");
+        let y = crate::test_yard::TestYard::shared();
+        let yard = lot_own(Place::Yard);
+        let checks: Vec<Check> = y.challenges.iter().flat_map(|c| c.checks.clone()).collect();
+        let file: Vec<Check> = yard.checkpoints.iter().map(|k| k.check.clone()).collect();
+        assert_eq!(file, checks, "the yard's checks");
+        assert_eq!(yard.cones, y.cones);
+        let course = yard.course(Place::Yard, 0, &Default::default());
+        assert_eq!(course.start_box, y.start_box);
+    }
+
+    /// A copy of a lot file with no START board, its board off the box's far edge, or its
+    /// gate's posts moved is refused (and the game's own file used), not taken in.
+    #[test]
+    fn a_lot_copy_off_its_ground_is_refused() {
+        let text = built_in("circuit").unwrap();
+        assert!(read_on_ground(Place::Circuit, "own", text).is_ok());
+        let edit = |f: &dyn Fn(&mut Value)| {
+            let mut v: Value = serde_json::from_str(text).unwrap();
+            f(&mut v);
+            read_on_ground(Place::Circuit, "copy", &pretty(&v)).unwrap_err()
+        };
+        let e = edit(&|v| {
+            v["start"].as_object_mut().unwrap().remove("board");
+        });
+        assert!(e.contains("start.board is missing"), "{e}");
+        let e = edit(&|v| v["start"]["board"]["at"][1] = serde_json::json!(0.0));
+        assert!(e.contains("far edge"), "{e}");
+        let e = edit(&|v| v["start"]["posts"][0][0] = serde_json::json!(0.0));
+        assert!(e.contains("posts"), "{e}");
     }
 
     /// What `pretty` writes reads back the same.

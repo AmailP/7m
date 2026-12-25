@@ -40,6 +40,7 @@ impl Plugin for WorldPlugin {
             (
                 sync_world,
                 sync_lot_on_bricks,
+                redraw_lot_starts,
                 crate::course_view::world_starts,
                 crate::course_view::course_marks,
                 update_cones,
@@ -491,6 +492,50 @@ fn sync_world(
 #[derive(Component)]
 struct OnBricks;
 
+/// The lot's challenges' starts as drawn on the lot scene (`spawn_lot_marks`), drawn again
+/// when their files change (`redraw_lot_starts`).
+#[derive(Component)]
+struct LotStartMark;
+
+/// `--watch-challenges`: once the list or a challenge's file is taken in again
+/// (`challenge_list::generation`), the lot scene's starts (boxes, lines, flags, boards,
+/// dots) are taken down and drawn from them. (The lot on bricks is drawn again whole,
+/// `sync_lot_on_bricks`.)
+fn redraw_lot_starts(
+    mut commands: Commands,
+    sim: Res<SimRes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    old: Query<Entity, With<LotStartMark>>,
+    mut seen: Local<Option<u64>>,
+) {
+    let generation = crate::challenge_list::generation();
+    if std::mem::replace(&mut *seen, Some(generation)).is_none_or(|g| g == generation) {
+        return;
+    }
+    if sim.0.world.is_some() || !sim.0.in_lot() || old.is_empty() {
+        return;
+    }
+    for e in &old {
+        commands.entity(e).try_despawn();
+    }
+    let coarse = crate::quality::current().light_lot();
+    let courses = crate::courses::courses(sim.0.layout.lot_cones);
+    let marks = spawn_lot_marks(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &courses,
+        sim.0.terrain.as_ref(),
+        None,
+        coarse,
+    );
+    for e in marks {
+        commands.entity(e).insert(LotStartMark);
+    }
+    info!("--watch-challenges: the lot's starts drawn again");
+}
+
 /// The world scene: once the exact piece that carries the lot (named `lot_brick::LOT`, the
 /// platform's) is in the physics, the lot drawn on it, as on the lot scene but under one
 /// root placed at the piece's offset and lift (`origin::Rebased`), kept to the piece's
@@ -506,14 +551,15 @@ fn sync_lot_on_bricks(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     old: Query<Entity, With<OnBricks>>,
-    mut shown: Local<Option<(u32, bool)>>,
+    mut shown: Local<Option<(u32, bool, u64)>>,
 ) {
     let Some(w) = &sim.0.world else {
         *shown = None;
         return;
     };
     let coarse = crate::quality::current().light_lot();
-    let key = (sim.0.scene_gen, coarse);
+    // (Drawn again too once the list or a challenge's file is taken in again.)
+    let key = (sim.0.scene_gen, coarse, crate::challenge_list::generation());
     if *shown == Some(key) && !old.is_empty() {
         return;
     }
@@ -1889,7 +1935,9 @@ fn spawn_lot_in(
         ));
     }
     commands.insert_resource(look);
-    spawn_lot_marks(commands, meshes, materials, &courses, terrain, None, coarse);
+    for e in spawn_lot_marks(commands, meshes, materials, &courses, terrain, None, coarse) {
+        commands.entity(e).insert(LotStartMark);
+    }
 }
 
 /// The lot's challenges' starts (`spawn_start`, the one path for every ground), of
@@ -1929,10 +1977,10 @@ fn spawn_lot_marks(
 }
 
 /// A lot challenge's start as placed (`PlacedStart`), in the scene's metres by `at`: the
-/// box's middle and the run's way, and the flag, from its entry in the list (`m`, the
-/// file); for now the box's size from its course (`course.start_box`) and the START board
-/// from the table (`challenges::Challenge::board`), both to move into the challenge's own
-/// file (`circuit.json`, `yard.json`) when those files exist. Its start line: the
+/// box's middle and the run's way, and the flag, from its entry in the list (`m`); the
+/// box's size from its course (`course.start_box`) and the START board
+/// (`challenges::Challenge::board`), both from the challenge's own file (`circuit.json`,
+/// `yard.json`). Its start line: the
 /// course's line (the loop's, between its posts), or, for a course that starts on leaving
 /// the box (the yard's), the box's exit edge. A list whose box lies more than
 /// `course_view::LIST_BOX_OFF` from the course's, which the run judges, is reported and

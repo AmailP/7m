@@ -1015,7 +1015,7 @@ mod tests {
         app.register_required_components::<Mesh3d, Visibility>();
         let mut sim = crate::sim::Sim::new();
         let mut runs = Runs::for_tests();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         crate::course_run::arm_here(&mut runs, &mut sim);
         app.insert_resource(SimRes(sim)).insert_resource(runs);
@@ -1105,7 +1105,7 @@ mod tests {
     fn the_places_best_is_another_cars_ghost() {
         let mut sim = crate::sim::Sim::new();
         let mut runs = Runs::for_tests();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        let (p, yaw) = crate::challenges::lot_start("yard").unwrap();
         sim.teleport(0, p, yaw);
         crate::course_run::arm_here(&mut runs, &mut sim);
         let best = |total| crate::courses::Best {
