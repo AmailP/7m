@@ -14,9 +14,9 @@
 //!   place, typed in a box.
 //! - **Notes**: a click casts the note mode's ray (`notes::ground`) onto the ground in memory
 //!   and opens a text box; every note kept writes the visit's set again (`text`) into the notes
-//!   folder and takes a picture with the pins. A note whose words or number change has its
-//!   picture taken again from its own view. (A browser has no files: the set's text goes to the
-//!   clipboard.)
+//!   folder. A note with words has a picture of its own, bare pins share one while it shows them
+//!   (`text::shows`). A picture whose pins, words or numbers change is taken again from its own
+//!   view when the map is left. (A browser has no files: the set's text goes to the clipboard.)
 //!
 //! `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops those notes as clicks
 //! would, one after the other, each once the ground under it is read; an offscreen run ends
@@ -83,6 +83,8 @@ const LANDED: f64 = 3.0;
 /// course's line, where the ground is in memory.
 const STREET_STEP: f64 = 20.0;
 const STREET_NEAR: f64 = 10.0;
+/// A bare pin this near the one before is the same press twice [m].
+const TWICE: f64 = 0.05;
 /// How long a message stays, and one that tells of a problem [s].
 const SAY_S: f64 = 4.0;
 const PROBLEM_S: f64 = 10.0;
@@ -346,11 +348,37 @@ struct Edit {
     serial: u64,
 }
 
-/// A picture to take: the note's number, and whether it is one of a note kept before, taken again
-/// from that note's own view.
+/// A picture of the set: a note's own, by the note's number, or one that bare pins share
+/// (`text::Shared::n`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pic {
+    Note(usize),
+    Pins(usize),
+}
+
+impl Pic {
+    fn file(self, base: &str) -> String {
+        match self {
+            Pic::Note(k) => text::picture(base, k),
+            Pic::Pins(n) => text::shared_picture(base, n),
+        }
+    }
+}
+
+impl std::fmt::Display for Pic {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Pic::Note(k) => write!(f, "note {k}"),
+            Pic::Pins(n) => write!(f, "the pins ({n})"),
+        }
+    }
+}
+
+/// A picture to take, and whether from the view it has in the set (`again`, at the end: the
+/// camera goes there) or from where the camera is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shot {
-    k: usize,
+    pic: Pic,
     again: bool,
 }
 
@@ -415,6 +443,9 @@ pub struct CourseMap {
     /// The view as last drawn, for clicks and scripted notes.
     view: Option<View>,
     notes: Vec<text::Dropped>,
+    shared: Vec<text::Shared>,
+    /// Being left: the pictures to be taken again are, and then it closes.
+    finishing: bool,
     edit: Option<Edit>,
     serial: u64,
     go: Option<GoTo>,
@@ -461,6 +492,8 @@ impl Default for CourseMap {
             jumped: None,
             view: None,
             notes: Vec::new(),
+            shared: Vec::new(),
+            finishing: false,
             edit: None,
             serial: 0,
             go: None,
@@ -496,14 +529,43 @@ impl CourseMap {
         }
     }
 
-    /// Pictures are being taken: the camera and the clicks are theirs.
+    /// Pictures are being taken, or their files written: the set's notes stay as they are.
     fn shooting(&self) -> bool {
-        self.picture.is_some() || (self.saved && !self.pending.is_empty())
+        self.picture.is_some() || self.waiting()
+    }
+
+    fn waiting(&self) -> bool {
+        self.saved && !self.pending.is_empty()
+    }
+
+    /// The camera is a picture's: until it is captured (its file takes longer).
+    fn holding(&self) -> bool {
+        let captured = |p: &Picture| p.done.load(Ordering::SeqCst);
+        self.waiting() || self.finishing || self.picture.as_ref().is_some_and(|p| !captured(p))
     }
 
     /// Something is still to be done before a run may end.
     fn busy(&self) -> bool {
-        self.script.is_some() || self.shooting()
+        self.script.is_some() || self.finishing || self.shooting()
+    }
+
+    /// Queues the pictures to be taken again from their own views. (The camera goes there: only
+    /// when the flying is over.)
+    fn finish(&mut self) {
+        if !self.saved {
+            return;
+        }
+        let again = |pic| Shot { pic, again: true };
+        for (i, n) in self.notes.iter_mut().enumerate() {
+            if std::mem::take(&mut n.redo) {
+                self.pending.push_back(again(Pic::Note(i + 1)));
+            }
+        }
+        for s in &mut self.shared {
+            if std::mem::take(&mut s.redo) {
+                self.pending.push_back(again(Pic::Pins(s.n)));
+            }
+        }
     }
 
     /// A text box has the keys.
@@ -833,10 +895,20 @@ fn apply_open(
     mut runs: ResMut<crate::course_run::Runs>,
     (mut ui, time): (ResMut<crate::control::ControlUi>, Res<Time>),
 ) {
+    let map = &mut *map;
+    if map.applied && !map.open && !map.finishing {
+        // Left with pictures to finish: it stays open for them. (Left again meanwhile, it closes.)
+        map.finish();
+        map.finishing = map.shooting();
+        map.open = map.finishing;
+        map.edit = None;
+        map.go = None;
+    } else if map.finishing && !map.shooting() {
+        map.open = false;
+    }
     if map.open == map.applied {
         return;
     }
-    let map = &mut *map;
     if map.open {
         let (car, _) = rewind.place(&sim.0);
         if !place.hold(WHO, car, [0.0; 3]) {
@@ -856,6 +928,7 @@ fn apply_open(
         };
         // (One set a visit.)
         map.notes.clear();
+        map.shared.clear();
         map.problems.clear();
         map.set = None;
         map.saved = false;
@@ -880,16 +953,17 @@ fn apply_open(
         map.drag = false;
         map.home = None;
         map.script = None;
+        map.finishing = false;
         COMING.store(false, Ordering::SeqCst);
-        // (What is still to be taken is not: its old picture is gone, and the set says so.)
+        // (What is still to be taken is not, and the set says so.)
         let under_way = map.picture.take().filter(|p| p.asked.is_none());
-        let left: Vec<usize> = under_way.map(|p| p.shot.k).into_iter().collect();
-        let left = left.into_iter().chain(map.pending.drain(..).map(|s| s.k));
-        let left: Vec<String> = left.map(|k| k.to_string()).collect();
+        let left: Vec<Shot> = under_way.map(|p| p.shot).into_iter().collect();
+        let left = left.into_iter().chain(map.pending.drain(..));
+        let left: Vec<String> = left.map(|s| s.pic.to_string()).collect();
         if !left.is_empty() {
             let of = left.join(", ");
             map.problem(format!(
-                "the map was closed before the picture of note {of} was taken"
+                "the map was closed before these pictures were finished: {of}"
             ));
             map.write();
         }
@@ -969,20 +1043,22 @@ fn fly(
         }
     }
 
-    // The camera is a note's own while its picture is taken again, and goes back after.
-    let shooting = map.shooting();
+    // The camera is a picture's own while it is taken again, and goes back after.
+    let holding = map.holding();
     match map.picture.as_ref().map(|p| p.shot) {
-        Some(Shot { k, again: true }) => {
-            if let Some(n) = map.notes.get(k - 1) {
+        Some(Shot { pic, again: true }) if holding => {
+            let view = match pic {
+                Pic::Note(k) => map.notes.get(k - 1).map(|n| &n.view),
+                Pic::Pins(n) => map.shared.iter().find(|s| s.n == n).map(|s| &s.view),
+            };
+            if let Some(v) = view {
+                let (pos, rot) = (DVec3::from(v.eye), v.rot);
                 map.home.get_or_insert(map.eye);
-                map.eye = Eye {
-                    pos: DVec3::from(n.view.eye),
-                    rot: n.view.rot,
-                };
+                map.eye = Eye { pos, rot };
                 map.aim = None;
             }
         }
-        _ if !shooting => {
+        _ if !holding => {
             if let Some(home) = map.home.take() {
                 map.eye = home;
             }
@@ -992,7 +1068,7 @@ fn fly(
 
     // The hands. (Not in a screenshot run, whose window may be under the pointer; no key and
     // no gamepad while something is typed; none while pictures are taken.)
-    let hands = offscreen.is_none() && !shooting;
+    let hands = offscreen.is_none() && !holding;
     let typing = map.typing();
     let mut ask = Ask {
         factor: 1.0,
@@ -1233,6 +1309,8 @@ impl CourseMap {
             place: self.whereabouts(sim, [ground[0], ground[2]]),
             building: building_before(sim, view.eye, ground),
             view,
+            shared: None,
+            redo: false,
         })
     }
 
@@ -1256,22 +1334,67 @@ impl CourseMap {
             }
             Ok(i) if self.notes[i].pin.text == words => return,
             Ok(i) if words.is_empty() => {
-                let before = self.notes.len();
+                // (Its own picture goes, and with every later number the picture that shows it.)
+                self.stale(i);
                 self.notes.remove(i);
-                self.stale(i + 1..=before);
+                for k in i..self.notes.len() {
+                    self.delete(Pic::Note(k + 2));
+                    self.stale(k);
+                }
             }
             Ok(i) => {
-                self.notes[i].pin.text = words;
-                self.stale(i + 1..=i + 1);
+                // (A bare pin given words has a picture of its own from then on.)
+                self.stale(i);
+                let n = &mut self.notes[i];
+                n.pin.text = words;
+                n.shared = None;
+                n.redo = true;
             }
+        }
+        // (A shared picture no pin is left in goes.)
+        let used = |s: &text::Shared| self.notes.iter().any(|n| n.shared == Some(s.n));
+        let (kept, gone) = std::mem::take(&mut self.shared).into_iter().partition(used);
+        self.shared = kept;
+        for s in gone {
+            self.delete(Pic::Pins(s.n));
         }
         self.write();
     }
 
-    fn add(&mut self, new: text::Dropped) {
+    fn add(&mut self, mut new: text::Dropped) {
+        let bare = new.pin.text.is_empty();
+        let last = self.notes.last().map(|n| DVec3::from(n.ground));
+        if bare && last.is_some_and(|p| p.distance(DVec3::from(new.ground)) <= TWICE) {
+            self.tell("already pinned");
+            return;
+        }
+        // (A bare pin the last shared picture shows is in that one, taken again at the end.)
+        let mut shot = Some(Pic::Note(self.notes.len() + 1));
+        if bare && cfg!(not(target_arch = "wasm32")) {
+            let last = self.shared.last_mut();
+            let n = match last.filter(|s| text::shows(&s.view, new.ground)) {
+                Some(s) => {
+                    s.redo = true;
+                    shot = None;
+                    s.n
+                }
+                None => {
+                    let n = self.shared.last().map_or(1, |s| s.n + 1);
+                    self.shared.push(text::Shared {
+                        n,
+                        view: new.view.clone(),
+                        target: new.target,
+                        redo: false,
+                    });
+                    shot = Some(Pic::Pins(n));
+                    n
+                }
+            };
+            new.shared = Some(n);
+        }
         self.notes.push(new);
-        let k = self.notes.len();
-        self.pending.push_back(Shot { k, again: false });
+        let shot = shot.map(|pic| Shot { pic, again: false });
+        self.pending.extend(shot);
         self.write();
     }
 
@@ -1286,28 +1409,41 @@ impl CourseMap {
         }
     }
 
-    /// The pictures of these numbers are not of the notes that have them now: they go, and those
-    /// of the notes there are, are taken again.
-    fn stale(&mut self, ks: std::ops::RangeInclusive<usize>) {
-        if cfg!(target_arch = "wasm32") {
-            // (A browser has no files: there are no pictures.)
-            return;
-        }
-        let Some((dir, base)) = self.set.clone() else {
+    /// The picture that shows note `i` (from 0) is not of the set as it is now: it goes, and is to
+    /// be taken again.
+    fn stale(&mut self, i: usize) {
+        let n = &mut self.notes[i];
+        let pic = match n.shared {
+            None => {
+                n.redo = true;
+                Pic::Note(i + 1)
+            }
+            Some(k) => {
+                for s in self.shared.iter_mut().filter(|s| s.n == k) {
+                    s.redo = true;
+                }
+                Pic::Pins(k)
+            }
+        };
+        self.delete(pic);
+    }
+
+    /// A picture's file goes, and it is not waited for.
+    fn delete(&mut self, pic: Pic) {
+        self.pending.retain(|s| s.pic != pic);
+        // (A browser has no files.)
+        let set = self
+            .set
+            .clone()
+            .filter(|_| cfg!(not(target_arch = "wasm32")));
+        let Some(file) = set.map(|(dir, base)| dir.join(pic.file(&base))) else {
             return;
         };
-        for k in ks {
-            let file = dir.join(text::picture(&base, k));
-            match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    self.problem(format!("cannot delete {}: {e}", file.display()));
-                }
-                _ => {}
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                self.problem(format!("cannot delete {}: {e}", file.display()));
             }
-            self.pending.retain(|s| s.k != k);
-            if k <= self.notes.len() {
-                self.pending.push_back(Shot { k, again: true });
-            }
+            _ => {}
         }
     }
 
@@ -1351,11 +1487,11 @@ impl CourseMap {
         if cfg!(target_arch = "wasm32") {
             // (A browser has no files.)
             self.pending.clear();
-            self.clip = Some(text::set_text("", &head, &self.notes));
+            self.clip = Some(text::set_text("", &head, &self.notes, &[]));
             return;
         }
         let file = dir.join(format!("{base}.txt"));
-        let text = text::set_text(&base, &head, &self.notes);
+        let text = text::set_text(&base, &head, &self.notes, &self.shared);
         let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, text));
         let n = self.notes.len();
         self.saved = written.is_ok();
@@ -1452,8 +1588,8 @@ fn take(
     let Some((dir, base)) = map.set.clone() else {
         return true;
     };
-    let k = p.shot.k;
-    let file = dir.join(text::picture(&base, k));
+    let pic = p.shot.pic;
+    let file = dir.join(pic.file(&base));
     let Some(frames) = p.asked.as_mut() else {
         p.waited.0 += dt;
         p.waited.1 += 1;
@@ -1462,9 +1598,13 @@ fn take(
                 return false;
             }
             map.problem(format!(
-                "the picture of note {k}: the ground there was not all read and drawn in {GIVE_UP:.0} s"
+                "the picture of {pic}: the ground there was not all read and drawn in {GIVE_UP:.0} s"
             ));
             map.write();
+        }
+        if p.shot.again {
+            // (The one before: its file is not the new one's.)
+            map.delete(pic);
         }
         let shot = match offscreen.as_deref() {
             Some(o) => o.screenshot(),
@@ -1487,7 +1627,7 @@ fn take(
         return false;
     }
     let what = if done { "saved" } else { "captured" };
-    map.problem(format!("the picture of note {k} was not {what}"));
+    map.problem(format!("the picture of {pic} was not {what}"));
     map.write();
     true
 }
@@ -1523,6 +1663,12 @@ fn script(
         return;
     };
     let Some((km, words)) = s.left.front().cloned() else {
+        map.finish();
+        if map.shooting() {
+            // (The pictures of pins that came after them, first.)
+            map.script = Some(s);
+            return;
+        }
         // (The run may end; the set has every problem, the last note's too.)
         if !map.problems.is_empty() {
             map.write();
@@ -1578,7 +1724,10 @@ fn script(
                 match dropped {
                     Ok(d) => {
                         let off = map.off_the_point(&d, m);
-                        map.keep(Err(Box::new(d)), &words);
+                        match words.as_str() {
+                            text::BARE => map.add(d),
+                            _ => map.keep(Err(Box::new(d)), &words),
+                        }
                         if let Some(off) = off.filter(|d| *d > LANDED) {
                             let k = map.notes.len();
                             map.problem(format!(
@@ -1740,9 +1889,11 @@ pub(crate) fn map_ui(
             let (Some(pos), None, false) = (at, &map.edit, map.shooting()) else {
                 return;
             };
-            let hit = |p: &Option<egui::Pos2>| p.is_some_and(|p| p.distance(pos) <= notes::PIN_R);
-            let note = match pins.iter().rposition(hit) {
-                Some(i) => Ok(i),
+            let hit = |(i, p): &(usize, &Option<egui::Pos2>)| {
+                p.is_some_and(|p| p.distance(pos) <= notes::pin_r(i + 1))
+            };
+            let note = match pins.iter().enumerate().rev().find(hit) {
+                Some((i, _)) => Ok(i),
                 None => match map.drop_at(sim, [(pos.x * ppp) as f64, (pos.y * ppp) as f64]) {
                     Ok(d) => Err(Box::new(d)),
                     Err(why) => {
@@ -1763,7 +1914,7 @@ pub(crate) fn map_ui(
         });
 
     // (A note's picture has its pin where the cross-hair would lie, and no message.)
-    let shooting = map.shooting();
+    let shooting = map.holding();
     if !shooting {
         draw::cross(&painter, lens.rect.center());
     }
@@ -1793,14 +1944,17 @@ pub(crate) fn map_ui(
     let foot = lens.rect.center_bottom() - egui::vec2(0.0, 10.0);
     let keys = [(keys_line(&wheel.keys), dim)];
     draw::plate(&painter, foot, egui::Align2::CENTER_BOTTOM, &keys);
-    if let Some((s, _)) = map.say.as_ref().filter(|_| !shooting) {
+    let mut say = map.say.as_ref().filter(|_| !shooting).map(|s| s.0.clone());
+    let asked = map.picture.as_ref().and_then(|p| p.asked);
+    if map.finishing && asked.is_none() {
+        let n = map.pending.len() + usize::from(map.picture.is_some());
+        let s = if n == 1 { "" } else { "s" };
+        let key = crate::keymap::fixed_first(Function::Back);
+        say = Some(format!("{n} picture{s} being finished ({key} leaves them)"));
+    }
+    if let Some(s) = say {
         let at = foot - egui::vec2(0.0, 40.0);
-        draw::plate(
-            &painter,
-            at,
-            egui::Align2::CENTER_BOTTOM,
-            &[(s.clone(), light)],
-        );
+        draw::plate(&painter, at, egui::Align2::CENTER_BOTTOM, &[(s, light)]);
     }
     Ok(())
 }
@@ -2141,6 +2295,8 @@ pub(crate) mod tests {
             target: g,
             place: text::Whereabouts::default(),
             building: None,
+            shared: None,
+            redo: false,
         }
     }
 
@@ -2348,44 +2504,193 @@ pub(crate) mod tests {
         assert_eq!(m.pending.len(), 2);
     }
 
-    /// The pictures of notes whose number or words changed go, and are taken again from the
-    /// notes' own views; the others stay. A bare pin left empty stays a pin.
+    /// Files for the pictures asked for, as if they had been taken.
+    fn taken(m: &mut CourseMap) -> Vec<Pic> {
+        let (dir, base) = m.set.clone().unwrap();
+        let all: Vec<Pic> = m.pending.drain(..).map(|s| s.pic).collect();
+        for p in &all {
+            std::fs::write(dir.join(p.file(&base)), "a picture").unwrap();
+        }
+        all
+    }
+
+    /// The set's pictures there are.
+    fn there(dir: &std::path::Path) -> Vec<String> {
+        let files = std::fs::read_dir(dir).unwrap();
+        let name = |f: std::fs::DirEntry| f.file_name().into_string().unwrap();
+        let mut all: Vec<String> = files.map(|f| name(f.unwrap())).collect();
+        all.retain(|n| n.ends_with(".png"));
+        all.sort();
+        all
+    }
+
+    /// A pin without words as seen by a camera straight over `eye`, looking down.
+    fn pin_from(eye: [f64; 3], g: [f64; 3]) -> text::Dropped {
+        let mut d = dropped(g, "");
+        let down = DVec3::from(eye) - DVec3::new(0.0, 100.0, 1.0);
+        d.view.eye = eye;
+        d.view.rot = Eye::looking(DVec3::from(eye), down).rot;
+        d
+    }
+
+    /// The pictures of notes whose number or words changed go, and are taken again when the map
+    /// is left; the others stay. A bare pin left empty stays a pin.
     #[test]
     fn pictures_follow_their_notes() {
         let (mut m, dir) = map("pictures");
-        std::fs::create_dir_all(&dir).unwrap();
         for k in 0..4 {
             m.keep(Err(Box::new(dropped([k as f64; 3], ""))), &format!("n{k}"));
         }
-        m.add(dropped([9.0; 3], ""));
-        assert_eq!(m.pending.len(), 5);
-        m.pending.clear();
-        let at = |k: usize| dir.join(text::picture("shot-x", k));
-        for k in 1..=5 {
-            std::fs::write(at(k), "a picture").unwrap();
-        }
-        let again = |ks: &[usize]| -> Vec<Shot> {
-            let shot = |&k: &usize| Shot { k, again: true };
-            ks.iter().map(shot).collect()
-        };
-        let there = || -> Vec<usize> { (1..=5).filter(|k| at(*k).exists()).collect() };
+        m.add(pin_from([9.0, 100.0, 9.0], [9.0, 0.0, 9.0]));
+        let own = Pic::Note;
+        assert_eq!(
+            taken(&mut m),
+            [own(1), own(2), own(3), own(4), Pic::Pins(1)]
+        );
         // The same words, or a bare pin left bare: nothing changes.
         m.keep(Ok(0), " n0 ");
         m.keep(Ok(4), "");
-        assert_eq!((there().len(), m.pending.len(), m.notes.len()), (5, 0, 5));
-        m.keep(Ok(0), "other words");
+        m.finish();
         assert_eq!(
-            (there(), &m.pending),
-            (vec![2, 3, 4, 5], &again(&[1]).into())
+            (there(&dir).len(), m.pending.len(), m.notes.len()),
+            (5, 0, 5)
         );
-        // The third deleted: its number and the later ones are other notes' now.
+        // (While flying no picture is taken again.)
+        m.keep(Ok(0), "other words");
+        assert_eq!((there(&dir).len(), m.pending.len()), (4, 0));
+        // The third deleted: its number and the later ones are other notes' now, the pin's too.
         m.keep(Ok(2), "");
         let left: Vec<&str> = m.notes.iter().map(|n| n.pin.text.as_str()).collect();
         assert_eq!(left, ["other words", "n1", "n3", ""]);
-        assert_eq!(there(), [2]);
-        assert_eq!(m.pending, again(&[1, 3, 4]));
-        assert!(m.problems.is_empty());
+        assert_eq!(there(&dir), ["shot-x-note-2.png"]);
+        m.finish();
+        assert!(m.pending.iter().all(|s| s.again));
+        assert_eq!(taken(&mut m), [own(1), own(3), Pic::Pins(1)]);
+        m.finish();
+        assert!(m.pending.is_empty() && m.problems.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Bare pins the last shared picture shows are in it, taken again once at the end; one it
+    /// does not show has a new one. A pin given words leaves it for one of its own, and a shared
+    /// picture without pins goes. A pin where the one before is, is the same press.
+    #[test]
+    fn bare_pins_share_a_picture() {
+        let (mut m, dir) = map("shared");
+        let over = |x: f64, g: f64| pin_from([x, 100.0, 0.0], [g, 0.0, 0.0]);
+        m.add(over(0.0, 0.0));
+        m.add(over(10.0, 10.0));
+        m.add(over(10.0, 10.04));
+        assert_eq!(m.notes.len(), 2, "pressed twice");
+        m.add(over(20.0, 20.0));
+        m.add(over(400.0, 400.0));
+        let of: Vec<Option<usize>> = m.notes.iter().map(|n| n.shared).collect();
+        assert_eq!(of, [Some(1), Some(1), Some(1), Some(2)]);
+        assert_eq!(taken(&mut m), [Pic::Pins(1), Pic::Pins(2)]);
+        // The text: each names its picture, with that picture's view and its pixel there.
+        let text = std::fs::read_to_string(dir.join("shot-x.txt")).unwrap();
+        let view = "view: picture shot-x-pins-1.png | eye 0.00,100.00,0.00 | ";
+        for k in 1..=3 {
+            assert!(text.contains(&format!("note {k} {view}")), "{text}");
+        }
+        assert!(text.contains("note 4 view: picture shot-x-pins-2.png"));
+        // (The camera looks a hundredth off straight down; 10 m at 100 m are 82 pixels.)
+        assert!(text.contains("note 1: pixel 800,458 of"), "{text}");
+        assert!(text.contains("note 2: pixel 882,458 of"), "{text}");
+        let read = text::read_set(&text);
+        assert_eq!((read.len(), read[2].ground), (4, [20.0, 0.0, 0.0]));
+        // Words for the second and the last.
+        m.keep(Ok(1), "a post");
+        m.keep(Ok(3), "a kerb");
+        assert_eq!(m.shared.len(), 1);
+        assert!(there(&dir).is_empty());
+        m.finish();
+        assert_eq!(taken(&mut m), [Pic::Note(2), Pic::Note(4), Pic::Pins(1)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a picture shows: in front, inside its edges by a tenth, no farther than 300 m.
+    #[test]
+    fn a_picture_shows_what_is_well_inside() {
+        let v = pin_from([0.0, 100.0, 0.0], [0.0; 3]).view;
+        // (Half the picture's height is 100 tan(28.6 deg) = 54.6 m of ground.)
+        assert!(text::shows(&v, [0.0, 0.0, 40.0]) && !text::shows(&v, [0.0, 0.0, 50.0]));
+        assert!(text::shows(&v, [70.0, 0.0, 0.0]) && !text::shows(&v, [90.0, 0.0, 0.0]));
+        assert!(!text::shows(&v, [0.0, 150.0, 0.0]), "behind");
+        let high = pin_from([0.0, 301.0, 0.0], [0.0; 3]).view;
+        assert!(!text::shows(&high, [0.0; 3]), "too far");
+    }
+
+    /// 230 pins a few metres apart along the course, dropped as in a flight over it: far fewer
+    /// pictures than pins; and what writing them takes (printed).
+    #[test]
+    fn many_pins_few_pictures() {
+        let (mut m, dir) = map("many");
+        let r = resolved();
+        let (mut first, mut last) = (0.0, 0.0);
+        for k in 0..230 {
+            let ([x, z], _) = r.point_at(100.0 + 7.0 * k as f64).unwrap();
+            let d = pin_from([x, 100.0, z], [x, 0.0, z]);
+            let t = std::time::Instant::now();
+            m.add(d);
+            last = 1000.0 * t.elapsed().as_secs_f64();
+            if k == 0 {
+                first = last;
+            }
+        }
+        let size = std::fs::metadata(dir.join("shot-x.txt")).unwrap().len();
+        let n = taken(&mut m).len();
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("230 pins: {n} pictures, {size} bytes; the first kept in {first:.2} ms, the last in {last:.2} ms");
+        assert!(m.notes.len() == 230 && n == m.shared.len());
+        assert!((10..60).contains(&n), "{n}");
+    }
+
+    /// Left with pictures to finish, the map stays open for them, the hands off; done, it closes.
+    /// Left again meanwhile it closes at once, and the set says which are not as they should be.
+    #[test]
+    fn leaving_finishes_the_pictures() {
+        use bevy::ecs::system::RunSystemOnce;
+        for twice in [false, true] {
+            let mut w = world(CourseMap::default());
+            w.init_resource::<crate::view_place::ViewPlace>();
+            w.init_resource::<crate::drawer::DrawerModel>();
+            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<Time>();
+            w.insert_resource(crate::course_run::Runs::for_tests());
+            let step = |w: &mut World, open: Option<bool>| {
+                if let Some(open) = open {
+                    w.resource_mut::<CourseMap>().open = open;
+                }
+                w.run_system_once(apply_open).unwrap();
+                the(w).open
+            };
+            assert!(step(&mut w, Some(true)));
+            let (_, dir) = map(if twice { "left-twice" } else { "left" });
+            {
+                let mut m = w.resource_mut::<CourseMap>();
+                m.set = Some((dir.clone(), "shot-x".into()));
+                m.add(pin_from([0.0, 100.0, 0.0], [0.0; 3]));
+                m.add(pin_from([5.0, 100.0, 0.0], [5.0, 0.0, 0.0]));
+                taken(&mut m);
+            }
+            assert!(!the(&w).holding());
+            assert!(step(&mut w, Some(false)), "it stays for the picture");
+            assert!(the(&w).holding() && the(&w).busy());
+            assert!(step(&mut w, None));
+            if twice {
+                assert!(!step(&mut w, Some(false)));
+            } else {
+                taken(&mut w.resource_mut::<CourseMap>());
+                assert!(!step(&mut w, None));
+            }
+            assert!(!the(&w).busy() && !w.resource::<crate::UiFlags>().frozen);
+            let text = std::fs::read_to_string(dir.join("shot-x.txt")).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            let told = text.contains("before these pictures were finished: the pins (1)");
+            assert_eq!(told, twice, "{text}");
+        }
     }
 
     /// A picture that never comes is given up and told of in the set, and nothing waits on.

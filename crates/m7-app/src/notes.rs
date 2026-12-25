@@ -774,11 +774,17 @@ pub(crate) fn paint_label(painter: &egui::Painter, c: egui::Pos2, text: &str, sc
     painter.galley(r.min + egui::vec2(6.0, 4.0), g, egui::Color32::WHITE);
 }
 
+/// The mark of pin `n`: wide enough for its number.
+pub(crate) fn pin_r(n: usize) -> f32 {
+    let digits = n.max(1).ilog10() as f32 + 1.0;
+    PIN_R + 4.0 * (digits - 2.0).max(0.0)
+}
+
 /// A pin at `c` with its number.
 pub(crate) fn paint_pin(painter: &egui::Painter, c: egui::Pos2, n: usize) {
     painter.circle(
         c,
-        PIN_R,
+        pin_r(n),
         PIN_FILL,
         egui::Stroke::new(2.0, egui::Color32::WHITE),
     );
@@ -931,6 +937,14 @@ pub(crate) fn notes_ui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pin's mark grows with the digits of its number, not before the third.
+    #[test]
+    fn a_pins_mark_holds_its_number() {
+        assert_eq!([1, 9, 10, 99].map(pin_r), [PIN_R; 4]);
+        assert_eq!((pin_r(100), pin_r(999)), (PIN_R + 4.0, PIN_R + 4.0));
+        assert_eq!(pin_r(1000), PIN_R + 8.0);
+    }
 
     #[test]
     fn folder_choice() {

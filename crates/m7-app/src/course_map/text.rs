@@ -100,6 +100,33 @@ pub struct Dropped {
     pub place: Whereabouts,
     /// How far before the ground the ray went through a building [m].
     pub building: Option<f64>,
+    /// The shared picture that shows it (`Shared::n`); none: a picture of its own.
+    pub shared: Option<usize>,
+    /// Its own picture is to be taken again.
+    pub redo: bool,
+}
+
+/// A picture several bare pins share, and the view it is taken from.
+#[derive(Clone, Debug)]
+pub struct Shared {
+    pub n: usize,
+    pub view: View,
+    pub target: [f64; 3],
+    /// It is to be taken again: it does not show all its pins with their numbers.
+    pub redo: bool,
+}
+
+/// How near its eye a shared picture shows a pin [m], and how far inside its edges [share of its
+/// width and height] (choices: the pin's surroundings large enough to be told).
+const SHARED_NEAR: f64 = 300.0;
+const SHARED_MARGIN: f32 = 0.1;
+
+/// Whether a picture from `view` shows the ground point `p` well enough to be its picture.
+pub fn shows(view: &View, p: [f64; 3]) -> bool {
+    let lens = super::lens(view, 1.0);
+    let far = (0..3).map(|i| (p[i] - view.eye[i]).powi(2)).sum::<f64>();
+    let inside = lens.rect.shrink2(SHARED_MARGIN * lens.rect.size());
+    far.sqrt() <= SHARED_NEAR && lens.point(p).is_some_and(|q| inside.contains(q))
 }
 
 /// What a pin without words has in their place.
@@ -119,42 +146,51 @@ pub fn picture(base: &str, k: usize) -> String {
     format!("{base}-note-{k}.png")
 }
 
+/// A shared picture's, by its number (which stays when notes are renumbered).
+pub fn shared_picture(base: &str, n: usize) -> String {
+    format!("{base}-pins-{n}.png")
+}
+
 /// The lines of note `k` of the set `base` (empty: a set without files, so without pictures).
-pub fn note_lines(base: &str, k: usize, n: &Dropped) -> Vec<String> {
+/// Its pixel, distance and view are those of the picture it names.
+pub fn note_lines(base: &str, k: usize, n: &Dropped, shared: &[Shared]) -> Vec<String> {
     let [x, y, z] = n.ground;
-    let eye = n.view.eye;
+    let of = n.shared.and_then(|s| shared.iter().find(|o| o.n == s));
+    let (view, target) = of.map_or((&n.view, n.target), |s| (&s.view, s.target));
+    let eye = view.eye;
     let far = (0..3)
         .map(|i| (n.ground[i] - eye[i]).powi(2))
         .sum::<f64>()
         .sqrt();
     let hit = Ground::Hit([x, y, z], far);
-    let png = picture(base, k);
+    let png = of.map_or(picture(base, k), |s| shared_picture(base, s.n));
     let taken = match base {
         "" => String::new(),
         _ => format!("picture {png} | "),
     };
+    let seen = of.and_then(|_| super::lens(view, 1.0).point(n.ground));
     let pin = Pin {
         text: words(&n.pin).into(),
-        ..n.pin
+        px: seen.map_or(n.pin.px, |p| [p.x, p.y]),
     };
     // (`--shots`: the car, which it hides, on the note's ground, where the scene is then
     // read; heading the way the camera looks.)
-    let yaw = (eye[2] - n.target[2])
-        .atan2(n.target[0] - eye[0])
-        .to_degrees();
+    let yaw = (eye[2] - target[2]).atan2(target[0] - eye[0]).to_degrees();
+    // (A line's own picture, whatever picture the note shares.)
+    let repro = picture(base, k).replace(".png", "-repro.png");
     let mut out = vec![
-        crate::notes::note_line(k, &pin, n.view.size, &hit),
+        crate::notes::note_line(k, &pin, view.size, &hit),
         format!("note {k} place: {}", n.place.line()),
         format!(
             "note {k} view: {taken}eye {} | target {} | shots line {} {},{},{},free look {},{}",
             xyz(eye),
-            xyz(n.target),
-            png.replace(".png", "-repro.png"),
+            xyz(target),
+            repro,
             f2(x),
             f2(z),
             f2(yaw),
             xyz(eye),
-            xyz(n.target)
+            xyz(target)
         ),
     ];
     if let Some(d) = n.building {
@@ -179,7 +215,7 @@ pub struct Head {
 }
 
 /// The set's file: a `key: value` a line.
-pub fn set_text(base: &str, head: &Head, notes: &[Dropped]) -> String {
+pub fn set_text(base: &str, head: &Head, notes: &[Dropped], shared: &[Shared]) -> String {
     let course = match &head.course {
         Some((id, name, version, m)) => format!(
             "{} | {} | version {version} | {:.2} km",
@@ -208,7 +244,7 @@ pub fn set_text(base: &str, head: &Head, notes: &[Dropped]) -> String {
     let blocks: Vec<String> = notes
         .iter()
         .enumerate()
-        .map(|(i, n)| note_lines(base, i + 1, n).join("\n"))
+        .map(|(i, n)| note_lines(base, i + 1, n, shared).join("\n"))
         .collect();
     crate::notes::notes_text(&s, &blocks)
 }
@@ -402,6 +438,8 @@ mod tests {
             target: [130.0, 60.0, -200.0],
             place,
             building: None,
+            shared: None,
+            redo: false,
         }
     }
 
@@ -430,7 +468,7 @@ mod tests {
             fps: 60.2,
             problems: vec!["the ground at km 3 was not read in 20 s".into()],
         };
-        let text = set_text("shot-1", &head, &[a, off]);
+        let text = set_text("shot-1", &head, &[a, off], &[]);
         println!("{text}");
         for l in text.lines() {
             assert!(l.contains(": "), "{l:?}");
@@ -471,14 +509,14 @@ mod tests {
                 }
             ]
         );
-        assert_eq!(read_set(&set_text("s", &Head::default(), &[])), []);
+        assert_eq!(read_set(&set_text("s", &Head::default(), &[], &[])), []);
     }
 
     /// A pin without words says so in the file; a set without files names no pictures.
     #[test]
     fn a_bare_pin_and_a_set_without_files() {
         let bare = dropped([5.0, -0.5, 7.25], Whereabouts::default(), "");
-        let text = set_text("", &Head::default(), &[bare]);
+        let text = set_text("", &Head::default(), &[bare], &[]);
         assert_eq!(read_set(&text)[0].text, BARE);
         assert!(!text.contains("picture"), "{text}");
         assert!(text.contains("\nnote 1 view: eye "), "{text}");

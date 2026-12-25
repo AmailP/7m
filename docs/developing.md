@@ -318,14 +318,14 @@ map" says what a player sees.
   `M7_SNAPSHOT_AT_FRAME=999999 7m --scene world --course-map 24.1,600 --size 1600x900 --screenshot map.png`.
 - `M7_COURSE_MAP_NOTES="KM,text;KM,text"` with `--course-map` drops a note on the course at
   each distance, as a click there would (the same ray, from a steeper view; the same
-  writing), waits for the ground under each (20 s at most) and, with `--screenshot`, ends the
-  run when the set and its pictures are in `$M7_HOME/7m-notes`. Whatever went wrong (a
-  distance beyond the course's end, ground not read, a note more than 3 m from the point
-  asked for, a file not written) is a `problem:` line of the set and a warning in the log,
-  and the run's exit code is 1. So it is when the map cannot open within 60 s because
-  something else holds the game (the globe). `course_map::text::read_set` reads a set's text
-  back (course, kilometres, metres off, way, street, latitude and longitude, text): a
-  session acts on a note from its `.txt` alone.
+  writing; the text `(pin)` drops a bare pin, as a gamepad does), waits for the ground under
+  each (20 s at most) and, with `--screenshot`, ends the run when the set and its pictures
+  are in `$M7_HOME/7m-notes`. Whatever went wrong (a distance beyond the course's end,
+  ground not read, a note more than 3 m from the point asked for, a file not written) is a
+  `problem:` line of the set and a warning in the log, and the run's exit code is 1. So it
+  is when the map cannot open within 60 s because something else holds the game (the globe).
+  `course_map::text::read_set` reads a set's text back (course, kilometres, metres off, way,
+  street, latitude and longitude, text): a session acts on a note from its `.txt` alone.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round
