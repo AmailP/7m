@@ -7,9 +7,12 @@
 //!   that touches it, whole, with all of its tags and its number in the map: every street, driven
 //!   or not. Of a relation, its ways. What is worked out from the map and another source (a road's width where the
 //!   map has none, heights, junctions' paving, which streets are driven) is the game's.
+//! - **Not in our own entries**: [`copies`] finds the points that are the map's, given ours.
 //! - **Which bricks**: all that anything in the map's files touches. No other source has a
 //!   say in it.
 
+mod copies;
+pub use copies::copies;
 pub use m7_cells::features::{bricks_of, read_brick, Element, Features, Line, Point, Shape, Written, UNIT};
 use m7_cells::object::{Kind, Object};
 use std::path::Path;

@@ -40,11 +40,12 @@ flowchart LR
 
 ## 2. Containers
 
-Six crates: two programs a player runs (`7m`, `m7-mcp`), two developer tools (`m7-bake`,
-`m7-osm`), and the libraries under them. Dependencies go one way, game → scene → physics;
-nothing points back up. The scene bricks' folders hold one source each, and the map's folder
-has a crate of its own, `m7-osm`: it depends on no reader but the map's, so no height, photo
-or entry of ours can reach `osm/` (`crates/m7-osm/tests/outside.rs`;
+Seven crates: two programs a player runs (`7m`, `m7-mcp`), three developer tools (`m7-bake`,
+`m7-osm`, `m7-open`), and the libraries under them. Dependencies go one way, game → scene → physics;
+nothing points back up. The scene bricks' folders hold one source family each, written by a crate
+of its own: `m7-osm` depends on no reader but the map's, so no height, photo or entry of ours can
+reach `osm/`, and `m7-open` on none but the elevation files', so nothing of the map can reach
+`open/` (`crates/m7-osm/tests/outside.rs`, `crates/m7-open/src/outside.rs`;
 [design note](superpowers/specs/2026-12-25-sources-apart-design.md)).
 
 ```mermaid
@@ -60,7 +61,8 @@ flowchart TB
         scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, the ground set<br/>+ the bake module"]
         bake["<b>m7-bake</b> (bin in m7-scene)<br/>raw data → .m7scene<br/>(roads, ground, villages, lakes)"]
         osm["<b>m7-osm</b> (lib + bin)<br/>the map's files → osm/<br/>and no way to another source"]
-        cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists,<br/>lines and areas in bricks"]
+        open["<b>m7-open</b> (lib + bin)<br/>elevation files → open/<br/>and no way to the map"]
+        cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists,<br/>lines, areas and<br/>measured ground in bricks"]
         phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
         files[("assets/scenes/*.m7scene<br/><i>from a scenes-N release,<br/>checksums in packaging/scenes.txt<br/>(compiled into the game: the HUD<br/>names the pack by them)</i>")]
         user[("User folder<br/><i>controls, setups, car.json,<br/>best times and records,<br/>telemetry.csv, notes;<br/>web: localStorage</i>")]
@@ -74,9 +76,12 @@ flowchart TB
     game -- "Car::step at 1 kHz" --> phys
     scene -- "implements Terrain" --> phys
     scene -- "the map's reader" --> osm
+    scene -- "the elevation files' readers" --> open
     scene --> cells
     osm --> cells
+    open --> cells
     raw -- "osm*.json only" --> osm
+    raw -- "elevation files only" --> open
     game -- "reads" --> files
     game -- "reads / writes" --> user
     raw --> bake
@@ -90,9 +95,10 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-cells` | library | `miniz_oxide` | about 1 800 |
-| `m7-osm` | library + `m7-osm` | `m7-cells`, `serde_json`; a test holds it to these two | about 130 |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `m7-cells`, `m7-osm`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 46 000, of which `bake/` about 25 000 and the ground set (`ground.rs`) about 3 800 |
+| `m7-cells` | library | `miniz_oxide` | about 2 300 |
+| `m7-osm` | library + `m7-osm` | `m7-cells`, `serde_json`; a test holds it to these two | about 200 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `serde_json`, `miniz_oxide` (GeoTIFF tiles); a test holds it to these | about 2 900 |
+| `m7-scene` | library + `m7-bake` | `m7-physics`, `m7-cells`, `m7-osm`, `m7-open`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 46 000, of which `bake/` about 25 000 and the ground set (`ground.rs`) about 3 800 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 193 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 

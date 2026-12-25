@@ -11,7 +11,7 @@
 //!   read alone, and putting bricks together is keeping each element once ([`Features::of`]).
 //!   A brick depends on what touches it and on nothing else that is baked with it.
 
-use crate::object::{index_bytes, read_varint, varint, Kind, List, Object, Row, INDEX, LEVEL, LIST_LEVEL};
+use crate::object::{read_step, read_varint, step, take, varint, write_set, Kind, Object, LEVEL};
 use crate::s2cell::{face_uv, st_to_uv, xyz_of_latlon, Cell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -186,15 +186,6 @@ const ELEMENTS: &[u8; 4] = b"ELEM";
 /// role and number of points; latitudes and longitudes, as steps from the point before.
 const COLUMNS: usize = 6;
 
-fn step(out: &mut Vec<u8>, v: i64) {
-    varint(out, ((v << 1) ^ (v >> 63)) as u64);
-}
-
-fn read_step(b: &[u8], at: &mut usize) -> Result<i64, String> {
-    let z = read_varint(b, at)?;
-    Ok((z >> 1) as i64 ^ -((z & 1) as i64))
-}
-
 fn brick(kind: Kind, cell: Cell, elements: &[&Element]) -> Object {
     let words: BTreeSet<&str> = elements.iter().flat_map(|e| e.tags.iter().flat_map(|t| [t.0.as_str(), t.1.as_str()]).chain(e.lines.iter().map(|l| l.role.as_str()))).collect();
     let place: BTreeMap<&str, u64> = words.iter().enumerate().map(|(n, w)| (*w, n as u64)).collect();
@@ -235,14 +226,6 @@ fn brick(kind: Kind, cell: Cell, elements: &[&Element]) -> Object {
     o.put(WORDS, w);
     o.put(ELEMENTS, b);
     o
-}
-
-/// `n` bytes at `at`, which moves past them.
-fn take<'a>(b: &'a [u8], at: &mut usize, n: u64) -> Result<&'a [u8], String> {
-    let end = usize::try_from(n).ok().and_then(|n| at.checked_add(n)).ok_or("brick: bad length")?;
-    let s = b.get(*at..end).ok_or("brick: cut short")?;
-    *at = end;
-    Ok(s)
 }
 
 /// The elements of a brick, as their source has them.
@@ -321,47 +304,8 @@ pub struct Written {
 }
 
 /// Write a source's folder under `out`: its bricks (objects of `kind`, whose set names the
-/// folder), its lists, its index and its licence. It is written as `<set>.part` and takes its
-/// name when it is whole (one run at a time; a `<set>.part` left there is removed); a folder that is there already is left as it is.
+/// folder), its lists, its index and its licence ([`write_set`]).
 pub fn write(kind: Kind, all: &Features, licence: &str, out: &Path) -> Result<Written, String> {
-    let set = kind.set();
-    if out.join(set).exists() {
-        return Err(format!("{}: is there already; a set is written whole, into a new folder", out.join(set).display()));
-    }
-    let part = out.join(format!("{set}.part"));
-    let clear = || if part.exists() { std::fs::remove_dir_all(&part) } else { Ok(()) };
-    let done = clear().map_err(|e| e.to_string()).and_then(|_| put_all(kind, all, licence, &part)).and_then(|w| {
-        std::fs::rename(&part, out.join(set)).map_err(|e| e.to_string())?;
-        Ok(w)
-    });
-    if done.is_err() {
-        let _ = clear();
-    }
-    done.map_err(|e| format!("{}: {e}", out.join(set).display()))
-}
-
-/// The set's files under `root`.
-fn put_all(kind: Kind, all: &Features, licence: &str, root: &Path) -> Result<Written, String> {
-    let set = kind.set();
-    let mut w = Written { elements: all.elements.len(), ..Written::default() };
-    let mut put = |rel: &str, b: &[u8]| -> Result<(), String> {
-        let p = root.join(rel.strip_prefix(set).unwrap().trim_start_matches('/'));
-        w.bytes += b.len();
-        std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, b)).map_err(|e| format!("{}: {e}", p.display()))
-    };
-    let mut lists: BTreeMap<Cell, Vec<Row>> = BTreeMap::new();
-    let objects = compile(kind, all);
-    for o in &objects {
-        let b = o.to_bytes();
-        put(&o.path(&b), &b)?;
-        lists.entry(o.cell.parent(LIST_LEVEL)).or_default().push(Row { id: o.cell.id(), kind: o.kind, sum: Object::checksum(&b) });
-    }
-    put(&format!("{set}/LICENCE.txt"), licence.as_bytes())?;
-    let cells: Vec<Cell> = lists.keys().copied().collect();
-    for (c, rows) in lists {
-        put(&List::path_in(set, c), &List::of(rows).to_bytes())?;
-    }
-    put(&format!("{set}/{INDEX}"), &index_bytes(&cells))?;
-    w.bricks = objects.len();
-    Ok(w)
+    let (bricks, bytes) = write_set(kind.set(), &mut compile(kind, all).into_iter(), licence, out)?;
+    Ok(Written { bricks, elements: all.elements.len(), bytes })
 }

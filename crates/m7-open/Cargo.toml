@@ -1,0 +1,18 @@
+[package]
+name = "m7-open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The measured ground's own folder of 7m's scene bricks (open/): elevation files in, bricks out, and no way to the map."
+
+[[bin]]
+name = "m7-open"
+path = "src/main.rs"
+
+# These and no others (src/outside.rs): nothing here can read the map, photos, houses or our
+# own entries.
+[dependencies]
+m7-cells = { path = "../m7-cells" }
+serde_json = "1"
+# Deflate-compressed GeoTIFF tiles; already in Bevy's tree.
+miniz_oxide = "0.8"

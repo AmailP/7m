@@ -18,9 +18,9 @@ Every published file has one source family and one licence.
 | Folder | Holds | Made by a pass that reads |
 |---|---|---|
 | `osm/` | the map: every way, area and point with its tags, whole in every brick it touches; the globe's map layer | the map's files |
-| `open/` | ground heights at 2, 16 and 60 m; trees found on the lidar, as points with their height; lake levels by place; the globe's ground layer | elevation files |
+| `open/` | the ground as measured, at 2, 16 and 60 m; the highest points of what stands on it; the globe's ground layer | elevation files |
 | `houses/` | whole houses by place: outline, use, ground and eaves level, where each came from | an open technical map's outlines, and elevation files |
-| `ours/` | our own places, drawn by hand, by location; our measurements by location | our entry file and measurements |
+| `ours/` | our own places, drawn on a photo or on the lidar, by location | our rules folder |
 
 - Position is the only link between folders. A file names objects of its own folder only.
 - Each folder has its own licence text, lists and index, and can be replaced alone.
@@ -49,14 +49,67 @@ Smoothed road lines and junctions' paving are worked out in the join: a road lin
 of driven streets, and paving needs widths, which come from tags, our measurements or a
 default, in that order.
 
+## The ground's folder
+
+A brick of `open/` keeps what the elevation files say and nothing worked out with the map:
+
+- **Heights on the 2 m nodes of the brick's frame**, whole centimetres, wherever the terrain
+  model has data. A node is in a brick when it or a node beside it lies in the cell, so the
+  ground can be read anywhere in the cell from that brick alone.
+- **No data stays no data.** Which hole is sea takes the coastline, so the join fills holes. Round
+  each one stand the coarse model's own posts, on whole arc seconds.
+- **The tops of what stands on the ground**: position, height, low growth or not. A roof is a top
+  too; the join leaves out those on a house, a road or a deck.
+- **The ground from far**: every eighth node for a brick, and for a level-9 cell the coarse
+  model's posts, two by two.
+- **The names of its sources**, as the folder's licence lists them with their terms.
+
+These take the map and are the join's: the ground carved for roads and under short railway decks,
+the sea's and the lakes' beds, a lake's level, and which part of the ground is near a road.
+
+## Houses
+
+The format fits either choice of source; the folder is written once the source is chosen.
+A brick holds each house that touches it, whole:
+
+| Field | Form |
+|---|---|
+| number | the source's own, or one made from the position |
+| outline | rings of positions in 1e-7 degree, the first the outer one |
+| use | one byte, from a table in the brick |
+| ground and eaves | centimetres, each with where it came from: the outline's source, the lidar, or none |
+| roof | kept flat or not |
+| source of the outline | a name of the folder's licence |
+
+- Heights are read from the lidar when the folder is made, so no roof heights go to the player as a grid.
+- Basements and parts lower than 2 m are left out.
+- **If the outlines come from an open town map**, `houses/` has them all and the join leaves the map's
+  outlines unread there. **If they come from the map**, the outline stays in `osm/`, `houses/`
+  is not made, and the join takes heights from the tops of `open/` or by a rule.
+
+## Our own set
+
+`ours/` holds what our rules add: the things whose one source is ours. The rules' reader sets that
+source; this folder's writer takes it from there and opens nothing else. A thing with a mapped outline is
+in `osm/` already, and our rule finds it by a point.
+
+- **Checked against the map** (`m7_osm::copies`): each point of ours is compared with every point of
+  the map's extract, and one within 0.1 m fails the check. A coordinate written to a decimetre
+  lies within 0.07 m of its origin. A line moved sideways passes, so the note of each drawn
+  shape names the picture it was drawn on.
+- **Terms of a folder are one family.** Measurements read on a photo get a folder of their own
+  with the photo's terms. The colour of the ground on a plain 4 m grid can stand there. Road widths
+  measured at stations of the map's road lines are a mix, so they are measured again on
+  places the photo alone gives, or taken from a rule.
+
 ## What holds the rule
 
 1. **By construction.** `m7-osm` writes `osm/` and depends on `m7-cells` (cells, frames,
    object files) and a JSON reader. It has no reader for a height file, and one line of it opens files, by the
    map's three names.
 2. **From outside.** A test makes the folder from the map's files alone and compares it, byte
-   for byte, with the one made beside every other source. The same for each other folder as
-   its writer comes.
+   for byte, with the one made beside every other source. `m7-open` has the same test, the same two
+   dependencies and an inflater, and each other folder gets them as its writer comes.
 3. **In the text.** The licence of `osm/` names the map and no other source; a test reads it.
 
 ## The join
@@ -80,9 +133,13 @@ houses, walls, trees and signs → parked cars.
 | Ties at junctions | the junction's height from the ground round it |
 | Railway height | fixed points along the line, each from its own ground |
 | Bridges, tunnels, decks | both ends belong to the brick that holds the middle |
-| Lake level | a value measured by place, in `open/` |
+| Lake level | a value measured by place on the ground of `open/`, the same in every brick of the lake |
 | Wall runs | cut at fixed stations |
 | Terrace walls | found on the lidar alone, in `open/` |
+
+**Open for the join:** the baker reads the lidar's surface model for the height of bridge and railway
+decks and for towers, and the player gets no grid of it. Tops give single points, which may do for
+towers; a deck needs heights along its line. Decided before stage 3.
 
 Times to meet on the development machine (M5 Pro): 11 s for a brick, which is 200 km/h across
 bricks of about 4 km with room to spare, and 1 s for the ground round the car after a jump.
@@ -93,7 +150,8 @@ Each ends with its own tests and something to show; the full list of checks runs
 the last.
 
 1. **The map's own folder**: `m7-cells`, `m7-osm`, the test from outside.
-2. **The other folders**: `open/`, `houses/`, `ours/`, each with its test from outside.
+2. **The other folders**: `open/` first, then `ours/` on the rules' reader, then `houses/` when its
+   source is chosen; each with its test from outside.
 3. **The join for a region**: the steps moved as they are, equal to today's bricks.
 4. **The rules made local**, one at a time, with pictures before and after; then a brick joins
    alone.

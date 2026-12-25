@@ -3923,6 +3923,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "m7-open"
+version = "0.3.0"
+dependencies = [
+ "m7-cells",
+ "miniz_oxide 0.8.9",
+ "serde_json",
+]
+
+[[package]]
 name = "m7-osm"
 version = "0.3.0"
 dependencies = [
@@ -3943,6 +3952,7 @@ version = "0.3.0"
 dependencies = [
  "image",
  "m7-cells",
+ "m7-open",
  "m7-osm",
  "m7-physics",
  "miniz_oxide 0.8.9",

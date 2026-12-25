@@ -2106,30 +2106,14 @@ pub struct Chm<'a> {
     pub at: (i64, i64),
 }
 
-impl Chm<'_> {
-    fn h(&self, i: usize, k: usize) -> f64 {
-        self.dsm.at(i, k) - self.dtm.at(i, k)
-    }
-}
-
-/// The first node, from 2 on, of the bush blocks of a canopy model whose node 0 is the
-/// frame's node `at`: the blocks start on the frame's whole multiples of three nodes.
-fn block_first(at: i64) -> usize {
-    2 + (-(at + 2)).rem_euclid(3) as usize
-}
-
-/// Trees and bushes where the canopy height model shows them (flown 2008): a tree at each
-/// local maximum above 3 m (the highest cell within 2 m, 4 m for crowns above 6 m; at
-/// least 3 of its 8 neighbours above half its height, so wires and poles are not trees),
-/// as tall as the canopy there (up to 22 m); a bush in each 3 x 3 cell block (6 m) whose canopy
-/// stays below 3 m and reaches 0.7 m (no tree top in it), at its highest cell, as tall as
-/// the canopy there. Positions jittered by up to 0.6 m (hashed). The cover decides the kind: in
+/// Trees and bushes where the canopy height model shows them (flown 2008): a tree at each of
+/// its tops ([`m7_open::canopy::tops`]), as tall as the canopy there (up to 22 m), a bush at
+/// each of its low ones. Positions jittered by up to 0.6 m (hashed). The cover decides the kind: in
 /// woods umbrella pines (tall ones), cypresses and holm oaks, elsewhere holm oaks; no
 /// trees on sand, sea, ballast or in orchards (they have their rows). Clear of roads,
 /// rails, buildings and walls as the other vegetation, and of decks.
 fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f64, f64) -> bool, out: &mut Vec<Tree>) {
     let g = chm.dtm;
-    let (nx, nz) = (g.nx, g.nz);
     let hash = |i: usize, k: usize, salt: u64| {
         let (i, k) = ((i as i64).wrapping_add(chm.at.0), (k as i64).wrapping_add(chm.at.1));
         let mut r = Rng((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (k as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt);
@@ -2137,37 +2121,8 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
         r.next()
     };
     let on_deck = |x: f64, z: f64| chm.decks.iter().any(|(l, half)| l.windows(2).any(|w| seg_dist(w[0], w[1], [x, z]) < half + 3.0));
-    let mut top = vec![false; nx * nz];
-    for k in 2..nz - 2 {
-        for i in 2..nx - 2 {
-            let h = chm.h(i, k);
-            if !(h > 3.0) {
-                continue;
-            }
-            let r: i64 = if h > 6.0 { 2 } else { 1 };
-            let mut is_max = true;
-            let mut support = 0;
-            'n: for dk in -r..=r {
-                for di in -r..=r {
-                    if di == 0 && dk == 0 {
-                        continue;
-                    }
-                    let (ii, kk) = ((i as i64 + di) as usize, (k as i64 + dk) as usize);
-                    let v = chm.h(ii, kk);
-                    // Ties: the first in scan order wins.
-                    if v > h || (v == h && (kk, ii) < (k, i)) {
-                        is_max = false;
-                        break 'n;
-                    }
-                    if di.abs() <= 1 && dk.abs() <= 1 && v > 0.5 * h {
-                        support += 1;
-                    }
-                }
-            }
-            if !is_max || support < 3 {
-                continue;
-            }
-            top[k * nx + i] = true;
+    for m7_open::canopy::Top { i, k, h, low } in m7_open::canopy::tops(chm.dtm, chm.dsm, chm.at) {
+        if !low {
             let x = g.x0 + i as f64 * g.cell + 1.2 * (hash(i, k, 1) - 0.5);
             let z = g.z0 + k as f64 * g.cell + 1.2 * (hash(i, k, 2) - 0.5);
             let class = cg.at(x, z);
@@ -2189,21 +2144,7 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
                 0
             };
             out.push(Tree { p: [x as f32, y as f32, z as f32], height: height as f32, kind });
-        }
-    }
-    // Bushes: one per 3 x 3 cell block (6 m), at its highest cell; the blocks on whole
-    // multiples of three nodes of the frame (`Chm::at`), alike in every bake.
-    for k in (block_first(chm.at.1)..nz - 4).step_by(3) {
-        for i in (block_first(chm.at.0)..nx - 4).step_by(3) {
-            let cells: Vec<(usize, usize)> = (0..9).map(|j| (i + j % 3, k + j / 3)).collect();
-            if cells.iter().any(|&(ii, kk)| top[kk * nx + ii] || !chm.h(ii, kk).is_finite() || chm.h(ii, kk) >= 3.0) {
-                continue;
-            }
-            let (i, k) = cells.iter().copied().max_by(|a, b| chm.h(a.0, a.1).total_cmp(&chm.h(b.0, b.1))).unwrap();
-            let h = chm.h(i, k);
-            if h < 0.7 {
-                continue;
-            }
+        } else {
             let x = g.x0 + i as f64 * g.cell + 1.2 * (hash(i, k, 4) - 0.5);
             let z = g.z0 + k as f64 * g.cell + 1.2 * (hash(i, k, 5) - 0.5);
             let class = cg.at(x, z);
@@ -3670,14 +3611,6 @@ pub(super) mod tests {
         assert_eq!(cg.at(70.0, 50.0), Cover::Scrub);
         // 100 orchard cells minus the 4 wetland cells, sea and paved.
         assert!(rep[0].contains("Orchard 94") && rep[0].contains("Wetland 4"), "{}", rep[0]);
-    }
-
-    #[test]
-    fn bush_blocks_start_on_the_frames_multiples_of_three() {
-        for at in [-7i64, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 1000, -1001] {
-            let i = block_first(at);
-            assert!((2..5).contains(&i) && (at + i as i64).rem_euclid(3) == 0, "at {at}: first {i}");
-        }
     }
 
     #[test]

@@ -361,6 +361,13 @@ its tags, whole in every brick it touches. All regions go in one run; where two 
 the same element, the data folder named first has the word. `m7-bake --map-out DIR` writes the same
 folder after a bake, and the two must be equal byte for byte. The game reads v11 for now.
 
+**The measured ground's own folder (v12 too).** `m7-open OUT_DIR DATA_DIR...` writes
+`OUT_DIR/open/` from the elevation files alone: the ground's heights on 2 m nodes wherever the
+terrain model has data, the highest points of what stands on it, and the Copernicus model round
+the holes and round about. Nothing is cut into the ground and no hole is filled: that takes the map's
+roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and
+terms. Where two data folders have a height at one node, the one named first has the word.
+
 ## The Busa (in the making)
 
 `busa` is the first stage of a larger scene round the north end of Lake Garda: the SS45bis
@@ -390,7 +397,7 @@ club on the lake shore, facing north. `7m --scene world --at arco` starts in it.
 - `window.json` names them with `"format": "asc-utm"` in its `terrain` section (the
   default, `"geotiff-geographic"`, is the national lidar's tiles). The baker averages the
   0.5 m cells onto the scene's 2 m grid: each node is the mean of the 16 cells of its
-  2 x 2 m block (`crates/m7-scene/src/ascgrid.rs`), a plain mean with no filter.
+  2 x 2 m block (`crates/m7-open/src/ascgrid.rs`), a plain mean with no filter.
 - `osm.json`, `osm_extra.json`: OpenStreetMap's roads, buildings, land cover, waterways and
   sign nodes of the window (ODbL), 54 MB.
 - `osm_water.json`: OpenStreetMap's water areas (`natural=water`, ways and multipolygon
@@ -592,7 +599,7 @@ etna`, then `7m --bake-world`); it is not a scene of its own in the game's scene
   terrace wall, a lava block) are not in it, and the bake's notes and credits say so.
 - `window.json` names it with `"format": "geotiff-utm"` in its `terrain` section: GeoTIFF
   files in any UTM zone, the zone read from each file's GeoKeys
-  (`crates/m7-scene/src/utmdem.rs`). Each node of the scene (the world frame's 2 m nodes,
+  (`crates/m7-open/src/utmdem.rs`). Each node of the scene (the world frame's 2 m nodes,
   or a plain bake's 2 m grid) is taken to latitude and longitude, then into the file's
   zone, and interpolated there from the 4 x 4 posts round it, bicubically (Catmull-Rom),
   so the slope is continuous across the posts; bilinear interpolation would leave a crease

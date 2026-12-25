@@ -3,6 +3,8 @@
 //! What the sections hold is the folder's own (`m7_scene::bricks`, `m7_osm`).
 
 use crate::s2cell::Cell;
+use std::collections::BTreeMap;
+use std::path::Path;
 
 /// FNV-1a 64-bit hash.
 pub fn fnv1a(bytes: &[u8]) -> u64 {
@@ -52,10 +54,14 @@ pub enum Kind {
     CoarseHeights,
     /// The map of a brick, from the map alone (`osm/11` of format v12, `m7_osm`).
     Map,
+    /// A brick's ground from elevation files alone (`open/11` of format v12, [`crate::ground`]).
+    Ground,
+    /// The same seen from far (`open/11`, `open/9`).
+    Far,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights, Kind::Map];
+    pub const ALL: [Kind; 7] = [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights, Kind::Map, Kind::Ground, Kind::Far];
     pub fn name(self) -> &'static str {
         match self {
             Kind::Brick => "brick",
@@ -63,12 +69,14 @@ impl Kind {
             Kind::Coarse => "coarse",
             Kind::CoarseHeights => "coarseheights",
             Kind::Map => "map",
+            Kind::Ground => "ground",
+            Kind::Far => "far",
         }
     }
     /// The set (folder, licence) an object of this kind is in.
     pub fn set(self) -> &'static str {
         match self {
-            Kind::Heights | Kind::CoarseHeights => OPEN,
+            Kind::Heights | Kind::CoarseHeights | Kind::Ground | Kind::Far => OPEN,
             _ => OSM,
         }
     }
@@ -79,6 +87,8 @@ impl Kind {
             Kind::Coarse => 3,
             Kind::CoarseHeights => 4,
             Kind::Map => 5,
+            Kind::Ground => 6,
+            Kind::Far => 7,
         }
     }
     fn of(code: u8) -> Option<Kind> {
@@ -233,6 +243,25 @@ pub fn read_varint(b: &[u8], at: &mut usize) -> Result<u64, String> {
     Err("brick: bad number".into())
 }
 
+/// A signed number as a [`varint`]: near zero, above or below, it is short.
+pub fn step(out: &mut Vec<u8>, v: i64) {
+    varint(out, ((v << 1) ^ (v >> 63)) as u64);
+}
+
+/// The signed number at `at`, which moves past it.
+pub fn read_step(b: &[u8], at: &mut usize) -> Result<i64, String> {
+    let z = read_varint(b, at)?;
+    Ok((z >> 1) as i64 ^ -((z & 1) as i64))
+}
+
+/// `n` bytes at `at`, which moves past them.
+pub fn take<'a>(b: &'a [u8], at: &mut usize, n: u64) -> Result<&'a [u8], String> {
+    let end = usize::try_from(n).ok().and_then(|n| at.checked_add(n)).ok_or("brick: bad length")?;
+    let s = b.get(*at..end).ok_or("brick: cut short")?;
+    *at = end;
+    Ok(s)
+}
+
 // ---- Lists ---------------------------------------------------------------------------
 
 const LIST_MAGIC: &[u8; 8] = b"M7BLIST\0";
@@ -379,4 +408,49 @@ pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
         return Err("brick index: cut short or too long".into());
     }
     b[16..].chunks_exact(8).map(|c| Cell::from_id(u64::from_le_bytes(c.try_into().unwrap())).ok_or("brick index: not a cell".to_string())).collect()
+}
+
+/// Write the folder `set` under `out`: these objects, their lists, the index and the
+/// licence; how many objects and bytes. It is written as `<set>.part` and takes its name
+/// when it is whole (one run at a time; a `<set>.part` left there is removed); a folder that
+/// is there already is left as it is.
+pub fn write_set(set: &str, objects: &mut dyn Iterator<Item = Object>, licence: &str, out: &Path) -> Result<(usize, usize), String> {
+    let to = out.join(set);
+    if to.exists() {
+        return Err(format!("{}: is there already; a set is written whole, into a new folder", to.display()));
+    }
+    let part = out.join(format!("{set}.part"));
+    let clear = || if part.exists() { std::fs::remove_dir_all(&part) } else { Ok(()) };
+    let done = clear().map_err(|e| e.to_string()).and_then(|_| put_all(set, objects, licence, &part)).and_then(|w| {
+        std::fs::rename(&part, &to).map_err(|e| e.to_string())?;
+        Ok(w)
+    });
+    if done.is_err() {
+        let _ = clear();
+    }
+    done.map_err(|e| format!("{}: {e}", to.display()))
+}
+
+/// The set's files under `root`.
+fn put_all(set: &str, objects: &mut dyn Iterator<Item = Object>, licence: &str, root: &Path) -> Result<(usize, usize), String> {
+    let (mut n, mut bytes) = (0, 0);
+    let mut put = |rel: &str, b: &[u8]| -> Result<(), String> {
+        let p = root.join(rel.strip_prefix(set).ok_or(format!("{rel}: of another set"))?.trim_start_matches('/'));
+        bytes += b.len();
+        std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, b)).map_err(|e| format!("{}: {e}", p.display()))
+    };
+    let mut lists: BTreeMap<Cell, Vec<Row>> = BTreeMap::new();
+    for o in objects {
+        let b = o.to_bytes();
+        put(&o.path(&b), &b)?;
+        lists.entry(o.cell.parent(LIST_LEVEL)).or_default().push(Row { id: o.cell.id(), kind: o.kind, sum: Object::checksum(&b) });
+        n += 1;
+    }
+    put(&format!("{set}/LICENCE.txt"), licence.as_bytes())?;
+    let cells: Vec<Cell> = lists.keys().copied().collect();
+    for (c, rows) in lists {
+        put(&List::path_in(set, c), &List::of(rows).to_bytes())?;
+    }
+    put(&format!("{set}/{INDEX}"), &index_bytes(&cells))?;
+    Ok((n, bytes))
 }

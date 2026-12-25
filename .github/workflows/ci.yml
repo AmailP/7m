@@ -152,7 +152,7 @@ jobs:
         run: scripts/fetch-scenes.sh
       - name: Tests (no warnings)
         run: >
-          cargo test --release -p m7-physics -p m7-cells -p m7-osm -p m7-scene -p m7-mcp --no-fail-fast
+          cargo test --release -p m7-physics -p m7-cells -p m7-osm -p m7-open -p m7-scene -p m7-mcp --no-fail-fast
           -- --skip roadster_trace_is_bit_identical_to_reference
       - name: MCP server builds (no warnings)
         run: cargo build --release -p m7-mcp

@@ -147,6 +147,10 @@ Workspace:
 - `crates/m7-osm`: the map's own folder of the scene bricks (`osm/` of format v12), from the
   map's files and nothing else: `cargo run --release -p m7-osm -- OUT_DIR DATA_DIR...`. Its
   tests hold it to that: `cargo test --release -p m7-osm`. A new dependency there fails one.
+- `crates/m7-open`: the measured ground's own folder (`open/` of format v12), from the elevation
+  files that a data folder's `window.json` names: `cargo run --release -p m7-open -- OUT_DIR
+  DATA_DIR...`. It has the elevation files' readers, which the baker uses too, and the same kind of
+  tests: `cargo test --release -p m7-open`.
 - `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists, and
   the form roads and areas are kept in (`features`): what every folder's writer shares.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
@@ -177,7 +181,7 @@ baked into a file of its own is entered by the tests alone, `scene::FILE_SCENES`
   does the same for the coast road, `--world etna` for the SP92 up Etna, whose terrain is a
   10 m elevation model, not lidar: `window.json`'s `terrain` section names it with
   `"format": "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each file's
-  GeoKeys), interpolated bicubically onto the nodes (`m7_scene::utmdem`;
+  GeoKeys), interpolated bicubically onto the nodes (`m7_open::utmdem`;
   [real-roads.md](real-roads.md#etna-a-world-area)). With `--region PRESET` only that
   region is baked, as `world-REGION.m7scene`. An area's orthophoto measurements have a
   cache of their own (`measurements/world-AREA.txt`, none written yet): without the
