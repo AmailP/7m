@@ -1,5 +1,5 @@
 //! The course map's notes as text: where on the course a note lies (`Whereabouts`), its lines
-//! (`note_lines`), the set's file (`set_text`) and the way back (`read_set`), so that whoever
+//! (`note_lines`) and what its picture shows (`Taken`), the set's file (`set_text`) and the way back (`read_set`), so that whoever
 //! works through a set reads it by the same words it was written with. Also the building a
 //! note's ray went through, and the scripted notes of `M7_COURSE_MAP_NOTES`.
 
@@ -92,6 +92,8 @@ impl Whereabouts {
 /// One note as it was dropped.
 #[derive(Clone, Debug)]
 pub struct Dropped {
+    /// Its own for the visit, whatever its number becomes.
+    pub id: u64,
     pub pin: Pin,
     pub ground: [f64; 3],
     /// The camera it was dropped from, and the point it looked at.
@@ -100,20 +102,106 @@ pub struct Dropped {
     pub place: Whereabouts,
     /// How far before the ground the ray went through a building [m].
     pub building: Option<f64>,
-    /// The shared picture that shows it (`Shared::n`); none: a picture of its own.
-    pub shared: Option<usize>,
-    /// Its own picture is to be taken again.
-    pub redo: bool,
+    /// The picture it is to be seen in (none in a browser, which has no files), and the one it was
+    /// in before, kept until that is taken.
+    pub pic: Option<Pic>,
+    pub was: Option<Pic>,
 }
 
-/// A picture several bare pins share, and the view it is taken from.
+/// A picture of the set by its number, which it keeps whatever the notes' numbers become: a
+/// note's own (the number the note had when it was given one), or one that bare pins share.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pic {
+    Note(usize),
+    Pins(usize),
+}
+
+impl Pic {
+    pub fn file(self, base: &str) -> String {
+        match self {
+            Pic::Note(n) => format!("{base}-note-{n}.png"),
+            Pic::Pins(n) => format!("{base}-pins-{n}.png"),
+        }
+    }
+}
+
+/// A pin as a picture shows it: whose, its number and its words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    id: u64,
+    k: usize,
+    words: String,
+}
+
+/// The pins that picture `pic` is to show, as they are now.
+pub fn marks(notes: &[Dropped], pic: Pic) -> Vec<Mark> {
+    let its = notes.iter().enumerate().filter(|n| n.1.pic == Some(pic));
+    its.map(|(i, n)| Mark {
+        id: n.id,
+        k: i + 1,
+        words: n.pin.text.clone(),
+    })
+    .collect()
+}
+
+/// A picture of the set: the view it is, or is to be, taken from, and what its file shows (none:
+/// there is no file yet).
 #[derive(Clone, Debug)]
-pub struct Shared {
-    pub n: usize,
+pub struct Taken {
+    pub pic: Pic,
     pub view: View,
     pub target: [f64; 3],
-    /// It is to be taken again: it does not show all its pins with their numbers.
-    pub redo: bool,
+    pub shows: Option<Vec<Mark>>,
+}
+
+impl Taken {
+    /// Why its file is not the picture of its pins as they are `now`; none when it is.
+    pub fn late(&self, now: &[Mark]) -> Option<String> {
+        let Some(then) = &self.shows else {
+            return Some("not taken yet".into());
+        };
+        if then == now {
+            return None;
+        }
+        let before = |m: &Mark| then.iter().find(|t| t.id == m.id);
+        let pins = |of: Vec<usize>| {
+            let s = if of.len() == 1 { "" } else { "s" };
+            (!of.is_empty()).then(|| format!("pin{s} {}", ranges(&of)))
+        };
+        let of = |f: &dyn Fn(&Mark) -> bool| now.iter().filter(|m| f(m)).map(|m| m.k).collect();
+        let added = pins(of(&|m| before(m).is_none()));
+        let moved = pins(of(&|m| before(m).is_some_and(|t| t.k != m.k)));
+        let old = now.iter().filter_map(|m| before(m).filter(|t| t.k != m.k));
+        let old = ranges(&old.map(|t| t.k).collect::<Vec<_>>());
+        let reworded = now
+            .iter()
+            .any(|m| before(m).is_some_and(|t| t.words != m.words));
+        let gone = then.iter().any(|t| now.iter().all(|m| m.id != t.id));
+        let why = [
+            added.map(|p| format!("taken before {p} came in")),
+            moved.map(|p| format!("it has {p} as {old}")),
+            reworded.then(|| "taken before the words were changed".to_string()),
+            gone.then(|| "it has a pin that is no longer one of its own".to_string()),
+        ];
+        let why: Vec<String> = why.into_iter().flatten().collect();
+        Some(format!("out of date: {}", why.join("; ")))
+    }
+}
+
+/// Numbers in order, a run of them by its ends: `1, 4 to 9`.
+fn ranges(ks: &[usize]) -> String {
+    let mut runs: Vec<[usize; 2]> = Vec::new();
+    for &k in ks {
+        match runs.last_mut() {
+            Some(r) if r[1] + 1 == k => r[1] = k,
+            _ => runs.push([k, k]),
+        }
+    }
+    let one = |[a, b]: &[usize; 2]| match a == b {
+        true => a.to_string(),
+        false => format!("{a} to {b}"),
+    };
+    runs.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
 /// How near its eye a shared picture shows a pin [m], and how far inside its edges [share of its
@@ -141,21 +229,16 @@ pub fn words(pin: &Pin) -> &str {
     }
 }
 
-/// A note's picture, by the set's name and the note's number.
-pub fn picture(base: &str, k: usize) -> String {
-    format!("{base}-note-{k}.png")
-}
-
-/// A shared picture's, by its number (which stays when notes are renumbered).
-pub fn shared_picture(base: &str, n: usize) -> String {
-    format!("{base}-pins-{n}.png")
-}
-
-/// The lines of note `k` of the set `base` (empty: a set without files, so without pictures).
-/// Its pixel, distance and view are those of the picture it names.
-pub fn note_lines(base: &str, k: usize, n: &Dropped, shared: &[Shared]) -> Vec<String> {
+/// The lines of note `k` of the set `base`, seen in the picture `of` (none: no picture), which is
+/// `late` in some way. Its pixel, distance and view are that picture's.
+pub fn note_lines(
+    base: &str,
+    k: usize,
+    n: &Dropped,
+    of: Option<&Taken>,
+    late: Option<&str>,
+) -> Vec<String> {
     let [x, y, z] = n.ground;
-    let of = n.shared.and_then(|s| shared.iter().find(|o| o.n == s));
     let (view, target) = of.map_or((&n.view, n.target), |s| (&s.view, s.target));
     let eye = view.eye;
     let far = (0..3)
@@ -163,12 +246,11 @@ pub fn note_lines(base: &str, k: usize, n: &Dropped, shared: &[Shared]) -> Vec<S
         .sum::<f64>()
         .sqrt();
     let hit = Ground::Hit([x, y, z], far);
-    let png = of.map_or(picture(base, k), |s| shared_picture(base, s.n));
-    let taken = match base {
-        "" => String::new(),
-        _ => format!("picture {png} | "),
-    };
-    let seen = of.and_then(|_| super::lens(view, 1.0).point(n.ground));
+    let taken = of.map_or(String::new(), |t| {
+        format!("picture {} | ", t.pic.file(base))
+    });
+    let shared = of.filter(|t| matches!(t.pic, Pic::Pins(_)));
+    let seen = shared.and_then(|_| super::lens(view, 1.0).point(n.ground));
     let pin = Pin {
         text: words(&n.pin).into(),
         px: seen.map_or(n.pin.px, |p| [p.x, p.y]),
@@ -177,7 +259,7 @@ pub fn note_lines(base: &str, k: usize, n: &Dropped, shared: &[Shared]) -> Vec<S
     // read; heading the way the camera looks.)
     let yaw = (eye[2] - target[2]).atan2(target[0] - eye[0]).to_degrees();
     // (A line's own picture, whatever picture the note shares.)
-    let repro = picture(base, k).replace(".png", "-repro.png");
+    let repro = format!("{base}-note-{k}-repro.png");
     let mut out = vec![
         crate::notes::note_line(k, &pin, view.size, &hit),
         format!("note {k} place: {}", n.place.line()),
@@ -193,6 +275,9 @@ pub fn note_lines(base: &str, k: usize, n: &Dropped, shared: &[Shared]) -> Vec<S
             xyz(target)
         ),
     ];
+    if let Some(late) = late {
+        out.push(format!("note {k} picture: {late}"));
+    }
     if let Some(d) = n.building {
         out.push(format!(
             "note {k} building: the ray passed through a building {d:.1} m before the ground"
@@ -215,7 +300,7 @@ pub struct Head {
 }
 
 /// The set's file: a `key: value` a line.
-pub fn set_text(base: &str, head: &Head, notes: &[Dropped], shared: &[Shared]) -> String {
+pub fn set_text(base: &str, head: &Head, notes: &[Dropped], pics: &[Taken]) -> String {
     let course = match &head.course {
         Some((id, name, version, m)) => format!(
             "{} | {} | version {version} | {:.2} km",
@@ -241,11 +326,20 @@ pub fn set_text(base: &str, head: &Head, notes: &[Dropped], shared: &[Shared]) -
     for p in &head.problems {
         s += &format!("problem: {}\n", one_line(p));
     }
-    let blocks: Vec<String> = notes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| note_lines(base, i + 1, n, shared).join("\n"))
-        .collect();
+    let find = |p: Option<Pic>| pics.iter().position(|t| Some(t.pic) == p);
+    let late: Vec<Option<String>> = pics.iter().map(|t| t.late(&marks(notes, t.pic))).collect();
+    let block = |(i, n): (usize, &Dropped)| {
+        let at = find(n.pic);
+        let mut why = at.and_then(|a| late[a].clone());
+        // (Until its own is taken, the picture it was in has it.)
+        let was = find(n.was).map(|a| &pics[a]);
+        let had = was.and_then(|t| Some((t.pic, t.shows.as_ref()?.iter().find(|m| m.id == n.id)?)));
+        if let (Some(why), Some((pic, m))) = (why.as_mut(), had) {
+            *why += &format!(": it is pin {} of {}", m.k, pic.file(base));
+        }
+        note_lines(base, i + 1, n, at.map(|a| &pics[a]), why.as_deref()).join("\n")
+    };
+    let blocks: Vec<String> = notes.iter().enumerate().map(block).collect();
     crate::notes::notes_text(&s, &blocks)
 }
 
@@ -262,6 +356,8 @@ pub struct ReadNote {
     pub lat: Option<f64>,
     pub lon: Option<f64>,
     pub text: String,
+    /// Why its picture is not as the note is (`Taken::late`); none when it is.
+    pub picture: Option<String>,
 }
 
 /// The notes of a set's file, in order. Lines of no note, and a note without its ground, are
@@ -319,6 +415,11 @@ pub fn read_set(text: &str) -> Vec<ReadNote> {
                     } else if let Some(off) = f.strip_suffix(" m off") {
                         note.off = off.parse().ok();
                     }
+                }
+            }
+            Some("picture") => {
+                if let Some(note) = out.iter_mut().find(|o| o.n == n) {
+                    note.picture = Some(value.to_string());
                 }
             }
             Some(_) => {}
@@ -429,6 +530,7 @@ mod tests {
 
     fn dropped(ground: [f64; 3], place: Whereabouts, text: &str) -> Dropped {
         Dropped {
+            id: 0,
             pin: Pin {
                 px: [800.0, 450.4],
                 text: text.into(),
@@ -438,8 +540,8 @@ mod tests {
             target: [130.0, 60.0, -200.0],
             place,
             building: None,
-            shared: None,
-            redo: false,
+            pic: None,
+            was: None,
         }
     }
 
@@ -468,7 +570,15 @@ mod tests {
             fps: 60.2,
             problems: vec!["the ground at km 3 was not read in 20 s".into()],
         };
-        let text = set_text("shot-1", &head, &[a, off], &[]);
+        // (The first has its picture to come; the second has none, as in a browser.)
+        a.pic = Some(Pic::Note(1));
+        let its = Taken {
+            pic: Pic::Note(1),
+            view: a.view.clone(),
+            target: a.target,
+            shows: None,
+        };
+        let text = set_text("shot-1", &head, &[a, off], &[its]);
         println!("{text}");
         for l in text.lines() {
             assert!(l.contains(": "), "{l:?}");
@@ -481,6 +591,7 @@ mod tests {
             "\nnote 1: pixel 800,450 of 1600x900; ground -68623.05,2.95,-36567.98 (",
             "\nnote 1 place: course coast | km 24.105 | 3.2 m off | way main | street Via Roma | lat 38.038315 lon 14.020064\n",
             "\nnote 1 view: picture shot-1-note-1.png | eye 100.00,60.00,-200.00 | target 130.00,60.00,-200.00 | shots line shot-1-note-1-repro.png -68623.05,-36567.98,0.00,free look 100.00,60.00,-200.00,130.00,60.00,-200.00\n",
+            "\nnote 1 picture: not taken yet\n",
             "\nnote 1 building: the ray passed through a building 14.2 m before the ground\n",
             "\nnote 2 place: course none | street none\n",
         ] {
@@ -500,6 +611,7 @@ mod tests {
                     lat: Some(38.038315),
                     lon: Some(14.020064),
                     text: "cone missing; at: the fork".into(),
+                    picture: Some("not taken yet".into()),
                 },
                 ReadNote {
                     n: 2,

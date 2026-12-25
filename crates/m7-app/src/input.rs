@@ -10,7 +10,7 @@ use crate::car_view::ViewSettings;
 use crate::controls::actions::Reading;
 use crate::controls::driver::read_keyboard;
 use crate::controls::figures::{FigureGroup, GROUPS};
-use crate::controls::function::Kind;
+use crate::controls::function::{FunctionSet, Kind};
 use crate::controls::players::players;
 use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
@@ -186,6 +186,17 @@ impl PadIn {
         }
     }
 
+    /// Let go: a stick near its middle (a worn one's rest is some way off it), a trigger near its
+    /// top (choices).
+    fn at_rest(self, pad: &Gamepad) -> bool {
+        match self {
+            PadIn::Stick(a) => pad.get(a).unwrap_or(0.0).abs() < 0.25,
+            PadIn::Push(a, _) => pad.get(a).unwrap_or(0.0).abs() < 0.3,
+            PadIn::Trigger(b) => pad.get(b).unwrap_or(0.0) < 0.1,
+            PadIn::Button(b) => !pad.pressed(b),
+        }
+    }
+
     /// How far it is pressed or pushed (0..1; a stick's position -1..1), a stick's rest taken
     /// off as for the steering: what flies the course map.
     pub(crate) fn amount(self, pad: &Gamepad) -> f64 {
@@ -196,6 +207,29 @@ impl PadIn {
             PadIn::Stick(a) => axis(a),
             PadIn::Push(a, up) => (if up { axis(a) } else { -axis(a) }).max(0.0),
         }
+    }
+}
+
+/// What was held when an overlay that holds the game still (`UiFlags::frozen`) let it go: each does
+/// nothing for the car until it has been released once.
+#[derive(Default)]
+pub(crate) struct StillHeld {
+    keys: FunctionSet,
+    pad: Vec<PadIn>,
+}
+
+impl StillHeld {
+    /// While the game holds still: what is held now.
+    fn note(&mut self, keys: FunctionSet, pad: Option<&Gamepad>) {
+        self.keys = keys;
+        let held = |i: &PadIn| pad.is_some_and(|p| !i.at_rest(p));
+        self.pad = PAD_MAP.iter().map(|m| m.0).filter(held).collect();
+    }
+
+    /// While it runs: what is released counts again.
+    fn release(&mut self, keys: FunctionSet, pad: Option<&Gamepad>) {
+        self.keys = self.keys.minus(self.keys.minus(keys));
+        self.pad.retain(|i| pad.is_some_and(|p| !i.at_rest(p)));
     }
 }
 
@@ -265,7 +299,7 @@ pub(crate) fn gather_input(
     mut sim: ResMut<SimRes>,
     flags: Res<UiFlags>,
     capture: Res<crate::UiCapture>,
-    mut rstick_held: Local<bool>,
+    (mut rstick_held, mut still): (Local<bool>, Local<StillHeld>),
     touch: Res<crate::touch_view::TouchFrameRes>,
     (mut prompt, pane, quit, runs): (
         ResMut<crate::name_prompt::NamePrompt>,
@@ -286,7 +320,7 @@ pub(crate) fn gather_input(
     // A tool run's presses (`--keys`), as if their keys were pressed in this frame (put
     // with the keyboard's, below).
     *frame_no += 1;
-    let mut scripted = crate::controls::function::FunctionSet::default();
+    let mut scripted = FunctionSet::default();
     for &(at, f) in SCRIPTED.get().map_or(&[][..], |v| &v[..]) {
         scripted.insert_if(f, at == *frame_no);
     }
@@ -295,6 +329,20 @@ pub(crate) fn gather_input(
             info!("--keys: {} {how} at frame {}", f.def().key, *frame_no);
         }
     };
+    // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
+    let pad_e = wheel
+        .pick_pad(gamepads.iter().map(|(e, _)| e))
+        .filter(|_| wheel.capture.is_none());
+    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
+    let held_keys = || {
+        let given = read_keyboard(&wheel.keys, players(), &keys, false);
+        given.seat(1).merged(given.shared).held
+    };
+    if flags.frozen {
+        still.note(held_keys(), pad);
+    } else if !still.keys.is_empty() || !still.pad.is_empty() {
+        still.release(held_keys(), pad);
+    }
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     if flags.frozen {
@@ -337,7 +385,9 @@ pub(crate) fn gather_input(
     let read = if kb {
         let given = read_keyboard(&wheel.keys, players(), &keys, paused);
         // (One car, and player 1 drives it.)
-        given.seat(1).merged(given.shared)
+        let mut read = given.seat(1).merged(given.shared);
+        read.held = read.held.minus(still.keys);
+        read
     } else {
         Reading::default()
     };
@@ -375,11 +425,6 @@ pub(crate) fn gather_input(
         .pressed
         .insert_if(Function::Quit, fixed(Function::Quit));
 
-    // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
-    let pad_e = wheel
-        .pick_pad(gamepads.iter().map(|(e, _)| e))
-        .filter(|_| wheel.capture.is_none());
-    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
     let mut active = if pad.is_some() {
         "pad".to_string()
     } else {
@@ -389,7 +434,8 @@ pub(crate) fn gather_input(
     if let Some(pad) = pad {
         // (The positions of the map's sticks and triggers; nothing mapped reads 0.)
         let at = |f: Function| {
-            let found = PAD_MAP.iter().find_map(|(i, g)| match i {
+            let live = PAD_MAP.iter().filter(|(i, _)| !still.pad.contains(i));
+            let found = live.into_iter().find_map(|(i, g)| match i {
                 PadIn::Stick(a) if *g == f => Some(pad.get(*a)),
                 PadIn::Trigger(b) if *g == f => Some(pad.get(*b)),
                 _ => None,
@@ -422,6 +468,7 @@ pub(crate) fn gather_input(
         }
         // A stick's pushes: one press per push (past 60 %, re-armed under 30 %).
         let pushed = PAD_MAP.iter().find_map(|(i, _)| match i {
+            PadIn::Push(..) if still.pad.contains(i) => None,
             PadIn::Push(a, _) => Some(pad.get(*a).unwrap_or(0.0)),
             _ => None,
         });
@@ -433,6 +480,9 @@ pub(crate) fn gather_input(
             *rstick_held = false;
         }
         for (i, f) in PAD_MAP {
+            if still.pad.contains(&i) {
+                continue;
+            }
             match i {
                 PadIn::Button(b) => {
                     // (On the touch layer Start is the controller's Menu button: it opens
@@ -441,8 +491,10 @@ pub(crate) fn gather_input(
                         continue;
                     }
                     // (A thumb may press the steering stick while driving: the map opens from
-                    // a gamepad in a start box alone, before the start.)
-                    if f == Function::CourseMap && !crate::course_run::before_the_start(&runs) {
+                    // a gamepad in a start box alone, before the start; not under a replay, a
+                    // card or a menu, which pause the game.)
+                    let ready = !paused && crate::course_run::before_the_start(&runs);
+                    if f == Function::CourseMap && !ready {
                         continue;
                     }
                     asked.held.insert_if(f, pad.pressed(b));
@@ -1201,6 +1253,127 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 
 #[cfg(test)]
 mod tests {
+    /// What was held when the game came back from holding still does nothing until it has been
+    /// released once: keys, buttons, the triggers, the sticks and their pushes. What was not held
+    /// is as ever, and nothing held changes nothing.
+    #[test]
+    fn what_was_held_waits_for_its_release() {
+        use crate::controls::{actions::Actions, Function, Seat};
+        use bevy::prelude::*;
+        let app = |keys: &[Function], pad: Gamepad| {
+            let mut w = world(crate::sim::Sim::new());
+            let pad = w.spawn(pad).id();
+            let mut sys = IntoSystem::into_system(super::gather_input);
+            sys.initialize(&mut w);
+            let down: Vec<KeyCode> = keys
+                .iter()
+                .map(|f| f.defaults().into_iter().flatten().next().unwrap().key)
+                .collect();
+            (w, pad, sys, down)
+        };
+        type Sys = Box<dyn System<In = (), Out = ()>>;
+        let frame = |w: &mut World, sys: &mut Sys, frozen: bool| -> Actions {
+            w.resource_mut::<crate::UiFlags>().frozen = frozen;
+            sys.run((), w).unwrap();
+            let got = *w.resource::<Seat>().frame();
+            // (A press is a press for one frame.)
+            w.resource_mut::<ButtonInput<KeyCode>>().clear();
+            got
+        };
+        let still = |a: &Actions| {
+            let r = &a.raw;
+            [r.steer, r.throttle, r.brake, r.handbrake] == [0.0; 4]
+                && a.held.is_empty()
+                && a.pressed.is_empty()
+        };
+        // Everything of the pad held, and three keys.
+        let mut all = Gamepad::default();
+        for a in [GamepadAxis::LeftStickX, GamepadAxis::RightStickY] {
+            all.analog_mut().set(a, 1.0);
+        }
+        for b in [GamepadButton::RightTrigger2, GamepadButton::LeftTrigger2] {
+            all.analog_mut().set(b, 1.0);
+        }
+        for b in [GamepadButton::West, GamepadButton::East] {
+            all.digital_mut().press(b);
+        }
+        let held = [Function::Throttle, Function::SteerRight, Function::CourseMap];
+        let (mut w, pad, sys, down) = app(&held, all);
+        let mut sys: Sys = Box::new(sys);
+        for k in &down {
+            w.resource_mut::<ButtonInput<KeyCode>>().press(*k);
+        }
+        for _ in 0..2 {
+            assert!(still(&frame(&mut w, &mut sys, true)));
+        }
+        for _ in 0..3 {
+            let a = frame(&mut w, &mut sys, false);
+            assert!(still(&a), "{a:?}");
+        }
+        // The throttle key let go and pressed again is the throttle; the others wait on.
+        w.resource_mut::<ButtonInput<KeyCode>>().release(down[0]);
+        assert!(still(&frame(&mut w, &mut sys, false)));
+        w.resource_mut::<ButtonInput<KeyCode>>().press(down[0]);
+        let a = frame(&mut w, &mut sys, false);
+        assert!(a.raw.throttle > 0.0 && a.raw.steer == 0.0);
+        w.resource_mut::<ButtonInput<KeyCode>>().release_all();
+        // So the pad's trigger, and the stick's push.
+        let set = |w: &mut World, v: f32| {
+            let mut p = w.get_mut::<Gamepad>(pad).unwrap();
+            p.analog_mut().set(GamepadButton::RightTrigger2, v);
+            p.analog_mut().set(GamepadAxis::RightStickY, v);
+        };
+        set(&mut w, 0.0);
+        assert!(still(&frame(&mut w, &mut sys, false)));
+        set(&mut w, 1.0);
+        let a = frame(&mut w, &mut sys, false);
+        assert!(a.raw.throttle > 0.0 && a.raw.brake == 0.0 && a.raw.steer == 0.0);
+        assert!(a.pressed.contains(Function::ShiftUp), "{a:?}");
+        // Pressed first after the game came back: at once. Nothing held: as if never still.
+        let (mut w, _, sys, down) = app(&[Function::Throttle], Gamepad::default());
+        let mut sys: Sys = Box::new(sys);
+        frame(&mut w, &mut sys, true);
+        w.resource_mut::<ButtonInput<KeyCode>>().press(down[0]);
+        assert!(frame(&mut w, &mut sys, false).raw.throttle > 0.0);
+    }
+
+    /// The left stick's click asks for the map in a start box; not there under a pause (a
+    /// replay, a card, the touch menu).
+    #[test]
+    fn a_pause_keeps_the_pad_off_the_map() {
+        use crate::controls::{Function, Seat};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut sim = crate::sim::Sim::new();
+        sim.place(0, "yard").unwrap();
+        let mut w = world(sim);
+        for _ in 0..2000 {
+            w.resource_mut::<crate::SimRes>()
+                .0
+                .tick(&Default::default());
+            w.run_system_once(crate::course_run::update_runs).unwrap();
+            if crate::course_run::before_the_start(w.resource()) {
+                break;
+            }
+        }
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::LeftThumb);
+        w.spawn(pad);
+        let asks = |w: &mut World| {
+            w.run_system_once(super::gather_input).unwrap();
+            let a = w.resource::<Seat>().frame();
+            a.pressed.contains(Function::CourseMap)
+        };
+        assert!(asks(&mut w));
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        assert!(!asks(&mut w));
+        w.resource_mut::<crate::UiFlags>().paused = false;
+        w.resource_scope(|w, mut menu: Mut<crate::touch_menu::TouchMenu>| {
+            menu.open(&mut w.resource_mut::<crate::UiFlags>());
+        });
+        assert!(!asks(&mut w));
+    }
+
     /// `--keys`: frames and the functions' names in files; a wrong one is said.
     #[test]
     fn keys_are_frames_and_function_names() {

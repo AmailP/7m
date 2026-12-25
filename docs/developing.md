@@ -324,8 +324,14 @@ map" says what a player sees.
   ground not read, a note more than 3 m from the point asked for, a file not written) is a
   `problem:` line of the set and a warning in the log, and the run's exit code is 1. So it
   is when the map cannot open within 60 s because something else holds the game (the globe).
+  A value that is not `KM,text;KM,text` stops 7m before anything opens, exit status 2. The
+  first note waits 15 s for the sky's light meter, which opens from the dark at the start.
   `course_map::text::read_set` reads a set's text back (course, kilometres, metres off, way,
-  street, latitude and longitude, text): a session acts on a note from its `.txt` alone.
+  street, latitude and longitude, text, and what its `picture:` line says): a session acts
+  on a note from its `.txt` alone. The text and each picture are written beside the old file
+  and put in its place whole, so a run ended at any moment leaves a set that is true: a note
+  whose picture is missing or older than its pins has a `picture:` line
+  (`text::Taken::late`).
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round

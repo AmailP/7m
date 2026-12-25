@@ -86,11 +86,13 @@ you took it to mean. The `.txt` carries a `--shots` line that re-renders the sam
 check a fix from the same spot. A set whose `.txt` begins `kind: course map` was taken on
 the course map (F): a note with words has a picture of its own
 (`shot-DATE-TIME-note-N.png`), bare pins (`(pin)`) share pictures
-(`shot-DATE-TIME-pins-N.png`), and the note's `view` line names its picture. For each note
-there is a `place` line (course, kilometres along it, metres off, the way it is nearest to,
-street, latitude and longitude), that `view` line with a `--shots` line, and a `building`
-line when the ray passed through a house on its way to the ground. Never edit or delete the
-owner's notes. Comments may also be on GitHub (pull requests and issues of the repository).
+(`shot-DATE-TIME-pins-N.png`), and the note's `view` line names its picture. A `picture:`
+line says that the picture is not taken yet or out of date (`taken before pins 4 to 9 came
+in`); without one it is as the note is. For each note there is a `place` line (course,
+kilometres along it, metres off, the way it is nearest to, street, latitude and longitude),
+that `view` line with a `--shots` line, and a `building` line when the ray passed through a
+house on its way to the ground. Never edit or delete the owner's notes. Comments may also
+be on GitHub (pull requests and issues of the repository).
 
 ## Running and checking
 

@@ -117,6 +117,43 @@ mod tests {
         assert_eq!(w.resource::<ViewPlace>().at(), car);
     }
 
+    /// Under a held place, the cones of the ground read stand on their spots and nothing else
+    /// moves: not the cars, not a cone that was knocked, not the clock.
+    #[test]
+    fn a_held_view_stands_cones_and_moves_nothing() {
+        let mut sim = Sim::new();
+        sim.put_out_hint_cones(&[[30.0, 5.0], [35.0, 5.0]]);
+        sim.hint_cones[0].x.x += 1.5;
+        sim.cones[0].x.z += 2.0;
+        let n = sim.cones.len();
+        // (Ground read since: a cone more in the layout.)
+        sim.layout.cones.push([12.0, 34.0]);
+        let was = |s: &Sim| {
+            let xs = |c: &[crate::cones::Cone]| c.iter().map(|c| c.x).collect::<Vec<_>>();
+            (
+                s.ticks,
+                s.cars[0].car.chassis_pose(),
+                xs(&s.cones[..n]),
+                xs(&s.hint_cones),
+            )
+        };
+        let before = was(&sim);
+        let mut w = World::new();
+        w.init_resource::<ViewPlace>();
+        w.init_resource::<Rewind>();
+        w.insert_resource(crate::SimRes(sim));
+        assert!(w
+            .resource_mut::<ViewPlace>()
+            .hold("map", [900.0, 50.0, 0.0], [0.0; 3]));
+        for _ in 0..3 {
+            w.run_system_cached(follow).unwrap();
+        }
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(was(sim), before);
+        assert_eq!(sim.cones.len(), n + 1);
+        assert_eq!([sim.cones[n].x.x, sim.cones[n].x.z], [12.0, 34.0]);
+    }
+
     /// The render origin's place (`origin::rebase`, by its own steps: the origin is one for the
     /// whole process, the other tests' too) goes to a held place far away, and back to the car
     /// when it is let go.

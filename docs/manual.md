@@ -2000,10 +2000,12 @@ letter of the name); the card stays in the picture and takes no click until note
 F opens the course map: the game holds still and the view becomes a camera that flies free
 over the scene, with the timed run's course drawn over it. On a gamepad the left stick's
 click opens it while the car stands in a challenge's start box and its start has not been
-pressed; elsewhere, and during a run, the click does nothing. The map is for looking at a
-course and leaving notes on it without driving there: the coast run's 24 km are crossed in
-about ten seconds. F, Esc or a gamepad's B leaves; the car, its run and its clock are as
-they were.
+pressed; elsewhere, during a run, and while the game is paused or replayed, the click does
+nothing. The map is for looking at a course and leaving notes on it without driving there:
+the coast run's 24 km are crossed in about ten seconds. F, Esc or a gamepad's B leaves;
+the car, its run and its clock are as they were. A key, a gamepad's button, stick or
+trigger still held then does nothing to the car until it has been let go once (so it is
+too after notes on a screenshot and after the globe).
 
 What is drawn, always on top so the course is found behind hills and houses:
 
@@ -2048,29 +2050,42 @@ camera or the car when G is pressed, or where G was pressed before on this visit
 A left click drops a numbered pin on the ground under the pointer and opens its text:
 Enter keeps it, a click on a pin edits it, an empty note removes the pin and the others
 renumber. A on a gamepad keeps a pin under the cross-hair at once, without words: it shows
-"(pin)", and a click on it opens its text. Pressed twice on the same spot it keeps one
-("already pinned"). A bare pin stays when its text is left empty: to delete one, click it
-and give it any text, then click it again and empty the text.
+its number alone, and a click on it opens its text. Pressed twice on the same spot, one
+bare pin after another, it keeps one ("already pinned"). A bare pin stays when its text is
+left empty: to delete one, click it and give it any text, then click it again and empty
+the text.
 
 Each note kept is written at once to `7m-notes` (the folder of "Screenshots and notes"):
 one `shot-DATE-TIME.txt` for the visit, written again at every change, and the pictures,
 with the pins and the course on them. A note with words has a picture of its own,
-`shot-DATE-TIME-note-N.png`. Bare pins share pictures, `shot-DATE-TIME-pins-N.png`: a pin
-that the last of them shows (well inside its edges and within 300 m) is in that one, and
-one it does not show starts a new one from where the camera is. The note's `view` line
-names its picture. When a picture has gained pins, or its pins' words or numbers have
-changed, it is taken again from its own view when you leave the map: the map stays open
-for it, saying how many are left (under a second each), and F, Esc or B once more leaves
-them unfinished. What cannot be written is said on the screen, and as a `problem:` line in
-the text. For each note the text holds the ground point, the course and the kilometres
-along it, the metres off it, the way it is nearest to (`main`, a way in by its name, or
-`none` beyond the off-route limit), the street, the latitude and longitude, and a
-`--shots` line that draws the same view again. The ground point is where the ray through
-the pointer meets the terrain: a click on a roof gives the ground behind the house, and
-the note then carries a line saying the ray passed through a building. Where the fine
-ground is still being read (just after a long flight) a click says "ground still loading"
-and drops nothing: it comes within a second or so. Ground more than 2 km from the camera
-is not read at all: there a click says "too far: fly closer".
+`shot-DATE-TIME-note-N.png`, N the number the note had then (the name stays when a deleted
+note renumbers the others). Bare pins, "(pin)" in the text, share pictures,
+`shot-DATE-TIME-pins-N.png`: a pin that the last of them shows (well inside its edges and
+within 300 m) is in that one, and one it does not show starts a new one from where the
+camera is. The note's `view` line names its picture.
+
+When a picture has gained pins, or its pins' words or numbers have changed, it is taken
+again from its own view when you leave the map: the map stays open for it, saying how many
+are left, and F, Esc or B once more leaves them unfinished. Each takes under a second
+where the ground was seen on this visit, and waits for its ground, up to 20 s, where it
+has to be read again. Closing the window does the same and then quits; closing it again
+quits at once. The old picture stays until the new one is saved, and until then the note
+says what is wrong with it in a line of its own, so the text is true at any moment, also
+when the game is ended from the system's menu: `note 5 picture: not taken yet`, or `out of
+date: taken before pins 4 to 9 came in`. A note without such a line has its picture as it
+is.
+
+What cannot be written is said on the screen, and as a `problem:` line in the text. For
+each note the text holds the ground point, the course and the kilometres along it, the
+metres off it, the way it is nearest to (`main`, a way in by its name, or `none` beyond
+the off-route limit), the street, the latitude and longitude, and a `--shots` line that
+draws the same view again. The ground point is where the ray through the pointer meets the
+terrain: a click on a roof gives the ground behind the house, and the note then carries a
+line saying the ray passed through a building. Where the fine ground is still being read
+(just after a long flight) a click says "ground still loading" and drops nothing: it comes
+within a second or so when flying slowly, later after a jump to ground that was not read
+before. Ground more than 2 km from the camera is not read at all: there a click says "too
+far: fly closer".
 
 The fine ground and the houses are drawn round the camera as far as when driving; beyond,
 the picture is the coarse far ground. In the browser, which has no folder to write to, each

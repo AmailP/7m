@@ -32,7 +32,7 @@ impl Spot {
         }
     }
 
-    /// `Cefalù   finish, km 24.13`.
+    /// `Borgo Alto   finish, km 24.13`.
     pub fn line(&self) -> String {
         match self.to {
             Where::Along(m) => format!("{}   {}, km {:.2}", self.name, self.what, m / 1000.0),
@@ -138,9 +138,20 @@ pub fn of_scene(sim: &crate::sim::Sim) -> Vec<Spot> {
         .collect()
 }
 
-/// The named streets of the course met so far, each where the course first meets it.
-pub fn of_streets(met: &BTreeMap<String, Where>) -> impl Iterator<Item = Spot> + '_ {
-    met.iter().map(|(n, to)| Spot::new(n, "street", *to))
+/// The named streets met so far, each where the course first meets it in the ground read on this
+/// visit: the way it is on (the main one first) and how far along that, in steps; and the spot.
+pub type Met = BTreeMap<String, ((usize, usize), Where)>;
+
+/// The street `name` is met at `to`, `at` in the course's order: kept if none before it is.
+pub fn meet(met: &mut Met, name: &str, at: (usize, usize), to: Where) {
+    let first = met.entry(name.to_string()).or_insert((at, to));
+    if at < first.0 {
+        *first = (at, to);
+    }
+}
+
+pub fn of_streets(met: &Met) -> impl Iterator<Item = Spot> + '_ {
+    met.iter().map(|(n, (_, to))| Spot::new(n, "street", *to))
 }
 
 #[cfg(test)]
@@ -190,6 +201,19 @@ mod tests {
         for w in ["", "km", "-3", "inf", "nan", "3 via", "1.2.3", "1e"] {
             assert_eq!(number(w), None, "{w}");
         }
+    }
+
+    /// A street is where the course first meets it, whatever ground was read first.
+    #[test]
+    fn a_street_is_where_the_course_first_meets_it() {
+        let mut met = Met::new();
+        let far = Where::At([1.0, 2.0], None);
+        meet(&mut met, "Via Lunga", (1, 0), far);
+        meet(&mut met, "Via Lunga", (0, 40), Where::Along(800.0));
+        meet(&mut met, "Via Lunga", (0, 12), Where::Along(240.0));
+        meet(&mut met, "Via Lunga", (0, 13), Where::Along(260.0));
+        let s: Vec<Spot> = of_streets(&met).collect();
+        assert_eq!((s.len(), s[0].to), (1, Where::Along(240.0)));
     }
 
     /// Every line of the course, every other way in and every town of it is found by its name.

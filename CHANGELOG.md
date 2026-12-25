@@ -7,11 +7,14 @@
   off-route limit, the start, the splits and the finish. A left click drops a numbered
   note on the ground; each note goes to `7m-notes` with a picture (bare pins near each
   other share one), its place along the course, the way it is nearest to, its street and
-  its latitude and longitude. [ ], Home and End jump along the course, and G goes to a
-  kilometre or to a line, a place or a street by its name. A gamepad flies it too: the
-  left stick's click opens it in a start box before the start, the sticks and triggers fly
-  and turn, A drops a pin, B leaves. `--course-map [KM[,HEIGHT]]` opens it from the
-  command line.
+  its latitude and longitude. Pictures that fell behind their notes are taken again on
+  leaving or closing the window, and until then the text says so. [ ], Home and End jump
+  along the course, and G goes to a kilometre or to a line, a place or a street by its
+  name. A gamepad flies it too: the left stick's click opens it in a start box before the
+  start, the sticks and triggers fly and turn, A drops a pin, B leaves. `--course-map
+  [KM[,HEIGHT]]` opens it from the command line.
+- A key, or a gamepad's button, stick or trigger, still held when the game comes back from the
+  course map, the notes on a screenshot or the globe does nothing until it is let go once.
 - A run that ends with an error says so by its exit code: 2 for `--bench` over its budget (as
   the manual says), 1 for a picture not captured or a scripted note not kept. It was always 0.
 - The game contacts no other computer until you choose the online bricks: with the switch on

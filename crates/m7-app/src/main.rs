@@ -332,6 +332,8 @@ struct ShotList {
     wait: u32,
     phase: u8,
     flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// A picture was not captured: the run ends with an error.
+    failed: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -356,7 +358,10 @@ fn shot_list_driver(
     if list.i >= list.shots.len() {
         // (not before a set of notes is written)
         if !notes::busy() {
-            exit.write(AppExit::Success);
+            exit.write(match list.failed {
+                true => AppExit::error(),
+                false => AppExit::Success,
+            });
         }
         return;
     }
@@ -434,6 +439,7 @@ fn shot_list_driver(
             if list.flag.load(Ordering::SeqCst) || list.frame > 600 {
                 if list.frame > 600 {
                     error!("shot {} was not captured", shot[0]);
+                    list.failed = true;
                 }
                 info!("shot {}/{}: {}", list.i + 1, list.shots.len(), shot[0]);
                 list.i += 1;
@@ -1220,6 +1226,7 @@ fn run(args: Vec<String>) {
             wait: 0,
             phase: 0,
             flag: Default::default(),
+            failed: false,
         })
         .add_systems(Last, shot_list_driver);
     } else if let Some(path) = screenshot {
