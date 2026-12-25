@@ -206,6 +206,7 @@ mod touch_view;
 mod try_card;
 mod tuning;
 mod vehicles;
+mod view_place;
 mod views;
 #[cfg(test)]
 mod village;
@@ -926,13 +927,15 @@ fn run(args: Vec<String>) {
     .add_systems(Update, hold_window)
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
+    .init_resource::<view_place::ViewPlace>()
     .add_plugins(stream::StreamPlugin)
     .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
-        // (After the replay: the origin is kept near the car it shows.)
-        origin::rebase
+        // (After the replay: the origin is kept near the car it shows, or the held place.)
+        (view_place::follow, origin::rebase)
+            .chain()
             .in_set(Stage::Physics)
             .after(step_physics)
             .after(telemetry::record_and_replay),

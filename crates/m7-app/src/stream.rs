@@ -735,7 +735,7 @@ pub(crate) fn stream(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut vis: Query<&mut Visibility>,
-    rewind: Res<crate::telemetry::Rewind>,
+    (rewind, place): (Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>),
     views: Query<&crate::views::Follows>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Stream);
@@ -820,9 +820,9 @@ pub(crate) fn stream(
         st.stats.frame_ms_max = st.stats.frame_ms_max.max(dt);
     }
     st.stats.frames += 1;
-    // (One place streamed round, the first car's as shown, live or replayed: a view of a car
-    // far from it would see the far field only.)
-    let ([x, _, z], v) = rewind.place(&sim.0);
+    // (One place streamed round, the first car's as shown, live or replayed, or a held one
+    // (`view_place`): a view of a car far from it would see the far field only.)
+    let ([x, _, z], v) = crate::view_place::at(place.as_deref(), &rewind, &sim.0);
     let gb = grid_box(&road);
 
     // Results from the workers.

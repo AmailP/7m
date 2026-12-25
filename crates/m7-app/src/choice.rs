@@ -177,7 +177,7 @@ fn boxed(at: &GlobalTransform, bb: &Aabb) -> ([f64; 4], f64) {
 #[allow(clippy::type_complexity)]
 pub fn choose(
     mut commands: Commands,
-    (sim, rewind): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>),
+    (sim, rewind, place): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>),
     bricks: Query<(&Brick, Option<&Place>, &GlobalTransform, &Aabb)>,
     mut views: Query<(Entity, &Follows, &Camera, Option<&Projection>, &GlobalTransform, &mut VisibleEntities, Option<&mut Known>)>,
     mut suns: Query<(&DirectionalLight, &GlobalTransform, &mut CascadesVisibleEntities)>,
@@ -219,7 +219,8 @@ pub fn choose(
         };
         let known = &mut *known;
         let eye = crate::origin::to_world(at.translation());
-        let car = followed(sim, &rewind, follows.car).unwrap_or([eye[0], eye[2]]);
+        // (A held place, `view_place`, is where the view is: its near detail is there.)
+        let car = crate::view_place::held(place.as_deref()).or_else(|| followed(sim, &rewind, follows.car)).unwrap_or([eye[0], eye[2]]);
         // The detail and the size of the pieces, by the distance to the car.
         known.places = known.places.next(bricks.iter().filter_map(|b| b.1), |a, was| near(a, car, level.near, was), |a| distance(a, car) <= crate::place::OPEN);
         let shown = |p: &Place| known.places.shows(p);
