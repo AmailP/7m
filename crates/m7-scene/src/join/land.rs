@@ -9,6 +9,11 @@ use m7_open_format::{frame_of, Ground, NODE, POSTS};
 use m7_osm_format::{line, Brick};
 use std::collections::BTreeSet;
 
+/// Where nothing was measured beyond the coast's line it is sea up to this height [m] (estimate) ...
+const SEA_MOST: f32 = 1.0;
+/// ... and at any height this near to such water [m]: the coarse model's posts, up to 31 m apart, carry
+/// the shore's height out over it. Further off it is a hill the map's coast does not reach.
+const CARRIED: f32 = 40.0;
 /// How deep a bed lies at its shore, how much deeper a metre further out, and the most [m]
 /// (estimates: nothing measures a bed here, and it is seen through the shallows alone). The most is
 /// reached 63 m out, within [`super::MARGIN`]: two bricks see the same shore from the line between them.
@@ -32,6 +37,7 @@ pub struct Land<'a> {
     pub ground: Ground,
     /// That of bricks further off, on which a bridge ends.
     past: &'a [&'a Ground],
+    frame: S2Frame,
 }
 
 impl<'a> Land<'a> {
@@ -41,7 +47,7 @@ impl<'a> Land<'a> {
         let own = &ground.nodes;
         let post = &ground.posts;
         let win = Win { i0: own.i0, k0: own.k0, ni: own.ni, nk: own.nk, cell: NODE, off: 0.0 };
-        let mut land = Land { h: vec![f32::NAN; win.len()], wet: vec![DRY; win.len()], win, lakes: Vec::new(), sea: false, ground: Ground::default(), past };
+        let mut land = Land { h: vec![f32::NAN; win.len()], wet: vec![DRY; win.len()], win, lakes: Vec::new(), sea: false, ground: Ground::default(), past, frame: frame_of(c) };
         let mut holes = vec![false; land.h.len()];
         for n in 0..land.h.len() {
             let (i, k) = land.win.node(n);
@@ -56,17 +62,8 @@ impl<'a> Land<'a> {
         let at_posts = Posts::new(frame, &land.win);
         for n in (0..holes.len()).filter(|&n| holes[n]) {
             let [u, v] = at_posts.of(n % land.win.ni, n / land.win.ni);
-            let (i, k) = (u.floor(), v.floor());
-            let (mut sum, mut all) = (0.0, 0.0);
-            for (di, dk) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                let w = (1.0 - (u - i - di).abs()) * (1.0 - (v - k - dk).abs());
-                if let Some(h) = post.get((i + di) as i64, (k + dk) as i64) {
-                    sum += w * h as f64 * 0.01;
-                    all += w;
-                }
-            }
             // (no post either: open water, as the coarse model leaves it out)
-            land.h[n] = if all > 0.0 { (sum / all) as f32 } else { 0.0 };
+            land.h[n] = between(post, [u, v]).unwrap_or(0.0) as f32;
         }
         land.ground = ground;
         land.find_sea(map, &holes);
@@ -92,13 +89,12 @@ impl<'a> Land<'a> {
         }
         self.sea = true;
         // (the lidar has the sea's surface under 0, which is where it is drawn: what was measured
-        // above that is a beach or a shelf; where nothing was measured the coarse model's posts, 30 m
-        // apart, carry the shore's height out over the water)
-        let low = |n: usize| holes[n] || self.h[n] < 0.0;
-        for (wet, sea) in self.wet.iter_mut().zip(super::plan::seaward(&w, &coast, low)) {
-            if sea {
-                *wet = SEA;
-            }
+        // above that is a beach or a shelf)
+        let water = super::plan::seaward(&w, &coast, |n| holes[n] || self.h[n] < 0.0);
+        let mut far: Vec<f32> = (0..w.len()).map(|n| if water[n] && self.h[n] < SEA_MOST { 0.0 } else { 1e9 }).collect();
+        w.spread(&mut far);
+        for n in (0..w.len()).filter(|n| water[*n] && far[*n] <= CARRIED) {
+            self.wet[n] = SEA;
         }
     }
 
@@ -158,8 +154,17 @@ impl<'a> Land<'a> {
     fn node(&self, i: i64, k: i64) -> f64 {
         match self.win.index(i, k).map(|n| self.h[n]).filter(|h| h.is_finite()) {
             Some(h) => h as f64,
-            None => self.past.iter().find_map(|g| g.nodes.get(i, k)).map_or(f64::NAN, |h| h as f64 * 0.01),
+            None => self.past.iter().find_map(|g| g.nodes.get(i, k)).map(|h| h as f64 * 0.01).or_else(|| self.coarse(i, k)).unwrap_or(f64::NAN),
         }
+    }
+
+    /// The coarser model's height at a node of the bricks further off, in a hole of theirs.
+    fn coarse(&self, i: i64, k: i64) -> Option<f64> {
+        if self.past.is_empty() {
+            return None;
+        }
+        let p = post_of(&self.frame, i as f64 * NODE, k as f64 * NODE);
+        self.past.iter().find_map(|g| between(&g.posts, p))
     }
 
     /// The ground at a place, between its nodes; NaN where no brick at hand has any.
@@ -206,6 +211,26 @@ impl<'a> Land<'a> {
     }
 }
 
+/// Where a place of the frame [m] lies among the coarse model's posts.
+fn post_of(f: &S2Frame, x: f64, z: f64) -> P2 {
+    let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz(x, z));
+    [ll[1] * POSTS, -ll[0] * POSTS]
+}
+
+/// The height between the posts at hand round a place among them [m].
+fn between(posts: &m7_open_format::Nodes, [u, v]: P2) -> Option<f64> {
+    let (i, k) = (u.floor(), v.floor());
+    let (mut sum, mut all) = (0.0, 0.0);
+    for (di, dk) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let w = (1.0 - (u - i - di).abs()) * (1.0 - (v - k - dk).abs());
+        if let Some(h) = posts.get((i + di) as i64, (k + dk) as i64) {
+            sum += w * h as f64 * 0.01;
+            all += w;
+        }
+    }
+    (all > 0.0).then(|| sum / all)
+}
+
 /// Where the nodes of a window lie among the coarse model's posts: worked out at every 64th
 /// node and drawn straight between (within 1 cm: the frame bends that little over 128 m).
 struct Posts {
@@ -216,10 +241,7 @@ struct Posts {
 impl Posts {
     fn new(f: &S2Frame, w: &Win) -> Posts {
         let along = w.ni / 64 + 2;
-        let one = |n: usize| {
-            let ll = m7_cells::s2cell::latlon_of_xyz(f.xyz((w.i0 + 64 * (n % along) as i64) as f64 * w.cell, (w.k0 + 64 * (n / along) as i64) as f64 * w.cell));
-            [ll[1] * POSTS, -ll[0] * POSTS]
-        };
+        let one = |n: usize| post_of(f, (w.i0 + 64 * (n % along) as i64) as f64 * w.cell, (w.k0 + 64 * (n / along) as i64) as f64 * w.cell);
         Posts { along, at: (0..along * (w.nk / 64 + 2)).map(one).collect() }
     }
 

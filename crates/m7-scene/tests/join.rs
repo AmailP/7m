@@ -364,6 +364,24 @@ fn a_house_beside_a_road_stands_at_the_roads_level() {
     assert!(up(100.0, 8.0) > 21.0, "the bank further on: {}", up(100.0, 8.0));
 }
 
+/// A long house on a climbing street: the ground follows the street along it.
+#[test]
+fn the_ground_under_a_long_house_climbs_with_its_street() {
+    let m = middle(cell());
+    let street = |x: f64| 20.0 + 0.05 * (x - m[0]).clamp(0.0, 400.0);
+    // (a metre of earth over the street, from the end of its verge on)
+    let hill = |p: P2| street(p[0]) + (p[1] - m[1] - 4.0).clamp(0.0, 1.0);
+    let ring: Vec<[i32; 2]> = [[150.0, 8.0], [250.0, 8.0], [250.0, 16.0], [150.0, 16.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0) as i32)).to_vec();
+    let house = Line { id: 5, pts: ring, ..Default::default() };
+    let s = joined(&Brick { roads: vec![road(m, 400)], houses: vec![house], ..Default::default() }, &ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None));
+    let t = SceneTerrain::new(&s);
+    // (read over some 25 m of a street that climbs 5 cm a metre)
+    for x in [155.0, 200.0, 245.0] {
+        let d = street(m[0] + x) - t.ground_at(m[0] + x, m[1] + 14.0);
+        assert!((0.0..1.8).contains(&d), "{x} m on, {d:.2} m under the street");
+    }
+}
+
 /// The highest node over the ground may be the edge of a deck or a roof.
 #[test]
 fn the_edge_of_a_deck_is_no_tree() {
@@ -572,6 +590,26 @@ fn two_bricks_agree_where_they_meet() {
     }
 }
 
+/// A hairpin whose bend lies far in the one brick, its two legs over the line on a steep hill: the
+/// other brick has the same ground between them.
+#[test]
+fn a_hairpins_legs_shape_the_same_ground_in_two_bricks() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let h = |p: P2| Some(50.0 + 0.6 * (p[1] - z));
+    let leg = |z: f64, i: std::ops::Range<i32>| i.map(move |i| [x - 200.0 + 20.0 * i as f64, z]).collect::<Vec<P2>>();
+    let mut pts = leg(z - 12.0, 0..18);
+    pts.extend([[x + 155.0, z - 9.0], [x + 162.0, z], [x + 155.0, z + 9.0]]);
+    pts.extend(leg(z + 12.0, 0..18).into_iter().rev());
+    let ([p, q], _) = side_by_side([a, other], &Brick { roads: vec![through(7, &pts)], ..Default::default() }, h);
+    let (t, w) = (SceneTerrain::new(&p), SceneTerrain::new(&q));
+    for (i, k) in (-6..=6).flat_map(|i| (-14..=14).map(move |k| (i, k))) {
+        let at = [x + 3.0 * i as f64, z + k as f64];
+        let (u, v) = (t.height_at_bare(at[0], at[1]), w.height_at_bare(at[0], at[1]));
+        assert!((u - v).abs() < 1e-3, "{u} and {v} at {} m past the line, {k} m from the middle", 3 * i);
+    }
+}
+
 /// Junctions on and beside the line between two bricks: each piece has one maker, both bricks
 /// have that one, and what is driven is without a step from one brick to the other and from
 /// junction to road.
@@ -651,7 +689,6 @@ fn a_low_shelf_measured_beyond_the_coasts_line_stays_dry() {
     assert!((t.ground_at(m[0], m[1] + 10.0) - 0.4).abs() < 0.05, "{}", t.ground_at(m[0], m[1] + 10.0));
 }
 
-/// A bed between two bricks, its shore too far off for the second to know of it.
 /// The coarse model's posts, thirty metres apart, carry the shore's height far out.
 #[test]
 fn unmeasured_ground_beyond_the_coasts_line_is_sea_however_high_the_coarse_model_has_it() {
@@ -662,6 +699,23 @@ fn unmeasured_ground_beyond_the_coasts_line_is_sea_however_high_the_coarse_model
     assert!(t.ground_at(m[0], m[1] + 40.0) < 0.0, "{}", t.ground_at(m[0], m[1] + 40.0));
 }
 
+/// The map's coast ends where its extract does, and the lidar too: the hills beyond are no sea.
+#[test]
+fn unmeasured_hills_past_the_end_of_the_coasts_line_stay_dry() {
+    let m = middle(cell());
+    let to = |x: f64| [[-5000.0, 0.0], [x, 0.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0) as i32)).to_vec();
+    let line = Line { pts: to(200.0), ..coast(m) };
+    // (sea to the south, hills to the north from the shore up, nothing measured east of 150 m)
+    let hill = |p: P2| (0.3 * (m[1] - p[1])).max(0.0);
+    let g = ground_with(cell(), |p| (p[0] < m[0] + 150.0).then_some(if p[1] < m[1] { hill(p) } else { -0.4 }), |_| 0.0, |_| None, hill);
+    let s = joined(&Brick { lines: vec![line], ..Default::default() }, &g);
+    let t = SceneTerrain::new(&s);
+    let (dry, sea) = ([m[0] + 400.0, m[1] - 300.0], [m[0] + 400.0, m[1] + 100.0]);
+    assert!((t.ground_at(dry[0], dry[1]) - 90.0).abs() < 1.0, "{}", t.ground_at(dry[0], dry[1]));
+    assert!(t.ground_at(sea[0], sea[1]) < 0.0);
+}
+
+/// A bed between two bricks, its shore too far off for the second to know of it.
 #[test]
 fn a_bed_is_as_deep_in_both_bricks_at_their_line() {
     let a = cell();
@@ -794,4 +848,28 @@ fn a_long_bridge_is_followed_to_its_end() {
     assert!(more.contains(&c), "{more:?}");
     let all = [at_hand[0], at_hand[1], (c, &parts[2])];
     assert!(join::further(a, &all).iter().all(|m| *m != c) && join::leans_on(a, &all).contains(&c));
+}
+
+/// A road's tunnel that ends in a brick far off, at a place the lidar left out: the coarse model has
+/// the ground there, for this brick as for that one.
+#[test]
+fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
+    let a = cell();
+    let ([x, z], b) = east_side(a);
+    let mut r = through(7, &[[x - 1200.0, z], [x - 1000.0, z], [x + 1000.0, z], [x + 1200.0, z]]);
+    let on = r.ways[0].clone();
+    r.ways = vec![on.clone(), Stretch { from: 1, tags: tags(&[(key::OVER, over::TUNNEL)]), ..on.clone() }, Stretch { from: 2, ..on }];
+    let parts = shared(&[a, b], &Brick { roads: vec![r], ..Default::default() });
+    let h = |p: P2| if p[0] < x + 900.0 { 90.0 } else { 40.0 };
+    let measured = |p: P2| (p[0] < x + 900.0 || p[0] > x + 1300.0).then(|| h(p));
+    let (ga, gb) = (ground(a, |p| Some(h(p)), |_| 0.0, |_| None), ground_with(b, measured, |_| 0.0, |_| None, h));
+    let maps = [(a, &parts[0]), (b, &parts[1])];
+    assert!(join::leans_on(a, &maps).contains(&b));
+    let rim = join::Rim::of(a, &gb);
+    let past = [&gb];
+    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past: &past, bricks: [a, b].into() });
+    let edge = base.edge();
+    let s = base.scene(&[&edge]);
+    let q = s.roads[0].samples.iter().find(|q| (q.p[0] - x).abs() < 0.6).unwrap();
+    assert!((q.y - 65.0).abs() < 1.0, "half way between 90 m and 40 m, not {}", q.y);
 }

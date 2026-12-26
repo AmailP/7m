@@ -272,7 +272,8 @@ impl<'a> Base<'a> {
 }
 
 /// The parts of a road `near` a brick, with the bridges and tunnels that touch them from end to end
-/// and what leads up to those.
+/// and what leads up to those. A road that leaves and comes back stays one road, with its bend: the
+/// terrain takes two roads side by side for two, the legs of a hairpin for one.
 fn held(r: &laid::Laid, near: &Near) -> Vec<laid::Laid> {
     /// So much of the road before a bridge and after it is there too [points]: twice what a
     /// road's height is the mean of, and room.
@@ -293,8 +294,8 @@ fn held(r: &laid::Laid, near: &Near) -> Vec<laid::Laid> {
             break;
         }
     }
-    let some: Vec<usize> = (0..n).filter(|i| keep[*i]).collect();
-    some.chunk_by(|a, b| *b == a + 1).filter(|p| p.len() >= 2).map(|p| r.cut(p[0], p[p.len() - 1])).collect()
+    let ends = keep.iter().position(|k| *k).zip(keep.iter().rposition(|k| *k));
+    ends.filter(|(a, b)| a < b).map(|(a, b)| r.cut(a, b)).into_iter().collect()
 }
 
 /// The ground as the scene's sparse 2 m grid, its blocks on the frame's.
