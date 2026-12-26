@@ -3973,6 +3973,8 @@ version = "0.3.0"
 dependencies = [
  "image",
  "m7-cells",
+ "m7-open-format",
+ "m7-osm-format",
  "m7-physics",
  "miniz_oxide 0.8.9",
  "serde",

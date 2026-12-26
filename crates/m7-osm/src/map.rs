@@ -110,8 +110,7 @@ impl Map {
         let mut out = std::collections::BTreeSet::new();
         let mut last = None;
         for p in self.elements.values().flat_map(|e| e.lines.iter().flatten()) {
-            // (a square of a hundredth of a degree at a time: one of its points stands for all
-            // unless the cell's border runs through it, and then the others are met on their own)
+            // (neighbouring points nearly always lie in one cell)
             let c = Cell::of_xyz(p.xyz(), FRAME_LEVEL);
             if last.replace(c) != Some(c) {
                 out.insert(c);

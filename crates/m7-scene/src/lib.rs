@@ -29,6 +29,7 @@ pub mod bricks;
 pub mod format;
 pub mod globe;
 pub mod ground;
+pub mod join;
 pub mod lattice;
 pub mod meshfile;
 pub mod places;
