@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// The objects of one folder in a region: cell and kind to checksum.
 type Rows<K> = HashMap<(u64, K), u64>;
 /// The last few made of something, the oldest let go first.
-pub type Held<T> = Mutex<Vec<(Cell, Slot<T>)>>;
+pub type Held<T, K = Cell> = Mutex<Vec<(K, Slot<T>)>>;
 type Slot<T> = Arc<OnceLock<Result<Arc<T>, String>>>;
 
 /// The two folders' objects in one level-5 cell, whose frame they are in, and the far ground seen
@@ -32,7 +32,8 @@ pub struct Folders {
     bricks: Held<Map>,
     rims: Held<Rim>,
     fars: Held<Far>,
-    edges: Held<Vec<join::Piece>>,
+    /// By the brick that makes them and the one they are for (itself: all of them).
+    edges: Held<Vec<join::Piece>, [Cell; 2]>,
     coarse: Held<Coarse>,
     panoramas: Held<Dense>,
 }
@@ -80,7 +81,7 @@ fn read<K: Kind>(root: &Path, rows: &Rows<K>, kind: K, c: Cell) -> Result<Option
 
 /// What is kept of cell `c`, else made: once, whoever else asks waits for it. A failure is not
 /// kept.
-pub fn held<T>(all: &Held<T>, most: usize, c: Cell, make: impl FnOnce() -> Result<T, String>) -> Result<Arc<T>, String> {
+pub fn held<T, K: PartialEq + Copy>(all: &Held<T, K>, most: usize, c: K, make: impl FnOnce() -> Result<T, String>) -> Result<Arc<T>, String> {
     let slot = {
         let mut v = all.lock().unwrap();
         match v.iter().find(|h| h.0 == c) {
@@ -193,20 +194,34 @@ impl Folders {
         f(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past: &past, bricks })).map(Some)
     }
 
-    /// The pieces of junctions brick `c` makes that bricks beside it hold a part of.
-    fn edge(&self, c: Cell) -> Result<Arc<Vec<join::Piece>>, String> {
-        held(&self.edges, NEAR_HELD, c, || Ok(self.on_base(c, |b| Ok(b.edge()))?.unwrap_or_default()))
+    /// The pieces of junctions brick `c` makes that brick `on` beside it holds a part of (with
+    /// those for other bricks, where `c` was joined itself).
+    fn edge(&self, c: Cell, on: Cell) -> Result<Arc<Vec<join::Piece>>, String> {
+        let all = self.edges.lock().unwrap().iter().find(|h| h.0 == [c, c]).and_then(|h| h.1.get().cloned());
+        if let Some(Ok(all)) = all {
+            return Ok(all);
+        }
+        held(&self.edges, NEAR_HELD, [c, on], || Ok(self.on_base(c, |b| Ok(b.shared(on)))?.unwrap_or_default()))
     }
 
     /// Brick `c` joined; None where there is no ground. The junctions at its edges that a
     /// brick beside it makes are made here if that one is not loaded yet, from its files.
     pub fn brick(&self, c: Cell) -> Result<Option<Scene>, String> {
         self.on_base(c, |base| {
-            let mut pieces = vec![held(&self.edges, NEAR_HELD, c, || Ok(base.edge()))?];
-            for o in base.owners() {
-                pieces.push(self.edge(o)?);
-            }
-            Ok(base.scene(&pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>()))
+            let owners = base.owners();
+            let own = || (held(&self.edges, NEAR_HELD, [c, c], || Ok(base.edge())), base.inner());
+            // (each of the others is a brick's roads and junctions: side by side, and with its
+            // own, where there are threads)
+            #[cfg(not(target_arch = "wasm32"))]
+            let ((mine, inner), beside) = std::thread::scope(|sc| {
+                let of: Vec<_> = owners.iter().map(|o| sc.spawn(|| self.edge(*o, c))).collect();
+                let own = own();
+                (own, of.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a brick beside it could not be joined".into()))).collect::<Vec<_>>())
+            });
+            #[cfg(target_arch = "wasm32")]
+            let ((mine, inner), beside) = (own(), owners.iter().map(|o| self.edge(*o, c)).collect::<Vec<_>>());
+            let pieces = std::iter::once(mine).chain(beside).collect::<Result<Vec<_>, _>>()?;
+            Ok(base.scene(inner, &pieces.iter().map(|p| p.as_slice()).collect::<Vec<_>>()))
         })
     }
 

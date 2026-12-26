@@ -225,6 +225,16 @@ impl<'a> Base<'a> {
         self.made(&self.squares(true))
     }
 
+    /// Its own pieces that no other brick holds a part of.
+    pub fn inner(&self) -> Vec<Piece> {
+        self.made(&self.squares(false))
+    }
+
+    /// Of [`Base::edge`], the pieces brick `c` holds a part of.
+    pub fn shared(&self, c: Cell) -> Vec<Piece> {
+        self.made(&self.squares(true).into_iter().filter(|q| holders(self.c, *q).contains(&c)).collect())
+    }
+
     /// The bricks beside it that make a piece it holds a part of.
     pub fn owners(&self) -> BTreeSet<Cell> {
         let b = m7_osm_format::frame_of(self.c).bbox(self.c);
@@ -232,11 +242,10 @@ impl<'a> Base<'a> {
         held.filter_map(|q| self.plan.owner(q)).filter(|o| *o != self.c).collect()
     }
 
-    /// The brick's scene. `pieces`: its own [`Base::edge`] and that of each of its [`Base::owners`].
-    pub fn scene(self, pieces: &[&[Piece]]) -> Scene {
+    /// The brick's scene. `inner`: its [`Base::inner`]; `pieces`: its own [`Base::edge`] and that of each of its [`Base::owners`].
+    pub fn scene(self, inner: Vec<Piece>, pieces: &[&[Piece]]) -> Scene {
         let (c, map) = (self.c, &self.map);
         let mut s = empty(c);
-        let inner = self.made(&self.squares(false));
         let mut held: Vec<&Piece> = pieces.iter().flat_map(|p| p.iter()).filter(|p| holders(c, p.square).contains(&c)).chain(&inner).collect();
         held.sort_by_key(|p| p.square);
         let (plan, land, mut roads) = (self.plan, self.land, self.roads);

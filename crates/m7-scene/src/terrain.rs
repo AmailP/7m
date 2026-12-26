@@ -200,6 +200,28 @@ const SHARE_DY: f64 = 0.8;
 const GORE_GAP: f64 = 1.0;
 const NO_PATCH: u16 = u16::MAX;
 
+/// Whether `paved` holds somewhere on each of the 8 ways from (x, z), looked at every half
+/// metre, `n` times. First where the last point asked for had its answer, mostly the triangle
+/// beside this one: the way with no paving, and how far off the paving lay the other ways. Only
+/// the order of the looks: the answer is the same in any.
+fn all_round(x: f64, z: f64, n: usize, paved: impl Fn(f64, f64) -> bool) -> bool {
+    thread_local!(static LAST: std::cell::Cell<(usize, [usize; 8])> = const { std::cell::Cell::new((0, [1; 8])) });
+    let (first, mut at) = LAST.get();
+    let open = (0..8).map(|k| (first + k) % 8).find(|&k| {
+        let a = k as f64 * std::f64::consts::FRAC_PI_4;
+        let (dx, dz) = (a.cos(), a.sin());
+        let there = |j: &usize| {
+            let r = 0.5 * *j as f64;
+            paved(x + r * dx, z + r * dz)
+        };
+        let found = Some(at[k]).filter(|j| *j <= n).filter(there).or_else(|| (1..=n).find(there));
+        at[k] = found.unwrap_or(at[k]);
+        found.is_none()
+    });
+    LAST.set((open.unwrap_or(first), at));
+    open.is_none()
+}
+
 /// Paved shoulder outside the edge line, from the asphalt half width.
 pub fn shoulder(hw: f64) -> f64 {
     (hw - 3.6).clamp(0.25, 1.5)
@@ -2591,14 +2613,7 @@ impl SceneTerrain {
         if !two || paved(x, z) {
             return false;
         }
-        (0..8).all(|k| {
-            let a = k as f64 * std::f64::consts::FRAC_PI_4;
-            let (dx, dz) = (a.cos(), a.sin());
-            (1..=(2.0 * ISLAND_REACH) as usize).any(|j| {
-                let r = 0.5 * j as f64;
-                paved(x + r * dx, z + r * dz)
-            })
-        })
+        all_round(x, z, (2.0 * ISLAND_REACH) as usize, paved)
     }
 
     /// Whether an unpaved point is a hole or a narrow seam in the paving: paving (asphalt,
@@ -2615,6 +2630,17 @@ impl SceneTerrain {
         const HOLE_STEP: f64 = 0.25;
         let paving = |x: f64, z: f64| matches!(self.surface(x, z).0, Surface::Asphalt | Surface::Paint | Surface::Stone | Surface::Pavement | Surface::Island);
         if self.formation_gap(x, z) > 0.5 * HOLE_REACH || paving(x, z) {
+            return false;
+        }
+        // (cheap test first: no two opposite ways with paving within the span between them, no
+        // hole)
+        let first = |k: usize, n: usize| {
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            let (dx, dz) = (a.cos(), a.sin());
+            (1..=n).find(|&j| paving(x + HOLE_STEP * j as f64 * dx, z + HOLE_STEP * j as f64 * dz))
+        };
+        const SPAN: usize = (HOLE_SPAN / HOLE_STEP) as usize;
+        if !(0..4).any(|k| first(k, SPAN - 1).is_some_and(|n| first(k + 4, SPAN - n).is_some())) {
             return false;
         }
         // Distance to the paving in each of 8 directions (none within reach: infinite) and
@@ -2725,14 +2751,7 @@ impl SceneTerrain {
             return false;
         }
         let paved = |x: f64, z: f64| matches!(self.surface(x, z).0, Surface::Asphalt | Surface::Paint);
-        (0..8).all(|k| {
-            let a = k as f64 * std::f64::consts::FRAC_PI_4;
-            let (dx, dz) = (a.cos(), a.sin());
-            (1..=(2.0 * ISLAND_REACH) as usize).any(|j| {
-                let r = 0.5 * j as f64;
-                paved(x + r * dx, z + r * dz)
-            })
-        })
+        all_round(x, z, (2.0 * ISLAND_REACH) as usize, paved)
     }
 
     /// The asphalt edges of the (non-street, open) ribbons near (x, z) at about height `y`

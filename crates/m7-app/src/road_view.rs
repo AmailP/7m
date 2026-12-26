@@ -827,6 +827,8 @@ pub(crate) struct Shared {
     /// Memos of the terrain pieces' level of detail (`piece_lod`), by piece index and
     /// `low_geometry`: the chunks, their neighbours and the far field's seam all ask.
     lod_memo: LodMemo,
+    /// The arrows' stations on each road (`arrow_stations`), found for the first chunk that asks.
+    arrows: Vec<std::sync::OnceLock<Vec<f64>>>,
     /// The scene is drawn with the town work's look (`scene::town_look`; `edge_pull`).
     town: bool,
 }
@@ -1062,6 +1064,7 @@ pub(crate) fn shared(t: &SceneTerrain, scene: &m7_scene::Scene) -> Shared {
         rail_pts,
         walls,
         lod_memo: Default::default(),
+        arrows: vec![Default::default(); t.road_count()],
         town: crate::scene::town_look(scene),
     }
 }
@@ -1259,7 +1262,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
         road_mesh(&mut tiles, t, scene, ri, &rects);
         paint(&mut tiles, t, ri, &rects);
         if scene.roads.get(ri).is_some_and(|r| r.oneway) && t.is_street(ri) {
-            oneway_arrows(&mut tiles, t, ri, sh.rects.all());
+            oneway_arrows(&mut tiles, t, ri, sh);
         }
         repairs(&mut tiles, t, ri, &rects);
         if !low_geometry() {
@@ -4041,8 +4044,8 @@ fn stripe_outer(
 /// Direction arrows painted on a one-way street (direction of increasing s): one 8 m in
 /// from the street's first end and every 35 m on, off junction patches where it can
 /// (`arrow_stations`); 4 m long, draped on the street.
-fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
-    for s in arrow_stations(t, ri, rects) {
+fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, sh: &Shared) {
+    for &s in sh.arrows[ri].get_or_init(|| arrow_stations(t, ri, sh.rects.all())) {
         let (c, _, _) = t.road_point(ri, s, 0.0);
         if !tiles.near(c[0], c[1], 4.0) {
             continue;
@@ -5586,13 +5589,8 @@ fn verge_detail(
         return;
     }
     let main = ri == 0;
-    // Guard rail points near this road (posts are left out within 3 m of one).
-    let rails: Vec<[f64; 2]> = scene
-        .rails
-        .iter()
-        .flat_map(|l| l.pts.iter().map(|p| [p[0], p[2]]))
-        .collect();
-    let near_rail = |p: [f64; 2]| rails.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 3.0);
+    // (posts are left out within 3 m of a guard rail's point)
+    let near_rail = |p: [f64; 2]| scene.rails.iter().flat_map(|l| &l.pts).any(|q| (q[0] - p[0]).hypot(q[2] - p[1]) < 3.0);
     let room = |q: &m7_scene::RoadSample, side: usize, p: [f64; 2]| {
         let flag = if side == 0 {
             flags::WALL_LEFT

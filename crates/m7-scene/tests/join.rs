@@ -90,7 +90,8 @@ fn tags(v: &[(u8, i32)]) -> Tags {
 fn joined(map: &Brick, g: &Ground) -> Scene {
     let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: &[], bricks: [cell()].into() });
     let edge = b.edge();
-    b.scene(&[&edge])
+    let inner = b.inner();
+    b.scene(inner, &[&edge])
 }
 
 /// A map as the bricks `cells` have it: what is long or wide cut at their sides, the rest where its
@@ -584,7 +585,13 @@ fn side_by_side(c: [Cell; 2], map: &Brick, h: impl Fn(P2) -> Option<f64> + Copy)
     let (a, b) = (base(0), base(1));
     let edge = [a.edge(), b.edge()];
     let both: [&[join::Piece]; 2] = [&edge[0], &edge[1]];
-    ([a.scene(&both), b.scene(&both)], edge)
+    let (ia, ib) = (a.inner(), b.inner());
+    // (with only the pieces the one beside it holds a part of, the same scene)
+    let (sa, sb) = (a.shared(c[1]), b.shared(c[0]));
+    let less = [base(0).scene(ia.clone(), &[&edge[0], &sb]), base(1).scene(ib.clone(), &[&sa, &edge[1]])];
+    let made = [a.scene(ia, &both), b.scene(ib, &both)];
+    assert!(less == made, "a brick needs only the shared pieces of the one beside it");
+    (made, edge)
 }
 
 /// Both bricks at an edge have the same road, the same ground and the same houses there.
@@ -865,7 +872,8 @@ fn cut_shapes_are_whole_again_in_any_order() {
         let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: &[], bricks: [a, other].into() });
         let base = of(a, 0);
         let edge = base.edge();
-        said(&base.scene(&[&edge]))
+        let inner = base.inner();
+        said(&base.scene(inner, &[&edge]))
     };
     let whole = made(&[(a, &map), (other, &Brick::default())]);
     let one = made(&[(a, &parts[0]), (other, &parts[1])]);
@@ -918,7 +926,8 @@ fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
     let past = [&gb];
     let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past: &past, bricks: [a, b].into() });
     let edge = base.edge();
-    let s = base.scene(&[&edge]);
+    let inner = base.inner();
+    let s = base.scene(inner, &[&edge]);
     let q = s.roads[0].samples.iter().find(|q| (q.p[0] - x).abs() < 0.6).unwrap();
     assert!((q.y - 65.0).abs() < 1.0, "half way between 90 m and 40 m, not {}", q.y);
 }
