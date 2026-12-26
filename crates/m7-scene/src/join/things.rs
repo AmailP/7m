@@ -679,6 +679,9 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
     CoverGrid { cells: Lattice::from_dense(w.i0 as f64 * CELL, w.k0 as f64 * CELL, CELL, w.ni, w.nk, COVER_TILE, &class), far: Dense::default() }
 }
 
+/// How near to a flat surface's level its edge lies [m] (an estimate: a parapet's height).
+const EDGE: f64 = 1.0;
+
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
 /// track nor water is; rows in the orchards.
 pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall]) -> Vec<Tree> {
@@ -711,6 +714,13 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         let p = [t.i as f64 * NODE + 1.2 * (d.next() - 0.5), t.k as f64 * NODE + 1.2 * (d.next() - 0.5)];
         let class = cover.at(p[0], p[1]);
         if matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard) || t.low && matches!(class, Cover::Paved | Cover::Wetland) {
+            continue;
+        }
+        // (the edge of a deck or a roof, as high as the flat surface beside it, is no crown)
+        let at = [t.i as f64 * NODE, t.k as f64 * NODE];
+        let level = land.at(at) + t.dm as f64 * 0.1;
+        let round = (-1..=1).flat_map(|a| (-1..=1).map(move |b| [at[0] + a as f64 * NODE, at[1] + b as f64 * NODE]));
+        if !t.low && round.filter_map(|q| land.flat(q)).any(|f| (f - level).abs() < EDGE) {
             continue;
         }
         let Some(y) = clear(p, if t.low { 0.8 } else { 1.5 }) else { continue };

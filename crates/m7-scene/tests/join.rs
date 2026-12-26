@@ -328,6 +328,21 @@ fn a_road_goes_on_level_under_a_railway_bridge() {
     assert!(top(rail(false)) > 23.0);
 }
 
+/// The highest node over the ground may be the edge of a deck or a roof.
+#[test]
+fn the_edge_of_a_deck_is_no_tree() {
+    let m = middle(cell());
+    let deck = |p: P2| (p[1] - m[1]).abs() < 5.0;
+    let mut g = ground(cell(), |_| Some(21.0), |_| 0.0, |p| deck(p).then_some(30.0));
+    let top = |z: f64, dm: u32| Top { i: ((m[0] + 40.0) / NODE) as i64, k: ((m[1] + z) / NODE) as i64, dm, low: false };
+    let trees = |g: &Ground| joined(&Brick::default(), g).trees.iter().map(|t| t.height).collect::<Vec<_>>();
+    g.tops = vec![top(6.0, 92)];
+    assert!(trees(&g).is_empty(), "{:?}", trees(&g));
+    // (one that stands beside it, taller or lower, is a tree; so is one further off)
+    g.tops = vec![top(6.0, 120), top(-6.0, 50), top(20.0, 92)];
+    assert_eq!(trees(&g).len(), 3);
+}
+
 /// The lidar's ground falls away a few metres before a bridge's ends; the rails do not.
 #[test]
 fn a_railway_bridge_lies_at_the_level_of_its_bank() {
