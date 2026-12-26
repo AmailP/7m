@@ -1105,12 +1105,16 @@ impl Bricks {
         if out.is_empty() { Err(unread.unwrap_or(format!("{}: no level-5 cell listed", root.display()))) } else { Ok(out) }
     }
 
-    /// The regions of the two folders at `root`, one per level-5 cell (each has its frame).
+    /// The regions of the two folders at `root`, one per level-5 cell with bricks (each has its frame).
     fn read_folders(root: &Path, some: bool) -> Result<Vec<Bricks>, String> {
-        let one = |c: Cell| -> Result<Bricks, String> {
+        let one = |c: Cell| -> Result<Option<Bricks>, String> {
             let two = crate::world_folders::Folders::read(root, c)?;
+            // (far ground alone, seen from a region beside it)
+            if two.bricks().is_empty() {
+                return Ok(None);
+            }
             let first = *two.far_cells().first().ok_or(format!("{}: no level-9 cell listed in cell {}", root.display(), c.token()))?;
-            Ok(Bricks {
+            Ok(Some(Bricks {
                 root: root.to_path_buf(),
                 area: c.token(),
                 cells: vec![c],
@@ -1125,13 +1129,13 @@ impl Bricks {
                 chunks: Mutex::default(),
                 dir: Mutex::default(),
                 two: Some(two),
-            })
+            }))
         };
         let mut out: Vec<Bricks> = Vec::new();
         let mut unread = None;
         for c in crate::world_folders::cells(root)? {
             match one(c) {
-                Ok(b) => out.push(b),
+                Ok(b) => out.extend(b),
                 Err(e) if some => {
                     bevy::log::warn!("{}: the bricks of level-5 cell {} are left out: {e}", root.display(), c.token());
                     unread = Some(e);
@@ -1470,6 +1474,14 @@ impl Bricks {
         (scene.roads, scene.world.roads) = Default::default();
         // (beyond the far field: the panorama alone)
         let k = self.coarse_grids(b)?.unwrap_or_default();
+        if self.two.is_some() {
+            // (measured is what the bricks give, not the whole cell its header is for: past their box,
+            // or everywhere where there is none, the ground is the panorama's)
+            use m7_scene::format::{COVER_TILE, GRID_TILE};
+            let ([x, z], [nx, nz]) = if k.far.is_empty() { ([-1.0e7; 2], [2; 2]) } else { ([k.far.x0, k.far.z0], [k.far.nx, k.far.nz].map(|n| (n - 1) * 8 + 1)) };
+            scene.grid.fine = m7_scene::lattice::Lattice::new(x, z, 2.0, nx, nz, GRID_TILE);
+            scene.cover.cells = m7_scene::lattice::Lattice::new(x, z, 4.0, nx / 2 + 1, nz / 2 + 1, COVER_TILE);
+        }
         scene.grid.far = k.far;
         scene.cover.far = k.cover;
         scene.water = k.water;

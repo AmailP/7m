@@ -14,6 +14,12 @@ const SEA_MOST: f32 = 1.0;
 /// ... and at any height this near to such water [m]: the coarse model's posts, up to 31 m apart, carry
 /// the shore's height out over it. Further off it is a hill the map's coast does not reach.
 const CARRIED: f32 = 40.0;
+/// A measured node inside a lake's outline is water up to this over its level [m] (the survey's
+/// flights differ by about a decimetre over one lake; its stated height accuracy is 0.25 m) ...
+const AT_LEVEL: f32 = 0.3;
+/// ... and one that joins it from outside up to this [m], this far from the outline [m].
+const JOIN: f32 = 0.15;
+const JOINED: f64 = 60.0;
 /// How deep a bed lies at its shore, how much deeper a metre further out, and the most [m]
 /// (estimates: nothing measures a bed here, and it is seen through the shallows alone). The most is
 /// reached 63 m out, within [`super::MARGIN`]: two bricks see the same shore from the line between them.
@@ -128,7 +134,37 @@ impl<'a> Land<'a> {
             seen.sort_by(f32::total_cmp);
             // (to 10 cm, so that two bricks that each see a part of one lake say the same)
             let level = seen[(seen.len() - 1) / if of_surface { 2 } else { 10 }] as f64;
-            self.lakes.push((parts[0].id, (level * 10.0).round() / 10.0));
+            let level = (level * 10.0).round() / 10.0;
+            self.lakes.push((parts[0].id, level));
+            if of_surface {
+                self.find_shore(mine, &inside, level as f32, holes);
+            }
+        }
+    }
+
+    /// A lake's shore is where the ground rises from its level, its outline a drawing: what stands
+    /// above the level inside stays dry, and what lies at it outside and joins it is water too.
+    fn find_shore(&mut self, lake: u8, inside: &[usize], level: f32, holes: &[bool]) {
+        let mut front = Vec::new();
+        for &n in inside {
+            if !holes[n] && self.h[n] > level + AT_LEVEL {
+                self.wet[n] = DRY;
+            } else {
+                front.push(n);
+            }
+        }
+        for _ in 0..(JOINED / NODE) as usize {
+            let mut next = Vec::new();
+            for n in std::mem::take(&mut front) {
+                let (wet, h) = (&mut self.wet, &self.h);
+                self.win.beside(n, |m| {
+                    if wet[m] == DRY && !holes[m] && h[m] <= level + JOIN {
+                        wet[m] = lake;
+                        next.push(m);
+                    }
+                });
+            }
+            front = next;
         }
     }
 

@@ -479,12 +479,12 @@ impl Roads {
         out
     }
 
-    /// Guard rails where the ground falls more than 1.5 m within 4 m of a road's edge (not
-    /// along streets), none across a road's mouth or a junction.
+    /// Guard rails where the ground falls more than 1.5 m within 4 m of a road's edge, none
+    /// across a road's mouth or a junction.
     pub fn rails(&self, land: &Land, plan: &Plan) -> Vec<Line3> {
         let mut out = Vec::new();
         let within = |p: P2| plan.inset(p) > 0.0;
-        for (ri, r) in self.roads.iter().enumerate().filter(|(_, r)| r.kind != RoadKind::Street) {
+        for (ri, r) in self.roads.iter().enumerate() {
             for (k, side) in [(0, -1.0), (1, 1.0)] {
                 let at = |s: &RoadSample, d: f64| [s.p[0] + side * d * s.n[0], s.p[1] + side * d * s.n[1]];
                 let wall = [flags::WALL_LEFT, flags::WALL_RIGHT][k];

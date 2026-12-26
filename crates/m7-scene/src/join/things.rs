@@ -1,7 +1,7 @@
 //! What stands and grows on the ground of a brick: houses, walls, trees, the railway, lamps
 //! and signs, and the land's cover.
 
-use super::land::{Land, DRY, SEA};
+use super::land::{Land, DRY};
 use super::laid::{Boxes, Outlines};
 use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
@@ -70,7 +70,7 @@ fn building(h: &Line, land: &Land) -> Option<Building> {
     let (ridge, short) = rectangle(&pts);
     let mut d = Draw::of([h.id as i64, 1, 0]);
     let r = d.next();
-    let stone = matches!(h.kind, house::RUIN | house::STRONGHOLD | house::CHURCH);
+    let stone = h.tags.is(key::HISTORIC, 1) || matches!(h.kind, house::RUIN | house::STRONGHOLD | house::CHURCH);
     // What it is likely to be, where neither the map nor the lidar says (estimates).
     let (mut height, mut top) = match h.kind {
         house::SHELTER => (2.8 + 0.4 * r, roof::SHELTER),
@@ -702,7 +702,6 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
                 return f32::NAN;
             }
             let c = match land.wet[m] {
-                SEA => Cover::Sea,
                 DRY => {
                     let slope = land.slope(p);
                     match kind[n] {
@@ -717,7 +716,8 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
                         None => bare(land.h[m] as f64, slope, p),
                     }
                 }
-                _ => Cover::Wetland,
+                // (a lake is water as the sea is)
+                _ => Cover::Sea,
             };
             c as u8 as f32
         })

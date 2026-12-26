@@ -211,6 +211,17 @@ fn a_street_over_falling_ground_stands_on_a_wall_in_a_town() {
     assert!(s.rails.is_empty(), "no rail where a parapet stands");
 }
 
+/// A lane over a drop has its guard rail as a highway has.
+#[test]
+fn a_lane_over_falling_ground_has_a_guard_rail() {
+    let m = middle(cell());
+    let mut r = road(m, 300);
+    r.ways[0].kind = way::SERVICE;
+    let rails = |g: &Ground| joined(&Brick { roads: vec![r.clone()], ..Default::default() }, g).rails.len();
+    assert_eq!(rails(&ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None)), 1);
+    assert_eq!(rails(&ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)), 0);
+}
+
 /// Two bricks make the wall along a road that crosses their line from the same points.
 #[test]
 fn a_wall_over_two_bricks_is_one() {
@@ -505,6 +516,15 @@ fn a_house_is_as_high_as_the_lidar_shows_it_and_else_as_the_map_says() {
     assert_eq!((a.foot, a.floor), (10.0, 10.0));
 }
 
+#[test]
+fn a_historic_house_has_walls_of_bare_stone_under_its_own_roof() {
+    let m = middle(cell());
+    let house = |id, x: f64, t: &[(u8, i32)]| Line { id, tags: tags(t), pts: ring([m[0] + x, m[1]], [m[0] + x + 20.0, m[1] + 16.0]), ..Default::default() };
+    let s = joined(&Brick { houses: vec![house(1, 0.0, &[(key::HISTORIC, 1)]), house(2, 100.0, &[])], ..Default::default() }, &ground(cell(), |_| Some(10.0), |_| 0.0, |_| None));
+    let stone = |c: [u8; 3]| m7_scene::format::STONE_WALLS.contains(&c);
+    assert_eq!(s.buildings.iter().map(|b| (stone(b.wall_rgb), stone(b.roof_rgb))).collect::<Vec<_>>(), [(true, false), (false, false)]);
+}
+
 /// A town's block 60 m by 24 m the map leaves out, a lane beside it.
 fn block(top: impl Fn(P2) -> f64, kind: u8) -> (P2, Scene) {
     let m = middle(cell());
@@ -760,6 +780,35 @@ fn a_lake_over_two_bricks_is_one_from_far() {
     let wet = water.h.iter().filter(|v| **v == 1.0).count();
     assert!((2300..2700).contains(&wet), "{wet} cells of about 2,500");
     assert!(water.h.iter().zip(&far.h).all(|(w, h)| if *w > 0.0 { *h <= 63.0 } else { h.is_nan() || *h == 90.0 || (*h - 64.0).abs() < 0.1 }));
+}
+
+/// A lake is water to its shore, as the sea is: its surface and its shallows are drawn there.
+#[test]
+fn a_lake_is_water_on_the_ground_too() {
+    let [x, z] = middle(cell());
+    let map = Brick { waters: vec![Water { id: 5, tags: Tags::default(), rings: vec![ring([x - 100.0, z - 60.0], [x + 100.0, z + 60.0])] }], ..Default::default() };
+    let s = joined(&map, &ground(cell(), |p| Some(if (p[0] - x).abs() <= 101.0 && (p[1] - z).abs() <= 61.0 { 65.0 } else { 66.0 }), |_| 0.0, |_| None));
+    let at = |dx: f64| s.cover.at(x + dx, z);
+    assert_eq!([0.0, 60.0, 92.0].map(at), [Cover::Sea; 3]);
+    assert_ne!(at(110.0), Cover::Sea);
+}
+
+/// The outline is a drawing: a harbour at the lake's level that opens on it is part of it, a mole
+/// within it stands dry, and so does a pond behind a bank.
+#[test]
+fn a_lakes_shore_is_where_the_ground_rises_from_its_level() {
+    let [x, z] = middle(cell());
+    let map = Brick { waters: vec![Water { id: 5, tags: Tags::default(), rings: vec![ring([x - 100.0, z - 60.0], [x + 100.0, z + 60.0])] }], ..Default::default() };
+    let within = |p: P2, b: [f64; 4]| (b[0]..=b[1]).contains(&(p[0] - x)) && (b[2]..=b[3]).contains(&(p[1] - z));
+    // (the lake, its harbour 100 to 140 m east, a mole, a pond)
+    let low = move |p: P2| within(p, [-101.0, 101.0, -61.0, 61.0]) && !within(p, [40.0, 50.0, -20.0, 20.0]) || within(p, [99.0, 140.0, -10.0, 10.0]) || within(p, [120.0, 140.0, 20.0, 40.0]);
+    let s = joined(&map, &ground(cell(), move |p| Some(if low(p) { 65.0 } else { 66.5 }), |_| 0.0, |_| None));
+    let t = SceneTerrain::new(&s);
+    let at = |dx: f64, dz: f64| (s.cover.at(x + dx, z + dz) == Cover::Sea, t.height_at_bare(x + dx, z + dz) < 65.0);
+    assert_eq!(at(0.0, 0.0), (true, true), "the lake");
+    assert_eq!(at(125.0, 0.0), (true, true), "the harbour");
+    assert_eq!(at(45.0, 0.0), (false, false), "the mole");
+    assert_eq!(at(130.0, 30.0), (false, false), "the pond");
 }
 
 /// What crosses the line between two bricks: a road, a railway's bridge, walls, a track, a lake, woods.

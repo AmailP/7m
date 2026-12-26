@@ -21,9 +21,11 @@ type Rows<K> = HashMap<(u64, K), u64>;
 pub type Held<T> = Mutex<Vec<(Cell, Slot<T>)>>;
 type Slot<T> = Arc<OnceLock<Result<Arc<T>, String>>>;
 
-/// The two folders' objects in one level-5 cell, whose frame they are in.
+/// The two folders' objects in one level-5 cell, whose frame they are in, and the far ground seen
+/// from its bricks over its sides.
 pub struct Folders {
     root: PathBuf,
+    cell: Cell,
     osm: Rows<Osm>,
     open: Rows<Open>,
     maps: Held<Map>,
@@ -42,6 +44,8 @@ const FAR_HELD: usize = 8;
 /// The maps, the edges' grounds and the junctions shared with neighbours of the bricks round the
 /// car: a brick and the eight beside it, for a few bricks joined at once.
 const NEAR_HELD: usize = 32;
+/// How far past a region's bricks its far ground is seen [m]: as far as the bakers give it.
+const FAR_VIEW: f64 = 32_000.0;
 
 fn index(root: &Path, folder: &str) -> Result<Vec<Cell>, String> {
     object::index_of(&read_object(root, &format!("{folder}/{}", object::INDEX))?)
@@ -112,7 +116,23 @@ impl Folders {
     /// nothing in it.
     pub fn read(root: &Path, c: Cell) -> Result<Folders, String> {
         let osm = if index(root, m7_osm_format::FOLDER)?.contains(&c) { rows(root, c)? } else { Rows::new() };
-        Ok(Folders { root: root.into(), osm, open: rows(root, c)?, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() })
+        let mut open: Rows<Open> = rows(root, c)?;
+        let f = m7_open_format::frame_of(c);
+        let bricks = open.keys().filter(|k| k.1 == Open::Ground).filter_map(|k| Cell::from_id(k.0));
+        let seen: Vec<[f64; 4]> = bricks.map(|b| m7_scene::world::grow(f.bbox(b), FAR_VIEW)).collect();
+        let there = index(root, m7_open_format::FOLDER)?;
+        for n in c.neighbours().into_iter().flatten().filter(|n| there.contains(n)) {
+            let near = |id: u64| Cell::from_id(id).filter(|n| n.level == m7_open_format::FAR_LEVEL).is_some_and(|n| {
+                let b = f.bbox(n);
+                seen.iter().any(|s| b[0] < s[1] && b[1] > s[0] && b[2] < s[3] && b[3] > s[2])
+            });
+            match rows(root, n) {
+                Ok(r) => open.extend(r.into_iter().filter(|((id, kind), _)| *kind == Open::Far && near(*id))),
+                // (the region is driven without the hills beyond)
+                Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
+            }
+        }
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The cells of a kind of the open data's folder.
@@ -195,10 +215,12 @@ impl Folders {
         held(&self.maps, FAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Far, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
     }
 
-    /// The far ground of `c` and of the cells round it, its own first.
+    /// The far ground of `c` and of the cells round it, its own first. (A level-9 cell's is on arc
+    /// seconds, the same in every frame; a brick's on its frame's own nodes.)
     fn far_grounds(&self, c: Cell) -> Result<Vec<Arc<Far>>, String> {
         let one = |c| held(&self.fars, COARSE_HELD, c, || Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default()));
-        std::iter::once(c).chain(round(c)).map(one).collect()
+        let same = |n: &Cell| c.level == m7_open_format::FAR_LEVEL || n.parent(object::LIST_LEVEL) == c.parent(object::LIST_LEVEL);
+        std::iter::once(c).chain(c.neighbours().into_iter().flatten().filter(same)).map(one).collect()
     }
 
     /// What is seen from far of level-11 cell `c`; None where nothing was measured.
@@ -221,13 +243,13 @@ impl Folders {
         if !self.open.contains_key(&(c.id(), Open::Far)) {
             return Ok(None);
         }
-        held(&self.panoramas, FAR_HELD, c, || Ok(join::panorama(c, &self.far_grounds(c)?.iter().map(|g| &**g).collect::<Vec<_>>()))).map(Some)
+        held(&self.panoramas, FAR_HELD, c, || Ok(join::panorama(&m7_open_format::frame_of(self.cell), c, &self.far_grounds(c)?.iter().map(|g| &**g).collect::<Vec<_>>()))).map(Some)
     }
 
     /// The header of level-9 cell `c`.
     pub fn header(&self, c: Cell) -> Result<Scene, String> {
         let water = self.panorama(c)?.is_some_and(|p| join::open_water(&p));
-        Ok(join::header(c, &*self.far_map(c)?, water))
+        Ok(join::header(self.cell, c, &*self.far_map(c)?, water))
     }
 }
 
@@ -264,5 +286,61 @@ mod tests {
         }
         assert_eq!(held(&all, 2, c, || Ok(9)).as_deref(), Ok(&3));
         assert_eq!(held(&all, 2, a, || Ok(9)).as_deref(), Ok(&9));
+    }
+
+    /// A region ends at the side of a level-5 cell, what is seen from it does not: the far ground
+    /// over that side is the neighbour's, laid in the region's own frame.
+    #[test]
+    fn far_ground_is_seen_over_the_side_of_a_level_5_cell() {
+        let root = std::env::temp_dir().join(format!("7m-far-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = Cell::from_token("4784").unwrap();
+        // (a brick in the corner of its level-5 cell, and the level-9 cells beside its own)
+        let brick = home.child(0, 0, object::LEVEL - home.level);
+        let nine = brick.parent(m7_open_format::FAR_LEVEL);
+        let over: Vec<Cell> = nine.neighbours().into_iter().flatten().filter(|n| n.parent(object::LIST_LEVEL) != home).collect();
+        assert!(!over.is_empty());
+        let far = |c: Cell| {
+            let f = m7_open_format::frame_of(c);
+            let ll = f.corners(c).map(|p| m7_scene::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])));
+            // (a node every second post, to the south)
+            let by = |a: usize, s: f64| ll.map(|l| (s * l[a] * m7_open_format::POSTS / 2.0) as i64);
+            let (i, k) = (by(1, 1.0), by(0, -1.0));
+            let all = [*i.iter().min().unwrap() - 2, *k.iter().min().unwrap() - 2, *i.iter().max().unwrap() + 2, *k.iter().max().unwrap() + 2];
+            Far { nodes: m7_open_format::Nodes::of(all, |_, _| Some(3000)), ..Default::default() }.object(c)
+        };
+        let away = over[0].parent(object::LIST_LEVEL).children(4).find(|c| over.iter().all(|o| (o.i as i64 - c.i as i64).abs() > 6)).unwrap();
+        // (the brick's own ground from far, 100 m up: the hills beyond, at 300 m, are not levelled with it)
+        let near = {
+            let b = m7_open_format::frame_of(home).bbox(brick).map(|v| (v / m7_open_format::FAR_NODE) as i64);
+            Far { nodes: m7_open_format::Nodes::of([b[0], b[2], b[1], b[3]], |_, _| Some(10_000)), ..Default::default() }.object(brick)
+        };
+        let mut open = vec![Ground::default().object(brick), near, far(nine), far(away)];
+        open.extend(over.iter().map(|c| far(*c)));
+        m7_open_format::write(open, &root).unwrap();
+        m7_osm_format::write(vec![Map::default().object(Osm::Map, brick)], &root).unwrap();
+        let two = Folders::read(&root, home).unwrap();
+        let seen = two.far_cells();
+        assert!(over.iter().all(|c| seen.contains(c)), "{} of {} cells", seen.len(), over.len() + 1);
+        assert!(!seen.contains(&away), "a cell far off");
+        let f = m7_open_format::frame_of(home);
+        for c in over {
+            let b = f.bbox(c);
+            let p = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+            assert_eq!(two.panorama(c).unwrap().unwrap().sample(p[0], p[1]), 300.0, "{}", c.token());
+            assert_eq!(two.header(c).unwrap().world.frame, two.header(nine).unwrap().world.frame);
+        }
+        let w = crate::world_store::World::open(&root, None).unwrap();
+        assert_eq!(w.far_objects().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
+        let b = m7_scene::world::grow(f.bbox(brick), 1000.0);
+        for o in w.far_objects() {
+            let of = o.parts.iter().filter(|p| p.group == 0).flat_map(|p| &p.pos).map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]);
+            let past: Vec<f64> = of.filter(|v| v[0] < b[0] || v[0] > b[1] || v[2] < b[2] || v[2] > b[3]).map(|v| v[1]).collect();
+            assert!(o.parts.iter().flat_map(|p| p.pos.iter().flatten()).all(|v| v.is_finite()), "{}: a corner without a height", o.cell.token());
+            // (the rest are the skirts under the edges)
+            let up = past.iter().filter(|y| (**y - 300.0).abs() < 0.1).count();
+            assert!(up * 10 > past.len() * 8, "{}: {up} of {} corners at 300 m", o.cell.token(), past.len());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -135,6 +135,8 @@ pub mod key {
     pub const ROOF_MADE: u8 = 68;
     /// [`super::fence`]
     pub const FENCE: u8 = 69;
+    /// 1: a historic building (a castle, a tower or a ruin says so by its kind).
+    pub const HISTORIC: u8 = 70;
 
     // Of land, water and rails.
     /// [`super::grows`], [`super::leaf`]

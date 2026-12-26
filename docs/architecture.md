@@ -573,7 +573,9 @@ Points that hold the design together:
   place of it. A bake into a level-5 cell a region already holds joins that region's frame
   (`lot_brick::frame_for`: the lot's platform baked into the coast-and-Busa pack is one
   more brick of the Busa's region, 311 km from its origin), so the lot is baked last. `World`
-  reads a region through one directory per level-5 cell its far cells lie in
+  reads all its ground through its own region, the far ground of the level-5 cells beside it
+  too (within 32 km of its bricks: `world_folders::FAR_VIEW`), so hills do not end at a
+  cell's side. It reads a region through one directory per level-5 cell its far cells lie in
   (`Bricks::directories`), and a globe dive goes to the region whose bricks hold the
   place's level-11 cell (`AreaFrame::holds`), however far from its frame's origin. The sea
   level is each level-9 header's own, as its bake gave it, collected as the directory is

@@ -185,6 +185,9 @@ Each of these needs the map's lines and the ground's heights, so it is made in t
 | Signs and bollards (`signs.rs`, `things.rs`) | limits, stops, places' names, ways on foot | the finished ground they stand on |
 | Trees (`things.rs`) | kind of the wood they stand in | place and height; the edge of a flat deck or roof is no tree |
 | The sea (`land.rs`) | the coast's line | beyond it, ground nobody measured or below zero |
+| Lakes (`land.rs`) | the lake's outline | its level; the shore is where the ground rises from it, so a harbour that opens on the lake is water and a mole stands dry |
+| Guard rails (`roads.rs`) | the road's edge, a street's too | the ground falls more than 1.5 m within 4 m of it |
+| Walls of bare stone (`things.rs`) | a building the map calls historic, a church, a castle | its height |
 
 ## What holds the rule
 

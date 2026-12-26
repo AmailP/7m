@@ -7,6 +7,7 @@ use super::things::far_cover;
 use crate::format::{Cover, Place, Scene, Water, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::s2cell::Cell;
+use m7_cells::s2frame::S2Frame;
 use m7_open_format::{Far, FAR_NODE, POSTS};
 use m7_osm_format::{line, Brick};
 
@@ -134,10 +135,10 @@ pub fn waters(parts: &[&Coarse]) -> (Vec<Water>, Dense) {
     (list.collect(), all)
 }
 
-/// The ground of level-9 cell `c` and round it, every 64 m of the frame, from that of the cell and of
-/// those beside it.
-pub fn panorama(c: Cell, grounds: &[&Far]) -> Dense {
-    let f = m7_open_format::frame_of(c);
+/// The ground of level-9 cell `c` and round it, every 64 m of frame `f`, from that of the cell and of
+/// those beside it. The frame is the one it is seen in: another level-5 cell's than its own past the
+/// side of a region.
+pub fn panorama(f: &S2Frame, c: Cell, grounds: &[&Far]) -> Dense {
     let w = Win::over(crate::world::grow(f.bbox(c), PANO_MARGIN), PANO, 0.0, 4);
     let at = |m: usize| {
         let p = w.place(m);
@@ -164,12 +165,12 @@ pub fn open_water(panorama: &Dense) -> bool {
     panorama.h.contains(&BED)
 }
 
-/// The header of level-9 cell `c`: its frame, its sea, its places, and the box its bricks'
+/// The header of level-9 cell `c` seen in the frame of the cells round `home`: that frame, its sea, its places, and the box its bricks'
 /// near ground is drawn in. (The credits are the folders' own licence files'.)
 /// `water`: open water is seen there ([`open_water`]); off shore there is no coast line.
-pub fn header(c: Cell, map: &Brick, water: bool) -> Scene {
-    let f = m7_open_format::frame_of(c);
-    let mut s = super::empty(c);
+pub fn header(home: Cell, c: Cell, map: &Brick, water: bool) -> Scene {
+    let f = m7_open_format::frame_of(home);
+    let mut s = super::empty(home);
     let block = GRID_TILE as i64;
     let w = Win::over(crate::world::grow(f.bbox(c), 256.0), 2.0, 0.0, block);
     s.grid.fine = Lattice::new(w.i0 as f64 * 2.0, w.k0 as f64 * 2.0, 2.0, w.ni, w.nk, GRID_TILE);

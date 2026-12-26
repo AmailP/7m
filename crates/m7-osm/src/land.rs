@@ -59,7 +59,10 @@ pub fn house_of(w: &Feature) -> Option<Line> {
         "apartments" => house::APARTMENTS,
         _ => house::HOUSE,
     };
-    Some(Line { id: w.id(), kind, tags: says::house(w), pts: points(&ring), ..Default::default() })
+    let mut tags = says::house(w);
+    let old = !matches!(kind, house::RUIN | house::STRONGHOLD) && w.tag("historic").is_some_and(|v| v != "no");
+    tags.say(key::HISTORIC, old.then_some(1));
+    Some(Line { id: w.id(), kind, tags, pts: points(&ring), ..Default::default() })
 }
 
 pub fn barrier_of(w: &Feature) -> Option<(Line, Vec<P2>)> {
@@ -190,4 +193,42 @@ pub fn place_of(n: &Feature) -> Option<Place> {
     let kind = n.tag("place").filter(|k| ["city", "town", "village", "suburb", "hamlet", "isolated_dwelling"].contains(k))?;
     let b = line::box_of(n.lines.iter().flatten());
     n.tag("name").map(|name| Place { name: name.into(), kind: kind.into(), at: cm(&[0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])]) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::{elements_of, Map};
+    use m7_cells::geo::FRAME_LEVEL;
+    use m7_cells::s2cell::Cell;
+    use m7_osm_format::frame_of;
+
+    /// A house 20 m by 20 m in the town brick, with these tags beside.
+    fn house_with(tags: &[(&str, &str)]) -> Line {
+        let c = Cell::from_token("13173bc").unwrap();
+        let f = frame_of(c);
+        let b = f.bbox(c);
+        let at = |p: [f64; 2]| {
+            let [lat, lon] = m7_cells::s2cell::latlon_of_xyz(f.xyz(0.5 * (b[0] + b[1]) + p[0], 0.5 * (b[2] + b[3]) + p[1]));
+            serde_json::json!({"lat": (lat * 1e7).round() / 1e7, "lon": (lon * 1e7).round() / 1e7})
+        };
+        let t: serde_json::Map<String, serde_json::Value> = tags.iter().map(|(k, v)| (k.to_string(), serde_json::json!(v))).collect();
+        let ring = [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0], [0.0, 0.0]].map(at);
+        let e = serde_json::json!({"type": "way", "id": 1, "tags": t, "geometry": ring});
+        let map = Map::of(elements_of(&serde_json::json!({ "elements": [e] })).unwrap());
+        map.near(c.parent(FRAME_LEVEL), &f).iter().find_map(house_of).unwrap()
+    }
+
+    #[test]
+    fn a_house_the_map_calls_historic_says_so_once() {
+        let says = |tags: &[(&str, &str)]| {
+            let h = house_with(tags);
+            (h.kind, h.tags.get(key::HISTORIC))
+        };
+        assert_eq!(says(&[("building", "yes")]), (house::HOUSE, None));
+        assert_eq!(says(&[("building", "yes"), ("historic", "building")]), (house::HOUSE, Some(1)));
+        assert_eq!(says(&[("building", "yes"), ("historic", "no")]), (house::HOUSE, None));
+        assert_eq!(says(&[("building", "yes"), ("historic", "castle")]), (house::STRONGHOLD, None));
+        assert_eq!(says(&[("building", "ruins"), ("historic", "ruins")]), (house::RUIN, None));
+    }
 }

@@ -462,7 +462,8 @@ impl Land<'_> {
         let y = self.height(x, z);
         let sx = (self.height(x + c, z) - self.height(x - c, z)) / (2.0 * c);
         let sz = (self.height(x, z + c) - self.height(x, z - c)) / (2.0 * c);
-        let slope = sx.hypot(sz) as f32;
+        // (at the rim of what is known, taken as level)
+        let slope = if self.gaps && (sx + sz).is_nan() { 0.0 } else { sx.hypot(sz) as f32 };
         let g = self.road.terrain.grid();
         let cover = &self.road.scene.cover;
         let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !(self.gaps && g.sample(x, z).is_nan()) {
@@ -502,7 +503,8 @@ impl Land<'_> {
         for k in k0..k1 {
             for i in i0..i1 {
                 let q = [at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)];
-                if has_sea && q.iter().all(|v| v[1] < sea + 0.2) {
+                // (no ground where nothing is known of it)
+                if q.iter().any(|v| v[1].is_nan()) || has_sea && q.iter().all(|v| v[1] < sea + 0.2) {
                     continue;
                 }
                 for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {

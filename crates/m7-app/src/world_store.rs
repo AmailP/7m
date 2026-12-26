@@ -24,6 +24,7 @@
 //! keeps every obstacle it passed.*
 
 use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
+use crate::world_bricks::Bricks;
 use m7_scene::meshfile::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
@@ -139,7 +140,7 @@ impl AreaFrame {
 /// (`world_bricks::Seas`), from the directory put together when the world was opened;
 /// when a header could not be read, put together again every `RETRY_EVERY`.
 struct SeaCells {
-    region: Arc<crate::world_bricks::Bricks>,
+    region: Arc<Bricks>,
     cells: HashMap<u64, f64>,
     whole: bool,
     /// When they are put together again [s since the world was opened].
@@ -225,15 +226,14 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The mid or far object of cell `c`, built from its coarse cells.
-fn read_distant(root: &Path, c: Cell) -> Result<Arc<MeshObject>, String> {
-    crate::world_bricks::of(root, c)?.distant(c).map(Arc::new)
+fn read_distant(b: &Bricks, c: Cell) -> Result<Arc<MeshObject>, String> {
+    b.distant(c).map(Arc::new)
 }
 
 /// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
 /// carries them, from the same reading of the brick (an error in them is logged, and the
 /// tile kept; said once per brick, not for each of its tiles).
-fn read_tile(root: &Path, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
-    let b = crate::world_bricks::of(root, c)?;
+fn read_tile(b: &Bricks, c: Cell) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
     let t = b.tile(c)?;
     let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
     let mut placed = None;
@@ -289,6 +289,12 @@ impl World {
         self.areas.iter().find(|a| a.bricks.contains(&brick.id()))
     }
 
+    /// The far ground in memory, by its level-9 cells.
+    #[cfg(test)]
+    pub fn far_objects(&self) -> impl Iterator<Item = &MeshObject> {
+        self.fars.iter().map(|o| &**o)
+    }
+
     /// Open area `area` of the world in `folder` (a version folder; None: `default_area`),
     /// with the ground round its start read.
     pub fn open(folder: &Path, area: Option<&str>) -> Result<World, String> {
@@ -321,6 +327,9 @@ impl World {
         let face = frame.cell(start[0], start[1], dir_level).face;
         let home = frame.cell(start[0], start[1], dir_level);
         let directory = dirs.iter().find(|d| d.world.tile.as_ref().is_some_and(|t| (t.i, t.j) == (home.i, home.j))).unwrap_or(first).clone();
+        // (all is read through the region: the far ground it lists over the side of its level-5 cell
+        // is laid in its frame)
+        let region = crate::world_bricks::area(&root, &area).ok_or(format!("{}: no area {area}", root.display()))?;
         // Every far object the directories list.
         let mut fars = Vec::new();
         for d in &dirs {
@@ -328,9 +337,9 @@ impl World {
             let dc = Cell { face: t.face, level: t.level, i: t.i, j: t.j };
             let listed = dc.children(crate::world_bake::FAR_LEVEL - dc.level).zip(&d.world.kids).filter(|x| *x.1 != 0).map(|x| x.0);
             // (side by side: from a download they are a few megabytes the first time)
-            let root = &root;
+            let b = &region;
             let read: Vec<_> = std::thread::scope(|sc| {
-                let asks: Vec<_> = listed.map(|c| sc.spawn(move || read_distant(root, c))).collect();
+                let asks: Vec<_> = listed.map(|c| sc.spawn(move || read_distant(b, c))).collect();
                 asks.into_iter().map(|h| h.join().unwrap()).collect()
             });
             for o in read {
@@ -338,16 +347,15 @@ impl World {
             }
         }
         // (the seas of the directory just put together, not read again)
-        let region = crate::world_bricks::area(&root, &area).ok_or(format!("{}: no area {area}", root.display()))?;
         let made = region.directory_seas(false);
-        let mut seas = SeaCells { region, cells: HashMap::new(), whole: false, next: 0.0 };
+        let mut seas = SeaCells { region: region.clone(), cells: HashMap::new(), whole: false, next: 0.0 };
         seas.take(made, 0.0);
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
         let jrx = Arc::new(Mutex::new(jrx));
         let dropped: Arc<Mutex<HashSet<(u8, u32, u32)>>> = Arc::default();
         for _ in 0..WORKERS {
-            let (jrx, dtx, root, dropped) = (jrx.clone(), dtx.clone(), root.clone(), dropped.clone());
+            let (jrx, dtx, b, dropped) = (jrx.clone(), dtx.clone(), region.clone(), dropped.clone());
             std::thread::spawn(move || loop {
                 let job = match jrx.lock().unwrap().recv() {
                     Ok(j) => j,
@@ -358,8 +366,8 @@ impl World {
                     continue;
                 }
                 let d = match job {
-                    Job::Mid(c) => Done::Mid(c, read_distant(&root, c)),
-                    Job::Tile(c) => Done::Tile(c, read_tile(&root, c).map(|(t, b)| {
+                    Job::Mid(c) => Done::Mid(c, read_distant(&b, c)),
+                    Job::Tile(c) => Done::Tile(c, read_tile(&b, c).map(|(t, b)| {
                         let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
                         (t, o, b)
                     })),
@@ -391,8 +399,8 @@ impl World {
         // The ground round the start (or the place asked for), read now (in parallel).
         let s = round.unwrap_or([start[0], start[1]]);
         let mids = w.wanted_mids(s);
-        let root = &w.root;
-        let got: Vec<_> = std::thread::scope(|sc| mids.iter().map(|&c| sc.spawn(move || (c, read_distant(root, c)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+        let b = &region;
+        let got: Vec<_> = std::thread::scope(|sc| mids.iter().map(|&c| sc.spawn(move || (c, read_distant(b, c)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
         // (round a place asked for, what could not be read is asked for again as in driving)
         let again = |c: Cell, why: String| match round {
             Some(_) => {
@@ -408,7 +416,7 @@ impl World {
             }
         }
         let tiles = w.wanted_tiles(s);
-        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&c| sc.spawn(move || (c, read_tile(root, c)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&c| sc.spawn(move || (c, read_tile(b, c)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
         for (c, r) in got {
             match r {
                 Ok((t, b)) => {
