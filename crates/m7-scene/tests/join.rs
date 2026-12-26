@@ -4,7 +4,7 @@
 use m7_open_format::{frame_of, Far, Ground, Nodes, Step, Top, NODE, POSTS};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, way, Brick, Land, Line, Road, Stretch, Tags, Water};
-use m7_scene::format::{roof, StructKind, NO_SEA};
+use m7_scene::format::{flags, roof, wall, StructKind, Wall, NO_SEA};
 use m7_scene::join::{self, Records, Rim};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
@@ -140,11 +140,116 @@ fn a_road_lies_on_the_ground_it_crosses() {
     assert!(s.structures.is_empty());
 }
 
+/// A step in the ground of `high` m along a road that runs east from `m`: from `from` m beside the
+/// road's line up over `over` m, where `along` says so.
+fn beside(m: P2, high: f64, over: f64, along: impl Fn(f64) -> bool + Copy) -> impl Fn(P2) -> Option<f64> + Copy {
+    move |p| Some(20.0 + if along(p[0] - m[0]) { high * ((p[1] - m[1] - 4.1) / over).clamp(0.0, 1.0) } else { 0.0 })
+}
+
+/// The walls that hold ground, and how far each reaches along the road from `m`.
+fn holding(s: &Scene, m: P2) -> Vec<(&Wall, [f64; 2])> {
+    let reach = |w: &Wall| w.pts.iter().fold([f64::MAX, f64::MIN], |a, p| [a[0].min(p[0] - m[0]), a[1].max(p[0] - m[0])]);
+    s.walls.iter().filter(|w| w.kind == wall::RETAINING).map(|w| (w, reach(w))).collect()
+}
+
+/// Ground too steep for earth over a road's edge is held by a wall, on that side alone and as
+/// high as the ground; a slope that stands by itself is not.
+#[test]
+fn a_steep_bank_over_a_road_is_held_by_a_wall() {
+    let m = middle(cell());
+    let map = Brick { roads: vec![road(m, 300)], ..Default::default() };
+    let with = |high: f64, over: f64| joined(&map, &ground(cell(), beside(m, high, over, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None));
+    let s = with(3.0, 1.0);
+    let w = holding(&s, m);
+    assert_eq!(w.len(), 1, "{:?}", w.iter().map(|w| w.1).collect::<Vec<_>>());
+    let (w, reach) = w[0];
+    assert!(reach[0] < 82.0 && reach[1] > 198.0 && reach[0] > 65.0 && reach[1] < 215.0, "{reach:?}");
+    assert!(w.pts.iter().all(|p| (3.0..4.5).contains(&(p[1] - m[1]))));
+    let mid = w.pts.iter().position(|p| p[0] - m[0] > 140.0).unwrap();
+    assert!((w.top[mid] - 23.0).abs() < 0.1 && w.foot[mid] < 20.0, "{} to {}", w.foot[mid], w.top[mid]);
+    let at = |x: usize| s.roads[0].samples[x].flags & (flags::WALL_LEFT | flags::WALL_RIGHT);
+    assert_eq!((at(140), at(40)), (flags::WALL_RIGHT, 0));
+    // The ground behind the wall keeps its height.
+    let t = SceneTerrain::new(&s);
+    assert!((t.ground_at(m[0] + 140.0, m[1] + 6.0) - 23.0).abs() < 0.2);
+    assert!(holding(&with(8.0, 12.0), m).is_empty(), "a slope of two in three needs no wall");
+    assert!(holding(&with(1.2, 1.0), m).is_empty(), "nor does a low step");
+}
+
+/// Through a short break in the ground it holds a wall goes on, past its end it steps down; a long
+/// break parts it in two, and at a junction there is none.
+#[test]
+fn a_wall_goes_through_a_short_gap_and_stops_at_a_junction() {
+    let m = middle(cell());
+    let with = |map: &Brick, gap: f64| {
+        let s = joined(map, &ground(cell(), beside(m, 3.0, 1.0, |x| (40.0..260.0).contains(&x) && (x - 150.0).abs() > 0.5 * gap), |_| 0.0, |_| None));
+        holding(&s, m).iter().map(|w| w.1).collect::<Vec<_>>()
+    };
+    let alone = Brick { roads: vec![road(m, 300)], ..Default::default() };
+    assert_eq!(with(&alone, 4.0).len(), 1);
+    assert_eq!(with(&alone, 60.0).len(), 2);
+    let side = through(9, &(0..=5).map(|i| [m[0] + 160.0, m[1] + 20.0 * i as f64]).collect::<Vec<_>>());
+    let walls = with(&Brick { roads: vec![road(m, 300), side], ..Default::default() }, 0.0);
+    assert!(!walls.is_empty() && walls.iter().all(|w| w[1] < 158.0 || w[0] > 162.0), "{walls:?}");
+}
+
+/// Where the ground falls away beside a road a wall holds the street up in a town; in the open
+/// there is a guard rail.
+#[test]
+fn a_street_over_falling_ground_stands_on_a_wall_in_a_town() {
+    let m = middle(cell());
+    let g = ground(cell(), beside(m, -4.0, 1.0, |x| (80.0..200.0).contains(&x)), |_| 0.0, |_| None);
+    let mut map = Brick { roads: vec![road(m, 300)], ..Default::default() };
+    assert!(holding(&joined(&map, &g), m).is_empty());
+    assert!(!joined(&map, &g).rails.is_empty());
+    map.land = vec![Land { kind: land::TOWN, rings: vec![ring([m[0] - 50.0, m[1] - 100.0], [m[0] + 350.0, m[1] + 100.0])], ..Default::default() }];
+    let s = joined(&map, &g);
+    let w = holding(&s, m);
+    assert_eq!(w.len(), 1, "{w:?}");
+    let mid = w[0].0.pts.len() / 2;
+    assert!(w[0].0.top[mid] > 20.5 && w[0].0.foot[mid] < 16.0, "{} to {}", w[0].0.foot[mid], w[0].0.top[mid]);
+    assert!(s.rails.is_empty(), "no rail where a parapet stands");
+}
+
+/// Two bricks make the wall along a road that crosses their line from the same points.
+#[test]
+fn a_wall_over_two_bricks_is_one() {
+    let (m, east) = east_side(cell());
+    // (on the ground's nodes)
+    let from = [m[0] - 160.0, m[1]].map(|v| (0.5 * v).round() * 2.0);
+    let ([a, b], _) = side_by_side([cell(), east], &Brick { roads: vec![road(from, 320)], ..Default::default() }, beside(from, 3.0, 1.0, |_| true));
+    let points = |s: &Scene| -> Vec<[i64; 4]> {
+        let near = |p: &P2| (p[0] - m[0]).abs() < 20.0;
+        holding(s, m).iter().flat_map(|(w, _)| (0..w.pts.len()).filter(|&i| near(&w.pts[i])).map(|i| [w.pts[i][0], w.pts[i][1], w.foot[i], w.top[i]].map(|v| (v * 100.0).round() as i64)).collect::<Vec<_>>()).collect()
+    };
+    let (a, b) = (points(&a), points(&b));
+    assert!(a.len() > 15);
+    assert_eq!(a, b);
+}
+
+/// Where a way on foot leaves a street of a town three posts stand across it, off the street; out
+/// of a town none.
+#[test]
+fn a_footway_off_a_street_is_closed_by_bollards() {
+    let m = middle(cell());
+    let foot = Line { id: 3, kind: way::FOOTWAY, tags: Default::default(), cut: [false; 2], pts: [[100.0, 0.0], [100.0, 60.0]].map(|p| [m[0] + p[0], m[1] + p[1]].map(|v| (v * 100.0).round() as i32)).to_vec() };
+    let mut map = Brick { roads: vec![road(m, 200)], paths: vec![foot], ..Default::default() };
+    let posts = |map: &Brick| -> Vec<P2> {
+        let s = joined(map, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        s.walls.iter().filter(|w| w.kind == wall::FREE && w.pts.len() == 2).map(|w| [w.pts[0][0] - m[0], w.pts[0][1] - m[1]]).collect()
+    };
+    assert!(posts(&map).is_empty());
+    map.land = vec![Land { kind: land::TOWN, rings: vec![ring([m[0] - 50.0, m[1] - 100.0], [m[0] + 250.0, m[1] + 100.0])], ..Default::default() }];
+    let p = posts(&map);
+    assert_eq!(p.len(), 3, "{p:?}");
+    assert!(p.iter().all(|p| (p[0] - 100.0).abs() < 1.2 && (3.1..4.5).contains(&p[1])), "{p:?}");
+}
+
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.
 #[test]
 fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
     let m = middle(cell());
-    let bank = |p: P2| 10.0 + (3.0 * (p[1] - m[1] - 5.0)).clamp(0.0, 25.0);
+    let bank = |p: P2| 10.0 + (3.0 * (p[1] - m[1] - 7.0)).clamp(0.0, 25.0);
     let mut g = ground(cell(), |p| Some(bank(p)), |_| 0.0, |_| None);
     let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
     g.tops = (0..12).map(|i| { let p = at(60.0 + 6.0 * i as f64, 12.0); Top { i: (p[0] / NODE) as i64, k: (p[1] / NODE) as i64, dm: 40, low: false } }).collect();

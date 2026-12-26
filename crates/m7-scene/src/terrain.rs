@@ -149,7 +149,7 @@ pub const WALL_BRIDGE: f64 = 12.0;
 /// lies in a gap of at most `WALL_BRIDGE` m between two such, not crossing a structure or
 /// a closed section: `open(i)`), falling linearly to 0 over `WALL_TAPER` m of stations
 /// from the nearest that has.
-fn wall_weights(ss: &[RoadSample], open: &dyn Fn(usize) -> bool) -> Vec<[f32; 2]> {
+pub(crate) fn wall_weights(ss: &[RoadSample], open: &dyn Fn(usize) -> bool) -> Vec<[f32; 2]> {
     let n = ss.len();
     let mut out = vec![[0.0f32; 2]; n];
     for (k, flag) in [flags::WALL_LEFT, flags::WALL_RIGHT].into_iter().enumerate() {

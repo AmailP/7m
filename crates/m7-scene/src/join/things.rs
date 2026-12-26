@@ -2,7 +2,8 @@
 //! and signs, and the land's cover.
 
 use super::land::{Land, DRY, SEA};
-use super::meets::Paved;
+use super::laid::{Boxes, Outlines};
+use super::meets::{Paved, Plan};
 use super::plan::{along, bounds, dist, fill, inside, metres, rings, split, to_piece, Draw, Win, P2};
 use super::roads::Roads;
 use crate::format::{prop, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Prop, Scenery, Tree, Wall, COVER_TILE, STONE_WALLS};
@@ -331,9 +332,27 @@ fn tracks(map: &Brick) -> impl Iterator<Item = &Line> {
     map.paths.iter().filter(|l| matches!(l.kind, way::UNCLASSIFIED..=way::SERVICE | way::TRACK))
 }
 
-/// The walls of the map and the steps the lidar shows in the ground, off the roads.
-pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads) -> Vec<Wall> {
-    let mut out = Vec::new();
+/// Whether a place is in a town: on land the map calls one, or among houses.
+pub fn town<'a>(map: &Brick, houses: &'a Outlines, land: &Land) -> impl Fn(P2) -> bool + use<'a> {
+    /// So near to a house's corner is among houses [m]: no room for a bank beside a road (an
+    /// estimate: two lanes, a pavement and a garden).
+    const AMONG: f64 = 20.0;
+    let w = land.win;
+    let mut town = vec![false; w.len()];
+    map.land.iter().filter(|l| l.kind == land::TOWN).for_each(|l| fill(&rings(&l.rings), &w, |n| town[n] = true));
+    let among = move |p: P2| houses.near.find(crate::world::grow(bounds([&p]), AMONG)).iter().any(|h| houses.rings[*h].iter().any(|q| dist(*q, p) < AMONG));
+    move |p| w.nearest(p).is_some_and(|n| town[n]) || among(p)
+}
+
+/// The walls of the map and the steps the lidar shows in the ground, off the roads. `held`: the
+/// walls that hold the roads; what lies this near to one [m] is the same step.
+pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads, held: &[Wall]) -> Vec<Wall> {
+    const SAME: f64 = 3.0;
+    let mut out = held.to_vec();
+    let mut near = Boxes::new(8.0);
+    let parts: Vec<[P2; 2]> = held.iter().flat_map(|w| w.pts.windows(2)).map(|w| [w[0], w[1]]).collect();
+    parts.iter().enumerate().for_each(|(n, w)| near.add(n, crate::world::grow(bounds(w), SAME)));
+    let other = |p: P2| near.find(bounds([&p])).iter().all(|n| to_piece(p, parts[*n][0], parts[*n][1]) > SAME);
     for w in standing(map) {
         let (kind, high, thick) = match w.kind {
             barrier::RETAINING => (wall::RETAINING, 2.0, 0.35),
@@ -344,7 +363,7 @@ pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads) -> Vec<Wal
         let high = said.unwrap_or(high);
         let pts = split(&metres(&w.pts), 2.0);
         let ground: Vec<f64> = pts.iter().map(|p| land.at(*p)).collect();
-        let free: Vec<usize> = (0..pts.len()).filter(|&i| ground[i].is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > 0.3).collect();
+        let free: Vec<usize> = (0..pts.len()).filter(|&i| ground[i].is_finite() && roads.gap(pts[i], |r, i| roads.off_ground[r][i]) > 0.3 && (kind != wall::RETAINING || other(pts[i]))).collect();
         for run in free.chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
             // A wall that holds ground reaches from its low side to its high one.
             let sides = |i: usize| {
@@ -368,10 +387,54 @@ pub fn walls(map: &Brick, steps: &[Step], land: &Land, roads: &Roads) -> Vec<Wal
     }
     for s in steps {
         let pts = metres(&s.pts);
-        let free: Vec<usize> = (0..pts.len()).filter(|&i| roads.gap(pts[i], |_, _| false) > 0.5 && land.wet(pts[i]) == DRY).collect();
+        let free: Vec<usize> = (0..pts.len()).filter(|&i| roads.gap(pts[i], |_, _| false) > 0.5 && land.wet(pts[i]) == DRY && other(pts[i])).collect();
         for run in free.chunk_by(|a, b| *b == a + 1).filter(|r| r.len() >= 2) {
             let y = |v: &[i32]| run.iter().map(|&i| v[i] as f64 * 0.01).collect();
             out.push(Wall { pts: run.iter().map(|&i| pts[i]).collect(), foot: y(&s.foot), top: y(&s.top), thick: 0.5, kind: wall::TERRACE });
+        }
+    }
+    out
+}
+
+/// A row of bollards where a way on foot leaves a street of a town, so that no car follows it.
+pub fn bollards(map: &Brick, land: &Land, roads: &Roads, plan: &Plan) -> Vec<Wall> {
+    /// How high one is and how thick, how far apart they stand across the way, and how far past the
+    /// street's edge [m].
+    const HIGH: f64 = 0.9;
+    const THICK: f64 = 0.16;
+    const APART: f64 = 1.0;
+    const PAST: f64 = 0.4;
+    let town = town(map, plan.houses(), land);
+    let gap = |p: P2| roads.gap(p, |r, i| roads.off_ground[r][i]).min(plan.paving(p));
+    let mut out = Vec::new();
+    for l in map.paths.iter().filter(|l| matches!(l.kind, way::PEDESTRIAN | way::PATH..=way::CYCLEWAY) && l.tags.get(key::OVER).is_none()) {
+        let pts = split(&metres(&l.pts), 0.25);
+        if !pts.iter().any(|p| town(*p)) {
+            continue;
+        }
+        let on: Vec<bool> = pts.iter().map(|p| gap(*p) < 0.0).collect();
+        for i in 1..pts.len() {
+            // (from the street out, whichever way the path was drawn)
+            let (from, step) = match (on[i - 1], on[i]) {
+                (true, false) => (i - 1, 1i64),
+                (false, true) => (i, -1),
+                _ => continue,
+            };
+            let to = (from as i64 + step * (1.0 + PAST / 0.25).round() as i64).clamp(0, pts.len() as i64 - 1) as usize;
+            let (a, c) = (pts[from], pts[to]);
+            let d = dist(a, c);
+            if d < 1e-6 || gap(c) < 0.0 {
+                continue;
+            }
+            let u = [(c[0] - a[0]) / d, (c[1] - a[1]) / d];
+            for off in [-APART, 0.0, APART] {
+                let q = [c[0] - off * u[1], c[1] + off * u[0]];
+                let y = land.at(q);
+                if gap(q) >= 0.1 && y.is_finite() {
+                    let end = |s: f64| [q[0] + 0.5 * s * THICK * u[0], q[1] + 0.5 * s * THICK * u[1]];
+                    out.push(Wall { pts: vec![end(-1.0), end(1.0)], foot: vec![y - 0.1; 2], top: vec![y + HIGH; 2], thick: THICK, kind: wall::FREE });
+                }
+            }
         }
     }
     out

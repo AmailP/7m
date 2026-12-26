@@ -1,0 +1,182 @@
+//! Retaining walls along the roads: where the ground stands high over a road's edge and falls to it
+//! too steeply for earth, a wall holds it; in a town a wall also holds the street up where the
+//! ground falls away beside it. A wall belongs to its stretch of road and follows from that
+//! road, the ground beside it and the houses: nothing of it is stored.
+
+use super::land::{Land, DRY};
+use super::laid::Outlines;
+use super::meets::Plan;
+use super::plan::{bounds, inside, P2};
+use super::roads::Roads;
+use crate::format::{flags, wall, RoadKind, RoadSample, Wall};
+use crate::terrain::wall_weights;
+
+/// So much higher or lower than the road's edge is the ground behind a wall [m], and so steep the
+/// ground between the two (rise over run): on 2 m nodes a face that is near to upright. Earth
+/// lies no steeper than about 0.7.
+const RISE: f64 = 1.5;
+const STEEP: f64 = 0.75;
+/// Where that ground is read, from the road's edge [m]: nearer, the nodes still show the slope they
+/// make of the face.
+const BEHIND: f64 = 2.5;
+/// Gaps up to this many points are closed and shorter runs left out (a point is a metre).
+const GAP: usize = 5;
+const LEAST: usize = 8;
+/// In a town a wall goes on to a house this near to the road's edge [m], up to so many points on.
+const HOUSE: f64 = 4.0;
+const REACH: usize = 12;
+/// A wall's middle beyond the road's edge, its thickness, how far it goes into the ground, and its
+/// top over a street it holds up [m].
+const OUT: f64 = 0.2;
+const THICK: f64 = 0.4;
+const DEEP: f64 = 0.3;
+const PARAPET: f64 = 1.0;
+/// The least and the most a wall shows over the road [m], and the least where it steps down past
+/// its end.
+const HIGH: [f64; 2] = [1.0, 8.0];
+const LOW: f64 = 0.3;
+/// A wall keeps this many points off a bridge or a tunnel.
+const OFF: usize = 5;
+
+/// One side of a road: its points from the road's edge out.
+struct Side<'a> {
+    ss: &'a [RoadSample],
+    k: usize,
+}
+
+impl Side<'_> {
+    fn sign(&self) -> f64 {
+        [-1.0, 1.0][self.k]
+    }
+
+    /// The edge of the verge or of the pavement, from the road's line [m].
+    fn edge(&self, i: usize) -> f64 {
+        self.ss[i].hw[self.k] + self.ss[i].verge.max(self.ss[i].kerb[self.k])
+    }
+
+    fn at(&self, i: usize, past: f64) -> P2 {
+        let (s, d) = (&self.ss[i], self.sign() * (self.edge(i) + past));
+        [s.p[0] + d * s.n[0], s.p[1] + d * s.n[1]]
+    }
+
+    /// The road's height at its edge.
+    fn level(&self, i: usize) -> f64 {
+        let (s, e) = (&self.ss[i], self.edge(i));
+        s.y - s.crown * e + self.sign() * s.slope * e
+    }
+}
+
+/// The runs of points that are on.
+fn runs(on: &[bool]) -> Vec<(usize, usize)> {
+    let all: Vec<usize> = (0..on.len()).filter(|&i| on[i]).collect();
+    all.chunk_by(|a, b| *b == a + 1).map(|r| (r[0], r[r.len() - 1])).collect()
+}
+
+/// The walls of all roads. Each road's points say on which side a wall stands
+/// (`flags::WALL_LEFT`, `WALL_RIGHT`): there the ground behind keeps its height up to the wall.
+/// `town`: whether a place is in a town.
+pub fn walls(roads: &mut Roads, land: &Land, plan: &Plan, houses: &Outlines, town: impl Fn(P2) -> bool) -> Vec<Wall> {
+    let mut out = Vec::new();
+    for ri in 0..roads.roads.len() {
+        for k in 0..2 {
+            let wall = [flags::WALL_LEFT, flags::WALL_RIGHT][k];
+            let (free, on, caps) = {
+                let side = Side { ss: &roads.roads[ri].samples, k };
+                let off = &roads.off_ground[ri];
+                let n = off.len();
+                let free: Vec<bool> = (0..n)
+                    .map(|i| {
+                        let p = side.at(i, OUT);
+                        !off[i.saturating_sub(OFF)..(i + OFF + 1).min(n)].contains(&true)
+                            && plan.inset(side.ss[i].p) <= 0.0
+                            && plan.inset(p) <= 0.0
+                            && land.wet(p) == DRY
+                            && land.at(side.at(i, BEHIND)).is_finite()
+                            && roads.gap(p, |r, q| r == ri || roads.off_ground[r][q]) > OUT
+                    })
+                    .collect();
+                let holds = |i: usize| {
+                    let (near, far) = (land.at(side.at(i, 0.5)), land.at(side.at(i, BEHIND)));
+                    let (up, steep, town) = (far - side.level(i), (far - near) / (BEHIND - 0.5), town(side.ss[i].p));
+                    // (a road just below has its own wall there, up to this one)
+                    let below = || roads.gap(side.at(i, BEHIND), |r, _| r == ri) < 1.5;
+                    up >= RISE && (town || steep >= STEEP) || town && -up >= RISE && -steep >= STEEP && !below()
+                };
+                let mut on: Vec<bool> = (0..n).map(|i| free[i] && holds(i)).collect();
+                let mut caps: Vec<Option<P2>> = vec![None; n];
+                let house = |i: usize| {
+                    (1..=(HOUSE / 0.5) as usize).map(|u| side.at(i, 0.5 * u as f64)).find(|p| houses.near.find(bounds([p])).iter().any(|h| inside(&houses.rings[*h], *p)))
+                };
+                for (a, b) in runs(&on) {
+                    let before = (a.saturating_sub(REACH)..a).rev().collect::<Vec<_>>();
+                    let after = (b + 1..(b + 1 + REACH).min(n)).collect::<Vec<_>>();
+                    for way in [(a, before), (b, after)].into_iter().filter(|w| town(side.ss[w.0].p)).map(|w| w.1) {
+                        let some = way.iter().take_while(|i| free[**i]).enumerate().find_map(|(m, i)| house(*i).map(|p| (m, *i, p)));
+                        if let Some((m, i, p)) = some {
+                            way[..=m].iter().for_each(|i| on[*i] = true);
+                            caps[i] = Some(p);
+                        }
+                    }
+                }
+                for w in runs(&on).windows(2) {
+                    let gap = w[0].1 + 1..w[1].0;
+                    if gap.len() <= GAP && free[gap.clone()].iter().all(|f| *f) {
+                        on[gap].fill(true);
+                    }
+                }
+                for (a, b) in runs(&on).into_iter().filter(|r| r.1 - r.0 + 1 < LEAST) {
+                    on[a..=b].fill(false);
+                }
+                (free, on, caps)
+            };
+            if !on.contains(&true) {
+                continue;
+            }
+            (0..on.len()).filter(|&i| on[i]).for_each(|i| roads.roads[ri].samples[i].flags |= wall);
+            let road = &roads.roads[ri];
+            let side = Side { ss: &road.samples, k };
+            // Past a wall's end the ground behind goes back to its own slope over some metres, and
+            // through a short gap it does not: there the wall goes on, as high as what it holds.
+            let held: Vec<f64> = match road.kind {
+                RoadKind::Street => on.iter().map(|o| *o as u8 as f64).collect(),
+                _ => wall_weights(&road.samples, &|i| free[i]).iter().map(|w| w[k] as f64).collect(),
+            };
+            // (foot and top, over the road's edge)
+            let stands = |i: usize| {
+                let (y, g) = (side.level(i), land.at(side.at(i, BEHIND)));
+                match g < y {
+                    _ if !free[i] || held[i] <= 0.0 => None,
+                    true => on[i].then_some((g.max(y - HIGH[1]) - y - DEEP, PARAPET)),
+                    // (past its end no higher than the ground it still holds)
+                    false => Some((-DEEP, held[i] * (g - y).clamp(if held[i] >= 1.0 { HIGH[0] } else { 0.0 }, HIGH[1]))).filter(|w| w.1 >= LOW),
+                }
+            };
+            let some: Vec<Option<(f64, f64)>> = (0..on.len()).map(stands).collect();
+            for (a, b) in runs(&some.iter().map(|s| s.is_some()).collect::<Vec<_>>()) {
+                // (at the end that meets a house the wall turns in to it)
+                let mut w = Wall { pts: Vec::new(), foot: Vec::new(), top: Vec::new(), thick: THICK, kind: wall::RETAINING };
+                let mut add = |p: P2, i: usize| {
+                    let (foot, top) = some[i].expect("a wall there");
+                    w.pts.push(p);
+                    w.foot.push(side.level(i) + foot);
+                    w.top.push(side.level(i) + top);
+                };
+                // (every second point of the whole road: two bricks have the same ones)
+                let first = roads.pieces[ri].first as usize;
+                for i in (a..=b).filter(|&i| i == a || i == b || (first + i).is_multiple_of(2)) {
+                    if let (Some(p), false) = (&caps[i], i > a && on[i - 1]) {
+                        add(*p, i);
+                    }
+                    add(side.at(i, OUT), i);
+                    if let (Some(p), false) = (&caps[i], i < b && on[i + 1]) {
+                        add(*p, i);
+                    }
+                }
+                if w.pts.len() >= 2 {
+                    out.push(w);
+                }
+            }
+        }
+    }
+    out
+}

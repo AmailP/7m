@@ -415,7 +415,8 @@ impl Roads {
         for (ri, r) in self.roads.iter().enumerate().filter(|(_, r)| r.kind != RoadKind::Street) {
             for (k, side) in [(0, -1.0), (1, 1.0)] {
                 let at = |s: &RoadSample, d: f64| [s.p[0] + side * d * s.n[0], s.p[1] + side * d * s.n[1]];
-                let free: Vec<bool> = r.samples.iter().enumerate().map(|(i, s)| !self.off_ground[ri][i] && !within(s.p) && self.gap(at(s, s.hw[k] + 0.4), |q, _| q == ri) > 0.3).collect();
+                let wall = [flags::WALL_LEFT, flags::WALL_RIGHT][k];
+                let free: Vec<bool> = r.samples.iter().enumerate().map(|(i, s)| s.flags & wall == 0 && !self.off_ground[ri][i] && !within(s.p) && self.gap(at(s, s.hw[k] + 0.4), |q, _| q == ri) > 0.3).collect();
                 let falls: Vec<usize> = (0..free.len()).filter(|&i| free[i] && r.samples[i].y - land.at(at(&r.samples[i], r.samples[i].hw[k] + r.samples[i].verge + 4.0)) > 1.5).collect();
                 // (gaps up to 12 m closed, runs under 16 m left out, 4 m more at each end)
                 for run in falls.chunk_by(|a, b| b - a <= 12).filter(|r| r[r.len() - 1] - r[0] >= 16) {

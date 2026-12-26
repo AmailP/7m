@@ -17,6 +17,7 @@
 //! owner, and read by the others.
 
 mod far;
+mod held;
 mod laid;
 mod land;
 mod meets;
@@ -229,7 +230,8 @@ impl<'a> Base<'a> {
         let inner = self.made(&self.squares(false));
         let mut held: Vec<&Piece> = pieces.iter().flat_map(|p| p.iter()).filter(|p| holders(c, p.square).contains(&c)).chain(&inner).collect();
         held.sort_by_key(|p| p.square);
-        let (plan, land, roads) = (self.plan, self.land, self.roads);
+        let (plan, land, mut roads) = (self.plan, self.land, self.roads);
+        let holding = held::walls(&mut roads, &land, &plan, plan.houses(), things::town(map, plan.houses(), &land));
         s.sea_level = if land.sea { 0.0 } else { NO_SEA };
         s.paint = plan.paved.iter().map(|q| Paint { pts: q.ring.clone(), width: 0.0, dash: [0.0; 2], kind: if meets::in_setts(q) { paint::SETTS } else { paint::SQUARE } }).collect();
         for p in held {
@@ -239,10 +241,11 @@ impl<'a> Base<'a> {
         }
         s.rails = roads.rails(&land, &plan);
         s.buildings = things::buildings(map, &plan.paved, &land, &roads);
-        s.walls = things::walls(map, &land.ground.steps, &land, &roads);
+        s.walls = things::walls(map, &land.ground.steps, &land, &roads, &holding);
         s.cover = things::cover(map, &land);
         s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls);
         s.walls.extend(roads.walls());
+        s.walls.extend(things::bollards(map, &land, &roads, &plan));
         (s.railway, s.minor, s.scenery) = things::lines(map, &land);
         s.props = things::props(map, &land, &roads);
         s.grid.fine = fine(&land);

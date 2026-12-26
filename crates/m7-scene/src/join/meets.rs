@@ -157,6 +157,21 @@ impl Plan {
         }
     }
 
+    pub fn houses(&self) -> &Outlines {
+        &self.houses
+    }
+
+    /// How far a place lies outside the nearest paved square [m] (inside: negative; [`MOST`] and
+    /// more: that).
+    pub fn paving(&self, p: P2) -> f64 {
+        let one = |n: &u32| {
+            let ring = &self.paved[*n as usize].ring;
+            let d = (0..ring.len()).map(|i| to_piece(p, ring[i], ring[(i + 1) % ring.len()])).fold(MOST, f64::min);
+            if inside(ring, p) { -d } else { d }
+        };
+        self.squares.get(&square_of(p)).into_iter().flatten().map(one).fold(MOST, f64::min)
+    }
+
     /// How far inside the zone a place lies [m]; 0 and less outside.
     pub fn inset(&self, p: P2) -> f64 {
         self.zone.get(&square_of(p)).map_or(0.0, |z| z.iter().map(|r| (p[0] - r[0]).min(r[1] - p[0]).min(p[1] - r[2]).min(r[3] - p[1])).fold(0.0, f64::max))
