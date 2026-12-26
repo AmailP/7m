@@ -316,21 +316,21 @@ that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-
 (`docs/developing.md`). The release pack is such a zip. The bake writes each set's credits into the
 folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
 
-**The map's own folder (format v12, being built;
-`docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** `m7-osm OUT_DIR DATA_DIR...`
-writes `OUT_DIR/osm/` from the map's files of the data folders (`osm.json`, `osm_extra.json`,
-`osm_water.json`) and opens nothing else in them: every way, area and point of the map with
-its tags, whole in every brick it touches. All regions go in one run; where two extracts hold
-the same element, the data folder named first has the word. The game reads v11 for now.
+**Two folders, two bakers (format v12, being built;
+`docs/superpowers/specs/2026-12-25-sources-apart-design.md`).** Each baker has an input folder of its own and reads
+nothing else; `docs/developing.md` says how a file gets into one. The game reads v11 for now.
 
-**The measured ground's own folder (v12 too).** `m7-open OUT_DIR DATA_DIR...` writes
-`OUT_DIR/open/` from the elevation files alone: the ground's heights on 2 m nodes where the
-terrain model has a value for them (the national lidar's own 2 m grid leaves single lines of nodes
-empty), the highest points of what stands on it, the flat surfaces over it (decks and roofs), and the Copernicus model round
-the holes and round about. Nothing is cut into the ground and no hole is filled: that takes the map's
-roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and
-terms. Where two data folders have a height at one node, the one named first has the word. The run names the
-degree squares it has no Copernicus tile of: sea, or a tile that is missing (for Etna, N38 E015).
+- The ODbL Baker, `m7-osm`, writes `osm/` from the map's files (`<region>/osm.json`,
+  `osm_extra.json`, `osm_water.json`): every way, area and point of the map with its tags, whole in every brick
+  it touches. Where two extracts hold the same element, the region named first on the list has the word.
+- The CC Baker, `m7-open`, writes `open/` from elevation files (`<region>/ground/`,
+  `<region>/surface/`, `copernicus/`): the ground's heights on 2 m nodes where the terrain model has a value for them
+  (the national lidar's own 2 m grid leaves single lines of nodes empty), the highest points of what
+  stands on it, the flat surfaces over it (decks and roofs), and the Copernicus model round the holes and
+  round about. Nothing is cut into the ground and no hole is filled: that takes the map's roads and
+  coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and terms.
+  Where two regions have a height at one node, the one named first has the word. The run names the
+  degree squares it has no Copernicus tile of: sea, or a tile that is missing.
 
 ## The Busa (in the making)
 
@@ -555,8 +555,7 @@ edge of Zafferana, facing uphill.
   national 2 m lidar does not reach these slopes. Small features (a ditch, a low bank, a
   terrace wall, a lava block) are not in it, and the bake's notes and credits say so.
 - `window.json` names it with `"format": "geotiff-utm"` in its `terrain` section: GeoTIFF
-  files in any UTM zone, the zone read from each file's GeoKeys
-  (`crates/m7-open/src/utmdem.rs`). Each node of the scene (the world frame's 2 m nodes,
+  files in any UTM zone, the zone read from each file's GeoKeys. Each node of the scene (the world frame's 2 m nodes,
   or a plain bake's 2 m grid) is taken to latitude and longitude, then into the file's
   zone, and interpolated there from the 4 x 4 posts round it, bicubically (Catmull-Rom),
   so the slope is continuous across the posts; bilinear interpolation would leave a crease

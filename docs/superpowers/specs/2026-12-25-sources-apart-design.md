@@ -2,21 +2,35 @@
 
 Design note, 26 December 2026.
 
-**Goal.** Scene bricks load quickly, download small, and keep the map's data and the open data in files of
-their own. The bakers do the heavy work; the game reads heights and adds layers.
+## The rule
+
+**Every file a tool of ours writes holds sources of one licence group.** `osm/` holds the map alone. `open/`
+holds open data under CC BY and like terms, and our own drawings, alone. This is the condition of every step below, for
+trial output and for tools that only rewrite files too. Shapes come from the map alone and heights from the
+lidar alone. A file that holds both is read by no tool that writes.
+
+**Goal.** Under that rule, scene bricks load quickly and download small. The bakers do the heavy work; the
+game reads heights and adds layers.
 
 ```
- the map ───────────────────▶ map baker ────▶ osm/  shapes seen from above ──┐
-                                                                             ├─▶ game: heights
- lidar, our own drawings ───▶ ground baker ─▶ open/ heights ─────────────────┘   under shapes
+LiDAR ----------\
+                 >--> CC Baker ----> open/ (CC)  --\
+User Overrides -/                                   >--> V11 Bricks --> Scene Packager --> ScenePacks
+OSM ----------------> ODbL Baker --> osm/ (ODbL) --/         \                                  /
+                                                              \--> Scene Loader (the game) <---/
 ```
 
-## The rules
+- The **ODbL Baker** (`m7-osm`) has one input, OpenStreetMap.
+- The **CC Baker** (`m7-open`) takes the lidar and the **User Overrides**: what we measured or drew ourselves.
+  Where an override moves or replaces something of the map, the game applies it at the join, by place.
+- **No arrow joins the bakers, and none leads from the bricks back into one.** The two folders first meet in
+  the game. The packager copies bricks folder by folder and merges nothing.
+- **Both bakers take the bricks to bake as an argument**, and a brick is the same bytes whatever else is in the job.
 
-- **Two folders, by licence.** `osm/` is made from the map alone. `open/` is made from everything under terms
-  that fit together: elevation files, our own measurements and drawings. Sources whose terms fit are
-  mixed by the baker; a folder of its own is for terms that do not fit.
-- **Neither baker reads the other's sources**, and what needs both is made in the game.
+## How the folders are made and joined
+
+- **Sources whose terms fit are mixed by the baker**; a folder of its own is for terms that do not fit.
+- **What needs both sides is made in the game**, in memory: the join writes no file.
 - **The baker finishes what one side can decide.** The game searches for nothing, smooths no surface and cuts no road into
   triangles.
 - **The game's join is min, max, +, − and a factor**, on layers that share the brick's own ground grid: same
@@ -41,7 +55,7 @@ Each brick (S2 level 11) keeps the map as the map has it:
   on every machine, and need no frame.
 - **The bricks are those the map's files touch.** The ground has no say in which.
 
-The map baker also finishes what the map alone decides, and writes it seen from above:
+The ODbL Baker also finishes what the map alone decides, and writes it seen from above:
 
 | Finished shape | Form |
 |---|---|
@@ -62,7 +76,7 @@ A brick of `open/` keeps what the elevation files say and nothing worked out wit
 - **Heights on the 2 m nodes of the brick's frame**, whole centimetres, where the terrain
   model has a value for the node. A node is in a brick when it or a node beside it lies in the cell, so the
   ground can be read anywhere in the cell from that brick alone.
-- **Where data folders meet they are one ground**: node by node the folder named first has the
+- **Where regions meet they are one ground**: node by node the region named first has the
   word, for the ground and for what stands on it.
 - **Small holes are closed by the baker** from the ground round them: those under roads and houses, and the single
   lines of nodes the national lidar's own slightly turned grid leaves empty.
@@ -80,7 +94,7 @@ A brick of `open/` keeps what the elevation files say and nothing worked out wit
 Our own measurements and drawings, and any house source with compatible terms, are
 mixed into the same files, and the folder's licence names every source.
 
-**Limit: regions that lie close together.** The baker reads folders that lie within 0.1° of each other as one
+**Limit: regions that lie close together.** The baker reads regions that lie within 0.1° of each other as one
 grid, the box round all of them. Two regions of 30 km that touch at a corner take about 20 GB of memory
 (an estimate). Such regions are read in smaller windows.
 
@@ -107,43 +121,49 @@ On the player's machine, for one brick. The times are measured on the coast road
 
 ## What holds the rule
 
-1. **By construction.** `m7-osm` writes `osm/` and depends on `m7-cells` (cells, frames, object files) and a
-   JSON reader. It has no reader for a height file, and one line of it opens files, by the map's three names.
-2. **From outside.** A test makes the folder from the map's files alone and compares it, byte for byte, with
-   the one made beside every other source. `m7-open` has the same test, the same two dependencies and an
-   inflater.
-3. **In the text.** The licence of `osm/` names the map and no other source; a test reads it. The licence of
-   `open/` names every source mixed in it.
+1. **Crates that cannot meet.** `m7-cells` holds what has no source: cells, frames, the object container. Each
+   folder has a format crate of its own (`m7-osm-format`, `m7-open-format`) with its types, writer and reader. A baker
+   depends on its own format; the game depends on the formats and on no baker. A folder's writer takes only its own
+   kinds of object, so a wrong mix does not compile. A test reads every crate's dependency list
+   (`crates/m7-cells/tests/walls.rs`).
+2. **An input folder for each baker, and one door to it** (`m7-inputs`). The folder has a list of its files:
+   checksum, size, source, licence, origin. The baker stops, naming every fault, on a file that is not on the
+   list, a source that is not its own, a content that is not its source's (an extract of the map, a brick, a scene file or a
+   photo is known by its bytes, whatever its name), a link, or a missing file.
+3. **A list read by a person.** The list is held to the reviewed one in the repository (`packaging/inputs/`), which the program
+   carries. A new input is a change to that file, seen in review.
+4. **Tests both ways**, by handing each baker the other side's files under every name and line; and a bake
+   with the other side's folder shut to the program, which gives the same bytes.
+5. **In the text.** The licence of each folder names its own sources and no other; tests read both.
 
-## Stages
+What no program can see is where a value typed or drawn by a person was read from. So each drawing of ours
+comes with what it was drawn on, and one drawn on the map, on a photo or over the mixed bricks stays out of `open/`.
 
-Each merges and can ship alone, takes the old form's place in the same change, and is no heavier and no
-slower than what players have today. Figures are for the heaviest brick; those after the first row are estimates from measured
-parts, times on one thread.
+## Steps
 
-| | Stage | Download | Loading | What a player notices | Bricks |
-|---|---|---|---|---|---|
-| | today | 12.5 MB | 16.0 s | | |
-| 1 | **Bricks stored small** | 4.3 MB | 15.9 s | a quicker download | rewritten |
-| 2 | **Ground, roads, junctions, bridges and railway joined by the game** | 3.0 MB | 15.9 s | road heights a few centimetres apart | new bake |
-| 3 | **Houses, walls and trees joined by the game** | 3.3 MB | 15.9 s | some roofs and trees differ | new bake |
-| 4 | **Land cover and widths from the map and the lidar: the folders are apart** | 3.0 MB | 15.9 s | some widths and field colours differ | new bake |
-| 5 | **Road and junction triangles made by the map baker** | 3.9 MB | 4.8 s | towns appear about three times sooner | `osm/` baked |
-| 6 | **Ground triangles made by the ground baker** | 3.9 MB | about 3 s | open country appears sooner | `open/` baked |
+Each step writes only what its row says.
 
-- The map baker's shapes are written so that stage 5 adds to them.
-- Stages 2, 3 and 4 are accepted on pictures from the same spots before and after.
-- The full list of checks runs once for each stage, at its end.
+| | Step | Written, by whom, from what | How it is tested that nothing else went in |
+|---|---|---|---|
+| 1 | **Formats, bakers and inputs apart** | `osm/`: the map as it is, ODbL Baker, OpenStreetMap. `open/`: heights, tops, flat surfaces, far ground, CC Baker, two lidars and the coarse model | the five points above |
+| 2 | **Shapes seen from above, stored small** | `osm/`: smoothed roads with widths from tags and class, junctions, paint, houses, walls, land cover, places; ODbL Baker, OpenStreetMap | the same; and every number of a shape follows from the map file alone: the bake with the other folder shut |
+| 3 | **The rest of the ground** | `open/`: small holes closed, what stands on the ground, thinned trees, terrace walls, steep rock, User Overrides; CC Baker, the same sources and our own drawings | the same; and each drawing's origin on the list |
+| 4 | **The game's join** | nothing is written. The game reads the two folders as two inputs; the reader of the mixed bricks goes in the same change | the join has two readers for arguments and no writer; the packager's files are byte for byte the bakers' |
+| 5 | **Road and junction triangles in plan** | `osm/`, ODbL Baker, OpenStreetMap | as step 2 |
+| 6 | **Ground triangles** | `open/`, CC Baker, its own sources | as step 3 |
 
-### Stage 1: bricks stored small
+**The smallest change that can merge is steps 1 to 4 together.** The game draws and drives a brick only when it has
+its shapes and its heights, and until step 4 it gets them from the mixed bricks. Steps 5 and 6
+each merge alone: they make loading quicker and change nothing a player sees.
 
-- Roads, paving, houses, walls, trees, small roads, rails, paint and islands are whole numbers in columns, each
-  number written as its change from the one before.
-- Shapes and heights are sections of their own, so a later stage takes the heights out and leaves the rest.
-- Paving keeps every value it has today. All else lies within half a step of today's: 1 mm for roads and
-  rails, 0.1 mm for a road's height, 1 cm for houses, walls, trees and paint.
-- The published bricks are rewritten; every other file of a set stays byte for byte.
-- The folder of this form is `v12`.
+Step 4 is accepted on pictures from the same spots before and after. It is no heavier and no slower than today:
+
+| Heaviest brick, one thread | Download | Loading |
+|---|---|---|
+| today | 12.5 MB | 16.0 s |
+| after step 4 (estimate from measured parts) | 3.0 MB | 15.9 s |
+| after step 5 (estimate) | 3.9 MB | 4.8 s |
+| after step 6 (estimate) | 3.9 MB | about 3 s |
 
 ## Non-goals
 

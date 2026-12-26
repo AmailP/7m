@@ -145,16 +145,23 @@ Workspace:
 - `crates/m7-physics`: the vehicle model, a plain library (nalgebra only, no Bevy, no I/O).
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
-- `crates/m7-osm`: the map's own folder of the scene bricks (`osm/` of format v12), from the
-  map's files and nothing else: `cargo run --release -p m7-osm -- OUT_DIR DATA_DIR...`. Its
-  tests hold it to that: `cargo test --release -p m7-osm`. A new dependency there fails one.
-- `crates/m7-open`: the measured ground's own folder (`open/` of format v12), from the elevation
-  files that a data folder's `window.json` names: `cargo run --release -p m7-open -- OUT_DIR
-  DATA_DIR...`. It has the elevation files' readers, which the baker uses too, and the same kind of
-  tests: `cargo test --release -p m7-open`.
-- `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists, and
-  the forms roads and areas (`features`) and the measured ground (`ground`) are kept in: what
-  every folder's writer shares.
+- `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
+  v12): `cargo run --release -p m7-osm -- OUT_DIR ~/Developer/data/maps/for-osm [BRICK...]`.
+- `crates/m7-open`: the CC Baker, from open elevation data to the folder `open/`:
+  `cargo run --release -p m7-open -- OUT_DIR ~/Developer/data/maps/for-open [BRICK...]`.
+  A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
+  memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
+- `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
+  file its path, SHA-256, bytes, source, licence and origin, tabs between. The baker stops on
+  anything not on it, on a content that is not its source's, and on a line that is not in the
+  reviewed list the program carries (`packaging/inputs/osm.txt`, `open.txt`). To add a file: put
+  it in the folder, add its line to both lists, and have the change to `packaging/inputs/` reviewed; a source that is new also
+  needs its row in the baker's `SOURCES` and its credit in `packaging/world/v12/`. The map
+  never goes into `for-open/`, nor anything made from it.
+- `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
+- `crates/m7-cells`: S2 cells, the regional frames, the bricks' object files and lists: what has no
+  source. Its test `walls` reads the dependency lists of all crates: a new crate or a new
+  dependency behind the walls is entered there.
 - `crates/m7-scene`: real-road scenes: the scene bricks the game reads, the scene file and the
   terrain the physics drives on (see [real-roads.md](real-roads.md)). Its measuring programs
   (`examples/`) read bricks and scene files and write none.

@@ -5,7 +5,9 @@
 - For developers: the baker that worked map and heights together is gone (`m7-bake`, and
   `7m --bake-world`, `--bake-top` and `--top-picture`, which wrote its output again). Bricks
   are written by one program per licence: `m7-osm` from the map alone, `m7-open` from the
-  open elevation data alone. `7m --bake-lot` writes the lot's platform as a pack of its own
+  open elevation data alone. Each reads an input folder of its own, stops on any file that is
+  not on the reviewed list or not its source's by content, and takes the bricks to bake as an
+  argument. `7m --bake-lot` writes the lot's platform as a pack of its own
   and refuses a folder that holds bricks.
 - The game contacts no other computer until you choose the online bricks: with the switch on
   the globe, or by starting it with an address (`--baked-url https://...`). Every start is on
