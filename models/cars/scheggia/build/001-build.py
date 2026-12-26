@@ -80,6 +80,18 @@ class Part:
             for j in range(k):
                 faces.append([i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j])
         return s.add(verts, faces, m)
+    def round_lamp(s, c, n, u, r, m, m_ring="chrome", sides=12):
+        """A round lamp (or cap): a chrome ring and a domed lens, 22.5 mm proud, sunk 12 mm; its back is left open."""
+        c = V(c); n = V(n).normalized(); u = V(u).normalized(); v = n.cross(u); vs = []
+        for rr, d in ((r, -.012), (r, .010), (r * .80, .015)):
+            for i in range(sides):
+                a = 2 * math.pi * (i + .5) / sides; vs.append(c + (u * math.cos(a) + v * math.sin(a)) * rr + n * d)
+        vs.append(c + n * .0225); fs = []
+        for i in range(sides):
+            j = (i + 1) % sides
+            fs += [([k * sides + i, k * sides + j, (k + 1) * sides + j, (k + 1) * sides + i], m_ring) for k in (0, 1)]
+            fs.append(([2 * sides + i, 2 * sides + j, 3 * sides], m))
+        return s.add(vs, fs, m)
     def arc(s, cy, cz, ri, ro, x0, x1, t0, t1, n, m):
         """A curved strip, closed: around the axis through (cy, cz) along X, from angle t0 to t1
         (degrees, 0 pointing forward, 90 up), radii ri to ro, from x0 to x1."""
@@ -234,16 +246,21 @@ def details():
         d.bar((s * .37, .81, 1.06), (s * .37, 1.22, .62), .035, TRIM, up=(1, 0, 0))
         # screen posts
         d.bar((s * .478, screen_y(.57), .57), (s * .455, screen_y(1.075), 1.075), .03, "chrome", up=(1, 0, 0))
-        # rear lamps
-        d.slab((s * .37, YT, .50), (0, 1, 0), (1, 0, 0), .09, .07, .0225, .012, "red")
+        # rear lamps: two round ones a side, tail and brake outside, the turn light inside. ESTIMATE by look: 10 cm across
+        # with the ring, 11.5 cm apart
+        d.round_lamp((s * .415, YT, .50), (0, 1, 0), (1, 0, 0), .05, "red")
+        d.round_lamp((s * .300, YT, .50), (0, 1, 0), (1, 0, 0), .05, "amber")
     d.bar((-.42, .80, 1.075), (.42, .80, 1.075), .04, TRIM)
     d.bar((-.455, screen_y(1.06), 1.06), (.455, screen_y(1.06), 1.06), .03, "chrome", up=(0, .34, -.94))
     d.slab((0, YT, .40), (0, 1, 0), (1, 0, 0), .34, .11, .015, .012, "plate")
+    d.slab((0, YT, .478), (0, 1, 0), (1, 0, 0), .10, .03, .0225, .012, "chrome")              # the plate's lamp
+    d.round_lamp((.24, 1.33, top_z(.24, 1.33)), (0, 0, 1), (1, 0, 0), .05, "chrome")          # the filler cap, on the left of the deck
     # exhaust, on the left only: one pipe out of the bonnet's side into a silencer along the sill
     d.disc((.585, -.50, .27), (0, 1, 0), (1, 0, 0), .055, 8, 1.10, 0, "chrome")
     d.bar((.33, -.80, .36), (.585, -.49, .27), .05, "chrome")
     return d
 
+GLASS = .18                                   # the screen's opacity, by eye
 def glass():
     g = Part(); pts = []
     for x in (.46, .428, .189, 0, -.189, -.428, -.46):
@@ -396,9 +413,10 @@ def main():
     for name, (x, z) in DIALS.items():
         put(name, made(needle())).matrix_world = frame((x, DASH_Y + .008, z), (0, 1, 0), (0, 0, 1))
     # What the car says to the game (models/shared/game.py): the rev counter's 8000 is the limiter plus 400 rpm, rounded up to
-    # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.12 opaque, by eye, where the body
+    # a thousand, the speedometer's 240 km/h the drawn dial's own figure; the screen is 0.08 opaque, by eye, where the body
     # is seen through.
-    say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.12)
+    say_dial("needle_revs", 8000); say_dial("needle_speed", 240); say_see_through(.08)
+    bpy.data.materials["glass"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = GLASS
     for name, side, w in (("wheel_fl", 1, .095), ("wheel_fr", -1, .095), ("wheel_rl", 1, .1075), ("wheel_rr", -1, .1075)):
         put(name, made(wheel(side, w), angle=40))
     for name, side in (("wing_fl", 1), ("wing_fr", -1)): put(name, made(wing(side)))
